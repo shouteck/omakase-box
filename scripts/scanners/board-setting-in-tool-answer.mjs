@@ -10,7 +10,14 @@ export const from = 'D-2026-11-24-card-is-the-only-board-setting: board settings
 /** The board files that answer the tool and agents: the feed, MCP, llms.txt and the agent API. */
 export const TOOL_FACING = /^packages\/box-platform\/src\/(feed|mcp|llms|agent-[a-z-]+)\.ts$/;
 export const dirs = ['packages/box-platform/src'];
-const SETTING_TABLES = /\b(?:FROM|JOIN|INTO|UPDATE(?:\s+OR\s+\w+)?)\s+(?:["`\[]?\w+["`\]]?\s*\.\s*)?["`\[]?(?:pay_settings|pay_repositories|stripe_accounts|paypal_accounts|methods)\b/i;
+const IDENTIFIER = '(?:"(?:[^"]|"")+"|`(?:[^`]|``)+`|\\[[^\\]]+\\]|[a-z_]\\w*)';
+const TABLE = `(?:${IDENTIFIER}\\s*\\.\\s*)?${IDENTIFIER}`;
+const SOURCE = `(?:\\(\\s*)*${TABLE}(?:\\s*\\))*(?:\\s+(?:AS\\s+)?${IDENTIFIER})?`;
+const SETTINGS = '(?:pay_settings|pay_repositories|stripe_accounts|paypal_accounts|methods)';
+const SETTING_SOURCE = `(?:\\(\\s*)*(?:${IDENTIFIER}\\s*\\.\\s*)?(?:${SETTINGS}\\b|"${SETTINGS}"|\`${SETTINGS}\`|\\[${SETTINGS}\\])`;
+const TABLE_CLAUSE = '\\b(?:FROM|JOIN|INTO|UPDATE(?:\\s+OR\\s+\\w+)?)\\b\\s*';
+const FROM_LIST = `\\bFROM\\b\\s*(?:${SOURCE}\\s*,\\s*)+`;
+const SETTING_TABLES = new RegExp(`(?:${TABLE_CLAUSE}|${FROM_LIST})${SETTING_SOURCE}`, 'i');
 
 export function scan(sources) {
   const findings = [];

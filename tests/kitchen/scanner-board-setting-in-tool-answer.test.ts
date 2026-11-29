@@ -26,7 +26,11 @@ describe('scanner: board settings in a tool-facing answer', () => {
     '',
     'Select the saved rail. Public payout methods are available.',
     'A human pays from authorized saved Stripe or PayPal; get_bounty includes public payout methods.',
-    'SELECT methods FROM public_facts'
+    'SELECT methods FROM public_facts',
+    'SELECT amount, methods FROM public_facts',
+    'SELECT * FROM public_facts WHERE amount IN (1, methods)',
+    'SELECT * FROM public_facts ORDER BY amount, methods',
+    'SELECT * FROM public_facts, methods_public'
   ])('does not mistake public prose or a column name for an owner-setting table: %s', text => {
     const source = `export const instructions = ${JSON.stringify(text)};`;
     expect(scanner.scan([{ file: 'packages/box-platform/src/mcp.ts', text: source }])).toEqual([]);
@@ -43,7 +47,23 @@ describe('scanner: board settings in a tool-facing answer', () => {
     'SELECT * FROM main."methods"',
     'select * from PAY_SETTINGS',
     'SELECT * FROM /* settings */ methods',
-    'SELECT * FROM -- settings\nmethods'
+    'SELECT * FROM -- settings\nmethods',
+    'SELECT * FROM public_facts a, pay_settings s',
+    'SELECT * FROM public_facts AS a, other AS b, "stripe_accounts" AS s',
+    'SELECT * FROM public_facts, `main`.`paypal_accounts`',
+    'SELECT * FROM public_facts, [methods]',
+    'SELECT * FROM public_facts a, (pay_repositories)',
+    'SELECT * FROM (public_facts), (main."methods")',
+    'SELECT * FROM (pay_settings)',
+    'SELECT * FROM (( "stripe_accounts" ))',
+    'SELECT * FROM ("main"."paypal_accounts")',
+    'SELECT * FROM public_facts JOIN ("stripe_accounts") ON 1 = 1',
+    'SELECT * FROM "pay_settings"',
+    'SELECT * FROM `stripe_accounts`',
+    'SELECT * FROM [paypal_accounts]',
+    'SELECT * FROM"pay_settings"',
+    'SELECT * FROM`stripe_accounts`',
+    'SELECT * FROM[paypal_accounts]'
   ])('still flags SQL table access: %s', sql => {
     const source = `const query = ${JSON.stringify(sql)};`;
     expect(scanner.scan([{ file: 'packages/box-platform/src/feed.ts', text: source }])).toHaveLength(1);
