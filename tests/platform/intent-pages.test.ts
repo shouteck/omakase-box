@@ -103,6 +103,8 @@ describe('intent entry points', () => {
     expect(component('PayOnMerge')).toContain('repository switches never authorize imports');
     expect(component('MeView')).toContain('Choose your default rail');
     expect(component('PayPalVault')).toContain('Agents can read the selected rail');
+    expect(component('PaymentPanel')).toContain('If the solver was not ready on the selected rail at merge time');
+    expect(component('PaymentPanel')).toContain('choosing it can still enable an eligible automatic payment');
   });
 
   it('lists exactly the public canonical pages in XML, including on an empty board', async () => {
