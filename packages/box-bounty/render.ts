@@ -20,8 +20,9 @@ import { promisedTotal } from './money.js';
 import { ownerStatusLine,waitingSummary } from './owner-text.js';
 import { boardAddress,boardLine,boardNotToldLine,boardTold } from './board.js';
 import { paymentOf,payToLine,UNATTRIBUTED } from './pay.js';
-import { applicableAttempts,attemptsOf,endedCount,endedRecords,isOpenStage,listRecords,loadRecord,openRecords,persistRecord,recordDir,retiredRoute,setOpenSurfacesSync,trackedRecordFiles } from './record.js';
-import { corruptFiles,endedContaining,metaKeys,sharedEnded,sharedEndedCount,sharedOpen,sharedRead } from './store.js';
+import { applicableAttempts,attemptsOf,endedCount,endedRecords,isOpenStage,listRecords,loadRecord,openRecords,appendEvents,recordDir,retiredRoute,setOpenSurfacesSync,trackedRecordFiles } from './record.js';
+import { carriesPatch } from './fold.js';
+import { corruptFiles,endedContaining,localEvents,outboxRows,pendingOutbox,sharedEnded,sharedEndedCount,sharedOpen,sharedRead } from './store.js';
 import { refreshSharedMemory } from './chain.js';
 import { adoptOpenShared } from './adopt.js';
 import { RESUME_STAYED,SETUP_LINES } from './wording.js';
@@ -310,6 +311,32 @@ const scanFindingLines = (record: BountyRecord, indent: string): string[] => {
 // of the current code, and the next step; ended bounties one compact line; an
 // empty project says so and says what to do. `--comments` prints the issue's
 // comments marked as written by others. Never prints nothing.
+// BT101: what changed in the owner's name, from the local log alone. Each change by kind and the paths it touched; never a
+// value, since a value can hold a stranger's text or a secret the scan held.
+export function renderHistory(repoRoot: string, id: string): string {
+  loadRecord(repoRoot, id); // an unknown id refuses by name, as status <id> does
+  const what = (kind: string, json: string): string => {
+    if (carriesPatch(kind)) {
+      const patch = JSON.parse(json) as { set: [string[], unknown][]; unset: string[][]; events: { stage?: string }[] };
+      const paths = [...patch.set.map(([path]) => path.join('.')), ...patch.unset.map(path => `${path.join('.')} (removed)`)];
+      const stages = patch.events.map(event => event.stage).filter(Boolean).map(stage => `stage → ${stage}`);
+      return [...paths, ...stages].join(', ') || 'no change';
+    }
+    // BT101 stage 2: what was owed outside and how it ended, by the row's key (the tool's own `kind:id`) and, for a
+    // refusal, the reason's name — never the detail, which can quote GitHub's answer.
+    if (kind === 'owed' || kind === 'sent' || kind === 'refused') {
+      const said = JSON.parse(json) as { key?: unknown; reason?: unknown };
+      const key = typeof said.key === 'string' && /^[a-z]+:bt-[a-f\d]{12}$/.test(said.key) ? said.key : '(unnamed row)';
+      return kind === 'refused' && typeof said.reason === 'string' && /^[a-z-]+$/.test(said.reason) ? `${key} (${said.reason})` : key;
+    }
+    return kind === 'dropped' ? 'the record was removed' : 'the whole record';
+  };
+  return [
+    `${id}: every local change, oldest first; values are not shown`,
+    ...localEvents(repoRoot, id).map(event => `  ${String(event.seq).padStart(3)}  ${event.at}  ${event.kind.padEnd(8)}  ${what(event.kind, event.json)}`)
+  ].join('\n');
+}
+
 export function renderStatus(repoRoot: string, options: { readonly id?: string; readonly full?: boolean; readonly comments?: boolean } = {}): string {
   // BT32: `status` is one of the five commands that refresh shared memory.
   refreshSharedMemory(repoRoot);
@@ -376,9 +403,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   const corrupt = listed.filter(entry => entry.record === null);
   const lines: string[] = [...notPickedUp];
   // Pending shared-memory pushes are named in the overview (BT32).
-  for (const key of metaKeys(repoRoot, 'chain_pending:')) {
-    lines.push(`${key.slice('chain_pending:'.length)} — shared bounty memory not pushed yet; it will be retried`);
-  }
+  for (const row of pendingOutbox(repoRoot, { kind: 'chain' })) lines.push(`${row.bountyId} — shared bounty memory not pushed yet; it will be retried`);
   // A shared-only bounty names its origin — the chain, not this machine.
   for (const entry of listed) {
     if (entry.record?.shared === true) lines.push(`${entry.record.id} — posted from another machine (shared bounty memory)`);
@@ -524,7 +549,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
       if (options.full && record.allowedBy !== undefined) lines.push(`      allowed by: the owner's ${record.allowedBy.decision === 'allowed' ? `${record.allowedBy.level === 'default' ? 'all-projects setting' : 'repository entry'} "allowed" written ${record.allowedBy.decisionAt}` : 'one-bounty answer'}`);
       if (record.github?.outside !== undefined) {
         record.github.seenPullRequests = [...record.github.seenPullRequests ?? [], ...record.github.availablePullRequests?.filter(pr => !record.github?.seenPullRequests?.some(seen => seen.n === pr.n && seen.commit === pr.commit)) ?? []];
-        persistRecord(repoRoot, record);
+        appendEvents(repoRoot, record, 'seen-marked');
       }
       if (attempts.length > 0) {
         const applicable = applicableAttempts(attempts);
@@ -556,7 +581,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
           lines.push(`      current code now: ${fresh.kind === 'clean' ? 'attempt #' + applicable[0]!.n + ' would merge cleanly onto the current branch' : fresh.kind === 'conflict' ? `attempt #${applicable[0]!.n} would conflict in ${fresh.paths.map(showPath).join(', ')}` : `the merge cannot be tested — ${fresh.detail}`}`);
         }
         record.attempts = attempts.map(attempt => attempt.seenAt === undefined ? { ...attempt, seenAt: new Date().toISOString() } : attempt);
-        persistRecord(repoRoot, record);
+        appendEvents(repoRoot, record, 'seen-marked');
         if (options.full) for (const attempt of ordered.slice(1)) {
           lines.push(`      report: solution #${attempt.n}, recorded ${attempt.at}`);
           for (const line of attempt.report.filter(notNext)) lines.push(`        ${line}`);

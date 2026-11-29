@@ -6,16 +6,16 @@ import { syncBeforeAction } from './adopt.js';
 import { BountyRefused } from './errors.js';
 import { GitFailed,git,gitOutcome,mergeBase,ownerGitOutcome,unsafeOwnerCommands } from './git.js';
 import type { DryMerge } from './git.js';
-import { applicableAttempts,attemptsOf,dropDurabilityRefs,isOpenStage,loadRecord,persistRecord,requireCurrentDelivery,transitionTo } from './record.js';
+import { applicableAttempts,attemptsOf,dropDurabilityRefs,isOpenStage,loadRecord,appendEvents,requireCurrentDelivery,transitionTo } from './record.js';
 import { waitForOwner } from './gate.js';
 import { mergeWaitLines,waitingSummary } from './owner-text.js';
 import type { Attempt,BountyRecord } from './record.js';
-import { resolveAttempt } from './collect.js';
-import { syncGitHubDecision } from './close.js';
+import { checkSolutionHistory, resolveAttempt } from './collect.js';
+import { sendDecision } from './reconcile.js';
 import { dropMergeAnswer,readDecision,readMergeAnswer,recordFirstMerge } from './settings.js';
 import { boundAmount } from './format.js';
 import { payNotice } from './pay.js';
-import { shareMerged } from './chain.js';
+import { noteMerged, shareMerged } from './chain.js';
 const TAIL = 2000;
 
 const tail = (text: string): string => text.slice(-TAIL);
@@ -164,7 +164,7 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
   let record = loadRecord(repoRoot, id);
   requireCurrentDelivery(record);
   if (record.stage === 'applied' && record.github !== undefined) {
-    syncGitHubDecision(repoRoot, record);
+    record = sendDecision(repoRoot, id);
     const event = [...record.events].reverse().find(entry => entry.command === 'apply' || entry.command === 'merged' || entry.command === 'shared');
     const retryPay = payNotice(record, boundAmount(record));
     return { record, outcome: 'applied', attempt: event?.attempt ?? 1, mergeCommit: event?.merge, ...(retryPay === null ? {} : { payMessage: retryPay }) };
@@ -237,6 +237,12 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
   if (unsafe.length > 0) {
     throw new BountyRefused('apply-unsafe-config', `the owner's Git configuration could run a program a solution supplies or changes during this merge — apply refuses before anything is touched: ${unsafe.map(item => `${item.key} = ${showPath(item.command)} — ${item.detail}`).join('; ')}; next: ask the owner to point the configured commands outside the repository or remove them, or end the bounty with omakase-box close ${id} --reason "<why>"`);
   }
+  // BT80: the never-ship question again, at the point of effect. Collection
+  // read the solution's history under the rules of that moment; the owner's
+  // list, a release's built-ins or another copy's entries can have grown
+  // since. After the owner's gate (a held merge names nothing to an agent
+  // that only waits), before any byte is saved or the merge runs.
+  if (record.github?.kind === 'history') checkSolutionHistory(repoRoot, record, record.github, attempt.commit, 'nothing was merged');
   // HEAD is the attribute view for every read and the merge below: the
   // solver's files have not landed yet, so HEAD is the owner's committed
   // state — a returned .gitattributes names nothing until the owner applies it.
@@ -304,10 +310,14 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
     // The bounty ended: every durability ref's work is done — the snapshot's
     // and all the other attempts'.
     dropDurabilityRefs(repoRoot, record);
-    // Past the gate above, the owner's answer is the authority (BT52).
-    syncGitHubDecision(repoRoot, record, { decision: mergeRead, authorised: true });
-    // BT32: the merge milestone is a shared chain event.
-    shareMerged(repoRoot, record, attempt.n, mergeCommit, false);
+    // Past the gate above, the owner's answer is the authority (BT52): the owed decision carries it as its grant.
+    // BT32: the merge milestone is a shared chain event. On a posted bounty it is owed first, so the one reconcile
+    // pushes the chain once, with anything a read owed under it (BT101).
+    if (record.github === undefined) shareMerged(repoRoot, record, attempt.n, mergeCommit, false);
+    else {
+      noteMerged(repoRoot, record, attempt.n, mergeCommit, false);
+      record = sendDecision(repoRoot, id, { authorised: true });
+    }
     const notice = attempt.author !== undefined && attempt.author === record.github?.account ? null : recordFirstMerge(repoRoot, mergeCommit);
     // A recorded first merge fuses into the payment block (BT14) — one
     // block, one 'for the owner'. With no payment to make, or when the
@@ -332,7 +342,7 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
     // which a genuinely different restore would want shown anyway.
     ownerGitOutcome(repoRoot, ['update-index', '-q', '--refresh'], ownerAttrs);
     record.conflicts = { paths, at: new Date().toISOString() };
-    persistRecord(repoRoot, record);
+    appendEvents(repoRoot, record, 'conflicts-recorded');
     // The facts a clashing apply owes: which of the solution's files would
     // have merged cleanly, and which commits on this branch touched the
     // clashing files since the shared commit. Nothing was changed — the

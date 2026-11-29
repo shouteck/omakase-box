@@ -13,7 +13,7 @@
 // allow-list, its field types and the 8,000-character bound before it is
 // imported. The same boundary gates WRITES: a local chain ref may be
 // pushed only when its tip carries persisted per-id provenance — the exact
-// sha the tool itself authored (`chain_authored:`/`chain_pending:`), the
+// sha the tool itself authored (`chain_authored:`, or the tip a `chain:<id>` outbox row owes), the
 // tip it previously pushed (`chain_pushed:`), or the remote tip it
 // imported (`chain_tip:`). Namespace membership alone is never upload
 // authorization: a planted ref, or one replaced with an unscanned
@@ -29,17 +29,18 @@
 import { resolve } from 'node:path';
 import { canonicalFolder } from './folder.js';
 import { BountyRefused } from './errors.js';
-import { git, gitNamedBlobs, gitOutcome, gitRefsWrite, gitStdin, gitWriteBlob } from './git.js';
+import { git, gitNamedBlobs, gitOutcome, gitRefCompareAndSwap, gitRefsWrite, gitStdin, gitWriteBlob } from './git.js';
 import type { RefWrite } from './git.js';
 import { isObject } from './gh.js';
 import { firstSightShape,type FirstSight } from './pay.js';
 import { queueBoardHint } from './board.js';
-import { emitMergeNotice } from './notice.js';
+import { emitMergeNotice, emitSentEarlier, inRead } from './notice.js';
 import type { Attempt, BountyRecord } from './record.js';
 import { scanText } from './scan.js';
 import { loadState, requireRepository, saveState } from './settings.js';
-import { importShared, metaGet, metaKeys, metaSet } from './store.js';
+import { importShared, metaGet, metaKeys, metaSet, outboxRows, owe, owedBehind, pendingOutbox, pendingOwed, settleOwed } from './store.js';
 import type { SharedRow } from './store.js';
+import { toolVersion } from './create.js';
 
 // BT58: where a bounty's shared record lives. A bounty has two things on GitHub with almost the same name: its branch,
 // `refs/heads/box-bounty/<id>`, and its record. Git resolves a short name to `refs/<name>` before `refs/heads/<name>`
@@ -136,51 +137,79 @@ const isChainCommit = (root: string, sha: string): boolean =>
 
 const IDENTITY = ['-c', 'user.name=box-bounty', '-c', 'user.email=box-bounty@localhost'];
 
-// Persisted per-id provenance (decision 2, write side). `chain_authored:` /
-// `chain_pending:` record the exact tip this tool committed (pending also
-// marks a push still owed); `chain_pushed:` the last tip this machine put
+// Persisted per-id provenance (decision 2, write side). `chain_authored:` and
+// the owed `chain:<id>` row record the exact tip this tool committed (the row
+// also marks a push still owed); `chain_pushed:` the last tip this machine put
 // on the remote; `chain_tip:` the remote tip it imported. A local tip is
 // pushable only when it equals one of these — a planted ref, or a trusted
 // ref swapped for an unscanned descendant, matches none.
+// BT101 stage 2: the owed push is the `chain:<id>` outbox row, and the tip it may send is the one its `owed` event names
+// (it was `chain_pending:<id>`; store.ts moves an older store's keys over on first open).
+const owedTip = (root: string, id: string): string | null => pendingOwed(root, `chain:${id}`)?.tip ?? null;
+// Owe the push of exactly this tip; owing the tip already owed writes nothing.
+const oweTip = (root: string, id: string, tip: string): void => { if (owedTip(root, id) !== tip) owe(root, id, 'chain', { tip }); };
+const settleTip = (root: string, id: string, tip: string): void => {
+  const row = outboxRows(root, id).find(entry => entry.key === `chain:${id}` && entry.state === 'pending');
+  if (row !== undefined && owedBehind(root, row)?.tip === tip) settleOwed(root, row, 'sent', { detail: `chain pushed at ${tip}` });
+};
 const toolTip = (root: string, id: string, tip: string): boolean =>
-  metaGet(root, `chain_authored:${id}`) === tip || metaGet(root, `chain_pending:${id}`) === tip;
+  metaGet(root, `chain_authored:${id}`) === tip || owedTip(root, id) === tip;
 const provenTip = (root: string, id: string, tip: string): boolean =>
   toolTip(root, id, tip) ||
   metaGet(root, `chain_pushed:${id}`) === tip ||
   metaGet(root, `chain_tip:${id}`) === tip;
 
 // Write one event commit: tree = {event.json: <blob>}, parents given; the
-// local chain ref moves to it. Working tree, index and branches untouched.
-// The commit is recorded as this machine's authored tip — the provenance
-// that later authorizes pushing it.
-function commitEvent(root: string, id: string, eventJson: string, parents: readonly string[]): string {
+// local chain ref moves to it only when it still holds the head the event was
+// built on. Working tree, index and branches untouched. The commit is recorded
+// as this machine's authored tip — the provenance that later authorizes pushing
+// it — only after that compare-and-swap succeeds. Null means the head moved;
+// the objects may exist as ordinary unreachable Git objects, but no ref,
+// provenance row or outbox row moved.
+function commitEvent(root: string, id: string, eventJson: string, parents: readonly string[], expectedOld: string | null): string | null {
   const blob = gitWriteBlob(root, Buffer.from(eventJson, 'utf8'));
   const tree = gitStdin(root, ['mktree'], `100644 blob ${blob}\tevent.json\n`);
   const args = [...IDENTITY, 'commit-tree', tree, '-m', `box-bounty ${id} chain event`];
   for (const parent of parents) args.push('-p', parent);
   const commit = git(root, args);
-  gitRefsWrite(root, [{ update: chainRef(root, id), sha: commit }]);
+  if (!gitRefCompareAndSwap(root, chainRef(root, id), commit, expectedOld)) return null;
   metaSet(root, `chain_authored:${id}`, commit);
   return commit;
 }
 
+const exactObjectId = (value: string | undefined): boolean => value !== undefined && (/^[a-f\d]{40}$/.test(value) || /^[a-f\d]{64}$/.test(value));
+const chainChanged = (id: string): BountyRefused => new BountyRefused('chain-changed', `${id}'s shared memory changed while this ran; nothing was written; next: run it again`);
+
 // Append a built event onto the local chain. The parent is the current tip
 // only when it is itself a chain commit AND carries proven provenance — a
 // planted or swapped local ref is never a parent: a forged tip would
-// otherwise launder its graph under a tool-authored event.
+// otherwise launder its graph under a tool-authored event. The ref update is
+// compare-and-swap: one mismatch rebuilds the same event on the head that won;
+// a second means nothing visible was written.
 export function appendEvent(root: string, id: string, event: ChainEvent): string {
-  // K71: the tip and "does its tree carry event.json" in one `rev-parse` (it names the commit, then the blob at <ref>:event.json, and
-  // exits non-zero when either is missing), where it was a `rev-parse` and then a `cat-file -e`. Either failing means no parent, as before.
   const ref = chainRef(root, id);
-  const resolved = gitOutcome(root, ['rev-parse', ref, `${ref}:event.json`]);
-  const [named, blob] = resolved.stdout.trim().split('\n').map(line => line.trim());
-  const tip = resolved.status === 0 && /^[a-f\d]{40}$/.test(named ?? '') && /^[a-f\d]{40}$/.test(blob ?? '') ? named! : null;
-  const parent = tip !== null && provenTip(root, id, tip) ? [tip] : [];
-  const commit = commitEvent(root, id, JSON.stringify(event) + '\n', parent);
-  // From this moment the authored tip is a pending push — a crash before
-  // pushChain still retries it, bound to exactly this tip.
-  metaSet(root, `chain_pending:${id}`, commit);
-  return commit;
+  const json = JSON.stringify(event) + '\n';
+  const attempt = (): string | null => {
+    // K71: the tip and "does its tree carry event.json" in one `rev-parse` (it names the commit, then the blob at <ref>:event.json, and
+    // exits non-zero when either is missing), where it was a `rev-parse` and then a `cat-file -e`. The first stdout line is still the
+    // ref's object id when the blob probe fails, so the actual head — chain-shaped or not — is the compare-and-swap expectation.
+    const resolved = gitOutcome(root, ['rev-parse', ref, `${ref}:event.json`]);
+    const [named, blob] = resolved.stdout.trim().split('\n').map(line => line.trim());
+    const current = exactObjectId(named) ? named! : null;
+    const chainTip = resolved.status === 0 && current !== null && exactObjectId(blob) ? current : null;
+    const parent = chainTip !== null && provenTip(root, id, chainTip) ? [chainTip] : [];
+    return commitEvent(root, id, json, parent, current);
+  };
+  for (let tried = 0; tried < 2; tried += 1) {
+    const commit = attempt();
+    if (commit !== null) {
+      // From this moment the authored tip is a pending push — a crash before
+      // pushChain still retries it, bound to exactly this tip.
+      oweTip(root, id, commit);
+      return commit;
+    }
+  }
+  throw chainChanged(id);
 }
 
 // git-bug's merge of the remote-tracking tip into the local chain:
@@ -191,24 +220,25 @@ function mergeRemoteTip(root: string, id: string): 'new' | 'identical' | 'ahead'
   const remote = tipOf(root, remoteRef(root, id));
   if (remote === null) return 'none';
   if (local === null || !isChainCommit(root, local)) {
-    gitRefsWrite(root, [{ update: chainRef(root, id), sha: remote }]);
+    gitRefsWrite(root, [{ update: chainRef(root, id), sha: remote, old: local ?? '0'.repeat(remote.length) }]);
     return 'new';
   }
   if (local === remote) return 'identical';
   if (gitOutcome(root, ['merge-base', '--is-ancestor', remote, local]).status === 0) return 'ahead';
   if (gitOutcome(root, ['merge-base', '--is-ancestor', local, remote]).status === 0) {
-    gitRefsWrite(root, [{ update: chainRef(root, id), sha: remote }]);
+    gitRefsWrite(root, [{ update: chainRef(root, id), sha: remote, old: local }]);
     return 'ff';
   }
   if (!provenTip(root, id, local)) {
     // A diverged local tip with no provenance is foreign: never graft its
     // graph onto the remote chain under an authorized merge commit. Adopt
     // the remote tip and leave the planted objects unreferenced.
-    gitRefsWrite(root, [{ update: chainRef(root, id), sha: remote }]);
+    gitRefsWrite(root, [{ update: chainRef(root, id), sha: remote, old: local }]);
     return 'ff';
   }
-  const merge = commitEvent(root, id, JSON.stringify({ v: 1, type: 'merge' }) + '\n', [local, remote]);
-  metaSet(root, `chain_pending:${id}`, merge);
+  const merge = commitEvent(root, id, JSON.stringify({ v: 1, type: 'merge' }) + '\n', [local, remote], local);
+  if (merge === null) return 'none'; // the local head moved; the next push/sync pass re-reads it
+  oweTip(root, id, merge);
   return 'merged';
 }
 
@@ -247,7 +277,7 @@ export function pushChain(root: string, id: string, knownTip?: string): PushResu
   };
   const firstTip = proven(knownTip);
   if (firstTip === null) return { pushed: false, reason: 'the local chain tip has no tool-authored or remote provenance' };
-  if (url === null) { metaSet(root, `chain_pending:${id}`, firstTip); return { pushed: false, reason: 'the repository remote is not settled' }; }
+  if (url === null) { oweTip(root, id, firstTip); return { pushed: false, reason: 'the repository remote is not settled' }; }
   const pushedBefore = metaGet(root, `chain_pushed:${id}`) !== null;
   let restored = false;
   for (let attempt = 1; attempt <= PUSH_TRIES; attempt += 1) {
@@ -259,14 +289,14 @@ export function pushChain(root: string, id: string, knownTip?: string): PushResu
     if (attemptTip === null) {
       // The authored tip is still owed — keep the LAST PROVEN sha as pending
       // rather than blessing (or forgetting under) the replacement.
-      metaSet(root, `chain_pending:${id}`, firstTip);
+      oweTip(root, id, firstTip);
       return { pushed: false, reason: 'the local chain tip changed to a ref with no tool-authored or remote provenance' };
     }
     if (pushOnce(root, url, id, attemptTip)) {
       // Record exactly the sha this push put on the remote — reading the
       // local ref here would bless whatever a swap installed.
       metaSet(root, `chain_pushed:${id}`, attemptTip);
-      metaSet(root, `chain_pending:${id}`, null);
+      settleTip(root, id, attemptTip);
       return { pushed: true, restored };
     }
     fetchOne(root, url, id);
@@ -280,7 +310,7 @@ export function pushChain(root: string, id: string, knownTip?: string): PushResu
     mergeRemoteTip(root, id);
   }
   const owed = proven();
-  if (owed !== null) metaSet(root, `chain_pending:${id}`, owed);
+  if (owed !== null) oweTip(root, id, owed);
   return { pushed: false, reason: 'the remote chain moved each time (non-fast-forward)' };
 }
 
@@ -290,11 +320,17 @@ export function pushChain(root: string, id: string, knownTip?: string): PushResu
 
 const actorOf = (record: BountyRecord): string => record.github?.account ?? 'unknown';
 
-function share(root: string, record: BountyRecord, scanned: Record<string, string | null | undefined>, event: ChainEvent): PushResult | 'held' {
+// BT101 stage 3: append the event and owe its push (the `chain:<id>` row), sending nothing. A read records a milestone
+// this way; the next mutating command for the bounty pushes it.
+function note(root: string, scanned: Record<string, string | null | undefined>, id: string, event: ChainEvent): string {
   // The scan runs before anything is built into an object or written: a hit
   // holds the whole event exactly as a publish hit holds a post.
   scanHold(scanned);
-  const tip = appendEvent(root, record.id, event);
+  return appendEvent(root, id, event);
+}
+
+function share(root: string, record: BountyRecord, scanned: Record<string, string | null | undefined>, event: ChainEvent): PushResult | 'held' {
+  const tip = note(root, scanned, record.id, event);
   const result = pushChain(root, record.id, tip);
   if (!result.pushed) emitMergeNotice(`shared bounty memory not pushed yet (${result.reason}); it will be retried`);
   else if (result.restored === true) emitMergeNotice(`shared bounty memory for ${record.id} was gone from the remote — restored from this machine`);
@@ -329,8 +365,15 @@ export function sharePosted(root: string, record: BountyRecord, task: string): P
 // `solution` — when a pull request is collected (look, apply, status refresh).
 // BT67: `firstSight` is the posting machine's evidence for that head, carried unchanged so another machine decides
 // the payee by the same rule; absent, the shared record names nobody.
+// BT101 stage 3: collection inside a read (`look`) only owes the event (noteSolution); any other command pushes it now.
 export function shareSolution(root: string, record: BountyRecord, attempt: Attempt, firstSight?: FirstSight): PushResult | 'held' {
-  const event: ChainEvent = {
+  return share(root, record, {}, solutionEvent(record, attempt, firstSight));
+}
+export function noteSolution(root: string, record: BountyRecord, attempt: Attempt, firstSight?: FirstSight): void {
+  note(root, {}, record.id, solutionEvent(record, attempt, firstSight));
+}
+function solutionEvent(record: BountyRecord, attempt: Attempt, firstSight?: FirstSight): ChainEvent {
+  return {
     v: 1, type: 'solution', at: new Date().toISOString(), actor: actorOf(record),
     n: attempt.n,
     ...(attempt.pullRequest !== undefined ? { pullRequest: attempt.pullRequest } : {}),
@@ -341,19 +384,22 @@ export function shareSolution(root: string, record: BountyRecord, attempt: Attem
     ...(attempt.payTo !== undefined ? { payTo: { state: attempt.payTo.state } } : {}),
     ...(attempt.pullRequest !== undefined && firstSight !== undefined ? { firstSight: { local: firstSight.local, remote: firstSight.remote } } : {})
   };
-  return share(root, record, {}, event);
 }
 
-// `merged` — at apply or outside-merge recognition.
+// `merged` — at apply, pushed now; at outside-merge recognition, which a read can run, owed (noteMerged).
+const mergedEvent = (record: BountyRecord, n: number | undefined, mergeCommit: string, unasked: boolean): ChainEvent => ({
+  v: 1, type: 'merged', at: new Date().toISOString(), actor: actorOf(record),
+  ...(n !== undefined ? { n } : {}),
+  mergeCommit,
+  ...(unasked ? { unasked: true } : {})
+});
 export function shareMerged(root: string, record: BountyRecord, n: number | undefined, mergeCommit: string, unasked: boolean): PushResult | 'held' {
-  const event: ChainEvent = {
-    v: 1, type: 'merged', at: new Date().toISOString(), actor: actorOf(record),
-    ...(n !== undefined ? { n } : {}),
-    mergeCommit,
-    ...(unasked ? { unasked: true } : {})
-  };
   queueBoardHint(root, record, 'merged');
-  return share(root, record, {}, event);
+  return share(root, record, {}, mergedEvent(record, n, mergeCommit, unasked));
+}
+export function noteMerged(root: string, record: BountyRecord, n: number | undefined, mergeCommit: string, unasked: boolean): void {
+  queueBoardHint(root, record, 'merged');
+  note(root, {}, record.id, mergedEvent(record, n, mergeCommit, unasked));
 }
 
 // `closed` — at close, for an ending with nothing merged.
@@ -402,17 +448,27 @@ const writeChainState = (root: string, next: { fetchedAt?: string; error?: { at:
 // a minute, fold remote tips into local chains, import what changed, and
 // retry whatever push is still pending. A fetch failure answers from the
 // cache and the notice is emitted once per spell.
-export function syncChains(root: string, force = false): void {
+// BT101 stage 3: a mutating command's sync. It fetches and imports, then pushes the chains this machine still owes.
+// `own` is the command's own bounty, whose chain its own send pushes (with whatever a read owed under it): pushing it
+// here too would cost a second push of a tip about to move.
+export function syncChains(root: string, force = false, own?: string): void {
+  const fetched = fetchAndImport(root, force);
+  if (fetched !== null) retryPending(root, fetched.url, fetched.view, own);
+}
+
+// A read's sync: fetch and import alone. Whatever the import owes (a merge event of a diverged chain) waits in the outbox
+// for the next mutating command.
+export function observeChains(root: string, force = false): void {
+  fetchAndImport(root, force);
+}
+
+// Inside the throttle window the remote-tracking refs cannot have moved since the fetch that set it, so there is nothing
+// to fetch; only owed pushes can still need work. Null when nothing more is to be done.
+function fetchAndImport(root: string, force: boolean): { url?: string; view?: ChainView } | null {
   const prior = loadChainState(root);
-  if (!force && prior.fetchedAt !== undefined && Date.now() - Date.parse(prior.fetchedAt) < FETCH_INTERVAL_MS) {
-    // Inside the throttle window the remote-tracking refs cannot have moved
-    // since the fetch that set it — only pending pushes can still need work,
-    // and only they resolve the remote.
-    retryPending(root);
-    return;
-  }
+  if (!force && prior.fetchedAt !== undefined && Date.now() - Date.parse(prior.fetchedAt) < FETCH_INTERVAL_MS) return {};
   const url = remoteUrl(root);
-  if (url === null) return;
+  if (url === null) return null;
   // The record namespace into a tracking namespace of its own (BT58). --prune acts only on that destination, never on a branch's.
   const fetched = gitOutcome(root, ['fetch', '--no-tags', '--prune', url, `+${CHAIN_NS}/*:${CHAIN_REMOTE_NS}/*`]);
   if (fetched.status !== 0 || fetched.error !== undefined) {
@@ -421,19 +477,22 @@ export function syncChains(root: string, force = false): void {
     const reason = (fetched.stderr || fetched.error?.message || 'fetch failed').trim().split('\n')[0] ?? 'fetch failed';
     if (prior.error === undefined) emitMergeNotice(`shared bounty memory not refreshed (${reason}); showing what this machine last saw`);
     writeChainState(root, { fetchedAt: new Date().toISOString(), error: { at: new Date().toISOString(), reason } });
-    return;
+    return null;
   }
   writeChainState(root, { fetchedAt: new Date().toISOString() });
-  const view = adoptAndImport(root);
-  retryPending(root, url, view);
+  return { url, view: adoptAndImport(root) };
 }
 
 // The only commands allowed to touch the remote for memory (brief, reading):
 // `omakase-box`, `status`, `find`, `status --json` and `hook start` call this
 // before they read records. Every other command works the imported cache.
 // A failure never blocks the read — the cache answers and says so once.
+// BT101 stage 3: inside a read it fetches and imports and never pushes.
 export function refreshSharedMemory(root: string): void {
-  try { syncChains(root); } catch { /* shared memory is a read cache — never a reason a read fails */ }
+  try {
+    if (inRead()) observeChains(root);
+    if (!inRead()) syncChains(root);
+  } catch { /* shared memory is a read cache — never a reason a read fails */ }
 }
 
 // ---------------------------------------------------------------------------
@@ -600,22 +659,22 @@ function adoptAndImport(root: string): ChainView {
     const local = localTips.get(id);
     if (local === remote) continue;
     if (local === undefined || !chainCommits.has(local)) {
-      writes.push({ update: chainRef(root, id), sha: remote });
+      writes.push({ update: chainRef(root, id), sha: remote, old: local ?? '0'.repeat(remote.length) });
     } else if (ancestorsOf(local).has(remote)) {
       // local strictly ahead — pushChain's pending/retry side handles it,
       // and only when the tip has provenance; a planted descendant is
       // never uploaded.
     } else if (ancestorsOf(remote).has(local)) {
-      writes.push({ update: chainRef(root, id), sha: remote }); // fast-forward
+      writes.push({ update: chainRef(root, id), sha: remote, old: local! }); // fast-forward
     } else if (provenTip(root, id, local)) {
       // A genuinely diverged chain this machine is entitled to publish:
       // join the tips under an empty merge event and owe the push.
-      const merge = commitEvent(root, id, JSON.stringify({ v: 1, type: 'merge' }) + '\n', [local, remote]);
-      metaSet(root, `chain_pending:${id}`, merge);
+      const merge = commitEvent(root, id, JSON.stringify({ v: 1, type: 'merge' }) + '\n', [local, remote], local);
+      if (merge !== null) oweTip(root, id, merge);
     } else {
       // A foreign diverged tip is never grafted onto the remote graph —
       // adopt the remote tip and leave its objects unreferenced.
-      writes.push({ update: chainRef(root, id), sha: remote });
+      writes.push({ update: chainRef(root, id), sha: remote, old: local! });
     }
   }
   gitRefsWrite(root, writes);
@@ -649,7 +708,7 @@ function adoptAndImport(root: string): ChainView {
 // local namespace is NOT authorization: a planted ref, or a trusted ref
 // swapped for an unscanned descendant, matches neither record and its
 // objects are never uploaded.
-function retryPending(root: string, url?: string, view?: ChainView): void {
+function retryPending(root: string, url?: string, view?: ChainView, own?: string): void {
   // The view's listings are the post-fetch snapshot; where adoption may
   // have just moved a ref (a pending merge commit) the check falls back to
   // one fresh rev-parse for that id only — reads stay at a fixed handful of
@@ -659,11 +718,15 @@ function retryPending(root: string, url?: string, view?: ChainView): void {
   const remoteTip = (id: string): string | null =>
     view !== undefined ? view.remoteTips.get(id) ?? null : tipOf(root, remoteRef(root, id));
   const ids = new Set<string>();
-  for (const key of metaKeys(root, 'chain_pending:')) {
-    const id = key.slice('chain_pending:'.length);
-    if (!CHAIN_ID.test(id)) continue;
-    const expected = metaGet(root, key);
+  const owedAt = new Map<string, string | undefined>();
+  for (const row of pendingOutbox(root, { kind: 'chain' })) {
+    const id = row.bountyId;
+    if (!CHAIN_ID.test(id) || id === own) continue;
+    // A row no owed event stands behind names no tip, so it can never drive a push.
+    const owed = owedBehind(root, row);
+    const expected = owed?.tip ?? null;
     if (expected === null) continue;
+    owedAt.set(id, owed?.at);
     // A replaced or foreign ref never matches the recorded tip. Where the
     // view's snapshot predates an adoption-time merge of this very chain,
     // one fresh read settles it — a rev-parse only for ids that actually
@@ -701,8 +764,12 @@ function retryPending(root: string, url?: string, view?: ChainView): void {
     const hadCopy = metaGet(root, `chain_pushed:${id}`) !== null || metaGet(root, `chain_tip:${id}`) !== null;
     const remote = remoteTip(id);
     const result = pushChain(root, id);
+    // An owed row's push says itself whether it restored a deleted chain; with no tracking ref fetched yet, a missing
+    // remote tip is not evidence of a deletion. A recovery found by the anchors keeps its own line.
+    const restored = owedAt.has(id) ? result.restored === true : remote === null && hadCopy;
     if (!result.pushed) emitMergeNotice(`shared bounty memory not pushed yet (${result.reason}); it will be retried`);
-    else if (remote === null && hadCopy) emitMergeNotice(`shared bounty memory for ${id} was gone from the remote — restored from this machine`);
+    else if (restored) emitMergeNotice(`shared bounty memory for ${id} was gone from the remote — restored from this machine`);
+    else if (owedAt.has(id)) emitSentEarlier(`chain:${id}`, 'chain pushed', owedAt.get(id));
   }
 }
 
@@ -783,7 +850,7 @@ function foldEvents(id: string, events: readonly ChainEvent[]): SharedRow | null
     ...(typeof posted['partOf'] === 'string' ? { partOf: posted['partOf'] } : {}),
     noteSource: 'legacy',
     stage,
-    content: { task: { file: '(shared)', text: task }, note: null, tool: 'box-bounty@0.1.0' },
+    content: { task: { file: '(shared)', text: task }, note: null, tool: toolVersion() },
     createdAt,
     resume: followup !== null
       ? { kind: 'recorded', branch: '(shared)', commit: typeof posted['base'] === 'string' ? posted['base'] : '', changed: [], note: followup }
