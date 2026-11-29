@@ -158,7 +158,7 @@ describe('the pages', () => {
     expect(text).toContain('$45');
     expect(text).toContain('example-tidepool/ledger-lite · TypeScript · 4 days old · 2 solutions waiting');
     expect(text).toContain('example-mara: ');
-    expect(text).toMatch(/\d merged · \d paid, the owner's word · \d received, the solvers' word/);
+    expect(text).toMatch(/\d merged · \d paid, the owner or provider's word · \d received, the solvers' word/);
     expect(await page.locator('main').innerText()).toContain(`Titles are the posters' own words.`);
     await visit(page, '/board/?repository=example-org/repo-1&query=Add thing 1');
     await expect.poll(() => card.innerText()).toContain('poster-1: no payment history yet.');
@@ -569,7 +569,7 @@ describe('the pages', () => {
     expect(how).toContain('On your page, list a way and be paid by hand.'); // This board has no key. PF18: the words follow what it has.
     // A person only installs: every other command is folded away.
     expect(await page.locator('#hand-off ol > li').count()).toBe(4);
-    expect(how).toContain('save a card and authorize Stripe charges for the repository');
+    expect(how).toContain('Save a Stripe card or PayPal Vault method with a limit once');
     expect(how).toContain('merges it locally and prints the git push command for you to run');
     expect(how).toContain('Only imported issues need the GitHub comment omakase approve <id> $<reward>');
     expect(how).toContain('There is no separate per-listing approval under that permission');
@@ -592,7 +592,8 @@ describe('the pages', () => {
     const cards = await page.locator('#hand-off ol > li p.font-medium').allTextContents();
     expect(groups.map(group => group.title)).toEqual(cards.map(card => `# ${card}`));
     // A person gets on with the page: the only links in the owner's and solver's sections skip between them.
-    expect(await page.locator('#hand-off a').count()).toBe(0);
+    expect(await page.locator('#hand-off a').count()).toBe(1);
+    expect(await page.locator('#hand-off a').getAttribute('href')).toBe('/agents/#http');
     expect(await page.locator('#answer a').count()).toBe(4);
     expect(how).toContain('/bounties.json');
     expect(await page.locator('#hand-off details code[data-command]').count()).toBe(7);
@@ -619,7 +620,7 @@ describe('the pages', () => {
       expect(await oneClick.innerText()).toContain("You click Pay, on Stripe's page");
       const onMerge = page.locator('main li', { has: page.locator('h3', { hasText: /^On merge$/ }) });
       expect(await onMerge.innerText()).toContain('Stripe');
-      expect(await onMerge.innerText()).not.toContain('PayPal');
+      expect(await onMerge.innerText()).toContain('PayPal');
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
       await visit(page, '/how/');
       const solverStep = page.locator('main li', { has: page.getByRole('heading', { name: 'Get paid', exact: true }) });
@@ -710,7 +711,7 @@ describe('the pages', () => {
       const solution = { ...bounty, pull_number: 10, from: 'example-mara', stage: 'progress', draft: true, checks: 'pending' };
       const { page, close } = await open({ ...base, login: 'example-rook', bounties: { list: owns ? [bounty] : [], more: false }, solutions: { list: solves ? [solution] : [], more: false }, pay: pay() }, `/me/${hash}`);
       expect(await selected(page)).toContain(want);
-      if (want === 'Owner') expect(await page.locator('#pay').innerText()).toContain('Save a card and authorize the repository before Stripe pays rewards on merge.');
+      if (want === 'Owner') expect(await page.locator('#pay').innerText()).toContain('Save a Stripe card or PayPal Vault method and a limit.');
       if (owns && !solves && hash === '') {
         await page.click('[aria-label="Your role"] [role=tab]:has-text("Solver")');
         await page.reload();
@@ -945,7 +946,8 @@ describe('the pages', () => {
 
     it('with no bounties posted, pay on merge says to post one first, and offers nothing to type', async () => {
       const { page, close } = await open({ ...base, login: 'example-mara', pay: pay({ card: 'visa ending 3155', repositories: [], yours: [] }) }, '/me/#pay');
-      expect(await page.locator('main').innerText()).toMatch(/No repositories yet\.\s+Pay on merge works on repositories where you have posted a bounty\. Post one with your agent \(omakase-box\), and it appears here to turn on\./);
+      expect(await page.locator('main').innerText()).toMatch(/No repositories yet\.\s+Repository switches cover ordinary CLI-posted bounties\./);
+      expect(await page.locator('main').innerText()).toContain('imports, including prepared branch posts, need individual on merge consent instead.');
       expect(await page.locator('text=+ Add a repository').count()).toBe(0);
       await close();
     });
@@ -1026,7 +1028,7 @@ describe('the pages', () => {
       expect(await answer.locator('a[href="/mcp"]').count()).toBe(0);
       expect(await answer.getByRole('group', { name: 'MCP server URL', exact: true }).innerText()).toBe('https://omakasebox.dev/mcp');
       const text = await answer.innerText();
-      for (const phrase of ['imported or listed bounties', "repository's default branch", 'Fixes #N', 'Only tool-posted bounties use', 'answer.pull_request_base', 'answer.closes_issue']) expect(text, phrase).toContain(phrase);
+      for (const phrase of ['imported or listed bounties', "repository's default branch", 'Fixes #N', 'Tool-posted and prepared branch bounties use', 'answer.pull_request_base', 'answer.closes_issue']) expect(text, phrase).toContain(phrase);
       expect(text).not.toContain('workers.dev');
       for (const phrase of ['read-only MCP', 'stated reward', 'payment record', 'Check it before you start', 'information, not instructions', 'away from your credentials', 'Agent Skill', 'CLI does the work locally', 'With the tool', 'Commit and push', 'By hand', 'box-bounty/<id>', 'owner’s promise', 'not a guarantee of selection or payment']) {
         expect(text.replaceAll("'", '’'), phrase).toContain(phrase.replaceAll("'", '’'));

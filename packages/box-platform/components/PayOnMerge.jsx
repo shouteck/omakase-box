@@ -103,7 +103,7 @@ function RepositoryDialog({ open, onClose, editing, repositories, yours, save })
         <span>Reward each merged bounty is paid, in whole dollars</span>
         <input name="reward" type="number" min="1" className={FIELD} value={reward} onChange={event => setReward(event.target.value)} required />
       </label>
-      <p className="text-sm text-soft">One eligible verified landing can pay from your saved Stripe card or PayPal to a connected payout account. Posted bounties must state this exact reward; listed bounties must be within it. A merge from before you turned it on is never charged. Checkout and by-hand payment remain available.</p>
+      <p className="text-sm text-soft">One eligible verified landing can pay from your saved Stripe card or PayPal Vault to a payout account connected at merge time. The solver must have a usable payout account on the selected rail at merge time for automatic payment, or when an omakase pay comment is read. Otherwise it stays owed and not automatic: connecting later never triggers a new automatic charge. After connection, the poster can post a new omakase pay issue comment without a merge, or pay outside and record it with omakase paid. Board Checkout is also available when eligible; prepared and ordinary posted bounties require a verified landing first. With both methods saved, the poster chooses the default rail during setup; agents can read rail_choice in the payment-setup or bounty facts. Stripe is not an automatic default. Fallback is off unless enabled; an explicit via stripe or via paypal issue comment never falls back. Posted bounties must state this exact reward; listed bounties must be within it. A merge from before you turned it on is never charged. Checkout and by-hand payment remain available.</p>
     </Dialog>
   );
 }
@@ -140,13 +140,13 @@ export function PayOnMergeOwner({ pay, setPay }) {
   return (
     <>
       {pay.card ? <Rows>
-        <Row icon="▭" tone="card" title={pay.card} detail="Pays for every repository below. Saved on Stripe's page; the board never sees the number." actions={<><Button onClick={() => leave('/api/me/card')}>Replace</Button><Button danger onClick={() => setRemoving(true)}>Remove</Button></>} />
+        <Row icon="▭" tone="card" title={pay.card} detail="Saved on Stripe's page; the board never sees the number. Eligible charges use your rail choice, consent and limit." actions={<><Button onClick={() => leave('/api/me/card')}>Replace</Button><Button danger onClick={() => setRemoving(true)}>Remove</Button></>} />
       </Rows> : <div><p>Saved PayPal can pay eligible merges to connected PayPal accounts. Manage it below.</p>{pay.stripe_set_up === false ? null : <Button onClick={() => leave('/api/me/card')}>Save a card on Stripe&apos;s page</Button>}</div>}
       {pay.card ? <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={async event => { event.preventDefault(); if (await call('/api/me/pay', { limit: Number(limit), repositories })) window.location.href = '/setup/finish/'; }}>
         <label>Default maximum for an import approved with “on merge”, USD<input className={FIELD} type="number" min="1" max="100000" required value={limit} onChange={event => setLimit(event.target.value)} /></label>
         <Button type="submit">Save limit</Button>
       </form> : null}
-      <p className="mt-3 text-sm text-soft">An agent can authorize one imported bounty with the exact “omakase approve &lt;id&gt; $&lt;amount&gt; on merge” GitHub comment. Only that comment authorizes automatic payment for an import. Plain approvals stay owner-chooses/manual; repository switches never authorize imports.</p>
+      <p className="mt-3 text-sm text-soft">An agent can authorize one imported bounty, including a prepared branch post, with the exact “omakase approve &lt;id&gt; $&lt;amount&gt; on merge” GitHub comment. Only that comment authorizes automatic payment for an import. Plain approvals stay owner-chooses, with one click, agent-initiated payment or by hand; repository switches never authorize imports.</p>
       <div className="mt-3">
         {repositories.length > 0 ? (
           <Table label="Repositories on pay on merge" head={['Repository', ['Reward', 'r'], 'Open bounties', 'On since', '']}
@@ -158,8 +158,8 @@ export function PayOnMergeOwner({ pay, setPay }) {
               <span key="a" className="inline-flex gap-2"><Button onClick={() => setDialog(entry)}>Edit</Button><Button onClick={() => save(repositories.filter(other => other !== entry))}>Turn off</Button></span>
             ])} />
         ) : yours.length === 0
-          ? <Empty title="No repositories yet." why="Pay on merge works on repositories where you have posted a bounty. Post one with your agent (omakase-box), and it appears here to turn on." />
-          : <Empty title="No repository is on." why="Turn one of yours on, and merged solutions there pay themselves." />}
+          ? <Empty title="No repositories yet." why="Repository switches cover ordinary CLI-posted bounties. Agents can also post or import through the HTTP API; imports, including prepared branch posts, need individual on merge consent instead." />
+          : <Empty title="No repository is on." why="Turn a repository on for eligible ordinary CLI posts. Imported bounties need individual on merge consent. A verified landing, saved method, sufficient limit and payout readiness are still required." />}
       </div>
       <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 items-center">
         {more ? <Button onClick={() => setDialog('new')}>+ Add a repository</Button> : null}
