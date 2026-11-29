@@ -76,6 +76,12 @@ hidden alias.
 
 ## Wait for a solution
 
+`omakase-box status <id> --history` lists every local change to the bounty, oldest
+first: when, of what kind, and which fields it touched, never their values (a
+value can hold a stranger's text or a secret the scan held). The record is the
+fold of this log (BT101); a stale copy of a record changes only the fields it
+changed, and one field changed by two commands at once refuses `record-changed`.
+
 `omakase-box status <id> --wait [--timeout <seconds>] [--json] [--repo <path>]`
 observes a posted bounty without changing it. It returns on an open pull request
 targeting the bounty's recorded branch whose PR number and head commit are not
@@ -241,6 +247,30 @@ The choice follows npm rather than `gh --json <fields>`: `--json` selects
 one complete document, so a field an agent assumed was there can never be
 missing because nobody asked for it. A field-list mode could be added
 later without breaking `@1`.
+
+**Forward compatibility.** Inside one schema version a document may gain keys, and an open field may gain values; a reader written for `@1` must ignore keys it does not know and must not treat an unknown value in an open field as an error. A key disappearing or being renamed, a type changing, a closed field gaining a value, any listed value disappearing, or a meaning changing is breaking and belongs in `@2`. The value-like fields are on record in `tests/box/bounty/SURFACE.txt` as `values <schema> <path> open|closed ...`; values are `|`-separated and percent-encoded where a character needs it. Every value-like field is open except `foreignFields[].source`, whose only values are `solver` and `other account`. The open fields are:
+
+- `box-bounty/allow@1`: `decision`, `kind`
+- `box-bounty/apply@1`: `outcome`, `stage`
+- `box-bounty/close@1`: `outcome`, `stage`
+- `box-bounty/config@1`: `allProjects`, `decision`, `decisionLevel`, `instructions.found[].refused`, `repositories{}.decision`, `repositories{}.history[].decision`, `solving.mode`, `waiting[].for`, `waiting[].reason`
+- `box-bounty/deny@1`: `kind`
+- `box-bounty/describe@1`: `mode`
+- `box-bounty/discover@1`: `began`, `solving.mode`
+- `box-bounty/find@1`: `matches[].stage`
+- `box-bounty/hook@1`: `action`
+- `box-bounty/look-export@1`: `source`
+- `box-bounty/look@1`: `files[].change`, `payTo`, `tooLarge.reason`
+- `box-bounty/post@1`: `stage`
+- `box-bounty/refusal@1`: `refused`
+- `box-bounty/setup@1`: `action`
+- `box-bounty/status-wait@1`: `outcome`
+- `box-bounty/status@1`: `bounties[].allowedBy.decision`, `bounties[].allowedBy.level`, `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].events[].stage`, `bounties[].github.formatRead`, `bounties[].github.formatRepair`, `bounties[].github.kind`, `bounties[].github.lifecycle`, `bounties[].github.pay.unattributed`, `bounties[].github.pullRequests[].firstSight.local`, `bounties[].github.pullRequests[].firstSight.remote`, `bounties[].github.pullRequests[].payTo`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].landingChecks[].state`, `bounties[].mergeNow.result`, `bounties[].scanFindings[].where`, `bounties[].solutions[].outcome`, `bounties[].solutions[].payTo`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`, `owner.decision`, `owner.decisionLevel`
+- `box-bounty/submit@1`: `outcome`
+- `box-bounty/take-preview@1`: `approval`
+- `box-bounty/take@1`: `outcome`, `stage`
+
+`tests/box/bounty/SURFACE.txt` is the machine-readable record this contract is checked against. A compatible change updates it through `node scripts/surface.mjs --write`; the command refuses a breaking change unless the same change moves that document's schema to `@2`.
 
 What the text view prints as lines — an acting-on notice, a merge
 recognised, a said-once explanation — goes to standard error under
@@ -446,6 +476,11 @@ the tool never pushes, and a merge comment posted to the issue says the merge
 reaches the repository when the owner pushes. On your
 own working tree your filters apply as in plain Git: after a clean `apply`,
 filtered files are in their working-tree form and `git status` is clean.
+Just before the merge, after the owner's merge gate, `apply` reads the
+solution's whole new history again under the never-ship rules in force at
+that moment, so a path the owner listed, or a release added, after the
+solution was collected is refused (`answer-never-ship`, "nothing was
+merged") with the working tree, index, branch and record untouched.
 
 That same plain-Git behaviour is the one place your own configuration can
 betray the boundary. A filter or merge driver whose command resolves inside
@@ -622,7 +657,8 @@ text is never echoed. `look` and `status` state which of the four facts each
 solution carries: a recognised link, a recognised test-mode link, a `pay-to:`
 line the tool does not recognise, or no line at all. The tool never opens the
 link, never fetches it and cannot know the amount it asks for; when the
-bounty closes on a merged solution the closing output and `status` carry the
+bounty closes on a merged solution the output of the command that closes it on
+GitHub (`apply`, or the `close` after a hand merge) and `status` carry the
 message for the owner — whom to pay, how much (the amount from the owner's
 setting, to be paid by hand) and where, with a sentence to check the checkout
 shows the right amount and account name, plus who last edited the description
@@ -659,13 +695,16 @@ things and needs no account or credential for any of them:
   the bounty id and the event name (`posted`, `merged`, `closed`, `paid`).
   Never a path, file, diff, task text, branch name or setting. The board
   treats it as "read this issue now" and takes every fact from GitHub, so a
-  hint cannot change what the board shows. A hint that does not arrive is
-  kept in the local store and resent at the end of the next command, at most
-  ten a command, one per bounty (a look reads the whole bounty); `status`
-  says `the board has not been told yet: <reason>; next: any later command
-  sends it again`, and `post`, `apply`, `close` and `config`
-  print the same line on stderr when theirs did not arrive. The command
-  itself succeeds exactly as before.
+  hint cannot change what the board shows. The hint is owed in the local
+  store's outbox (`board:<id>`) and sent at the end of a command that changes
+  something, rebuilt then from the bounty's record; a read (`status`, `look`,
+  `find`, `describe`, `help`, `config` with no change, the hook, a
+  `--preview`) sends the board nothing. A hint that does not arrive stays
+  owed and goes with the next such command, at most ten a command, one per
+  bounty (a look reads the whole bounty); `status` says `the board has not
+  been told yet: <reason>; next: any later command sends it again`, and
+  `post`, `apply`, `close` and `config` print the same line on stderr when
+  theirs did not arrive. The command itself succeeds exactly as before.
 - **`status` says what the board shows.** For open posted bounties and the
   five most recently merged rewarded ones, `status` reads
   `/bounties/<id>.json` (at most five reads a command, stalest first, kept
@@ -753,8 +792,13 @@ still a decision, not a consequence — `apply <id> <n>` is always the agent's
 call.
 
 `apply` and `close` comment the recorded fact on the issue, close it
-and remove the bounty branch — a merge the next command recognises on the
-bounty's branch does the same, naming the solution and the commit. If the branch carried work published only there —
+and remove the bounty branch. A merge the next command recognises on the
+bounty's branch ends the bounty here, naming the solution and the commit; a
+read (`look`, `status`, `find`, the hook) sends nothing, so the comment, the
+closed issue, the removed branch and the pay message come with the next
+`close` or `apply` of that bounty, which names each send it makes for an
+earlier command (`sent decision:<id>: …`). What is owed is listed by
+`status <id> --history`. If the branch carried work published only there —
 the poster's unpushed commits or the work-in-progress commit — the issue names
 those commits before the branch is removed, so nothing the agent published is
 lost by surprise; the local work was never touched. If an outside step fails, the local decision stands and the record
@@ -810,7 +854,10 @@ still mark something told
 without touching the owner's file; a state file the tool cannot read is
 reset with one line, never a refusal, because nothing the owner decided
 lives there. Both are written atomically (temp file then rename), so a
-crash mid-write leaves the previous whole file.
+crash mid-write leaves the previous whole file. An honest limit: the folder
+belongs to the owner's own account, so an agent running as that account can
+edit these files directly; the tool cannot prevent that, as Git cannot for
+its own config.
 
 A repository entry is keyed by its GitHub address, owner/name, with letter
 case and a trailing .git normalized. Every copy on this machine is covered.
@@ -1021,6 +1068,17 @@ outside the repository:
 - **`never publish`** — `config add never-publish <path>` is the owner's
   own addition to the never-ship table: a listed path is kept out of every
   bounty — snapshot, first-published commit, named file, returned solution.
+  It is kept for the repository's GitHub address (`neverPublish` in
+  `settings.json`), so it holds in every checkout of that repository on this
+  machine: a second clone in another folder, or a fresh clone after the first
+  is deleted. A fork is another address and does not inherit it; a checkout
+  whose remotes name several repositories reads the entries of each. A checkout
+  with no single GitHub address keeps the entry for its folder only, and
+  entries written before BT77 stay with their folder. `config` names where each
+  entry holds: `(every copy of owner/name)` or `(this folder only)`. `remove`
+  takes an entry out of the repository's list and this folder's.
+  `safe to publish` stays with the folder: it loosens the scan, so it never
+  spreads to another copy.
 
 Entries are repository-relative paths validated before the write: a path
 resolving outside the repository or through a link is refused
@@ -1145,9 +1203,10 @@ run a command at fixed moments, the owner can switch on the hook:
 `omakase-box hook on --host <devin|claude>` prints a complete disclosure —
 what the entries run, which files they read and write, what the context
 costs, what may follow (including that a recognised merged solution closes
-the GitHub issue with a comment — under `allowed` nobody is asked; under
-"ask me each time" a hand merge still closes and the closing output states
-the owner was not asked — while publication is allowed), what it never does
+the bounty here and the next `close` or `apply` of it closes the GitHub issue
+with a comment — under `allowed` nobody is asked; under "ask me each time" a
+hand merge still closes and the closing output states the owner was not
+asked — while publication is allowed), what it never does
 and how to stop it — and writes nothing until
 the same command is repeated with `--confirm`. `omakase-box hook` reports
 per-host state; `omakase-box hook off --host <name>` removes exactly the
@@ -1194,9 +1253,19 @@ in the owner's settings outside the repository.
 
 ## The record — the bounty outlives the agent
 
-`create` also writes the record inside the repository — since BT31, one row
-per bounty in the checkout's SQLite store at `.box/local/box.db` (a folder
-the tool keeps ignored; nothing under it is ever shipped or committed).
+`create` also writes the record inside the repository — since BT96, one row
+per bounty in the checkout's shared SQLite store. Its path is the one Git names
+for `common/box/box.db` (`git rev-parse --git-path common/box/box.db`), so every
+worktree of one repository opens the same file. `node:sqlite` is a release
+candidate from Node 24.15 and experimental on the tool's minimum, Node 22.13;
+the packaging tests on Linux, Windows and macOS guard against an API change.
+Before BT96 the store was `.box/local/box.db` (a folder the tool keeps ignored;
+what remains there for the agent, such as `look --export`'s solutions, is never
+shipped or committed). The first open moves that old store once, whole, into the
+shared path. A later worktree's old store joins by bounty: an absent bounty is
+copied with its events, outbox rows and own chain provenance; a bounty present
+in both is not merged. The tool keeps the shared store's copy, renames the other
+file `box.db.moved-<date>` and leaves it readable.
 `find` is one plain case-insensitive substring search over a lower-cased text
 column, the same on every Node; SQLite's FTS5 is not used.
 Records written before that wave sat at `.box/bounties/<id>.json`; those
@@ -1219,6 +1288,16 @@ drafted → posted → taken → answered → applied
  stages and still load — a `confirmed` record's written yes
  stands and the bounty posts)
 ```
+
+The one-time move never hides a failure. A link or non-directory in the
+shared path is named `local-store-path-blocked`; a failed integrity check or
+unreadable payload is `local-store-corrupt`; a non-empty write-ahead log or a
+database that cannot be renamed aside is `local-store-move-deferred`. In each
+case nothing is installed in the shared path and the old store stays in use,
+with the line naming what to remove or close. A shared-memory write names the
+chain tip it was built on. If another writer moved it, the event is rebuilt on
+the new tip once; if it loses again the command refuses `chain-changed`, nothing
+was written, and the next step is to run the command again.
 
 `answered` is a waiting stage, not an ending: every answer lands there —
 nothing is run and nothing is merged until `apply` runs — and an answer that
@@ -1410,11 +1489,16 @@ gets no exception:
 - `dot-box` — any `.box` path segment: the tool's own records under
   `.box/bounties/` never ship inside a later bounty. Exact segment only, so
   `.boxignore` itself still ships (and still means nothing to this rule).
-- `private-key` — `*.key *.pem *.p12 *.pfx *.jks *.keystore *.ppk *.gpg`,
+- `private-key` — `*.key *.pem *.p12 *.pfx *.jks *.keystore *.ppk *.gpg *.p8 *.pkcs12`,
   and any basename starting `id_rsa`/`id_dsa`/`id_ecdsa`/`id_ed25519`
   (`id_rsa.pub`, `id_rsa_backup`, `id_rsa.old` all count)
 - `certificate` — `*.crt *.cer *.der *.cert *.p7b *.p7c *.asc`
-- `credentials-file` — `.netrc .pgpass .htpasswd .git-credentials .npmrc .pypirc .dockercfg .yarnrc .yarnrc.yml`, `.aws/credentials`, `.docker/config.json`
+- `credentials-file` — `.netrc _netrc .pgpass .htpasswd .git-credentials .npmrc .pypirc .dockercfg .yarnrc .yarnrc.yml`,
+  `kubeconfig kubeconfig.yaml kubeconfig.yml application_default_credentials.json .terraformrc terraform.rc .s3cfg`
+  `sftp-config.json .ftpconfig .remote-sync.json`, `*.kubeconfig *.tfstate *.tfstate.* *.tfvars *.tfvars.json`,
+  `*.kdbx *.keychain *.psafe3 *.agilekeychain *.kwallet`, and under any folder `.aws/credentials`, `.docker/config.json`,
+  `.kube/config`, `.config/gh/hosts.yml`, `.gem/credentials`, `.vscode/sftp.json`. These stores' contents have no fixed
+  shape for the secret scan, so the name keeps them out; a harmless file of one of these names is kept out too (rename it to ship it)
 - `owner-list` — patterns from `.boxignore` at the repository root:
   `name` (file or dir, any depth), `name/` (dir contents), `*.ext` (basename
   glob), `dir/*.ext` (root-anchored glob), `/exact/path`. `#` comments, no `!`
@@ -1438,8 +1522,10 @@ bounty carries a second, quiet history beside the issue: a Git ref
 `refs/box-bounty-records/<id>` on the project's own remote (a record under the old name `refs/box-bounty/<id>`, written before version 0.2.0, is no longer read: K73), where every milestone is
 one commit holding one small JSON event (`posted`, `solution`, `merged`,
 `closed`; `paid` is reserved). An event is written when the milestone happens
-and pushed right away; two machines racing get an empty merge event joining
-both tips, and nothing is lost.
+and pushed right away. Its ref update names the tip it was built on; when two
+machines race, the loser rebuilds its event on the winner once rather than
+overwriting it, and a second lost race refuses `chain-changed` with nothing
+written.
 
 What is shared is exactly the event table — the title, task, why, the issue,
 which commits were published, which pull requests came back and what became

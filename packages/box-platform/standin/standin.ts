@@ -1,6 +1,7 @@
 // A GitHub stand-in: the endpoints the board reads, on localhost, with every
 // fact seeded so a test can check the board against it. No real GitHub, no token.
 import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { createHash } from 'node:crypto';
 import { renderFormat } from '../../box-bounty/format.js';
 import type { ReplayReads } from './replay.js';
 
@@ -29,13 +30,15 @@ export type StandinIssue = {
   amount: number; createdAt: string; state?: 'open' | 'closed'; closedAt?: string;
   /** Replaces the whole body: for malformed and missing blocks. */
   rawBody?: string;
+  /** CLI fixtures are repository owners by default; null omits GitHub's association. */
+  association?: string | null;
   pulls?: StandinPull[]; events?: StandinEvent[];
   /** PF32: a plain issue (no block, no label), as a person writes one; its pull requests reference it, read from its timeline. */
   plain?: boolean;
   /** BT58: where this bounty's record lives on the repository: `refs/box-bounty-records/<id>` (default) or, for a bounty posted before version 0.2.0, `refs/box-bounty/<id>`. */
   chain?: 'old';
   /** PF44: comments on the issue, as GitHub answers them; `association` is GitHub's author_association. */
-  comments?: { login: string; body: string; association: string; created_at: string }[];
+  comments?: { login: string; body: string; association: string; created_at: string; updated_at?: string }[];
 };
 export type StandinRepository = { language: string | null; visibility: 'public' | 'private'; default_branch?: string;
   /** PF32: the repository's owner (a user by default, named by the repository) and who can write to it, by account id. */
@@ -68,6 +71,8 @@ export class Standin {
   /** Every authorize address asked for, so a test can read what it requested. */
   authorizeAsked: string[] = [];
   private codes = new Map<string, { id: number; login: string }>();
+  /** PF61: the S256 challenge GitHub was given with each code; the exchange must carry the verifier it was made from. */
+  private challenges = new Map<string, string>();
   private tokens = new Map<string, { id: number; login: string }>();
   private nextOauth = 1;
   private server: Server | null = null;
@@ -81,15 +86,23 @@ export class Standin {
       if (url.searchParams.get('client_id') !== this.oauthClientId) return { status: 404 };
       const code = `code-${this.nextOauth++}`;
       this.codes.set(code, this.signInAs);
+      const challenge = url.searchParams.get('code_challenge');
+      if (challenge !== null) {
+        if (url.searchParams.get('code_challenge_method') !== 'S256') return { status: 400 };
+        this.challenges.set(code, challenge);
+      }
       const back = new URL(url.searchParams.get('redirect_uri') ?? '');
       back.searchParams.set('code', code);
       back.searchParams.set('state', url.searchParams.get('state') ?? '');
       return { status: 302, location: back.href };
     }
     if (url.pathname === '/login/oauth/access_token' && request.method === 'POST') {
-      const sent = JSON.parse(body) as { client_id?: string; client_secret?: string; code?: string };
+      const sent = JSON.parse(body) as { client_id?: string; client_secret?: string; code?: string; code_verifier?: string };
       const who = this.codes.get(sent.code ?? '');
       if (sent.client_secret !== this.oauthClientSecret || who === undefined) return { status: 200, json: { error: 'bad_verification_code' } };
+      const challenge = this.challenges.get(sent.code!);
+      if (challenge !== undefined && createHash('sha256').update(sent.code_verifier ?? '').digest('base64url') !== challenge) return { status: 200, json: { error: 'bad_verification_code' } };
+      this.challenges.delete(sent.code!);
       this.codes.delete(sent.code!);
       const token = `standin-access-${this.nextOauth++}-${who.id}`;
       this.tokens.set(token, who);
@@ -142,7 +155,7 @@ export class Standin {
       const issue = this.issues.find(entry => entry.repository === match![1] && entry.number === Number(match![2]));
       if (!issue) return { status: 404 };
       return { status: 200, json: (issue.comments ?? []).map((comment, index) => ({ id: index + 1, html_url: `https://github.com/${issue.repository}/issues/${issue.number}#issuecomment-${index + 1}`,
-        body: comment.body, user: { login: comment.login, id: this.idOf(comment.login), type: 'User' }, author_association: comment.association, created_at: comment.created_at, updated_at: comment.created_at })) };
+        body: comment.body, user: { login: comment.login, id: this.idOf(comment.login), type: 'User' }, author_association: comment.association, created_at: comment.created_at, updated_at: comment.updated_at ?? comment.created_at })) };
     }
     // PF32: a branch's head commit, by name.
     match = /^\/repos\/([^/]+\/[^/]+)\/commits\/([A-Za-z][\w.%-]*)$/.exec(path);
@@ -157,7 +170,7 @@ export class Standin {
       const issue = this.issues.find(entry => entry.repository === match![1] && entry.pulls?.some(pull => pull.number === Number(match![2])));
       const pull = issue?.pulls?.find(pull => pull.number === Number(match![2]));
       if (!pull || !issue) return { status: 404 };
-      return { status: pull.pullStatus ?? 200, json: { merged: pull.merged ?? typeof pull.merged_at === 'string', merge_commit_sha: pull.merge_commit_sha ?? null, head: { sha: pull.pullHead ?? headOf(pull) }, base: pull.base ?? { ref: `box-bounty/${issue.id}`, repo: { full_name: issue.repository } } } };
+      return { status: pull.pullStatus ?? 200, json: { number: pull.number, state: pull.state, merged_at: pull.merged_at ?? null, created_at: pull.created_at, draft: pull.draft ?? false, updated_at: pull.updated_at ?? pull.created_at, user: { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', merged: pull.merged ?? typeof pull.merged_at === 'string', merge_commit_sha: pull.merge_commit_sha ?? null, head: { sha: pull.pullHead ?? headOf(pull) }, base: pull.base ?? { ref: issue.plain ? this.repositories.get(issue.repository)?.default_branch ?? 'main' : `box-bounty/${issue.id}`, repo: { full_name: issue.repository } } } };
     }
     match = /^\/repos\/([^/]+\/[^/]+)\/compare\/([a-f\d]{40})\.\.\.[^/]+$/.exec(path);
     if (match) {
@@ -205,6 +218,7 @@ export class Standin {
       html_url: `https://github.com/${issue.repository}/issues/${issue.number}`,
       repository_url: `https://api.github.com/repos/${issue.repository}`,
       node_id: `I_${issue.repository}#${issue.number}`,
+      author_association: issue.association === null ? undefined : issue.association ?? 'OWNER',
       number: issue.number, title: issue.plain ? issue.title : `[box bounty ${issue.id}] ${issue.title}`, body: issue.plain ? issue.task : issue.rawBody ?? bodyOf(issue),
       state: issue.state ?? 'open', closed_at: issue.closedAt ?? null, user: { login: issue.poster, id: this.idOf(issue.poster) }
     };

@@ -16,8 +16,13 @@ import { readDecision, repoReward, requireRepository } from './settings.js';
 import { readMany } from './read-many.js';
 import { createSnapshot } from './snapshot.js';
 import type { SnapshotFile, SnapshotRemoval } from './snapshot.js';
+import { rememberStorePath } from './store.js';
+import { packageVersion } from '../box-cli/src/version.js';
 
-export const TOOL_VERSION = 'box-bounty@0.1.0';
+// BT72: the label stored on every new record (never published): the real package name and version, from the one place the
+// build stamps it. Records already written keep what they hold. Read when a record is written, never at load, so a command that
+// writes none does not depend on the package file.
+export const toolVersion = (): string => `omakase-box@${packageVersion()}`;
 const PREVIEW_NAMES_PER_RULE = 20;
 
 export interface CreateOptions {
@@ -119,12 +124,19 @@ export function deriveTitle(raw: string): { readonly title: string; readonly sho
 
 export function resolveRepoRoot(repoPath: string, command?: string): string {
   const repo = resolve(repoPath);
-  const top = gitOutcome(repo, ['rev-parse', '--show-toplevel']);
-  if (top.status !== 0 || top.stdout.trim() === '') {
+  // One rev-parse answers the checkout root and the shared store path. Every CLI command already pays the first;
+  // remembering the second keeps BT96 from adding one Git start to each one-shot command.
+  const top = gitOutcome(repo, ['rev-parse', '--show-toplevel', '--git-path', 'common/box/box.db']);
+  const lines = top.stdout.trimEnd().split('\n');
+  const topmost = lines[0] ?? '';
+  if (top.status !== 0 || topmost === '') {
     const verb = command !== undefined ? `omakase-box ${command}` : 'omakase-box';
     throw new BountyRefused('not-a-repository', `${repo} is not inside a Git checkout — ${verb} needs a repository to work in; next: run ${verb} inside a Git checkout`);
   }
-  return canonicalFolder(top.stdout.trim());
+  const root = canonicalFolder(topmost);
+  const shared = lines[1] ?? '';
+  if (shared !== '') rememberStorePath(root, isAbsolute(shared) ? shared : resolve(repo, shared));
+  return root;
 }
 
 export function planBounty(options: CreateOptions): BountyPlan {
@@ -401,7 +413,7 @@ export function finalizeBounty(plan: BountyPlan): BountyResult {
     id, title: plan.title, why: plan.why, createdAt,
     ...(plan.partOf !== undefined ? { partOf: plan.partOf } : {}),
     resume: plan.resume,
-    content: { task: plan.task, note, tool: TOOL_VERSION },
+    content: { task: plan.task, note, tool: toolVersion() },
     noteSource: 'generated',
     scanFindings: plan.scan.hits.length === 0 ? [] : [{ at: createdAt, where: 'create', hits: [...plan.scan.hits], settled: null }]
   });
