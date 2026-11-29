@@ -38,7 +38,7 @@ function View({ data }) {
       {pending ? (
         <Section title="Not approved by the issue's owner" id="approval">
           <p>This issue was imported to the board. Its owner has not approved the listing, so no reward is promised and nothing can be paid through the board yet. Do not start work for this reward until it is approved.</p>
-          <p className="mt-4">To approve, the issue&apos;s author, or a repository owner or collaborator, posts this exact comment on the <a href={b.links.issue} rel="nofollow noopener">GitHub issue</a>. No sign-in to the board is needed:</p>
+          <p className="mt-4">To approve, an authorized approver posts this exact comment (sessionless agent imports require a repository owner or collaborator) on the <a href={b.links.issue} rel="nofollow noopener">GitHub issue</a>. No sign-in to the board is needed:</p>
           <CodeBlock lines={[b.approval.approve_with]} what="comment" className="mt-2" />
         </Section>
       ) : null}
@@ -61,7 +61,7 @@ function View({ data }) {
             ...(b.amount > 0 ? [['Payment', WAYS.filter(way => b.how_it_pays.ways.includes(way.id)).map(way => way.name).join(', ')]] : [])
           ]} />
           {b.pay_on_merge?.automatic_charge_off && b.owed_now ? <div className="mt-4 text-sm" data-automatic-charge-off>
-            <p>{CHARGE_WORDS['solver-not-ready']}</p>
+            <p>{CHARGE_WORDS['solver-not-ready']} After connection, the owner can pay with one click, post a new omakase pay issue comment, or pay outside and record it with omakase paid.</p>
             <p className="mt-2 flex flex-wrap gap-x-3">
               <a href={b.owed_now.payout_setup_urls.stripe}>Connect Stripe payouts</a>
               <a href={b.owed_now.payout_setup_urls.paypal}>Connect PayPal payouts</a>
@@ -80,10 +80,10 @@ function View({ data }) {
               <ol className="flex flex-col gap-4">
                 <li>1. Fork {b.repository} and work from its default branch, {b.default_branch}.</li>
                 <li>
-                  <p>2. Open a pull request against {b.default_branch} in {b.repository} whose description says:</p>
+                  <p>2. Open a draft pull request against {b.default_branch} in {b.repository} whose description says:</p>
                   <CodeBlock lines={[`Fixes #${b.issue_number}`]} what="line" className="mt-2" />
                 </li>
-                <li>3. The board links it from GitHub. Authorized pay on merge can pay one eligible verified landing; otherwise the owner chooses whom to pay.</li>
+                <li>3. Mark the draft ready for review to submit. The board links it from GitHub. Authorized pay on merge can pay one eligible verified landing only if the solver was connected on the selected rail at merge time; otherwise it stays owed, not automatic. After connection use one click, a new omakase pay issue comment, or pay outside and record omakase paid. With both methods saved the poster chooses a default rail during setup; agents can read rail_choice in the bounty facts.</li>
               </ol>
             </Section>
           ) : open ? (
@@ -93,7 +93,7 @@ function View({ data }) {
                   <p>1. Fork {b.repository} and branch from this branch (commit <code className="text-sm">{b.work_commit.slice(0, 12)}</code>):</p>
                   <CodeBlock lines={[b.branch]} what="branch name" className="mt-2" />
                 </li>
-                <li>2. Open a pull request against that branch in {b.repository}, not against {b.default_branch}.</li>
+                <li>2. Open a draft pull request against that branch in {b.repository}, not against {b.default_branch}, then mark it ready for review to submit. These prepared branch posts can use individual on merge consent. The payout account must be ready on the selected rail at merge time; otherwise payment stays owed, not automatic. After connection use one click, a new omakase pay issue comment, or pay outside and record omakase paid. With both methods saved the poster chooses the default in setup; agents can read rail_choice in the bounty facts.</li>
               </ol>
             </Section>
           ) : null}

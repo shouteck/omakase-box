@@ -55,9 +55,9 @@ describe('intent entry points', () => {
     expect(agents.indexOf('href="/delegate/"')).toBeLessThan(agents.indexOf('href="/earn/"'));
   });
 
-  it('PF55: public copy explains no-CLI agents and issue-comment payments without promising success', async () => {
+  it('PF62: public copy explains no-CLI agents and issue-comment payments without promising success', async () => {
     const agents = await (await ask('/agents/')).text();
-    for (const fact of ['POST /api/agents/import', '{issue,reward}', 'approve_with', 'POST /api/agents/prepare', 'push the exact commit', 'returned title/body', 'Fixes #N', 'mark it ready for review', '/api/payment-setup/poster', '/api/payment-setup/solver', '/setup/&lt;kind&gt;/', '?bounty=&lt;id&gt;', 'omakase approve &lt;id&gt; $&lt;amount&gt; on merge', 'repository switch', 'prepared branch posts', 'exactly one linked PR', 'omakase pay &lt;id&gt;', 'omakase paid &lt;id&gt;', 'not provider-verified', 'Provider refusal']) expect(agents).toContain(fact);
+    for (const fact of ['POST /api/agents/import', '{issue,reward}', 'approve_with', 'POST /api/agents/prepare', 'push the exact commit', 'returned title/body', 'Fixes #N', 'mark it ready for review', '/api/payment-setup/poster', '/api/payment-setup/solver', '/setup/&lt;kind&gt;/', '?bounty=&lt;id&gt;', 'omakase approve &lt;id&gt; $&lt;amount&gt; on merge', 'repository switch', 'prepared branch posts', 'exactly one eligible linked PR', 'omakase pay &lt;id&gt;', 'omakase paid &lt;id&gt;', 'not provider-verified', 'Provider refusal']) expect(agents).toContain(fact);
     for (const path of PUBLIC) {
       const html = await (await ask(path)).text();
       expect(html).not.toMatch(/Monid|[Hh]uman approves rewards and pays manually|[Hh]uman approves each reward and pays manually/);
@@ -75,10 +75,12 @@ describe('intent entry points', () => {
       const html = await (await ask(path)).text();
       expect(html).not.toMatch(/Stripe (?:first|is first|is preferred)|only receive on PayPal/);
       expect(html).toContain('saved Stripe card or PayPal Vault');
+      for (const rule of ['at merge time', 'connecting later never triggers a new automatic charge', 'new omakase pay issue comment', 'poster chooses the default rail during setup', 'rail_choice', 'Fallback is off unless enabled']) expect(html).toContain(rule);
+      expect(html).not.toMatch(/plain approval still (?:needs|requires) the repository switch/i);
     }
   });
 
-  it('PF55: frontend workflow copy names issue comments, non-CLI entry and payment record sources', () => {
+  it('PF62: frontend workflow copy names issue comments, non-CLI entry and payment record sources', () => {
     const component = (name: string) => readFileSync(fileURLToPath(new URL(`../../packages/box-platform/components/${name}.jsx`, import.meta.url)), 'utf8');
     const listing = component('ListIssue');
     for (const fact of ['draft pull requests', 'ready for review', 'PayPal Vault', 'on merge</code> issue comment', '/agents/#http']) expect(listing).toContain(fact);
@@ -90,6 +92,17 @@ describe('intent entry points', () => {
     const ways = component('PayWays');
     expect(ways).toContain('On merge charges the owner&apos;s saved Stripe card or PayPal Vault method.');
     expect(ways).not.toMatch(/Stripe (?:first|is first|is preferred)|only receive on PayPal/);
+    for (const name of ['MeView', 'PayOnMerge', 'PayPalVault', 'BountyView']) {
+      const copy = component(name);
+      expect(copy).toContain('prepared branch post');
+      expect(copy).toContain('merge time');
+      expect(copy).toContain('omakase pay');
+      expect(copy).toContain('omakase paid');
+      expect(copy).not.toMatch(/Stripe is preferred|Stripe pays rewards on merge/);
+    }
+    expect(component('PayOnMerge')).toContain('repository switches never authorize imports');
+    expect(component('MeView')).toContain('Choose your default rail');
+    expect(component('PayPalVault')).toContain('Agents can read the selected rail');
   });
 
   it('lists exactly the public canonical pages in XML, including on an empty board', async () => {

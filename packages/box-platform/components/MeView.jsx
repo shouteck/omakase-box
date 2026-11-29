@@ -153,7 +153,7 @@ function Owner({ me, setMe }) {
       <RoleTitle role="Owner" sub="Bounties your agents posted, and paying for the work that lands." />
       <h2 id="you-owe" className="text-lg font-medium tracking-tight mt-12 mb-5 scroll-mt-6 flex justify-between items-center gap-3"><span id="bounties">Your bounties</span><ListIssue /></h2>
       <Bounties bounties={me.bounties} />
-      <Heading id="pay" note="Posted bounties: Save a card and authorize the repository before Stripe pays rewards on merge. Listed approvals can instead authorize on merge within the saved-method limit; eligible merges can also use saved PayPal.">Pay on merge</Heading>
+      <Heading id="pay" note="Save a Stripe card or PayPal Vault method and a limit. Imports, including prepared branch posts, need the exact on merge issue comment; plain approval and repository switches never authorize imports. Repository switches cover ordinary CLI posts only. Choose your default rail below when both methods are saved; agents can read the choice.">Pay on merge</Heading>
       <PayOnMergeOwner pay={me.pay} setPay={pay => setMe(current => ({ ...current, pay }))} />
       <PaymentRail choice={me.pay.rail_choice} onChange={pay => setMe(current => ({ ...current, pay }))} />
       <PayPalVault onChange={pay => setMe(current => ({ ...current, pay }))} />
@@ -219,14 +219,14 @@ function Solver({ me, setMe }) {
       <YourSolutions me={me} setMe={setMe} />
       <Heading id="methods" note="An owner pays by whichever you have.">How you get paid</Heading>
       <Way name="By hand" note="Links you list"><Links me={me} setMe={setMe} /></Way>
-      <Way name="One click" note="An owner pays on the provider's page, straight to you">
+      <Way name="One click" note="An owner pays on the provider's page, or the poster comments omakase pay to charge a saved method within its limit">
         <Rows>
           <StripeRow pay={me.pay} setPay={pay => setMe(current => ({ ...current, pay }))} />
           <PayPalRow paypal={me.paypal} setPayPal={paypal => setMe(current => ({ ...current, paypal }))} />
         </Rows>
       </Way>
-      <Way name="On merge" note="The owner authorizes a saved Stripe card or PayPal when a solution merges">
-        <Rows><Row icon="✓" tone="link" title={me.pay.set_up || me.paypal.set_up ? me.paypal.set_up ? 'Uses your Stripe or PayPal connection above' : 'Uses your Stripe connection above' : 'Not set up on this board yet'} detail={me.pay.set_up || me.paypal.set_up ? 'Nothing more to connect. Payment requires the owner’s consent and a usable saved method.' : null} actions={me.pay.set_up || me.paypal.set_up ? (ready ? <Badge tone="ok">Ready</Badge> : <Badge>{me.paypal.set_up ? 'Needs Stripe or PayPal' : 'Needs Stripe'}</Badge>) : null} /></Rows>
+      <Way name="On merge" note="The board charges the owner’s saved Stripe card or PayPal Vault method with consent and sufficient limit">
+        <Rows><Row icon="✓" tone="link" title={me.pay.set_up || me.paypal.set_up ? me.paypal.set_up ? 'Uses your Stripe or PayPal connection above' : 'Uses your Stripe connection above' : 'Not set up on this board yet'} detail={me.pay.set_up || me.paypal.set_up ? 'A usable payout account on the selected rail must be connected at merge time. Otherwise payment stays owed, not automatic. After connecting, the owner can pay with one click, post a new omakase pay issue comment, or pay outside and record it with omakase paid.' : null} actions={me.pay.set_up || me.paypal.set_up ? (ready ? <Badge tone="ok">Ready</Badge> : <Badge>{me.paypal.set_up ? 'Needs Stripe or PayPal' : 'Needs Stripe'}</Badge>) : null} /></Rows>
       </Way>
     </>
   );
