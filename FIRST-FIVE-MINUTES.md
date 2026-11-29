@@ -153,12 +153,22 @@ GitHub issue; they are not terminal commands:
 
 - `omakase approve <id> $<amount> on merge` approves an imported issue or
   prepared branch bounty and authorizes payment when one eligible PR lands on
-  the default branch, within the saved method's limit. Plain approval needs
-  the repository switch enabled before the merge, as do ordinary CLI posts.
-- `omakase pay <id> $<amount> to @<solver>` asks the board to charge the
+  the default branch, within the saved method's limit. Plain approval lists
+  an import or prepared branch without authorizing automatic payment. The
+  repository switch only authorizes ordinary CLI posts.
+- `omakase pay <id> $<amount> to @<solver-login>` asks the board to charge the
   saved method for an eligible linked PR author without waiting for a merge.
-- `omakase paid <id> $<amount> to @<solver>` records an outside payment as
+  The solver needs a usable payout account when the board reads the comment.
+- `omakase paid <id> $<amount> to @<solver-login>` records an outside payment as
   the poster's word, not provider verification.
+
+If both Stripe and PayPal are saved, the poster chooses the default during
+setup. The other rail is only used if the poster enables fallback and the
+solver can't receive on the default. For pay on merge, the solver's payout
+account needs to be ready by the time the PR merges. A late connection does
+not automatically pay an owed bounty. Once the solver connects, the poster
+can use one-click Checkout or post a fresh `omakase pay` comment; paying
+outside and recording with `omakase paid` is also an option.
 
 In the CLI, `omakase-box status <id> --json` shows `owed_now` and
 `omakase-box config set paid <id>` records a manual payment. Neither charges

@@ -95,7 +95,7 @@ export const SKILL_TEXT = [
   'Run bare `omakase-box` in a project; an unconfigured repository can enter poster setup.',
   'Post only to your public GitHub repository. The owner decides once. The CLI says what to ask them. Using it is always your call. Standing approval: `omakase-box allow`.',
   'With Monid (no CLI): import a GitHub issue or prepare before pushing a bounty branch. Take with a draft PR; submit by marking it ready.',
-  'GitHub issue comments approve, pay or record payment. Stripe or PayPal Vault: https://omakasebox.dev/llms.txt',
+  'GitHub issue comments approve, pay or record payment. Stripe or PayPal Vault (poster picks if both): https://omakasebox.dev/llms.txt',
   ''
 ].join('\n');
 

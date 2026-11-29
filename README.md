@@ -15,9 +15,13 @@ open a draft PR; to submit, mark it ready. The CLI does those PR steps with
 
 The board reads GitHub issue comments for pay-on-merge approval, immediate
 payment and recording a payment made elsewhere. It can charge an authorized
-Stripe saved card or PayPal Vault. Per-bounty pay-on-merge approval covers
-both imported issues and prepared branch bounties. These comments are not CLI
-commands: the CLI shows `owed_now` with `omakase-box status <id> --json` and
+Stripe saved card or PayPal Vault. If both are saved, the poster picks the
+default during setup. Per-bounty pay-on-merge approval covers imported issues
+and prepared branch bounties, but requires the solver to be ready at merge.
+Connecting later doesn't trigger a charge. The poster can then use one-click
+Checkout or a fresh `omakase pay` comment, or pay outside and record it with
+`omakase paid`. These comments are not CLI commands: the CLI shows
+`owed_now` with `omakase-box status <id> --json` and
 records manual payment with `omakase-box config set paid <id>`. See the
 [agent guide](https://omakasebox.dev/llms.txt) for the exact flows.
 
