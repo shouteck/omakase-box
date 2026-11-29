@@ -59,7 +59,7 @@ export function factsOf(input: BountyPayment): PaymentFacts {
   const record = standing(input, landed);
   const paid = record === null ? undefined : input.pulls.find(pull => same(pull.author, record.to ?? null));
   if (paid !== undefined && !landed.includes(paid)) landed.push(paid);
-  return { amount: input.amount, poster: input.poster, merged: landed.map(({ number, author }) => ({ number, author })), record, receipt: currentReceipt(record, input.receipt), listed: input.source === 'listed' };
+  return { amount: input.amount, poster: input.poster, poster_id: input.poster_id ?? null, merged: landed.map(({ number, author, author_id }) => ({ number, author, author_id: author_id ?? null })), record, receipt: currentReceipt(record, input.receipt), listed: input.source === 'listed' };
 }
 
 export type NotCounted = { solver: string; because: string };
@@ -192,7 +192,7 @@ export async function loadPayments(db: Db, where: string, ...values: readonly (s
 }
 
 /** A bounty with no merge has nothing to load, and still has a payment answer. */
-export const emptyPayment = (row: Pick<BountyPayment, 'id' | 'title' | 'repository' | 'amount' | 'poster'> & { source?: string }): BountyPayment => ({ id: row.id, title: row.title, repository: row.repository, amount: row.amount, poster: row.poster, ...(row.source === undefined ? {} : { source: row.source }), pulls: [], chain: [], click: null, receipt: null });
+export const emptyPayment = (row: Pick<BountyPayment, 'id' | 'title' | 'repository' | 'amount' | 'poster'> & { poster_id?: number | null; source?: string }): BountyPayment => ({ id: row.id, title: row.title, repository: row.repository, amount: row.amount, poster: row.poster, poster_id: row.poster_id ?? null, ...(row.source === undefined ? {} : { source: row.source }), pulls: [], chain: [], click: null, receipt: null });
 
 /** Each named owner's counts, keyed in lower case. An owner with no merges has the same shape, zeros and no history. */
 export async function ownerRecords(db: Db, logins: readonly string[], now: number): Promise<Map<string, OwnerRecord>> {

@@ -5,7 +5,7 @@ import { answerGitHub as answerGitHubCommand,listGitHubAnswers as listGitHubAnsw
 import { previewGitHub as previewGitHubCommand,previewGitHubFacts as previewGitHubFactsCommand } from './post.js';
 import { createBounty as createBountyCommand,finalizeBounty as finalizeBountyCommand,planBounty as planBountyCommand } from './create.js';
 import { closeBounty as closeBountyCommand,postBounty as postBountyCommand } from './commands.js';
-import { renderStatus as renderStatusCommand } from './render.js';
+import { renderHistory as renderHistoryCommand, renderStatus as renderStatusCommand } from './render.js';
 import { lookBounty as lookBountyCommand } from './look.js';
 import { statusDocument as statusDocumentCommand,configDocument as configDocumentCommand } from './json.js';
 import { findBounties as findBountiesCommand,findDocument as findDocumentCommand,renderFind as renderFindCommand } from './find.js';
@@ -30,6 +30,7 @@ export const planBounty = command(planBountyCommand);
 export const postBounty = command(postBountyCommand);
 export const closeBounty = command(closeBountyCommand);
 export const renderStatus = command(renderStatusCommand);
+export const renderHistory = command(renderHistoryCommand);
 export const lookBounty = command(lookBountyCommand);
 // The --json documents (BT19): same reads the text views make, so the same
 // pin-window treatment. `lookDocument` is a pure map of the LookResult —
@@ -56,16 +57,16 @@ export type { IssueComment } from './collect.js';
 export type { ApplyResult, ApplyTarget } from './answer.js';
 export { BountyUsage, parseCreateArgs, parseOptions, commandHelp, BOUNTY_COMMANDS, OPTIONS_NOTE } from './args.js';
 export type { CreateArgs, ParsedOptions } from './args.js';
-export { deriveTitle, renderPreview, resolveRepoRoot, TITLE_LIMIT, TOOL_VERSION } from './create.js';
+export { deriveTitle, renderPreview, resolveRepoRoot, TITLE_LIMIT, toolVersion } from './create.js';
 export type { BountyPlan, BountyResult, CreateOptions, PlanFile, RuleRemoval } from './create.js';
 export { BountyRefused } from './errors.js';
 export { GitFailed, git, gitOutcome, ownerGit, ownerGitOutcome } from './git.js';
 export { ProgramLaunchUnsupported, ProgramUnavailable, resolveProgram } from './program.js';
 export type { ResolvedProgram } from './program.js';
 export { NOTHING_RUN } from './notice.js';
-export { BUILTIN_RULES, changePublishList, loadOwnerList, OWNER_LIST_FILE, publishListed, publishLists, shipRules } from './never-ship.js';
+export { BUILTIN_RULES, changePublishList, loadOwnerList, neverPublishEntries, OWNER_LIST_FILE, publishListed, publishLists, shipRules } from './never-ship.js';
 export type { NeverShipRule, PublishLists } from './never-ship.js';
-export { applicableAttempts, attemptRefName, attemptsOf, canonicalForNew, endedCount, endedRecords, isOpenStage, listRecords, loadRecord, noticeMergedOnce, openRecords, persistRecord, recordDir, recordPath, refName, requireCurrentDelivery, retiredRoute, trackedRecordFiles, transitionTo, writeNewRecord } from './record.js';
+export { applicableAttempts, attemptRefName, attemptsOf, canonicalForNew, endedCount, endedRecords, isOpenStage, listRecords, loadRecord, noticeMergedOnce, openRecords, appendEvents, recordDir, recordPath, refName, requireCurrentDelivery, retiredRoute, trackedRecordFiles, transitionTo, writeNewRecord } from './record.js';
 export { anyJsonContaining, closeStores, countCorrupt, corruptFiles, dropStored, endedContaining, forgetFileSha, listEndedRecent, listOpen, recordExists, recordIds, readStored, searchRecords, seedStored, storeDbPath, storedIds, storedRaw } from './store.js';
 export { ownerGate, waitForOwner } from './gate.js';
 export { assertMinimumReward, assertPromiseRoom, promisedTotal, rewardForPost, withPromiseLock } from './money.js';
@@ -107,7 +108,9 @@ export { GH_LEAST } from './gh.js';
 export { HOOK_COMMAND, HOOK_GH_CALL_COUNT, HOOK_GH_CALL_LIMIT_MS, HOOK_GITHUB_BUDGET_MS, HOOK_GITHUB_INTERVAL_MS, HOOK_HOSTS, HOOK_SLOTS, HOOK_START_OPEN_LIMIT, hookDisclosure, hookGroups, hookHost, hookOff, hookOn, hookStatus, runHook } from './hook.js';
 export type { HookHost, HookRun, HookSlot } from './hook.js';
 export { limitGitHubCalls } from './gh.js';
-export { CHAIN_NS, CHAIN_REMOTE_NS, chainRef, syncChains, refreshSharedMemory, sharePosted, shareSolution, shareMerged, shareClosed, sharePaid, appendEvent, pushChain } from './chain.js';
+export { CHAIN_NS, CHAIN_REMOTE_NS, chainRef, syncChains, observeChains, refreshSharedMemory, sharePosted, noteSolution, shareMerged, noteMerged, shareClosed, sharePaid, appendEvent, pushChain } from './chain.js';
 export type { PushResult } from './chain.js';
-export { sharedOpen, sharedEnded, sharedRead, sharedSearch, metaGet, metaSet, metaKeys } from './store.js';
+export { sharedOpen, sharedEnded, sharedRead, sharedSearch, metaGet, metaSet, metaKeys, owe, outboxRows, pendingOutbox } from './store.js';
 export type { SharedRow } from './store.js';
+// BT101 stage 3: a read only observes.
+export { asRead, readOnlyProcess } from './reconcile.js';

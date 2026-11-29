@@ -52,6 +52,20 @@
    ]
   },
   {
+   "id": "never-ship-bt72-stores",
+   "guarantees": [
+    "C1",
+    "R3"
+   ],
+   "file": "packages/box-bounty/never-ship-paths.ts",
+   "find": "      CREDENTIAL_PATHS.some(tail => path === tail || path.endsWith(`/${tail}`)) ||\n      CREDENTIAL_ENDINGS.test(basename(path))",
+   "replace": "      path.endsWith('/.aws/credentials') || path === '.aws/credentials' ||\n      path.endsWith('/.docker/config.json') || path === '.docker/config.json'",
+   "note": "BT72's path endings and basename endings stop matching (kubeconfigs, Terraform state and variables, gh's hosts.yml, password databases): create stops removing them and the return stops refusing them",
+   "tests": [
+    "tests/box/bounty/never-ship-layers.test.ts"
+   ]
+  },
+  {
    "id": "create-filter",
    "guarantees": [
     "C1"
@@ -118,9 +132,9 @@
    "guarantees": [
     "P2"
    ],
-   "file": "packages/box-bounty/post.ts",
-   "find": "const checked = checkOutbound(root, repository, publication.commit, shipRules(root), id);",
-   "replace": "const checked = publication.commit;",
+   "file": "packages/box-bounty/outbound.ts",
+   "find": "return checkOutbound(root, publication.repository, publication.commit, shipRules(root), record.id);",
+   "replace": "return publication.commit;",
    "note": "the first-publication push no longer passes through the sink check",
    "tests": [
     "tests/box/bounty/bt69.test.ts"
@@ -132,7 +146,7 @@
     "R3"
    ],
    "file": "packages/box-bounty/collect.ts",
-   "find": "violations.push(...neverShipViolations(commitStatuses(root, sha, 'nothing was collected', firstParents.get(sha) ?? EMPTY_TREE), rules));",
+   "find": "violations.push(...neverShipViolations(commitStatuses(root, sha, consequence, firstParents.get(sha) ?? EMPTY_TREE), rules));",
    "replace": "void rules;",
    "note": "a solver's pull request is no longer checked for never-ship paths in its history",
    "tests": [
@@ -140,6 +154,19 @@
     "tests/box/bounty/bt15-guarantees.test.ts",
     "tests/box/bounty/github-history.test.ts",
     "tests/box/bounty/github.test.ts"
+   ]
+  },
+  {
+   "id": "apply-recheck-never-ship",
+   "guarantees": [
+    "R3"
+   ],
+   "file": "packages/box-bounty/answer.ts",
+   "find": "  if (record.github?.kind === 'history') checkSolutionHistory(repoRoot, record, record.github, attempt.commit, 'nothing was merged');",
+   "replace": "  void checkSolutionHistory;",
+   "note": "apply stops asking the never-ship question again at the merge: a path the rules came to name after collection is merged",
+   "tests": [
+    "tests/box/bounty/bt80.test.ts"
    ]
   },
   {

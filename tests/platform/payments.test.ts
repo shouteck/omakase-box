@@ -225,6 +225,7 @@ describe('on the real routes', () => {
     return response;
   }
   async function signIn(login: string): Promise<Jar> {
+    // PF61: the ID GitHub gives this login, the one the board stored: roles are decided by it.
     r.standin.signInAs = { id: r.standin.idOf(login), login };
     const jar: Jar = new Map();
     const start = await send(jar, '/auth/github');
