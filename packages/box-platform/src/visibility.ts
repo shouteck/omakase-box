@@ -37,8 +37,10 @@ export type PaymentFacts = {
     of them (the record names a login among this bounty's own merged authors: a name match, not a permission). */
 export function payeePull(facts: Pick<PaymentFacts, 'amount' | 'listed'> & { merged: readonly (Pick<MergedAuthor, 'number' | 'author'> & { author_id?: number | null })[]; record?: PaidEvent | null }) {
   if (facts.amount === 0) return null;
+  const recorded = facts.merged.find(pull => same(pull.author, facts.record?.to ?? null));
+  if (recorded !== undefined) return recorded;
   if (facts.merged.length === 1 && facts.listed !== true) return facts.merged[0]!;
-  return facts.merged.find(pull => same(pull.author, facts.record?.to ?? null)) ?? null;
+  return null;
 }
 export const payeeOf = (facts: Parameters<typeof payeePull>[0]): string | null => payeePull(facts)?.author ?? null;
 
