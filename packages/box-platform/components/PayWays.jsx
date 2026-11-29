@@ -46,7 +46,7 @@ export function WayCards() {
           <li key={way.id} className="bg-card rounded-2xl border border-line p-4 min-w-0 flex flex-col gap-4">
             <div>
               <h3 className="font-medium">{way.name}</h3>
-              <p className="text-sm text-soft">{way.id === 'one-click' || way.id === 'on-merge' ? 'Stripe or PayPal; with both saved, you choose the default during setup and agents can read it' : throughHere(way, here)}</p>
+              <p className="text-sm text-soft">{way.id === 'one-click' ? 'Stripe or PayPal' : way.id === 'on-merge' ? 'Stripe or PayPal; with both saved, you choose the default during setup and agents can read it' : throughHere(way, here)}</p>
             </div>
             <p className={off ? 'text-sm text-soft' : 'text-lg font-medium tracking-tight'}>{off ? `${NOT_SET_UP[0].toUpperCase()}${NOT_SET_UP.slice(1)}.` : way.yourPart}</p>
             {off ? null : <Steps way={way} here={here} />}

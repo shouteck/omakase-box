@@ -946,7 +946,8 @@ describe('the pages', () => {
 
     it('with no bounties posted, pay on merge says to post one first, and offers nothing to type', async () => {
       const { page, close } = await open({ ...base, login: 'example-mara', pay: pay({ card: 'visa ending 3155', repositories: [], yours: [] }) }, '/me/#pay');
-      expect(await page.locator('main').innerText()).toMatch(/No repositories yet\.\s+Pay on merge works on repositories where you have posted a bounty\. Post one with your agent \(omakase-box\), and it appears here to turn on\./);
+      expect(await page.locator('main').innerText()).toMatch(/No repositories yet\.\s+Repository switches cover ordinary CLI-posted bounties\./);
+      expect(await page.locator('main').innerText()).toContain('imports, including prepared branch posts, need individual on merge consent instead.');
       expect(await page.locator('text=+ Add a repository').count()).toBe(0);
       await close();
     });
