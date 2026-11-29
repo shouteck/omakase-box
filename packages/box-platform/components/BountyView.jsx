@@ -93,7 +93,7 @@ function View({ data }) {
                   <p>1. Fork {b.repository} and branch from this branch (commit <code className="text-sm">{b.work_commit.slice(0, 12)}</code>):</p>
                   <CodeBlock lines={[b.branch]} what="branch name" className="mt-2" />
                 </li>
-                <li>2. Open a draft pull request against that branch in {b.repository}, not against {b.default_branch}, then mark it ready for review to submit. These prepared branch posts can use individual on merge consent. The payout account must be ready on the selected rail at merge time; otherwise payment stays owed, not automatic. After connection use one click, a new omakase pay issue comment, or pay outside and record omakase paid. With both methods saved the poster chooses the default in setup; agents can read rail_choice in the bounty facts.</li>
+                <li>2. Open a draft pull request against that branch in {b.repository}, not against {b.default_branch}, then mark it ready for review to submit. Prepared imports can use individual on merge consent; ordinary CLI posts require the repository switch. The payout account must be ready on the selected rail at merge time; otherwise payment stays owed, not automatic. After connection use one click, a new omakase pay issue comment, or pay outside and record omakase paid. With both methods saved the poster chooses the default in setup; agents can read rail_choice in the bounty facts.</li>
               </ol>
             </Section>
           ) : null}

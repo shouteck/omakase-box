@@ -94,7 +94,7 @@ describe('intent entry points', () => {
     expect(ways).not.toMatch(/Stripe (?:first|is first|is preferred)|only receive on PayPal/);
     for (const name of ['MeView', 'PayOnMerge', 'PayPalVault', 'BountyView']) {
       const copy = component(name);
-      expect(copy).toContain('prepared branch post');
+      expect(copy).toMatch(/prepared branch post|Prepared imports/);
       expect(copy).toContain('merge time');
       expect(copy).toContain('omakase pay');
       expect(copy).toContain('omakase paid');
@@ -105,6 +105,7 @@ describe('intent entry points', () => {
     expect(component('PayPalVault')).toContain('Agents can read the selected rail');
     expect(component('PaymentPanel')).toContain('If the solver was not ready on the selected rail at merge time');
     expect(component('PaymentPanel')).toContain('choosing it can still enable an eligible automatic payment');
+    expect(component('BountyView')).toContain('ordinary CLI posts require the repository switch');
   });
 
   it('lists exactly the public canonical pages in XML, including on an empty board', async () => {
