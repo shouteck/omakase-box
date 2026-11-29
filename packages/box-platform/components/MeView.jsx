@@ -226,7 +226,7 @@ function Solver({ me, setMe }) {
         </Rows>
       </Way>
       <Way name="On merge" note="The board charges the owner’s saved Stripe card or PayPal Vault method with consent and sufficient limit">
-        <Rows><Row icon="✓" tone="link" title={me.pay.set_up || me.paypal.set_up ? me.paypal.set_up ? 'Uses your Stripe or PayPal connection above' : 'Uses your Stripe connection above' : 'Not set up on this board yet'} detail={me.pay.set_up || me.paypal.set_up ? 'A usable payout account on the selected rail must be connected at merge time. Otherwise payment stays owed, not automatic. After connecting, the owner can pay with one click, post a new omakase pay issue comment, or pay outside and record it with omakase paid.' : null} actions={me.pay.set_up || me.paypal.set_up ? (ready ? <Badge tone="ok">Ready</Badge> : <Badge>{me.paypal.set_up ? 'Needs Stripe or PayPal' : 'Needs Stripe'}</Badge>) : null} /></Rows>
+        <Rows><Row icon="✓" tone="link" title={me.pay.set_up || me.paypal.set_up ? me.paypal.set_up ? 'Uses your Stripe or PayPal connection above' : 'Uses your Stripe connection above' : 'Not set up on this board yet'} detail={me.pay.set_up || me.paypal.set_up ? 'A usable payout account on the selected rail must be connected at merge time. Otherwise payment stays owed, not automatic. After connecting, post a new omakase pay issue comment, or pay outside and record it with omakase paid. One-click Checkout for posted bounties, including prepared imports, requires a verified landing first.' : null} actions={me.pay.set_up || me.paypal.set_up ? (ready ? <Badge tone="ok">Ready</Badge> : <Badge>{me.paypal.set_up ? 'Needs Stripe or PayPal' : 'Needs Stripe'}</Badge>) : null} /></Rows>
       </Way>
     </>
   );

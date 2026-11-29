@@ -77,6 +77,8 @@ describe('intent entry points', () => {
       expect(html).toContain('saved Stripe card or PayPal Vault');
       for (const rule of ['at merge time', 'connecting later never triggers a new automatic charge', 'new omakase pay issue comment', 'poster chooses the default rail during setup', 'rail_choice', 'Fallback is off unless enabled']) expect(html).toContain(rule);
       expect(html).not.toMatch(/plain approval still (?:needs|requires) the repository switch/i);
+      expect(html).toContain('prepared and ordinary posted bounties require a verified landing first');
+      expect(html).toContain('new omakase pay issue comment without a merge');
     }
   });
 

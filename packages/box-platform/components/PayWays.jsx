@@ -19,7 +19,7 @@ function useWaysHere() {
 function Steps({ way, here }) {
   const steps = [
     { you: false, words: 'Solution merged' },
-    ...way.steps.map(step => ({ ...step, words: way.id === 'on-merge' ? 'With consent, limit and payout readiness at merge time, the board charges your chosen saved Stripe card or PayPal Vault. Otherwise it stays owed, never charged automatically later; after connection use one click, a new omakase pay issue comment, or pay outside and record omakase paid' : way.id === 'one-click' && here !== null ? step.words.replace('the provider\'s page', pageWords(here)) : step.words })),
+    ...way.steps.map(step => ({ ...step, words: way.id === 'on-merge' ? 'With consent, limit and payout readiness at merge time, the board charges your chosen saved Stripe card or PayPal Vault. Otherwise it stays owed, never charged automatically later; after connection use a new omakase pay issue comment, or pay outside and record omakase paid; one-click Checkout for posted bounties requires a verified landing first' : way.id === 'one-click' && here !== null ? step.words.replace('the provider\'s page', pageWords(here)) : step.words })),
     { you: false, words: 'Solver paid' }
   ];
   return (
@@ -61,7 +61,7 @@ export function WayCards() {
 /** The solver's step: supported providers first, then only the connections this board offers. */
 export function ConnectWords() {
   const here = useWaysHere();
-  return <p>One click supports Stripe or PayPal. {connectWords(here)} On merge charges the owner&apos;s saved Stripe card or PayPal Vault method. The solver must have a usable payout account on the selected rail at merge time for automatic payment, or when an omakase pay comment is read. Otherwise it stays owed and not automatic: connecting later never triggers a new automatic charge. After connection, the owner can pay with one click on the board, the poster can post a new omakase pay issue comment, or pay outside and record it with omakase paid. With both methods saved, the poster chooses the default rail during setup; agents can read rail_choice in the payment-setup or bounty facts. Stripe is not an automatic default. Fallback is off unless enabled; an explicit via stripe or via paypal issue comment never falls back. Then say on the bounty&apos;s page whether it arrived.</p>;
+  return <p>One click supports Stripe or PayPal. {connectWords(here)} On merge charges the owner&apos;s saved Stripe card or PayPal Vault method. The solver must have a usable payout account on the selected rail at merge time for automatic payment, or when an omakase pay comment is read. Otherwise it stays owed and not automatic: connecting later never triggers a new automatic charge. After connection, the poster can post a new omakase pay issue comment without a merge, or pay outside and record it with omakase paid. Board Checkout is also available when eligible; prepared and ordinary posted bounties require a verified landing first. With both methods saved, the poster chooses the default rail during setup; agents can read rail_choice in the payment-setup or bounty facts. Stripe is not an automatic default. Fallback is off unless enabled; an explicit via stripe or via paypal issue comment never falls back. Then say on the bounty&apos;s page whether it arrived.</p>;
 }
 
 /** The country list itself, readable signed out: How it works links here (PF19). Nothing where this board has no Stripe. */
