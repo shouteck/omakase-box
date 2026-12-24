@@ -1,7 +1,9 @@
+import { scanCommits } from './commit-scan.js';
 import { invalid, remoteUrl } from './gh.js';
 import { GitFailed, gitOutcome, gitStdin, gitStdinOutcome } from './git.js';
-import type { NeverShipRule } from './never-ship.js';
+import { publishLists, type NeverShipRule } from './never-ship.js';
 import { showPath } from './notice.js';
+import { FILE_NAME, hitPlace } from './scan.js';
 
 // BT69: the second never-ship check, at the publication sink. The planner's
 // `github-never-ship` judged a plan; this reads the objects a push of `commit`
@@ -10,10 +12,12 @@ import { showPath } from './notice.js';
 // against its first parent (a root against the empty tree), in one read, meet the never-ship
 // rules read at the sink. Merge side histories are walked commit by commit, so
 // a path planted and then dropped is still seen. A read that fails refuses;
-// nothing read is never taken to mean nothing outbound.
+// nothing read is never taken to mean nothing outbound. The same commits are
+// scanned for secrets again (BT78): the plan of a repeated post can be older
+// than the rules.
 const SHA = /^[a-f\d]{40}$/;
 
-const unread = (what: string): never => invalid('github-git-failed', `Git could not read ${what} for the never-ship check before publishing; nothing was pushed or posted; next: check signed-in Git and rerun the same command`);
+const unread = (what: string, check = 'never-ship check'): never => invalid('github-git-failed', `Git could not read ${what} for the ${check} before publishing; nothing was pushed or posted; next: check signed-in Git and rerun the same command`);
 
 // Returns the checked SHA — the one object the caller may push.
 export function checkOutbound(root: string, repository: string, commit: string, rules: readonly NeverShipRule[], id: string): string {
@@ -59,6 +63,12 @@ export function checkOutbound(root: string, repository: string, commit: string, 
   if (hits.size > 0) {
     const named = [...hits].map(([path, rule]) => `${showPath(path)} (${rule})`).join(', ');
     return invalid('github-publish-never-ship', `a commit about to be published for the first time touches a never-ship path under the current rules: ${named}; nothing was pushed or posted; next: take those paths out of the unpublished history, then close it with omakase-box close ${id} and post again`);
+  }
+  // The names were read above as one list for all the commits, so one of them carries it.
+  const scanned = scanCommits(root, pairs.map(([sha, parent], index) => ({ sha: sha!, parent, files: index === 0 ? paths.split('\0').filter(path => path !== '') : [] })), publishLists(root).safe);
+  if (scanned === null) return unread('the commits being published', 'secret scan');
+  if (scanned.hits.length > 0) {
+    return invalid('publish-held', `${id}: held before publishing — ${scanned.hits.map(hit => `${hitPlace(hit)} — ${hit.rule}${hit.commit === undefined || hit.path === FILE_NAME ? '' : ` — in unpushed commit ${hit.commit.slice(0, 12)}`}`).join('; ')}; nothing was pushed or posted; next: take it out of the unpublished history, then close this one with omakase-box close ${id} and post again; or the owner lists a file safe to publish in omakase-box config`);
   }
   return commit;
 }

@@ -165,6 +165,10 @@
    "surface",
    "exit-sites"
   ],
+  "packages/box-bounty/commit-scan.ts": [
+   "surface",
+   "exit-sites"
+  ],
   "packages/box-bounty/create.ts": [
    "surface",
    "exit-sites"
@@ -318,6 +322,10 @@
    "exit-sites"
   ],
   "packages/box-bounty/scan.ts": [
+   "surface",
+   "exit-sites"
+  ],
+  "packages/box-bounty/secret-rules.ts": [
    "surface",
    "exit-sites"
   ],

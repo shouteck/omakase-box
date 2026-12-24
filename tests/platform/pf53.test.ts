@@ -105,7 +105,7 @@ describe('PF53 prepare', () => {
     }
   });
 
-  it.each(['.env', 'config/.env.example', 'secrets/x', 'id_rsa', '.box/bounties/record.json', '.еnv', '.e\u200bnv'])('refuses never-ship path %s without minting an id', async path => {
+  it.each(['.env', 'config/.env.production', 'secrets/x', 'id_rsa', '.box/bounties/record.json', '.еnv', '.e\u200bnv'])('refuses never-ship path %s without minting an id', async path => {
     const response = await prepare({ ...input(), paths: [path] });
     expect(response.status).toBe(400);
     const body = await response.json() as any;

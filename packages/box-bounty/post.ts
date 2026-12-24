@@ -18,7 +18,7 @@ import { repositoryAddress } from './repository.js';
 import { readReward, repoReward } from './settings.js';
 import { boundAmount,formatFor,publicText } from './format.js';
 import { showPath } from './notice.js';
-import { hitPlace, isTextField, scanFields } from './scan.js';
+import { FILE_NAME, hitPlace, isCommitField, isTextField, scanFields } from './scan.js';
 import { SCAN_LIMIT_LINE, WITHHELD } from './wording.js';
 
 // GitHub's own ceilings, the tool's bar (BT49): its validation answers "body is
@@ -268,10 +268,12 @@ export function postGitHub(root: string, id: string, opts?: { answered?: boolean
       appendEvents(root, record, 'post-held');
       // A hit in the bounty's own text has no file for the owner's lists to
       // settle (BT45): the agent takes it out and creates the bounty again.
-      const fileHits = hits.some(hit => !isTextField(hit.path));
+      // Nor has one in a commit's message or a file's name (BT78): the commit is changed, which is the owner's call.
+      const fileHits = hits.some(hit => !isTextField(hit.path) && !isCommitField(hit.path));
+      const commitHits = hits.some(hit => isCommitField(hit.path));
       const textHits = hits.some(hit => isTextField(hit.path));
       return invalid('publish-held', [
-        `${id} — the pre-publish scan found ${hits.length} secret-shaped hit(s); this bounty waits for the owner:`,
+        `${id} held: ${hitPlace(hits[0]!)} — ${hits[0]!.rule}${hits.length > 1 ? `, and ${hits.length - 1} more` : ''}; this bounty waits for the owner:`,
         // The owner block first (BT13, F3): what was found, in which file,
         // that nothing was published, and the choices — a question, not a
         // command; no commits, no git words. The file is named quoted, as
@@ -280,10 +282,13 @@ export function postGitHub(root: string, id: string, opts?: { answered?: boolean
         'for the owner — pass this on in these words:',
         ...hits.map(hit => isTextField(hit.path)
           ? `  Something in this bounty's own text looks like a password or key: ${hit.path.slice(1, -1)}, line ${hit.line}.`
+          : isCommitField(hit.path) ? `  Something in a change you have not published looks like a password or key: ${hit.path === FILE_NAME ? 'the name of a file' : `its description, line ${hit.line}`}.`
           : `  Something in your project looks like a password or key: file ${showPath(hit.path)}, line ${hit.line}.`),
         '  Nothing has been published.',
         ...(fileHits ? ['  You can say the file is safe to publish, say it must never be published, or have it changed first — which do you want?'] : []),
         ...(textHits ? ['  The bounty\'s text cannot be listed safe; the agent can take it out and create the bounty again, or stop.'] : []),
+        ...(commitHits ? ['  A change\'s description or a file\'s name cannot be listed safe; do you want the change rewritten without it, or the bounty stopped?'] : []),
+        ...(commitHits ? ['for you — no list settles a hit in a commit\'s message or a file\'s name, and a new commit does not remove it: the unpushed commit has to be rewritten, which is the owner\'s call, not the agent\'s to make alone.'] : []),
         ...(textHits ? [`for you — the bounty's text is fixed at create: remove it from the title, why or task text and create the bounty again (omakase-box close ${id} ends this one); or stop — nothing was published.`] : []),
         ...(!fileHits ? [] : [plan.scan.hits.some(hit => hit.commit !== undefined)
           // A secret sitting inside an unpushed commit is not helped by a

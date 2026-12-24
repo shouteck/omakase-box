@@ -7,9 +7,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CHARGE_WORDS, PAYPAL_WORDS } from '../box-platform/src/charge-words.js';
 import { boardAddress, readBountyFact, readPayAccepts, type BoardFact } from './board.js';
+import { scanCommits } from './commit-scan.js';
 import { BountyRefused } from './errors.js';
 import { api, invalid, isObject, READABLE_LOGIN, redact } from './gh.js';
+import { gitOutcome } from './git.js';
+import { BUILTIN_RULES, safePublishList } from './never-ship.js';
+import { showPath } from './notice.js';
 import { methodWords } from './pay.js';
+import { commitStatuses, EMPTY_TREE, neverShipViolations } from './publish-plan.js';
+import { hitPlace } from './scan.js';
 import { settingsDir, writeToolFile } from './settings.js';
 import { DRAFT_BODY, loadTaken, saveTaken, takenIds, type Taken } from './take.js';
 import { solverAccount, solverAccountOr, solverBlock } from './untrusted.js';
@@ -91,6 +97,25 @@ export interface SubmitResult {
   readonly text: string;
 }
 
+// BT78: the solver's commits meet the same scan as a poster's, read from the workspace before GitHub is asked anything, so
+// `submit` run before a push says so while the secret is still here. A push is the agent's own `git push`, which the tool
+// does not see: what was already pushed is public, and the refusal says what to do then.
+// Returns what was not read, for the agent to know; a hit refuses.
+function scanWorkspace(taken: Taken): string | null {
+  if (taken.workspace === undefined || !existsSync(join(taken.workspace, '.git')) || taken.baseCommit === undefined) return 'the workspace is gone, so its commits were not scanned for secrets';
+  const unread = (): never => { throw new BountyRefused('github-git-failed', `Git could not read the commits in ${taken.workspace} for the secret scan; nothing changed; next: check that folder with git status, then omakase-box submit ${taken.id} again`); };
+  // Everything the bounty's branch has was public before this attempt.
+  const walk = gitOutcome(taken.workspace, ['rev-list', '--parents', 'HEAD', '--branches', '--not', taken.baseCommit, `--glob=refs/remotes/origin/${taken.bountyBranch}`]);
+  if (walk.status !== 0) return unread();
+  const commits = walk.stdout.split('\n').filter(line => line !== '').map(line => line.trim().split(' ')).map(([sha, parent]) => ({ sha: sha!, parent, files: commitStatuses(taken.workspace!, sha!, 'nothing changed', parent ?? EMPTY_TREE).map(file => file.path) }));
+  const scanned = scanCommits(taken.workspace, commits, safePublishList(taken.workspace));
+  if (scanned === null) return unread();
+  const refused = neverShipViolations(commits.flatMap(commit => commit.files.map(path => ({ status: 'A', path }))), BUILTIN_RULES);
+  if (scanned.hits.length === 0 && refused.length === 0) return null;
+  const found = [...scanned.hits.map(hit => `${hitPlace(hit)} — ${hit.rule} in commit ${hit.commit?.slice(0, 12)}`), ...[...new Map(refused.map(each => [each.path, each])).values()].map(({ path, rule }) => `${showPath(path)} — a file never published ('${rule}')`)];
+  throw new BountyRefused('submit-held', `${taken.id} held: ${found.join('; ')}; nothing changed on GitHub; next: take it out of the commits (a new commit does not), then omakase-box submit ${taken.id} again; if it was already pushed it is public — replace that key first; for a false alarm in a file, the owner runs omakase-box config add safe-to-publish <path> in ${taken.workspace}`);
+}
+
 /** `submit`: the draft becomes ready for the poster's review. Only work already pushed counts. */
 export function submitTaken(id: string): string {
   return submitTakenResult(id).text;
@@ -99,6 +124,7 @@ export function submitTaken(id: string): string {
 export function submitTakenResult(id: string): SubmitResult {
   const taken = takenOrRefuse(id);
   if (taken.stage === 'withdrawn') throw new BountyRefused('attempt-withdrawn', `${id} was withdrawn; nothing changed; next: omakase-box take ${id} starts a new attempt`);
+  const unscanned = scanWorkspace(taken);
   const attempt = readAttempt(taken);
   const number = taken.pullRequest!.number;
   if (attempt.state !== 'open') throw new BountyRefused('attempt-ended', `pull request #${number} is already ${attempt.state} on GitHub; nothing changed; next: omakase-box status ${id}`);
@@ -122,6 +148,7 @@ export function submitTakenResult(id: string): SubmitResult {
     id, outcome: 'submitted', pullRequest: number, url: taken.pullRequest!.url, changedFiles: attempt.changedFiles, target: taken.target ?? null, branch: taken.branch ?? null,
     text: [
       `${id} — submitted: pull request #${number} is ready for the poster's review, ${attempt.changedFiles} file(s) changed · ${taken.pullRequest!.url}`,
+      ...(unscanned === null ? [] : [unscanned]),
       `next: omakase-box status ${id} follows it — review comments, merged or closed, and payment; to answer a review, push to ${taken.target} ${taken.branch}`
     ].join('\n')
   };
