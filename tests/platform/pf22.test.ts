@@ -188,10 +188,10 @@ describe('the facts to weigh a bounty', () => {
     expect((await entry(idOf(1))).owner.decisions).toEqual({ count: 0, median_days: null });
   });
 
-  it('pays_on_merge says the reward must equal the approved one, never "within their limit"', async () => {
+  it('pays_on_merge says the reward must be at or below the poster\'s one maximum', async () => {
     const page: any = await askJson(r, '/bounties.json');
-    expect(page.legend.pays_on_merge).toContain('equals the reward they approved');
-    expect(JSON.stringify(page.legend)).not.toContain('within their limit');
+    expect(page.legend.pays_on_merge).toContain('a reward at or below that maximum');
+    expect(JSON.stringify(page.legend)).not.toMatch(/within their limit|equals the reward they approved/);
   });
 });
 

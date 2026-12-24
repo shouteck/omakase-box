@@ -1,8 +1,10 @@
 // Pay on merge (PF11): whether a merge starts a charge, and what happened. decide()
 // is the whole rule and calls nothing. The board never holds money: a direct charge
-// goes from the owner's saved card to the solver's own Stripe account. The limit and
-// the payee are enforced here and nowhere else; Stripe would accept any (K46).
+// goes from the owner's saved card to the solver's own Stripe account. The payee is
+// enforced here and nowhere else; Stripe would accept any (K46). What an owner allows,
+// and up to how much, is automatic.ts's.
 import { MINIMUM_REWARD_USD } from '../../box-bounty/format.js';
+import { ALLOWED_SINCE, APPROVED_AT, BEFORE_SETUP, COMMENTED, DEPLOYED_AT, EXACT_REWARD, notAllowed, OWNER_SETUP, PAYPAL_MAXIMUM, STRIPE_MAXIMUM } from './automatic.js';
 import { CHARGE_WORDS, chargeWords, type ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
 import { landedWhere, notCounted, paymentCommentsCurrent, type MergedPull } from './payments.js';
@@ -11,7 +13,7 @@ import { paypalOn, PayPalUnavailable } from './paypal.js';
 import { chargeVault } from './paypal-pay.js';
 import { payComment, setupLinks } from './payment-setup.js';
 import { chooseRail, paymentRail, type Rail } from './payment-rail.js';
-import { REWARD_CHANGED } from './store.js';
+import { getMeta, REWARD_CHANGED } from './store.js';
 
 /** Nothing can change these by trying again. Everything else is looked at again when its facts change. */
 const SETTLED: readonly ChargeState[] = ['paid', 'refunded', 'disputed'];
@@ -24,16 +26,18 @@ export type ChargeFacts = {
   poster: string;
   poster_id?: number | null;
   landed: readonly Merged[];
-  /** When the poster's switch for this repository went on, with the poster's GitHub id matched. Null: off. */
+  /** Since when the poster allows automatic payment here, with the poster's GitHub id matched. Null: not allowed. */
   on_at: string | null;
-  card: { payment_method: string; customer: string; limit: number } | null;
+  /** `limit`: the poster's maximum for one bounty. Null: a method saved before a maximum was asked for. */
+  card: { payment_method: string; customer: string; limit: number | null } | null;
   /** The account tied to the merged author's GitHub id. Never read from anything a solver wrote. */
   solver: { account_id: string; ready: boolean } | null;
   /** The owner has already said they paid, by hand. */
   recorded: boolean;
   row: ChargeRow | null;
-  maximum?: boolean;
-  reward?: number;
+  commented?: boolean;
+  /** The one reward a repository switch from before PF59 allows. Absent: any reward up to the maximum. */
+  exact?: number | null;
 };
 
 export type Decision =
@@ -50,10 +54,10 @@ export function decide(facts: ChargeFacts, now: number): Decision {
   if (facts.amount <= 0 || facts.landed.length === 0 || facts.on_at === null || card === null || facts.recorded) return { act: 'nothing' };
   if (facts.landed.length > 1) return { act: 'settle', state: 'owner-decides', pull: null };
   const pull = facts.landed[0]!;
-  if (facts.maximum ? Date.parse(pull.merged_at) <= Date.parse(facts.on_at) : Date.parse(pull.merged_at) < Date.parse(facts.on_at)) return { act: 'nothing' }; // Turning it on never charges an old merge.
+  if (facts.commented ? Date.parse(pull.merged_at) <= Date.parse(facts.on_at) : Date.parse(pull.merged_at) < Date.parse(facts.on_at)) return { act: 'nothing' }; // Turning it on never charges an old merge.
   if (notCounted(pull, facts.poster, facts.poster_id) !== null) return { act: 'settle', state: 'not-counted', pull };
-  // One fixed amount (PF20, the owner): the reward approved for this repository. Any other waits for the owner.
-  if (facts.amount > card.limit || (!facts.maximum && facts.amount !== (facts.reward ?? card.limit))) return { act: 'settle', state: 'refused-over-limit', pull };
+  const refused = notAllowed(facts.amount, card.limit, facts.exact ?? null);
+  if (refused !== null) return { act: 'settle', state: refused, pull };
   if (facts.solver === null || !facts.solver.ready) return { act: 'settle', state: 'solver-not-ready', pull };
   if ((row?.state === 'declined' || row?.state === 'stripe-refused' || row?.state === 'provider-refused') && row.payment_method === card.payment_method) return { act: 'nothing' }; // The same card gives the same answer: a new card is a new attempt.
   return { act: 'charge', pull, account: facts.solver.account_id, card };
@@ -100,24 +104,19 @@ async function attempt(env: Env, bounty: string, amount: number, decision: Extra
 
 const CHARGES_PER_RUN = 1; // Workers Free: a charge is five calls to Stripe, and this runs every minute.
 
-/** Only merged, rewarded bounties whose poster's GitHub id has switched this repository on. */
-const COMMENTED = `(b.source = 'listed' OR b.approval IS NOT NULL OR b.merge_consent = 1)`;
-const APPROVED_AT = `CASE WHEN ${COMMENTED} THEN b.approval_at ELSE b.created_at END`;
 const APPROVED_AMOUNT = `CASE WHEN ${COMMENTED} THEN b.approved_amount ELSE b.amount END`;
-const DEPLOYED_AT = `(SELECT value FROM meta WHERE key = 'pf52_deployed_at')`;
-const CONSENT_AT = `CASE WHEN ${COMMENTED} THEN CASE WHEN b.merge_consent = 1 AND julianday(${APPROVED_AT}) >= julianday(${DEPLOYED_AT}) THEN ${APPROVED_AT} END ELSE r.on_at END`;
-const STRIPE_LIMIT = `CASE WHEN ${COMMENTED} THEN s.limit_per_bounty ELSE MIN(s.limit_per_bounty, COALESCE(r.limit_per_bounty, s.limit_per_bounty)) END`;
-const PAYPAL_LIMIT = `CASE WHEN ${COMMENTED} THEN v.limit_per_bounty ELSE MIN(v.limit_per_bounty, COALESCE(r.limit_per_bounty, v.limit_per_bounty)) END`;
 const APPROVED = `(COALESCE(b.approval, '') != 'pending' AND (NOT ${COMMENTED} OR (${APPROVED_AT} IS NOT NULL AND b.amount = ${APPROVED_AMOUNT})))`;
+type Limits = { stripe_maximum: number | null; paypal_maximum: number | null; stripe_exact: number | null; paypal_exact: number | null };
+const LIMITS = `${STRIPE_MAXIMUM} AS stripe_maximum, ${PAYPAL_MAXIMUM} AS paypal_maximum, ${EXACT_REWARD(STRIPE_MAXIMUM)} AS stripe_exact, ${EXACT_REWARD(PAYPAL_MAXIMUM)} AS paypal_exact`;
+const limitsOf = (row: Limits, rail: Rail) => rail === 'paypal' ? { limit: row.paypal_maximum, exact: row.paypal_exact } : { limit: row.stripe_maximum, exact: row.stripe_exact };
 /** PF63: while the issue says another reward than the one promised, nothing is charged on merge. */
 const REWARD_AGREES = `${REWARD_CHANGED} IS NULL`;
-const DUE = `SELECT b.id, b.amount, b.poster, b.poster_id, b.merge_rail, r.limit_per_bounty AS repository_reward, ${COMMENTED} AS commented, ${STRIPE_LIMIT} AS stripe_limit, ${PAYPAL_LIMIT} AS paypal_limit, ${CONSENT_AT} AS on_at, s.customer_id, s.payment_method, v.payment_token
+/** Only merged, rewarded bounties whose poster, by GitHub id, allows automatic payment on them. */
+const DUE = `SELECT b.id, b.amount, b.poster, b.poster_id, b.merge_rail, ${LIMITS}, ${COMMENTED} AS commented, ${ALLOWED_SINCE} AS on_at, s.customer_id, s.payment_method, v.payment_token
   FROM bounties b
-  LEFT JOIN pay_repositories r ON r.github_id = b.poster_id AND r.repository = b.repository
-  LEFT JOIN pay_settings s ON s.github_id = b.poster_id
-  LEFT JOIN paypal_vault v ON v.github_id = b.poster_id
+  ${OWNER_SETUP}
   LEFT JOIN charges c ON c.bounty_id = b.id
-  WHERE b.amount > 0 AND (s.payment_method IS NOT NULL OR v.payment_token IS NOT NULL) AND ${CONSENT_AT} IS NOT NULL
+  WHERE b.amount > 0 AND (s.payment_method IS NOT NULL OR v.payment_token IS NOT NULL) AND ${ALLOWED_SINCE} IS NOT NULL
     AND ${APPROVED} AND ${REWARD_AGREES}
     AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'merge_payment_off/' || b.id)
     AND (NOT ${COMMENTED} OR ${paymentCommentsCurrent})
@@ -125,16 +124,16 @@ const DUE = `SELECT b.id, b.amount, b.poster, b.poster_id, b.merge_rail, r.limit
     AND (c.state IS NULL OR c.state NOT IN ('paid', 'refunded', 'disputed', 'owner-must-authenticate', 'owner-paying', 'solver-not-ready'))
     AND (c.at IS NULL OR c.at <= ?)
   ORDER BY c.at IS NOT NULL, c.at, b.id LIMIT ?`;
-type DueRow = { id: string; amount: number; poster: string; poster_id: number; merge_rail: Rail | null; repository_reward: number | null; commented: number; stripe_limit: number | null; paypal_limit: number | null; on_at: string; customer_id: string | null; payment_method: string | null; payment_token: string | null };
+type DueRow = { id: string; amount: number; poster: string; poster_id: number; merge_rail: Rail | null; commented: number; on_at: string; customer_id: string | null; payment_method: string | null; payment_token: string | null } & Limits;
 
 const LOOK_AGAIN_MS = 300000; // A state that may change is looked at this often, never faster.
 
 async function retryMergeAllowed(env: Env, id: string, number: number, account: string, provider: string | null): Promise<boolean> {
-  const row = await env.DB.prepare(`SELECT ${CONSENT_AT} AS consent_at, ${COMMENTED} AS commented, ${DEPLOYED_AT} AS deployed_at, p.merged_at,
-    s.account_id, s.ready, s.ready_at, a.payer_id, a.at AS paypal_at FROM bounties b
+  const row = await env.DB.prepare(`SELECT ${ALLOWED_SINCE} AS consent_at, ${COMMENTED} AS commented, ${DEPLOYED_AT} AS deployed_at, p.merged_at,
+    t.account_id, t.ready, t.ready_at, a.payer_id, a.at AS paypal_at FROM bounties b
     JOIN pull_requests p ON p.bounty_id = b.id AND p.number = ?
-    LEFT JOIN pay_repositories r ON r.github_id = b.poster_id AND r.repository = b.repository
-    LEFT JOIN stripe_accounts s ON s.github_id = p.author_id LEFT JOIN paypal_accounts a ON a.github_id = p.author_id WHERE b.id = ? AND ${REWARD_AGREES}`).bind(number, id).first<{
+    ${OWNER_SETUP}
+    LEFT JOIN stripe_accounts t ON t.github_id = p.author_id LEFT JOIN paypal_accounts a ON a.github_id = p.author_id WHERE b.id = ? AND ${REWARD_AGREES}`).bind(number, id).first<{
       consent_at: string | null; commented: number; deployed_at: string | null; merged_at: string | null;
       account_id: string | null; ready: number | null; ready_at: string | null; payer_id: string | null; paypal_at: number | null;
     }>();
@@ -191,7 +190,7 @@ export async function payeeFacts(env: Env, id: string, chosen?: string, forMerge
   return { landed, solver: solver === null ? null : { account_id: solver.account_id, ready: solver.ready === 1 && (!forMerge || (solver.ready_at !== null && Date.parse(solver.ready_at) <= Date.parse(landed[0]!.merged_at))) }, recorded: events !== null, poster_id: bounty?.poster_id ?? null };
 }
 
-/** The switch is on, a merge landed: start what is due. Returns how many were looked at. */
+/** Automatic payment is allowed and a merge landed: start what is due. Returns how many were looked at. */
 export async function settleCharges(env: Env): Promise<number> {
   if (!stripeOn(env) && !paypalOn(env)) return 0;
   const db = env.DB;
@@ -210,12 +209,12 @@ export async function settleCharges(env: Env): Promise<number> {
     if (method === null || (rails.selected_rail === 'stripe' ? !stripeOn(env) : !paypalOn(env))) { await saveCharge(env, row.id, 'looked', null, null, null, null, row.amount, now); continue; }
     const held = await db.prepare('SELECT state, payment_method, provider, at FROM charges WHERE bounty_id = ?').bind(row.id).first<ChargeRow & { provider: string | null }>();
     if (held?.state === 'charging' && (held.payment_method !== method || (held.provider === 'paypal') !== usePayPal)) continue;
-    const limit = rails.selected_rail === 'paypal' ? row.paypal_limit : row.stripe_limit;
+    const { limit, exact } = limitsOf(row, rails.selected_rail ?? 'stripe');
     const decision = decide({
       amount: row.amount, poster: row.poster, poster_id: row.poster_id, landed, on_at: row.on_at,
-      card: { payment_method: method, customer: row.customer_id ?? '', limit: limit ?? 0 },
+      card: { payment_method: method, customer: row.customer_id ?? '', limit },
       solver: usePayPal ? { account_id: paypalSolver!.payer_id, ready: true } : useStripe ? solver : null,
-      recorded, row: held, maximum: row.commented === 1, reward: row.repository_reward ?? limit ?? 0
+      recorded, row: held, commented: row.commented === 1, exact
     }, now);
     // Looked at, and its turn passes: one bounty that cannot move must not hold up the others.
     if (decision.act === 'nothing') { await db.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'looked', ?) ON CONFLICT (bounty_id) DO UPDATE SET at = excluded.at`).bind(row.id, now).run(); continue; }
@@ -255,11 +254,11 @@ async function chargeStripe(env: Env, id: string, amount: number, decision: Extr
 
 export async function paySaved(env: Env, id: string, posterId: number, amount: number, login: string, via?: Rail): Promise<void> {
   const db = env.DB;
-  const bounty = await db.prepare(`SELECT b.poster, b.merge_rail, s.customer_id, s.payment_method, s.limit_per_bounty AS stripe_limit,
-    v.payment_token, v.limit_per_bounty AS paypal_limit FROM bounties b
-    LEFT JOIN pay_settings s ON s.github_id = b.poster_id LEFT JOIN paypal_vault v ON v.github_id = b.poster_id
+  const bounty = await db.prepare(`SELECT b.poster, b.merge_rail, s.customer_id, s.payment_method, ${STRIPE_MAXIMUM} AS stripe_maximum,
+    v.payment_token, ${PAYPAL_MAXIMUM} AS paypal_maximum FROM bounties b
+    ${OWNER_SETUP}
     WHERE b.id = ? AND b.poster_id = ? AND b.amount = ? AND b.amount > 0 AND COALESCE(b.approval, '') != 'pending'`)
-    .bind(id, posterId, amount).first<{ poster: string; merge_rail: Rail | null; customer_id: string | null; payment_method: string | null; stripe_limit: number | null; payment_token: string | null; paypal_limit: number | null }>();
+    .bind(id, posterId, amount).first<{ poster: string; merge_rail: Rail | null; customer_id: string | null; payment_method: string | null; stripe_maximum: number | null; payment_token: string | null; paypal_maximum: number | null }>();
   if (bounty === null) return;
   const held = await db.prepare('SELECT state, payment_method, at FROM charges WHERE bounty_id = ?').bind(id).first<ChargeRow>();
   if (held?.state === 'solver-not-ready') await db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES (?, 'solver-not-ready')`).bind(`merge_payment_off/${id}`).run();
@@ -286,8 +285,9 @@ export async function paySaved(env: Env, id: string, posterId: number, amount: n
   const useStripe = rails.selected_rail === 'stripe' && stripeOn(env) && bounty.payment_method !== null && solver?.ready === 1;
   const usePayPal = rails.selected_rail === 'paypal' && paypalOn(env) && bounty.payment_token !== null && paypal !== null;
   if (!useStripe && !usePayPal) { await refuse(bounty.payment_method === null && bounty.payment_token === null ? 'looked' : 'solver-not-ready'); return; }
-  const limit = usePayPal ? bounty.paypal_limit : bounty.stripe_limit;
-  if (limit === null || amount > limit) { await refuse('refused-over-limit'); return; }
+  const limit = usePayPal ? bounty.paypal_maximum : bounty.stripe_maximum;
+  const refused = notAllowed(amount, limit, null);
+  if (refused !== null) { await refuse(refused); return; }
   if (usePayPal) {
     try { await chargeVault(env, id, amount, pull, paypal!.payer_id, bounty.payment_token!, held?.at ?? null, now, 'agent'); }
     catch (error) { if (!(error instanceof PayPalUnavailable)) throw error; }
@@ -521,39 +521,34 @@ export async function readPayPage(env: Env, id: string, githubId: number, now: n
   if (read.status === 200 && isPaid(read.json)) await recordPage(env, id, read.json, now);
 }
 
-/** Which of these bounties pay on merge right now: the poster's own switch, a saved card, and the reward approved for its repository. */
+/** Which of these bounties are paid automatically as things stand: allowed by the poster, a saved method, and a reward the maximum covers. */
 export async function payingIds(env: Env, ids: readonly string[]): Promise<ReadonlySet<string>> {
   if ((!stripeOn(env) && !paypalOn(env)) || ids.length === 0) return new Set();
-  const { results } = await env.DB.prepare(`SELECT b.id, b.amount, b.merge_rail, r.limit_per_bounty AS repository_reward, ${COMMENTED} AS commented, p.rail, COALESCE(p.fallback, 0) AS fallback,
-      s.payment_method IS NOT NULL AS stripe_saved, v.payment_token IS NOT NULL AS paypal_saved, ${STRIPE_LIMIT} AS stripe_limit, ${PAYPAL_LIMIT} AS paypal_limit FROM bounties b
-    LEFT JOIN pay_repositories r ON r.github_id = b.poster_id AND r.repository = b.repository
-    LEFT JOIN pay_settings s ON s.github_id = b.poster_id
-    LEFT JOIN paypal_vault v ON v.github_id = b.poster_id
+  const { results } = await env.DB.prepare(`SELECT b.id, b.amount, b.merge_rail, ${LIMITS}, p.rail, COALESCE(p.fallback, 0) AS fallback,
+      s.payment_method IS NOT NULL AS stripe_saved, v.payment_token IS NOT NULL AS paypal_saved FROM bounties b
+    ${OWNER_SETUP}
     LEFT JOIN payment_preferences p ON p.github_id = b.poster_id
-    WHERE b.id IN (SELECT value FROM json_each(?)) AND b.amount > 0 AND ${CONSENT_AT} IS NOT NULL AND ${APPROVED} AND ${REWARD_AGREES}
+    WHERE b.id IN (SELECT value FROM json_each(?)) AND b.amount > 0 AND ${ALLOWED_SINCE} IS NOT NULL AND ${APPROVED} AND ${REWARD_AGREES}
       AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'merge_payment_off/' || b.id)
-      AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state = 'solver-not-ready')
-      AND ((? AND s.payment_method IS NOT NULL AND b.amount <= ${STRIPE_LIMIT} AND (${COMMENTED} OR b.amount = COALESCE(r.limit_per_bounty, s.limit_per_bounty)))
-        OR (? AND v.payment_token IS NOT NULL AND b.amount <= ${PAYPAL_LIMIT} AND (${COMMENTED} OR b.amount = COALESCE(r.limit_per_bounty, v.limit_per_bounty))))`).bind(JSON.stringify(ids), stripeOn(env) ? 1 : 0, paypalOn(env) ? 1 : 0).all<{
-          id: string; amount: number; repository_reward: number | null; commented: number; merge_rail: Rail | null; rail: Rail | null; fallback: number; stripe_saved: number; paypal_saved: number; stripe_limit: number | null; paypal_limit: number | null;
-        }>();
+      AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state = 'solver-not-ready')`).bind(JSON.stringify(ids)).all<{
+          id: string; amount: number; merge_rail: Rail | null; rail: Rail | null; fallback: number; stripe_saved: number; paypal_saved: number;
+        } & Limits>();
   return new Set(results.filter(row => {
     const choice = chooseRail({ stripe: row.stripe_saved === 1, paypal: row.paypal_saved === 1, rail: row.rail, fallback: row.fallback === 1, override: row.merge_rail });
     const fits = (rail: Rail) => {
-      const limit = rail === 'stripe' ? row.stripe_limit : row.paypal_limit;
-      return choice.saved_rails.includes(rail) && (rail === 'stripe' ? stripeOn(env) : paypalOn(env)) && limit !== null && row.amount <= limit && (row.commented === 1 || row.amount === (row.repository_reward ?? limit));
+      const { limit, exact } = limitsOf(row, rail);
+      return choice.saved_rails.includes(rail) && (rail === 'stripe' ? stripeOn(env) : paypalOn(env)) && notAllowed(row.amount, limit, exact) === null;
     };
     return choice.selected_rail !== null && (fits(choice.selected_rail) || (choice.fallback && fits(choice.selected_rail === 'stripe' ? 'paypal' : 'stripe')));
   }).map(row => row.id));
 }
 
 export async function mergePaymentFact(env: Env, id: string, origin: string) {
-  const row = await env.DB.prepare(`SELECT b.source, b.approval, b.amount, ${REWARD_CHANGED} AS changed, r.limit_per_bounty AS repository_reward, ${COMMENTED} AS commented, ${APPROVED_AT} AS approval_at, ${APPROVED_AMOUNT} AS approved_amount,
-    ${CONSENT_AT} AS consent_at, ${DEPLOYED_AT} AS deployed_at, ${STRIPE_LIMIT} AS stripe_limit, ${PAYPAL_LIMIT} AS paypal_limit, s.payment_method, v.payment_token, ${paymentCommentsCurrent} AS comments_current, (SELECT provider FROM charges WHERE bounty_id = b.id) AS charge_provider
-    FROM bounties b LEFT JOIN pay_settings s ON s.github_id = b.poster_id LEFT JOIN paypal_vault v ON v.github_id = b.poster_id
-    LEFT JOIN pay_repositories r ON r.github_id = b.poster_id AND r.repository = b.repository WHERE b.id = ?`).bind(id).first<{
-      source: string; approval: string | null; amount: number; changed: number | null; repository_reward: number | null; commented: number; approval_at: string | null; approved_amount: number | null; consent_at: string | null; deployed_at: string | null; stripe_limit: number | null; paypal_limit: number | null; payment_method: string | null; payment_token: string | null; comments_current: number; charge_provider: string | null;
-    }>();
+  const row = await env.DB.prepare(`SELECT b.source, b.approval, b.amount, ${REWARD_CHANGED} AS changed, ${LIMITS}, ${COMMENTED} AS commented, ${APPROVED_AT} AS approval_at, ${APPROVED_AMOUNT} AS approved_amount,
+    ${ALLOWED_SINCE} AS consent_at, ${DEPLOYED_AT} AS deployed_at, s.payment_method, v.payment_token, ${paymentCommentsCurrent} AS comments_current, (SELECT provider FROM charges WHERE bounty_id = b.id) AS charge_provider
+    FROM bounties b ${OWNER_SETUP} WHERE b.id = ?`).bind(id).first<{
+      source: string; approval: string | null; amount: number; changed: number | null; commented: number; approval_at: string | null; approved_amount: number | null; consent_at: string | null; deployed_at: string | null; payment_method: string | null; payment_token: string | null; comments_current: number; charge_provider: string | null;
+    } & Limits>();
   if (row === null) return null;
   const links = setupLinks(origin, id);
   const commented = row.commented === 1;
@@ -563,7 +558,7 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   if (row.changed !== null) reasons.push(`${rewardWords(row.amount, row.changed)} Nothing is charged on merge while they differ: the poster pays the amount they choose from the bounty page, or edits the issue back to $${row.amount}.`);
   if (row.approval === 'pending') reasons.push('The import is pending approval.');
   if (!stripeSaved && !paypalSaved) reasons.push('The poster has no saved payment method available on this board. A human can save Stripe or PayPal using the setup links.');
-  if (row.consent_at === null) reasons.push(commented ? 'No pay-on-merge consent: the poster can opt in with the exact on merge approval comment, including an already-approved direct listing. A repository switch does not authorize imported bounties or agent-prepared branch posts.' : 'No pay-on-merge consent: enable the repository before the merge.');
+  if (row.consent_at === null) reasons.push(commented ? 'No pay-on-merge consent, or the poster turned automatic payment off: the poster can opt in with the exact on merge approval comment, including an already-approved direct listing. The poster\'s own automatic payment setup does not authorize imported bounties or agent-prepared branch posts without it.' : 'No consent to automatic payment: the poster turns it on once, on their page, by setting one maximum with a saved Stripe card or PayPal.');
   if (commented && (row.approval_at === null || row.amount !== row.approved_amount)) reasons.push('The approval time or approved reward is not verified.');
   if (commented && row.comments_current !== 1) reasons.push('Payment comments have not been read after the verified landing.');
   const { landed, recorded } = await payeeFacts(env, id, undefined, true);
@@ -586,8 +581,9 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   if (rails.selected_rail !== null && !rails.saved_rails.includes(rails.selected_rail)) reasons.push('The selected payment rail has no saved method. Use its setup link.');
   const selectedAvailable = rails.selected_rail !== null && rails.saved_rails.includes(rails.selected_rail) && (rails.selected_rail === 'stripe' ? stripeOn(env) : paypalOn(env));
   if (rails.selected_rail !== null && !(rails.selected_rail === 'stripe' ? stripeOn(env) : paypalOn(env))) reasons.push('The selected payment provider is not set up on this board.');
-  const limit = rails.selected_rail === 'paypal' ? row.paypal_limit : rails.selected_rail === 'stripe' ? row.stripe_limit : 0;
-  if (limit === null || row.amount > limit || (!commented && row.amount !== (row.repository_reward ?? limit))) reasons.push('The reward is outside the authorized limit.');
+  const allowed = rails.selected_rail === null ? null : limitsOf(row, rails.selected_rail);
+  const refused = allowed === null || row.consent_at === null ? null : notAllowed(row.amount, allowed.limit, allowed.exact);
+  if (refused !== null) reasons.push(CHARGE_WORDS[refused]);
   if (recorded) reasons.push('A payment is already recorded.');
   if (landed.length === 0) reasons.push('No eligible merged pull request with a verified default-branch landing after approval.');
   if (landed.length > 1) reasons.push('More than one eligible solution landed; the owner decides.');
@@ -596,31 +592,39 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   if (landed.length === 1 && notCounted(landed[0]!, poster!.poster, poster!.poster_id) !== null) reasons.push('The author is the poster or has repository access, or GitHub did not state their association.');
   if (landed.length === 1 && selectedAvailable && provider === null) reasons.push('The solver is not ready to receive on an available pay-on-merge rail.');
   const charge = await chargeOf(env, id);
-  const terminal = charge?.state === 'solver-not-ready' || await env.DB.prepare('SELECT 1 FROM meta WHERE key = ?').bind(`merge_payment_off/${id}`).first() !== null;
+  const off = await getMeta(env.DB, `merge_payment_off/${id}`);
+  const terminal = charge?.state === 'solver-not-ready' || off !== null;
   const preDeployment = landed.length > 0 && landed.every(pull => row.deployed_at === null || !(Date.parse(pull.merged_at) >= Date.parse(row.deployed_at)));
   const automaticChargeOff = terminal || preDeployment;
-  if (charge?.state !== 'solver-not-ready' && terminal) reasons.push(CHARGE_WORDS['solver-not-ready']);
+  if (charge?.state !== 'solver-not-ready' && terminal) reasons.push(off === BEFORE_SETUP ? 'It was merged before the poster\'s automatic payment setting covered it, and a later setting never reaches back. The poster can pay it with one click or by hand.' : CHARGE_WORDS['solver-not-ready']);
   if (preDeployment) reasons.push('Automatic charge on merge is off for pre-deployment merges. The poster can pay by one-click or record an outside payment.');
-  if (charge !== null && charge.state !== 'owner-decides' && charge.state !== 'refused-over-limit') {
+  if (charge !== null && charge.state !== 'owner-decides' && charge.state !== refused) {
     const words = chargeWords(charge.state, row.charge_provider); if (words !== null) reasons.push(words);
   }
   return { configured: (await payingIds(env, [id])).has(id), will_pay: reasons.length === 0, automatic_charge_off: automaticChargeOff, provider, reasons, rail_choice: { ...rails, choice_url: links.payment_rail },
     setup_urls: { stripe: links.stripe_card, paypal: links.paypal_vault }, solvers,
-    pay_now: { comment: payComment(id, row.amount), note: 'The poster can post this exact case-insensitive comment on the bounty issue to pay a linked PR author without a merge, repository switch or board session. The approved reward must fit the saved method’s default limit, with no self/repository-access payee or prior payment/record/in-flight charge. The poster chooses a default rail when both are saved. Fallback is off unless explicitly enabled; a via stripe or via paypal override never falls back. A refused comment is not retried; after fixing setup, post a new comment. An in-flight charge must be resolved first.' },
+    pay_now: { comment: payComment(id, row.amount), note: 'The poster can post this exact case-insensitive comment on the bounty issue to pay a linked PR author without a merge or board session. The approved reward must fit the poster’s one maximum, with no self/repository-access payee or prior payment/record/in-flight charge. The poster chooses a default rail when both are saved. Fallback is off unless explicitly enabled; a via stripe or via paypal override never falls back. A refused comment is not retried; after fixing setup, post a new comment. An in-flight charge must be resolved first.' },
     fallback: 'The owner may choose a linked author and pay through Checkout or by hand.' };
 }
 
 /**
- * Whose bounties on one repository pay on merge (PF20): the owner's tool reads it to name the one step only the
- * signed-in page takes. Logins only, as each bounty's pays_on_merge already shows: no card, no amount, no account.
+ * Whose bounties on one repository are paid automatically (PF20): the owner's tool reads it to name the one step only the
+ * signed-in page takes. Logins only, as each bounty's pays_on_merge already shows: no method, no amount, no account.
+ * An owner on the one setup is named once they have posted here; one from before it, where their switch works.
  */
 export async function payOnMergeOf(env: Env, repository: string): Promise<{ repository: string; set_up: boolean; on_for: string[] }> {
-  if (!stripeOn(env)) return { repository, set_up: false, on_for: [] };
+  if (!stripeOn(env) && !paypalOn(env)) return { repository, set_up: false, on_for: [] };
   const { results } = await env.DB.prepare(`SELECT COALESCE(
-      (SELECT login FROM sessions WHERE github_id = r.github_id ORDER BY expires_at DESC LIMIT 1),
-      (SELECT poster FROM bounties WHERE poster_id = r.github_id ORDER BY created_at DESC LIMIT 1)) AS login
-    FROM pay_repositories r JOIN pay_settings s ON s.github_id = r.github_id
-    WHERE r.repository = ? AND s.payment_method IS NOT NULL ORDER BY r.on_at LIMIT 10`).bind(repository).all<{ login: string | null }>();
+      (SELECT login FROM sessions WHERE github_id = o.github_id ORDER BY expires_at DESC LIMIT 1),
+      (SELECT poster FROM bounties WHERE poster_id = o.github_id ORDER BY created_at DESC LIMIT 1)) AS login
+    FROM (SELECT auto.github_id, auto.on_at, auto.maximum AS card_maximum, auto.maximum AS paypal_maximum FROM automatic_payment auto
+        WHERE auto.on_at IS NOT NULL AND EXISTS (SELECT 1 FROM bounties WHERE poster_id = auto.github_id AND repository = ?)
+      UNION ALL SELECT r.github_id, r.on_at, c.limit_per_bounty, p.limit_per_bounty FROM pay_repositories r
+        LEFT JOIN pay_settings c ON c.github_id = r.github_id LEFT JOIN paypal_vault p ON p.github_id = r.github_id
+        WHERE r.repository = ? AND NOT EXISTS (SELECT 1 FROM automatic_payment WHERE github_id = r.github_id)) o
+    LEFT JOIN pay_settings s ON s.github_id = o.github_id LEFT JOIN paypal_vault v ON v.github_id = o.github_id
+    WHERE (? AND s.payment_method IS NOT NULL AND o.card_maximum IS NOT NULL) OR (? AND v.payment_token IS NOT NULL AND o.paypal_maximum IS NOT NULL)
+    ORDER BY o.on_at LIMIT 10`).bind(repository, repository, stripeOn(env) ? 1 : 0, paypalOn(env) ? 1 : 0).all<{ login: string | null }>();
   return { repository, set_up: true, on_for: results.map(row => row.login).filter((login): login is string => login !== null) };
 }
 

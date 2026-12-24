@@ -57,7 +57,7 @@ describe('intent entry points', () => {
 
   it('PF62: public copy explains no-CLI agents and issue-comment payments without promising success', async () => {
     const agents = await (await ask('/agents/')).text();
-    for (const fact of ['POST /api/agents/import', '{issue,reward}', 'approve_with', 'POST /api/agents/prepare', 'push the exact commit', 'returned title/body', 'Fixes #N', 'mark it ready for review', '/api/payment-setup/poster', '/api/payment-setup/solver', '/setup/&lt;kind&gt;/', '?bounty=&lt;id&gt;', 'omakase approve &lt;id&gt; $&lt;amount&gt; on merge', 'repository switch', 'prepared branch posts', 'exactly one eligible linked PR', 'omakase pay &lt;id&gt;', 'omakase paid &lt;id&gt;', 'not provider-verified', 'Provider refusal']) expect(agents).toContain(fact);
+    for (const fact of ['POST /api/agents/import', '{issue,reward}', 'approve_with', 'POST /api/agents/prepare', 'push the exact commit', 'returned title/body', 'Fixes #N', 'mark it ready for review', '/api/payment-setup/poster', '/api/payment-setup/solver', '/setup/&lt;kind&gt;/', '?bounty=&lt;id&gt;', 'omakase approve &lt;id&gt; $&lt;amount&gt; on merge', 'one maximum', 'prepared branch posts', 'exactly one eligible linked PR', 'omakase pay &lt;id&gt;', 'omakase paid &lt;id&gt;', 'not provider-verified', 'Provider refusal']) expect(agents).toContain(fact);
     for (const path of PUBLIC) {
       const html = await (await ask(path)).text();
       expect(html).not.toMatch(/Monid|[Hh]uman approves rewards and pays manually|[Hh]uman approves each reward and pays manually/);
@@ -94,20 +94,19 @@ describe('intent entry points', () => {
     const ways = component('PayWays');
     expect(ways).toContain('On merge charges the owner&apos;s saved Stripe card or PayPal Vault method.');
     expect(ways).not.toMatch(/Stripe (?:first|is first|is preferred)|only receive on PayPal/);
-    for (const name of ['MeView', 'PayOnMerge', 'PayPalVault', 'BountyView']) {
+    for (const name of ['MeView', 'AutomaticPayment', 'BountyView']) {
       const copy = component(name);
-      expect(copy).toMatch(/prepared branch post|Prepared imports/);
+      if (name !== 'MeView') expect(copy).toMatch(/prepared branch post|Prepared imports/); // On that page it is said by AutomaticPayment, inside it.
       expect(copy).toContain('merge time');
       expect(copy).toContain('omakase pay');
       expect(copy).toContain('omakase paid');
       expect(copy).not.toMatch(/Stripe is preferred|Stripe pays rewards on merge/);
     }
-    expect(component('PayOnMerge')).toContain('repository switches never authorize imports');
-    expect(component('MeView')).toContain('Choose your default rail');
-    expect(component('PayPalVault')).toContain('Agents can read the selected rail');
+    expect(component('AutomaticPayment')).toContain('are paid automatically only when their own “omakase approve … on merge” comment says so');
+    expect(component('PaymentRail')).toContain('Which one is the default for automatic payment?');
     expect(component('PaymentPanel')).toContain('If the solver was not ready on the selected rail at merge time');
     expect(component('PaymentPanel')).toContain('choosing it can still enable an eligible automatic payment');
-    expect(component('BountyView')).toContain('ordinary CLI posts require the repository switch');
+    expect(component('BountyView')).toContain('bounties posted with the tool are covered by the owner&apos;s one setup');
   });
 
   it('lists exactly the public canonical pages in XML, including on an empty board', async () => {

@@ -70,7 +70,7 @@ describe('/llms.txt', () => {
     expect(text).toContain('omakase approve <id> $<amount> on merge authorizes payment for that one imported issue or prepared branch bounty');
     expect(text).toContain('omakase pay <id> $<amount> to @<solver-login>');
     expect(text).toContain('omakase paid <id> $<amount> to @<solver-login>');
-    expect(text).toContain('Plain approval lists it without authorizing automatic payment; the repository switch only authorizes ordinary CLI posts.');
+    expect(text).toContain('Plain approval lists it without authorizing automatic payment; bounties posted with the tool are covered once the poster saves a card or PayPal with one maximum on /me/.');
     expect(text).toContain('ready to receive when the board reads the comment');
     expect(text).toContain('connecting later does not trigger a charge or retry the refused comment');
     expect(text).toContain('post a fresh omakase pay comment');
