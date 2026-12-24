@@ -1,16 +1,20 @@
-# Hosted verify (K8; K50): frozen install + the kitchen's acceptance command on
+# Hosted verify (K8; K50; K78): frozen install + the kitchen's acceptance command on
 # GitHub-hosted Linux and Windows for every code push to master or to a wave
-# branch, and on macOS (K77) for every code push to master and, on a branch,
-# when somebody with write access asks:
+# branch. macOS (K78) runs only for the tool and its install: daily on master,
+# and when somebody with write access asks:
 #   gh workflow run verify.yml --ref <branch>
-# Since K50 the runs on a wave's commit are its acceptance.
+# Since K50 the runs on a wave's commit are its acceptance. `checks` is one job
+# that passes only when every job a push owes passed.
 # Logs are uploaded per system for 7 days, long enough for a wave to close.
 name: verify
 
 on:
-  # K77: the Mac jobs, asked for on a branch that is ready to merge. GitHub takes this only from an account with write
-  # access and only for a branch or tag of this repository, so it opens nothing to forks.
+  # K78: the Mac run, asked for by hand. GitHub takes this only from an account with write access and only for a branch
+  # or tag of this repository, so it opens nothing to forks.
   workflow_dispatch:
+  # K78: the daily Mac run on master.
+  schedule:
+    - cron: '17 4 * * *'
   # A fork's pull request never gets this run (no pull_request or
   # pull_request_target trigger), and a push comes only from this repository.
   push:
@@ -72,14 +76,13 @@ on:
       - 'kitchen/memory/measure.mjs'
       - 'kitchen/scenarios/bt4.md'
 
-# A newer push to the same ref cancels a stale run, queued or in progress. A Mac run has its own group, so asking for one does
-# not cancel the push's run; mac-owed joins that group, so a newer push does cancel a stale Mac run.
+# A newer push to the same ref cancels a stale run, queued or in progress. A Mac run (K78) has its own group, so it never
+# cancels a push's run on the same ref, and a push never cancels it.
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && 'mac-' || '' }}${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.event_name != 'push' && 'mac-' || '' }}${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# No secrets are referenced or needed anywhere in this workflow. Only mac-owed and mac-result may write, and only a commit
-# status; neither checks out or runs any code from the repository.
+# No secrets are referenced or needed anywhere in this workflow, and no job writes anything.
 permissions:
   contents: read
 
@@ -93,8 +96,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       full: ${{ steps.select.outputs.full }}
-      # K77: the systems this run uses. Asked for by hand: Mac alone. A push: Linux and Windows, and on master Mac too.
-      systems: ${{ github.event_name == 'workflow_dispatch' && '["macos-15"]' || github.ref == 'refs/heads/master' && '["ubuntu-24.04","windows-2025","macos-15"]' || '["ubuntu-24.04","windows-2025"]' }}
+      # K78: the systems this run uses. A push, master included: Linux and Windows. Daily or asked for by hand: Mac alone.
+      systems: ${{ github.event_name == 'push' && '["ubuntu-24.04","windows-2025"]' || '["macos-15"]' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -220,6 +223,8 @@ jobs:
 
   kitchen:
     needs: select
+    # K78: pushes only; the Mac run is the tool and its install.
+    if: github.event_name == 'push'
     # K50: named images and independent results on every OS; no failure cancels another.
     name: kitchen (${{ matrix.os }})
     strategy:
@@ -346,7 +351,8 @@ jobs:
 
   platform:
     needs: select
-    if: needs.select.outputs.full != 'false'
+    # K78: pushes only, as kitchen.
+    if: github.event_name == 'push' && needs.select.outputs.full != 'false'
     # K50: named images and independent results on every OS; no failure cancels another.
     name: platform (${{ matrix.os }})
     strategy:
@@ -544,42 +550,33 @@ jobs:
           node --version
           node scripts/suite.mjs box --suite bounty tests/box/bounty/bt12-install.test.ts tests/box/bounty/bt12-package.test.ts
 
-  # K77: a branch commit is not fully green until its Mac jobs have run. Each push marks its commit `mac` pending; only a Mac
-  # run on that same commit replaces the mark. A rerun of an old push does not reset it.
-  mac-owed:
-    if: github.event_name == 'push' && github.ref != 'refs/heads/master' && github.run_attempt == 1
+  # K78: the one job a merge requires. A push owes every job above, except that `full=false` (select) means the heavy
+  # jobs were skipped on purpose. Any other result, an empty one included, fails it. No checkout and no action: it reads
+  # the results of the needs, and nothing from the repository.
+  checks:
+    needs: [select, audit, bounty, kitchen, platform, install-node22]
+    if: always() && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions:
-      statuses: write
-    concurrency:
-      group: mac-${{ github.workflow }}-${{ github.ref }}
-      cancel-in-progress: true
     steps:
-      - name: Mark the Mac jobs as not run for this commit
+      - name: Every job this push owes passed
         env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/workflows/verify.yml
+          ALWAYS: ${{ needs.select.result }} ${{ needs.audit.result }} ${{ needs.kitchen.result }}
+          HEAVY: ${{ needs.bounty.result }} ${{ needs.platform.result }} ${{ needs.install-node22.result }}
+          FULL: ${{ needs.select.outputs.full }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f context=mac -f state=pending -f target_url="$RUN_URL" \
-            -f description="Mac jobs not run for this commit. When ready to merge: Actions, verify, Run workflow"
-
-  mac-result:
-    needs: [bounty, kitchen, platform, install-node22]
-    if: always() && github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      statuses: write
-    steps:
-      - name: Record the Mac jobs' result on this commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          state=failure
-          description="Mac jobs did not all pass: $RESULTS"
-          if [ "$RESULTS" = "success success success success" ]; then state=success; description="Every Mac job passed on this commit"; fi
-          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f context=mac -f state="$state" -f target_url="$RUN_URL" -f description="$description"
-          [ "$state" = success ]
+          # all_are WORDS WANTED COUNT: true only when there are exactly COUNT words and each is WANTED.
+          all_are() {
+            local word n=0
+            for word in $1; do n=$((n + 1)); [ "$word" = "$2" ] || return 1; done
+            [ "$n" = "$3" ]
+          }
+          if all_are "$ALWAYS" success 3 && { all_are "$HEAVY" success 3 || { [ "$FULL" = false ] && all_are "$HEAVY" skipped 3; }; }; then
+            echo "Every job this push owes passed (full=$FULL)."
+            exit 0
+          fi
+          echo "Not every job this push owes passed."
+          echo "select, audit, kitchen: [$ALWAYS]"
+          echo "bounty, platform, install-node22: [$HEAVY]"
+          echo "full: [$FULL]"
+          exit 1

@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   release:
@@ -39,6 +40,19 @@ jobs:
 
       - name: Packaging and install tests
         run: node scripts/suite.mjs box --suite bounty tests/box/bounty/bt12-install.test.ts tests/box/bounty/bt12-package.test.ts
+
+      # K78: the Mac run (daily on master, or asked for by hand) must have passed on this exact commit before a release.
+      - name: A Mac run passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow verify.yml --commit "$GITHUB_SHA" --json event,conclusion) || { echo "gh run list failed"; exit 1; }
+          if printf '%s' "$runs" | node -e 'const runs = JSON.parse(require("fs").readFileSync(0, "utf8")); process.exit(runs.some(run => run.conclusion === "success" && (run.event === "schedule" || run.event === "workflow_dispatch")) ? 0 : 1)'; then
+            echo "A Mac run passed on $GITHUB_SHA"
+          else
+            echo "No passing Mac run on this commit. Run: gh workflow run verify.yml --ref master, then rerun this job."
+            exit 1
+          fi
 
       - name: Create the release
         env:
