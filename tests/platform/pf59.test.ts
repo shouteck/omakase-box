@@ -290,7 +290,7 @@ describe.each(['stripe', 'paypal'] as const)('PF59 through %s: one saved method 
 });
 
 describe.each(['stripe', 'paypal'] as const)('PF59 through %s: a method saved with no maximum', provider => {
-  const NONE = 'has not set the most one bounty may be paid';
+  const NONE = 'Automatic payment is off. Nothing was charged.';
 
   it('a merge is never charged, and setting the maximum pays later merges only', async () => {
     await solver(provider); await leftover(provider, 50);
@@ -411,7 +411,7 @@ describe.each(['stripe', 'paypal'] as const)('PF59 through %s: the payment line 
     expect([await stateOf(id), await toolSays(id)]).toEqual(['no-maximum', 'owner']);
     await post('/api/me/pay', { automatic: true, maximum: 50 }); await read(); await settle();
     expect(taken(), 'the refused comment is not paid later').toEqual([]);
-    expect((await bounty(id)).pay_on_merge.reasons.join(' '), 'a maximum is set now').not.toContain('has not set the most');
+    expect((await bounty(id)).pay_on_merge.reasons.join(' '), 'a maximum is set now').not.toContain('Automatic payment is off');
     await land();
     expect(await toolSays(id)).toBe('automatic');
     await settle(); expect(taken()).toEqual([20]);

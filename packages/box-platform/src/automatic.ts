@@ -68,14 +68,19 @@ export const setMaximum = (env: Env, githubId: number, maximum: number, now: num
       AND EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'merged')
       AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('paid', 'refunded', 'disputed'))`).bind(githubId),
   env.DB.prepare(`DELETE FROM charges WHERE EXISTS (SELECT 1 FROM bounties b WHERE b.id = charges.bounty_id AND b.poster_id = ?
-    AND (charges.state = 'no-maximum' OR (charges.state = 'refused-over-limit' AND b.amount <= ?
-      AND NOT EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'merged'))))`).bind(githubId, maximum),
+    AND ((charges.state = 'no-maximum' AND ?) OR (charges.state = 'refused-over-limit' AND b.amount <= ?
+      AND NOT EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'merged'))))`).bind(githubId, turnOn ? 1 : 0, maximum),
   env.DB.prepare(`INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (?, ?, ?)
     ON CONFLICT (github_id) DO UPDATE SET maximum = excluded.maximum, on_at = COALESCE(automatic_payment.on_at, excluded.on_at)`).bind(githubId, maximum, turnOn ? new Date(now).toISOString() : null)
 ];
 
 /** On, with the date it went on: only an owner who has a maximum. Nothing is paid by this; charging still needs a saved method and consent. */
-export const turnOn = (env: Env, githubId: number, now: number): Statement => env.DB.prepare('UPDATE automatic_payment SET on_at = COALESCE(on_at, ?) WHERE github_id = ? AND maximum IS NOT NULL').bind(new Date(now).toISOString(), githubId);
+export const turnOn = (env: Env, githubId: number, now: number): Statement[] => [
+  env.DB.prepare('UPDATE automatic_payment SET on_at = COALESCE(on_at, ?) WHERE github_id = ? AND maximum IS NOT NULL').bind(new Date(now).toISOString(), githubId),
+  // A refusal for having no maximum is not read again: it is removed once automatic payment is on, so the owner's next comment is the one that counts.
+  env.DB.prepare(`DELETE FROM charges WHERE state = 'no-maximum' AND EXISTS (SELECT 1 FROM bounties b WHERE b.id = charges.bounty_id AND b.poster_id = ?)
+    AND EXISTS (SELECT 1 FROM automatic_payment WHERE github_id = ? AND on_at IS NOT NULL AND maximum IS NOT NULL)`).bind(githubId, githubId)
+];
 
 /** Off: nothing is paid automatically on any bounty. The method and the maximum stay saved. */
 export const turnOff = (env: Env, githubId: number): Statement => env.DB.prepare('UPDATE automatic_payment SET on_at = NULL WHERE github_id = ?').bind(githubId);

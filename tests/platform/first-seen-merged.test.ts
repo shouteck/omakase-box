@@ -67,6 +67,7 @@ describe.each(['stripe', 'paypal'] as const)('a pull request first seen merged: 
     const said = new Date(r.clock.at).toISOString();
     issue.comments = [{ login: 'owner', association: 'OWNER', body: `omakase pay ${idOf(1)} $45 to @solver`, created_at: said, updated_at: said }];
     await minutes(120, () => count() > 0); await minutes(60);
-    expect(count()).toBe(1);
+    // Owner rule (PF68, off means off): automatic payment is off here, so the comment charges nothing.
+    expect(count()).toBe(0);
   });
 });

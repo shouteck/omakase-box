@@ -608,7 +608,7 @@ async function savePay(request: Request, env: Env, viewer: Viewer, now: number):
     if (owner?.payment_method == null && vault === null) return json(409, { error: 'Save a card or PayPal first. Nothing changed. Next: save a method on this page.' });
     if (maximum === undefined) {
       if (!(await setupOf(env, viewer.github_id)).chosen) return json(400, { error: `${MAXIMUM_WORDS} Nothing changed. Next: send a maximum with automatic payment.` });
-      await env.DB.batch([turnOn(env, viewer.github_id, now)]);
+      await env.DB.batch(turnOn(env, viewer.github_id, now));
       return json(200, { pay: await payOf(env, viewer) });
     }
     if (!isMaximum(maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing changed. Next: reload this page if it does not ask for a maximum.` });

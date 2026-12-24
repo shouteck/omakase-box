@@ -127,7 +127,7 @@ export default function AutomaticPayment({ pay, setPay }) {
       </Rows>
       {both ? null : <p className="mt-3">{pay.card ? paypalButton?.('Save PayPal as well') : cardButton?.('Save a card as well')}</p>}
       <PaymentRail choice={pay.rail_choice} onChange={setPay} />
-      <p className="mt-4 text-sm text-soft max-w-prose">Today a payment starts when one solution is merged and pushed to the default branch, if its author had connected Stripe or PayPal by merge time. Someone who connects later stays owed: pay with one click or a new omakase pay comment, or pay outside and record it with omakase paid. Imported bounties, including prepared branch posts, are paid automatically only when their own “omakase approve … on merge” comment says so.</p>
+      <p className="mt-4 text-sm text-soft max-w-prose">Today a payment starts when one solution is merged and pushed to the default branch, if its author had connected Stripe or PayPal by merge time. Someone who connects later stays owed: pay with one click, or with a new omakase pay comment while automatic payment is on, or pay outside and record it with omakase paid. Imported bounties, including prepared branch posts, are paid automatically only when their own “omakase approve … on merge” comment says so.</p>
       {status}
       <Dialog open={removing !== null} onClose={() => setRemoving(null)} title={removing === 'paypal' ? 'Remove saved PayPal?' : 'Remove your card?'} danger submit={removing === 'paypal' ? 'Remove PayPal' : 'Remove card'}
         onSubmit={async event => {
