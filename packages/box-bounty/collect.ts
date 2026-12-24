@@ -12,6 +12,8 @@ import { parsePayTo,payToLine,UNATTRIBUTED,unattributedOf,type Containment,type 
 import { noteSolution,observeChains,shareSolution,syncChains } from './chain.js';
 import { inRead } from './notice.js';
 import { adoptedWithoutPermission,settleFromChain } from './adopt.js';
+import { mainHolds } from './github-bounty.js';
+import { settleFromGitHub } from './rebuild.js';
 import type { GitHubReadOptions } from './gh.js';
 
 // BT56: the merge scan must not take a commit the owner pushed after posting for a solution's landing. When a pull
@@ -160,6 +162,7 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
       if (inRead()) observeChains(root, true);
       if (!inRead()) syncChains(root, true);
       settleFromChain(root, record, issue);
+      if (isOpenStage(record.stage)) settleFromGitHub(root, record, 'merge', issue);
       if (!isOpenStage(record.stage)) return;
     }
     observeIssueFormat(record, publication, issue);
@@ -408,17 +411,29 @@ export function checkSolutionHistory(root: string, record: BountyRecord, publica
   // --parents rides the same walk: each new commit's first parent comes back
   // in the same line, so no per-commit `rev-list --parents` is needed.
   const firstParents = new Map<string, string>();
-  const newCommits = gitOutcome(root, ['rev-list', '--topo-order', '--parents', `${publication.commit}..${commit}`]).stdout
-    .split('\n').map(line => line.trim().split(/\s+/)).filter(fields => /^[a-f\d]{40}$/.test(fields[0] ?? ''))
+  const walk = (...range: readonly string[]): string[] => {
+    const listed = gitOutcome(root, ['rev-list', '--topo-order', '--parents', ...range]);
+    if (listed.status !== 0 && record.adopted?.reward !== undefined) return invalid('github-pr-unreadable', `Git could not list the commits of the pull request; ${consequence}; next: check signed-in Git and rerun the same command`);
+    return listed.stdout.split('\n').map(line => line.trim().split(/\s+/)).filter(fields => /^[a-f\d]{40}$/.test(fields[0] ?? ''))
     .map(fields => {
       if (fields[1] !== undefined) firstParents.set(fields[0]!, fields[1]!);
       return fields[0]!;
     });
+  };
+  const newCommits = walk(`${publication.commit}..${commit}`);
+  // BT102: a commit read from GitHub can carry others beneath it that no post on this machine ever scanned.
+  const beneath = record.adopted?.reward === undefined ? [] : walk(publication.commit, ...mainHolds(root, publication.repository));
   const violations: { path: string; rule: string }[] = [];
-  for (const sha of newCommits) {
+  const touching: string[] = [];
+  for (const sha of [...newCommits, ...beneath]) {
+    const before = violations.length;
     violations.push(...neverShipViolations(commitStatuses(root, sha, consequence, firstParents.get(sha) ?? EMPTY_TREE), rules));
+    if (violations.length > before) touching.push(sha);
   }
   if (violations.length > 0) {
+    // Every one sits in a commit GitHub's main branch has and this copy lacks: the copy is behind, the solution is not at fault.
+    const defaults = new Map<string, string | null>();
+    if (touching.every(sha => beneath.includes(sha) && onDefaultBranch(root, publication.repository, sha, defaults) === 'contained')) return invalid('answer-never-ship', `this copy is behind GitHub's main branch, whose newer commits touch never-ship paths; ${consequence}; next: git pull, then run the same command again`);
     const named = [...new Map(violations.map(v => [v.path, v])).values()];
     const list = named.map(v => `${showPath(v.path)} (rule '${v.rule}')`).join(', ');
     if (consequence === 'nothing was merged') return invalid('answer-never-ship', `the solution touches paths the never-ship rules name now in its history — refused, nothing was merged: ${list}; next: end the bounty with omakase-box close ${record.id} --reason "<why>", or ask the solver for a version without these paths`);

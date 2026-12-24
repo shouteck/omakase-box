@@ -6,7 +6,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { CHARGE_WORDS } from '../box-platform/src/charge-words.js';
-import { checkedPaying, payingShape, paymentLine, paymentOf, type Paying } from './pay.js';
+import { checkedPaying, payingShape, paymentLine, paymentOf, rewardDoubts, unsureOf, type Paying } from './pay.js';
 import { boundAmount } from './format.js';
 import { isOpenStage, listRecords, type BountyRecord } from './record.js';
 import { loadSettings } from './settings.js';
@@ -398,6 +398,8 @@ export function boardLine(root: string, record: BountyRecord): string | null {
 export function payingOf(root: string, record: BountyRecord): Paying | undefined {
   const board = boardAddress();
   if (board === '') return undefined;
+  // A reward in doubt is not the owner's promise yet, whatever the website says (BT102).
+  if (rewardDoubts(record).length > 0) return { way: 'unknown', board };
   const fact = boardFact(root, record);
   return (fact?.kind === 'listed' ? fact.paying : undefined) ?? record.github?.pay?.paying ?? { way: 'unknown', board };
 }
@@ -410,10 +412,10 @@ export function payLine(root: string, record: BountyRecord): string | null {
   if (payment !== null) {
     const paying = payingOf(root, record);
     if (payment.paidAt !== null || paying?.way === 'paid') return null;
-    return paymentLine(record.id, payment.amount, payment.solver, paying);
+    return paymentLine(record.id, payment.amount, payment.solver ?? fact?.to ?? null, paying, unsureOf(record));
   }
   // Open here, though the board already saw a merge, or leaves the choice to the owner.
   const amount = fact?.amount ?? boundAmount(record);
   if (fact === null || amount === undefined || !isOpenStage(record.stage) || !['owed', 'owner-decides', 'owner-chooses'].includes(fact.payment)) return null;
-  return paymentLine(record.id, amount, fact.to, fact.paying);
+  return paymentLine(record.id, amount, fact.to, rewardDoubts(record).length > 0 ? { ...fact.paying, way: 'unknown' } : fact.paying);
 }

@@ -213,6 +213,10 @@
    "surface",
    "exit-sites"
   ],
+  "packages/box-bounty/github-bounty.ts": [
+   "surface",
+   "exit-sites"
+  ],
   "packages/box-bounty/github.ts": [
    "surface",
    "exit-sites"
@@ -294,6 +298,10 @@
    "exit-sites"
   ],
   "packages/box-bounty/read-many.ts": [
+   "surface",
+   "exit-sites"
+  ],
+  "packages/box-bounty/rebuild.ts": [
    "surface",
    "exit-sites"
   ],

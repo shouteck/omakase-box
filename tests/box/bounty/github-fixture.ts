@@ -89,7 +89,9 @@ export interface GhState {
   repository: string;
   /** PF25: the fork a take made under the account, once asked for. */
   forked?: string;
-  issues: { number: number; html_url: string; title: string; body: string; state: string; labels?: { name: string }[]; user: { login: string } }[];
+  issues: { number: number; html_url: string; title: string; body: string; state: string; labels?: { name: string }[]; user: { login: string };
+    /** BT102: hidden, never in a REST answer — who edited the issue's text (null: GitHub names nobody). */
+    editedBy?: (string | null)[]; closed_at?: string }[];
   comments: { body: string; user: { login: string }; created_at?: string }[];
   // Which issue an API-posted comment belongs to, by its index in comments.
   // Kept beside the comment, not on it: tests assert the stored comment as
@@ -156,6 +158,7 @@ const onIssue = n => state.comments.filter((comment, index) => issueOf(comment, 
 // A pull request object never carries its changed-files list — real GitHub
 // answers that only under pulls/<n>/files — so files stays in state and
 // never leaves in a response (K22: the stand-ins must agree key-for-key).
+const publicIssue = issue => { const { editedBy, ...rest } = issue; return rest; };
 const publicPr = pr => { const { files, headRef, notes, reviews, ...rest } = pr; return rest; };
 // GitHub's rule (BT51): a pull request is marked merged when its head reaches
 // its base branch, by another pull request or directly, and the mark stays
@@ -195,6 +198,13 @@ else if (endpoint === 'graphql' && input.query && input.query.includes('pullRequ
   const pr = state.prs.find(pr => pr.number === input.variables.number);
   if (!pr) fail();
   result = { data: { repository: { pullRequest: { body: pr.body ?? '', userContentEdits: { nodes: pr.editedBy ? [{ editor: { login: pr.editedBy } }] : [] } } } } };
+}
+// BT102: who edited an issue's text.
+else if (endpoint === 'graphql' && input.query && input.query.includes('issue(number') && input.query.includes('userContentEdits')) {
+  const issue = state.issues.find(issue => issue.number === input.variables.number);
+  if (!issue) fail();
+  const edits = issue.editedBy ?? [];
+  result = { data: { repository: { issue: { userContentEdits: { nodes: edits.slice(0, 100).map(login => ({ editor: login === null ? null : { login } })), pageInfo: { hasNextPage: edits.length > 100 } } } } } };
 }
 else if (endpoint === 'graphql') {
   const issue = state.issues.find(issue => issue.number === input.variables.number);
@@ -255,6 +265,7 @@ else if (endpoint.includes('/labels/')) {
   result = state.issues.find(issue => issue.number === n);
   if (!result) fail();
   if (input) Object.assign(result, input);
+  result = publicIssue(result);
 } else if (endpoint.includes('/issues')) {
   if (input) {
     result = { number: nextNumber(), html_url: 'https://github.com/' + state.repository + '/issues/' + nextNumber(), ...input, labels: (input.labels ?? []).map(name => ({ name })), state: 'open', user: { login: state.account } };
@@ -263,7 +274,8 @@ else if (endpoint.includes('/labels/')) {
   } else {
     const wanted = query.get('state') ?? 'open';
     const labels = query.get('labels');
-    result = paged(state.issues.filter(issue => (wanted === 'all' || issue.state === wanted) && (labels === null || (issue.labels ?? []).some(label => label.name === labels))));
+    const creator = query.get('creator');
+    result = paged(state.issues.filter(issue => (wanted === 'all' || issue.state === wanted) && (labels === null || (issue.labels ?? []).some(label => label.name === labels)) && (creator === null || issue.user.login === creator)).map(publicIssue));
   }
 } else fail();
 save(); console.log(JSON.stringify(result));

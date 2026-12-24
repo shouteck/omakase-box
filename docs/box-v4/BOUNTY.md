@@ -202,6 +202,36 @@ the issue is open), `shared-issue-closed` (the issue is closed, the record does
 not say it ended), and `shared-only` (it ended on another machine). A bounty that
 will not bind stays read-only in `status`, with the reason on one line.
 
+A bounty the chain does not hold is rebuilt from GitHub alone (BT102): `look`,
+`apply`, `close` and `status <id>` read its issue, its live branch and its pull
+requests, and record it the same way. Plain `status` also looks on GitHub for open
+bounties, only in a copy that never made one itself; elsewhere name the id. The
+rebuild is refused, with nothing recorded, unless the issue names this copy's own
+repository and `box-bounty/<id>` (`github-bounty-mismatch`), and the live branch
+is at the commit the issue names (`github-branch-changed`). These checks run on
+both routes. Commits beneath the posted commit that this copy's main branch lacks
+are listed, because `look` shows only what comes after it, and each meets the
+never-ship rules (`answer-never-ship`).
+
+Only the GitHub account that posted a bounty can finish it: signed in as another
+one, a rebuilt bounty is `unknown-bounty` or `github-bounty-not-yours`.
+
+The owner confirms, with `omakase-box allow <id>`, when an account other than the
+poster's may have changed the issue (its task, commit or reward), or when the
+reward differs from this machine's setting; `apply` reads both again and waits
+even where merges are allowed, and the question names the commits beneath. A
+closed issue ends the bounty here only by the state in its format block, counted
+while no other account edited the issue, and a merge only when its commit is on
+this copy's current or main branch, above the posted commit. `apply` and `allow`
+merge nothing when the issue cannot be read or its ending cannot be confirmed
+(`github-ending-unconfirmed`); `status` then says only that, and
+`close` ends the bounty on this computer only, writing nothing to GitHub. Before a
+retried command comments or asks for payment it reads the issue again, and does
+neither when the issue is closed and its block, never edited by another account,
+names another merge. GitHub does not say who was paid, so a copy that learned of a merge this way
+never says `you owe` or `paid` from its own record. A record
+this copy already had is not rebuilt.
+
 Two machines: an ending counts here only while the issue is closed on GitHub, and
 then the local record takes it with no comment, no chain event and no merge. A
 machine that picked a bounty up asks the chain before every action. A posting
@@ -667,6 +697,9 @@ whether the board charges the owner's saved method or the owner pays:
 - `Payment: $N to @solver. See <page>` when the tool cannot tell
 - `Payment: $N to @solver, paid.` when it was paid before the close
 - `Payment: you owe @solver $N.` with no board address set
+- `Payment: $N to @solver, not known whether paid.` with no board address, on a copy that learned of the merge from GitHub
+- `Payment: $N to @solver.` and the reason, with no board address, when a bounty read from GitHub has a reward in doubt;
+  with a board address that is the `See <page>` line
 
 The page is named only where the owner has something to do there. It shows the
 ways the solver set up, some of them to the owner alone, and the owner picks one

@@ -19,7 +19,7 @@ import { boundAmount } from './format.js';
 import { boardAddress, payOnMergeLines } from './board.js';
 import { BOARD_SENDS } from './wording.js';
 import { boardAddressOf, saveSettings } from './settings.js';
-import { paymentOf,UNATTRIBUTED } from './pay.js';
+import { endedElsewhere,paymentOf,UNATTRIBUTED } from './pay.js';
 import { sharePaid } from './chain.js';
 import { showPath } from './notice.js';
 import { hitPlace } from './scan.js';
@@ -121,6 +121,7 @@ export function allowRepository(repoRoot: string | null, name?: string, ask = fa
       // A bounty held for a merge runs its merge on the next `apply` — the
       // new decision already covers it; the wait's binding still applies.
       if (record?.stage === 'waiting' && record.waiting?.for === 'merge') {
+        if (record.waiting.reason === 'owner-reward') { lines.push(`${record.id} still waits: the owner confirms the reward read from GitHub with omakase-box allow ${record.id}`); continue; }
         lines.push(`${record.id} waits for a merge — omakase-box apply ${record.id} ${record.waiting.merge?.n ?? '<n>'} runs it now`);
         continue;
       }
@@ -162,7 +163,7 @@ export function denyRepository(repoRoot: string | null, name?: string): string {
   return `${address}: not allowed — removed from the active list; all-projects does not re-allow it; open bounties are untouched.${money}\nnext: omakase-box allow ${address} re-allows it${retiredNotice === null ? '' : `\n${retiredNotice}`}${askNotice === null ? '' : `\n${askNotice}`}`;
 }
 export function allowBounty(repoRoot: string, id: string): string {
-  syncBeforeAction(repoRoot, id);
+  syncBeforeAction(repoRoot, id, 'merge');
   const record = loadRecord(repoRoot, id);
   const waiting = record.waiting;
   if (record.stage === 'waiting' && waiting?.for === 'merge') return allowMerge(repoRoot, record, waiting);
@@ -467,6 +468,7 @@ function recordPaid(repoRoot: string, id: string, withdraw: boolean): string {
   const amount = boundAmount(record) ?? 0;
   if (record.stage !== 'applied') throw new BountyRefused('paid-nothing-owed', `${id} owes nothing: it was not merged; nothing changed; next: omakase-box status ${id} shows its state`);
   if (amount <= 0) throw new BountyRefused('paid-nothing-owed', `${id} owes nothing: its reward is $0; nothing changed; next: omakase-box status ${id}`);
+  if (endedElsewhere(record)) throw new BountyRefused('paid-nothing-owed', `${id} was merged on another copy, and this one knows only that from GitHub, not who is owed or whether they were paid; nothing changed; next: record the payment on the copy that merged it`);
   const payment = paymentOf(record);
   if (payment === null) throw new BountyRefused('paid-nothing-owed', `${id} owes nothing: it names no payee — ${UNATTRIBUTED[record.github!.pay!.unattributed!]}; nothing is owed and nothing changed; next: omakase-box status ${id}`);
   if (!withdraw && payment.paidAt !== null) throw new BountyRefused('paid-already-recorded', `${id} was already recorded paid $${amount} at ${payment.paidAt}; nothing changed; next: withdraw a mistaken record with omakase-box config set paid ${id} no`);
