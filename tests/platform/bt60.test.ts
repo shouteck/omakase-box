@@ -1,5 +1,5 @@
 // BT60: the board lists no bounty whose reward is under the minimum. The refresh does not keep one and removes a stored
-// one it reads below it, so every surface (the board, a bounty's page, the feed, MCP, RSS, the numbers) omits it with no
+// one it reads below it, so every surface (the board, a bounty's page, the feed, MCP) omits it with no
 // change of its own. tests/platform/support.ts gives its board ALLOW_ZERO_FOR_TESTING so the other tests that seed at $0
 // run as before; these tests remove it (rows 9 to 14) or keep it (row 15).
 import { readFileSync } from 'node:fs';
@@ -49,16 +49,15 @@ describe('BT60: the board lists no bounty below the minimum reward', () => {
     expect(await ids(r)).toEqual([FIVE]);
   });
 
-  it('10. every surface omits the $0 one: the board, its page, the feed, MCP, RSS and the numbers', async () => {
+  it('10. every surface omits the $0 one: the board, its page, the feed and MCP', async () => {
     withAllowance(r, false);
     await refreshUntilDone(r);
-    for (const path of ['/api/board', '/bounties.json', '/bounties.json?limit=25', '/rss.xml', '/numbers.json']) {
+    for (const path of ['/api/board', '/bounties.json', '/bounties.json?limit=25']) {
       const answer = await text(r, path);
       expect(answer.status, path).toBe(200);
       expect(answer.text, path).not.toContain(ZERO);
       expect(answer.text, `${path} names the $0 bounty by its title`).not.toContain('Bounty 70');
-      // the lists carry the one with a reward (the numbers carry counts only)
-      if (path !== '/numbers.json') expect(answer.text, `${path} lost the bounty that has a reward`).toContain('Bounty 71');
+      expect(answer.text, `${path} lost the bounty that has a reward`).toContain('Bounty 71');
     }
     expect((await text(r, `/api/b/${ZERO}`)).status).toBe(404);
     expect((await text(r, `/bounties/${ZERO}.json`)).status).toBe(404);
@@ -66,7 +65,6 @@ describe('BT60: the board lists no bounty below the minimum reward', () => {
     const found = await mcp(r, 'find_bounties', { limit: 25 });
     expect(found.text).not.toContain(ZERO);
     expect(found.text).toContain(FIVE);
-    expect((JSON.parse((await text(r, '/numbers.json')).text) as { bounties: { listed: number } }).bounties.listed).toBe(1);
   });
 
   it('11. a row stored at 5 and read again at 0 is removed', async () => {

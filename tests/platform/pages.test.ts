@@ -73,7 +73,7 @@ describe('the pages', () => {
   }, 300000);
   afterAll(async () => { await browser?.close(); await board?.stop(); });
 
-  const pf40Pages = ['/', '/board/', '/how/', '/agents/', '/me/', '/sign-in/', '/privacy/', '/terms/', '/numbers/', '/404/', '/solver/example-quill/', '/owner/example-mara/', `/b/${STATE_IDS.open}/`];
+  const pf40Pages = ['/', '/board/', '/how/', '/agents/', '/me/', '/sign-in/', '/privacy/', '/terms/', '/404/', '/solver/example-quill/', '/owner/example-mara/', `/b/${STATE_IDS.open}/`];
 
   it('terms repository links are URLs in the server-rendered HTML, not client functions', () => {
     const html = readFileSync(join(OUT, 'terms/index.html'), 'utf8');
@@ -1119,7 +1119,7 @@ describe('the pages', () => {
       const ways = page.getByRole('region', { name: 'Ways in', exact: true });
       expect(await ways.innerText()).toContain('recommended front door');
       expect(await ways.getByRole('group', { name: 'skill install command', exact: true }).innerText()).toBe('npx skills add shouteck/omakase-skills');
-      for (const href of ['https://github.com/shouteck/omakase-skills', '#mcp', '#feed', '#rss', '/board/']) expect(await ways.locator(`a[href="${href}"]`).count()).toBe(1);
+      for (const href of ['https://github.com/shouteck/omakase-skills', '#mcp', '#feed', '/board/']) expect(await ways.locator(`a[href="${href}"]`).count()).toBe(1);
       for (const command of ['npm i -g omakase-box', 'npx -y omakase-box setup']) expect(await ways.innerText()).toContain(command);
       const journey = page.getByRole('region', { name: 'From bounty to payment', exact: true });
       const steps = await journey.locator('ol > li').allTextContents();
@@ -1138,7 +1138,7 @@ describe('the pages', () => {
       for (const phrase of ['every 15 minutes', 'omakase-box describe --solving', 'one language', 'primary language as GitHub reports it', 'may be empty', 'match any', 'case-insensitively']) expect(text, phrase).toContain(phrase);
       expect(await journey.getByRole('group', { name: 'language filter command', exact: true }).innerText()).toBe('omakase-box discover --language Python --language Rust');
       for (const phrase of ['Pass your own language', 'Python, Go or Rust', 'leave --language out', 'saves your --language preference', '--any-language clears it']) expect(text, phrase).toContain(phrase);
-      for (const id of ['mcp', 'feed', 'rss']) {
+      for (const id of ['mcp', 'feed']) {
         const text = await page.locator(`section[aria-labelledby="${id}"]`).innerText();
         for (const phrase of ['one', 'value per request', 'case-insensitive exact match', 'primary GitHub language', 'not a list']) expect(text, `${id}: ${phrase}`).toContain(phrase);
       }
@@ -1682,7 +1682,7 @@ describe('the pages', () => {
   };
 
   it('every answer carries the security headers: pages, the JSON, a 404, a redirect and Next\'s own files', async () => {
-    const paths = ['/', '/board/', '/how/', '/agents/', '/numbers/', '/me/', '/b/x/', '/bounties.json', '/api/board', '/no-such-page/', '/auth/github', NEXT_FILE()];
+    const paths = ['/', '/board/', '/how/', '/agents/', '/me/', '/b/x/', '/bounties.json', '/api/board', '/no-such-page/', '/auth/github', NEXT_FILE()];
     for (const path of paths) {
       const answer = await fetch(`${board.url}${path}`, { redirect: 'manual' });
       for (const [name, value] of Object.entries(FIXED_HEADERS)) expect(answer.headers.get(name), `${path} ${name}`).toBe(value);
@@ -1872,10 +1872,10 @@ describe('PF41: the empty board says what will be here and how one gets here', (
     }
   });
 
-  it('the sample never reaches the feed, the numbers, RSS or MCP', async () => {
+  it('the sample never reaches the feed or MCP', async () => {
     const mcp = await fetch(`${board.url}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'find_bounties', arguments: { limit: 25 } } }) });
     expect(mcp.status).toBe(200);
-    const answers = [...await Promise.all(['/bounties.json', '/numbers.json', '/rss.xml', '/api/board'].map(async path => {
+    const answers = [...await Promise.all(['/bounties.json', '/api/board'].map(async path => {
       const response = await fetch(`${board.url}${path}`);
       expect(response.status, path).toBe(200);
       return response.text();

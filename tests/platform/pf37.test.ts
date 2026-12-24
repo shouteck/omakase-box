@@ -103,10 +103,8 @@ describe('PF37: the watch', { timeout: 120000 }, () => {
       await board.refresh();
       const healthy = await watch(board.url);
       expect(healthy.status, healthy.stdout + healthy.stderr).toBe(0);
-      // The board last read GitHub two hours ago (the fact numbers.json reports, set as the refresh would have set it).
+      // The board last read GitHub two hours ago (the fact the watch reads, set as the refresh would have set it).
       await board.env.DB.prepare("UPDATE meta SET value = ? WHERE key = 'read_at'").bind(String(Date.now() - 2 * 3600000)).run();
-      // numbers.json keeps its answer for 15 minutes (numbers.ts NUMBERS_FRESH_MS); let that copy expire as time would.
-      await board.env.DB.prepare("DELETE FROM meta WHERE key = 'numbers_at'").run();
       const stale = await watch(board.url);
       expect(stale.status).toBe(1);
       expect(stale.stdout + stale.stderr).toMatch(/has not read GitHub for \d+ minutes/);

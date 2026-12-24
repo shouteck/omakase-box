@@ -408,7 +408,6 @@
   "packages/box-platform/src/local.ts": "not pinned",
   "packages/box-platform/src/mcp.ts": "not pinned",
   "packages/box-platform/src/methods.ts": "not pinned",
-  "packages/box-platform/src/numbers.ts": "not pinned",
   "packages/box-platform/src/pay-ways.ts": "not pinned",
   "packages/box-platform/src/payment-agent.ts": "not pinned",
   "packages/box-platform/src/payment-comment.ts": "not pinned",
