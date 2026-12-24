@@ -1,5 +1,5 @@
 # PF37: is the live board up, and still reading GitHub? Every 30 minutes, and on demand from the Actions tab. A failed run is
-# the notice: GitHub emails the repository's owner. It reads the board's public front page and /numbers.json only; it has no
+# the notice: GitHub emails the repository's owner. It reads the board's public front page and /bounties.json only; it has no
 # secret and no permission, and writes nothing. GitHub disables a scheduled workflow after 60 days with no activity in the
 # repository; the Actions tab then offers to turn it back on (DEPLOY.md, "Watching the board").
 name: watch

@@ -276,7 +276,7 @@ Putting the previous code back. Tried for real on a throwaway Worker in PF37. Fr
 
 ## Watching the board
 
-`.github/workflows/watch.yml` runs every 30 minutes (at :17 and :47) and on demand from the repository's Actions tab. It reads the board's front page and `/numbers.json`, and fails when the board does not answer, says its last read of GitHub failed, or has not read GitHub for 60 minutes. A healthy board shows up to about 30, since `numbers.json` keeps its answer for 15. **A failed run is the notice:** GitHub emails the repository's owner. It has no secret and no permission, and it writes nothing.
+`.github/workflows/watch.yml` runs every 30 minutes (at :17 and :47) and on demand from the repository's Actions tab. It reads the board's front page and `/bounties.json`, and fails when the board does not answer, says its last read of GitHub failed, or has not read GitHub for 60 minutes. A healthy board shows up to about 30, since the board reads GitHub every 15 minutes and the cron can slip. **A failed run is the notice:** GitHub emails the repository's owner. It has no secret and no permission, and it writes nothing.
 
 - To watch another address, set a repository variable `BOARD_ADDRESS` (Settings, Secrets and variables, Actions, Variables). Unset, the watch reads the `workers.dev` address, the same Worker as https://omakasebox.dev; set it to `https://omakasebox.dev` to watch the public address itself.
 - To run it by hand: `node scripts/watch.mjs https://omakasebox.dev` from the repository's root.
