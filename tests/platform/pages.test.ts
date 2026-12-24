@@ -1325,16 +1325,18 @@ describe('the pages', () => {
     // The page, the release job and the guide inside the package name one address.
     expect(install).toEqual(['npx -y omakase-box setup']);
     expect(readFileSync(join(clone, 'FIRST-FIVE-MINUTES.md'), 'utf8')).toContain(install[0]!);
-    expect(lines).toHaveLength(6);
+    expect(lines).toHaveLength(7);
     expect(lines[0]).toBe('git clone https://github.com/shouteck/omakase-box');
-    expect(lines[5]).toBe('omakase-box');
+    expect(lines[1]).toBe('cd omakase-box');
+    expect(lines[6]).toBe('omakase-box setup');
     for (const script of ['scripts/pnpm.mjs', 'scripts/tooling/package.json']) expect(existsSync(join(clone, script)), script).toBe(true);
     // The printed install line, into a throwaway prefix: it makes a real `box`, and this machine's own commands are untouched.
     const prefix = mkdtempSync(join(tmpdir(), 'kitchen-PF15-prefix-'));
     const env = { ...process.env, npm_config_prefix: prefix, PATH: [prefix, join(prefix, 'bin'), process.env['PATH']].join(delimiter) };
     const run = (line: string, cwd: string) => spawnSync(line, { cwd, env, shell: true, encoding: 'utf8', timeout: 120000 });
     try {
-      const installed = run(`${lines[4]!} --no-audit --no-fund`, clone);
+      expect(lines[5]).toBe('npm install -g ./packages/box-cli');
+      const installed = run(`${lines[5]!} --no-audit --no-fund`, clone);
       expect(installed.status, installed.stderr).toBe(0);
       const box = run('omakase-box help', prefix);
       expect(box.status, box.stderr).toBe(0);
