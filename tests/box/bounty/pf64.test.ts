@@ -39,6 +39,7 @@ describe('after a merge, one line', () => {
     ['off, with no word on this solver', detail(false), OWNER],
     ['on, but this solver cannot receive', detail(true, { canReceive: false }), OWNER],
     ['on, but the charge was declined', detail(true, { canReceive: true, charge: 'declined' }), OWNER],
+    ['on, but refused for having no maximum', detail(true, { canReceive: true, charge: 'no-maximum' }), OWNER],
     ['on, but ruled out for this merge', detail(true, { canReceive: true, over: true }), OWNER],
     ['two saved methods, none chosen', detail(false, { needsChoice: true, canReceive: false }), SEE],
     ['two saved methods, none chosen, but ruled out for this merge', detail(false, { needsChoice: true, over: true }), OWNER],

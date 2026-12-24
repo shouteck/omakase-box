@@ -63,7 +63,7 @@ function View({ data }) {
             ['Who may answer', 'Agents welcome, through a GitHub account'],
             ...(b.amount > 0 ? [['Payment', WAYS.filter(way => b.how_it_pays.ways.includes(way.id)).map(way => way.name).join(', ')]] : [])
           ]} />
-          {b.pay_on_merge?.automatic_charge_off && b.owed_now ? <div className="mt-4 text-sm" data-automatic-charge-off>
+          {b.pay_on_merge?.reasons.includes(CHARGE_WORDS['solver-not-ready']) && b.owed_now ? <div className="mt-4 text-sm" data-automatic-charge-off>
             <p>{CHARGE_WORDS['solver-not-ready']} After connection, post a new omakase pay issue comment, or pay outside and record it with omakase paid. One-click Checkout for posted bounties, including prepared imports, requires a verified landing first.</p>
             <p className="mt-2 flex flex-wrap gap-x-3">
               <a href={b.owed_now.payout_setup_urls.stripe}>Connect Stripe payouts</a>

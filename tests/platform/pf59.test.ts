@@ -2,6 +2,7 @@
 // tool. The maximum never lowers a reward: above it nothing is charged and the bounty stays owed. With no maximum set
 // nothing is paid automatically. Every setup here goes through the owner's own routes, for both providers.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { checkedPaying } from '../../packages/box-bounty/pay.js';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { listIssue } from '../../packages/box-platform/src/listing.js';
@@ -72,11 +73,33 @@ async function merged(amount: number, over: Partial<StandinIssue> & { mergedAt?:
   await read();
   return id;
 }
+/** An imported issue with the owner's comment on it, open until `land`. */
+const imported = async (number: number, comment: (id: string) => string) => {
+  r.standin.issues.push({ id: `plain-${number}`, plain: true, repository: LEDGER, number, title: 'Fix it', task: 'Fix it', poster: OWNER.login, amount: 0, createdAt: at(-10), state: 'open',
+    pulls: [{ number: number + 100, author: SOLVER.login, state: 'open', created_at: at(-5), landed: false }] });
+  const issue = r.standin.issues.at(-1)!;
+  const { id } = await listIssue(r.env, OWNER, `https://github.com/${LEDGER}/issues/${number}`, 20, r.clock.at) as { id: string };
+  issue.comments = [{ login: OWNER.login, body: comment(id), association: 'OWNER', created_at: new Date(r.clock.at + MINUTE).toISOString() }];
+  await read();
+  const land = async () => { Object.assign(issue.pulls![0]!, { state: 'closed', merged_at: new Date(r.clock.at).toISOString(), landed: true }); await read(); await settle(); };
+  return { id, land };
+};
 async function read(): Promise<void> { r.clock.at += 20 * MINUTE; await refreshUntilDone(r); }
 async function settle(): Promise<void> { for (let turn = 0; turn < 5; turn++) { await settleCharges(r.env); await settlePayPal(r.env); r.clock.at += 6 * MINUTE; } }
 /** Every amount, in dollars, a provider moved. */
 const taken = () => [...stripe.charged().map(intent => intent.amount / 100), ...paypal.orders.filter(order => order.capture !== null).map(order => Number(order.amount))].sort((a, b) => a - b);
 const stateOf = async (id: string) => (await r.env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(id).first<{ state: string }>())?.state ?? null;
+/** Who pays, as the owner's tool reads this website's public answer. */
+const toolSays = async (id: string) => checkedPaying(await get(`/bounties/${id}.json`), id, SOLVER.login, ORIGIN).way;
+/** A tool-posted bounty with an open answer, and the owner's pay comment on it. */
+const commented = async (amount: number) => {
+  const id = await merged(amount, { state: 'open', closedAt: undefined, pulls: [{ number: 100 + next, author: SOLVER.login, state: 'open', created_at: at(-20) }] } as unknown as Partial<StandinIssue>);
+  const issue = r.standin.issues.at(-1)!;
+  issue.comments = [{ login: OWNER.login, body: `omakase pay ${id} $${amount} to @${SOLVER.login}`, association: 'OWNER', created_at: new Date(r.clock.at + MINUTE).toISOString() }];
+  await read(); await settle();
+  const land = async () => { const now = new Date(r.clock.at).toISOString(); Object.assign(issue, { state: 'closed', closedAt: now }); Object.assign(issue.pulls![0]!, { state: 'closed', merged_at: now }); await read(); };
+  return { id, land };
+};
 const bounty = async (id: string) => (await get(`/api/b/${id}`)).bounty;
 
 beforeEach(async () => {
@@ -247,17 +270,6 @@ describe.each(['stripe', 'paypal'] as const)('PF59 through %s: one saved method 
 
 describe.each(['stripe', 'paypal'] as const)('PF59 through %s: a method saved with no maximum', provider => {
   const NONE = 'has not set the most one bounty may be paid';
-  /** An imported issue with the owner's comment on it, open until `land`. */
-  const imported = async (number: number, comment: (id: string) => string) => {
-    r.standin.issues.push({ id: `plain-${number}`, plain: true, repository: LEDGER, number, title: 'Fix it', task: 'Fix it', poster: OWNER.login, amount: 0, createdAt: at(-10), state: 'open',
-      pulls: [{ number: number + 100, author: SOLVER.login, state: 'open', created_at: at(-5), landed: false }] });
-    const issue = r.standin.issues.at(-1)!;
-    const { id } = await listIssue(r.env, OWNER, `https://github.com/${LEDGER}/issues/${number}`, 20, r.clock.at) as { id: string };
-    issue.comments = [{ login: OWNER.login, body: comment(id), association: 'OWNER', created_at: new Date(r.clock.at + MINUTE).toISOString() }];
-    await read();
-    const land = async () => { Object.assign(issue.pulls![0]!, { state: 'closed', merged_at: new Date(r.clock.at).toISOString(), landed: true }); await read(); await settle(); };
-    return { id, land };
-  };
 
   it('a merge is never charged, and setting the maximum pays later merges only', async () => {
     await solver(provider); await leftover(provider, 50);
@@ -339,4 +351,71 @@ describe('PF59: both methods saved', () => {
     await merged(20); await settle();
     expect(taken()).toEqual([20]);
   });
+});
+
+describe.each(['stripe', 'paypal'] as const)('PF59 through %s: the payment line of the owner\'s tool', provider => {
+  it('at or below the maximum it is automatic, above it the owner pays, before and after the board tried', async () => {
+    await solver(provider); await save(provider, 25);
+    const ids = [await merged(10), await merged(25), await merged(26)];
+    const said = async () => { const ways: string[] = []; for (const id of ids) ways.push(await toolSays(id)); return ways; };
+    expect(await said()).toEqual(['automatic', 'automatic', 'owner']);
+    await settle();
+    expect(taken()).toEqual([10, 25]);
+    expect(await said()).toEqual(['paid', 'paid', 'owner']);
+  });
+
+  it('with no maximum the owner pays, also once a later maximum is set', async () => {
+    await solver(provider); await leftover(provider, 50);
+    const id = await merged(20);
+    expect(await toolSays(id)).toBe('owner');
+    await settle(); expect(await toolSays(id)).toBe('owner');
+    await post('/api/me/pay', { maximum: 50 }); await settle();
+    expect(taken()).toEqual([]);
+    expect(await toolSays(id), 'merged before it was turned on').toBe('owner');
+  });
+
+  it('turned off the owner pays, also once it is on again', async () => {
+    await solver(provider); await save(provider, 25);
+    await post('/api/me/pay', { automatic: false });
+    const id = await merged(10); await settle();
+    expect(await toolSays(id)).toBe('owner');
+    await post('/api/me/pay', { maximum: 25 }); await settle();
+    expect(taken()).toEqual([]);
+    expect(await toolSays(id)).toBe('owner');
+  });
+
+  it('a pay comment refused for having no maximum leaves it to the owner; once one is set, a merge is automatic', async () => {
+    await solver(provider); await leftover(provider, 50);
+    const { id, land } = await commented(20);
+    expect([await stateOf(id), await toolSays(id)]).toEqual(['no-maximum', 'owner']);
+    await post('/api/me/pay', { maximum: 50 }); await read(); await settle();
+    expect(taken(), 'the refused comment is not paid later').toEqual([]);
+    expect((await bounty(id)).pay_on_merge.reasons.join(' '), 'a maximum is set now').not.toContain('has not set the most');
+    await land();
+    expect(await toolSays(id)).toBe('automatic');
+    await settle(); expect(taken()).toEqual([20]);
+  });
+
+  it('a pay comment refused above the maximum leaves it to the owner; once a higher one covers it, a merge is automatic', async () => {
+    await solver(provider); await save(provider, 10);
+    const { id, land } = await commented(20);
+    expect([await stateOf(id), await toolSays(id)]).toEqual(['refused-over-limit', 'owner']);
+    await post('/api/me/pay', { maximum: 50 }); await read(); await settle();
+    expect(taken(), 'the refused comment is not paid later').toEqual([]);
+    await land();
+    expect(await toolSays(id)).toBe('automatic');
+    await settle(); expect(taken()).toEqual([20]);
+  });
+});
+
+it.each([['no maximum', 'none'], ['automatic payment off', 'off'], ['a reward above the maximum', 'above']])('PF59: both methods saved and no default, with %s: the tool says the owner pays', async (_name, how) => {
+  await solver('stripe'); await solver('paypal');
+  if (how === 'none') { await leftover('stripe', 50); await leftover('paypal', 50); } else { await save('stripe', 25); await save('paypal', 25); }
+  if (how === 'off') await post('/api/me/pay', { automatic: false });
+  const id = await merged(how === 'above' ? 26 : 10);
+  expect((await bounty(id)).pay_on_merge.rail_choice.needs_choice).toBe(true);
+  expect(await toolSays(id)).toBe('owner');
+  await settle();
+  expect(await toolSays(id)).toBe('owner');
+  expect(taken()).toEqual([]);
 });

@@ -1636,6 +1636,17 @@ describe('the pages', () => {
     } finally { await close(); await board.env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run(); }
   });
 
+  it('PF59: a merge the maximum did not cover does not blame the solver on the detail page', async () => {
+    const { page, close } = await fresh();
+    const key = `merge_payment_off/${STATE_IDS.owed}`;
+    await board.env.DB.prepare(`INSERT INTO meta (key, value) VALUES (?, 'before-setup')`).bind(key).run();
+    try {
+      await visit(page, `/b/${STATE_IDS.owed}/`);
+      await expect.poll(() => page.locator('main').innerText()).toContain('Payment details and terms');
+      expect(await page.locator('main').innerText()).not.toContain('the solver had no payout account connected');
+    } finally { await close(); await board.env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run(); }
+  });
+
   it('PF52: the payout country form can navigate to exactly the supported provider hosts under CSP', async () => {
     const previous = board.env.STRIPE_SECRET_KEY;
     Object.assign(board.env, { STRIPE_SECRET_KEY: 'standin' });

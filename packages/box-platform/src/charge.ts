@@ -579,7 +579,8 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   if (recorded) reasons.push('A payment is already recorded.');
   if (landed.length === 0) reasons.push('No eligible merged pull request with a verified default-branch landing after approval.');
   if (landed.length > 1) reasons.push('More than one eligible solution landed; the owner decides.');
-  if (landed.length === 1 && row.consent_at !== null && (commented ? Date.parse(landed[0]!.merged_at) <= Date.parse(row.consent_at) : Date.parse(landed[0]!.merged_at) < Date.parse(row.consent_at))) reasons.push('The merge predates pay-on-merge consent.');
+  const predates = (pull: Merged) => row.consent_at !== null && (commented ? Date.parse(pull.merged_at) <= Date.parse(row.consent_at) : Date.parse(pull.merged_at) < Date.parse(row.consent_at));
+  if (landed.length === 1 && predates(landed[0]!)) reasons.push('The merge predates pay-on-merge consent.');
   const poster = await env.DB.prepare('SELECT poster, poster_id FROM bounties WHERE id = ?').bind(id).first<{ poster: string; poster_id: number | null }>();
   if (landed.length === 1 && notCounted(landed[0]!, poster!.poster, poster!.poster_id) !== null) reasons.push('The author is the poster or has repository access, or GitHub did not state their association.');
   if (landed.length === 1 && selectedAvailable && provider === null) reasons.push('The solver is not ready to receive on an available pay-on-merge rail.');
@@ -588,7 +589,9 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   const off = await getMeta(env.DB, `merge_payment_off/${id}`);
   const terminal = charge?.state === 'solver-not-ready' || off !== null;
   const preDeployment = landed.length > 0 && landed.every(pull => row.deployed_at === null || !(Date.parse(pull.merged_at) >= Date.parse(row.deployed_at)));
-  const automaticChargeOff = terminal || preDeployment;
+  // The owner's setup does not cover it, or covered it only after it merged: their tool reads this to say that they pay.
+  const notCovered = row.consent_at === null || refused !== null || (landed.length > 0 && landed.every(predates));
+  const automaticChargeOff = terminal || preDeployment || notCovered;
   if (charge?.state !== 'solver-not-ready' && terminal) reasons.push(off === BEFORE_SETUP ? 'It was merged before the poster\'s automatic payment setting covered it, and a later setting never reaches back. The poster can pay it with one click or by hand.' : CHARGE_WORDS['solver-not-ready']);
   if (preDeployment) reasons.push('Automatic charge on merge is off for pre-deployment merges. The poster can pay by one-click or record an outside payment.');
   if (charge !== null && charge.state !== 'owner-decides' && charge.state !== refused) {

@@ -48,7 +48,8 @@ export const isMaximum = (value: unknown): value is number => Number.isSafeInteg
 
 /**
  * The owner sets the maximum, which turns automatic payment on. Changing it later keeps the date it went on, so what was
- * already merged above the old maximum is marked first, and left for the owner to pay.
+ * already merged above the old maximum is marked first, and left for the owner to pay. A refusal the new maximum makes
+ * untrue is removed: nothing was charged by it, and a comment that was refused is not read again.
  */
 export const setMaximum = (env: Env, githubId: number, maximum: number, now: number): Statement[] => [
   env.DB.prepare(`INSERT OR IGNORE INTO meta (key, value) SELECT 'merge_payment_off/' || b.id, '${BEFORE_SETUP}' FROM bounties b
@@ -56,6 +57,9 @@ export const setMaximum = (env: Env, githubId: number, maximum: number, now: num
     WHERE b.poster_id = ? AND auto.on_at IS NOT NULL AND b.amount > auto.maximum
       AND EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'merged')
       AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('paid', 'refunded', 'disputed'))`).bind(githubId),
+  env.DB.prepare(`DELETE FROM charges WHERE EXISTS (SELECT 1 FROM bounties b WHERE b.id = charges.bounty_id AND b.poster_id = ?
+    AND (charges.state = 'no-maximum' OR (charges.state = 'refused-over-limit' AND b.amount <= ?
+      AND NOT EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'merged'))))`).bind(githubId, maximum),
   env.DB.prepare(`INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (?, ?, ?)
     ON CONFLICT (github_id) DO UPDATE SET maximum = excluded.maximum, on_at = COALESCE(automatic_payment.on_at, excluded.on_at)`).bind(githubId, maximum, new Date(now).toISOString())
 ];
