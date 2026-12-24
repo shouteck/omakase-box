@@ -11,7 +11,8 @@ import type { IndexChange } from './git.js';
 import { publishListed,publishLists } from './never-ship.js';
 import type { NeverShipRule } from './never-ship.js';
 import type { BountyRecord,WaitingFor } from './record.js';
-import { binaryPatchPaths,looksBinary,scanPatch,scanText } from './scan.js';
+import { scanCommits } from './commit-scan.js';
+import { looksBinary,scanText } from './scan.js';
 import type { ScanHit } from './scan.js';
 import { withoutTokens } from './github-auth.js';
 
@@ -335,8 +336,8 @@ export interface GitHubPlan {
   readonly untracked: number;
   readonly include: readonly string[];
   /** The pre-publish scan over first-published bytes: added lines of each
-      first-published commit's diff, the work-in-progress diff and every
-      named include file. File and line named, never the value. `suppressed`
+      first-published commit's diff, the work-in-progress diff, every named
+      include file, and those commits' messages and file names. File and line named, never the value. `suppressed`
       counts hits on owner safe-listed paths — named, never held. `binary`
       names files Git treats as binary: they were not scanned (a fact, never
       a hold — never publish is how the owner keeps one out). */
@@ -437,30 +438,19 @@ export function planGitHub(root: string, repository: string, record: BountyRecor
       const named = [...new Map(violations.map(v => [v.path, v])).values()];
       return invalid('github-never-ship', `a change being published for the first time touches never-ship paths — refused, nothing was posted: ${named.map(v => `${showPath(v.path)} (rule '${v.rule}')`).join(', ')}; next: take the never-ship paths out of the change, then run omakase-box post again`);
     }
-    // The pre-publish scan: the added lines of every commit published for
-    // the first time, of the work-in-progress diff, and of each named
-    // untracked file — the same diffs the never-ship read already walks, one
-    // extra git read per first-published commit. Each hit carries the commit
+    // The pre-publish scan: the added lines, message and file names of every
+    // commit published for the first time, the work-in-progress one among
+    // them, and each named untracked file (commit-scan.ts). Each hit carries the commit
     // it sits in so the hold can name it: an ordinary git push would publish
     // that commit just the same. Files Git calls binary give the scan no
     // lines — named as not scanned, never held (BT8c).
     const publish = publishLists(root);
+    const scanned = scanCommits(root, publishedFiles.map(({ commit, files }) => ({
+      sha: commit, parent: commit === wip?.commit ? headSha : firstParents.get(commit), files: files.map(file => file.path)
+    })), publish.safe);
+    if (scanned === null) return invalid('github-git-failed', 'Git could not read the commits to publish for the pre-publish scan; nothing was posted; next: check signed-in Git and rerun the same command');
     const found: ScanHit[] = [];
-    const binary: string[] = [];
-    // BT54: -c core.quotepath=false, so a non-ASCII name arrives as written; scanPatch still undoes the quoting Git keeps for a
-    // quote, a backslash or a control byte in a name.
-    for (const sha of unpushed) {
-      const patch = gitOutcome(root, ['-c', 'core.quotepath=false', 'diff', '-p', '--no-renames', firstParents.get(sha) ?? EMPTY_TREE, sha]);
-      if (patch.status !== 0) return invalid('github-git-failed', `Git could not read commit ${sha.slice(0, 12)} for the pre-publish scan; nothing was posted; next: check signed-in Git and rerun the same command`);
-      found.push(...scanPatch(patch.stdout).map(hit => ({ ...hit, commit: sha })));
-      binary.push(...binaryPatchPaths(patch.stdout));
-    }
-    if (wip !== null) {
-      const patch = gitOutcome(root, ['-c', 'core.quotepath=false', 'diff', '-p', '--no-renames', 'HEAD', wip.tree]);
-      if (patch.status !== 0) return invalid('github-git-failed', 'Git could not read the work-in-progress diff for the pre-publish scan; nothing was posted; next: check signed-in Git and rerun the same command');
-      found.push(...scanPatch(patch.stdout).map(hit => ({ ...hit, commit: wip.commit })));
-      binary.push(...binaryPatchPaths(patch.stdout));
-    }
+    const binary: string[] = [...scanned.binary];
     for (const offset of include) {
       try {
         const bytes = readFileSync(join(root, ...offset.split('/')));
@@ -471,7 +461,8 @@ export function planGitHub(root: string, repository: string, record: BountyRecor
     // The owner's safe to publish list is the scan's only exception: hits on
     // those paths are counted, never held — never-ship rules still apply to
     // them, a safe-listed path cannot carry a never-ship file.
-    const hits = found.filter(hit => !publishListed(publish.safe, hit.path));
+    const named = found.filter(hit => !publishListed(publish.safe, hit.path));
+    const hits = [...scanned.hits, ...named];
     const publicNeverShip: string[] = [];
     const baseTree = gitOutcome(root, ['-c', 'core.quotepath=false', 'ls-tree', '-r', '-z', '--name-only', base]);
     for (const path of baseTree.stdout.split('\0')) {
@@ -511,7 +502,7 @@ export function planGitHub(root: string, repository: string, record: BountyRecor
       leftHome: choice.withChanges ? 0 : tracked.length,
       untracked: untracked.length,
       include,
-      scan: { hits, suppressed: found.length - hits.length, binary: [...new Set(binary)], commitsScanned: unpushed.length + (wip === null ? 0 : 1) },
+      scan: { hits, suppressed: scanned.suppressed + found.length - named.length, binary: [...new Set(binary)], commitsScanned: unpushed.length + (wip === null ? 0 : 1) },
       publicNeverShip: publicNeverShip.sort(),
       licence: { file: licenceFile, declared }
     };
