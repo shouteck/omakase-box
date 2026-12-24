@@ -910,14 +910,9 @@ export function localFirstMergeLine(repoRoot: string): string | null {
   }
 }
 export interface FirstMergeNotice {
-  /** The standalone line, emitted only when there is no pay block to ride
-      in or the write failed (BT14 — a recorded first merge fuses into the
-      payment message so the two facts are one block). */
+  /** Its own line, never part of the payment line (PF64). */
   readonly line: string;
   readonly receiving: string;
-  /** False when the write failed — a failed notice never rides in the
-      owner block, it stands alone with its failure named. */
-  readonly recorded: boolean;
 }
 export function recordFirstMerge(repoRoot: string, commit: string): FirstMergeNotice | null {
   let address: string | null = null;
@@ -938,7 +933,7 @@ export function recordFirstMerge(repoRoot: string, commit: string): FirstMergeNo
     }
   } catch (error) {
     const where = address === null || error instanceof BountyRefused && error.reason.startsWith('first-merge-notice-') ? '.box/bounties/FIRST_MERGE' : 'omakase-box config';
-    return { line: `Tell the owner: ${fact} The first-merge notice could not be recorded (${error instanceof BountyRefused ? error.reason : 'settings-write-failed'}); the merge stands. Check ${where}.`, receiving, recorded: false };
+    return { line: `Tell the owner: ${fact} The first-merge notice could not be recorded (${error instanceof BountyRefused ? error.reason : 'settings-write-failed'}); the merge stands. Check ${where}.`, receiving };
   }
-  return { line: `Tell the owner in your closing message: ${fact} ${address === null ? `The receiving GitHub address could not be determined; this notice is recorded in ${JSON.stringify(localMergeFile(repoRoot))}. ` : ''}This notice is recorded once for this repository.`, receiving, recorded: true };
+  return { line: `Tell the owner in your closing message: ${fact} ${address === null ? `The receiving GitHub address could not be determined; this notice is recorded in ${JSON.stringify(localMergeFile(repoRoot))}. ` : ''}This notice is recorded once for this repository.`, receiving };
 }

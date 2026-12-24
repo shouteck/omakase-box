@@ -3,15 +3,14 @@
 // `pay-to:` line in their pull request description, the merge decides, and
 // the owner pays by hand. This file is the boundary everything reads: the
 // only parser for the line, the four facts `look`/`status` show, and the
-// message the tool builds for the owner when a bounty with a reward closes
-// on a merge.
+// one line the tool prints when a bounty with a reward closes on a merge.
 
 import { KINDS, isLink } from '../box-platform/src/methods.js';
 import type { Provider } from '../box-platform/src/pay-ways.js';
 import { boundAmount } from './format.js';
-import { quoteForeign, showPath } from './notice.js';
+import { quoteForeign } from './notice.js';
 import type { BountyRecord } from './record.js';
-import { solverAccount, solverAccountOr } from './untrusted.js';
+import { solverPayee } from './untrusted.js';
 
 // What a recognised payment link looks like today, per Stripe's own
 // documentation (payment links are `https://buy.stripe.com/<id>`; test-mode
@@ -81,55 +80,59 @@ function waysShape(value: unknown): value is PayWays {
 }
 
 /**
- * PF64: what the board said at close about paying this bounty from the owner's saved card or PayPal. `on`: it may charge
- * by itself; `started`: a payment is under way or made; `unknown`: not read, or the board waits on the owner's choice.
+ * PF64: which way of paying applies to this bounty, as the board's answer says. `automatic`: it charges the owner's saved
+ * card or PayPal; `one-click`: the owner pays, on the board; `by-hand`: the owner pays, elsewhere; `choose`: the owner
+ * picks whom to pay first; `paid`: paid already; `unknown`: not read, or not settled.
  */
-export interface Automatic {
-  readonly state: 'on' | 'off' | 'started' | 'unknown';
-  /** A method is saved and this solver can receive it, so an `omakase pay` comment is a real option. */
-  readonly payNow: boolean;
+export interface Paying {
+  readonly way: 'automatic' | 'one-click' | 'by-hand' | 'choose' | 'paid' | 'unknown';
   readonly board: string;
 }
-/** Every line that says what a merge does about payment, for the owner and the solver, so a change to that is made here. */
-export const AUTOMATIC_WORDS = {
-  on: 'Do not pay by hand yet: automatic payment (pay on merge) is on for this bounty and may charge your saved card or PayPal. Check the bounty\'s page first',
-  unknown: 'Do not pay by hand yet: this tool cannot tell whether automatic payment (pay on merge) will charge your saved card or PayPal. Check the bounty\'s page first',
-  started: 'Do not pay by hand: a payment for this bounty was already started on the website. See the bounty\'s page',
-  off: 'Automatic payment will not run for this bounty, so you pay it yourself. Pay it or record it on the bounty\'s page',
-  waits: 'Automatic payment waits until this merge is on the main branch on GitHub. If it is not pushed yet, push it.',
-  otherwise: 'Only if that page says no automatic payment is coming, pay it yourself:',
-  noBoard: 'If you turned on automatic payment on a website, check the bounty\'s page there first, so you do not pay twice.',
-  statusOwed: 'do not pay by hand yet: automatic payment is on and may charge your saved card or PayPal; check first',
-  statusWaits: 'automatic payment waits until it is pushed there',
-  statusChooses: 'automatic payment is on and may charge your saved card or PayPal, so check the page before you pay',
-  toSolver: 'this bounty pays on merge: if your Stripe or PayPal account was connected before the merge, the board may charge the owner\'s saved card or PayPal',
-  toSolverWay: 'or on merge if the owner turned that on and you connected before the merge'
-} as const;
-const AUTOMATIC_STATES: readonly unknown[] = ['on', 'off', 'started', 'unknown'];
-const STARTED: readonly unknown[] = ['charging', 'owner-paying', 'owner-must-authenticate', 'paid', 'refunded', 'disputed'];
+const WAYS: readonly unknown[] = ['automatic', 'one-click', 'by-hand', 'choose', 'paid', 'unknown'];
+const CHARGE_STOPPED: readonly unknown[] = ['declined', 'stripe-refused', 'provider-refused', 'refused-over-limit', 'solver-not-ready', 'solver-disconnected'];
 const fieldsOf = (value: unknown): Record<string, unknown> => value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
 
-export function checkedAutomatic(detail: unknown, id: string, solver: string, board: string): Automatic {
+export function checkedPaying(detail: unknown, id: string, solver: string | null, board: string, ways?: PayWays): Paying {
   const bounty = fieldsOf(fieldsOf(detail)['bounty']);
-  const paysOnMerge = bounty['pays_on_merge'];
-  if (bounty['id'] !== id || typeof paysOnMerge !== 'boolean') return { state: 'unknown', payNow: false, board };
-  if (STARTED.includes(fieldsOf(fieldsOf(bounty['payment'])['charge'])['state'])) return { state: 'started', payNow: false, board };
-  const facts = fieldsOf(bounty['pay_on_merge']);
-  const solvers = Array.isArray(facts['solvers']) ? facts['solvers'].map(fieldsOf) : [];
-  const canReceive = solvers.find(entry => typeof entry['login'] === 'string' && entry['login'].toLowerCase() === solver.toLowerCase())?.['can_receive'];
-  if (paysOnMerge) return { state: canReceive === false ? 'off' : 'on', payNow: canReceive === true, board };
-  // Two saved methods and no default: the board says "not on", and charges this merge once the owner picks one.
-  const needsChoice = fieldsOf(facts['rail_choice'])['needs_choice'] === true;
-  return { state: needsChoice ? 'unknown' : 'off', payNow: canReceive === true, board };
+  const same = (login: unknown): boolean => typeof login === 'string' && login.toLowerCase() === solver?.toLowerCase();
+  const way = ((): Paying['way'] => {
+    if (bounty['id'] !== id) return 'unknown';
+    const payment = fieldsOf(bounty['payment']);
+    const charge = fieldsOf(payment['charge'])['state'];
+    if (charge === 'charging') return 'automatic';
+    // Waiting on the owner, given back or in dispute: neither automatic nor settled.
+    if (['owner-paying', 'owner-must-authenticate', 'refunded', 'disputed'].includes(charge as string) || payment['state'] === 'says-not-received') return 'unknown';
+    if (charge === 'paid' || payment['state'] === 'recorded' || payment['state'] === 'confirmed') {
+      const to = fieldsOf(payment['owed'])['to'] ?? null;
+      return to === null || same(to) ? 'paid' : 'unknown';
+    }
+    const paysOnMerge = bounty['pays_on_merge'];
+    if (typeof paysOnMerge !== 'boolean') return 'unknown';
+    if ((payment['state'] === 'owner-chooses' || payment['state'] === 'owner-decides') && (solver === null || !paysOnMerge)) return 'choose';
+    // The board pays nobody for work it does not count, such as the poster's own.
+    if (same(fieldsOf(bounty['owner'])['login']) || (payment['excluded_from_counts'] ?? null) !== null || charge === 'not-counted') return 'unknown';
+    const facts = fieldsOf(bounty['pay_on_merge']);
+    const solvers = Array.isArray(facts['solvers']) ? facts['solvers'].map(fieldsOf) : [];
+    const canReceive = solvers.find(entry => same(entry['login']))?.['can_receive'];
+    // Tried or ruled out for this merge: the owner pays, though pay on merge is still turned on.
+    const over = facts['automatic_charge_off'] === true || CHARGE_STOPPED.includes(charge);
+    const mayCharge = paysOnMerge && !over;
+    if (mayCharge && canReceive === true) return 'automatic';
+    if (ways === undefined || ways.unknown) return 'unknown';
+    // A solver with nothing connected is never paid through the board, whatever the owner turned on.
+    if (ways.oneClick.length === 0) return 'by-hand';
+    if (mayCharge && canReceive !== false) return 'automatic';
+    // Two saved methods and no default: the board says "not on", and charges this merge once the owner picks one.
+    return !over && fieldsOf(facts['rail_choice'])['needs_choice'] === true ? 'unknown' : 'one-click';
+  })();
+  return { way, board };
 }
 
-function automaticShape(value: unknown): value is Automatic {
-  const { state, payNow, board } = fieldsOf(value);
-  return AUTOMATIC_STATES.includes(state) && typeof payNow === 'boolean' && typeof board === 'string' && BOARD_ADDRESS.test(board);
+export function payingShape(value: unknown): value is Paying {
+  const { way, board } = fieldsOf(value);
+  return WAYS.includes(way) && typeof board === 'string' && BOARD_ADDRESS.test(board);
 }
 
-// The website takes these comments whole, from the account that posted the bounty (payment-comment.ts).
-const COMMENT_LOGIN = /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?(?:\[bot\])?$/i;
 const OWN_KIND = (kind: unknown): kind is string => typeof kind === 'string' && Object.hasOwn(KINDS, kind);
 
 // The board's answer, or a stored copy of it: only a known kind, in that
@@ -145,10 +148,6 @@ export function checkedAccepts(methods: unknown, more: unknown): PayAccepts | nu
   });
   return { methods: kept, more: count };
 }
-
-// The one print of a list: each `shown` was rendered when the answer was read
-// (checkedAccepts), and a kept copy passes acceptsShape again before it prints.
-export const methodWords = (accepts: PayAccepts): string[] => accepts.methods.map(method => `${method.label} ${method.shown}`);
 
 export function acceptsShape(value: unknown): value is PayAccepts {
   if (value === null || typeof value !== 'object') return false;
@@ -241,8 +240,8 @@ export interface PayOutcome {
   /** What the board said the solver accepts, read once at close (PF5).
       Absent: the board was off. */
   readonly accepts?: PayAccepts;
-  /** What the board said about automatic payment, in the same read (PF64). Absent: the board was off, or an older record. */
-  readonly automatic?: Automatic;
+  /** Which way of paying the board said applies, in the same read (PF64). Absent: the board was off, or an older record. */
+  readonly paying?: Paying;
   /** BT67: the merged pull request names no payee, and why. Set, solver and link are null. */
   readonly unattributed?: Unattributed;
 }
@@ -256,7 +255,7 @@ export function payOutcomeShape(value: unknown): value is PayOutcome {
     && typeof pay['testMode'] === 'boolean'
     && (typeof pay['editedBy'] === 'string' || pay['editedBy'] === null)
     && (pay['accepts'] === undefined || acceptsShape(pay['accepts']))
-    && (pay['automatic'] === undefined || automaticShape(pay['automatic']))
+    && (pay['paying'] === undefined || payingShape(pay['paying']))
     && (pay['unattributed'] === undefined || Object.hasOwn(UNATTRIBUTED, pay['unattributed'] as string) && pay['solver'] === null && pay['link'] === null);
 }
 
@@ -268,107 +267,49 @@ export function payToFactShape(value: unknown): value is PayToFact {
     && typeof fact['link'] === 'string' && LINK.test(fact['link']);
 }
 
-// The message the closing output carries for the agent to give the owner —
-// a statement, not a question: whom to pay, how much, where. The owner block
-// opens it, in plain words the agent passes on unchanged; the agent's part
-// after it carries the facts (BT13). Everything in it is tool-built or
-// allow-listed; the closing output also tells the agent to repeat it at the
-// end of its work, and that is all the tool does.
-export function payMessageLines(record: { id: string; title: string }, pay: PayOutcome, opts: { repository: string; issueUrl: string | null; merge: string | undefined; amount: number; account?: string; onGitHub?: boolean; unasked?: boolean; partial?: readonly string[]; firstMerge?: boolean }): string[] {
-  const prUrl = pay.pr !== null ? `https://github.com/${opts.repository}/pull/${pay.pr}` : null;
-  // BT67: no payee — the fact, and nothing that reads as owed.
-  if (pay.unattributed !== undefined) return [
-    'for the owner — pass this on in these words:',
-    `  The bounty "${record.title}" ended with a merge${prUrl !== null ? ` of ${prUrl}` : ''}, and the tool names no one to pay: ${UNATTRIBUTED[pay.unattributed]}.`,
-    '  Nothing is recorded as owed. Whether to reward anyone is your decision.',
-    ...(opts.firstMerge === true ? ['  It was the first solution written by someone outside your project to be merged into your code.'] : []),
-    ...(opts.unasked === true ? ['  You were not asked before this merge.'] : []),
-    ...(opts.partial !== undefined && opts.partial.length > 0 ? [`  Of the files the solution changed, the merge left these as they were: ${opts.partial.map(showPath).join(', ')}.`] : []),
-    'for you — the tool does not pay and does not send this; repeat it when your work ends:',
-    `  bounty: "${record.title}" — ${record.id}${opts.issueUrl !== null ? `; issue ${opts.issueUrl}` : ''}`,
-    `  merged: ${prUrl !== null ? `pull request ${prUrl}` : 'the recorded solution'}`,
-    `  merged in: ${opts.merge ?? 'the recorded merge'}`,
-    `  payee: none named — ${UNATTRIBUTED[pay.unattributed]}`,
-    ...(opts.firstMerge === true ? ['  first outside solution merged in this repository — this notice is recorded once'] : [])
-  ];
-  // The names are read back from the record, which another machine's chain
-  // or the local store may have filled: printed through the renderer (BT43).
-  const solver = solverAccountOr(pay.solver, 'an account whose name could not be read');
-  const accepts = pay.accepts;
-  const ways = accepts?.ways;
-  // PF64: a solver with nothing connected is never paid by the merge, whatever the owner turned on.
-  const automatic = pay.automatic?.state !== 'started' && ways !== undefined && !ways.onMerge && !ways.unknown ? 'off' : pay.automatic?.state ?? 'unknown';
-  const board = pay.automatic?.board ?? ways?.board;
-  const page = board === undefined ? 'the website\'s page for it' : `${board}/b/${record.id}/`;
-  const payNow = automatic === 'off' && pay.automatic?.payNow === true && solver.toLowerCase() !== opts.account?.toLowerCase();
-  // By hand unless the board says another way works for this solver, or might.
-  const handOnly = accepts === undefined || (automatic === 'off' && !payNow && (ways?.oneClick.length ?? 0) === 0);
-  const owner = [
-    `The bounty "${record.title}" ended with a solution merged into your code — it was written by ${solver}.`,
-    handOnly ? `The bounty stated $${opts.amount}, which you pay by hand — the tool never moves money.` : `The bounty stated $${opts.amount} — the tool never moves money.`
-  ];
-  // A recorded first merge rides in this same block (BT14): one fact for
-  // the owner, one line for the agent — never two unrelated messages.
-  if (opts.firstMerge === true) owner.push('It was the first solution written by someone outside your project to be merged into your code.');
-  if (accepts === undefined) owner.push(`This tool reads no other way here, so by hand is the only one it can name. ${AUTOMATIC_WORDS.noBoard}`);
-  else owner.push(`${AUTOMATIC_WORDS[automatic]}: ${page}`);
-  if (accepts !== undefined && (automatic === 'on' || automatic === 'unknown')) {
-    if (opts.onGitHub !== true) owner.push(AUTOMATIC_WORDS.waits);
-    owner.push(AUTOMATIC_WORDS.otherwise);
-  }
-  const paying = automatic !== 'started';
-  if (paying && ways !== undefined && ways.oneClick.length > 0) owner.push(`One click: ${solver} has connected ${ways.oneClick.join(' and ')} on the board. You pay on the provider's page.`);
-  if (paying && ways?.unknown === true) owner.push(`The board has not read a pull request from ${solver} yet, so it cannot say whether they connected an account. The bounty's page will.`);
-  // The two comments the website reads, whole and last on their line: one pays, one only records.
-  const comments = paying && accepts !== undefined && pay.pr !== null && COMMENT_LOGIN.test(solver);
-  const poster = opts.account !== undefined && COMMENT_LOGIN.test(opts.account) ? opts.account : 'the GitHub account that posted the bounty';
-  if (comments && payNow) owner.push(`To pay now from your saved card or PayPal, comment this on the issue as ${poster}. It makes a payment, if $${opts.amount} is within the maximum you saved: omakase pay ${record.id} $${opts.amount} to @${solver}`);
-  const listed = accepts !== undefined && accepts.methods.length + accepts.more > 0;
-  if (!paying) { /* nothing to pay by hand */ }
-  else if (listed) {
-    // The solver's own list on the board: their word, shape-checked, never followed.
-    if (accepts.methods.length > 0) owner.push(`${solver} lists these ways to be paid on the board: ${methodWords(accepts).join(', ')}.`);
-    if (accepts.more > 0) owner.push(`${accepts.more} more ${accepts.more === 1 ? 'is' : 'are'} shown only to you, signed in, on the bounty's page on the board.`);
-    owner.push(`Before you pay, check the amount is $${opts.amount} and that the account there belongs to ${solver}.`);
-  } else if (pay.link !== null) {
-    owner.push(`Pay ${solver} at ${pay.link}${pay.testMode ? ' (a test link — no real money moves through it)' : ''}.`);
-    owner.push(`Before you pay, check the page asks for $${opts.amount} and that the account name there belongs to ${solver}.`);
-  } else {
-    owner.push(`The merged solution gave no usable payment link${prUrl !== null ? ` — the change is at ${prUrl}` : ''}.`);
-    owner.push('Ask the solver on the issue how they want to be paid.');
-  }
-  if (comments) owner.push(`After you pay by hand, comment this on the issue as ${poster}. It only records the payment and moves no money: omakase paid ${record.id} $${opts.amount} to @${solver}`);
-  if (paying && accepts?.unreadAt !== undefined) owner.push(`The board could not be read for other ways they accept; their page is ${accepts.unreadAt}`);
-  if (pay.editedBy !== null) owner.push(`The text the payment link was read from was last edited by ${solverAccount(pay.editedBy)}, not the solver.`);
-  if (pay.readFailed === true) owner.push('The solver\'s text could not be read again at close — this is what was recorded when it came in.');
-  if (opts.unasked === true) owner.push('You were not asked before this merge.');
-  // The solver chose these names; each is quoted, as merged.ts states the same list (BT43).
-  if (opts.partial !== undefined && opts.partial.length > 0) owner.push(`Of the files the solution changed, the merge left these as they were: ${opts.partial.map(showPath).join(', ')}.`);
-  const lines = [
-    'for the owner — pass this on in these words:',
-    ...owner.map(line => `  ${line}`),
-    'for you — the tool does not pay and does not send this; repeat it when your work ends:',
-    `  bounty: "${record.title}" — ${record.id}${opts.issueUrl !== null ? `; issue ${opts.issueUrl}` : ''}`,
-    `  merged solution: ${prUrl !== null ? `pull request ${prUrl} from` : 'a returned folder collected from'} GitHub account ${solver}`,
-    `  merged in: ${opts.merge ?? 'the recorded merge'}`,
-    `  reward: $${opts.amount} — the amount from the owner's setting${handOnly ? ', to be paid by hand' : ''}; the tool cannot know the amount a link asks for`,
-    ...(comments ? ['  an omakase pay or omakase paid comment speaks for the owner: post one only when they tell you to'] : []),
-    ...(opts.firstMerge === true ? ['  first outside solution merged in this repository — this notice is recorded once'] : [])
-  ];
-  return lines;
+type Asked = Pick<PayOutcome, 'link' | 'testMode' | 'editedBy'> & { readonly accepts?: PayAccepts | null | undefined };
+/** How the solver asked to be paid: their list on the board, else the link they gave. Null: only the board's page shows it. */
+function askedWords({ link, testMode, editedBy, accepts }: Asked): string | null {
+  if (accepts != null && accepts.methods.length > 0) return accepts.methods.map(method => `${method.label} ${method.shown}`).join(' or ');
+  if (link !== null) return `${testMode ? 'test link ' : ''}${link}${editedBy === null ? '' : ` (last edited by ${solverPayee(editedBy)})`}`;
+  return (accepts?.more ?? 0) > 0 ? null : 'no way given';
 }
 
-// The lines above, assembled from the record alone: present only when a
-// GitHub-posted bounty closed on a merged solution with a pay outcome
-// recorded — the recorded merge the message names is the closing event's.
-// The closing event also carries the facts the message states: whether the
-// owner was asked before that merge, and which of the solution's files the
-// merge left as they were (BT13).
-export function payNotice(record: { id: string; title: string; events: readonly { stage?: string; merge?: string; landing?: string; command?: string; unasked?: boolean; partial?: readonly string[] }[]; github?: { repository: string; account?: string; issue: { url: string } | null; pay?: PayOutcome } }, amount: number | undefined, opts?: { readonly firstMerge?: boolean }): string[] | null {
+/**
+ * The one payment line, after a merge and in `status`: a result, never a reminder (PF64). `paying` absent: no website
+ * is set in the tool, so the owner pays by hand.
+ */
+export function paymentLine(id: string, amount: number, solver: string | null, paying: Paying | undefined, asked?: Asked): string {
+  const to = solverPayee(solver);
+  const how = asked === undefined ? null : askedWords(asked);
+  if (paying === undefined) return `Payment: you owe ${to} $${amount}. Pay by hand${how === null ? '' : `: ${how}`}`;
+  const page = `${paying.board}/b/${id}/`;
+  switch (paying.way) {
+    case 'automatic': return `Payment: $${amount} to ${to}, automatic. ${page}`;
+    case 'one-click': return `Payment: you owe ${to} $${amount}. Pay with one click: ${page}`;
+    case 'by-hand': return `Payment: you owe ${to} $${amount}. Pay by hand${how === null ? ', then' : `: ${how}. Then`} mark it paid: ${page}`;
+    case 'paid': return `Payment: $${amount} to ${to}, paid. ${page}`;
+    case 'choose': return `Payment: $${amount}, you choose whom to pay. ${page}`;
+    case 'unknown': return `Payment: $${amount} to ${to}. See ${page}`;
+  }
+}
+/** BT67: a merge that names no payee owes nobody. The reason stays in the record. */
+export const NO_PAYEE = 'Payment: no payee named.';
+
+const paidAtOf = (events: readonly { readonly stage?: string; readonly at?: string; readonly withdrawn?: boolean }[]): string | null => {
+  const paid = events.filter(event => event.stage === 'paid').at(-1);
+  return paid === undefined || paid.withdrawn === true ? null : paid.at ?? null;
+};
+
+// The line above from the record alone: present only when a GitHub-posted bounty closed on a merged solution with a
+// pay outcome recorded, and gone once the owner recorded the payment.
+export function payNotice(record: { id: string; events: readonly { stage?: string; at?: string; withdrawn?: boolean }[]; github?: { pay?: PayOutcome } }, amount: number | undefined): string[] | null {
   const pay = record.github?.pay;
-  if (pay === undefined || amount === undefined || amount <= 0) return null;
-  const merged = [...record.events].reverse().find(event => event.merge !== undefined && ['apply', 'merged'].includes(event.command ?? ''));
-  return payMessageLines(record, pay, { repository: record.github!.repository, issueUrl: record.github!.issue?.url ?? null, merge: merged?.merge, amount, ...(record.github!.account === undefined ? {} : { account: record.github!.account }), ...(merged?.landing === undefined ? {} : { onGitHub: true }), ...(merged?.unasked === true ? { unasked: true } : {}), ...(merged?.partial !== undefined ? { partial: merged.partial } : {}), ...(opts?.firstMerge === true ? { firstMerge: true } : {}) });
+  if (pay === undefined || amount === undefined || amount <= 0 || paidAtOf(record.events) !== null) return null;
+  if (pay.unattributed !== undefined) return [NO_PAYEE];
+  // A record from before PF64 kept the board's address with the solver's ways, and not which one applies.
+  const board = pay.accepts?.ways?.board;
+  return [paymentLine(record.id, amount, pay.solver, pay.paying ?? (board === undefined ? undefined : { way: 'unknown', board }), pay)];
 }
 
 // ---- BT36: whether a merged bounty's reward stands owed or is recorded paid
@@ -401,7 +342,6 @@ export function paymentOf(record: BountyRecord): PaymentState | null {
   if (amount === undefined || amount <= 0 || record.stage !== 'applied') return null;
   // BT67: a merge that names no payee owes nobody.
   if (record.github?.pay?.unattributed !== undefined) return null;
-  const paid = record.events.filter(event => event.stage === 'paid').at(-1);
   const applied = record.events.filter(event => event.stage === 'applied').at(-1);
   const attempt = applied?.attempt === undefined ? undefined : (record.attempts ?? []).find(entry => entry.n === applied.attempt);
   // BT67: a merged pull request with no pay outcome (a close that stopped before it, a shared record) owes nothing
@@ -412,6 +352,6 @@ export function paymentOf(record: BountyRecord): PaymentState | null {
     amount,
     solver: record.github?.pay?.solver ?? attempt?.author ?? null,
     link: record.github?.pay === undefined ? 'unknown' : record.github.pay.link !== null ? 'recorded' : 'none',
-    paidAt: paid === undefined || paid.withdrawn === true ? null : paid.at
+    paidAt: paidAtOf(record.events)
   };
 }

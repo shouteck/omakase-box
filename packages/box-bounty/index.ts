@@ -93,7 +93,7 @@ export { classifySnapshot, createSnapshot, createSnapshotCommit } from './snapsh
 export type { Snapshot, SnapshotFile, SnapshotRemoval } from './snapshot.js';
 export { checkMergedSolutions, noticeMergedSolutions } from './merged.js';
 export { setMergeNoticeListener } from './notice.js';
-export { BOARD_DEFAULT, boardAddress, boardFact, boardLine, boardNotToldLine, boardTold, flushBoardHints, hintOf, holdBoardCalls, queueBoardHint, readBoardFacts, readBountyFact, readPayAccepts, readPayFacts } from './board.js';
+export { BOARD_DEFAULT, boardAddress, boardFact, boardLine, boardNotToldLine, boardTold, payLine, flushBoardHints, hintOf, holdBoardCalls, queueBoardHint, readBoardFacts, readBountyFact, readPayFacts } from './board.js';
 export type { BoardFact, BoardTold, Hint, HintEvent } from './board.js';
 export { runSetup, runSetupCommand, runSetupRemove, SETUP_USAGE } from './setup.js';
 export { changeSolving, discover, DISCOVER_FLOOR_MINUTES, DISCOVER_PAGE, discoverDocument, renderDiscover, solvingLines, solvingOf } from './solving.js';
@@ -101,7 +101,7 @@ export type { DiscoveredBounty, DiscoverOptions, DiscoverResult } from './solvin
 export { approveTake, closeTaken, loadTaken, previewTake, takeBounty, takenIds } from './take.js';
 export { attemptStatus, submitTaken, submitTakenResult, takenOverview } from './attempt.js';
 export type { Taken, TakenStage, TakeOptions, TakeResult } from './take.js';
-export { parsePayTo, paymentOf, payToLine, payMessageLines, payNotice } from './pay.js';
+export { parsePayTo, paymentOf, payToLine, paymentLine, payNotice } from './pay.js';
 export type { PaymentState, PayOutcome, PayToFact } from './pay.js';
 export { GIT_LEAST } from './git.js';
 export { GH_LEAST } from './gh.js';

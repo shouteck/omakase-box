@@ -1,11 +1,11 @@
-// Every reader learns the three ways to pay (PF15), in the tool. The merge message is read for
-// each thing the board can say; `status` against a stand-in board, for PayPal's word.
+// Every reader learns the three ways to pay (PF15), in the tool. The payment line after a merge is
+// pf64's; here `status` against a stand-in board, for PayPal's word.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { answerGitHub, checkMergedSolutions, loadRecord, payMessageLines, postBounty, readBoardFacts, renderHelp, renderOverview, renderStatus } from '../../../packages/box-bounty/index.js';
+import { answerGitHub, checkMergedSolutions, loadRecord, postBounty, readBoardFacts, renderHelp, renderOverview, renderStatus } from '../../../packages/box-bounty/index.js';
 import { checkedWays, payOutcomeShape, type PayOutcome } from '../../../packages/box-bounty/pay.js';
 import { readFormat } from '../../../packages/box-bounty/format.js';
 import { DESCRIBE_LINES, describeRewardLine } from '../../../packages/box-bounty/wording.js';
@@ -14,58 +14,7 @@ import { CLI_DIST, git, runRoot } from './support.js';
 
 const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
 const BOARD = 'https://board.example';
-const record = { id: 'bt-0123456789ab', title: 'Fix it' };
-const opts = { repository: 'owner/project', issueUrl: null, merge: 'abc', amount: 5 };
 const pay = (accepts?: PayOutcome['accepts']): PayOutcome => ({ pr: 1, solver: 'solver1', link: null, testMode: false, editedBy: null, ...(accepts === undefined ? {} : { accepts }) });
-const message = (accepts?: PayOutcome['accepts']): string => payMessageLines(record, pay(accepts), opts).join('\n');
-const SET_UP = { by_hand: true, one_click: ['Stripe', 'PayPal'], on_merge: true };
-const withWays = (setUp: unknown, takes: unknown) => ({ methods: [], more: 0, ways: checkedWays(setUp, takes, BOARD)! });
-
-describe('after a merge', () => {
-  it('with no board: by hand, and it says so', () => {
-    const text = message();
-    expect(text).toContain('which you pay by hand');
-    expect(text).toContain('This tool reads no other way here, so by hand is the only one it can name.');
-    expect(text).not.toMatch(/One click|pay on merge/);
-  });
-  it('with no key on the board: by hand, with no other way named', () => {
-    const text = message(withWays({ by_hand: true, one_click: [], on_merge: false }, { stripe: true, paypal: true }));
-    expect(text).toContain('which you pay by hand');
-    expect(text).not.toMatch(/One click|pay on merge/);
-  });
-  it('a solver who connected Stripe: one click and on merge, and no word of PayPal', () => {
-    const text = message(withWays(SET_UP, { stripe: true, paypal: false }));
-    expect(text).toContain('One click: solver1 has connected Stripe on the board. You pay on the provider\'s page.');
-    expect(text).toContain(`Check the bounty's page first: ${BOARD}/b/${record.id}/`);
-    expect(text).toContain('pay on merge');
-    expect(text).not.toContain('connected PayPal');
-    expect(text).not.toContain('which you pay by hand');
-    expect(text).not.toContain('to be paid by hand');
-  });
-  it('a solver who connected PayPal: one click and on merge, as with Stripe', () => {
-    const text = message(withWays(SET_UP, { stripe: false, paypal: true }));
-    expect(text).toContain('One click: solver1 has connected PayPal on the board.');
-    expect(text).toContain('pay on merge');
-  });
-  it('a solver with neither: only by hand', () => {
-    const text = message(withWays(SET_UP, { stripe: false, paypal: false }));
-    expect(text).toContain('which you pay by hand');
-    expect(text).not.toMatch(/One click|pay on merge/);
-  });
-  it('a provider with no key is not named, even if the answer says connected', () => {
-    const text = message(withWays({ by_hand: true, one_click: ['PayPal'], on_merge: false }, { stripe: true, paypal: false }));
-    expect(text).not.toMatch(/One click|pay on merge/);
-  });
-  it('the board has not read them yet: it says it cannot say, and where it will', () => {
-    const text = message(withWays(SET_UP, null));
-    expect(text).toContain('cannot say whether they connected an account. The bounty\'s page will.');
-    expect(text).toContain(`Check the bounty's page first: ${BOARD}/b/${record.id}/`);
-    expect(text).not.toContain('One click:');
-  });
-  it('no line steers: nothing tells an owner which way to prefer or to turn one on', () => {
-    expect(message(withWays(SET_UP, { stripe: true, paypal: true }))).not.toMatch(/\b(should|recommend|prefer|better|easier|turn on pay)\b/i);
-  });
-});
 
 describe('a hostile board', () => {
   it('cannot reach the tool\'s words through a new field', () => {
@@ -185,7 +134,7 @@ describe('against a board', { timeout: 180000 }, () => {
     expect(read.kind === 'present' && read.value.reward.amount).toBe(5);
   }));
 
-  it('status gives PayPal\'s word for a PayPal payment, and PayPal\'s words for its charge', () => fixture(({ repo, id, scratch, pr }) => {
+  it('status says nothing once PayPal took the payment', () => fixture(({ repo, id, scratch, pr }) => {
     rewarded(scratch, board);
     routes({});
     postBounty(repo, id, 'github');
@@ -196,9 +145,8 @@ describe('against a board', { timeout: 180000 }, () => {
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'recorded', owed: { to: 'solver1', amount: 5 }, recorded_paid: { by: 'PayPal', at: '2026-10-16T00:00:00Z', source: 'paypal' }, charge: { state: 'paid', whose_word: 'the board\'s, from PayPal\'s answer' } }) } });
     readBoardFacts(repo);
     const status = renderStatus(repo, { id });
-    expect(status).toContain('board: paid $5 to solver1 through PayPal on 2026-10-16, PayPal\'s word');
-    expect(status).toContain('PayPal took the payment from the owner');
-    expect(status).not.toContain('Stripe');
+    expect(status).toContain(`ended: ${id} applied`);
+    expect(status).not.toContain('Payment:');
   }));
 
   it('an unasked status says nothing of an owed payment; asked about the bounty, it does', () => fixture(({ repo, id, scratch, pr }) => {
@@ -211,8 +159,7 @@ describe('against a board', { timeout: 180000 }, () => {
     checkMergedSolutions(repo);
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'owed', owed: { to: 'solver1', amount: 5, since: '2026-10-15T00:00:00Z' } }) } });
     readBoardFacts(repo);
-    expect(renderStatus(repo)).not.toMatch(/owed|pay \$5/);
-    expect(renderStatus(repo, { id })).toContain('payment owed $5 to solver1');
-    expect(renderStatus(repo, { id })).toContain('board: owed $5 to solver1');
+    expect(renderStatus(repo)).not.toContain('Payment:');
+    expect(renderStatus(repo, { id })).toContain(`  Payment: $5 to @solver1. See ${board}/b/${id}/\n`);
   }));
 });

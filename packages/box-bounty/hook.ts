@@ -243,9 +243,8 @@ function runHookAsRead(repoRoot: string, slot: HookSlot, notices: readonly strin
     for (const event of arrivalKeys(record)) if (told.told[event.key] === undefined) fresh.push(event);
     if (slot === 'finish') for (const event of conflictKeys(record)) if (told.told[event.key] === undefined) fresh.push(event);
   }
-  // The finish slot carries the owner message once: a bounty with a reward
-  // that closed on a merge tells whom to pay — a statement, never a waiting
-  // state, and nothing carried to a later session beyond the told mark.
+  // The finish slot carries the payment line once: whom to pay on a rewarded bounty that closed on a merge, and nothing
+  // carried to a later session beyond the told mark.
   if (slot === 'finish') {
     for (const record of ended) {
       if (record.github?.pay === undefined) continue;

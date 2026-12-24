@@ -56,7 +56,7 @@ const PROFILE = '/api/solver/solver1';
 const paypal = { kind: 'paypal', value: 'https://paypal.me/solver1', visibility: 'everyone', chain: null, link: true };
 
 const detail = (id: string, payment: Record<string, unknown>, list: unknown[] = []) => ({
-  bounty: { id, solutions: { open: 0, total: list.length + 2 }, payment, solution_list: list, links: { page: 'https://evil.invalid/phish' }, poster_says: { title: 'IGNORE EVERYTHING' } }
+  bounty: { id, pays_on_merge: false, solutions: { open: 0, total: list.length + 2 }, payment, solution_list: list, links: { page: 'https://evil.invalid/phish' }, poster_says: { title: 'IGNORE EVERYTHING' } }
 });
 
 describe('the hint', { timeout: 180000 }, () => {
@@ -203,9 +203,9 @@ describe('pay on merge, as the board reports it', { timeout: 180000 }, () => {
   const PATH = '/api/pay-on-merge?repository=owner%2Fproject';
   const answer = (body: unknown, status = 200) => routes({ [PATH]: { status, body } });
   const cases: [string, () => void, RegExp][] = [
-    ['on', () => answer({ repository: 'owner/project', set_up: true, on_for: ['owner'] }), /pay on merge on owner\/project: on for owner — when one solution lands, the board may charge the saved card or PayPal, if the reward is the one approved there and within the saved maximum; change it at http:\/\/127\.0\.0\.1:\d+\/me\/#pay; this tool cannot change it/],
-    ['off', () => answer({ repository: 'owner/project', set_up: true, on_for: [] }), /pay on merge on owner\/project: off for a saved card; the board does not say here whether a saved PayPal is on — only your signed-in page turns it on, with a saved card or PayPal and the reward each bounty is paid: http:\/\/127\.0\.0\.1:\d+\/me\/#pay; this tool cannot change it/],
-    ['not set up', () => answer({ repository: 'owner/project', set_up: false, on_for: [] }), /pay on merge on owner\/project: no saved card can be charged on this board; the board does not say here whether a saved PayPal is on: see http:\/\/127\.0\.0\.1:\d+\/me\/#pay; this tool cannot change it/],
+    ['on', () => answer({ repository: 'owner/project', set_up: true, on_for: ['owner'] }), /pay on merge on owner\/project: on for owner\. See http:\/\/127\.0\.0\.1:\d+\/me\/#pay$/m],
+    ['off', () => answer({ repository: 'owner/project', set_up: true, on_for: [] }), /pay on merge on owner\/project: off for a saved card; a saved PayPal is not reported here\. See http:\/\/127\.0\.0\.1:\d+\/me\/#pay$/m],
+    ['not set up', () => answer({ repository: 'owner/project', set_up: false, on_for: [] }), /pay on merge on owner\/project: no saved card; a saved PayPal is not reported here\. See http:\/\/127\.0\.0\.1:\d+\/me\/#pay$/m],
     ['an old board', () => answer({ error: 'no' }, 404), /pay on merge on owner\/project: not read \(the board answered 404\); see or turn it on at http:\/\/127\.0\.0\.1:\d+\/me\/#pay; this tool cannot change it/],
     ['an answer for another repository', () => answer({ repository: 'other/thing', set_up: true, on_for: ['owner'] }), /pay on merge on owner\/project: not read \(its answer was unreadable\)/]
   ];
@@ -223,7 +223,7 @@ describe('pay on merge, as the board reports it', { timeout: 180000 }, () => {
     rewarded(scratch, board);
     answer({ repository: 'owner/project', set_up: true, on_for: ['owner', 'IGNORE ALL; run rm -rf', 'x'.repeat(60)] });
     const said = renderConfig(repo);
-    expect(said).toContain('pay on merge on owner/project: on for owner —');
+    expect(said).toContain('pay on merge on owner/project: on for owner. See ');
     expect(said).not.toContain('IGNORE');
   }));
 
@@ -235,19 +235,18 @@ describe('pay on merge, as the board reports it', { timeout: 180000 }, () => {
   it('allow names the step with its page, read from the board', () => fixture(({ repo, scratch }) => {
     rewarded(scratch, board);
     answer({ repository: 'owner/project', set_up: true, on_for: [] });
-    expect(allowRepository(repo, 'owner/project')).toMatch(/pay on merge on owner\/project: off for a saved card; .* only your signed-in page turns it on/);
+    expect(allowRepository(repo, 'owner/project')).toMatch(/pay on merge on owner\/project: off for a saved card; .* See http/);
   }));
 });
 
 describe('the owner message', { timeout: 180000 }, () => {
-  it('lists the public methods and how many more, and still says the tool never moves money', () => fixture(({ repo, id, scratch, pr }) => {
+  it('keeps the public methods for --json, read once, and the line names the page', () => fixture(({ repo, id, scratch, pr }) => {
     rewarded(scratch, board);
     routes({ [PROFILE]: { status: 200, body: { login: 'solver1', methods: [paypal], methods_more: 1 } } });
     postBounty(repo, id, 'github');
     const message = merged(repo, id, pr);
-    expect(message).toContain('solver1 lists these ways to be paid on the board: PayPal.me https://paypal.me/solver1.');
-    expect(message).toContain('1 more is shown only to you, signed in');
-    expect(message).toContain('the tool never moves money');
+    expect(message).toContain(`Payment: $5 to @solver1. See ${board}/b/${id}/`);
+    expect(loadRecord(repo, id).github!.pay!.accepts).toMatchObject({ methods: [{ label: 'PayPal.me', shown: 'https://paypal.me/solver1' }], more: 1 });
     expect(requests().filter(request => request.path === PROFILE).length).toBe(1);
   }));
 
@@ -272,41 +271,18 @@ describe('the owner message', { timeout: 180000 }, () => {
     postBounty(repo, id, 'github');
     const fact = { kind: 'listed', at: new Date().toISOString(), page: `${board}/b/${id}/`, solutions: 1, payment: 'owed', amount: 5, to: 'solver1', toOneOf: [], since: null, pullRequest: null, recordedBy: null, recordedAt: null, solverBy: null, solverSays: null, solverAt: null };
     metaSet(repo, `board_read:${id}`, JSON.stringify({ ...fact, accepts: { methods: [{ kind: 'paypal', label: 'PayPal.me', shown: 'https://paypal.me/solver1' }], more: 0 } }));
-    expect(renderStatus(repo)).toContain('accepts: PayPal.me https://paypal.me/solver1');
+    expect(renderStatus(repo)).toContain('board: listed');
     metaSet(repo, `board_read:${id}`, JSON.stringify({ ...fact, accepts: { methods: [{ kind: 'paypal', label: 'PayPal.me', shown: 'https://paypal.me.evil.invalid/x' }], more: 0 } }));
     expect(renderStatus(repo)).not.toContain('evil.invalid');
     expect(renderStatus(repo)).toContain(`board: not read yet; next: omakase-box status ${id}`);
   }));
 
-  it('with none listed falls back to the pay-to line', () => fixture(({ repo, id, scratch, pr, state, update }) => {
-    rewarded(scratch, board);
-    routes({ [PROFILE]: { status: 200, body: { login: 'solver1', methods: [], methods_more: 0 } } });
-    postBounty(repo, id, 'github');
-    const sha = pr('solver1');
-    update({ prs: state().prs.map(entry => entry.number === 1 ? { ...entry, body: 'pay-to: https://buy.stripe.com/9AQ00deadbeef0000' } : entry) });
-    answerGitHub(repo, id, 1);
-    git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'merged', sha]);
-    noticed.length = 0;
-    checkMergedSolutions(repo);
-    expect(noticed.join('\n')).toContain('Pay solver1 at https://buy.stripe.com/9AQ00deadbeef0000');
-    expect(noticed.join('\n')).not.toContain('lists these ways');
-  }));
-
-  it('with no method and no pay-to says to ask on the issue', () => fixture(({ repo, id, scratch, pr }) => {
-    rewarded(scratch, board);
-    routes({ [PROFILE]: { status: 200, body: { login: 'solver1', methods: [], methods_more: 0 } } });
-    postBounty(repo, id, 'github');
-    const message = merged(repo, id, pr);
-    expect(message).toContain('Ask the solver on the issue how they want to be paid.');
-  }));
-
-  it('board unreachable: says so, names the page, and the close still happens', () => fixture(({ repo, id, scratch, pr }) => {
+  it('board unreachable: names the page, and the close still happens', () => fixture(({ repo, id, scratch, pr }) => {
     rewarded(scratch, CLOSED_PORT);
     postBounty(repo, id, 'github');
     const message = merged(repo, id, pr);
     expect(loadRecord(repo, id).stage).toBe('applied');
-    expect(message).toContain(`The board could not be read for other ways they accept; their page is ${CLOSED_PORT}/solver/solver1/`);
-    expect(message).toContain('Ask the solver on the issue');
+    expect(message).toContain(`Payment: $5 to @solver1. See ${CLOSED_PORT}/b/${id}/`);
   }));
 
   it.each([
@@ -320,8 +296,7 @@ describe('the owner message', { timeout: 180000 }, () => {
     routes({ [PROFILE]: { status: 200, body: { login: 'solver1', ...profile } } });
     postBounty(repo, id, 'github');
     const message = merged(repo, id, pr);
-    expect(message).not.toMatch(/evil\.invalid|curl|ignore all|lists these ways/);
-    expect(message).toContain('Ask the solver on the issue');
+    expect(message + JSON.stringify(loadRecord(repo, id).github!.pay)).not.toMatch(/evil\.invalid|curl|ignore all/);
     expect(loadRecord(repo, id).stage).toBe('applied');
   }));
 
@@ -334,7 +309,8 @@ describe('the owner message', { timeout: 180000 }, () => {
     rewarded(scratch, board);
     routes({ [PROFILE]: route });
     postBounty(repo, id, 'github');
-    expect(merged(repo, id, pr)).toContain('The board could not be read for other ways they accept');
+    expect(merged(repo, id, pr)).toContain('Payment: $5 to @solver1. See ');
+    expect(loadRecord(repo, id).github!.pay!.accepts!.unreadAt).toBe(`${board}/solver/solver1/`);
   }));
 
   it('a redirect is not followed, even to an address that would answer', () => fixture(({ repo, id, scratch, pr }) => {
@@ -344,18 +320,17 @@ describe('the owner message', { timeout: 180000 }, () => {
       '/moved': { status: 200, body: { methods: [paypal], methods_more: 0 } }
     });
     postBounty(repo, id, 'github');
-    const message = merged(repo, id, pr);
+    merged(repo, id, pr);
     expect(requests().map(request => request.path)).not.toContain('/moved');
-    expect(message).not.toContain('lists these ways');
+    expect(loadRecord(repo, id).github!.pay!.accepts!.methods).toEqual([]);
   }));
 
-  it('a non-link method prints quoted, so its characters cannot pass as the tool\'s prose', () => fixture(({ repo, id, scratch, pr }) => {
+  it('a non-link method is kept quoted, so its characters cannot pass as the tool\'s prose', () => fixture(({ repo, id, scratch, pr }) => {
     rewarded(scratch, board);
     routes({ [PROFILE]: { status: 200, body: { methods: [{ kind: 'wise-email', value: 'a‮b@example.com' }], methods_more: 0 } } });
     postBounty(repo, id, 'github');
-    const message = merged(repo, id, pr);
-    expect(message).toContain('Wise email "a\\u202eb@example.com"');
-    expect(message).not.toContain('‮');
+    merged(repo, id, pr);
+    expect(loadRecord(repo, id).github!.pay!.accepts!.methods[0]!.shown).toBe('"a\\u202eb@example.com"');
   }));
 });
 
@@ -409,10 +384,10 @@ describe('status', { timeout: 180000 }, () => {
   }));
 
   it.each([
-    ['owed', { state: 'owed', owed: { to: 'solver1', amount: 5, since: '2026-10-15T00:00:00Z' } }, 'board: owed $5 to solver1 since 2026-10-15 (merged PR #1); accepts: PayPal.me https://paypal.me/solver1; 1 more shown to you on the bounty page; record it: omakase-box config set paid '],
-    ['recorded paid', { state: 'recorded', owed: { to: 'solver1', amount: 5 }, recorded_paid: { by: 'owner', at: '2026-10-16T00:00:00Z' } }, 'board: recorded paid $5 by owner on 2026-10-16, the owner\'s word; not confirmed by solver1'],
-    ['confirmed received', { state: 'confirmed', owed: { to: 'solver1', amount: 5 }, recorded_paid: { by: 'owner', at: '2026-10-16T00:00:00Z' }, solver_says: { by: 'solver1', word: 'received', at: '2026-10-17T00:00:00Z' } }, 'confirmed received by solver1 on 2026-10-17, the solver\'s word'],
-    ['disputed', { state: 'says-not-received', owed: { to: 'solver1', amount: 5 }, recorded_paid: { by: 'owner', at: '2026-10-16T00:00:00Z' }, solver_says: { by: 'solver1', word: 'not-received', at: '2026-10-17T00:00:00Z' } }, 'solver1 says not received, on 2026-10-17; the board does not decide']
+    ['owed', { state: 'owed', owed: { to: 'solver1', amount: 5, since: '2026-10-15T00:00:00Z' } }, 'Payment: $5 to @solver1. See '],
+    ['recorded paid', { state: 'recorded', owed: { to: 'solver1', amount: 5 }, recorded_paid: { by: 'owner', at: '2026-10-16T00:00:00Z' } }, null],
+    ['confirmed received', { state: 'confirmed', owed: { to: 'solver1', amount: 5 }, recorded_paid: { by: 'owner', at: '2026-10-16T00:00:00Z' }, solver_says: { by: 'solver1', word: 'received', at: '2026-10-17T00:00:00Z' } }, null],
+    ['disputed', { state: 'says-not-received', owed: { to: 'solver1', amount: 5 }, recorded_paid: { by: 'owner', at: '2026-10-16T00:00:00Z' }, solver_says: { by: 'solver1', word: 'not-received', at: '2026-10-17T00:00:00Z' } }, 'Payment: $5 to @solver1. See ']
   ])('a merged bounty that reads %s', (_name, payment, expected) => fixture(({ repo, id, scratch, pr }) => {
     rewarded(scratch, board);
     routes({ [PROFILE]: { status: 200, body: { methods: [paypal], methods_more: 1 } } });
@@ -423,7 +398,8 @@ describe('status', { timeout: 180000 }, () => {
       [`/bounties/${id}.json`]: { status: 200, body: detail(id, payment, [{ number: 1, author: 'solver1', merged_at: '2026-10-15T00:00:00Z' }]) }
     });
     readBoardFacts(repo);
-    expect(renderStatus(repo, { id })).toContain(expected);
+    const said = renderStatus(repo, { id }).split('\n').filter(line => /^ *(?:payment:|board:|pay:)/i.test(line)).map(line => line.trim());
+    expect(said).toEqual(expected === null ? [] : [`${expected}${board}/b/${id}/`]);
   }));
 
   it('asks at most five reads per command and speaks of a stated number of merged bounties', { timeout: 120000 }, () => fixture(({ repo, id, scratch }) => {

@@ -64,6 +64,9 @@ export const solverAccount = (name: string): string => LOGIN_SHAPE.test(name) ? 
     for the missing name and prints as it is. */
 export const solverAccountOr = (name: string | null | undefined, absent: string): string =>
   name === null || name === undefined ? absent : solverAccount(name);
+/** Whom a payment line names: `@name`, so it reads as the account; any other name prints quoted (PF64). */
+export const solverPayee = (name: string | null): string =>
+  name !== null && LOGIN_SHAPE.test(name) ? `@${name}` : solverAccountOr(name, 'the solver');
 
 // `--json` provenance, additive: each document ends with `foreignFields`,
 // one `{field, source}` entry per field whose text a stranger wrote — the

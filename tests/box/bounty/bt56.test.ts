@@ -207,7 +207,7 @@ describe('11, 12. what the rule does not do, pinned so a change is a deliberate 
     const record = loadRecord(repo, id);
     expect(record.stage).toBe('applied');
     expect(record.github!.pay).toMatchObject({ solver: null, link: null, unattributed: 'remote-contained' });
-    expect(renderStatus(repo, { id })).not.toContain('payment owed');
+    expect(renderStatus(repo, { id })).not.toContain('you owe');
   }));
 
   it('12. a second machine carries the same branch and applies the rule with its own first sight', () => posted(world => {

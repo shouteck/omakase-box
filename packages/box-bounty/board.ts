@@ -5,8 +5,9 @@
 // A stranger can run a board, so every answer is checked before it is kept.
 
 import { spawnSync } from 'node:child_process';
-import { CHARGE_WORDS, PAYPAL_WORDS } from '../box-platform/src/charge-words.js';
-import { acceptsShape, AUTOMATIC_WORDS, checkedAccepts, checkedAutomatic, checkedWays, methodWords, paymentOf, type Automatic, type PayAccepts } from './pay.js';
+import { CHARGE_WORDS } from '../box-platform/src/charge-words.js';
+import { acceptsShape, checkedAccepts, checkedPaying, checkedWays, payingShape, paymentLine, paymentOf, type Paying, type PayAccepts } from './pay.js';
+import { boundAmount } from './format.js';
 import { isOpenStage, listRecords, type BountyRecord } from './record.js';
 import { loadSettings } from './settings.js';
 import { metaGet, metaKeys, metaSet, outboxRows, owe, owedBehind, pendingOutbox, readStored, settleOwed, sharedEnded, sharedOpen } from './store.js';
@@ -237,21 +238,12 @@ function acceptsFrom(reply: Reply): PayAccepts | null {
 
 const unread = (solver: string): PayAccepts => ({ methods: [], more: 0, unreadAt: `${boardAddress()}/solver/${solverAccount(solver)}/` });
 
-// How one person can be paid. Undefined: the board is off. `unreadAt` says it was not read, and where to look.
-export function readPayAccepts(solver: string | null): PayAccepts | undefined {
-  if (solver === null || !LOGIN.test(solver) || boardAddress() === '') return undefined;
-  if (held) return unread(solver);
-  return acceptsFrom(boardCalls([{ path: `/api/solver/${encodeURIComponent(solver)}` }])[0]!) ?? unread(solver);
-}
-
-// The pay message's read, once, at close: the solver's ways and whether the board may charge by itself (PF64).
-export function readPayFacts(id: string, solver: string | null): { readonly accepts?: PayAccepts; readonly automatic?: Automatic } {
+// The pay outcome's read, once, at close: the solver's ways and which way of paying applies (PF64). Empty: the board is off.
+export function readPayFacts(id: string, solver: string | null): { readonly accepts?: PayAccepts; readonly paying?: Paying } {
   if (solver === null || !LOGIN.test(solver) || boardAddress() === '') return {};
   const [profile, detail] = held ? [] : boardCalls([{ path: `/api/solver/${encodeURIComponent(solver)}` }, { path: `/bounties/${id}.json` }]);
-  return {
-    accepts: profile === undefined ? unread(solver) : acceptsFrom(profile) ?? unread(solver),
-    automatic: checkedAutomatic(detail === undefined ? null : jsonOf(detail), id, solver, boardAddress())
-  };
+  const accepts = (profile === undefined ? null : acceptsFrom(profile)) ?? unread(solver);
+  return { accepts, paying: checkedPaying(detail === undefined ? null : jsonOf(detail), id, solver, boardAddress(), accepts.ways) };
 }
 
 // ---- pay on merge, as the board reports it (PF20) ----------------------------
@@ -267,7 +259,7 @@ export function payOnMergeLines(repositories: readonly string[]): string[] {
   const shown = repositories.slice(0, PAY_ON_MERGE_SHOWN);
   const cannot = 'this tool cannot change it';
   // The board's answer here reads saved Stripe cards alone (payOnMergeOf), so "no" is never the whole answer.
-  const paypal = 'the board does not say here whether a saved PayPal is on';
+  const paypal = 'a saved PayPal is not reported here';
   const replies = held ? shown.map((): Reply => ({ failed: 'not read in this command' })) : boardCalls(shown.map(repository => ({ path: `/api/pay-on-merge?repository=${encodeURIComponent(repository)}` })));
   return shown.map((repository, index) => {
     const reply = replies[index]!;
@@ -275,11 +267,11 @@ export function payOnMergeLines(repositories: readonly string[]): string[] {
     if (answer === null || answer['repository'] !== repository || typeof answer['set_up'] !== 'boolean' || !Array.isArray(answer['on_for'])) {
       return `pay on merge on ${repository}: not read (${'failed' in reply ? reply.failed : reply.status !== 200 ? `the board answered ${reply.status}` : 'its answer was unreadable'}); see or turn it on at ${page}; ${cannot}`;
     }
-    if (answer['set_up'] === false) return `pay on merge on ${repository}: no saved card can be charged on this board; ${paypal}: see ${page}; ${cannot}`;
+    if (answer['set_up'] === false) return `pay on merge on ${repository}: no saved card; ${paypal}. See ${page}`;
     const on = (answer['on_for'] as unknown[]).filter((login): login is string => typeof login === 'string' && LOGIN.test(login));
     return on.length === 0
-      ? `pay on merge on ${repository}: off for a saved card; ${paypal} — only your signed-in page turns it on, with a saved card or PayPal and the reward each bounty is paid: ${page}; ${cannot}`
-      : `pay on merge on ${repository}: on for ${on.join(', ')} — when one solution lands, the board may charge the saved card or PayPal, if the reward is the one approved there and within the saved maximum; change it at ${page}; ${cannot}`;
+      ? `pay on merge on ${repository}: off for a saved card; ${paypal}. See ${page}`
+      : `pay on merge on ${repository}: on for ${on.join(', ')}. See ${page}`;
   });
 }
 
@@ -296,7 +288,8 @@ export type BoardFact =
     readonly amount: number | null; readonly to: string | null; readonly toOneOf: readonly string[]; readonly since: string | null; readonly pullRequest: number | null;
     readonly recordedBy: string | null; readonly recordedAt: string | null; readonly solverBy: string | null; readonly solverSays: string | null; readonly solverAt: string | null;
     readonly accepts: PayAccepts | null; readonly charge?: string | null; readonly stripe?: boolean; readonly paypal?: boolean; readonly paypalCharge?: boolean;
-    readonly paysOnMerge?: boolean;
+    /** Which way of paying applies to the record's payee, or the one the board names (PF64). Absent: a kept copy from before it. */
+    readonly paying?: Paying;
   };
 
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -330,23 +323,20 @@ function factFrom(id: string, detail: Record<string, unknown>, at: string): Boar
     charge: isObject(payment['charge']) && typeof payment['charge']['state'] === 'string' && Object.hasOwn(CHARGE_WORDS, payment['charge']['state']) ? payment['charge']['state'] : null,
     stripe: recorded['source'] === 'stripe',
     paypal: recorded['source'] === 'paypal',
-    paypalCharge: isObject(payment['charge']) && payment['charge']['whose_word'] === 'the board\'s, from PayPal\'s answer',
-    paysOnMerge: bounty['pays_on_merge'] === true
+    paypalCharge: isObject(payment['charge']) && payment['charge']['whose_word'] === 'the board\'s, from PayPal\'s answer'
   };
 }
 
 /** One bounty's public detail read now, as the facts a solver's status states (PF26): never kept, never signed in. */
-export function readBountyFact(id: string): { readonly fact: BoardFact; readonly poster: string | null; readonly paysOnMerge: boolean | null; readonly reward: number | null } | null {
+export function readBountyFact(id: string): { readonly fact: BoardFact; readonly poster: string | null } | null {
   if (boardAddress() === '') return null;
   const at = new Date().toISOString();
   const read = readBountyDetail(id);
-  if ('failed' in read) return { fact: read.failed === 'the board does not list it' ? { kind: 'not-listed', at } : { kind: 'unreachable', at, reason: read.failed }, poster: null, paysOnMerge: null, reward: null };
+  if ('failed' in read) return { fact: read.failed === 'the board does not list it' ? { kind: 'not-listed', at } : { kind: 'unreachable', at, reason: read.failed }, poster: null };
   const bounty = isObject(read.detail['bounty']) ? read.detail['bounty'] : {};
   return {
     fact: factFrom(id, read.detail, at) ?? { kind: 'unreachable', at, reason: 'its answer could not be read' },
-    poster: isObject(bounty['owner']) ? loginOr(bounty['owner']['login']) : null,
-    paysOnMerge: typeof bounty['pays_on_merge'] === 'boolean' ? bounty['pays_on_merge'] : null,
-    reward: isObject(bounty['reward']) ? countOr(bounty['reward']['amount']) : null
+    poster: isObject(bounty['owner']) ? loginOr(bounty['owner']['login']) : null
   };
 }
 
@@ -355,7 +345,8 @@ function storedFact(root: string, id: string): BoardFact | null {
     const value: unknown = JSON.parse(metaGet(root, readKey(id)) ?? 'null');
     // A kept copy is read like an answer: a list of methods that fails its shape reads as not read.
     if (!isObject(value) || typeof value['kind'] !== 'string') return null;
-    return value['accepts'] === undefined || value['accepts'] === null || acceptsShape(value['accepts']) ? value as unknown as BoardFact : null;
+    return value['accepts'] === undefined || value['accepts'] === null || acceptsShape(value['accepts'])
+      ? (value['paying'] === undefined || payingShape(value['paying']) ? value as unknown as BoardFact : null) : null;
   } catch { return null; }
 }
 
@@ -382,27 +373,30 @@ export function readBoardFacts(root: string, onlyId?: string): void {
     const now = Date.now();
     const stale = boardScope(root)
       .filter(record => onlyId === undefined || record.id === onlyId)
-      .map(record => ({ id: record.id, fact: storedFact(root, record.id) }))
+      .map(record => ({ id: record.id, payee: paymentOf(record)?.solver ?? null, ways: record.github?.pay?.accepts?.ways, fact: storedFact(root, record.id) }))
       .filter(({ fact }) => fact === null || fact.kind !== 'listed' || now - Date.parse(fact.at) >= READ_FRESH_MS)
       .sort((a, b) => (a.fact?.at ?? '').localeCompare(b.fact?.at ?? ''))
       .slice(0, READS_PER_COMMAND);
     if (stale.length === 0) return;
     const at = new Date(now).toISOString();
     const replies = boardCalls(stale.map(({ id }) => ({ path: `/bounties/${id}.json` })));
-    const facts = stale.map(({ id }, index): { id: string; fact: BoardFact } => {
+    const facts = stale.map(({ id, payee, ways }, index): { id: string; fact: BoardFact; payee?: string | null; ways?: PayAccepts['ways']; detail?: unknown } => {
       const reply = replies[index]!;
       if ('failed' in reply) return { id, fact: { kind: 'unreachable', at, reason: reply.failed } };
       if (reply.status === 404) return { id, fact: { kind: 'not-listed', at } };
       const detail = jsonOf(reply);
       const fact = detail === null ? null : factFrom(id, detail, at);
-      return { id, fact: fact ?? { kind: 'unreachable', at, reason: reply.status === 200 ? 'its answer could not be read' : `it answered ${reply.status}` } };
+      return { id, payee, ways, detail, fact: fact ?? { kind: 'unreachable', at, reason: reply.status === 200 ? 'its answer could not be read' : `it answered ${reply.status}` } };
     });
     // Whom to pay and how, read once per person this command.
     const owedTo = [...new Set(facts.flatMap(({ fact }) => fact.kind === 'listed' && fact.payment === 'owed' && fact.to !== null ? [fact.to] : []))];
     const profiles = owedTo.length === 0 ? [] : boardCalls(owedTo.map(login => ({ path: `/api/solver/${encodeURIComponent(login)}` })));
     const accepts = new Map(owedTo.map((login, index) => [login, acceptsFrom(profiles[index]!)]));
-    for (const { id, fact } of facts) {
-      const whole = fact.kind === 'listed' && fact.to !== null ? { ...fact, accepts: accepts.get(fact.to) ?? null } : fact;
+    for (const { id, fact, payee, ways, detail } of facts) {
+      const whole = fact.kind !== 'listed' ? fact : {
+        ...fact, accepts: fact.to === null ? null : accepts.get(fact.to) ?? null,
+        paying: checkedPaying(detail, id, payee ?? fact.to, boardAddress(), accepts.get(payee ?? fact.to ?? '')?.ways ?? ways)
+      };
       metaSet(root, readKey(id), JSON.stringify(whole));
     }
   } catch { /* the board is never a reason a command fails */ }
@@ -413,44 +407,37 @@ export function boardFact(root: string, record: BountyRecord): BoardFact | null 
   try { return boardScope(root).some(entry => entry.id === record.id) ? storedFact(root, record.id) : null; } catch { return null; }
 }
 
-const day = (at: string | null): string => at?.slice(0, 10) ?? 'an unstated date';
-
-// One line per bounty, K43's words. The board's facts are attributed; the
-// tool says nothing of its own about them.
+// One line per open bounty: where it stands on the board. What is owed is payLine's, below.
 export function boardLine(root: string, record: BountyRecord): string | null {
   if (boardAddress() === '' || !boardScope(root).some(entry => entry.id === record.id)) return null;
   const fact = storedFact(root, record.id);
   if (fact === null) return `board: not read yet; next: omakase-box status ${record.id}`;
   if (fact.kind === 'unreachable') return `board: not reachable (${fact.reason}); next: any command when online`;
   if (fact.kind === 'not-listed') return `board: not listed yet — it reads GitHub every 15 minutes; next: omakase-box status ${record.id} later`;
-  const name = (login: string | null): string => login === null ? 'an account whose name could not be read' : solverAccount(login);
-  const record_it = record.shared === true ? '' : `; record it: omakase-box config set paid ${record.id}`;
-  const state = fact.charge as keyof typeof CHARGE_WORDS | null | undefined;
-  const words = (state ?? null) === null ? undefined : (fact.paypalCharge === true ? PAYPAL_WORDS[state!] : undefined) ?? CHARGE_WORDS[state!];
-  const chargeLine = words === undefined ? '' : `; payment: ${words}`;
-  const provider = fact.stripe === true ? 'Stripe' : fact.paypal === true ? 'PayPal' : null;
-  if (provider !== null) return `board: paid $${fact.amount ?? '?'} to ${name(fact.to)} through ${provider} on ${day(fact.recordedAt)}, ${provider}'s word${chargeLine} · ${fact.page}`;
-  if (chargeLine !== '' && fact.payment !== 'confirmed') return `${boardCase(fact, name, record, record_it)}${chargeLine}`;
-  return boardCase(fact, name, record, record_it);
+  return `board: listed (${record.github?.repository ?? 'this repository'}, ${fact.solutions} solution(s)) · ${fact.page}`;
 }
 
-function boardCase(fact: Extract<BoardFact, { kind: 'listed' }>, name: (login: string | null) => string, record: BountyRecord, record_it: string): string {
-  switch (fact.payment) {
-    case 'owed': {
-      const accepts = fact.accepts;
-      const methods = accepts === null ? 'accepts: not read' : accepts.methods.length === 0 && accepts.more === 0 ? 'accepts: none listed; ask them on the issue' : [
-        ...(accepts.methods.length > 0 ? [`accepts: ${methodWords(accepts).join(', ')}`] : []),
-        ...(accepts.more > 0 ? [`${accepts.more} more shown to you on the bounty page`] : [])
-      ].join('; ');
-      const automatic = fact.paysOnMerge === true ? `; ${AUTOMATIC_WORDS.statusOwed}: ${fact.page}` : '';
-      return `board: owed $${fact.amount ?? '?'} to ${name(fact.to)} since ${day(fact.since)}${fact.pullRequest === null ? '' : ` (merged PR #${fact.pullRequest})`}; ${methods}${automatic}${record_it}`;
-    }
-    case 'owner-decides': return `board: owed $${fact.amount ?? '?'} to one of ${fact.toOneOf.map(name).join(', ')} since ${day(fact.since)}; the owner decides which${record_it}`;
-    case 'owner-chooses': return `board: no payment is recorded; you choose whom to pay, from the pull requests linked to the issue${fact.paysOnMerge === true ? `; ${AUTOMATIC_WORDS.statusChooses}` : ''} · ${fact.page}`;
-    case 'merged-not-on-default': return `board: merged; not yet confirmed on the default branch, so not shown as owed${fact.paysOnMerge === true ? `; ${AUTOMATIC_WORDS.statusWaits}` : ''} · ${fact.page}`;
-    case 'recorded': return `board: recorded paid $${fact.amount ?? '?'} by ${name(fact.recordedBy)} on ${day(fact.recordedAt)}, the owner's word; not confirmed by ${name(fact.to)} · ${fact.page}`;
-    case 'confirmed': return `board: recorded paid $${fact.amount ?? '?'} on ${day(fact.recordedAt)}; confirmed received by ${name(fact.solverBy)} on ${day(fact.solverAt)}, the solver's word · ${fact.page}`;
-    case 'says-not-received': return `board: recorded paid $${fact.amount ?? '?'} on ${day(fact.recordedAt)}; ${name(fact.solverBy)} says not received, on ${day(fact.solverAt)}; the board does not decide · ${fact.page}`;
-    default: return `board: listed (${record.github?.repository ?? 'this repository'}, ${fact.solutions} solution(s)) · ${fact.page}`;
+/** Which way of paying applies to a merged bounty: the board's kept answer, else the one read at close. Undefined: no board. */
+export function payingOf(root: string, record: BountyRecord): Paying | undefined {
+  const board = boardAddress();
+  if (board === '') return undefined;
+  const fact = boardFact(root, record);
+  return (fact?.kind === 'listed' ? fact.paying : undefined) ?? record.github?.pay?.paying ?? { way: 'unknown', board };
+}
+
+/** The one payment line of `status`, while money is owed; null when nothing is, or once it is paid (PF64). */
+export function payLine(root: string, record: BountyRecord): string | null {
+  const payment = paymentOf(record);
+  const read = boardFact(root, record);
+  const fact = read?.kind === 'listed' ? read : null;
+  if (payment !== null) {
+    const paying = payingOf(root, record);
+    if (payment.paidAt !== null || paying?.way === 'paid') return null;
+    const pay = record.github?.pay;
+    return paymentLine(record.id, payment.amount, payment.solver, paying, pay === undefined ? undefined : { ...pay, accepts: fact?.accepts ?? pay.accepts });
   }
+  // Open here, though the board already saw a merge, or leaves the choice to the owner.
+  const amount = fact?.amount ?? boundAmount(record);
+  if (fact === null || amount === undefined || !isOpenStage(record.stage) || !['owed', 'owner-decides', 'owner-chooses'].includes(fact.payment)) return null;
+  return paymentLine(record.id, amount, fact.to, fact.paying ?? { way: 'unknown', board: boardAddress() }, { link: null, testMode: false, editedBy: null, accepts: fact.accepts });
 }
