@@ -25,11 +25,13 @@ function commentWindow(position: number) {
   return window;
 }
 
-export async function readPaymentComments(env: Env, github: GitHub, id: string, repository: string, number: number): Promise<void> {
-  const row = await env.DB.prepare(`SELECT b.amount, b.poster_id, b.created_at, b.approval_at, MAX(c.at) AS paid_at FROM bounties b
+/** True once every comment up to now has been read. `inFlight`: a charge was started and its answer never came, so a record made since still counts. */
+export async function readPaymentComments(env: Env, github: GitHub, id: string, repository: string, number: number, inFlight = false): Promise<boolean> {
+  const row = await env.DB.prepare(`SELECT b.amount, b.poster_id, b.created_at, b.approval_at, MAX(c.at) AS paid_at,
+    EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state IN ('charging', 'owner-paying', 'owner-must-authenticate')) AS busy FROM bounties b
     LEFT JOIN paid_clicks c ON c.bounty_id = b.id WHERE b.id = ? AND COALESCE(b.approval, '') != 'pending'
-    AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state IN ('paid', 'refunded', 'disputed', 'charging', 'owner-paying', 'owner-must-authenticate')) GROUP BY b.id`).bind(id).first<{ amount: number; poster_id: number | null; created_at: string; approval_at: string | null; paid_at: string | null }>();
-  if (row === null || row.poster_id === null) return;
+    AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND (state IN ('paid', 'refunded', 'disputed') OR (state = 'charging' AND NOT ?))) GROUP BY b.id`).bind(id, inFlight ? 1 : 0).first<{ amount: number; poster_id: number | null; created_at: string; approval_at: string | null; paid_at: string | null; busy: number }>();
+  if (row === null || row.poster_id === null) return false;
   const landing = await env.DB.prepare(`SELECT (${paymentLandingVersion}) AS version FROM bounties b WHERE b.id = ?`).bind(id).first<{ version: string }>();
   const key = `payment_comment_scan/${id}`;
   const since = row.paid_at ?? row.created_at;
@@ -42,7 +44,7 @@ export async function readPaymentComments(env: Env, github: GitHub, id: string, 
     // The saved comment must overlap this response: deletions can move or remove it, never silently skip it.
     const { page, size, start } = commentWindow(position);
     const read = await github.get(`/repos/${repository}/issues/${number}/comments?since=${encodeURIComponent(since)}&per_page=${size}&page=${page}`);
-    if (read.status !== 200 || !Array.isArray(read.json)) return;
+    if (read.status !== 200 || !Array.isArray(read.json)) return false;
     if (after !== null && !read.json.some((comment: { id?: unknown }) => comment?.id === after)) {
       position = 0; after = null;
       await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run();
@@ -58,13 +60,14 @@ export async function readPaymentComments(env: Env, github: GitHub, id: string, 
       if (!unedited(comment)) { if (Number.isSafeInteger(comment.id)) edited = comment.id as number; continue; }
       edited = null;
       if (match[1]!.toLowerCase() === 'pay') {
+        if (row.busy === 1) continue; // Not handled, so not spent: it is read again once nothing is open.
         if (!Number.isSafeInteger(comment.id) || Date.parse(comment.created_at) < Date.parse(row.approval_at ?? row.created_at)) continue;
         const command = await env.DB.prepare(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING RETURNING key`)
           .bind(`payment_command/${id}/${comment.id as number}`, comment.created_at).first();
         if (command === null) continue;
         await noteEdited(env, id, 'pay', null);
         await paySaved(env, id, row.poster_id, row.amount, match[2]!, match[3]?.toLowerCase() as Rail | undefined);
-        return;
+        return false;
       }
       const pull = await env.DB.prepare('SELECT author FROM pull_requests WHERE bounty_id = ? AND author = ? COLLATE NOCASE LIMIT 1').bind(id, match[2]!).first<{ author: string }>();
       if (pull === null) continue;
@@ -76,10 +79,10 @@ export async function readPaymentComments(env: Env, github: GitHub, id: string, 
     if (read.json.length < size) {
       await setMeta(env.DB, `payment_comments/${id}`, landing!.version);
       await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run();
-      return;
+      return true;
     }
     const last = read.json.at(-1) as { id?: unknown } | undefined;
-    if (!Number.isSafeInteger(last?.id)) return;
+    if (!Number.isSafeInteger(last?.id)) return false;
     position = start + read.json.length; after = last!.id as number;
     await setMeta(env.DB, key, JSON.stringify({ since, version: landing!.version, position, after }));
   }

@@ -6,14 +6,15 @@
 import { MINIMUM_REWARD_USD } from '../../box-bounty/format.js';
 import { ALLOWED_SINCE, APPROVED_AT, BEFORE_SETUP, COMMENTED, DEPLOYED_AT, notAllowed, ON_MERGE_AT, OWNER_SETUP } from './automatic.js';
 import { CHARGE_WORDS, chargeWords, type ChargeState } from './charge-words.js';
-import type { Env } from './github.js';
+import { BudgetSpent, type Env, GitHub, GitHubUnavailable } from './github.js';
 import { landedWhere, notCounted, paymentCommentsCurrent, type MergedPull } from './payments.js';
 import { errorCode, errorWords, isCardError, stripe, StripeUnavailable, stripeOn } from './stripe.js';
 import { paypalOn, PayPalUnavailable } from './paypal.js';
+import { readPaymentComments } from './payment-comment.js';
 import { chargeVault } from './paypal-pay.js';
 import { payComment, setupLinks } from './payment-setup.js';
 import { chooseRail, paymentRail, type Rail } from './payment-rail.js';
-import { getMeta, getMetas, REWARD_CHANGED } from './store.js';
+import { getMeta, getMetas, REWARD_CHANGED, setMeta } from './store.js';
 
 /** Nothing can change these by trying again. Everything else is looked at again when its facts change. */
 const SETTLED: readonly ChargeState[] = ['paid', 'refunded', 'disputed'];
@@ -100,6 +101,26 @@ async function attempt(env: Env, bounty: string, amount: number, decision: Extra
   return { state: !isCardError(paid) ? 'stripe-refused' : errorCode(paid) === 'authentication_required' ? 'owner-must-authenticate' : 'declined', payment_intent: intent };
 }
 
+/** The owner's word that they paid by hand, from the tool's record, their page or their comment. `id` is SQL. */
+const RECORDED = (id: string): string => `EXISTS (SELECT 1 FROM events WHERE bounty_id = ${id} AND type = 'paid' AND withdrawn = 0 UNION SELECT 1 FROM paid_clicks WHERE bounty_id = ${id} AND withdrawn = 0)`;
+const isRecorded = async (env: Env, id: string): Promise<boolean> => await env.DB.prepare(`SELECT 1 FROM bounties b WHERE b.id = ? AND ${RECORDED('b.id')}`).bind(id).first() !== null;
+
+/**
+ * Asked just before an automatic charge: the issue's comments are read now, so a payment the owner made by hand and has
+ * just recorded there stops it. GitHub not answering is not a yes: the charge waits for the next look.
+ */
+async function stillUnpaid(env: Env, id: string, inFlight = false): Promise<boolean> {
+  const at = await env.DB.prepare('SELECT repository, issue_number FROM bounties WHERE id = ?').bind(id).first<{ repository: string; issue_number: number }>();
+  if (at === null) return false;
+  const github = new GitHub(env, true);
+  try {
+    return await readPaymentComments(env, github, id, at.repository, at.issue_number, inFlight) && !await isRecorded(env, id);
+  } catch (error) {
+    if (error instanceof BudgetSpent || error instanceof GitHubUnavailable) return false;
+    throw error;
+  } finally { await github.settle(); }
+}
+
 const CHARGES_PER_RUN = 1; // Workers Free: a charge is five calls to Stripe, and this runs every minute.
 
 const APPROVED_AMOUNT = `CASE WHEN ${COMMENTED} THEN b.approved_amount ELSE b.amount END`;
@@ -139,20 +160,27 @@ async function retryMergeAllowed(env: Env, id: string, number: number, account: 
     : row.account_id === account && row.ready === 1 && row.ready_at !== null && Date.parse(row.ready_at) <= merged;
 }
 
+/** Whether the first try did pay: then the provider's payment is the record, whatever a comment says. */
+async function alreadyPaid(env: Env, id: string, account: string, provider: string | null): Promise<boolean> {
+  if (provider === 'paypal') return false;
+  try { return (await lookFirst(env, id, account))?.state === 'paid'; } catch (error) { if (error instanceof StripeUnavailable) return false; throw error; }
+}
+
 async function reconcileCharge(env: Env, now: number): Promise<boolean> {
   const held = await env.DB.prepare(`SELECT c.bounty_id, c.pull_number, c.solver, c.account_id, c.amount, c.payment_method, c.provider, c.origin, c.at, s.customer_id
     FROM charges c LEFT JOIN pay_settings s ON s.github_id = (SELECT poster_id FROM bounties WHERE id = c.bounty_id) AND s.payment_method = c.payment_method
     WHERE c.state = 'charging' AND c.at <= ? AND c.pull_number IS NOT NULL AND c.solver IS NOT NULL AND c.account_id IS NOT NULL
       AND c.amount > 0 AND c.payment_method IS NOT NULL AND ((c.provider = 'paypal' AND ?) OR (c.provider IS NULL AND ?))
-      AND NOT EXISTS (SELECT 1 FROM events WHERE bounty_id = c.bounty_id AND type = 'paid' AND withdrawn = 0
-        UNION SELECT 1 FROM paid_clicks WHERE bounty_id = c.bounty_id AND withdrawn = 0)
+      AND NOT ${RECORDED('c.bounty_id')}
     ORDER BY c.at, c.bounty_id LIMIT 1`).bind(now - STALE_CLAIM_MS, paypalOn(env) ? 1 : 0, stripeOn(env) ? 1 : 0).first<{
       bounty_id: string; pull_number: number; solver: string; account_id: string; amount: number; payment_method: string; provider: string | null; origin: string | null; at: number; customer_id: string | null;
     }>();
   if (held === null) return false;
   // A bounty off the board keeps its charge row: what was started is still looked up, and nothing new is taken.
   const onBoard = await env.DB.prepare('SELECT 1 AS yes FROM bounties WHERE id = ?').bind(held.bounty_id).first() !== null;
-  const allowCharge = onBoard && (held.origin === 'agent' || held.origin === 'owner' || await retryMergeAllowed(env, held.bounty_id, held.pull_number, held.account_id, held.provider));
+  const asked = held.origin === 'agent' || held.origin === 'owner';
+  const allowCharge = onBoard && (asked || (await retryMergeAllowed(env, held.bounty_id, held.pull_number, held.account_id, held.provider)
+    && (await alreadyPaid(env, held.bounty_id, held.account_id, held.provider) || await stillUnpaid(env, held.bounty_id, true))));
   const pull: Merged = { number: held.pull_number, author: held.solver, author_id: null, merged_at: '', association: null, on_default: null };
   if (held.provider === 'paypal') {
     try { await chargeVault(env, held.bounty_id, held.amount, pull, held.account_id, held.payment_method, held.at, now, 'merge', allowCharge); }
@@ -183,8 +211,7 @@ export async function payeeFacts(env: Env, id: string, chosen?: string, forMerge
   const landed = chosen === undefined ? eligible : all.filter(pull => pull.author.toLowerCase() === chosen.toLowerCase()).slice(-1);
   const authorId = landed.length === 1 ? landed[0]!.author_id : null;
   const solver = authorId === null ? null : await db.prepare('SELECT account_id, ready, ready_at FROM stripe_accounts WHERE github_id = ?').bind(authorId).first<{ account_id: string; ready: number; ready_at: string | null }>();
-  const events = await db.prepare(`SELECT 1 FROM events WHERE bounty_id = ? AND type = 'paid' AND withdrawn = 0 UNION SELECT 1 FROM paid_clicks WHERE bounty_id = ? AND withdrawn = 0 LIMIT 1`).bind(id, id).first();
-  return { landed, solver: solver === null ? null : { account_id: solver.account_id, ready: solver.ready === 1 && (!forMerge || (solver.ready_at !== null && Date.parse(solver.ready_at) <= Date.parse(landed[0]!.merged_at))) }, recorded: events !== null, poster_id: bounty?.poster_id ?? null };
+  return { landed, solver: solver === null ? null : { account_id: solver.account_id, ready: solver.ready === 1 && (!forMerge || (solver.ready_at !== null && Date.parse(solver.ready_at) <= Date.parse(landed[0]!.merged_at))) }, recorded: await isRecorded(env, id), poster_id: bounty?.poster_id ?? null };
 }
 
 /** Automatic payment is allowed and a merge landed: start what is due. Returns how many were looked at. */
@@ -192,6 +219,7 @@ export async function settleCharges(env: Env): Promise<number> {
   if (!stripeOn(env) && !paypalOn(env)) return 0;
   const db = env.DB;
   const now = env.now?.() ?? Date.now();
+  await closeRecordedPages(env, now);
   if (await reconcileCharge(env, now)) return 1;
   const due = (await db.prepare(DUE).bind(now - LOOK_AGAIN_MS, CHARGES_PER_RUN).all<DueRow>()).results;
   for (const row of due) {
@@ -215,6 +243,10 @@ export async function settleCharges(env: Env): Promise<number> {
     // Looked at, and its turn passes: one bounty that cannot move must not hold up the others.
     if (decision.act === 'nothing') { await db.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'looked', ?) ON CONFLICT (bounty_id) DO UPDATE SET at = excluded.at`).bind(row.id, now).run(); continue; }
     if (decision.act === 'settle') { await saveCharge(env, row.id, decision.state, decision.pull, null, null, null, row.amount, now); continue; }
+    if (!await stillUnpaid(env, row.id)) {
+      await db.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'looked', ?) ON CONFLICT (bounty_id) DO UPDATE SET at = excluded.at WHERE charges.at = ?`).bind(row.id, now, held?.at ?? -1).run();
+      continue;
+    }
     if (usePayPal) {
       try { await chargeVault(env, row.id, row.amount, decision.pull, decision.account, method, held?.at ?? null, now); }
       catch (error) { if (!(error instanceof PayPalUnavailable)) throw error; }
@@ -227,8 +259,7 @@ export async function settleCharges(env: Env): Promise<number> {
 
 export async function claimCharge(env: Env, id: string, amount: number, pull: Merged, account: string, method: string, provider: 'paypal' | null, heldAt: number | null, now: number, origin: 'merge' | 'agent' = 'merge'): Promise<boolean> {
   const claim = await env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, provider, at, origin)
-    SELECT ?, 'charging', ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS
-      (SELECT 1 FROM events WHERE bounty_id = ? AND type = 'paid' AND withdrawn = 0 UNION SELECT 1 FROM paid_clicks WHERE bounty_id = ? AND withdrawn = 0)
+    SELECT ?, 'charging', ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT ${RECORDED('?')}
     ON CONFLICT (bounty_id) DO UPDATE SET state = 'charging', provider = excluded.provider, pull_number = excluded.pull_number, solver = excluded.solver,
       account_id = excluded.account_id, amount = excluded.amount, payment_method = excluded.payment_method, at = excluded.at,
       origin = CASE WHEN charges.state = 'charging' THEN charges.origin ELSE excluded.origin END
@@ -258,7 +289,7 @@ export async function paySaved(env: Env, id: string, posterId: number, amount: n
   const held = await db.prepare('SELECT state, payment_method, at FROM charges WHERE bounty_id = ?').bind(id).first<ChargeRow>();
   if (held?.state === 'solver-not-ready') await db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES (?, 'solver-not-ready')`).bind(`merge_payment_off/${id}`).run();
   if (held !== null && [...SETTLED, 'charging', 'owner-paying', 'owner-must-authenticate'].includes(held.state)) return;
-  if (await db.prepare(`SELECT 1 FROM events WHERE bounty_id = ? AND type = 'paid' AND withdrawn = 0 UNION SELECT 1 FROM paid_clicks WHERE bounty_id = ? AND withdrawn = 0`).bind(id, id).first() !== null) return;
+  if (await isRecorded(env, id)) return;
   const pull = await db.prepare(`SELECT number, author, author_id, merged_at, association, on_default, landing_sha FROM pull_requests
     WHERE bounty_id = ? AND author = ? COLLATE NOCASE ORDER BY number DESC LIMIT 1`).bind(id, login).first<Merged>();
   if (pull === null) return;
@@ -368,19 +399,48 @@ const checkoutForm = (id: string, amount: number, pull: number, origin: string):
   'payment_intent_data[metadata][bounty]': id, 'payment_intent_data[metadata][pull_request]': String(pull)
 });
 
+type Opened = { url: string } | { paid: true } | { error: string };
+const RECORDED_ALREADY = 'A payment is already recorded on this bounty. Nothing was charged. Next: withdraw that record first.';
+const STILL_OPEN = 'Stripe\'s page for this bounty is still open and could not be closed. Nothing was charged. Next: try again.';
+
 /**
- * The owner finishing a card that asked to authenticate. The stopped payment is cancelled, then Stripe's own
- * page takes the same amount to the same account. The session id is what the completed event must name.
+ * The owner finishing a card that asked to authenticate. The stopped payment is cancelled, then Stripe's own page takes the
+ * same amount to the same account. A bounty has one such page: one still open is opened again, and a finished one is read.
  */
-export async function authenticationPage(env: Env, id: string, origin: string, now: number): Promise<{ url: string } | { error: string }> {
+export async function authenticationPage(env: Env, id: string, origin: string, now: number): Promise<Opened> {
   const row = await env.DB.prepare('SELECT account_id, amount, payment_intent, pull_number FROM charges WHERE bounty_id = ? AND state = ?').bind(id, 'owner-must-authenticate').first<{ account_id: string; amount: number; payment_intent: string | null; pull_number: number }>();
   if (row === null) return { error: 'Nothing here is waiting for authentication. Nothing changed.' };
+  if (await isRecorded(env, id)) return { error: RECORDED_ALREADY };
   const on = { account: row.account_id };
-  if (row.payment_intent?.startsWith('pi_') === true) await stripe(env, 'POST', `/v1/payment_intents/${row.payment_intent}/cancel`, {}, on);
-  const session = await stripe(env, 'POST', '/v1/checkout/sessions', checkoutForm(id, row.amount, row.pull_number, origin), { ...on, idempotency: `pf11/${id}/authenticate/${Math.floor(now / 3600000)}` });
+  const held = row.payment_intent;
+  if (held?.startsWith('cs_') === true) {
+    const read = await stripe(env, 'GET', `/v1/checkout/sessions/${held}`, undefined, on);
+    if (read.status === 200 && read.json['status'] === 'open' && typeof read.json['url'] === 'string') return { url: read.json['url'] };
+    const page = await closeStripePage(env, id, now);
+    if (page === 'paid') return { paid: true };
+    if (page === 'failed') return { error: STILL_OPEN };
+  } else if (held?.startsWith('pi_') === true && (await stripe(env, 'POST', `/v1/payment_intents/${held}/cancel`, {}, on)).status !== 200) {
+    // Stripe cancels a payment once, and never one that went through.
+    const stopped = await stripe(env, 'GET', `/v1/payment_intents/${held}`, undefined, on);
+    if (stopped.json['status'] === 'succeeded') { await recordPage(env, id, { payment_intent: held }, now); return { paid: true }; }
+    if (stopped.json['status'] !== 'canceled') return { error: 'The stopped payment could not be cancelled at Stripe. Nothing was charged. Next: try again.' };
+  }
+  const first = await lookFirst(env, id, row.account_id);
+  if (first?.state === 'paid') { await recordPage(env, id, { payment_intent: first.payment_intent }, now); return { paid: true }; }
+  if (first !== null) return { error: CHARGE_WORDS[first.state as 'solver-disconnected' | 'solver-not-ready'] };
+  // The key names what this page replaces, so clicks at once share one page.
+  const session = await stripe(env, 'POST', '/v1/checkout/sessions', checkoutForm(id, row.amount, row.pull_number, origin), { ...on, idempotency: `pf11/${id}/authenticate/${held ?? 'first'}` });
   if (session.status !== 200 || typeof session.json['url'] !== 'string' || typeof session.json['id'] !== 'string') return { error: `${errorWords(session)} Nothing was charged.` };
-  await env.DB.prepare('UPDATE charges SET payment_intent = ?, at = ? WHERE bounty_id = ?').bind(session.json['id'], now, id).run();
-  return { url: session.json['url'] };
+  return holdPage(env, id, 'owner-must-authenticate', { id: session.json['id'], url: session.json['url'], account: row.account_id }, now);
+}
+
+/** The new page is written down before anyone is sent to it. If the bounty was settled meanwhile, the page is closed instead. */
+async function holdPage(env: Env, id: string, state: 'owner-paying' | 'owner-must-authenticate', page: { id: string; url: string; account: string }, now: number): Promise<Opened> {
+  const kept = await env.DB.prepare('UPDATE charges SET payment_intent = ?, at = CASE WHEN state = \'owner-paying\' THEN at ELSE ? END WHERE bounty_id = ? AND state = ? AND provider IS NULL AND account_id = ? RETURNING bounty_id').bind(page.id, now, id, state, page.account).first();
+  const recorded = await isRecorded(env, id);
+  if (kept !== null && !recorded) return { url: page.url };
+  await stripe(env, 'POST', `/v1/checkout/sessions/${page.id}/expire`, {}, { account: page.account });
+  return { error: recorded ? RECORDED_ALREADY : 'This bounty changed while the page was opening. Nothing was charged. Next: reload this page.' };
 }
 
 // ---- the owner's own click (PF13) ---------------------------------------------
@@ -442,9 +502,9 @@ export async function payOffer(env: Env, id: string, githubId: number, chosen?: 
 
 const isPaid = (session: Record<string, unknown>): boolean => session['status'] === 'complete' && session['payment_status'] === 'paid';
 
-/** Stripe's page says it was paid, so the board's row does. The same words as the webhook, for when that one is late. */
+/** Stripe says it was paid, so the board's row does. The same words as the webhook, for when that one is late. */
 async function recordPage(env: Env, id: string, session: Record<string, unknown>, now: number): Promise<void> {
-  await env.DB.prepare(`UPDATE charges SET state = 'paid', payment_intent = ?, at = ? WHERE bounty_id = ? AND state = 'owner-paying' AND provider IS NULL`).bind(typeof session['payment_intent'] === 'string' ? session['payment_intent'] : null, now, id).run();
+  await env.DB.prepare(`UPDATE charges SET state = 'paid', payment_intent = ?, at = ? WHERE bounty_id = ? AND state IN ('owner-paying', 'owner-must-authenticate') AND provider IS NULL`).bind(typeof session['payment_intent'] === 'string' ? session['payment_intent'] : null, now, id).run();
 }
 
 /**
@@ -456,27 +516,43 @@ export async function claimPage(env: Env, id: string, row: { at: number; state: 
     ON CONFLICT (bounty_id) DO UPDATE SET state = 'owner-paying', origin = 'owner', pull_number = excluded.pull_number, solver = excluded.solver, account_id = excluded.account_id, amount = excluded.amount, payment_method = NULL, payment_intent = excluded.payment_intent, at = excluded.at, provider = excluded.provider
     WHERE charges.at = ? AND charges.state = ? RETURNING at`).bind(id, pull.number, pull.author, account, amount, held, now, provider, row?.at ?? -1, row?.state ?? '').first<{ at: number }>();
   if (claimed !== null) return claimed;
-  const winner = await env.DB.prepare(`SELECT at, provider, amount FROM charges WHERE bounty_id = ? AND state = 'owner-paying'`).bind(id).first<{ at: number; provider: string | null; amount: number | null }>();
-  return winner !== null && winner.provider === provider && winner.amount === amount ? { at: winner.at } : null;
+  const winner = await env.DB.prepare(`SELECT at, provider, amount, account_id FROM charges WHERE bounty_id = ? AND state = 'owner-paying'`).bind(id).first<{ at: number; provider: string | null; amount: number | null; account_id: string | null }>();
+  return winner !== null && winner.provider === provider && winner.amount === amount && winner.account_id === account ? { at: winner.at } : null;
 }
 
-/** Before PayPal's page opens: a Stripe page still open could be paid as well, so it must go first. */
-export async function retireStripePage(env: Env, id: string, now: number): Promise<'paid' | 'gone' | 'failed'> {
-  const row = await env.DB.prepare(`SELECT account_id, payment_intent FROM charges WHERE bounty_id = ? AND state = 'owner-paying' AND provider IS NULL`).bind(id).first<{ account_id: string; payment_intent: string | null }>();
+const PAGE_LIFE_MS = { 'owner-paying': PAGE_MINUTES * 60000, 'owner-must-authenticate': 24 * 3600000 }; // Ours, and Stripe's own when none is asked for.
+
+/** Before another way to pay opens, or once a hand payment is recorded: Stripe's page for this bounty must not stay payable. */
+export async function closeStripePage(env: Env, id: string, now: number): Promise<'paid' | 'gone' | 'failed'> {
+  const row = await env.DB.prepare(`SELECT account_id, payment_intent, state, at FROM charges WHERE bounty_id = ? AND state IN ('owner-paying', 'owner-must-authenticate') AND provider IS NULL`).bind(id).first<{ account_id: string; payment_intent: string | null; state: keyof typeof PAGE_LIFE_MS; at: number }>();
   if (row === null || row.payment_intent?.startsWith('cs_') !== true) return 'gone';
-  const on = { account: row.account_id };
-  const read = await stripe(env, 'GET', `/v1/checkout/sessions/${row.payment_intent}`, undefined, on);
-  if (read.status === 200 && isPaid(read.json)) { await recordPage(env, id, read.json, now); return 'paid'; }
-  if (read.status === 200 && read.json['status'] === 'expired') return 'gone';
-  const expired = await stripe(env, 'POST', `/v1/checkout/sessions/${row.payment_intent}/expire`, {}, on);
-  return expired.status === 200 ? 'gone' : 'failed';
+  const page = `/v1/checkout/sessions/${row.payment_intent}`;
+  const read = () => stripe(env, 'GET', page, undefined, { account: row.account_id });
+  let seen = await read();
+  if (seen.status === 200 && seen.json['status'] === 'open' && (await stripe(env, 'POST', `${page}/expire`, {}, { account: row.account_id })).status !== 200) seen = await read(); // Paid or expired between the two calls.
+  else if (seen.status === 200 && seen.json['status'] === 'open') seen = { status: 200, json: { status: 'expired' } };
+  if (seen.status === 200 && isPaid(seen.json)) { await recordPage(env, id, seen.json, now); return 'paid'; }
+  // A page Stripe no longer lets the board read, on an account that left, is gone once its life is over.
+  if (!(seen.status === 200 && seen.json['status'] === 'expired') && !(seen.status !== 200 && now > row.at + PAGE_LIFE_MS[row.state])) return 'failed';
+  await setMeta(env.DB, `stripe_page_closed/${id}`, row.payment_intent);
+  return 'gone';
+}
+
+/** Every minute: a bounty recorded as paid by hand, wherever that was written, has no Stripe page left open. */
+async function closeRecordedPages(env: Env, now: number): Promise<void> {
+  if (!stripeOn(env)) return;
+  const { results } = await env.DB.prepare(`SELECT c.bounty_id FROM charges c WHERE c.state IN ('owner-paying', 'owner-must-authenticate') AND c.provider IS NULL AND c.payment_intent LIKE 'cs\\_%' ESCAPE '\\'
+    AND ${RECORDED('c.bounty_id')} AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'stripe_page_closed/' || c.bounty_id AND value = c.payment_intent) ORDER BY RANDOM() LIMIT 2`).all<{ bounty_id: string }>();
+  for (const { bounty_id } of results) {
+    try { await closeStripePage(env, bounty_id, now); } catch (error) { if (!(error instanceof StripeUnavailable)) throw error; }
+  }
 }
 
 /**
  * The poster's click. One bounty has one live page: a page still open is opened again, and clicks at once share
  * one key, so they share one page. The claim stops the machine charging while a person is on Stripe's page.
  */
-export async function openPayPage(env: Env, id: string, origin: string, now: number, chosen?: string, reward?: unknown): Promise<{ url: string } | { paid: true } | { error: string }> {
+export async function openPayPage(env: Env, id: string, origin: string, now: number, chosen?: string, reward?: unknown): Promise<Opened> {
   const found = await payFacts(env, id, chosen, reward);
   if (found === null) return { error: 'This bounty is not on the board. Nothing was charged.' };
   const decision = decidePay(found.facts);
@@ -484,13 +560,12 @@ export async function openPayPage(env: Env, id: string, origin: string, now: num
   const { pull, account, amount } = decision;
   const { row } = found;
   const held = row?.state === 'owner-paying' && row.payment_intent?.startsWith('cs_') === true ? row.payment_intent : null;
-  if (held !== null && row!.account_id === account) {
-    const read = await stripe(env, 'GET', `/v1/checkout/sessions/${held}`, undefined, { account });
-    if (read.status === 200 && isPaid(read.json)) { await recordPage(env, id, read.json, now); return { paid: true }; }
-    if (read.status === 200 && read.json['status'] === 'open') {
-      if (read.json['amount_total'] === amount * 100 && typeof read.json['url'] === 'string') return { url: read.json['url'] };
-      await stripe(env, 'POST', `/v1/checkout/sessions/${held}/expire`, {}, { account }); // The reward changed: the old page must not stay payable.
-    }
+  if (held !== null) {
+    const read = row!.account_id === account ? await stripe(env, 'GET', `/v1/checkout/sessions/${held}`, undefined, { account }) : null;
+    if (read?.status === 200 && read.json['status'] === 'open' && read.json['amount_total'] === amount * 100 && typeof read.json['url'] === 'string') return { url: read.json['url'] };
+    const page = await closeStripePage(env, id, now); // Another amount or another person: the old page must not stay payable.
+    if (page === 'paid') return { paid: true };
+    if (page === 'failed') return { error: STILL_OPEN };
   }
   const first = await lookFirst(env, id, account);
   if (first?.state === 'paid') {
@@ -502,15 +577,14 @@ export async function openPayPage(env: Env, id: string, origin: string, now: num
   if (now_held === null) return { error: 'A charge has been started and has not finished. Nothing more was charged. Next: reload this page in a few minutes.' };
   const session = await stripe(env, 'POST', '/v1/checkout/sessions', { ...checkoutForm(id, amount, pull.number, origin), expires_at: String(Math.floor(now_held.at / 1000) + PAGE_MINUTES * 60) }, { account, idempotency: `pf13/${id}/pay/${held ?? 'first'}` });
   if (session.status !== 200 || typeof session.json['url'] !== 'string' || typeof session.json['id'] !== 'string') return { error: `${errorWords(session)} Nothing was charged.` };
-  await env.DB.prepare(`UPDATE charges SET payment_intent = ? WHERE bounty_id = ? AND state = 'owner-paying' AND provider IS NULL`).bind(session.json['id'], id).run();
-  return { url: session.json['url'] };
+  return holdPage(env, id, 'owner-paying', { id: session.json['id'], url: session.json['url'], account }, now);
 }
 
 /** The poster back from Stripe's page, ahead of the webhook. Nothing to do for anyone else. */
 export async function readPayPage(env: Env, id: string, githubId: number, now: number): Promise<void> {
   if (!stripeOn(env)) return;
-  const row = await env.DB.prepare(`SELECT c.account_id, c.payment_intent FROM charges c JOIN bounties b ON b.id = c.bounty_id WHERE c.bounty_id = ? AND c.state = 'owner-paying' AND c.provider IS NULL AND b.poster_id = ?`).bind(id, githubId).first<{ account_id: string; payment_intent: string | null }>();
-  if (row === null || row.payment_intent === null) return;
+  const row = await env.DB.prepare(`SELECT c.account_id, c.payment_intent FROM charges c JOIN bounties b ON b.id = c.bounty_id WHERE c.bounty_id = ? AND c.state IN ('owner-paying', 'owner-must-authenticate') AND c.provider IS NULL AND b.poster_id = ?`).bind(id, githubId).first<{ account_id: string; payment_intent: string | null }>();
+  if (row === null || row.payment_intent?.startsWith('cs_') !== true) return;
   const read = await stripe(env, 'GET', `/v1/checkout/sessions/${row.payment_intent}`, undefined, { account: row.account_id });
   if (read.status === 200 && isPaid(read.json)) await recordPage(env, id, read.json, now);
 }

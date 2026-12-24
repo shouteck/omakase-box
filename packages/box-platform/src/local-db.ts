@@ -6,24 +6,22 @@ import type { Db, Statement } from './store.js';
 export function localDb(schemaFile: string, file = ':memory:'): Db & { close(): void } {
   const database = new DatabaseSync(file);
   database.exec(readFileSync(schemaFile, 'utf8'));
+  let failed = false;
   const statement = (sql: string, values: readonly (string | number | null)[]): Statement => ({
     bind: (...next) => statement(sql, next),
     all: async <T>() => ({ results: database.prepare(sql).all(...values) as T[] }),
     first: async <T>() => (database.prepare(sql).get(...values) as T | undefined) ?? null,
-    run: async () => database.prepare(sql).run(...values)
+    run: async () => { try { return database.prepare(sql).run(...values); } catch (error) { failed = true; throw error; } }
   });
   return {
     prepare: sql => statement(sql, []),
-    // All or nothing, as D1's batch is.
+    // All or nothing, as D1's batch is, and in one turn: every statement runs as it is asked, so nothing else lands inside it.
     batch: async statements => {
       database.exec('BEGIN');
-      try {
-        for (const one of statements) await one.run();
-        database.exec('COMMIT');
-      } catch (error) {
-        database.exec('ROLLBACK');
-        throw error;
-      }
+      failed = false;
+      const running = statements.map(one => one.run());
+      database.exec(failed ? 'ROLLBACK' : 'COMMIT');
+      await Promise.all(running);
     },
     close: () => database.close()
   };
