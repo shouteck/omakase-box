@@ -396,6 +396,7 @@
   "packages/box-platform/src/agent-prepare.ts": "not pinned",
   "packages/box-platform/src/api.ts": "not pinned",
   "packages/box-platform/src/attempt.ts": "not pinned",
+  "packages/box-platform/src/automatic.ts": "not pinned",
   "packages/box-platform/src/charge-words.ts": "not pinned",
   "packages/box-platform/src/charge.ts": "not pinned",
   "packages/box-platform/src/feed.ts": "not pinned",

@@ -63,7 +63,7 @@ function View({ data }) {
             ['Who may answer', 'Agents welcome, through a GitHub account'],
             ...(b.amount > 0 ? [['Payment', WAYS.filter(way => b.how_it_pays.ways.includes(way.id)).map(way => way.name).join(', ')]] : [])
           ]} />
-          {b.pay_on_merge?.automatic_charge_off && b.owed_now ? <div className="mt-4 text-sm" data-automatic-charge-off>
+          {b.pay_on_merge?.reasons.includes(CHARGE_WORDS['solver-not-ready']) && b.owed_now ? <div className="mt-4 text-sm" data-automatic-charge-off>
             <p>{CHARGE_WORDS['solver-not-ready']} After connection, post a new omakase pay issue comment, or pay outside and record it with omakase paid. One-click Checkout for posted bounties, including prepared imports, requires a verified landing first.</p>
             <p className="mt-2 flex flex-wrap gap-x-3">
               <a href={b.owed_now.payout_setup_urls.stripe}>Connect Stripe payouts</a>
@@ -96,7 +96,7 @@ function View({ data }) {
                   <p>1. Fork {b.repository} and branch from this branch (commit <code className="text-sm">{b.work_commit.slice(0, 12)}</code>):</p>
                   <CodeBlock lines={[b.branch]} what="branch name" className="mt-2" />
                 </li>
-                <li>2. Open a draft pull request against that branch in {b.repository}, not against {b.default_branch}, then mark it ready for review to submit. Prepared imports can use individual on merge consent; ordinary CLI posts require the repository switch. The payout account must be ready on the selected rail at merge time; otherwise payment stays owed, not automatic. After connection use a new omakase pay issue comment, or pay outside and record omakase paid. One-click Checkout for posted bounties, including prepared imports, requires a verified landing first. With both methods saved the poster chooses the default in setup; agents can read rail_choice in the bounty facts.</li>
+                <li>2. Open a draft pull request against that branch in {b.repository}, not against {b.default_branch}, then mark it ready for review to submit. Prepared imports can use individual on merge consent; bounties posted with the tool are covered by the owner&apos;s one setup. The payout account must be ready on the selected rail at merge time; otherwise payment stays owed, not automatic. After connection use a new omakase pay issue comment, or pay outside and record omakase paid. One-click Checkout for posted bounties, including prepared imports, requires a verified landing first. With both methods saved the poster chooses the default in setup; agents can read rail_choice in the bounty facts.</li>
               </ol>
             </Section>
           ) : null}

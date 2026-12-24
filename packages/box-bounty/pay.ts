@@ -44,7 +44,7 @@ export interface Paying {
   readonly board: string;
 }
 const WAYS: readonly unknown[] = ['automatic', 'owner', 'choose', 'paid', 'unknown'];
-const CHARGE_STOPPED: readonly unknown[] = ['declined', 'stripe-refused', 'provider-refused', 'refused-over-limit', 'solver-not-ready', 'solver-disconnected'];
+const CHARGE_STOPPED: readonly unknown[] = ['declined', 'stripe-refused', 'provider-refused', 'no-maximum', 'refused-over-limit', 'solver-not-ready', 'solver-disconnected'];
 const fieldsOf = (value: unknown): Record<string, unknown> => value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
 
 export function checkedPaying(detail: unknown, id: string, solver: string | null, board: string): Paying {

@@ -33,8 +33,13 @@ async function session(githubId = OWNER.github_id, login = OWNER.login) {
   await r.env.DB.prepare('INSERT OR REPLACE INTO sessions (token_hash, github_id, login, expires_at) VALUES (?, ?, ?, ?)').bind(digest, githubId, login, NOW + 86400000).run();
   return token;
 }
+/** The owner's one maximum, set long before anything here is approved or merged. */
+async function maximum(limit: number) {
+  await r.env.DB.prepare('INSERT OR IGNORE INTO automatic_payment (github_id, maximum, on_at) VALUES (?, ?, ?)').bind(OWNER.github_id, limit, at(-1000)).run();
+}
 async function card(limit = 50) {
   await r.env.DB.prepare(`INSERT INTO pay_settings (github_id, customer_id, payment_method, limit_per_bounty) VALUES (?, 'cus_owner', 'pm_owner', ?)`).bind(OWNER.github_id, limit).run();
+  await maximum(limit);
 }
 async function connectedStripe(ready = true) {
   stripe.accounts.set('acct_solver', { charges_enabled: ready });
@@ -43,10 +48,12 @@ async function connectedStripe(ready = true) {
 async function vault(limit = 50) {
   await r.env.DB.prepare(`INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) VALUES (?, 'VAULT1', 'Saved PayPal', ?)`).bind(OWNER.github_id, limit).run();
   await r.env.DB.prepare(`INSERT INTO paypal_accounts (github_id, payer_id, at) VALUES (7001, 'SOLVERPAYPAL1', ?)`).bind(NOW).run();
+  await maximum(limit);
 }
 async function preference(rail: 'stripe' | 'paypal', fallback = false) {
   expect((await post('/api/me/payment-rail', { rail, fallback }, await session())).status).toBe(200);
 }
+/** A repository switch left from before PF59. Nothing reads it. */
 async function switched(minutes = 0) {
   await r.env.DB.prepare('INSERT INTO pay_repositories (github_id, repository, on_at, limit_per_bounty) VALUES (?, ?, ?, 50)').bind(OWNER.github_id, REPO, at(minutes)).run();
 }
@@ -146,7 +153,6 @@ describe('PF52: deployment cutoff and literal merge-time readiness', () => {
     const second = 'bt-00000000000b';
     await r.env.DB.prepare("INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at) VALUES (?, ?, 13, 'Next merge', 'Next task', 'owner', 8001, 'closed', 45, ?, ?, ?)").bind(second, REPO, at(0), 'e'.repeat(40), NOW).run();
     await r.env.DB.prepare("INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, on_default, head_on_default_at_sight) VALUES (?, 42, 'solver', 7001, 'merged', ?, ?, 'NONE', 1, 0)").bind(second, at(0), at(15)).run();
-    await r.env.DB.prepare('INSERT INTO pay_repositories (github_id, repository, on_at, limit_per_bounty) VALUES (8001, ?, ?, 45)').bind(REPO, at(0)).run();
     r.clock.at += 3 * MINUTE; await settleCharges(r.env);
     expect(await state()).toMatchObject({ state: 'charging' });
     expect(await r.env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(second).first()).toEqual({ state: 'paid' });
@@ -613,7 +619,7 @@ describe('PF52: explicit saved payment rail choice', () => {
     ['stripe', 'limit'], ['paypal', 'limit'], ['stripe', 'declined'], ['paypal', 'declined']
   ] as const)('does not use fallback after a ready %s rail fails its %s check', async (rail, failure) => {
     await both(); await preference(rail, true); await approve();
-    if (failure === 'limit') await r.env.DB.prepare(`UPDATE ${rail === 'stripe' ? 'pay_settings' : 'paypal_vault'} SET limit_per_bounty = 40`).run();
+    if (failure === 'limit') await r.env.DB.prepare('UPDATE automatic_payment SET maximum = 40').run();
     else if (rail === 'stripe') stripe.card = 'declined'; else paypal.vaultDeclined = true;
     await settleTwice(); expectRail(null);
     expect(await state()).toMatchObject({ state: failure === 'limit' ? 'refused-over-limit' : 'declined' });
@@ -623,10 +629,10 @@ describe('PF52: explicit saved payment rail choice', () => {
     const other = rail === 'stripe' ? 'paypal' : 'stripe';
     await both(); await unavailable(rail); await preference(rail); await approve(); await settleTwice();
     expect(await state()).toMatchObject({ state: 'solver-not-ready' });
-    await r.env.DB.prepare(`UPDATE ${other === 'stripe' ? 'pay_settings' : 'paypal_vault'} SET limit_per_bounty = 40`).run();
+    await r.env.DB.prepare('UPDATE automatic_payment SET maximum = 40').run();
     await commands(`omakase pay ${id} $45 to @solver via ${other}`);
     expect(await state()).toMatchObject({ state: 'refused-over-limit' });
-    await r.env.DB.prepare(`UPDATE ${other === 'stripe' ? 'pay_settings' : 'paypal_vault'} SET limit_per_bounty = 50`).run();
+    await r.env.DB.prepare('UPDATE automatic_payment SET maximum = 50').run();
     await preference(other); r.clock.at += 10 * MINUTE; await settleTwice(); expectRail(null);
     expect((await fact()).pay_on_merge.reasons.join(' ')).toContain('Automatic charge on merge is off for this bounty');
     await commands(`omakase pay ${id} $45 to @solver via ${other}`); await settleTwice(); expectRail(other);
@@ -659,11 +665,11 @@ describe('PF52: explicit saved payment rail choice', () => {
       const started = await post('/api/me/card', {}, owner); expect(started.status).toBe(200);
       const customer = await r.env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER.github_id).first<{ customer_id: string }>();
       stripe.sessionCustomer = customer!.customer_id;
-      expect((await post('/api/me/card/saved', { session: 'cs_setup' }, owner)).status).toBe(200);
+      expect((await post('/api/me/card/saved', { session: 'cs_setup', maximum: 50 }, owner)).status).toBe(200);
     };
     const savePayPal = async () => {
       expect((await post('/api/me/paypal/vault', {}, owner)).status).toBe(200);
-      expect((await post('/api/me/paypal/vault/saved', { setup_token: 'SETUP1', limit: 50 }, owner)).status).toBe(200);
+      expect((await post('/api/me/paypal/vault/saved', { setup_token: 'SETUP1', maximum: 50 }, owner)).status).toBe(200);
     };
     if (order === 'stripe-first') { await saveStripe(); await preference('stripe', true); await savePayPal(); }
     else { await savePayPal(); await preference('paypal', true); await saveStripe(); }
@@ -781,18 +787,18 @@ describe('PF52: Monid settled open-PR bounties', () => {
 });
 
 describe('PF52: owner and solver PayPal parity', () => {
-  it('edits the saved PayPal limit without provider setup, with authentication, validation and private references', async () => {
+  it('edits the maximum on a saved PayPal without provider setup, with authentication, validation and private references', async () => {
     const owner = await session();
-    expect((await post('/api/me/paypal/vault/limit', { limit: 75 })).status).toBe(401);
-    expect((await post('/api/me/paypal/vault/limit', { limit: 75 }, owner)).status).toBe(409);
+    expect((await post('/api/me/pay', { maximum: 75 })).status).toBe(401);
+    expect((await post('/api/me/pay', { maximum: 75 }, owner)).status).toBe(409);
     await vault();
     const calls = paypal.calls.length;
-    for (const limit of [undefined, 0, -1, 1.5, '50', 100001]) expect((await post('/api/me/paypal/vault/limit', { limit }, owner)).status).toBe(400);
-    const csrf = await handle(new Request(`${ORIGIN}/api/me/paypal/vault/limit`, { method: 'POST', headers: { origin: 'https://elsewhere.test', 'content-type': 'application/json', cookie: `__Host-board_session=${owner}` }, body: JSON.stringify({ limit: 75 }) }), r.env);
+    for (const maximum of [undefined, 0, -1, 1.5, '50', 100001]) expect((await post('/api/me/pay', { maximum }, owner)).status).toBe(400);
+    const csrf = await handle(new Request(`${ORIGIN}/api/me/pay`, { method: 'POST', headers: { origin: 'https://elsewhere.test', 'content-type': 'application/json', cookie: `__Host-board_session=${owner}` }, body: JSON.stringify({ maximum: 75 }) }), r.env);
     expect(csrf.status).toBe(403);
-    expect((await post('/api/me/paypal/vault/limit', { limit: 100000 }, owner)).status).toBe(200);
+    expect((await post('/api/me/pay', { maximum: 100000 }, owner)).status).toBe(200);
     const shown = await (await get('/api/me/paypal/vault', owner)).json();
-    expect(shown).toMatchObject({ saved: { label: 'Saved PayPal', limit_per_bounty: 100000 }, pay: { saved_paypal: true } });
+    expect(shown).toMatchObject({ saved: { label: 'Saved PayPal' }, pay: { saved_paypal: true, automatic: { state: 'on', maximum: 100000 } } });
     expect(JSON.stringify(shown)).not.toMatch(/VAULT1|payment_token|customer_id/);
     expect(paypal.calls).toHaveLength(calls);
   });
@@ -800,25 +806,23 @@ describe('PF52: owner and solver PayPal parity', () => {
     const owner = await session();
     if (mode !== 'paypal') await card();
     if (mode !== 'stripe') await vault();
-    await switched();
     const response = mode === 'stripe' || mode === 'both-remove-stripe'
       ? await post('/api/me/pay', { remove_card: true }, owner) : await post('/api/me/paypal/vault/remove', {}, owner);
     expect(response.status).toBe(200);
     const both = mode.startsWith('both');
-    expect((await r.env.DB.prepare('SELECT COUNT(*) AS n FROM pay_repositories').first<{ n: number }>())?.n).toBe(both ? 1 : 0);
     const me = await (await get('/api/me', owner)).json() as any;
-    expect(me.pay.repositories).toHaveLength(both ? 1 : 0);
+    expect(me.pay.automatic).toEqual({ state: both ? 'on' : 'none', maximum: 50 });
     if (mode.endsWith('remove-stripe')) expect(me.pay).toMatchObject({ saved_paypal: true, card: null });
     if (mode.endsWith('remove-paypal')) expect(me.pay.card).not.toBeNull();
   });
-  it('offers PayPal-only setup and repository switches, including a legacy repository default, and pays without Stripe', async () => {
+  it('offers PayPal-only setup, and pays without Stripe once the maximum is set', async () => {
     Object.assign(r.env, { STRIPE_SECRET_KEY: '' });
     const owner = await session();
     expect(await (await get('/api/me', owner)).json()).toMatchObject({ pay: { set_up: true, stripe_set_up: false, card: null } });
-    await vault(); await approve(); await switched();
-    await r.env.DB.prepare('UPDATE pay_repositories SET limit_per_bounty = NULL').run();
-    expect(await (await get('/api/me', owner)).json()).toMatchObject({ pay: { saved_paypal: true, repositories: [{ limit: 50 }] } });
-    expect((await post('/api/me/pay', { repositories: [{ repository: REPO, limit: 45 }] }, owner)).status).toBe(200);
+    await vault(); await approve();
+    await r.env.DB.prepare('DELETE FROM automatic_payment').run();
+    expect(await (await get('/api/me', owner)).json()).toMatchObject({ pay: { saved_paypal: true, automatic: { state: 'off', maximum: null } } });
+    expect((await post('/api/me/pay', { maximum: 45 }, owner)).status).toBe(200);
     await r.env.DB.prepare(`UPDATE bounties SET source = 'posted', approval = NULL, merge_consent = 0, approval_at = NULL, approved_amount = NULL WHERE id = ?`).bind(id).run();
     await r.env.DB.prepare('UPDATE pull_requests SET merged_at = ? WHERE bounty_id = ?').bind(at(25), id).run();
     r.clock.at += 10 * MINUTE;
@@ -1032,7 +1036,7 @@ describe('PF52: approved listed pay on merge', () => {
     const bounty = await fact();
     expect(bounty.pays_on_merge).toBe(false);
     expect(bounty.pay_on_merge).toMatchObject({ configured: false, will_pay: false });
-    expect(bounty.pay_on_merge.reasons.join(' ')).toContain('repository switch does not authorize imported bounties');
+    expect(bounty.pay_on_merge.reasons.join(' ')).toContain('automatic payment setup does not authorize imported bounties');
   });
   it.each(['pending', 'before-approval', 'plain-off', 'switch-after', 'two', 'not-landed', 'self', 'access', 'not-ready', 'recorded', 'over-limit', 'changed-reward'])( 'does not charge: %s', async mode => {
     await card(mode === 'over-limit' ? 40 : 50); await connectedStripe(mode !== 'not-ready');
@@ -1050,12 +1054,11 @@ describe('PF52: approved listed pay on merge', () => {
     if (mode === 'not-ready') expect(await state()).toMatchObject({ state: 'solver-not-ready' });
     if (mode === 'two') expect(await state()).toMatchObject({ state: 'owner-decides' });
     if (mode === 'plain-off') expect((await fact()).pay_on_merge.reasons.join(' ')).toContain('No pay-on-merge consent');
-    if (mode === 'over-limit') expect((await fact()).pay_on_merge.reasons.join(' ')).toContain('outside the authorized limit');
+    if (mode === 'over-limit') expect((await fact()).pay_on_merge.reasons.join(' ')).toContain('above the most the owner lets one bounty be paid automatically');
   });
   it('keeps PF53 pending posted imports out of settlement even with cached merged facts and a repository switch', async () => {
     await card(); await connectedStripe(); await approve(); await switched();
     await r.env.DB.prepare(`UPDATE bounties SET source = 'posted', approval = 'pending' WHERE id = ?`).bind(id).run();
-    await r.env.DB.prepare('UPDATE pay_repositories SET limit_per_bounty = 45').run();
     await settleTwice();
     expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0); expect(await state()).toBeNull();
     expect((await fact()).pays_on_merge).toBe(false);
@@ -1067,10 +1070,6 @@ describe('PF52: approved listed pay on merge', () => {
     if (source === 'posted') await r.env.DB.prepare('UPDATE bounties SET approval = NULL WHERE id = ?').bind(id).run();
     await r.env.DB.prepare('UPDATE pull_requests SET author_id = ? WHERE bounty_id = ?').bind(OWNER.github_id, id).run();
     await r.env.DB.prepare('UPDATE stripe_accounts SET github_id = ?').bind(OWNER.github_id).run();
-    if (source === 'posted') {
-      await switched();
-      await r.env.DB.prepare('UPDATE pay_repositories SET limit_per_bounty = 45').run();
-    }
     await settleTwice();
     expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
     expect((await fact()).pay_on_merge.will_pay).toBe(false);
@@ -1081,12 +1080,11 @@ describe('PF52: approved listed pay on merge', () => {
   });
   it.each([
     ['stripe', 40, 100, false], ['paypal', 40, 100, false],
-    ['stripe', 45, 50, false], ['paypal', 45, 50, false],
-    ['stripe', 50, 40, false], ['paypal', 50, 40, false],
-    ['stripe', 50, 45, true], ['paypal', 50, 45, true],
+    ['stripe', 45, 50, true], ['paypal', 45, 50, true],
+    ['stripe', 50, 40, true], ['paypal', 50, 40, true],
     ['stripe', 45, null, true], ['paypal', 45, null, true]
-  ] as const)('caps posted %s limits: method %s, repository %s', async (rail, savedLimit, repositoryLimit, pays) => {
-    if (rail === 'stripe') { await card(savedLimit); await connectedStripe(); } else await vault(savedLimit);
+  ] as const)('caps a posted %s bounty at the one maximum of %s, whatever a leftover repository switch at %s says', async (rail, limit, repositoryLimit, pays) => {
+    if (rail === 'stripe') { await card(limit); await connectedStripe(); } else await vault(limit);
     await approve();
     await r.env.DB.prepare(`UPDATE bounties SET source = 'posted', approval = NULL, merge_consent = 0, approval_at = NULL, approved_amount = NULL WHERE id = ?`).bind(id).run();
     await switched();
@@ -1122,14 +1120,14 @@ describe('PF52: PayPal Vault', () => {
   it('saves only a setup started by the same signed-in GitHub account, then exchanges and removes it', async () => {
     expect((await post('/api/me/paypal/vault', {})).status).toBe(401);
     const token = await session();
-    expect((await post('/api/me/paypal/vault/saved', { setup_token: 'stranger', limit: 50 }, token)).status).toBe(409);
+    expect((await post('/api/me/paypal/vault/saved', { setup_token: 'stranger', maximum: 50 }, token)).status).toBe(409);
     expect((await post('/api/me/paypal/vault', {}, token)).status).toBe(200);
     expect(paypal.vaultRequests[0]).toMatchObject({ payment_source: { paypal: { usage_type: 'MERCHANT', customer_type: 'CONSUMER', experience_context: { return_url: `${ORIGIN}/me/?vault=return` } } } });
     paypal.setupApproved = false;
-    const refused = await post('/api/me/paypal/vault/saved', { setup_token: 'SETUP1', limit: 50 }, token);
+    const refused = await post('/api/me/paypal/vault/saved', { setup_token: 'SETUP1', maximum: 50 }, token);
     expect(refused.status).toBe(409); expect(await refused.text()).not.toContain('provider prose');
     paypal.setupApproved = true;
-    expect((await post('/api/me/paypal/vault/saved', { setup_token: 'SETUP1', limit: 50 }, token)).status).toBe(200);
+    expect((await post('/api/me/paypal/vault/saved', { setup_token: 'SETUP1', maximum: 50 }, token)).status).toBe(200);
     expect(paypal.vaultRequests.at(-1)).toEqual({ payment_source: { token: { id: 'SETUP1', type: 'SETUP_TOKEN' } } });
     expect(await r.env.DB.prepare('SELECT * FROM paypal_vault').first()).toEqual({ github_id: OWNER.github_id, payment_token: 'VAULT1', label: 'Saved PayPal', limit_per_bounty: 50 });
     expect((await post('/api/me/paypal/vault/remove', {}, token)).status).toBe(200);
@@ -1164,15 +1162,14 @@ describe('PF52: PayPal Vault', () => {
     await card(); await connectedStripe(false); await vault(); await preference('stripe', true); await approve(); await settleTwice();
     expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(1);
   });
-  it('applies the selected rail’s default limit, not the other saved method’s limit', async () => {
-    await card(100); await vault(40); await preference('paypal'); await approve(); await settleTwice();
+  it('applies the one maximum whichever rail is selected, and never an old limit of the method', async () => {
+    await card(40); await vault(100); await preference('paypal'); await approve(); await settleTwice();
     expect(paypal.captures).toHaveLength(0);
-    expect((await fact()).pay_on_merge).toMatchObject({ provider: 'PayPal', will_pay: false, reasons: expect.arrayContaining(['The reward is outside the authorized limit.']) });
+    expect((await fact()).pay_on_merge).toMatchObject({ provider: 'PayPal', will_pay: false, reasons: expect.arrayContaining([expect.stringContaining('above the most the owner lets one bounty be paid automatically')]) });
   });
   it('uses the same vaulted rail for CLI-posted GitHub bounties with a repository authorization', async () => {
-    await vault(45); await switched();
+    await vault(45);
     await r.env.DB.prepare(`UPDATE bounties SET source = 'posted', approval = NULL WHERE id = ?`).bind(id).run();
-    await r.env.DB.prepare('UPDATE pay_repositories SET limit_per_bounty = 45').run();
     await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, on_default) VALUES (?, 41, 'solver', 7001, 'merged', ?, ?, 'NONE', 1)`).bind(id, at(2), at(5)).run();
     await settleTwice(); expect(paypal.captures).toHaveLength(1);
   });
@@ -1235,7 +1232,7 @@ describe('PF52: agent pay comments', () => {
         await r.env.DB.prepare('UPDATE stripe_accounts SET github_id = ?').bind(OWNER.github_id).run();
       }
       if (mode === 'access') await r.env.DB.prepare(`UPDATE pull_requests SET association = 'COLLABORATOR' WHERE bounty_id = ?`).bind(id).run();
-      if (mode === 'over-limit') await r.env.DB.prepare('UPDATE pay_settings SET limit_per_bounty = 40').run();
+      if (mode === 'over-limit') await r.env.DB.prepare('UPDATE automatic_payment SET maximum = 40').run();
       if (mode === 'not-ready') await r.env.DB.prepare('UPDATE stripe_accounts SET ready = 0').run();
       if (mode === 'recorded') await r.env.DB.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, 'owner', 'solver', 45, 0, ?)`).bind(id, at(20)).run();
       if (mode === 'in-flight') await r.env.DB.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'charging', ?)`).bind(id, NOW).run();
@@ -1300,7 +1297,6 @@ describe('PF52: agent pay comments', () => {
       SELECT ?, repository, 13, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at, 'posted' FROM bounties WHERE id = ?`).bind(next, id).run();
     await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, on_default)
       VALUES (?, 42, 'solver', 7001, 'merged', ?, ?, 'NONE', 1)`).bind(next, at(2), at(5)).run();
-    await switched(); await r.env.DB.prepare('UPDATE pay_repositories SET limit_per_bounty = 45').run();
     r.clock.at += 3 * MINUTE; await settleCharges(r.env);
     expect(stripe.charged()).toHaveLength(1); expect(stripe.charged()[0]!.metadata.bounty).toBe(next);
     expect(await state()).toMatchObject({ state: 'charging' });

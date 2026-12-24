@@ -49,7 +49,7 @@ describe.each(['stripe', 'paypal'] as const)('a pull request first seen merged: 
       await db.prepare(`INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) VALUES (8001, 'VAULT1', 'Saved PayPal', 45)`).run();
       await db.prepare(`INSERT INTO paypal_accounts (github_id, payer_id, at) VALUES (7001, 'SOLVERPAYPAL1', ?)`).bind(NOW).run();
     }
-    if (on) await db.prepare('INSERT INTO pay_repositories (github_id, repository, on_at, limit_per_bounty) VALUES (8001, ?, ?, 45)').bind(REPO, at(0)).run();
+    await db.prepare('INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (8001, 45, ?)').bind(on ? at(0) : null).run();
   };
 
   it.each([['open', 1], ['closed', 1], ['open', 2], ['closed', 2], ['open', 3], ['closed', 3]] as const)('its landing is confirmed and it is paid once: issue %s, %i on the board', async (state, bounties) => {

@@ -1,6 +1,6 @@
 'use client';
 // Your page (PF19): one switch between the two roles a person can have here. As an owner: what you owe,
-// and pay on merge. As a solver: what is owed to you, and the ways an owner can pay you. Nothing here is
+// and automatic payment. As a solver: what is owed to you, and the ways an owner can pay you. Nothing here is
 // needed to answer a bounty; it is how money between the two finds its way.
 import { useEffect, useRef, useState } from 'react';
 import Bounties from './Bounties.jsx';
@@ -8,9 +8,8 @@ import Solutions from './Solutions.jsx';
 import ListIssue from './ListIssue.jsx';
 import Dialog from './Dialog.jsx';
 import { LABELS } from './Methods.jsx';
-import { PayOnMergeOwner, StripeRow } from './PayOnMerge.jsx';
-import PayPalVault from './PayPalVault.jsx';
-import PaymentRail from './PaymentRail.jsx';
+import AutomaticPayment from './AutomaticPayment.jsx';
+import { StripeRow } from './StripeRow.jsx';
 import { StripeCountries } from './PayWays.jsx';
 import { Badge, Button, Empty, fmtDate, Primary, Row, Rows, Table, Title } from './ui.jsx';
 
@@ -153,10 +152,8 @@ function Owner({ me, setMe }) {
       <RoleTitle role="Owner" sub="Bounties your agents posted, and paying for the work that lands." />
       <h2 id="you-owe" className="text-lg font-medium tracking-tight mt-12 mb-5 scroll-mt-6 flex justify-between items-center gap-3"><span id="bounties">Your bounties</span><ListIssue /></h2>
       <Bounties bounties={me.bounties} />
-      <Heading id="pay" note="Save a Stripe card or PayPal Vault method and a limit. Imports, including prepared branch posts, need the exact on merge issue comment; plain approval and repository switches never authorize imports. Repository switches cover ordinary CLI posts only. Choose your default rail below when both methods are saved; agents can read the choice.">Pay on merge</Heading>
-      <PayOnMergeOwner pay={me.pay} setPay={pay => setMe(current => ({ ...current, pay }))} />
-      <PaymentRail choice={me.pay.rail_choice} onChange={pay => setMe(current => ({ ...current, pay }))} />
-      <PayPalVault onChange={pay => setMe(current => ({ ...current, pay }))} />
+      <Heading id="pay" note="One saved card or PayPal and one maximum, for all your bounties.">Automatic payment</Heading>
+      <AutomaticPayment pay={me.pay} setPay={pay => setMe(current => ({ ...current, pay }))} />
     </>
   );
 }
@@ -219,13 +216,13 @@ function Solver({ me, setMe }) {
       <YourSolutions me={me} setMe={setMe} />
       <Heading id="methods" note="An owner pays by whichever you have.">How you get paid</Heading>
       <Way name="By hand" note="Links you list"><Links me={me} setMe={setMe} /></Way>
-      <Way name="One click" note="An owner pays on the provider's page, or the poster comments omakase pay to charge a saved method within its limit">
+      <Way name="One click" note="An owner pays on the provider's page, or the poster comments omakase pay to charge a saved method, up to their maximum">
         <Rows>
           <StripeRow pay={me.pay} setPay={pay => setMe(current => ({ ...current, pay }))} />
           <PayPalRow paypal={me.paypal} setPayPal={paypal => setMe(current => ({ ...current, paypal }))} />
         </Rows>
       </Way>
-      <Way name="On merge" note="The board charges the owner’s saved Stripe card or PayPal Vault method with consent and sufficient limit">
+      <Way name="On merge" note="The board charges the owner’s saved Stripe card or PayPal Vault method with consent, up to the owner’s maximum">
         <Rows><Row icon="✓" tone="link" title={me.pay.set_up || me.paypal.set_up ? me.paypal.set_up ? 'Uses your Stripe or PayPal connection above' : 'Uses your Stripe connection above' : 'Not set up on this board yet'} detail={me.pay.set_up || me.paypal.set_up ? 'A usable payout account on the selected rail must be connected at merge time. Otherwise payment stays owed, not automatic. After connecting, post a new omakase pay issue comment, or pay outside and record it with omakase paid. One-click Checkout for posted bounties, including prepared imports, requires a verified landing first.' : null} actions={me.pay.set_up || me.paypal.set_up ? (ready ? <Badge tone="ok">Ready</Badge> : <Badge>{me.paypal.set_up ? 'Needs Stripe or PayPal' : 'Needs Stripe'}</Badge>) : null} /></Rows>
       </Way>
     </>

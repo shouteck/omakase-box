@@ -18,7 +18,7 @@ export async function owedNow(env: Env, id: string, origin = '') {
   return { state: authors.length === 1 ? 'owed' : 'owner-decides', amount: bounty.amount, currency: 'USD', payees,
     payout_setup_urls: { stripe: setupLinks(origin, id).stripe_payouts, paypal: setupLinks(origin, id).paypal_payouts },
     rail_choice: { ...await paymentRail(env, bounty.poster_id, bounty.merge_rail), choice_url: setupLinks(origin, id).payment_rail },
-    pay_now: { comment: payComment(id, bounty.amount), note: 'The poster may request payment from a saved method within its default limit. The poster chooses a default rail when both are saved. Fallback is off unless explicitly enabled; a via stripe or via paypal override never falls back. No browser or merge is required for this command; a prior payment, record or in-flight charge blocks it.' },
+    pay_now: { comment: payComment(id, bounty.amount), note: 'The poster may request payment from a saved method, up to their one maximum. The poster chooses a default rail when both are saved. Fallback is off unless explicitly enabled; a via stripe or via paypal override never falls back. No browser or merge is required for this command; a prior payment, record or in-flight charge blocks it.' },
     record_payment: {
       cli: `omakase-box config set paid ${id}`,
       github_issue: `https://github.com/${bounty.repository}/issues/${bounty.issue_number}`,

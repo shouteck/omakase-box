@@ -44,13 +44,12 @@ const post = async (path: string, token: string | null, body: unknown = {}) => {
 };
 const stateOf = async (id = ID) => (await env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(id).first<{ state: string }>())?.state ?? null;
 
-/** The owner saves a card through the routes, approves the reward the bounty states ($45), and turns the repository on. */
-async function ownerOn(limit = 45, repositories: string[] = [REPOSITORY]): Promise<string> {
+/** The owner saves a card through the routes with the most one bounty may be paid: the whole setup (PF59). */
+async function ownerOn(maximum = 45): Promise<string> {
   const token = await signIn(OWNER_ID, OWNER);
   expect((await post('/api/me/card', token)).status).toBe(200);
   s.sessionCustomer = (await env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER_ID).first<{ customer_id: string }>())!.customer_id;
-  expect((await post('/api/me/card/saved', token, { session: 'cs_test_1' })).status).toBe(200);
-  expect((await post('/api/me/pay', token, { limit, repositories })).status).toBe(200);
+  expect((await post('/api/me/card/saved', token, { session: 'cs_test_1', maximum })).status).toBe(200);
   return token;
 }
 /** The solver connects through the route; Stripe then says they are ready. */
@@ -156,45 +155,18 @@ describe('nothing is charged', () => {
     expect(await stateOf()).toBe('refused-over-limit');
     expect(s.calls.filter(call => call.startsWith('POST /v1/payment_intents'))).toEqual([]);
   });
-  // PF19, the owner: a limit per repository. The bounty's own repository's limit decides, never another's.
+  // PF59, the owner: one maximum for every bounty. It decides whether a reward is charged, never how much.
   it.each([
-    ['its repository\'s limit is under the reward', 44, 100, 'refused-over-limit', 0],
-    ['its repository\'s limit covers the reward', 45, 10, 'paid', 1]
-  ])('a limit per repository: when %s', async (_name, here, elsewhere, state, charged) => {
-    const token = await ownerOn();
-    expect((await post('/api/me/pay', token, { repositories: [{ repository: REPOSITORY, limit: here }, { repository: 'example-org/other', limit: elsewhere }] })).status).toBe(200);
-    const pay = (await (await handle(new Request(`${ORIGIN}/api/me`, { headers: { cookie: `__Host-board_session=${token}` } }), env)).json() as { pay: { repositories: { repository: string; limit: number }[] } }).pay;
-    expect(pay.repositories.map(entry => [entry.repository, entry.limit])).toEqual([['example-org/ledger', here], ['example-org/other', elsewhere]]);
+    ['the same', 45, 'paid', 1],
+    ['the maximum is higher', 50, 'paid', 1],
+    ['the maximum is lower', 40, 'refused-over-limit', 0]
+  ])('the owner\'s maximum and the bounty\'s reward: %s', async (_name, maximum, state, charged) => {
+    await ownerOn(maximum);
     await solverReady();
     await merged();
     await settle();
     expect(await stateOf()).toBe(state);
-    expect(s.charged()).toHaveLength(charged);
-  });
-  // PF20, the owner: one fixed amount, the reward. A bounty is charged only when its stated reward is the one approved here.
-  it.each([
-    ['equal', 45, 'paid', 1],
-    ['the bounty states less', 50, 'refused-over-limit', 0],
-    ['the bounty states more', 40, 'refused-over-limit', 0]
-  ])('the approved reward and the bounty\'s: %s', async (_name, approved, state, charged) => {
-    await ownerOn(approved);
-    await solverReady();
-    await merged();
-    await settle();
-    expect(await stateOf()).toBe(state);
-    expect(s.charged()).toHaveLength(charged);
-  });
-
-  // PF20: the repositories offered are those where GitHub says this person opened bounty issues; another poster's are not theirs.
-  it('your page offers only the repositories where you posted bounties, each with its open count and reward', async () => {
-    const token = await ownerOn();
-    // Another poster's bounty, really on the board: its repository is public and its poster has a GitHub id.
-    r.standin.repositories.set('example-org/other', { language: 'TypeScript', visibility: 'public' });
-    r.standin.accountIds.set('example-someone', 9100);
-    await merged(issue(), issue({ id: 'bt-00000000000b', number: 2, repository: 'example-org/other', poster: 'example-someone', amount: 90 }));
-    expect(await env.DB.prepare('SELECT poster_id FROM bounties WHERE id = ?').bind('bt-00000000000b').first()).toEqual({ poster_id: 9100 });
-    const me = await (await handle(new Request(`${ORIGIN}/api/me`, { headers: { cookie: `__Host-board_session=${token}` } }), env)).json() as { pay: { yours: unknown[] } };
-    expect(me.pay.yours).toEqual([{ repository: REPOSITORY, open: expect.any(Number), reward: 45 }]);
+    expect(s.charged().map(intent => intent.amount)).toEqual(Array(charged).fill(4500));
   });
 
   // PF20: the owner's tool reads this to name the one step only the signed-in page takes. Logins only.
@@ -205,6 +177,9 @@ describe('nothing is charged', () => {
     };
     expect((await read(REPOSITORY)).body).toEqual({ repository: REPOSITORY, set_up: true, on_for: [] });
     const token = await ownerOn(45);
+    // Named once they have posted there: one setup covers every repository, so the board lists no other (PF59).
+    expect((await read(REPOSITORY)).body.on_for).toEqual([]);
+    await merged();
     const on = await read(REPOSITORY);
     expect(on.body).toEqual({ repository: REPOSITORY, set_up: true, on_for: [OWNER] });
     expect(JSON.stringify(on.body)).not.toMatch(/pm_|cus_|visa|45|limit/i);
@@ -215,11 +190,14 @@ describe('nothing is charged', () => {
     expect((await read(REPOSITORY, { STRIPE_SECRET_KEY: '' })).body).toEqual({ repository: REPOSITORY, set_up: false, on_for: [] });
     for (const bad of ['', 'no-slash', '../../etc', 'a/b/c', `${'x'.repeat(40)}/y`]) expect((await read(bad)).status, bad).toBe(400);
   });
-  it('a repository saved with no limit of its own is refused, and nothing changes', async () => {
+  it('a maximum that is not a whole number of dollars is refused, and nothing changes', async () => {
     const token = await ownerOn();
-    const answer = await post('/api/me/pay', token, { repositories: [{ repository: REPOSITORY }] });
-    expect(answer.status).toBe(400);
-    expect(answer.body.error).toContain('Nothing changed');
+    for (const maximum of [0, -1, 1.5, 100001, '45', null]) {
+      const answer = await post('/api/me/pay', token, { maximum });
+      expect(answer.status, String(maximum)).toBe(400);
+      expect(answer.body.error).toContain('Nothing changed');
+    }
+    expect(await env.DB.prepare('SELECT maximum FROM automatic_payment WHERE github_id = ?').bind(OWNER_ID).first()).toEqual({ maximum: 45 });
   });
   it('when the poster is the solver, or GitHub lists them with access', async () => {
     await ownerOn();
@@ -268,13 +246,12 @@ describe('nothing is charged', () => {
     await settle();
     expect(s.intents).toEqual([]);
   });
-  it('on another person\'s switch: turning on a repository charges only your own bounties', async () => {
-    await ownerOn(100, []);
-    await signIn(8002, 'example-other');
+  it('on another person\'s setup: turning it on charges only your own bounties', async () => {
+    expect((await post('/api/me/pay', await ownerOn(100), { automatic: false })).status).toBe(200);
     const other = await signIn(8002, 'example-other');
-    expect((await post('/api/me/pay', other, { limit: 100, repositories: [REPOSITORY] })).status).toBe(409);
+    expect((await post('/api/me/pay', other, { maximum: 100 })).status).toBe(409);
     await env.DB.prepare('INSERT INTO pay_settings (github_id, customer_id, payment_method, limit_per_bounty) VALUES (8002, ?, ?, 100)').bind('cus_other', 'pm_other').run();
-    expect((await post('/api/me/pay', other, { limit: 100, repositories: [REPOSITORY] })).status).toBe(200);
+    expect((await post('/api/me/pay', other, { maximum: 100 })).status).toBe(200);
     await solverReady();
     await merged();
     await settle();
@@ -534,13 +511,13 @@ describe('who may set it', () => {
     const token = await signIn(OWNER_ID, OWNER);
     await post('/api/me/card', token);
     s.sessionCustomer = 'cus_someone_else';
-    expect((await post('/api/me/card/saved', token, { session: 'cs_test_9' })).status).toBe(409);
+    expect((await post('/api/me/card/saved', token, { session: 'cs_test_9', maximum: 45 })).status).toBe(409);
     expect((await env.DB.prepare('SELECT payment_method FROM pay_settings WHERE github_id = ?').bind(OWNER_ID).first<{ payment_method: string | null }>())!.payment_method).toBeNull();
   });
-  it('removing the card turns every switch off', async () => {
+  it('removing the card turns automatic payment off', async () => {
     const token = await ownerOn();
     await post('/api/me/pay', token, { remove_card: true });
-    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM pay_repositories').first<{ n: number }>())!.n).toBe(0);
+    expect(await env.DB.prepare('SELECT on_at FROM automatic_payment WHERE github_id = ?').bind(OWNER_ID).first()).toEqual({ on_at: null });
   });
 });
 
@@ -818,14 +795,14 @@ describe('what a solver reads', () => {
     return still;
   };
 
-  it('every bounty says agents are welcome, and pays_on_merge only with the poster\'s switch, a card, and a reward within the limit', async () => {
+  it('every bounty says agents are welcome, and pays_on_merge only with the poster\'s setup on, a card, and a reward within the maximum', async () => {
     await merged(open());
     expect(await entry()).toMatchObject({ agents_welcome: true, pays_on_merge: false, reward: { paid: 'by hand, by the owner; one click, by the owner, through Stripe' } });
     await ownerOn(44);
     expect((await entry()).pays_on_merge).toBe(false);
-    await post('/api/me/pay', await signIn(OWNER_ID, OWNER), { limit: 45, repositories: [REPOSITORY] });
+    await post('/api/me/pay', await signIn(OWNER_ID, OWNER), { maximum: 45 });
     expect(await entry()).toMatchObject({ pays_on_merge: true, reward: { paid: expect.stringContaining('saved card') } });
-    await post('/api/me/pay', await signIn(OWNER_ID, OWNER), { limit: 45, repositories: [] });
+    await post('/api/me/pay', await signIn(OWNER_ID, OWNER), { automatic: false });
     expect((await entry()).pays_on_merge).toBe(false);
   });
   it('a hostile title stays the poster\'s words, and moves no fact', async () => {

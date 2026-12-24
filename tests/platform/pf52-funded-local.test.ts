@@ -46,13 +46,13 @@ it.each(['approval_token_id', 'setup_token', 'missing'])('PF52 PayPal Vault brow
     await expect.poll(() => page.getByRole('tab', { name: 'Owner', exact: true }).getAttribute('aria-selected')).toBe('true');
     if (field === 'missing') {
       await expect.poll(() => page.getByRole('button', { name: 'Save PayPal', exact: true }).isVisible()).toBe(true);
-      expect(await page.getByRole('button', { name: 'Save PayPal and limit', exact: true }).count()).toBe(0);
+      expect(await page.getByRole('button', { name: 'Save and turn on', exact: true }).count()).toBe(0);
       expect((await (await page.request.get(`${board.url}/api/me/paypal/vault`)).json()).saved).toBeNull();
     } else {
-      await page.getByLabel('Maximum USD per bounty', { exact: true }).fill('50');
-      await page.getByRole('button', { name: 'Save PayPal and limit', exact: true }).click();
+      await page.getByLabel('The most one bounty may be paid automatically', { exact: true }).fill('50');
+      await page.getByRole('button', { name: 'Save and turn on', exact: true }).click();
       await page.waitForURL(`${board.url}/me/`);
-      expect((await (await page.request.get(`${board.url}/api/me/paypal/vault`)).json()).saved).toEqual({ label: 'Saved PayPal', limit_per_bounty: 50 });
+      expect((await (await page.request.get(`${board.url}/api/me/paypal/vault`)).json())).toMatchObject({ saved: { label: 'Saved PayPal' }, pay: { automatic: { state: 'on', maximum: 50 } } });
     }
   } finally { await context.close(); await paypal.stop(); await board.stop(); }
 });
@@ -106,14 +106,13 @@ describe.each(['stripe', 'paypal'] as const)('PF52 funded local worker: %s', rai
         if (which === 'stripe') {
           const started = await json(owner, '/api/me/card', {});
           stripe.sessionCustomer = (await board.env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER.id).first<{ customer_id: string }>())!.customer_id;
-          await json(owner, '/api/me/card/saved', { session: new URL(started.url).pathname.slice(1) });
-          const saved = await json(owner, '/api/me/pay', { limit: 50, repositories: [] });
+          const saved = await json(owner, '/api/me/card/saved', { session: new URL(started.url).pathname.slice(1), maximum: 50 });
           expect(saved.pay.card).toContain('4242');
         } else {
           const started = await json(owner, '/api/me/paypal/vault', {});
           expect(started.url).toContain('https://www.sandbox.paypal.test/vault/');
-          await json(owner, '/api/me/paypal/vault/saved', { setup_token: 'SETUP1', limit: 50 });
-          expect((await json(owner, '/api/me/paypal/vault')).saved).toEqual({ label: 'Saved PayPal', limit_per_bounty: 50 });
+          await json(owner, '/api/me/paypal/vault/saved', { setup_token: 'SETUP1', maximum: 50 });
+          expect(await json(owner, '/api/me/paypal/vault')).toMatchObject({ saved: { label: 'Saved PayPal' }, pay: { automatic: { state: 'on', maximum: 50 } } });
         }
       };
       await save(rail);
@@ -123,7 +122,7 @@ describe.each(['stripe', 'paypal'] as const)('PF52 funded local worker: %s', rai
         board.standin.signInAs = OWNER;
         await page.goto(`${board.url}/auth/github`); await page.waitForURL(`${board.url}/me/`);
         await page.goto(`${board.url}/setup/finish/`);
-        await expect.poll(() => page.locator('#payment-rail').innerText()).toContain('Which one is the default for pay on merge?');
+        await expect.poll(() => page.locator('#payment-rail').innerText()).toContain('Which one is the default for automatic payment?');
         await page.screenshot({ path: join(SHOTS, `pf52-funded-default-${rail}-first.png`), fullPage: true });
         await page.locator(`#payment-rail input[value="${rail}"]`).check();
         await page.getByRole('button', { name: 'Save default payment rail' }).click();

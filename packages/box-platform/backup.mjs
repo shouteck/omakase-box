@@ -71,6 +71,7 @@ INSERT INTO stripe_accounts (github_id, account_id, ready) VALUES (45, 'sample-s
 INSERT INTO paypal_accounts VALUES (45, 'sample-paypal-account', 1);
 INSERT INTO pay_settings VALUES (45, 'sample-customer', 'sample-method', 'sample card', 500);
 INSERT INTO pay_repositories VALUES (45, 'sample/repo', '2026-01-01', 500);
+INSERT INTO automatic_payment VALUES (45, 500, '2026-01-01');
 INSERT INTO charges (bounty_id, state, amount, at, provider) VALUES ('sample-bounty', 'paid', 500, 1, 'paypal');
 INSERT INTO receipts VALUES ('sample-bounty', 'sample-solver', 'received', '2026-01-01', '2026-01-01');
 INSERT INTO meta VALUES ('drill', 'sample');

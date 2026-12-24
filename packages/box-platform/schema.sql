@@ -125,7 +125,7 @@ BEGIN
   UPDATE stripe_accounts SET ready_at = CASE WHEN NEW.ready = 0 THEN NULL WHEN OLD.ready = 0 OR NEW.ready_at IS NULL THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ELSE NEW.ready_at END,
     ready_version = CASE WHEN NEW.ready_version IS OLD.ready_version THEN MAX(COALESCE(OLD.ready_version, 0), CAST(strftime('%s', 'now') AS INTEGER) * 2 + CASE WHEN NEW.ready = 0 THEN 1 ELSE 0 END) ELSE NEW.ready_version END WHERE github_id = NEW.github_id;
 END;
--- An owner's saved card and the most one bounty may charge it.
+-- An owner's saved card. limit_per_bounty is from before PF59 and read by nothing; automatic_payment.maximum replaced it.
 CREATE TABLE IF NOT EXISTS pay_settings (
   github_id INTEGER PRIMARY KEY,
   customer_id TEXT NOT NULL,
@@ -138,7 +138,15 @@ CREATE TABLE IF NOT EXISTS payment_preferences (
   rail TEXT CHECK (rail IN ('stripe', 'paypal')),
   fallback INTEGER NOT NULL DEFAULT 0 CHECK (fallback IN (0, 1))
 );
--- The owner's switch, per repository, with its own limit (PF19). A merge from before on_at is never charged.
+-- PF59: the owner's one setup for automatic payment, on every bounty they post with the tool. No row: no maximum was
+-- ever set, so nothing is paid automatically. on_at NULL: turned off. Nothing merged before on_at is paid.
+CREATE TABLE IF NOT EXISTS automatic_payment (
+  github_id INTEGER PRIMARY KEY,
+  maximum INTEGER,
+  on_at TEXT,
+  CHECK (on_at IS NULL OR maximum IS NOT NULL)
+);
+-- From before PF59: the owner's switch, per repository, with its one exact reward (PF19, PF20). Nothing reads or writes it.
 CREATE TABLE IF NOT EXISTS pay_repositories (
   github_id INTEGER NOT NULL,
   repository TEXT NOT NULL COLLATE NOCASE,
@@ -214,4 +222,5 @@ INSERT OR IGNORE INTO migrations (name, applied_at, note) VALUES
   ('pf45-bt68.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf46-bt68.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf47-bt68.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
-  ('pf52.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');
+  ('pf52.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
+  ('pf59.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');

@@ -1,6 +1,7 @@
 // The owner's click through PayPal (PF13). PayPal's `payee` sends the money straight to the
 // account the merged author connected, and only the board's capture moves it: an order the
 // board has dropped can never be paid. The payee and amount are enforced here; PayPal would take any.
+import { setMaximum, turnOff } from './automatic.js';
 import { claimCharge, claimPage, decidePay, payeeFacts, retireStripePage, type Merged } from './charge.js';
 import type { ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
@@ -20,15 +21,20 @@ export async function vaultSetup(env: Env, githubId: number, origin: string, now
   return { url };
 }
 
-export async function vaultSaved(env: Env, githubId: number, setupId: unknown, limit: unknown, now: number): Promise<{ saved: true } | { error: string }> {
-  if (typeof setupId !== 'string' || !Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > 100000) return { error: 'Name your setup token and a whole-dollar limit from 1 to 100000. Nothing was saved.' };
+/** `maximum` absent: the owner replaces a saved PayPal and keeps the setting they already made. */
+export async function vaultSaved(env: Env, githubId: number, setupId: unknown, maximum: number | undefined, now: number): Promise<{ saved: true } | { error: string }> {
+  if (typeof setupId !== 'string') return { error: 'That is not a PayPal setup. Nothing was saved. Next: save PayPal again.' };
   const held = await env.DB.prepare('SELECT setup_id FROM paypal_vault_setup WHERE github_id = ? AND setup_id = ? AND expires_at > ?').bind(githubId, setupId, now).first();
   if (held === null) return { error: 'That setup was not started by this GitHub account or has expired. Nothing was saved.' };
   const made = await paypal(env, 'POST', '/v3/vault/payment-tokens', { payment_source: { token: { id: setupId, type: 'SETUP_TOKEN' } } }, `pf52/vault/${githubId}/${setupId}`);
   if (made.status >= 300 || typeof made.json['id'] !== 'string') return { error: 'PayPal did not confirm a saved payment method. Nothing was saved. Next: approve setup on PayPal and try again.' };
-  await env.DB.prepare('INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) VALUES (?, ?, ?, ?) ON CONFLICT (github_id) DO UPDATE SET payment_token = excluded.payment_token, label = excluded.label, limit_per_bounty = excluded.limit_per_bounty')
-    .bind(githubId, made.json['id'], 'Saved PayPal', limit as number).run();
-  await env.DB.prepare('DELETE FROM paypal_vault_setup WHERE github_id = ?').bind(githubId).run();
+  // limit_per_bounty is NOT NULL from before PF59, so the maximum is written there too. Nothing reads it.
+  await env.DB.batch([
+    ...(maximum === undefined ? [] : setMaximum(env, githubId, maximum, now)),
+    env.DB.prepare(`INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) SELECT github_id, ?, 'Saved PayPal', maximum FROM automatic_payment WHERE github_id = ?
+      ON CONFLICT (github_id) DO UPDATE SET payment_token = excluded.payment_token, limit_per_bounty = excluded.limit_per_bounty`).bind(made.json['id'], githubId),
+    env.DB.prepare('DELETE FROM paypal_vault_setup WHERE github_id = ?').bind(githubId)
+  ]);
   await requireRailChoice(env, githubId);
   return { saved: true };
 }
@@ -37,7 +43,8 @@ export async function removeVault(env: Env, githubId: number): Promise<void> {
   const held = await env.DB.prepare('SELECT payment_token FROM paypal_vault WHERE github_id = ?').bind(githubId).first<{ payment_token: string }>();
   await env.DB.prepare('DELETE FROM paypal_vault WHERE github_id = ?').bind(githubId).run();
   await env.DB.prepare('DELETE FROM paypal_vault_setup WHERE github_id = ?').bind(githubId).run();
-  await env.DB.prepare('DELETE FROM pay_repositories WHERE github_id = ? AND NOT EXISTS (SELECT 1 FROM pay_settings WHERE github_id = ? AND payment_method IS NOT NULL)').bind(githubId, githubId).run();
+  const card = await env.DB.prepare('SELECT 1 FROM pay_settings WHERE github_id = ? AND payment_method IS NOT NULL').bind(githubId).first();
+  if (held !== null && card === null) await turnOff(env, githubId).run();
   if (held !== null) await paypal(env, 'DELETE', `/v3/vault/payment-tokens/${encodeURIComponent(held.payment_token)}`);
 }
 
