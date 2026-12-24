@@ -9,9 +9,8 @@ import { BountyRefused } from './errors.js';
 // each rule and how many files it removed; removed file names appear only in the
 // local preview, never inside the bounty folder.
 //
-// There is deliberately no content scanning in this wave: an ordinary-looking file
-// that contains a secret is out of scope here — the owner list is the catch-all a
-// repository uses to name what the built-ins miss.
+// Names only: what a file holds is the pre-publish scan's work (scan.ts), and the owner
+// list is the catch-all a repository uses to name what the built-ins miss.
 
 export interface NeverShipRule {
   readonly name: string;
@@ -80,26 +79,41 @@ const CREDENTIAL_NAMES = new Set(['.netrc', '.pgpass', '.htpasswd', '.git-creden
   '.terraformrc', 'terraform.rc', // Terraform CLI configuration: registry and Terraform Cloud tokens
   '_netrc', // the Windows spelling of .netrc
   '.s3cfg', // S3cmd access keys
-  'sftp-config.json', '.ftpconfig', '.remote-sync.json' // editor plugins' server passwords
+  'sftp-config.json', '.ftpconfig', '.remote-sync.json', // editor plugins' server passwords
+  // BT78 (sources in waves/BT78.md): stores a tool writes its login into, and files that exist to hold credentials.
+  'credentials.json', 'credentials.toml', // Google sign-in, Cargo and others
+  '.boto', '.passwd-s3fs', 'rclone.conf', // storage command lines
+  '.vault_pass', '.vault_pass.txt', 'vault_pass.txt', '.vault-token', // Ansible and HashiCorp Vault
+  '.my.cnf', '.mylogin.cnf', // MySQL clients
+  '.databrickscfg', '.clasprc.json', '.sentryclirc', '.dev.vars', // other command lines; Cloudflare's local secrets
+  'local.settings.json', 'wp-config.php' // Azure Functions' local values; WordPress's database password
 ]);
 // BT72: path endings, matched at the root or under any folder.
 const CREDENTIAL_PATHS = ['.aws/credentials', '.docker/config.json',
   '.kube/config', // Kubernetes cluster access
   '.config/gh/hosts.yml', // the GitHub command line's own token
   '.gem/credentials', // the RubyGems API key
-  '.vscode/sftp.json' // an editor plugin's server passwords
+  '.vscode/sftp.json', // an editor plugin's server passwords
+  // BT78
+  '.aws/config', '.cargo/credentials', '.azure/accesstokens.json', '.azure/msal_token_cache.json', '.terraform.d/credentials.tfrc.json',
+  '.config/gcloud/credentials.db', '.config/rclone/rclone.conf', '.composer/auth.json', '.codex/auth.json', '.m2/settings.xml'
 ];
+// BT78: a cloud account's key file, by the names its console and documentation give it. `auth.json` holds Composer's
+// passwords at a repository's root; deeper it is usually a page's translations.
+const ACCOUNT_KEYS = /(?:^|[-_.])service[-_]?account(?:[-_]?(?:keys?|credentials?|file))?\.json$|^firebase-adminsdk[\w-]*\.json$|-firebase-adminsdk-[\w-]+\.json$|^client_secrets?(?:[-_.][\w.-]*)?\.json$/;
 // BT72: by basename ending, as GitHub's Terraform.gitignore and shhgit write them.
 const CREDENTIAL_ENDINGS = /\.(?:kubeconfig|tfstate|tfvars|tfvars\.json|kdbx|keychain|psafe3|agilekeychain|kwallet)$|\.tfstate\./; // a kubeconfig; Terraform state (and its backups) and variables in plain text; password-manager databases
+
+const ENV_FILE = /^\.env(?:rc)?(?:[.\-_~]|$)|^env[.\-_](?:prod(?:uction)?|stag(?:e|ing)|dev(?:elopment)?|test|local)$|\.env$/;
+const ENV_TEMPLATE = /^(?:\.env(?:rc)?(?:[.\-_][a-z0-9]+)*[.\-_])?(?:example|sample|template|dist)(?:\.env)?$/;
 
 // The table as written, on an already-folded path. Everything else uses
 // BUILTIN_RULES; this is exported so a test can show the fold is what catches.
 export const UNFOLDED_RULES: readonly NeverShipRule[] = [
   { name: 'dot-git', match: path => segments(path).includes('.git') },
-  // Dotfiles `.env`/`.envrc` (+ any `.<env>` extension) and env-file spellings like
-  // `prod.env`: the basename ends with `.env`. `.env.example`-style suffixes still
-  // count — templates carry real values often enough to keep the strict reading.
-  { name: 'dot-env', match: path => /^\.env(?:\.|$)/.test(basename(path)) || /^\.envrc(?:\.|$)/.test(basename(path)) || /\.env$/.test(basename(path)) },
+  // Dotfiles `.env`/`.envrc`, with anything after a `.`, `-` or `_`; the undotted `env.production`; and spellings like
+  // `prod.env`. A template is let through (BT78): it is written to be shared, and the scan still reads what it holds.
+  { name: 'dot-env', match: path => ENV_FILE.test(basename(path)) && !ENV_TEMPLATE.test(basename(path)) },
   // Any directory segment containing "secrets" — `secrets/`, `secrets-backup/`,
   // `mysecrets/`. Deliberately plural so ordinary words like `secretary/` and
   // `secretariat/` do not match.
@@ -120,7 +134,7 @@ export const UNFOLDED_RULES: readonly NeverShipRule[] = [
     match: path =>
       CREDENTIAL_NAMES.has(basename(path)) ||
       CREDENTIAL_PATHS.some(tail => path === tail || path.endsWith(`/${tail}`)) ||
-      CREDENTIAL_ENDINGS.test(basename(path))
+      CREDENTIAL_ENDINGS.test(basename(path)) || ACCOUNT_KEYS.test(basename(path)) || path === 'auth.json'
   }
 ];
 

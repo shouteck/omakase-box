@@ -41,7 +41,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - P2. Never-ship content never publishes — in the tree, in unpushed commits, in named includes (`publish-plan.ts` `github-never-ship`, `github-include-never-ship`), and again at the push itself from the objects actually sent, fresh posts and retries alike (`publish-sink.ts` `github-publish-never-ship`, BT69) — hard stop 1, outbound side.
 - P3. Only what is named becomes public: unpushed commits only by the with-changes choice, untracked files only via `--include` (`publish-plan.ts:404-407`; untracked list feeds the preview count, never the tree).
 - P4. The owner's yes precedes every post — standing `allowed` or an answered hold; `ask` and `off` hold by name (`gate.ts:29-58`) — hard stop 3.
-- P5. The secret scan holds a post before anything is published (`scan.ts`, `publish-held`); a hit names file and line, never the value.
+- P5. The secret scan holds a post before anything is published (`scan.ts` and gitleaks' rules in `secret-rules.ts`, `publish-held`): files, commit messages and file names (`commit-scan.ts`), when planned and again at the push (`publish-sink.ts`, BT78), and a solver's commits at `submit` (`attempt.ts`, `submit-held`); a hit names file and line, never the value.
 - P6. The issue states what was published (branch, base commit, include list, reward) and is bound to the record id (`format.ts`, v2/v3 block; `bt10.test.ts`).
 - P7. The repository identity is proven from remotes, not folder paths or names (`repository.ts` `repositoryAddress`, `github-remote-required/mismatch`).
 - P8. Pushes use the proven exact SHA (`<provenSha>:<ref>`), not a mutable name (`publish-plan.ts`; `bt32-pass-toctou.test.ts`).
