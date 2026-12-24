@@ -9,7 +9,6 @@ import { MINIMUM_REWARD_USD } from './format.js';
 import type { BountyRecord } from './record.js';
 import { repoReward } from './settings.js';
 
-const REWARD_REQUIRED = 'a bounty needs a reward of at least $1; nothing was posted; next: omakase-box create --reward <whole dollars>, or set the usual one with omakase-box config set reward <whole dollars>';
 
 // The whole-dollar check every reward amount passes (`config set reward`, `allow --reward`, `create --reward`): a
 // whole number at or above 0, named by its flag when it is not.
@@ -21,7 +20,7 @@ export function wholeDollars(flag: string, value: string): number {
 // The reward a bounty names at create. Zero or less is refused as reward-required, before anything is written — the
 // testing allowance does not reach here: it is for posting, never for a reward a person typed.
 export function namedReward(value: string): number {
-  if (/^-?\d+$/.test(value) && Number(value) <= 0) throw new BountyRefused('reward-required', REWARD_REQUIRED);
+  if (/^-?\d+$/.test(value) && Number(value) <= 0) throw new BountyRefused('reward-required', 'a bounty needs a reward of at least $1; nothing was posted; next: omakase-box create --reward <whole dollars>, or set the usual one with omakase-box config set reward <whole dollars>');
   return wholeDollars('--reward', value);
 }
 
@@ -31,7 +30,7 @@ export function namedReward(value: string): number {
 // minimum is a rule, and what to set is the owner's word.
 export function assertMinimumReward(amount: number): void {
   if (amount >= MINIMUM_REWARD_USD || process.env['BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING'] === '1') return;
-  throw new BountyRefused('reward-required', REWARD_REQUIRED);
+  throw new BountyRefused('reward-required', 'a bounty needs a reward of at least $1; nothing was posted; next: omakase-box create --reward <whole dollars>, or set the usual one with omakase-box config set reward <whole dollars>');
 }
 
 // The reward a bounty states now, without refusing: the one it names, else this repository's usual one. `status` and the

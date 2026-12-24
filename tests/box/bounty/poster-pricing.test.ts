@@ -10,9 +10,9 @@ import { fixture } from './github-fixture.js';
 import { CLI_DIST } from './support.js';
 
 describe('pricing guidance for posters', { timeout: 120000 }, () => {
-  it('the guidance gives the basis, what a change applies to and how the limit follows, and names no amount of its own', () => {
+  it('the guidance gives the basis and what a change applies to, and names no amount of its own', () => {
     expect(renderHelp()).toContain('(at least $1, whole dollars; allow --help says how to choose it)');
-    for (const words of ['the time a capable solver needs to understand, change and test the work', 'Only the solution you merge is paid', 'open bounties keep theirs', 'the reward times how many bounties may be open at once']) expect(PRICING_LINE).toContain(words);
+    for (const words of ['the time a capable solver needs to understand, change and test the work', 'Only the solution you merge is paid', 'open bounties keep theirs']) expect(PRICING_LINE).toContain(words);
     expect(PRICING_LINE).not.toMatch(/\$\d/);
   });
 
@@ -21,12 +21,12 @@ describe('pricing guidance for posters', { timeout: 120000 }, () => {
     const settings = JSON.parse(readFileSync(path, 'utf8'));
     delete settings.default;
     writeFileSync(path, JSON.stringify({ ...settings, repositories: {} }));
-    expect(renderOverview(repo)).toContain(`in whole dollars (a reward is ${PRICING_BASIS}; the limit is that reward times how many bounties may be open at once)?`);
+    expect(renderOverview(repo)).toContain(`in whole dollars (a reward is ${PRICING_BASIS})?`);
   }));
 
   it('allow --help carries the guidance beside --reward', () => {
     const ran = spawnSync(process.execPath, [CLI_DIST, 'allow', '--help'], { encoding: 'utf8' });
     expect(ran.status).toBe(0);
-    expect(ran.stdout).toContain(`--reward <whole dollars> — the reward for one bounty, in whole dollars; ${PRICING_LINE}`);
+    expect(ran.stdout).toContain(`--reward <whole dollars> — the usual reward for this repository's bounties, in whole dollars; ${PRICING_LINE}`);
   });
 });
