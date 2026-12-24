@@ -44,7 +44,7 @@ describe('discover states the new facts', () => {
     const result = discover({});
     expect(result.bounties[0]).toMatchObject({ pullRequests: { merged: 3, closed: 5, open: 2 }, checks: { failing: 1, passing: 1, pending: 0, none: 0, unread: 0 } });
     const lines = renderDiscover(result).join('\n');
-    expect(lines).toContain('pays on merge: yes (the reward is within the owner\'s approved limit, with a saved card)');
+    expect(lines).toContain('pays on merge: yes (the reward is within the owner\'s approved limit, with a saved card or PayPal)');
     expect(lines).toContain('attempts in progress: 3 (GitHub\'s checks: 1 failing, 1 passing)');
     expect(lines).toContain('others\' pull requests: 3 merged, 5 closed without a merge, 2 open');
   });

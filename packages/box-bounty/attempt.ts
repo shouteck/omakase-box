@@ -9,7 +9,7 @@ import { CHARGE_WORDS, PAYPAL_WORDS } from '../box-platform/src/charge-words.js'
 import { boardAddress, readBountyFact, readPayAccepts, type BoardFact } from './board.js';
 import { BountyRefused } from './errors.js';
 import { api, invalid, isObject, READABLE_LOGIN, redact } from './gh.js';
-import { methodWords } from './pay.js';
+import { AUTOMATIC_WORDS, methodWords } from './pay.js';
 import { settingsDir, writeToolFile } from './settings.js';
 import { DRAFT_BODY, loadTaken, saveTaken, takenIds, type Taken } from './take.js';
 import { solverAccount, solverAccountOr, solverBlock } from './untrusted.js';
@@ -145,9 +145,10 @@ function paymentLine(fact: BoardFact, solver: string | null, paysOnMerge: boolea
     case 'nothing-owed': return `board: nothing owed yet — no merged solution is on the default branch${charge}`;
     case 'merged-not-on-default': return `board: merged; not yet seen on the default branch, so not shown as owed${charge}`;
     case 'owed': return fact.to !== null && you(fact.to) === 'you'
-      ? `board: owed $${fact.amount ?? '?'} to you since ${day(fact.since)}${paysOnMerge === true ? '; this bounty pays on merge, so with Stripe connected the board charges the owner\'s saved card' : '; the owner pays you directly'}${charge}`
+      ? `board: owed $${fact.amount ?? '?'} to you since ${day(fact.since)}${paysOnMerge === true ? `; ${AUTOMATIC_WORDS.toSolver}; otherwise the owner can still pay you with one click or by hand` : '; the owner pays you directly'}${charge}`
       : `board: owed $${fact.amount ?? '?'} to ${you(fact.to)}, not to you${charge}`;
     case 'owner-decides': return `board: owed $${fact.amount ?? '?'} to one of ${fact.toOneOf.map(login => you(login)).join(', ')}; the owner decides which${charge}`;
+    case 'owner-chooses': return `board: no payment is recorded; the owner chooses whom to pay, from the pull requests linked to the issue${paysOnMerge === true ? `; ${AUTOMATIC_WORDS.toSolver}` : ''}${charge}`;
     case 'recorded': return `board: recorded paid $${fact.amount ?? '?'} to ${you(fact.to)} on ${day(fact.recordedAt)}, the owner's word; say whether it arrived, signed in, at ${fact.page}${charge}`;
     case 'confirmed': return `board: paid $${fact.amount ?? '?'} on ${day(fact.recordedAt)}; confirmed received by ${you(fact.solverBy)} on ${day(fact.solverAt)}`;
     case 'says-not-received': return `board: recorded paid $${fact.amount ?? '?'} on ${day(fact.recordedAt)}; ${you(fact.solverBy) === 'you' ? 'you say' : `${you(fact.solverBy)} says`} not received; the board does not decide · ${fact.page}`;
@@ -173,8 +174,7 @@ function payWayLines(solver: string | null): string[] {
   if (accepts.unreadAt !== undefined) return [`how you can be paid: not read from the board; see ${accepts.unreadAt}`];
   const ways = accepts.ways;
   const connected = ways === undefined ? [] : [
-    ...(ways.onMerge ? ['Stripe, on merge and with one click'] : ways.oneClick.includes('Stripe') ? ['Stripe, with one click'] : []),
-    ...(ways.oneClick.includes('PayPal') ? ['PayPal, with one click'] : [])
+    ...ways.oneClick.map(provider => `${provider}, ${ways.onMerge ? `with one click, ${AUTOMATIC_WORDS.toSolverWay}` : 'with one click'}`)
   ];
   const listed = accepts.methods.length > 0 ? [`ways you listed: ${methodWords(accepts).join(', ')}${accepts.more > 0 ? ` and ${accepts.more} more` : ''}`] : [];
   if (connected.length > 0 || listed.length > 0) return [`how you can be paid, as the board says: ${[...connected.map(way => `${way} (connected)`), ...listed].join('; ')}`];

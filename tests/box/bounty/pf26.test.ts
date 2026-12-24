@@ -126,7 +126,7 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
       [{ state: 'no-reward' }, 'board: no reward is stated, so nothing is owed'],
       [{ state: 'nothing-owed' }, 'board: nothing owed yet — no merged solution is on the default branch'],
       [{ state: 'merged-not-on-default' }, 'board: merged; not yet seen on the default branch, so not shown as owed'],
-      [{ state: 'owed', owed: { to: 'solver', amount: 45, since: SINCE } }, 'board: owed $45 to you since 2026-11-01; this bounty pays on merge, so with Stripe connected the board charges the owner\'s saved card'],
+      [{ state: 'owed', owed: { to: 'solver', amount: 45, since: SINCE } }, 'board: owed $45 to you since 2026-11-01; this bounty pays on merge: if your Stripe or PayPal account was connected before the merge, the board may charge the owner\'s saved card or PayPal; otherwise the owner can still pay you with one click or by hand'],
       [{ state: 'owed', owed: { to: 'fern', amount: 45, since: SINCE } }, 'board: owed $45 to fern, not to you'],
       [{ state: 'owner-decides', owed: { to_one_of: ['solver', 'fern'], amount: 45, since: SINCE } }, 'board: owed $45 to one of you, fern; the owner decides which'],
       [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID } }, `board: recorded paid $45 to you on 2026-11-02, the owner's word; say whether it arrived, signed in, at ${board}/b/${id}/`],
@@ -185,7 +185,7 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
     expect(second).toContain('how you can be paid: the board shows no way for you');
     expect(second).not.toContain('/me/');
     route('/api/solver/solver', profile({ stripe: true, paypal: false }));
-    expect(attemptStatus(id)).toContain('how you can be paid, as the board says: Stripe, on merge and with one click (connected)');
+    expect(attemptStatus(id)).toContain('how you can be paid, as the board says: Stripe, with one click, or on merge if the owner turned that on and you connected before the merge (connected)');
     route('/api/solver/solver', profile({ stripe: false, paypal: false }, [{ kind: 'github-sponsors', value: 'https://github.com/sponsors/solver' }]));
     expect(attemptStatus(id)).toContain('how you can be paid, as the board says: ways you listed: GitHub Sponsors https://github.com/sponsors/solver');
   }));

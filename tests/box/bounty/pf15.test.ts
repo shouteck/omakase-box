@@ -36,16 +36,16 @@ describe('after a merge', () => {
   it('a solver who connected Stripe: one click and on merge, and no word of PayPal', () => {
     const text = message(withWays(SET_UP, { stripe: true, paypal: false }));
     expect(text).toContain('One click: solver1 has connected Stripe on the board. You pay on the provider\'s page.');
-    expect(text).toContain(`Pay it or record it on the bounty's page: ${BOARD}/b/${record.id}/`);
+    expect(text).toContain(`Check the bounty's page first: ${BOARD}/b/${record.id}/`);
     expect(text).toContain('pay on merge');
-    expect(text).not.toContain('PayPal');
+    expect(text).not.toContain('connected PayPal');
     expect(text).not.toContain('which you pay by hand');
     expect(text).not.toContain('to be paid by hand');
   });
-  it('a solver who connected PayPal: one click only; on merge is Stripe\'s', () => {
+  it('a solver who connected PayPal: one click and on merge, as with Stripe', () => {
     const text = message(withWays(SET_UP, { stripe: false, paypal: true }));
     expect(text).toContain('One click: solver1 has connected PayPal on the board.');
-    expect(text).not.toContain('pay on merge');
+    expect(text).toContain('pay on merge');
   });
   it('a solver with neither: only by hand', () => {
     const text = message(withWays(SET_UP, { stripe: false, paypal: false }));
@@ -59,7 +59,7 @@ describe('after a merge', () => {
   it('the board has not read them yet: it says it cannot say, and where it will', () => {
     const text = message(withWays(SET_UP, null));
     expect(text).toContain('cannot say whether they connected an account. The bounty\'s page will.');
-    expect(text).toContain(`Pay it or record it on the bounty's page: ${BOARD}/b/${record.id}/`);
+    expect(text).toContain(`Check the bounty's page first: ${BOARD}/b/${record.id}/`);
     expect(text).not.toContain('One click:');
   });
   it('no line steers: nothing tells an owner which way to prefer or to turn one on', () => {

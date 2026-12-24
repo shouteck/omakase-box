@@ -918,7 +918,7 @@ values box-bounty/status-wait@1 outcome open cancelled|solution|timeout
 values box-bounty/status@1 bounties[].allowedBy.decision open allowed|once
 values box-bounty/status@1 bounties[].allowedBy.level open default|project|this-bounty
 values box-bounty/status@1 bounties[].board.kind open listed|not-listed|unreachable
-values box-bounty/status@1 bounties[].board.payment open confirmed|merged-not-on-default|no-reward|nothing-owed|owed|owner-decides|recorded|says-not-received
+values box-bounty/status@1 bounties[].board.payment open confirmed|merged-not-on-default|no-reward|nothing-owed|owed|owner-chooses|owner-decides|recorded|says-not-received
 values box-bounty/status@1 bounties[].events[].stage open answered|applied|confirmed|drafted|paid|posted|rejected|taken|undone|waiting|withdrawn
 values box-bounty/status@1 bounties[].github.formatRead open absent|differs-from-record|invalid|matches-record
 values box-bounty/status@1 bounties[].github.formatRepair open preserved-invalid|update-failed|updated

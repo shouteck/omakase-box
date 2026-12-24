@@ -203,9 +203,9 @@ describe('pay on merge, as the board reports it', { timeout: 180000 }, () => {
   const PATH = '/api/pay-on-merge?repository=owner%2Fproject';
   const answer = (body: unknown, status = 200) => routes({ [PATH]: { status, body } });
   const cases: [string, () => void, RegExp][] = [
-    ['on', () => answer({ repository: 'owner/project', set_up: true, on_for: ['owner'] }), /pay on merge on owner\/project: on for owner — when one solution lands, the board charges the saved card the reward approved there; change it at http:\/\/127\.0\.0\.1:\d+\/me\/#pay; this tool cannot change it/],
-    ['off', () => answer({ repository: 'owner/project', set_up: true, on_for: [] }), /pay on merge on owner\/project: off — only your signed-in page turns it on, with a saved card and the reward each bounty is paid: http:\/\/127\.0\.0\.1:\d+\/me\/#pay; this tool cannot change it/],
-    ['not set up', () => answer({ repository: 'owner/project', set_up: false, on_for: [] }), /pay on merge on owner\/project: not set up on this board; owners pay by hand or with one click/],
+    ['on', () => answer({ repository: 'owner/project', set_up: true, on_for: ['owner'] }), /pay on merge on owner\/project: on for owner — when one solution lands, the board may charge the saved card or PayPal, if the reward is the one approved there and within the saved maximum; change it at http:\/\/127\.0\.0\.1:\d+\/me\/#pay; this tool cannot change it/],
+    ['off', () => answer({ repository: 'owner/project', set_up: true, on_for: [] }), /pay on merge on owner\/project: off for a saved card; the board does not say here whether a saved PayPal is on — only your signed-in page turns it on, with a saved card or PayPal and the reward each bounty is paid: http:\/\/127\.0\.0\.1:\d+\/me\/#pay; this tool cannot change it/],
+    ['not set up', () => answer({ repository: 'owner/project', set_up: false, on_for: [] }), /pay on merge on owner\/project: no saved card can be charged on this board; the board does not say here whether a saved PayPal is on: see http:\/\/127\.0\.0\.1:\d+\/me\/#pay; this tool cannot change it/],
     ['an old board', () => answer({ error: 'no' }, 404), /pay on merge on owner\/project: not read \(the board answered 404\); see or turn it on at http:\/\/127\.0\.0\.1:\d+\/me\/#pay; this tool cannot change it/],
     ['an answer for another repository', () => answer({ repository: 'other/thing', set_up: true, on_for: ['owner'] }), /pay on merge on owner\/project: not read \(its answer was unreadable\)/]
   ];
@@ -235,7 +235,7 @@ describe('pay on merge, as the board reports it', { timeout: 180000 }, () => {
   it('allow names the step with its page, read from the board', () => fixture(({ repo, scratch }) => {
     rewarded(scratch, board);
     answer({ repository: 'owner/project', set_up: true, on_for: [] });
-    expect(allowRepository(repo, 'owner/project')).toMatch(/pay on merge on owner\/project: off — only your signed-in page turns it on/);
+    expect(allowRepository(repo, 'owner/project')).toMatch(/pay on merge on owner\/project: off for a saved card; .* only your signed-in page turns it on/);
   }));
 });
 

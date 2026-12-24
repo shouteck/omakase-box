@@ -6,7 +6,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { CHARGE_WORDS, PAYPAL_WORDS } from '../box-platform/src/charge-words.js';
-import { acceptsShape, checkedAccepts, checkedWays, methodWords, paymentOf, type PayAccepts } from './pay.js';
+import { acceptsShape, AUTOMATIC_WORDS, checkedAccepts, checkedAutomatic, checkedWays, methodWords, paymentOf, type Automatic, type PayAccepts } from './pay.js';
 import { isOpenStage, listRecords, type BountyRecord } from './record.js';
 import { loadSettings } from './settings.js';
 import { metaGet, metaKeys, metaSet, outboxRows, owe, owedBehind, pendingOutbox, readStored, settleOwed, sharedEnded, sharedOpen } from './store.js';
@@ -235,13 +235,23 @@ function acceptsFrom(reply: Reply): PayAccepts | null {
   return accepts === null || ways === undefined ? accepts : { ...accepts, ways };
 }
 
-// The pay message's read, once, at close. Null: the board is off, and today's
-// message stands. `unread` says it was not read, and where to look.
+const unread = (solver: string): PayAccepts => ({ methods: [], more: 0, unreadAt: `${boardAddress()}/solver/${solverAccount(solver)}/` });
+
+// How one person can be paid. Undefined: the board is off. `unreadAt` says it was not read, and where to look.
 export function readPayAccepts(solver: string | null): PayAccepts | undefined {
   if (solver === null || !LOGIN.test(solver) || boardAddress() === '') return undefined;
-  const page = `${boardAddress()}/solver/${solverAccount(solver)}/`;
-  if (held) return { methods: [], more: 0, unreadAt: page };
-  return acceptsFrom(boardCalls([{ path: `/api/solver/${encodeURIComponent(solver)}` }])[0]!) ?? { methods: [], more: 0, unreadAt: page };
+  if (held) return unread(solver);
+  return acceptsFrom(boardCalls([{ path: `/api/solver/${encodeURIComponent(solver)}` }])[0]!) ?? unread(solver);
+}
+
+// The pay message's read, once, at close: the solver's ways and whether the board may charge by itself (PF64).
+export function readPayFacts(id: string, solver: string | null): { readonly accepts?: PayAccepts; readonly automatic?: Automatic } {
+  if (solver === null || !LOGIN.test(solver) || boardAddress() === '') return {};
+  const [profile, detail] = held ? [] : boardCalls([{ path: `/api/solver/${encodeURIComponent(solver)}` }, { path: `/bounties/${id}.json` }]);
+  return {
+    accepts: profile === undefined ? unread(solver) : acceptsFrom(profile) ?? unread(solver),
+    automatic: checkedAutomatic(detail === undefined ? null : jsonOf(detail), id, solver, boardAddress())
+  };
 }
 
 // ---- pay on merge, as the board reports it (PF20) ----------------------------
@@ -256,6 +266,8 @@ export function payOnMergeLines(repositories: readonly string[]): string[] {
   const page = `${board}/me/#pay`;
   const shown = repositories.slice(0, PAY_ON_MERGE_SHOWN);
   const cannot = 'this tool cannot change it';
+  // The board's answer here reads saved Stripe cards alone (payOnMergeOf), so "no" is never the whole answer.
+  const paypal = 'the board does not say here whether a saved PayPal is on';
   const replies = held ? shown.map((): Reply => ({ failed: 'not read in this command' })) : boardCalls(shown.map(repository => ({ path: `/api/pay-on-merge?repository=${encodeURIComponent(repository)}` })));
   return shown.map((repository, index) => {
     const reply = replies[index]!;
@@ -263,17 +275,17 @@ export function payOnMergeLines(repositories: readonly string[]): string[] {
     if (answer === null || answer['repository'] !== repository || typeof answer['set_up'] !== 'boolean' || !Array.isArray(answer['on_for'])) {
       return `pay on merge on ${repository}: not read (${'failed' in reply ? reply.failed : reply.status !== 200 ? `the board answered ${reply.status}` : 'its answer was unreadable'}); see or turn it on at ${page}; ${cannot}`;
     }
-    if (answer['set_up'] === false) return `pay on merge on ${repository}: not set up on this board; owners pay by hand or with one click`;
+    if (answer['set_up'] === false) return `pay on merge on ${repository}: no saved card can be charged on this board; ${paypal}: see ${page}; ${cannot}`;
     const on = (answer['on_for'] as unknown[]).filter((login): login is string => typeof login === 'string' && LOGIN.test(login));
     return on.length === 0
-      ? `pay on merge on ${repository}: off — only your signed-in page turns it on, with a saved card and the reward each bounty is paid: ${page}; ${cannot}`
-      : `pay on merge on ${repository}: on for ${on.join(', ')} — when one solution lands, the board charges the saved card the reward approved there; change it at ${page}; ${cannot}`;
+      ? `pay on merge on ${repository}: off for a saved card; ${paypal} — only your signed-in page turns it on, with a saved card or PayPal and the reward each bounty is paid: ${page}; ${cannot}`
+      : `pay on merge on ${repository}: on for ${on.join(', ')} — when one solution lands, the board may charge the saved card or PayPal, if the reward is the one approved there and within the saved maximum; change it at ${page}; ${cannot}`;
   });
 }
 
 // ---- what the board says about a bounty -------------------------------------
 
-const PAYMENT_STATES = ['no-reward', 'nothing-owed', 'merged-not-on-default', 'owed', 'owner-decides', 'recorded', 'confirmed', 'says-not-received'] as const;
+const PAYMENT_STATES = ['no-reward', 'nothing-owed', 'merged-not-on-default', 'owed', 'owner-decides', 'owner-chooses', 'recorded', 'confirmed', 'says-not-received'] as const;
 type PaymentState = typeof PAYMENT_STATES[number];
 
 export type BoardFact =
@@ -284,6 +296,7 @@ export type BoardFact =
     readonly amount: number | null; readonly to: string | null; readonly toOneOf: readonly string[]; readonly since: string | null; readonly pullRequest: number | null;
     readonly recordedBy: string | null; readonly recordedAt: string | null; readonly solverBy: string | null; readonly solverSays: string | null; readonly solverAt: string | null;
     readonly accepts: PayAccepts | null; readonly charge?: string | null; readonly stripe?: boolean; readonly paypal?: boolean; readonly paypalCharge?: boolean;
+    readonly paysOnMerge?: boolean;
   };
 
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -317,7 +330,8 @@ function factFrom(id: string, detail: Record<string, unknown>, at: string): Boar
     charge: isObject(payment['charge']) && typeof payment['charge']['state'] === 'string' && Object.hasOwn(CHARGE_WORDS, payment['charge']['state']) ? payment['charge']['state'] : null,
     stripe: recorded['source'] === 'stripe',
     paypal: recorded['source'] === 'paypal',
-    paypalCharge: isObject(payment['charge']) && payment['charge']['whose_word'] === 'the board\'s, from PayPal\'s answer'
+    paypalCharge: isObject(payment['charge']) && payment['charge']['whose_word'] === 'the board\'s, from PayPal\'s answer',
+    paysOnMerge: bounty['pays_on_merge'] === true
   };
 }
 
@@ -428,10 +442,12 @@ function boardCase(fact: Extract<BoardFact, { kind: 'listed' }>, name: (login: s
         ...(accepts.methods.length > 0 ? [`accepts: ${methodWords(accepts).join(', ')}`] : []),
         ...(accepts.more > 0 ? [`${accepts.more} more shown to you on the bounty page`] : [])
       ].join('; ');
-      return `board: owed $${fact.amount ?? '?'} to ${name(fact.to)} since ${day(fact.since)}${fact.pullRequest === null ? '' : ` (merged PR #${fact.pullRequest})`}; ${methods}${record_it}`;
+      const automatic = fact.paysOnMerge === true ? `; ${AUTOMATIC_WORDS.statusOwed}: ${fact.page}` : '';
+      return `board: owed $${fact.amount ?? '?'} to ${name(fact.to)} since ${day(fact.since)}${fact.pullRequest === null ? '' : ` (merged PR #${fact.pullRequest})`}; ${methods}${automatic}${record_it}`;
     }
     case 'owner-decides': return `board: owed $${fact.amount ?? '?'} to one of ${fact.toOneOf.map(name).join(', ')} since ${day(fact.since)}; the owner decides which${record_it}`;
-    case 'merged-not-on-default': return `board: merged; not yet confirmed on the default branch, so not shown as owed · ${fact.page}`;
+    case 'owner-chooses': return `board: no payment is recorded; you choose whom to pay, from the pull requests linked to the issue${fact.paysOnMerge === true ? `; ${AUTOMATIC_WORDS.statusChooses}` : ''} · ${fact.page}`;
+    case 'merged-not-on-default': return `board: merged; not yet confirmed on the default branch, so not shown as owed${fact.paysOnMerge === true ? `; ${AUTOMATIC_WORDS.statusWaits}` : ''} · ${fact.page}`;
     case 'recorded': return `board: recorded paid $${fact.amount ?? '?'} by ${name(fact.recordedBy)} on ${day(fact.recordedAt)}, the owner's word; not confirmed by ${name(fact.to)} · ${fact.page}`;
     case 'confirmed': return `board: recorded paid $${fact.amount ?? '?'} on ${day(fact.recordedAt)}; confirmed received by ${name(fact.solverBy)} on ${day(fact.solverAt)}, the solver's word · ${fact.page}`;
     case 'says-not-received': return `board: recorded paid $${fact.amount ?? '?'} on ${day(fact.recordedAt)}; ${name(fact.solverBy)} says not received, on ${day(fact.solverAt)}; the board does not decide · ${fact.page}`;
