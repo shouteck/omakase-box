@@ -8,6 +8,8 @@ The owner's own action. The kitchen prepares this and does not publish, claim or
 
 ## Publish
 
+Before publishing, a Mac run must have passed on the exact commit (K78: `gh run list --workflow verify.yml --commit <sha>` shows a `schedule` or `workflow_dispatch` run with conclusion `success`).
+
 Sign in to npm once with your own account (`npm login`). Then, from a clone of this repository on the branch `wave/PF16-npm`, which carries the name, with dependencies installed:
 
 ```bash
