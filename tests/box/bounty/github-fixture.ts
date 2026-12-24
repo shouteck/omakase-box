@@ -209,7 +209,7 @@ else if (endpoint === 'graphql' && input.query && input.query.includes('issue(nu
   const edits = issue.editedBy ?? [];
   result = { data: { repository: { issue: {
     userContentEdits: { nodes: edits.slice(0, 100).map(login => ({ editor: login === null ? null : { login } })), pageInfo: { hasNextPage: edits.length > 100 } },
-    comments: { nodes: own.slice(offset, next).map(comment => ({ body: comment.body, lastEditedAt: comment.lastEditedAt ?? null, author: comment.user })), pageInfo: { hasNextPage: next < own.length, endCursor: own.length === 0 ? null : String(Math.min(next, own.length)) } }
+    comments: { edges: own.slice(offset, next).map((comment, index) => ({ cursor: String(offset + index + 1), node: { body: comment.body, lastEditedAt: comment.lastEditedAt ?? null, author: comment.user } })), pageInfo: { hasNextPage: next < own.length } }
   } } } };
 }
 else if (endpoint === 'graphql') {

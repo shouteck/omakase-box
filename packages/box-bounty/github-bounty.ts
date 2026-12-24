@@ -60,23 +60,26 @@ function readHistory(root: string, repository: string, number: number, account: 
   let after: string | null = null;
   for (;;) {
     const data = api(root, 'graphql', {
-      query: 'query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){issue(number:$number){userContentEdits(first:100){nodes{editor{login}} pageInfo{hasNextPage}} comments(first:100,after:$after){nodes{body lastEditedAt author{login}} pageInfo{hasNextPage endCursor}}}}}',
+      query: 'query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){issue(number:$number){userContentEdits(first:100){nodes{editor{login}} pageInfo{hasNextPage}} comments(first:100,after:$after){edges{cursor node{body lastEditedAt author{login}}} pageInfo{hasNextPage}}}}}',
       variables: { owner, name, number, after }
     });
     const repo = isObject(data) && isObject(data['data']) ? data['data']['repository'] : null;
     const issue = isObject(repo) ? repo['issue'] : null;
-    if (!isObject(issue) || !isObject(issue['comments']) || !Array.isArray(issue['comments']['nodes']) || !isObject(issue['comments']['pageInfo'])) return unreadable();
+    const written = isObject(issue) ? issue['comments'] : null;
+    if (!isObject(issue) || !isObject(written) || !Array.isArray(written['edges']) || !isObject(written['pageInfo'])) return unreadable();
     const edits = issue['userContentEdits'];
     if (!isObject(edits) || !Array.isArray(edits['nodes']) || !isObject(edits['pageInfo']) || edits['pageInfo']['hasNextPage'] !== false
       || edits['nodes'].some(edit => !isObject(edit) || !isObject(edit['editor']) || edit['editor']['login'] !== account)) editedByOther = true;
-    for (const node of issue['comments']['nodes']) {
-      if (!isObject(node) || typeof node['body'] !== 'string') return unreadable();
+    let last: string | null = null;
+    for (const edge of written['edges']) {
+      const node = isObject(edge) ? edge['node'] : null;
+      if (!isObject(edge) || typeof edge['cursor'] !== 'string' || !isObject(node) || typeof node['body'] !== 'string') return unreadable();
+      last = edge['cursor'];
       comments.push({ body: node['body'], by: isObject(node['author']) && typeof node['author']['login'] === 'string' ? node['author']['login'] : null, edited: node['lastEditedAt'] !== null });
     }
-    const page = issue['comments']['pageInfo'];
-    if (page['hasNextPage'] !== true) return { editedByOther, comments };
-    if (typeof page['endCursor'] !== 'string' || page['endCursor'] === after) return unreadable();
-    after = page['endCursor'];
+    if (written['pageInfo']['hasNextPage'] !== true) return { editedByOther, comments };
+    if (last === null || last === after) return unreadable();
+    after = last;
   }
 }
 

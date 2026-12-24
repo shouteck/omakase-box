@@ -29,6 +29,7 @@ const EXPECTED = [
   'graphql-read packages/box-bounty/attempt.ts readAttempt',
   'graphql-read packages/box-bounty/close.ts closingIssue',
   'graphql-read packages/box-bounty/close.ts closingPullRequest',
+  'graphql-read packages/box-bounty/github-bounty.ts readHistory',
   // The board's one send
   'board-send packages/box-bounty/board.ts flushBoardHints'
 ].sort();

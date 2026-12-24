@@ -214,14 +214,27 @@
     "D4"
    ],
    "file": "packages/box-bounty/answer.ts",
-   "find": "if ((mergeRead.decision === 'ask' || mergeRead.decision === 'off' || unpermitted) && opts?.answered !== true) {",
-   "replace": "if (Boolean(0) && (mergeRead.decision === 'ask' || mergeRead.decision === 'off' || unpermitted) && opts?.answered !== true) {",
+   "find": "if ((mergeRead.decision === 'ask' || mergeRead.decision === 'off' || unpermitted || doubted) && opts?.answered !== true) {",
+   "replace": "if (Boolean(0) && (mergeRead.decision === 'ask' || mergeRead.decision === 'off' || unpermitted || doubted) && opts?.answered !== true) {",
    "note": "a merge is no longer held for the owner under ask, off or no permission",
    "tests": [
     "tests/box/bounty/bt13.test.ts",
     "tests/box/bounty/bt18.test.ts",
     "tests/box/bounty/bt52.test.ts",
     "tests/box/bounty/bt61.test.ts"
+   ]
+  },
+  {
+   "id": "reward-doubt-disabled",
+   "guarantees": [
+    "M14"
+   ],
+   "file": "packages/box-bounty/answer.ts",
+   "find": "  const doubted = rewardDoubts(record).length > 0;",
+   "replace": "  const doubted = Boolean(0) && rewardDoubts(record).length > 0;",
+   "note": "a reward another account may have edited, or that differs from this machine's setting, no longer waits for the owner",
+   "tests": [
+    "tests/box/bounty/bt102.test.ts"
    ]
   },
   {

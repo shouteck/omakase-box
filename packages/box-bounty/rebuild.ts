@@ -33,8 +33,7 @@ export function sayBeneath(root: string, record: BountyRecord): void {
   }
   const commits = listed.stdout.split('\n').filter(line => line !== '');
   if (commits.length === 0) return;
-  const shown = commits.slice(0, BENEATH_SHOWN).map(line => `${line.slice(0, 12)} ${showPath(line.slice(41))}`);
-  emitMergeNotice(`${record.id} — the posted commit carries ${commits.length} commit(s) this copy's ${main.name} branch lacks; look shows only what comes after them, and a merge brings them in: ${shown.join(', ')}${commits.length > shown.length ? `, and ${commits.length - shown.length} more` : ''}`);
+  emitMergeNotice(`${record.id} — the posted commit carries ${commits.length} commit(s) this copy's ${main.name} branch lacks; look shows only what comes after them, and a merge brings them in: ${commits.slice(0, BENEATH_SHOWN).map(line => `${line.slice(0, 12)} ${showPath(line.slice(41))}`).join(', ')}${commits.length > BENEATH_SHOWN ? `, and ${commits.length - BENEATH_SHOWN} more` : ''}`);
 }
 
 const endingEvent = (ending: Ending): Pick<StageEvent, 'reason' | 'merge'> => ending.stage === 'applied'
