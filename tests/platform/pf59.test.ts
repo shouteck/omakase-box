@@ -63,13 +63,34 @@ async function solver(provider: Provider): Promise<void> {
   } else await r.env.DB.prepare(`INSERT INTO paypal_accounts (github_id, payer_id, at) VALUES (?, 'SOLVERPAYPAL1', ?)`).bind(SOLVER.github_id, NOW - 60 * MINUTE).run();
 }
 
-/** A tool-posted bounty merged now, read from GitHub on the board's next look. */
+/** The owner's maximum as it stands, or null when none is set or automatic payment is off. */
+async function maximumNow(): Promise<number | null> {
+  return (await r.env.DB.prepare('SELECT maximum FROM automatic_payment WHERE github_id = ? AND on_at IS NOT NULL').bind(OWNER.github_id).first<{ maximum: number }>())?.maximum ?? null;
+}
+/** The owner's maximum is written as the save route stores it, with nothing else run (PF68). */
+async function setMaximumRow(value: number): Promise<void> {
+  await r.env.DB.prepare('UPDATE automatic_payment SET maximum = ? WHERE github_id = ?').bind(value, OWNER.github_id).run();
+}
+const HIGHEST = 100000;
+/**
+ * A tool-posted bounty merged now, read from GitHub on the board's next look. PF68: a bounty above the owner's maximum is not
+ * listed, so it is listed while still open, with the maximum raised out of its way; the maximum is then set back as the owner
+ * had it, and only then is the merge read. The expectations are the same as before.
+ */
 async function merged(amount: number, over: Partial<StandinIssue> & { mergedAt?: number } = {}): Promise<string> {
   const { mergedAt = r.clock.at, ...rest } = over;
   const id = `bt-${String(next).padStart(12, '0')}`;
-  r.standin.issues.push({ id, repository: LEDGER, number: next, title: 'Fix it', task: 'Fix it.', poster: OWNER.login, amount, createdAt: at(-30), state: 'closed', closedAt: new Date(mergedAt).toISOString(),
-    pulls: [{ number: 100 + next, author: SOLVER.login, state: 'closed', merged_at: new Date(mergedAt).toISOString(), created_at: at(-20) }], ...rest });
+  const closed = { id, repository: LEDGER, number: next, title: 'Fix it', task: 'Fix it.', poster: OWNER.login, amount, createdAt: at(-30), state: 'closed', closedAt: new Date(mergedAt).toISOString(),
+    pulls: [{ number: 100 + next, author: SOLVER.login, state: 'closed', merged_at: new Date(mergedAt).toISOString(), created_at: at(-20) }], ...rest } as StandinIssue;
   next += 1;
+  const listedOpen: StandinIssue = closed.state === 'closed' ? { ...closed, state: 'open', closedAt: undefined, pulls: closed.pulls?.map(pull => ({ ...pull, state: 'open', merged_at: undefined })) } : closed;
+  const maximum = await maximumNow();
+  if (maximum !== null) await setMaximumRow(HIGHEST);
+  r.standin.issues.push(listedOpen);
+  await read();
+  if (maximum !== null) await setMaximumRow(maximum);
+  if (closed.state !== 'closed') return id;
+  Object.assign(r.standin.issues.at(-1)!, closed);
   await read();
   return id;
 }

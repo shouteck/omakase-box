@@ -61,10 +61,22 @@ async function solverReady(id = SOLVER_ID, login = SOLVER, ready = true): Promis
   await post('/api/me/stripe/read', token);
   return account_id;
 }
-/** The merge arrives from GitHub, after the switch went on. */
+/**
+ * The merge arrives from GitHub, after the switch went on. PF68: an issue above the owner's maximum is not listed, so it is
+ * listed while still open with the maximum raised out of its way; the maximum is then set back as the owner had it, and the
+ * merge is read after that. The expectations are the same as before.
+ */
 async function merged(...issues: StandinIssue[]): Promise<void> {
   r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'public' });
-  r.standin.issues = issues.length === 0 ? [issue()] : issues;
+  const closed = issues.length === 0 ? [issue()] : issues;
+  const open = closed.map(one => ({ ...one, state: 'open' as const, closedAt: undefined, pulls: one.pulls?.map(pull => ({ ...pull, state: 'open' as const, merged_at: undefined, merged: false })) }));
+  const row = await env.DB.prepare('SELECT maximum FROM automatic_payment WHERE github_id = ? AND on_at IS NOT NULL').bind(OWNER_ID).first<{ maximum: number }>();
+  if (row !== null) await env.DB.prepare('UPDATE automatic_payment SET maximum = 100000 WHERE github_id = ?').bind(OWNER_ID).run();
+  r.standin.issues = open;
+  r.clock.at = NOW - 20 * MINUTE;
+  await refreshUntilDone(r);
+  if (row !== null) await env.DB.prepare('UPDATE automatic_payment SET maximum = ? WHERE github_id = ?').bind(row.maximum, OWNER_ID).run();
+  r.standin.issues = closed;
   r.clock.at = NOW + 10 * MINUTE;
   await refreshUntilDone(r);
 }

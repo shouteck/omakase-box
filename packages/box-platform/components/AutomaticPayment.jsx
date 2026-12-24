@@ -12,7 +12,8 @@ function MaximumForm({ initial, submit, onSubmit, note }) {
   const [maximum, setMaximum] = useState(String(initial ?? ''));
   return (
     <form data-maximum className="flex flex-col gap-3 max-w-prose" onSubmit={event => { event.preventDefault(); onSubmit(Number(maximum)); }}>
-      <label className="font-medium" htmlFor="maximum">The most one bounty may be paid automatically</label>
+      <label className="font-medium" htmlFor="maximum">Most to pay automatically per bounty</label>
+      <p className="text-sm text-soft">Bounties above this are not listed.</p>
       <div className="flex flex-wrap items-center gap-3">
         <span className="flex items-center gap-2 border border-line bg-surface rounded-xl px-3 py-2"><span className="text-soft">$</span><input id="maximum" name="maximum" type="number" inputMode="numeric" min="1" max="100000" step="1" required value={maximum} onChange={event => setMaximum(event.target.value)} className="w-28 bg-surface" /></span>
         <Button primary type="submit">{submit}</Button>

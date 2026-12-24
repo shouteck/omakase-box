@@ -7,7 +7,7 @@ import { MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
 import { hasPrepareMarker } from '../../box-bounty/issue.js';
 import { noteEdited, readPaymentComments, unedited } from './payment-comment.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository, TICK_MINUTES } from './github.js';
-import { claimedBefore, claimText, type Db, getMetas, log, logStatements, metaStatement, promiseKey, purgeRepository, removeBounty, REWARD_CHANGED, rewardSeen, runAll, setMeta, type Statement } from './store.js';
+import { aboveMaximumKey, claimedBefore, claimText, type Db, getMetas, log, logStatements, metaStatement, promiseKey, purgeRepository, removeBounty, REWARD_CHANGED, rewardSeen, runAll, setMeta, type Statement } from './store.js';
 
 const SEARCH = '/search/issues?q=is%3Aissue%20is%3Apublic%20label%3Abox-bounty&per_page=100&sort=updated&order=desc';
 const SEARCH_PAGES = 10; // GitHub search answers at most 1,000 results.
@@ -147,6 +147,56 @@ const rewardTooLow = (env: Env, listed: Listed): boolean => {
   return format.kind === 'present' && format.value.reward.amount < MINIMUM_REWARD_USD;
 };
 
+/**
+ * PF68: an issue the board does not hold, never listed before, whose author's automatic payment is on with a maximum below
+ * the reward its block states, is not listed. Equal is listed. A bounty held or listed before stays listed, whatever the
+ * owner later does to the maximum or the reward.
+ */
+const aboveMaximum = (listed: Listed, held: Held | undefined, maximum: number | undefined, promised: boolean): boolean => {
+  if (held !== undefined || maximum === undefined || promised) return false;
+  const format = readFormat(listed.issue['body'] as string);
+  return format.kind === 'present' && format.value.reward.amount > maximum;
+};
+
+/** PF68: the author's numeric GitHub id, or null when it is not a number. */
+const authorIdOf = (listed: Listed): number | null => {
+  const id = (listed.issue['user'] as Record<string, unknown>)['id'];
+  return Number.isSafeInteger(id) ? id as number : null;
+};
+
+/** PF68: the maximum of each of these authors whose automatic payment is on: one statement, however many authors there are. */
+async function maximumsOf(db: Db, ids: readonly number[]): Promise<ReadonlyMap<number, number>> {
+  const maximums = new Map<number, number>();
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return maximums;
+  const { results } = await db.prepare(`SELECT github_id, maximum FROM automatic_payment WHERE on_at IS NOT NULL AND github_id IN (${unique.map(() => '?').join()})`)
+    .bind(...unique).all<{ github_id: number; maximum: number }>();
+  for (const row of results) maximums.set(row.github_id, row.maximum);
+  return maximums;
+}
+
+/** PF68: whether one issue is above its author's maximum now, by one statement. Held issues are never asked. */
+async function aboveMaximumNow(db: Db, listed: Listed, held: Held | undefined): Promise<boolean> {
+  const author = authorIdOf(listed);
+  if (held !== undefined || author === null) return false;
+  const row = await db.prepare(`SELECT auto.maximum AS maximum, EXISTS (SELECT 1 FROM meta WHERE key = ?) AS promised
+    FROM (SELECT ? AS github_id) o LEFT JOIN automatic_payment auto ON auto.github_id = o.github_id AND auto.on_at IS NOT NULL`)
+    .bind(promiseKey(listed.repository, listed.id), author).first<{ maximum: number | null; promised: number }>();
+  return row !== null && aboveMaximum(listed, undefined, row.maximum ?? undefined, row.promised === 1);
+}
+
+/** PF68: what an issue above its maximum leaves behind: one key, written once, and its log line only with that first write. */
+function aboveMaximumStatements(db: Db, listed: Listed, now: number): Statement[] {
+  const key = aboveMaximumKey(listed.repository, listed.id);
+  return [
+    db.prepare(`INSERT INTO log (at, reason, issue) SELECT ?, 'reward-above-maximum', ? WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key = ?)`).bind(now, listed.issue['html_url'] as string, key),
+    db.prepare(`INSERT INTO meta (key, value) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key = ?)`).bind(key, `${listed.repository}#${listed.issue['number'] as number}`, key)
+  ];
+}
+
+/** PF68: a listed issue's key is removed when it is first listed: a held bounty has none. */
+const aboveMaximumForget = (db: Db, listed: Listed): Statement => db.prepare('DELETE FROM meta WHERE key = ?').bind(aboveMaximumKey(listed.repository, listed.id));
+
 /** False when the issue may not hold this id, or states no reward: a row already stored for it is removed. */
 async function storeIssue(env: Env, github: GitHub, listed: Listed, now: number): Promise<boolean> {
   const db = env.DB;
@@ -165,9 +215,13 @@ async function storeIssue(env: Env, github: GitHub, listed: Listed, now: number)
     await log(db, now, 'reward-below-minimum', listed.issue['html_url'] as string);
     return false;
   }
+  if (await aboveMaximumNow(db, listed, held ?? undefined)) {
+    await runAll(db, aboveMaximumStatements(db, listed, now));
+    return false;
+  }
   const statement = issueStatement(db, listed, now);
   if (statement === null) return false;
-  await runAll(db, [statement, ...rewardStatements(db, listed, held ?? undefined)]);
+  await runAll(db, [statement, ...rewardStatements(db, listed, held ?? undefined), ...(held === null ? [aboveMaximumForget(db, listed)] : [])]);
   return true;
 }
 
@@ -227,6 +281,15 @@ async function search(env: Env, github: GitHub, now: number): Promise<{ readonly
       const { results } = await db.prepare(`SELECT name FROM repositories WHERE name IN (${unread.map(() => '?').join()})`).bind(...unread).all<{ name: string }>();
       for (const { name } of results) known.set(name.toLowerCase(), true);
     }
+    // PF68: the page's unheld authors' maximums in one statement; the promised keys are read only for an issue a maximum could hold back.
+    const unheld = issues.filter(one => !held.has(one.id));
+    const maximums = await maximumsOf(db, unheld.flatMap(one => authorIdOf(one) ?? []));
+    const maximumOf = (listed: Listed): number | undefined => {
+      const author = authorIdOf(listed);
+      return author === null ? undefined : maximums.get(author);
+    };
+    const above = unheld.filter(one => aboveMaximum(one, undefined, maximumOf(one), false));
+    const promised = above.length > 0 ? await getMetas(db, above.map(one => promiseKey(one.repository, one.id))) : new Map<string, string>();
     const writes: Statement[] = [];
     for (const listed of read) {
       if ('refused' in listed) { writes.push(...logStatements(db, now, listed.refused, listed.url)); continue; }
@@ -240,9 +303,11 @@ async function search(env: Env, github: GitHub, now: number): Promise<{ readonly
       if (!held.has(listed.id) && listed.issue['author_association'] === 'MEMBER') await runAll(db, writes.splice(0));
       if (!await admittedPoster(env, github, listed, held.get(listed.id), now)) continue;
       if (rewardTooLow(env, listed)) { await removeBounty(db, listed.id); writes.push(...logStatements(db, now, 'reward-below-minimum', listed.issue['html_url'] as string)); continue; }
+      if (aboveMaximum(listed, held.get(listed.id), maximumOf(listed), promised.has(promiseKey(listed.repository, listed.id)))) { writes.push(...aboveMaximumStatements(db, listed, now)); continue; }
       const statement = issueStatement(db, listed, now);
       if (statement === null) continue;
       writes.push(statement, ...rewardStatements(db, listed, held.get(listed.id)));
+      if (!held.has(listed.id)) writes.push(aboveMaximumForget(db, listed));
       // Keep a successful branch proof when a later read exhausts the budget.
       if (!held.has(listed.id) && listed.issue['author_association'] === 'MEMBER') await runAll(db, writes.splice(0));
       // The same id later on this page meets this claim.

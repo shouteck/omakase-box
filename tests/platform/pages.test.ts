@@ -845,7 +845,7 @@ describe('the pages', () => {
       await expect.poll(() => box.innerText()).toContain('One thing left');
       expect(await box.innerText()).toContain('It never lowers a reward.');
       await page.screenshot({ path: join(SHOTS, `pf59-maximum-${name === 'PayPal' ? 'paypal' : 'card'}.png`), fullPage: true });
-      await box.getByLabel('The most one bounty may be paid automatically').fill('50');
+      await box.getByLabel('Most to pay automatically per bounty').fill('50');
       await box.getByRole('button', { name: 'Save and turn on', exact: true }).click();
       await page.waitForSelector('[data-automatic="on"]');
       expect(sent).toEqual([sentFirst, { ...sentFirst, maximum: 50 }]);
@@ -870,7 +870,7 @@ describe('the pages', () => {
         await page.screenshot({ path: join(SHOTS, `pf59-on-${width}.png`), fullPage: true });
         await box.getByRole('button', { name: 'Change maximum', exact: true }).click();
         expect(await box.innerText()).toContain('One already merged above the old maximum stays yours to pay.');
-        await box.getByLabel('The most one bounty may be paid automatically').fill('75');
+        await box.getByLabel('Most to pay automatically per bounty').fill('75');
         await box.getByRole('button', { name: 'Save maximum', exact: true }).click();
         await expect.poll(() => box.innerText()).toContain('up to $75 each');
         await box.getByRole('button', { name: 'Turn off', exact: true }).click();
@@ -888,7 +888,7 @@ describe('the pages', () => {
       const { page, close } = await open({ ...base, login: 'example-mara', pay: pay({ card: 'visa ending 3155', ...automatic('off') }) }, '/me/#pay');
       const box = page.locator('[data-automatic="off"]');
       expect(await box.innerText()).toContain('You saved a way to pay but have not set a maximum, so nothing is paid automatically.');
-      expect(await box.getByLabel('The most one bounty may be paid automatically').inputValue()).toBe('');
+      expect(await box.getByLabel('Most to pay automatically per bounty').inputValue()).toBe('');
       expect(await box.getByRole('button', { name: 'Turn on', exact: true }).count()).toBe(1);
       await page.screenshot({ path: join(SHOTS, 'pf59-no-maximum.png'), fullPage: true });
       await close();
