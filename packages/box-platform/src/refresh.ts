@@ -3,9 +3,9 @@
 // for the next refresh, which starts from the same stalest-first order.
 import { MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
 import { hasPrepareMarker } from '../../box-bounty/issue.js';
-import { readPaymentComments } from './payment-comment.js';
+import { noteEdited, readPaymentComments, unedited } from './payment-comment.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository, TICK_MINUTES } from './github.js';
-import { type Db, getMetas, log, logStatements, metaStatement, purgeRepository, removeBounty, runAll, setMeta, type Statement } from './store.js';
+import { APPROVAL_UNEDITED, type Db, getMetas, log, logStatements, metaStatement, purgeRepository, removeBounty, runAll, setMeta, type Statement } from './store.js';
 
 const SEARCH = '/search/issues?q=is%3Aissue%20is%3Apublic%20label%3Abox-bounty&per_page=100&sort=updated&order=desc';
 const SEARCH_PAGES = 10; // GitHub search answers at most 1,000 results.
@@ -426,9 +426,11 @@ async function readListedIssue(env: Env, github: GitHub, id: string, repository:
  * line, by the issue's author or by someone GitHub calls OWNER or COLLABORATOR of the repository. Sessionless imports
  * instead require OWNER or COLLABORATOR association, never just authorship (MEMBER is not write access). GitHub says who wrote it,
  * so nobody signs in to the board. The comment's address is kept as the proof, and its author becomes the poster.
+ * An edited comment approves nothing. An approval stored by a version that dated edited comments by their edit is told
+ * apart by that date: only one dated by its comment's creation is marked unedited, and only a marked one charges on merge.
  */
 async function readApproval(env: Env, github: GitHub, id: string, repository: string, number: number): Promise<void> {
-  const row = await env.DB.prepare(`SELECT amount, poster_id, listed_by_id, created_at, approval FROM bounties WHERE id = ? AND (approval = 'pending' OR source = 'listed' OR approval = 'comment')`).bind(id).first<{ amount: number; poster_id: number | null; listed_by_id: number | null; created_at: string; approval: string | null }>();
+  const row = await env.DB.prepare(`SELECT amount, poster_id, listed_by_id, created_at, approval, approval_proof, approval_at FROM bounties WHERE id = ? AND (approval = 'pending' OR source = 'listed' OR approval = 'comment')`).bind(id).first<{ amount: number; poster_id: number | null; listed_by_id: number | null; created_at: string; approval: string | null; approval_proof: string | null; approval_at: string | null }>();
   if (row === null) return;
   const line = approvalLine(id, row.amount);
   const cutoff = await env.DB.prepare("SELECT value FROM meta WHERE key = 'pf52_deployed_at'").first<{ value: string }>();
@@ -440,9 +442,14 @@ async function readApproval(env: Env, github: GitHub, id: string, repository: st
     comments.push(...answer.json as unknown[]);
     if (answer.json.length < 100) break;
   }
+  const mark = (proof: string, at: string) => env.DB.prepare(`INSERT INTO meta (key, value) SELECT 'approval_unedited/' || id, approval_at FROM bounties WHERE id = ? AND approval_proof = ? AND approval_at = ?
+    ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE value != excluded.value`).bind(id, proof, at);
+  let edited: number | null | undefined;
   let chosen: { proof: string; login: string; userId: number; at: string; consent: boolean; via: 'stripe' | 'paypal' | null } | null = null;
   for (const comment of comments) {
     if (!record(comment) || !record(comment['user']) || typeof comment['body'] !== 'string' || typeof comment['html_url'] !== 'string' || typeof comment['created_at'] !== 'string') continue;
+    const stored = row.approval === 'comment' && comment['html_url'] === row.approval_proof && comment['created_at'] === row.approval_at;
+    if (stored) await mark(comment['html_url'], comment['created_at']).run();
     const login = comment['user']['login'];
     const userId = comment['user']['id'];
     const body = comment['body'].trim().toLowerCase();
@@ -451,22 +458,23 @@ async function readApproval(env: Env, github: GitHub, id: string, repository: st
     if (typeof login !== 'string' || !LOGIN.test(login) || !Number.isSafeInteger(userId) || (body !== line && !onMerge)) continue;
     if (!Number.isFinite(Date.parse(comment['created_at']))) continue;
     if (Date.parse(comment['created_at']) < Date.parse(row.created_at)) continue;
-    const updatedAt = comment['updated_at'];
-    if (updatedAt !== undefined && (typeof updatedAt !== 'string' || !Number.isFinite(Date.parse(updatedAt)))) continue;
-    const at = typeof updatedAt === 'string' && Date.parse(updatedAt) > Date.parse(comment['created_at']) ? updatedAt : comment['created_at'];
+    const at = comment['created_at'];
     const association = typeof comment['author_association'] === 'string' ? comment['author_association'] : '';
     const awaitingApprover = row.approval === 'pending' && chosen === null;
     const posterId = row.approval === 'pending' ? chosen?.userId : row.poster_id;
     if (awaitingApprover ? row.listed_by_id === null ? !APPROVERS.has(association) : userId !== row.poster_id && !APPROVERS.has(association) : userId !== posterId || !onMerge) continue;
+    if (!unedited(comment)) { if (!stored && Number.isSafeInteger(comment['id'])) edited = comment['id'] as number; continue; }
+    edited = null;
     const consent = onMerge && cutoff !== null && Date.parse(at) >= Date.parse(cutoff.value);
     const candidate = { proof: comment['html_url'], login, userId: userId as number, at, consent, via };
     if (chosen === null) {
       if (row.approval === 'pending' || row.approval === null || consent) chosen = candidate;
     } else if (consent && (!chosen.consent || Date.parse(at) < Date.parse(chosen.at))) chosen = candidate;
   }
+  await noteEdited(env, id, 'approve', edited);
   if (chosen === null) return;
-  await env.DB.prepare(`UPDATE bounties SET approval = 'comment', approval_proof = ?, poster = ?, poster_id = ?, approval_at = ?, approved_amount = amount, merge_consent = ?, merge_rail = ?, listed_seq = CASE WHEN approval = 'pending' THEN (SELECT COALESCE(MAX(listed_seq), 0) + 1 FROM bounties) ELSE listed_seq END WHERE id = ? AND approval IS ? AND (merge_consent = 0 OR (? = 1 AND julianday(?) < julianday(approval_at)))`)
-    .bind(chosen.proof, chosen.login, chosen.userId, chosen.at, chosen.consent ? 1 : 0, chosen.consent ? chosen.via : null, id, row.approval, chosen.consent ? 1 : 0, chosen.at).run();
+  await env.DB.batch([env.DB.prepare(`UPDATE bounties AS b SET approval = 'comment', approval_proof = ?, poster = ?, poster_id = ?, approval_at = ?, approved_amount = amount, merge_consent = ?, merge_rail = ?, listed_seq = CASE WHEN approval = 'pending' THEN (SELECT COALESCE(MAX(listed_seq), 0) + 1 FROM bounties) ELSE listed_seq END WHERE id = ? AND approval IS ? AND (merge_consent = 0 OR (? = 1 AND (julianday(?) < julianday(approval_at) OR NOT ${APPROVAL_UNEDITED})))`)
+    .bind(chosen.proof, chosen.login, chosen.userId, chosen.at, chosen.consent ? 1 : 0, chosen.consent ? chosen.via : null, id, row.approval, chosen.consent ? 1 : 0, chosen.at), mark(chosen.proof, chosen.at)]);
 }
 
 /**

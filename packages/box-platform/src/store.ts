@@ -31,6 +31,9 @@ export async function getMetas(db: Db, keys: readonly string[]): Promise<Map<str
   return new Map(results.map(row => [row.key, row.value]));
 }
 
+/** The stored approval was read from a comment nobody had edited (refresh.ts). Without this mark it never charges on merge. */
+export const APPROVAL_UNEDITED = `EXISTS (SELECT 1 FROM meta WHERE key = 'approval_unedited/' || b.id AND value = b.approval_at)`;
+
 const LOG_KEEP = 500;
 /** The platform's own log. Never served. A private drop passes no issue: it names nothing. */
 export const logStatements = (db: Db, at: number, reason: string, issue: string | null): Statement[] => [

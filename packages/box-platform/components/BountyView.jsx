@@ -42,6 +42,9 @@ function View({ data }) {
           <CodeBlock lines={[b.approval.approve_with]} what="comment" className="mt-2" />
         </Section>
       ) : null}
+      {b.pay_on_merge?.edited_comments_ignored ? <p className="mb-10" data-edited-ignored>
+        {b.pay_on_merge.edited_comments_ignored.note} Ignored: {b.pay_on_merge.edited_comments_ignored.comments.map(n => <a key={n} className="mr-2" href={`${b.links.issue}#issuecomment-${n}`} rel="nofollow noopener">comment {n}</a>)}
+      </p> : null}
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_22rem] gap-x-12 gap-y-10 items-start">
         <aside className="lg:col-start-2 lg:row-start-1 lg:sticky lg:top-6 bg-surface rounded-3xl px-6 pt-6 pb-3" aria-label="Summary">
           <PaymentCard id={b.id} poster={b.poster} amount={b.amount} state={b.state} issue={b.links.issue}
