@@ -80,25 +80,50 @@ export const rewardSeen = (db: Db, id: string, amount: number): Statement[] => [
 /** Where a bounty that left the board keeps its promise: under its repository's name, so the private rule can delete it too. */
 export const promiseKey = (repository: string, id = ''): string => `reward_promise/${repository.toLowerCase()}/${id}`;
 
+/** One issue's claim to a bounty id. */
+export const claimText = (id: string, repository: string, issue: number): string => `${id} ${repository.toLowerCase()}#${issue}`;
+const digestOf = async (text: string): Promise<string> =>
+  [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+/** Kept when bounties leave the board, as a digest: the row names no repository. */
+async function claimStatements(db: Db, where: string, value: string): Promise<Statement[]> {
+  const { results } = await db.prepare(`SELECT id, repository, issue_number FROM bounties WHERE ${where}`).bind(value).all<{ id: string; repository: string; issue_number: number }>();
+  return Promise.all(results.map(async row => metaStatement(db, `removed_claim/${row.id}`, await digestOf(claimText(row.id, row.repository, row.issue_number)))));
+}
+/** The claims to refuse: the id left the board from another issue, and only that issue may bring it back. */
+export async function claimedBefore(db: Db, claims: readonly string[]): Promise<ReadonlySet<string>> {
+  if (claims.length === 0) return new Set();
+  const keyOf = (claim: string): string => `removed_claim/${claim.split(' ')[0]}`;
+  const kept = await getMetas(db, [...new Set(claims.map(keyOf))]);
+  const refused = new Set<string>();
+  for (const claim of claims) {
+    const digest = kept.get(keyOf(claim));
+    if (digest !== undefined && digest !== await digestOf(claim)) refused.add(claim);
+  }
+  return refused;
+}
+
 /** A repository that is no longer public: all of it but the records of money. */
 export async function purgeRepository(db: Db, name: string): Promise<void> {
   const [from, to] = [promiseKey(name), promiseKey(name, '~')];
   await db.batch([
     db.prepare('DELETE FROM meta WHERE key > ? AND key < ?').bind(from, to),
     db.prepare(`DELETE FROM meta WHERE key IN (SELECT 'reward_changed/' || id FROM bounties WHERE repository = ?)`).bind(name),
+    ...await claimStatements(db, 'repository = ?', name),
     ...removal(db, 'repository = ?', name),
     db.prepare('DELETE FROM repositories WHERE name = ?').bind(name)
   ]);
 }
 
 /**
- * A bounty that leaves the board can come back from the same issue, so two facts outlive it (PF63): the reward first promised,
- * and any payment made. Without them, an edit to $0 and back would set a new reward or pay a second time.
+ * A bounty that leaves the board can come back from the same issue, so these facts outlive it: the reward first promised (PF63),
+ * any payment made, and which issue it was. Without them, an edit to $0 and back would set a new reward or pay a second time,
+ * and an issue elsewhere could take the id with its payments.
  */
 export async function removeBounty(db: Db, id: string): Promise<void> {
   await db.batch([
     db.prepare(`INSERT OR IGNORE INTO meta (key, value) SELECT 'reward_promise/' || LOWER(repository) || '/' || id, CAST(amount AS TEXT) FROM bounties WHERE id = ?`).bind(id),
     db.prepare(`DELETE FROM meta WHERE key = 'reward_changed/' || ?`).bind(id),
+    ...await claimStatements(db, 'id = ?', id),
     ...removal(db, 'id = ?', id)
   ]);
 }

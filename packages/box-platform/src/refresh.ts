@@ -7,7 +7,7 @@ import { MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
 import { hasPrepareMarker } from '../../box-bounty/issue.js';
 import { noteEdited, readPaymentComments, unedited } from './payment-comment.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository, TICK_MINUTES } from './github.js';
-import { type Db, getMetas, log, logStatements, metaStatement, promiseKey, purgeRepository, removeBounty, REWARD_CHANGED, rewardSeen, runAll, setMeta, type Statement } from './store.js';
+import { claimedBefore, claimText, type Db, getMetas, log, logStatements, metaStatement, promiseKey, purgeRepository, removeBounty, REWARD_CHANGED, rewardSeen, runAll, setMeta, type Statement } from './store.js';
 
 const SEARCH = '/search/issues?q=is%3Aissue%20is%3Apublic%20label%3Abox-bounty&per_page=100&sort=updated&order=desc';
 const SEARCH_PAGES = 10; // GitHub search answers at most 1,000 results.
@@ -82,6 +82,8 @@ function rewardStatements(db: Db, listed: Listed, held: Held | undefined): State
 const claimedElsewhere = (held: Held | undefined, listed: Listed): boolean =>
   held !== undefined && (held.repository.toLowerCase() !== listed.repository.toLowerCase() || held.issue_number !== listed.issue['number']);
 
+const claimOf = (listed: Listed): string => claimText(listed.id, listed.repository, listed.issue['number'] as number);
+
 async function admittedPoster(env: Env, github: GitHub, listed: Listed, held: Held | undefined, now: number): Promise<boolean> {
   if (held !== undefined) return true;
   const association = listed.issue['author_association'];
@@ -149,7 +151,7 @@ const rewardTooLow = (env: Env, listed: Listed): boolean => {
 async function storeIssue(env: Env, github: GitHub, listed: Listed, now: number): Promise<boolean> {
   const db = env.DB;
   const held = await db.prepare(`SELECT id, repository, issue_number, source, approval, work_commit, amount, ${REWARD_CHANGED} AS changed FROM bounties b WHERE id = ?`).bind(listed.id).first<Held>();
-  if (claimedElsewhere(held ?? undefined, listed)) {
+  if (claimedElsewhere(held ?? undefined, listed) || (held === null && (await claimedBefore(db, [claimOf(listed)])).size > 0)) {
     await log(db, now, 'id-claimed-by-another-issue', listed.issue['html_url'] as string);
     return false;
   }
@@ -219,6 +221,7 @@ async function search(env: Env, github: GitHub, now: number): Promise<{ readonly
       const { results } = await db.prepare(`SELECT id, repository, issue_number, source, approval, work_commit, amount, ${REWARD_CHANGED} AS changed FROM bounties b WHERE id IN (${issues.map(() => '?').join()})`).bind(...issues.map(one => one.id)).all<Held>();
       for (const row of results) held.set(row.id, row);
     }
+    const left = await claimedBefore(db, issues.filter(one => !held.has(one.id)).map(claimOf));
     const unread = [...new Set(issues.map(one => one.repository))].filter(name => !known.has(name.toLowerCase()));
     if (unread.length > 0) {
       const { results } = await db.prepare(`SELECT name FROM repositories WHERE name IN (${unread.map(() => '?').join()})`).bind(...unread).all<{ name: string }>();
@@ -232,7 +235,7 @@ async function search(env: Env, github: GitHub, now: number): Promise<{ readonly
       const isPublic = unlisted(env, listed.repository) ? await readRepository(env, github, listed.repository, now) : known.get(listed.repository.toLowerCase()) ?? await readRepository(env, github, listed.repository, now).catch(skipUnanswered);
       known.set(listed.repository.toLowerCase(), isPublic);
       if (!isPublic) continue;
-      if (claimedElsewhere(held.get(listed.id), listed)) { writes.push(...logStatements(db, now, 'id-claimed-by-another-issue', listed.issue['html_url'] as string)); continue; }
+      if (claimedElsewhere(held.get(listed.id), listed) || left.has(claimOf(listed))) { writes.push(...logStatements(db, now, 'id-claimed-by-another-issue', listed.issue['html_url'] as string)); continue; }
       if (!admittedPrepared(listed, held.get(listed.id))) { writes.push(...rewardStatements(db, listed, held.get(listed.id))); continue; }
       if (!held.has(listed.id) && listed.issue['author_association'] === 'MEMBER') await runAll(db, writes.splice(0));
       if (!await admittedPoster(env, github, listed, held.get(listed.id), now)) continue;

@@ -11,6 +11,7 @@ import { refreshUntilDone, rig, MINUTE, NOW, type Rig } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
+import { removeBounty } from '../../packages/box-platform/src/store.js';
 import { chooseRail } from '../../packages/box-platform/src/payment-rail.js';
 import { CHARGE_WORDS, chargeWords } from '../../packages/box-platform/src/charge-words.js';
 
@@ -872,6 +873,16 @@ describe('PF52: prepared agent branch payments', () => {
     Object.assign(issue.pulls![0]!, { state: 'closed', merged_at: at(minutes), landed: true });
     r.clock.at += 20 * MINUTE; await refreshUntilDone(r);
   }
+  it('a prepared bounty that left the board can be imported again from its own issue only', async () => {
+    await prepared();
+    await removeBounty(r.env.DB, id);
+    const own = issue.number;
+    issue.number = 13;
+    const refused = await post('/api/agents/import', { issue: `https://github.com/${REPO}/issues/13`, reward: 45 });
+    expect(refused.status).toBe(409); expect((await refused.json() as any).error).toContain('already taken');
+    issue.number = own;
+    expect((await post('/api/agents/import', { issue: `https://github.com/${REPO}/issues/${own}`, reward: 45 })).status).toBe(200);
+  });
   it.each(['stripe', 'paypal'] as const)('pays a prepared branch once through %s with comment consent and no switch, with setup/payment/owed facts', async rail => {
     await prepared(rail); await approve(); await merge();
     const facts = await fact();

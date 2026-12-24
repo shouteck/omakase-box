@@ -1,6 +1,7 @@
 // Records of money outlive a bounty's place on the board: whatever takes it off, its return finds them, and nothing is
 // taken twice. Only GitHub's 404, or its word that a repository is private, takes a repository off. Both stand-ins.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { listIssue, removeListed } from '../../packages/box-platform/src/listing.js';
 import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
@@ -112,6 +113,24 @@ describe.each(['stripe', 'paypal'] as const)('payment history: %s', rail => {
     say(`omakase approve ${id} $45 on merge`); await ticks(40); say(`omakase pay ${id} $45 to @solver`); await ticks(60);
     expect(await charge(id)).toEqual(before); expect(count()).toBe(1);
     expect(await removeListed(r.env, OWNER, id)).toMatchObject({ status: 409 });
+  });
+
+  it.each(['paid', 'charging'] as const)('another repository cannot take the id of a removed bounty whose charge is %s, and its own issue can return', async state => {
+    await save(); await readOnce(); expect(count()).toBe(1);
+    if (state === 'charging') await r.env.DB.prepare(`UPDATE charges SET state = 'charging', origin = 'agent', at = ? WHERE bounty_id = ?`).bind(r.clock.at, POSTED).run();
+    forget(); const taken = count(); r.clock.at += 7 * 60 * MINUTE; faults.private.on(); await ticks(20); expect(await held()).toBe(false);
+    const claim = (await r.env.DB.prepare('SELECT value FROM meta WHERE key = ?').bind(`removed_claim/${POSTED}`).first<{ value: string }>())!.value;
+    expect(claim).toMatch(/^[a-f\d]{64}$/);
+    const copy = { ...issue, repository: 'other/copy', number: 1, poster: 'other' };
+    r.standin.repositories.set('other/copy', { visibility: 'public', language: 'Go' }); r.standin.accountIds.set('other', 9001); r.standin.issues.push(copy);
+    await ticks(40);
+    // The notice asks for the same issue by name, and is refused as the search is.
+    await handle(new Request('https://board.example/api/hint', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ issue: 'https://github.com/other/copy/issues/1' }) }), r.env);
+    await ticks(5); expect(await held()).toBe(false); expect(count()).toBe(taken);
+    expect(await r.env.DB.prepare(`SELECT COUNT(*) AS n FROM log WHERE reason = 'id-claimed-by-another-issue'`).first()).not.toEqual({ n: 0 });
+    mend(); await ticks(40);
+    expect(await r.env.DB.prepare('SELECT repository, issue_number FROM bounties WHERE id = ?').bind(POSTED).first()).toEqual({ repository: REPO, issue_number: 20 });
+    if (state === 'paid') { expect(await charge()).toMatchObject({ state: 'paid' }); expect(count()).toBe(taken); }
   });
 
   it('a charge still in flight when its bounty leaves is looked up, never made', async () => {
