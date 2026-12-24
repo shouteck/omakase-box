@@ -71,6 +71,8 @@ export class GitHub {
   }
 
   get used(): number { return this.spent; }
+  /** Reads this run may still make. */
+  get left(): number { return this.tickLimit ? this.limit.tick - this.spent : Infinity; }
 
   private now(): number { return this.env.now?.() ?? Date.now(); }
 
