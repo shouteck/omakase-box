@@ -449,6 +449,46 @@ describe('the pages', () => {
     await owner.close();
   });
 
+  it('PF63: when the issue says another reward, everyone reads both amounts and each of the owner\'s buttons names the one it pays', async () => {
+    const db = board.env.DB;
+    const id = STATE_IDS.owed;
+    await db.prepare('DELETE FROM paid_clicks WHERE bounty_id = ?').bind(id).run();
+    await db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').bind(`reward_changed/${id}`, '500').run();
+    board.standin.signInAs = { id: 7100, login: 'example-mara' };
+    const stranger = await fresh();
+    const owner = await fresh({ width: 390 });
+    try {
+      await visit(stranger.page, `/b/${id}/`);
+      const card = await stranger.page.locator('[data-reward-changed]').innerText();
+      expect(card).toContain('listed at $45');
+      expect(card).toContain('now says $500');
+      await stranger.page.screenshot({ path: join(SHOTS, 'pf63-stranger.png'), fullPage: true });
+      await visit(owner.page, '/me/');
+      await owner.page.click('[data-primary]');
+      await owner.page.waitForSelector('[role=tablist]');
+      // This board has no provider keys, so only the offer is added to the board's own answer; the click stops at the request.
+      await owner.page.route(`**/api/b/${id}/payment`, async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...await response.json() as object, can_pay: true, can_pay_paypal: true } });
+      });
+      const sent: unknown[] = [];
+      await owner.page.route(/\/api\/b\/[^/]+\/pay(-paypal)?$/, route => { sent.push(route.request().postDataJSON()); return route.fulfill({ status: 409, json: { error: 'Stopped by the test.' } }); });
+      await visit(owner.page, `/b/${id}/#pay`);
+      const pay = owner.page.locator('[data-pay-window]');
+      await expect.poll(() => pay.innerText()).toContain('its issue now says $500');
+      await owner.page.screenshot({ path: join(SHOTS, 'pf63-owner-phone.png'), fullPage: true });
+      for (const words of ['Pay $45 with Stripe', 'Pay $500 with Stripe', 'Pay $45 with PayPal', 'Pay $500 with PayPal']) {
+        const before = sent.length;
+        await pay.getByRole('button', { name: words, exact: true }).click();
+        await expect.poll(() => sent.length).toBe(before + 1);
+      }
+      expect(sent).toEqual([{ reward: 45 }, { reward: 500 }, { reward: 45 }, { reward: 500 }]);
+    } finally {
+      await db.prepare('DELETE FROM meta WHERE key = ?').bind(`reward_changed/${id}`).run();
+      await stranger.close(); await owner.close();
+    }
+  });
+
   it('a payment recorded to a solver stays on their page until they confirm it; one answer only; Stripe says on merge or one click', async () => {
     const db = board.env.DB;
     await db.prepare('DELETE FROM receipts WHERE bounty_id = ?').bind(STATE_IDS.owed).run();

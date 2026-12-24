@@ -95,7 +95,7 @@ function RemoveWindow({ id, onClose }) {
   );
 }
 
-export default function PaymentCard({ id, poster, amount, state, issue, children, terms }) {
+export default function PaymentCard({ id, poster, amount, changed, state, issue, children, terms }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
   const [paying, setPaying] = useState(false);
@@ -158,6 +158,7 @@ export default function PaymentCard({ id, poster, amount, state, issue, children
             {amount > 0 ? <><p className="mt-2.5 font-medium" data-standing>{line}</p><p className="text-sm text-soft">{sub}</p></> : null}
           </>
         )}
+        {changed ? <p data-reward-changed className="mt-3 text-sm">This bounty was listed at ${changed.promised}, and its issue now says ${changed.issue}. Nothing is charged on merge while they differ. The owner chooses which to pay.</p> : null}
         {view?.can_authenticate ? <button type="button" onClick={() => toStripe('authenticate')} className="mt-3 w-full rounded-full px-5 py-2.5 font-medium bg-button text-button-ink">Finish this payment on Stripe&apos;s page</button> : null}
         {view?.role === 'owner' && view.paypal_action_url ? <a href={view.paypal_action_url} rel="nofollow noopener noreferrer" className="mt-3 flex justify-center rounded-full px-5 py-2.5 font-medium bg-button text-button-ink">Continue on PayPal</a> : null}
         {confirm ? <button type="button" data-confirm onClick={() => post('receipt', { says: 'received' })} className="mt-3 w-full rounded-full px-5 py-2.5 font-medium bg-button text-button-ink">Confirm I received ${view.recorded?.amount ?? owed?.amount}</button> : null}

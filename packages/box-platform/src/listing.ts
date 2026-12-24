@@ -6,7 +6,7 @@ import { approvalLine, readRepository, taskOf, titleOf, unlisted } from './refre
 import { MINIMUM_REWARD_USD } from '../../box-bounty/format.js';
 import { hasPrepareMarker } from '../../box-bounty/issue.js';
 import { preparedFormat, verifyAgentBranch } from './agent-branch.js';
-import { removeBounty } from './store.js';
+import { claimedBefore, claimText, removeBounty } from './store.js';
 
 export type Lister = { github_id: number; login: string };
 export type Listing = { id: string; approve_with?: string } | { error: string; status: number } | { needs_permission: true };
@@ -72,7 +72,7 @@ export async function listIssue(env: Env, lister: Lister | null, address: unknow
       if (!importing || lister !== null) return refuse(400, `A prepared branch must use /api/agents/import. ${nothing} Next: send its issue URL and reward there without a session.`);
       const format = preparedFormat(issue['body'], repository, reward);
       if (format === null) return refuse(400, `The prepared issue format or reward does not match. ${nothing} Next: open the issue with the exact prepared title/body and import its stated reward.`);
-      if (await env.DB.prepare('SELECT 1 AS yes FROM bounties WHERE id = ?').bind(format.id).first() !== null) return refuse(409, `This bounty id is already taken. ${nothing} Next: prepare a new bounty.`);
+      if (await env.DB.prepare('SELECT 1 AS yes FROM bounties WHERE id = ?').bind(format.id).first() !== null || (await claimedBefore(env.DB, [claimText(format.id, repository, number)])).size > 0) return refuse(409, `This bounty id is already taken. ${nothing} Next: prepare a new bounty.`);
       const why = await verifyAgentBranch(github, repository, format);
       if (why !== null) return refuse(409, `${nothing} ${why}`);
       await env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at, source, listed_by_id, listed_by, issue_author, approval)
