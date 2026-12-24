@@ -51,6 +51,8 @@ export interface Env extends PayPalEnv {
 export class BudgetSpent extends Error {}
 /** GitHub could not answer: its rate limit, or the network. Named, never swallowed. */
 export class GitHubUnavailable extends Error {}
+/** GitHub answered about one repository, but not whether it is public. The others can still be read. */
+export class RepositoryUnanswered extends GitHubUnavailable {}
 
 export type Answer = { readonly status: number; readonly json: unknown };
 
@@ -121,6 +123,7 @@ export class GitHub {
       await setMeta(this.env.DB, 'paused_until', String(Math.max(reset, this.now() + retry)));
       throw new GitHubUnavailable(`GitHub's rate limit for this hour is used up`);
     }
+    if (response.status === 401) throw new GitHubUnavailable('GitHub refused the board\'s own sign-in (401)');
     if (response.status >= 500) throw new GitHubUnavailable(`GitHub answered ${response.status}`);
     if (!response.ok) return { status: response.status, json: null };
     try {
@@ -131,9 +134,11 @@ export class GitHub {
   }
 }
 
-/** The hard stop: only a repository GitHub itself says is public. A 404 is not public. */
-export const isPublicRepository = (answer: Answer): boolean => {
-  if (answer.status !== 200 || answer.json === null || typeof answer.json !== 'object') return false;
+/** The hard stop: only a repository GitHub itself says is public. Only a 404, or an answer that says so, is not public; null is no answer, and removes nothing. */
+export const isPublicRepository = (answer: Answer): boolean | null => {
+  if (answer.status === 404) return false;
+  if (answer.status !== 200 || answer.json === null || typeof answer.json !== 'object') return null;
   const repository = answer.json as Record<string, unknown>;
-  return repository['private'] === false && repository['visibility'] === 'public';
+  if (repository['private'] === false && repository['visibility'] === 'public') return true;
+  return repository['private'] === true || (typeof repository['visibility'] === 'string' && repository['visibility'] !== 'public') ? false : null;
 };

@@ -83,6 +83,7 @@ async function bounty(env: Env, id: string, now: number, origin: string): Promis
       task: row.task,
       poster: row.poster,
       amount: row.amount,
+      reward_changed: row.changed == null ? null : { promised: row.amount, issue: row.changed },
       state,
       source: listed ? 'listed' : 'posted',
       issue_number: row.issue_number,
