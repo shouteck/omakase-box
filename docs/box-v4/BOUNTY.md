@@ -1018,30 +1018,46 @@ tool's own, so its malformation is not a refusal: `the tool's own state at
 
 Because nobody sees a preview any more, everything a GitHub post would
 publish **for the first time** is scanned for secret-shaped content before
-it goes out: the added lines of each commit not yet pushed, the tool's
-work-in-progress commit when `--with-changes` is chosen, and every untracked
-file `--include` names — and the bounty's own text: the issue title, the
-rendered issue body and the why the shared memory carries. `create` also
-scans the working-state snapshot and the title, why and task text so the
-agent can fix a hit before `post`; a hit at `create` holds nothing and is
-recorded the same way. A hit in the bounty's text has no path for the
-owner's lists to settle: the agent removes it and creates the bounty again,
-or stops. The patterns are a small stated list, not proof of absence:
+it goes out: for each commit not yet pushed, and the tool's work-in-progress
+commit when `--with-changes` is chosen, the lines it adds, its message and the
+names of its files; every untracked file `--include` names; and the bounty's
+own text: the issue title, the rendered issue body and the why the shared
+memory carries. The same scan reads the same commits again just before the push
+(BT78), so the repeat of an older post meets today's rules, and a decision
+comment is read before it is sent. `create` also scans the working-state
+snapshot and the title, why and task text so the agent can fix a hit before
+`post`; a hit at `create` holds nothing and is recorded the same way. A hit in
+the bounty's text has no path for the owner's lists to settle: the agent
+removes it and creates the bounty again, or stops. Nor has one in a commit's
+message or a file's name: the unpushed commit is rewritten, which is the
+owner's call, or the bounty ends.
 
-- private key blocks (`-----BEGIN … PRIVATE KEY-----`);
-- well-known token and key formats (GitHub, GitLab, AWS, Slack, OpenAI,
-  Google API keys, and the like);
-- connection strings carrying a password (a `postgres://` URL whose
-  credentials section contains `user:password@`, `Password=…` and the
-  like);
-- a long random-looking string assigned to a name such as `key`, `secret`,
-  `token` or `password` — quoted or the bare `NAME=value` env spelling.
+A solver's `submit` reads the workspace's commits the same way before it asks
+GitHub anything, and refuses `submit-held`; the solver's own `git push` is not
+the tool's and is not scanned, so run `submit` before the first push to hear of
+a secret while it is still here.
+
+The shapes, which are not proof of absence:
+
+- **gitleaks' published rules** (MIT), 219 of the 222 in release v8.30.1, for
+  more than 100 providers: `packages/box-bounty/secret-rules.json`, a pinned copy
+  built into the tool and never fetched by it. `node scripts/gitleaks-rules.mjs
+  --check` compares it with that release; to update, change the version and
+  hash in that script, run `--write`, read the diff and run the bounty suite.
+  The three left out are named in the file with the reason;
+- the tool's own, for what those lack in this form: private key blocks; a
+  password in any address (`https://user:password@host`, a database URL);
+  `Authorization` headers; Discord webhooks; a long random-looking string given
+  to a name such as `key`, `secret`, `token` or `password`, whether `NAME=value`,
+  `name: "value"`, JSON's `"name": "value"` or `name: str = "value"`; and a
+  shorter value of three kinds of character given to a password's name.
 
 Ordinary code that uses the words `token` or `key` — short values, obvious
-placeholders, a getter call — does not match. Stated limits of the same
-kind: a token split across lines is not caught, a key block wrapped
-differently (say, base64) is not caught, and **a file Git treats as binary
-is not scanned at all** — the preview and the post name such files as not
+placeholders, `${REFERENCES}`, a getter call — does not match. Stated limits: a
+token split across lines, base64 of a key, a Kubernetes `Secret` whose values
+say nothing on their own line, a plain-word password (`PASSWORD=hunter2`), a
+commit's author name, and **a file Git treats as binary is not scanned at
+all** — the preview and the post name such files as not
 scanned, which is a fact, never a hold; the owner's `never publish` list is
 how such a path is kept out.
 
@@ -1479,9 +1495,10 @@ match the same way; the safe list folds case only, so a look-alike of a safe pat
 gets no exception:
 
 - `dot-git` — any `.git` path segment
-- `dot-env` — `.env`, `.env.*`, `.envrc*` basenames, and env-file spellings
-  ending in `.env` (`prod.env`, `staging.env`). `.env.example`-style suffixes
-  count too — templates carry real values often enough.
+- `dot-env` — `.env` and `.envrc`, with anything after a `.`, `-` or `_`
+  (`.env.local`, `.env-production`), `env.production` and its like, and
+  spellings ending in `.env` (`prod.env`). A template ships (BT78): `.env.example`,
+  `.sample`, `.template`, `.dist`, `example.env`; the secret scan still reads it.
 - `secrets-dir` — any path segment containing `secrets` (`secrets/`,
   `secrets-backup/`, `mysecrets/`); deliberately plural so `secretary/` and
   `secretariat/` do not match
@@ -1496,8 +1513,12 @@ gets no exception:
 - `credentials-file` — `.netrc _netrc .pgpass .htpasswd .git-credentials .npmrc .pypirc .dockercfg .yarnrc .yarnrc.yml`,
   `kubeconfig kubeconfig.yaml kubeconfig.yml application_default_credentials.json .terraformrc terraform.rc .s3cfg`
   `sftp-config.json .ftpconfig .remote-sync.json`, `*.kubeconfig *.tfstate *.tfstate.* *.tfvars *.tfvars.json`,
-  `*.kdbx *.keychain *.psafe3 *.agilekeychain *.kwallet`, and under any folder `.aws/credentials`, `.docker/config.json`,
-  `.kube/config`, `.config/gh/hosts.yml`, `.gem/credentials`, `.vscode/sftp.json`. These stores' contents have no fixed
+  `*.kdbx *.keychain *.psafe3 *.agilekeychain *.kwallet`; since BT78 `credentials.json credentials.toml .boto .passwd-s3fs rclone.conf`
+  `.vault_pass .vault_pass.txt vault_pass.txt .vault-token .my.cnf .mylogin.cnf .databrickscfg .clasprc.json .sentryclirc .dev.vars`
+  `local.settings.json wp-config.php`, a service account's key file (`*service-account*.json`, `*firebase-adminsdk*.json`,
+  `client_secret*.json`) and `auth.json` at the root; and under any folder `.aws/credentials`, `.docker/config.json`,
+  `.kube/config`, `.config/gh/hosts.yml`, `.gem/credentials`, `.vscode/sftp.json`, `.aws/config`, `.cargo/credentials`,
+  `.azure/accessTokens.json`, `.terraform.d/credentials.tfrc.json`, `.composer/auth.json`, `.codex/auth.json`, `.m2/settings.xml`. These stores' contents have no fixed
   shape for the secret scan, so the name keeps them out; a harmless file of one of these names is kept out too (rename it to ship it)
 - `owner-list` — patterns from `.boxignore` at the repository root:
   `name` (file or dir, any depth), `name/` (dir contents), `*.ext` (basename

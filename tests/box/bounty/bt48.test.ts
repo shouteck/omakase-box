@@ -126,7 +126,7 @@ describe('no rule is widened', () => {
     expect(ruleFor(path)).toBeUndefined();
   });
 
-  it.each([['secrets-guide.md', 'secrets-dir'], ['.env', 'dot-env'], ['.env.example', 'dot-env']])('%s stays refused', (path, rule) => {
+  it.each([['secrets-guide.md', 'secrets-dir'], ['.env', 'dot-env'], ['.env.example.local', 'dot-env']])('%s stays refused', (path, rule) => {
     expect(ruleFor(path)).toBe(rule);
   });
 

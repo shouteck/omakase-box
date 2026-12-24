@@ -7,11 +7,11 @@ import { binaryPatchPaths, looksBinary, scanPatch, scanText } from '../../../pac
 // time: this file's bytes must never hold a contiguous literal, because
 // secret-literals.test.ts runs the same scanner over every tracked test
 // file.
-const TOKEN_VALUE = 'Xk9Qm2Zv8Lp4' + 'Nr7Ty1Wb6Jd0Fg';
+const RANDOM = 'Xk9Qm2Zv8Lp4' + 'Nr7Ty1Wb6Jd0Fg';
 
 // @guards P5
 it('names the rule and line of a secret-shaped assignment in plain text', () => {
-  const hits = scanText('config.env', `API_TOKEN="${TOKEN_VALUE}"\nplain = true\n`);
+  const hits = scanText('config.env', `API_TOKEN="${RANDOM}"\nplain = true\n`);
   expect(hits).toEqual([{ path: 'config.env', line: 1, rule: 'assigned-secret' }]);
 });
 
@@ -29,8 +29,8 @@ it('names an added diff line\'s new-file line; a removed line is already leaving
     '+++ b/src/app.ts',
     '@@ -1,2 +1,3 @@',
     ' const keep = 1;',
-    `-const token = "${TOKEN_VALUE}";`,
-    `+const token = "${TOKEN_VALUE}";`
+    `-const token = "${RANDOM}";`,
+    `+const token = "${RANDOM}";`
   ].join('\n');
   expect(scanPatch(diff)).toEqual([{ path: 'src/app.ts', line: 2, rule: 'assigned-secret' }]);
 });
