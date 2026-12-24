@@ -1,5 +1,5 @@
 import { invalid,isObject,signedAccount,type GitHubPublication,publicationRef,remoteBranchSha,remoteGit,recoverIssue,api,login } from './gh.js';
-import { readPayAccepts } from './board.js';
+import { readPaying } from './board.js';
 import { DoorRefused, scanOutgoing } from './outbound.js';
 import { emitMergeNotice, showPath } from './notice.js';
 import { checkSolutionHistory } from './collect.js';
@@ -114,8 +114,8 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
       if (unattributed !== null) publication.pay = { pr: unattributed.pr, solver: null, link: null, testMode: false, editedBy: null, unattributed: unattributed.reason };
       else {
         const pay = readPay(root, publication, record, event);
-        const accepts = readPayAccepts(pay.solver);
-        publication.pay = accepts === undefined ? pay : { ...pay, accepts };
+        const paying = readPaying(record.id, pay.solver);
+        publication.pay = paying === undefined ? pay : { ...pay, paying };
       }
     }
     // A merge moves the bounty branch to the chosen head, so GitHub marks the

@@ -234,7 +234,7 @@ describe('messages meant for the owner', () => {
     expect(preview.stdout).not.toContain('Pre-publish scan: clean');
   }));
 
-  it('a partial merge names the files the merge left as they were in the pay message', () => fixture(({ repo, id, scratch, pr, update, state }) => {
+  it('a partial merge names the files the merge left as they were, and the close says what is owed', () => fixture(({ repo, id, scratch, pr, update, state }) => {
     worldSettings(scratch, { repositories: { 'owner/project': { ...ASK, bounty: 'allowed', reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' }, rewardLimit: { amount: 20, at: '2026-10-13T00:00:00.000Z' } } } });
     postBounty(repo, id, 'github');
     const prSha = pr('solver', { 'new-file.txt': 'the solver added this\n' });
@@ -247,13 +247,10 @@ describe('messages meant for the owner', () => {
     const status = cli(repo, 'status');
     expect(status.status).toBe(0);
     expect(status.stdout).toContain('fact: of the files the solution changed, the merge left these as they were: "app.txt", "new-file.txt"');
-    expect(status.stdout).not.toContain('Pay solver at');
+    expect(status.stdout).not.toContain('Payment:');
     const close = cli(repo, 'close', id);
     expect(close.status, close.stderr).toBe(0);
-    expect(close.stdout).toContain('for the owner — pass this on in these words:');
-    expect(close.stdout).toContain('The bounty "Repair app" ended with a solution merged into your code');
-    expect(close.stdout).toContain('Pay solver at https://buy.stripe.com/test_28E7sLbHrbu70eC5C5afS00');
-    expect(close.stdout).toContain('Of the files the solution changed, the merge left these as they were: "app.txt", "new-file.txt"');
+    expect(close.stdout).toContain('Payment: you owe @solver $5.\n');
     const event = loadRecord(repo, id).events.at(-1);
     expect(event).toMatchObject({ command: 'merged', partial: ['app.txt', 'new-file.txt'] });
     expect(event?.unasked).toBeUndefined(); // allowed — the owner waived asking

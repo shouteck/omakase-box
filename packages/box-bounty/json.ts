@@ -29,7 +29,7 @@ import { adoptOpenShared } from './adopt.js';
 import { BountyRefused } from './errors.js';
 import { applicableAttempts,attemptsOf,baseCommitOf,isOpenStage,listRecords,loadRecord,appendEvents,trackedRecordFiles } from './record.js';
 import { promisedTotal } from './money.js';
-import { boardAddress,boardFact,boardTold } from './board.js';
+import { boardAddress,boardFact,boardTold,payingOf } from './board.js';
 import { paymentOf } from './pay.js';
 import { appliedRevert,bountyAge,endedNextStep,nextStep,notNext,staleReminderLines,validAt } from './render.js';
 import { sharedEnded,sharedOpen,sharedRead } from './store.js';
@@ -226,7 +226,8 @@ const bountyEntry = (repoRoot: string, record: BountyRecord, next: string | null
       amount: payment.amount,
       currency: 'USD',
       solver: payment.solver,
-      methods: board?.kind === 'listed' ? board.accepts as unknown as JsonObject | null : null,
+      // PF64: who pays, as the payment line says it.
+      way: payingOf(repoRoot, record)?.way ?? 'owner',
       payment_link: record.github?.pay?.link ?? null,
       record_payment: `omakase-box config set paid ${record.id}`,
       note: 'The owner records payment after paying directly. This is the owner’s word, not provider verification.'
