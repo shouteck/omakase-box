@@ -1,11 +1,13 @@
 // One refresh: search, then repositories (the private rule comes first), then
 // the stalest bounties' details, until the budget ends. Whatever is left waits
 // for the next refresh, which starts from the same stalest-first order.
+import { RepositoryUnanswered } from './github.js';
+import { APPROVAL_UNEDITED } from './store.js';
 import { MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
 import { hasPrepareMarker } from '../../box-bounty/issue.js';
-import { readPaymentComments } from './payment-comment.js';
+import { noteEdited, readPaymentComments, unedited } from './payment-comment.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository, TICK_MINUTES } from './github.js';
-import { type Db, getMetas, log, logStatements, metaStatement, promiseKey, purgeRepository, removeBounty, REWARD_CHANGED, rewardSeen, runAll, setMeta, type Statement } from './store.js';
+import { claimedBefore, claimText, type Db, getMetas, log, logStatements, metaStatement, promiseKey, purgeRepository, removeBounty, REWARD_CHANGED, rewardSeen, runAll, setMeta, type Statement } from './store.js';
 
 const SEARCH = '/search/issues?q=is%3Aissue%20is%3Apublic%20label%3Abox-bounty&per_page=100&sort=updated&order=desc';
 const SEARCH_PAGES = 10; // GitHub search answers at most 1,000 results.
@@ -80,6 +82,8 @@ function rewardStatements(db: Db, listed: Listed, held: Held | undefined): State
 const claimedElsewhere = (held: Held | undefined, listed: Listed): boolean =>
   held !== undefined && (held.repository.toLowerCase() !== listed.repository.toLowerCase() || held.issue_number !== listed.issue['number']);
 
+const claimOf = (listed: Listed): string => claimText(listed.id, listed.repository, listed.issue['number'] as number);
+
 async function admittedPoster(env: Env, github: GitHub, listed: Listed, held: Held | undefined, now: number): Promise<boolean> {
   if (held !== undefined) return true;
   const association = listed.issue['author_association'];
@@ -147,7 +151,7 @@ const rewardTooLow = (env: Env, listed: Listed): boolean => {
 async function storeIssue(env: Env, github: GitHub, listed: Listed, now: number): Promise<boolean> {
   const db = env.DB;
   const held = await db.prepare(`SELECT id, repository, issue_number, source, approval, work_commit, amount, ${REWARD_CHANGED} AS changed FROM bounties b WHERE id = ?`).bind(listed.id).first<Held>();
-  if (claimedElsewhere(held ?? undefined, listed)) {
+  if (claimedElsewhere(held ?? undefined, listed) || (held === null && (await claimedBefore(db, [claimOf(listed)])).size > 0)) {
     await log(db, now, 'id-claimed-by-another-issue', listed.issue['html_url'] as string);
     return false;
   }
@@ -181,6 +185,11 @@ export async function readRepository(env: Env, github: GitHub, name: string, now
     return false;
   }
   const answer = await github.get(`/repos/${name}`);
+  if (isPublicRepository(answer) === null) {
+    // Everything held stays. Its next turn comes after a full wait, so one repository cannot spend every run's reads.
+    await env.DB.prepare('UPDATE repositories SET read_at = ? WHERE name = ?').bind(now, name).run();
+    throw new RepositoryUnanswered(`GitHub answered ${answer.status} about a repository`);
+  }
   if (!isPublicRepository(answer)) {
     await purgeRepository(env.DB, name);
     await log(env.DB, now, 'repository-not-public', null);
@@ -193,6 +202,9 @@ export async function readRepository(env: Env, github: GitHub, name: string, now
     .run();
   return true;
 }
+
+/** One repository GitHub gives no answer about is passed over; what is held of it stays. */
+const skipUnanswered = (error: unknown): false => { if (error instanceof RepositoryUnanswered) return false; throw error; };
 
 async function search(env: Env, github: GitHub, now: number): Promise<{ readonly complete: boolean }> {
   const db = env.DB;
@@ -209,6 +221,7 @@ async function search(env: Env, github: GitHub, now: number): Promise<{ readonly
       const { results } = await db.prepare(`SELECT id, repository, issue_number, source, approval, work_commit, amount, ${REWARD_CHANGED} AS changed FROM bounties b WHERE id IN (${issues.map(() => '?').join()})`).bind(...issues.map(one => one.id)).all<Held>();
       for (const row of results) held.set(row.id, row);
     }
+    const left = await claimedBefore(db, issues.filter(one => !held.has(one.id)).map(claimOf));
     const unread = [...new Set(issues.map(one => one.repository))].filter(name => !known.has(name.toLowerCase()));
     if (unread.length > 0) {
       const { results } = await db.prepare(`SELECT name FROM repositories WHERE name IN (${unread.map(() => '?').join()})`).bind(...unread).all<{ name: string }>();
@@ -219,10 +232,10 @@ async function search(env: Env, github: GitHub, now: number): Promise<{ readonly
       if ('refused' in listed) { writes.push(...logStatements(db, now, listed.refused, listed.url)); continue; }
       // A repository not yet read holds its bounties back until it has been.
       // An unlisted repository passes the gate every time, so a stored one is purged, never let through as known.
-      const isPublic = unlisted(env, listed.repository) ? await readRepository(env, github, listed.repository, now) : known.get(listed.repository.toLowerCase()) ?? await readRepository(env, github, listed.repository, now);
+      const isPublic = unlisted(env, listed.repository) ? await readRepository(env, github, listed.repository, now) : known.get(listed.repository.toLowerCase()) ?? await readRepository(env, github, listed.repository, now).catch(skipUnanswered);
       known.set(listed.repository.toLowerCase(), isPublic);
       if (!isPublic) continue;
-      if (claimedElsewhere(held.get(listed.id), listed)) { writes.push(...logStatements(db, now, 'id-claimed-by-another-issue', listed.issue['html_url'] as string)); continue; }
+      if (claimedElsewhere(held.get(listed.id), listed) || left.has(claimOf(listed))) { writes.push(...logStatements(db, now, 'id-claimed-by-another-issue', listed.issue['html_url'] as string)); continue; }
       if (!admittedPrepared(listed, held.get(listed.id))) { writes.push(...rewardStatements(db, listed, held.get(listed.id))); continue; }
       if (!held.has(listed.id) && listed.issue['author_association'] === 'MEMBER') await runAll(db, writes.splice(0));
       if (!await admittedPoster(env, github, listed, held.get(listed.id), now)) continue;
@@ -438,9 +451,11 @@ async function readListedIssue(env: Env, github: GitHub, id: string, repository:
  * line, by the issue's author or by someone GitHub calls OWNER or COLLABORATOR of the repository. Sessionless imports
  * instead require OWNER or COLLABORATOR association, never just authorship (MEMBER is not write access). GitHub says who wrote it,
  * so nobody signs in to the board. The comment's address is kept as the proof, and its author becomes the poster.
+ * An edited comment approves nothing. An approval stored by a version that dated edited comments by their edit is told
+ * apart by that date: only one dated by its comment's creation is marked unedited, and only a marked one charges on merge.
  */
 async function readApproval(env: Env, github: GitHub, id: string, repository: string, number: number): Promise<void> {
-  const row = await env.DB.prepare(`SELECT amount, poster_id, listed_by_id, created_at, approval FROM bounties WHERE id = ? AND (approval = 'pending' OR source = 'listed' OR approval = 'comment')`).bind(id).first<{ amount: number; poster_id: number | null; listed_by_id: number | null; created_at: string; approval: string | null }>();
+  const row = await env.DB.prepare(`SELECT amount, poster_id, listed_by_id, created_at, approval, approval_proof, approval_at FROM bounties WHERE id = ? AND (approval = 'pending' OR source = 'listed' OR approval = 'comment')`).bind(id).first<{ amount: number; poster_id: number | null; listed_by_id: number | null; created_at: string; approval: string | null; approval_proof: string | null; approval_at: string | null }>();
   if (row === null) return;
   const line = approvalLine(id, row.amount);
   const cutoff = await env.DB.prepare("SELECT value FROM meta WHERE key = 'pf52_deployed_at'").first<{ value: string }>();
@@ -452,9 +467,14 @@ async function readApproval(env: Env, github: GitHub, id: string, repository: st
     comments.push(...answer.json as unknown[]);
     if (answer.json.length < 100) break;
   }
+  const mark = (proof: string, at: string) => env.DB.prepare(`INSERT INTO meta (key, value) SELECT 'approval_unedited/' || id, approval_at FROM bounties WHERE id = ? AND approval_proof = ? AND approval_at = ?
+    ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE value != excluded.value`).bind(id, proof, at);
+  let edited: number | null | undefined;
   let chosen: { proof: string; login: string; userId: number; at: string; consent: boolean; via: 'stripe' | 'paypal' | null } | null = null;
   for (const comment of comments) {
     if (!record(comment) || !record(comment['user']) || typeof comment['body'] !== 'string' || typeof comment['html_url'] !== 'string' || typeof comment['created_at'] !== 'string') continue;
+    const stored = row.approval === 'comment' && comment['html_url'] === row.approval_proof && comment['created_at'] === row.approval_at;
+    if (stored) await mark(comment['html_url'], comment['created_at']).run();
     const login = comment['user']['login'];
     const userId = comment['user']['id'];
     const body = comment['body'].trim().toLowerCase();
@@ -463,22 +483,23 @@ async function readApproval(env: Env, github: GitHub, id: string, repository: st
     if (typeof login !== 'string' || !LOGIN.test(login) || !Number.isSafeInteger(userId) || (body !== line && !onMerge)) continue;
     if (!Number.isFinite(Date.parse(comment['created_at']))) continue;
     if (Date.parse(comment['created_at']) < Date.parse(row.created_at)) continue;
-    const updatedAt = comment['updated_at'];
-    if (updatedAt !== undefined && (typeof updatedAt !== 'string' || !Number.isFinite(Date.parse(updatedAt)))) continue;
-    const at = typeof updatedAt === 'string' && Date.parse(updatedAt) > Date.parse(comment['created_at']) ? updatedAt : comment['created_at'];
+    const at = comment['created_at'];
     const association = typeof comment['author_association'] === 'string' ? comment['author_association'] : '';
     const awaitingApprover = row.approval === 'pending' && chosen === null;
     const posterId = row.approval === 'pending' ? chosen?.userId : row.poster_id;
     if (awaitingApprover ? row.listed_by_id === null ? !APPROVERS.has(association) : userId !== row.poster_id && !APPROVERS.has(association) : userId !== posterId || !onMerge) continue;
+    if (!unedited(comment)) { if (!stored && Number.isSafeInteger(comment['id'])) edited = comment['id'] as number; continue; }
+    edited = null;
     const consent = onMerge && cutoff !== null && Date.parse(at) >= Date.parse(cutoff.value);
     const candidate = { proof: comment['html_url'], login, userId: userId as number, at, consent, via };
     if (chosen === null) {
       if (row.approval === 'pending' || row.approval === null || consent) chosen = candidate;
     } else if (consent && (!chosen.consent || Date.parse(at) < Date.parse(chosen.at))) chosen = candidate;
   }
+  await noteEdited(env, id, 'approve', edited);
   if (chosen === null) return;
-  await env.DB.prepare(`UPDATE bounties SET approval = 'comment', approval_proof = ?, poster = ?, poster_id = ?, approval_at = ?, approved_amount = amount, merge_consent = ?, merge_rail = ?, listed_seq = CASE WHEN approval = 'pending' THEN (SELECT COALESCE(MAX(listed_seq), 0) + 1 FROM bounties) ELSE listed_seq END WHERE id = ? AND approval IS ? AND (merge_consent = 0 OR (? = 1 AND julianday(?) < julianday(approval_at)))`)
-    .bind(chosen.proof, chosen.login, chosen.userId, chosen.at, chosen.consent ? 1 : 0, chosen.consent ? chosen.via : null, id, row.approval, chosen.consent ? 1 : 0, chosen.at).run();
+  await env.DB.batch([env.DB.prepare(`UPDATE bounties AS b SET approval = 'comment', approval_proof = ?, poster = ?, poster_id = ?, approval_at = ?, approved_amount = amount, merge_consent = ?, merge_rail = ?, listed_seq = CASE WHEN approval = 'pending' THEN (SELECT COALESCE(MAX(listed_seq), 0) + 1 FROM bounties) ELSE listed_seq END WHERE id = ? AND approval IS ? AND (merge_consent = 0 OR (? = 1 AND (julianday(?) < julianday(approval_at) OR NOT ${APPROVAL_UNEDITED})))`)
+    .bind(chosen.proof, chosen.login, chosen.userId, chosen.at, chosen.consent ? 1 : 0, chosen.consent ? chosen.via : null, id, row.approval, chosen.consent ? 1 : 0, chosen.at), mark(chosen.proof, chosen.at)]);
 }
 
 /**
@@ -595,7 +616,7 @@ export async function refresh(env: Env): Promise<RefreshResult> {
     // per name (a no-op once gone), and no database call at all when the setting is empty.
     for (const name of unlistedNames(env)) await purgeRepository(db, name);
     const repositories = await db.prepare('SELECT name FROM repositories WHERE read_at <= ? ORDER BY read_at').bind(now - REPOSITORY_STALE_MS).all<{ name: string }>();
-    for (const { name } of repositories.results) await readRepository(env, github, name, now);
+    for (const { name } of repositories.results) await readRepository(env, github, name, now).catch(skipUnanswered);
     // PF28: a bounty's pull requests and its event chain are two steps, each with its own read time, stalest first.
     // A step's turn is spent when it starts: one cut off by the budget keeps what it stored and stays due behind every
     // other due step, so a bounty that needs more reads than a run has can never hold up the rest. Each step's fixed

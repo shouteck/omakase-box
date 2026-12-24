@@ -13,7 +13,7 @@ import { paypalOn, PayPalUnavailable } from './paypal.js';
 import { chargeVault } from './paypal-pay.js';
 import { payComment, setupLinks } from './payment-setup.js';
 import { chooseRail, paymentRail, type Rail } from './payment-rail.js';
-import { getMeta, REWARD_CHANGED } from './store.js';
+import { getMeta, getMetas, REWARD_CHANGED } from './store.js';
 
 /** Nothing can change these by trying again. Everything else is looked at again when its facts change. */
 const SETTLED: readonly ChargeState[] = ['paid', 'refunded', 'disputed'];
@@ -155,7 +155,9 @@ async function reconcileCharge(env: Env, now: number): Promise<boolean> {
       bounty_id: string; pull_number: number; solver: string; account_id: string; amount: number; payment_method: string; provider: string | null; origin: string | null; at: number; customer_id: string | null;
     }>();
   if (held === null) return false;
-  const allowCharge = held.origin === 'agent' || held.origin === 'owner' || await retryMergeAllowed(env, held.bounty_id, held.pull_number, held.account_id, held.provider);
+  // A bounty off the board keeps its charge row: what was started is still looked up, and nothing new is taken.
+  const onBoard = await env.DB.prepare('SELECT 1 AS yes FROM bounties WHERE id = ?').bind(held.bounty_id).first() !== null;
+  const allowCharge = onBoard && (held.origin === 'agent' || held.origin === 'owner' || await retryMergeAllowed(env, held.bounty_id, held.pull_number, held.account_id, held.provider));
   const pull: Merged = { number: held.pull_number, author: held.solver, author_id: null, merged_at: '', association: null, on_default: null };
   if (held.provider === 'paypal') {
     try { await chargeVault(env, held.bounty_id, held.amount, pull, held.account_id, held.payment_method, held.at, now, 'merge', allowCharge); }
@@ -591,6 +593,7 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   const poster = await env.DB.prepare('SELECT poster, poster_id FROM bounties WHERE id = ?').bind(id).first<{ poster: string; poster_id: number | null }>();
   if (landed.length === 1 && notCounted(landed[0]!, poster!.poster, poster!.poster_id) !== null) reasons.push('The author is the poster or has repository access, or GitHub did not state their association.');
   if (landed.length === 1 && selectedAvailable && provider === null) reasons.push('The solver is not ready to receive on an available pay-on-merge rail.');
+  const edited = await getMetas(env.DB, [`edited_comment/approve/${id}`, `edited_comment/pay/${id}`]);
   const charge = await chargeOf(env, id);
   const off = await getMeta(env.DB, `merge_payment_off/${id}`);
   const terminal = charge?.state === 'solver-not-ready' || off !== null;
@@ -601,7 +604,8 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   if (charge !== null && charge.state !== 'owner-decides' && charge.state !== refused) {
     const words = chargeWords(charge.state, row.charge_provider); if (words !== null) reasons.push(words);
   }
-  return { configured: (await payingIds(env, [id])).has(id), will_pay: reasons.length === 0, automatic_charge_off: automaticChargeOff, provider, reasons, rail_choice: { ...rails, choice_url: links.payment_rail },
+  return { configured: (await payingIds(env, [id])).has(id), will_pay: reasons.length === 0, automatic_charge_off: automaticChargeOff, provider, reasons,
+    ...(edited.size > 0 ? { edited_comments_ignored: { comments: [...edited.values()].map(Number), note: 'The board ignores an edited comment, because others with write access can edit it. If it is still needed, its author posts a new comment.' } } : {}), rail_choice: { ...rails, choice_url: links.payment_rail },
     setup_urls: { stripe: links.stripe_card, paypal: links.paypal_vault }, solvers,
     pay_now: { comment: payComment(id, row.amount), note: 'The poster can post this exact case-insensitive comment on the bounty issue to pay a linked PR author without a merge or board session. The approved reward must fit the poster’s one maximum, with no self/repository-access payee or prior payment/record/in-flight charge. The poster chooses a default rail when both are saved. Fallback is off unless explicitly enabled; a via stripe or via paypal override never falls back. A refused comment is not retried; after fixing setup, post a new comment. An in-flight charge must be resolved first.' },
     fallback: 'The owner may choose a linked author and pay through Checkout or by hand.' };

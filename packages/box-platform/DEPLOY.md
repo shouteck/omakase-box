@@ -121,7 +121,7 @@ Press "Generate token" and copy it; GitHub shows it only once. Do not use a clas
 node node_modules/wrangler/bin/wrangler.js secret put GITHUB_TOKEN
 ```
 
-Paste the token when asked. No redeploy is needed. To check: within about 15 minutes the board lists open bounties and `/bounties.json` shows `"stale":null`. **If it has an expiry date, the board stops updating when it passes** and shows what it last read. Before that date, make a new token and run this command again, or remove the secret to go back to unauthenticated reads: `node node_modules/wrangler/bin/wrangler.js secret delete GITHUB_TOKEN`.
+Paste the token when asked. No redeploy is needed. To check: within about 15 minutes the board lists open bounties and `/bounties.json` shows `"stale":null`. **If it has an expiry date, the board stops updating when it passes:** GitHub then answers 401, the board keeps everything it holds, shows what it last read, and `/bounties.json` gives the reason in `"stale"`. (Versions before this one took that answer to mean every repository had gone private, and deleted their bounties and payment records.) Before that date, make a new token and run this command again, or remove the secret to go back to unauthenticated reads: `node node_modules/wrangler/bin/wrangler.js secret delete GITHUB_TOKEN`.
 
 ## Applying a migration
 

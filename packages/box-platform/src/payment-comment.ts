@@ -4,6 +4,16 @@ import { paymentLandingVersion } from './payments.js';
 import { getMeta, setMeta } from './store.js';
 import type { Rail } from './payment-rail.js';
 
+/** GitHub keeps a comment's author and created_at when someone else with write access edits it, so only an untouched comment is its author's word. */
+export const unedited = (comment: { created_at?: unknown; updated_at?: unknown }): boolean => typeof comment.updated_at === 'string' && comment.updated_at === comment.created_at;
+
+/** The edited command ignored since the last unedited one (null: none), so the page can ask for a new comment. Only its number: a repository that leaves the board leaves no name here. */
+export async function noteEdited(env: Env, id: string, kind: 'approve' | 'pay', comment: number | null | undefined): Promise<void> {
+  if (comment === undefined) return;
+  if (comment === null) await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(`edited_comment/${kind}/${id}`).run();
+  else await setMeta(env.DB, `edited_comment/${kind}/${id}`, String(comment));
+}
+
 function commentWindow(position: number) {
   let window = { page: 1, size: 100, start: 0 };
   if (position === 0) return window;
@@ -38,17 +48,21 @@ export async function readPaymentComments(env: Env, github: GitHub, id: string, 
       await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run();
       continue;
     }
-    for (const comment of read.json as { id?: unknown; body?: unknown; user?: { id?: unknown; login?: unknown }; created_at?: unknown }[]) {
+    let edited: number | null | undefined;
+    for (const comment of read.json as { id?: unknown; body?: unknown; user?: { id?: unknown; login?: unknown }; created_at?: unknown; updated_at?: unknown }[]) {
       if (typeof comment.body !== 'string' || typeof comment.created_at !== 'string' || comment.user?.id !== row.poster_id || typeof comment.user.login !== 'string') continue;
       if (!Number.isFinite(Date.parse(comment.created_at)) || Date.parse(comment.created_at) < Date.parse(row.created_at) || (row.paid_at !== null && comment.created_at <= row.paid_at)) continue;
       const match = new RegExp(`^omakase (pay|paid) ${id} \\$${row.amount} to @([a-z\\d](?:[a-z\\d-]{0,37}[a-z\\d])?(?:\\[bot\\])?)(?: via (stripe|paypal))?$`, 'i').exec(comment.body.trim());
       if (match === null) continue;
       if (match[1]!.toLowerCase() === 'paid' && match[3] !== undefined) continue;
+      if (!unedited(comment)) { if (Number.isSafeInteger(comment.id)) edited = comment.id as number; continue; }
+      edited = null;
       if (match[1]!.toLowerCase() === 'pay') {
         if (!Number.isSafeInteger(comment.id) || Date.parse(comment.created_at) < Date.parse(row.approval_at ?? row.created_at)) continue;
         const command = await env.DB.prepare(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING RETURNING key`)
           .bind(`payment_command/${id}/${comment.id as number}`, comment.created_at).first();
         if (command === null) continue;
+        await noteEdited(env, id, 'pay', null);
         await paySaved(env, id, row.poster_id, row.amount, match[2]!, match[3]?.toLowerCase() as Rail | undefined);
         return;
       }
@@ -58,6 +72,7 @@ export async function readPaymentComments(env: Env, github: GitHub, id: string, 
         ON CONFLICT (bounty_id) DO UPDATE SET by_login = excluded.by_login, to_login = excluded.to_login, amount = excluded.amount, withdrawn = 0, at = excluded.at WHERE paid_clicks.at < excluded.at`)
         .bind(id, comment.user.login, pull.author, row.amount, comment.created_at).run();
     }
+    await noteEdited(env, id, 'pay', edited);
     if (read.json.length < size) {
       await setMeta(env.DB, `payment_comments/${id}`, landing!.version);
       await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run();

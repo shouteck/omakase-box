@@ -3,7 +3,7 @@
 // An owner who has not confirmed this setup has no automatic_payment row, and what they had before it still decides.
 import type { ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
-import type { Statement } from './store.js';
+import { APPROVAL_UNEDITED, type Statement } from './store.js';
 
 /** Bounties a comment on the issue approves one by one (imported, or prepared by an agent): each needs its own "on merge" comment. */
 export const COMMENTED = `(b.source = 'listed' OR b.approval IS NOT NULL OR b.merge_consent = 1)`;
@@ -18,7 +18,7 @@ export const OWNER_SETUP = `LEFT JOIN automatic_payment auto ON auto.github_id =
 
 /** Since when the owner allows automatic payment on `b`, or NULL. A switch from before PF59 keeps its date for its one exact reward. */
 export const ALLOWED_SINCE = `CASE WHEN auto.github_id IS NOT NULL AND auto.on_at IS NULL THEN NULL
-  WHEN ${COMMENTED} THEN CASE WHEN b.merge_consent = 1 AND julianday(b.approval_at) >= julianday(${DEPLOYED_AT}) THEN b.approval_at END
+  WHEN ${COMMENTED} THEN CASE WHEN b.merge_consent = 1 AND ${APPROVAL_UNEDITED} AND julianday(b.approval_at) >= julianday(${DEPLOYED_AT}) THEN b.approval_at END
   WHEN auto.on_at IS NULL THEN r.on_at
   WHEN b.amount = r.limit_per_bounty AND julianday(r.on_at) < julianday(auto.on_at) THEN r.on_at ELSE auto.on_at END`;
 

@@ -238,7 +238,7 @@ describe('PF63: what is said and kept', () => {
     expect((await get(`/api/b/${listed.id}`)).bounty.reward_changed).toEqual({ promised: PROMISED, issue: EDITED });
   });
 
-  it.each([['still listed', EDITED], ['already off the board', 0]])('a repository gone private leaves nothing of its rewards or payments behind: %s', async (_name, amount) => {
+  it.each([['still listed', EDITED], ['already off the board', 0]])('a repository gone private leaves nothing of its rewards, keeps its payment record and shows neither: %s', async (_name, amount) => {
     await owned('stripe', PROMISED);
     merge(); await read(); await settle();
     expect(asked()).toEqual([PROMISED]);
@@ -248,6 +248,7 @@ describe('PF63: what is said and kept', () => {
     r.standin.repositories.get(REPO)!.visibility = 'private';
     await read();
     expect((await r.env.DB.prepare(`SELECT key FROM meta WHERE key LIKE 'reward_%'`).all()).results).toEqual([]);
-    expect((await r.env.DB.prepare('SELECT state FROM charges').all()).results).toEqual([]);
+    expect((await r.env.DB.prepare('SELECT bounty_id, state, amount FROM charges').all()).results).toEqual([{ bounty_id: ID, state: 'paid', amount: PROMISED }]);
+    for (const path of [`/api/b/${ID}`, `/api/b/${ID}/payment`, `/bounties/${ID}.json`]) expect((await handle(new Request(`${ORIGIN}${path}`), r.env)).status, path).toBe(404);
   });
 });

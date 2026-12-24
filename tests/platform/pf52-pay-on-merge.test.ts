@@ -11,6 +11,7 @@ import { refreshUntilDone, rig, MINUTE, NOW, type Rig } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
+import { removeBounty } from '../../packages/box-platform/src/store.js';
 import { chooseRail } from '../../packages/box-platform/src/payment-rail.js';
 import { CHARGE_WORDS, chargeWords } from '../../packages/box-platform/src/charge-words.js';
 
@@ -265,14 +266,14 @@ describe('PF52: direct listing consent', () => {
     issue.comments = [late];
     if (mode === 'stored') {
       r.clock.at += 20 * MINUTE; await refreshUntilDone(r);
-      expect(await r.env.DB.prepare('SELECT approval_at, merge_consent FROM bounties WHERE id = ?').bind(id).first()).toEqual({ approval_at: at(6), merge_consent: 1 });
+      expect(await r.env.DB.prepare('SELECT approval_at, merge_consent FROM bounties WHERE id = ?').bind(id).first()).toEqual({ approval_at: null, merge_consent: 0 });
     }
     issue.comments.push(
       { ...late, created_at: at(1.5), updated_at: at(1.5) },
       { ...late, login: 'another-owner', created_at: at(2.5), updated_at: at(2.5) },
       { ...late, created_at: at(2.25), updated_at: 'invalid' },
       { ...late, created_at: at(3), updated_at: at(3) });
-    if (mode === 'stored') for (let tick = 0; tick < 60; tick += 1) { r.clock.at += MINUTE; await worker.scheduled({}, r.env); }
+    if (mode === 'stored') for (let tick = 0; tick < 120; tick += 1) { r.clock.at += MINUTE; await worker.scheduled({}, r.env); }
     else { r.clock.at += 20 * MINUTE; await refreshUntilDone(r); }
     await settleTwice();
     const paid = mergedAt > 3 ? 1 : 0;
@@ -320,7 +321,7 @@ describe('PF52: direct listing consent', () => {
     expect(await r.env.DB.prepare('SELECT approval, merge_consent FROM bounties WHERE id = ?').bind(id).first()).toEqual({ approval: approval === 'direct' ? null : approval === 'pending' ? 'pending' : 'comment', merge_consent: approval === 'consented' ? 1 : 0 });
     expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
   });
-  it.each((['stripe', 'paypal'] as const).flatMap(rail => [undefined, 0, 3, 5, 6, 'invalid'].map(edit => ({ rail, edit }))))('dates $rail consent edited at $edit by its last edit, never retroactively by plain approval', async ({ rail, edit }) => {
+  it.each((['stripe', 'paypal'] as const).flatMap(rail => [undefined, 0, 3, 5, 6, 'invalid'].map(edit => ({ rail, edit }))))('ignores $rail consent added by an edit at $edit, and keeps the plain approval read before it', async ({ rail, edit }) => {
     await r.env.DB.prepare('DELETE FROM bounties WHERE id = ?').bind(id).run();
     expect(await listIssue(r.env, OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW, undefined, true)).toMatchObject({ id });
     if (rail === 'stripe') { await card(); await connectedStripe(); } else await vault();
@@ -331,9 +332,9 @@ describe('PF52: direct listing consent', () => {
     const editAt = edit === undefined ? undefined : typeof edit === 'number' ? at(edit) : edit;
     if (editAt !== undefined) issue.comments[0]!.updated_at = editAt;
     r.clock.at += 20 * MINUTE; await refreshUntilDone(r); await settleTwice();
-    const pays = edit === undefined || typeof edit === 'number' && edit < 5;
+    const pays = edit === undefined;
     expect(stripe.charged()).toHaveLength(rail === 'stripe' && pays ? 1 : 0); expect(paypal.captures).toHaveLength(rail === 'paypal' && pays ? 1 : 0);
-    expect(await r.env.DB.prepare('SELECT approval_at, merge_consent FROM bounties WHERE id = ?').bind(id).first()).toEqual({ approval_at: typeof edit === 'number' && edit > 1 ? at(edit) : at(1), merge_consent: edit === 'invalid' ? 0 : 1 });
+    expect(await r.env.DB.prepare('SELECT approval_at, merge_consent FROM bounties WHERE id = ?').bind(id).first()).toEqual({ approval_at: at(1), merge_consent: pays ? 1 : 0 });
   });
   it.each([['stripe', 5], ['paypal', 5], ['stripe', 2.5], ['paypal', 2.5]] as const)('upgrades historical plain approval with fresh numeric-poster %s consent for a merge at %s', async (rail, mergedAt) => {
     await r.env.DB.prepare('DELETE FROM bounties WHERE id = ?').bind(id).run();
@@ -461,7 +462,7 @@ describe('PF52: resumable payment comments', () => {
       if (url.origin === r.env.GITHUB_API && url.pathname === `/repos/${REPO}/issues/12/comments`) {
         reads += 1;
         const page = Number(url.searchParams.get('page')), size = Number(url.searchParams.get('per_page'));
-        return Promise.resolve(Response.json(comments.slice((page - 1) * size, page * size)));
+        return Promise.resolve(Response.json(comments.slice((page - 1) * size, page * size).map(comment => ({ ...comment, updated_at: comment.created_at }))));
       }
       return nativeFetch(input, init);
     });
@@ -493,7 +494,7 @@ describe('PF52: resumable payment comments', () => {
         const page = Number(url.searchParams.get('page')); pages.push(page);
         if (mode === 'paid-page-error' && page === 3 && !refused) { refused = true; return Promise.resolve(Response.json({}, { status: 503 })); }
         const size = Number(url.searchParams.get('per_page'));
-        return Promise.resolve(Response.json(comments.slice((page - 1) * size, page * size)));
+        return Promise.resolve(Response.json(comments.slice((page - 1) * size, page * size).map(comment => ({ ...comment, updated_at: comment.created_at }))));
       }
       return nativeFetch(input, init);
     });
@@ -872,6 +873,16 @@ describe('PF52: prepared agent branch payments', () => {
     Object.assign(issue.pulls![0]!, { state: 'closed', merged_at: at(minutes), landed: true });
     r.clock.at += 20 * MINUTE; await refreshUntilDone(r);
   }
+  it('a prepared bounty that left the board can be imported again from its own issue only', async () => {
+    await prepared();
+    await removeBounty(r.env.DB, id);
+    const own = issue.number;
+    issue.number = 13;
+    const refused = await post('/api/agents/import', { issue: `https://github.com/${REPO}/issues/13`, reward: 45 });
+    expect(refused.status).toBe(409); expect((await refused.json() as any).error).toContain('already taken');
+    issue.number = own;
+    expect((await post('/api/agents/import', { issue: `https://github.com/${REPO}/issues/${own}`, reward: 45 })).status).toBe(200);
+  });
   it.each(['stripe', 'paypal'] as const)('pays a prepared branch once through %s with comment consent and no switch, with setup/payment/owed facts', async rail => {
     await prepared(rail); await approve(); await merge();
     const facts = await fact();
