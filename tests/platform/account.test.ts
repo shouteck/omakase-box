@@ -319,7 +319,7 @@ describe('the rule, as a table', () => {
 describe('visibility, on the real routes', () => {
   /** Every public address a stranger can reach, as read by this visitor. */
   const everyPublicAnswer = async (jar: Jar | null): Promise<string> => {
-    const paths = ['/bounties.json', '/bounties.json?limit=25', '/bounties.schema.json', '/rss.xml', '/api/board',
+    const paths = ['/bounties.json', '/bounties.json?limit=25', '/bounties.schema.json', '/api/board',
       ...Object.values(STATE_IDS).flatMap(id => [`/api/b/${id}`, `/bounties/${id}.json`]),
       `/api/solver/${PAYEE.login}`, `/api/owner/${OWNER.login}`, `/api/solver/${OWNER.login}`];
     const texts = await Promise.all(paths.map(async path => (await send(jar, path)).text()));

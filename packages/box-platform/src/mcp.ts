@@ -3,7 +3,6 @@
 // 10 ms of CPU. Every string below is a constant; no poster text reaches a description.
 import { bountyDetail, findBounties, LIMIT_DEFAULT, LIMIT_MAX, NOT_ON_BOARD } from './feed.js';
 import type { Env } from './github.js';
-import { numbersCached } from './numbers.js';
 import { paymentSetupFacts } from './payment-setup.js';
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
@@ -60,13 +59,6 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { id: { type: 'string', pattern: '^bt-[0-9a-f]{12}$' } }, required: ['id'], additionalProperties: false },
     annotations: ANNOTATIONS
   },
-  {
-    name: 'get_numbers',
-    title: 'The board in numbers',
-    description: 'The board as a whole, to decide whether it is worth checking: whether merged rewards were recorded paid, what is owed now, how much pays on merge, what was posted and merged in the last 30 days, open rewards with no attempt yet, pull requests by others, solvers and days to a decision. Each group says what it counts. Facts, not a rating.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    annotations: ANNOTATIONS
-  }
 ];
 
 const answer = (status: number, body: unknown, headers: Record<string, string> = {}): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...headers } });
@@ -89,7 +81,6 @@ async function callTool(env: Env, now: number, origin: string, name: unknown, ar
     const page = await findBounties(env, q, now, origin);
     return 'error' in page ? toolError(page.error) : toolResult(page);
   }
-  if (name === 'get_numbers') return toolResult(await numbersCached(env));
   if (name === 'get_bounty') {
     const detail = typeof input['id'] === 'string' ? await bountyDetail(env, input['id'], now, origin) : null;
     return detail === null ? toolError(NOT_ON_BOARD) : toolResult(detail);

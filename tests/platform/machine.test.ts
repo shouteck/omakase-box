@@ -136,8 +136,6 @@ describe('the feed', () => {
     expect((await ask(r, '/bounties.json?limit=3', { headers: { 'if-none-match': tag } })).status).toBe(200);
     const detail = await ask(r, `/bounties/${idOf(1)}.json`);
     expect((await ask(r, `/bounties/${idOf(1)}.json`, { headers: { 'if-none-match': detail.headers.get('etag')! } })).status).toBe(304);
-    const rss = await ask(r, '/rss.xml');
-    expect((await ask(r, '/rss.xml', { headers: { 'if-none-match': rss.headers.get('etag')! } })).status).toBe(304);
   });
 
   it('keeps an ordinary entry to about a kilobyte, with no task in a list', async () => {
@@ -174,19 +172,6 @@ describe('the feed', () => {
     }
   });
 
-  it('RSS is newest first, filtered by language, and bounded', async () => {
-    const answer = await ask(r, '/rss.xml');
-    expect(answer.headers.get('content-type')).toContain('application/rss+xml');
-    const text = await answer.text();
-    expect(text.match(/<item>/g)).toHaveLength(LIMIT_MAX);
-    expect(text.indexOf('Fix thing 0')).toBeLessThan(text.indexOf('Add thing 1'));
-    expect(text).toContain('<title>$50: Add thing 1</title>');
-    expect(text).toContain('The title is the poster&apos;s words.');
-    const python = await (await ask(r, '/rss.xml?language=Python')).text();
-    expect(python).toContain('Add thing 1');
-    expect(python).not.toContain('Fix thing 0');
-    expect((await ask(r, '/rss.xml?min_reward=5')).status).toBe(400);
-  });
 });
 
 describe('hostile and maximum-size bounties', () => {
@@ -230,14 +215,6 @@ describe('hostile and maximum-size bounties', () => {
     for (const hit of hits) expect(hit.path).toContain('poster_says');
   });
 
-  it('RSS delivers a hostile title as escaped text, with only its own tags', async () => {
-    const text = await (await ask(r, '/rss.xml')).text();
-    expect(text).not.toContain('<script');
-    expect(text).toContain('&lt;script&gt;');
-    expect(text).not.toContain(']]>');
-    expect(text).not.toContain('\u0001');
-    expect(new Set([...text.matchAll(/<\/?([a-zA-Z]+)/g)].map(m => m[1]))).toEqual(new Set(['rss', 'channel', 'title', 'link', 'description', 'item', 'guid', 'pubDate']));
-  });
 });
 
 describe('a private repository', () => {
@@ -258,10 +235,10 @@ describe('a private repository', () => {
   afterAll(() => r.close());
 
   const everyOutlet = async (subject: string): Promise<string> => (await Promise.all([
-    `/bounties.json?limit=25`, `/bounties.json?query=Hidden`, `/bounties.json?language=TypeScript`, '/rss.xml', '/rss.xml?language=TypeScript', `/bounties/${subject}.json`
+    `/bounties.json?limit=25`, `/bounties.json?query=Hidden`, `/bounties.json?language=TypeScript`, `/bounties/${subject}.json`
   ].map(async path => (await ask(r, path)).text()))).join('\n');
 
-  it('is never in the feed, the detail or RSS', async () => {
+  it('is never in the feed or the detail', async () => {
     const all = await everyOutlet(id);
     expect(all).toContain('Public task'); // the outlets answered
     for (const secret of [SECRET, id, 'Hidden task']) expect(all).not.toContain(secret);
@@ -326,8 +303,7 @@ describe('MCP, through the SDK client', () => {
 
   it('lists bounty and public payment setup read-only tools', async () => {
     const { tools } = await client.listTools();
-    // PF29 added get_numbers, the board as a whole.
-    expect(tools.map(tool => tool.name)).toEqual(['get_poster_payment_setup', 'get_solver_payment_setup', 'find_bounties', 'get_bounty', 'get_numbers']);
+    expect(tools.map(tool => tool.name)).toEqual(['get_poster_payment_setup', 'get_solver_payment_setup', 'find_bounties', 'get_bounty']);
     for (const tool of tools) expect(tool.annotations?.readOnlyHint).toBe(true);
     expect(tools[0]!.description).toContain('public GitHub');
   });
@@ -354,16 +330,6 @@ describe('MCP, through the SDK client', () => {
     });
     expect(response.status).toBe(202);
     expect(await response.text()).toBe('');
-  });
-
-  it('get_numbers answers exactly what /numbers.json answers, each group with its base', async () => {
-    const numbers = await call('get_numbers');
-    expect(numbers.isError).toBeFalsy();
-    const page = await (await fetch(`${board.url}/numbers.json`)).json();
-    expect(numbers.structuredContent).toEqual(page);
-    for (const key of ['bounties', 'rewards', 'payments', 'last_30_days']) expect(typeof page[key].base).toBe('string');
-    const schema = await (await fetch(`${board.url}/numbers.schema.json`)).json();
-    for (const key of schema.required as string[]) expect(page).toHaveProperty(key);
   });
 
   it('find_bounties answers exactly what the feed answers', async () => {

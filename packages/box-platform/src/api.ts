@@ -11,7 +11,7 @@ import { applyPayPalEvent, authorTakes } from './paypal-pay.js';
 import { PayPalUnavailable, webhookHolds } from './paypal.js';
 import { waysOfBounty } from './pay-ways.js';
 import { signatureHolds } from './stripe.js';
-import { feedResponse, detailResponse, numbersResponse, numbersSchemaResponse, rssResponse, schemaResponse, waysOn } from './feed.js';
+import { feedResponse, detailResponse, schemaResponse, waysOn } from './feed.js';
 import type { Env } from './github.js';
 import { hintResponse } from './hint.js';
 import { llmsResponse } from './llms.js';
@@ -23,6 +23,8 @@ import { addOwnerRecord, DAY, filterOf, freshness, FROM_LISTED, OPEN_COUNT, OPEN
 import { approvalLine } from './refresh.js';
 
 const PAGE_SIZE = 20;
+/** Addresses taken away with the board's statistics and RSS (owner, 24 December 2026): each answers 410 with the feed's address. */
+const REMOVED = new Set(['/rss.xml', '/numbers.json', '/numbers.schema.json']);
 const SOLUTIONS_MAX = 50;
 
 const NOT_ON_BOARD = 'This bounty is not on the board. The address may be mistyped, on a private repository (those are never listed), or posted in the last few minutes. Next: search the board.';
@@ -169,13 +171,12 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') return json(405, { error: 'Read-only. Next: use GET.' });
   if (url.pathname === '/bounties.json') return feedResponse(request, env, now);
   if (url.pathname === '/bounties.schema.json') return schemaResponse(request);
-  if (url.pathname === '/rss.xml') return rssResponse(request, env, now);
   if (url.pathname === '/llms.txt') return llmsResponse(request);
   if (url.pathname === '/sitemap.xml') return sitemapResponse();
   if (url.pathname === '/post' || url.pathname === '/post/') return Response.redirect(new URL('/delegate/', url), 308);
   if (url.pathname === '/docs' || url.pathname === '/docs/') return Response.redirect(new URL('/agents/', url), 308);
-  if (url.pathname === '/numbers.json') return numbersResponse(request, env);
-  if (url.pathname === '/numbers.schema.json') return numbersSchemaResponse(request);
+  if (url.pathname === '/numbers' || url.pathname === '/numbers/') return Response.redirect(new URL('/board/', url), 308);
+  if (REMOVED.has(url.pathname)) return json(410, { error: 'Removed. Next: /bounties.json.' });
   const file = /^\/bounties\/([^/]+)\.json$/.exec(url.pathname);
   if (file !== null) return detailResponse(request, env, decodeURIComponent(file[1]!), now);
   if (url.pathname === '/api/board') return board(env, url, now);
