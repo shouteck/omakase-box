@@ -14,7 +14,9 @@ export type MergedPull = { number: number; author: string; author_id?: number | 
   head_on_default_at_sight?: number | null };
 export type Paid = PaidEvent & { by: string; source: 'project-record' | 'board' | 'stripe' | 'paypal' };
 /** What a provider did (charge.ts, paypal-pay.ts). Its own fact: the provider's word, not the owner's. */
-export type ChargeFact = { state: string; at: string; solver: string | null; provider?: string | null; origin?: string | null };
+export type ChargeFact = { state: string; at: string; solver: string | null; provider?: string | null; origin?: string | null;
+  /** PF63: what was charged, which the owner may have chosen over the promised reward. */
+  amount?: number | null };
 export type BountyPayment = {
   id: string; title: string; repository: string; amount: number; poster: string; poster_id?: number | null;
   /** Listed bounties preserve owner choice until a provider payment or owner record names the payee. */
@@ -29,7 +31,7 @@ export type BountyPayment = {
 /** The standing word, or null. A charge a provider made outranks anyone's word; a record that names no merged author, or none where several merged, settles nothing. */
 function standing(input: BountyPayment, landed: readonly MergedPull[]): Paid | null {
   const charged = input.charge;
-  if (charged?.state === 'paid' && input.pulls.some(pull => same(pull.author, charged.solver))) return { at: charged.at, amount: input.amount, withdrawn: 0, to: charged.solver, ...(charged.provider === 'paypal' ? { by: 'PayPal', source: 'paypal' as const } : { by: 'Stripe', source: 'stripe' as const }) };
+  if (charged?.state === 'paid' && input.pulls.some(pull => same(pull.author, charged.solver))) return { at: charged.at, amount: charged.amount ?? input.amount, withdrawn: 0, to: charged.solver, ...(charged.provider === 'paypal' ? { by: 'PayPal', source: 'paypal' as const } : { by: 'Stripe', source: 'stripe' as const }) };
   const clicked = input.click === null ? [] : [input.click];
   const latest = standingRecord([...input.chain, ...clicked]);
   if (latest !== null && input.click !== null && latest.at === input.click.at && latest.to === input.click.to && input.pulls.some(pull => same(pull.author, latest.to ?? null))) return { ...latest, by: input.click.by, source: 'board' };
@@ -180,9 +182,9 @@ export async function loadPayments(db: Db, where: string, ...values: readonly (s
   const chain = (await db.prepare(`SELECT bounty_id, at, amount, withdrawn FROM events WHERE type = 'paid' AND ${within}`).bind(...values).all<PaidEvent & { bounty_id: string }>()).results;
   const clicks = (await db.prepare(`SELECT bounty_id, by_login AS by, to_login AS "to", at, amount, withdrawn FROM paid_clicks WHERE ${within}`).bind(...values).all<PaidEvent & { bounty_id: string; by: string }>()).results;
   const receipts = (await db.prepare(`SELECT bounty_id, payee, says, record_at, at FROM receipts WHERE ${within}`).bind(...values).all<Receipt & { bounty_id: string; payee: string }>()).results;
-  const charges = (await db.prepare(`SELECT bounty_id, state, at, solver, provider, origin FROM charges WHERE state != 'looked' AND ${within}`).bind(...values).all<{ bounty_id: string; state: string; at: number; solver: string | null; provider: string | null; origin: string | null }>()).results;
+  const charges = (await db.prepare(`SELECT bounty_id, state, at, solver, provider, origin, amount FROM charges WHERE state != 'looked' AND ${within}`).bind(...values).all<{ bounty_id: string; state: string; at: number; solver: string | null; provider: string | null; origin: string | null; amount: number | null }>()).results;
   return rows.map(row => ({
-    charge: ((found = charges.find(entry => entry.bounty_id === row.id)) => found === undefined ? null : { state: found.state, at: new Date(found.at).toISOString(), solver: found.solver, provider: found.provider, origin: found.origin })(),
+    charge: ((found = charges.find(entry => entry.bounty_id === row.id)) => found === undefined ? null : { state: found.state, at: new Date(found.at).toISOString(), solver: found.solver, provider: found.provider, origin: found.origin, amount: found.amount })(),
     ...row,
     pulls: pulls.filter(pull => pull.bounty_id === row.id),
     chain: chain.filter(event => event.bounty_id === row.id),

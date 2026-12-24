@@ -44,7 +44,7 @@ function View({ data }) {
       ) : null}
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_22rem] gap-x-12 gap-y-10 items-start">
         <aside className="lg:col-start-2 lg:row-start-1 lg:sticky lg:top-6 bg-surface rounded-3xl px-6 pt-6 pb-3" aria-label="Summary">
-          <PaymentCard id={b.id} poster={b.poster} amount={b.amount} state={b.state} issue={b.links.issue}
+          <PaymentCard id={b.id} poster={b.poster} amount={b.amount} changed={b.reward_changed} state={b.state} issue={b.links.issue}
             terms={<Facts stacked rows={[
               ['Terms', pending ? 'Not approved by the issue\'s owner. No payout is promised.' : listed ? 'With a saved payment method and owner consent, one eligible verified merge can pay automatically. Otherwise the owner chooses from every linked pull request, merged or not.' : 'The merged solution earns the whole reward. Other solutions and parts used by hand earn nothing.'],
               ...(listed ? [] : [['Posting approved', b.approved_by ? APPROVED[b.approved_by] : 'The project\'s record does not say.']]),

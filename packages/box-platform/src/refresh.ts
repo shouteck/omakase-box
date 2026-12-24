@@ -5,7 +5,7 @@ import { MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
 import { hasPrepareMarker } from '../../box-bounty/issue.js';
 import { readPaymentComments } from './payment-comment.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository, TICK_MINUTES } from './github.js';
-import { type Db, getMetas, log, logStatements, metaStatement, purgeRepository, removeBounty, runAll, setMeta, type Statement } from './store.js';
+import { type Db, getMetas, log, logStatements, metaStatement, promiseKey, purgeRepository, removeBounty, REWARD_CHANGED, rewardSeen, runAll, setMeta, type Statement } from './store.js';
 
 const SEARCH = '/search/issues?q=is%3Aissue%20is%3Apublic%20label%3Abox-bounty&per_page=100&sort=updated&order=desc';
 const SEARCH_PAGES = 10; // GitHub search answers at most 1,000 results.
@@ -58,7 +58,7 @@ function readIssue(issue: unknown): Listed | { readonly refused: string; readonl
   return { id: format.value.id, repository: from, issue };
 }
 
-type Held = { id: string; repository: string; issue_number: number; source?: string; approval?: string | null; work_commit?: string; amount?: number };
+type Held = { id: string; repository: string; issue_number: number; source?: string; approval?: string | null; work_commit?: string; amount?: number; changed?: number | null };
 
 function admittedPrepared(listed: Listed, held: Held | undefined): boolean {
   const marked = hasPrepareMarker(listed.issue['body'] as string);
@@ -66,6 +66,14 @@ function admittedPrepared(listed: Listed, held: Held | undefined): boolean {
   const format = readFormat(listed.issue['body'] as string);
   return marked && held?.source === 'posted' && held.approval === 'comment' && !claimedElsewhere(held, listed)
     && format.kind === 'present' && format.value.workCommit === held.work_commit && format.value.reward.amount === held.amount;
+}
+
+/** PF63: writes only when the issue's figure and the board's note of it differ, so an ordinary read costs nothing more. */
+function rewardStatements(db: Db, listed: Listed, held: Held | undefined): Statement[] {
+  const format = readFormat(listed.issue['body'] as string);
+  if (format.kind !== 'present') return [];
+  const { amount } = format.value.reward;
+  return held !== undefined && (held.changed ?? held.amount) === amount ? [] : rewardSeen(db, listed.id, amount);
 }
 
 /** The first issue to claim an id keeps it: a copy elsewhere cannot overwrite it. */
@@ -115,13 +123,14 @@ function issueStatement(db: Db, listed: Listed, now: number): Statement | null {
     .bind(titleOf(issue['title'] as string, value.id), taskOf(body, format.start), issue['state'] === 'closed' ? 'closed' : 'open',
       typeof issue['closed_at'] === 'string' ? issue['closed_at'] : null, now, value.id);
   const posterId = (issue['user'] as Record<string, unknown>)['id'];
+  // PF63: amount is written once. A bounty that left the board and came back takes the reward it was first listed at.
   // listed_seq: one more than any yet, taken once when the board first lists the bounty (PF22's "new since").
   return db.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, seen_at, listed_seq)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(listed_seq), 0) + 1 FROM bounties))
-    ON CONFLICT (id) DO UPDATE SET listed_seq = COALESCE(bounties.listed_seq, excluded.listed_seq), title = excluded.title, task = excluded.task, poster = excluded.poster, poster_id = excluded.poster_id, issue_state = excluded.issue_state, closed_at = excluded.closed_at, amount = excluded.amount, work_commit = excluded.work_commit, seen_at = excluded.seen_at`)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?), ?), ?, ?, ?, (SELECT COALESCE(MAX(listed_seq), 0) + 1 FROM bounties))
+    ON CONFLICT (id) DO UPDATE SET listed_seq = COALESCE(bounties.listed_seq, excluded.listed_seq), title = excluded.title, task = excluded.task, poster = excluded.poster, poster_id = excluded.poster_id, issue_state = excluded.issue_state, closed_at = excluded.closed_at, work_commit = excluded.work_commit, seen_at = excluded.seen_at`)
     .bind(value.id, listed.repository, issue['number'] as number, titleOf(issue['title'] as string, value.id), taskOf(body, format.start),
       (issue['user'] as Record<string, string>)['login']!, Number.isSafeInteger(posterId) ? posterId as number : null, issue['state'] === 'closed' ? 'closed' : 'open',
-      typeof issue['closed_at'] === 'string' ? issue['closed_at'] : null, value.reward.amount, value.createdAt, value.workCommit, now);
+      typeof issue['closed_at'] === 'string' ? issue['closed_at'] : null, promiseKey(listed.repository, value.id), value.reward.amount, value.createdAt, value.workCommit, now);
 }
 
 /**
@@ -137,12 +146,15 @@ const rewardTooLow = (env: Env, listed: Listed): boolean => {
 /** False when the issue may not hold this id, or states no reward: a row already stored for it is removed. */
 async function storeIssue(env: Env, github: GitHub, listed: Listed, now: number): Promise<boolean> {
   const db = env.DB;
-  const held = await db.prepare('SELECT id, repository, issue_number, source, approval, work_commit, amount FROM bounties WHERE id = ?').bind(listed.id).first<Held>();
+  const held = await db.prepare(`SELECT id, repository, issue_number, source, approval, work_commit, amount, ${REWARD_CHANGED} AS changed FROM bounties b WHERE id = ?`).bind(listed.id).first<Held>();
   if (claimedElsewhere(held ?? undefined, listed)) {
     await log(db, now, 'id-claimed-by-another-issue', listed.issue['html_url'] as string);
     return false;
   }
-  if (!admittedPrepared(listed, held ?? undefined)) return false;
+  if (!admittedPrepared(listed, held ?? undefined)) {
+    await runAll(db, rewardStatements(db, listed, held ?? undefined));
+    return false;
+  }
   if (!await admittedPoster(env, github, listed, held ?? undefined, now)) return false;
   if (rewardTooLow(env, listed)) {
     await removeBounty(db, listed.id);
@@ -151,7 +163,7 @@ async function storeIssue(env: Env, github: GitHub, listed: Listed, now: number)
   }
   const statement = issueStatement(db, listed, now);
   if (statement === null) return false;
-  await statement.run();
+  await runAll(db, [statement, ...rewardStatements(db, listed, held ?? undefined)]);
   return true;
 }
 
@@ -194,7 +206,7 @@ async function search(env: Env, github: GitHub, now: number): Promise<{ readonly
     const issues = read.filter((one): one is Listed => !('refused' in one));
     const held = new Map<string, Held>();
     if (issues.length > 0) {
-      const { results } = await db.prepare(`SELECT id, repository, issue_number, source, approval, work_commit, amount FROM bounties WHERE id IN (${issues.map(() => '?').join()})`).bind(...issues.map(one => one.id)).all<Held>();
+      const { results } = await db.prepare(`SELECT id, repository, issue_number, source, approval, work_commit, amount, ${REWARD_CHANGED} AS changed FROM bounties b WHERE id IN (${issues.map(() => '?').join()})`).bind(...issues.map(one => one.id)).all<Held>();
       for (const row of results) held.set(row.id, row);
     }
     const unread = [...new Set(issues.map(one => one.repository))].filter(name => !known.has(name.toLowerCase()));
@@ -211,13 +223,13 @@ async function search(env: Env, github: GitHub, now: number): Promise<{ readonly
       known.set(listed.repository.toLowerCase(), isPublic);
       if (!isPublic) continue;
       if (claimedElsewhere(held.get(listed.id), listed)) { writes.push(...logStatements(db, now, 'id-claimed-by-another-issue', listed.issue['html_url'] as string)); continue; }
-      if (!admittedPrepared(listed, held.get(listed.id))) continue;
+      if (!admittedPrepared(listed, held.get(listed.id))) { writes.push(...rewardStatements(db, listed, held.get(listed.id))); continue; }
       if (!held.has(listed.id) && listed.issue['author_association'] === 'MEMBER') await runAll(db, writes.splice(0));
       if (!await admittedPoster(env, github, listed, held.get(listed.id), now)) continue;
       if (rewardTooLow(env, listed)) { await removeBounty(db, listed.id); writes.push(...logStatements(db, now, 'reward-below-minimum', listed.issue['html_url'] as string)); continue; }
       const statement = issueStatement(db, listed, now);
       if (statement === null) continue;
-      writes.push(statement);
+      writes.push(statement, ...rewardStatements(db, listed, held.get(listed.id)));
       // Keep a successful branch proof when a later read exhausts the budget.
       if (!held.has(listed.id) && listed.issue['author_association'] === 'MEMBER') await runAll(db, writes.splice(0));
       // The same id later on this page meets this claim.

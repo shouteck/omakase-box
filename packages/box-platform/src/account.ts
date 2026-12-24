@@ -1,6 +1,6 @@
 // Everything that knows who is asking: sign-in, sessions, profiles, and the one
 // answer that may carry an owner-only method. The feed, MCP and RSS never come here.
-import { authenticationPage, openPayPage, payOffer, readPayPage, setStripeReady } from './charge.js';
+import { authenticationPage, openPayPage, payOffer, readPayPage, rewardWords, setStripeReady } from './charge.js';
 import type { Env } from './github.js';
 import { finishOrder, openPayPalPage, paypalAction, paypalOffer, removeVault, vaultSaved, vaultSetup } from './paypal-pay.js';
 import { loginAddress, payerFrom, paypalOn, PayPalUnavailable } from './paypal.js';
@@ -11,6 +11,7 @@ import { type BountyPayment, emptyPayment, factsOf, landedOf, loadPayments, notC
 import { listIssue, removeListed } from './listing.js';
 import { FROM_LISTED, readBounty, stateOf } from './query.js';
 import { LOGIN } from './refresh.js';
+import { REWARD_CHANGED, rewardFact } from './store.js';
 import { ownerOnlyAllowed, payeeOf, payeePull, roleOf, same } from './visibility.js';
 import { SETUP_KINDS } from './payment-setup.js';
 import { paymentRail, requireRailChoice } from './payment-rail.js';
@@ -262,7 +263,7 @@ async function debtsOf(env: Env, login: string, now: number) {
 const OWN_MAX = 200;
 // A charge that failed on the card: the owner's card, so the owner's to fix. Said in red on their page.
 const CARD_FAILED = new Set(['declined', 'stripe-refused', 'owner-must-authenticate']);
-type OwnRow = { id: string; title: string; repository: string; issue_number: number; issue_state: string; amount: number; created_at: string; solutions: number };
+type OwnRow = { id: string; title: string; repository: string; issue_number: number; issue_state: string; amount: number; changed: number | null; created_at: string; solutions: number };
 
 /** How a recorded payment was initiated, separately from its provider. */
 const paidBy = (source: string, origin: string | null | undefined): string => {
@@ -276,7 +277,7 @@ const paidBy = (source: string, origin: string | null | undefined): string => {
  * pay on merge pays goes from merged to paid, and is due only when the charge did not go through. Listed repositories only.
  */
 async function bountiesOf(env: Env, viewer: Viewer, now: number) {
-  const read = (await env.DB.prepare(`SELECT b.id, b.title, b.repository, b.issue_number, b.issue_state, b.amount, b.created_at,
+  const read = (await env.DB.prepare(`SELECT b.id, b.title, b.repository, b.issue_number, b.issue_state, b.amount, ${REWARD_CHANGED} AS changed, b.created_at,
       (SELECT COUNT(*) FROM pull_requests p WHERE p.bounty_id = b.id) AS solutions
     ${FROM_LISTED} WHERE b.poster_id = ? ORDER BY b.created_at DESC, b.id LIMIT ?`).bind(viewer.github_id, OWN_MAX + 1).all<OwnRow>()).results;
   // The private rule at render, once per repository: one gone private leaves with all its bounties, as the debts do.
@@ -298,7 +299,7 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
     const payment = paymentOf(input);
     const charge = payment.charge !== null && payment.charge.state !== 'looked' ? payment.charge : null;
     if (payment.state === 'owed' || payment.state === 'owner-decides') {
-      const note = charge?.words ?? (payment.state === 'owner-decides' ? 'More than one solution was merged. You choose whom to pay.' : !stripeOn(env) || payOn.has(row.repository.toLowerCase()) ? null : 'Pay on merge is off for this repository.');
+      const note = (row.changed === null ? null : `${rewardWords(row.amount, row.changed)} You choose which to pay.`) ?? charge?.words ?? (payment.state === 'owner-decides' ? 'More than one solution was merged. You choose whom to pay.' : !stripeOn(env) || payOn.has(row.repository.toLowerCase()) ? null : 'Pay on merge is off for this repository.');
       return { ...base, stage: 'due', merged: payment.owed!.to, merged_one_of: payment.owed!.to === null ? (payment.owed as { to_one_of?: readonly string[] }).to_one_of ?? [] : undefined, note, card_failed: charge !== null && CARD_FAILED.has(charge.state) };
     }
     if (payment.state === 'recorded' || payment.state === 'confirmed' || payment.state === 'says-not-received') {
@@ -418,6 +419,7 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
     can_remove: role === 'owner' && input.source === 'listed' && facts.record === null && !input.pulls.some(pull => pull.state === 'merged') && (input.charge?.state ?? null) !== 'paid',
     source: input.source === 'listed' ? 'listed' : 'posted',
     amount: facts.amount,
+    reward_changed: await rewardFact(env.DB, id, facts.amount),
     can_authenticate: role === 'owner' && input.charge?.provider !== 'paypal' && input.charge?.state === 'owner-must-authenticate',
     paypal_action_url: role === 'owner' ? await paypalAction(env, id) : null,
     ...(role === 'owner' ? await offers(env, id, viewer!) : { can_pay: false, can_pay_paypal: false, pay_note: null })
@@ -870,9 +872,9 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
         if (payment[2] === 'pay' && paypalOn(env) && await finishOrder(env, id, now) === 'paid') return json(200, { paid: true });
         const body = await readBody(request);
         if ('refused' in body) return body.refused;
-        const to = (body.value as { to?: unknown } | null)?.to;
+        const { to, reward } = (body.value ?? {}) as { to?: unknown; reward?: unknown };
         const chosen = typeof to === 'string' && LOGIN.test(to) ? to : undefined;
-        const page = payment[2] === 'pay-paypal' ? await openPayPalPage(env, id, url.origin, now, chosen) : payment[2] === 'pay' ? await openPayPage(env, id, url.origin, now, chosen) : await authenticationPage(env, id, url.origin, now);
+        const page = payment[2] === 'pay-paypal' ? await openPayPalPage(env, id, url.origin, now, chosen, reward) : payment[2] === 'pay' ? await openPayPage(env, id, url.origin, now, chosen, reward) : await authenticationPage(env, id, url.origin, now);
         return 'error' in page ? json(409, page) : json(200, page);
       } catch (error) {
         if (error instanceof StripeUnavailable || error instanceof PayPalUnavailable) return json(503, { error: `${redact(error.message)}. Nothing was charged. Next: try again.` });
