@@ -396,13 +396,12 @@ comment prints the same way under `status --comments`, behind
 `other account |`. A large change prints its list of changed files first,
 in the same block; `look <n> --full` prints the whole diff. A solver's
 account name, wherever a line names it (a solution, a payment owed or
-recorded, the owner's pay message, `config set paid`), prints as it is in
+recorded, the payment line, `config set paid`), prints as it is in
 GitHub's login shape and quoted like any other stranger's text otherwise,
 since a record read back from the store or a shared chain is not
 shape-checked. A path the solver chose prints quoted wherever a line of
-the tool's names it — the files a merge left as they were in the owner's
-pay message (`close <id>`, the hook's finish slot) and a conflict list
-included — and `status --full`'s `history:` lines print each stored event
+the tool's names it — the files a merge left as they were and a conflict
+list included — and `status --full`'s `history:` lines print each stored event
 as JSON with the same characters escaped. Beneath those renderers sits one
 output guard: everything the bounty command writes to standard output or
 standard error, the hook's context text included, passes through the same
@@ -657,28 +656,35 @@ text is never echoed. `look` and `status` state which of the four facts each
 solution carries: a recognised link, a recognised test-mode link, a `pay-to:`
 line the tool does not recognise, or no line at all. The tool never opens the
 link, never fetches it and cannot know the amount it asks for; when the
-bounty closes on a merged solution the output of the command that closes it on
-GitHub (`apply`, or the `close` after a hand merge) and `status` carry the
-message for the owner — whom to pay, how much (the amount from the owner's
-setting, to be paid by hand) and where, with a sentence to check the checkout
-shows the right amount and account name, plus who last edited the description
-when that was not the solver. A merged solution with no recognised link is
-stated the same way, without one.
+bounty closes on a merged solution, the command that closes it on GitHub
+(`apply`, or the `close` after a hand merge) prints one payment line, and
+`status <id>` prints the same line while money is owed. The line says
+whether the board charges the owner's saved method or the owner pays:
+
+- `Payment: $N to @solver, automatic.`
+- `Payment: you owe @solver $N. Pay: <page>`
+- `Payment: $N, you choose whom to pay: <page>`
+- `Payment: $N to @solver. See <page>` when the tool cannot tell
+- `Payment: $N to @solver, paid.` when it was paid before the close
+- `Payment: you owe @solver $N.` with no board address set
+
+The page is named only where the owner has something to do there. It shows the
+ways the solver set up, some of them to the owner alone, and the owner picks one
+there: the line lists none, and does not print the `pay-to:` link.
 
 The tool does not pay, does not know whether payment was made, holds no money
 and does not protect the solver: posting a solution does not guarantee the
 reward, and payment — if any — is the owner's to make by hand.
 
 **Recording that a solver was paid.** A merged bounty whose bound reward is
-above $0 reads as owed until the owner says otherwise: `status` shows
-`payment: owed $N to <solver>` and the `omakase-box` overview counts owed
-payments while any stand. Once the owner has paid by hand,
+above $0 reads as owed until the owner says otherwise: `status <id>`
+shows the payment line. Once the owner has paid by hand,
 `omakase-box config set paid <id>` records it — the owner's word, kept on the
 record with the time and the bound amount (the amount is copied from the
 record, never typed). `omakase-box config set paid <id> no` withdraws a
 mistaken record: a second event marks the withdrawal, the history keeps
-both, and the bounty reads owed again. `status` then shows `paid $N on
-<date>` and `status --json` carries `payment: {owed, solver, paidAt}`. The
+both, and the bounty reads owed again. `status` says nothing of a
+payment once it is paid, and `status --json` carries `payment: {owed, solver, paidAt}`. The
 fact travels with the shared bounty memory to other clones, and payment
 stays private between owner and solver — nothing about it is ever posted to
 the issue. The tool records the owner's word and never checks, moves or
@@ -708,22 +714,15 @@ things and needs no account or credential for any of them:
 - **`status` says what the board shows.** For open posted bounties and the
   five most recently merged rewarded ones, `status` reads
   `/bounties/<id>.json` (at most five reads a command, stalest first, kept
-  five minutes) and prints one line each, attributed: `board: owed $N to
-  <solver> since <date>; accepts: …`, `board: recorded paid $N by <owner> on
-  <date>, the owner's word; not confirmed by <solver>`, `… confirmed received
-  by <solver> on <date>, the solver's word`, `… says not received`, `board:
+  five minutes) and prints one line each: `board: listed (…) · <page>`, `board:
   not listed yet`, or `board: not reachable (<reason>); next: any command when
-  online`. `status --json` carries the same facts under each bounty's
-  `board`, and the document's `board` names the address and what is not yet
-  told.
-- **The pay message names how the solver accepts payment.** When a rewarded
-  bounty closes on a merge, the tool reads the solver's public profile on the
-  board once (`/api/solver/<login>`) and the owner's message lists the
-  methods there, plus how many more are shown only to the owner, signed in,
-  on the bounty's page. With none listed it falls back to the `pay-to:` link,
-  then to "ask the solver on the issue". If the board could not be read, the
-  message says so and names the solver's page. The methods are the solver's
-  word, shape-checked and never followed.
+  online`; for a merged one, the payment line. `status --json` carries the
+  board's facts under each bounty's `board` and who pays as
+  `owed_now.way` (`automatic`, `owner`, `choose`, `paid` or `unknown`), and the document's `board` names the address and what is not
+  yet told.
+- **The payment line reads the board once.** When a rewarded bounty closes on
+  a merge, the tool reads the bounty (`/bounties/<id>.json`) to tell whether the
+  board charges the owner's saved method. It reads nothing of the solver.
 
 Each call is one child process with an empty environment, a 2.5 second
 deadline per batch, no redirects and answers cut at 64 KB. A read sends
@@ -795,7 +794,7 @@ call.
 and remove the bounty branch. A merge the next command recognises on the
 bounty's branch ends the bounty here, naming the solution and the commit; a
 read (`look`, `status`, `find`, the hook) sends nothing, so the comment, the
-closed issue, the removed branch and the pay message come with the next
+closed issue, the removed branch and the payment line come with the next
 `close` or `apply` of that bounty, which names each send it makes for an
 earlier command (`sent decision:<id>: …`). What is owed is listed by
 `status <id> --history`. If the branch carried work published only there —

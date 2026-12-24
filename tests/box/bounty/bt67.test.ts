@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import './support.js';
 import { answerGitHub, applyBounty, checkMergedSolutions, closeBounty, listGitHubAnswers, loadRecord, postBounty, renderStatus, setMergeNoticeListener, statusDocument } from '../../../packages/box-bounty/index.js';
+import type { Unattributed } from '../../../packages/box-bounty/pay.js';
 import { fixture, type GithubFixture } from './github-fixture.js';
 import { git, rewriteRecordRaw, write } from './support.js';
 
@@ -38,28 +39,24 @@ const dropEvidence = (world: GithubFixture): void => rewriteRecordRaw(world.repo
 });
 
 // Merged and recorded as merged, nobody named, nothing owed, and the reason stated wherever pay is read.
-const namesNobody = (world: GithubFixture, because: string, out: string): void => {
+const namesNobody = (world: GithubFixture, because: Unattributed, out: string): void => {
   const { repo, id } = world;
   const record = loadRecord(repo, id);
   expect(record.stage).toBe('applied');
-  expect(record.github!.pay).toMatchObject({ solver: null, link: null, unattributed: expect.any(String) });
-  expect(out).toContain(because);
-  expect(out).toContain('names no one to pay');
+  expect(record.github!.pay).toMatchObject({ solver: null, link: null, unattributed: because });
+  expect(out).toContain('Payment: no payee named.');
   expect(out).not.toContain('stranger');
   expect(out).not.toContain(STRIPE_LIVE);
-  expect(out).not.toContain('which you pay by hand');
+  expect(out).not.toContain('you owe');
   const status = renderStatus(repo, { id });
-  expect(status).not.toContain('payment owed');
-  expect(status).not.toContain('pay $5');
-  expect(status).toContain('no payee named');
+  expect(status).toContain('Payment: no payee named.');
+  expect(status).not.toContain('you owe');
   const document = statusDocument(repo, { id }, () => {}) as any;
   const bounty = JSON.stringify(document);
   expect(bounty).toContain('"unattributed"');
   expect(bounty).not.toContain('"owed"');
 };
 const REMOTE = 'already on the default branch on GitHub when first seen here';
-const MISSING = 'keeps no first-sight fact for that head';
-const UNKNOWN = 'could not be read when first seen here';
 
 describe('first sight records both facts', () => {
   it('11 (BT56, now rewarded). owner work on GitHub\'s default branch before this machine: recorded at first sight, and the pull names no payee', () => posted(world => {
@@ -76,7 +73,7 @@ describe('first sight records both facts', () => {
     git(repo, ['merge', '--ff-only', own]); // the owner pulls
     noticed.length = 0;
     checkMergedSolutions(repo);
-    namesNobody(world, REMOTE, noticed.join('\n'));
+    namesNobody(world, 'remote-contained', noticed.join('\n'));
   }));
 
   it('a head already on the local branch: both facts contained, and the bounty stays open (BT56)', () => posted(world => {
@@ -108,7 +105,7 @@ describe('first sight records both facts', () => {
     git(repo, ['merge', '--ff-only', own]);
     noticed.length = 0;
     checkMergedSolutions(repo);
-    namesNobody(world, REMOTE, noticed.join('\n'));
+    namesNobody(world, 'remote-contained', noticed.join('\n'));
   }));
 
   it('a GitHub read that fails at first sight is an explicit unknown, kept as it was, and names nobody', () => posted(world => {
@@ -122,7 +119,7 @@ describe('first sight records both facts', () => {
     expect(seenEntry(world, 1, solution)?.firstSight).toEqual({ local: 'new', remote: 'unknown' });
     const result = applyBounty(repo, id, 1);
     expect(result.outcome).toBe('applied');
-    namesNobody(world, UNKNOWN, (result.payMessage ?? []).join('\n'));
+    namesNobody(world, 'remote-unknown', (result.payMessage ?? []).join('\n'));
   }));
 });
 
@@ -135,10 +132,10 @@ describe('records without the evidence', () => {
     dropEvidence(world);
     const result = applyBounty(repo, id, 1);
     expect(result.outcome).toBe('applied');
-    namesNobody(world, MISSING, (result.payMessage ?? []).join('\n'));
+    namesNobody(world, 'missing', (result.payMessage ?? []).join('\n'));
     // A close that stopped before the pay step leaves no pay outcome: the same rule decides, and nothing is owed.
     rewriteRecordRaw(repo, id, raw => { delete (raw['github'] as Record<string, unknown>)['pay']; });
-    expect(renderStatus(repo, { id })).not.toContain('payment owed');
+    expect(renderStatus(repo, { id })).not.toContain('you owe');
   }));
 
   it('a close left unfinished with an old payee: the retry replaces it, it is never kept', () => posted(world => {
@@ -155,7 +152,7 @@ describe('records without the evidence', () => {
       github['pay'] = { pr: 1, solver: 'stranger', link: STRIPE_LIVE, testMode: false, editedBy: null };
     });
     const again = closeBounty(repo, id);
-    namesNobody(world, MISSING, (again.payMessage ?? []).join('\n'));
+    namesNobody(world, 'missing', (again.payMessage ?? []).join('\n'));
   }));
 });
 
@@ -165,7 +162,7 @@ describe('a genuine solver is still named, before and after', () => {
     expect(pay.solver).toBe('solver1');
     expect(pay.link).toBe(STRIPE_LIVE);
     expect((pay as { unattributed?: string }).unattributed).toBeUndefined();
-    expect(out).toContain(`Pay solver1 at ${STRIPE_LIVE}`);
+    expect(out).toContain('Payment: you owe @solver1 $5.');
   };
   it('apply', () => posted(world => {
     const { repo, id, pr } = world;

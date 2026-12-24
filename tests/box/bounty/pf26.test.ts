@@ -34,14 +34,12 @@ const detail = (bare: string, id: string, payment: Record<string, unknown> = { s
   id, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' },
   answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) }, solutions: { total: 1 }, payment, solution_list: []
 } });
-const profile = (takes: unknown, methods: unknown[] = []) => ({ login: 'solver', methods, methods_more: 0, ways_set_up: { one_click: ['Stripe', 'PayPal'], on_merge: true }, takes });
 
 /** A taken bounty, its draft opened by the account "solver" (the stand-in's author for a pull request it is asked to open). */
 function taken(bare: string, id: string) {
   changeConfig(null, 'set', 'board', board);
   changeConfig(null, 'set', 'solving', 'allowed');
   route(`/bounties/${id}.json`, detail(bare, id));
-  route('/api/solver/solver', profile({ stripe: false, paypal: false }));
   const result = takeBounty(id);
   if (result.kind !== 'taken') throw new Error('not taken');
   return result.taken.pullRequest!.number;
@@ -122,31 +120,34 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
 
   it('each payment state reads from the board\'s public answer as its own line, from the solver\'s side; no board session is used', () => postedFixture(({ bare, id }) => {
     taken(bare, id);
+    const page = `${board}/b/${id}/`;
     const states: [Record<string, unknown>, string][] = [
-      [{ state: 'no-reward' }, 'board: no reward is stated, so nothing is owed'],
-      [{ state: 'nothing-owed' }, 'board: nothing owed yet — no merged solution is on the default branch'],
-      [{ state: 'merged-not-on-default' }, 'board: merged; not yet seen on the default branch, so not shown as owed'],
-      [{ state: 'owed', owed: { to: 'solver', amount: 45, since: SINCE } }, 'board: owed $45 to you since 2026-11-01; this bounty pays on merge, so with Stripe connected the board charges the owner\'s saved card'],
-      [{ state: 'owed', owed: { to: 'fern', amount: 45, since: SINCE } }, 'board: owed $45 to fern, not to you'],
-      [{ state: 'owner-decides', owed: { to_one_of: ['solver', 'fern'], amount: 45, since: SINCE } }, 'board: owed $45 to one of you, fern; the owner decides which'],
-      [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID } }, `board: recorded paid $45 to you on 2026-11-02, the owner's word; say whether it arrived, signed in, at ${board}/b/${id}/`],
-      [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'stripe' } }, `board: paid $45 to you through Stripe on 2026-11-02, Stripe's word · ${board}/b/${id}/`],
-      [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'paypal' } }, `board: paid $45 to you through PayPal on 2026-11-02, PayPal's word · ${board}/b/${id}/`],
-      [{ state: 'confirmed', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID }, solver_says: { by: 'solver', word: 'received', at: PAID } }, 'board: paid $45 on 2026-11-02; confirmed received by you on 2026-11-02'],
-      [{ state: 'says-not-received', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID }, solver_says: { by: 'solver', word: 'not-received', at: PAID } }, `board: recorded paid $45 on 2026-11-02; you say not received; the board does not decide · ${board}/b/${id}/`]
+      [{ state: 'no-reward' }, 'Payment: no reward.'],
+      [{ state: 'nothing-owed' }, 'Payment: nothing owed yet.'],
+      [{ state: 'merged-not-on-default' }, 'Payment: nothing owed yet.'],
+      [{ state: 'owed', owed: { to: 'solver', amount: 45, since: SINCE } }, 'Payment: $45 owed to you.'],
+      [{ state: 'owed', owed: { to: 'fern', amount: 45, since: SINCE } }, 'Payment: $45 owed to @fern.'],
+      [{ state: 'owner-decides', owed: { to_one_of: ['solver', 'fern'], amount: 45, since: SINCE } }, 'Payment: the owner chooses whom to pay.'],
+      [{ state: 'owner-chooses' }, 'Payment: the owner chooses whom to pay.'],
+      [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID } }, `Payment: $45 recorded as paid to you. ${page}`],
+      [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'stripe' } }, 'Payment: $45 paid to you.'],
+      [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'paypal' } }, 'Payment: $45 paid to you.'],
+      [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'paypal' }, charge: { state: 'refunded' } }, `Payment: $45 to you, refunded. ${page}`],
+      [{ state: 'confirmed', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID }, solver_says: { by: 'solver', word: 'received', at: PAID } }, 'Payment: $45 paid to you.'],
+      [{ state: 'says-not-received', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID }, solver_says: { by: 'solver', word: 'not-received', at: PAID } }, `Payment: $45 recorded as paid to you. ${page}`]
     ];
     for (const [payment, line] of states) {
       route(`/bounties/${id}.json`, detail(bare, id, payment));
-      expect(attemptStatus(id).split('\n').map(entry => entry.trim())).toContain(line);
+      expect(attemptStatus(id).split('\n').filter(entry => /^ *(?:payment|board|how you)/i.test(entry)).map(entry => entry.trim())).toEqual([line]);
     }
     route(`/bounties/${id}.json`, {}, 404);
-    expect(attemptStatus(id)).toContain('board: not listed yet');
-    // Public reads only: GET, the bounty's detail and the solver's profile, no cookie and no authorization.
+    expect(attemptStatus(id)).toContain('Payment: not known, the website does not list this bounty yet.');
+    // Public reads only: GET, the bounty's detail, no cookie and no authorization.
     const asked = boardRequests();
     expect(asked.length).toBeGreaterThan(0);
     for (const request of asked) {
       expect(request.method).toBe('GET');
-      expect(request.path).toMatch(new RegExp(`^/(?:bounties/${id}\\.json|api/solver/solver)$`));
+      expect(request.path).toMatch(new RegExp(`^/bounties/${id}\\.json$`));
       expect(Object.keys(request.headers).filter(name => /cookie|authorization/i.test(name))).toEqual([]);
     }
   }));
@@ -171,22 +172,5 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
     expect(json.stderr).toBe('');
     expect((JSON.parse(json.stdout) as { refused: string }).refused).toBe('taken-status-options');
     expect(box('help').stdout).toContain('discover, take <id>, submit <id>  new bounties since your bookmark');
-  }));
-
-  it('the way to be paid: unknown before the board has read a pull request; with none, the board\'s link once; connected, said so', () => postedFixture(({ bare, id }) => {
-    taken(bare, id);
-    route('/api/solver/solver', profile(null));
-    expect(attemptStatus(id)).toContain('how you can be paid: the board has not read a pull request of yours yet, so it cannot say');
-    route('/api/solver/solver', profile({ stripe: false, paypal: false }));
-    const first = attemptStatus(id);
-    expect(first).toContain('how you can be paid: the board shows no way for you');
-    expect(first).toContain(`whoever holds the GitHub account solver signs in at ${board}/me/ and connects Stripe or PayPal, or lists a way to be paid. The tool cannot do it, and says this once.`);
-    const second = attemptStatus(id);
-    expect(second).toContain('how you can be paid: the board shows no way for you');
-    expect(second).not.toContain('/me/');
-    route('/api/solver/solver', profile({ stripe: true, paypal: false }));
-    expect(attemptStatus(id)).toContain('how you can be paid, as the board says: Stripe, on merge and with one click (connected)');
-    route('/api/solver/solver', profile({ stripe: false, paypal: false }, [{ kind: 'github-sponsors', value: 'https://github.com/sponsors/solver' }]));
-    expect(attemptStatus(id)).toContain('how you can be paid, as the board says: ways you listed: GitHub Sponsors https://github.com/sponsors/solver');
   }));
 });

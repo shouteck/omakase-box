@@ -147,12 +147,12 @@ assert.equal(merged.payment.state, 'owed');
 assert.equal(merged.payment.owed.to, 'solver');
 const solverStatus = solve('status', id);
 assert(solverStatus.startsWith(`${id} — merged on owner/project:`));
-assert.match(solverStatus, /board: owed \$10 to you/);
+assert.match(solverStatus, /Payment: \$10 owed to you\./);
 assert.doesNotMatch(solverStatus, /file\(s\) changed/);
 
 post('config', 'set', 'paid', id);
 const { bounty } = await detail();
 assert.equal(bounty.payment.state, 'recorded');
 assert.equal(bounty.payment.recorded_paid.amount, 10);
-assert.match(solve('status', id), /recorded paid \$10 to you/);
+assert.match(solve('status', id), /Payment: \$10 recorded as paid to you\. /);
 console.log(`Recorded paid on the local board (no money moved): ${board}${pathname}`);
