@@ -250,7 +250,7 @@ async function chargeStripe(env: Env, id: string, amount: number, decision: Extr
 
 export async function paySaved(env: Env, id: string, posterId: number, amount: number, login: string, via?: Rail): Promise<void> {
   const db = env.DB;
-  const bounty = await db.prepare(`SELECT b.poster, b.merge_rail, s.customer_id, s.payment_method, v.payment_token, auto.maximum FROM bounties b
+  const bounty = await db.prepare(`SELECT b.poster, b.merge_rail, s.customer_id, s.payment_method, v.payment_token, CASE WHEN auto.on_at IS NULL THEN NULL ELSE auto.maximum END AS maximum FROM bounties b
     ${OWNER_SETUP}
     WHERE b.id = ? AND b.poster_id = ? AND b.amount = ? AND b.amount > 0 AND COALESCE(b.approval, '') != 'pending'`)
     .bind(id, posterId, amount).first<{ poster: string; merge_rail: Rail | null; customer_id: string | null; payment_method: string | null; payment_token: string | null; maximum: number | null }>();
@@ -536,9 +536,9 @@ export async function payingIds(env: Env, ids: readonly string[]): Promise<Reado
 
 export async function mergePaymentFact(env: Env, id: string, origin: string) {
   const row = await env.DB.prepare(`SELECT b.source, b.approval, b.amount, ${REWARD_CHANGED} AS changed, auto.maximum, ${COMMENTED} AS commented, ${ON_MERGE_AT} AS on_merge_at, ${APPROVED_AT} AS approval_at, ${APPROVED_AMOUNT} AS approved_amount,
-    ${ALLOWED_SINCE} AS consent_at, ${DEPLOYED_AT} AS deployed_at, s.payment_method, v.payment_token, ${paymentCommentsCurrent} AS comments_current, (SELECT provider FROM charges WHERE bounty_id = b.id) AS charge_provider
+    ${ALLOWED_SINCE} AS consent_at, ${DEPLOYED_AT} AS deployed_at, s.payment_method, v.payment_token, ${paymentCommentsCurrent} AS comments_current, (SELECT provider FROM charges WHERE bounty_id = b.id) AS charge_provider, auto.on_at AS automatic_on_at
     FROM bounties b ${OWNER_SETUP} WHERE b.id = ?`).bind(id).first<{
-      source: string; approval: string | null; amount: number; changed: number | null; commented: number; approval_at: string | null; approved_amount: number | null; consent_at: string | null; deployed_at: string | null; payment_method: string | null; payment_token: string | null; comments_current: number; charge_provider: string | null; maximum: number | null; on_merge_at: string | null;
+      source: string; approval: string | null; amount: number; changed: number | null; commented: number; approval_at: string | null; approved_amount: number | null; consent_at: string | null; deployed_at: string | null; payment_method: string | null; payment_token: string | null; comments_current: number; automatic_on_at: string | null; charge_provider: string | null; maximum: number | null; on_merge_at: string | null;
     }>();
   if (row === null) return null;
   const links = setupLinks(origin, id);
@@ -549,7 +549,8 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   if (row.changed !== null) reasons.push(`${rewardWords(row.amount, row.changed)} Nothing is charged on merge while they differ: the poster pays the amount they choose from the bounty page, or edits the issue back to $${row.amount}.`);
   if (row.approval === 'pending') reasons.push('The import is pending approval.');
   if (!stripeSaved && !paypalSaved) reasons.push('The poster has no saved payment method available on this board. A human can save Stripe or PayPal using the setup links.');
-  const unset = row.maximum === null && (stripeSaved || paypalSaved);
+  // Automatic payment off is the same reason as no maximum: nothing is charged, whether or not a maximum was chosen.
+  const unset = (row.maximum === null || row.automatic_on_at === null) && (stripeSaved || paypalSaved);
   if (unset) reasons.push(CHARGE_WORDS['no-maximum']);
   if (commented ? row.on_merge_at === null || (row.consent_at === null && !unset) : row.consent_at === null && !unset) reasons.push(commented ? 'No pay-on-merge consent, or the poster turned automatic payment off: the poster can opt in with the exact on merge approval comment, including an already-approved direct listing. The poster\'s own automatic payment setup does not authorize imported bounties or agent-prepared branch posts without it.' : 'No consent to automatic payment: the poster turns it on once, on their page, by setting one maximum with a saved Stripe card or PayPal.');
   if (commented && (row.approval_at === null || row.amount !== row.approved_amount)) reasons.push('The approval time or approved reward is not verified.');

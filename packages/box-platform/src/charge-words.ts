@@ -7,7 +7,7 @@ export const CHARGE_WORDS: Record<Exclude<ChargeState, 'looked'>, string> = {
   charging: 'A charge has been started and has not finished.',
   'not-counted': 'Pay on merge does not run here: the solver is the poster, or GitHub lists them as having access to the repository.',
   'owner-decides': 'More than one solution landed, so pay on merge did not choose. Nothing was charged.',
-  'no-maximum': 'The owner saved a payment method but has not set the most one bounty may be paid, so automatic payment has not started. Nothing was charged. The owner can pay the full reward with one click or by hand.',
+  'no-maximum': 'Automatic payment is off. Nothing was charged. The owner can pay the full reward with one click or by hand.',
   'refused-over-limit': 'The reward is above the most the owner lets one bounty be paid automatically. Nothing was charged. The reward stays the same: the owner can pay all of it with one click or by hand.',
   'solver-not-ready': 'Automatic charge on merge is off for this bounty because the solver had no payout account connected and ready by merge time (or when an explicit payment was requested). Once connected, the poster can pay by one-click (Checkout or a fresh omakase pay comment), or record an outside payment. Nothing was charged.',
   'solver-disconnected': 'The solver\'s Stripe account is no longer connected. Nothing was charged.',

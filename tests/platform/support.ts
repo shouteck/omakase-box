@@ -19,7 +19,7 @@ export async function rig(token?: string): Promise<Rig> {
   return {
     standin, clock,
     // BT60: the test board lists a bounty at $0 unless a test removes this (tests/platform/bt60.test.ts).
-    env: { DB: db, GITHUB_API: url, now: () => clock.at, ALLOW_ZERO_FOR_TESTING: '1', ...(token === undefined ? {} : { GITHUB_TOKEN: token }) },
+    env: { DB: db, GITHUB_API: url, now: () => clock.at, ALLOW_ZERO_FOR_TESTING: '1', DEFAULT_MAXIMUM_FOR_TESTING: '100000', ...(token === undefined ? {} : { GITHUB_TOKEN: token }) },
     close: async () => { db.close(); await standin.stop(); }
   };
 }

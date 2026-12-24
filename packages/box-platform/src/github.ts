@@ -40,6 +40,8 @@ export interface Env extends PayPalEnv {
   readonly UNLISTED_REPOSITORIES?: string;
   /** BT60: set only by the test board (tests/platform/support.ts): with it the board lists a bounty whose reward is below the minimum. Never in wrangler.toml. */
   readonly ALLOW_ZERO_FOR_TESTING?: string;
+  /** PF68: set only by the test board (tests/platform/support.ts) and the local stand-in board: the default maximum per bounty for owners who set none. Never in wrangler.toml. */
+  readonly DEFAULT_MAXIMUM_FOR_TESTING?: string;
   /** The platform's Stripe key and webhook secret (PF11). Absent: pay on merge says it is not set up. */
   readonly STRIPE_SECRET_KEY?: string;
   readonly STRIPE_WEBHOOK_SECRET?: string;

@@ -80,6 +80,17 @@ export const rewardSeen = (db: Db, id: string, amount: number): Statement[] => [
 /** Where a bounty that left the board keeps its promise: under its repository's name, so the private rule can delete it too. */
 export const promiseKey = (repository: string, id = ''): string => `reward_promise/${repository.toLowerCase()}/${id}`;
 
+/** PF68: an issue the board does not list for being above its author's maximum, under its repository's name, as purgeRepository needs. */
+export const aboveMaximumKey = (repository: string, id = ''): string => `above_maximum/${repository.toLowerCase()}/${id}`;
+
+/** PF68: the issues a bounty address is not listed at for being above a maximum: at most five, as `owner/repo#n`, and nothing else. */
+export async function notListedIssues(db: Db, id: string): Promise<string[]> {
+  const suffix = `/${id}`;
+  const { results } = await db.prepare(`SELECT value FROM meta WHERE key >= 'above_maximum/' AND key < 'above_maximum0' AND SUBSTR(key, -LENGTH(?)) = ? ORDER BY key LIMIT 5`)
+    .bind(suffix, suffix).all<{ value: string }>();
+  return results.map(row => row.value);
+}
+
 /** One issue's claim to a bounty id. */
 export const claimText = (id: string, repository: string, issue: number): string => `${id} ${repository.toLowerCase()}#${issue}`;
 const digestOf = async (text: string): Promise<string> =>
@@ -105,8 +116,10 @@ export async function claimedBefore(db: Db, claims: readonly string[]): Promise<
 /** A repository that is no longer public: all of it but the records of money. */
 export async function purgeRepository(db: Db, name: string): Promise<void> {
   const [from, to] = [promiseKey(name), promiseKey(name, '~')];
+  const [aboveFrom, aboveTo] = [aboveMaximumKey(name), aboveMaximumKey(name, '~')];
   await db.batch([
     db.prepare('DELETE FROM meta WHERE key > ? AND key < ?').bind(from, to),
+    db.prepare('DELETE FROM meta WHERE key > ? AND key < ?').bind(aboveFrom, aboveTo),
     db.prepare(`DELETE FROM meta WHERE key IN (SELECT 'reward_changed/' || id FROM bounties WHERE repository = ?)`).bind(name),
     ...await claimStatements(db, 'repository = ?', name),
     ...removal(db, 'repository = ?', name),
