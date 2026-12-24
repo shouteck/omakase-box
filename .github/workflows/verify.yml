@@ -105,9 +105,23 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
+      # K79: a push to master compares with its before commit. A push to any other branch compares with the merge base of
+      # origin/master, so the whole branch is judged, not only its last push. Any other run has no before commit: full.
       - name: Select the jobs this push owes
         id: select
-        run: node scripts/ci-select.mjs "${{ github.event.before }}" "${{ github.sha }}"
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          before="$BEFORE"
+          if [ "$EVENT" = push ] && [ "$REF" != refs/heads/master ]; then
+            before=$(git merge-base origin/master "$AFTER" 2>/dev/null || true)
+          elif [ "$EVENT" != push ]; then
+            before=""
+          fi
+          node scripts/ci-select.mjs "$before" "$AFTER"
 
   bounty:
     needs: select
