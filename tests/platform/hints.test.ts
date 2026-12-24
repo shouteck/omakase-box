@@ -119,15 +119,4 @@ describe('POST /api/hint', () => {
     await Promise.all(later);
     expect(await count(r, 'bounties')).toBe(1);
   });
-
-  it('a solver profile says how many methods are held back, never what they are', async () => {
-    const SECRET = 'hidden@example.com';
-    await r.env.DB.prepare('INSERT INTO methods (github_id, login, position, kind, value, chain, visibility) VALUES (1, ?, 0, ?, ?, NULL, ?), (1, ?, 1, ?, ?, NULL, ?)')
-      .bind('example-quill', 'paypal', 'https://paypal.me/example-quill', 'everyone', 'example-quill', 'wise-email', SECRET, 'owner-only').run();
-    const text = await (await handle(new Request('http://board.test/api/solver/example-quill'), r.env)).text();
-    const profile = JSON.parse(text);
-    expect(profile.methods.map((method: { value: string }) => method.value)).toEqual(['https://paypal.me/example-quill']);
-    expect(profile.methods_more).toBe(1);
-    expect(text).not.toContain(SECRET);
-  });
 });

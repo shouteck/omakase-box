@@ -22,7 +22,7 @@ const CHECKS = { passing: 'checks passing', failing: 'checks failing', pending: 
 function Detail({ s }) {
   if (s.note) return s.note;
   if (s.stage === 'progress') return [s.draft ? 'Draft' : 'Ready for review', CHECKS[s.checks]].filter(Boolean).join(' · ');
-  if (s.stage === 'due') return <>Merged · owed by <a href={`/owner/${s.from}/`} style={{ color: 'inherit' }}>{s.from}</a> since {fmtDate(s.since)}{s.one_of ? ' · the owner chooses whom to pay' : ''}</>;
+  if (s.stage === 'due') return <>Merged · owed by <a href={`https://github.com/${s.from}`} rel="nofollow noopener" style={{ color: 'inherit' }}>{s.from}</a> since {fmtDate(s.since)}{s.one_of ? ' · the owner chooses whom to pay' : ''}</>;
   if (s.stage === 'paid') return s.needs_confirm ? `Recorded paid by ${s.from}, by hand · not yet confirmed by you` : `${s.paid_by}${s.paid_at ? ` · ${fmtDate(s.paid_at)}` : ''}`;
   return 'Closed without a merge';
 }

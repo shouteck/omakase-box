@@ -1,5 +1,5 @@
 // Every reader learns the three ways to pay (PF15): the one source, then the feed, MCP and
-// profile with no key, a Stripe key and PayPal's. A way with no key must not read as open.
+// bounty page with no key, a Stripe key and PayPal's. A way with no key must not read as open.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { isSetUp, STRIPE_COUNTRIES, STRIPE_REACH, WAYS, waysOfBounty, waysSetUp } from '../../packages/box-platform/src/pay-ways.js';
@@ -100,12 +100,6 @@ describe('what a machine reads', () => {
     expect((await read('/bounties.json', KEYS.both)).legend.money).toContain('on Stripe\'s or PayPal\'s page');
   });
 
-  it('the profile says nothing it cannot know about a stranger, and holds no account detail', async () => {
-    const stranger = await read('/api/solver/example-nobody', KEYS.both);
-    expect(stranger.takes).toBeNull();
-    expect(stranger.ways_set_up.one_click).toEqual(['Stripe', 'PayPal']);
-  });
-
   it('MCP states the three ways', async () => {
     const response = await handle(new Request(`${ORIGIN}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'pf15', version: '1' } } }) }), r.env);
     const text = await response.text();
@@ -125,12 +119,10 @@ describe('the author\'s two facts', () => {
   }, 120000);
   afterAll(() => r.close());
   const detail = async (keys: object): Promise<any> => (await (await handle(new Request(`${ORIGIN}/bounties/${ID}.json`), { ...r.env, ...keys })).json() as any).bounty;
-  const profile = async (keys: object): Promise<any> => (await handle(new Request(`${ORIGIN}/api/solver/example-quill`), { ...r.env, ...keys })).json();
 
   it('false before they connect; true only for a ready account, with no account id anywhere', async () => {
     const authorId = (await r.env.DB.prepare('SELECT author_id FROM pull_requests WHERE number = 7').first<{ author_id: number }>())!.author_id ?? SOLVER_ID;
     expect(await detail(KEYS.both)).toMatchObject({ author_takes_stripe: false, author_takes_paypal: false });
-    expect((await profile(KEYS.both)).takes).toEqual({ stripe: false, paypal: false });
     await r.env.DB.prepare('INSERT INTO stripe_accounts (github_id, account_id, ready) VALUES (?, ?, 0)').bind(authorId, 'acct_notreal').run();
     expect((await detail(KEYS.both)).author_takes_stripe).toBe(false);
     await r.env.DB.prepare('UPDATE stripe_accounts SET ready = 1 WHERE github_id = ?').bind(authorId).run();
@@ -138,8 +130,7 @@ describe('the author\'s two facts', () => {
     expect(ready.author_takes_stripe).toBe(true);
     // No key: the fact is false, whatever the row says.
     expect((await detail(KEYS.paypal)).author_takes_stripe).toBe(false);
-    const raw = JSON.stringify(await profile(KEYS.both)) + JSON.stringify(ready);
-    expect(raw).not.toContain('acct_notreal');
-    expect((await profile(KEYS.both)).takes).toEqual({ stripe: true, paypal: false });
+    expect(JSON.stringify(ready)).not.toContain('acct_notreal');
+    expect(ready).toMatchObject({ author_takes_stripe: true, author_takes_paypal: false });
   });
 });

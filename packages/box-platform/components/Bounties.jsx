@@ -40,7 +40,7 @@ export function ago(iso, now) {
   return `${Math.floor(days / 365)} years ago`;
 }
 
-const Solver = ({ login }) => <a href={`/solver/${login}/`} style={{ color: 'inherit' }}>{login}</a>;
+const Solver = ({ login }) => <a href={`https://github.com/${login}`} rel="nofollow noopener" style={{ color: 'inherit' }}>{login}</a>;
 
 /** The one fact that matters at this stage, in grey under the stage's name. */
 function Detail({ b }) {
