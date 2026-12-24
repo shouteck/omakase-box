@@ -97,7 +97,7 @@ export interface StageEvent {
   readonly unasked?: boolean;
   /** Recorded on `applied`: the solution's own changed/added/deleted paths
       the landed merge commit does not touch — only some of the solution was
-      kept, and the pay message names which (BT13). */
+      kept (BT13). */
   readonly partial?: readonly string[];
 }
 

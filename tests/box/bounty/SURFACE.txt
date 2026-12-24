@@ -436,11 +436,11 @@ field box-bounty/status@1 bounties[].openedAt null|string
 field box-bounty/status@1 bounties[].owed_now null|object
 field box-bounty/status@1 bounties[].owed_now.amount number
 field box-bounty/status@1 bounties[].owed_now.currency string
-field box-bounty/status@1 bounties[].owed_now.methods null
 field box-bounty/status@1 bounties[].owed_now.note string
 field box-bounty/status@1 bounties[].owed_now.payment_link null
 field box-bounty/status@1 bounties[].owed_now.record_payment string
 field box-bounty/status@1 bounties[].owed_now.solver string
+field box-bounty/status@1 bounties[].owed_now.way string
 field box-bounty/status@1 bounties[].payment null|object
 field box-bounty/status@1 bounties[].payment.owed number
 field box-bounty/status@1 bounties[].payment.paidAt null
@@ -922,7 +922,7 @@ values box-bounty/status-wait@1 outcome open cancelled|solution|timeout
 values box-bounty/status@1 bounties[].allowedBy.decision open allowed|once
 values box-bounty/status@1 bounties[].allowedBy.level open default|project|this-bounty
 values box-bounty/status@1 bounties[].board.kind open listed|not-listed|unreachable
-values box-bounty/status@1 bounties[].board.payment open confirmed|merged-not-on-default|no-reward|nothing-owed|owed|owner-decides|recorded|says-not-received
+values box-bounty/status@1 bounties[].board.payment open confirmed|merged-not-on-default|no-reward|nothing-owed|owed|owner-chooses|owner-decides|recorded|says-not-received
 values box-bounty/status@1 bounties[].events[].stage open answered|applied|confirmed|drafted|paid|posted|rejected|taken|undone|waiting|withdrawn
 values box-bounty/status@1 bounties[].github.formatRead open absent|differs-from-record|invalid|matches-record
 values box-bounty/status@1 bounties[].github.formatRepair open preserved-invalid|update-failed|updated

@@ -144,17 +144,16 @@ describe('config: never-set settings omitted, retired verbs refused, removals na
   });
 });
 
-describe('the first merge and the payment are one block', () => {
-  it('a paid apply carries the first-merge fact inside the owner block — never a second message', () => fixture(({ repo, id, scratch, pr }) => {
+describe('the first merge and the payment', () => {
+  it('a paid apply says the first merge once and the payment once, each on its own line', () => fixture(({ repo, id, scratch, pr }) => {
     writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' }, rewardLimit: { amount: 20, at: '2026-10-13T00:00:00.000Z' } } } }));
     postBounty(repo, id, 'github');
     pr('solver');
     const applied = cli(repo, ['bounty', 'apply', id, '1']);
     expect(applied.status).toBe(0);
-    const owner = applied.stdout.slice(applied.stdout.indexOf('for the owner — pass'), applied.stdout.indexOf('for you —'));
-    expect(owner).toContain('first solution written by someone outside');
-    expect(applied.stdout).not.toContain('Tell the owner');
-    expect((applied.stdout.match(/for the owner — pass this on in these words:/g) ?? []).length).toBe(1);
+    const lines = applied.stdout.split('\n');
+    expect(lines.filter(line => line.includes('a solution written by someone outside was merged'))).toHaveLength(1);
+    expect(lines.filter(line => line.startsWith('Payment:'))).toEqual(['Payment: you owe @solver $5.']);
   }));
 });
 

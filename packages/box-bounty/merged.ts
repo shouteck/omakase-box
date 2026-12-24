@@ -301,8 +301,8 @@ function closeOne(repoRoot: string, record: BountyRecord, branch: string, candid
         .filter(path => !touched.has(path.toLowerCase()));
   // A hand merge lands outside the tool's gate. When the decision asked to
   // be asked — or nothing was written, or a merge wait still stood — the
-  // owner was not asked before it, and the closing output, status and the
-  // pay message all say so. The merge still closes the bounty: closing
+  // owner was not asked before it, and the closing output and
+  // status both say so. The merge still closes the bounty: closing
   // never waits (BT13). One conservative edge, also recorded at BT13: a
   // merge the owner answered whose tool apply then conflicted — the agent
   // hand-merging afterwards — still reads "not asked", because the wait
@@ -334,17 +334,15 @@ function closeOne(repoRoot: string, record: BountyRecord, branch: string, candid
     if (!inRead()) shareMerged(repoRoot, record, candidate.attempt?.n, merge, unasked);
   }
   emit(`${record.id} — ${label} is merged on ${branch} at ${merge.slice(0, 12)} — the bounty is closed (recorded applied)`);
-  if (record.github !== undefined) emit(`${record.id} — this merge counts for the solver once ${branch} is pushed to the default branch on GitHub; the tool never pushes it`);
   if (unasked) emit(`${record.id} — fact: the owner was not asked before this merge`);
   if (partial.length > 0) emit(`${record.id} — fact: of the files the solution changed, the merge left these as they were: ${partial.map(showPath).join(', ')}`);
   const author = candidate.attempt?.author ?? record.github?.seenPullRequests?.find(pr => pr.n === candidate.pr && pr.commit === candidate.commit)?.author;
   const firstMerge = (candidate.attempt !== undefined && author === undefined || author !== undefined && author !== record.github?.account) ? recordFirstMerge(repoRoot, merge) : null;
-  // A bounty with a reward hands the owner message to the command that sent the decision — whom to pay and where
-  // (BT11b), read from the pull request at that send; a recorded first-merge fact rides inside that same block (BT14).
-  // A read sent nothing, so it names the command that will (BT101 stage 3).
-  const pay = reading ? null : payNotice(record, boundAmount(record), { firstMerge: firstMerge?.recorded === true });
+  // A bounty with a reward prints its payment line in the command that sent the decision (BT11b), read at that send. A
+  // read sent nothing, so it names the command that will (BT101 stage 3).
+  const pay = reading ? null : payNotice(record, boundAmount(record));
   pay?.forEach(emit);
-  if (firstMerge !== null && (firstMerge.recorded !== true || pay === null)) emit(firstMerge.line);
+  if (firstMerge !== null) emit(firstMerge.line);
   if (reading && record.github !== undefined && (boundAmount(record) ?? 0) > 0) emit(payComesWithClosingLine(record.id));
   for (const hit of extras) {
     emit(`${record.id} — fact: the merge also carries ${showPath(hit.path)}, which the never-ship rule '${hit.rule}' keeps out — the history stays as the owner made it`);

@@ -465,7 +465,6 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
             : remoteNamed(applyRoot, 'origin') ? `not on GitHub yet: this branch has no upstream — publish it with: git push -u origin ${branch}`
             : `not on GitHub yet: this branch (${branch}) has no upstream and this checkout has no remote named origin — publish it by pushing ${branch} to the repository's remote`);
         }
-        if (result.record.github !== undefined) say('this merge counts for the solver once it is on the default branch on GitHub; the tool never pushes it');
         say(`ended — ${jobLine(result.record)}; to reverse it: ${revert}`);
         say(renderResume(result.record));
       } else {
@@ -488,7 +487,9 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
       if (jsonRequested) {
         const github = result.record.github;
         printDocument(applyDocument(result, {
-          notOnGitHub, pending: github?.pending ?? null, closedNote: github?.closedNote ?? null, payMessage: result.payMessage ?? [], firstMergeNotice: result.firstMergeNotice ?? null,
+          notOnGitHub, pending: github?.pending ?? null, closedNote: github?.closedNote ?? null, payMessage: result.payMessage ?? [],
+          // With a payment line this field stays null, as it was in this document's version; `lines` carries the notice.
+          firstMergeNotice: result.payMessage === undefined ? result.firstMergeNotice ?? null : null,
           job: result.record.partOf ?? result.record.job?.file ?? result.record.title, next: nextLine?.slice('next: '.length) ?? null
         }, out.join(String.fromCharCode(10)).split(String.fromCharCode(10)), notices));
       }

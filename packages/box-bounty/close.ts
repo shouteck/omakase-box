@@ -1,10 +1,10 @@
 import { invalid,isObject,signedAccount,type GitHubPublication,publicationRef,remoteBranchSha,remoteGit,recoverIssue,api,login } from './gh.js';
-import { readPayAccepts } from './board.js';
+import { readPaying } from './board.js';
 import { DoorRefused, scanOutgoing } from './outbound.js';
 import { emitMergeNotice, showPath } from './notice.js';
 import { checkSolutionHistory } from './collect.js';
 import { BountyRefused } from './errors.js';
-import { editedByOther,readEnding } from './github-bounty.js';
+import { editedByOther,readEnding,type Ending } from './github-bounty.js';
 import { git,gitOutcome } from './git.js';
 import { attemptsOf,appendEvents,isOpenStage,transitionTo } from './record.js';
 import type { BountyRecord } from './record.js';
@@ -42,14 +42,14 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
       const endpoint = `repos/${publication.repository}/issues/${publication.issue.number}`;
       const snapshot = closingIssue(root, publication);
       const comments = snapshot.comments;
-      const merge = mergedElsewhere(root, record, publication, publication.issue.number, snapshot.body);
-      if (merge !== null) {
+      const other = mergedElsewhere(root, record, publication, publication.issue.number, snapshot.body);
+      if (other !== null) {
         publication.state = 'closed';
         publication.pending = null;
         delete publication.pay;
         git(root, ['update-ref', '-d', publicationRef(record.id)]);
-        transitionTo(root, record, 'applied', { command: 'shared', merge });
-        emitMergeNotice(`${record.id} — another copy finished it on GitHub (merged as ${merge.slice(0, 12)}); no comment and no payment request from here`);
+        transitionTo(root, record, 'applied', { command: 'shared', merge: other.merge, ...(other.pullRequest === null ? {} : { reason: `pull request #${other.pullRequest}` }) });
+        emitMergeNotice(`${record.id} — another copy finished it on GitHub (merged as ${other.merge.slice(0, 12)}); no comment and no payment request from here`);
         return;
       }
       for (const decision of decisions) {
@@ -126,8 +126,8 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
       if (unattributed !== null) publication.pay = { pr: unattributed.pr, solver: null, link: null, testMode: false, editedBy: null, unattributed: unattributed.reason };
       else {
         const pay = readPay(root, publication, record, event);
-        const accepts = readPayAccepts(pay.solver);
-        publication.pay = accepts === undefined ? pay : { ...pay, accepts };
+        const paying = readPaying(record.id, pay.solver);
+        publication.pay = paying === undefined ? pay : { ...pay, paying };
       }
     }
     // A merge moves the bounty branch to the chosen head, so GitHub marks the
@@ -189,12 +189,12 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
 
 // The merge another copy finished this bounty with: only a closed issue whose block, never edited by another account, names
 // a merge this record does not hold. A comment is no evidence, and an open issue is finished here (BT102).
-function mergedElsewhere(root: string, record: BountyRecord, publication: GitHubPublication, number: number, body: string): string | null {
+function mergedElsewhere(root: string, record: BountyRecord, publication: GitHubPublication, number: number, body: string): Extract<Ending, { stage: 'applied' }> | null {
   const said = readEnding(body, false);
   if (said?.stage !== 'applied' || record.events.some(event => event.merge === said.merge)) return null;
   const issue = api(root, `repos/${publication.repository}/issues/${number}`);
   if (!isObject(issue) || issue['state'] !== 'closed' || issue['body'] !== body) return null;
-  return editedByOther(root, publication.repository, number, publication.account) ? null : said.merge;
+  return editedByOther(root, publication.repository, number, publication.account) ? null : said;
 }
 
 const branchChanged = (publication: GitHubPublication, tip: string): BountyRefused =>

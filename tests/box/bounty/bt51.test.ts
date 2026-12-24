@@ -234,22 +234,13 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     expect(pending(world)).toBeNull();
   }));
 
-  it("apply's output says what the owner still has to do for the board to count it", () => posted(world => {
+  it("apply's output says the merge is not on GitHub yet, and no reminder with it", () => posted(world => {
     const { repo, id, pr } = world;
     pr('solver1');
     const run = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'apply', id, '1'], { cwd: repo, encoding: 'utf8', env: process.env, timeout: 60000 });
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('not on GitHub yet');
-    expect(run.stdout).toContain('this merge counts for the solver once it is on the default branch on GitHub; the tool never pushes it');
-  }));
-
-  it('a hand merge says the same through the notice', () => posted(world => {
-    const head = world.pr('solver1');
-    answerGitHub(world.repo, world.id, 1);
-    const noticed: string[] = [];
-    setMergeNoticeListener(line => noticed.push(line));
-    handMerge(world, head);
-    expect(noticed.join('\n')).toContain('this merge counts for the solver once main is pushed to the default branch on GitHub');
+    expect(run.stdout).not.toContain('counts for the solver');
   }));
 
   it('a rewarded bounty left pending still records whom to pay', () => fixture(world => {

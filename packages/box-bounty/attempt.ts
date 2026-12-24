@@ -5,20 +5,18 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CHARGE_WORDS, PAYPAL_WORDS } from '../box-platform/src/charge-words.js';
-import { boardAddress, readBountyFact, readPayAccepts, type BoardFact } from './board.js';
+import { readBountyFact, type BoardFact } from './board.js';
 import { scanCommits } from './commit-scan.js';
 import { BountyRefused } from './errors.js';
 import { api, invalid, isObject, READABLE_LOGIN, redact } from './gh.js';
 import { gitOutcome } from './git.js';
 import { BUILTIN_RULES, safePublishList } from './never-ship.js';
 import { showPath } from './notice.js';
-import { methodWords } from './pay.js';
 import { commitStatuses, EMPTY_TREE, neverShipViolations } from './publish-plan.js';
 import { hitPlace } from './scan.js';
 import { settingsDir, writeToolFile } from './settings.js';
 import { DRAFT_BODY, loadTaken, saveTaken, takenIds, type Taken } from './take.js';
-import { solverAccount, solverAccountOr, solverBlock } from './untrusted.js';
+import { solverAccount, solverBlock, solverPayee } from './untrusted.js';
 
 /** What someone wrote on the pull request: a comment, a review, or a review's comment on a line. */
 interface Note { readonly author: string | null; readonly at: string; readonly kind: 'comment' | 'review' | 'line comment'; readonly verdict: string | null; readonly path: string | null; readonly body: string }
@@ -158,60 +156,22 @@ export function submitTakenResult(id: string): SubmitResult {
 
 const day = (at: string | null): string => at?.slice(0, 10) ?? 'an unstated date';
 
-function paymentLine(fact: BoardFact, solver: string | null, paysOnMerge: boolean | null): string {
-  if (fact.kind === 'unreachable') return `board: not read (${fact.reason}); next: omakase-box status again when online`;
-  if (fact.kind === 'not-listed') return 'board: not listed yet — it reads GitHub every 15 minutes';
-  const you = (login: string | null): string => login !== null && solver !== null && login.toLowerCase() === solver.toLowerCase() ? 'you' : solverAccountOr(login, 'an account whose name could not be read');
-  const state = fact.charge as keyof typeof CHARGE_WORDS | null | undefined;
-  const words = (state ?? null) === null ? undefined : (fact.paypalCharge === true ? PAYPAL_WORDS[state!] : undefined) ?? CHARGE_WORDS[state!];
-  const charge = words === undefined ? '' : `; payment: ${words}`;
-  const provider = fact.stripe === true ? 'Stripe' : fact.paypal === true ? 'PayPal' : null;
-  if (provider !== null) return `board: paid $${fact.amount ?? '?'} to ${you(fact.to)} through ${provider} on ${day(fact.recordedAt)}, ${provider}'s word${charge} · ${fact.page}`;
+function paymentLine(fact: BoardFact | undefined, solver: string | null): string {
+  if (fact === undefined) return 'Payment: not known, no website is set.';
+  if (fact.kind === 'unreachable') return `Payment: not known, the website could not be read (${fact.reason}).`;
+  if (fact.kind === 'not-listed') return 'Payment: not known, the website does not list this bounty yet.';
+  const to = fact.to !== null && fact.to.toLowerCase() === solver?.toLowerCase() ? 'you' : solverPayee(fact.to);
+  const amount = `Payment: $${fact.amount ?? '?'}`;
+  if (fact.charge === 'refunded' || fact.charge === 'disputed') return `${amount} to ${to}, ${fact.charge}. ${fact.page}`;
+  if (fact.stripe === true || fact.paypal === true || fact.charge === 'paid' || fact.payment === 'confirmed') return `${amount} paid to ${to}.`;
   switch (fact.payment) {
-    case 'no-reward': return 'board: no reward is stated, so nothing is owed';
-    case 'nothing-owed': return `board: nothing owed yet — no merged solution is on the default branch${charge}`;
-    case 'merged-not-on-default': return `board: merged; not yet seen on the default branch, so not shown as owed${charge}`;
-    case 'owed': return fact.to !== null && you(fact.to) === 'you'
-      ? `board: owed $${fact.amount ?? '?'} to you since ${day(fact.since)}${paysOnMerge === true ? '; this bounty pays on merge, so with Stripe connected the board charges the owner\'s saved card' : '; the owner pays you directly'}${charge}`
-      : `board: owed $${fact.amount ?? '?'} to ${you(fact.to)}, not to you${charge}`;
-    case 'owner-decides': return `board: owed $${fact.amount ?? '?'} to one of ${fact.toOneOf.map(login => you(login)).join(', ')}; the owner decides which${charge}`;
-    case 'recorded': return `board: recorded paid $${fact.amount ?? '?'} to ${you(fact.to)} on ${day(fact.recordedAt)}, the owner's word; say whether it arrived, signed in, at ${fact.page}${charge}`;
-    case 'confirmed': return `board: paid $${fact.amount ?? '?'} on ${day(fact.recordedAt)}; confirmed received by ${you(fact.solverBy)} on ${day(fact.solverAt)}`;
-    case 'says-not-received': return `board: recorded paid $${fact.amount ?? '?'} on ${day(fact.recordedAt)}; ${you(fact.solverBy) === 'you' ? 'you say' : `${you(fact.solverBy)} says`} not received; the board does not decide · ${fact.page}`;
+    case 'no-reward': return 'Payment: no reward.';
+    case 'nothing-owed': case 'merged-not-on-default': return 'Payment: nothing owed yet.';
+    case 'owed': return `${amount} owed to ${to}.`;
+    case 'owner-decides': case 'owner-chooses': return 'Payment: the owner chooses whom to pay.';
+    // The owner's word alone, which the solver may dispute there.
+    case 'recorded': case 'says-not-received': return `${amount} recorded as paid to ${to}. ${fact.page}`;
   }
-}
-
-// The board's link for the one human step is named once per account, then never again (no reminders).
-const shownFile = (): string => join(settingsDir(), 'pay-step-shown.json');
-function shownLogins(): string[] {
-  try { const read = (JSON.parse(readFileSync(shownFile(), 'utf8')) as { logins?: unknown }).logins; return Array.isArray(read) ? read.filter((entry): entry is string => typeof entry === 'string') : []; }
-  catch { return []; }
-}
-const shownFor = (login: string): boolean => shownLogins().includes(login.toLowerCase());
-function markShown(login: string): void {
-  const logins = shownLogins();
-  writeToolFile(shownFile(), `${JSON.stringify({ kind: 'box-pay-step-shown', logins: [...new Set([...logins, login.toLowerCase()])] }, null, 2)}\n`);
-}
-
-function payWayLines(solver: string | null): string[] {
-  if (solver === null) return ['how you can be paid: not read — the pull request\'s author could not be read'];
-  const accepts = readPayAccepts(solver);
-  if (accepts === undefined) return [];
-  if (accepts.unreadAt !== undefined) return [`how you can be paid: not read from the board; see ${accepts.unreadAt}`];
-  const ways = accepts.ways;
-  const connected = ways === undefined ? [] : [
-    ...(ways.onMerge ? ['Stripe, on merge and with one click'] : ways.oneClick.includes('Stripe') ? ['Stripe, with one click'] : []),
-    ...(ways.oneClick.includes('PayPal') ? ['PayPal, with one click'] : [])
-  ];
-  const listed = accepts.methods.length > 0 ? [`ways you listed: ${methodWords(accepts).join(', ')}${accepts.more > 0 ? ` and ${accepts.more} more` : ''}`] : [];
-  if (connected.length > 0 || listed.length > 0) return [`how you can be paid, as the board says: ${[...connected.map(way => `${way} (connected)`), ...listed].join('; ')}`];
-  if (ways?.unknown === true) return ['how you can be paid: the board has not read a pull request of yours yet, so it cannot say; it reads GitHub every 15 minutes'];
-  const lines = ['how you can be paid: the board shows no way for you'];
-  if (!shownFor(solver)) {
-    lines.push(`one step only a person can take: whoever holds the GitHub account ${solverAccount(solver)} signs in at ${boardAddress()}/me/ and connects Stripe or PayPal, or lists a way to be paid. The tool cannot do it, and says this once.`);
-    markShown(solver);
-  }
-  return lines;
 }
 
 // ---- status ----
@@ -250,10 +210,7 @@ export function attemptStatus(id: string, options: { readonly comments?: boolean
       if (note.body !== '') lines.push(...solverBlock('other account', note.body.split('\n'), '      '));
     }
   }
-  if (board !== null) {
-    lines.push(`  ${paymentLine(board.fact, solver, board.paysOnMerge)}`);
-    if ((board.reward ?? 0) > 0 && attempt.state !== 'closed') lines.push(...payWayLines(solver).map(line => `  ${line}`));
-  } else lines.push('  board: off on this machine, so payment is not read; omakase-box config set board <address> names one');
+  lines.push(`  ${paymentLine(board?.fact, solver)}`);
   lines.push(`next: ${nextStep(taken, attempt, options.comments === true)}`);
   return lines.join('\n');
 }

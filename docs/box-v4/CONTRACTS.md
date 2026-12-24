@@ -116,7 +116,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - D4. "Ask me each time" holds merges exactly as posts; the shown state is bound to the answered allow (`answer.ts:217` `merge-held`; `bt13.test.ts:29,62`) — hard stop 3.
 - D5. A dirty worktree path the merge would touch is a named refusal, not damage (`answer.ts:245` `apply-worktree-dirty`).
 - D6. Closing never waits and always finishes outside work — comment, close, branch removal — even when the standing answer changed (`close.ts`; `bt13.test.ts:161`).
-- D7. When the owner was not asked, every pay/close message says so (`bt13.test.ts:133,151`).
+- D7. When the owner was not asked, the output that recognises the merge says so, and so does `status` (`bt13.test.ts:133,151`).
 
 **Refusals.** `wrong-stage`, `already-ended`, `no-applicable-attempt`, `apply-ambiguous`, `apply-unsafe-config`, `apply-worktree-dirty`, `merge-held`, `merge-in-progress`, `merge-failed`, `merge-approval-agent` (an agent flag cannot approve), `missing-reason` (`commands.ts:41`), `legacy-delivery-retired`, `github-issue-changed`, `github-account-changed`.
 
