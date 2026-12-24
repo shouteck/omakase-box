@@ -112,8 +112,9 @@ export default function AutomaticPayment({ pay, setPay }) {
   }
   return (
     <div>
-      {maximumBlock}
-      <div data-automatic={state} className="border border-line rounded-2xl p-5 mb-4">
+      <div data-automatic={state}>
+        {maximumBlock}
+        <div className="border border-line rounded-2xl p-5 mb-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="font-medium flex items-center gap-2">Automatic payment {state === 'on' ? <Badge tone="ok">On</Badge> : <Badge>Off</Badge>}</p>
           {state === 'on' ? <Button onClick={off}>Turn off</Button> : <Button primary onClick={on}>Turn on</Button>}
@@ -140,6 +141,7 @@ export default function AutomaticPayment({ pay, setPay }) {
           <li>Payments already made do not change. You can still pay any bounty from its page.</li>
         </ul>
       </Dialog>
+      </div>
     </div>
   );
 }

@@ -874,7 +874,7 @@ describe('the pages', () => {
         await box.getByRole('button', { name: 'Save maximum', exact: true }).click();
         await expect.poll(() => box.innerText()).toContain('up to $75 each');
         await box.getByRole('button', { name: 'Turn off', exact: true }).click();
-        await expect.poll(() => box.innerText()).toContain('Automatic payment Off');
+        await expect.poll(() => box.innerText()).toMatch(/Automatic payment\s+Off/);
         await page.screenshot({ path: join(SHOTS, `pf59-off-${width}.png`), fullPage: true });
         await box.getByRole('button', { name: 'Turn on', exact: true }).click();
         await expect.poll(() => box.innerText()).toContain('up to $75 each');
@@ -887,7 +887,7 @@ describe('the pages', () => {
     it('PF59: a saved method with no maximum asks for it, and says nothing is paid until then', async () => {
       const { page, close } = await open({ ...base, login: 'example-mara', pay: pay({ card: 'visa ending 3155', ...automatic('off') }) }, '/me/#pay');
       const box = page.locator('[data-automatic="off"]');
-      expect(await box.innerText()).toContain('Automatic payment Off');
+      expect(await box.innerText()).toMatch(/Automatic payment\s+Off/);
       expect(await page.locator('[data-maximum-block]').innerText()).toContain('Maximum per bounty');
       expect(await box.getByRole('button', { name: 'Turn on', exact: true }).count()).toBe(1);
       await page.screenshot({ path: join(SHOTS, 'pf59-no-maximum.png'), fullPage: true });
