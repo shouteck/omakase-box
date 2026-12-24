@@ -206,21 +206,27 @@ A bounty the chain does not hold is rebuilt from GitHub alone (BT102): `look`,
 `apply`, `close` and `status <id>` read its issue, its live branch and its pull
 requests, and record it the same way. Plain `status` also looks on GitHub for open
 bounties, only in a copy that never made one itself; elsewhere name the id. The
-rebuild is refused, with nothing recorded, unless the issue was opened by the
-GitHub account signed in here (`github-bounty-not-yours`), names this copy's own
+rebuild is refused, with nothing recorded, unless the issue names this copy's own
 repository and `box-bounty/<id>` (`github-bounty-mismatch`), and the live branch
 is at the commit the issue names (`github-branch-changed`). These checks run on
 both routes. Commits beneath the posted commit that this copy's main branch lacks
-are listed, because `look` shows only what comes after it.
+are listed, because `look` shows only what comes after it, and each meets the
+never-ship rules (`answer-never-ship`).
 
-The reward is confirmed by the owner, with `omakase-box allow <id>`, when an
-account other than the poster's may have edited the issue, or when it differs from
-this machine's setting; `apply` waits for that even where merges are allowed. A
-closed issue ends the bounty here only by a closing block or comment the posting
-account wrote and nobody edited since, and a merge only when its commit is on this
-copy's current or main branch, above the posted commit; otherwise
-`github-ending-unconfirmed`, and nothing is merged. GitHub does not say who was
-paid, so a copy that learned of a merge this way says it cannot tell. A record
+Only the GitHub account that posted a bounty can finish it: signed in as another
+one, a rebuilt bounty is `unknown-bounty` or `github-bounty-not-yours`.
+
+The owner confirms, with `omakase-box allow <id>`, when an account other than the
+poster's may have changed the issue (its task, commit or reward), or when the
+reward differs from this machine's setting; `apply` reads both again and waits
+even where merges are allowed, and the question names the commits beneath. A
+closed issue ends the bounty here only by the state in its format block, counted
+while no other account edited the issue, and a merge only when its commit is on
+this copy's current or main branch, above the posted commit. `apply` and `allow`
+merge nothing when the issue cannot be read or its ending cannot be confirmed
+(`github-ending-unconfirmed`); `status` then says only that. Before a retried
+command comments or asks for payment it reads the issue again, and does neither
+when another copy finished the bounty. GitHub does not say who was paid, so a copy that learned of a merge this way says it cannot tell. A record
 this copy already had is not rebuilt.
 
 Two machines: an ending counts here only while the issue is closed on GitHub, and

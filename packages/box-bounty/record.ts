@@ -331,7 +331,7 @@ export interface BountyRecord {
       what was true of the reward when it was read from GitHub: whether an
       account other than the poster's may have edited the issue, and this
       machine's own setting then. Absent on records adopted before BT102. */
-  readonly adopted?: { readonly at: string; readonly reward?: { readonly editedByOther: boolean; readonly setting: number } };
+  adopted?: { readonly at: string; readonly reward?: { readonly editedByOther: boolean; readonly setting: number } };
 }
 
 export interface ListedBounty {

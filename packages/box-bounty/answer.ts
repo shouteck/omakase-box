@@ -14,7 +14,7 @@ import { checkSolutionHistory, resolveAttempt } from './collect.js';
 import { sendDecision } from './reconcile.js';
 import { dropMergeAnswer,readDecision,readMergeAnswer,recordFirstMerge } from './settings.js';
 import { boundAmount } from './format.js';
-import { sayBeneath } from './rebuild.js';
+import { beneath,sayBeneath } from './rebuild.js';
 import { payNotice,rewardDoubts } from './pay.js';
 import { noteMerged, shareMerged } from './chain.js';
 const TAIL = 2000;
@@ -161,12 +161,13 @@ export type ApplyTarget = number;
 // damage. With several attempts that could be applied, `apply` without a
 // number refuses and names them — the choice is the agent's.
 export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, opts?: { readonly answered?: true }): ApplyResult {
-  syncBeforeAction(repoRoot, id);
+  syncBeforeAction(repoRoot, id, true);
   let record = loadRecord(repoRoot, id);
   requireCurrentDelivery(record);
   if (record.stage === 'applied' && record.github !== undefined) {
     record = sendDecision(repoRoot, id);
-    const event = [...record.events].reverse().find(entry => entry.command === 'apply' || entry.command === 'merged' || entry.command === 'shared');
+    const applied = record.events.filter(entry => entry.stage === 'applied');
+    const event = applied.findLast(entry => entry.command !== 'shared') ?? applied.at(-1);
     const retryPay = payNotice(record, boundAmount(record));
     return { record, outcome: 'applied', attempt: event?.attempt ?? 1, mergeCommit: event?.merge, ...(retryPay === null ? {} : { payMessage: retryPay }) };
   }
@@ -217,7 +218,6 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
   // A reward read from GitHub that another account may have edited, or that differs from this machine's setting, is not
   // yet the owner's promise here: the merge that would owe it waits for their yes, even where merges are allowed (BT102).
   const doubted = rewardDoubts(record).length > 0;
-  sayBeneath(repoRoot, record);
   if ((mergeRead.decision === 'ask' || mergeRead.decision === 'off' || unpermitted || doubted) && opts?.answered !== true) {
     const head = gitOutcome(repoRoot, ['rev-parse', 'HEAD']).stdout.trim();
     const bound = { n: attempt.n, commit: attempt.commit, head };
@@ -225,9 +225,10 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
     const carried = answer !== null && answer.n === bound.n && answer.commit === bound.commit && answer.head === bound.head;
     if (!carried) {
       waitForOwner(repoRoot, record, { for: 'merge', reason: doubted ? 'owner-reward' : mergeRead.decision === 'ask' ? 'owner-ask' : mergeRead.decision === 'off' ? 'owner-off' : 'owner-allow', at: new Date().toISOString(), merge: bound });
-      throw new BountyRefused('merge-held', [`waiting for the owner: ${record.id} — ${waitingSummary(record)}`, ...mergeWaitLines(record, attempt, rewardDoubts(record)), `next: pass the owner block on in its words; omakase-box status ${record.id} shows when the answer lands`].join('\n'));
+      throw new BountyRefused('merge-held', [`waiting for the owner: ${record.id} — ${waitingSummary(record)}`, ...mergeWaitLines(record, attempt, rewardDoubts(record), beneath(repoRoot, record)), `next: pass the owner block on in its words; omakase-box status ${record.id} shows when the answer lands`].join('\n'));
     }
   }
+  if (opts?.answered !== true) sayBeneath(repoRoot, record);
   if (gitOutcome(repoRoot, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).status === 0) {
     throw new BountyRefused('merge-in-progress', `a merge is already in progress in ${repoRoot}; next: finish it or run git merge --abort, then run omakase-box apply again`);
   }

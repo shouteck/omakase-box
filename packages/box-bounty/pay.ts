@@ -296,11 +296,11 @@ export function payMessageLines(record: { id: string; title: string }, pay: PayO
 // The closing event also carries the facts the message states: whether the
 // owner was asked before that merge, and which of the solution's files the
 // merge left as they were (BT13).
-export function payNotice(record: { id: string; title: string; events: readonly { stage?: string; merge?: string; command?: string; unasked?: boolean; partial?: readonly string[] }[]; github?: { repository: string; issue: { url: string } | null; pay?: PayOutcome } }, amount: number | undefined, opts?: { readonly firstMerge?: boolean; readonly rewardDoubts?: readonly string[] }): string[] | null {
+export function payNotice(record: { id: string; title: string; events: readonly { stage?: string; merge?: string; command?: string; unasked?: boolean; partial?: readonly string[] }[]; github?: { repository: string; issue: { url: string } | null; pay?: PayOutcome } }, amount: number | undefined, opts?: { readonly firstMerge?: boolean }): string[] | null {
   const pay = record.github?.pay;
   if (pay === undefined || amount === undefined || amount <= 0) return null;
   const merged = [...record.events].reverse().find(event => event.merge !== undefined && ['apply', 'merged'].includes(event.command ?? ''));
-  return payMessageLines(record, pay, { repository: record.github!.repository, issueUrl: record.github!.issue?.url ?? null, merge: merged?.merge, amount, ...(merged?.unasked === true ? { unasked: true, rewardDoubts: opts?.rewardDoubts ?? [] } : {}), ...(merged?.partial !== undefined ? { partial: merged.partial } : {}), ...(opts?.firstMerge === true ? { firstMerge: true } : {}) });
+  return payMessageLines(record, pay, { repository: record.github!.repository, issueUrl: record.github!.issue?.url ?? null, merge: merged?.merge, amount, ...(merged?.unasked === true ? { unasked: true, rewardDoubts: rewardDoubts(record as BountyRecord) } : {}), ...(merged?.partial !== undefined ? { partial: merged.partial } : {}), ...(opts?.firstMerge === true ? { firstMerge: true } : {}) });
 }
 
 // Why the owner must confirm the reward of a bounty rebuilt from GitHub, in words for the owner; empty when nothing does.
@@ -309,7 +309,7 @@ export function rewardDoubts(record: BountyRecord): string[] {
   if (read === undefined) return [];
   const amount = boundAmount(record) ?? 0;
   return [
-    ...(read.editedByOther ? [`The bounty on GitHub promises $${amount}, and an account other than yours may have edited that text.`] : []),
+    ...(read.editedByOther ? [`The bounty on GitHub promises $${amount}, and an account other than yours may have changed its task, commit or reward.`] : []),
     ...(read.setting !== amount ? [`The bounty on GitHub promises $${amount}; your setting on this machine is $${read.setting}.`] : [])
   ];
 }
@@ -336,10 +336,10 @@ export interface PaymentState {
   readonly paidAt: string | null;
 }
 
-// A merge this copy knows only from the closed issue on GitHub (BT102).
+// A merge another copy finished on GitHub (BT102): this copy knows it from there, whether or not it merged one itself.
 export const endedElsewhere = (record: BountyRecord): boolean => {
-  const applied = record.events.filter(event => event.stage === 'applied').at(-1);
-  return record.adopted?.reward !== undefined && applied?.command === 'shared' && applied.attempt === undefined;
+  const [applied, earlier] = record.events.filter(event => event.stage === 'applied').reverse();
+  return applied?.command === 'shared' && applied.attempt === undefined && (record.adopted?.reward !== undefined || earlier !== undefined);
 };
 
 // The payment fact of one record, or null when nothing is owed: only a

@@ -238,6 +238,19 @@
    ]
   },
   {
+   "id": "beneath-never-ship-disabled",
+   "guarantees": [
+    "M16"
+   ],
+   "file": "packages/box-bounty/collect.ts",
+   "find": "for (const sha of [...newCommits, ...beneath]) {",
+   "replace": "for (const sha of newCommits) {",
+   "note": "commits beneath the posted commit of a rebuilt bounty no longer meet the never-ship rules",
+   "tests": [
+    "tests/box/bounty/bt102.test.ts"
+   ]
+  },
+  {
    "id": "settings-hard-stop-words",
    "guarantees": [
     "O3"

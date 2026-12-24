@@ -12,6 +12,7 @@ import { parsePayTo,payToLine,UNATTRIBUTED,unattributedOf,type Containment,type 
 import { noteSolution,observeChains,shareSolution,syncChains } from './chain.js';
 import { inRead } from './notice.js';
 import { adoptedWithoutPermission,settleFromChain } from './adopt.js';
+import { mainHolds } from './github-bounty.js';
 import { settleFromGitHub } from './rebuild.js';
 import type { GitHubReadOptions } from './gh.js';
 
@@ -161,7 +162,7 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
       if (inRead()) observeChains(root, true);
       if (!inRead()) syncChains(root, true);
       settleFromChain(root, record, issue);
-      if (isOpenStage(record.stage)) settleFromGitHub(root, record, issue);
+      if (isOpenStage(record.stage)) settleFromGitHub(root, record, true, issue);
       if (!isOpenStage(record.stage)) return;
     }
     observeIssueFormat(record, publication, issue);
@@ -410,14 +411,20 @@ export function checkSolutionHistory(root: string, record: BountyRecord, publica
   // --parents rides the same walk: each new commit's first parent comes back
   // in the same line, so no per-commit `rev-list --parents` is needed.
   const firstParents = new Map<string, string>();
-  const newCommits = gitOutcome(root, ['rev-list', '--topo-order', '--parents', `${publication.commit}..${commit}`]).stdout
-    .split('\n').map(line => line.trim().split(/\s+/)).filter(fields => /^[a-f\d]{40}$/.test(fields[0] ?? ''))
+  const walk = (...range: readonly string[]): string[] => {
+    const listed = gitOutcome(root, ['rev-list', '--topo-order', '--parents', ...range]);
+    if (listed.status !== 0 && record.adopted?.reward !== undefined) return invalid('github-pr-unreadable', `Git could not list the commits of the pull request; ${consequence}; next: check signed-in Git and rerun the same command`);
+    return listed.stdout.split('\n').map(line => line.trim().split(/\s+/)).filter(fields => /^[a-f\d]{40}$/.test(fields[0] ?? ''))
     .map(fields => {
       if (fields[1] !== undefined) firstParents.set(fields[0]!, fields[1]!);
       return fields[0]!;
     });
+  };
+  const newCommits = walk(`${publication.commit}..${commit}`);
+  // BT102: a commit read from GitHub can carry others beneath it that no post on this machine ever scanned.
+  const beneath = record.adopted?.reward === undefined ? [] : walk(publication.commit, ...mainHolds(root, publication.repository));
   const violations: { path: string; rule: string }[] = [];
-  for (const sha of newCommits) {
+  for (const sha of [...newCommits, ...beneath]) {
     violations.push(...neverShipViolations(commitStatuses(root, sha, consequence, firstParents.get(sha) ?? EMPTY_TREE), rules));
   }
   if (violations.length > 0) {

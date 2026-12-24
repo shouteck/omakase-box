@@ -113,12 +113,12 @@ export function settleFromChain(root: string, record: BountyRecord, known?: unkn
 
 // What `look`, `apply`, `close` and `allow` read first. A machine that holds no
 // record of its own, or only an adopted one, asks the remote now; a posting
-// machine pays only the once-a-minute fetch.
-export function syncBeforeAction(root: string, id: string): void {
+// machine pays only the once-a-minute fetch. `merging`: `apply` and `allow`.
+export function syncBeforeAction(root: string, id: string, merging = false): void {
   const stored = readStored(root, id);
   const force = stored.state === 'missing' || stored.record?.adopted !== undefined;
   try { syncChains(root, force, id); } catch { /* the cache answers; an unreachable remote is no reason to refuse */ }
-  settleBefore(root, stored);
+  settleBefore(root, stored, merging);
 }
 
 // BT101 stage 3: what `look`, a read, does first: the same fetch and import, with no push.
@@ -126,17 +126,17 @@ export function observeBeforeAction(root: string, id: string): void {
   const stored = readStored(root, id);
   const force = stored.state === 'missing' || stored.record?.adopted !== undefined;
   try { observeChains(root, force); } catch { /* the cache answers; an unreachable remote is no reason to refuse */ }
-  settleBefore(root, stored);
+  settleBefore(root, stored, false);
 }
 
-function settleBefore(root: string, stored: ReturnType<typeof readStored>): void {
+function settleBefore(root: string, stored: ReturnType<typeof readStored>, merging: boolean): void {
   if (stored.state !== 'missing' && stored.record !== null) {
     try {
       settleFromChain(root, stored.record);
-      if (isOpenStage(stored.record.stage)) settleFromGitHub(root, stored.record);
+      if (isOpenStage(stored.record.stage)) settleFromGitHub(root, stored.record, merging);
     } catch (error) {
-      // An ending this copy cannot confirm stops the command: going on could merge a solution twice.
-      if (!(error instanceof BountyRefused) || error.reason === 'github-ending-unconfirmed') throw error; /* GitHub unread: the command's own reads name it */
+      // Going on without knowing how it stands on GitHub could merge a solution twice: a rebuilt record is not merged then.
+      if (!(error instanceof BountyRefused) || error.reason === 'github-ending-unconfirmed' || merging && stored.record.adopted?.reward !== undefined) throw error; /* GitHub unread: the command's own reads name it */
     }
   }
 }

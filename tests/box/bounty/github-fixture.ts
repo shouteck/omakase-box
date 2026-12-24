@@ -92,7 +92,7 @@ export interface GhState {
   issues: { number: number; html_url: string; title: string; body: string; state: string; labels?: { name: string }[]; user: { login: string };
     /** BT102: hidden, never in a REST answer — who edited the issue's text (null: GitHub names nobody). */
     editedBy?: (string | null)[]; closed_at?: string }[];
-  comments: { body: string; user: { login: string }; created_at?: string; lastEditedAt?: string }[];
+  comments: { body: string; user: { login: string }; created_at?: string }[];
   // Which issue an API-posted comment belongs to, by its index in comments.
   // Kept beside the comment, not on it: tests assert the stored comment as
   // exactly {body, user}. Seeded comments have no entry and show on every issue.
@@ -199,18 +199,12 @@ else if (endpoint === 'graphql' && input.query && input.query.includes('pullRequ
   if (!pr) fail();
   result = { data: { repository: { pullRequest: { body: pr.body ?? '', userContentEdits: { nodes: pr.editedBy ? [{ editor: { login: pr.editedBy } }] : [] } } } } };
 }
-// BT102: who edited an issue's text, and the comments under it with whether each was edited.
+// BT102: who edited an issue's text.
 else if (endpoint === 'graphql' && input.query && input.query.includes('issue(number') && input.query.includes('userContentEdits')) {
   const issue = state.issues.find(issue => issue.number === input.variables.number);
   if (!issue) fail();
-  const own = onIssue(issue.number);
-  const offset = Number(input.variables.after ?? 0);
-  const next = offset + 100;
   const edits = issue.editedBy ?? [];
-  result = { data: { repository: { issue: {
-    userContentEdits: { nodes: edits.slice(0, 100).map(login => ({ editor: login === null ? null : { login } })), pageInfo: { hasNextPage: edits.length > 100 } },
-    comments: { edges: own.slice(offset, next).map((comment, index) => ({ cursor: String(offset + index + 1), node: { body: comment.body, lastEditedAt: comment.lastEditedAt ?? null, author: comment.user } })), pageInfo: { hasNextPage: next < own.length } }
-  } } } };
+  result = { data: { repository: { issue: { userContentEdits: { nodes: edits.slice(0, 100).map(login => ({ editor: login === null ? null : { login } })), pageInfo: { hasNextPage: edits.length > 100 } } } } } };
 }
 else if (endpoint === 'graphql') {
   const issue = state.issues.find(issue => issue.number === input.variables.number);

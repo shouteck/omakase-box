@@ -5,11 +5,11 @@ import { emitMergeNotice, showPath } from './notice.js';
 import { checkSolutionHistory } from './collect.js';
 import { BountyRefused } from './errors.js';
 import { git,gitOutcome } from './git.js';
-import { attemptsOf,appendEvents } from './record.js';
+import { attemptsOf,appendEvents,transitionTo } from './record.js';
 import type { BountyRecord } from './record.js';
 import { readDecision } from './settings.js';
 import { boundAmount,formatFact,formatFor,readFormat,renderFormat } from './format.js';
-import { parsePayTo,unattributedOf,type PayOutcome,type Unattributed } from './pay.js';
+import { endedElsewhere,parsePayTo,unattributedOf,type PayOutcome,type Unattributed } from './pay.js';
 
 // A local decision finishes outside: the decision comments, the issue close
 // and the bounty-branch removal — retried runs resume by stable comment
@@ -26,7 +26,7 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
   // while those commands existed; 'close' carries the same work now.
   const decisions = record.events.filter(entry => ['apply', 'reject', 'withdraw', 'undo', 'merged', 'close'].includes(entry.command ?? ''));
   const event = decisions.at(-1);
-  if (event === undefined) return;
+  if (event === undefined || endedElsewhere(record)) return;
   // Whether this run touched GitHub at all — a posted comment, a closed
   // issue or a removed branch. The unasked line below fires only on change.
   let changed = false;
@@ -40,6 +40,16 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
       const endpoint = `repos/${publication.repository}/issues/${publication.issue.number}`;
       const snapshot = closingIssue(root, publication);
       const comments = snapshot.comments;
+      const merge = mergedElsewhere(record, publication, snapshot);
+      if (merge !== null) {
+        publication.state = 'closed';
+        publication.pending = null;
+        delete publication.pay;
+        git(root, ['update-ref', '-d', publicationRef(record.id)]);
+        transitionTo(root, record, 'applied', { command: 'shared', merge });
+        emitMergeNotice(`${record.id} — another copy finished it on GitHub (merged as ${merge.slice(0, 12)}); no comment and no payment request from here`);
+        return;
+      }
       for (const decision of decisions) {
         const marker = `<!-- box-bounty:${record.id}:${decision.command} -->`;
         const fact = decision.command === 'merged' ? `Solution${decision.attempt !== undefined ? ` #${decision.attempt}` : ''} is merged on the bounty's branch as commit ${decision.merge} (${decision.reason ?? decision.merge}) — merged in the owner's checkout; it reaches this repository when the owner pushes it.`
@@ -173,6 +183,21 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
     if (error instanceof DoorRefused) { appendEvents(root, record, 'decision-refused'); throw error; }
   }
   appendEvents(root, record, publication.state === 'closed' && publication.pending === null ? 'decision-sent' : 'decision-pending');
+}
+
+// The merge another copy finished this bounty with, on the issue as it stands before anything is written: its block's, or
+// the one in a merge comment of the posting account that is not this record's own (BT102).
+function mergedElsewhere(record: BountyRecord, publication: GitHubPublication, issue: { readonly body: string; readonly comments: readonly unknown[] }): string | null {
+  const own = record.events.map(event => event.merge);
+  const block = readFormat(issue.body);
+  if (block.kind === 'present' && block.value.state.kind === 'closed-merged' && !own.includes(block.value.state.commit)) return block.value.state.commit;
+  const pulled = record.events.findLast(event => event.stage === 'applied')?.command === 'merged';
+  for (const comment of issue.comments) {
+    if (!isObject(comment) || typeof comment['body'] !== 'string' || !isObject(comment['user']) || comment['user']['login'] !== publication.account || !comment['body'].includes(`<!-- box-bounty:${record.id}:`)) continue;
+    const merge = /^(?:Applied as commit|Solution(?: #\d+)? is merged on the bounty's branch as commit) ([a-f\d]{40})/.exec(comment['body']);
+    if (merge !== null && (!own.includes(merge[1]) || pulled && merge[0].startsWith('Applied'))) return merge[1]!;
+  }
+  return null;
 }
 
 const branchChanged = (publication: GitHubPublication, tip: string): BountyRefused =>

@@ -18,10 +18,12 @@ import { resolve } from 'node:path';
 import { canonicalFolder } from './folder.js';
 import { gitOutcome,gitProgram } from './git.js';
 import { shipRules } from './never-ship.js';
-import { attemptsOf,baseCommitOf,dropDurabilityRefs,openRecords,appendEvents,setRecordReadScan,transitionTo } from './record.js';
+import { attemptsOf,baseCommitOf,dropDurabilityRefs,isOpenStage,openRecords,appendEvents,setRecordReadScan,transitionTo } from './record.js';
 import { api,isObject } from './gh.js';
 import type { Attempt,BountyRecord } from './record.js';
 import { adoptedWithoutPermission } from './adopt.js';
+import { BountyRefused } from './errors.js';
+import { settleFromGitHub } from './rebuild.js';
 import { owe } from './store.js';
 import { inRead, sendDecision } from './reconcile.js';
 import { payNotice,rewardDoubts } from './pay.js';
@@ -284,6 +286,10 @@ function entryCommit(repoRoot: string, chain: readonly string[], commit: string,
 // collected solution did not carry — named as facts, never a reason to keep
 // the bounty open or to rewrite the owner's history.
 function closeOne(repoRoot: string, record: BountyRecord, branch: string, candidate: MergeCandidate, merge: string, landing?: string): void {
+  // BT102: the merge can be another copy's, pulled in here; when its issue says so, that ending is taken and nothing is sent.
+  try { settleFromGitHub(repoRoot, record, false); }
+  catch (error) { if (!(error instanceof BountyRefused)) throw error; }
+  if (!isOpenStage(record.stage)) return;
   // One read of the landed delta serves the never-ship scan and the partial
   // fact: which of the solution's own paths the merge left as they were —
   // the hand merge kept only part of the solution (BT13).
@@ -336,7 +342,7 @@ function closeOne(repoRoot: string, record: BountyRecord, branch: string, candid
   // A bounty with a reward hands the owner message to the command that sent the decision — whom to pay and where
   // (BT11b), read from the pull request at that send; a recorded first-merge fact rides inside that same block (BT14).
   // A read sent nothing, so it names the command that will (BT101 stage 3).
-  const pay = reading ? null : payNotice(record, boundAmount(record), { firstMerge: firstMerge?.recorded === true, rewardDoubts: rewardDoubts(record) });
+  const pay = reading ? null : payNotice(record, boundAmount(record), { firstMerge: firstMerge?.recorded === true });
   pay?.forEach(emit);
   if (firstMerge !== null && (firstMerge.recorded !== true || pay === null)) emit(firstMerge.line);
   if (reading && record.github !== undefined && (boundAmount(record) ?? 0) > 0) emit(payComesWithClosingLine(record.id));

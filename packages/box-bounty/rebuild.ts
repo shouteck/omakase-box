@@ -4,12 +4,11 @@
 import { BountyRefused } from './errors.js';
 import { api,isObject,invalid,pages,publicationRef,remoteGit,signedAccount,type GitHubPublication } from './gh.js';
 import { git,gitOutcome } from './git.js';
-import { checkBounty,endingOf,findBounty,mainBranch,openedBy,type Ending,type GitHubBounty,type Issue } from './github-bounty.js';
-import { emitMergeNotice,showPath } from './notice.js';
-import { rewardDoubts } from './pay.js';
+import { checkBounty,endingOf,endingUnknown,findBounty,mainHolds,notYours,openedBy,type Ending,type GitHubBounty,type Issue } from './github-bounty.js';
+import { emitMergeNotice,plainLine,showPath } from './notice.js';
 import { appendEvents,transitionTo } from './record.js';
 import type { BountyRecord,StageEvent } from './record.js';
-import { repoReward,requireRepository } from './settings.js';
+import { dropMergeAnswer,repoReward,requireRepository } from './settings.js';
 import { RESUME_STAYED } from './wording.js';
 
 const currentBranch = (root: string): string => {
@@ -17,28 +16,29 @@ const currentBranch = (root: string): string => {
   return name === '' || name === 'HEAD' ? '(detached HEAD)' : name;
 };
 
-// `look` shows only what comes after the posted commit, so whatever sits beneath it that this copy's main branch lacks is
-// named. Once per process: the command that rebuilds a record can be the `look` that follows.
+// The commits a merge brings in that `look` does not show: beneath the posted one, and not on this copy's main branch.
 const BENEATH_SHOWN = 20;
+export function beneath(root: string, record: BountyRecord): string | null {
+  const publication = record.github;
+  if (record.adopted?.reward === undefined || publication?.state !== 'posted') return null;
+  const listed = gitOutcome(root, ['log', '--format=%H %s', publication.commit, ...mainHolds(root, publication.repository)]);
+  if (listed.status !== 0) return `commits beneath ${publication.commit.slice(0, 12)} that could not be compared with this copy's main branch`;
+  const commits = listed.stdout.split('\n').filter(line => line !== '');
+  if (commits.length === 0) return null;
+  return `${commits.length} commit(s) this copy's main branch lacks, beneath the posted commit: ${commits.slice(0, BENEATH_SHOWN).map(line => `${line.slice(0, 12)} ${showPath(line.slice(41))}`).join(', ')}${commits.length > BENEATH_SHOWN ? `, and ${commits.length - BENEATH_SHOWN} more` : ''}`;
+}
+
+// Once per process: the command that rebuilds a record can be the `look` that follows.
 const beneathSaid = new Set<string>();
 export function sayBeneath(root: string, record: BountyRecord): void {
-  const publication = record.github;
-  if (record.adopted?.reward === undefined || publication?.state !== 'posted' || beneathSaid.has(`${root} ${record.id}`)) return;
+  const lacking = beneathSaid.has(`${root} ${record.id}`) ? null : beneath(root, record);
   beneathSaid.add(`${root} ${record.id}`);
-  const main = mainBranch(root, publication.repository);
-  const listed = main === null ? null : gitOutcome(root, ['log', '--format=%H %s', publication.commit, '--not', main.refs[0]!]);
-  if (main === null || listed === null || listed.status !== 0) {
-    emitMergeNotice(`${record.id} — the commits beneath the posted commit ${publication.commit.slice(0, 12)} could not be compared with this copy's main branch; look shows only what comes after it`);
-    return;
-  }
-  const commits = listed.stdout.split('\n').filter(line => line !== '');
-  if (commits.length === 0) return;
-  emitMergeNotice(`${record.id} — the posted commit carries ${commits.length} commit(s) this copy's ${main.name} branch lacks; look shows only what comes after them, and a merge brings them in: ${commits.slice(0, BENEATH_SHOWN).map(line => `${line.slice(0, 12)} ${showPath(line.slice(41))}`).join(', ')}${commits.length > BENEATH_SHOWN ? `, and ${commits.length - BENEATH_SHOWN} more` : ''}`);
+  if (lacking !== null) emitMergeNotice(`${record.id} — look does not show ${lacking}`);
 }
 
 const endingEvent = (ending: Ending): Pick<StageEvent, 'reason' | 'merge'> => ending.stage === 'applied'
   ? { merge: ending.merge, ...(ending.pullRequest !== null ? { reason: `pull request #${ending.pullRequest}` } : {}) }
-  : ending.stage === 'rejected' ? { reason: ending.reason } : {};
+  : {};
 
 // The posted commit, held here under the same ref the posting machine keeps it, so no garbage collection drops it.
 function keepPostedCommit(root: string, id: string, repository: string, branch: string, commit: string): void {
@@ -47,14 +47,6 @@ function keepPostedCommit(root: string, id: string, repository: string, branch: 
     if (gitOutcome(root, ['cat-file', '-e', `${commit}^{commit}`]).status !== 0) invalid('github-branch-changed', `${branch} moved while it was read; nothing was recorded; next: rerun the same command`);
   }
   git(root, ['update-ref', publicationRef(id), commit]);
-}
-
-// The commits the post first published, for the closing comment that names what removing the branch loses. The issue says
-// only that there are some; which ones is what GitHub's default branch lacks now.
-function firstPublished(root: string, repository: string, commit: string): { sha: string; subject: string }[] {
-  try { remoteGit(root, repository, ['fetch', '--no-tags', '--no-recurse-submodules', 'HEAD']); }
-  catch (error) { if (error instanceof BountyRefused) return []; throw error; }
-  return gitOutcome(root, ['log', '--reverse', '--format=%H %s', commit, '--not', 'FETCH_HEAD']).stdout.split('\n').filter(line => line !== '').map(line => ({ sha: line.slice(0, 40), subject: line.slice(41) }));
 }
 
 /** Saves a bounty read from GitHub as an ordinary private record. `shared` is the shared notes' row when there is one: it
@@ -70,7 +62,7 @@ export function saveBounty(root: string, found: GitHubBounty, shared?: BountyRec
     branch,
     commit,
     ...(base !== undefined ? { base } : {}),
-    pushed: shared?.github?.pushed ?? (ending === null && found.withChanges ? firstPublished(root, repository, commit) : []),
+    pushed: shared?.github?.pushed ?? [],
     title: issue.title,
     body: issue.body,
     state: ending === null ? 'posted' : 'closed',
@@ -83,8 +75,8 @@ export function saveBounty(root: string, found: GitHubBounty, shared?: BountyRec
     schemaVersion: 1,
     kind: 'box-bounty-record',
     id,
-    title: shared?.title ?? found.title,
-    ...(shared?.why !== undefined ? { why: shared.why } : {}),
+    title: plainLine(shared?.title ?? found.title),
+    ...(shared?.why !== undefined ? { why: plainLine(shared.why) } : {}),
     ...(partOf !== undefined && partOf.trim() !== '' && !/[\r\n]/.test(partOf) ? { partOf } : {}),
     noteSource: 'legacy',
     stage: ending?.stage ?? 'posted',
@@ -107,11 +99,10 @@ export function saveBounty(root: string, found: GitHubBounty, shared?: BountyRec
   }
   emitMergeNotice(`${id} — posted from another machine; picked up here from its issue. ${RESUME_STAYED}`);
   sayBeneath(root, record);
-  if (rewardDoubts(record).length > 0) emitMergeNotice(`${id} — the owner has to confirm the reward before a merge: ${rewardDoubts(record).join(' ')}`);
   return record;
 }
 
-/** The record of a bounty this copy never saw, or null when GitHub carries no issue for it. */
+/** The record of a bounty this copy never saw, or null when the signed-in account posted none with that id. */
 export function rebuildFromGitHub(root: string, id: string): BountyRecord | null {
   const found = findBounty(root, id);
   return found === null ? null : saveBounty(root, found);
@@ -134,7 +125,7 @@ export function rebuildOpen(root: string, known: (id: string) => boolean): strin
       try { saveBounty(root, checkBounty(root, id, issue)); }
       catch (error) { if (!(error instanceof BountyRefused)) throw error; lines.push(`${id} — not picked up here (${error.reason}): ${error.message}`); }
     }
-    if (mine.length < issues.length) lines.push(`${issues.length - mine.length} open issue(s) labelled box-bounty were opened by other accounts; they are not picked up here`);
+    if (mine.length < issues.length) lines.push(`${issues.length - mine.length} open bounty issue(s) opened by other accounts; only the account that posted a bounty can finish it`);
   } catch (error) {
     if (!(error instanceof BountyRefused)) throw error;
     lines.push(`GitHub was not read for bounties posted from another copy (${error.reason}); next: omakase-box status asks again`);
@@ -142,16 +133,49 @@ export function rebuildOpen(root: string, known: (id: string) => boolean): strin
   return lines;
 }
 
-/** A bounty rebuilt here from GitHub, still open here, whose issue is now closed: it ended on another copy, and the record
-    takes that ending with no comment and nothing merged. A closed issue with no closing word that counts changes nothing,
-    as on the posting machine. */
-export function settleFromGitHub(root: string, record: BountyRecord, fetched?: unknown): void {
+// The reward, the text and who edited it, as they are now (BT102). An approval given for what they were is dropped.
+function refreshTerms(root: string, record: BountyRecord, publication: GitHubPublication, issue: Issue): void {
+  const read = record.adopted!.reward!;
+  const { amount: setting } = repoReward(root);
+  if (issue['body'] === publication.body && setting === read.setting) return;
+  const found = issue['body'] === publication.body ? null : checkBounty(root, record.id, issue);
+  if (found !== null && found.commit !== publication.commit) invalid('github-branch-changed', `the issue of ${record.id} now names commit ${found.commit}, not the ${publication.commit} read before; nothing was merged; next: ask the owner`);
+  if (found !== null) {
+    record.github = { ...publication, body: found.issue.body };
+    record.reward = { amount: found.reward };
+  }
+  record.adopted = { at: record.adopted!.at, reward: { editedByOther: found?.editedByOther ?? read.editedByOther, setting } };
+  if (record.waiting?.for === 'merge') {
+    const { merge: _shown, ...waiting } = record.waiting;
+    record.waiting = waiting;
+  }
+  dropMergeAnswer(root, record.id);
+  appendEvents(root, record, 'adopted');
+}
+
+/** A bounty rebuilt here from GitHub, still open here. When its issue is closed it ended on another copy, and the record
+    takes that ending with no comment and nothing merged. `merging` is a command that can merge: whatever cannot be read or
+    counted refuses it, and the terms of an open bounty are read again. */
+export function settleFromGitHub(root: string, record: BountyRecord, merging: boolean, fetched?: unknown): void {
   const publication = record.github;
   if (record.adopted?.reward === undefined || publication?.state !== 'posted' || publication.issue === null) return;
-  const issue = fetched ?? api(root, `repos/${publication.repository}/issues/${publication.issue.number}`);
-  if (!isObject(issue) || issue['state'] !== 'closed' || typeof issue['body'] !== 'string' || !openedBy(publication.account)(issue)) return;
+  const { number, url } = publication.issue;
+  const issue = fetched ?? api(root, `repos/${publication.repository}/issues/${number}`);
+  if (!isObject(issue) || issue['state'] !== 'open' && issue['state'] !== 'closed' || typeof issue['body'] !== 'string' || !openedBy(publication.account)(issue)) {
+    if (merging) invalid('github-response-invalid', `issue ${number} of ${record.id} could not be read as this bounty's; nothing was merged; next: read ${url}`);
+    return;
+  }
+  if (issue['state'] === 'open') {
+    if (!merging) return;
+    const account = signedAccount(root);
+    if (account !== publication.account) notYours(record.id, number, account);
+    return refreshTerms(root, record, publication, issue);
+  }
   const ending = endingOf(root, record.id, publication.repository, publication.account, publication.commit, issue);
-  if (ending === null) return;
+  if (ending === null) {
+    if (merging) endingUnknown(record.id, url);
+    return;
+  }
   publication.state = 'closed';
   publication.pending = null;
   transitionTo(root, record, ending.stage, { command: 'shared', ...endingEvent(ending) });
