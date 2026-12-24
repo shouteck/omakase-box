@@ -1321,7 +1321,7 @@ describe('the pages', () => {
     const install = await page.locator('main code[data-install]').allInnerTexts();
     await close();
     const clone = join(PACKAGE, '../..');
-    const lines = /## Build it from source[\s\S]*?```bash\r?\n([\s\S]*?)```/.exec(readFileSync(join(clone, 'README.md'), 'utf8'))![1]!.trim().split(/\r?\n/);
+    const lines = /## Build\r?\n[\s\S]*?```bash\r?\n([\s\S]*?)```/.exec(readFileSync(join(clone, 'CONTRIBUTING.md'), 'utf8'))![1]!.trim().split(/\r?\n/);
     // The page, the release job and the guide inside the package name one address.
     expect(install).toEqual(['npx -y omakase-box setup']);
     expect(readFileSync(join(clone, 'FIRST-FIVE-MINUTES.md'), 'utf8')).toContain(install[0]!);
