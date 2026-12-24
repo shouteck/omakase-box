@@ -419,7 +419,7 @@ describe('visibility, on the real routes', () => {
   });
 
   // @guards BD1
-  it('a private repository: the payment answer is gone, and so is the payee\'s answer', async () => {
+  it('a private repository: the payment answer is gone, and the payee\'s answer is kept but not shown', async () => {
     await saveQuill(await signIn(PAYEE));
     await record([paidEvent(new Date(NOW).toISOString())]);
     const payee = await signIn(PAYEE);
@@ -429,7 +429,7 @@ describe('visibility, on the real routes', () => {
     const gone = await send(await signIn(OWNER), `/api/b/${STATE_IDS.owed}/payment`);
     expect(gone.status).toBe(404);
     expect(await gone.text()).not.toContain(SECRET_EMAIL);
-    expect((await r.env.DB.prepare('SELECT COUNT(*) AS n FROM receipts').first<{ n: number }>())?.n).toBe(0);
+    expect((await r.env.DB.prepare('SELECT COUNT(*) AS n FROM receipts').first<{ n: number }>())?.n).toBe(1);
   });
 });
 

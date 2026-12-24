@@ -2,14 +2,17 @@
 // is the whole rule and calls nothing. The board never holds money: a direct charge
 // goes from the owner's saved card to the solver's own Stripe account. The limit and
 // the payee are enforced here and nowhere else; Stripe would accept any (K46).
+import { MINIMUM_REWARD_USD } from '../../box-bounty/format.js';
 import { CHARGE_WORDS, chargeWords, type ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
 import { landedWhere, notCounted, paymentCommentsCurrent, type MergedPull } from './payments.js';
+import { APPROVAL_UNEDITED, getMetas } from './store.js';
 import { errorCode, errorWords, isCardError, stripe, StripeUnavailable, stripeOn } from './stripe.js';
 import { paypalOn, PayPalUnavailable } from './paypal.js';
 import { chargeVault } from './paypal-pay.js';
 import { payComment, setupLinks } from './payment-setup.js';
 import { chooseRail, paymentRail, type Rail } from './payment-rail.js';
+import { REWARD_CHANGED } from './store.js';
 
 /** Nothing can change these by trying again. Everything else is looked at again when its facts change. */
 const SETTLED: readonly ChargeState[] = ['paid', 'refunded', 'disputed'];
@@ -103,10 +106,12 @@ const COMMENTED = `(b.source = 'listed' OR b.approval IS NOT NULL OR b.merge_con
 const APPROVED_AT = `CASE WHEN ${COMMENTED} THEN b.approval_at ELSE b.created_at END`;
 const APPROVED_AMOUNT = `CASE WHEN ${COMMENTED} THEN b.approved_amount ELSE b.amount END`;
 const DEPLOYED_AT = `(SELECT value FROM meta WHERE key = 'pf52_deployed_at')`;
-const CONSENT_AT = `CASE WHEN ${COMMENTED} THEN CASE WHEN b.merge_consent = 1 AND julianday(${APPROVED_AT}) >= julianday(${DEPLOYED_AT}) THEN ${APPROVED_AT} END ELSE r.on_at END`;
+const CONSENT_AT = `CASE WHEN ${COMMENTED} THEN CASE WHEN b.merge_consent = 1 AND ${APPROVAL_UNEDITED} AND julianday(${APPROVED_AT}) >= julianday(${DEPLOYED_AT}) THEN ${APPROVED_AT} END ELSE r.on_at END`;
 const STRIPE_LIMIT = `CASE WHEN ${COMMENTED} THEN s.limit_per_bounty ELSE MIN(s.limit_per_bounty, COALESCE(r.limit_per_bounty, s.limit_per_bounty)) END`;
 const PAYPAL_LIMIT = `CASE WHEN ${COMMENTED} THEN v.limit_per_bounty ELSE MIN(v.limit_per_bounty, COALESCE(r.limit_per_bounty, v.limit_per_bounty)) END`;
 const APPROVED = `(COALESCE(b.approval, '') != 'pending' AND (NOT ${COMMENTED} OR (${APPROVED_AT} IS NOT NULL AND b.amount = ${APPROVED_AMOUNT})))`;
+/** PF63: while the issue says another reward than the one promised, nothing is charged on merge. */
+const REWARD_AGREES = `${REWARD_CHANGED} IS NULL`;
 const DUE = `SELECT b.id, b.amount, b.poster, b.poster_id, b.merge_rail, r.limit_per_bounty AS repository_reward, ${COMMENTED} AS commented, ${STRIPE_LIMIT} AS stripe_limit, ${PAYPAL_LIMIT} AS paypal_limit, ${CONSENT_AT} AS on_at, s.customer_id, s.payment_method, v.payment_token
   FROM bounties b
   LEFT JOIN pay_repositories r ON r.github_id = b.poster_id AND r.repository = b.repository
@@ -114,7 +119,7 @@ const DUE = `SELECT b.id, b.amount, b.poster, b.poster_id, b.merge_rail, r.limit
   LEFT JOIN paypal_vault v ON v.github_id = b.poster_id
   LEFT JOIN charges c ON c.bounty_id = b.id
   WHERE b.amount > 0 AND (s.payment_method IS NOT NULL OR v.payment_token IS NOT NULL) AND ${CONSENT_AT} IS NOT NULL
-    AND ${APPROVED}
+    AND ${APPROVED} AND ${REWARD_AGREES}
     AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'merge_payment_off/' || b.id)
     AND (NOT ${COMMENTED} OR ${paymentCommentsCurrent})
     AND EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${landedWhere('p')} AND julianday(p.merged_at) >= julianday(${DEPLOYED_AT}))
@@ -130,7 +135,7 @@ async function retryMergeAllowed(env: Env, id: string, number: number, account: 
     s.account_id, s.ready, s.ready_at, a.payer_id, a.at AS paypal_at FROM bounties b
     JOIN pull_requests p ON p.bounty_id = b.id AND p.number = ?
     LEFT JOIN pay_repositories r ON r.github_id = b.poster_id AND r.repository = b.repository
-    LEFT JOIN stripe_accounts s ON s.github_id = p.author_id LEFT JOIN paypal_accounts a ON a.github_id = p.author_id WHERE b.id = ?`).bind(number, id).first<{
+    LEFT JOIN stripe_accounts s ON s.github_id = p.author_id LEFT JOIN paypal_accounts a ON a.github_id = p.author_id WHERE b.id = ? AND ${REWARD_AGREES}`).bind(number, id).first<{
       consent_at: string | null; commented: number; deployed_at: string | null; merged_at: string | null;
       account_id: string | null; ready: number | null; ready_at: string | null; payer_id: string | null; paypal_at: number | null;
     }>();
@@ -152,7 +157,9 @@ async function reconcileCharge(env: Env, now: number): Promise<boolean> {
       bounty_id: string; pull_number: number; solver: string; account_id: string; amount: number; payment_method: string; provider: string | null; origin: string | null; at: number; customer_id: string | null;
     }>();
   if (held === null) return false;
-  const allowCharge = held.origin === 'agent' || held.origin === 'owner' || await retryMergeAllowed(env, held.bounty_id, held.pull_number, held.account_id, held.provider);
+  // A bounty off the board keeps its charge row: what was started is still looked up, and nothing new is taken.
+  const onBoard = await env.DB.prepare('SELECT 1 AS yes FROM bounties WHERE id = ?').bind(held.bounty_id).first() !== null;
+  const allowCharge = onBoard && (held.origin === 'agent' || held.origin === 'owner' || await retryMergeAllowed(env, held.bounty_id, held.pull_number, held.account_id, held.provider));
   const pull: Merged = { number: held.pull_number, author: held.solver, author_id: null, merged_at: '', association: null, on_default: null };
   if (held.provider === 'paypal') {
     try { await chargeVault(env, held.bounty_id, held.amount, pull, held.account_id, held.payment_method, held.at, now, 'merge', allowCharge); }
@@ -387,9 +394,13 @@ export async function authenticationPage(env: Env, id: string, origin: string, n
 
 // ---- the owner's own click (PF13) ---------------------------------------------
 
-export type PayFacts = Pick<ChargeFacts, 'amount' | 'poster' | 'poster_id' | 'landed' | 'solver' | 'recorded'> & { state: ChargeState | null; provider?: 'Stripe' | 'PayPal' };
+export const rewardWords = (promised: number, issue: number): string => `This bounty was listed at $${promised}, and its issue now says $${issue}.`;
+
+export type PayFacts = Pick<ChargeFacts, 'amount' | 'poster' | 'poster_id' | 'landed' | 'solver' | 'recorded'> & { state: ChargeState | null; provider?: 'Stripe' | 'PayPal';
+  /** PF63: what the issue says now, when that is not `amount`; and which of the two the owner named. */
+  changed?: number | null; reward?: unknown };
 export type PayDecision =
-  | { act: 'open'; pull: Merged; account: string }
+  | { act: 'open'; pull: Merged; account: string; amount: number }
   /** `shown`: a fact the owner's page states without being asked. */
   | { act: 'refuse'; words: string; shown: boolean };
 
@@ -411,17 +422,22 @@ export function decidePay(facts: PayFacts): PayDecision {
   if (excluded !== null) return refuse(`Not paid from here: ${excluded.because}. Nothing was charged.`);
   if (facts.solver === null) return refuse(`${pull.author} has not connected ${provider}. Nothing was charged. Next: pay by a method they listed.`, true);
   if (!facts.solver.ready) return refuse(`${pull.author} has not finished connecting ${provider}. Nothing was charged. Next: pay by a method they listed.`, true);
-  return { act: 'open', pull, account: facts.solver.account_id };
+  const changed = facts.changed ?? null;
+  const choices = changed === null ? [facts.amount] : [facts.amount, changed].filter(amount => amount >= MINIMUM_REWARD_USD || amount === facts.amount);
+  const reward = facts.reward === undefined && changed === null ? facts.amount : choices.find(amount => amount === facts.reward);
+  if (reward === undefined) return refuse(changed === null ? `The reward is $${facts.amount}, not the amount sent. Nothing was charged. Next: reload this page.`
+    : `${rewardWords(facts.amount, changed)} Nothing was charged. Next: choose the amount to pay on this page${choices.length > 1 ? '' : `, $${facts.amount}`}.`);
+  return { act: 'open', pull, account: facts.solver.account_id, amount: reward };
 }
 
 const PAGE_MINUTES = 31; // Stripe's shortest life for a page is 30 minutes.
 type PayRow = { state: ChargeState; provider: string | null; account_id: string | null; amount: number | null; payment_intent: string | null; at: number };
 
-const payFacts = async (env: Env, id: string, chosen?: string): Promise<{ facts: PayFacts; row: PayRow | null; poster_id: number | null } | null> => {
-  const bounty = await env.DB.prepare('SELECT amount, poster, poster_id FROM bounties WHERE id = ?').bind(id).first<{ amount: number; poster: string; poster_id: number | null }>();
+const payFacts = async (env: Env, id: string, chosen?: string, reward?: unknown): Promise<{ facts: PayFacts; row: PayRow | null; poster_id: number | null } | null> => {
+  const bounty = await env.DB.prepare(`SELECT amount, poster, poster_id, ${REWARD_CHANGED} AS changed FROM bounties b WHERE id = ?`).bind(id).first<{ amount: number; poster: string; poster_id: number | null; changed: number | null }>();
   if (bounty === null) return null;
   const row = await env.DB.prepare('SELECT state, provider, account_id, amount, payment_intent, at FROM charges WHERE bounty_id = ?').bind(id).first<PayRow>();
-  return { facts: { amount: bounty.amount, poster: bounty.poster, ...await payeeFacts(env, id, chosen), state: row?.state ?? null }, row, poster_id: bounty.poster_id };
+  return { facts: { amount: bounty.amount, changed: bounty.changed, reward, poster: bounty.poster, ...await payeeFacts(env, id, chosen), state: row?.state ?? null }, row, poster_id: bounty.poster_id };
 };
 
 /** What the poster's page offers. Calls no one: the click checks with Stripe. `chosen`: the person the owner chose (PF32). */
@@ -429,7 +445,7 @@ export async function payOffer(env: Env, id: string, githubId: number, chosen?: 
   const found = await payFacts(env, id, chosen);
   if (found === null || found.poster_id !== githubId || found.facts.recorded || found.facts.landed.length === 0 || found.facts.amount <= 0) return { can_pay: false, pay_note: null };
   if (!stripeOn(env)) return { can_pay: false, pay_note: 'Paying through Stripe is not set up on this board. The ways to pay on this page still work.' };
-  const decision = decidePay(found.facts);
+  const decision = decidePay({ ...found.facts, reward: found.facts.amount }); // Offered on the promised amount; the click names the one it pays.
   return { can_pay: decision.act === 'open', pay_note: decision.act === 'refuse' && decision.shown ? decision.words : null };
 }
 
@@ -449,8 +465,8 @@ export async function claimPage(env: Env, id: string, row: { at: number; state: 
     ON CONFLICT (bounty_id) DO UPDATE SET state = 'owner-paying', origin = 'owner', pull_number = excluded.pull_number, solver = excluded.solver, account_id = excluded.account_id, amount = excluded.amount, payment_method = NULL, payment_intent = excluded.payment_intent, at = excluded.at, provider = excluded.provider
     WHERE charges.at = ? AND charges.state = ? RETURNING at`).bind(id, pull.number, pull.author, account, amount, held, now, provider, row?.at ?? -1, row?.state ?? '').first<{ at: number }>();
   if (claimed !== null) return claimed;
-  const winner = await env.DB.prepare(`SELECT at, provider FROM charges WHERE bounty_id = ? AND state = 'owner-paying'`).bind(id).first<{ at: number; provider: string | null }>();
-  return winner !== null && winner.provider === provider ? { at: winner.at } : null;
+  const winner = await env.DB.prepare(`SELECT at, provider, amount FROM charges WHERE bounty_id = ? AND state = 'owner-paying'`).bind(id).first<{ at: number; provider: string | null; amount: number | null }>();
+  return winner !== null && winner.provider === provider && winner.amount === amount ? { at: winner.at } : null;
 }
 
 /** Before PayPal's page opens: a Stripe page still open could be paid as well, so it must go first. */
@@ -469,13 +485,12 @@ export async function retireStripePage(env: Env, id: string, now: number): Promi
  * The poster's click. One bounty has one live page: a page still open is opened again, and clicks at once share
  * one key, so they share one page. The claim stops the machine charging while a person is on Stripe's page.
  */
-export async function openPayPage(env: Env, id: string, origin: string, now: number, chosen?: string): Promise<{ url: string } | { paid: true } | { error: string }> {
-  const found = await payFacts(env, id, chosen);
+export async function openPayPage(env: Env, id: string, origin: string, now: number, chosen?: string, reward?: unknown): Promise<{ url: string } | { paid: true } | { error: string }> {
+  const found = await payFacts(env, id, chosen, reward);
   if (found === null) return { error: 'This bounty is not on the board. Nothing was charged.' };
   const decision = decidePay(found.facts);
   if (decision.act === 'refuse') return { error: decision.words };
-  const { pull, account } = decision;
-  const { amount } = found.facts;
+  const { pull, account, amount } = decision;
   const { row } = found;
   const held = row?.state === 'owner-paying' && row.payment_intent?.startsWith('cs_') === true ? row.payment_intent : null;
   if (held !== null && row!.account_id === account) {
@@ -518,7 +533,7 @@ export async function payingIds(env: Env, ids: readonly string[]): Promise<Reado
     LEFT JOIN pay_settings s ON s.github_id = b.poster_id
     LEFT JOIN paypal_vault v ON v.github_id = b.poster_id
     LEFT JOIN payment_preferences p ON p.github_id = b.poster_id
-    WHERE b.id IN (SELECT value FROM json_each(?)) AND b.amount > 0 AND ${CONSENT_AT} IS NOT NULL AND ${APPROVED}
+    WHERE b.id IN (SELECT value FROM json_each(?)) AND b.amount > 0 AND ${CONSENT_AT} IS NOT NULL AND ${APPROVED} AND ${REWARD_AGREES}
       AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'merge_payment_off/' || b.id)
       AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state = 'solver-not-ready')
       AND ((? AND s.payment_method IS NOT NULL AND b.amount <= ${STRIPE_LIMIT} AND (${COMMENTED} OR b.amount = COALESCE(r.limit_per_bounty, s.limit_per_bounty)))
@@ -536,11 +551,11 @@ export async function payingIds(env: Env, ids: readonly string[]): Promise<Reado
 }
 
 export async function mergePaymentFact(env: Env, id: string, origin: string) {
-  const row = await env.DB.prepare(`SELECT b.source, b.approval, b.amount, r.limit_per_bounty AS repository_reward, ${COMMENTED} AS commented, ${APPROVED_AT} AS approval_at, ${APPROVED_AMOUNT} AS approved_amount,
+  const row = await env.DB.prepare(`SELECT b.source, b.approval, b.amount, ${REWARD_CHANGED} AS changed, r.limit_per_bounty AS repository_reward, ${COMMENTED} AS commented, ${APPROVED_AT} AS approval_at, ${APPROVED_AMOUNT} AS approved_amount,
     ${CONSENT_AT} AS consent_at, ${DEPLOYED_AT} AS deployed_at, ${STRIPE_LIMIT} AS stripe_limit, ${PAYPAL_LIMIT} AS paypal_limit, s.payment_method, v.payment_token, ${paymentCommentsCurrent} AS comments_current, (SELECT provider FROM charges WHERE bounty_id = b.id) AS charge_provider
     FROM bounties b LEFT JOIN pay_settings s ON s.github_id = b.poster_id LEFT JOIN paypal_vault v ON v.github_id = b.poster_id
     LEFT JOIN pay_repositories r ON r.github_id = b.poster_id AND r.repository = b.repository WHERE b.id = ?`).bind(id).first<{
-      source: string; approval: string | null; amount: number; repository_reward: number | null; commented: number; approval_at: string | null; approved_amount: number | null; consent_at: string | null; deployed_at: string | null; stripe_limit: number | null; paypal_limit: number | null; payment_method: string | null; payment_token: string | null; comments_current: number; charge_provider: string | null;
+      source: string; approval: string | null; amount: number; changed: number | null; repository_reward: number | null; commented: number; approval_at: string | null; approved_amount: number | null; consent_at: string | null; deployed_at: string | null; stripe_limit: number | null; paypal_limit: number | null; payment_method: string | null; payment_token: string | null; comments_current: number; charge_provider: string | null;
     }>();
   if (row === null) return null;
   const links = setupLinks(origin, id);
@@ -548,6 +563,7 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   const reasons: string[] = [];
   const stripeSaved = stripeOn(env) && row.payment_method !== null;
   const paypalSaved = paypalOn(env) && row.payment_token !== null;
+  if (row.changed !== null) reasons.push(`${rewardWords(row.amount, row.changed)} Nothing is charged on merge while they differ: the poster pays the amount they choose from the bounty page, or edits the issue back to $${row.amount}.`);
   if (row.approval === 'pending') reasons.push('The import is pending approval.');
   if (!stripeSaved && !paypalSaved) reasons.push('The poster has no saved payment method available on this board. A human can save Stripe or PayPal using the setup links.');
   if (row.consent_at === null) reasons.push(commented ? 'No pay-on-merge consent: the poster can opt in with the exact on merge approval comment, including an already-approved direct listing. A repository switch does not authorize imported bounties or agent-prepared branch posts.' : 'No pay-on-merge consent: enable the repository before the merge.');
@@ -582,6 +598,7 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   const poster = await env.DB.prepare('SELECT poster, poster_id FROM bounties WHERE id = ?').bind(id).first<{ poster: string; poster_id: number | null }>();
   if (landed.length === 1 && notCounted(landed[0]!, poster!.poster, poster!.poster_id) !== null) reasons.push('The author is the poster or has repository access, or GitHub did not state their association.');
   if (landed.length === 1 && selectedAvailable && provider === null) reasons.push('The solver is not ready to receive on an available pay-on-merge rail.');
+  const edited = await getMetas(env.DB, [`edited_comment/approve/${id}`, `edited_comment/pay/${id}`]);
   const charge = await chargeOf(env, id);
   const terminal = charge?.state === 'solver-not-ready' || await env.DB.prepare('SELECT 1 FROM meta WHERE key = ?').bind(`merge_payment_off/${id}`).first() !== null;
   const preDeployment = landed.length > 0 && landed.every(pull => row.deployed_at === null || !(Date.parse(pull.merged_at) >= Date.parse(row.deployed_at)));
@@ -591,7 +608,8 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   if (charge !== null && charge.state !== 'owner-decides' && charge.state !== 'refused-over-limit') {
     const words = chargeWords(charge.state, row.charge_provider); if (words !== null) reasons.push(words);
   }
-  return { configured: (await payingIds(env, [id])).has(id), will_pay: reasons.length === 0, automatic_charge_off: automaticChargeOff, provider, reasons, rail_choice: { ...rails, choice_url: links.payment_rail },
+  return { configured: (await payingIds(env, [id])).has(id), will_pay: reasons.length === 0, automatic_charge_off: automaticChargeOff, provider, reasons,
+    ...(edited.size > 0 ? { edited_comments_ignored: { comments: [...edited.values()].map(Number), note: 'The board ignores an edited comment, because others with write access can edit it. If it is still needed, its author posts a new comment.' } } : {}), rail_choice: { ...rails, choice_url: links.payment_rail },
     setup_urls: { stripe: links.stripe_card, paypal: links.paypal_vault }, solvers,
     pay_now: { comment: payComment(id, row.amount), note: 'The poster can post this exact case-insensitive comment on the bounty issue to pay a linked PR author without a merge, repository switch or board session. The approved reward must fit the saved method’s default limit, with no self/repository-access payee or prior payment/record/in-flight charge. The poster chooses a default rail when both are saved. Fallback is off unless explicitly enabled; a via stripe or via paypal override never falls back. A refused comment is not retried; after fixing setup, post a new comment. An in-flight charge must be resolved first.' },
     fallback: 'The owner may choose a linked author and pay through Checkout or by hand.' };

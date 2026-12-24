@@ -5,7 +5,7 @@
 // is read only by the kitchen suite, so the bounty, platform and install jobs can be skipped; the kitchen and audit jobs always
 // run. The class is suite.mjs's stepReadsPath, the same rule verify's local reuse uses (K23), never a copied list. Every case
 // the script cannot be sure of answers full=true, and it exits 0 whatever happens: a failure to decide is a full run, never a
-// broken workflow. In CI it also writes `full=<value>` to $GITHUB_OUTPUT.
+// broken workflow. A Mac run asked for by hand (K77) has no before commit, so it is always a full run. In CI it also writes `full=<value>` to $GITHUB_OUTPUT.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { stepReadsPath } from './suite.mjs';
@@ -17,7 +17,7 @@ const git = args => spawnSync('git', ['-c', `safe.directory=${cwd.replaceAll('\\
 
 function decide() {
   if (!/^[0-9a-f]{40}$/.test(after)) return { full: true, reason: 'no after commit given' };
-  if (!/^[0-9a-f]{40}$/.test(before) || /^0+$/.test(before)) return { full: true, reason: 'a new branch: nothing to compare with' };
+  if (!/^[0-9a-f]{40}$/.test(before) || /^0+$/.test(before)) return { full: true, reason: 'no before commit (a new branch, or a run asked for by hand): nothing to compare with' };
   if (git(['cat-file', '-e', `${before}^{commit}`]).status !== 0) return { full: true, reason: `the before commit ${before.slice(0, 7)} is not in this clone` };
   if (git(['merge-base', '--is-ancestor', before, after]).status !== 0) return { full: true, reason: 'a forced push: the before commit is not an ancestor' };
   const count = git(['rev-list', '--count', `${before}..${after}`]);

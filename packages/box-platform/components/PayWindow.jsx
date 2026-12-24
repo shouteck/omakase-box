@@ -88,10 +88,10 @@ export default function PayWindow({ id, open, onClose, onChange }) {
       setError('The board could not be reached. Nothing was recorded. Next: try again.');
     } finally { setBusy(false); }
   };
-  const toProvider = async (path, to) => {
+  const toProvider = async (path, to, reward) => {
     setBusy(true); setError(null);
     try {
-      const response = await fetch(`/api/b/${encodeURIComponent(id)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(to === undefined ? {} : { to }) });
+      const response = await fetch(`/api/b/${encodeURIComponent(id)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to, reward }) });
       const body = await response.json();
       if (!response.ok) setError(body.error);
       else if (body.url) window.location.href = body.url;
@@ -140,15 +140,19 @@ export default function PayWindow({ id, open, onClose, onChange }) {
     const stripeOk = view.payee !== null ? view.can_pay : person.can_pay === true;
     const paypalOk = view.payee !== null ? view.can_pay_paypal : person.can_pay_paypal === true;
     const oneClick = stripeOk || paypalOk;
+    // PF63: when the issue says another reward than the one promised, each button is one of the two, and the click names it.
+    const changed = view.reward_changed;
+    const rewards = changed ? [changed.promised, changed.issue].filter(reward => reward > 0) : [undefined];
     const to = view.payee === null ? person.login : undefined;
     const pullNumber = person.number ?? view.payees.find(entry => entry.login === person.login)?.number;
     body = (
       <>
         <Big amount={amount} line={`to ${person.login}${pullNumber ? ` · pull request #${pullNumber}${listed ? ` (${person.state === 'merged' ? 'merged' : 'not merged'})` : `, merged ${fmtDate(owed.since)}`}` : ''}`} />
+        {changed ? <p data-reward-changed>This bounty was listed at ${changed.promised}, and its issue now says ${changed.issue}. Nothing is charged until you choose which to pay.</p> : null}
         {oneClick ? (
           <Way label="One click">
-            {stripeOk ? <Wide disabled={busy} onClick={() => toProvider('pay', to)}>Pay ${amount} with Stripe</Wide> : null}
-            {paypalOk ? <Wide quiet={stripeOk} disabled={busy} onClick={() => toProvider('pay-paypal', to)}>Pay ${amount} with PayPal</Wide> : null}
+            {stripeOk ? rewards.map(reward => <Wide key={`stripe-${reward}`} quiet={changed != null} disabled={busy} onClick={() => toProvider('pay', to, reward)}>Pay ${reward ?? amount} with Stripe</Wide>) : null}
+            {paypalOk ? rewards.map(reward => <Wide key={`paypal-${reward}`} quiet={stripeOk || changed != null} disabled={busy} onClick={() => toProvider('pay-paypal', to, reward)}>Pay ${reward ?? amount} with PayPal</Wide>) : null}
             <p className="text-sm text-soft">On {stripeOk && paypalOk ? 'Stripe\'s or PayPal\'s' : stripeOk ? 'Stripe\'s' : 'PayPal\'s'} own page, straight to {person.login}&apos;s account. The board holds nothing and records it when the provider confirms. The provider&apos;s fee comes out of the reward.</p>
           </Way>
         ) : null}

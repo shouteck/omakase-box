@@ -35,7 +35,7 @@ The feed and MCP carry **the same facts and wording as the pages**, built from t
 |---|---|
 | `language` | the repository's primary language (GitHub repository `language`) |
 | `repository` | `OWNER/REPO` |
-| `min_reward` | whole USD, from the block's `reward.amount` |
+| `min_reward` | whole USD, from the block's `reward.amount` when the board first read it (PF63) |
 | `max_age_days` | from the block's `createdAt` |
 | `solutions` | `none` / `some` open pull requests on `box-bounty/<id>` |
 | `owner_record` | `confirmed-payments` (at least one solver confirmed receiving this owner's payment) / `confirmed-none-late` (that, and no payee says a recorded payment has not arrived, and nothing owed for more than 14 days) / `no-history` |
@@ -49,7 +49,7 @@ The feed and MCP carry **the same facts and wording as the pages**, built from t
 **Entry fields, in the order that decides a solver** (about 1 KB each, bounded by test):
 
 1. `id`; 2. `poster_says.title`: always under `poster_says`, so a stranger's text is never a field of ours;
-3. `reward`: `{amount, currency, paid: "by the owner, directly"}`;
+3. `reward`: `{amount, currency, paid: "by the owner, directly"}`, and `issue_amount` only while the issue states another figure than `amount`, the one the board first read (PF63);
 4. `owner`: `{login, record: {has_history, merged, recorded_paid, confirmed_received, from_solvers, owed_now, oldest_owed_days, says_not_received, median_days_to_record_paid}}`, always this shape (`has_history: false` and zeros for a new owner, so a program never meets a string where it expects an object);
 5. `repository`: `{name, language, url}`; 6. `state`: `open` / `solutions-waiting`; 7. `solutions`: `{open, total}`;
 8. `posted_at`, `age_days`; 9. `approved_by`;
