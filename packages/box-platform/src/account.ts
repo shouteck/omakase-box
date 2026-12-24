@@ -1,7 +1,7 @@
 // Everything that knows who is asking: sign-in, sessions, profiles, and the one
 // answer that may carry an owner-only method. The feed, MCP and RSS never come here.
 import { isMaximum, MAXIMUM_WORDS, setMaximum, setupOf, turnOff, turnOn } from './automatic.js';
-import { authenticationPage, openPayPage, payOffer, readPayPage, rewardWords, setStripeReady } from './charge.js';
+import { authenticationPage, closeStripePage, openPayPage, payOffer, readPayPage, rewardWords, setStripeReady } from './charge.js';
 import type { Env } from './github.js';
 import { finishOrder, openPayPalPage, paypalAction, paypalOffer, removeVault, vaultSaved, vaultSetup } from './paypal-pay.js';
 import { loginAddress, payerFrom, paypalOn, PayPalUnavailable } from './paypal.js';
@@ -421,7 +421,7 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
     source: input.source === 'listed' ? 'listed' : 'posted',
     amount: facts.amount,
     reward_changed: await rewardFact(env.DB, id, facts.amount),
-    can_authenticate: role === 'owner' && input.charge?.provider !== 'paypal' && input.charge?.state === 'owner-must-authenticate',
+    can_authenticate: role === 'owner' && input.charge?.provider !== 'paypal' && input.charge?.state === 'owner-must-authenticate' && facts.record === null,
     paypal_action_url: role === 'owner' ? await paypalAction(env, id) : null,
     ...(role === 'owner' ? await offers(env, id, viewer!) : { can_pay: false, can_pay_paypal: false, pay_note: null })
   });
@@ -458,6 +458,8 @@ async function recordPaid(request: Request, env: Env, id: string, viewer: Viewer
     return json(409, { error: 'A payment to someone else is already recorded. Nothing changed. Next: withdraw that record first.' });
   }
   await save(named, facts.amount, 0);
+  // Stripe's page, if one is open, must not take the money as well. Stripe not answering changes nothing here: every minute's run tries again.
+  if (stripeOn(env)) try { await closeStripePage(env, id, now); } catch (error) { if (!(error instanceof StripeUnavailable)) throw error; }
   return paymentView(env, id, viewer, now);
 }
 

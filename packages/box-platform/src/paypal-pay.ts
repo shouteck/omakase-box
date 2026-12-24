@@ -2,7 +2,7 @@
 // account the merged author connected, and only the board's capture moves it: an order the
 // board has dropped can never be paid. The payee and amount are enforced here; PayPal would take any.
 import { setMaximum, turnOff } from './automatic.js';
-import { claimCharge, claimPage, decidePay, payeeFacts, retireStripePage, type Merged } from './charge.js';
+import { claimCharge, claimPage, closeStripePage, decidePay, payeeFacts, type Merged } from './charge.js';
 import type { ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
 import { issueOf, paypal, paypalOn } from './paypal.js';
@@ -149,7 +149,7 @@ export async function openPayPalPage(env: Env, id: string, origin: string, now: 
     if (read.status === 200 && read.json['status'] !== 'VOIDED' && typeof link === 'string') return { url: link };
   }
   // A Stripe page left open could be paid as well, so it goes first, or the click stops.
-  const stripePage = await retireStripePage(env, id, now);
+  const stripePage = await closeStripePage(env, id, now);
   if (stripePage === 'paid') return { paid: true };
   if (stripePage === 'failed') return { error: 'Stripe\'s page for this bounty is still open and could not be closed. Nothing was charged. Next: try again.' };
   const claimed = await claimPage(env, id, row, pull, account, amount, 'paypal', held, now);
