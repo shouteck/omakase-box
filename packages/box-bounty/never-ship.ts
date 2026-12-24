@@ -129,6 +129,9 @@ export function publishLists(repoRoot: string): PublishLists {
   return { never: neverEntriesOf(settings, repoRoot).map(entry => entry.path), safe: folderEntry(settings.publishing, repoRoot)?.safe ?? [] };
 }
 
+/** This folder's safe list alone (BT78): a solver's workspace is someone else's project, whose files claim nothing here. */
+export const safePublishList = (folder: string): readonly string[] => folderEntry(loadSettings().publishing, folder)?.safe ?? [];
+
 // The whole never-ship table for a repository: the built-ins, the project's
 // `.boxignore` (patterns can only remove), and the owner's `never publish`
 // settings entries — same judgement in create, post, answer and merged.

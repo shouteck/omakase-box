@@ -9,7 +9,7 @@
     "R3"
    ],
    "file": "packages/box-bounty/never-ship-paths.ts",
-   "find": "/^\\.env(?:\\.|$)/.test(basename(path))",
+   "find": "ENV_FILE.test(basename(path)) && !ENV_TEMPLATE.test(basename(path))",
    "replace": "false",
    "note": "the .env rule stops naming .env files: create, publish and return all stop removing them",
    "tests": [
