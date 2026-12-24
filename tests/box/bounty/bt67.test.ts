@@ -162,7 +162,7 @@ describe('a genuine solver is still named, before and after', () => {
     expect(pay.solver).toBe('solver1');
     expect(pay.link).toBe(STRIPE_LIVE);
     expect((pay as { unattributed?: string }).unattributed).toBeUndefined();
-    expect(out).toContain(`Payment: you owe @solver1 $5. Pay by hand: ${STRIPE_LIVE}`);
+    expect(out).toContain('Payment: you owe @solver1 $5.');
   };
   it('apply', () => posted(world => {
     const { repo, id, pr } = world;

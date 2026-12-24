@@ -136,12 +136,12 @@ function paymentLine(fact: BoardFact | undefined, solver: string | null): string
   const to = fact.to !== null && fact.to.toLowerCase() === solver?.toLowerCase() ? 'you' : solverPayee(fact.to);
   const amount = `Payment: $${fact.amount ?? '?'}`;
   if (fact.charge === 'refunded' || fact.charge === 'disputed') return `${amount} to ${to}, ${fact.charge}. ${fact.page}`;
-  if (fact.stripe === true || fact.paypal === true || fact.charge === 'paid' || fact.payment === 'confirmed') return `${amount} paid to ${to}. ${fact.page}`;
+  if (fact.stripe === true || fact.paypal === true || fact.charge === 'paid' || fact.payment === 'confirmed') return `${amount} paid to ${to}.`;
   switch (fact.payment) {
     case 'no-reward': return 'Payment: no reward.';
     case 'nothing-owed': case 'merged-not-on-default': return 'Payment: nothing owed yet.';
-    case 'owed': return `${amount} owed to ${to}. ${fact.page}`;
-    case 'owner-decides': case 'owner-chooses': return `Payment: the owner chooses whom to pay. ${fact.page}`;
+    case 'owed': return `${amount} owed to ${to}.`;
+    case 'owner-decides': case 'owner-chooses': return 'Payment: the owner chooses whom to pay.';
     // The owner's word alone, which the solver may dispute there.
     case 'recorded': case 'says-not-received': return `${amount} recorded as paid to ${to}. ${fact.page}`;
   }

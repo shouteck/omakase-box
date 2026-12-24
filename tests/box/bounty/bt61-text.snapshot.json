@@ -122,7 +122,7 @@
       "<id>",
       "1"
     ],
-    "stdout": "Tell the owner in your closing message: a solution written by someone outside was merged into owner/project, commit <sha>. This notice is recorded once for this repository.\nPayment: you owe @solver-a $10. Pay by hand: no way given\n<id> — applied — attempt 1 merged as <sha> on this branch\nnot on GitHub yet: this branch has no upstream — publish it with: git push -u origin main\nended — the job it came from: Repair app; to reverse it: git revert -m 1 <sha>\nSaved job context (<id>) — where the work stood when the bounty was created\n  branch: \"main\"\n  changed files: \"TASK.md\"\n",
+    "stdout": "Tell the owner in your closing message: a solution written by someone outside was merged into owner/project, commit <sha>. This notice is recorded once for this repository.\nPayment: you owe @solver-a $10.\n<id> — applied — attempt 1 merged as <sha> on this branch\nnot on GitHub yet: this branch has no upstream — publish it with: git push -u origin main\nended — the job it came from: Repair app; to reverse it: git revert -m 1 <sha>\nSaved job context (<id>) — where the work stood when the bounty was created\n  branch: \"main\"\n  changed files: \"TASK.md\"\n",
     "stderr": "",
     "status": 0
   },
@@ -139,7 +139,7 @@
       "close",
       "<id>"
     ],
-    "stdout": "Payment: you owe @solver-a $10. Pay by hand: no way given\n<id> — already ended (applied) — nothing to do; the job it came from: Repair app\n",
+    "stdout": "Payment: you owe @solver-a $10.\n<id> — already ended (applied) — nothing to do; the job it came from: Repair app\n",
     "stderr": "",
     "status": 0
   },

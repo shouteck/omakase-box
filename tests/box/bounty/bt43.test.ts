@@ -326,7 +326,6 @@ const NOT_FOREIGN: readonly { readonly file: string; readonly text: string; read
   { file: 'packages/box-bounty/take.ts', text: 'pullRequest.body', count: 1, why: 'the draft body composed by the tool from its fixed start text, validated issue closing line and credit, before anything is published' },
   { file: 'packages/box-bounty/git.ts', text: 'path', count: 1, why: 'gitBlobs builds `<commit>:<path>` object names for one cat-file batch read — a Git argument, never printed' },
   { file: 'packages/box-bounty/hook.ts', text: 'paths', count: 1, why: 'the told-once key for a conflict set, written to .box/hook-told.json — never printed; the line beside it prints only the count' },
-  { file: 'packages/box-bounty/pay.ts', text: 'method.shown', count: 1, why: 'PF5 methodWords, the one print of a solver\'s payment methods: `shown` was rendered when the board\'s answer was read (checkedAccepts: a link only in its kind\'s checked shape, anything else through quoteForeign), and every kept copy passes acceptsShape again before it prints (pf5.test.ts edits one on disk)' },
   { file: 'packages/box-bounty/owner-text.ts', text: 'waiting.to', count: 1, why: 'a held post\'s destination, which the agent named; PF5\'s board fact `to` gave the walk the field name `to`, but this one is no stranger\'s' }
 ];
 
@@ -615,8 +614,7 @@ describe('BT43 the reading boundary on the built CLI', () => {
     const folder = runRoot('bt43-board');
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, 'routes.json'), JSON.stringify({
-      [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, solutions: { total: 1 }, payment: { state: 'owed', owed: { to: 'solver1', amount: 5, since: AT }, solver_says: { by: 'solver1', word: 'received', at: AT } }, solution_list: [] } } },
-      '/api/solver/solver1': { status: 200, body: { methods: [{ kind: 'paypal', value: 'https://paypal.me/solver1' }], methods_more: 0 } }
+      [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, solutions: { total: 1 }, payment: { state: 'owed', owed: { to: 'solver1', amount: 5, since: AT }, solver_says: { by: 'solver1', word: 'received', at: AT } }, solution_list: [] } } }
     }));
     const server = spawn(process.execPath, [BOARD_STANDIN, folder], { stdio: ['ignore', 'pipe', 'inherit'] });
     try {
@@ -658,7 +656,7 @@ describe('BT43 the reading boundary on the built CLI', () => {
     // The resolver must be able to fail: a path the document does not hold.
     expect(resolves(open, 'bounties[].solutions[].authorName')).toBe(false);
     expect(resolves(applied, 'bounties[].github.pay.solver')).toBe(true);
-    expect(resolves(onBoard, 'bounties[].board.accepts.methods[].shown')).toBe(true);
+    expect(resolves(onBoard, 'bounties[].board.solverBy')).toBe(true);
   };
 });
 
@@ -750,13 +748,12 @@ describe('BT43 a hostile account name stored on an applied record', () => {
     }
   });
 
-  it('the payment line names the solver and the editor quoted, on one line', () => {
-    const link = 'https://buy.stripe.com/test_0EXAMPLE00000000000';
-    const line = paymentLine(RID, 5, HOSTILE_ACCOUNT, undefined, { link, testMode: true, editedBy: HOSTILE_ACCOUNT });
+  it('the payment line names the solver quoted, on one line', () => {
+    const line = paymentLine(RID, 5, HOSTILE_ACCOUNT, undefined);
     expectNoInjectedLine(line);
-    expect(line).toBe(`Payment: you owe ${QUOTED_ACCOUNT} $5. Pay by hand: test link ${link} (last edited by ${QUOTED_ACCOUNT})`);
+    expect(line).toBe(`Payment: you owe ${QUOTED_ACCOUNT} $5.`);
     // A real login prints as it is.
-    expect(paymentLine(RID, 5, 'solver-a', undefined, { link, testMode: false, editedBy: 'editor-b' })).toBe(`Payment: you owe @solver-a $5. Pay by hand: ${link} (last edited by @editor-b)`);
+    expect(paymentLine(RID, 5, 'solver-a', undefined)).toBe('Payment: you owe @solver-a $5.');
   });
 });
 

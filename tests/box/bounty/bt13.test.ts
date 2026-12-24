@@ -250,7 +250,7 @@ describe('messages meant for the owner', () => {
     expect(status.stdout).not.toContain('Payment:');
     const close = cli(repo, 'close', id);
     expect(close.status, close.stderr).toBe(0);
-    expect(close.stdout).toContain('Payment: you owe @solver $5. Pay by hand: test link https://buy.stripe.com/test_28E7sLbHrbu70eC5C5afS00\n');
+    expect(close.stdout).toContain('Payment: you owe @solver $5.\n');
     const event = loadRecord(repo, id).events.at(-1);
     expect(event).toMatchObject({ command: 'merged', partial: ['app.txt', 'new-file.txt'] });
     expect(event?.unasked).toBeUndefined(); // allowed — the owner waived asking

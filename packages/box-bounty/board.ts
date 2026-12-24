@@ -6,12 +6,11 @@
 
 import { spawnSync } from 'node:child_process';
 import { CHARGE_WORDS } from '../box-platform/src/charge-words.js';
-import { acceptsShape, checkedAccepts, checkedPaying, checkedWays, payingShape, paymentLine, paymentOf, type Paying, type PayAccepts } from './pay.js';
+import { checkedPaying, payingShape, paymentLine, paymentOf, type Paying } from './pay.js';
 import { boundAmount } from './format.js';
 import { isOpenStage, listRecords, type BountyRecord } from './record.js';
 import { loadSettings } from './settings.js';
 import { metaGet, metaKeys, metaSet, outboxRows, owe, owedBehind, pendingOutbox, readStored, settleOwed, sharedEnded, sharedOpen } from './store.js';
-import { solverAccount } from './untrusted.js';
 import { inRead, quoteForeign } from './notice.js';
 
 /** The public deployment's address. Settings choose another or none; no test run may reach it (boardAddress). */
@@ -228,22 +227,12 @@ export const boardNotToldLine = (told: BoardTold): string | null =>
 const LOGIN = /^[a-z\d][a-z\d-]{0,38}(?:\[bot\])?$/i;
 const pagePath = (id: string): string => `/b/${id}/`;
 
-function acceptsFrom(reply: Reply): PayAccepts | null {
-  const profile = jsonOf(reply);
-  if (profile === null) return null;
-  const accepts = checkedAccepts(profile['methods'], profile['methods_more']);
-  const ways = checkedWays(profile['ways_set_up'], profile['takes'], boardAddress());
-  return accepts === null || ways === undefined ? accepts : { ...accepts, ways };
-}
-
-const unread = (solver: string): PayAccepts => ({ methods: [], more: 0, unreadAt: `${boardAddress()}/solver/${solverAccount(solver)}/` });
-
-// The pay outcome's read, once, at close: the solver's ways and which way of paying applies (PF64). Empty: the board is off.
-export function readPayFacts(id: string, solver: string | null): { readonly accepts?: PayAccepts; readonly paying?: Paying } {
-  if (solver === null || !LOGIN.test(solver) || boardAddress() === '') return {};
-  const [profile, detail] = held ? [] : boardCalls([{ path: `/api/solver/${encodeURIComponent(solver)}` }, { path: `/bounties/${id}.json` }]);
-  const accepts = (profile === undefined ? null : acceptsFrom(profile)) ?? unread(solver);
-  return { accepts, paying: checkedPaying(detail === undefined ? null : jsonOf(detail), id, solver, boardAddress(), accepts.ways) };
+// The pay outcome's read, once, at close: who pays, from the bounty's own public answer (PF64). Undefined: the board is off.
+export function readPaying(id: string, solver: string | null): Paying | undefined {
+  const board = boardAddress();
+  if (solver === null || !LOGIN.test(solver) || board === '') return undefined;
+  const reply = held ? undefined : boardCalls([{ path: `/bounties/${id}.json` }])[0];
+  return checkedPaying(reply === undefined ? null : jsonOf(reply), id, solver, board);
 }
 
 // ---- pay on merge, as the board reports it (PF20) ----------------------------
@@ -287,9 +276,9 @@ export type BoardFact =
     readonly kind: 'listed'; readonly at: string; readonly page: string; readonly solutions: number; readonly payment: PaymentState;
     readonly amount: number | null; readonly to: string | null; readonly toOneOf: readonly string[]; readonly since: string | null; readonly pullRequest: number | null;
     readonly recordedBy: string | null; readonly recordedAt: string | null; readonly solverBy: string | null; readonly solverSays: string | null; readonly solverAt: string | null;
-    readonly accepts: PayAccepts | null; readonly charge?: string | null; readonly stripe?: boolean; readonly paypal?: boolean; readonly paypalCharge?: boolean;
-    /** Which way of paying applies to the record's payee, or the one the board names (PF64). Absent: a kept copy from before it. */
-    readonly paying?: Paying;
+    readonly charge?: string | null; readonly stripe?: boolean; readonly paypal?: boolean; readonly paypalCharge?: boolean;
+    /** Who pays the record's payee, or the one the board names (PF64). */
+    readonly paying: Paying;
   };
 
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -298,7 +287,7 @@ const dayOr = (value: unknown): string | null => typeof value === 'string' && Nu
 const countOr = (value: unknown): number | null => Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : null;
 
 // Only named fields, each checked; the address is built here, never taken from the answer.
-function factFrom(id: string, detail: Record<string, unknown>, at: string): BoardFact | null {
+function factFrom(id: string, detail: Record<string, unknown>, at: string, payee: string | null = null): BoardFact | null {
   const bounty = detail['bounty'];
   if (!isObject(bounty) || bounty['id'] !== id || !isObject(bounty['solutions']) || !isObject(bounty['payment'])) return null;
   const solutions = countOr(bounty['solutions']['total']);
@@ -318,7 +307,7 @@ function factFrom(id: string, detail: Record<string, unknown>, at: string): Boar
     since: dayOr(owed['since']), pullRequest: isObject(pull) ? countOr(pull['number']) : null,
     recordedBy: loginOr(recorded['by']), recordedAt: dayOr(recorded['at']),
     solverBy: loginOr(says['by']), solverSays: says['word'] === 'received' || says['word'] === 'not-received' ? says['word'] : null, solverAt: dayOr(says['at']),
-    accepts: null,
+    paying: checkedPaying(detail, id, payee ?? to, boardAddress()),
     // The tool's own words for a state it knows; anything else a board sends is left out.
     charge: isObject(payment['charge']) && typeof payment['charge']['state'] === 'string' && Object.hasOwn(CHARGE_WORDS, payment['charge']['state']) ? payment['charge']['state'] : null,
     stripe: recorded['source'] === 'stripe',
@@ -343,10 +332,8 @@ export function readBountyFact(id: string): { readonly fact: BoardFact; readonly
 function storedFact(root: string, id: string): BoardFact | null {
   try {
     const value: unknown = JSON.parse(metaGet(root, readKey(id)) ?? 'null');
-    // A kept copy is read like an answer: a list of methods that fails its shape reads as not read.
-    if (!isObject(value) || typeof value['kind'] !== 'string') return null;
-    return value['accepts'] === undefined || value['accepts'] === null || acceptsShape(value['accepts'])
-      ? (value['paying'] === undefined || payingShape(value['paying']) ? value as unknown as BoardFact : null) : null;
+    // A kept copy is read like an answer: one whose way of paying fails its shape, or from before it, reads as not read.
+    return isObject(value) && typeof value['kind'] === 'string' && (value['kind'] !== 'listed' || payingShape(value['paying'])) ? value as unknown as BoardFact : null;
   } catch { return null; }
 }
 
@@ -373,32 +360,22 @@ export function readBoardFacts(root: string, onlyId?: string): void {
     const now = Date.now();
     const stale = boardScope(root)
       .filter(record => onlyId === undefined || record.id === onlyId)
-      .map(record => ({ id: record.id, payee: paymentOf(record)?.solver ?? null, ways: record.github?.pay?.accepts?.ways, fact: storedFact(root, record.id) }))
+      .map(record => ({ id: record.id, payee: paymentOf(record)?.solver ?? null, fact: storedFact(root, record.id) }))
       .filter(({ fact }) => fact === null || fact.kind !== 'listed' || now - Date.parse(fact.at) >= READ_FRESH_MS)
       .sort((a, b) => (a.fact?.at ?? '').localeCompare(b.fact?.at ?? ''))
       .slice(0, READS_PER_COMMAND);
     if (stale.length === 0) return;
     const at = new Date(now).toISOString();
     const replies = boardCalls(stale.map(({ id }) => ({ path: `/bounties/${id}.json` })));
-    const facts = stale.map(({ id, payee, ways }, index): { id: string; fact: BoardFact; payee?: string | null; ways?: PayAccepts['ways']; detail?: unknown } => {
+    const facts = stale.map(({ id, payee }, index): { id: string; fact: BoardFact } => {
       const reply = replies[index]!;
       if ('failed' in reply) return { id, fact: { kind: 'unreachable', at, reason: reply.failed } };
       if (reply.status === 404) return { id, fact: { kind: 'not-listed', at } };
       const detail = jsonOf(reply);
-      const fact = detail === null ? null : factFrom(id, detail, at);
-      return { id, payee, ways, detail, fact: fact ?? { kind: 'unreachable', at, reason: reply.status === 200 ? 'its answer could not be read' : `it answered ${reply.status}` } };
+      const fact = detail === null ? null : factFrom(id, detail, at, payee);
+      return { id, fact: fact ?? { kind: 'unreachable', at, reason: reply.status === 200 ? 'its answer could not be read' : `it answered ${reply.status}` } };
     });
-    // Whom to pay and how, read once per person this command.
-    const owedTo = [...new Set(facts.flatMap(({ fact }) => fact.kind === 'listed' && fact.payment === 'owed' && fact.to !== null ? [fact.to] : []))];
-    const profiles = owedTo.length === 0 ? [] : boardCalls(owedTo.map(login => ({ path: `/api/solver/${encodeURIComponent(login)}` })));
-    const accepts = new Map(owedTo.map((login, index) => [login, acceptsFrom(profiles[index]!)]));
-    for (const { id, fact, payee, ways, detail } of facts) {
-      const whole = fact.kind !== 'listed' ? fact : {
-        ...fact, accepts: fact.to === null ? null : accepts.get(fact.to) ?? null,
-        paying: checkedPaying(detail, id, payee ?? fact.to, boardAddress(), accepts.get(payee ?? fact.to ?? '')?.ways ?? ways)
-      };
-      metaSet(root, readKey(id), JSON.stringify(whole));
-    }
+    for (const { id, fact } of facts) metaSet(root, readKey(id), JSON.stringify(fact));
   } catch { /* the board is never a reason a command fails */ }
 }
 
@@ -433,11 +410,10 @@ export function payLine(root: string, record: BountyRecord): string | null {
   if (payment !== null) {
     const paying = payingOf(root, record);
     if (payment.paidAt !== null || paying?.way === 'paid') return null;
-    const pay = record.github?.pay;
-    return paymentLine(record.id, payment.amount, payment.solver, paying, pay === undefined ? undefined : { ...pay, accepts: fact?.accepts ?? pay.accepts });
+    return paymentLine(record.id, payment.amount, payment.solver, paying);
   }
   // Open here, though the board already saw a merge, or leaves the choice to the owner.
   const amount = fact?.amount ?? boundAmount(record);
   if (fact === null || amount === undefined || !isOpenStage(record.stage) || !['owed', 'owner-decides', 'owner-chooses'].includes(fact.payment)) return null;
-  return paymentLine(record.id, amount, fact.to, fact.paying ?? { way: 'unknown', board: boardAddress() }, { link: null, testMode: false, editedBy: null, accepts: fact.accepts });
+  return paymentLine(record.id, amount, fact.to, fact.paying);
 }

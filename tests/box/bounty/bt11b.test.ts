@@ -156,7 +156,8 @@ it('applying a solution with a recognised link tells the owner whom to pay, twic
   answerGitHub(repo, id, 1);
   const result = applyBounty(repo, id, 1);
   expect(result.outcome).toBe('applied');
-  expect(result.payMessage).toEqual([`Payment: you owe @solver1 $5. Pay by hand: ${STRIPE_LIVE}`]);
+  expect(result.payMessage).toEqual(['Payment: you owe @solver1 $5.']);
+  expect(result.record.github!.pay!.link).toBe(STRIPE_LIVE);
   // The issue's closing comment states only which solution merged — never pay.
   const closing = state().comments.filter(comment => comment.body.includes('<!-- box-bounty')).at(-1)!.body;
   expect(closing).toContain('Applied as commit');
@@ -178,8 +179,8 @@ it('a merge the tool itself notices carries the same message', () => fixture(({ 
   checkMergedSolutions(repo);
   const out = noticed.join('\n');
   expect(out).toContain('closed');
-  // A test link, last edited by someone who is not the solver: both are said.
-  expect(out).toContain(`Payment: you owe @solver1 $5. Pay by hand: test link ${STRIPE_TEST} (last edited by @maintainer-else)`);
+  expect(noticed).toContain('Payment: you owe @solver1 $5.');
+  // A test link, last edited by someone who is not the solver: both are recorded.
   const record = loadRecord(repo, id);
   expect(record.github!.pay!.solver).toBe('solver1');
   expect(record.github!.pay!.editedBy).toBe('maintainer-else');
@@ -192,7 +193,7 @@ it('a merged solution without a recognised link is stated, with its pull request
   pr('solver2'); body(state, update, 1, `fix\npay-to: hand it over at noon`);
   answerGitHub(repo, id, 1);
   const result = applyBounty(repo, id, 1);
-  expect(result.payMessage).toEqual(['Payment: you owe @solver2 $5. Pay by hand: no way given']);
+  expect(result.payMessage).toEqual(['Payment: you owe @solver2 $5.']);
   // The pre-close close of a second run tells it again.
   expect(closeBounty(repo, id).payMessage).toEqual(result.payMessage);
 }, 'Repair app'));

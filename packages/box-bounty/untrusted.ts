@@ -82,7 +82,6 @@ export const STATUS_FOREIGN_FIELDS: readonly ForeignField[] = [
     'bounties[].board.to',
     'bounties[].board.toOneOf',
     'bounties[].board.solverBy',
-    'bounties[].board.accepts.methods[].shown',
     'bounties[].github.pullRequests[].author',
     'bounties[].github.pay.solver',
     'bounties[].solutions[].author',

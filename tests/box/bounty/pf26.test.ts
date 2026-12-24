@@ -34,14 +34,12 @@ const detail = (bare: string, id: string, payment: Record<string, unknown> = { s
   id, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' },
   answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) }, solutions: { total: 1 }, payment, solution_list: []
 } });
-const profile = (takes: unknown, methods: unknown[] = []) => ({ login: 'solver', methods, methods_more: 0, ways_set_up: { one_click: ['Stripe', 'PayPal'], on_merge: true }, takes });
 
 /** A taken bounty, its draft opened by the account "solver" (the stand-in's author for a pull request it is asked to open). */
 function taken(bare: string, id: string) {
   changeConfig(null, 'set', 'board', board);
   changeConfig(null, 'set', 'solving', 'allowed');
   route(`/bounties/${id}.json`, detail(bare, id));
-  route('/api/solver/solver', profile({ stripe: false, paypal: false }));
   const result = takeBounty(id);
   if (result.kind !== 'taken') throw new Error('not taken');
   return result.taken.pullRequest!.number;
@@ -127,15 +125,15 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
       [{ state: 'no-reward' }, 'Payment: no reward.'],
       [{ state: 'nothing-owed' }, 'Payment: nothing owed yet.'],
       [{ state: 'merged-not-on-default' }, 'Payment: nothing owed yet.'],
-      [{ state: 'owed', owed: { to: 'solver', amount: 45, since: SINCE } }, `Payment: $45 owed to you. ${page}`],
-      [{ state: 'owed', owed: { to: 'fern', amount: 45, since: SINCE } }, `Payment: $45 owed to @fern. ${page}`],
-      [{ state: 'owner-decides', owed: { to_one_of: ['solver', 'fern'], amount: 45, since: SINCE } }, `Payment: the owner chooses whom to pay. ${page}`],
-      [{ state: 'owner-chooses' }, `Payment: the owner chooses whom to pay. ${page}`],
+      [{ state: 'owed', owed: { to: 'solver', amount: 45, since: SINCE } }, 'Payment: $45 owed to you.'],
+      [{ state: 'owed', owed: { to: 'fern', amount: 45, since: SINCE } }, 'Payment: $45 owed to @fern.'],
+      [{ state: 'owner-decides', owed: { to_one_of: ['solver', 'fern'], amount: 45, since: SINCE } }, 'Payment: the owner chooses whom to pay.'],
+      [{ state: 'owner-chooses' }, 'Payment: the owner chooses whom to pay.'],
       [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID } }, `Payment: $45 recorded as paid to you. ${page}`],
-      [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'stripe' } }, `Payment: $45 paid to you. ${page}`],
-      [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'paypal' } }, `Payment: $45 paid to you. ${page}`],
+      [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'stripe' } }, 'Payment: $45 paid to you.'],
+      [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'paypal' } }, 'Payment: $45 paid to you.'],
       [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'paypal' }, charge: { state: 'refunded' } }, `Payment: $45 to you, refunded. ${page}`],
-      [{ state: 'confirmed', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID }, solver_says: { by: 'solver', word: 'received', at: PAID } }, `Payment: $45 paid to you. ${page}`],
+      [{ state: 'confirmed', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID }, solver_says: { by: 'solver', word: 'received', at: PAID } }, 'Payment: $45 paid to you.'],
       [{ state: 'says-not-received', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID }, solver_says: { by: 'solver', word: 'not-received', at: PAID } }, `Payment: $45 recorded as paid to you. ${page}`]
     ];
     for (const [payment, line] of states) {

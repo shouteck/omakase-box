@@ -5,10 +5,7 @@
 // only parser for the line, the four facts `look`/`status` show, and the
 // one line the tool prints when a bounty with a reward closes on a merge.
 
-import { KINDS, isLink } from '../box-platform/src/methods.js';
-import type { Provider } from '../box-platform/src/pay-ways.js';
 import { boundAmount } from './format.js';
-import { quoteForeign } from './notice.js';
 import type { BountyRecord } from './record.js';
 import { solverPayee } from './untrusted.js';
 
@@ -35,64 +32,22 @@ export type PayToFact =
   | { readonly state: 'none' | 'unrecognised' }
   | { readonly state: 'recognised' | 'test-mode'; readonly link: string };
 
-// PF5 — what the board's public profile says a solver accepts. `shown` is what
-// prints: a link in its checked shape, anything else quoted. `more` counts what
-// only the owner sees on the bounty page. `unreadAt` says the board was not
-// read, and where to look.
-export interface PayAccepts {
-  readonly methods: readonly { readonly kind: string; readonly label: string; readonly shown: string }[];
-  readonly more: number;
-  readonly unreadAt?: string;
-  /** Which other ways the board says work for this solver (PF15). Absent: a board or a kept copy from before it. */
-  readonly ways?: PayWays;
-}
-export interface PayWays {
-  readonly oneClick: readonly Provider[];
-  readonly onMerge: boolean;
-  /** The board knows no pull request of theirs yet, so it could not say. */
-  readonly unknown: boolean;
-  readonly board: string;
-}
-const METHODS_SHOWN = 10;
 const BOARD_ADDRESS = /^https?:\/\/[^\s"]+$/;
-const isProvider = (value: unknown): value is Provider => value === 'Stripe' || value === 'PayPal';
-
-// The board's answer on the other ways: only named facts, turned into the tool's own words later.
-export function checkedWays(setUp: unknown, takes: unknown, board: string): PayWays | undefined {
-  if (setUp === null || typeof setUp !== 'object') return undefined;
-  const { one_click: oneClick, on_merge: onMerge } = setUp as Record<string, unknown>;
-  if (!Array.isArray(oneClick) || typeof onMerge !== 'boolean') return undefined;
-  const here = oneClick.filter(isProvider);
-  const said = takes !== null && typeof takes === 'object' ? takes as Record<string, unknown> : null;
-  const connected = here.filter(provider => said?.[provider === 'Stripe' ? 'stripe' : 'paypal'] === true);
-  return {
-    oneClick: connected,
-    onMerge: onMerge && connected.length > 0, // PF64: a saved PayPal is charged on merge like a saved card.
-    unknown: said === null && (here.length > 0 || onMerge),
-    board
-  };
-}
-
-function waysShape(value: unknown): value is PayWays {
-  if (value === null || typeof value !== 'object') return false;
-  const { oneClick, onMerge, unknown, board } = value as Record<string, unknown>;
-  return Array.isArray(oneClick) && oneClick.every(isProvider) && typeof onMerge === 'boolean' && typeof unknown === 'boolean' && typeof board === 'string' && BOARD_ADDRESS.test(board);
-}
 
 /**
- * PF64: which way of paying applies to this bounty, as the board's answer says. `automatic`: it charges the owner's saved
- * card or PayPal; `one-click`: the owner pays, on the board; `by-hand`: the owner pays, elsewhere; `choose`: the owner
- * picks whom to pay first; `paid`: paid already; `unknown`: not read, or not settled.
+ * PF64: who pays this bounty, as the board's public answer says. `automatic`: it charges the owner's saved card or
+ * PayPal; `owner`: the owner pays; `choose`: the owner picks whom to pay first; `paid`: paid already; `unknown`: not
+ * read, or not settled.
  */
 export interface Paying {
-  readonly way: 'automatic' | 'one-click' | 'by-hand' | 'choose' | 'paid' | 'unknown';
+  readonly way: 'automatic' | 'owner' | 'choose' | 'paid' | 'unknown';
   readonly board: string;
 }
-const WAYS: readonly unknown[] = ['automatic', 'one-click', 'by-hand', 'choose', 'paid', 'unknown'];
+const WAYS: readonly unknown[] = ['automatic', 'owner', 'choose', 'paid', 'unknown'];
 const CHARGE_STOPPED: readonly unknown[] = ['declined', 'stripe-refused', 'provider-refused', 'refused-over-limit', 'solver-not-ready', 'solver-disconnected'];
 const fieldsOf = (value: unknown): Record<string, unknown> => value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
 
-export function checkedPaying(detail: unknown, id: string, solver: string | null, board: string, ways?: PayWays): Paying {
+export function checkedPaying(detail: unknown, id: string, solver: string | null, board: string): Paying {
   const bounty = fieldsOf(fieldsOf(detail)['bounty']);
   const same = (login: unknown): boolean => typeof login === 'string' && login.toLowerCase() === solver?.toLowerCase();
   const way = ((): Paying['way'] => {
@@ -115,15 +70,11 @@ export function checkedPaying(detail: unknown, id: string, solver: string | null
     const solvers = Array.isArray(facts['solvers']) ? facts['solvers'].map(fieldsOf) : [];
     const canReceive = solvers.find(entry => same(entry['login']))?.['can_receive'];
     // Tried or ruled out for this merge: the owner pays, though pay on merge is still turned on.
-    const over = facts['automatic_charge_off'] === true || CHARGE_STOPPED.includes(charge);
-    const mayCharge = paysOnMerge && !over;
-    if (mayCharge && canReceive === true) return 'automatic';
-    if (ways === undefined || ways.unknown) return 'unknown';
-    // A solver with nothing connected is never paid through the board, whatever the owner turned on.
-    if (ways.oneClick.length === 0) return 'by-hand';
-    if (mayCharge && canReceive !== false) return 'automatic';
+    if (facts['automatic_charge_off'] === true || CHARGE_STOPPED.includes(charge)) return 'owner';
+    if (paysOnMerge && canReceive === true) return 'automatic';
     // Two saved methods and no default: the board says "not on", and charges this merge once the owner picks one.
-    return !over && fieldsOf(facts['rail_choice'])['needs_choice'] === true ? 'unknown' : 'one-click';
+    if (fieldsOf(facts['rail_choice'])['needs_choice'] === true) return 'unknown';
+    return paysOnMerge && canReceive !== false ? 'unknown' : 'owner';
   })();
   return { way, board };
 }
@@ -131,35 +82,6 @@ export function checkedPaying(detail: unknown, id: string, solver: string | null
 export function payingShape(value: unknown): value is Paying {
   const { way, board } = fieldsOf(value);
   return WAYS.includes(way) && typeof board === 'string' && BOARD_ADDRESS.test(board);
-}
-
-const OWN_KIND = (kind: unknown): kind is string => typeof kind === 'string' && Object.hasOwn(KINDS, kind);
-
-// The board's answer, or a stored copy of it: only a known kind, in that
-// kind's own shape. Anything else is left out, never shown.
-export function checkedAccepts(methods: unknown, more: unknown): PayAccepts | null {
-  if (!Array.isArray(methods)) return null;
-  const count = Number.isSafeInteger(more) && (more as number) >= 0 ? more as number : 0;
-  const kept = methods.slice(0, METHODS_SHOWN).flatMap(entry => {
-    if (entry === null || typeof entry !== 'object') return [];
-    const { kind, value } = entry as Record<string, unknown>;
-    if (!OWN_KIND(kind) || typeof value !== 'string' || value.length > 254 || !KINDS[kind]!.shape.test(value)) return [];
-    return [{ kind, label: KINDS[kind]!.label, shown: isLink({ kind }) ? value : quoteForeign(value) }];
-  });
-  return { methods: kept, more: count };
-}
-
-export function acceptsShape(value: unknown): value is PayAccepts {
-  if (value === null || typeof value !== 'object') return false;
-  const { methods, more, unreadAt, ways } = value as Record<string, unknown>;
-  if (!Array.isArray(methods) || !Number.isSafeInteger(more) || (more as number) < 0 || !(unreadAt === undefined || typeof unreadAt === 'string' && BOARD_ADDRESS.test(unreadAt)) || !(ways === undefined || waysShape(ways))) return false;
-  return methods.every(entry => {
-    if (entry === null || typeof entry !== 'object') return false;
-    const { kind, label, shown } = entry as Record<string, unknown>;
-    if (!OWN_KIND(kind) || label !== KINDS[kind]!.label || typeof shown !== 'string') return false;
-    const value = isLink({ kind }) ? shown : (() => { try { return JSON.parse(shown) as unknown; } catch { return null; } })();
-    return typeof value === 'string' && KINDS[kind]!.shape.test(value);
-  });
 }
 
 // Reads only the pull request description text handed to it — never a
@@ -237,10 +159,7 @@ export interface PayOutcome {
   /** The description could not be read again at close; the fact recorded at
       collection stands and the message says so. */
   readonly readFailed?: boolean;
-  /** What the board said the solver accepts, read once at close (PF5).
-      Absent: the board was off. */
-  readonly accepts?: PayAccepts;
-  /** Which way of paying the board said applies, in the same read (PF64). Absent: the board was off, or an older record. */
+  /** Who pays, as the board said at close (PF64). Absent: the board was off, or an older record. */
   readonly paying?: Paying;
   /** BT67: the merged pull request names no payee, and why. Set, solver and link are null. */
   readonly unattributed?: Unattributed;
@@ -254,7 +173,6 @@ export function payOutcomeShape(value: unknown): value is PayOutcome {
     && (typeof pay['link'] === 'string' && LINK.test(pay['link']) || pay['link'] === null)
     && typeof pay['testMode'] === 'boolean'
     && (typeof pay['editedBy'] === 'string' || pay['editedBy'] === null)
-    && (pay['accepts'] === undefined || acceptsShape(pay['accepts']))
     && (pay['paying'] === undefined || payingShape(pay['paying']))
     && (pay['unattributed'] === undefined || Object.hasOwn(UNATTRIBUTED, pay['unattributed'] as string) && pay['solver'] === null && pay['link'] === null);
 }
@@ -267,29 +185,19 @@ export function payToFactShape(value: unknown): value is PayToFact {
     && typeof fact['link'] === 'string' && LINK.test(fact['link']);
 }
 
-type Asked = Pick<PayOutcome, 'link' | 'testMode' | 'editedBy'> & { readonly accepts?: PayAccepts | null | undefined };
-/** How the solver asked to be paid: their list on the board, else the link they gave. Null: only the board's page shows it. */
-function askedWords({ link, testMode, editedBy, accepts }: Asked): string | null {
-  if (accepts != null && accepts.methods.length > 0) return accepts.methods.map(method => `${method.label} ${method.shown}`).join(' or ');
-  if (link !== null) return `${testMode ? 'test link ' : ''}${link}${editedBy === null ? '' : ` (last edited by ${solverPayee(editedBy)})`}`;
-  return (accepts?.more ?? 0) > 0 ? null : 'no way given';
-}
-
 /**
  * The one payment line, after a merge and in `status`: a result, never a reminder (PF64). `paying` absent: no website
- * is set in the tool, so the owner pays by hand.
+ * is set in the tool, so the owner pays elsewhere. The page's link only where the reader has something to do there.
  */
-export function paymentLine(id: string, amount: number, solver: string | null, paying: Paying | undefined, asked?: Asked): string {
+export function paymentLine(id: string, amount: number, solver: string | null, paying: Paying | undefined): string {
   const to = solverPayee(solver);
-  const how = asked === undefined ? null : askedWords(asked);
-  if (paying === undefined) return `Payment: you owe ${to} $${amount}. Pay by hand${how === null ? '' : `: ${how}`}`;
+  if (paying === undefined) return `Payment: you owe ${to} $${amount}.`;
   const page = `${paying.board}/b/${id}/`;
   switch (paying.way) {
-    case 'automatic': return `Payment: $${amount} to ${to}, automatic. ${page}`;
-    case 'one-click': return `Payment: you owe ${to} $${amount}. Pay with one click: ${page}`;
-    case 'by-hand': return `Payment: you owe ${to} $${amount}. Pay by hand${how === null ? ', then' : `: ${how}. Then`} mark it paid: ${page}`;
-    case 'paid': return `Payment: $${amount} to ${to}, paid. ${page}`;
-    case 'choose': return `Payment: $${amount}, you choose whom to pay. ${page}`;
+    case 'automatic': return `Payment: $${amount} to ${to}, automatic.`;
+    case 'owner': return `Payment: you owe ${to} $${amount}. Pay: ${page}`;
+    case 'paid': return `Payment: $${amount} to ${to}, paid.`;
+    case 'choose': return `Payment: $${amount}, you choose whom to pay: ${page}`;
     case 'unknown': return `Payment: $${amount} to ${to}. See ${page}`;
   }
 }
@@ -307,9 +215,7 @@ export function payNotice(record: { id: string; events: readonly { stage?: strin
   const pay = record.github?.pay;
   if (pay === undefined || amount === undefined || amount <= 0 || paidAtOf(record.events) !== null) return null;
   if (pay.unattributed !== undefined) return [NO_PAYEE];
-  // A record from before PF64 kept the board's address with the solver's ways, and not which one applies.
-  const board = pay.accepts?.ways?.board;
-  return [paymentLine(record.id, amount, pay.solver, pay.paying ?? (board === undefined ? undefined : { way: 'unknown', board }), pay)];
+  return [paymentLine(record.id, amount, pay.solver, pay.paying)];
 }
 
 // ---- BT36: whether a merged bounty's reward stands owed or is recorded paid

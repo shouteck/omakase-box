@@ -104,7 +104,8 @@ describe('the pay message, under attack', () => {
 
   it('names the solver whose solution was merged — the other solver never appears', () => twoSolverWorld.run(() => {
     const result = applyBounty(repo, id, 2); // the second solution is the merged one
-    expect(result.payMessage).toEqual([`Payment: you owe @solver-b $5. Pay by hand: test link ${STRIPE_TEST}`]);
+    expect(result.payMessage).toEqual(['Payment: you owe @solver-b $5.']);
+    expect(result.record.github!.pay!.link).toBe(STRIPE_TEST);
   }));
 
   it('carries the link as the description stands at close — a solver swap wins, stated', () => fixture(({ repo, id, scratch, state, update, pr }) => {
@@ -114,7 +115,8 @@ describe('the pay message, under attack', () => {
     answerGitHub(repo, id, 1);
     body(state, update, 1, `fix\npay-to: ${STRIPE_TEST}`); // the solver edits their own description
     const result = applyBounty(repo, id, 1);
-    expect(result.payMessage).toEqual([`Payment: you owe @solver-a $5. Pay by hand: test link ${STRIPE_TEST}`]); // the solver editing their own is not flagged
+    expect(result.payMessage).toEqual(['Payment: you owe @solver-a $5.']);
+    expect(result.record.github!.pay).toMatchObject({ link: STRIPE_TEST, testMode: true, editedBy: null }); // the solver editing their own is not flagged
   }, 'Repair app'));
 
   it('a link removed before close becomes "no recognised payment link", with the pull request', () => fixture(({ repo, id, scratch, state, update, pr }) => {
@@ -124,7 +126,8 @@ describe('the pay message, under attack', () => {
     answerGitHub(repo, id, 1);
     body(state, update, 1, 'fix\nnothing here now');
     const result = applyBounty(repo, id, 1);
-    expect(result.payMessage).toEqual(['Payment: you owe @solver-a $5. Pay by hand: no way given']);
+    expect(result.payMessage).toEqual(['Payment: you owe @solver-a $5.']);
+    expect(result.record.github!.pay!.link).toBeNull();
   }, 'Repair app'));
 
   it('a description that cannot be re-read at close stands on the collected fact', () => fixture(({ repo, id, scratch, state, update, pr }) => {
@@ -134,7 +137,8 @@ describe('the pay message, under attack', () => {
     answerGitHub(repo, id, 1);
     update({ prs: [] }); // the pull request is gone at close
     const result = applyBounty(repo, id, 1);
-    expect(result.payMessage).toEqual([`Payment: you owe @solver-a $5. Pay by hand: ${STRIPE_LIVE}`]); // the fact recorded at collection stands
+    expect(result.payMessage).toEqual(['Payment: you owe @solver-a $5.']);
+    expect(result.record.github!.pay).toMatchObject({ link: STRIPE_LIVE, readFailed: true }); // the fact recorded at collection stands
   }, 'Repair app'));
 
   it('hostile words on the line never reach the hook, status or the record', () => fixture(({ repo, id, scratch, state, update, pr }) => {
@@ -150,6 +154,6 @@ describe('the pay message, under attack', () => {
       expect(text).not.toContain('hurry');
       expect(text).not.toContain('bonus');
     }
-    expect(hook).toContain('Pay by hand: no way given');
+    expect(hook).toContain('Payment: you owe @solver-b $5.');
   }, 'Repair app'));
 });

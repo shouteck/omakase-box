@@ -658,15 +658,19 @@ line the tool does not recognise, or no line at all. The tool never opens the
 link, never fetches it and cannot know the amount it asks for; when the
 bounty closes on a merged solution, the command that closes it on GitHub
 (`apply`, or the `close` after a hand merge) prints one payment line, and
-`status <id>` prints the same line while money is owed. The line names the way
-of paying that applies:
+`status <id>` prints the same line while money is owed. The line says
+whether the board charges the owner's saved method or the owner pays:
 
-- `Payment: $N to @solver, automatic. <page>`
-- `Payment: you owe @solver $N. Pay with one click: <page>`
-- `Payment: you owe @solver $N. Pay by hand: <how the solver asked>. Then mark it paid: <page>`
+- `Payment: $N to @solver, automatic.`
+- `Payment: you owe @solver $N. Pay: <page>`
+- `Payment: $N, you choose whom to pay: <page>`
 - `Payment: $N to @solver. See <page>` when the tool cannot tell
-- `Payment: you owe @solver $N. Pay by hand: <how the solver asked>` with no
-  board address set
+- `Payment: $N to @solver, paid.` when it was paid before the close
+- `Payment: you owe @solver $N.` with no board address set
+
+The page is named only where the owner has something to do there. It shows the
+ways the solver set up, some of them to the owner alone, and the owner picks one
+there: the line lists none, and does not print the `pay-to:` link.
 
 The tool does not pay, does not know whether payment was made, holds no money
 and does not protect the solver: posting a solution does not guarantee the
@@ -713,14 +717,12 @@ things and needs no account or credential for any of them:
   five minutes) and prints one line each: `board: listed (…) · <page>`, `board:
   not listed yet`, or `board: not reachable (<reason>); next: any command when
   online`; for a merged one, the payment line. `status --json` carries the
-  board's facts under each bounty's `board` and the way of paying as
-  `owed_now.way`, and the document's `board` names the address and what is not
+  board's facts under each bounty's `board` and who pays as
+  `owed_now.way` (`automatic`, `owner`, `choose`, `paid` or `unknown`), and the document's `board` names the address and what is not
   yet told.
 - **The payment line reads the board once.** When a rewarded bounty closes on
-  a merge, the tool reads the solver's public profile (`/api/solver/<login>`)
-  and the bounty (`/bounties/<id>.json`) to tell which way of paying applies.
-  Methods the solver lists there are their word, shape-checked and never
-  followed.
+  a merge, the tool reads the bounty (`/bounties/<id>.json`) to tell whether the
+  board charges the owner's saved method. It reads nothing of the solver.
 
 Each call is one child process with an empty environment, a 2.5 second
 deadline per batch, no redirects and answers cut at 64 KB. A read sends

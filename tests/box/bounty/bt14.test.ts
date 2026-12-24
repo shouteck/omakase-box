@@ -153,7 +153,7 @@ describe('the first merge and the payment', () => {
     expect(applied.status).toBe(0);
     const lines = applied.stdout.split('\n');
     expect(lines.filter(line => line.includes('a solution written by someone outside was merged'))).toHaveLength(1);
-    expect(lines.filter(line => line.startsWith('Payment:'))).toEqual(['Payment: you owe @solver $5. Pay by hand: no way given']);
+    expect(lines.filter(line => line.startsWith('Payment:'))).toEqual(['Payment: you owe @solver $5.']);
   }));
 });
 

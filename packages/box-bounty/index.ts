@@ -93,7 +93,7 @@ export { classifySnapshot, createSnapshot, createSnapshotCommit } from './snapsh
 export type { Snapshot, SnapshotFile, SnapshotRemoval } from './snapshot.js';
 export { checkMergedSolutions, noticeMergedSolutions } from './merged.js';
 export { setMergeNoticeListener } from './notice.js';
-export { BOARD_DEFAULT, boardAddress, boardFact, boardLine, boardNotToldLine, boardTold, payLine, flushBoardHints, hintOf, holdBoardCalls, queueBoardHint, readBoardFacts, readBountyFact, readPayFacts } from './board.js';
+export { BOARD_DEFAULT, boardAddress, boardFact, boardLine, boardNotToldLine, boardTold, payLine, flushBoardHints, hintOf, holdBoardCalls, queueBoardHint, readBoardFacts, readBountyFact, readPaying } from './board.js';
 export type { BoardFact, BoardTold, Hint, HintEvent } from './board.js';
 export { runSetup, runSetupCommand, runSetupRemove, SETUP_USAGE } from './setup.js';
 export { changeSolving, discover, DISCOVER_FLOOR_MINUTES, DISCOVER_PAGE, discoverDocument, renderDiscover, solvingLines, solvingOf } from './solving.js';

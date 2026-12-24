@@ -69,7 +69,7 @@ describe('a merged bounty with a reward reads owed until the owner records paid'
     const repo = makeRepo({ 'app.txt': 'seed\n' });
     const rid = applied(repo, 49);
     const before = JSON.parse(box(repo, ['status', rid, '--json']).stdout);
-    expect(before.bounties.find((b: any) => b.id === rid).owed_now).toMatchObject({ amount: 5, way: 'by-hand', currency: 'USD', solver: 'solver', methods: null, payment_link: LINK, record_payment: `omakase-box config set paid ${rid}` });
+    expect(before.bounties.find((b: any) => b.id === rid).owed_now).toMatchObject({ amount: 5, way: 'owner', currency: 'USD', solver: 'solver', payment_link: LINK, record_payment: `omakase-box config set paid ${rid}` });
     expect(box(repo, ['config', 'set', 'paid', rid]).status).toBe(0);
     const after = JSON.parse(box(repo, ['status', rid, '--json']).stdout);
     expect(after.bounties.find((b: any) => b.id === rid).owed_now).toBeNull();
@@ -79,7 +79,7 @@ describe('a merged bounty with a reward reads owed until the owner records paid'
     const rid = applied(repo, 1);
     const status = box(repo, ['status', rid]);
     expect(status.status).toBe(0);
-    expect(status.stdout).toContain(`Payment: you owe @solver $5. Pay by hand: test link ${LINK}`);
+    expect(status.stdout).toContain('Payment: you owe @solver $5.\n');
     const overview = box(repo, []);
     expect(overview.status).toBe(0);
     expect(overview.stdout).not.toContain('Payment:');
