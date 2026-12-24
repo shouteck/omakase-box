@@ -3,7 +3,7 @@
 import { type Env, GitHub, GitHubUnavailable, BudgetSpent } from './github.js';
 import { ownersMatching, OWNER_RECORD_FILTERS } from './payments.js';
 import { readRepository, unlisted } from './refresh.js';
-import { type Db, getMeta } from './store.js';
+import { type Db, getMeta, REWARD_CHANGED } from './store.js';
 
 const MAX_QUERY = 100;
 const RENDER_RECHECK_MS = 5 * 60000;
@@ -74,7 +74,7 @@ export async function addOwnerRecord(db: Db, q: URLSearchParams, filter: Filter,
   filter.values.push(JSON.stringify(logins));
 }
 
-export type BountyRow = { id: string; repository: string; issue_number: number; title: string; task: string; poster: string; issue_state: string; closed_at: string | null; amount: number; created_at: string; work_commit: string; approved_by: string | null; language: string | null; default_branch: string; read_at: number; source?: string; issue_author?: string | null; listed_by?: string | null ; approval?: string | null; approval_proof?: string | null };
+export type BountyRow = { id: string; changed?: number | null; repository: string; issue_number: number; title: string; task: string; poster: string; issue_state: string; closed_at: string | null; amount: number; created_at: string; work_commit: string; approved_by: string | null; language: string | null; default_branch: string; read_at: number; source?: string; issue_author?: string | null; listed_by?: string | null ; approval?: string | null; approval_proof?: string | null };
 export type PullRow = { number: number; author: string; state: string; opened_at: string; merged_at: string | null; head_sha?: string | null; checks_state?: string | null; checks_sha?: string | null; checks_read_at?: number };
 /** PF29: what GitHub's checks said, for the current head only; null when this head is not read yet. */
 export const checksFact = (pull: Pick<PullRow, 'head_sha' | 'checks_state' | 'checks_sha' | 'checks_read_at'>): { state: string; head: string; read_at: string } | null =>
@@ -116,7 +116,7 @@ export type BountyFacts = { row: BountyRow; pulls: readonly PullRow[]; history: 
 /** One bounty, or null when the board may not say anything about it. */
 export async function readBounty(env: Env, id: string, now: number): Promise<BountyFacts | null> {
   if (!/^bt-[a-f\d]{12}$/.test(id)) return null;
-  const select = `SELECT b.*, r.language, r.default_branch, r.read_at FROM bounties b JOIN repositories r ON r.name = b.repository WHERE b.id = ?`;
+  const select = `SELECT b.*, ${REWARD_CHANGED} AS changed, r.language, r.default_branch, r.read_at FROM bounties b JOIN repositories r ON r.name = b.repository WHERE b.id = ?`;
   const row = await env.DB.prepare(select).bind(id).first<BountyRow>();
   // PF9b: a repository the board never lists is not shown, even before the next run removes it.
   if (row === null || unlisted(env, row.repository)) return null;

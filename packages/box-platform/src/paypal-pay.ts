@@ -6,7 +6,7 @@ import type { ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
 import { issueOf, paypal, paypalOn } from './paypal.js';
 import { stripeOn } from './stripe.js';
-import { setMeta } from './store.js';
+import { REWARD_CHANGED, setMeta } from './store.js';
 import { requireRailChoice } from './payment-rail.js';
 
 export async function vaultSetup(env: Env, githubId: number, origin: string, now: number): Promise<{ url: string } | { error: string }> {
@@ -117,25 +117,25 @@ export async function finishOrder(env: Env, id: string, now: number): Promise<'p
 }
 
 /** The payee rule, with the account tied to the merged author's GitHub id. Never read from anything a solver wrote. */
-async function decidePayPal(env: Env, bounty: { amount: number; poster: string }, id: string, chosen?: string) {
+async function decidePayPal(env: Env, bounty: { amount: number; poster: string; changed: number | null }, id: string, chosen?: string, reward?: unknown) {
   const facts = await payeeFacts(env, id, chosen);
   const row = await rowOf(env, id);
   const authorId = facts.landed.length === 1 ? facts.landed[0]!.author_id : null;
   const connected = authorId === null ? null : await env.DB.prepare('SELECT payer_id FROM paypal_accounts WHERE github_id = ?').bind(authorId).first<{ payer_id: string }>();
-  const decision = decidePay({ amount: bounty.amount, poster: bounty.poster, poster_id: facts.poster_id ?? null, landed: facts.landed, recorded: facts.recorded, state: row?.state as ChargeState | undefined ?? null, solver: connected === null ? null : { account_id: connected.payer_id, ready: true }, provider: 'PayPal' });
+  const decision = decidePay({ amount: bounty.amount, changed: bounty.changed, reward, poster: bounty.poster, poster_id: facts.poster_id ?? null, landed: facts.landed, recorded: facts.recorded, state: row?.state as ChargeState | undefined ?? null, solver: connected === null ? null : { account_id: connected.payer_id, ready: true }, provider: 'PayPal' });
   return { decision, row, facts };
 }
 
 /** The poster's click. One bounty has one live order: an unfinished one is opened again, and clicks at once share one key. */
-export async function openPayPalPage(env: Env, id: string, origin: string, now: number, chosen?: string): Promise<{ url: string } | { paid: true } | { error: string }> {
-  const bounty = await env.DB.prepare('SELECT amount, poster FROM bounties WHERE id = ?').bind(id).first<{ amount: number; poster: string }>();
+export async function openPayPalPage(env: Env, id: string, origin: string, now: number, chosen?: string, reward?: unknown): Promise<{ url: string } | { paid: true } | { error: string }> {
+  const bounty = await env.DB.prepare(`SELECT amount, poster, ${REWARD_CHANGED} AS changed FROM bounties b WHERE id = ?`).bind(id).first<{ amount: number; poster: string; changed: number | null }>();
   if (bounty === null) return { error: 'This bounty is not on the board. Nothing was charged.' };
   if (await finishOrder(env, id, now) === 'paid') return { paid: true };
-  const { decision, row } = await decidePayPal(env, bounty, id, chosen);
+  const { decision, row } = await decidePayPal(env, bounty, id, chosen, reward);
   if (decision.act === 'refuse') return { error: decision.words };
-  const { pull, account } = decision;
+  const { pull, account, amount } = decision;
   const held = row?.provider === 'paypal' && row.state === 'owner-paying' ? row.payment_intent : null;
-  if (held !== null && row!.account_id === account && row!.amount === bounty.amount) {
+  if (held !== null && row!.account_id === account && row!.amount === amount) {
     const read = await paypal(env, 'GET', `/v2/checkout/orders/${held}`);
     const link = (read.json['links'] as { rel?: unknown; href?: unknown }[] | undefined)?.find(entry => entry.rel === 'payer-action' || entry.rel === 'approve')?.href;
     if (read.status === 200 && read.json['status'] !== 'VOIDED' && typeof link === 'string') return { url: link };
@@ -144,14 +144,14 @@ export async function openPayPalPage(env: Env, id: string, origin: string, now: 
   const stripePage = await retireStripePage(env, id, now);
   if (stripePage === 'paid') return { paid: true };
   if (stripePage === 'failed') return { error: 'Stripe\'s page for this bounty is still open and could not be closed. Nothing was charged. Next: try again.' };
-  const claimed = await claimPage(env, id, row, pull, account, bounty.amount, 'paypal', held, now);
+  const claimed = await claimPage(env, id, row, pull, account, amount, 'paypal', held, now);
   if (claimed === null) return { error: 'A charge has been started and has not finished. Nothing more was charged. Next: reload this page in a few minutes.' };
   const page = `${origin}/b/${id}/`;
   const order = await paypal(env, 'POST', '/v2/checkout/orders', {
     intent: 'CAPTURE',
-    purchase_units: [{ custom_id: id, description: `Bounty ${id}`, amount: { currency_code: 'USD', value: usd(bounty.amount) }, payee: { merchant_id: account } }],
+    purchase_units: [{ custom_id: id, description: `Bounty ${id}`, amount: { currency_code: 'USD', value: usd(amount) }, payee: { merchant_id: account } }],
     payment_source: { paypal: { experience_context: { user_action: 'PAY_NOW', shipping_preference: 'NO_SHIPPING', return_url: page, cancel_url: page } } }
-  }, `pf13/${id}/paypal/${held ?? 'first'}/${bounty.amount}`);
+  }, `pf13/${id}/paypal/${held ?? 'first'}/${amount}`);
   const link = (order.json['links'] as { rel?: unknown; href?: unknown }[] | undefined)?.find(entry => entry.rel === 'payer-action' || entry.rel === 'approve')?.href;
   if ((order.status !== 200 && order.status !== 201) || typeof order.json['id'] !== 'string' || typeof link !== 'string') {
     return { error: issueOf(order) === 'PAYEE_ACCOUNT_INVALID' ? 'PayPal does not accept this solver\'s connected account. Nothing was charged. Next: pay by a method they listed.' : `PayPal refused this order${issueOf(order) === null ? '' : ` (${issueOf(order)})`}. Nothing was charged. Next: try again.` };
@@ -163,9 +163,9 @@ export async function openPayPalPage(env: Env, id: string, origin: string, now: 
 /** What the poster's page offers. Calls no one: the click checks with PayPal. */
 export async function paypalOffer(env: Env, id: string, githubId: number, chosen?: string): Promise<{ can_pay_paypal: boolean; note: string | null }> {
   if (!paypalOn(env)) return { can_pay_paypal: false, note: null };
-  const bounty = await env.DB.prepare('SELECT amount, poster, poster_id FROM bounties WHERE id = ?').bind(id).first<{ amount: number; poster: string; poster_id: number | null }>();
+  const bounty = await env.DB.prepare(`SELECT amount, poster, poster_id, ${REWARD_CHANGED} AS changed FROM bounties b WHERE id = ?`).bind(id).first<{ amount: number; poster: string; poster_id: number | null; changed: number | null }>();
   if (bounty === null || bounty.poster_id !== githubId) return { can_pay_paypal: false, note: null };
-  const { decision, facts } = await decidePayPal(env, bounty, id, chosen);
+  const { decision, facts } = await decidePayPal(env, bounty, id, chosen, bounty.amount);
   if (facts.recorded || facts.landed.length === 0 || bounty.amount <= 0) return { can_pay_paypal: false, note: null };
   return { can_pay_paypal: decision.act === 'open', note: decision.act === 'refuse' && decision.shown ? decision.words : null };
 }
