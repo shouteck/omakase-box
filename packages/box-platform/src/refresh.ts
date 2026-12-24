@@ -693,8 +693,12 @@ export async function refresh(env: Env): Promise<RefreshResult> {
         if (!checked.get(row.id)) continue;
         if (row.step === 'pulls') {
           await readPullRequests(env, github, row.id, row.repository);
+          // A list that took a run's last read leaves none for the landing check and the payment comments, the same way every
+          // time. It keeps its place, so the next run starts with it and has reads left for them.
+          const cut = spent > 0 && github.left === 0;
+          if (cut) await mark(row.at);
           await readFirstSight(env, github, row.id, row.repository);
-          await mark(now);
+          if (!cut) await mark(now);
           await readOnDefault(env, github, row.id, row.repository);
           await readPaymentComments(env, github, row.id, row.repository, row.issue_number);
         } else if (row.step === 'events') {
