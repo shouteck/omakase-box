@@ -83,7 +83,7 @@ async function merged(amount: number, over: Partial<StandinIssue> & { mergedAt?:
   const closed = { id, repository: LEDGER, number: next, title: 'Fix it', task: 'Fix it.', poster: OWNER.login, amount, createdAt: at(-30), state: 'closed', closedAt: new Date(mergedAt).toISOString(),
     pulls: [{ number: 100 + next, author: SOLVER.login, state: 'closed', merged_at: new Date(mergedAt).toISOString(), created_at: at(-20) }], ...rest } as StandinIssue;
   next += 1;
-  const listedOpen: StandinIssue = closed.state === 'closed' ? { ...closed, state: 'open', closedAt: undefined, pulls: closed.pulls?.map(pull => ({ ...pull, state: 'open', merged_at: undefined })) } : closed;
+  const listedOpen: StandinIssue = closed.state === 'closed' ? { ...closed, state: 'open', closedAt: undefined, pulls: closed.pulls?.map(pull => ({ ...pull, state: 'open', merged_at: undefined })) } as unknown as StandinIssue : closed;
   const maximum = await maximumNow();
   if (maximum !== null) await setMaximumRow(HIGHEST);
   r.standin.issues.push(listedOpen);

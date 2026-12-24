@@ -69,7 +69,7 @@ async function solverReady(id = SOLVER_ID, login = SOLVER, ready = true): Promis
 async function merged(...issues: StandinIssue[]): Promise<void> {
   r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'public' });
   const closed = issues.length === 0 ? [issue()] : issues;
-  const open = closed.map(one => ({ ...one, state: 'open' as const, closedAt: undefined, pulls: one.pulls?.map(pull => ({ ...pull, state: 'open' as const, merged_at: undefined, merged: false })) }));
+  const open = closed.map(one => ({ ...one, state: 'open' as const, closedAt: undefined, pulls: one.pulls?.map(pull => ({ ...pull, state: 'open' as const, merged_at: undefined, merged: false })) }) as unknown as StandinIssue);
   const row = await env.DB.prepare('SELECT maximum FROM automatic_payment WHERE github_id = ? AND on_at IS NOT NULL').bind(OWNER_ID).first<{ maximum: number }>();
   if (row !== null) await env.DB.prepare('UPDATE automatic_payment SET maximum = 100000 WHERE github_id = ?').bind(OWNER_ID).run();
   r.standin.issues = open;
