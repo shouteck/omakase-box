@@ -8,17 +8,16 @@ import { Badge, Button, Empty, Row, Rows } from './ui.jsx';
 import { usePayCall } from './usePayCall.js';
 
 /** The one field. The same words wherever it is asked for. */
-function MaximumForm({ initial, submit, onSubmit, note }) {
+function MaximumForm({ initial, submit, onSubmit }) {
   const [maximum, setMaximum] = useState(String(initial ?? ''));
   return (
     <form data-maximum className="flex flex-col gap-3 max-w-prose" onSubmit={event => { event.preventDefault(); onSubmit(Number(maximum)); }}>
-      <label className="font-medium" htmlFor="maximum">Most to pay automatically per bounty</label>
+      <label className="font-medium" htmlFor="maximum">Maximum per bounty</label>
       <p className="text-sm text-soft">Bounties above this are not listed.</p>
       <div className="flex flex-wrap items-center gap-3">
         <span className="flex items-center gap-2 border border-line bg-surface rounded-xl px-3 py-2"><span className="text-soft">$</span><input id="maximum" name="maximum" type="number" inputMode="numeric" min="1" max="100000" step="1" required value={maximum} onChange={event => setMaximum(event.target.value)} className="w-28 bg-surface" /></span>
         <Button primary type="submit">{submit}</Button>
       </div>
-      <p className="text-sm text-soft">{note ?? 'It never lowers a reward. A bounty at or below it is paid its full reward. Above it nothing is charged: you see it as owed, and pay with one click or by hand.'}</p>
     </form>
   );
 }
@@ -84,29 +83,42 @@ export default function AutomaticPayment({ pay, setPay }) {
       </div>
     );
   }
+  const set = async value => { if (await call('/api/me/pay', { maximum: value })) setChanging(false); };
+  const off = () => call('/api/me/pay', { automatic: false });
+  const on = () => call('/api/me/pay', { automatic: true, maximum });
+  const both = Boolean(pay.card && pay.saved_paypal);
+  const stops = both ? 'Automatic payment stays on, through the other method you saved.' : state === 'on' ? 'Automatic payment stops for all your bounties.' : 'The board can no longer pay a bounty for you.';
+  // Every owner has a maximum per bounty, the default until they change it; saving it never turns anything on.
+  const maximumBlock = (
+    <div data-maximum-block className="border border-line rounded-2xl p-5 mb-4">
+      {changing ? <MaximumForm initial={maximum} submit="Save maximum" onSubmit={set} /> : <>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="font-medium">Maximum per bounty <span className="font-normal">${maximum}</span></p>
+          <Button onClick={() => setChanging(true)}>Change</Button>
+        </div>
+        <p className="mt-2 text-sm text-soft">Bounties above this are not listed.</p>
+      </>}
+    </div>
+  );
   if (state === 'none') {
     return (
-      <div data-automatic="none">
-        <Empty title="Automatic payment is off." why="Save a card or PayPal and set the most one bounty may be paid. That is the whole setup, for every bounty you post with omakase-box."
+      <div>
+        {maximumBlock}
+        <Empty title="Automatic payment is off." why="Save a card or PayPal to pay each bounty automatically."
           action={<span className="inline-flex flex-wrap gap-2">{cardButton?.('Save a card')}{paypalButton?.('Save PayPal')}</span>} />
         {status}
       </div>
     );
   }
-  const set = async value => { if (await call('/api/me/pay', { maximum: value })) setChanging(false); };
-  const off = () => call('/api/me/pay', { automatic: false });
-  const both = Boolean(pay.card && pay.saved_paypal);
-  const stops = both ? 'Automatic payment stays on, through the other method you saved.' : state === 'on' ? 'Automatic payment stops for all your bounties.' : 'The board can no longer pay a bounty for you.';
   return (
-    <div data-automatic={state}>
-      <div className="border border-line rounded-2xl p-5 mb-4">
+    <div>
+      {maximumBlock}
+      <div data-automatic={state} className="border border-line rounded-2xl p-5 mb-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="font-medium flex items-center gap-2">Automatic payment {state === 'on' ? <Badge tone="ok">On</Badge> : <Badge>Off</Badge>}</p>
-          {state === 'on' && !changing ? <span className="inline-flex gap-2"><Button onClick={() => setChanging(true)}>Change maximum</Button><Button onClick={off}>Turn off</Button></span> : null}
+          {state === 'on' ? <Button onClick={off}>Turn off</Button> : <Button primary onClick={on}>Turn on</Button>}
         </div>
-        {state === 'on' && !changing ? <p className="mt-2 max-w-prose">Every bounty you post with omakase-box is paid its full reward, up to ${maximum} each. Above ${maximum} nothing is charged: you see it as owed, and pay with one click or by hand.</p> : null}
-        {state === 'off' ? <p className="mt-2 mb-4 max-w-prose">{maximum === null ? 'You saved a way to pay but have not set a maximum, so nothing is paid automatically. Setting one turns it on, for every bounty you post with omakase-box and merge from then on.' : `Nothing is paid automatically. You can pay any bounty from its page. An “omakase pay” comment from your GitHub account can still pay one, up to $${maximum}; remove the saved method to stop that too.`}</p> : null}
-        {state === 'off' || changing ? <div className="mt-4"><MaximumForm initial={maximum} submit={state === 'off' ? 'Turn on' : 'Save maximum'} onSubmit={set} note={changing ? 'A higher maximum covers bounties merged from now on. One already merged above the old maximum stays yours to pay.' : undefined} /></div> : null}
+        {state === 'on' ? <p className="mt-2 max-w-prose">Every bounty you post with omakase-box is paid its full reward, up to ${maximum} each.</p> : null}
       </div>
       <Rows>
         {pay.card ? <Row icon="▭" tone="card" title={pay.card} detail="Saved on Stripe's page; the board never sees the number." actions={<><Button onClick={() => leave('/api/me/card')}>Replace</Button><Button danger onClick={() => setRemoving('card')}>Remove</Button></>} /> : null}

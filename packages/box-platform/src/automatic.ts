@@ -31,27 +31,37 @@ export function notAllowed(amount: number, maximum: number | null): Extract<Char
 /** Set on a bounty merged above the maximum of that time: a higher maximum never reaches back to it. */
 export const BEFORE_SETUP = 'before-setup';
 
-export type Setup = { state: 'none' | 'on' | 'off'; maximum: number | null };
+export type Setup = { state: 'none' | 'on' | 'off'; maximum: number; chosen: boolean };
 
-/** none: no saved method. off, with no maximum: a method is saved and the owner has never set one. */
+/**
+ * PF68: every owner has a maximum per bounty from the start, DEFAULT_MAXIMUM until they change it (owner decision, 25 December
+ * 2026). The only place this number is written. It decides what the board lists, never what is charged.
+ */
+export const DEFAULT_MAXIMUM = 1;
+/** The default in force: the test rig and the local board replace it with DEFAULT_MAXIMUM_FOR_TESTING, never the live board (wrangler.toml, and a test). */
+export const defaultMaximum = (env: Env): number => env.DEFAULT_MAXIMUM_FOR_TESTING === undefined ? DEFAULT_MAXIMUM : Number(env.DEFAULT_MAXIMUM_FOR_TESTING);
+
+/** none: no saved method. off: a method is saved and automatic payment is off. `maximum` is always a number; `chosen` says the owner set it. */
 export async function setupOf(env: Env, githubId: number): Promise<Setup> {
   const row = await env.DB.prepare(`SELECT auto.maximum, auto.on_at, s.payment_method IS NOT NULL OR v.payment_token IS NOT NULL AS saved
     FROM (SELECT ? AS github_id) o LEFT JOIN automatic_payment auto ON auto.github_id = o.github_id
     LEFT JOIN pay_settings s ON s.github_id = o.github_id LEFT JOIN paypal_vault v ON v.github_id = o.github_id`)
     .bind(githubId).first<{ maximum: number | null; on_at: string | null; saved: number }>();
-  if (row === null) return { state: 'none', maximum: null };
-  return { state: row.saved === 0 ? 'none' : row.on_at === null ? 'off' : 'on', maximum: row.maximum };
+  const chosen = row?.maximum != null;
+  const maximum = row?.maximum ?? defaultMaximum(env);
+  if (row === null) return { state: 'none', maximum, chosen };
+  return { state: row.saved === 0 ? 'none' : row.on_at === null ? 'off' : 'on', maximum, chosen };
 }
 
-export const MAXIMUM_WORDS = 'Set the most one bounty may be paid automatically, in whole dollars from 1 to 100000.';
+export const MAXIMUM_WORDS = 'Set the maximum per bounty, in whole dollars from 1 to 100000.';
 export const isMaximum = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= 100000;
 
 /**
- * The owner sets the maximum, which turns automatic payment on. Changing it later keeps the date it went on, so what was
- * already merged above the old maximum is marked first, and left for the owner to pay. A refusal the new maximum makes
- * untrue is removed: nothing was charged by it, and a comment that was refused is not read again.
+ * The owner sets the maximum. `turnOn` also turns automatic payment on (a first setting or a later one keeps the date it went on);
+ * without it the maximum alone is written and the date stays as it is. Changing it marks what was already merged above the old
+ * maximum, and removes a refusal the new maximum makes untrue: nothing was charged by it, and a refused comment is not read again.
  */
-export const setMaximum = (env: Env, githubId: number, maximum: number, now: number): Statement[] => [
+export const setMaximum = (env: Env, githubId: number, maximum: number, now: number, turnOn: boolean): Statement[] => [
   env.DB.prepare(`INSERT OR IGNORE INTO meta (key, value) SELECT 'merge_payment_off/' || b.id, '${BEFORE_SETUP}' FROM bounties b
     JOIN automatic_payment auto ON auto.github_id = b.poster_id
     WHERE b.poster_id = ? AND auto.on_at IS NOT NULL AND b.amount > auto.maximum
@@ -61,8 +71,11 @@ export const setMaximum = (env: Env, githubId: number, maximum: number, now: num
     AND (charges.state = 'no-maximum' OR (charges.state = 'refused-over-limit' AND b.amount <= ?
       AND NOT EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'merged'))))`).bind(githubId, maximum),
   env.DB.prepare(`INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (?, ?, ?)
-    ON CONFLICT (github_id) DO UPDATE SET maximum = excluded.maximum, on_at = COALESCE(automatic_payment.on_at, excluded.on_at)`).bind(githubId, maximum, new Date(now).toISOString())
+    ON CONFLICT (github_id) DO UPDATE SET maximum = excluded.maximum, on_at = COALESCE(automatic_payment.on_at, excluded.on_at)`).bind(githubId, maximum, turnOn ? new Date(now).toISOString() : null)
 ];
+
+/** On, with the date it went on: only an owner who has a maximum. Nothing is paid by this; charging still needs a saved method and consent. */
+export const turnOn = (env: Env, githubId: number, now: number): Statement => env.DB.prepare('UPDATE automatic_payment SET on_at = COALESCE(on_at, ?) WHERE github_id = ? AND maximum IS NOT NULL').bind(new Date(now).toISOString(), githubId);
 
 /** Off: nothing is paid automatically on any bounty. The method and the maximum stay saved. */
 export const turnOff = (env: Env, githubId: number): Statement => env.DB.prepare('UPDATE automatic_payment SET on_at = NULL WHERE github_id = ?').bind(githubId);

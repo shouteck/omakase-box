@@ -1,6 +1,6 @@
 // Everything that knows who is asking: sign-in, sessions, profiles, and the one
 // answer that may carry an owner-only method. The feed, MCP and RSS never come here.
-import { isMaximum, MAXIMUM_WORDS, setMaximum, setupOf, turnOff } from './automatic.js';
+import { isMaximum, MAXIMUM_WORDS, setMaximum, setupOf, turnOff, turnOn } from './automatic.js';
 import { authenticationPage, openPayPage, payOffer, readPayPage, rewardWords, setStripeReady } from './charge.js';
 import type { Env } from './github.js';
 import { finishOrder, openPayPalPage, paypalAction, paypalOffer, removeVault, vaultSaved, vaultSetup } from './paypal-pay.js';
@@ -300,7 +300,7 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
     const payment = paymentOf(input);
     const charge = payment.charge !== null && payment.charge.state !== 'looked' ? payment.charge : null;
     if (payment.state === 'owed' || payment.state === 'owner-decides') {
-      const note = (row.changed === null ? null : `${rewardWords(row.amount, row.changed)} You choose which to pay.`) ?? charge?.words ?? (payment.state === 'owner-decides' ? 'More than one solution was merged. You choose whom to pay.' : (!stripeOn(env) && !paypalOn(env)) || setup.state === 'on' ? null : setup.state === 'off' && setup.maximum === null ? 'You have not set a maximum, so automatic payment is off.' : 'Automatic payment is off.');
+      const note = (row.changed === null ? null : `${rewardWords(row.amount, row.changed)} You choose which to pay.`) ?? charge?.words ?? (payment.state === 'owner-decides' ? 'More than one solution was merged. You choose whom to pay.' : (!stripeOn(env) && !paypalOn(env)) || setup.state === 'on' ? null : setup.state === 'off' && !setup.chosen ? 'You have not set a maximum, so automatic payment is off.' : 'Automatic payment is off.');
       return { ...base, stage: 'due', merged: payment.owed!.to, merged_one_of: payment.owed!.to === null ? (payment.owed as { to_one_of?: readonly string[] }).to_one_of ?? [] : undefined, note, card_failed: charge !== null && CARD_FAILED.has(charge.state) };
     }
     if (payment.state === 'recorded' || payment.state === 'confirmed' || payment.state === 'says-not-received') {
@@ -493,7 +493,7 @@ async function payOf(env: Env, viewer: Viewer) {
     ...(vault !== null ? { saved_paypal: true } : {}), ...(!stripeOn(env) ? { stripe_set_up: false } : {}), ...(paypalOn(env) ? { paypal_set_up: true } : {}),
     rail_choice: await paymentRail(env, viewer.github_id),
     set_up: true, solver: { connected: solver !== null, ready: solver?.ready === 1 }, card: owner?.payment_method == null ? null : owner.card_label ?? 'a saved card',
-    automatic: await setupOf(env, viewer.github_id)
+    automatic: await automaticOf(env, viewer.github_id)
   };
 }
 
@@ -546,10 +546,16 @@ async function startCard(env: Env, url: URL, viewer: Viewer): Promise<Response> 
   return json(200, { url: session.json['url'] });
 }
 
-/** Whether a saved method may be replaced without asking for the maximum again. */
+/** The page's automatic payment: its state and the maximum, which is the default until the owner chooses one. */
+async function automaticOf(env: Env, githubId: number): Promise<{ state: string; maximum: number }> {
+  const { state, maximum } = await setupOf(env, githubId);
+  return { state, maximum };
+}
+
+/** Whether a saved method may be replaced without asking for the maximum again: a method is saved and the owner chose a maximum. */
 async function hasMaximum(env: Env, viewer: Viewer): Promise<boolean> {
   const setup = await setupOf(env, viewer.github_id);
-  return setup.state !== 'none' && setup.maximum !== null;
+  return setup.state !== 'none' && setup.chosen;
 }
 
 /** Back from Stripe's page. The session must be this person's own customer's: an address can carry anyone's session id. */
@@ -568,14 +574,18 @@ async function finishCard(request: Request, env: Env, viewer: Viewer, now: numbe
   const { brand, last4 } = method.card ?? {};
   const label = typeof brand === 'string' && typeof last4 === 'string' && /^[a-z_ ]{1,20}$/.test(brand) && /^\d{4}$/.test(last4) ? `${brand} ending ${last4}` : null;
   await env.DB.batch([
-    ...(isMaximum(maximum) ? setMaximum(env, viewer.github_id, maximum, now) : []),
+    ...(isMaximum(maximum) ? setMaximum(env, viewer.github_id, maximum, now, true) : []),
     env.DB.prepare('UPDATE pay_settings SET payment_method = ?, card_label = ? WHERE github_id = ?').bind(method.id, label, viewer.github_id)
   ]);
   await requireRailChoice(env, viewer.github_id);
   return json(200, { pay: await payOf(env, viewer) });
 }
 
-/** The maximum, and off. Only this signed-in page can turn automatic payment on (D-2026-11-01-pay-switch-on-board); removing the last saved method turns it off. */
+/**
+ * The maximum, on and off. Any signed-in owner may save a maximum, with no method saved, and it never turns anything on.
+ * Turning automatic payment on needs a saved method and a maximum the owner has chosen (or sends now). Only this signed-in page
+ * can turn it on (D-2026-11-01-pay-switch-on-board); removing the last saved method turns it off.
+ */
 async function savePay(request: Request, env: Env, viewer: Viewer, now: number): Promise<Response> {
   const body = await readBody(request);
   if ('refused' in body) return body.refused;
@@ -594,9 +604,19 @@ async function savePay(request: Request, env: Env, viewer: Viewer, now: number):
     await turnOff(env, viewer.github_id).run();
     return json(200, { pay: await payOf(env, viewer) });
   }
+  if (automatic === true) {
+    if (owner?.payment_method == null && vault === null) return json(409, { error: 'Save a card or PayPal first. Nothing changed. Next: save a method on this page.' });
+    if (maximum === undefined) {
+      if (!(await setupOf(env, viewer.github_id)).chosen) return json(400, { error: `${MAXIMUM_WORDS} Nothing changed. Next: send a maximum with automatic payment.` });
+      await env.DB.batch([turnOn(env, viewer.github_id, now)]);
+      return json(200, { pay: await payOf(env, viewer) });
+    }
+    if (!isMaximum(maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing changed. Next: reload this page if it does not ask for a maximum.` });
+    await env.DB.batch(setMaximum(env, viewer.github_id, maximum, now, true));
+    return json(200, { pay: await payOf(env, viewer) });
+  }
   if (!isMaximum(maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing changed. Next: reload this page if it does not ask for a maximum.` });
-  if (owner?.payment_method == null && vault === null) return json(409, { error: 'Save a card or PayPal first. Nothing changed. Next: save a method on this page.' });
-  await env.DB.batch(setMaximum(env, viewer.github_id, maximum, now));
+  await env.DB.batch(setMaximum(env, viewer.github_id, maximum, now, false));
   return json(200, { pay: await payOf(env, viewer) });
 }
 

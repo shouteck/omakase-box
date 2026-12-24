@@ -261,7 +261,7 @@ describe('nothing is charged', () => {
   it('on another person\'s setup: turning it on charges only your own bounties', async () => {
     expect((await post('/api/me/pay', await ownerOn(100), { automatic: false })).status).toBe(200);
     const other = await signIn(8002, 'example-other');
-    expect((await post('/api/me/pay', other, { maximum: 100 })).status).toBe(409);
+    expect((await post('/api/me/pay', other, { maximum: 100 })).status).toBe(200);
     await env.DB.prepare('INSERT INTO pay_settings (github_id, customer_id, payment_method, limit_per_bounty) VALUES (8002, ?, ?, 100)').bind('cus_other', 'pm_other').run();
     expect((await post('/api/me/pay', other, { maximum: 100 })).status).toBe(200);
     await solverReady();
@@ -812,7 +812,7 @@ describe('what a solver reads', () => {
     expect(await entry()).toMatchObject({ agents_welcome: true, pays_on_merge: false, reward: { paid: 'by hand, by the owner; one click, by the owner, through Stripe' } });
     await ownerOn(44);
     expect((await entry()).pays_on_merge).toBe(false);
-    await post('/api/me/pay', await signIn(OWNER_ID, OWNER), { maximum: 45 });
+    await post('/api/me/pay', await signIn(OWNER_ID, OWNER), { automatic: true, maximum: 45 });
     expect(await entry()).toMatchObject({ pays_on_merge: true, reward: { paid: expect.stringContaining('saved card') } });
     await post('/api/me/pay', await signIn(OWNER_ID, OWNER), { automatic: false });
     expect((await entry()).pays_on_merge).toBe(false);

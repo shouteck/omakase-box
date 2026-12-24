@@ -7,6 +7,7 @@ import { MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
 import { hasPrepareMarker } from '../../box-bounty/issue.js';
 import { noteEdited, readPaymentComments, unedited } from './payment-comment.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository, TICK_MINUTES } from './github.js';
+import { defaultMaximum } from './automatic.js';
 import { aboveMaximumKey, claimedBefore, claimText, type Db, getMetas, log, logStatements, metaStatement, promiseKey, purgeRepository, removeBounty, REWARD_CHANGED, rewardSeen, runAll, setMeta, type Statement } from './store.js';
 
 const SEARCH = '/search/issues?q=is%3Aissue%20is%3Apublic%20label%3Abox-bounty&per_page=100&sort=updated&order=desc';
@@ -164,25 +165,25 @@ const authorIdOf = (listed: Listed): number | null => {
   return Number.isSafeInteger(id) ? id as number : null;
 };
 
-/** PF68: the maximum of each of these authors whose automatic payment is on: one statement, however many authors there are. */
-async function maximumsOf(db: Db, ids: readonly number[]): Promise<ReadonlyMap<number, number>> {
+/** PF68: the maximum of each of these authors, or the default for one who has none or has not chosen one: one statement, however many authors. */
+async function maximumsOf(db: Db, ids: readonly number[], fallback: number): Promise<ReadonlyMap<number, number>> {
   const maximums = new Map<number, number>();
   const unique = [...new Set(ids)];
   if (unique.length === 0) return maximums;
-  const { results } = await db.prepare(`SELECT github_id, maximum FROM automatic_payment WHERE on_at IS NOT NULL AND github_id IN (${unique.map(() => '?').join()})`)
-    .bind(...unique).all<{ github_id: number; maximum: number }>();
-  for (const row of results) maximums.set(row.github_id, row.maximum);
+  const { results } = await db.prepare(`SELECT github_id, maximum FROM automatic_payment WHERE github_id IN (${unique.map(() => '?').join()})`)
+    .bind(...unique).all<{ github_id: number; maximum: number | null }>();
+  for (const row of results) maximums.set(row.github_id, row.maximum ?? fallback);
   return maximums;
 }
 
 /** PF68: whether one issue is above its author's maximum now, by one statement. Held issues are never asked. */
-async function aboveMaximumNow(db: Db, listed: Listed, held: Held | undefined): Promise<boolean> {
+async function aboveMaximumNow(db: Db, listed: Listed, held: Held | undefined, fallback: number): Promise<boolean> {
   const author = authorIdOf(listed);
   if (held !== undefined || author === null) return false;
   const row = await db.prepare(`SELECT auto.maximum AS maximum, EXISTS (SELECT 1 FROM meta WHERE key = ?) AS promised
-    FROM (SELECT ? AS github_id) o LEFT JOIN automatic_payment auto ON auto.github_id = o.github_id AND auto.on_at IS NOT NULL`)
+    FROM (SELECT ? AS github_id) o LEFT JOIN automatic_payment auto ON auto.github_id = o.github_id`)
     .bind(promiseKey(listed.repository, listed.id), author).first<{ maximum: number | null; promised: number }>();
-  return row !== null && aboveMaximum(listed, undefined, row.maximum ?? undefined, row.promised === 1);
+  return row !== null && aboveMaximum(listed, undefined, row.maximum ?? fallback, row.promised === 1);
 }
 
 /** PF68: what an issue above its maximum leaves behind: one key, written once, and its log line only with that first write. */
@@ -215,7 +216,7 @@ async function storeIssue(env: Env, github: GitHub, listed: Listed, now: number)
     await log(db, now, 'reward-below-minimum', listed.issue['html_url'] as string);
     return false;
   }
-  if (await aboveMaximumNow(db, listed, held ?? undefined)) {
+  if (await aboveMaximumNow(db, listed, held ?? undefined, defaultMaximum(env))) {
     await runAll(db, aboveMaximumStatements(db, listed, now));
     return false;
   }
@@ -283,10 +284,10 @@ async function search(env: Env, github: GitHub, now: number): Promise<{ readonly
     }
     // PF68: the page's unheld authors' maximums in one statement; the promised keys are read only for an issue a maximum could hold back.
     const unheld = issues.filter(one => !held.has(one.id));
-    const maximums = await maximumsOf(db, unheld.flatMap(one => authorIdOf(one) ?? []));
+    const maximums = await maximumsOf(db, unheld.flatMap(one => authorIdOf(one) ?? []), defaultMaximum(env));
     const maximumOf = (listed: Listed): number | undefined => {
       const author = authorIdOf(listed);
-      return author === null ? undefined : maximums.get(author);
+      return author === null ? undefined : maximums.get(author) ?? defaultMaximum(env);
     };
     const above = unheld.filter(one => aboveMaximum(one, undefined, maximumOf(one), false));
     const promised = above.length > 0 ? await getMetas(db, above.map(one => promiseKey(one.repository, one.id))) : new Map<string, string>();

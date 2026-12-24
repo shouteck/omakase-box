@@ -6,6 +6,10 @@ import { handle } from '../../packages/box-platform/src/api.js';
 import { listIssue } from '../../packages/box-platform/src/listing.js';
 import { lookNow, refresh } from '../../packages/box-platform/src/refresh.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { settleCharges } from '../../packages/box-platform/src/charge.js';
+import { StripeStandin } from './stripe-standin.js';
 import { askJson, MINUTE, refreshUntilDone, rig, type Rig } from './support.js';
 
 const ORIGIN = 'http://board.test';
@@ -15,12 +19,21 @@ const OWNER = { github_id: 8001, login: 'example-mara' };
 const MISSING = 'bt-000000000fff';
 const idOf = (n: number): string => `bt-${n.toString(16).padStart(12, '0')}`;
 const at = (minutes: number) => new Date(Date.parse('2026-10-31T12:00:00.000Z') + minutes * MINUTE).toISOString();
+async function signIn(who: { github_id: number; login: string }): Promise<string> {
+  const token = `session-${who.github_id}`;
+  const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  await r.env.DB.prepare('INSERT OR REPLACE INTO sessions (token_hash, github_id, login, expires_at) VALUES (?, ?, ?, ?)').bind(digest, who.github_id, who.login, Date.parse('2026-10-31T12:00:00.000Z') + 864000000).run();
+  return token;
+}
+
 const KEYS = "SELECT key FROM meta WHERE key LIKE 'above_maximum/%' ORDER BY key";
 
 let r: Rig;
 
 beforeEach(async () => {
   r = await rig();
+  // The real default: the testing allowance for the default maximum is off in this file.
+  delete (r.env as unknown as Record<string, unknown>)['DEFAULT_MAXIMUM_FOR_TESTING'];
   for (const name of [REPO, OTHER]) r.standin.repositories.set(name, { visibility: 'public', language: 'TypeScript' });
   r.standin.accountIds.set(OWNER.login, OWNER.github_id);
 });
@@ -76,15 +89,15 @@ describe.each(['search', 'look'] as const)('PF68 through the %s', by => {
     expect(await keys()).toEqual([]);
   });
 
-  it('3. no maximum, or automatic payment off, lists the bounty', async () => {
+  it('3. no maximum, and automatic payment off: the default decides, so 500 is not listed', async () => {
     post(43, 500);
     await read(by, 43);
-    expect(await feedIds()).toContain(idOf(43));
+    expect(await feedIds()).not.toContain(idOf(43));
     await maximum(50, false);
     post(44, 500);
     await read(by, 44);
-    expect(await feedIds()).toEqual(expect.arrayContaining([idOf(43), idOf(44)]));
-    expect(await keys()).toEqual([]);
+    expect(await feedIds()).not.toContain(idOf(44));
+    expect(await keys()).toHaveLength(2);
   });
 
   it('4. raising the maximum lists it at the next read, and the key is gone', async () => {
@@ -275,5 +288,108 @@ describe('PF68: an import and a prepared bounty are not hidden above the maximum
     expect(await keys()).toEqual([]);
     const answer = await askJson(r, handle, `/bounties/${prepared.id}.json`);
     expect(answer.body).not.toHaveProperty('not_listed');
+  });
+});
+
+// PF68, the default: every owner has a maximum per bounty, $1 until they change it. Listing uses it; charging does not.
+describe.each(['search', 'look'] as const)('PF68 default through the %s', by => {
+  it('1. with no maximum row, 1 is listed and 2 is not, and the address names the issue', async () => {
+    post(81, 1); post(82, 2);
+    await read(by, 81); await read(by, 82);
+    expect(await feedIds()).toContain(idOf(81));
+    expect(await feedIds()).not.toContain(idOf(82));
+    expect((await detail(82)).body.not_listed).toEqual({ reason: 'above-maximum', issues: [`${REPO}#82`] });
+  });
+
+  it('2. with automatic payment off and a maximum of 50, 60 is not listed and 50 is', async () => {
+    await maximum(50, false);
+    post(83, 60); post(84, 50);
+    await read(by, 83); await read(by, 84);
+    expect(await feedIds()).not.toContain(idOf(83));
+    expect(await feedIds()).toContain(idOf(84));
+  });
+});
+
+describe('PF68 default: the owner sets it, saves it, and charging is untouched', () => {
+  let stripe: StripeStandin;
+  let token: string;
+  const at2 = (minutes: number) => new Date(Date.parse('2026-10-31T12:00:00.000Z') + minutes * MINUTE).toISOString();
+  const send = async (path: string, body: unknown, session: string | null = token) => {
+    const response = await handle(new Request(`${ORIGIN}${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', ...(session === null ? {} : { cookie: `__Host-board_session=${session}` }) }, body: JSON.stringify(body) }), r.env);
+    return { status: response.status, body: await response.json() as any };
+  };
+  const payPost = (body: unknown) => send('/api/me/pay', body);
+  const setupNow = async () => (await get('/api/me', token)).pay.automatic as { state: string; maximum: number; chosen?: boolean };
+  const row = async () => r.env.DB.prepare('SELECT maximum, on_at FROM automatic_payment WHERE github_id = ?').bind(OWNER.github_id).first<{ maximum: number | null; on_at: string | null }>();
+  const get = async (path: string, session?: string) => (await handle(new Request(`${ORIGIN}${path}`, { headers: session ? { cookie: `__Host-board_session=${session}` } : {} }), r.env)).json() as Promise<any>;
+
+  /** The owner's card is saved through the routes, with the maximum given (or none). */
+  async function saveCard(maximum?: number): Promise<{ status: number; body: any }> {
+    expect((await send('/api/me/card', {}, token)).status).toBe(200);
+    stripe.sessionCustomer = (await r.env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER.github_id).first<{ customer_id: string }>())!.customer_id;
+    return send('/api/me/card/saved', { session: 'cs_test_1', ...(maximum === undefined ? {} : { maximum }) }, token);
+  }
+
+  beforeEach(async () => {
+    stripe = new StripeStandin();
+    Object.assign(r.env, { STRIPE_SECRET_KEY: 'standin', STRIPE_API: await stripe.start() });
+    await r.env.DB.prepare(`UPDATE meta SET value = ? WHERE key = 'pf52_deployed_at'`).bind(at2(-1000)).run();
+    token = await signIn(OWNER);
+  });
+  afterEach(async () => { await stripe.stop(); });
+
+  it('3. an owner with no saved method sets 200 on the page; a 150 bounty is then listed, and automatic payment is still off', async () => {
+    expect((await payPost({ maximum: 200 })).status).toBe(200);
+    expect(await row()).toEqual({ maximum: 200, on_at: null });
+    post(85, 150);
+    await read('search', 85);
+    expect(await feedIds()).toContain(idOf(85));
+    expect((await setupNow()).state).toBe('none');
+  });
+
+  it('4. saving a maximum while off never turns it on; while on, it stays on with its date', async () => {
+    expect((await saveCard(25)).status).toBe(200);
+    const on = await row();
+    expect(on?.on_at).not.toBeNull();
+    expect((await payPost({ maximum: 30 })).status).toBe(200);
+    expect(await row()).toEqual({ maximum: 30, on_at: on!.on_at });
+    expect((await payPost({ automatic: false })).status).toBe(200);
+    expect((await payPost({ maximum: 40 })).status).toBe(200);
+    expect(await row()).toEqual({ maximum: 40, on_at: null });
+    expect((await setupNow()).state).toBe('off');
+  });
+
+  it('5. an owner with a saved card who never chose a maximum is charged nothing for a $1 bounty that merges', async () => {
+    await r.env.DB.prepare(`INSERT INTO pay_settings (github_id, customer_id, payment_method, card_label) VALUES (?, 'cus_default', 'pm_default', 'visa ending 1111')`).bind(OWNER.github_id).run();
+    await r.env.DB.prepare(`INSERT INTO stripe_accounts (github_id, account_id, ready, ready_at) VALUES (7001, 'acct_solver', 1, ?)`).bind(at2(-60)).run();
+    stripe.accounts.set('acct_solver', { charges_enabled: true });
+    post(86, 1);
+    await read('search', 86);
+    const issue = r.standin.issues.find(one => one.number === 86)!;
+    Object.assign(issue, { state: 'closed', closedAt: at2(0), pulls: [{ number: 186, author: 'example-quill', state: 'closed', merged_at: at2(0), created_at: at2(-5) }] });
+    await read('search', 86);
+    await settleCharges(r.env);
+    expect(stripe.intents).toEqual([]);
+    expect(await r.env.DB.prepare('SELECT COUNT(*) AS n FROM charges').first<{ n: number }>()).toEqual({ n: 0 });
+  });
+
+  it('6. after a first card, the last step shows 1 filled in, and saving it turns automatic payment on', async () => {
+    expect((await setupNow()).maximum).toBe(1);
+    expect((await saveCard(1)).status).toBe(200);
+    expect(await row()).toMatchObject({ maximum: 1 });
+    expect((await setupNow()).state).toBe('on');
+  });
+
+  it('7. {automatic: true} with no saved method is refused, and with no chosen maximum asks for one', async () => {
+    expect((await payPost({ automatic: true })).status).toBe(409);
+    await r.env.DB.prepare(`INSERT INTO pay_settings (github_id, customer_id, payment_method, card_label) VALUES (?, 'cus_default', 'pm_default', 'visa ending 1111')`).bind(OWNER.github_id).run();
+    const asked = await payPost({ automatic: true });
+    expect(asked.status).toBe(400);
+    expect(await row()).toBeNull();
+  });
+
+  it('8. wrangler.toml does not carry the default maximum testing allowance', () => {
+    const config = readFileSync(fileURLToPath(new URL('../../packages/box-platform/wrangler.toml', import.meta.url)), 'utf8');
+    expect(config).not.toContain('DEFAULT_MAXIMUM_FOR_TESTING');
   });
 });
