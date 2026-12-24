@@ -1,13 +1,14 @@
 // Each state of pay on merge, in the board's and the tool's words. Facts: nobody is
 // told to do anything by a reminder. Here on its own so payments.ts needs nothing of charge.ts.
-export type ChargeState = 'looked' | 'charging' | 'choose-rail' | 'not-counted' | 'owner-decides' | 'refused-over-limit' | 'solver-not-ready' | 'solver-disconnected' | 'declined' | 'stripe-refused' | 'provider-refused' | 'owner-must-authenticate' | 'owner-paying' | 'paid' | 'refunded' | 'disputed';
+export type ChargeState = 'looked' | 'charging' | 'choose-rail' | 'not-counted' | 'owner-decides' | 'no-maximum' | 'refused-over-limit' | 'solver-not-ready' | 'solver-disconnected' | 'declined' | 'stripe-refused' | 'provider-refused' | 'owner-must-authenticate' | 'owner-paying' | 'paid' | 'refunded' | 'disputed';
 
 export const CHARGE_WORDS: Record<Exclude<ChargeState, 'looked'>, string> = {
   'choose-rail': 'Choose the default payment rail on your page before this bounty can charge. Neither saved method was charged.',
   charging: 'A charge has been started and has not finished.',
   'not-counted': 'Pay on merge does not run here: the solver is the poster, or GitHub lists them as having access to the repository.',
   'owner-decides': 'More than one solution landed, so pay on merge did not choose. Nothing was charged.',
-  'refused-over-limit': 'The reward is not the one the owner approved for pay on merge here. Nothing was charged.',
+  'no-maximum': 'The owner saved a payment method but has not set the most one bounty may be paid, so automatic payment has not started. Nothing was charged. The owner can pay the full reward with one click or by hand.',
+  'refused-over-limit': 'The reward is above the most the owner lets one bounty be paid automatically. Nothing was charged. The reward stays the same: the owner can pay all of it with one click or by hand.',
   'solver-not-ready': 'Automatic charge on merge is off for this bounty because the solver had no payout account connected and ready by merge time (or when an explicit payment was requested). Once connected, the poster can pay by one-click (Checkout or a fresh omakase pay comment), or record an outside payment. Nothing was charged.',
   'solver-disconnected': 'The solver\'s Stripe account is no longer connected. Nothing was charged.',
   declined: 'The card was declined. Nothing was charged.',

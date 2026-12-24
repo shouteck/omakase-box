@@ -88,7 +88,7 @@ describe.each(['stripe', 'paypal'] as const)('PF52 migrated pre-PF52 data: %s sc
       .bind(ID, REPO, at(-120), commitFor(ID), NOW, scenario.source, scenario.approval, scenario.approval === 'comment' ? `https://github.com/${REPO}/issues/12#issuecomment-1` : null).run();
     await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, head_sha, on_default, head_on_default_at_sight)
       VALUES (?, 41, 'solver', 7001, ?, ?, ?, 'NONE', ?, ?, 0)`).bind(ID, scenario.postDeployMerge ? 'open' : 'merged', at(-90), scenario.postDeployMerge ? null : at(-60), HEAD, scenario.postDeployMerge ? null : 1).run();
-    await r.env.DB.prepare('INSERT INTO pay_repositories (github_id, repository, on_at, limit_per_bounty) VALUES (8001, ?, ?, 45)').bind(REPO, at(scenario.lateSwitch ? -30 : -110)).run();
+    await r.env.DB.prepare('INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (8001, 45, ?)').bind(at(scenario.lateSwitch ? -30 : -110)).run();
     stripe.accounts.set('acct_solver', { charges_enabled: !scenario.lateSolver });
     await r.env.DB.prepare("INSERT INTO stripe_accounts (github_id, account_id, ready) VALUES (7001, 'acct_solver', ?)").bind(scenario.lateSolver ? 0 : 1).run();
     if (!scenario.lateSolver) await r.env.DB.prepare("INSERT INTO paypal_accounts (github_id, payer_id, at) VALUES (7001, 'SOLVERPAYPAL1', ?)").bind(NOW - 115 * MINUTE).run();

@@ -48,7 +48,7 @@ export const STRIPE_COUNTRIES = ['AE', 'AT', 'AU', 'BE', 'BG', 'BR', 'CA', 'CH',
 export const STRIPE_REACH = 'Stripe\'s ways need a bank account in a supported country; a solver elsewhere is paid by hand.';
 export const countryName = (code: string): string => { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) ?? code; } catch { return code; } };
 
-/** Which ways can apply to one bounty. On merge only where this poster's switch says so; a way is a fact, not a promise. */
+/** Which ways can apply to one bounty. On merge only where this poster's setup allows it; a way is a fact, not a promise. */
 export const waysOfBounty = (amount: number, here: WaysSetUp, paysOnMerge: boolean): WayId[] => amount <= 0 ? [] : [
   'by-hand',
   ...(here.one_click.length > 0 ? ['one-click' as const] : []),

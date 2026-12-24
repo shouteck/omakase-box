@@ -137,6 +137,9 @@ export default function PaymentCard({ id, poster, amount, changed, state, issue,
   // PF32: a listed bounty with candidates: the owner's tile says they choose; nothing is owed to anyone.
   const chooses = view !== null && view.role === 'owner' && view.payment.state === 'owner-chooses' && view.payees.length > 0 && amount > 0;
   const { line, sub } = standing(view, amount, state);
+  // PF59: what happened to an automatic payment is said beside what is owed, not only in the folded details.
+  const charge = view?.payment.charge ?? null;
+  const why = amount > 0 && charge !== null && charge.state !== 'looked' && view.payment.recorded_paid === null ? charge.words : null;
   const confirm = view?.can_answer && view.receipt?.says !== 'received';
 
   return (
@@ -158,6 +161,7 @@ export default function PaymentCard({ id, poster, amount, changed, state, issue,
             {amount > 0 ? <><p className="mt-2.5 font-medium" data-standing>{line}</p><p className="text-sm text-soft">{sub}</p></> : null}
           </>
         )}
+        {why ? <p data-charge-why className="mt-3 text-sm">{why}</p> : null}
         {changed ? <p data-reward-changed className="mt-3 text-sm">This bounty was listed at ${changed.promised}, and its issue now says ${changed.issue}. Nothing is charged on merge while they differ. The owner chooses which to pay.</p> : null}
         {view?.can_authenticate ? <button type="button" onClick={() => toStripe('authenticate')} className="mt-3 w-full rounded-full px-5 py-2.5 font-medium bg-button text-button-ink">Finish this payment on Stripe&apos;s page</button> : null}
         {view?.role === 'owner' && view.paypal_action_url ? <a href={view.paypal_action_url} rel="nofollow noopener noreferrer" className="mt-3 flex justify-center rounded-full px-5 py-2.5 font-medium bg-button text-button-ink">Continue on PayPal</a> : null}

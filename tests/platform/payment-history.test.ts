@@ -57,7 +57,7 @@ describe.each(['stripe', 'paypal'] as const)('payment history: %s', rail => {
       await r.env.DB.prepare(`INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) VALUES (8001, 'VAULT1', 'Saved PayPal', 45)`).run();
       await r.env.DB.prepare(`INSERT INTO paypal_accounts (github_id, payer_id, at) VALUES (7001, 'SOLVERPAYPAL1', ?)`).bind(NOW).run();
     }
-    await r.env.DB.prepare('INSERT INTO pay_repositories (github_id, repository, on_at, limit_per_bounty) VALUES (8001, ?, ?, 45)').bind(REPO, at(0)).run();
+    await r.env.DB.prepare('INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (8001, 45, ?)').bind(at(0)).run();
   };
   const readOnce = async () => { r.clock.at = NOW + 20 * MINUTE; await refreshUntilDone(r); await ticks(3); };
   const faults = {

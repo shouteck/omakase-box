@@ -332,6 +332,16 @@ node node_modules/wrangler/bin/wrangler.js d1 execute open-bounty-board --remote
 
 Then build and deploy as in step 4.
 
+### Updating a board deployed before PF59
+
+Before deploying this code, and before the next daily backup reads the new code. It adds one empty table, `automatic_payment`, and changes nothing else: the code already running ignores it, so it is safe to run early and safe to leave in place if you roll the Worker back.
+
+```bash
+node node_modules/wrangler/bin/wrangler.js d1 execute open-bounty-board --remote --file migrations/pf59.sql
+```
+
+Then build and deploy as in step 4. Nobody is charged for anything new: the old repository switches and limits are read no more, and an owner with a saved method has bounties paid automatically only after they set the maximum on their page. The old tables and columns stay in the database.
+
 ## Pay on merge (optional)
 
 Without a Stripe key the board works as before: its pages say pay on merge is not set up, and solvers are paid by hand. Turning it on takes real payments, so only you can do it, and it is only ever your own Stripe account:

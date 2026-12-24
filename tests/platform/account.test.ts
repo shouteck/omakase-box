@@ -587,10 +587,11 @@ describe('your bounties (PF21)', () => {
     const charge = (state: string, method: string | null) => r.env.DB.prepare(`INSERT INTO charges (bounty_id, state, solver, payment_method, at) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (bounty_id) DO UPDATE SET state = excluded.state, payment_method = excluded.payment_method`).bind(STATE_IDS.owed, state, PAYEE.login, method, r.clock.at).run();
     const owed = async () => byId(await listed(jar)).get(STATE_IDS.owed);
-    // With Stripe set up on the board and this repository not on pay on merge, the row says so.
+    // With Stripe set up on the board and the owner with no automatic payment, the row says so.
     Object.assign(r.env, { STRIPE_SECRET_KEY: 'sk_test_standin' });
-    expect(await owed()).toMatchObject({ stage: 'due', note: 'Pay on merge is off for this repository.' });
-    await r.env.DB.prepare('INSERT INTO pay_repositories (github_id, repository, on_at) VALUES (?, ?, ?)').bind(OWNER.id, 'example-tidepool/ledger-lite', new Date(r.clock.at).toISOString()).run();
+    expect(await owed()).toMatchObject({ stage: 'due', note: 'Automatic payment is off.' });
+    await r.env.DB.prepare(`INSERT INTO pay_settings (github_id, customer_id, payment_method) VALUES (?, 'cus_owner', 'pm_saved')`).bind(OWNER.id).run();
+    await r.env.DB.prepare('INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (?, 100, ?)').bind(OWNER.id, new Date(r.clock.at).toISOString()).run();
     expect(await owed()).toMatchObject({ stage: 'due', note: null });
     await charge('declined', 'pm_saved');
     expect(await owed()).toMatchObject({ stage: 'due', card_failed: true, note: 'The card was declined. Nothing was charged.' });
