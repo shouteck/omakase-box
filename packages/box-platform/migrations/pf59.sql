@@ -1,6 +1,6 @@
 -- PF59: automatic payment is one setup per owner: a saved method and one maximum. Run before deploying the code that reads it.
--- It adds one empty table and changes no row, so nobody's charging changes: an owner has a row only once they confirm the
--- new setup on their page, and until then the code follows what they had (pay_repositories and each method's own limit).
+-- It adds one empty table and changes no existing row. An owner has a row once they set the maximum on their page; until then
+-- nothing is paid automatically for them. pay_repositories and the old limit_per_bounty columns stay, and nothing reads them.
 -- on_at NULL: the owner turned automatic payment off.
 CREATE TABLE IF NOT EXISTS automatic_payment (
   github_id INTEGER PRIMARY KEY,

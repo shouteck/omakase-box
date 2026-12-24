@@ -730,8 +730,8 @@ describe('the pages', () => {
   describe('your page, by role', () => {
     const debt = (id: string, title: string, amount: number, to: string | null, from: string) => ({ id, title, amount, since: new Date(NOW - 2 * 86400000).toISOString(), to, from });
     const base = { signed_in: true, sponsors_page: 'https://github.com/sponsors/example-rook', methods: [], paypal: { set_up: false, connected: false }, you_owe: [], owed_to_you: [], bounties: { list: [], more: false } };
-    const pay = (over: object = {}) => ({ set_up: true, solver: { connected: false, ready: false }, card: null, automatic: { state: 'none', maximum: null, until_confirmed: [] }, ...over });
-    const automatic = (state: string, maximum: number | null = null, until_confirmed: object[] = []) => ({ automatic: { state, maximum, until_confirmed } });
+    const pay = (over: object = {}) => ({ set_up: true, solver: { connected: false, ready: false }, card: null, automatic: { state: 'none', maximum: null }, ...over });
+    const automatic = (state: string, maximum: number | null = null) => ({ automatic: { state, maximum } });
     const open = async (me: object, path = '/me/', width = 1280) => {
       const view = await fresh({ width });
       await view.page.route('**/api/ways', route => route.fulfill({ json: { by_hand: true, one_click: ['Stripe'], on_merge: true } }));
@@ -884,20 +884,14 @@ describe('the pages', () => {
       }
     });
 
-    it('PF59: an owner from before the one maximum sees what still runs, and nothing is on until they save it', async () => {
-      const before = [{ repository: 'example-org/ledger', reward: 45 }, { repository: 'example-org/lite', reward: 75 }];
-      const { page, close } = await open({ ...base, login: 'example-mara', pay: pay({ card: 'visa ending 3155', ...automatic('confirm', null, before) }) }, '/me/#pay');
-      const box = page.locator('[data-automatic="confirm"]');
-      expect(await box.innerText()).toContain('Until you save it, only what you turned on before is paid: example-org/ledger at exactly $45, example-org/lite at exactly $75.');
-      expect(await box.innerText()).toContain('It then covers every bounty you post with omakase-box, and nothing merged before.');
-      expect(await box.getByLabel('The most one bounty may be paid automatically').inputValue()).toBe('75');
-      expect(await box.getByRole('button', { name: 'Turn off for 2 repositories', exact: true }).count()).toBe(1);
-      await page.screenshot({ path: join(SHOTS, 'pf59-confirm.png'), fullPage: true });
+    it('PF59: a saved method with no maximum asks for it, and says nothing is paid until then', async () => {
+      const { page, close } = await open({ ...base, login: 'example-mara', pay: pay({ card: 'visa ending 3155', ...automatic('off') }) }, '/me/#pay');
+      const box = page.locator('[data-automatic="off"]');
+      expect(await box.innerText()).toContain('You saved a way to pay but have not set a maximum, so nothing is paid automatically.');
+      expect(await box.getByLabel('The most one bounty may be paid automatically').inputValue()).toBe('');
+      expect(await box.getByRole('button', { name: 'Turn on', exact: true }).count()).toBe(1);
+      await page.screenshot({ path: join(SHOTS, 'pf59-no-maximum.png'), fullPage: true });
       await close();
-      const none = await open({ ...base, login: 'example-mara', pay: pay({ card: 'visa ending 3155', ...automatic('confirm') }) }, '/me/#pay');
-      expect(await none.page.locator('[data-automatic]').innerText()).toContain('You saved a way to pay but no maximum here yet, so nothing is paid automatically.');
-      expect(await none.page.getByLabel('The most one bounty may be paid automatically').inputValue()).toBe('');
-      await none.close();
     });
 
     it('PF59: a bounty above the maximum says why beside what is owed', async () => {

@@ -125,7 +125,7 @@ BEGIN
   UPDATE stripe_accounts SET ready_at = CASE WHEN NEW.ready = 0 THEN NULL WHEN OLD.ready = 0 OR NEW.ready_at IS NULL THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ELSE NEW.ready_at END,
     ready_version = CASE WHEN NEW.ready_version IS OLD.ready_version THEN MAX(COALESCE(OLD.ready_version, 0), CAST(strftime('%s', 'now') AS INTEGER) * 2 + CASE WHEN NEW.ready = 0 THEN 1 ELSE 0 END) ELSE NEW.ready_version END WHERE github_id = NEW.github_id;
 END;
--- An owner's saved card. limit_per_bounty: the card's own limit from before PF59; automatic_payment.maximum replaces it.
+-- An owner's saved card. limit_per_bounty is from before PF59 and read by nothing; automatic_payment.maximum replaced it.
 CREATE TABLE IF NOT EXISTS pay_settings (
   github_id INTEGER PRIMARY KEY,
   customer_id TEXT NOT NULL,
@@ -138,15 +138,15 @@ CREATE TABLE IF NOT EXISTS payment_preferences (
   rail TEXT CHECK (rail IN ('stripe', 'paypal')),
   fallback INTEGER NOT NULL DEFAULT 0 CHECK (fallback IN (0, 1))
 );
--- PF59: the owner's one setup for automatic payment, on every bounty they post with the tool. No row: not confirmed on the new
--- page yet, so pay_repositories and each method's own limit still decide. on_at NULL: turned off. Nothing from before on_at is paid.
+-- PF59: the owner's one setup for automatic payment, on every bounty they post with the tool. No row: no maximum was
+-- ever set, so nothing is paid automatically. on_at NULL: turned off. Nothing merged before on_at is paid.
 CREATE TABLE IF NOT EXISTS automatic_payment (
   github_id INTEGER PRIMARY KEY,
   maximum INTEGER,
   on_at TEXT,
   CHECK (on_at IS NULL OR maximum IS NOT NULL)
 );
--- Before PF59: the owner's switch, per repository, with its one exact reward (PF19, PF20). Nothing new is written here.
+-- From before PF59: the owner's switch, per repository, with its one exact reward (PF19, PF20). Nothing reads or writes it.
 CREATE TABLE IF NOT EXISTS pay_repositories (
   github_id INTEGER NOT NULL,
   repository TEXT NOT NULL COLLATE NOCASE,

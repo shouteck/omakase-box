@@ -290,8 +290,6 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
   const pulls = (await env.DB.prepare('SELECT p.bounty_id, p.state FROM pull_requests p JOIN bounties b ON b.id = p.bounty_id WHERE b.poster_id = ?').bind(viewer.github_id).all<{ bounty_id: string; state: string }>()).results;
   const inputs = new Map((await loadPayments(env.DB, 'b.poster_id = ?', viewer.github_id)).map(input => [input.id, input]));
   const setup = await setupOf(env, viewer.github_id);
-  const switched = new Set((await switchesOf(env, viewer)).map(row => row.repository.toLowerCase()));
-  const automatic = (repository: string): boolean => setup.state === 'on' || (setup.state === 'confirm' && switched.has(repository.toLowerCase()));
   const list = rows.slice(0, OWN_MAX).map(row => {
     const base = { id: row.id, title: row.title, repository: row.repository, issue_number: row.issue_number, created_at: row.created_at, reward: row.amount, solutions: row.solutions };
     const input = inputs.get(row.id);
@@ -302,7 +300,7 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
     const payment = paymentOf(input);
     const charge = payment.charge !== null && payment.charge.state !== 'looked' ? payment.charge : null;
     if (payment.state === 'owed' || payment.state === 'owner-decides') {
-      const note = (row.changed === null ? null : `${rewardWords(row.amount, row.changed)} You choose which to pay.`) ?? charge?.words ?? (payment.state === 'owner-decides' ? 'More than one solution was merged. You choose whom to pay.' : (!stripeOn(env) && !paypalOn(env)) || automatic(row.repository) ? null : setup.state === 'confirm' ? 'Automatic payment is off for this repository.' : 'Automatic payment is off.');
+      const note = (row.changed === null ? null : `${rewardWords(row.amount, row.changed)} You choose which to pay.`) ?? charge?.words ?? (payment.state === 'owner-decides' ? 'More than one solution was merged. You choose whom to pay.' : (!stripeOn(env) && !paypalOn(env)) || setup.state === 'on' ? null : setup.state === 'off' && setup.maximum === null ? 'You have not set a maximum, so automatic payment is off.' : 'Automatic payment is off.');
       return { ...base, stage: 'due', merged: payment.owed!.to, merged_one_of: payment.owed!.to === null ? (payment.owed as { to_one_of?: readonly string[] }).to_one_of ?? [] : undefined, note, card_failed: charge !== null && CARD_FAILED.has(charge.state) };
     }
     if (payment.state === 'recorded' || payment.state === 'confirmed' || payment.state === 'says-not-received') {
@@ -485,13 +483,6 @@ async function answerReceipt(request: Request, env: Env, id: string, viewer: Vie
 const NOT_SET_UP = { error: 'Automatic payment is not set up on this board. Nothing changed. Next: use the other ways to pay on this page.' };
 const COUNTRY = /^[A-Z]{2}$/;
 
-/** The repositories an owner turned on before PF59, each at its one exact reward. Each still works until they confirm the one setup. */
-const switchesOf = async (env: Env, viewer: Viewer) => (await env.DB.prepare(`SELECT r.repository, COALESCE(r.limit_per_bounty, s.limit_per_bounty, v.limit_per_bounty) AS reward
-    FROM pay_repositories r LEFT JOIN pay_settings s ON s.github_id = r.github_id LEFT JOIN paypal_vault v ON v.github_id = r.github_id
-    WHERE r.github_id = ? AND NOT EXISTS (SELECT 1 FROM automatic_payment WHERE github_id = r.github_id)
-      AND ((s.payment_method IS NOT NULL AND s.limit_per_bounty IS NOT NULL) OR v.payment_token IS NOT NULL) ORDER BY r.repository`)
-  .bind(viewer.github_id).all<{ repository: string; reward: number }>()).results;
-
 /** What this person has set up, for their own page only. Never an id of Stripe's. */
 async function payOf(env: Env, viewer: Viewer) {
   const vault = await env.DB.prepare('SELECT 1 FROM paypal_vault WHERE github_id = ?').bind(viewer.github_id).first();
@@ -502,7 +493,7 @@ async function payOf(env: Env, viewer: Viewer) {
     ...(vault !== null ? { saved_paypal: true } : {}), ...(!stripeOn(env) ? { stripe_set_up: false } : {}), ...(paypalOn(env) ? { paypal_set_up: true } : {}),
     rail_choice: await paymentRail(env, viewer.github_id),
     set_up: true, solver: { connected: solver !== null, ready: solver?.ready === 1 }, card: owner?.payment_method == null ? null : owner.card_label ?? 'a saved card',
-    automatic: { ...await setupOf(env, viewer.github_id), until_confirmed: await switchesOf(env, viewer) }
+    automatic: await setupOf(env, viewer.github_id)
   };
 }
 
@@ -555,10 +546,10 @@ async function startCard(env: Env, url: URL, viewer: Viewer): Promise<Response> 
   return json(200, { url: session.json['url'] });
 }
 
-/** Whether a saved method may be replaced without asking for the maximum again: it is set here, or was on this method before PF59. */
-async function hasMaximum(env: Env, viewer: Viewer, before: number | null): Promise<boolean> {
+/** Whether a saved method may be replaced without asking for the maximum again. */
+async function hasMaximum(env: Env, viewer: Viewer): Promise<boolean> {
   const setup = await setupOf(env, viewer.github_id);
-  return setup.state === 'confirm' ? before !== null : setup.state !== 'none' && setup.maximum !== null;
+  return setup.state !== 'none' && setup.maximum !== null;
 }
 
 /** Back from Stripe's page. The session must be this person's own customer's: an address can carry anyone's session id. */
@@ -567,9 +558,9 @@ async function finishCard(request: Request, env: Env, viewer: Viewer, now: numbe
   if ('refused' in body) return body.refused;
   const { session, maximum } = (body.value ?? {}) as { session?: unknown; maximum?: unknown };
   if (typeof session !== 'string' || !/^cs_[A-Za-z\d_]{1,200}$/.test(session)) return json(400, { error: 'That is not a Stripe session. Nothing changed. Next: save the card again.' });
-  const held = await env.DB.prepare('SELECT customer_id, limit_per_bounty FROM pay_settings WHERE github_id = ?').bind(viewer.github_id).first<{ customer_id: string; limit_per_bounty: number | null }>();
+  const held = await env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(viewer.github_id).first<{ customer_id: string }>();
   // A first card is saved with its maximum. One that replaces a card keeps the setting the owner already made.
-  if (maximum === undefined ? !await hasMaximum(env, viewer, held?.limit_per_bounty ?? null) : !isMaximum(maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing was saved.`, needs_maximum: true });
+  if (maximum === undefined ? !await hasMaximum(env, viewer) : !isMaximum(maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing was saved.`, needs_maximum: true });
   const read = await stripe(env, 'GET', `/v1/checkout/sessions/${session}?expand[]=setup_intent.payment_method`);
   const intent = read.json['setup_intent'] as { payment_method?: { id?: unknown; card?: { brand?: unknown; last4?: unknown } } } | null | undefined;
   const method = intent?.payment_method;
@@ -595,12 +586,12 @@ async function savePay(request: Request, env: Env, viewer: Viewer, now: number):
     if (owner?.payment_method != null) await stripe(env, 'POST', `/v1/payment_methods/${owner.payment_method}/detach`, {});
     await env.DB.batch([
       env.DB.prepare('UPDATE pay_settings SET payment_method = NULL, card_label = NULL WHERE github_id = ?').bind(viewer.github_id),
-      ...(vault === null && owner?.payment_method != null ? turnOff(env, viewer.github_id) : [])
+      ...(vault === null && owner?.payment_method != null ? [turnOff(env, viewer.github_id)] : [])
     ]);
     return json(200, { pay: await payOf(env, viewer) });
   }
   if (automatic === false) {
-    await env.DB.batch(turnOff(env, viewer.github_id));
+    await turnOff(env, viewer.github_id).run();
     return json(200, { pay: await payOf(env, viewer) });
   }
   if (!isMaximum(maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing changed. Next: reload this page if it does not ask for a maximum.` });
@@ -715,8 +706,7 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
       if (path.endsWith('/saved')) {
         const body = await readBody(request); if ('refused' in body) return body.refused;
         const input = (body.value ?? {}) as { setup_token?: unknown; maximum?: unknown };
-        const before = (await env.DB.prepare('SELECT limit_per_bounty FROM paypal_vault WHERE github_id = ?').bind(viewer.github_id).first<{ limit_per_bounty: number }>())?.limit_per_bounty ?? null;
-        if (input.maximum === undefined ? !await hasMaximum(env, viewer, before) : !isMaximum(input.maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing was saved.`, needs_maximum: true });
+        if (input.maximum === undefined ? !await hasMaximum(env, viewer) : !isMaximum(input.maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing was saved.`, needs_maximum: true });
         const result = await vaultSaved(env, viewer.github_id, input.setup_token, input.maximum as number | undefined, now);
         return json('error' in result ? 409 : 200, result);
       }

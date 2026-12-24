@@ -44,7 +44,7 @@ async function settle(): Promise<void> { for (let turn = 0; turn < 3; turn++) { 
 async function edit(amount: number): Promise<void> { issue.amount = amount; await read(); }
 const merge = () => { issue.pulls![0] = { ...issue.pulls![0]!, state: 'closed', merged_at: new Date(r.clock.at).toISOString() }; };
 
-/** One saved method, the repository switched on at `approved`, and a solver who can be paid by that provider. */
+/** One saved method, the maximum set at `approved`, and a solver who can be paid by that provider. */
 async function owned(provider: Provider, approved: number): Promise<void> {
   const db = r.env.DB;
   if (provider === 'stripe') {
@@ -55,7 +55,7 @@ async function owned(provider: Provider, approved: number): Promise<void> {
     await db.prepare(`INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) VALUES (?, 'VAULT1', 'Saved PayPal', ?)`).bind(OWNER.github_id, approved).run();
     await db.prepare(`INSERT INTO paypal_accounts (github_id, payer_id, at) VALUES (?, 'SOLVERPAYPAL1', ?)`).bind(SOLVER.github_id, NOW).run();
   }
-  await db.prepare('INSERT INTO pay_repositories (github_id, repository, on_at, limit_per_bounty) VALUES (?, ?, ?, ?)').bind(OWNER.github_id, REPO, at(0), approved).run();
+  await db.prepare('INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (?, ?, ?)').bind(OWNER.github_id, approved, at(0)).run();
 }
 
 beforeEach(async () => {

@@ -28,11 +28,11 @@ export async function vaultSaved(env: Env, githubId: number, setupId: unknown, m
   if (held === null) return { error: 'That setup was not started by this GitHub account or has expired. Nothing was saved.' };
   const made = await paypal(env, 'POST', '/v3/vault/payment-tokens', { payment_source: { token: { id: setupId, type: 'SETUP_TOKEN' } } }, `pf52/vault/${githubId}/${setupId}`);
   if (made.status >= 300 || typeof made.json['id'] !== 'string') return { error: 'PayPal did not confirm a saved payment method. Nothing was saved. Next: approve setup on PayPal and try again.' };
-  // limit_per_bounty is this method's own limit from before PF59, which still holds until the owner confirms the one maximum.
+  // limit_per_bounty is NOT NULL from before PF59, so the maximum is written there too. Nothing reads it.
   await env.DB.batch([
     ...(maximum === undefined ? [] : setMaximum(env, githubId, maximum, now)),
-    env.DB.prepare(`INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) SELECT ?, ?, 'Saved PayPal', COALESCE(?, (SELECT limit_per_bounty FROM paypal_vault WHERE github_id = ?), (SELECT maximum FROM automatic_payment WHERE github_id = ?)) WHERE 1 = 1
-      ON CONFLICT (github_id) DO UPDATE SET payment_token = excluded.payment_token, limit_per_bounty = excluded.limit_per_bounty`).bind(githubId, made.json['id'], maximum ?? null, githubId, githubId),
+    env.DB.prepare(`INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) SELECT github_id, ?, 'Saved PayPal', maximum FROM automatic_payment WHERE github_id = ?
+      ON CONFLICT (github_id) DO UPDATE SET payment_token = excluded.payment_token, limit_per_bounty = excluded.limit_per_bounty`).bind(made.json['id'], githubId),
     env.DB.prepare('DELETE FROM paypal_vault_setup WHERE github_id = ?').bind(githubId)
   ]);
   await requireRailChoice(env, githubId);
@@ -44,7 +44,7 @@ export async function removeVault(env: Env, githubId: number): Promise<void> {
   await env.DB.prepare('DELETE FROM paypal_vault WHERE github_id = ?').bind(githubId).run();
   await env.DB.prepare('DELETE FROM paypal_vault_setup WHERE github_id = ?').bind(githubId).run();
   const card = await env.DB.prepare('SELECT 1 FROM pay_settings WHERE github_id = ? AND payment_method IS NOT NULL').bind(githubId).first();
-  if (held !== null && card === null) await env.DB.batch(turnOff(env, githubId));
+  if (held !== null && card === null) await turnOff(env, githubId).run();
   if (held !== null) await paypal(env, 'DELETE', `/v3/vault/payment-tokens/${encodeURIComponent(held.payment_token)}`);
 }
 

@@ -1,13 +1,11 @@
 'use client';
 // Automatic payment on Your page (PF59): save a card or PayPal, set the most one bounty may be paid, and that is the whole
-// setup. An owner from before it sees what still runs, and the one field that replaces it.
+// setup.
 import { useEffect, useRef, useState } from 'react';
 import Dialog from './Dialog.jsx';
 import PaymentRail from './PaymentRail.jsx';
 import { Badge, Button, Empty, Row, Rows } from './ui.jsx';
 import { usePayCall } from './usePayCall.js';
-
-const count = n => (n === 1 ? '1 repository' : `${n} repositories`);
 
 /** The one field. The same words wherever it is asked for. */
 function MaximumForm({ initial, submit, onSubmit, note }) {
@@ -68,7 +66,7 @@ export default function AutomaticPayment({ pay, setPay }) {
   }, []);
 
   if (!pay.set_up) return <Empty title="Automatic payment is not set up on this board yet." why="Pay each solver from the bounty's page." />;
-  const { state, maximum, until_confirmed: before } = pay.automatic;
+  const { state, maximum } = pay.automatic;
   const said = error ?? message;
   const status = said ? <p role="status" className="mt-3 max-w-prose">{said}</p> : null;
   const cardButton = pay.stripe_set_up === false ? null : label => <Button primary={!pay.card && state === 'none'} onClick={() => leave('/api/me/card')}>{label}</Button>;
@@ -97,29 +95,18 @@ export default function AutomaticPayment({ pay, setPay }) {
   const set = async value => { if (await call('/api/me/pay', { maximum: value })) setChanging(false); };
   const off = () => call('/api/me/pay', { automatic: false });
   const both = Boolean(pay.card && pay.saved_paypal);
-  const stops = both ? 'Automatic payment stays on, through the other method you saved.' : state === 'on' || before.length > 0 ? 'Automatic payment stops for all your bounties.' : 'The board can no longer pay a bounty for you.';
+  const stops = both ? 'Automatic payment stays on, through the other method you saved.' : state === 'on' ? 'Automatic payment stops for all your bounties.' : 'The board can no longer pay a bounty for you.';
   return (
     <div data-automatic={state}>
-      {state === 'confirm' ? (
-        <div className="border border-line rounded-2xl p-5 mb-4">
-          <p className="font-medium">Automatic payment is now one setting for all your bounties</p>
-          <p className="mt-2 mb-4 max-w-prose">{before.length > 0
-            ? `Until you save it, only what you turned on before is paid: ${before.map(entry => `${entry.repository} at exactly $${entry.reward}`).join(', ')}.`
-            : 'You saved a way to pay but no maximum here yet, so nothing is paid automatically. Saving one turns it on.'} It then covers every bounty you post with omakase-box, and nothing merged before.</p>
-          <MaximumForm initial={before.length > 0 ? Math.max(...before.map(entry => entry.reward)) : null} submit="Save and turn on" onSubmit={set} />
-          {before.length > 0 ? <p className="mt-4"><Button onClick={off}>Turn off for {count(before.length)}</Button></p> : null}
+      <div className="border border-line rounded-2xl p-5 mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="font-medium flex items-center gap-2">Automatic payment {state === 'on' ? <Badge tone="ok">On</Badge> : <Badge>Off</Badge>}</p>
+          {state === 'on' && !changing ? <span className="inline-flex gap-2"><Button onClick={() => setChanging(true)}>Change maximum</Button><Button onClick={off}>Turn off</Button></span> : null}
         </div>
-      ) : (
-        <div className="border border-line rounded-2xl p-5 mb-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="font-medium flex items-center gap-2">Automatic payment {state === 'on' ? <Badge tone="ok">On</Badge> : <Badge>Off</Badge>}</p>
-            {state === 'on' && !changing ? <span className="inline-flex gap-2"><Button onClick={() => setChanging(true)}>Change maximum</Button><Button onClick={off}>Turn off</Button></span> : null}
-          </div>
-          {state === 'on' && !changing ? <p className="mt-2 max-w-prose">Every bounty you post with omakase-box is paid its full reward, up to ${maximum} each. Above ${maximum} nothing is charged: you see it as owed, and pay with one click or by hand.</p> : null}
-          {state === 'off' ? <p className="mt-2 mb-4 max-w-prose">Nothing is paid automatically. You can pay any bounty from its page.{maximum === null ? '' : ` An “omakase pay” comment from your GitHub account can still pay one, up to $${maximum}; remove the saved method to stop that too.`}</p> : null}
-          {state === 'off' || changing ? <div className="mt-4"><MaximumForm initial={maximum} submit={state === 'off' ? 'Turn on' : 'Save maximum'} onSubmit={set} note={changing ? 'A higher maximum covers bounties merged from now on. One already merged above the old maximum stays yours to pay.' : undefined} /></div> : null}
-        </div>
-      )}
+        {state === 'on' && !changing ? <p className="mt-2 max-w-prose">Every bounty you post with omakase-box is paid its full reward, up to ${maximum} each. Above ${maximum} nothing is charged: you see it as owed, and pay with one click or by hand.</p> : null}
+        {state === 'off' ? <p className="mt-2 mb-4 max-w-prose">{maximum === null ? 'You saved a way to pay but have not set a maximum, so nothing is paid automatically. Setting one turns it on, for every bounty you post with omakase-box and merge from then on.' : `Nothing is paid automatically. You can pay any bounty from its page. An “omakase pay” comment from your GitHub account can still pay one, up to $${maximum}; remove the saved method to stop that too.`}</p> : null}
+        {state === 'off' || changing ? <div className="mt-4"><MaximumForm initial={maximum} submit={state === 'off' ? 'Turn on' : 'Save maximum'} onSubmit={set} note={changing ? 'A higher maximum covers bounties merged from now on. One already merged above the old maximum stays yours to pay.' : undefined} /></div> : null}
+      </div>
       <Rows>
         {pay.card ? <Row icon="▭" tone="card" title={pay.card} detail="Saved on Stripe's page; the board never sees the number." actions={<><Button onClick={() => leave('/api/me/card')}>Replace</Button><Button danger onClick={() => setRemoving('card')}>Remove</Button></>} /> : null}
         {pay.saved_paypal ? <Row icon="P" tone="paypal" title="Saved PayPal" detail="Approved on PayPal's page; the board never sees your sign-in." actions={<><Button onClick={() => leave('/api/me/paypal/vault')}>Replace</Button><Button danger onClick={() => setRemoving('paypal')}>Remove</Button></>} /> : null}

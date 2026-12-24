@@ -1,6 +1,6 @@
 // PF59: one saved method and one maximum are the whole setup for automatic payment, on every bounty an owner posts with the
-// tool. The maximum never lowers a reward: above it nothing is charged and the bounty stays owed. Owners from before it keep
-// exactly what they had until they set the maximum. Every setup here goes through the owner's own routes, for both providers.
+// tool. The maximum never lowers a reward: above it nothing is charged and the bounty stays owed. With no maximum set
+// nothing is paid automatically. Every setup here goes through the owner's own routes, for both providers.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
@@ -48,8 +48,8 @@ async function save(provider: Provider, maximum?: number): Promise<{ status: num
   expect((await post('/api/me/paypal/vault', {})).status).toBe(200);
   return post('/api/me/paypal/vault/saved', { setup_token: 'SETUP1', ...sent });
 }
-/** An owner as the board holds them from before PF59: a method, its own limit, and each repository at its one exact reward. */
-async function before(provider: Provider, limit: number | null, switches: Record<string, number> = {}): Promise<void> {
+/** A method saved before PF59 and no maximum set, with what was left in the old columns and the old table of repository switches. */
+async function leftover(provider: Provider, limit: number | null, switches: Record<string, number> = {}): Promise<void> {
   const db = r.env.DB;
   if (provider === 'stripe') await db.prepare(`INSERT INTO pay_settings (github_id, customer_id, payment_method, card_label, limit_per_bounty) VALUES (?, 'cus_old', 'pm_old', 'visa ending 1111', ?)`).bind(OWNER.github_id, limit).run();
   else await db.prepare(`INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) VALUES (?, 'VAULTOLD', 'Saved PayPal', ?)`).bind(OWNER.github_id, limit).run();
@@ -94,7 +94,7 @@ describe.each(['stripe', 'paypal'] as const)('PF59 through %s: one saved method 
   it('is the whole setup: below and at the maximum each reward is paid in full in any repository, above it nothing is charged', async () => {
     await solver(provider);
     expect((await save(provider, 25)).status).toBe(200);
-    expect((await setup()).automatic).toEqual({ state: 'on', maximum: 25, until_confirmed: [] });
+    expect((await setup()).automatic).toEqual({ state: 'on', maximum: 25 });
     const [below, equal, above] = [await merged(10), await merged(25, { repository: LITE }), await merged(26)];
     await settle();
     expect(taken()).toEqual([10, 25]);
@@ -245,82 +245,77 @@ describe.each(['stripe', 'paypal'] as const)('PF59 through %s: one saved method 
   });
 });
 
-describe.each(['stripe', 'paypal'] as const)('PF59 through %s: an owner from before it', provider => {
-  it('with some repositories on: those keep paying their exact reward, and nothing else is paid', async () => {
-    await solver(provider); await before(provider, 50, { [LEDGER]: 20 });
-    expect((await setup()).automatic).toEqual({ state: 'confirm', maximum: null, until_confirmed: [{ repository: LEDGER, reward: 20 }] });
-    const [same, other, elsewhere] = [await merged(20), await merged(15), await merged(20, { repository: LITE })];
-    await settle();
-    expect(taken()).toEqual([20]);
-    expect([await stateOf(same), await stateOf(other), await stateOf(elsewhere)]).toEqual(['paid', 'reward-not-approved', null]);
-    expect((await get(`/api/pay-on-merge?repository=${LEDGER}`)).on_for).toEqual([OWNER.login]);
-    expect((await get(`/api/pay-on-merge?repository=${LITE}`)).on_for).toEqual([]);
-  });
+describe.each(['stripe', 'paypal'] as const)('PF59 through %s: a method saved with no maximum', provider => {
+  const NONE = 'has not set the most one bounty may be paid';
+  /** An imported issue with the owner's comment on it, open until `land`. */
+  const imported = async (number: number, comment: (id: string) => string) => {
+    r.standin.issues.push({ id: `plain-${number}`, plain: true, repository: LEDGER, number, title: 'Fix it', task: 'Fix it', poster: OWNER.login, amount: 0, createdAt: at(-10), state: 'open',
+      pulls: [{ number: number + 100, author: SOLVER.login, state: 'open', created_at: at(-5), landed: false }] });
+    const issue = r.standin.issues.at(-1)!;
+    const { id } = await listIssue(r.env, OWNER, `https://github.com/${LEDGER}/issues/${number}`, 20, r.clock.at) as { id: string };
+    issue.comments = [{ login: OWNER.login, body: comment(id), association: 'OWNER', created_at: new Date(r.clock.at + MINUTE).toISOString() }];
+    await read();
+    const land = async () => { Object.assign(issue.pulls![0]!, { state: 'closed', merged_at: new Date(r.clock.at).toISOString(), landed: true }); await read(); await settle(); };
+    return { id, land };
+  };
 
-  it('once they set the maximum it covers every repository from then on, and nothing it did not cover before', async () => {
-    await solver(provider); await before(provider, 50, { [LEDGER]: 20 });
-    const early = [await merged(15), await merged(20, { repository: LITE }), await merged(40)];
-    await settle(); expect(taken()).toEqual([]);
-    expect((await post('/api/me/pay', { maximum: 30 })).body.pay.automatic).toEqual({ state: 'on', maximum: 30, until_confirmed: [] });
-    await settle(); expect(taken(), 'merged before the setup').toEqual([]);
-    for (const id of early) expect(await stateOf(id)).not.toBe('paid');
-    await merged(15); await merged(21, { repository: LITE }); await settle();
-    expect(taken()).toEqual([15, 21]);
-  });
-
-  it('a merge their switch already covered is still paid when they set the maximum just after it', async () => {
-    await solver(provider); await before(provider, 50, { [LEDGER]: 20 });
-    await merged(20);
-    await post('/api/me/pay', { maximum: 30 });
-    await settle(); expect(taken()).toEqual([20]);
-  });
-
-  it('with a saved method and nothing on: nothing is paid until they set the maximum', async () => {
-    await solver(provider); await before(provider, 50);
-    expect((await setup()).automatic).toMatchObject({ state: 'confirm', until_confirmed: [] });
-    await merged(10); await settle();
+  it('a merge is never charged, and setting the maximum pays later merges only', async () => {
+    await solver(provider); await leftover(provider, 50);
+    expect((await setup()).automatic).toEqual({ state: 'off', maximum: null });
+    const early = await merged(20); await settle();
     expect(taken()).toEqual([]);
-    await post('/api/me/pay', { maximum: 50 });
+    const fact = await bounty(early);
+    expect(fact.pays_on_merge).toBe(false);
+    expect(fact.pay_on_merge.reasons.join(' ')).toContain(NONE);
+    expect((await get('/api/me', owner)).bounties.list[0]).toMatchObject({ stage: 'due', note: 'You have not set a maximum, so automatic payment is off.' });
+    expect((await get(`/api/pay-on-merge?repository=${LEDGER}`)).on_for).toEqual([]);
+    expect((await post('/api/me/pay', { maximum: 50 })).body.pay.automatic).toEqual({ state: 'on', maximum: 50 });
+    await settle(); expect(taken(), 'merged before the maximum was set').toEqual([]);
     await merged(11); await settle();
     expect(taken()).toEqual([11]);
   });
 
-  it('can turn everything off without confirming anything', async () => {
-    await solver(provider); await before(provider, 50, { [LEDGER]: 20 });
-    expect((await post('/api/me/pay', { automatic: false })).body.pay.automatic).toMatchObject({ state: 'off', until_confirmed: [] });
-    await merged(20); await settle();
+  it('an "on merge" comment is not enough: nothing is charged, the reason says so, and a later maximum does not reach back', async () => {
+    await solver(provider); await leftover(provider, 50);
+    const { id, land } = await imported(61, bountyId => `omakase approve ${bountyId} $20 on merge`);
+    await land();
     expect(taken()).toEqual([]);
-  });
-
-  it('can replace the saved method without confirming, and keeps exactly what was on', async () => {
-    await solver(provider); await before(provider, 50, { [LEDGER]: 20 });
-    expect((await save(provider)).status).toBe(200);
-    expect((await setup()).automatic).toEqual({ state: 'confirm', maximum: null, until_confirmed: [{ repository: LEDGER, reward: 20 }] });
-    await merged(20); await merged(15); await settle();
+    const { reasons } = (await bounty(id)).pay_on_merge;
+    expect(reasons.join(' ')).toContain(NONE);
+    expect(reasons.join(' '), 'the comment itself is there').not.toContain('No pay-on-merge consent');
+    await post('/api/me/pay', { maximum: 50 }); await settle();
+    expect(taken()).toEqual([]);
+    expect(await stateOf(id)).not.toBe('paid');
+    const second = await imported(62, bountyId => `omakase approve ${bountyId} $20 on merge`);
+    await second.land();
     expect(taken()).toEqual([20]);
   });
-});
 
-describe('PF59: a Stripe card saved with no maximum', () => {
-  it('says the maximum is missing, not that the reward is wrong, and pays once it is set', async () => {
-    await solver('stripe'); await before('stripe', null, { [LEDGER]: 45 });
-    const id = await merged(45); await settle();
+  it('a pay comment charges nothing and says no maximum is set', async () => {
+    await solver(provider); await leftover(provider, 50);
+    const { id } = await imported(63, bountyId => `omakase pay ${bountyId} $20 to @${SOLVER.login}`);
+    await settle();
+    expect(taken()).toEqual([]);
     expect(await stateOf(id)).toBe('no-maximum');
-    const { payment } = await get(`/api/b/${id}/payment`, owner);
-    expect(payment).toMatchObject({ state: 'owed', owed: { amount: 45 } });
-    expect(payment.charge.words).toContain('has not set the most one bounty may be paid');
-    expect((await setup()).automatic).toEqual({ state: 'confirm', maximum: null, until_confirmed: [] });
-    expect((await get(`/api/pay-on-merge?repository=${LEDGER}`)).on_for).toEqual([]);
-    await post('/api/me/pay', { maximum: 45 }); await settle();
-    expect(taken(), 'the earlier merge may have been paid by hand since').toEqual([]);
-    await merged(45); await settle();
-    expect(taken()).toEqual([45]);
+    expect((await bounty(id)).pay_on_merge.reasons.join(' ')).toContain(NONE);
   });
 
-  it('replacing that card asks for the maximum', async () => {
-    await before('stripe', null, { [LEDGER]: 45 });
-    expect(await save('stripe')).toMatchObject({ status: 400, body: { needs_maximum: true } });
-    expect(await setup()).toMatchObject({ card: 'visa ending 1111' });
+  it('a leftover repository switch changes nothing, without a maximum or with one', async () => {
+    await solver(provider); await leftover(provider, 50, { [LEDGER]: 20 });
+    expect((await setup()).automatic).toEqual({ state: 'off', maximum: null });
+    await merged(20); await settle();
+    expect(taken()).toEqual([]);
+    expect((await get(`/api/pay-on-merge?repository=${LEDGER}`)).on_for).toEqual([]);
+    await post('/api/me/pay', { maximum: 30 }); await settle();
+    expect(taken(), 'the switch was on when it merged').toEqual([]);
+    await merged(15); await merged(21, { repository: LITE }); await settle();
+    expect(taken()).toEqual([15, 21]);
+  });
+
+  it('replacing that method asks for the maximum, and turning off before one is set stays off', async () => {
+    await leftover(provider, 50);
+    expect(await save(provider)).toMatchObject({ status: 400, body: { needs_maximum: true } });
+    expect((await post('/api/me/pay', { automatic: false })).body.pay.automatic).toEqual({ state: 'off', maximum: null });
   });
 });
 

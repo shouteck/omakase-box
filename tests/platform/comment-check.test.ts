@@ -50,6 +50,7 @@ describe.each(['stripe', 'paypal'] as const)('edited comments: %s', rail => {
   const onMerge = () => `omakase approve ${id} $45 on merge`;
 
   beforeEach(async () => {
+    await r.env.DB.prepare('INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (8001, 50, ?)').bind(at(-60)).run();
     if (rail === 'stripe') {
       await r.env.DB.prepare(`INSERT INTO pay_settings (github_id, customer_id, payment_method, limit_per_bounty) VALUES (8001, 'cus_owner', 'pm_owner', 50)`).run();
       for (const [login, number] of [['solver', 7001], ['rival', 7002]] as const) {
