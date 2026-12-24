@@ -5,12 +5,12 @@
 import { CHARGE_WORDS, chargeWords, type ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
 import { landedWhere, notCounted, paymentCommentsCurrent, type MergedPull } from './payments.js';
+import { APPROVAL_UNEDITED, getMetas } from './store.js';
 import { errorCode, errorWords, isCardError, stripe, StripeUnavailable, stripeOn } from './stripe.js';
 import { paypalOn, PayPalUnavailable } from './paypal.js';
 import { chargeVault } from './paypal-pay.js';
 import { payComment, setupLinks } from './payment-setup.js';
 import { chooseRail, paymentRail, type Rail } from './payment-rail.js';
-import { APPROVAL_UNEDITED, getMetas } from './store.js';
 
 /** Nothing can change these by trying again. Everything else is looked at again when its facts change. */
 const SETTLED: readonly ChargeState[] = ['paid', 'refunded', 'disputed'];
@@ -153,7 +153,9 @@ async function reconcileCharge(env: Env, now: number): Promise<boolean> {
       bounty_id: string; pull_number: number; solver: string; account_id: string; amount: number; payment_method: string; provider: string | null; origin: string | null; at: number; customer_id: string | null;
     }>();
   if (held === null) return false;
-  const allowCharge = held.origin === 'agent' || held.origin === 'owner' || await retryMergeAllowed(env, held.bounty_id, held.pull_number, held.account_id, held.provider);
+  // A bounty off the board keeps its charge row: what was started is still looked up, and nothing new is taken.
+  const onBoard = await env.DB.prepare('SELECT 1 AS yes FROM bounties WHERE id = ?').bind(held.bounty_id).first() !== null;
+  const allowCharge = onBoard && (held.origin === 'agent' || held.origin === 'owner' || await retryMergeAllowed(env, held.bounty_id, held.pull_number, held.account_id, held.provider));
   const pull: Merged = { number: held.pull_number, author: held.solver, author_id: null, merged_at: '', association: null, on_default: null };
   if (held.provider === 'paypal') {
     try { await chargeVault(env, held.bounty_id, held.amount, pull, held.account_id, held.payment_method, held.at, now, 'merge', allowCharge); }

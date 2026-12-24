@@ -110,6 +110,7 @@ export async function finishOrder(env: Env, id: string, now: number): Promise<'p
   const done = completedCapture(read.json);
   if (done !== null) { await recordCapture(env, id, done, now); return 'paid'; }
   if (read.json['status'] !== 'APPROVED') return 'open';
+  if (await env.DB.prepare('SELECT 1 AS yes FROM bounties WHERE id = ?').bind(id).first() === null) return 'open'; // Off the board: nothing new is taken.
   const captured = await paypal(env, 'POST', `/v2/checkout/orders/${row.payment_intent}/capture`, {}, `pf13/${id}/capture/${row.payment_intent}`);
   const capture = completedCapture(captured.json);
   if (capture !== null) { await recordCapture(env, id, capture, now); return 'paid'; }

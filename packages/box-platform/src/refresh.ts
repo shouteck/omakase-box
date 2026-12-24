@@ -1,11 +1,13 @@
 // One refresh: search, then repositories (the private rule comes first), then
 // the stalest bounties' details, until the budget ends. Whatever is left waits
 // for the next refresh, which starts from the same stalest-first order.
+import { RepositoryUnanswered } from './github.js';
+import { APPROVAL_UNEDITED } from './store.js';
 import { MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
 import { hasPrepareMarker } from '../../box-bounty/issue.js';
 import { noteEdited, readPaymentComments, unedited } from './payment-comment.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository, TICK_MINUTES } from './github.js';
-import { APPROVAL_UNEDITED, type Db, getMetas, log, logStatements, metaStatement, purgeRepository, removeBounty, runAll, setMeta, type Statement } from './store.js';
+import { type Db, getMetas, log, logStatements, metaStatement, purgeRepository, removeBounty, runAll, setMeta, type Statement } from './store.js';
 
 const SEARCH = '/search/issues?q=is%3Aissue%20is%3Apublic%20label%3Abox-bounty&per_page=100&sort=updated&order=desc';
 const SEARCH_PAGES = 10; // GitHub search answers at most 1,000 results.
@@ -169,6 +171,11 @@ export async function readRepository(env: Env, github: GitHub, name: string, now
     return false;
   }
   const answer = await github.get(`/repos/${name}`);
+  if (isPublicRepository(answer) === null) {
+    // Everything held stays. Its next turn comes after a full wait, so one repository cannot spend every run's reads.
+    await env.DB.prepare('UPDATE repositories SET read_at = ? WHERE name = ?').bind(now, name).run();
+    throw new RepositoryUnanswered(`GitHub answered ${answer.status} about a repository`);
+  }
   if (!isPublicRepository(answer)) {
     await purgeRepository(env.DB, name);
     await log(env.DB, now, 'repository-not-public', null);
@@ -181,6 +188,9 @@ export async function readRepository(env: Env, github: GitHub, name: string, now
     .run();
   return true;
 }
+
+/** One repository GitHub gives no answer about is passed over; what is held of it stays. */
+const skipUnanswered = (error: unknown): false => { if (error instanceof RepositoryUnanswered) return false; throw error; };
 
 async function search(env: Env, github: GitHub, now: number): Promise<{ readonly complete: boolean }> {
   const db = env.DB;
@@ -207,7 +217,7 @@ async function search(env: Env, github: GitHub, now: number): Promise<{ readonly
       if ('refused' in listed) { writes.push(...logStatements(db, now, listed.refused, listed.url)); continue; }
       // A repository not yet read holds its bounties back until it has been.
       // An unlisted repository passes the gate every time, so a stored one is purged, never let through as known.
-      const isPublic = unlisted(env, listed.repository) ? await readRepository(env, github, listed.repository, now) : known.get(listed.repository.toLowerCase()) ?? await readRepository(env, github, listed.repository, now);
+      const isPublic = unlisted(env, listed.repository) ? await readRepository(env, github, listed.repository, now) : known.get(listed.repository.toLowerCase()) ?? await readRepository(env, github, listed.repository, now).catch(skipUnanswered);
       known.set(listed.repository.toLowerCase(), isPublic);
       if (!isPublic) continue;
       if (claimedElsewhere(held.get(listed.id), listed)) { writes.push(...logStatements(db, now, 'id-claimed-by-another-issue', listed.issue['html_url'] as string)); continue; }
@@ -591,7 +601,7 @@ export async function refresh(env: Env): Promise<RefreshResult> {
     // per name (a no-op once gone), and no database call at all when the setting is empty.
     for (const name of unlistedNames(env)) await purgeRepository(db, name);
     const repositories = await db.prepare('SELECT name FROM repositories WHERE read_at <= ? ORDER BY read_at').bind(now - REPOSITORY_STALE_MS).all<{ name: string }>();
-    for (const { name } of repositories.results) await readRepository(env, github, name, now);
+    for (const { name } of repositories.results) await readRepository(env, github, name, now).catch(skipUnanswered);
     // PF28: a bounty's pull requests and its event chain are two steps, each with its own read time, stalest first.
     // A step's turn is spent when it starts: one cut off by the budget keeps what it stored and stays due behind every
     // other due step, so a bounty that needs more reads than a run has can never hold up the rest. Each step's fixed
