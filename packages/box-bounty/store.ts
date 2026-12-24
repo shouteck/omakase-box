@@ -1369,6 +1369,13 @@ const BS = String.fromCharCode(92);
 
 // Does any stored record's JSON carry this exact substring — for checks
 // that ask "does some record record X" without reading every record.
+// Does this copy hold a record it made itself, a draft included, rather than only ones picked up from elsewhere (BT102)?
+// The key is matched as stored JSON: inside a string its quotes are escaped, so a bounty's text cannot imitate it.
+export function holdsOwnRecord(repoRoot: string): boolean {
+  return withDb(repoRoot, false, entry => entry !== undefined
+    && (stmt(entry, `SELECT EXISTS(SELECT 1 FROM records WHERE instr(json, '"adopted":') = 0) AS n`).get() as { n: number }).n === 1);
+}
+
 export function anyJsonContaining(repoRoot: string, substring: string): boolean {
   return withDb(repoRoot, false, entry => {
     if (entry === undefined) return false;

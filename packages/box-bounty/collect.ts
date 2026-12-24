@@ -12,6 +12,7 @@ import { parsePayTo,payToLine,UNATTRIBUTED,unattributedOf,type Containment,type 
 import { noteSolution,observeChains,shareSolution,syncChains } from './chain.js';
 import { inRead } from './notice.js';
 import { adoptedWithoutPermission,settleFromChain } from './adopt.js';
+import { settleFromGitHub } from './rebuild.js';
 import type { GitHubReadOptions } from './gh.js';
 
 // BT56: the merge scan must not take a commit the owner pushed after posting for a solution's landing. When a pull
@@ -160,6 +161,7 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
       if (inRead()) observeChains(root, true);
       if (!inRead()) syncChains(root, true);
       settleFromChain(root, record, issue);
+      if (isOpenStage(record.stage)) settleFromGitHub(root, record, issue);
       if (!isOpenStage(record.stage)) return;
     }
     observeIssueFormat(record, publication, issue);

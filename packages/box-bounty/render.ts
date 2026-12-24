@@ -19,7 +19,7 @@ import { instructionNotices,syncInstructions } from './instructions.js';
 import { promisedTotal } from './money.js';
 import { ownerStatusLine,waitingSummary } from './owner-text.js';
 import { boardAddress,boardLine,boardNotToldLine,boardTold } from './board.js';
-import { paymentOf,payToLine,UNATTRIBUTED } from './pay.js';
+import { endedElsewhere,paymentOf,payToLine,UNATTRIBUTED } from './pay.js';
 import { applicableAttempts,attemptsOf,endedCount,endedRecords,isOpenStage,listRecords,loadRecord,openRecords,appendEvents,recordDir,retiredRoute,setOpenSurfacesSync,trackedRecordFiles } from './record.js';
 import { carriesPatch } from './fold.js';
 import { corruptFiles,endedContaining,localEvents,outboxRows,pendingOutbox,sharedEnded,sharedEndedCount,sharedOpen,sharedRead } from './store.js';
@@ -342,7 +342,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   refreshSharedMemory(repoRoot);
   // BT52: an open bounty another machine posted becomes a local record here,
   // so the refresh below sees its pull requests; one that will not bind says so.
-  const notPickedUp = adoptOpenShared(repoRoot);
+  const notPickedUp = adoptOpenShared(repoRoot, options.id);
   let single: BountyRecord | undefined;
   if (options.id !== undefined) {
     try {
@@ -649,6 +649,8 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
         lines.push(payment.paidAt === null
           ? `  payment: owed $${payment.amount} to ${solver} (${link})${entry.record.shared === true ? ' — recording happens on the machine that posted this bounty' : ` — the owner records it: omakase-box config set paid ${entry.record.id}`}`
           : `  payment: paid $${payment.amount} on ${validAt(payment.paidAt)?.slice(0, 10) ?? 'an unrecorded date'} — the owner's word, recorded`);
+      } else if (asked && (boundAmount(entry.record) ?? 0) > 0 && endedElsewhere(entry.record)) {
+        lines.push(`  payment: this bounty promised $${boundAmount(entry.record)}; it was merged on another copy, and this one cannot tell whether that was paid`);
       } else if (asked && pay?.unattributed !== undefined) {
         lines.push(`  pay: no payee named — ${UNATTRIBUTED[pay.unattributed]}; nothing is owed`);
       } else if (asked && pay !== undefined) {

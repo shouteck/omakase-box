@@ -14,7 +14,8 @@ import { checkSolutionHistory, resolveAttempt } from './collect.js';
 import { sendDecision } from './reconcile.js';
 import { dropMergeAnswer,readDecision,readMergeAnswer,recordFirstMerge } from './settings.js';
 import { boundAmount } from './format.js';
-import { payNotice } from './pay.js';
+import { sayBeneath } from './rebuild.js';
+import { payNotice,rewardDoubts } from './pay.js';
 import { noteMerged, shareMerged } from './chain.js';
 const TAIL = 2000;
 
@@ -213,14 +214,18 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
   // here: with nothing written, the merge waits too (BT52).
   const mergeRead = readDecision(repoRoot);
   const unpermitted = record.adopted !== undefined && mergeRead.decision === null;
-  if ((mergeRead.decision === 'ask' || mergeRead.decision === 'off' || unpermitted) && opts?.answered !== true) {
+  // A reward read from GitHub that another account may have edited, or that differs from this machine's setting, is not
+  // yet the owner's promise here: the merge that would owe it waits for their yes, even where merges are allowed (BT102).
+  const doubted = rewardDoubts(record).length > 0;
+  sayBeneath(repoRoot, record);
+  if ((mergeRead.decision === 'ask' || mergeRead.decision === 'off' || unpermitted || doubted) && opts?.answered !== true) {
     const head = gitOutcome(repoRoot, ['rev-parse', 'HEAD']).stdout.trim();
     const bound = { n: attempt.n, commit: attempt.commit, head };
     const answer = readMergeAnswer(repoRoot, id);
     const carried = answer !== null && answer.n === bound.n && answer.commit === bound.commit && answer.head === bound.head;
     if (!carried) {
-      waitForOwner(repoRoot, record, { for: 'merge', reason: mergeRead.decision === 'ask' ? 'owner-ask' : mergeRead.decision === 'off' ? 'owner-off' : 'owner-allow', at: new Date().toISOString(), merge: bound });
-      throw new BountyRefused('merge-held', [`waiting for the owner: ${record.id} — ${waitingSummary(record)}`, ...mergeWaitLines(record, attempt), `next: pass the owner block on in its words; omakase-box status ${record.id} shows when the answer lands`].join('\n'));
+      waitForOwner(repoRoot, record, { for: 'merge', reason: doubted ? 'owner-reward' : mergeRead.decision === 'ask' ? 'owner-ask' : mergeRead.decision === 'off' ? 'owner-off' : 'owner-allow', at: new Date().toISOString(), merge: bound });
+      throw new BountyRefused('merge-held', [`waiting for the owner: ${record.id} — ${waitingSummary(record)}`, ...mergeWaitLines(record, attempt, rewardDoubts(record)), `next: pass the owner block on in its words; omakase-box status ${record.id} shows when the answer lands`].join('\n'));
     }
   }
   if (gitOutcome(repoRoot, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).status === 0) {

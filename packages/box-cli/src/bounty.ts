@@ -11,7 +11,7 @@ import { waitBounty, renderWait } from '../../box-bounty/index.js';
 import type { ParsedOptions } from '../../box-bounty/index.js';
 import { appliedRevert, applyDocument, closeAttemptDocument, closeDocument, createDocument, ownerDocument, postDocument, postPreviewDocument, previewGitHub, previewGitHubFacts, refusalDocument, submitDocument, submitTakenResult, takeDocument, textDocument, UNKNOWN_ROLLBACK } from '../../box-bounty/index.js';
 import { attemptStatus, closeTaken, discover, discoverDocument, loadTaken, renderDescribeSolving, renderDiscover, submitTaken, takeBounty, takenOverview } from '../../box-bounty/index.js';
-import { escapeControls, exportLook, findDocument, lookBounty, solverBlock, SOLVER_WORDS, renderFind, renderResume, openRecords, endedContaining, readGitPinsOncePerProcess, boundAmount, payToLine, gitOutcome } from '../../box-bounty/index.js';
+import { adoptOpenShared, escapeControls, exportLook, findDocument, lookBounty, solverBlock, SOLVER_WORDS, renderFind, renderResume, openRecords, endedContaining, holdsOwnRecord, readGitPinsOncePerProcess, boundAmount, payToLine, gitOutcome } from '../../box-bounty/index.js';
 import { previewTake, takePreviewDocument } from '../../box-bounty/index.js';
 
 // Does .git/config name this remote — read as bytes, so the apply output
@@ -146,10 +146,16 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
     // The bounties this command can act on: the open ones, plus for `close`
     // an ended one whose outside work is still owed — close retries it. The
     // store answers both without reading every record (BT31).
-    const eligible = [
+    const listed = () => [
       ...openRecords(root),
       ...(subcommand === 'close' ? endedContaining(root, '"pending": "') : [])
     ];
+    let eligible = listed();
+    // BT102: a copy that made no bounty itself asks the shared notes and GitHub before it says there is none.
+    if (eligible.length === 0 && !holdsOwnRecord(root)) {
+      for (const line of adoptOpenShared(root)) console.error(line);
+      eligible = listed();
+    }
     if (eligible.length !== 1) throw new BountyRefused('bounty-ambiguous', `name a bounty: ${eligible.map(record => `${record.id} ${JSON.stringify(record.title)}`).join(', ') || 'none open'}; next: omakase-box status`);
     return [eligible[0]!.id, ...positional];
   };

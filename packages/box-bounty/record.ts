@@ -149,7 +149,7 @@ export interface Attempt {
 // would be published still matches it — a drift refuses by name.
 export interface WaitingFor {
   readonly for: 'post' | 'close' | 'merge';
-  readonly reason: 'owner-allow' | 'owner-ask' | 'owner-off' | 'secrets' | 'untracked-file';
+  readonly reason: 'owner-allow' | 'owner-ask' | 'owner-off' | 'owner-reward' | 'secrets' | 'untracked-file';
   readonly at: string;
   readonly to?: string;
   readonly choice?: { readonly withChanges: boolean; readonly include: readonly string[] };
@@ -327,8 +327,11 @@ export interface BountyRecord {
   readonly shared?: true;
   /** Set when this record was rebuilt from a shared record and GitHub on a
       machine that did not post it (BT52). It grants nothing: permission is
-      this machine's owner settings, read at each action. */
-  readonly adopted?: { readonly at: string };
+      this machine's owner settings, read at each action. `reward` (BT102) is
+      what was true of the reward when it was read from GitHub: whether an
+      account other than the poster's may have edited the issue, and this
+      machine's own setting then. Absent on records adopted before BT102. */
+  readonly adopted?: { readonly at: string; readonly reward?: { readonly editedByOther: boolean; readonly setting: number } };
 }
 
 export interface ListedBounty {
@@ -469,6 +472,7 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
   const safeBranch = (branch: string) => branch === '(detached HEAD)' || printable.test(branch) && !branch.includes('..');
   if (!/^bt-[a-f\d]{12}$/.test(record.id)) return null;
   if (record.adopted !== undefined && (!object(record.adopted) || typeof record.adopted.at !== 'string' || !stamp.test(record.adopted.at))) return null;
+  if (record.adopted?.reward !== undefined && (!object(record.adopted.reward) || typeof record.adopted.reward.editedByOther !== 'boolean' || !Number.isSafeInteger(record.adopted.reward.setting))) return null;
   if (typeof record.createdAt !== 'string' || !stamp.test(record.createdAt)) return null;
   // partOf is one printable line of tool-written text (BT28) — anything else
   // is not a record this tool wrote.

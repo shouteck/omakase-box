@@ -12,7 +12,7 @@ import { BountyRefused } from './errors.js';
 import { boundAmount } from './format.js';
 import { postGitHub } from './post.js';
 import { sendDecision } from './reconcile.js';
-import { payNotice } from './pay.js';
+import { payNotice,rewardDoubts } from './pay.js';
 import { dropDurabilityRefs,isOpenStage,loadRecord,settleScanFindings,transitionTo } from './record.js';
 import { shareClosed } from './chain.js';
 import type { BountyRecord } from './record.js';
@@ -48,7 +48,7 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
   }
   if (!isOpenStage(record.stage)) {
     const settled = record.github === undefined ? record : sendDecision(repoRoot, id);
-    const retryPay = payNotice(settled, boundAmount(settled));
+    const retryPay = payNotice(settled, boundAmount(settled), { rewardDoubts: rewardDoubts(settled) });
     return { record: settled, outcome: 'already-ended', ...(retryPay === null ? {} : { payMessage: retryPay }) };
   }
   settleScanFindings(repoRoot, record, 'ended');
@@ -64,6 +64,6 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
   if (ended.github?.issue !== undefined && ended.github?.issue !== null) {
     shareClosed(repoRoot, ended, text !== '' ? 'rejected' : 'withdrawn', text !== '' ? text : undefined, false);
   }
-  const payMessage = payNotice(ended, boundAmount(ended));
+  const payMessage = payNotice(ended, boundAmount(ended), { rewardDoubts: rewardDoubts(ended) });
   return { record: ended, outcome: text !== '' ? 'rejected' : 'withdrawn', ...(payMessage === null ? {} : { payMessage }) };
 }

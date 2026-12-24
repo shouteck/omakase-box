@@ -202,6 +202,27 @@ the issue is open), `shared-issue-closed` (the issue is closed, the record does
 not say it ended), and `shared-only` (it ended on another machine). A bounty that
 will not bind stays read-only in `status`, with the reason on one line.
 
+A bounty the chain does not hold is rebuilt from GitHub alone (BT102): `look`,
+`apply`, `close` and `status <id>` read its issue, its live branch and its pull
+requests, and record it the same way. Plain `status` also looks on GitHub for open
+bounties, only in a copy that never made one itself; elsewhere name the id. The
+rebuild is refused, with nothing recorded, unless the issue was opened by the
+GitHub account signed in here (`github-bounty-not-yours`), names this copy's own
+repository and `box-bounty/<id>` (`github-bounty-mismatch`), and the live branch
+is at the commit the issue names (`github-branch-changed`). These checks run on
+both routes. Commits beneath the posted commit that this copy's main branch lacks
+are listed, because `look` shows only what comes after it.
+
+The reward is confirmed by the owner, with `omakase-box allow <id>`, when an
+account other than the poster's may have edited the issue, or when it differs from
+this machine's setting; `apply` waits for that even where merges are allowed. A
+closed issue ends the bounty here only by a closing block or comment the posting
+account wrote and nobody edited since, and a merge only when its commit is on this
+copy's current or main branch, above the posted commit; otherwise
+`github-ending-unconfirmed`, and nothing is merged. GitHub does not say who was
+paid, so a copy that learned of a merge this way says it cannot tell. A record
+this copy already had is not rebuilt.
+
 Two machines: an ending counts here only while the issue is closed on GitHub, and
 then the local record takes it with no comment, no chain event and no merge. A
 machine that picked a bounty up asks the chain before every action. A posting

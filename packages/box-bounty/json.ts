@@ -293,7 +293,7 @@ export interface StatusDocumentOptions {
 export function statusDocument(repoRoot: string, options: StatusDocumentOptions, notice: (line: string) => void): JsonObject {
   // BT32: `status --json` is one of the five commands that refresh shared memory.
   refreshSharedMemory(repoRoot);
-  adoptOpenShared(repoRoot).forEach(notice);
+  adoptOpenShared(repoRoot, options.id).forEach(notice);
   const ownerRead = readDecision(repoRoot);
   const { amount, limit } = repoReward(repoRoot);
   // BT32: a shared-only id is answered from the imported chain row exactly

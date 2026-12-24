@@ -89,14 +89,15 @@ export function ownerWaitLines(repoRoot: string, record: BountyRecord, read: Dec
 // block comes first; the agent's part after it carries the one command and
 // the binding: the answer covers exactly this solution at this commit on
 // this branch tip.
-export function mergeWaitLines(record: BountyRecord, attempt: Attempt): string[] {
+export function mergeWaitLines(record: BountyRecord, attempt: Attempt, rewardDoubts: readonly string[] = []): string[] {
   const id = record.id;
   const from = attempt.author !== undefined ? ` from GitHub account ${solverAccount(attempt.author)}` : ' from a returned folder';
   return [
     ...ownerBlock([
       `A solution to "${record.title}"${from} is ready to merge into your code.`,
       'Nothing has been merged yet.',
-      'May it be merged? A yes or no is enough.'
+      ...rewardDoubts,
+      rewardDoubts.length === 0 ? 'May it be merged? A yes or no is enough.' : 'May it be merged, with that reward promised in your name? A yes or no is enough.'
     ]),
     `for you — the owner answers this one with: omakase-box allow ${id}`,
     'the answer is bound to this solution at this commit on this branch\'s state — a change underneath it asks again'
@@ -131,6 +132,7 @@ export function waitingSummary(record: BountyRecord): string {
     case 'owner-allow': return `the owner has not allowed the tool — ${held} waits for them (since ${waiting.at})`;
     case 'owner-ask': return `the owner asked to be asked each time — ${held} waits for them (since ${waiting.at})`;
     case 'owner-off': return `the owner turned the permission off — ${held} waits for them (since ${waiting.at})`;
+    case 'owner-reward': return `the owner has not confirmed the reward read from GitHub — ${held} waits for them (since ${waiting.at})`;
     case 'secrets': return `the pre-publish scan found ${waiting.hits?.length ?? 0} secret-shaped hit(s) — ${held} waits for the owner (since ${waiting.at})`;
     case 'untracked-file': return `an untracked file was named for publishing — ${held} waits for the owner (since ${waiting.at})`;
   }

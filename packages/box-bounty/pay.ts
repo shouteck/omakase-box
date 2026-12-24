@@ -220,7 +220,7 @@ export function payToFactShape(value: unknown): value is PayToFact {
 // after it carries the facts (BT13). Everything in it is tool-built or
 // allow-listed; the closing output also tells the agent to repeat it at the
 // end of its work, and that is all the tool does.
-export function payMessageLines(record: { id: string; title: string }, pay: PayOutcome, opts: { repository: string; issueUrl: string | null; merge: string | undefined; amount: number; unasked?: boolean; partial?: readonly string[]; firstMerge?: boolean }): string[] {
+export function payMessageLines(record: { id: string; title: string }, pay: PayOutcome, opts: { rewardDoubts?: readonly string[]; repository: string; issueUrl: string | null; merge: string | undefined; amount: number; unasked?: boolean; partial?: readonly string[]; firstMerge?: boolean }): string[] {
   const prUrl = pay.pr !== null ? `https://github.com/${opts.repository}/pull/${pay.pr}` : null;
   // BT67: no payee — the fact, and nothing that reads as owed.
   if (pay.unattributed !== undefined) return [
@@ -274,7 +274,7 @@ export function payMessageLines(record: { id: string; title: string }, pay: PayO
   if (accepts?.unreadAt !== undefined) owner.push(`The board could not be read for other ways they accept; their page is ${accepts.unreadAt}`);
   if (pay.editedBy !== null) owner.push(`The text the payment link was read from was last edited by ${solverAccount(pay.editedBy)}, not the solver.`);
   if (pay.readFailed === true) owner.push('The solver\'s text could not be read again at close — this is what was recorded when it came in.');
-  if (opts.unasked === true) owner.push('You were not asked before this merge.');
+  if (opts.unasked === true) owner.push('You were not asked before this merge.', ...opts.rewardDoubts ?? []);
   // The solver chose these names; each is quoted, as merged.ts states the same list (BT43).
   if (opts.partial !== undefined && opts.partial.length > 0) owner.push(`Of the files the solution changed, the merge left these as they were: ${opts.partial.map(showPath).join(', ')}.`);
   const lines = [
@@ -296,11 +296,22 @@ export function payMessageLines(record: { id: string; title: string }, pay: PayO
 // The closing event also carries the facts the message states: whether the
 // owner was asked before that merge, and which of the solution's files the
 // merge left as they were (BT13).
-export function payNotice(record: { id: string; title: string; events: readonly { stage?: string; merge?: string; command?: string; unasked?: boolean; partial?: readonly string[] }[]; github?: { repository: string; issue: { url: string } | null; pay?: PayOutcome } }, amount: number | undefined, opts?: { readonly firstMerge?: boolean }): string[] | null {
+export function payNotice(record: { id: string; title: string; events: readonly { stage?: string; merge?: string; command?: string; unasked?: boolean; partial?: readonly string[] }[]; github?: { repository: string; issue: { url: string } | null; pay?: PayOutcome } }, amount: number | undefined, opts?: { readonly firstMerge?: boolean; readonly rewardDoubts?: readonly string[] }): string[] | null {
   const pay = record.github?.pay;
   if (pay === undefined || amount === undefined || amount <= 0) return null;
   const merged = [...record.events].reverse().find(event => event.merge !== undefined && ['apply', 'merged'].includes(event.command ?? ''));
-  return payMessageLines(record, pay, { repository: record.github!.repository, issueUrl: record.github!.issue?.url ?? null, merge: merged?.merge, amount, ...(merged?.unasked === true ? { unasked: true } : {}), ...(merged?.partial !== undefined ? { partial: merged.partial } : {}), ...(opts?.firstMerge === true ? { firstMerge: true } : {}) });
+  return payMessageLines(record, pay, { repository: record.github!.repository, issueUrl: record.github!.issue?.url ?? null, merge: merged?.merge, amount, ...(merged?.unasked === true ? { unasked: true, rewardDoubts: opts?.rewardDoubts ?? [] } : {}), ...(merged?.partial !== undefined ? { partial: merged.partial } : {}), ...(opts?.firstMerge === true ? { firstMerge: true } : {}) });
+}
+
+// Why the owner must confirm the reward of a bounty rebuilt from GitHub, in words for the owner; empty when nothing does.
+export function rewardDoubts(record: BountyRecord): string[] {
+  const read = record.adopted?.reward;
+  if (read === undefined) return [];
+  const amount = boundAmount(record) ?? 0;
+  return [
+    ...(read.editedByOther ? [`The bounty on GitHub promises $${amount}, and an account other than yours may have edited that text.`] : []),
+    ...(read.setting !== amount ? [`The bounty on GitHub promises $${amount}; your setting on this machine is $${read.setting}.`] : [])
+  ];
 }
 
 // ---- BT36: whether a merged bounty's reward stands owed or is recorded paid
@@ -325,6 +336,12 @@ export interface PaymentState {
   readonly paidAt: string | null;
 }
 
+// A merge this copy knows only from the closed issue on GitHub (BT102).
+export const endedElsewhere = (record: BountyRecord): boolean => {
+  const applied = record.events.filter(event => event.stage === 'applied').at(-1);
+  return record.adopted?.reward !== undefined && applied?.command === 'shared' && applied.attempt === undefined;
+};
+
 // The payment fact of one record, or null when nothing is owed: only a
 // merged (`applied`) bounty whose bound reward is above $0 owes anything.
 // The newest `paid` event wins — a withdrawn one leaves the bounty owed.
@@ -335,6 +352,8 @@ export function paymentOf(record: BountyRecord): PaymentState | null {
   if (record.github?.pay?.unattributed !== undefined) return null;
   const paid = record.events.filter(event => event.stage === 'paid').at(-1);
   const applied = record.events.filter(event => event.stage === 'applied').at(-1);
+  // BT102: an ending read from GitHub says neither who solved it nor whether they were paid; the copy that merged knows.
+  if (endedElsewhere(record)) return null;
   const attempt = applied?.attempt === undefined ? undefined : (record.attempts ?? []).find(entry => entry.n === applied.attempt);
   // BT67: a merged pull request with no pay outcome (a close that stopped before it, a shared record) owes nothing
   // unless its head's first-sight facts say new work; absent evidence names nobody.

@@ -24,7 +24,7 @@ import type { Attempt,BountyRecord } from './record.js';
 import { adoptedWithoutPermission } from './adopt.js';
 import { owe } from './store.js';
 import { inRead, sendDecision } from './reconcile.js';
-import { payNotice } from './pay.js';
+import { payNotice,rewardDoubts } from './pay.js';
 import { emitMergeNotice as emit,showPath } from './notice.js';
 import { readDecision,recordFirstMerge } from './settings.js';
 import { boundAmount } from './format.js';
@@ -302,7 +302,7 @@ function closeOne(repoRoot: string, record: BountyRecord, branch: string, candid
   // hand-merging afterwards — still reads "not asked", because the wait
   // was never released; wrong but conservative on that narrow path.
   const decision = readDecision(repoRoot);
-  const unasked = record.waiting?.for === 'merge' || decision.decision !== 'allowed';
+  const unasked = record.waiting?.for === 'merge' || decision.decision !== 'allowed' || rewardDoubts(record).length > 0;
   const label = candidate.attempt !== undefined ? `solution ${candidate.attempt.n}` : `a solution from pull request #${candidate.pr}`;
   record.conflicts = null;
   delete record.landingChecks;
@@ -336,7 +336,7 @@ function closeOne(repoRoot: string, record: BountyRecord, branch: string, candid
   // A bounty with a reward hands the owner message to the command that sent the decision — whom to pay and where
   // (BT11b), read from the pull request at that send; a recorded first-merge fact rides inside that same block (BT14).
   // A read sent nothing, so it names the command that will (BT101 stage 3).
-  const pay = reading ? null : payNotice(record, boundAmount(record), firstMerge?.recorded === true ? { firstMerge: true } : undefined);
+  const pay = reading ? null : payNotice(record, boundAmount(record), { firstMerge: firstMerge?.recorded === true, rewardDoubts: rewardDoubts(record) });
   pay?.forEach(emit);
   if (firstMerge !== null && (firstMerge.recorded !== true || pay === null)) emit(firstMerge.line);
   if (reading && record.github !== undefined && (boundAmount(record) ?? 0) > 0) emit(payComesWithClosingLine(record.id));
