@@ -42,6 +42,8 @@ const HIDDEN = /[\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060
 const escapeHidden = (json: string): string => json.replace(HIDDEN, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
 export const quoteForeign = (text: string): string => escapeHidden(JSON.stringify(text));
 export const showPath = quoteForeign;
+// A title read from GitHub is stored as one plain line (BT102): the characters above, and every control, become a space.
+export const plainLine = (text: string): string => text.replace(/[\u0000-\u001f]/g, ' ').replace(HIDDEN, ' ').replace(/ {2,}/g, ' ').trim();
 // The same escapes over a whole stored value printed on a text line: a
 // record's event under `status --full`, which can hold a solver's paths
 // (BT43). Those characters sit only inside the JSON's strings, so the line

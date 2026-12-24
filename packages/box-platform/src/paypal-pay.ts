@@ -30,7 +30,7 @@ export async function vaultSaved(env: Env, githubId: number, setupId: unknown, m
   if (made.status >= 300 || typeof made.json['id'] !== 'string') return { error: 'PayPal did not confirm a saved payment method. Nothing was saved. Next: approve setup on PayPal and try again.' };
   // limit_per_bounty is NOT NULL from before PF59, so the maximum is written there too. Nothing reads it.
   await env.DB.batch([
-    ...(maximum === undefined ? [] : setMaximum(env, githubId, maximum, now)),
+    ...(maximum === undefined ? [] : setMaximum(env, githubId, maximum, now, true)),
     env.DB.prepare(`INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) SELECT github_id, ?, 'Saved PayPal', maximum FROM automatic_payment WHERE github_id = ?
       ON CONFLICT (github_id) DO UPDATE SET payment_token = excluded.payment_token, limit_per_bounty = excluded.limit_per_bounty`).bind(made.json['id'], githubId),
     env.DB.prepare('DELETE FROM paypal_vault_setup WHERE github_id = ?').bind(githubId)

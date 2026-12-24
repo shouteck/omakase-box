@@ -791,13 +791,13 @@ describe('PF52: owner and solver PayPal parity', () => {
   it('edits the maximum on a saved PayPal without provider setup, with authentication, validation and private references', async () => {
     const owner = await session();
     expect((await post('/api/me/pay', { maximum: 75 })).status).toBe(401);
-    expect((await post('/api/me/pay', { maximum: 75 }, owner)).status).toBe(409);
+    expect((await post('/api/me/pay', { maximum: 75 }, owner)).status).toBe(200);
     await vault();
     const calls = paypal.calls.length;
     for (const maximum of [undefined, 0, -1, 1.5, '50', 100001]) expect((await post('/api/me/pay', { maximum }, owner)).status).toBe(400);
     const csrf = await handle(new Request(`${ORIGIN}/api/me/pay`, { method: 'POST', headers: { origin: 'https://elsewhere.test', 'content-type': 'application/json', cookie: `__Host-board_session=${owner}` }, body: JSON.stringify({ maximum: 75 }) }), r.env);
     expect(csrf.status).toBe(403);
-    expect((await post('/api/me/pay', { maximum: 100000 }, owner)).status).toBe(200);
+    expect((await post('/api/me/pay', { automatic: true, maximum: 100000 }, owner)).status).toBe(200);
     const shown = await (await get('/api/me/paypal/vault', owner)).json();
     expect(shown).toMatchObject({ saved: { label: 'Saved PayPal' }, pay: { saved_paypal: true, automatic: { state: 'on', maximum: 100000 } } });
     expect(JSON.stringify(shown)).not.toMatch(/VAULT1|payment_token|customer_id/);
@@ -822,8 +822,8 @@ describe('PF52: owner and solver PayPal parity', () => {
     expect(await (await get('/api/me', owner)).json()).toMatchObject({ pay: { set_up: true, stripe_set_up: false, card: null } });
     await vault(); await approve();
     await r.env.DB.prepare('DELETE FROM automatic_payment').run();
-    expect(await (await get('/api/me', owner)).json()).toMatchObject({ pay: { saved_paypal: true, automatic: { state: 'off', maximum: null } } });
-    expect((await post('/api/me/pay', { maximum: 45 }, owner)).status).toBe(200);
+    expect(await (await get('/api/me', owner)).json()).toMatchObject({ pay: { saved_paypal: true, automatic: { state: 'off', maximum: 100000 } } });
+    expect((await post('/api/me/pay', { automatic: true, maximum: 45 }, owner)).status).toBe(200);
     await r.env.DB.prepare(`UPDATE bounties SET source = 'posted', approval = NULL, merge_consent = 0, approval_at = NULL, approved_amount = NULL WHERE id = ?`).bind(id).run();
     await r.env.DB.prepare('UPDATE pull_requests SET merged_at = ? WHERE bounty_id = ?').bind(at(25), id).run();
     r.clock.at += 10 * MINUTE;

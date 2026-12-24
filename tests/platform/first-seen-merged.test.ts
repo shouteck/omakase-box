@@ -64,9 +64,25 @@ describe.each(['stripe', 'paypal'] as const)('a pull request first seen merged: 
     await save(false); r.clock.at += 20 * MINUTE;
     const issue = merged(1, false); r.standin.issues.push(issue);
     await minutes(60);
+    // The merge alone pays nothing: automatic payment is still off, and the comment is not there yet.
+    expect(count()).toBe(0);
+    // Automatic payment is turned on now, and the merge still pays nothing by itself.
+    await r.env.DB.prepare('UPDATE automatic_payment SET on_at = ? WHERE github_id = 8001').bind(new Date(r.clock.at).toISOString()).run();
+    await minutes(60);
+    expect(count()).toBe(0);
     const said = new Date(r.clock.at).toISOString();
     issue.comments = [{ login: 'owner', association: 'OWNER', body: `omakase pay ${idOf(1)} $45 to @solver`, created_at: said, updated_at: said }];
     await minutes(120, () => count() > 0); await minutes(60);
     expect(count()).toBe(1);
+  });
+
+  it('a pay comment on it charges nothing while automatic payment is off', async () => {
+    await save(false); r.clock.at += 20 * MINUTE;
+    const issue = merged(1, false); r.standin.issues.push(issue);
+    await minutes(60);
+    const said = new Date(r.clock.at).toISOString();
+    issue.comments = [{ login: 'owner', association: 'OWNER', body: `omakase pay ${idOf(1)} $45 to @solver`, created_at: said, updated_at: said }];
+    await minutes(120, () => count() > 0); await minutes(60);
+    expect(count()).toBe(0);
   });
 });

@@ -50,6 +50,8 @@ describe('K73: nothing reads, fetches, writes or deletes a shared record under r
     const tip = git(world.bare, ['rev-parse', `${NEW}/${world.id}`]);
     git(world.bare, ['update-ref', `${OLD}/${world.id}`, tip]);
     git(world.bare, ['update-ref', '-d', `${NEW}/${world.id}`]);
+    // BT102: GitHub's own issue is a route of its own now; without it, the old name is all there is.
+    world.update({ issues: [] });
     const b = machineB(world);
     let starts: string[][] = [];
     b.on(() => { starts = gitStarts(() => { renderStatus(b.repo); syncChains(b.repo, true); }); });

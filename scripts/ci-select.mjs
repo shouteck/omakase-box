@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // K76: which hosted jobs a push owes. node scripts/ci-select.mjs <before> <after>
-// Reads the push's two-dot diff (GitHub's own path filter compares "the head and base SHAs directly" for a push to an existing
-// branch) and prints each changed path with its class, then `full=true|false (<reason>)`. `full=false` means every changed path
+// Reads the two-dot diff from <before> to <after> and prints each changed path with its class, then `full=true|false (<reason>)`.
+// verify.yml's select step chooses <before> (K79): a push to master, its before commit; a push to any other branch, the merge
+// base with origin/master, so the whole branch is judged and not only its last push. `full=false` means every changed path
 // is read only by the kitchen suite, so the bounty, platform and install jobs can be skipped; the kitchen and audit jobs always
 // run. The class is suite.mjs's stepReadsPath, the same rule verify's local reuse uses (K23), never a copied list. Every case
 // the script cannot be sure of answers full=true, and it exits 0 whatever happens: a failure to decide is a full run, never a

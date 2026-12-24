@@ -3,6 +3,7 @@ import { lstatSync,mkdirSync,renameSync,writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { observeBeforeAction,syncBeforeAction } from './adopt.js';
 import { inRead } from './notice.js';
+import { sayBeneath } from './rebuild.js';
 import { BountyRefused } from './errors.js';
 import { gitOutcome } from './git.js';
 import { SOLVER_WORDS } from './untrusted.js';
@@ -77,6 +78,7 @@ export function lookBounty(root: string, id: string, target: LookTarget, options
   record = resolved.record;
   attempt = resolved.attempt;
   collected = resolved.collected;
+  sayBeneath(root, record);
   // Shown means seen: status marks the attempt seen-since from this run.
   record.attempts = attemptsOf(record).map(entry => entry.n === attempt.n && entry.seenAt === undefined ? { ...entry, seenAt: new Date().toISOString() } : entry);
   appendEvents(root, record, 'seen-marked');
