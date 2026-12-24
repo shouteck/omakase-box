@@ -250,3 +250,23 @@ describe('PF66: one page at Stripe at a time', () => {
     expect(openPages()).toHaveLength(1);
   });
 });
+
+describe.each(['stripe', 'paypal'] as const)('PF66 through %s: automatic payment off, a maximum saved, the one-click page open', rail => {
+  it('an “omakase pay” comment charges nothing to the saved method, and the open page still takes the payment once', async () => {
+    await saved(rail); await run('UPDATE automatic_payment SET on_at = NULL'); await merged();
+    expect((await click(rail === 'stripe' ? 'pay' : 'pay-paypal')).status).toBe(200);
+    const page = (await row())!.payment_intent!;
+    comment(`omakase pay ${ID} $45 to @${SOLVER.login}`);
+    await later(20); await refreshUntilDone(r); await minute(); await later(6); await minute();
+    expect(taken()).toBe(0);
+    expect(await row()).toEqual({ state: 'owner-paying', payment_intent: page });
+
+    if (rail === 'stripe') { expect(openPages()).toEqual([page]); stripe.payPage(page); await ask(`/api/b/${ID}/payment`); }
+    else { expect(paypal.orders.map(order => order.id)).toEqual([page]); paypal.approve(page); await minute(); }
+    expect((await row())!.state).toBe('paid');
+    await later(20); await refreshUntilDone(r); await minute(); await later(6); await minute();
+    expect(taken()).toBe(1);
+    expect((await row())!.state).toBe('paid');
+    expect(rail === 'stripe' ? stripe.sessions.size : paypal.orders.length).toBe(1);
+  });
+});
