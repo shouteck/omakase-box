@@ -31,7 +31,6 @@ field box-bounty/allow@1 notices array
 field box-bounty/allow@1 notices[] string
 field box-bounty/allow@1 repository string
 field box-bounty/allow@1 reward number
-field box-bounty/allow@1 rewardLimit number
 field box-bounty/allow@1 schema string
 field box-bounty/apply@1 attempt number
 field box-bounty/apply@1 base null
@@ -99,7 +98,6 @@ field box-bounty/config@1 instructions object
 field box-bounty/config@1 instructions.enabled boolean
 field box-bounty/config@1 instructions.file null
 field box-bounty/config@1 instructions.found array
-field box-bounty/config@1 promised number
 field box-bounty/config@1 publishLists object
 field box-bounty/config@1 publishLists.neverPublish array
 field box-bounty/config@1 publishLists.safeToPublish array
@@ -113,9 +111,7 @@ field box-bounty/config@1 repositories{}.changedAt string
 field box-bounty/config@1 repositories{}.decision string
 field box-bounty/config@1 repositories{}.history array
 field box-bounty/config@1 repositories{}.reward number
-field box-bounty/config@1 repositories{}.rewardLimit number
 field box-bounty/config@1 reward number
-field box-bounty/config@1 rewardLimit null|number
 field box-bounty/config@1 schema string
 field box-bounty/config@1 settingsFile string
 field box-bounty/config@1 solving null
@@ -158,7 +154,6 @@ field box-bounty/deny@1 lines[] string
 field box-bounty/deny@1 notices array
 field box-bounty/deny@1 repository string
 field box-bounty/deny@1 reward null
-field box-bounty/deny@1 rewardLimit null
 field box-bounty/deny@1 schema string
 field box-bounty/describe@1 foreignFields array
 field box-bounty/describe@1 lines array
@@ -490,9 +485,7 @@ field box-bounty/status@1 owner.decision null|string
 field box-bounty/status@1 owner.decisionAt null|string
 field box-bounty/status@1 owner.decisionLevel null|string
 field box-bounty/status@1 owner.denied boolean
-field box-bounty/status@1 owner.promised number
 field box-bounty/status@1 owner.reward number
-field box-bounty/status@1 owner.rewardLimit null|number
 field box-bounty/status@1 records object
 field box-bounty/status@1 records.tracked boolean
 field box-bounty/status@1 records.trackedFiles number
@@ -570,7 +563,6 @@ option allow --help switch
 option allow --json switch
 option allow --repo value
 option allow --reward value
-option allow --reward-limit value
 option allow -h switch
 option apply --help switch
 option apply --json switch
@@ -591,6 +583,7 @@ option create --help switch
 option create --json switch
 option create --part-of value
 option create --repo value
+option create --reward value
 option create --resume value
 option create --task value
 option create --title value
@@ -784,7 +777,6 @@ refusal issue-too-large
 refusal language-invalid
 refusal legacy-delivery-retired
 refusal legacy-task-unavailable
-refusal limit-below-reward
 refusal link-escape
 refusal local-store-path-blocked
 refusal manifest-tampered
@@ -816,8 +808,6 @@ refusal paid-not-recorded
 refusal paid-nothing-owed
 refusal project-claims-list
 refusal project-claims-reward
-refusal promise-limit-busy
-refusal promise-limit-exceeded
 refusal publish-held
 refusal publish-list-link
 refusal publish-list-never-ship
@@ -836,7 +826,6 @@ refusal repository-several-allowed
 refusal reward-agent-set
 refusal reward-all-projects
 refusal reward-amount-invalid
-refusal reward-needs-limit
 refusal reward-repository-unlisted
 refusal reward-required
 refusal settings-inside-repo

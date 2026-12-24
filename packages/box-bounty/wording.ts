@@ -12,9 +12,9 @@
 // What the tool tells the board (PF5), said wherever the setting is shown.
 export const BOARD_SENDS = 'after a post, a merge, a close or a paid record the tool sends it the repository, issue number, bounty id and event name, and nothing else; the board then reads GitHub';
 
-// How to choose a reward (0.4.1, poster friction 8): a basis, never an amount — the owner names the amount, never the tool.
+// How to choose a reward (0.4.1, poster friction 8): a basis, never an amount — the tool never suggests a figure; the agent or the owner names it (BT103).
 export const PRICING_BASIS = 'about what you would pay a person for the time a capable solver needs to understand, change and test the work';
-export const PRICING_LINE = `how to choose a reward: ${PRICING_BASIS}. Only the solution you merge is paid, so a solver weighs the reward against that time and the other attempts; one below what the work is worth may draw none. A new amount applies to bounties posted after it; open bounties keep theirs. The limit is the reward times how many bounties may be open at once.`;
+export const PRICING_LINE = `how to choose a reward: ${PRICING_BASIS}. Only the solution you merge is paid, so a solver weighs the reward against that time and the other attempts; one below what the work is worth may draw none. A new usual reward applies to bounties posted after it; open bounties keep theirs.`;
 
 // --- Candidate A (picked — the comparative runs stood it): what / worth it / not worth it ---
 // States all three things an agent needs to choose — what the tool does, when
@@ -105,7 +105,7 @@ export const SKILL_TEXT = [
 export const SETUP_LINES: readonly string[] = [
   'not set up for this repository yet. To the agent reading this, in the project you work in:',
   '  1. run gh auth status, or with no gh check that GH_TOKEN holds a GitHub token; if neither signs in, the owner runs gh auth login, which you cannot finish alone.',
-  `  2. ask the owner: may bounties from this repository go public under your GitHub account, with a solution I choose merged into your code? What reward does each state, a promise you pay, and at most how much promised at once, in whole dollars (a reward is ${PRICING_BASIS}; the limit is that reward times how many bounties may be open at once)? Should I ask you before each post and each merge? Show them the command you will run, filled in with their answers, so that their yes names it: omakase-box allow <owner>/<repository> --reward <reward> --reward-limit <limit>, adding --ask if they want to be asked.`,
+  `  2. ask the owner: may bounties from this repository go public under your GitHub account, with a solution I choose merged into your code? What usual reward should a bounty state when it names none, a promise you pay, in whole dollars (a reward is ${PRICING_BASIS})? Should I ask you before each post and each merge? Show them the command you will run, filled in with their answers, so that their yes names it: omakase-box allow <owner>/<repository> --reward <reward>, adding --ask if they want to be asked.`,
   '  3. run it. If your session refuses it, give the owner that exact command to run themselves.',
   'the answers are the owner\'s to give, unless they leave them to you. With no answer nothing is promised and nothing is posted.',
   'a person reading this: run omakase-box setup once, and your agents\' next sessions find the tool.'
@@ -122,8 +122,8 @@ export const WITHHELD = '(withheld — the scan flagged it; see the hit above)';
 // The money side of `describe`, generated from the owner's setting (BT11a) —
 // the amount is never hard-coded, so the text cannot outlive what is set.
 export const describeRewardLine = (amount: number): string => amount === 0
-  ? 'No reward is set: a bounty is not posted without one.'
-  : `Every bounty states a reward of $${amount} — a promise in the owner's name; posting an answer does not guarantee it. There are three ways to pay it: by hand, one click and on merge (omakase-box help).`;
+  ? 'No usual reward is set: a bounty states the reward its agent names, and one naming none is not posted.'
+  : `The usual reward is $${amount}: a bounty states it unless its agent names another — a promise in the owner's name; posting an answer does not guarantee it. There are three ways to pay it: by hand, one click and on merge (omakase-box help).`;
 
 // BT57: the one line a pull request made with `take` ends with, so a use of the tool points to it. It names the product,
 // not the command, so renaming the command never rewords text already public. The board address comes from this machine's
@@ -142,7 +142,7 @@ export const INSTALL_PACKAGE = 'omakase-box';
 
 export const RULES_LINES: readonly string[] = [
   'omakase-box can hand a task you cannot or should not do to an outside solver',
-  'and bring solutions back as facts. Posting is free apart from any reward the owner set, and goes only to this',
+  'and bring solutions back as facts. Posting is free apart from a bounty reward, and goes only to this',
   'repository\'s public GitHub, as an issue; the owner\'s standing permission',
   'applies (`omakase-box config` shows it). `omakase-box describe` says when it',
   'is worth it. Using it is your call. Install: npm i -g omakase-box'

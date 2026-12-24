@@ -133,14 +133,14 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 **States.** adds a `paid` fact on `applied` (never a stage move); `withdrawn` paid marks.
 
 **Guarantees.**
-- PY1. The amount comes only from the owner's per-repository setting — the agent has no flag for it (`args.ts:100` `reward-agent-set`; `bt11.test.ts`).
+- PY1. The usual reward comes only from the owner's per-repository setting; the agent names a reward for one bounty only with `create --reward`, and no other money flag exists (`args.ts` `reward-agent-set`; `bt11.test.ts`, `bt103.test.ts`).
 - PY2. The bound amount at post is what the issue and the pay message state — a rewritten record cannot shrink it (`boundAmount` reads `record.github.body`; `bt11.test.ts:402,424`).
-- PY3. A post that would exceed the repository's promised limit is refused by name and changes nothing (`money.ts:49-75`; `bt11.test.ts:225,336`).
+- PY3. A post states the named reward of its draft, else the usual reward read at posting, and never less than the minimum; with neither it is refused by name and changes nothing (`money.ts` `rewardForPost`; `bt103.test.ts`).
 - PY4. Only the merged solution earns the reward; a pay message names the solver whose PR merged (`bt11b-pass.test.ts:96,105`).
 - PY5. The tool never moves money: no transfer, no link opened — the pay-to line is parsed and reported only (`pay.ts`; `bt11b.test.ts:62,82`).
 - PY6. Payment facts stay off the shared chain except the amount (`sharePaid`; PLAN.md "payment stays private").
 
-**Refusals.** `reward-agent-set`, `reward-needs-limit`, `limit-below-reward`, `promise-limit-exceeded`, `promise-limit-busy`, `paid-nothing-owed`, `paid-already-recorded`, `paid-not-recorded`, `summary-time-invalid`.
+**Refusals.** `reward-agent-set`, `paid-nothing-owed`, `paid-already-recorded`, `paid-not-recorded`, `summary-time-invalid`.
 
 **Scale target.** — (none in PLAN.md).
 
@@ -168,7 +168,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - M11. A chain ref write names the old tip it was built on; one mismatch is rebuilt on the tip actually read, and a second refuses `chain-changed` with nothing written (`chain.ts` `commitEvent`, `appendEvent`; `git.ts` `gitRefCompareAndSwap`).
 - M12. Sent outbox rows are never deleted; readers query pending rows through the `outbox_state` index rather than scanning settled history (`store.ts` `pendingOutbox`, schema migration; `bt96.test.ts`).
 - M13. A bounty this copy has no record of is rebuilt from its GitHub issue only when the account signed in here opened it, it names this repository and `box-bounty/<id>`, and the live branch is at the commit it names; anything else records nothing (`github-bounty.ts` `checkBounty`; `bt102.test.ts`).
-- M14. A rebuilt bounty waits for the owner before a merge when another account may have edited its issue or its reward differs from this machine's setting, both read again at `apply` (`pay.ts` `rewardDoubts`, `rebuild.ts` `refreshTerms`, `answer.ts` `applyBounty`; `bt102.test.ts`) — hard stop 3.
+- M14. A rebuilt bounty waits for the owner before a merge when another account may have edited its issue or its reward was edited by another account, both read again at `apply` (`pay.ts` `rewardDoubts`, `rebuild.ts` `refreshTerms`, `answer.ts` `applyBounty`; `bt102.test.ts`) — hard stop 3. A usual reward on this machine that differs from the issue is no reason to wait (BT103).
 - M15. A closed issue ends a rebuilt bounty only by its format block's state while no other account edited it, and a merge only when Git here holds that commit on the current or main branch; `apply` and `allow` merge nothing while the issue or its ending cannot be read or counted (`github-bounty.ts` `readEnding`, `confirmMerge`, `rebuild.ts` `settleFromGitHub`; `bt102.test.ts`).
 - M16. Every commit a rebuilt bounty would bring in that this copy's main branch lacks meets the never-ship rules, those beneath the posted commit too (`collect.ts` `checkSolutionHistory`; `bt102.test.ts`) — hard stop 1.
 - M17. A retried decision writes no comment and asks for no payment only when the issue is closed and its format block, never edited by another account, names a merge this record does not hold; a comment is no evidence (`close.ts` `mergedElsewhere`; `bt102.test.ts`).
@@ -181,7 +181,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Job.** For the owner: be involved once — the standing rules in their own settings outside the repository — then answer only what the rules hold.
 
-**Commands and options.** `omakase-box allow [owner/name|<id>] [--ask] [--reward $ --reward-limit $]`, `deny`, `config [set|add|remove <setting> <value>|--json]` (`bounty.ts:356-382`, `owner.ts`, `settings.ts`).
+**Commands and options.** `omakase-box allow [owner/name|<id>] [--ask] [--reward $]`, `deny`, `config [set|add|remove <setting> <value>|--json]` (`bounty.ts:356-382`, `owner.ts`, `settings.ts`).
 
 **Inputs and outputs.** Writes only the settings file outside the checkout (`settings.ts` `settingsDir`, `BOX_BOUNTY_SETTINGS_DIR`); decisions: `allowed`/`ask`/`off` per repository and `all-projects`, per-bounty once answers (`writeDecision`), money per repository, instruction-file and first-merge notice settings.
 
@@ -192,7 +192,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - O2. Owner answers live outside the repository — an edited record cannot mark anything approved (`bt13.test.ts:93`).
 - O3. Settings hold choices only — a hard-stop-shaped or unknown setting name is refused (`settings.ts:195` `settings-hard-stop`/`settings-unknown-name`).
 - O4. The settings file never sits inside the repository (`settings.ts:794` `settings-inside-repo`).
-- O5. Money is per repository: one repository's reward/limit never reaches another; `all-projects` grants no money (`bt11.test.ts:89,111`).
+- O5. Money is per repository: one repository's usual reward never reaches another; `all-projects` grants no money (`bt11.test.ts`).
 - O6. An answered hold releases exactly the shown state — a moved branch or stale answer re-asks (`owner.ts:180` `merge-approval-stale`; `bt13.test.ts:62,80`).
 - O7. Once-only notices: each standing explanation is said once (`settings.ts` `said` map; `bt17.test.ts:108`).
 

@@ -8,7 +8,7 @@ import { checkBounty,endingOf,endingUnknown,findBounty,mainHolds,notYours,opened
 import { emitMergeNotice,plainLine,showPath } from './notice.js';
 import { appendEvents,transitionTo } from './record.js';
 import type { BountyRecord,StageEvent } from './record.js';
-import { dropMergeAnswer,repoReward,requireRepository } from './settings.js';
+import { dropMergeAnswer,requireRepository } from './settings.js';
 import { RESUME_STAYED } from './wording.js';
 
 const currentBranch = (root: string): string => {
@@ -90,7 +90,7 @@ export function saveBounty(root: string, found: GitHubBounty, shared?: BountyRec
     ],
     attempts: [],
     github: publication,
-    adopted: { at: now, reward: { editedByOther: found.editedByOther, setting: repoReward(root).amount } }
+    adopted: { at: now, reward: { editedByOther: found.editedByOther } }
   };
   appendEvents(root, record, 'adopted');
   if (ending !== null) {
@@ -133,18 +133,15 @@ export function rebuildOpen(root: string, known: (id: string) => boolean): strin
   return lines;
 }
 
-// The reward, the text and who edited it, as they are now (BT102). An approval given for what they were is dropped.
+// The reward, the text and who edited it, as they are now (BT102). An approval given for what they were is dropped. The
+// usual reward on this machine is not a term of a bounty (BT103): only a changed issue body is read again.
 function refreshTerms(root: string, record: BountyRecord, publication: GitHubPublication, issue: Issue): void {
-  const read = record.adopted!.reward!;
-  const { amount: setting } = repoReward(root);
-  if (issue['body'] === publication.body && setting === read.setting) return;
-  const found = issue['body'] === publication.body ? null : checkBounty(root, record.id, issue);
-  if (found !== null && found.commit !== publication.commit) invalid('github-branch-changed', `the issue of ${record.id} now names commit ${found.commit}, not the ${publication.commit} read before; nothing was merged; next: ask the owner`);
-  if (found !== null) {
-    record.github = { ...publication, body: found.issue.body };
-    record.reward = { amount: found.reward };
-  }
-  record.adopted = { at: record.adopted!.at, reward: { editedByOther: found?.editedByOther ?? read.editedByOther, setting } };
+  if (issue['body'] === publication.body) return;
+  const found = checkBounty(root, record.id, issue);
+  if (found.commit !== publication.commit) invalid('github-branch-changed', `the issue of ${record.id} now names commit ${found.commit}, not the ${publication.commit} read before; nothing was merged; next: ask the owner`);
+  record.github = { ...publication, body: found.issue.body };
+  record.reward = { amount: found.reward };
+  record.adopted = { at: record.adopted!.at, reward: { editedByOther: found.editedByOther } };
   if (record.waiting?.for === 'merge') {
     const { merge: _shown, ...waiting } = record.waiting;
     record.waiting = waiting;

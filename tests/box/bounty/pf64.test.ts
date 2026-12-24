@@ -93,7 +93,7 @@ describe('against a board', { timeout: 180000 }, () => {
   it('the owner: the close reads the bounty\'s answer, keeps it, and status says the same line until it is paid', () => fixture(({ repo, id, scratch, pr }) => {
     const path = join(scratch, 'settings', 'settings.json');
     const at = '2026-10-01T00:00:00.000Z';
-    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), board, repositories: { 'owner/project': { bounty: 'allowed', at, changes: [], reward: { amount: 5, at }, rewardLimit: { amount: 50, at } } } }));
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), board, repositories: { 'owner/project': { bounty: 'allowed', at, changes: [], reward: { amount: 5, at } } } }));
     postBounty(repo, id, 'github');
     const sha = pr('solver1');
     answerGitHub(repo, id, 1);

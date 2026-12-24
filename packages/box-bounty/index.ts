@@ -69,7 +69,7 @@ export type { NeverShipRule, PublishLists } from './never-ship.js';
 export { applicableAttempts, attemptRefName, attemptsOf, canonicalForNew, endedCount, endedRecords, isOpenStage, listRecords, loadRecord, noticeMergedOnce, openRecords, appendEvents, recordDir, recordPath, refName, requireCurrentDelivery, retiredRoute, trackedRecordFiles, transitionTo, writeNewRecord } from './record.js';
 export { anyJsonContaining, closeStores, countCorrupt, corruptFiles, dropStored, endedContaining, forgetFileSha, holdsOwnRecord, listEndedRecent, listOpen, recordExists, recordIds, readStored, searchRecords, seedStored, storeDbPath, storedIds, storedRaw } from './store.js';
 export { ownerGate, waitForOwner } from './gate.js';
-export { assertMinimumReward, assertPromiseRoom, promisedTotal, rewardForPost, withPromiseLock } from './money.js';
+export { assertMinimumReward, rewardAmountFor, rewardForPost } from './money.js';
 export { waitingSummary } from './owner-text.js';
 export { appliedRevert, ENDED_OVERVIEW_LIMIT, renderHelp, renderOpenLine, renderResume, renderOverview, setInstructionNoticeListener, UNKNOWN_ROLLBACK } from './render.js';
 export { firstUseBlock, mergeWaitLines, ownerBlock, ownerWaitLines } from './owner-text.js';

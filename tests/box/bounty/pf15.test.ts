@@ -19,7 +19,7 @@ describe('setting up with only an install', { timeout: 120000 }, () => {
     delete settings.default;
     writeFileSync(path, JSON.stringify({ ...settings, repositories: {} }));
     const unset = renderOverview(repo);
-    for (const words of ['not set up for this repository yet', 'gh auth status', 'the owner runs gh auth login', 'What reward does each state', 'omakase-box allow <owner>/<repository> --reward <reward> --reward-limit <limit>', 'so that their yes names it', 'give the owner that exact command to run themselves', 'run omakase-box setup once']) expect(unset).toContain(words);
+    for (const words of ['not set up for this repository yet', 'gh auth status', 'the owner runs gh auth login', 'What usual reward should a bounty state', 'allow <owner>/<repository> --reward <reward>', 'so that their yes names it', 'give the owner that exact command to run themselves', 'run omakase-box setup once']) expect(unset).toContain(words);
     // The boundary is stated: the amount is the owner's, and silence promises nothing.
     expect(unset).toContain('the answers are the owner\'s to give, unless they leave them to you');
     expect(unset).toContain('With no answer nothing is promised');
@@ -38,11 +38,11 @@ describe('the built tool, as an agent first meets it', { timeout: 120000 }, () =
   };
   it('a reward just set is never followed by "every bounty states $0", on allow or in config', () => fixture(({ repo, scratch }) => {
     unset(scratch);
-    const allowed = run(repo, scratch, ['allow', 'owner/project', '--reward', '5', '--reward-limit', '20']);
+    const allowed = run(repo, scratch, ['allow', 'owner/project', '--reward', '5']);
     expect(allowed.status, allowed.stderr).toBe(0);
-    expect(allowed.stdout).toContain('state $5');
+    expect(allowed.stdout).toContain('the usual reward on owner/project is $5');
     const config = run(repo, scratch, ['config']);
-    expect(config.stdout).toContain('reward $5');
+    expect(config.stdout).toContain('usual reward $5');
     expect(allowed.stdout + config.stdout).not.toContain('Until then no bounty is posted');
   }));
   it('says what to run if box is not found', () => fixture(({ repo, scratch }) => {
@@ -90,7 +90,7 @@ describe('against a board', { timeout: 180000 }, () => {
     const path = join(scratch, 'settings', 'settings.json');
     const settings = JSON.parse(readFileSync(path, 'utf8'));
     settings.board = address;
-    settings.repositories = { ...(settings.repositories ?? {}), 'owner/project': { bounty: 'allowed', at: '2026-10-01T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-01T00:00:00.000Z' }, rewardLimit: { amount: 50, at: '2026-10-01T00:00:00.000Z' } } };
+    settings.repositories = { ...(settings.repositories ?? {}), 'owner/project': { bounty: 'allowed', at: '2026-10-01T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-01T00:00:00.000Z' } } };
     writeFileSync(path, JSON.stringify(settings));
   };
   const detail = (id: string, payment: Record<string, unknown>) => ({ bounty: { id, solutions: { open: 0, total: 1 }, payment, solution_list: [{ number: 1, author: 'solver1', merged_at: '2026-10-15T00:00:00Z' }] } });

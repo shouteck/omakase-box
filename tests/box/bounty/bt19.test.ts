@@ -67,7 +67,7 @@ describe('status --json', () => {
       decision: 'allowed', denied: false,
       // The all-projects "allowed" the fixture world was written with.
       decisionAt: '2026-10-13T00:00:00.000Z', decisionLevel: 'default',
-      reward: 0, rewardLimit: null, promised: 0
+      reward: 0
     });
     const draft = bountyOf(drafted, id);
     expect(draft['stage']).toBe('drafted');
@@ -104,19 +104,17 @@ describe('status --json', () => {
   it('reads the whole journey as one document that agrees with the text view — allowed, a pull request seen', () => journey.run(() => {
     // The owner allows with a reward; the held post goes out. The reward's
     // said-once explanation is a stderr notice, never standard output.
-    expect(box(repo, ['allow', 'owner/project', '--reward', '10', '--reward-limit', '30']).status).toBe(0);
+    expect(box(repo, ['allow', 'owner/project', '--reward', '10']).status).toBe(0);
     const saidRun = box(repo, ['status', '--json']);
     const said = document(saidRun);
     expect(saidRun.stderr).toContain("a promise in the owner's name, which they pay");
     const paid = bountyOf(said, id);
-    // The owner object carries the reward line's other half — the promised
-    // total against the limit — and the decision's own level and time.
-    expect(said['owner']).toEqual({ decision: 'allowed', denied: false, decisionAt: expect.any(String), decisionLevel: 'project', reward: 10, rewardLimit: 30, promised: 10 });
+    // The owner object carries the usual reward and the decision's own level and time.
+    expect(said['owner']).toEqual({ decision: 'allowed', denied: false, decisionAt: expect.any(String), decisionLevel: 'project', reward: 10 });
     expect(paid['stage']).toBe('posted');
     expect(paid['reward']).toBe(10);
     let text = box(repo, ['status']).stdout;
-    expect(text).toContain('states $10');
-    expect(text).toContain('promise $10 of a $30 limit');
+    expect(text).toContain('usual reward: $10');
     // Said once means once: the next document says nothing.
     expect(box(repo, ['status', '--json']).stderr).not.toContain("a promise in the owner's name");
 
@@ -283,20 +281,21 @@ describe('look --json', () => {
 describe('config --json', () => {
   it('prints the settings the text view shows, inside and outside a checkout', () => fixture(({ repo, scratch }) => {
     writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-    expect(box(repo, ['allow', 'owner/project', '--reward', '10', '--reward-limit', '30']).status).toBe(0);
+    expect(box(repo, ['allow', 'owner/project', '--reward', '10']).status).toBe(0);
     const doc = document(box(repo, ['config', '--json']));
     expect(doc['schema']).toBe('box-bounty/config@1');
     expect(String(doc['settingsFile'])).toContain('settings.json');
     expect(doc['allProjects']).toBeNull();
     const repositories = doc['repositories'] as Record<string, Record<string, unknown>>;
-    expect(repositories['owner/project']).toMatchObject({ decision: 'allowed', reward: 10, rewardLimit: 30 });
+    expect(repositories['owner/project']).toMatchObject({ decision: 'allowed', reward: 10 });
+    expect(repositories['owner/project']).not.toHaveProperty('rewardLimit');
     expect(typeof repositories['owner/project']!['changedAt']).toBe('string');
     expect(doc['thisRepository']).toBe('owner/project');
     expect(doc['decision']).toBe('allowed');
     expect(doc['denied']).toBe(false);
     expect(doc['reward']).toBe(10);
-    expect(doc['rewardLimit']).toBe(30);
-    expect(doc['promised']).toBe(0);
+    expect(doc).not.toHaveProperty('rewardLimit'); // BT103: the limit is gone from --json
+    expect(doc).not.toHaveProperty('promised');
     expect(doc['instructions']).toMatchObject({ enabled: expect.any(Boolean), file: null });
     expect(doc['publishLists']).toEqual({ safeToPublish: [], neverPublish: [] });
     expect(doc['waiting']).toEqual([]);
@@ -312,7 +311,7 @@ describe('config --json', () => {
     const outside = document(box(scratch, ['config', '--json']));
     expect(outside['thisRepository']).toBeNull();
     expect(outside['decision']).toBeNull();
-    expect(outside['promised']).toBeNull();
+    expect(outside).not.toHaveProperty('promised');
     expect(outside['instructions']).toBeNull();
     expect(outside['publishLists']).toBeNull();
     expect((outside['repositories'] as Record<string, unknown>)['owner/project']).toBeDefined();

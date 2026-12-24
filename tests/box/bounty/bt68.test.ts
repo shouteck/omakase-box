@@ -11,7 +11,7 @@ const commit = (repo: string, message: string) => git(repo, ['-c', 'user.name=ow
 const posted = (run: (world: GithubFixture) => void) => fixture(world => {
   const path = join(world.scratch, 'settings', 'settings.json');
   const settings = JSON.parse(readFileSync(path, 'utf8'));
-  settings.repositories = { 'owner/project': { bounty: 'allowed', at: '2026-10-01T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-01T00:00:00.000Z' }, rewardLimit: { amount: 50, at: '2026-10-01T00:00:00.000Z' } } };
+  settings.repositories = { 'owner/project': { bounty: 'allowed', at: '2026-10-01T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-01T00:00:00.000Z' } } };
   writeFileSync(path, JSON.stringify(settings));
   postBounty(world.repo, world.id, 'github');
   run(world);

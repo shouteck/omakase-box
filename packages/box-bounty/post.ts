@@ -12,10 +12,9 @@ import { allowedByFor,ownerGate,sameShown,waitForOwner } from './gate.js';
 import { boardAddress } from './board.js';
 import { sharePosted } from './chain.js';
 import { loadRecord,appendEvents,recordScanFinding,retiredRoute,settleScanFindings,transitionTo } from './record.js';
-import { assertMinimumReward, assertPromiseRoom, rewardForPost, withPromiseLock } from './money.js';
+import { assertMinimumReward, rewardAmountFor, rewardForPost } from './money.js';
 import type { BountyRecord } from './record.js';
 import { repositoryAddress } from './repository.js';
-import { readReward, repoReward } from './settings.js';
 import { boundAmount,formatFor,publicText } from './format.js';
 import { showPath } from './notice.js';
 import { FILE_NAME, hitPlace, isCommitField, isTextField, scanFields } from './scan.js';
@@ -165,7 +164,7 @@ export function approveGitHub(root: string, record: BountyRecord, choice: GitHub
   // the amount it went out with — read from the posted body, never from the
   // editable `reward` summary — and a recorded approval predates rewards: its
   // frozen body states $0.
-  const text = listingHistory(record, repository, plan, boundAmount(record) ?? readReward(repositoryAddress(repository)).amount);
+  const text = listingHistory(record, repository, plan, boundAmount(record) ?? rewardAmountFor(root, record));
   const preview = renderPlanPreview(repository, record, withTextHits(plan, record, text), text);
   return {
     repository,
@@ -190,14 +189,14 @@ export function approveGitHub(root: string, record: BountyRecord, choice: GitHub
 export function previewGitHubFacts(root: string, id: string, choice: GitHubChoice = { withChanges: false, include: [] }): ReturnType<typeof approveGitHub> {
   const record = loadRecord(root, id);
   // BT60: a preview of a post that would be refused is refused the same way, before GitHub is asked anything.
-  if (record.github === undefined && record.githubApproval === undefined) assertMinimumReward(repoReward(root).amount);
+  if (record.github === undefined && record.githubApproval === undefined) assertMinimumReward(rewardAmountFor(root, record));
   return approveGitHub(root, record, choice);
 }
 
 export function previewGitHub(root: string, id: string, choice: GitHubChoice = { withChanges: false, include: [] }): string {
   const record = loadRecord(root, id);
   // BT60: the preview of a post that would be refused is refused the same way, before GitHub is asked anything.
-  if (record.github === undefined && record.githubApproval === undefined) assertMinimumReward(repoReward(root).amount);
+  if (record.github === undefined && record.githubApproval === undefined) assertMinimumReward(rewardAmountFor(root, record));
   return approveGitHub(root, record, choice).preview;
 }
 
@@ -215,7 +214,7 @@ export function postGitHub(root: string, id: string, opts?: { answered?: boolean
   // the owner gate writes a wait, so a refused post changes nothing. A
   // recorded approval or a started publication keeps the amount it went out
   // with: none for a pre-BT11a approval, the bound one for a retry.
-  const reward = record.github === undefined && record.githubApproval === undefined ? rewardForPost(root) : null;
+  const reward = record.github === undefined && record.githubApproval === undefined ? rewardForPost(root, record) : null;
   if (reward !== null) assertTextFits(record);
   // Read local permission before any gh probe. A waiting post publishes
   // nothing; visibility remains a hard stop once permission permits a call.
@@ -327,22 +326,14 @@ export function postGitHub(root: string, id: string, opts?: { answered?: boolean
       issue: null,
       pending: null
     };
-    // The limit gate ran before the waits above; between then and now another
-    // process may have bound its own bounty. The re-check and the write that
-    // binds the reward run inside the promise lock as one span, so two posts
-    // cannot both pass the owner's limit — the second sees the first's bound
-    // record and refuses by name, before anything of it was written (BT11a
-    // fix round). A $0 post promises nothing, so it never takes the lock.
-    const bind = () => {
-      assertMinimumReward(reward!.amount); // BT60: a reward lowered to 0 since the early check cannot pass here
-      assertPromiseRoom(root, reward!.amount);
-      record.allowedBy = allowedByFor(root, record, opts?.answered === true || reusedAnswer, legacyConfirmed);
-      record.reward = { amount: reward!.amount };
-      record.github = publication;
-      git(root, ['update-ref', publicationRef(id), publication.commit]);
-      appendEvents(root, record, 'post-planned');
-    };
-    if (reward!.amount === 0) bind(); else withPromiseLock(root, bind);
+    // The reward gate ran before the waits above; the re-check and the write
+    // that binds the reward stay one step, in that order (BT60).
+    assertMinimumReward(reward!.amount);
+    record.allowedBy = allowedByFor(root, record, opts?.answered === true || reusedAnswer, legacyConfirmed);
+    record.reward = { amount: reward!.amount };
+    record.github = publication;
+    git(root, ['update-ref', publicationRef(id), publication.commit]);
+    appendEvents(root, record, 'post-planned');
   }
   if (record.github === undefined) {
     const approval = record.githubApproval!;
