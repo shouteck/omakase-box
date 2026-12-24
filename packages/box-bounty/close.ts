@@ -4,12 +4,13 @@ import { DoorRefused, scanOutgoing } from './outbound.js';
 import { emitMergeNotice, showPath } from './notice.js';
 import { checkSolutionHistory } from './collect.js';
 import { BountyRefused } from './errors.js';
+import { editedByOther,readEnding } from './github-bounty.js';
 import { git,gitOutcome } from './git.js';
-import { attemptsOf,appendEvents,transitionTo } from './record.js';
+import { attemptsOf,appendEvents,isOpenStage,transitionTo } from './record.js';
 import type { BountyRecord } from './record.js';
 import { readDecision } from './settings.js';
 import { boundAmount,formatFact,formatFor,readFormat,renderFormat } from './format.js';
-import { endedElsewhere,parsePayTo,unattributedOf,type PayOutcome,type Unattributed } from './pay.js';
+import { parsePayTo,unattributedOf,type PayOutcome,type Unattributed } from './pay.js';
 
 // A local decision finishes outside: the decision comments, the issue close
 // and the bounty-branch removal — retried runs resume by stable comment
@@ -26,7 +27,8 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
   // while those commands existed; 'close' carries the same work now.
   const decisions = record.events.filter(entry => ['apply', 'reject', 'withdraw', 'undo', 'merged', 'close'].includes(entry.command ?? ''));
   const event = decisions.at(-1);
-  if (event === undefined || endedElsewhere(record)) return;
+  // An ending taken from another copy, or made on this computer only, has nothing to send (BT102).
+  if (event === undefined || record.events.findLast(entry => entry.stage !== 'paid' && !isOpenStage(entry.stage))?.command === 'shared') return;
   // Whether this run touched GitHub at all — a posted comment, a closed
   // issue or a removed branch. The unasked line below fires only on change.
   let changed = false;
@@ -40,7 +42,7 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
       const endpoint = `repos/${publication.repository}/issues/${publication.issue.number}`;
       const snapshot = closingIssue(root, publication);
       const comments = snapshot.comments;
-      const merge = mergedElsewhere(record, publication, snapshot);
+      const merge = mergedElsewhere(root, record, publication, publication.issue.number, snapshot.body);
       if (merge !== null) {
         publication.state = 'closed';
         publication.pending = null;
@@ -185,19 +187,14 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
   appendEvents(root, record, publication.state === 'closed' && publication.pending === null ? 'decision-sent' : 'decision-pending');
 }
 
-// The merge another copy finished this bounty with, on the issue as it stands before anything is written: its block's, or
-// the one in a merge comment of the posting account that is not this record's own (BT102).
-function mergedElsewhere(record: BountyRecord, publication: GitHubPublication, issue: { readonly body: string; readonly comments: readonly unknown[] }): string | null {
-  const own = record.events.map(event => event.merge);
-  const block = readFormat(issue.body);
-  if (block.kind === 'present' && block.value.state.kind === 'closed-merged' && !own.includes(block.value.state.commit)) return block.value.state.commit;
-  const pulled = record.events.findLast(event => event.stage === 'applied')?.command === 'merged';
-  for (const comment of issue.comments) {
-    if (!isObject(comment) || typeof comment['body'] !== 'string' || !isObject(comment['user']) || comment['user']['login'] !== publication.account || !comment['body'].includes(`<!-- box-bounty:${record.id}:`)) continue;
-    const merge = /^(?:Applied as commit|Solution(?: #\d+)? is merged on the bounty's branch as commit) ([a-f\d]{40})/.exec(comment['body']);
-    if (merge !== null && (!own.includes(merge[1]) || pulled && merge[0].startsWith('Applied'))) return merge[1]!;
-  }
-  return null;
+// The merge another copy finished this bounty with: only a closed issue whose block, never edited by another account, names
+// a merge this record does not hold. A comment is no evidence, and an open issue is finished here (BT102).
+function mergedElsewhere(root: string, record: BountyRecord, publication: GitHubPublication, number: number, body: string): string | null {
+  const said = readEnding(body, false);
+  if (said?.stage !== 'applied' || record.events.some(event => event.merge === said.merge)) return null;
+  const issue = api(root, `repos/${publication.repository}/issues/${number}`);
+  if (!isObject(issue) || issue['state'] !== 'closed' || issue['body'] !== body) return null;
+  return editedByOther(root, publication.repository, number, publication.account) ? null : said.merge;
 }
 
 const branchChanged = (publication: GitHubPublication, tip: string): BountyRefused =>

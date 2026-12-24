@@ -163,7 +163,7 @@ export function denyRepository(repoRoot: string | null, name?: string): string {
   return `${address}: not allowed — removed from the active list; all-projects does not re-allow it; open bounties are untouched.${money}\nnext: omakase-box allow ${address} re-allows it${retiredNotice === null ? '' : `\n${retiredNotice}`}${askNotice === null ? '' : `\n${askNotice}`}`;
 }
 export function allowBounty(repoRoot: string, id: string): string {
-  syncBeforeAction(repoRoot, id, true);
+  syncBeforeAction(repoRoot, id, 'merge');
   const record = loadRecord(repoRoot, id);
   const waiting = record.waiting;
   if (record.stage === 'waiting' && waiting?.for === 'merge') return allowMerge(repoRoot, record, waiting);

@@ -224,9 +224,11 @@ closed issue ends the bounty here only by the state in its format block, counted
 while no other account edited the issue, and a merge only when its commit is on
 this copy's current or main branch, above the posted commit. `apply` and `allow`
 merge nothing when the issue cannot be read or its ending cannot be confirmed
-(`github-ending-unconfirmed`); `status` then says only that. Before a retried
-command comments or asks for payment it reads the issue again, and does neither
-when another copy finished the bounty. GitHub does not say who was paid, so a copy that learned of a merge this way says it cannot tell. A record
+(`github-ending-unconfirmed`); `status` then says only that, and
+`close` ends the bounty on this computer only, writing nothing to GitHub. Before a
+retried command comments or asks for payment it reads the issue again, and does
+neither when the issue is closed and its block, never edited by another account,
+names another merge. GitHub does not say who was paid, so a copy that learned of a merge this way says it cannot tell. A record
 this copy already had is not rebuilt.
 
 Two machines: an ending counts here only while the issue is closed on GitHub, and

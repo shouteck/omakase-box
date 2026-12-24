@@ -154,26 +154,27 @@ function refreshTerms(root: string, record: BountyRecord, publication: GitHubPub
 }
 
 /** A bounty rebuilt here from GitHub, still open here. When its issue is closed it ended on another copy, and the record
-    takes that ending with no comment and nothing merged. `merging` is a command that can merge: whatever cannot be read or
-    counted refuses it, and the terms of an open bounty are read again. */
-export function settleFromGitHub(root: string, record: BountyRecord, merging: boolean, fetched?: unknown): void {
+    takes that ending with no comment and nothing merged. Before a `merge`, whatever cannot be read or counted refuses, and
+    the terms of an open bounty are read again; before a `close`, only an ending that cannot be counted does. */
+export type Before = 'read' | 'merge' | 'close';
+export function settleFromGitHub(root: string, record: BountyRecord, before: Before, fetched?: unknown): void {
   const publication = record.github;
   if (record.adopted?.reward === undefined || publication?.state !== 'posted' || publication.issue === null) return;
   const { number, url } = publication.issue;
   const issue = fetched ?? api(root, `repos/${publication.repository}/issues/${number}`);
   if (!isObject(issue) || issue['state'] !== 'open' && issue['state'] !== 'closed' || typeof issue['body'] !== 'string' || !openedBy(publication.account)(issue)) {
-    if (merging) invalid('github-response-invalid', `issue ${number} of ${record.id} could not be read as this bounty's; nothing was merged; next: read ${url}`);
+    if (before === 'merge') invalid('github-response-invalid', `issue ${number} of ${record.id} could not be read as this bounty's; nothing was merged; next: read ${url}`);
     return;
   }
   if (issue['state'] === 'open') {
-    if (!merging) return;
+    if (before !== 'merge') return;
     const account = signedAccount(root);
     if (account !== publication.account) notYours(record.id, number, account);
     return refreshTerms(root, record, publication, issue);
   }
   const ending = endingOf(root, record.id, publication.repository, publication.account, publication.commit, issue);
   if (ending === null) {
-    if (merging) endingUnknown(record.id, url);
+    if (before !== 'read') endingUnknown(record.id, url);
     return;
   }
   publication.state = 'closed';

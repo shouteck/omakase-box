@@ -462,6 +462,8 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
       const pays = (repo: string) => { changeConfig(repo, 'set', 'reward-limit', '100'); changeConfig(repo, 'set', 'reward', '25'); };
       const clone = freshClone(world);
       const first = poster ? { repo: world.repo, on: <T>(action: () => T): T => action() } : clone;
+      // Two merges of the same parents in the same second are one commit; work of its own keeps the first copy's merge its own.
+      git(first.repo, ['-c', 'user.name=o', '-c', 'user.email=o@test.invalid', 'commit', '-q', '--allow-empty', '-m', 'own work']);
       const second = freshClone(world);
       for (const copy of [first, second]) copy.on(() => { if (copy.repo !== world.repo) pays(copy.repo); lookBounty(copy.repo, world.id, 1); });
       world.update({ fail: '/comments' });
@@ -500,7 +502,41 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
     expect(world.state().comments).toHaveLength(comments);
   }, solver));
 
-  it('merged elsewhere and squashed onto main: status says one true line and suggests nothing', () => postedFixture(world => {
+  for (const poster of [true, false]) {
+    // @guards M17
+    it(`a forged merged block on an open issue stops nothing on ${poster ? 'the posting machine' : 'a rebuilt copy'}: the issue is closed${poster ? '' : ' and the payment asked for once'}`, () => postedFixture(world => {
+      changeIssue(world, issue => ({ body: withReward(issue.body, 25) }));
+      const copy = poster ? { repo: world.repo, on: <T>(action: () => T): T => action() } : freshClone(world);
+      const said = notices(() => copy.on(() => {
+        if (!poster) { changeConfig(copy.repo, 'set', 'reward-limit', '100'); changeConfig(copy.repo, 'set', 'reward', '25'); }
+        lookBounty(copy.repo, world.id, 1);
+        changeIssue(world, issue => ({ body: withBlock(issue.body, { state: { kind: 'closed-merged', pullRequest: 1, commit: 'c'.repeat(40) } }), editedBy: ['owner', 'collaborator'] }));
+        if (poster) expect(applyBounty(copy.repo, world.id, 1).outcome).toBe('applied');
+        else {
+          refused(() => applyBounty(copy.repo, world.id, 1), 'merge-held');
+          expect(allowBounty(copy.repo, world.id).match(/for the owner/g)).toHaveLength(1);
+        }
+      }));
+      expect(said).not.toContain('another copy finished it');
+      expect(world.state().issues[0]!.state).toBe('closed');
+      expect(applied(world)).toBe(1);
+      expect(world.state().prs[0]!.merged).toBe(true);
+    }, solver));
+  }
+
+  // @guards M17
+  it('a first copy commented and never closed the issue: the second copy closes it and asks for the payment once', () => postedFixture(world => {
+    changeIssue(world, issue => ({ body: withReward(issue.body, 25) }));
+    const second = looked(world);
+    second.on(() => { changeConfig(second.repo, 'set', 'reward-limit', '100'); changeConfig(second.repo, 'set', 'reward', '25'); });
+    world.update({ comments: [{ body: `Applied as commit ${'c'.repeat(40)}.\n\n<!-- box-bounty:${world.id}:apply -->`, user: { login: 'owner' } }] });
+    const done = second.on(() => applyBounty(second.repo, world.id, 1));
+    expect(done.payMessage?.filter(line => line.startsWith('for the owner'))).toHaveLength(1);
+    expect(world.state().issues[0]!.state).toBe('closed');
+    expect(world.state().prs[0]!.merged).toBe(true);
+  }, solver));
+
+  it('merged elsewhere and squashed onto main: status says one true line, and close ends it here without writing to GitHub', () => postedFixture(world => {
     const slow = looked(world);
     const first = freshClone(world);
     first.on(() => applyBounty(first.repo, world.id, 1));
@@ -511,8 +547,32 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
     const status = slow.on(() => renderStatus(slow.repo));
     const lines = status.split('\n');
     const at = lines.findIndex(line => line.includes(world.id));
-    expect(lines[at + 1]!.trim()).toBe('closed on GitHub; this copy cannot confirm how it ended');
-    expect(status).not.toMatch(/omakase-box (?:apply|look|close)|git pull|pull the default|retry/);
+    expect(lines[at + 1]!.trim()).toBe(`closed on GitHub; this copy cannot confirm how it ended; omakase-box close ${world.id} ends it here`);
+    expect(status).not.toMatch(/omakase-box (?:apply|look)|git pull|pull the default|retry/);
+    const github = () => JSON.stringify([world.state().issues, world.state().comments, world.state().prs, git(world.bare, ['for-each-ref', 'refs/heads/'])]);
+    const before = github();
+    const closed = slow.cli('close', world.id, '--reason', 'squashed');
+    expect(closed.status, closed.stderr).toBe(0);
+    expect(closed.stdout + closed.stderr).toContain('ended on this computer only');
+    expect(slow.cli('close', world.id).stdout).toContain('already ended');
+    expect(github()).toBe(before);
+    expect(slow.on(() => renderStatus(slow.repo))).toContain('no open bounties');
+    write(slow.repo, 'OTHER.md', 'Another job.\n');
+    const other = /bt-[a-f\d]{12}/.exec(slow.cli('create', '--task', 'OTHER.md', '--why', 'x').stdout)![0];
+    const look = slow.cli('look', '1');
+    expect(look.stdout + look.stderr).toContain(other);
+    expect(look.stdout + look.stderr).not.toContain(world.id);
+  }, solver));
+
+  it('a copy behind GitHub\'s main is told to pull, not that the solution is at fault', () => postedFixture(world => {
+    const copy = freshClone(world);
+    const main = planted(world, { '.env': 'NEWER=1\n' }, ['owner']);
+    git(world.bare, ['update-ref', 'refs/heads/main', main]);
+    const said = message(() => copy.on(() => lookBounty(copy.repo, world.id, 2)));
+    expect(said).toContain('git pull');
+    expect(said).not.toMatch(/omakase-box close|the pull request touches/);
+    git(copy.repo, ['pull', '-q', '--ff-only', world.bare, 'main']);
+    copy.on(() => expect(lookBounty(copy.repo, world.id, 2).attempt.n).toBe(2));
   }, solver));
 });
 

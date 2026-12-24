@@ -287,7 +287,7 @@ function entryCommit(repoRoot: string, chain: readonly string[], commit: string,
 // the bounty open or to rewrite the owner's history.
 function closeOne(repoRoot: string, record: BountyRecord, branch: string, candidate: MergeCandidate, merge: string, landing?: string): void {
   // BT102: the merge can be another copy's, pulled in here; when its issue says so, that ending is taken and nothing is sent.
-  try { settleFromGitHub(repoRoot, record, false); }
+  try { settleFromGitHub(repoRoot, record, 'read'); }
   catch (error) { if (!(error instanceof BountyRefused)) throw error; }
   if (!isOpenStage(record.stage)) return;
   // One read of the landed delta serves the never-ship scan and the partial

@@ -52,7 +52,7 @@ export function mainBranch(root: string, repository: string): { readonly name: s
 export const mainHolds = (root: string, repository: string): readonly string[] => ['--not', ...mainBranch(root, repository)?.refs ?? ['HEAD']];
 
 // An editor GitHub does not name, or more edits than one read returns, counts as another account.
-function editedByOther(root: string, repository: string, number: number, account: string): boolean {
+export function editedByOther(root: string, repository: string, number: number, account: string): boolean {
   const [owner, name] = repository.split('/');
   const data = api(root, 'graphql', { query: 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){userContentEdits(first:100){nodes{editor{login}} pageInfo{hasNextPage}}}}}', variables: { owner, name, number } });
   const repo = isObject(data) && isObject(data['data']) ? data['data']['repository'] : null;

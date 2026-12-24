@@ -161,7 +161,7 @@ export type ApplyTarget = number;
 // damage. With several attempts that could be applied, `apply` without a
 // number refuses and names them — the choice is the agent's.
 export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, opts?: { readonly answered?: true }): ApplyResult {
-  syncBeforeAction(repoRoot, id, true);
+  syncBeforeAction(repoRoot, id, 'merge');
   let record = loadRecord(repoRoot, id);
   requireCurrentDelivery(record);
   if (record.stage === 'applied' && record.github !== undefined) {

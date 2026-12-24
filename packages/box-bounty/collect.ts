@@ -162,7 +162,7 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
       if (inRead()) observeChains(root, true);
       if (!inRead()) syncChains(root, true);
       settleFromChain(root, record, issue);
-      if (isOpenStage(record.stage)) settleFromGitHub(root, record, true, issue);
+      if (isOpenStage(record.stage)) settleFromGitHub(root, record, 'merge', issue);
       if (!isOpenStage(record.stage)) return;
     }
     observeIssueFormat(record, publication, issue);
@@ -423,11 +423,14 @@ export function checkSolutionHistory(root: string, record: BountyRecord, publica
   const newCommits = walk(`${publication.commit}..${commit}`);
   // BT102: a commit read from GitHub can carry others beneath it that no post on this machine ever scanned.
   const beneath = record.adopted?.reward === undefined ? [] : walk(publication.commit, ...mainHolds(root, publication.repository));
-  const violations: { path: string; rule: string }[] = [];
+  const violations: { path: string; rule: string; sha: string }[] = [];
   for (const sha of [...newCommits, ...beneath]) {
-    violations.push(...neverShipViolations(commitStatuses(root, sha, consequence, firstParents.get(sha) ?? EMPTY_TREE), rules));
+    violations.push(...neverShipViolations(commitStatuses(root, sha, consequence, firstParents.get(sha) ?? EMPTY_TREE), rules).map(found => ({ ...found, sha })));
   }
   if (violations.length > 0) {
+    // Every one sits in a commit GitHub's main branch has and this copy lacks: the copy is behind, the solution is not at fault.
+    const defaults = new Map<string, string | null>();
+    if ([...new Set(violations.map(found => found.sha))].every(sha => beneath.includes(sha) && onDefaultBranch(root, publication.repository, sha, defaults) === 'contained')) return invalid('answer-never-ship', `this copy is behind GitHub's main branch, whose newer commits touch never-ship paths; ${consequence}; next: git pull, then run the same command again`);
     const named = [...new Map(violations.map(v => [v.path, v])).values()];
     const list = named.map(v => `${showPath(v.path)} (rule '${v.rule}')`).join(', ');
     if (consequence === 'nothing was merged') return invalid('answer-never-ship', `the solution touches paths the never-ship rules name now in its history — refused, nothing was merged: ${list}; next: end the bounty with omakase-box close ${record.id} --reason "<why>", or ask the solver for a version without these paths`);

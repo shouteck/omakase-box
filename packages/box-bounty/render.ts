@@ -209,9 +209,9 @@ export function staleReminderLines(repoRoot: string, open: readonly BountyRecord
   return lines;
 }
 
-// Closed on GitHub, and this copy cannot tell how (a merge squashed onto main, an issue closed by hand): nothing can be
-// merged from here, so no command is named (BT102).
-const ENDING_UNKNOWN = 'closed on GitHub; this copy cannot confirm how it ended';
+// Closed on GitHub, and this copy cannot tell how (a merge squashed onto main, an issue closed by hand): only
+// `close` goes on from here (BT102).
+const endingUnknown = (id: string): string => `closed on GitHub; this copy cannot confirm how it ended; omakase-box close ${id} ends it here`;
 const unconfirmed = (record: BountyRecord): boolean => record.github?.unavailableReason === 'github-ending-unconfirmed';
 
 // The one `next:` command a bounty prints, shared by the text status and
@@ -228,7 +228,7 @@ export const nextStep = (record: BountyRecord): string => {
   if (retiredRoute(record) !== null) {
     return `this delivery route was retired; end it with omakase-box close ${record.id}`;
   }
-  if (unconfirmed(record)) return ENDING_UNKNOWN;
+  if (unconfirmed(record)) return endingUnknown(record.id);
   switch (record.stage) {
     case 'drafted':
     case 'confirmed': return `deliver it — omakase-box post ${record.id} (preview first with --preview)`;
@@ -471,7 +471,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
       const record = entry.record!;
       lines.push(`  ${record.id}  ${record.stage}  "${record.title}"${record.partOf !== undefined ? `  (part of: ${record.partOf})` : ''}  — ${ageClause(record)}`);
       if (unconfirmed(record)) {
-        lines.push(`      ${ENDING_UNKNOWN}`);
+        lines.push(`      ${endingUnknown(record.id)}`);
         continue;
       }
       for (const check of (record.landingChecks ?? []).filter(check => check.state !== 'waiting')) lines.push(check.state === 'not-merged'
