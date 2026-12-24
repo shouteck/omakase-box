@@ -209,6 +209,11 @@ export function staleReminderLines(repoRoot: string, open: readonly BountyRecord
   return lines;
 }
 
+// Closed on GitHub, and this copy cannot tell how (a merge squashed onto main, an issue closed by hand): only
+// `close` goes on from here (BT102).
+const endingUnknown = (id: string): string => `closed on GitHub; this copy cannot confirm how it ended; omakase-box close ${id} ends it here`;
+const unconfirmed = (record: BountyRecord): boolean => record.github?.unavailableReason === 'github-ending-unconfirmed';
+
 // The one `next:` command a bounty prints, shared by the text status and
 // the status --json document (BT19).
 export const nextStep = (record: BountyRecord): string => {
@@ -223,6 +228,7 @@ export const nextStep = (record: BountyRecord): string => {
   if (retiredRoute(record) !== null) {
     return `this delivery route was retired; end it with omakase-box close ${record.id}`;
   }
+  if (unconfirmed(record)) return endingUnknown(record.id);
   switch (record.stage) {
     case 'drafted':
     case 'confirmed': return `deliver it — omakase-box post ${record.id} (preview first with --preview)`;
@@ -243,7 +249,7 @@ export const nextStep = (record: BountyRecord): string => {
 export const UNKNOWN_ROLLBACK = 'rollback range unknown; inspect the landed commits before choosing what to revert';
 
 export function appliedRevert(record: BountyRecord): string | null {
-  const applied = record.events.findLast(event => event.stage === 'applied');
+  const applied = record.events.findLast(event => event.stage === 'applied' && event.command !== 'shared');
   return record.stage === 'applied' && applied?.command === 'apply' && applied.merge !== undefined
     ? `git revert -m 1 ${applied.merge}`
     : null;
@@ -342,7 +348,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   refreshSharedMemory(repoRoot);
   // BT52: an open bounty another machine posted becomes a local record here,
   // so the refresh below sees its pull requests; one that will not bind says so.
-  const notPickedUp = adoptOpenShared(repoRoot);
+  const notPickedUp = adoptOpenShared(repoRoot, options.id);
   let single: BountyRecord | undefined;
   if (options.id !== undefined) {
     try {
@@ -455,7 +461,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     }
   }
   lines.push(...instructionNotices(repoRoot));
-  lines.push(...staleReminderLines(repoRoot, open.map(entry => entry.record!)));
+  lines.push(...staleReminderLines(repoRoot, open.map(entry => entry.record!).filter(record => !unconfirmed(record))));
   if (open.length === 0) {
     lines.push(`omakase-box status — no open bounties in ${repoRoot}`);
     if (options.id === undefined && endedTotal === 0) lines.push('next: create one with omakase-box create --task <file> --why "<one line>"');
@@ -464,6 +470,10 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     for (const entry of open) {
       const record = entry.record!;
       lines.push(`  ${record.id}  ${record.stage}  "${record.title}"${record.partOf !== undefined ? `  (part of: ${record.partOf})` : ''}  — ${ageClause(record)}`);
+      if (unconfirmed(record)) {
+        lines.push(`      ${endingUnknown(record.id)}`);
+        continue;
+      }
       for (const check of (record.landingChecks ?? []).filter(check => check.state !== 'waiting')) lines.push(check.state === 'not-merged'
         ? `      landing not recognised: GitHub does not mark #${check.pr} merged; omakase-box close ${record.id} ends it without pay`
         : check.state === 'not-landed'

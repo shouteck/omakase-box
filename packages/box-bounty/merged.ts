@@ -18,13 +18,15 @@ import { resolve } from 'node:path';
 import { canonicalFolder } from './folder.js';
 import { gitOutcome,gitProgram } from './git.js';
 import { shipRules } from './never-ship.js';
-import { attemptsOf,baseCommitOf,dropDurabilityRefs,openRecords,appendEvents,setRecordReadScan,transitionTo } from './record.js';
+import { attemptsOf,baseCommitOf,dropDurabilityRefs,isOpenStage,openRecords,appendEvents,setRecordReadScan,transitionTo } from './record.js';
 import { api,isObject } from './gh.js';
 import type { Attempt,BountyRecord } from './record.js';
 import { adoptedWithoutPermission } from './adopt.js';
+import { BountyRefused } from './errors.js';
+import { settleFromGitHub } from './rebuild.js';
 import { owe } from './store.js';
 import { inRead, sendDecision } from './reconcile.js';
-import { payNotice } from './pay.js';
+import { payNotice,rewardDoubts } from './pay.js';
 import { emitMergeNotice as emit,showPath } from './notice.js';
 import { readDecision,recordFirstMerge } from './settings.js';
 import { boundAmount } from './format.js';
@@ -284,6 +286,10 @@ function entryCommit(repoRoot: string, chain: readonly string[], commit: string,
 // collected solution did not carry — named as facts, never a reason to keep
 // the bounty open or to rewrite the owner's history.
 function closeOne(repoRoot: string, record: BountyRecord, branch: string, candidate: MergeCandidate, merge: string, landing?: string): void {
+  // BT102: the merge can be another copy's, pulled in here; when its issue says so, that ending is taken and nothing is sent.
+  try { settleFromGitHub(repoRoot, record, 'read'); }
+  catch (error) { if (!(error instanceof BountyRefused)) throw error; }
+  if (!isOpenStage(record.stage)) return;
   // One read of the landed delta serves the never-ship scan and the partial
   // fact: which of the solution's own paths the merge left as they were —
   // the hand merge kept only part of the solution (BT13).
@@ -302,7 +308,7 @@ function closeOne(repoRoot: string, record: BountyRecord, branch: string, candid
   // hand-merging afterwards — still reads "not asked", because the wait
   // was never released; wrong but conservative on that narrow path.
   const decision = readDecision(repoRoot);
-  const unasked = record.waiting?.for === 'merge' || decision.decision !== 'allowed';
+  const unasked = record.waiting?.for === 'merge' || decision.decision !== 'allowed' || rewardDoubts(record).length > 0;
   const label = candidate.attempt !== undefined ? `solution ${candidate.attempt.n}` : `a solution from pull request #${candidate.pr}`;
   record.conflicts = null;
   delete record.landingChecks;

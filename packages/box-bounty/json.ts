@@ -30,7 +30,7 @@ import { BountyRefused } from './errors.js';
 import { applicableAttempts,attemptsOf,baseCommitOf,isOpenStage,listRecords,loadRecord,appendEvents,trackedRecordFiles } from './record.js';
 import { promisedTotal } from './money.js';
 import { boardAddress,boardFact,boardTold,payingOf } from './board.js';
-import { paymentOf } from './pay.js';
+import { endedElsewhere,paymentOf,unsureOf } from './pay.js';
 import { appliedRevert,bountyAge,endedNextStep,nextStep,notNext,staleReminderLines,validAt } from './render.js';
 import { sharedEnded,sharedOpen,sharedRead } from './store.js';
 import { APPLY_FOREIGN_FIELDS,CLOSE_FOREIGN_FIELDS,CREATE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,POST_PREVIEW_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS } from './untrusted.js';
@@ -214,7 +214,8 @@ const bountyEntry = (repoRoot: string, record: BountyRecord, next: string | null
     // The payment fact (BT36): null when nothing is owed — `owed` is what
     // stands unpaid (0 once the owner's paid record lands), `solver` whom
     // the record names to pay, `paidAt` the recorded time or null.
-    payment: payment === null ? null : {
+    // Null too when this copy cannot say it is owed (BT102).
+    payment: payment === null || unsureOf(record) !== null ? null : {
       owed: payment.paidAt === null ? payment.amount : 0,
       solver: payment.solver,
       paidAt: payment.paidAt === null ? null : validAt(payment.paidAt)
@@ -227,9 +228,9 @@ const bountyEntry = (repoRoot: string, record: BountyRecord, next: string | null
       currency: 'USD',
       solver: payment.solver,
       // PF64: who pays, as the payment line says it.
-      way: payingOf(repoRoot, record)?.way ?? 'owner',
+      way: payingOf(repoRoot, record)?.way ?? (unsureOf(record) === null ? 'owner' : 'unknown'),
       payment_link: record.github?.pay?.link ?? null,
-      record_payment: `omakase-box config set paid ${record.id}`,
+      record_payment: endedElsewhere(record) ? null : `omakase-box config set paid ${record.id}`,
       note: 'The owner records payment after paying directly. This is the owner’s word, not provider verification.'
     },
     job: record.partOf ?? record.job?.file ?? null,
@@ -294,7 +295,7 @@ export interface StatusDocumentOptions {
 export function statusDocument(repoRoot: string, options: StatusDocumentOptions, notice: (line: string) => void): JsonObject {
   // BT32: `status --json` is one of the five commands that refresh shared memory.
   refreshSharedMemory(repoRoot);
-  adoptOpenShared(repoRoot).forEach(notice);
+  adoptOpenShared(repoRoot, options.id).forEach(notice);
   const ownerRead = readDecision(repoRoot);
   const { amount, limit } = repoReward(repoRoot);
   // BT32: a shared-only id is answered from the imported chain row exactly

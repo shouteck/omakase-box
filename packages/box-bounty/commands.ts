@@ -12,6 +12,7 @@ import { BountyRefused } from './errors.js';
 import { boundAmount } from './format.js';
 import { postGitHub } from './post.js';
 import { sendDecision } from './reconcile.js';
+import { emitMergeNotice } from './notice.js';
 import { payNotice } from './pay.js';
 import { dropDurabilityRefs,isOpenStage,loadRecord,settleScanFindings,transitionTo } from './record.js';
 import { shareClosed } from './chain.js';
@@ -41,9 +42,9 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
   if (reason !== undefined && text === '') {
     throw new BountyRefused('missing-reason', `close needs a nonempty reason or none; next: omakase-box close ${id}, or omakase-box close ${id} --reason "<why the bounty ended without a merge>"`);
   }
-  syncBeforeAction(repoRoot, id);
+  const hereOnly = syncBeforeAction(repoRoot, id, 'close');
   const record = loadRecord(repoRoot, id);
-  if (isOpenStage(record.stage) && adoptedWithoutPermission(repoRoot, record)) {
+  if (isOpenStage(record.stage) && !hereOnly && adoptedWithoutPermission(repoRoot, record)) {
     throw new BountyRefused('owner-permission-needed', `${id} was posted from another machine, and this machine's owner has given no permission for this repository; a shared record grants none; nothing changed; next: ask the owner — omakase-box allow <owner/name> gives it`);
   }
   if (!isOpenStage(record.stage)) {
@@ -52,18 +53,23 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
     return { record: settled, outcome: 'already-ended', ...(retryPay === null ? {} : { payMessage: retryPay }) };
   }
   settleScanFindings(repoRoot, record, 'ended');
-  if (text !== '') {
-    transitionTo(repoRoot, record, 'rejected', { reason: text, command: 'close' });
-  } else {
-    transitionTo(repoRoot, record, 'withdrawn', { command: 'close' });
+  const outcome = text !== '' ? 'rejected' : 'withdrawn';
+  if (hereOnly && record.github !== undefined) {
+    record.github.state = 'closed';
+    record.github.pending = null;
   }
+  transitionTo(repoRoot, record, outcome, { ...(text !== '' ? { reason: text } : {}), command: hereOnly ? 'shared' : 'close' });
   dropDurabilityRefs(repoRoot, record);
+  if (hereOnly) {
+    emitMergeNotice(`${id} — ended on this computer only; nothing was written to GitHub`);
+    return { record, outcome };
+  }
   const ended = record.github === undefined ? record : sendDecision(repoRoot, id);
   // BT32: a posted bounty ending is a shared chain event (a draft's close
   // is not — the draft never left the machine, so its ending does not either).
-  if (ended.github?.issue !== undefined && ended.github?.issue !== null) {
-    shareClosed(repoRoot, ended, text !== '' ? 'rejected' : 'withdrawn', text !== '' ? text : undefined, false);
+  if (ended.github?.issue !== undefined && ended.github?.issue !== null && ended.stage !== 'applied') {
+    shareClosed(repoRoot, ended, outcome, text !== '' ? text : undefined, false);
   }
   const payMessage = payNotice(ended, boundAmount(ended));
-  return { record: ended, outcome: text !== '' ? 'rejected' : 'withdrawn', ...(payMessage === null ? {} : { payMessage }) };
+  return { record: ended, outcome, ...(payMessage === null ? {} : { payMessage }) };
 }

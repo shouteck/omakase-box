@@ -8,18 +8,21 @@
 // through `answerGitHub`, with every check), permission (this machine's owner
 // settings decide), an ending (it counts only while the issue is closed), and
 // the reward (read from the issue's format block).
+//
+// BT102: the checks against GitHub live in github-bounty.ts, and a bounty the shared notes do not hold is rebuilt from its issue
+// alone. The notes, where there are some, are still read first and still refuse by name when they disagree with GitHub.
 
 import { BountyRefused } from './errors.js';
-import { api,invalid,isObject,namesGitHubCause,type GitHubPublication } from './gh.js';
-import { gitOutcome } from './git.js';
+import { api,invalid,isObject,namesGitHubCause } from './gh.js';
 import { readFormat } from './format.js';
 import { emitMergeNotice } from './notice.js';
-import { dropDurabilityRefs,isOpenStage,appendEvents,setSharedAdopter,transitionTo } from './record.js';
+import { dropDurabilityRefs,isOpenStage,setSharedAdopter,transitionTo } from './record.js';
 import type { BountyRecord,BountyStage } from './record.js';
 import { readDecision,requireRepository } from './settings.js';
-import { readStored,sharedFor,sharedOpen,sharedRead } from './store.js';
+import { checkBounty } from './github-bounty.js';
+import { rebuildFromGitHub,rebuildOpen,saveBounty,settleFromGitHub,type Before } from './rebuild.js';
+import { holdsOwnRecord,readStored,sharedFor,sharedOpen,sharedRead } from './store.js';
 import { observeChains,syncChains } from './chain.js';
-import { RESUME_STAYED } from './wording.js';
 
 // A shared record grants nothing: an adopted bounty on a machine whose owner
 // wrote no permission for this repository, or denied it, does not touch GitHub.
@@ -27,11 +30,6 @@ export const adoptedWithoutPermission = (root: string, record: BountyRecord): bo
   if (record.adopted === undefined) return false;
   const read = readDecision(root);
   return read.decision === null || read.decision === 'off';
-};
-
-const currentBranch = (root: string): string => {
-  const name = gitOutcome(root, ['rev-parse', '--abbrev-ref', 'HEAD']).stdout.trim();
-  return name === '' || name === 'HEAD' ? '(detached HEAD)' : name;
 };
 
 // The issue the event names, read from this repository. Only GitHub's own
@@ -64,48 +62,16 @@ function adoptShared(root: string, id: string, shared: BountyRecord): BountyReco
   const branch = `box-bounty/${id}`;
   if (format.value.id !== id || format.value.repository !== repository || format.value.branch !== branch || claimed.branch !== branch) return mismatch('the issue names another bounty, repository or branch');
   if (format.value.workCommit !== claimed.commit) return mismatch(`it names commit ${claimed.commit}, the issue names ${format.value.workCommit}`);
-  const publication: GitHubPublication = {
-    repository,
-    account: claimed.account,
-    kind: 'history',
-    branch,
-    commit: claimed.commit,
-    ...(claimed.base !== undefined ? { base: claimed.base } : {}),
-    pushed: claimed.pushed ?? [],
-    title: typeof issue['title'] === 'string' ? issue['title'] : shared.title,
-    body: issue['body'],
-    state: 'posted',
-    issue: { number: claimed.issue.number, url },
-    pending: null
-  };
-  const postedAt = shared.events.find(event => event.stage === 'posted')?.at ?? format.value.createdAt;
-  const record: BountyRecord = {
-    schemaVersion: 1,
-    kind: 'box-bounty-record',
-    id,
-    title: shared.title,
-    ...(shared.why !== undefined ? { why: shared.why } : {}),
-    ...(shared.partOf !== undefined && shared.partOf.trim() !== '' && !/[\r\n]/.test(shared.partOf) ? { partOf: shared.partOf } : {}),
-    noteSource: 'legacy',
-    stage: 'posted',
-    ...(shared.content !== undefined ? { content: shared.content } : {}),
-    createdAt: format.value.createdAt,
-    resume: { kind: 'recorded', branch: currentBranch(root), commit: claimed.base ?? claimed.commit, changed: [], note: null },
-    reward: { amount: format.value.reward.amount },
-    events: [{ stage: 'posted', at: postedAt, destination: url }],
-    attempts: [],
-    github: publication,
-    adopted: { at: new Date().toISOString() }
-  };
-  appendEvents(root, record, 'adopted');
-  emitMergeNotice(`${id} — posted from another machine; picked up here from its issue. ${RESUME_STAYED}`);
-  return record;
+  return saveBounty(root, checkBounty(root, id, issue), shared);
 }
 
 // Every open shared row becomes a local record so `status` sees its waiting
 // pull requests. One that will not bind stays a read-only shared row, and the
 // line says why.
-export function adoptOpenShared(root: string): string[] {
+//
+// BT102: a copy that never made a bounty itself also asks GitHub for the ones it does not know. A copy that did keeps
+// today's calls: the shared notes name the others, and `status <id>` reads any one bounty from GitHub.
+export function adoptOpenShared(root: string, id?: string): string[] {
   const lines: string[] = [];
   for (const shared of sharedOpen(root)) {
     try { adoptShared(root, shared.id, shared); }
@@ -114,6 +80,7 @@ export function adoptOpenShared(root: string): string[] {
       lines.push(`${shared.id} — not picked up here (${error.reason}): ${error.message}`);
     }
   }
+  if (id === undefined && !holdsOwnRecord(root)) lines.push(...rebuildOpen(root, known => readStored(root, known).state !== 'missing' || sharedRead(root, known) !== null));
   return lines;
 }
 
@@ -146,12 +113,13 @@ export function settleFromChain(root: string, record: BountyRecord, known?: unkn
 
 // What `look`, `apply`, `close` and `allow` read first. A machine that holds no
 // record of its own, or only an adopted one, asks the remote now; a posting
-// machine pays only the once-a-minute fetch.
-export function syncBeforeAction(root: string, id: string): void {
+// machine pays only the once-a-minute fetch. True, before a `close` only: the issue is closed on
+// GitHub and its ending cannot be confirmed here, so the bounty ends on this computer alone.
+export function syncBeforeAction(root: string, id: string, before: Before = 'read'): boolean {
   const stored = readStored(root, id);
   const force = stored.state === 'missing' || stored.record?.adopted !== undefined;
   try { syncChains(root, force, id); } catch { /* the cache answers; an unreachable remote is no reason to refuse */ }
-  settleBefore(root, stored);
+  return settleBefore(root, stored, before);
 }
 
 // BT101 stage 3: what `look`, a read, does first: the same fetch and import, with no push.
@@ -159,17 +127,24 @@ export function observeBeforeAction(root: string, id: string): void {
   const stored = readStored(root, id);
   const force = stored.state === 'missing' || stored.record?.adopted !== undefined;
   try { observeChains(root, force); } catch { /* the cache answers; an unreachable remote is no reason to refuse */ }
-  settleBefore(root, stored);
+  settleBefore(root, stored, 'read');
 }
 
-function settleBefore(root: string, stored: ReturnType<typeof readStored>): void {
+function settleBefore(root: string, stored: ReturnType<typeof readStored>, before: Before): boolean {
   if (stored.state !== 'missing' && stored.record !== null) {
-    try { settleFromChain(root, stored.record); }
-    catch (error) { if (!(error instanceof BountyRefused)) throw error; /* GitHub unread: the command's own reads name it */ }
+    try {
+      settleFromChain(root, stored.record);
+      if (isOpenStage(stored.record.stage)) settleFromGitHub(root, stored.record, before);
+    } catch (error) {
+      if (before === 'close' && error instanceof BountyRefused && error.reason === 'github-ending-unconfirmed') return true;
+      // Going on without knowing how it stands on GitHub could merge a solution twice: a rebuilt record is not merged then.
+      if (!(error instanceof BountyRefused) || error.reason === 'github-ending-unconfirmed' || before === 'merge' && stored.record.adopted?.reward !== undefined) throw error; /* GitHub unread: the command's own reads name it */
+    }
   }
+  return false;
 }
 
 setSharedAdopter((root, id) => {
   const shared = sharedRead(root, id);
-  return shared === null ? null : adoptShared(root, id, shared);
+  return shared === null ? rebuildFromGitHub(root, id) : adoptShared(root, id, shared);
 });
