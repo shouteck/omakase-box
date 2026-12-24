@@ -5,7 +5,7 @@
 // is read only by the kitchen suite, so the bounty, platform and install jobs can be skipped; the kitchen and audit jobs always
 // run. The class is suite.mjs's stepReadsPath, the same rule verify's local reuse uses (K23), never a copied list. Every case
 // the script cannot be sure of answers full=true, and it exits 0 whatever happens: a failure to decide is a full run, never a
-// broken workflow. A Mac run asked for by hand (K77) has no before commit, so it is always a full run. In CI it also writes `full=<value>` to $GITHUB_OUTPUT.
+// broken workflow. A Mac run (K78: daily, or asked for by hand) has no before commit, so it is always a full run. In CI it also writes `full=<value>` to $GITHUB_OUTPUT.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { stepReadsPath } from './suite.mjs';

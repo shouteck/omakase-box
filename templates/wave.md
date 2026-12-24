@@ -16,7 +16,7 @@ What will be true when this is done, as something a person can observe or a comm
 
 ## Done when
 
-- The hosted runs on the final commit, the push's and the Mac run asked for last, are green on Linux, Windows and macOS, quoted by run id; the suites the change affects: `<suites>`.
+- The push's hosted run on the final commit is green on Linux and Windows, its `checks` job is `success`, quoted by run id; the suites the change affects: `<suites>`. (A Mac run is not part of a branch's acceptance: K78.)
 - <behavioural check 1, including at least one case that must fail>
 - <behavioural check 2>
 - <if the wave changes a command, option, exit code, refusal name or --json field: the brief says so, `node scripts/surface.mjs --write` updates `tests/box/bounty/SURFACE.txt`, and the Result shows that diff (BT62)>
