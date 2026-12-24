@@ -151,6 +151,7 @@ describe('PF52: deployment cutoff and literal merge-time readiness', () => {
     expect(await r.env.DB.prepare('SELECT payment_intent FROM charges WHERE bounty_id = ?').bind(id).first()).toEqual({ payment_intent: 'known-pending-payment' });
     expect(stripe.charged()).toHaveLength(0); expect(paypal.orders).toHaveLength(0);
     const second = 'bt-00000000000b';
+    r.standin.issues.push({ ...issue, id: second, plain: false, number: 13, pulls: [] }); // Its comments are read before it is charged (PF66).
     await r.env.DB.prepare("INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at) VALUES (?, ?, 13, 'Next merge', 'Next task', 'owner', 8001, 'closed', 45, ?, ?, ?)").bind(second, REPO, at(0), 'e'.repeat(40), NOW).run();
     await r.env.DB.prepare("INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, on_default, head_on_default_at_sight) VALUES (?, 42, 'solver', 7001, 'merged', ?, ?, 'NONE', 1, 0)").bind(second, at(0), at(15)).run();
     r.clock.at += 3 * MINUTE; await settleCharges(r.env);
@@ -790,13 +791,13 @@ describe('PF52: owner and solver PayPal parity', () => {
   it('edits the maximum on a saved PayPal without provider setup, with authentication, validation and private references', async () => {
     const owner = await session();
     expect((await post('/api/me/pay', { maximum: 75 })).status).toBe(401);
-    expect((await post('/api/me/pay', { maximum: 75 }, owner)).status).toBe(409);
+    expect((await post('/api/me/pay', { maximum: 75 }, owner)).status).toBe(200);
     await vault();
     const calls = paypal.calls.length;
     for (const maximum of [undefined, 0, -1, 1.5, '50', 100001]) expect((await post('/api/me/pay', { maximum }, owner)).status).toBe(400);
     const csrf = await handle(new Request(`${ORIGIN}/api/me/pay`, { method: 'POST', headers: { origin: 'https://elsewhere.test', 'content-type': 'application/json', cookie: `__Host-board_session=${owner}` }, body: JSON.stringify({ maximum: 75 }) }), r.env);
     expect(csrf.status).toBe(403);
-    expect((await post('/api/me/pay', { maximum: 100000 }, owner)).status).toBe(200);
+    expect((await post('/api/me/pay', { automatic: true, maximum: 100000 }, owner)).status).toBe(200);
     const shown = await (await get('/api/me/paypal/vault', owner)).json();
     expect(shown).toMatchObject({ saved: { label: 'Saved PayPal' }, pay: { saved_paypal: true, automatic: { state: 'on', maximum: 100000 } } });
     expect(JSON.stringify(shown)).not.toMatch(/VAULT1|payment_token|customer_id/);
@@ -821,8 +822,8 @@ describe('PF52: owner and solver PayPal parity', () => {
     expect(await (await get('/api/me', owner)).json()).toMatchObject({ pay: { set_up: true, stripe_set_up: false, card: null } });
     await vault(); await approve();
     await r.env.DB.prepare('DELETE FROM automatic_payment').run();
-    expect(await (await get('/api/me', owner)).json()).toMatchObject({ pay: { saved_paypal: true, automatic: { state: 'off', maximum: null } } });
-    expect((await post('/api/me/pay', { maximum: 45 }, owner)).status).toBe(200);
+    expect(await (await get('/api/me', owner)).json()).toMatchObject({ pay: { saved_paypal: true, automatic: { state: 'off', maximum: 100000 } } });
+    expect((await post('/api/me/pay', { automatic: true, maximum: 45 }, owner)).status).toBe(200);
     await r.env.DB.prepare(`UPDATE bounties SET source = 'posted', approval = NULL, merge_consent = 0, approval_at = NULL, approved_amount = NULL WHERE id = ?`).bind(id).run();
     await r.env.DB.prepare('UPDATE pull_requests SET merged_at = ? WHERE bounty_id = ?').bind(at(25), id).run();
     r.clock.at += 10 * MINUTE;
@@ -1293,6 +1294,7 @@ describe('PF52: agent pay comments', () => {
       VALUES (?, 'charging', 41, 'solver', 'acct_solver', 45, 'pm_owner', ?)`).bind(id, NOW).run();
     await r.env.DB.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, 'owner', 'solver', 45, 0, ?)`).bind(id, at(21)).run();
     const next = 'bt-00000000a003';
+    r.standin.issues.push({ ...issue, id: next, plain: false, number: 13, pulls: [] }); // Its comments are read before it is charged (PF66).
     await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at, source)
       SELECT ?, repository, 13, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at, 'posted' FROM bounties WHERE id = ?`).bind(next, id).run();
     await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, on_default)

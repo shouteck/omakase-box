@@ -610,7 +610,7 @@ describe('the pages', () => {
     expect(how).toContain('On your page, list a way and be paid by hand.'); // This board has no key. PF18: the words follow what it has.
     // A person only installs: every other command is folded away.
     expect(await page.locator('#hand-off ol > li').count()).toBe(4);
-    expect(how).toContain('Save a Stripe card or PayPal Vault method and one maximum, once');
+    expect(how).toContain('Save a Stripe card or PayPal Vault method, once');
     expect(how).toContain('merges it locally and prints the git push command for you to run');
     expect(how).toContain('Only imported issues need the GitHub comment omakase approve <id> $<reward>');
     expect(how).toContain('There is no separate per-listing approval under that permission');
@@ -781,7 +781,7 @@ describe('the pages', () => {
       // PF21: what is owed is the Payment due stage, chosen when the page opens (it was the "You owe" figure).
       expect(await page.locator('[data-stage-tab][aria-selected=true]').innerText()).toMatch(/^Payment due\s+1\s+\$45$/);
       expect(await page.locator(`tr[data-bounty="${STATE_IDS.owed}"]`).innerText()).toMatch(/Merged · example-quill\s+Pay \$45$/);
-      expect(await page.locator('[data-automatic]').innerText()).toMatch(/Automatic payment\s+On[\s\S]*paid its full reward, up to \$100 each\. Above \$100 nothing is charged/);
+      expect(await page.locator('[data-automatic]').innerText()).toMatch(/Automatic payment\s+On[\s\S]*paid its full reward, up to \$100 each\./);
       expect(await page.locator('main table[aria-label*="Repositories"]').count()).toBe(0);
       for (const absent of ['By hand', 'One click', 'Owed to you']) expect(text, absent).not.toContain(absent);
       expect(moneyClaims(text)).toEqual([]);
@@ -843,9 +843,9 @@ describe('the pages', () => {
       await visit(page, path);
       const box = page.locator('[data-automatic="last-step"]');
       await expect.poll(() => box.innerText()).toContain('One thing left');
-      expect(await box.innerText()).toContain('It never lowers a reward.');
+      expect(await box.innerText()).toContain('Bounties above this are not listed.');
       await page.screenshot({ path: join(SHOTS, `pf59-maximum-${name === 'PayPal' ? 'paypal' : 'card'}.png`), fullPage: true });
-      await box.getByLabel('The most one bounty may be paid automatically').fill('50');
+      await box.getByLabel('Maximum per bounty').fill('50');
       await box.getByRole('button', { name: 'Save and turn on', exact: true }).click();
       await page.waitForSelector('[data-automatic="on"]');
       expect(sent).toEqual([sentFirst, { ...sentFirst, maximum: 50 }]);
@@ -868,17 +868,17 @@ describe('the pages', () => {
         const box = page.locator('[data-automatic]');
         await expect.poll(() => box.innerText()).toContain('up to $50 each');
         await page.screenshot({ path: join(SHOTS, `pf59-on-${width}.png`), fullPage: true });
-        await box.getByRole('button', { name: 'Change maximum', exact: true }).click();
-        expect(await box.innerText()).toContain('One already merged above the old maximum stays yours to pay.');
-        await box.getByLabel('The most one bounty may be paid automatically').fill('75');
+        await box.getByRole('button', { name: 'Change', exact: true }).click();
+        expect(await box.innerText()).toContain('Bounties above this are not listed.');
+        await box.getByLabel('Maximum per bounty').fill('75');
         await box.getByRole('button', { name: 'Save maximum', exact: true }).click();
         await expect.poll(() => box.innerText()).toContain('up to $75 each');
         await box.getByRole('button', { name: 'Turn off', exact: true }).click();
-        await expect.poll(() => box.innerText()).toContain('Nothing is paid automatically.');
+        await expect.poll(() => box.innerText()).toMatch(/Automatic payment\s+Off/);
         await page.screenshot({ path: join(SHOTS, `pf59-off-${width}.png`), fullPage: true });
         await box.getByRole('button', { name: 'Turn on', exact: true }).click();
         await expect.poll(() => box.innerText()).toContain('up to $75 each');
-        expect(sent).toEqual([{ maximum: 75 }, { automatic: false }, { maximum: 75 }]);
+        expect(sent).toEqual([{ maximum: 75 }, { automatic: false }, { automatic: true, maximum: 75 }]);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
         await close();
       }
@@ -887,8 +887,8 @@ describe('the pages', () => {
     it('PF59: a saved method with no maximum asks for it, and says nothing is paid until then', async () => {
       const { page, close } = await open({ ...base, login: 'example-mara', pay: pay({ card: 'visa ending 3155', ...automatic('off') }) }, '/me/#pay');
       const box = page.locator('[data-automatic="off"]');
-      expect(await box.innerText()).toContain('You saved a way to pay but have not set a maximum, so nothing is paid automatically.');
-      expect(await box.getByLabel('The most one bounty may be paid automatically').inputValue()).toBe('');
+      expect(await box.innerText()).toMatch(/Automatic payment\s+Off/);
+      expect(await page.locator('[data-maximum-block]').innerText()).toContain('Maximum per bounty');
       expect(await box.getByRole('button', { name: 'Turn on', exact: true }).count()).toBe(1);
       await page.screenshot({ path: join(SHOTS, 'pf59-no-maximum.png'), fullPage: true });
       await close();

@@ -12,7 +12,7 @@ import { paypalOn } from './paypal.js';
 import { emptyPayment, LISTED_WITH_ACCESS, loadPayments, type OwnerRecord, ownerRecords, paymentOf } from './payments.js';
 import { NUMBERS_SCHEMA, numbersCached } from './numbers.js';
 import { addOwnerRecord, type BountyRow, checksFact, DAY, filterOf, freshness, FROM_LISTED, OPEN_COUNT, readBounty, stateOf } from './query.js';
-import { REWARD_CHANGED } from './store.js';
+import { notListedIssues, REWARD_CHANGED } from './store.js';
 import { stripeOn } from './stripe.js';
 
 export const LIMIT_DEFAULT = 10;
@@ -356,7 +356,7 @@ async function tagged(request: Request, body: string, type: string): Promise<Res
   if (asked !== null && asked.split(',').some(tag => tag.trim().replace(/^W\//, '') === etag)) return new Response(null, { status: 304, headers });
   return new Response(body, { status: 200, headers: { ...headers, 'content-type': type } });
 }
-const refused = (status: number, error: string): Response => new Response(JSON.stringify({ error }), { status, headers: { 'content-type': JSON_TYPE, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+const refused = (status: number, error: string, extra: Record<string, unknown> = {}): Response => new Response(JSON.stringify({ error, ...extra }), { status, headers: { 'content-type': JSON_TYPE, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
 
 export async function feedResponse(request: Request, env: Env, now: number): Promise<Response> {
   const url = new URL(request.url);
@@ -366,7 +366,10 @@ export async function feedResponse(request: Request, env: Env, now: number): Pro
 
 export async function detailResponse(request: Request, env: Env, id: string, now: number): Promise<Response> {
   const detail = await bountyDetail(env, id, now, new URL(request.url).origin);
-  return detail === null ? refused(404, NOT_ON_BOARD) : tagged(request, JSON.stringify(detail), JSON_TYPE);
+  if (detail !== null) return tagged(request, JSON.stringify(detail), JSON_TYPE);
+  // PF68: an issue above its owner's maximum is not listed. Its address names the issue only, never the maximum or the reward.
+  const issues = await notListedIssues(env.DB, id);
+  return refused(404, NOT_ON_BOARD, issues.length === 0 ? {} : { not_listed: { reason: 'above-maximum', issues } });
 }
 
 export const schemaResponse = (request: Request): Promise<Response> => tagged(request, JSON.stringify(FEED_SCHEMA), JSON_TYPE);
