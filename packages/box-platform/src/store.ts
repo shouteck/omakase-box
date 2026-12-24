@@ -31,6 +31,9 @@ export async function getMetas(db: Db, keys: readonly string[]): Promise<Map<str
   return new Map(results.map(row => [row.key, row.value]));
 }
 
+/** The stored approval was read from a comment nobody had edited (refresh.ts). Without this mark it never charges on merge. */
+export const APPROVAL_UNEDITED = `EXISTS (SELECT 1 FROM meta WHERE key = 'approval_unedited/' || b.id AND value = b.approval_at)`;
+
 const LOG_KEEP = 500;
 /** The platform's own log. Never served. A private drop passes no issue: it names nothing. */
 export const logStatements = (db: Db, at: number, reason: string, issue: string | null): Statement[] => [
@@ -41,7 +44,18 @@ export async function log(db: Db, at: number, reason: string, issue: string | nu
   await db.batch(logStatements(db, at, reason, issue));
 }
 
-const BOUNTY_TABLES = ['pull_requests', 'events', 'receipts', 'paid_clicks', 'charges'];
+/**
+ * Taking bounties off the board. Records of money outlive them: charges, paid_clicks, receipts and the project's own paid
+ * events, kept by bounty id and naming no repository, so a bounty that returns finds them and is never charged again. The
+ * approval is kept too, as a record only: a bounty listed again needs a new one.
+ */
+const removal = (db: Db, where: string, value: string): Statement[] => [
+  db.prepare(`INSERT INTO meta (key, value) SELECT 'removed_approval/' || id, json_object('comment', SUBSTR(approval_proof, INSTR(approval_proof, '#') + 1), 'poster_id', poster_id, 'at', approval_at, 'amount', approved_amount, 'on_merge', merge_consent, 'rail', merge_rail)
+    FROM bounties WHERE ${where} AND approval = 'comment' ON CONFLICT (key) DO UPDATE SET value = excluded.value`).bind(value),
+  db.prepare(`DELETE FROM pull_requests WHERE bounty_id IN (SELECT id FROM bounties WHERE ${where})`).bind(value),
+  db.prepare(`DELETE FROM events WHERE type IS NOT 'paid' AND bounty_id IN (SELECT id FROM bounties WHERE ${where})`).bind(value),
+  db.prepare(`DELETE FROM bounties WHERE ${where}`).bind(value)
+];
 
 /**
  * PF63: `bounties.amount` is the reward the board first read, and no later read of the issue changes it. While the issue says
@@ -66,15 +80,13 @@ export const rewardSeen = (db: Db, id: string, amount: number): Statement[] => [
 /** Where a bounty that left the board keeps its promise: under its repository's name, so the private rule can delete it too. */
 export const promiseKey = (repository: string, id = ''): string => `reward_promise/${repository.toLowerCase()}/${id}`;
 
-/** Everything held about a repository that is no longer public. */
+/** A repository that is no longer public: all of it but the records of money. */
 export async function purgeRepository(db: Db, name: string): Promise<void> {
   const [from, to] = [promiseKey(name), promiseKey(name, '~')];
   await db.batch([
-    ...['paid_clicks', 'charges'].map(table => db.prepare(`DELETE FROM ${table} WHERE bounty_id IN (SELECT SUBSTR(key, LENGTH(?) + 1) FROM meta WHERE key > ? AND key < ?)`).bind(from, from, to)),
     db.prepare('DELETE FROM meta WHERE key > ? AND key < ?').bind(from, to),
     db.prepare(`DELETE FROM meta WHERE key IN (SELECT 'reward_changed/' || id FROM bounties WHERE repository = ?)`).bind(name),
-    ...BOUNTY_TABLES.map(table => db.prepare(`DELETE FROM ${table} WHERE bounty_id IN (SELECT id FROM bounties WHERE repository = ?)`).bind(name)),
-    db.prepare('DELETE FROM bounties WHERE repository = ?').bind(name),
+    ...removal(db, 'repository = ?', name),
     db.prepare('DELETE FROM repositories WHERE name = ?').bind(name)
   ]);
 }
@@ -87,7 +99,6 @@ export async function removeBounty(db: Db, id: string): Promise<void> {
   await db.batch([
     db.prepare(`INSERT OR IGNORE INTO meta (key, value) SELECT 'reward_promise/' || LOWER(repository) || '/' || id, CAST(amount AS TEXT) FROM bounties WHERE id = ?`).bind(id),
     db.prepare(`DELETE FROM meta WHERE key = 'reward_changed/' || ?`).bind(id),
-    ...BOUNTY_TABLES.map(table => db.prepare(`DELETE FROM ${table} WHERE bounty_id = ?${table === 'charges' ? ` AND state NOT IN ('paid', 'refunded', 'disputed')` : table === 'paid_clicks' ? ' AND withdrawn = 1' : ''}`).bind(id)),
-    db.prepare('DELETE FROM bounties WHERE id = ?').bind(id)
+    ...removal(db, 'id = ?', id)
   ]);
 }

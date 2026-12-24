@@ -475,12 +475,12 @@ describe('on the real routes', () => {
   });
 
   // @guards BD1
-  it('a private repository: the click goes with everything else', async () => {
+  it('a private repository: nothing of it is shown, and the click is kept for its return', async () => {
     await post(await signIn(OWNER), ID, 'paid', {});
     r.standin.repositories.get(repository)!.visibility = 'private';
     r.clock.at += 6 * MINUTE;
     expect((await send(null, `/bounties/${ID}.json`)).status).toBe(404);
-    expect(await clicks()).toBe(0);
+    expect(await clicks()).toBe(1);
     expect((await owner(OWNER)).record.has_history).toBe(false);
   });
 
