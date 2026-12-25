@@ -103,7 +103,7 @@ async function attempt(env: Env, bounty: string, amount: number, decision: Extra
 }
 
 /** The owner's word that they paid by hand, from the tool's record, their page or their comment. `id` is SQL. */
-const RECORDED = (id: string): string => `EXISTS (SELECT 1 FROM events WHERE bounty_id = ${id} AND type = 'paid' AND withdrawn = 0 UNION SELECT 1 FROM paid_clicks WHERE bounty_id = ${id} AND withdrawn = 0)`;
+export const RECORDED = (id: string): string => `EXISTS (SELECT 1 FROM events WHERE bounty_id = ${id} AND type = 'paid' AND withdrawn = 0 UNION SELECT 1 FROM paid_clicks WHERE bounty_id = ${id} AND withdrawn = 0)`;
 const isRecorded = async (env: Env, id: string): Promise<boolean> => await env.DB.prepare(`SELECT 1 FROM bounties b WHERE b.id = ? AND ${RECORDED('b.id')}`).bind(id).first() !== null;
 
 /**
@@ -144,7 +144,7 @@ const DUE = `SELECT b.id, b.amount, b.poster, b.poster_id, b.merge_rail, auto.ma
     AND (c.state IS NULL OR c.state NOT IN ('paid', 'refunded', 'disputed', 'owner-must-authenticate', 'owner-paying', 'solver-not-ready'))
     AND (c.at IS NULL OR c.at <= ?)
   ORDER BY c.at IS NOT NULL, c.at, b.id LIMIT ?`;
-type DueRow = { id: string; amount: number; poster: string; poster_id: number; merge_rail: Rail | null; commented: number; on_at: string; customer_id: string | null; payment_method: string | null; payment_token: string | null; maximum: number };
+export type DueRow = { id: string; amount: number; poster: string; poster_id: number; merge_rail: Rail | null; commented: number; on_at: string; customer_id: string | null; payment_method: string | null; payment_token: string | null; maximum: number };
 
 const LOOK_AGAIN_MS = 300000; // A state that may change is looked at this often, never faster.
 
@@ -195,12 +195,6 @@ async function reconcileCharge(env: Env, now: number): Promise<boolean> {
   return allowCharge;
 }
 
-/** Who can be paid here, by GitHub's facts and the account tied to the merged author's id. Shared by the machine and the owner's click. */
-/**
- * Who a payment on this bounty goes to. Without `chosen`, the merge decides (one landed pull request). With `chosen`, the
- * owner's choice (PF32): on a listed bounty any linked pull request's author, merged or not; on a posted bounty one of
- * the landed ones. The rest of the rule (connected, ready, not self-dealt) is unchanged.
- */
 export type Payee = { account_id: string; ready: boolean } | null;
 type BountyFacts = { source: string; poster: string; poster_id: number | null; approval: string | null; approval_at: string | null };
 
@@ -219,6 +213,12 @@ export function payeeOf(row: { account_id: string; ready: number; ready_at: stri
   return row === null ? null : { account_id: row.account_id, ready: row.ready === 1 && (!forMerge || (row.ready_at !== null && Date.parse(row.ready_at) <= Date.parse(landed[0]!.merged_at))) };
 }
 
+/** Who can be paid here, by GitHub's facts and the account tied to the merged author's id. Shared by the machine and the owner's click. */
+/**
+ * Who a payment on this bounty goes to. Without `chosen`, the merge decides (one landed pull request). With `chosen`, the
+ * owner's choice (PF32): on a listed bounty any linked pull request's author, merged or not; on a posted bounty one of
+ * the landed ones. The rest of the rule (connected, ready, not self-dealt) is unchanged.
+ */
 export async function payeeFacts(env: Env, id: string, chosen?: string, forMerge = false): Promise<Pick<ChargeFacts, 'landed' | 'solver' | 'recorded' | 'poster_id'>> {
   const db = env.DB;
   const bounty = await db.prepare(`SELECT source, poster, poster_id, approval, ${APPROVED_AT} AS approval_at FROM bounties b WHERE id = ?`).bind(id).first<BountyFacts>();
