@@ -364,15 +364,12 @@ export default function StartGuide() {
 <span className="ic s stripe">
 <StripeMark size={16} />
 </span>
-<span className="ic s pp">
-<PayPalMark size={16} />
-</span>
 </div>
 <div className="side" style={{background: 'none', padding: '12px 0 0'}}>
 <div className="amt">$45</div>
 </div>
 <div className="soft">to quill</div>
-<div className="soft sm">Stripe or PayPal</div>
+<div className="soft sm">Stripe</div>
 <ol className="wt n2">
 <li style={{'--i': '0'}}>
 <i>
@@ -432,14 +429,11 @@ export default function StartGuide() {
 </div>
 <div className="soft">to quill</div>
 <div className="soft sm">Any way quill accepts</div>
-<ol className="wt n3">
+<ol className="wt n2">
 <li style={{'--i': '0'}}>
 <i>
 </i>You send it</li>
 <li style={{'--i': '1'}}>
-<i>
-</i>You mark it paid</li>
-<li style={{'--i': '2'}}>
 <i>
 </i>quill confirms</li>
 </ol>
@@ -592,15 +586,12 @@ export default function StartGuide() {
 <span className="ic s stripe">
 <StripeMark size={16} />
 </span>
-<span className="ic s pp">
-<PayPalMark size={16} />
-</span>
 </div>
 <div className="side" style={{background: 'none', padding: '12px 0 0'}}>
 <div className="amt">$45</div>
 </div>
 <div className="soft">from mara</div>
-<div className="soft sm">Stripe or PayPal</div>
+<div className="soft sm">Stripe</div>
 <ol className="wt n2">
 <li style={{'--i': '0'}}>
 <i>

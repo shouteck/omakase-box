@@ -278,7 +278,7 @@ export async function bountyDetail(env: Env, id: string, now: number, origin: st
           : `The poster accepts one solution, and its author is owed the full reward of $${row.amount}. Merging a solution counts as accepting it. Automatic payment is not set up for this bounty; see pay_on_merge. The board never holds money.`,
         ...(here.one_click.length > 0 ? [`Connecting ${here.one_click.join(' or ')} at ${origin}/me/ lets the owner pay you with one click, on the provider's page${here.on_merge ? '; automatic payment requires the owner to save a card in advance and you to connect Stripe' : ''}. Otherwise the owner pays you by a way you listed.`] : []),
         ...(here.one_click.includes('Stripe') ? [`${STRIPE_REACH} The countries are stripe_countries in the legend at ${origin}/bounties.json.`] : []),
-        `When the owner has paid it by hand, say on the bounty's page (${origin}/b/${row.id}/, signed in) whether it arrived. That is your word, and you can withdraw it.`
+        `When the owner has paid you by hand, press "I got paid" on the bounty's page (${origin}/b/${row.id}/, signed in). You can withdraw it.`
       ] : ['No reward is stated, so nothing is owed if your pull request is merged.'],
       payment,
       pay_on_merge: await mergePaymentFact(env, id, origin),
