@@ -296,7 +296,8 @@ describe('the pages', () => {
     await page.click('nav[aria-label=Site] >> text=Get started');
     await page.waitForURL(/\/start\//);
     await page.click('nav[aria-label=Site] a[href="/board/"]');
-    await expect.poll(() => page.locator('main [data-count]').innerText()).toContain('bounties');
+    // S8: the number of open bounties is in the Open tab; the count line appears only with a search.
+    await expect.poll(() => page.locator('main nav[aria-label="Bounties"]').innerText()).toMatch(/Open\d+/);
     expect(notFound).toEqual([]);
     await close();
   });

@@ -66,7 +66,7 @@ export const FROM_LISTED = 'FROM bounties b JOIN repositories r ON r.name = b.re
 
 /**
  * S8: completed is accepted, or settled (a provider's paid, or the owner's record), or has a merged solution that counts. Never pending.
- * A listed bounty's merge alone is not counted here: its page says "Open" until the owner chooses (owner, pending question in the Result).
+ * A listed bounty is completed by an accepted solution or a settled payment only: until the owner accepts one, its merge does not say who is owed.
  * Disjoint from OPEN_WHERE.
  */
 export const COMPLETED_WHERE = [`b.approval IS NOT 'pending'`,

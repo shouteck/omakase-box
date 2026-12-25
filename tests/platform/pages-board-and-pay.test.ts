@@ -168,10 +168,13 @@ describe('the pages', () => {
   it('filters and paging work from the page, and the address keeps them', async () => {
     const { page, close } = await fresh();
     await visit(page, '/board/');
-    await expect.poll(() => page.locator('main').innerText()).toMatch(/\d+ bounties/);
+    // S8: the number of open bounties is in the Open tab; the count line appears only with a search.
+    await expect.poll(() => page.locator('main nav[aria-label="Bounties"]').innerText()).toMatch(/Open\s*\d+/);
+    expect(await page.locator('main [data-count]').count()).toBe(0);
     await page.click('main .pill:has-text("Rust")');
     await page.waitForURL(/language=Rust/);
-    await expect.poll(() => page.locator('main [data-count]').innerText()).toMatch(/^\d+ bounties$/);
+    await expect.poll(() => page.locator('main [data-clear]').count()).toBe(1);
+    expect(await page.locator('main [data-count]').count()).toBe(0);
     expect(await page.locator('main a.bty').count()).toBe(20);
     await page.click('nav[aria-label=Pages] >> text=Next');
     await page.waitForURL(/page=2/);

@@ -481,6 +481,19 @@
 
 /* The board's and the bounty page's header spacing: the design's, 32px under the subtitle (the shared Title keeps its own). */
 .om .board-head{margin-bottom:32px}
+/* S8: the board's two tabs, Open and Completed, each with its total raised (no total until the answer comes). */
+.om .board-tabs{display:flex;align-items:baseline;gap:28px;flex-wrap:wrap}
+.om .board-tabs a{font-size:40px;line-height:48px;font-weight:500;letter-spacing:-.03em;color:color-mix(in srgb,var(--soft) 78%,var(--paper));transition:color .15s;text-decoration:none}
+.om .board-tabs a:hover{color:var(--soft)}
+.om .board-tabs a.on{color:var(--ink)}
+.om .board-tabs a sup{font-size:15px;line-height:1;font-weight:500;letter-spacing:0;margin-left:6px;vertical-align:super;color:var(--soft);font-variant-numeric:tabular-nums}
+/* S8: a completed card's solver and chip sit together; on a phone the solver, the chip and the age are one row. Long names wrap. */
+.om .bty .by{display:inline-flex;align-items:center;gap:7px;color:var(--ink);font-weight:500;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.om .bty .by .av{width:22px;height:22px;flex:none}
+.om .bty .fin{display:flex;align-items:center;gap:12px;min-width:0}
+.om .bty .meta span{min-width:0;overflow-wrap:anywhere}
+.om .bty .end{min-width:0}
+@media(max-width:680px){.om .board-tabs{gap:20px}.om .board-tabs a{font-size:30px;line-height:36px}.om .board-tabs a sup{font-size:13px;margin-left:4px}.om .bty .fin{display:contents}}
 /* The bounty page (/b/<id>/): the design's crumb, heading, state chip and track, the two columns and the side card. */
 .om .chip.blue{background:var(--linkbg);color:var(--link)}
 .om .crumb{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--soft);margin-bottom:20px}
