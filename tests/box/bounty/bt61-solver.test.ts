@@ -44,7 +44,7 @@ describe('BT61: the solver\'s half answers --json', { timeout: 300000 }, () => {
   it('take and submit: one document each, with the pull request as a number and an address', () => postedFixture(({ bare, id, repo }) => {
     changeConfig(null, 'set', 'board', board);
     route(`/bounties/${id}.json`, { bounty: {
-      id, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' },
+      id, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, links: { issue: 'https://github.com/owner/project/issues/61' },
       answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) }, solutions: { total: 1 }, payment: { state: 'nothing-owed' }, solution_list: []
     } });
     route('/api/solver/solver', { login: 'solver', methods: [], methods_more: 0, ways_set_up: { one_click: ['Stripe', 'PayPal'], on_merge: true }, takes: { stripe: false, paypal: false } });

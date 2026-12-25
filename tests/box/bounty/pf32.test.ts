@@ -32,7 +32,7 @@ describe('take on a listed bounty', { timeout: 120000 }, () => {
     // The fixture's repository has one branch; it stands for the default branch the board names.
     const main = `box-bounty/${id}`;
     const head = git(bare, ['rev-parse', `refs/heads/${main}`]);
-    routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, state: 'open', way_in: 'listed', reward: { amount: 45 }, pays_on_merge: false, owner: { login: 'owner' }, repository: { name: 'owner/project' }, answer: { branch: main, base_commit: 'c'.repeat(40), pull_request_base: main, closes_issue: 'Fixes #7' } } } } });
+    routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, state: 'open', way_in: 'listed', reward: { amount: 45 }, pays_on_merge: false, owner: { login: 'owner' }, repository: { name: 'owner/project' }, links: { issue: 'https://github.com/owner/project/issues/7' }, answer: { branch: main, base_commit: 'c'.repeat(40), pull_request_base: main, closes_issue: 'Fixes #7' } } } } });
     const before = state().prs.length;
     const result = takeBounty(id);
     expect(result.kind).toBe('taken');

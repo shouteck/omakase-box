@@ -62,10 +62,19 @@ export function bountyFacts(id: string): Facts {
     throw new BountyRefused('board-unread', `the board's answer for ${id} did not read as a bounty; nothing was taken; next: check the id with omakase-box discover`);
   }
   const issue = b['issue_number'];
+  // The board's answer names the issue as a link (links.issue) on the bounty's repository; its number is read from there when no field carries it.
+  const linked = isObject(b['links']) && typeof b['links']['issue'] === 'string' ? b['links']['issue'] : '';
+  const fromLink = (): number | null => {
+    const name = isObject(b['repository']) && typeof b['repository']['name'] === 'string' ? b['repository']['name'] : '';
+    const start = `https://github.com/${name}/issues/`;
+    if (name === '' || !linked.startsWith(start)) return null;
+    const digits = linked.slice(start.length);
+    return /^[1-9]\d{0,8}$/.test(digits) ? Number(digits) : null;
+  };
   return {
     repository, bountyBranch: answer['branch'] as string, baseCommit: answer['base_commit'], reward, paysOnMerge: b['pays_on_merge'], owner,
     open: b['state'] === 'open' || b['state'] === 'solutions-waiting', title: typeof b['title'] === 'string' ? b['title'] : '',
-    issueNumber: typeof issue === 'number' && Number.isSafeInteger(issue) && issue > 0 ? issue : null,
+    issueNumber: typeof issue === 'number' && Number.isSafeInteger(issue) && issue > 0 ? issue : fromLink(),
     closesIssue: listed ? answer['closes_issue'] as string : null
   };
 }
