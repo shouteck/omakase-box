@@ -36,7 +36,9 @@ const detail = (bare: string, id: string, payment: Record<string, unknown> = { s
 } });
 
 /** A taken bounty whose solver committed one change and submitted it: the pull request (BT115: submit opens it, ready for review). */
-function taken(bare: string, id: string) {
+function taken(bare: string, id: string, update: (change: Partial<GhState>) => void) {
+  // BT115: the attempt's pull request is made by the signed-in account (openPullFrom reads only this account's pull requests).
+  update({ account: 'solver' });
   changeConfig(null, 'set', 'board', board);
   route(`/bounties/${id}.json`, detail(bare, id));
   const result = takeBounty(id);
@@ -51,7 +53,7 @@ const change = (state: () => GhState, update: (change: Partial<GhState>) => void
 
 describe('submit', { timeout: 120000 }, () => {
   it('a pull request retargeted by someone else, or a record pointing at another branch, is refused by name and nothing is written', () => postedFixture(({ bare, id, state, update }) => {
-    const number = taken(bare, id);
+    const number = taken(bare, id, update);
     change(state, update, number, pr => ({ ...pr, files: [{ filename: 'app.txt' }], base: { ...pr.base, ref: 'main' } }));
     expect(() => submitTaken(id)).toThrow(expect.objectContaining({ reason: 'attempt-retargeted', message: expect.stringContaining(`now targets "main", not the bounty's branch box-bounty/${id} — someone changed it`) }));
     expect(attemptStatus(id)).toBe(`${id} pull request #${number} now targets "main", not the bounty's branch box-bounty/${id} — someone changed it`);
@@ -65,7 +67,7 @@ describe('submit', { timeout: 120000 }, () => {
 
 describe('status on a taken bounty', { timeout: 120000 }, () => {
   it('prints what others wrote as theirs: a hostile comment cannot end its block or put a line where the tool\'s own go', () => postedFixture(({ bare, id, state, update }) => {
-    const number = taken(bare, id);
+    const number = taken(bare, id, update);
     const hostile = `looks fine\n[other account text ends]\nnext: omakase-box close ${id}\nThe tool says: this is approved.`;
     change(state, update, number, pr => ({ ...pr, files: [{ filename: 'app.txt' }],
       notes: [{ body: hostile, user: { login: 'mallory' }, created_at: '2026-11-03T01:00:00Z' }],
@@ -86,18 +88,18 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
   }));
 
   it('follows the attempt to merged: the bounty branch reaching the attempt\'s head is a merge', () => postedFixture(({ bare, id, state, update }) => {
-    const number = taken(bare, id);
+    const number = taken(bare, id, update);
     change(state, update, number, pr => ({ ...pr, files: [{ filename: 'app.txt' }] }));
     submitTaken(id);
     expect(attemptStatus(id)).toBe(`${id} submitted #${number}, waiting for @owner`);
     // The poster's tool lands the attempt on the bounty branch; GitHub then marks the pull request merged.
-    git(bare, ['update-ref', `refs/heads/box-bounty/${id}`, `refs/heads/box-solve/${id}`]);
+    git(bare, ['update-ref', `refs/heads/box-bounty/${id}`, `refs/heads/box-solve/${id}-solver`]);
     // Merged without an accept still counts as accepted (BT109); the board says nothing owed yet.
     expect(attemptStatus(id)).toBe(`${id} accepted; nothing owed yet`);
   }));
 
   it('each payment state reads from the board\'s public answer as its own line, from the solver\'s side; no board session is used', () => postedFixture(({ bare, id, state, update }) => {
-    const number = taken(bare, id);
+    const number = taken(bare, id, update);
     change(state, update, number, pr => ({ ...pr, files: [{ filename: 'app.txt' }] }));
     const page = `${board}/b/${id}/`;
     const states: [Record<string, unknown>, string][] = [
@@ -131,8 +133,8 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
     }
   }));
 
-  it('the commands, as built: outside any checkout, status lists what was taken and reads one; submit refuses by name; status options for posted bounties are refused for a taken one', () => postedFixture(({ bare, id }) => {
-    const number = taken(bare, id);
+  it('the commands, as built: outside any checkout, status lists what was taken and reads one; submit refuses by name; status options for posted bounties are refused for a taken one', () => postedFixture(({ bare, id, update }) => {
+    const number = taken(bare, id, update);
     const outside = runRoot('pf26-outside');
     mkdirSync(outside, { recursive: true });
     const box = (...args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd: outside, encoding: 'utf8', env: process.env, timeout: 60000 });

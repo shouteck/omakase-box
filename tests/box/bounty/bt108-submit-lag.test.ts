@@ -45,12 +45,13 @@ function commit(workspace: string, id: string): void {
   git(workspace, ['commit', '-q', '-m', 'Fix the demo app']);
 }
 const callsSince = (state: () => GhState, from: number) => state().calls.slice(from);
-const pullsOf = (state: () => GhState, id: string) => state().prs.filter(pr => pr.headRef === `box-solve/${id}`);
+const pullsOf = (state: () => GhState, id: string) => state().prs.filter(pr => pr.headRef?.startsWith(`box-solve/${id}`));
 
 describe('BT108 under BT115: submit decides from Git, and waits for GitHub to open the pull request', { timeout: 120000 }, () => {
   it('SUBMIT_WAITS are 1, 2, 3 and 4 seconds', () => expect(SUBMIT_WAITS).toEqual([1, 2, 3, 4]));
 
-  it('no commit that changes a file: nothing-to-submit at once, from Git, with no GitHub call', () => postedFixture(({ bare, id, state }) => {
+  it('no commit that changes a file: nothing-to-submit at once, from Git, with no GitHub call', () => postedFixture(({ bare, id, state, update }) => {
+    update({ account: 'solver' });
     takeIt(bare, id);
     const before = state().calls.length;
     expect(() => submitTakenResult(id)).toThrow(expect.objectContaining({ reason: 'nothing-to-submit' }));
@@ -58,7 +59,8 @@ describe('BT108 under BT115: submit decides from Git, and waits for GitHub to op
     expect(pullsOf(state, id)).toHaveLength(0);
   }));
 
-  it('pushed, and GitHub opens the pull request at once: submitted, and no wait', () => postedFixture(({ bare, id, state }) => {
+  it('pushed, and GitHub opens the pull request at once: submitted, and no wait', () => postedFixture(({ bare, id, state, update }) => {
+    update({ account: 'solver' });
     const workspace = takeIt(bare, id);
     commit(workspace, id);
     const pauses: number[] = [];
@@ -69,6 +71,7 @@ describe('BT108 under BT115: submit decides from Git, and waits for GitHub to op
   }));
 
   it('GitHub does not open the pull request after the four waits: github-behind, the branch is pushed, and no pull request is opened', () => postedFixture(({ bare, id, state, update }) => {
+    update({ account: 'solver' });
     const workspace = takeIt(bare, id);
     commit(workspace, id);
     const pauses: number[] = [];
@@ -77,10 +80,11 @@ describe('BT108 under BT115: submit decides from Git, and waits for GitHub to op
     expect(() => submitTakenResult(id)).toThrow(expect.objectContaining({ reason: 'github-behind', message: expect.stringContaining('submit') }));
     expect(pauses).toEqual(SUBMIT_WAITS);
     expect(pullsOf(state, id)).toHaveLength(0);
-    expect(git(bare, ['rev-parse', `refs/heads/box-solve/${id}`])).toBe(git(workspace, ['rev-parse', 'HEAD']));
+    expect(git(bare, ['rev-parse', `refs/heads/box-solve/${id}-solver`])).toBe(git(workspace, ['rev-parse', 'HEAD']));
   }));
 
   it('submit again after that stop finishes it: one pull request, and the branch is not pushed twice', () => postedFixture(({ bare, id, state, update }) => {
+    update({ account: 'solver' });
     const workspace = takeIt(bare, id);
     commit(workspace, id);
     setSubmitPauseForTests(() => undefined);
@@ -89,6 +93,6 @@ describe('BT108 under BT115: submit decides from Git, and waits for GitHub to op
     update({ failPulls: false });
     expect(submitTakenResult(id).text.startsWith('Submitted: #')).toBe(true);
     expect(pullsOf(state, id)).toHaveLength(1);
-    expect(git(bare, ['rev-parse', `refs/heads/box-solve/${id}`])).toBe(git(workspace, ['rev-parse', 'HEAD']));
+    expect(git(bare, ['rev-parse', `refs/heads/box-solve/${id}-solver`])).toBe(git(workspace, ['rev-parse', 'HEAD']));
   }));
 });

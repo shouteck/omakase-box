@@ -176,12 +176,29 @@ function remoteHead(root: string, target: string, branch: string): string | null
   return /^[a-f\d]{40}$/.test(sha) ? sha : null;
 }
 
+/** A pull request is this account's when its author's login is the signed-in one (GitHub logins do not depend on case). */
+const authoredBy = (pr: Record<string, unknown>, login: string): boolean => isObject(pr['user']) && typeof pr['user']['login'] === 'string' && pr['user']['login'].toLowerCase() === login.toLowerCase();
+/** Whether this account has an open pull request from the branch on the repository (the older tool's attempt, BT115). */
+function openOwnPullOn(root: string, repository: string, target: string, branch: string, login: string): boolean {
+  const owner = target.split('/')[0]!;
+  const listed = missingOr(() => readOnlyApi(root, `repos/${repository}/pulls?state=open&per_page=50&head=${encodeURIComponent(`${owner}:${branch}`)}`));
+  return (Array.isArray(listed) ? listed : []).some((pr): boolean => isObject(pr) && isObject(pr['head']) && pr['head']['ref'] === branch && authoredBy(pr, login));
+}
+/** The branch the solver's commits are pushed to. A fork keeps box-solve/<id>. In the repository itself each teammate has
+    box-solve/<id>-<login>, except an attempt the older tool already made there under this account, which keeps its branch.
+    Once submit has recorded the branch, it is kept. */
+function remoteBranchFor(taken: Taken, id: string, workspace: string, repository: string, target: string, login: string): string {
+  if (taken.stage === 'submitted' && taken.branch !== undefined) return taken.branch;
+  if (target !== repository) return `box-solve/${id}`;
+  if (openOwnPullOn(workspace, repository, target, `box-solve/${id}`, login)) return `box-solve/${id}`;
+  return `box-solve/${id}-${login}`;
+}
 /** The pull request this account already opened from the solver branch: open (draft or not) is used; a closed one is refused, never reopened. */
 interface OpenPull { readonly number: number; readonly url: string; readonly nodeId: string; readonly draft: boolean }
-function openPullFrom(root: string, id: string, repository: string, target: string, branch: string, bountyBranch: string): OpenPull | null {
+function openPullFrom(root: string, id: string, repository: string, target: string, branch: string, bountyBranch: string, login: string): OpenPull | null {
   const owner = target.split('/')[0]!;
   const listed = missingOr(() => readOnlyApi(root, `repos/${repository}/pulls?state=all&per_page=50&head=${encodeURIComponent(`${owner}:${branch}`)}`));
-  const pulls = (Array.isArray(listed) ? listed : []).filter((pr): pr is Record<string, unknown> => isObject(pr) && isObject(pr['head']) && pr['head']['ref'] === branch);
+  const pulls = (Array.isArray(listed) ? listed : []).filter((pr): pr is Record<string, unknown> => isObject(pr) && isObject(pr['head']) && pr['head']['ref'] === branch && authoredBy(pr, login));
   const open = pulls.find(pr => pr['state'] === 'open');
   if (open !== undefined && typeof open['number'] === 'number' && typeof open['html_url'] === 'string') {
     const base = isObject(open['base']) ? open['base']['ref'] : undefined;
@@ -217,7 +234,6 @@ export function submitTakenResult(id: string): SubmitResult {
   const taken = takenOrRefuse(id);
   if (taken.stage === 'withdrawn') throw new BountyRefused('attempt-withdrawn', `${id} was withdrawn; nothing changed; next: omakase-box take ${id} starts a new attempt`);
   const workspace = taken.workspace;
-  const branch = `box-solve/${id}`;
   // 1. The folder has a commit after the bounty's commit that changes a file, and nothing uncommitted.
   if (workspace === undefined || !existsSync(workspace)) throw new BountyRefused('nothing-to-submit', `the folder of ${id} is gone, so there is nothing to submit; nothing changed; next: omakase-box take ${id} takes it again, then commit your work there`);
   if (committedWork(taken).commits === 0) throw new BountyRefused('nothing-to-submit', `${id} has no commit after ${taken.baseCommit!.slice(0, 12)} that changes a file in ${workspace}; nothing changed; next: commit your work there, then omakase-box submit ${id}`);
@@ -236,7 +252,8 @@ export function submitTakenResult(id: string): SubmitResult {
   const canPush = isObject(info) && isObject(info['permissions']) && info['permissions']['push'] === true;
   const target = canPush ? facts.repository : existingFork(workspace, facts.repository, login) ?? forkOf(workspace, facts.repository, login);
   // 4b. A pull request already opened from this branch is read before anything is pushed: a closed or merged one is refused here.
-  const existing = openPullFrom(workspace, id, facts.repository, target, branch, facts.bountyBranch);
+  const branch = remoteBranchFor(taken, id, workspace, facts.repository, target, login);
+  const existing = openPullFrom(workspace, id, facts.repository, target, branch, facts.bountyBranch, login);
   // 5. The push. Never forced: a branch with commits this folder does not have is refused.
   const local = git(workspace, ['rev-parse', 'HEAD']);
   const remote = remoteHead(workspace, target, branch);
@@ -255,10 +272,10 @@ export function submitTakenResult(id: string): SubmitResult {
     pushed = true;
   }
   // 6. One pull request from the branch into the bounty branch, ready for review.
-  const pr = existing ?? openPullRequest(workspace, id, facts, target, branch, text);
+  const pr = existing ?? openPullRequest(workspace, id, facts, target, branch, text, login);
   if (existing?.draft === true) markReady(workspace, id, existing);
   const outcome: SubmitResult['outcome'] = taken.stage !== 'submitted' ? 'submitted' : pushed ? 'updated' : 'already-submitted';
-  saveTaken({ ...taken, target, stage: 'submitted', pullRequest: { number: pr.number, url: pr.url }, at: new Date().toISOString() });
+  saveTaken({ ...taken, target, branch, stage: 'submitted', pullRequest: { number: pr.number, url: pr.url }, at: new Date().toISOString() });
   const changedFiles = gitOutcome(workspace, ['diff', '--name-only', taken.baseCommit!, 'HEAD']).stdout.split('\n').filter(line => line.trim() !== '').length;
   const heading = outcome === 'submitted' ? 'Submitted' : outcome === 'updated' ? 'Updated' : 'Already submitted';
   return {
@@ -288,7 +305,9 @@ export function setSubmitPauseForTests(pause: ((seconds: number) => void) | null
   pauseSeconds = pause ?? ((seconds: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000); });
 }
 
-function openPullRequest(workspace: string, id: string, facts: Facts, target: string, branch: string, text: { readonly title: string; readonly body: string }): OpenPull {
+/** GitHub's answer that the head branch is not there yet, or has no commits to open a pull request from: the only refusals retried. */
+const NOT_YET = /No commits between|\bhead\b[^;]*\b(invalid|does not exist|not found)|\binvalid\b[^;]*\bhead\b/i;
+function openPullRequest(workspace: string, id: string, facts: Facts, target: string, branch: string, text: { readonly title: string; readonly body: string }, login: string): OpenPull {
   const owner = target.split('/')[0]!;
   const payload = { title: text.title, head: target === facts.repository ? branch : `${owner}:${branch}`, base: facts.bountyBranch, body: text.body, draft: false };
   for (const seconds of [0, ...SUBMIT_WAITS]) {
@@ -297,9 +316,11 @@ function openPullRequest(workspace: string, id: string, facts: Facts, target: st
     try { opened = api(workspace, `repos/${facts.repository}/pulls`, payload); }
     catch (error) {
       if (!(error instanceof BountyRefused)) throw error;
-      const found = openPullFrom(workspace, id, facts.repository, target, branch, facts.bountyBranch);
+      // One look for the pull request first: an open one from this account is used, whatever the refusal was.
+      const found = openPullFrom(workspace, id, facts.repository, target, branch, facts.bountyBranch, login);
       if (found !== null) return found;
-      continue;
+      if (error.reason === 'github-rejected' && NOT_YET.test(error.message)) continue;
+      throw error;
     }
     const number = isObject(opened) ? opened['number'] : undefined;
     const url = isObject(opened) ? opened['html_url'] : undefined;
