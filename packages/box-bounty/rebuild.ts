@@ -8,6 +8,7 @@ import { git,gitOutcome } from './git.js';
 import { checkBounty,endingOf,endingUnknown,findBounty,mainHolds,mergedAcceptEnding,notYours,openedBy,type Ending,type GitHubBounty,type Issue } from './github-bounty.js';
 import { emitMergeNotice,plainLine,showPath } from './notice.js';
 import { appendEvents,transitionTo } from './record.js';
+import { newWorkOf } from './first-sight.js';
 import type { BountyRecord,StageEvent } from './record.js';
 import { requireRepository } from './settings.js';
 import { RESUME_STAYED } from './wording.js';
@@ -168,7 +169,7 @@ export function settleFromGitHub(root: string, record: BountyRecord, before: Bef
   const ending = endingOf(root, record.id, publication.repository, publication.account, publication.commit, issue) ?? mergedAcceptEnding(root, record.id, publication.repository, number, publication.account, publication.branch, publication.commit);
   if (ending === null) {
     // BT105: an accepted solution closes the issue and leaves its block alone; the bounty is still open, so nothing ends here.
-    if (before !== 'read' && acceptanceOf(root, record.id, publication.repository, number, publication.account, publication.branch, publication.commit) === null) endingUnknown(record.id, url);
+    if (before !== 'read' && acceptanceOf(root, record.id, publication.repository, number, publication.account, publication.branch, publication.commit, newWorkOf(root, record)) === null) endingUnknown(record.id, url);
     return;
   }
   publication.state = 'closed';

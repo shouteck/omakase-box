@@ -175,4 +175,31 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     expect(acceptBounty(repo, id, 2, other).lines[0]).toBe('Accepted: #2 by @solver.');
     expect(acceptCommentsOf(g)).toEqual([acceptText(id, 2, other)]);
   }));
+
+  // BT116/C: a head the owner pushed by hand onto the bounty branch is new work: GitHub marks it merged (its merge commit is the head).
+  it('a solution pushed by hand onto the bounty branch is merged work: status shows it accepted, and close ends it accepted with one accept comment, never Rejected', () => fixture(g => {
+    const { repo, id } = g;
+    postBounty(repo, id, 'github');
+    const sha = g.pr('solver');
+    onBare(g, ['update-ref', `refs/heads/${bountyBranch(g)}`, sha]);
+    markMerged(g, 1, sha);
+    const out = status(repo, id);
+    expect(out.stdout + out.stderr).toContain('accepted');
+    expect(closeBounty(repo, id).outcome).toBe('already-ended');
+    expect(acceptCommentsOf(g)).toEqual([acceptText(id, 1, sha)]);
+    expect(commentsOf(g).some(body => /Rejected/.test(body))).toBe(false);
+  }));
+
+  // BT116/C: the same push, when the head was already on GitHub's default branch at first sight: it is not new work, and nobody is named.
+  it('a head pushed by hand that the default branch already had at first sight names nobody', () => fixture(g => {
+    const { repo, id } = g;
+    postBounty(repo, id, 'github');
+    const sha = g.pr('solver');
+    onBare(g, ['update-ref', 'refs/heads/main', sha]);
+    onBare(g, ['update-ref', `refs/heads/${bountyBranch(g)}`, sha]);
+    markMerged(g, 1, sha);
+    const out = status(repo, id);
+    expect(out.stdout + out.stderr).not.toContain('is merged');
+    expect(acceptCommentsOf(g)).toEqual([]);
+  }));
 });

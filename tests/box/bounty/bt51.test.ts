@@ -134,15 +134,27 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     expect(tipOf(bare, id)).toBeNull();
   }));
 
-  it('another tip is refused as changed and nothing is pushed', () => posted(world => {
+  // BT116: solution 2's head is the branch tip, so GitHub has it merged: apply of 1 is refused already-accepted, naming #2.
+  it('solution 2 on the branch: apply of 1 is refused already-accepted naming #2, and nothing is pushed', () => posted(world => {
     const { repo, bare, id, pr } = world;
     pr('solver1');
     answerGitHub(repo, id, 1);
     const other = pr('solver2');
     git(bare, ['update-ref', `refs/heads/box-bounty/${id}`, other]);
+    expect(() => applyBounty(repo, id, 1, { commit: headOfPull(world, 1) })).toThrow('#2');
+    expect(tipOf(bare, id)).toBe(other);
+    expect(merged(world, 1)).toBe(false);
+  }));
+
+  it('a tip that belongs to no pull request is refused as changed and nothing is pushed', () => posted(world => {
+    const { repo, bare, id, pr } = world;
+    pr('solver1');
+    answerGitHub(repo, id, 1);
+    const stray = git(repo, ['commit-tree', '-m', 'stray', '-p', tipOf(bare, id)!, `${git(repo, ['rev-parse', 'HEAD'])}^{tree}`]);
+    git(repo, ['push', bare, `${stray}:refs/heads/box-bounty/${id}`]);
     applyBounty(repo, id, 1, { commit: headOfPull(world, 1) });
     expect(pending(world)).toContain('github-branch-changed');
-    expect(tipOf(bare, id)).toBe(other);
+    expect(tipOf(bare, id)).toBe(stray);
     expect(merged(world, 1)).toBe(false);
   }));
 

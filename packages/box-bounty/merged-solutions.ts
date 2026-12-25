@@ -25,7 +25,10 @@ const SHA = /^[a-f\d]{40}$/i;
 export const bountyPullsEndpoint = (repository: string, branch: string): string => `repos/${repository}/pulls?state=all&base=${encodeURIComponent(branch)}`;
 
 /** The pull requests GitHub marks merged into the branch, from the shared listing. The posted commit is what a head must not already contain. */
-function readMerged(root: string, repository: string, branch: string, poster: string, posted: string | undefined): MergedPull[] {
+/** Whether a head GitHub reports as pushed (its merge commit is the head) is new work for the bounty; see first-sight.ts. */
+export type PushedSight = (n: number, commit: string) => boolean;
+
+function readMerged(root: string, repository: string, branch: string, poster: string, posted: string | undefined, sight?: PushedSight): MergedPull[] {
   const found: MergedPull[] = [];
   for (const entry of listOnce(`${root}\n${bountyPullsEndpoint(repository, branch)}`, () => pages(root, bountyPullsEndpoint(repository, branch)))) {
     if (!isObject(entry) || !isObject(entry['base']) || !isObject(entry['head']) || !isObject(entry['user'])) continue;
@@ -35,8 +38,8 @@ function readMerged(root: string, repository: string, branch: string, poster: st
     const mergeCommit = entry['merge_commit_sha'];
     if (typeof entry['number'] !== 'number' || typeof head !== 'string' || !SHA.test(head) || typeof mergeCommit !== 'string' || !SHA.test(mergeCommit)) continue;
     const headLower = head.toLowerCase();
-    // A push that reached the branch: GitHub names the head itself, and that is not a merge.
-    if (mergeCommit.toLowerCase() === headLower) continue;
+    // A push that reached the branch: GitHub names the head itself. It is a solution only when it is new work (BT116/C).
+    if (mergeCommit.toLowerCase() === headLower && !(sight !== undefined && sight(entry['number'], headLower))) continue;
     // A head the posted commit already contains is the bounty's own history, never a solution.
     if (posted !== undefined && (headLower === posted.toLowerCase() || gitOutcome(root, ['merge-base', '--is-ancestor', headLower, posted]).status === 0)) continue;
     const author = login(entry['user']['login']);
@@ -46,22 +49,22 @@ function readMerged(root: string, repository: string, branch: string, poster: st
 }
 
 /** The merged solutions: merged pull requests, none of them the poster's own. Throws when GitHub cannot be read. */
-export function mergedSolutions(root: string, repository: string, branch: string, poster: string, posted?: string): MergedPull[] {
-  return readMerged(root, repository, branch, poster, posted).filter(pull => !pull.own);
+export function mergedSolutions(root: string, repository: string, branch: string, poster: string, posted?: string, sight?: PushedSight): MergedPull[] {
+  return readMerged(root, repository, branch, poster, posted, sight).filter(pull => !pull.own);
 }
 
 /** The poster's own merged pull requests: they end a bounty with nobody owed when no other solution is merged. */
-export function ownMerged(root: string, repository: string, branch: string, poster: string, posted?: string): MergedPull[] {
-  return readMerged(root, repository, branch, poster, posted).filter(pull => pull.own);
+export function ownMerged(root: string, repository: string, branch: string, poster: string, posted?: string, sight?: PushedSight): MergedPull[] {
+  return readMerged(root, repository, branch, poster, posted, sight).filter(pull => pull.own);
 }
 
 /**
  * Whether the bounty branch's tip is explained by a merge GitHub recorded: the tip is the merge commit of a merged solution,
  * and the posted commit is an ancestor of it (GitHub's compare says the tip is ahead of it).
  */
-export function branchChangeExplained(root: string, repository: string, branch: string, poster: string, postedCommit: string, tip: string | null): boolean {
+export function branchChangeExplained(root: string, repository: string, branch: string, poster: string, postedCommit: string, tip: string | null, sight?: PushedSight): boolean {
   if (tip === null || !SHA.test(tip)) return false;
-  const merged = mergedSolutions(root, repository, branch, poster, postedCommit);
+  const merged = mergedSolutions(root, repository, branch, poster, postedCommit, sight);
   if (!merged.some(solution => solution.mergeCommit === tip.toLowerCase())) return false;
   const compared = api(root, `repos/${repository}/compare/${postedCommit}...${tip}`);
   return isObject(compared) && compared['status'] === 'ahead';
@@ -70,5 +73,5 @@ export function branchChangeExplained(root: string, repository: string, branch: 
 /** The words for merged solutions: "#1 is merged; its solver is owed", or "#1, #2 are merged; …". */
 export function mergedWords(merged: readonly MergedPull[]): string {
   const numbers = merged.map(solution => `#${solution.n}`).join(', ');
-  return `${numbers} ${merged.length === 1 ? 'is' : 'are'} merged; its solver is owed`;
+  return merged.length === 1 ? `${numbers} is merged; its solver is owed` : `${numbers} are merged`;
 }

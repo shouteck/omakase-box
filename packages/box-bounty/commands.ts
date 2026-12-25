@@ -7,6 +7,7 @@
 // brief's lower-level-module rule, since moving them here would have closed
 // a github.ts <-> commands.ts import cycle.)
 
+import { newWorkOf } from './first-sight.js';
 import { acceptanceOf, acceptedMergeCommit, closeIssueAsEnded, mergedOf, settleAcceptance } from './accept.js';
 import { mergedWords, ownMerged } from './merged-solutions.js';
 import { syncBeforeAction } from './adopt.js';
@@ -52,7 +53,7 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
     const pub = record.github;
     let accepted: ReturnType<typeof acceptanceOf> = null;
     let answered = true;
-    try { accepted = acceptanceOf(repoRoot, id, pub.repository, pub.issue!.number, pub.account, pub.branch, pub.commit); }
+    try { accepted = acceptanceOf(repoRoot, id, pub.repository, pub.issue!.number, pub.account, pub.branch, pub.commit, newWorkOf(repoRoot, record)); }
     catch (error) { if (!(error instanceof BountyRefused)) throw error; answered = false; }
     // BT107: close ends an accepted bounty only when GitHub says the accepted pull request is merged; it then ends as accepted and merged.
     const merge = accepted === null ? null : acceptedMergeCommit(repoRoot, pub.repository, accepted.n);
@@ -64,7 +65,7 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
       catch (error) { if (!(error instanceof BountyRefused)) throw error; }
       if (merged.length > 1) throw new BountyRefused('merged-unchosen', `${mergedWords(merged)}, and none is accepted; nothing was closed; next: omakase-box accept ${id} <number> <commit>`);
       // BT116/D: only the poster's own merged pull request: the bounty ends with nobody owed.
-      const own = merged.length === 0 ? ownMerged(repoRoot, pub.repository, pub.branch, pub.account, pub.commit) : [];
+      const own = merged.length === 0 ? ownMerged(repoRoot, pub.repository, pub.branch, pub.account, pub.commit, newWorkOf(repoRoot, record)) : [];
       if (own.length > 0) {
         closeIssueAsEnded(repoRoot, record);
         record.github.state = 'closed';

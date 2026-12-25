@@ -6,10 +6,12 @@ import { invalid,isObject,type GitHubPublication,remoteBranchSha,remoteGit,api,p
 import { NOTHING_RUN,quoteForeign,showPath } from './notice.js';
 import { BountyRefused } from './errors.js';
 import { listOnce } from './git.js';
-import { branchChangeExplained } from './merged-solutions.js';
+import { branchChangeExplained, type PushedSight } from './merged-solutions.js';
+import { newWorkOf } from './first-sight.js';
 import { dryMergeOnto,git,gitOutcome } from './git.js';
 import type { DryMerge } from './git.js';
 import { shipRules } from './never-ship.js';
+import { alreadyOnBranch, creatingBranch, onDefaultBranch } from './first-sight.js';
 import { attemptRefName,attemptsOf,isOpenStage,loadRecord,appendEvents,requireCurrentDelivery,retiredRoute,transitionTo } from './record.js';
 import type { Attempt,BountyRecord } from './record.js';
 import { boundAmount,formatFact,formatFor } from './format.js';
@@ -26,30 +28,6 @@ import type { GitHubReadOptions } from './gh.js';
 // created on: ancestry and nothing else (no authors, no messages). A head recorded that way is never a merge
 // candidate. The branch is the record's own fact; a record that names none, or a commit this clone does not hold,
 // answers false (a head not here cannot be on the branch here).
-const creatingBranch = (record: BountyRecord): string | null => {
-  const branch = record.resume?.kind === 'recorded' ? record.resume.branch : null;
-  return branch === null || branch === '(detached HEAD)' ? null : branch;
-};
-function alreadyOnBranch(root: string, record: BountyRecord, commit: string): boolean {
-  const branch = creatingBranch(record);
-  if (branch === null) return false;
-  return gitOutcome(root, ['merge-base', '--is-ancestor', commit, `refs/heads/${branch}`]).status === 0;
-}
-// BT67: the same question asked of GitHub's default branch, which owner work can reach before this machine does.
-// Any failed read is an explicit unknown. The default branch is read once per listing.
-function onDefaultBranch(root: string, repository: string, commit: string, defaults: Map<string, string | null>): Containment {
-  try {
-    if (!defaults.has(repository)) {
-      const info = api(root, `repos/${repository}`);
-      defaults.set(repository, isObject(info) && typeof info['default_branch'] === 'string' ? info['default_branch'] : null);
-    }
-    const base = defaults.get(repository);
-    if (base === null || base === undefined) return 'unknown';
-    const compared = api(root, `repos/${repository}/compare/${encodeURIComponent(base)}...${commit}`);
-    const status = isObject(compared) ? compared['status'] : undefined;
-    return status === 'behind' || status === 'identical' ? 'contained' : status === 'ahead' || status === 'diverged' ? 'new' : 'unknown';
-  } catch { return 'unknown'; }
-}
 type Sight = { readonly onBranch?: true; readonly firstSight?: FirstSight };
 // The answer is fixed at first sight: an entry already recorded (listed or seen) keeps its stored facts, unchanged and
 // at no cost; only a new (n, commit) is asked. A moved head is a new (n, commit), so it is asked again. An entry from
@@ -86,7 +64,7 @@ const unattributedLine = (sight: Sight): string => {
 const alreadyThereLine = (record: BountyRecord, id: string): string =>
   `already on ${creatingBranch(record) ?? 'the branch the bounty was created on'} when first seen here; it adds nothing and is not counted as a merge; if this is the merged solution, close the bounty: omakase-box close ${id}`;
 
-export function readOpenPullRequests(root: string, publication: Pick<GitHubPublication, 'repository' | 'branch'>, options: GitHubReadOptions = { readOnly: true }) {
+export function readOpenPullRequests(root: string, publication: Pick<GitHubPublication, 'repository' | 'branch'>, options: GitHubReadOptions = { readOnly: true }, sight?: PushedSight) {
   const { repository, branch } = publication;
   // BT116: one listing of every state; the open ones are answers, the merged ones are read by merged-solutions from the same list.
   const data = listOnce(`${root}\n${bountyPullsEndpoint(repository, branch)}`, () => pages(root, bountyPullsEndpoint(repository, branch), options));
@@ -106,6 +84,9 @@ export function readOpenPullRequests(root: string, publication: Pick<GitHubPubli
     if (entry['state'] !== 'open' && !pushed) continue;
     const n = number(entry['number']);
     if (!isObject(entry['head']) || typeof entry['head']['sha'] !== 'string' || !/^[a-f\d]{40}$/.test(entry['head']['sha'])) return invalid('github-response-invalid', 'GitHub returned an unreadable solution commit; next: check gh and rerun the same command');
+    // BT116/C: a head GitHub reports as pushed that is new work is a merged solution, not an answer; it is not listed here.
+    const headSha = String(entry['head']['sha']).toLowerCase();
+    if (sight !== undefined && typeof entry['merge_commit_sha'] === 'string' && entry['merge_commit_sha'].toLowerCase() === headSha && sight(n, headSha)) continue;
     facts.push({ entry, n, commit: entry['head']['sha'], author: login(entry['user']['login']), payTo: parsePayTo(typeof entry['body'] === 'string' ? entry['body'] : '') });
   }
   return facts;
@@ -116,7 +97,7 @@ export function listGitHubAnswers(root: string, id: string, record = loadRecord(
   if (retiredRoute(record) !== null) return `This bounty used a retired delivery route; end it with omakase-box close ${id}`;
   const { repository, branch } = record.github;
   const sight = firstSightReader(root, record);
-  const facts = readOpenPullRequests(root, record.github, {});
+  const facts = readOpenPullRequests(root, record.github, {}, newWorkOf(root, record));
   const pays = boundAmount(record) !== undefined && boundAmount(record)! > 0;
   // The listing's file names are GitHub's diff of each request against the
   // bounty branch's CURRENT tip — a head sha pins the request but not the
@@ -201,7 +182,7 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
     // The comments are read only when they can matter: a closed issue, or a merged solution (the listing read is shared).
     try {
       merged = mergedOf(root, record);
-      if (issue['state'] === 'closed' || merged.length > 0) accepted = acceptanceOf(root, record.id, publication.repository, publication.issue.number, publication.account, publication.branch, publication.commit);
+      if (issue['state'] === 'closed' || merged.length > 0) accepted = acceptanceOf(root, record.id, publication.repository, publication.issue.number, publication.account, publication.branch, publication.commit, newWorkOf(root, record));
       if (accepted === null && merged.length <= 1) merged = [];
     }
     catch (error) { if (!(error instanceof BountyRefused)) throw error; }
@@ -493,7 +474,7 @@ function collectHistoryPullRequest(root: string, record: BountyRecord, publicati
   }
   const remoteTip = remoteBranchSha(root, publication.repository, publication.branch);
   // BT116: a tip that is the merge commit of a pull request GitHub merged into this branch explains the change.
-  if (remoteTip !== publication.commit && !branchChangeExplained(root, publication.repository, publication.branch, publication.account, publication.commit, remoteTip)) {
+  if (remoteTip !== publication.commit && !branchChangeExplained(root, publication.repository, publication.branch, publication.account, publication.commit, remoteTip, newWorkOf(root, record))) {
     return invalid('github-branch-changed', `${publication.branch} on the remote is ${remoteTip ?? 'gone'}, not the ${publication.commit} this tool posted — it was changed outside the tool; nothing was collected; next: ask the owner — the remote branch was changed outside the tool`);
   }
   const newCommits = checkSolutionHistory(root, record, publication, commit);
