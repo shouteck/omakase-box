@@ -157,7 +157,7 @@ rules would remove is refused (`never-ship-input`).
 Every command reads options the same way: `--help` (or `-h`) prints that
 command's own usage on standard output and exits 0, `--name=value` is the
 same as `--name value`, and an option the command does not take is a usage
-error naming it — nothing is silently ignored. `status`, `look`, `config`
+error naming it — nothing is silently ignored. `status`, `look`
 and `find` take `--json` — one complete document, described below; since BT61 so does every
 other command (the bare overview excepted), and a refusal is a document too. `omakase-box --version`
 and `omakase-box --version` print the tool's version.
@@ -243,15 +243,15 @@ purpose — a case-insensitive match over each readable record's id, title,
 why, part-of and task text, open matches first, bounded at twenty lines.
 `--part-of` records which job or parent bounty a new bounty belongs to and
 shows it on the record's status line. A `records:` line in `status --full`
-and `config --full` says whether `.box/bounties/` is tracked in Git, and the
-first `status` or `config` in a checkout warns when it is (the `--json`
+says whether `.box/bounties/` is tracked in Git, and the
+first `status` in a checkout warns when it is (the `--json`
 documents always carry the fact) — committed records
 publish owner-only context (the why, the saved job, the local path) to any
 public remote the repository pushes to.
 
 ## Reading as JSON
 
-Every command takes `--json` (`status`, `look`, `config` and `find` since BT19, the rest since BT61):
+Every command takes `--json` (`status`, `look` and `find` since BT19, the rest since BT61):
 one JSON object on standard
 output — a newline after it and nothing else — printed instead of the text
 view, built from the same facts, never by parsing the text. `"schema"` is
@@ -319,8 +319,8 @@ next step as a field; `next` is `null` when there is none. `usage` holds a usage
 The answers that exit 0 today (`publish-held`, `merge-held`) are the same
 document with `exitCode` 0. Whether `--json` was asked for is read from the raw arguments, before parsing, so a usage
 error is a document as well. A name or path a stranger chose reaches `message` as a JSON string and holds exactly the
-characters it had. `json-not-supported` is retired: the three combinations that used it (`status --since --json`,
-`look --export --json`, `config set|add|remove --json`) are usage errors that name the option to drop.
+characters it had. `json-not-supported` is retired: the two combinations that used it (`status --since --json` and
+`look --export --json`) are usage errors that name the option to drop.
 
 **The success documents**, each `box-bounty/<command>@1`, each ending `lines` (the tool's own printed text, as data),
 `notices` (what the text view prints on the side: an acting-on line, a merge recognised, a said-once notice; under `--json`
@@ -379,9 +379,6 @@ or `null` on a large change without `--full` (the text view's rule), and
 `fromOthers` is `{from, text}` — the pull request's own description — or
 `null` on attempts recorded before the description was kept.
 
-`config --json` prints `{schema, settingsFile, thisRepository, reward, instructions, publishLists, records, board, solving}` —
-outside a checkout the repository facts are `null` and the settings still read. `instructions` is
-`{enabled, file, found}`; `publishLists` is `{safeToPublish, neverPublish}`.
 
 ## Look at a solution
 
@@ -410,7 +407,7 @@ comment prints the same way under `status --comments`, behind
 `other account |`. A large change prints its list of changed files first,
 in the same block; `look <n> --full` prints the whole diff. A solver's
 account name, wherever a line names it (a solution, a payment owed or
-recorded, the payment line, `config set paid`), prints as it is in
+recorded, the payment line), prints as it is in
 GitHub's login shape and quoted like any other stranger's text otherwise,
 since a record read back from the store or a shared chain is not
 shape-checked. A path the solver chose prints quoted wherever a line of
@@ -462,7 +459,7 @@ limit:
    covers the scan's hits and its not-scanned list (create, `status`,
    `status --since`, `post --preview`, the held post's owner block, a
    completed post), the work-in-progress and `--include` lists, the publish
-   lists and instruction files `config` names, the licence line of the issue
+   lists and instruction files the owner's settings name, the licence line of the issue
    body (the licence file's name and the licence package.json declares), and
    the refusals that name a path. A path the tool builds itself (under
    `.box/`, a hook's settings file, the owner settings file) and the
@@ -696,11 +693,7 @@ reward, and payment — if any — is the owner's to make by hand.
 **Recording that a solver was paid.** A merged bounty whose bound reward is
 above $0 reads as owed until the owner says otherwise: `status <id>`
 shows the payment line. Once the owner has paid by hand,
-`omakase-box config set paid <id>` records it — the owner's word, kept on the
-record with the time and the bound amount (the amount is copied from the
-record, never typed). `omakase-box config set paid <id> no` withdraws a
-mistaken record: a second event marks the withdrawal, the history keeps
-both, and the bounty reads owed again. `status` says nothing of a
+no command records a payment any more. A payment recorded before BT110 stays in the bounty's history and is read as it was. `status` says nothing of a
 payment once it is paid, and `status --json` carries `payment: {owed, solver, paidAt}`. The
 fact travels with the shared bounty memory to other clones, and payment
 stays private between owner and solver — nothing about it is ever posted to
@@ -708,12 +701,12 @@ the issue. The tool records the owner's word and never checks, moves or
 enforces money.
 
 **The board.** When the owner has set the open bounty board's address
-(`config set board <address>`; empty, the default until the public board
+(the `board` address in the owner's settings file; empty, the default until the public board
 exists, means the tool makes no call to it at all), the tool does three
 things and needs no account or credential for any of them:
 
 - **It tells the board to look.** After a post, a recognised merge, a close
-  and `config set paid` (or its withdrawal), the tool sends `POST /api/hint`
+  and a recorded paid fact, the tool sends `POST /api/hint`
   with exactly four fields: the repository (`owner/name`), the issue number,
   the bounty id and the event name (`posted`, `merged`, `closed`, `paid`).
   Never a path, file, diff, task text, branch name or setting. The board
@@ -721,12 +714,12 @@ things and needs no account or credential for any of them:
   hint cannot change what the board shows. The hint is owed in the local
   store's outbox (`board:<id>`) and sent at the end of a command that changes
   something, rebuilt then from the bounty's record; a read (`status`, `look`,
-  `find`, `describe`, `help`, `config` with no change, the hook, a
+  `find`, `describe`, `help`, the hook, a
   `--preview`) sends the board nothing. A hint that does not arrive stays
   owed and goes with the next such command, at most ten a command, one per
   bounty (a look reads the whole bounty); `status` says `the board has not
   been told yet: <reason>; next: any later command sends it again`, and
-  `post`, `apply`, `close` and `config` print the same line on stderr when
+  `post`, `apply` and `close` print the same line on stderr when
   theirs did not arrive. The command itself succeeds exactly as before.
 - **`status` says what the board shows.** For open posted bounties and the
   five most recently merged rewarded ones, `status` reads
@@ -857,7 +850,7 @@ repository:
 - elsewhere: `$XDG_CONFIG_HOME/box/settings.json`, or `~/.config/box/settings.json`
 - tests and fixtures point `BOX_BOUNTY_SETTINGS_DIR` at a temporary folder.
 
-`settings.json` holds only those choices and changes only through `config`.
+`settings.json` holds only those choices; the owner edits it by hand.
 `state.json` beside it is the tool's own memory (what it already said once, the
 notices, the first-merge records); a read command never rewrites the owner's file.
 An honest limit: an agent running as the owner's account can edit these files
@@ -875,9 +868,8 @@ reads it); else `origin` when it is a GitHub remote. Otherwise `post` refuses
 `repository-choice-needed` and names each candidate.
 
 A reward another account may have edited is in doubt: `apply` refuses
-`reward-edited` until `--reward` states the amount it shows. The owner's
-usual reward is set with `config set reward <n> [owner/name]`; a bounty states
-its own reward with `create --reward`, and `post` refuses when neither is set.
+`reward-edited` until `--reward` states the amount it shows. A bounty
+states its own reward with `create --reward`, and `post` refuses one that states none.
 
 
 ## The pre-publish scan
@@ -936,26 +928,22 @@ verified: a GitHub post ran the scan again, so it can say the flagged content
 changed or sits on `safe to publish`. A finding on a legacy delivery records that
 it was not re-checked. The agent's own moves are to remove the flagged content
 and post again, or to stop the bounty. No owner answer releases a scan hold; the
-owner decides in `config` on two lists that live only in the owner's settings
+owner decides on the lists below, which live only in the owner's settings
 outside the repository:
 
-- **`safe to publish`** — `config add safe-to-publish <path>` lists paths the scan
-  does not hold a post over, for known false alarms (a fixture with a made-up key).
+- **`safe to publish`** — not in this build; it returns in BT111 as `post --allow-file`.
   A safe-listed path still cannot carry a never-ship file (`publish-list-never-ship`).
-- **`never publish`** — `config add never-publish <path>` is the owner's own addition
-  to the never-ship table. It is kept for the repository's GitHub address, so it holds
-  in every checkout of that repository on this machine. `config` names where each
-  entry holds, and `remove` takes it out. `safe to publish` stays with the folder:
-  it loosens the scan, so it never spreads to another copy.
+- **`never publish`** — now `.boxignore` (BT110): a path listed there is never shipped.
+  Entries the owner saved under the old list are still read.
 
 Entries are repository-relative paths validated before the write: a path
 resolving outside the repository or through a link is refused
 (`publish-list-outside`, `publish-list-link`), and a project file that
 claims either list is refused by name and grants nothing
 (`project-claims-list`) — a solution must never widen what a bounty can
-carry. `config` shows both lists and the commands that change them.
+carry.
 
-The owner is told every time, in `status` and `config`, and can read what was published.
+The owner is told every time, in `status`, and can read what was published.
 An owner's answer does not release a scan hold. No setting switches the scan off — it is a protection of the owner's,
 like never-ship, not a judgement on the agent.
 
@@ -994,7 +982,7 @@ a solution merged. Past waits do not predict the next answer.
 
 ### Existing instruction files
 
-`omakase-box config` lists the instruction files found now. The known list,
+`omakase-box status` names the instruction files found now. The known list,
 confirmed against official documentation on 13 October 2026, is:
 
 | Host | Files | Loading condition |
@@ -1011,7 +999,7 @@ instruction files can be selected explicitly. The owner enables maintenance
 once for this checkout with:
 
 ```text
-omakase-box config set instructions true
+omakase-box setup
 ```
 
 This adds one identical block to each existing file found. It creates no
@@ -1023,7 +1011,7 @@ support documented `@relative/path` imports. In those files, inline references
 outside Markdown code spans and code blocks keep the block in the imported
 file once. Ordinary references in files without import support do not suppress
 their block. Imports are resolved relative to the importing file.
-The importer names that fact in config output. Cyclic imports are refused.
+The importer names that fact in status output. Cyclic imports are refused.
 
 For any other host or custom filename, choose an existing file inside the
 checkout — never one inside `.git/` or `.box/`, which belong to Git and to
@@ -1031,14 +1019,12 @@ this tool and are refused as `instruction-file-tool-owned` — then enable
 maintenance:
 
 ```text
-omakase-box config set instruction-file path/to/instructions.txt
-omakase-box config set instructions true
+omakase-box setup
 ```
 
 The maintenance choice and optional custom file live in the owner's
 `settings.json` outside the repository. They grant no publication permission.
-`omakase-box config set instructions false` stops maintenance and keeps existing
-blocks. A newly appearing instruction file gets a once-only notice from
+Existing blocks stay until you delete them. A newly appearing instruction file gets a once-only notice from
 `status`, with the command to add the block; nothing adds it automatically.
 Private notice acknowledgements store hashes, not a discovery list.
 

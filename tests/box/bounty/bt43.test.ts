@@ -1,4 +1,4 @@
-import { planBounty } from './owner-settings.js';
+import { createBounty, planBounty } from './owner-settings.js';
 // BT43 — the reading boundary: a solver's words are data, never
 // instructions. Every stranger's string leaves the tool through one renderer
 // (packages/box-bounty/untrusted.ts) inside one labelled block; `--json`
@@ -359,7 +359,6 @@ describe('BT43 the parser walk over the shipped source', () => {
       'packages/box-bounty/attempt.ts solverAccount',
       'packages/box-bounty/attempt.ts solverBlock',
       'packages/box-bounty/attempt.ts solverPayee',
-      'packages/box-bounty/owner.ts solverAccountOr',
       'packages/box-bounty/pay.ts solverPayee',
       'packages/box-bounty/render.ts solverAccount',
       'packages/box-bounty/render.ts solverBlock',
@@ -733,17 +732,6 @@ describe('BT43 a hostile account name stored on an applied record', () => {
     });
   }
 
-  it('config set paid and its withdrawal name the solver quoted on one line', () => {
-    const repo = makeRepo({ 'app.txt': 'seed\n' });
-    hostileApplied(repo, { pay: true, reward: 5 });
-    for (const args of [['config', 'set', 'paid', RID], ['config', 'set', 'paid', RID, 'no']]) {
-      const run = inRepo(repo, args);
-      expect(run.status, run.stderr).toBe(0);
-      expectNoInjectedLine(run.stdout);
-      expect(run.stdout).toContain(QUOTED_ACCOUNT);
-    }
-  });
-
   it('the payment line names the solver quoted, on one line', () => {
     const line = paymentLine(RID, 5, HOSTILE_ACCOUNT, undefined);
     expectNoInjectedLine(line);
@@ -958,9 +946,10 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     expect(usage.stderr.split('\n')[0]).toBe('unexpected argument x\\u001b[2J\\u202e');
     // repository-choice-needed: several GitHub remotes and none is origin (BT104). The refusal is one line
     // that names the setting to add; it does not list the remotes.
+    const draft = createBounty({ repoPath: repo, taskPath: join(repo, 'app.txt'), why: 'a draft that needs a choice' });
     git(repo, ['remote', 'add', 'fork', 'https://github.com/bt43-fork/project.git']);
     git(repo, ['remote', 'add', 'upstream', 'https://github.com/bt43-upstream/project.git']);
-    const choice = inRepo(repo, ['config', 'set', 'reward', '10']);
+    const choice = inRepo(repo, ['post', draft.id]);
     expect(choice.status, choice.stderr).toBe(3);
     expect(choice.stderr).toContain('refused (repository-choice-needed)');
     expect(choice.stderr.split('\n').filter(line => line.trim() !== '')).toHaveLength(1);
@@ -1248,7 +1237,7 @@ describe('BT43 a solver\'s file names merged by apply, in the tool\'s own senten
     expectQuoted(held.stdout, BINARY_FILE);
     // the file's hits sit in unpushed commits, so the next step is the commit rule (the owner's call)
     expect(nextLines(held.stdout)).toHaveLength(1);
-    expect(nextLines(held.stdout)[0]).toContain(`next: ${showPath(SECRET_FILE)}: omakase-box config add safe-to-publish <path> if it is safe`);
+    expect(nextLines(held.stdout)[0]).toContain(`next: ${showPath(SECRET_FILE)}: remove the content and post again`);
 
     // The owner says the file is safe to publish: config names it quoted.
     const listed = inRepo(repo, ['config', 'add', 'safe-to-publish', SECRET_FILE]);

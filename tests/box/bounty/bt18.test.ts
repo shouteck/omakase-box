@@ -13,7 +13,8 @@ const cli = (cwd: string, args: string[], input?: string) =>
 const bounty = (cwd: string, args: string[], input?: string) => cli(cwd, ['bounty', ...args], input);
 
 // Every command the option table lists; '' is the bare `omakase-box` overview.
-const COMMANDS = ['', 'help', 'describe', 'create', 'status', 'post', 'look', 'apply', 'close', 'config', 'hook'];
+// BT110: `config` is removed (its option table entry went with it).
+const COMMANDS = ['', 'help', 'describe', 'create', 'status', 'post', 'look', 'apply', 'close', 'hook'];
 const call = (dir: string, command: string, args: string[]) => bounty(dir, [...(command === '' ? [] : [command]), ...args]);
 
 describe('1. --help and -h on every command', () => {
@@ -48,7 +49,7 @@ it('3. create --task=TASK.md --why=x is the same as the spaced form', () => {
   const repoA = makeRepo({ 'TASK.md': 'Repair the app.\n', 'app.txt': 'owner bytes\n' });
   const repoB = makeRepo({ 'TASK.md': 'Repair the app.\n', 'app.txt': 'owner bytes\n' });
   const spaced = bounty(repoA, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x']);
-  const equals = bounty(repoB, ['create', '--task=TASK.md', '--why=x']);
+  const equals = bounty(repoB, ['create', '--task=TASK.md', '--why=x', '--reward=1']);
   expect(spaced.status, spaced.stderr).toBe(0);
   expect(equals.status, equals.stderr).toBe(0);
   const norm = (text: string) => text.replace(/bt-[a-f0-9]{12}/g, 'bt-<id>').split(repoA).join('<repo>').split(realpathSync(repoA)).join('<repo>').split(repoB).join('<repo>').split(realpathSync(repoB)).join('<repo>').split(realpathSync.native(repoA)).join('<repo>').split(realpathSync.native(repoB)).join('<repo>');

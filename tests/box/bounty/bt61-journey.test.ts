@@ -27,7 +27,8 @@ const doc = (cwd: string, args: string[], exit = 0): Doc => {
 const keys = (document: Doc): string[] => Object.keys(document);
 
 describe('BT61: a document per command', { timeout: 300000 }, () => {
-  const world = sharedFixture();
+  // BT110: the bounty names its reward at create; the fixture's record carries $10.
+  const world = sharedFixture(undefined, undefined, 10);
   const { repo, id, scratch, pr } = world;
 
   it('describe, help and the solving half: the text is the content, as lines', () => world.run(() => {
@@ -49,7 +50,7 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     expect(created['schema']).toBe('box-bounty/create@1');
     expect(created['id']).toMatch(/^bt-[a-f\d]{12}$/);
     expect(typeof created['record']).toBe('string');
-    expect(created['reward']).toBe(0);
+    expect(created['reward']).toBe(1); // BT110: the reward the create named (--reward 1); was 0 when a usual reward applied at posting
     expect(created['next']).toBe(`omakase-box post ${String(created['id'])} (--preview shows what becomes public)`);
     expect(keys(created)[0]).toBe('schema');
     expect((created['lines'] as string[])[0]).toContain('drafted in');
@@ -59,7 +60,7 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     expect(text.stdout).not.toContain('"schema"');
   });
 
-  it('the preview, config set reward and post: facts a program reads instead of sentences', () => world.run(() => {
+  it('the preview and post: facts a program reads instead of sentences', () => world.run(() => {
     const preview = doc(repo, ['post', id, '--preview', '--json']);
     expect(preview['schema']).toBe('box-bounty/post-preview@1');
     expect(preview['posted']).toBe(false);
@@ -69,8 +70,6 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     expect(typeof preview['issueBody']).toBe('string');
     expect(Array.isArray(preview['pushed'])).toBe(true);
     expect((preview['lines'] as string[]).join('\n')).toContain('preview only — nothing was posted');
-
-    expect(box(repo, ['config', 'set', 'reward', '10', 'owner/project']).status).toBe(0);
 
     const posted = doc(repo, ['post', id, '--json']);
     expect(posted['schema']).toBe('box-bounty/post@1');

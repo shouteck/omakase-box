@@ -24,6 +24,9 @@ function legacyConfirmed(repo: string, id: string, githubChoice: { withChanges: 
   const record = loadRecord(repo, id);
   record.stage = 'confirmed';
   record.events.push({ stage: 'confirmed', at: '2026-10-11T00:00:00.000Z', command: 'confirm' });
+  // A pre-wave approval predates rewards (BT11a): its record carries no reward field. The fixture's draft names one, so it is
+  // dropped here; a record with both reads corrupt by design.
+  delete record.reward;
   record.githubApproval = approveGitHub(repo, record, githubChoice);
   writeRecord(repo, record);
 }
@@ -210,7 +213,11 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     ['an untracked file appears', 'github-preview-stale', (context: GithubFixture) => write(context.repo, 'stray.txt', 'new\n')],
     ['a tracked file changes that was never selected', 'github-preview-stale', (context: GithubFixture) => write(context.repo, 'app.txt', 'drifted\n')],
     ['the branch gains a commit', 'github-preview-stale', (context: GithubFixture) => { write(context.repo, 'drift.txt', 'x\n'); git(context.repo, ['add', 'drift.txt']); git(context.repo, ['-c', 'user.name=p', '-c', 'user.email=p@t', 'commit', '-qm', 'moved']); }],
-    ['the remote loses its only ref', 'github-no-public-base', (context: GithubFixture) => { git(context.repo, ['push', 'https://github.com/owner/project.git', ':refs/heads/main']); }]
+    ['the remote loses its only ref', 'github-no-public-base', (context: GithubFixture) => {
+      // git refuses to delete the branch its remote's HEAD names; HEAD moves off main first, so the ref itself is what goes.
+      git(context.bare, ['symbolic-ref', 'HEAD', 'refs/heads/unused']);
+      git(context.repo, ['push', 'https://github.com/owner/project.git', ':refs/heads/main']);
+    }]
   ])('refuses a post that would disagree with the approved preview when %s', (_label, reason, drift) => fixture(context => {
     const { repo, id } = context;
     legacyConfirmed(repo, id, choice(false));

@@ -5,6 +5,8 @@ import './support.js';
 import { applyBounty, answerGitHub, checkMergedSolutions, closeBounty, loadRecord, lookBounty, parsePayTo, payToLine, postBounty, renderStatus, runHook, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
 import { git, readRecordRaw, writeRecordRaw } from './support.js';
 import { fixture, postedFixture } from './github-fixture.js';
+// A fixture whose bounty names $5 from the start: the reward these tests used to write into the settings file.
+const fixture5 = (run: Parameters<typeof fixture>[0], title?: string) => fixture(run, title, undefined, undefined, undefined, 5);
 import type { GhState } from './github-fixture.js';
 
 // BT11b — the solver's payment link. A solver who wants paying puts `pay-to:`
@@ -23,12 +25,6 @@ setMergeNoticeListener(line => noticed.push(line));
     settings dir before postBounty runs — the reward is bound at post time.
     BT11c: money lives on owner/project's own entry; a shared setting would
     retire on load and apply to nothing. */
-const reward5 = (scratch: string) => {
-  const path = join(scratch, 'settings', 'settings.json');
-  const settings = JSON.parse(readFileSync(path, 'utf8'));
-  settings.repositories = { ...(settings.repositories ?? {}), 'owner/project': { bounty: 'allowed', at: '2026-10-01T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-01T00:00:00.000Z' } } };
-  writeFileSync(path, JSON.stringify(settings));
-};
 
 /** Point a fixture pull request's description (and last editor) at the test. */
 const body = (state: () => GhState, update: (change: Partial<GhState>) => void, n: number, text: string, editedBy?: string) => {
@@ -95,8 +91,7 @@ describe('the pay-to parser', () => {
 // The issue text — asks for the line only when a reward is stated.
 // ---------------------------------------------------------------------------
 
-it('the posted issue asks how to be paid only when the bounty states a reward', () => fixture(({ repo, id, scratch, state }) => {
-  reward5(scratch);
+it('the posted issue asks how to be paid only when the bounty states a reward', () => fixture5(({ repo, id, scratch, state }) => {
   postBounty(repo, id, 'github');
   const posted = state().issues[0]!.body;
   expect(posted).toContain('To be paid: say how in your pull request description.');
@@ -118,8 +113,7 @@ it('a zero-reward bounty never mentions pay-to', () => fixture(({ repo, id, stat
 // Facts beside each solution — list and collect.
 // ---------------------------------------------------------------------------
 
-it('list and look state the pay fact next to each solution when a reward is stated', () => fixture(({ repo, id, scratch, state, update, pr }) => {
-  reward5(scratch);
+it('list and look state the pay fact next to each solution when a reward is stated', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
   postBounty(repo, id, 'github');
   pr('solver1'); body(state, update, 1, `fix for the bounty\npay-to: ${STRIPE_TEST}`);
   pr('solver2'); body(state, update, 2, 'my fix\npay-to: https://buy.stripe.com.evil.invalid/abc123 pay me fast');
@@ -149,8 +143,7 @@ it('at $0 the pay fact is never shown', () => postedFixture(({ repo, id, state, 
 // The pay message at close.
 // ---------------------------------------------------------------------------
 
-it('applying a solution with a recognised link tells the owner whom to pay, twice', () => fixture(({ repo, id, scratch, state, update, pr }) => {
-  reward5(scratch);
+it('applying a solution with a recognised link tells the owner whom to pay, twice', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
   postBounty(repo, id, 'github');
   pr('solver1'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
   answerGitHub(repo, id, 1);
@@ -169,8 +162,7 @@ it('applying a solution with a recognised link tells the owner whom to pay, twic
   expect(runHook(repo, 'finish', []).output ?? '').not.toContain('Payment:');
 }, 'Repair app'));
 
-it('a merge the tool itself notices carries the same message', () => fixture(({ repo, id, scratch, state, update, pr }) => {
-  reward5(scratch);
+it('a merge the tool itself notices carries the same message', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
   postBounty(repo, id, 'github');
   const sha = pr('solver1'); body(state, update, 1, `fix\npay-to: ${STRIPE_TEST}`, 'maintainer-else');
   answerGitHub(repo, id, 1); // fetch the pull request's objects, then merge it
@@ -187,8 +179,7 @@ it('a merge the tool itself notices carries the same message', () => fixture(({ 
   expect(record.github!.pay!.testMode).toBe(true);
 }, 'Repair app'));
 
-it('a merged solution without a recognised link is stated, with its pull request', () => fixture(({ repo, id, scratch, state, update, pr }) => {
-  reward5(scratch);
+it('a merged solution without a recognised link is stated, with its pull request', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
   postBounty(repo, id, 'github');
   pr('solver2'); body(state, update, 1, `fix\npay-to: hand it over at noon`);
   answerGitHub(repo, id, 1);
@@ -208,8 +199,7 @@ it('a merged $0 bounty or a bounty closed without merge never mentions pay', () 
   expect(status).not.toContain('pay $');
 }, { collected: false }));
 
-it('closing a rewarded bounty without a merge produces no pay message', () => fixture(({ repo, id, scratch }) => {
-  reward5(scratch);
+it('closing a rewarded bounty without a merge produces no pay message', () => fixture5(({ repo, id, scratch }) => {
   postBounty(repo, id, 'github');
   const result = closeBounty(repo, id);
   expect(result.outcome).toBe('withdrawn');

@@ -48,7 +48,7 @@ describe('omakase-box setup', { timeout: 60000 }, () => {
     const run = box([]);
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('no agent found in its usual place');
-    expect(run.stdout).toContain('omakase-box config set instructions true');
+    expect(run.stdout).toContain('inside a project, omakase-box setup adds a block to its instruction files');
     expect(existsSync(join(home, '.claude'))).toBe(false);
     expect(existsSync(join(home, '.agents'))).toBe(false);
   });

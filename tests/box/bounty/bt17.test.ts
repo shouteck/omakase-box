@@ -30,7 +30,6 @@ const BUDGETS: Record<string, Budget> = {
   'apply':             { lines: 20, characters: 1800 },
   'status (ended)':    { lines: 22, characters: 1600 },
   'close':             { lines: 5,  characters: 400 },
-  'config':            { lines: 18, characters: 2400 },
   // BT60: help gained one line, the rule that a bounty is not posted without a reward and the testing allowance (about 260
   // characters), the one fact an agent must know before it posts. A reviewed raise, with that reason.
   // 0.4.1 poster friction 8: the reward rule points to allow --help for how to choose the amount (+36 characters); the
@@ -97,21 +96,8 @@ describe('every normal output on the journey stays inside its budget', () => {
     const id2 = /bt-[a-f\d]{12}/.exec(second.stdout)?.[0];
     expect(id2, `second create named no bounty: ${second.stdout}${second.stderr}`).toBeDefined();
     budget('close', box(repo, ['close', id2!, '--reason', 'no longer needed']));
-    budget('config', box(repo, ['config']));
     budget('help', box(repo, ['help']));
     budget('describe', box(repo, ['describe']));
     budget('describe --rules', box(repo, ['describe', '--rules']));
-  }));
-
-  it('the "said once" record keeps a standing explanation off the second call', () => fixture(({ repo, scratch }) => {
-    // A usual reward set by config states the promise's explanation once; the next
-    // status carries the fact only.
-    writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-    box(repo, ['config', 'set', 'reward', '10', 'owner/project']);
-    const first = box(repo, ['status']);
-    const second = box(repo, ['status']);
-    expect(first.stdout).toContain('a promise in the owner\'s name, which they pay');
-    expect(second.stdout).not.toContain('a promise in the owner\'s name');
-    expect(second.stdout).toContain('usual reward: $10');
   }));
 });

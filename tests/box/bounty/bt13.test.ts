@@ -9,6 +9,9 @@ import { applyBounty, closeBounty, loadRecord, lookBounty, postBounty } from '..
 import { CLI_DIST, git, readRecordRaw, write, writeRecordRaw } from './support.js';
 import { fixture, postedFixture, refused } from './github-fixture.js';
 
+// BT110: the bounty names its reward at create; this fixture's record carries $5.
+const fixture5 = (run: Parameters<typeof fixture>[0]) => fixture(run, undefined, undefined, undefined, undefined, 5);
+
 const cli = (root: string, ...args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd: root, encoding: 'utf8', env: process.env, timeout: 60000 });
 
 // Write a fixture world's owner settings directly — the bytes a pre-wave
@@ -35,7 +38,7 @@ describe('messages meant for the owner', () => {
     expect(held.status).toBe(0); // publish-held prints on stdout with exit 0
     expect(held.stdout).toContain('config/creds.txt');
     expect(held.stdout).toContain('nothing was published');
-    expect(held.stdout).toContain('next: "config/creds.txt": omakase-box config add safe-to-publish <path>');
+    expect(held.stdout).toContain('next: "config/creds.txt": remove the content and post again');
     expect(held.stdout).not.toContain('for the owner');
     expect(loadRecord(repo, id).waiting).toBeUndefined();
     // The value itself is never echoed — file and line are named, never the secret.
@@ -52,7 +55,7 @@ describe('messages meant for the owner', () => {
     expect(preview.stdout).not.toContain('Pre-publish scan: clean');
   }));
 
-  it('a partial merge names the files the merge left as they were, and the close says what is owed', () => fixture(({ repo, id, scratch, pr, update, state }) => {
+  it('a partial merge names the files the merge left as they were, and the close says what is owed', () => fixture5(({ repo, id, scratch, pr, update, state }) => {
     worldSettings(scratch, { repositories: { 'owner/project': { ...ASK, bounty: 'allowed', reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' } } } });
     postBounty(repo, id, 'github');
     const prSha = pr('solver', { 'new-file.txt': 'the solver added this\n' });

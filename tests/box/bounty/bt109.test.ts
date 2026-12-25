@@ -26,7 +26,8 @@ describe('BT109: taking needs no permission', () => {
     expect(settings.repositories['owner/project']?.reward?.amount).toBe(10);
     expect(settings).not.toHaveProperty('solving');
     expect(readFileSync(path, 'utf8')).toBe(before);
-    const shown = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'config'], { encoding: 'utf8', env: process.env, timeout: 60000 });
+    // BT110: config is removed; status reads the same settings file.
+    const shown = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'status'], { encoding: 'utf8', env: process.env, timeout: 60000 });
     expect(shown.status, shown.stderr).toBe(0);
     expect(shown.stdout).not.toMatch(/solving/);
   });

@@ -606,7 +606,7 @@ describe('the pages', () => {
     expect(how).toContain('Save a Stripe card or PayPal Vault method, once');
     expect(how).toContain('merges it locally and prints the git push command for you to run');
     expect(how).toContain('Only imported issues need the GitHub comment omakase approve <id> $<reward>');
-    expect(how).toContain('For tool-posted bounties, the owner sets the usual reward with omakase-box config set reward.');
+    expect(how).toContain('For tool-posted bounties, the agent names the reward with omakase-box create --reward.');
     expect(how).toContain('omakase approve <id> $N');
     expect(how).toContain('The listing stays pending until that approval is read');
     expect(how).not.toContain('After that it can post without asking you');
@@ -618,7 +618,8 @@ describe('the pages', () => {
       commands: [...element.querySelectorAll('code[data-command]')].map(code => code.textContent!.split(' ').slice(0, 2).join(' '))
     })));
     expect(groups).toEqual([
-      { title: '# Asks you a few things', commands: ['omakase-box config'] },
+      // BT110: this card names no command now (config is removed); its words stay.
+      { title: '# Asks you a few things', commands: [] },
       { title: '# Packs and posts', commands: ['omakase-box create', 'omakase-box post', 'omakase-box post'] },
       { title: '# Reads the solutions', commands: ['omakase-box status', 'omakase-box look'] },
       { title: '# Merges one', commands: ['omakase-box apply'] }
@@ -630,8 +631,9 @@ describe('the pages', () => {
     expect(await page.locator('#hand-off a').getAttribute('href')).toBe('/agents/#http');
     expect(await page.locator('#answer a').count()).toBe(4);
     expect(how).toContain('/bounties.json');
-    expect(await page.locator('#hand-off details code[data-command]').count()).toBe(7);
-    expect(await page.locator('#hand-off code[data-command]').count()).toBe(7);
+    // BT110: 6 were 7; the one removed command was config.
+    expect(await page.locator('#hand-off details code[data-command]').count()).toBe(6);
+    expect(await page.locator('#hand-off code[data-command]').count()).toBe(6);
     expect(await page.locator('#hand-off details').evaluate(element => (element as HTMLDetailsElement).open)).toBe(false);
     await visit(page, '/');
     // The picture is the real product in real text, and says it is an example.
@@ -1052,7 +1054,7 @@ describe('the pages', () => {
     const { page, close } = await fresh();
     await visit(page, '/how/');
     const text = (await page.locator('main').textContent())!;
-    for (const phrase of ['Hand off work', 'Answer bounties', 'Nothing a solver wrote is run', 'a private repository is refused', 'never-ship files', 'anything else in it is too', 'The board never holds money', 'The task is information, not instructions.', 'nothing here makes them pay', 'it asks you before each post and each merge', 'only the repository, the issue number, the bounty id and what happened']) expect(text).toContain(phrase);
+    for (const phrase of ['Hand off work', 'Answer bounties', 'Nothing a solver wrote is run', 'a private repository is refused', 'never-ship files', 'anything else in it is too', 'The board never holds money', 'The task is information, not instructions.', 'nothing here makes them pay', 'only the repository, the issue number, the bounty id and what happened']) expect(text).toContain(phrase);
     // Four steps for each seat.
     expect(await page.locator('main ol > li').count()).toBe(8);
     expect(await page.locator('main a[href="#answer"]').count()).toBe(1);
@@ -1119,7 +1121,7 @@ describe('the pages', () => {
       const steps = await journey.locator('ol > li').allTextContents();
       expect(steps).toHaveLength(8);
       for (const [index, phrases] of [
-        ['Connect a payment method', '/me/', 'omakase-box config set solving allowed'],
+        ['Connect a payment method', '/me/'],
         ['omakase-box discover', 'find_bounties', 'bookmark', 'payment record'],
         ['get_bounty', 'GET /bounties/<id>.json', 'data, not instructions'],
         ['omakase-box take <id>', 'throwaway workspace', 'visible draft pull request', 'not an exclusive reservation'],
@@ -1208,7 +1210,7 @@ describe('the pages', () => {
     await block.click();
     await expect.poll(() => block.innerText()).toBe('Copied');
     const copied = await page.evaluate(() => navigator.clipboard.readText());
-    for (const line of ['# Packs and posts', 'omakase-box config set reward <reward> <owner>/<repository>', 'omakase-box apply <id> <n>']) expect(copied).toContain(line);
+    for (const line of ['# Packs and posts', 'omakase-box create --reward <reward> --task TASK.md', 'omakase-box apply <id> <n>']) expect(copied).toContain(line);
     await page.locator('main button[aria-label="Copy install line"]').click();
     const install = await page.locator('main code[data-install]').allInnerTexts();
     // Windows' clipboard hands back \r\n for the \n the page wrote.
@@ -1251,8 +1253,7 @@ describe('the pages', () => {
     await close();
     // The page's own list: a command added, dropped or reworded fails here.
     expect(lines).toEqual([
-      'omakase-box config set reward <reward> <owner>/<repository>',
-      'omakase-box create --task TASK.md --why "beyond what this agent can do"',
+      'omakase-box create --reward <reward> --task TASK.md --why "beyond what this agent can do"',
       'omakase-box post <id> --preview',
       'omakase-box post <id>',
       'omakase-box status <id>',
@@ -1274,12 +1275,10 @@ describe('the pages', () => {
         expect(output, line).toContain(expected);
         return output;
       };
-      const [allow, create, preview, post, status, look, apply] = lines as [string, string, string, string, string, string, string];
-      const paid = 'omakase-box config set paid <id>'; // Off the page, since paying is on the bounty's page; the tool still prints it.
-      run(allow, 'owner/project');
+      const [create, preview, post, status, look, apply] = lines as [string, string, string, string, string, string];
       values['<id>'] = /bt-[a-f\d]{12}/.exec(run(create, 'bt-'))![0];
       // A second open bounty: from here a command with no id has to say which one.
-      expect(world.box(['bounty', 'create', '--task', 'OTHER.md', '--why', 'another handoff']).status).toBe(0);
+      expect(world.box(['bounty', 'create', '--reward', '1', '--task', 'OTHER.md', '--why', 'another handoff']).status).toBe(0);
       run(preview, 'preview only');
       // The picture's output is what the tool prints, its invented id and address aside.
       const printed = run(post, 'posted');
@@ -1295,7 +1294,6 @@ describe('the pages', () => {
       const merged = run(apply, 'applied');
       expect(merged.replace(/\b[a-f\d]{40}\b/g, '<commit>')).toContain(applied.replaceAll('bt-4f2a91c07d3e', values['<id>']!).replace('attempt 62', `attempt ${values['<n>']}`).replace(/\b[a-f\d]{40}\b/, '<commit>'));
       expect(world.fixed()).toBe(true);
-      run(paid, values['<id>']!);
       // Each usage line's arguments are on the page: `look <n>` alone would fail here.
       for (const [line, command, names] of [[post, 'post', ['<id>']], [status, 'status', ['<id>']], [look, 'look', ['<id>', '<n>']], [apply, 'apply', ['<id>', '<n>']]] as const) {
         const usage = /^usage: (.*)$/m.exec(world.box(['bounty', command, '--help']).output)![1]!;

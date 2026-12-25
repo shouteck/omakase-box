@@ -45,12 +45,12 @@ omakase-box
 ```
 
 It shows what is set up and what to ask the owner. The owner decides whether
-posting and merging are allowed and sets the usual reward each bounty states.
+posting and merging are allowed; each bounty names its own reward.
 After their decision, run the command filled with their values, or give it to
 them to run. Placeholders below are not defaults:
 
 ```sh
-omakase-box config set reward <whole-dollars> <owner>/<repository>
+omakase-box create --reward <whole-dollars> --task TASK.md --why "<one line>"
 ```
 
 The owner can add `--ask` to approve each post and merge. Write `TASK.md` with

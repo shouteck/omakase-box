@@ -24,7 +24,7 @@ const WRITE_DIR = process.env['BT62_WRITE'];
 /** The one test file that checks each document's fields: the file whose runs print that document in the most states. */
 export const OWNERS: Readonly<Record<string, string>> = {
   'box-bounty/status-wait@1': 'pf6-wait',
-  'box-bounty/status@1': 'json-agreement', 'box-bounty/config@1': 'json-agreement', 'box-bounty/look@1': 'json-agreement',
+  'box-bounty/status@1': 'json-agreement', 'box-bounty/look@1': 'json-agreement',
   'box-bounty/describe@1': 'bt61-journey', 'box-bounty/help@1': 'bt61-journey', 'box-bounty/create@1': 'bt61-journey',
   'box-bounty/post@1': 'bt61-journey', 'box-bounty/post-preview@1': 'bt61-journey', 'box-bounty/apply@1': 'bt61-journey',
   'box-bounty/close@1': 'bt61-journey', 'box-bounty/hook@1': 'bt61-journey',
@@ -323,7 +323,6 @@ export const VALUE_FIELDS: readonly ValueField[] = [
   { schema: 'box-bounty/status@1', path: 'bounties[].github.unavailable.reason', openness: 'open', source: unionSource(refusalSource, assignmentSource('packages/box-bounty/collect.ts', 'refreshGitHubStatus', 'unavailableReason')) },
   { schema: 'box-bounty/status@1', path: 'bounties[].scanFindings[].where', openness: 'open', source: typeSource('packages/box-bounty/record.ts', 'ScanFinding', 'where') },
   { schema: 'box-bounty/status@1', path: 'bounties[].landingChecks[].state', openness: 'open', source: typeSource('packages/box-bounty/record.ts', 'BountyRecord', 'landingChecks[].state') },
-  { schema: 'box-bounty/config@1', path: 'instructions.found[].refused', openness: 'open', source: refusalSource },
   { schema: 'box-bounty/look@1', path: 'tooLarge.reason', openness: 'open', source: typeSource('packages/box-bounty/look.ts', 'LookResult', 'tooLarge.reason') },
   { schema: 'box-bounty/status@1', path: 'bounties[].board.kind', openness: 'open', source: typeSource('packages/box-bounty/board.ts', 'BoardFact', 'kind') },
   { schema: 'box-bounty/status@1', path: 'bounties[].board.payment', openness: 'open', source: constantSource('packages/box-bounty/board.ts', 'PAYMENT_STATES') },

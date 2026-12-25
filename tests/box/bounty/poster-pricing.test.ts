@@ -11,7 +11,8 @@ import { CLI_DIST } from './support.js';
 
 describe('pricing guidance for posters', { timeout: 120000 }, () => {
   it('the guidance gives the basis and what a change applies to, and names no amount of its own', () => {
-    expect(renderHelp()).toContain('(at least $1, whole dollars; omakase-box config set reward <n> sets the usual reward)');
+    // BT110: the help no longer names a usual reward or config; the reward is stated with create --reward.
+    expect(renderHelp()).not.toContain('config set reward');
     for (const words of ['the time a capable solver needs to understand, change and test the work', 'Only the solution you merge is paid', 'open bounties keep theirs']) expect(PRICING_LINE).toContain(words);
     expect(PRICING_LINE).not.toMatch(/\$\d/);
   });

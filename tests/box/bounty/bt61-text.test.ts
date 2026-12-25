@@ -15,7 +15,8 @@ const record = process.env['BT61_RECORD'] === '1';
 interface Entry { readonly args: readonly string[]; readonly stdout: string; readonly stderr: string; readonly status: number | null }
 
 describe('BT61: the text of every command is byte-identical to the snapshot', { timeout: 300000 }, () => {
-  const world = sharedFixture();
+  // BT110: the bounty names its reward at create (the fixture's record carries $10); config is removed.
+  const world = sharedFixture(undefined, undefined, 10);
   const { repo, id, scratch, pr } = world;
   const seen: Entry[] = [];
   const dirs = (): string[] => [repo, scratch].flatMap(path => [path, path.replaceAll('\\', '/'), path.replaceAll('/', '\\')]).sort((a, b) => b.length - a.length);
@@ -44,12 +45,9 @@ describe('BT61: the text of every command is byte-identical to the snapshot', { 
     run(['describe']);
     run(['help']);
     run(['status']);
-    run(['config']);
     run(['find', 'repair']);
     run([id, '--help']);
     run(['post', id, '--preview']);
-    // BT106: no permission step; the usual reward is set per repository first so the post states $10 as before.
-    run(['config', 'set', 'reward', '10', 'owner/project']);
     run(['post', id]);
     run(['status']);
     pr('solver-a');

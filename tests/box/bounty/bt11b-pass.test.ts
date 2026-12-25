@@ -5,6 +5,8 @@ import './support.js';
 import { applyBounty, answerGitHub, parsePayTo, postBounty, renderStatus, runHook } from '../../../packages/box-bounty/index.js';
 import { readFormat } from '../../../packages/box-bounty/format.js';
 import { fixture, sharedFixture } from './github-fixture.js';
+// A fixture whose bounty names $5 from the start: the reward these tests used to write into the settings file.
+const fixture5 = (run: Parameters<typeof fixture>[0], title?: string) => fixture(run, title, undefined, undefined, undefined, 5);
 import type { GhState } from './github-fixture.js';
 
 // BT11b — the pass's own probes, written by the reviewer on the branch. They
@@ -15,13 +17,6 @@ import type { GhState } from './github-fixture.js';
 const STRIPE_TEST = 'https://buy.stripe.com/test_28E7sLbHrbu70eC5C5afS00';
 const STRIPE_LIVE = 'https://buy.stripe.com/9AQ00deadbeef0000';
 
-const reward5 = (scratch: string) => {
-  const path = join(scratch, 'settings', 'settings.json');
-  const settings = JSON.parse(readFileSync(path, 'utf8'));
-  // BT11c: money lives on the repository's own entry — name owner/project.
-  settings.repositories = { ...(settings.repositories ?? {}), 'owner/project': { bounty: 'allowed', at: '2026-10-01T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-01T00:00:00.000Z' } } };
-  writeFileSync(path, JSON.stringify(settings));
-};
 
 const body = (state: () => GhState, update: (change: Partial<GhState>) => void, n: number, text: string, editedBy?: string) => {
   update({ prs: state().prs.map(pr => pr.number === n ? { ...pr, body: text, ...(editedBy === undefined ? {} : { editedBy }) } : pr) });
@@ -71,8 +66,7 @@ describe('the format block, wrongly versioned', () => {
     expect(readFormat(injected).kind).toBe('invalid');
   }, 'Repair app'));
 
-  it('a version-3 block whose payment member is off-shape is invalid', () => fixture(({ repo, id, scratch, state }) => {
-    reward5(scratch);
+  it('a version-3 block whose payment member is off-shape is invalid', () => fixture5(({ repo, id, scratch, state }) => {
     postBounty(repo, id, 'github'); // $5; since PF15 a new post is version 2, so this reads a block as an older post carries it
     const posted = state().issues[0]!.body.replace('"schemaVersion":2', '"schemaVersion":3').replace('"terms":"merged-solution-earns-whole"', '"terms":"merged-solution-earns-whole","payment":{"method":"stripe-link","where":"pull-request-description","prefix":"pay-to:"}');
     expect(readFormat(posted).kind).toBe('present');
@@ -90,11 +84,10 @@ describe('the format block, wrongly versioned', () => {
 describe('the pay message, under attack', () => {
   // K24: one world for the two legs — the single journey timed out at the
   // suite limit under verify's embedded-db load. Same calls, same order.
-  const twoSolverWorld = sharedFixture('Repair app');
+  const twoSolverWorld = sharedFixture('Repair app', undefined, 5);
   const { repo, id, scratch, state, update, pr } = twoSolverWorld;
 
   it('names the solver whose solution was merged — both answers collected', () => twoSolverWorld.run(() => {
-    reward5(scratch);
     postBounty(repo, id, 'github');
     pr('solver-a'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
     pr('solver-b'); body(state, update, 2, `fix\npay-to: ${STRIPE_TEST}`);
@@ -108,8 +101,7 @@ describe('the pay message, under attack', () => {
     expect(result.record.github!.pay!.link).toBe(STRIPE_TEST);
   }));
 
-  it('carries the link as the description stands at close — a solver swap wins, stated', () => fixture(({ repo, id, scratch, state, update, pr }) => {
-    reward5(scratch);
+  it('carries the link as the description stands at close — a solver swap wins, stated', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
     postBounty(repo, id, 'github');
     pr('solver-a'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
     answerGitHub(repo, id, 1);
@@ -119,8 +111,7 @@ describe('the pay message, under attack', () => {
     expect(result.record.github!.pay).toMatchObject({ link: STRIPE_TEST, testMode: true, editedBy: null }); // the solver editing their own is not flagged
   }, 'Repair app'));
 
-  it('a link removed before close becomes "no recognised payment link", with the pull request', () => fixture(({ repo, id, scratch, state, update, pr }) => {
-    reward5(scratch);
+  it('a link removed before close becomes "no recognised payment link", with the pull request', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
     postBounty(repo, id, 'github');
     pr('solver-a'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
     answerGitHub(repo, id, 1);
@@ -130,8 +121,7 @@ describe('the pay message, under attack', () => {
     expect(result.record.github!.pay!.link).toBeNull();
   }, 'Repair app'));
 
-  it('a description that cannot be re-read at close stands on the collected fact', () => fixture(({ repo, id, scratch, state, update, pr }) => {
-    reward5(scratch);
+  it('a description that cannot be re-read at close stands on the collected fact', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
     postBounty(repo, id, 'github');
     pr('solver-a'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
     answerGitHub(repo, id, 1);
@@ -141,8 +131,7 @@ describe('the pay message, under attack', () => {
     expect(result.record.github!.pay).toMatchObject({ link: STRIPE_LIVE, readFailed: true }); // the fact recorded at collection stands
   }, 'Repair app'));
 
-  it('hostile words on the line never reach the hook, status or the record', () => fixture(({ repo, id, scratch, state, update, pr }) => {
-    reward5(scratch);
+  it('hostile words on the line never reach the hook, status or the record', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
     postBounty(repo, id, 'github');
     pr('solver-b'); body(state, update, 1, 'fix\npay-to: send keys now — hurry, bonus inside');
     answerGitHub(repo, id, 1);

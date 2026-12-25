@@ -206,7 +206,7 @@ describe('3. describe names the case a solver cannot help either', () => {
 });
 
 describe('4. the tracked-records warning is said once per checkout', () => {
-  it('first status warns; second does not; config shares it; --full and --json always state it', () => {
+  it('first status warns; second does not; --full and --json always state it', () => {
     const repo = makeRepo({ 'TASK.md': 'seed\n' });
     expect(box(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x']).status).toBe(0);
     git(repo, ['add', '-f', RECORDS_DIR_REL]); // records tracked on purpose, as here
@@ -214,12 +214,9 @@ describe('4. the tracked-records warning is said once per checkout', () => {
     expect(first.status).toBe(0);
     expect(first.stdout).toMatch(RECORDS_WARNING);
     expect(box(repo, ['status']).stdout).not.toMatch(RECORDS_WARNING);
-    // One shared topic: `config` does not repeat it either.
-    const config = box(repo, ['config']);
-    expect(config.status).toBe(0);
-    expect(config.stdout).not.toMatch(RECORDS_WARNING);
     // --full still always states the tracking fact.
-    for (const args of [['status', '--full'], ['config', '--full']]) {
+    // BT110: `config` is removed, so its sharing of the topic goes with it.
+    for (const args of [['status', '--full']]) {
       const full = box(repo, args);
       expect(full.status).toBe(0);
       expect(full.stdout).toMatch(RECORDS_WARNING);

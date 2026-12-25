@@ -35,23 +35,13 @@ describe('BT41 — a stranger reads what the tool does', () => {
     finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'a seeded draft' }));
     const oldFolder = '.' + 'box/' + 'bounties/';
     const line = `legacy record files: none in ${oldFolder} are tracked in Git (local to this checkout)`;
-    for (const args of [['status', '--full'], ['config', '--full']]) {
+    for (const args of [['status', '--full']]) {
       const run = box(repo, args);
       expect(run.status, run.stderr).toBe(0);
       expect(run.stdout).toContain(line);
       expect(run.stdout).not.toContain(`records: ${oldFolder}`);
     }
   });
-
-  it('config shows instructions off until config set instructions true turns them on', () => {
-    const repo = makeRepo({ 'app.txt': 'seed\n' });
-    expect(box(repo, ['config']).stdout).toContain('instructions: off');
-
-    const on = box(repo, ['config', 'set', 'instructions', 'true']);
-    expect(on.status, on.stderr).toBe(0);
-    expect(box(repo, ['config']).stdout).toContain('instructions: on');
-  });
-
 
   it('the public issue with no note has no tried section, and its format block is byte-identical to master\'s shape', () => {
     fixture(({ repo, id, state }) => {

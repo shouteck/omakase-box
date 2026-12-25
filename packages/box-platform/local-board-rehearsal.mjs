@@ -80,13 +80,16 @@ git(poster, 'push', bare, 'main');
 
 const post = (...args) => box('owner', poster, ...args);
 const solve = (...args) => box('solver', solver, ...args);
-solve('config', 'set', 'board', board);
-solve('config', 'set', 'solving', 'allowed');
+// The board address is the owner's settings file of each actor (config is removed).
+const writeSettings = (actor, patch) => {
+  mkdirSync(join(directory, `${actor}-settings`), { recursive: true });
+  writeFileSync(join(directory, `${actor}-settings`, 'settings.json'), `${JSON.stringify({ kind: 'box-owner-settings', repositories: {}, ...patch })}\n`);
+};
+writeSettings('solver', { board });
 solve('discover', '--from', 'now', '--any-language');
 
-post('config', 'set', 'board', board);
-post('config', 'set', 'reward', '10');
-const { id } = post('create', '--title', 'Fix the demo app', '--task', 'TASK.md', '--why', 'Rehearse the local handoff', '--json');
+writeSettings('owner', { board });
+const { id } = post('create', '--reward', '10', '--title', 'Fix the demo app', '--task', 'TASK.md', '--why', 'Rehearse the local handoff', '--json');
 const pathname = `/bounties/${id}.json`;
 assert.equal((await request(pathname)).status, 404);
 const posted = post('post', id, '--json');
@@ -150,9 +153,5 @@ assert(solverStatus.startsWith(`${id} — merged on owner/project:`));
 assert.match(solverStatus, /Payment: \$10 owed to you\./);
 assert.doesNotMatch(solverStatus, /file\(s\) changed/);
 
-post('config', 'set', 'paid', id);
-const { bounty } = await detail();
-assert.equal(bounty.payment.state, 'recorded');
-assert.equal(bounty.payment.recorded_paid.amount, 10);
-assert.match(solve('status', id), /Payment: \$10 recorded as paid to you\. /);
-console.log(`Recorded paid on the local board (no money moved): ${board}${pathname}`);
+// The rehearsal stops at the merged bounty that is owed: the paid step is a manual record the owner makes, not part of the handoff.
+console.log(`Owed on the local board (no money moved): ${board}${pathname}`);

@@ -64,36 +64,12 @@ const LABELS: Record<string, Record<string, string | null>> = {
   'look --full': {
     'pay-to': '/payTo',
     'next': null
-  },
-  'config --full': {
-    'the owner\'s settings': '/settingsFile',
-    'this repository': '/thisRepository',
-    'all-projects': '/allProjects',
-    'repositories': '/repositories',
-    'not decided yet': '/decision',
-    'allow this repository': null,
-    'this one bounty only': null,
-    'never publish': '/publishLists/neverPublish',
-    'safe to publish': '/publishLists/safeToPublish',
-    'instructions': '/instructions/enabled',
-    'instruction-file': '/instructions/file',
-    'instruction files found': '/instructions/found',
-    'waiting actions': '/waiting',
-    'owner/project': '/repositories/owner~1project',
-    'records': '/records/tracked',
-    'legacy record files': '/records/tracked',
-    'board': '/board',
-    'usual reward here': '/reward'
   }
 };
 const NOT_FACT: Record<string, Record<string, string>> = {
   'look --full': {
     'next': 'the command\'s own next-step suggestion — the document carries facts, not the tool\'s guidance'
   },
-  'config --full': {
-    'allow this repository': 'a suggested owner command — the document carries the decision, not the suggestion',
-    'this one bounty only': 'a suggested owner command — the document carries the wait as facts under /waiting, not the suggestion'
-  }
 };
 
 // A JSON pointer into a document: /-separated keys, ~1 for / and ~0 for ~.
@@ -119,7 +95,8 @@ const has = (document: unknown, pointer: string): boolean => {
 describe('every label a --full text view prints is a document fact or a named non-fact', () => {
   // One world, consecutive steps — the journey's six checkpoints were a
   // single `it` past half the suite's limit (K24). Same checks, same order.
-  const world = sharedFixture();
+  // BT110: the journey's bounty names $10 at create; config is removed, so its labels are not checked here.
+  const world = sharedFixture('Repair app', undefined, 10);
   const { repo, id, scratch, pr } = world;
   const failures: string[] = [];
   const documentOf = (args: string[]): Record<string, unknown> => {
@@ -139,7 +116,6 @@ describe('every label a --full text view prints is a document fact or a named no
   };
   const step = (name: string, look: boolean) => {
     check(name, 'status --full', ['status', '--full'], ['status', '--json']);
-    check(name, 'config --full', ['config', '--full'], ['config', '--json']);
     if (look) check(name, 'look --full', ['look', id, '1', '--full'], ['look', id, '1', '--json']);
   };
   it('the drafted view, the held post and the waiting view', () => world.run(() => {
@@ -149,8 +125,7 @@ describe('every label a --full text view prints is a document fact or a named no
   step('waiting', false);
   }));
 
-  it('the allowed and pull-request-seen views', () => world.run(() => {
-  box(repo, ['allow', 'owner/project', '--reward', '10']);
+  it('the posted and pull-request-seen views', () => world.run(() => {
   step('posted', false);
   pr('solver-a');
   step('pr-seen', false);

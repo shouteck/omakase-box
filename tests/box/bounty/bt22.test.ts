@@ -29,7 +29,7 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
   // One world, two legs (K24): the settings-file journey ran past half its
   // limit. The file paths and the reads helper hoist to describe scope;
   // every check keeps its order.
-  const journey = sharedFixture();
+  const journey = sharedFixture('Repair app', undefined, 10);
   const settings = join(journey.scratch, 'settings', 'settings.json');
   const state = join(journey.scratch, 'settings', 'state.json');
   const reads = (args: string[]) => {
@@ -48,13 +48,9 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     reads(['status', '--full']);
     const posted = reads(['post', id, '--to', 'github']);
     expect(posted.stdout).toContain('— posted');
-    // The owner's answer is the one command allowed to write the file.
-    expect(box(repo, ['config', 'set', 'reward', '10', 'owner/project']).status).toBe(0);
     pr('solver');
-    // `omakase-box` — the overview. The reward's said-once explanation belongs
-    // to the first read that renders the reward line, and it lands in state.json.
-    const overview = reads([]);
-    expect(overview.stdout).toContain('a promise in the owner\'s name, which they pay');
+    // `omakase-box` — the overview. The journey's bounty names its reward at create (BT103): no owner command writes the file.
+    reads([]);
   }));
 
   it('1: no command on the journey rewrites settings.json; the said-once records land in state.json — the collecting reads and where the bookkeeping lands', () => journey.run(() => {
@@ -65,27 +61,16 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     reads(['apply', id, '1']);
     reads(['status']);
     reads(['describe']);
-    reads(['config']);
+    reads(['status', '--json']);
     // What the tool remembered for itself is all in state.json.
     const memory = JSON.parse(readFileSync(state, 'utf8'));
     expect(memory['kind']).toBe('box-tool-state');
-    expect(Object.keys(memory['said']).some(key => key.endsWith('#reward-is-a-promise'))).toBe(true);
     expect(memory['firstMerges']['owner/project']['commit']).toEqual(expect.any(String));
     // And none of it is in the owner's file.
     const owners = JSON.parse(readFileSync(settings, 'utf8'));
     for (const key of ['said', 'firstMerges', 'migrations', 'retiredReward', 'rewardPromiseSaid', 'rewardNoticeAt', 'askMergeNoticeAt']) {
       expect(owners[key], `settings.json still carries ${key}`).toBeUndefined();
     }
-  }));
-
-  it('2: the said-once explanations are still said exactly once each', () => fixture(({ repo, scratch }) => {
-    writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-    box(repo, ['config', 'set', 'reward', '10', 'owner/project']);
-    const first = box(repo, ['status']);
-    const second = box(repo, ['status']);
-    expect(first.stdout).toContain('a promise in the owner\'s name, which they pay');
-    expect(second.stdout).not.toContain('a promise in the owner\'s name');
-    expect(second.stdout).toContain('usual reward: $10');
   }));
 
   it('3: an old settings file hands its bookkeeping to state.json once, then neither file changes', () => {
@@ -104,7 +89,8 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     // The owner's choices stand byte-for-byte in meaning; the tool's records moved out.
     expect({ kind: settings['kind'], repositories: settings['repositories'] })
       .toEqual({ kind: 'box-owner-settings', ...ownerKeys });
-    for (const key of Object.keys(moved)) expect(settings[key]).toBeUndefined();
+    // BT110: an old settings file is read, never rewritten: the moved keys stay in it, unchanged.
+    for (const key of Object.keys(moved)) expect(settings[key]).toEqual(moved[key as keyof typeof moved]);
     for (const key of Object.keys(moved)) {
       const want = moved[key as keyof typeof moved];
       if (typeof want === 'string') expect(state[key]).toBe(want);
@@ -188,21 +174,6 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     expect(dirname(stateFile())).toBe(dirname(settingsFile()));
   });
 
-  it('7: config and config --full still show migration history and first merges, read from state', () => {
-    const root = repo();
-    writeFileSync(settingsFile(), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': LEVEL } }));
-    saveState({
-      migrations: [{ path: 'C:\\old\\checkout', at: '2026-10-14T00:00:00.000Z', repository: 'owner/project', detail: 'moved to owner/project' }],
-      firstMerges: { 'owner/project': { commit: 'a'.repeat(40), at: '2026-10-14T00:00:00.000Z' } },
-      instructionNotes: {}
-    });
-    for (const args of [['config'], ['config', '--full']]) {
-      const run = box(root, args);
-      expect(run.status).toBe(0);
-      expect(run.stdout).toContain(`first outside solution merged in owner/project: commit ${'a'.repeat(40)}`);
-    }
-  });
-
   it('8: a read under the instruction-notice conditions marks state.json and never touches settings.json', () => {
     const root = repo();
     // The two firing conditions the pass caught still reaching persist: a
@@ -222,8 +193,7 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     expect(first.stdout).toContain('.box/limits.json is no longer read');
     expect(first.stdout).toContain('"AGENTS.md" lacks the block');
     once(['status', '--json']);
-    once(['config']);
-    once(['config', '--json']);
+    once(['status', '--full']);
     // The marks landed in the tool's own file, under the checkout's real path.
     const notes = JSON.parse(readFileSync(stateFile(), 'utf8'))['instructionNotes'][realpathSync.native(root)]; // K50: the tool keys a folder by its native spelling (BT64); the JavaScript spelling differs under an 8.3 temp folder, as on GitHub's Windows runner
     expect(notes['retired']).toBe(true);
@@ -234,7 +204,7 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     expect(second.stdout).not.toContain('.box/limits.json is no longer read');
     expect(second.stdout).not.toContain('lacks the block');
     expect(readFileSync(stateFile(), 'utf8')).toBe(stateBytes);
-    once(['config']);
+    once(['status', '--full']);
   });
 
   it('9: an old instruction entry hands its notices and retired marks to state.json once', () => {
@@ -250,7 +220,8 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     const settings = JSON.parse(readFileSync(settingsFile(), 'utf8'));
     const state = JSON.parse(readFileSync(stateFile(), 'utf8'));
     // The owner's fields stand; the tool's marks moved out.
-    expect(settings['instructions'][key]).toEqual({ enabled: true, file: 'AGENTS.md' });
+    // BT110: an old settings file is read, never rewritten: the planted entry stays as it was.
+    expect(settings['instructions'][key]).toEqual({ enabled: true, file: 'AGENTS.md', notices: ['oldhash'], retired: true });
     // K50: the planted key is the old tool's spelling (JavaScript realpath); the tool re-keys the moved marks under the
     // folder's native spelling when it writes them (BT64), and the two differ only under an 8.3 temp folder.
     const native = realpathSync.native(root);

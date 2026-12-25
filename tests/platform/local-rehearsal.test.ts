@@ -13,7 +13,7 @@ const rehearsal = join(platform, 'local-board-rehearsal.mjs');
 it.each([
   ['applied by the CLI', []],
   ['squash merged on GitHub', ['--squash']]
-])('rehearses a CLI post, discovery, take, submission, merge (%s) and recorded payment on the local board', async (_, extra: string[]) => {
+])('rehearses a CLI post, discovery, take, submission, merge (%s) and owed on the local board (no paid record)', async (_, extra: string[]) => {
   const scratch = await mkdtemp(join(tmpdir(), 'box-local-rehearsal-'));
   try {
     const board = await startLocal({ schema: join(platform, 'schema.sql'), out: join(platform, 'out'), replayDir: scratch });
@@ -22,7 +22,7 @@ it.each([
       await board.env.DB.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run();
       const { stdout } = await promisify(execFile)(process.execPath, [rehearsal, scratch, board.url, ...extra], { timeout: 85000 });
       expect(stdout).toContain('Posted on the local board:');
-      expect(stdout).toContain('Recorded paid on the local board (no money moved):');
+      expect(stdout).toContain('Owed on the local board (no money moved):');
     } finally {
       await board.stop();
     }

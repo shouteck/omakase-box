@@ -1,4 +1,4 @@
-import { createBounty, planBounty, setInstructions } from './owner-settings.js';
+import { createBounty, planBounty, turnOnInstructions } from './owner-settings.js';
 // BT38 — direct tests for four CONTRACTS.md guarantees that were only ever
 // proven as side effects: T1 (unasked text stays constant per state), T4
 // (reads change nothing shared), C5 (the snapshot commit form resolves —
@@ -34,9 +34,6 @@ const readCommands = (id: string, draftId: string): readonly string[][] => [
   ['describe'],
   ['describe', '--rules'],
   ['help'],
-  ['config'],
-  ['config', '--full'],
-  ['config', '--json'],
   ['hook'],
   ['hook', 'start'],
   ['look', id, '1'],
@@ -52,7 +49,8 @@ describe('BT38 contract guarantees proven directly', () => {
     const world = sharedPostedFixture({ collected: true });
     world.run(() => {
       write(world.repo, 'AGENTS.md', 'team notes\n');
-      setInstructions(world.repo, true);
+      // BT110: the block is written by the same sync setup runs (config is removed).
+      turnOnInstructions(world.repo);
       // A drafted second bounty gives `post --preview` a postable record.
       const draft = createBounty({ repoPath: world.repo, taskPath: join(world.repo, 'TASK.md'), why: 'a second hand-off', title: 'Second task' });
       const file = join(world.repo, 'AGENTS.md');

@@ -306,7 +306,8 @@ function mergeState(state: ToolState, moved: ToolState): ToolState {
     ...scalar('rewardPromiseSaid'),
     ...scalar('rewardNoticeAt'),
     firstMerges: { ...moved.firstMerges, ...state.firstMerges },
-    migrations: [...moved.migrations, ...state.migrations],
+    // BT110: the old file is read on every command and never rewritten, so the same moved entries come back each time; one copy only.
+    migrations: [...moved.migrations.filter(entry => !state.migrations.some(known => JSON.stringify(known) === JSON.stringify(entry))), ...state.migrations],
     instructionNotes: { ...moved.instructionNotes, ...state.instructionNotes },
     ...(moved.chains !== undefined || state.chains !== undefined ? { chains: { ...moved.chains, ...state.chains } } : {})
   };

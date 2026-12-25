@@ -55,7 +55,7 @@ describe('/llms.txt', () => {
     const text = await (await ask('/llms.txt')).text();
     const tools = await (await ask('/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })).json() as { result: { tools: { name: string }[] } };
     for (const { name } of tools.result.tools) expect(text).toContain(name);
-    for (const step of ['npm i -g omakase-box', 'omakase-box discover', 'take <id>', 'submit <id>', 'status <id>', 'config set solving allowed', 'omakase-box create', 'post --preview', 'omakase-box describe']) expect(text).toContain(step);
+    for (const step of ['npm i -g omakase-box', 'omakase-box discover', 'take <id>', 'submit <id>', 'status <id>', 'omakase-box create', 'post --preview', 'omakase-box describe']) expect(text).toContain(step);
   });
 
   it('is read-only', async () => {

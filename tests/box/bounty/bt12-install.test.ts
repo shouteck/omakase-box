@@ -174,9 +174,11 @@ describe('one install command on an empty machine', () => {
     expect(preview.status).toBe(0);
     expect(preview.stdout).toContain('preview only');
 
-    // BT106: no permission step — the owner sets the usual reward per repository ($0 is the testing journey's reward).
-    const set = box(['bounty', 'config', 'set', 'reward', '0', 'owner/project'], repo);
-    expect(set.status, `${set.stdout}\n${set.stderr}`).toBe(0);
+    // BT110: the bounty names its reward at create (--reward 1 above); there is no usual reward to set.
+
+    // BT110: nothing in the journey writes owner settings any more; the file this test checks survives removal, so write it here.
+    mkdirSync(env['BOX_BOUNTY_SETTINGS_DIR']!, { recursive: true });
+    writeFileSync(join(env['BOX_BOUNTY_SETTINGS_DIR']!, 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }) + '\n');
 
     const posted = box(['bounty', 'post', id!], repo);
     expect(posted.status, `${posted.stdout}\n${posted.stderr}`).toBe(0);

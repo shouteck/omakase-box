@@ -56,7 +56,7 @@ describe('omakase-box create (built cli)', () => {
     if (!built) throw new Error('packages/box-cli/dist/cli.js is missing — run the build first');
     const repo = makeRepo({ 'src/x.py': 'x\n', 'TASK.md': 'task\n' });
     const out = join(runRoot('out'), 'bounty');
-    const run = cli(repo, ['bounty', 'create', '--why', 'w', '--title', 't', '--task', 'TASK.md']);
+    const run = cli(repo, ['bounty', 'create', '--reward', '1', '--why', 'w', '--title', 't', '--task', 'TASK.md']);
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('— drafted in '); // BT17: <id> — drafted in <repository>
     expect(run.stdout).toMatch(/bt-[a-f0-9]{12}/);
@@ -80,7 +80,7 @@ describe('omakase-box create (built cli)', () => {
     if (!built) throw new Error('packages/box-cli/dist/cli.js is missing — run the build first');
     const dir = runRoot('plain');
     write(dir, 'TASK.md', 'task\n');
-    const run = cli(dir, ['bounty', 'create', '--why', 'w', '--title', 't', '--task', 'TASK.md']);
+    const run = cli(dir, ['bounty', 'create', '--reward', '1', '--why', 'w', '--title', 't', '--task', 'TASK.md']);
     expect(run.status).toBe(3);
     expect(run.stderr).toContain('not-a-repository');
     expect(run.stderr).toContain('omakase-box create'); // names the command actually run

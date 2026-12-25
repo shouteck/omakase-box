@@ -41,8 +41,7 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
     { command: 'take', cwd: () => repo, args: ['take', 'bt-000000000000', '--json'], exit: 3 },
     { command: 'submit', cwd: () => repo, args: ['submit', 'bt-000000000000', '--json'], exit: 3 },
     { command: 'discover', cwd: () => repo, args: ['discover', '--from', 'sideways', '--json'], exit: 3 },
-    { command: 'allow', cwd: () => repo, args: ['allow', 'bt-000000000000', '--json'], exit: 3 },
-    { command: 'config', cwd: () => repo, args: ['config', 'unexpected', '--json'], exit: 3 }
+    { command: 'allow', cwd: () => repo, args: ['allow', 'bt-000000000000', '--json'], exit: 3 }
   ];
 
   it('2. one refusal per command: one document, standard error empty, the exit code unchanged', () => {
@@ -86,7 +85,7 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
   });
 
   it('3b. the three old json-not-supported uses are usage errors now, and the name is retired', () => {
-    for (const args of [['status', '--since', '2026-01-01T00:00:00Z', '--json'], ['config', 'set', 'reward', '5', '--json']]) {
+    for (const args of [['status', '--since', '2026-01-01T00:00:00Z', '--json'], ['take', '--json']]) {
       const ran = box(repo, args);
       const doc = one(ran.stdout);
       expect(doc['refused'], args.join(' ')).not.toBe('json-not-supported');
@@ -126,7 +125,7 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
 
   it('every command table entry takes --json, except the bare overview', () => {
     const scratch = runRoot('bt61-help');
-    for (const command of ['help', 'describe', 'create', 'post', 'apply', 'close', 'take', 'submit', 'hook', 'find', 'status', 'look', 'config', 'discover']) {
+    for (const command of ['help', 'describe', 'create', 'post', 'apply', 'close', 'take', 'submit', 'hook', 'find', 'status', 'look', 'discover']) {
       const ran = spawnSync(process.execPath, [CLI_DIST, 'bounty', command, '--help'], { cwd: scratch, encoding: 'utf8', env: process.env });
       expect(ran.status, command).toBe(0);
       expect(ran.stdout.split('--json').length - 1, `${command} --help names --json once`).toBeGreaterThanOrEqual(1);
