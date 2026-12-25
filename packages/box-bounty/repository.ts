@@ -27,8 +27,18 @@ export interface RemoteCandidate {
     are read: `one` carries the chosen address; `unlisted` carries the
     several candidates none of which is on the list. */
 export type RepositoryChoice =
-  | { readonly kind: 'one'; readonly address: string; readonly candidates: readonly RemoteCandidate[] }
-  | { readonly kind: 'unlisted'; readonly candidates: readonly RemoteCandidate[] };
+  | { readonly kind: 'one'; readonly address: string; readonly candidates: readonly RemoteCandidate[]; readonly via: 'only' | 'setting' | 'origin' }
+  | { readonly kind: 'unlisted'; readonly candidates: readonly RemoteCandidate[]; readonly named: string | null };
+
+// The remote git's own setting names for this checkout's bounties (BT104): read locally, never written by the tool. Null
+// when it is unset. It comes from the configuration read the commands already make (commandConfig), and only the
+// checkout's own .git/config counts, so a global or command-line value never chooses. Only a checkout with several
+// GitHub repositories asks for it.
+function namedRemote(config: ConfigEntries): string | null {
+  const entry = config.filter(item => item.key === 'omakase.remote' && /^file:(.*\/)?\.git\/config$/.test(item.origin)).at(-1);
+  const name = entry?.value.trim() ?? '';
+  return name === '' ? null : name;
+}
 
 // The one line per candidate the choice-needed refusal and the owner wait
 // lines share: which repository, which remote names it, the command that
@@ -66,7 +76,7 @@ function remoteCandidates(config: ConfigEntries): RemoteCandidate[] | null {
     candidate.urls.push(...urls.filter(url => repositoryAddress(url) === address));
     found.set(address, candidate);
   }
-  if (found.size === 0) throw new BountyRefused('github-remote-required', 'no remote names a GitHub repository; next: add a GitHub remote, then run omakase-box allow');
+  if (found.size === 0) throw new BountyRefused('github-remote-required', 'no remote names a GitHub repository; next: add a GitHub remote');
   return [...found.entries()].map(([address, candidate]) => ({ address, remotes: candidate.remotes, urls: candidate.urls }));
 }
 
@@ -76,27 +86,33 @@ export function githubRemotes(root: string): RemoteCandidate[] | null {
   return remoteCandidates(commandConfig(root));
 }
 
-// The candidates and the chosen repository, in one read (BT16). With one
-// candidate the owner's list is never consulted. With several, `listed`
-// decides: exactly one on it resolves; none leaves the checkout unlisted;
-// more than one refuses — a yes for one repository never covers another.
-// The rewrite check runs for the chosen address only: its canonical URL and
-// every remote URL that names it. Rewrites on other candidates are ignored —
-// the tool never contacts them.
-export function chooseRepository(root: string, listed: ReadonlySet<string>): RepositoryChoice | null {
+// The candidates and the chosen repository, in one read. One GitHub candidate
+// is the repository. With several, git's own setting `omakase.remote` names
+// the remote; unset, `origin` is chosen when it is a GitHub remote; otherwise
+// the checkout is unlisted and carries the name the setting gave (BT104: the
+// owner's allow entries play no part). The rewrite check runs for the chosen
+// address only: its canonical URL and every remote URL that names it.
+// Rewrites on other candidates are ignored — the tool never contacts them.
+export function chooseRepository(root: string): RepositoryChoice | null {
   const config = commandConfig(root);
   const candidates = remoteCandidates(config);
   if (candidates === null) return null;
   let chosen: RemoteCandidate;
+  let via: 'only' | 'setting' | 'origin' = 'only';
   if (candidates.length === 1) chosen = candidates[0]!;
   else {
-    const onList = candidates.filter(candidate => listed.has(candidate.address));
-    if (onList.length === 0) return { kind: 'unlisted', candidates };
-    if (onList.length > 1) {
-      const named = onList.map(candidate => `${candidate.address} (remote ${candidate.remotes.join(', ')})`).join(' and ');
-      throw new BountyRefused('repository-several-allowed', `remotes ${named} are all on the list; the tool cannot tell which one this checkout is — a yes for one repository never covers another; next: the owner takes all but one off the list with omakase-box deny <owner/name>, or works from a checkout whose remotes name one`);
+    const named = namedRemote(config);
+    if (named !== null) {
+      const hit = candidates.find(candidate => candidate.remotes.includes(named));
+      if (hit === undefined) return { kind: 'unlisted', candidates, named };
+      chosen = hit;
+      via = 'setting';
+    } else {
+      const origin = candidates.find(candidate => candidate.remotes.includes('origin'));
+      if (origin === undefined) return { kind: 'unlisted', candidates, named: null };
+      chosen = origin;
+      via = 'origin';
     }
-    chosen = onList[0]!;
   }
   for (const url of [`https://github.com/${chosen.address}.git`, ...chosen.urls]) {
     for (const push of [false, true]) {
@@ -112,5 +128,5 @@ export function chooseRepository(root: string, listed: ReadonlySet<string>): Rep
       }
     }
   }
-  return { kind: 'one', address: chosen.address, candidates };
+  return { kind: 'one', address: chosen.address, candidates, via };
 }

@@ -8,9 +8,9 @@ import { syncGitHubDecision } from './close.js';
 import { BountyRefused } from './errors.js';
 import { api, ensureLabel, invalid, isObject, issueNumber, namesGitHubCause, recoverIssue, remoteGit } from './gh.js';
 import { emitMergeNotice, emitSentEarlier, inRead } from './notice.js';
-import { checkedForIssue, decisionGranted, DoorRefused } from './outbound.js';
+import { checkedForIssue, DoorRefused } from './outbound.js';
 import { appendEvents, type BountyRecord } from './record.js';
-import { owe, owedBehind, pendingOutbox, pendingOwed, readStored, settleOwed, type Owed, type OutboxRow } from './store.js';
+import { owe, owedBehind, pendingOutbox, pendingOwed, readStored, settleOwed, type OutboxRow } from './store.js';
 
 export interface Sent {
   readonly key: string;
@@ -61,15 +61,10 @@ function sendIssue(root: string, id: string): string {
 
 // The decision comments, the issue's state and the branch's removal. Done when the publication reads closed with
 // nothing pending; a pending line left by the sender keeps the row owed.
-function sendDecisionRow(root: string, id: string, owed: Owed): string | null {
+function sendDecisionRow(root: string, id: string): string | null {
   const record = folded(root, id);
   const publication = record?.github;
   if (record === null || publication === undefined) return 'nothing to send';
-  if (!decisionGranted(root, record, owed)) {
-    publication.pending = `github-decision-pending (owner-permission-needed): this machine's owner has given no permission for this repository, so GitHub was not touched; next: ask the owner — omakase-box allow <owner/name>, then omakase-box close ${record.id}`;
-    appendEvents(root, record, 'decision-refused');
-    throw new DoorRefused('owner-permission-needed', publication.pending);
-  }
   syncGitHubDecision(root, record);
   const after = folded(root, id)?.github;
   return after === undefined || after.state === 'closed' && after.pending === null || !record.events.some(event => ['apply', 'reject', 'withdraw', 'undo', 'merged', 'close'].includes(event.command ?? ''))
@@ -88,7 +83,7 @@ function sendOne(root: string, row: OutboxRow): Sent {
   try {
     if (owed.kind === 'issue') return settle('sent', { detail: sendIssue(root, row.bountyId) });
     if (owed.kind === 'decision') {
-      const done = sendDecisionRow(root, row.bountyId, owed);
+      const done = sendDecisionRow(root, row.bountyId);
       return done === null
         ? settle('failed', { detail: folded(root, row.bountyId)?.github?.pending ?? 'the decision is still owed' })
         : settle('sent', { detail: done });

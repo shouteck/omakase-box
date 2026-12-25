@@ -88,8 +88,8 @@ solver in a file, then:
     omakase-box post <id> --preview
 
 `--preview` shows exactly what becomes public: the issue text, the branch, and
-any of your commits that were not already on GitHub. Posting needs the owner's
-one-time permission and a reward the owner sets: a bounty is not posted without
+any of your commits that were not already on GitHub. Posting needs a reward the owner's
+setting names: a bounty is not posted without
 one (at least $1, in whole dollars; the owner names the amount, never the tool
 or the agent). If either is missing, `post` says so and prints the line to put
 to the owner — for a repository they own the answer is:

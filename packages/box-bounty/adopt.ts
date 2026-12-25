@@ -5,8 +5,7 @@
 // author, format block — and every command then runs its one code path.
 //
 // What the chain is never trusted for: solutions (a pull request is collected
-// through `answerGitHub`, with every check), permission (this machine's owner
-// settings decide), an ending (it counts only while the issue is closed), and
+// through `answerGitHub`, with every check), an ending (it counts only while the issue is closed), and
 // the reward (read from the issue's format block).
 //
 // BT102: the checks against GitHub live in github-bounty.ts, and a bounty the shared notes do not hold is rebuilt from its issue
@@ -18,19 +17,11 @@ import { readFormat } from './format.js';
 import { emitMergeNotice } from './notice.js';
 import { dropDurabilityRefs,isOpenStage,setSharedAdopter,transitionTo } from './record.js';
 import type { BountyRecord,BountyStage } from './record.js';
-import { readDecision,requireRepository } from './settings.js';
+import { requireRepository } from './settings.js';
 import { checkBounty } from './github-bounty.js';
 import { rebuildFromGitHub,rebuildOpen,saveBounty,settleFromGitHub,type Before } from './rebuild.js';
 import { holdsOwnRecord,readStored,sharedFor,sharedOpen,sharedRead } from './store.js';
 import { observeChains,syncChains } from './chain.js';
-
-// A shared record grants nothing: an adopted bounty on a machine whose owner
-// wrote no permission for this repository, or denied it, does not touch GitHub.
-export const adoptedWithoutPermission = (root: string, record: BountyRecord): boolean => {
-  if (record.adopted === undefined) return false;
-  const read = readDecision(root);
-  return read.decision === null || read.decision === 'off';
-};
 
 // The issue the event names, read from this repository. Only GitHub's own
 // failures keep their name; anything else about it is a mismatch.

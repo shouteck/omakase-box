@@ -91,7 +91,7 @@ const BUDGET: Record<string, { git: number; gh: number }> = {
   // and one `fetch +refs/box-bounty-records/*`; an empty shared memory skips the
   // ref listings entirely (measured +2 over BT16's count).
   'status-drafted': { git: 5, gh: 0 },
-  'close-draft': { git: 3, gh: 0 }, // K73: -1, the end stage no longer reads refs/box-bounty/<id>. BT32: +1 — the withdrawn milestone appends a chain event (object write); nothing is pushed while unposted.
+  'close-draft': { git: 4, gh: 0 }, // BT104: +1 — with two GitHub remotes the acting-on line reads the remote setting once (the same config read, one process). // K73: -1, the end stage no longer reads refs/box-bounty/<id>. BT32: +1 — the withdrawn milestone appends a chain event (object write); nothing is pushed while unposted.
   'post-preview': { git: 16, gh: 3 },
   // BT32: +6 — posting appends the `posted` event (hash-object, mktree,
   // commit-tree, update-ref) and pushes the chain ref.
@@ -119,8 +119,8 @@ const BUDGET: Record<string, { git: number; gh: number }> = {
   // rev-list new history, one never-ship read per new commit (this journey's head has one).
   'apply': { git: 32, gh: 6 },
   'status-applied': { git: 3, gh: 0 }, // BT32: +6 — same refresh + import as status-posted
-  'close-ended': { git: 4, gh: 3 },
-  'close-reason': { git: 3, gh: 0 },
+  'close-ended': { git: 5, gh: 3 }, // BT104: +1, the acting-on line's read of the remote setting, as close-draft.
+  'close-reason': { git: 4, gh: 0 }, // BT104: +1, the acting-on line's read of the remote setting, as close-draft.
   'status-end': { git: 3, gh: 0 }, // BT32: +6 — same refresh + import as status-posted
   // BT32: `hook start` is a fetching surface — the shared-memory refresh
   // pays one `fetch +refs/box-bounty-records/*` plus the batched ref listings and

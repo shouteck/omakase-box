@@ -39,14 +39,14 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     return run;
   };
 
-  it('1: no command on the journey rewrites settings.json; the said-once records land in state.json — the reads up to the owner answer', () => journey.run(() => {
+  it('1: no command on the journey rewrites settings.json; the said-once records land in state.json — the reads up to the first post', () => journey.run(() => {
     const { repo, id, scratch, pr } = journey;
     writeFileSync(settings, JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
     // The journey's read commands, each for the first time.
     reads(['status']);
     reads(['status', '--full']);
-    const held = reads(['post', id, '--to', 'github']);
-    expect(held.stdout).toContain('waiting for the owner');
+    const posted = reads(['post', id, '--to', 'github']);
+    expect(posted.stdout).toContain('— posted');
     // The owner's answer is the one command allowed to write the file.
     expect(box(repo, ['allow', 'owner/project', '--reward', '10']).status).toBe(0);
     pr('solver');
@@ -134,7 +134,7 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     }));
     const status = box(root, ['status']);
     expect(status.status).toBe(0);
-    expect(status.stdout).toContain('owner: nothing written');
+    expect(status.stdout).not.toContain('the first post will wait for the owner'); // BT104: no wait for a first post
     expect(JSON.parse(readFileSync(settingsFile(), 'utf8'))['repositories']).toEqual({});
   });
 

@@ -60,20 +60,6 @@ describe('BT101 stage 2: the door', () => {
     expect(settled(repo, id, 'refused', `decision:${id}`)).toHaveLength(1);
   }));
 
-  it('an owed issue after the owner denied this repository is not sent: owner-word-withdrawn', () => fixture(({ repo, bare, id, state, update }) => {
-    update({ fail: '/issues' });
-    refused(() => postBounty(repo, id, 'github'), 'github-post-incomplete');
-    update({ fail: undefined });
-    allowRepository(repo); denyRepository(repo); // the fixture allows through the all-projects default; deny needs a listed entry
-    const before = state().calls.length;
-    const said = reconcile(repo, id);
-    expect(said.map(line => [line.outcome, line.reason])).toEqual([['refused', 'owner-word-withdrawn']]);
-    expect(issuePosts(state().calls.slice(before))).toEqual([]);
-    expect(state().issues).toHaveLength(0);
-    expect(row(repo, `issue:${id}`)?.state).toBe('refused');
-    expect(git(bare, ['show-ref'])).toContain(`refs/heads/box-bounty/${id}`); // the branch pushed before the deny stays as it was
-  }));
-
   it('a decision comment carrying a secret-shaped reason is held: nothing sent, publish-held, the local ending stands', () => postedFixture(({ repo, id, state }) => {
     try { closeBounty(repo, id, `the key was ${secretShaped}`); } catch { /* the chain's own scan also holds; the local ending stands either way */ }
     expect(loadRecord(repo, id).stage).toBe('rejected');

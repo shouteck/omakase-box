@@ -11,7 +11,7 @@ import { boundAmount,formatFact,formatFor } from './format.js';
 import { parsePayTo,payToLine,UNATTRIBUTED,unattributedOf,type Containment,type FirstSight,type PayToFact } from './pay.js';
 import { noteSolution,observeChains,shareSolution,syncChains } from './chain.js';
 import { inRead } from './notice.js';
-import { adoptedWithoutPermission,settleFromChain } from './adopt.js';
+import { settleFromChain } from './adopt.js';
 import { mainHolds } from './github-bounty.js';
 import { settleFromGitHub } from './rebuild.js';
 import type { GitHubReadOptions } from './gh.js';
@@ -498,11 +498,8 @@ function collectHistoryPullRequest(root: string, record: BountyRecord, publicati
   };
   record.attempts = [...attemptsOf(record), attempt];
   appendEvents(root, record, 'solution-collected');
-  // BT32: collecting a pull request is a shared chain milestone. A machine
-  // with no permission reads and pushes nothing to the remote (BT52).
-  if (!adoptedWithoutPermission(root, record)) {
-    if (inRead()) noteSolution(root, record, attempt, firstSight);
-    if (!inRead()) shareSolution(root, record, attempt, firstSight);
-  }
+  // BT32: collecting a pull request is a shared chain milestone.
+  if (inRead()) noteSolution(root, record, attempt, firstSight);
+  if (!inRead()) shareSolution(root, record, attempt, firstSight);
   return { record, outcome: 'answered' as const, attempt: n, report, ...(merge.kind === 'conflict' ? { conflicts: merge.paths } : {}) };
 }

@@ -121,7 +121,8 @@ export function ownerStatusLine(repoRoot: string, full = false): string | null {
     case 'allowed': return full ? `owner: allowed for ${where}${changed}` : null;
     case 'ask': return `owner: ask me each time (${where}${changed})`;
     case 'off': return `owner: off — the tool asks each time (${where}${changed})`;
-    case null: return 'owner: nothing written — the first post will wait for the owner';
+    // BT104: nothing written waits for nobody; the first post does not wait.
+    case null: return null;
   }
 }
 

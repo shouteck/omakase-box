@@ -44,6 +44,8 @@ it('recognition records the receiving repository and retains that address in lat
 }, { prAuthor: 'solver', collected: true }));
 
 it('an unavailable receiving identity does not refuse a landed merge or borrow its publication address', () => postedFixture(({ repo, id }) => {
+  // BT104: origin is the choice with two GitHub remotes, so the checkout must have none for the address to be unknown.
+  git(repo, ['remote', 'rename', 'origin', 'main']);
   git(repo, ['remote', 'add', 'other', 'https://github.com/fork/project.git']);
   const applied = cli(repo, 'apply', id, '1');
   const commit = git(repo, ['rev-parse', 'HEAD']);
@@ -56,6 +58,7 @@ it('an unavailable receiving identity does not refuse a landed merge or borrow i
 }, { prAuthor: 'solver', collected: true }));
 
 it('recognition without one receiving address saves a local notice and does not ask again', () => postedFixture(({ repo, id, waitingPr }) => {
+  git(repo, ['remote', 'rename', 'origin', 'main']);
   git(repo, ['remote', 'add', 'other', 'https://github.com/fork/project.git']);
   git(repo, ['merge', '--no-ff', '-s', 'ours', '-m', 'land collected solution', waitingPr]);
   const commit = git(repo, ['rev-parse', 'HEAD']);
