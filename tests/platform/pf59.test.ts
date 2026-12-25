@@ -434,7 +434,10 @@ it.each([['no maximum', 'none'], ['automatic payment off', 'off'], ['a reward ab
   if (how === 'none') { await leftover('stripe', 50); await leftover('paypal', 50); } else { await save('stripe', 25); await save('paypal', 25); }
   if (how === 'off') await post('/api/me/pay', { automatic: false });
   const id = await merged(how === 'above' ? 26 : 10);
-  expect((await bounty(id)).pay_on_merge.rail_choice.needs_choice).toBe(true);
+  // Restated (4a): both saved and no default is never a wait: one method is in use and the other is the fallback.
+  const railChoice = (await bounty(id)).pay_on_merge.rail_choice;
+  expect(['stripe', 'paypal']).toContain(railChoice.chosen_rail);
+  expect(railChoice.fallback).toBe(true);
   expect(await toolSays(id)).toBe('owner');
   await settle();
   expect(await toolSays(id)).toBe('owner');

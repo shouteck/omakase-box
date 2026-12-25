@@ -12,7 +12,7 @@ import { StripeStandin } from './stripe-standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { removeBounty } from '../../packages/box-platform/src/store.js';
-import { chooseRail } from '../../packages/box-platform/src/payment-rail.js';
+import { chooseRail, type Rail } from '../../packages/box-platform/src/payment-rail.js';
 import { CHARGE_WORDS, chargeWords } from '../../packages/box-platform/src/charge-words.js';
 
 const ORIGIN = 'https://board.test';
@@ -558,24 +558,53 @@ describe('PF52: explicit saved payment rail choice', () => {
   };
   it('uses only the saved rail, including empty settings, and never silently picks between two', () => {
     const base = { stripe: false, paypal: false, rail: null, fallback: false };
-    expect(chooseRail(base)).toMatchObject({ saved_rails: [], chosen_rail: null, selected_rail: null, needs_choice: false });
-    expect(chooseRail({ ...base, stripe: true, rail: 'paypal' })).toMatchObject({ chosen_rail: 'stripe' });
-    expect(chooseRail({ ...base, paypal: true, rail: 'stripe' })).toMatchObject({ chosen_rail: 'paypal' });
-    expect(chooseRail({ ...base, stripe: true, paypal: true })).toMatchObject({ needs_choice: true, chosen_rail: null });
+    expect(chooseRail(base)).toMatchObject({ saved_rails: [], chosen_rail: null, selected_rail: null });
+    expect(chooseRail({ ...base, stripe: true, rail: 'paypal' })).toMatchObject({ chosen_rail: 'stripe', fallback: false });
+    expect(chooseRail({ ...base, paypal: true, rail: 'stripe' })).toMatchObject({ chosen_rail: 'paypal', fallback: false });
+    // Restated (4a): both saved never waits for a choice; with no stored choice Stripe is in use, and the other is the fallback.
+    expect(chooseRail({ ...base, stripe: true, paypal: true })).toMatchObject({ chosen_rail: 'stripe', fallback: true });
+    expect(chooseRail({ ...base, stripe: true, paypal: true, rail: 'paypal' })).toMatchObject({ chosen_rail: 'paypal', fallback: true });
+    expect(chooseRail({ ...base, stripe: true, paypal: true, fallback: false })).toMatchObject({ fallback: true });
   });
-  it.each(['stripe', 'paypal'] as const)('both saved wait for a %s choice, with matching public API/MCP/setup facts and a safe choice link', async rail => {
+  // Restated (4a): every combination of saved methods (Stripe, PayPal, both) and what the solver can take (Stripe, PayPal, both, none).
+  it.each([
+    ['stripe', ['stripe'], { stripe: true, paypal: false }, 'stripe'],
+    ['stripe', ['stripe'], { stripe: false, paypal: true }, 'stripe'],
+    ['stripe', ['stripe'], { stripe: true, paypal: true }, 'stripe'],
+    ['stripe', ['stripe'], { stripe: false, paypal: false }, 'stripe'],
+    ['paypal', ['paypal'], { stripe: true, paypal: false }, 'paypal'],
+    ['paypal', ['paypal'], { stripe: false, paypal: true }, 'paypal'],
+    ['paypal', ['paypal'], { stripe: true, paypal: true }, 'paypal'],
+    ['paypal', ['paypal'], { stripe: false, paypal: false }, 'paypal'],
+    ['both, none stored', ['stripe', 'paypal'], { stripe: true, paypal: false }, 'stripe'],
+    ['both, none stored', ['stripe', 'paypal'], { stripe: false, paypal: true }, 'paypal'],
+    ['both, none stored', ['stripe', 'paypal'], { stripe: true, paypal: true }, 'stripe'],
+    ['both, none stored', ['stripe', 'paypal'], { stripe: false, paypal: false }, 'stripe'],
+    ['both, paypal stored', ['stripe', 'paypal'], { stripe: true, paypal: false }, 'stripe'],
+    ['both, paypal stored', ['stripe', 'paypal'], { stripe: false, paypal: true }, 'paypal'],
+    ['both, paypal stored', ['stripe', 'paypal'], { stripe: true, paypal: true }, 'paypal'],
+    ['both, paypal stored', ['stripe', 'paypal'], { stripe: false, paypal: false }, 'paypal']
+  ] as const)('who pays with %s saved and the solver taking %j: %s', (_saved, saved, ready, expected) => {
+    const stored: Rail | null = _saved.includes('paypal stored') ? 'paypal' : null;
+    const names: readonly string[] = saved;
+    const pick = chooseRail({ stripe: names.includes('stripe'), paypal: names.includes('paypal'), rail: stored, fallback: false, override: null }, ready);
+    // The method in use pays when the solver can take it; the other pays only when both are saved and it can take it.
+    expect(pick.selected_rail).toBe(expected);
+  });
+  // Restated (4a): both saved and no choice never waits; Stripe pays, and a choice made in the wallet is used from then on.
+  it('both saved and no choice: Stripe pays, with the same facts on the API and MCP', async () => {
     await both(); await approve(); await settleTwice();
-    expect(await state()).toMatchObject({ state: 'choose-rail' }); expectRail(null);
+    expectRail('stripe');
     const view = await fact();
-    expect(view).toMatchObject({ pays_on_merge: false, pay_on_merge: { will_pay: false, rail_choice: { saved_rails: ['stripe', 'paypal'], chosen_rail: null, fallback: false, choice_url: `${ORIGIN}/setup/payment-rail/?bounty=${id}` } } });
-    expect(view.pay_on_merge.reasons.join(' ')).toContain('Choose the default payment rail');
+    expect(view.pay_on_merge.rail_choice).toMatchObject({ saved_rails: ['stripe', 'paypal'], chosen_rail: 'stripe', fallback: true });
     const setup = await (await get(`/api/payment-setup/poster?bounty=${id}`)).json() as any;
-    expect(setup).toMatchObject({ rail_choice: { saved_rails: ['stripe', 'paypal'], chosen_rail: null, fallback: false }, choice_url: view.pay_on_merge.rail_choice.choice_url });
+    expect(setup).toMatchObject({ rail_choice: { saved_rails: ['stripe', 'paypal'], chosen_rail: 'stripe', fallback: true } });
     const mcp = await post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_poster_payment_setup', arguments: { bounty: id } } });
     expect(await mcp.json()).toMatchObject({ result: { structuredContent: { rail_choice: setup.rail_choice } } });
     expect((await get('/setup/payment-rail/')).headers.get('location')).toBe('/auth/github');
-    expect((await get('/setup/payment-rail/', await session())).headers.get('location')).toBe('/me/#pay');
-    await preference(rail); r.clock.at += 10 * MINUTE; await settleTwice(); expectRail(rail);
+  });
+  it.each(['stripe', 'paypal'] as const)('both saved: a wallet choice of %s is used from the next merge', async rail => {
+    await both(); await preference(rail); await approve(); await settleTwice(); expectRail(rail);
   });
   it('requires the signed-in owner, an available rail, JSON and explicit fallback, without provider calls', async () => {
     expect((await post('/api/me/payment-rail', { rail: 'stripe', fallback: false })).status).toBe(401);
@@ -600,15 +629,12 @@ describe('PF52: explicit saved payment rail choice', () => {
     await both(); await approve(` on merge via ${rail}`); await settleTwice(); expectRail(rail);
     expect(await r.env.DB.prepare('SELECT * FROM payment_preferences').first()).toBeNull();
   });
+  // Restated (4a): with both saved the other method pays when the one in use cannot take it; the stored flag is not read.
   it.each([
     ['stripe', false], ['stripe', true], ['paypal', false], ['paypal', true]
-  ] as const)('uses fallback from %s only with permission=%s and only for missing payout readiness', async (rail, fallback) => {
+  ] as const)('uses the other saved method when %s cannot take it, whatever the stored flag (%s)', async (rail, fallback) => {
     await both(); await unavailable(rail); await preference(rail, fallback); await approve(); await settleTwice();
-    expectRail(fallback ? rail === 'stripe' ? 'paypal' : 'stripe' : null);
-    if (!fallback) {
-      expect(await state()).toMatchObject({ state: 'solver-not-ready' });
-      await preference(rail === 'stripe' ? 'paypal' : 'stripe', true); r.clock.at += 10 * MINUTE; await settleTwice(); expectRail(null);
-    }
+    expectRail(rail === 'stripe' ? 'paypal' : 'stripe');
   });
   it.each(['stripe', 'paypal'] as const)('via %s never falls back, even with account fallback enabled', async rail => {
     await both(); await unavailable(rail); await preference(rail, true); await approve(` on merge via ${rail}`); await settleTwice();
@@ -626,23 +652,18 @@ describe('PF52: explicit saved payment rail choice', () => {
     expect(await state()).toMatchObject({ state: failure === 'limit' ? 'refused-over-limit' : 'declined' });
     expect(rail === 'stripe' ? paypal.orders : stripe.intents).toHaveLength(0);
   });
-  it.each(['stripe', 'paypal'] as const)('keeps a %s-unready merge terminal even when a fresh command changes its refusal state', async rail => {
+  // Restated (4a): with both saved, a %s that cannot take the money is paid by the other method at the merge.
+  it.each(['stripe', 'paypal'] as const)('with both saved, a %s-unready merge is paid by the other method', async rail => {
     const other = rail === 'stripe' ? 'paypal' : 'stripe';
     await both(); await unavailable(rail); await preference(rail); await approve(); await settleTwice();
-    expect(await state()).toMatchObject({ state: 'solver-not-ready' });
-    await r.env.DB.prepare('UPDATE automatic_payment SET maximum = 40').run();
-    await commands(`omakase pay ${id} $45 to @solver via ${other}`);
-    expect(await state()).toMatchObject({ state: 'refused-over-limit' });
-    await r.env.DB.prepare('UPDATE automatic_payment SET maximum = 50').run();
-    await preference(other); r.clock.at += 10 * MINUTE; await settleTwice(); expectRail(null);
-    expect((await fact()).pay_on_merge.reasons.join(' ')).toContain('Automatic payment is off for this bounty');
-    await commands(`omakase pay ${id} $45 to @solver via ${other}`); await settleTwice(); expectRail(other);
+    expectRail(other);
+    expect(await state()).toMatchObject({ state: 'paid', provider: other === 'paypal' ? 'paypal' : null });
   });
-  it.each(['stripe', 'paypal'] as const)('an exact agent pay via %s overrides the default without a merge; an old choose-rail command is not queued', async rail => {
+  // Restated (4a): an exact agent pay names its method and overrides the wallet choice; nothing waits for a choice.
+  it.each(['stripe', 'paypal'] as const)('an exact agent pay via %s overrides the default without a merge', async rail => {
     await both(); Object.assign(issue.pulls![0]!, { state: 'open', landed: false }); delete issue.pulls![0]!.merged_at;
-    await approve(''); await commands(`omakase pay ${id} $45 to @solver`);
-    expect(await state()).toMatchObject({ state: 'choose-rail' }); expectRail(null);
-    await preference(rail === 'stripe' ? 'paypal' : 'stripe', true); await settleTwice(); expectRail(null);
+    await approve('');
+    await preference(rail === 'stripe' ? 'paypal' : 'stripe', true);
     await commands(`OMAKASE PAY ${id.toUpperCase()} $45 TO @SOLVER VIA ${rail.toUpperCase()}`); await settleTwice(); expectRail(rail);
     expect(await state()).toMatchObject({ state: 'paid', provider: rail === 'paypal' ? 'paypal' : null });
   });
@@ -674,12 +695,15 @@ describe('PF52: explicit saved payment rail choice', () => {
     };
     if (order === 'stripe-first') { await saveStripe(); await preference('stripe', true); await savePayPal(); }
     else { await savePayPal(); await preference('paypal', true); await saveStripe(); }
+    // Restated (4a): the method saved last is the one in use at once; nothing asks for a default.
+    const inUse = order === 'stripe-first' ? 'paypal' : 'stripe';
     const me = await (await get('/api/me', owner)).json() as any;
-    expect(me.pay.rail_choice).toMatchObject({ saved_rails: ['stripe', 'paypal'], chosen_rail: null, account_rail: null, fallback: false, needs_choice: true });
+    expect(me.pay.rail_choice).toMatchObject({ saved_rails: ['stripe', 'paypal'], chosen_rail: inUse, account_rail: inUse, fallback: true });
     const returned = await handle(new Request(`${ORIGIN}/setup/finish/`, { headers: { cookie: `__Host-board_session=${owner}; __Host-board_setup_return=/b/${id}/` } }), r.env);
-    expect(returned.headers.get('location')).toBe('/me/?choose-rail=1#pay');
-    expect(returned.headers.get('set-cookie')).toBeNull();
-    const choice = order === 'stripe-first' ? 'paypal' : 'stripe';
+    expect(returned.headers.get('location')).toBe(`/b/${id}/`);
+    expect(returned.headers.get('set-cookie')).toContain('Max-Age=0');
+    expect(await r.env.DB.prepare('SELECT rail FROM payment_preferences').first()).toEqual({ rail: inUse });
+    const choice = inUse === 'stripe' ? 'paypal' : 'stripe';
     await preference(choice);
     expect(await r.env.DB.prepare('SELECT rail, fallback FROM payment_preferences').first()).toEqual({ rail: choice, fallback: 0 });
     const finished = await handle(new Request(`${ORIGIN}/setup/finish/`, { headers: { cookie: `__Host-board_session=${owner}; __Host-board_setup_return=/b/${id}/` } }), r.env);

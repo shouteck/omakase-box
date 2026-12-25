@@ -118,16 +118,10 @@ describe.each(['stripe', 'paypal'] as const)('PF52 funded local worker: %s', rai
       await save(rail);
       if (mode === 'prepared-merge') {
         await save(rail === 'stripe' ? 'paypal' : 'stripe');
-        expect((await json(owner, '/api/me')).pay.rail_choice.needs_choice).toBe(true);
-        board.standin.signInAs = OWNER;
-        await page.goto(`${board.url}/auth/github`); await page.waitForURL(`${board.url}/me/`);
-        await page.goto(`${board.url}/setup/finish/`);
-        await expect.poll(() => page.locator('#payment-rail').innerText()).toContain('Which one is the default for automatic payment?');
-        await page.screenshot({ path: join(SHOTS, `pf52-funded-default-${rail}-first.png`), fullPage: true });
-        await page.locator(`#payment-rail input[value="${rail}"]`).check();
-        await page.getByRole('button', { name: 'Save default payment rail' }).click();
-        await expect.poll(async () => (await json(owner, '/api/me')).pay.rail_choice.account_rail).toBe(rail);
-        expect((await json(owner, '/api/me')).pay.rail_choice.fallback).toBe(false);
+        // Restated (4a): the method saved last is in use at once; no default is asked for and no page step follows.
+        const inUse = rail === 'stripe' ? 'paypal' : 'stripe';
+        await expect.poll(async () => (await json(owner, '/api/me')).pay.rail_choice.account_rail).toBe(inUse);
+        expect((await json(owner, '/api/me')).pay.rail_choice).toMatchObject({ saved_rails: ['stripe', 'paypal'], fallback: true });
       }
       const anonymous: Jar = new Map();
       const listed = mode === 'listed-merge';
@@ -179,7 +173,8 @@ describe.each(['stripe', 'paypal'] as const)('PF52 funded local worker: %s', rai
         expect(owed).not.toHaveProperty('pay_now');
         expect(owed.record_payment.comment).toContain(`omakase paid ${id}`);
         await page.goto(`${board.url}/b/${id}/`);
-        await expect.poll(() => page.locator('[data-automatic-charge-off]').innerText()).toContain('Once connected, the poster can pay from the bounty page');
+        // Restated (3c/4a): the owner's note is the short line chosen by charge.state.
+        await expect.poll(() => page.locator('[data-charge-why]').innerText()).toContain("can't take automatic payments yet.");
         await page.screenshot({ path: join(SHOTS, `pf52-funded-${rail}-${mode}.png`), fullPage: true });
       } else {
         await connect();
@@ -204,10 +199,11 @@ describe.each(['stripe', 'paypal'] as const)('PF52 funded local worker: %s', rai
         const mcp = await json(anonymous, '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_bounty', arguments: { id } } });
         expect(mcp.result.structuredContent.bounty.owed_now).toBeNull();
         expect(await (await send(anonymous, '/llms.txt')).text()).toContain('omakase accept');
-        const wording = manual ? 'Recorded paid by' : `Paid${mode === 'agent-pay' ? ' by agent command' : ' on merge'} through ${rail === 'stripe' ? 'Stripe' : 'PayPal'}`;
+        // Restated (3c answer 3): "on merge" and the branch line are gone; the card says the rail and date, or Marked as paid.
+        const wording = manual ? 'Marked as paid' : `through ${rail === 'stripe' ? 'Stripe' : 'PayPal'}.`;
         await page.goto(`${board.url}/b/${id}/`);
-        await expect.poll(() => page.locator('[data-standing]').innerText()).toContain(wording);
-        expect(await page.locator('aside').innerText()).toContain(listed ? 'main' : `box-bounty/${id}`);
+        await expect.poll(() => page.locator('[data-payment]').innerText()).toContain(wording);
+        expect(await page.locator('[data-payment]').innerText()).not.toContain('on merge');
         expect(await page.locator('#answer').count()).toBe(0);
         await page.screenshot({ path: join(SHOTS, `pf52-funded-${rail}-${mode}.png`), fullPage: true });
       }
