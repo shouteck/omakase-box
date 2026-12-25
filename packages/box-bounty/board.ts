@@ -149,12 +149,12 @@ export function readBountyDetail(id: string): { readonly detail: Record<string, 
 
 // ---- hints -----------------------------------------------------------------
 
-export type HintEvent = 'posted' | 'merged' | 'closed' | 'paid';
+export type HintEvent = 'posted' | 'merged' | 'closed' | 'paid' | 'accepted' | 'unaccepted';
 export interface Hint { readonly repository: string; readonly issue: number; readonly bounty: string; readonly event: HintEvent }
 
 const ID = /^bt-[a-f\d]{12}$/;
 const REPOSITORY = /^[A-Za-z\d-]{1,39}\/[A-Za-z\d._-]{1,100}$/;
-const EVENTS: readonly unknown[] = ['posted', 'merged', 'closed', 'paid'];
+const EVENTS: readonly unknown[] = ['posted', 'merged', 'closed', 'paid', 'accepted', 'unaccepted'];
 
 // The whole of what a hint may say, field by field: this is the allow-list,
 // and everything sent or kept passes through it.
@@ -175,6 +175,19 @@ export function queueBoardHint(root: string, record: BountyRecord, event: HintEv
     if (hint === null) return;
     owe(root, hint.bounty, 'board', { event: hint.event });
     metaSet(root, readKey(hint.bounty), null); // what was read before this change is out of date
+  } catch { /* the board is never a reason a command fails */ }
+}
+
+/**
+ * BT105: tells the board an accept or unaccept at once, sent straight from the command: no outbox row and no record event.
+ * The allow-list above names the bounty, its repository and issue only. A failed send says nothing; the board reads the
+ * comment itself within about fifteen minutes.
+ */
+export function sendAcceptHint(repository: string, issue: number, bounty: string, event: 'accepted' | 'unaccepted'): void {
+  if (!boardOn()) return;
+  try {
+    const hint = hintOf(repository, issue, bounty, event);
+    if (hint !== null) boardCalls([{ path: '/api/hint', body: JSON.stringify(hint) }]);
   } catch { /* the board is never a reason a command fails */ }
 }
 
