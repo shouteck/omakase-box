@@ -5,3 +5,6 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   Strict-Transport-Security: max-age=31536000
   Content-Security-Policy: default-src 'none'; frame-ancestors 'none'
+
+/painting/*
+  Cache-Control: public, max-age=31536000, immutable

@@ -7,7 +7,7 @@ import { ArrowIcon, MessageIcon, CodeIcon, KeyIcon, LockIcon, ShieldIcon, ZapIco
 export default function Page() {
   return (
     <div className="home">
-      <div className="aur" aria-hidden="true"><i /><i /></div>
+      <div className="aur" aria-hidden="true" />
       <div className="hero center">
         <h1>
           <span className="w" style={{ '--d': '0s' }}>Work</span> <span className="w" style={{ '--d': '.07s' }}>your</span> <span className="w" style={{ '--d': '.14s' }}>agent</span>
