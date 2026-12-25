@@ -187,6 +187,16 @@ jobs:
       - name: Make master resolvable on a wave branch
         run: git rev-parse -q --verify refs/heads/master >/dev/null || git branch master origin/master
 
+      # K84: os.tmpdir() on a Windows runner is on C:; RUNNER_TEMP is on D:, the drive the workspace is on. The tests use TEMP.
+      - name: Test temporary folder on the workspace drive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'tests-tmp'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$dir"
+          Add-Content -Path $env:GITHUB_ENV -Value "TMP=$dir"
+
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
@@ -291,6 +301,16 @@ jobs:
       # master, and bt8b diffs master...HEAD (run 42802182752, all systems).
       - name: Make master resolvable on a wave branch
         run: git rev-parse -q --verify refs/heads/master >/dev/null || git branch master origin/master
+
+      # K84: os.tmpdir() on a Windows runner is on C:; RUNNER_TEMP is on D:, the drive the workspace is on. The tests use TEMP.
+      - name: Test temporary folder on the workspace drive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'tests-tmp'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$dir"
+          Add-Content -Path $env:GITHUB_ENV -Value "TMP=$dir"
 
       - uses: actions/setup-node@v7
         with:
@@ -416,6 +436,16 @@ jobs:
       # master, and bt8b diffs master...HEAD (run 42802182752, all systems).
       - name: Make master resolvable on a wave branch
         run: git rev-parse -q --verify refs/heads/master >/dev/null || git branch master origin/master
+
+      # K84: os.tmpdir() on a Windows runner is on C:; RUNNER_TEMP is on D:, the drive the workspace is on. The tests use TEMP.
+      - name: Test temporary folder on the workspace drive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'tests-tmp'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$dir"
+          Add-Content -Path $env:GITHUB_ENV -Value "TMP=$dir"
 
       - uses: actions/setup-node@v7
         with:
