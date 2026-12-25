@@ -3,16 +3,16 @@
 // only its own folder, says what it wrote, and `--remove` takes that away. A folder of that
 // name without our marker is someone else's, and is left alone.
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { nearestOf } from './args.js';
 import { refusalDocument } from './json.js';
 import { INSTALL_SPEC, PACKAGE_REMOVE, SKILL_MARKER, SKILL_MARKER_OLD, SKILL_TEXT } from './wording.js';
 
 const SKILL = 'omakase-box';
 const SHARED_SKILLS = ['.agents', 'skills'] as const; // the folder agents that follow the agent skills convention read
-const CLAUDE_SKILLS = ['.claude', 'skills'] as const; // Claude Code's own folder, written only when ~/.claude exists
+const CLAUDE_SKILLS = ['.claude', 'skills'] as const; // the Claude folder, written only when ~/.claude exists
 const SHARED = '~/.agents/skills/omakase-box';
 const CLAUDE = '~/.claude/skills/omakase-box';
 const MAXIMUM_LINE = 'Maximum per bounty: $1. To change it, or to pay or get paid automatically: omakasebox.dev/me';
@@ -30,10 +30,10 @@ function boxOnPath(): boolean {
   return (process.env['PATH'] ?? '').split(delimiter).some(dir => dir !== '' && !/[\\/]_npx[\\/]/.test(dir) && names.some(name => existsSync(join(dir, name))));
 }
 
-// The version of the running omakase-box: the package.json beside the bundle this process runs (dist/cli.js -> ../package.json).
+// The version of the running omakase-box: the package.json beside the bundle this code is in (dist/cli.js -> ../package.json).
 export function runningVersion(): string {
   try {
-    return (JSON.parse(readFileSync(join(dirname(realpathSync(process.argv[1] ?? '')), '..', 'package.json'), 'utf8')) as { version?: string }).version ?? 'unknown';
+    return (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version?: string }).version ?? 'unknown';
   } catch { return 'unknown'; }
 }
 

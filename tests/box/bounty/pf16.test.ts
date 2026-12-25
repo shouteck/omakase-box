@@ -22,12 +22,12 @@ beforeEach(() => {
   writeFileSync(join(bin, 'omakase-box.cmd'), '@echo omakase-box %OB_VERSION%\r\n');
   // npm: records its arguments, then exits with NPM_STATUS, printing NPM_ERR to stderr.
   writeFileSync(join(bin, 'npm'), '#!/bin/sh\necho "$@" >> "$NPM_LOG"\n[ -n "$NPM_ERR" ] && echo "$NPM_ERR" >&2\nexit "${NPM_STATUS:-0}"\n');
-  writeFileSync(join(bin, 'npm.cmd'), '@echo %* >> "%NPM_LOG%"\r\n@exit /b %NPM_STATUS%\r\n');
+  writeFileSync(join(bin, 'npm.cmd'), '@echo %* >> "%NPM_LOG%"\r\n@if defined NPM_ERR echo %NPM_ERR% 1>&2\r\n@exit /b %NPM_STATUS%\r\n');
   for (const name of ['omakase-box', 'npm']) chmodSync(join(bin, name), 0o755);
 });
 afterEach(() => rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 }));
 
-const env = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({ ...process.env, HOME: home, USERPROFILE: home, NPM_LOG: npmLog, PATH: [bin, process.env['PATH']].join(delimiter), ...extra });
+const env = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({ ...process.env, HOME: home, USERPROFILE: home, NPM_LOG: npmLog, OB_VERSION: RUNNING, NPM_STATUS: '0', PATH: [bin, process.env['PATH']].join(delimiter), ...extra });
 const box = (args: string[], extra: NodeJS.ProcessEnv = {}) => spawnSync(process.execPath, [CLI_DIST, 'setup', ...args], { encoding: 'utf8', env: env(extra) });
 const shared = () => join(home, '.agents', 'skills', 'omakase-box', 'SKILL.md');
 const claude = () => join(home, '.claude', 'skills', 'omakase-box', 'SKILL.md');

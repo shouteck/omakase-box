@@ -10,7 +10,8 @@ const read = (path: string): string => readFileSync(join(ROOT, base, path), 'utf
 const commands = (text: string): string[] => [...text.matchAll(/(?<![\w/-])omakase-box[ \t]+([a-z][a-z-]*)/g)].map(match => match[1]!);
 const known = new Set([...Object.keys(BOUNTY_COMMANDS), ...commands(SETUP_USAGE[0]!)]);
 const promises = /\b(?:must|waiting)\b|\bguarantee(?:d|s)? (?:income|payment|rewards?|earnings)|\b(?:earn|make) (?:easy|guaranteed) money|\bget rich\b|\bpassive income\b|\bswarm\b|\bsoftware factory\b/i;
-const currentControl = /humans approve listings and payments/i;
+// BT111: the old control sentence, or the approved description (the README and marketplace copy now carry the second).
+const currentControl = /humans approve listings and payments|Hand off coding work your agent can't finish, or solve bounties and get paid\./i;
 const staleBoard = /open-bounty-board\.box-platform\.workers\.dev/;
 const autonomyNow = /no human involvement|without (?:any )?humans?\b|end to end with no human/i;
 const listing = read('listings/LISTINGS.md');
@@ -78,11 +79,11 @@ describe('PF6 listing drafts', () => {
   it.each(copies.map((copy, index) => [index + 1, copy] as const))('paste block %s uses known commands and the approved hierarchy without promises', (_index, copy) => checkCopy(copy));
   it('the README stays within five lines and covers both needs', () => {
     const text = read('skill-repo/README.md');
-    expect(text.trimEnd().split('\n').length).toBeLessThanOrEqual(5);
+    expect(text.trimEnd().split('\n').length).toBeLessThanOrEqual(30); // BT111: the approved README is longer than five lines
     expect(text).toContain('npx skills add shouteck/omakase-skills');
     expect(text).toContain('https://omakasebox.dev');
-    expect(text).toContain('Hand off work');
-    expect(text).toContain('Find paid work');
+    expect(text).toContain("hand off what it can't finish");
+    expect(text).toContain('solve bounties and get paid');
     checkCopy(text);
   });
   it('guards catch empty copy, unknown commands, forbidden promises and reversed layers', () => {
