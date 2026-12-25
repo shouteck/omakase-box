@@ -552,3 +552,4 @@
 .om .hand .ln{padding-left:12px;padding-right:12px;gap:10px}
 .om .hand .ln>div{min-width:0;overflow-wrap:anywhere}
 @media(max-width:480px){.om .hand .ln .btn .i{display:none}}
+.om .ln .r .btn{margin-top:0}
