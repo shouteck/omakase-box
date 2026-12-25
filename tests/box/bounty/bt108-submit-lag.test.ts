@@ -103,6 +103,22 @@ describe('BT108: submit decides from the pushed branch, and waits for GitHub to 
     expect(state().prs.find(pr => pr.number === number)).toMatchObject({ draft: false, lag: 0 });
   }));
 
+  it('the pushed commit shows as the head and still no file: nothing-to-submit with the push wording, not the start-commit one, after the four waits', () => postedFixture(({ bare, id, state, update }) => {
+    const { number, workspace } = taken(bare, id);
+    const pauses: number[] = [];
+    setSubmitPauseForTests(seconds => pauses.push(seconds));
+    change(state, update, number, pr => ({ ...pr, files: [] }));
+    push(workspace, id);
+    const before = state().calls.length;
+    const refused = (() => { try { submitTaken(id); return null; } catch (error) { return error as { reason: string; message: string }; } })();
+    expect(refused).toMatchObject({ reason: 'nothing-to-submit' });
+    expect(refused!.message).toContain(`pull request #${number} changes no file on GitHub; nothing changed; next: commit in ${workspace} and push to`);
+    expect(refused!.message).not.toContain('start commit');
+    expect(graphqlCalls(state, before)).toBe(5);
+    expect(pauses).toEqual([1, 2, 3, 4]);
+    expect(state().prs.find(pr => pr.number === number)).toMatchObject({ draft: true });
+  }));
+
   it('lag of all reads: github-behind after the four waits, nothing marked ready, and the wording says to submit again', () => postedFixture(({ bare, id, state, update }) => {
     const { number, workspace } = taken(bare, id);
     const start = tipOf(bare, id);

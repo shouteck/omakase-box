@@ -152,7 +152,10 @@ export function submitTakenResult(id: string): SubmitResult {
   if (taken.stage === 'withdrawn') throw new BountyRefused('attempt-withdrawn', `${id} was withdrawn; nothing changed; next: omakase-box take ${id} starts a new attempt`);
   const unscanned = scanWorkspace(taken);
   const number = taken.pullRequest!.number;
-  const nothingToSubmit = (): never => { throw new BountyRefused('nothing-to-submit', `pull request #${number} changes no file on GitHub — only the empty start commit is there; nothing changed; next: commit in ${taken.workspace ?? 'your workspace'} and push to ${taken.target} ${taken.branch}, then omakase-box submit ${id} again`); };
+  const pushHint = `commit in ${taken.workspace ?? 'your workspace'} and push to ${taken.target} ${taken.branch}, then omakase-box submit ${id} again`;
+  const nothingToSubmit = (): never => { throw new BountyRefused('nothing-to-submit', `pull request #${number} changes no file on GitHub — only the empty start commit is there; nothing changed; next: ${pushHint}`); };
+  // GitHub shows the pushed commit as its head, and still counts no file: the push changed nothing (a change pushed and then undone).
+  const headShowsNoChange = (): never => { throw new BountyRefused('nothing-to-submit', `pull request #${number} changes no file on GitHub; nothing changed; next: ${pushHint}`); };
   const checkEnded = (read: Attempt): void => {
     if (read.state !== 'open') throw new BountyRefused('attempt-ended', `pull request #${number} is already ${read.state} on GitHub; nothing changed; next: omakase-box status ${id}`);
     if (read.base !== taken.bountyBranch) throw new BountyRefused('attempt-retargeted', `${retargeted(taken, read)}; nothing changed; next: set its base back to ${taken.bountyBranch} at ${taken.pullRequest!.url}, then submit again`);
@@ -168,7 +171,10 @@ export function submitTakenResult(id: string): SubmitResult {
     pauseSeconds(seconds);
     attempt = readAttempt(taken);
   }
-  if (!shows(attempt)) throw new BountyRefused('github-behind', `GitHub does not show your push yet; nothing changed; next: omakase-box submit ${id} again`);
+  if (!shows(attempt)) {
+    if (attempt.headSha === tip) headShowsNoChange();
+    throw new BountyRefused('github-behind', `GitHub does not show your push yet; nothing changed; next: omakase-box submit ${id} again`);
+  }
   checkEnded(attempt);
   if (!attempt.draft) {
     if (taken.stage !== 'submitted') saveTaken({ ...taken, stage: 'submitted', at: new Date().toISOString() });
