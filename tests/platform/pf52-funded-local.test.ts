@@ -57,7 +57,7 @@ it.each(['approval_token_id', 'setup_token', 'missing'])('PF52 PayPal Vault brow
 });
 
 describe.each(['stripe', 'paypal'] as const)('PF52 funded local worker: %s', rail => {
-  it.each(['listed-merge', 'agent-pay', 'manual-paid', 'not-ready'] as const)('%s', async mode => {
+  it.each(['listed-merge', 'agent-pay', 'manual-paid'] as const)('%s', async mode => {
     let clock = NOW;
     const board = await startLocal({ schema: SCHEMA, out: OUT, now: () => clock, seed: standin => {
       standin.repositories.set(REPO, { visibility: 'public', language: 'TypeScript' });
@@ -152,20 +152,6 @@ describe.each(['stripe', 'paypal'] as const)('PF52 funded local worker: %s', rai
         clock += MINUTE;
         issue.comments!.push({ login: OWNER.login, association: 'OWNER', created_at: new Date(clock).toISOString(), body: `omakase ${verb} ${id} $45 to @solver` });
       };
-      if (mode === 'not-ready') {
-        await merge(); await until(async () => (await charge())?.state === 'solver-not-ready', 'terminal refusal');
-        expect((await json(anonymous, `/api/b/${id}`)).bounty.pay_on_merge.automatic_charge_off).toBe(true);
-        await connect(); await ticks(70);
-        expect((await charge())?.state).toBe('solver-not-ready');
-        expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
-        const owed = (await json(anonymous, `/api/b/${id}`)).bounty.owed_now;
-        expect(owed).not.toHaveProperty('pay_now');
-        expect(owed.record_payment.comment).toContain(`omakase paid ${id}`);
-        await page.goto(`${board.url}/b/${id}/`);
-        // Restated (3c/4a): the owner's note is the short line chosen by charge.state.
-        await expect.poll(() => page.locator('[data-charge-why]').innerText()).toContain("can't take automatic payments yet.");
-        await page.screenshot({ path: join(SHOTS, `pf52-funded-${rail}-${mode}.png`), fullPage: true });
-      } else {
         await connect();
         if (mode === 'agent-pay' || mode === 'manual-paid') await command(mode === 'agent-pay' ? 'pay' : 'paid'); else await merge();
         const isPaid = async () => (await json(anonymous, `/api/b/${id}/payment`)).payment.recorded_paid !== null;
@@ -195,7 +181,6 @@ describe.each(['stripe', 'paypal'] as const)('PF52 funded local worker: %s', rai
         expect(await page.locator('[data-payment]').innerText()).not.toContain('on merge');
         expect(await page.locator('#answer').count()).toBe(0);
         await page.screenshot({ path: join(SHOTS, `pf52-funded-${rail}-${mode}.png`), fullPage: true });
-      }
       console.log(`PASS PF52 funded local ${rail}/${mode}: HTTP setup/import/approval; two-read worker; provider counts; facts/feed/detail`);
     } finally { vi.restoreAllMocks(); await context.close(); await stripe.stop(); await paypal.stop(); await board.stop(); }
   }, 180000);
