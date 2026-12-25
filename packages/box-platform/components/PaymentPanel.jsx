@@ -4,18 +4,19 @@
 // what is drawn follows the design's states. The answer for this visitor comes from the server, and it is passed up.
 import { useEffect, useRef, useState } from 'react';
 import PayWindow from './PayWindow.jsx';
+import GotPaidWindow from './GotPaidWindow.jsx';
 import CopyButton from './CopyButton.jsx';
 import { Avatar, AutoPayIcon, CopyIcon, DollarIcon, GitHubMark, PersonIcon } from './icons.jsx';
 import { Quiet } from './ui.jsx';
-import { sideState, MARKED, DUE, RAIL } from './side-state.js';
+import { sideState, MARKED, DUE } from './side-state.js';
 
-/** The chip at the top of the page and its tone: Open green, Payment due blue, Marked as paid blue, Paid green, Closed and Not approved yet plain. */
+/** The chip at the top of the page and its tone: Open green, Payment due blue, Paid by hand blue, Paid green, Closed and Not approved yet plain. */
 export function chipOf(view, b, state) {
   const { kind } = sideState(view, b, b.amount, state);
   if (kind === 'pending') return ['Not approved yet', ''];
   if (kind === 'closed') return ['Closed', ''];
   if (kind === 'paid' || kind === 'confirmed') return ['Paid', 'green'];
-  if (MARKED.includes(kind)) return ['Marked as paid', 'blue'];
+  if (MARKED.includes(kind)) return ['Paid by hand', 'blue'];
   if (DUE.includes(kind)) return ['Payment due', 'blue'];
   return ['Open', 'green'];
 }
@@ -28,8 +29,7 @@ function paymentFact(view, b) {
     return 'By hand';
   }
   const rails = b.automatic_with ?? [];
-  if (rails.includes('stripe') && rails.includes('paypal')) return 'Automatic';
-  if (rails.length === 1) return `Automatic, ${RAIL[rails[0]]} only`;
+  if (rails.length > 0) return 'Automatic';
   return view?.role === 'owner' ? 'You pay' : `${b.poster} pays`;
 }
 
@@ -83,6 +83,7 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
   const [error, setError] = useState(null);
   const [paying, setPaying] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [answering, setAnswering] = useState(false);
   const load = () => fetch(`/api/b/${encodeURIComponent(id)}/payment`).then(async response => { if (response.ok) setView(await response.json()); });
   useEffect(() => {
     load().catch(() => setError('Omakase Box could not be reached. Next: reload this page.'));
@@ -125,7 +126,8 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
   // A payment on its way (the run will charge it, no one clicks): no Pay button, and the amount says so.
   const coming = view?.needs === 'coming';
   const note = coming ? null : chargeNote(view);
-  const confirm = view?.can_answer && view.receipt?.says !== 'received' && view.payment.recorded_paid !== null && (side.kind === 'marked-solver' || side.kind === 'not-arrived-solver');
+  // The solver's answer to a payment owed to them (or one the owner recorded by hand): one window, "I got paid".
+  const gotPaid = view?.can_answer && view.receipt?.says !== 'received' && (side.kind === 'owed' || side.kind === 'marked-solver');
   // The prompt names this bounty's own address on the board. Its wording is approved by the owner.
   const copy = `Solve this bounty with Omakase Box: ${typeof window === 'undefined' ? '' : window.location.origin}/b/${b.id}/`;
   const approval = b.approval?.approve_with;
@@ -155,8 +157,7 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
         {side.kind === 'owed-unpayable' ? <a className="btn w f" href="/me/#get-paid"><span>Get paid</span></a> : null}
         {view?.can_authenticate ? <button type="button" onClick={() => toStripe('authenticate')} className="btn w f">Finish on Stripe</button> : null}
         {view?.role === 'owner' && view.paypal_action_url ? <a href={view.paypal_action_url} rel="nofollow noopener noreferrer" className="btn w f">Continue on PayPal</a> : null}
-        {confirm ? <button type="button" data-confirm onClick={() => post('receipt', { says: 'received' })} className="btn w f"><span>Yes, it arrived</span></button> : null}
-        {view?.role === 'owner' && view.payment.recorded_paid !== null && view.can_withdraw ? <p style={{ marginTop: 12, textAlign: 'center' }}><Quiet onClick={() => post('paid', { withdraw: true })}>Undo</Quiet></p> : null}
+        {gotPaid ? <button type="button" data-got-paid onClick={() => setAnswering(true)} className="btn line w f"><span>I got paid</span></button> : null}
 
         <a href={issue} rel="nofollow noopener" data-issue className="btn line w" style={{ marginTop: 12 }}><GitHubMark size={16} /><span>View on GitHub</span></a>
         {error ? <p role="alert" className="mt-3 text-sm">{error}</p> : null}
@@ -177,6 +178,7 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
         ) : null}
       </div>
 
+      {answering && view !== null ? <GotPaidWindow row={{ id, amount, from: b.poster, title: view.title }} onClose={() => setAnswering(false)} onDone={answer => { setView(answer); setAnswering(false); }} /> : null}
       {view !== null && view.role === 'owner' ? <PayWindow id={id} open={paying} onClose={closeWindow} onChange={setView} /> : null}
       {removing ? <RemoveWindow id={id} onClose={() => setRemoving(false)} /> : null}
     </aside>

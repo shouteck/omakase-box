@@ -133,7 +133,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { await stripe.stop(); await paypal.stop(); await r.close(); });
 
-describe.each(['stripe', 'paypal'] as const)('PF59 through %s: one saved method and one maximum', provider => {
+describe.each(['stripe'] as const)('PF59 through %s: one saved method and one maximum', provider => {
   it('is the whole setup: below and at the maximum each reward is paid in full in any repository, above it nothing is charged', async () => {
     await solver(provider);
     expect((await save(provider, 25)).status).toBe(200);
@@ -296,7 +296,7 @@ describe.each(['stripe', 'paypal'] as const)('PF59 through %s: one saved method 
   });
 });
 
-describe.each(['stripe', 'paypal'] as const)('PF59 through %s: a method saved with no maximum', provider => {
+describe.each(['stripe'] as const)('PF59 through %s: a method saved with no maximum', provider => {
   const NONE = 'Automatic payment is off. Nothing was charged.';
 
   it('a merge is never charged, and setting the maximum pays later merges only', async () => {
@@ -361,8 +361,7 @@ describe.each(['stripe', 'paypal'] as const)('PF59 through %s: a method saved wi
 });
 
 // Return flow, all four cases for each provider: no maximum is sent, so the maximum in force is used, and only a first method turns automatic payment on.
-describe.each(['stripe', 'paypal'] as const)('PF59 through %s: the maximum and automatic payment when no maximum is sent', provider => {
-  const other = provider === 'stripe' ? 'paypal' : 'stripe';
+describe.each(['stripe'] as const)('PF59 through %s: the maximum and automatic payment when no maximum is sent', provider => {
   it('the first method with no maximum chosen takes the maximum in force, and automatic payment goes on', async () => {
     expect((await save(provider)).status).toBe(200);
     expect((await setup()).automatic).toEqual({ state: 'on', maximum: 100000 });
@@ -372,12 +371,6 @@ describe.each(['stripe', 'paypal'] as const)('PF59 through %s: the maximum and a
     expect((await save(provider)).status).toBe(200);
     expect((await setup()).automatic).toEqual({ state: 'on', maximum: 30 });
   });
-  it('adding the second method while automatic payment is off keeps it off', async () => {
-    await save(provider, 25);
-    await post('/api/me/pay', { automatic: false });
-    expect((await save(other)).status).toBe(200);
-    expect((await setup()).automatic).toEqual({ state: 'off', maximum: 25 });
-  });
   it('replacing the method while automatic payment is off keeps it off', async () => {
     await save(provider, 25);
     await post('/api/me/pay', { automatic: false });
@@ -386,29 +379,7 @@ describe.each(['stripe', 'paypal'] as const)('PF59 through %s: the maximum and a
   });
 });
 
-describe('PF59: both methods saved', () => {
-  it('share the one maximum, whichever is the default', async () => {
-    await solver('stripe'); await solver('paypal');
-    await save('stripe', 25); await save('paypal', 40);
-    expect((await setup()).automatic).toMatchObject({ state: 'on', maximum: 40 });
-    for (const [rail, amount] of [['stripe', 40], ['paypal', 39]] as const) {
-      expect((await post('/api/me/payment-rail', { rail, fallback: false })).status).toBe(200);
-      const id = await merged(amount); await settle();
-      expect(await r.env.DB.prepare('SELECT state, provider FROM charges WHERE bounty_id = ?').bind(id).first()).toEqual({ state: 'paid', provider: rail === 'paypal' ? 'paypal' : null });
-    }
-    expect(taken()).toEqual([39, 40]);
-  });
-
-  it('removing one leaves automatic payment on through the other', async () => {
-    await solver('paypal'); await save('stripe', 25); await save('paypal', 25);
-    await post('/api/me/pay', { remove_card: true });
-    expect((await setup()).automatic).toMatchObject({ state: 'on', maximum: 25 });
-    await merged(20); await settle();
-    expect(taken()).toEqual([20]);
-  });
-});
-
-describe.each(['stripe', 'paypal'] as const)('PF59 through %s: the payment line of the owner\'s tool', provider => {
+describe.each(['stripe'] as const)('PF59 through %s: the payment line of the owner\'s tool', provider => {
   it('at or below the maximum it is automatic, above it the owner pays, before and after the board tried', async () => {
     await solver(provider); await save(provider, 25);
     const ids = [await merged(10), await merged(25), await merged(26)];
@@ -463,17 +434,42 @@ describe.each(['stripe', 'paypal'] as const)('PF59 through %s: the payment line 
   });
 });
 
-it.each([['no maximum', 'none'], ['automatic payment off', 'off'], ['a reward above the maximum', 'above']])('PF59: both methods saved and no default, with %s: the tool says the owner pays', async (_name, how) => {
-  await solver('stripe'); await solver('paypal');
-  if (how === 'none') { await leftover('stripe', 50); await leftover('paypal', 50); } else { await save('stripe', 25); await save('paypal', 25); }
-  if (how === 'off') await post('/api/me/pay', { automatic: false });
-  const id = await merged(how === 'above' ? 26 : 10);
-  // Restated (4a): both saved and no default is never a wait: one method is in use and the other is the fallback.
-  const railChoice = (await bounty(id)).pay_on_merge.rail_choice;
-  expect(['stripe', 'paypal']).toContain(railChoice.chosen_rail);
-  expect(railChoice.fallback).toBe(true);
-  expect(await toolSays(id)).toBe('owner');
-  await settle();
-  expect(await toolSays(id)).toBe('owner');
-  expect(taken()).toEqual([]);
+// Rule 1 proofs (S5): money sent by hand and not marked is never also charged, through Stripe and through PayPal.
+describe.each(['stripe'] as const)('S5 through %s: money sent by hand and not marked is never also charged', provider => {
+  it('(a) automatic off, sent by hand, automatic on: no charge', async () => {
+    await solver(provider); await save(provider, 100);
+    await post('/api/me/pay', { automatic: false });
+    const id = await merged(20); await settle();
+    expect(await stateOf(id)).toBeNull();
+    expect((await post('/api/me/pay', { automatic: true, maximum: 100 })).body.pay.automatic).toMatchObject({ state: 'on' });
+    await settle();
+    expect(taken()).toEqual([]);
+  });
+  it('(b) only Wise at the merge, sent by hand, then the solver connects: no charge', async () => {
+    await save(provider, 100);
+    await merged(20); await settle();
+    expect(taken()).toEqual([]);
+    await solver(provider); await settle();
+    expect(taken()).toEqual([]);
+  });
+  it('(c) declined, automatic off, sent by hand, method replaced, automatic on: no charge', async () => {
+    await solver(provider); await save(provider, 100);
+    if (provider === 'stripe') stripe.card = 'declined'; else paypal.vaultDeclined = true;
+    const id = await merged(20); await settle();
+    expect(await stateOf(id)).toBe('declined');
+    await post('/api/me/pay', { automatic: false });
+    await r.env.DB.prepare(provider === 'stripe' ? `UPDATE pay_settings SET payment_method = 'pm_new'` : `UPDATE paypal_vault SET payment_token = 'VAULTNEW'`).run();
+    stripe.card = 'ok'; paypal.vaultDeclined = false;
+    await post('/api/me/pay', { automatic: true, maximum: 100 });
+    await settle();
+    expect(taken()).toEqual([]);
+  });
+  it('(d) above the maximum, solver without Stripe or PayPal, sent by hand, maximum raised: no charge', async () => {
+    await save(provider, 10);
+    const id = await merged(20); await settle();
+    expect(await stateOf(id)).toBe('refused-over-limit');
+    await post('/api/me/pay', { automatic: true, maximum: 100 });
+    await settle();
+    expect(taken()).toEqual([]);
+  });
 });

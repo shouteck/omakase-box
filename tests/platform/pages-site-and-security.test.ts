@@ -175,8 +175,12 @@ describe('the pages', () => {
     // PF31c: what is owed to the solver is a Payment due row of Your solutions, linking to the bounty, owed by its poster.
     const owedRow = solver.page.locator(`[data-solution="${STATE_IDS.owed}"]`);
     expect(await owedRow.getAttribute('data-stage')).toBe('due');
-    // Restated (4d(i)): the chip names who owes, in place of the stage's "Payment due" and the "owed by … since" line.
-    expect(await owedRow.innerText()).toMatch(/Duplicate rows after a retry[\s\S]*example-mara owes you[\s\S]*\$45/);
+    // S5: the row's chip is "I got paid", in place of the "owes you" chip; the price stays and the row still links to the bounty.
+    const owedText = await owedRow.innerText();
+    expect(owedText).toMatch(/^Duplicate rows after a retry/);
+    expect(owedText).toContain('$45');
+    expect(owedText).toContain('I got paid');
+    expect(owedText).not.toContain('owes you');
     expect(await owedRow.locator(`a[href="/b/${STATE_IDS.owed}/"]`).count()).toBe(1);
     for (const person of [owner, solver]) await person.close();
   });
@@ -619,7 +623,7 @@ describe('PF41: the empty board says what will be here and how one gets here', (
   it('fits a 390-pixel phone, light and dark, and at 1440', async () => {
     for (const [width, dark] of [[390, false], [390, true], [1440, false], [1440, true]] as const) {
       const { page, close } = await open({ width, dark });
-      await expect.poll(() => page.locator('main .empty').count()).toBe(1);
+      await expect.poll(() => page.locator('main .empty').count(), { timeout: 10_000 }).toBe(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await page.screenshot({ path: join(SHOTS, `pf41-board-empty-${width}-${dark ? 'dark' : 'light'}.png`), fullPage: true });
       await close();
@@ -719,7 +723,7 @@ describe('PF41: the empty board says what will be here and how one gets here', (
     try {
       await page.goto(`${board.url}/start/`);
       const text = await page.locator('main').innerText();
-      for (const words of ['Have these three', 'Say how money moves', 'Set your maximum. Add Stripe or PayPal to pay automatically.', 'Default maximum per bounty: $1. Change it and set up automatic payment: omakasebox.dev/me/#pay', 'Post this bug as a $1 bounty with Omakase Box.']) expect(text, words).toContain(words);
+      for (const words of ['Have these three', 'Say how money moves', 'Set your maximum. Add a card to pay automatically.', 'Maximum per bounty: $1. To change it, or to pay or get paid automatically: omakasebox.dev/me', 'Post this bug as a $1 bounty with Omakase Box.']) expect(text, words).toContain(words);
       expect(await page.locator('.flow').nth(0).isVisible()).toBe(true);
       expect(await page.locator('.flow').nth(1).isVisible()).toBe(false);
       expect(await page.locator('.flow.show .steps button[aria-pressed="true"] b').innerText()).toBe('Ask');

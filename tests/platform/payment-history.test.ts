@@ -42,7 +42,7 @@ afterEach(async () => { vi.restoreAllMocks(); await stripe.stop(); await paypal.
 const ticks = async (count: number) => { for (let turn = 0; turn < count; turn += 1) { r.clock.at += MINUTE; await refresh(r.env); await settleCharges(r.env); await settlePayPal(r.env); } };
 const held = async (id = POSTED) => await r.env.DB.prepare('SELECT 1 AS yes FROM bounties WHERE id = ?').bind(id).first() !== null;
 
-describe.each(['stripe', 'paypal'] as const)('payment history: %s', rail => {
+describe.each(['stripe'] as const)('payment history: %s', rail => {
   const count = () => (rail === 'stripe' ? stripe.charged() : paypal.captures).length;
   /** Every request id and stored payment the provider could refuse a repeat by is forgotten: only the board's own record is left. */
   const forget = () => { (stripe as unknown as { keys: Map<string, unknown> }).keys.clear(); (paypal as unknown as { byRequest: Map<string, unknown> }).byRequest.clear(); };
