@@ -1,6 +1,5 @@
-/* Site look (design: site.css, approved). Every selector is under .om; the element-wide rules live in @layer base so the Tailwind utilities of pages not rebuilt yet keep winning. */
-@layer base{
-  .om *{margin:0}
+/* Site look (design: site.css, approved). Every selector is under .om. */
+@layer base{.om *{margin:0}
   .om *,.om *::before,.om *::after{box-sizing:border-box}
   .om a{color:inherit;text-decoration:none}
   .om a:hover{text-decoration:none}
@@ -13,8 +12,7 @@
   }
   @media(max-width:680px){
     .om h1{font-size:30px;line-height:36px}
-  }
-}
+  }}
 .om{--paper:var(--color-paper);--surface:var(--color-surface);--cardbg:var(--color-card);--ink:var(--color-ink);--soft:var(--color-soft);--line:var(--color-line);--link:var(--color-accent);--linkbg:#e6edf6;--ok:var(--color-ok);--okbg:var(--color-ok-bg);--wait:var(--color-wait);--waitbg:var(--color-wait-bg);--bad:var(--color-danger);--badbg:#fbe9e7;--w1:#d3e0f0;--w2:var(--color-wash-2);--sh:var(--shadow-window);--sh1:0 1px 2px rgb(27 27 24/.05)}
 .om .night{--paper:#111110;--surface:#1b1b19;--cardbg:#232320;--ink:#f1f0ec;--soft:#a6a59e;--line:#31312d;--link:#9dbfec;--linkbg:#223044;--ok:#8fd3a5;--okbg:#1d3326;--wait:#e8c870;--waitbg:#3a321a;--bad:#f97066;--badbg:#3a1f1c;--w1:#263650;--w2:#181b20;--sh:0 1px 2px rgb(0 0 0/.4),0 24px 60px -16px rgb(0 0 0/.7);--sh1:none}
 @media(prefers-color-scheme:dark){
@@ -108,13 +106,7 @@
 .om .cant::after{content:'';position:absolute;left:-.04em;right:.16em;top:.58em;height:.075em;border-radius:1em;background:#e4572e;transform-origin:0 50%;animation:om-strike .5s .95s cubic-bezier(.6,0,.2,1) both}
 @keyframes om-strike{from{transform:scaleX(0)}}
 .om .fin{color:var(--link)}
-.om .aur{position:absolute;inset:0 0 auto 0;height:760px;overflow:hidden;pointer-events:none;-webkit-mask:linear-gradient(#000 55%,transparent);mask:linear-gradient(#000 55%,transparent);background:radial-gradient(circle,color-mix(in srgb,var(--soft) 32%,transparent) 1px,transparent 1.2px) 0 0/28px 28px}
-.om .aur i{position:absolute;width:60%;aspect-ratio:1.4;border-radius:50%;filter:blur(80px);opacity:.55;background:var(--w1);left:-10%;top:-20%;animation:om-dr 16s ease-in-out infinite alternate}
-.om .aur i+i{left:55%;top:0;background:color-mix(in srgb,var(--waitbg) 80%,var(--w1));animation-duration:20s;animation-direction:alternate-reverse}
-@keyframes om-dr{to{transform:translate(18%,14%) scale(1.15)}}
 .om .home{position:relative}
-.om .home .aur{left:50%;right:auto;width:1600px;margin-left:-800px;top:-120px}
-.om .home>*:not(.aur){position:relative}
 .om .hero h1{font-size:92px;line-height:94px;max-width:none}
 .om .ft{border-top:1px solid var(--line);padding:48px 0 40px;display:grid;grid-template-columns:minmax(0,2.4fr) repeat(3,minmax(0,1fr));gap:32px 24px}
 .om .fb p{margin-top:12px;color:var(--soft);font-size:14px;line-height:20px}
@@ -134,7 +126,6 @@
   .om .bn{padding:24px}
   .om .ways{gap:8px}
   .om .wy{padding:14px}
-  .om .aur{height:640px}
 }
 @media(max-width:720px){
   .om .ft{grid-template-columns:repeat(3,minmax(0,1fr));padding:36px 0 32px}
@@ -281,4 +272,19 @@
   .om .rail b{font-size:12px;line-height:24px;top:-11px;padding:0 6px}
   @keyframes om-mv{0%,10%{left:0;opacity:0;transform:scale(.6)}25%{opacity:1;transform:none}75%{left:calc(100% - 34px);opacity:1;transform:none}90%,100%{left:calc(100% - 34px);opacity:0;transform:scale(.6)}}
 }
-@media(prefers-reduced-motion:reduce){.om .cube{transform:translateY(43px)}.om .shield i:nth-child(1){transform:scale(1);opacity:.55}.om .shield i:nth-child(2){transform:scale(1.5);opacity:.35}.om .shield i:nth-child(3){transform:scale(2);opacity:.18}}
+@media(prefers-reduced-motion:reduce){
+  .om .cube{transform:translateY(43px)}
+  .om .shield i:nth-child(1){transform:scale(1);opacity:.55}
+  .om .shield i:nth-child(2){transform:scale(1.5);opacity:.35}
+  .om .shield i:nth-child(3){transform:scale(2);opacity:.18}
+}
+/* The painting behind the home headline (design: the last block of site.css). */
+.om .aur{position:absolute;inset:0 0 auto 0;overflow:hidden;pointer-events:none}
+.om .home .aur{left:50%;width:100vw;margin-left:-50vw;top:-112px;height:880px;background:url('/painting/hero-day-wide.webp') 50% 0/cover no-repeat;-webkit-mask:linear-gradient(#000 72%,transparent);mask:linear-gradient(#000 72%,transparent)}.om .home .aur i{display:none}
+.om.dark .home .aur{background-image:url('/painting/hero-night-wide.webp')}
+@media(prefers-color-scheme:dark){.om:not(.light) .home .aur{background-image:url('/painting/hero-night-wide.webp')}}
+.om .home .hero .sub{color:color-mix(in srgb,var(--ink) 82%,var(--soft))}.om:has(.home) nav .l{color:color-mix(in srgb,var(--ink) 78%,var(--soft))}.om .home .hero .lk{color:color-mix(in srgb,var(--link) 50%,var(--ink))!important}
+.om .home .scene{margin-top:128px}
+@media(max-width:1000px){.om .home .aur{height:860px;background:url('/painting/hero-day-tall.webp') 50% -22px/auto 920px no-repeat}.om.dark .home .aur{background-image:url('/painting/hero-night-tall.webp')}.om .home .scene{margin-top:262px}}
+@media(max-width:1000px) and (prefers-color-scheme:dark){.om:not(.light) .home .aur{background-image:url('/painting/hero-night-tall.webp')}}
+@media(max-width:680px){.om .home .aur{top:-80px;height:760px;background-position:50% 0;background-size:auto 760px}.om .home .scene{margin-top:178px}}
