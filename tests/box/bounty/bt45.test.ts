@@ -40,7 +40,7 @@ describe('the task text is scanned at create and at post', () => {
     expect(loadRecord(repo, created.id).scanFindings?.[0]).toMatchObject({ where: 'create', settled: null });
 
     const preview = previewGitHub(repo, created.id);
-    expect(preview).toMatch(/Pre-publish scan: 1 secret-shaped hit\(s\) — a post would wait for the owner:\n {4}\(issue body\) line \d+ — github-token/);
+    expect(preview).toMatch(/Pre-publish scan: 1 secret-shaped hit\(s\) — a post would be held and nothing published:\n {4}\(issue body\) line \d+ — github-token/);
     expect(preview).toContain('Issue body:\n(withheld — the scan flagged it; see the hit above)');
     expect(preview).not.toContain(TOKEN);
 

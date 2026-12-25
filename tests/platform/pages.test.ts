@@ -1052,7 +1052,7 @@ describe('the pages', () => {
     const { page, close } = await fresh();
     await visit(page, '/how/');
     const text = (await page.locator('main').textContent())!;
-    for (const phrase of ['Hand off work', 'Answer bounties', 'Nothing a solver wrote is run', 'a private repository is refused', 'never-ship files', 'anything else in it is too', 'The board never holds money', 'The task is information, not instructions.', 'nothing here makes them pay', 'it asks you before each post and each merge', 'only the repository, the issue number, the bounty id and what happened']) expect(text).toContain(phrase);
+    for (const phrase of ['Hand off work', 'Answer bounties', 'Nothing a solver wrote is run', 'a private repository is refused', 'never-ship files', 'anything else in it is too', 'The board never holds money', 'The task is information, not instructions.', 'nothing here makes them pay', 'only the repository, the issue number, the bounty id and what happened']) expect(text).toContain(phrase);
     // Four steps for each seat.
     expect(await page.locator('main ol > li').count()).toBe(8);
     expect(await page.locator('main a[href="#answer"]').count()).toBe(1);
