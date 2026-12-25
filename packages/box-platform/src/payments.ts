@@ -90,7 +90,7 @@ export function paymentOf(input: BountyPayment) {
   if (chargedPull !== undefined && !landed.includes(chargedPull)) landed.push(chargedPull);
   const viaPayPal = input.charge?.provider === 'paypal';
   const providerAnswer = input.charge != null && ['paid', 'refunded', 'disputed', 'declined', 'stripe-refused', 'provider-refused', 'owner-must-authenticate', 'owner-paying', 'solver-disconnected'].includes(input.charge.state);
-  const charge = input.charge == null ? null : { state: input.charge.state, at: input.charge.at, origin: input.charge.origin ?? null, words: chargeWords(input.charge.state, input.charge.provider ?? null), whose_word: !providerAnswer ? 'the board\'s' as const : viaPayPal ? 'the board\'s, from PayPal\'s answer' as const : 'the board\'s, from Stripe\'s answer' as const };
+  const charge = input.charge == null ? null : { state: input.charge.state, at: input.charge.at, origin: input.charge.origin ?? null, provider: input.charge.provider ?? null, words: chargeWords(input.charge.state, input.charge.provider ?? null), whose_word: !providerAnswer ? 'the board\'s' as const : viaPayPal ? 'the board\'s, from PayPal\'s answer' as const : 'the board\'s, from Stripe\'s answer' as const };
   const none = { owed: null, recorded_paid: null, solver_says: null, excluded_from_counts: null, charge };
   if (input.amount === 0) return { state: 'no-reward' as PaymentState, ...none, note: 'No reward is stated, so nothing is owed.' };
   if (input.source === 'listed' && facts.record === null && input.accepted == null) return { state: 'owner-chooses' as PaymentState, ...none, note: landed.length === 0 ? 'No linked pull request yet. The owner may choose whom to pay. Automatic payment requires one accepted or merged solution.' : 'Automatic payment can pay one accepted or merged solution. Otherwise the owner chooses from every linked pull request, merged or not.' };
@@ -99,7 +99,7 @@ export function paymentOf(input: BountyPayment) {
     const owners = input.pulls.find(pull => pull.head_on_default_at_sight === 1);
     if (owners !== undefined && input.pulls.every(pull => pull.head_on_default_at_sight === 1)) return { state: 'nothing-owed' as PaymentState, ...none, note: `GitHub records pull request #${owners.number} as merged; its head was already on the default branch when the board first read it, so it brought no new work. Nothing is owed.` };
     if (waiting === undefined) return { state: 'nothing-owed' as PaymentState, ...none, note: `Nothing is owed. When a solution is merged, its author is owed $${input.amount} by the owner, paid directly.` };
-    return { state: 'merged-not-on-default' as PaymentState, ...none, note: `GitHub records pull request #${waiting.number} as merged, and the board has not confirmed its head on the default branch. Nothing is owed yet.` };
+    return { state: 'merged-not-on-default' as PaymentState, ...none, note: `GitHub records pull request #${waiting.number} as merged, and Omakase Box has not confirmed its head on the default branch. Nothing is owed yet.` };
   }
   const payee = payeeOf(facts);
   const paidPull = payee === null ? undefined : landed.find(pull => same(pull.author, payee));

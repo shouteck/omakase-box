@@ -1,41 +1,10 @@
-import { Section, Title } from '../../components/ui.jsx';
-
-export const metadata = { title: 'What the board stores, omakase-box' };
+// The privacy page as drawn in the design (design/privacy.html). Words are the drawing's; the drawing's markup is kept.
+export const metadata = { title: 'Privacy, omakase-box' };
 
 export default function Page() {
   return (
     <>
-      <Title sub="Exactly this, and nothing else.">What the board stores</Title>
-      <Section title="If you sign in" id="signed-in">
-        <ul className="list-disc pl-5 flex flex-col gap-2 max-w-prose">
-          <li>Your GitHub user number and login, while you are signed in. Signing out removes them, except where they sit beside something you chose below.</li>
-          <li>A cookie that keeps you signed in, for up to 30 days. The board keeps only a fingerprint of it, tied to your GitHub account's number, not its name. &ldquo;Sign out of all devices&rdquo; on your page ends every one of them at once.</li>
-          <li>The GitHub token is used once to read who you are, then discarded. It is never stored.</li>
-        </ul>
-      </Section>
-      <Section title="If you choose to publish or connect" id="chosen">
-        <ul className="list-disc pl-5 flex flex-col gap-2 max-w-prose">
-          <li>The ways you accept payment, with who may see each one. Remove one and it is gone. An email or wallet address you list is stored because you listed it.</li>
-          <li>Your answer about whether a recorded payment arrived, shown publicly as your word until you withdraw it.</li>
-          <li>Your click recording a bounty you posted as paid, shown publicly as your word until you withdraw it.</li>
-          <li>If you connect PayPal, your PayPal account ID, and nothing else about you from PayPal: not your email or name. Your login token is used once, then discarded. Disconnect and the ID is gone.</li>
-          <li>If you connect Stripe, your Stripe account ID and whether Stripe says it can take payments. Your country and GitHub user number go to Stripe when the account is made. Stripe holds your details.</li>
-          <li>Once you have answered a bounty, whether you have connected Stripe or PayPal is public: a yes or no, with no account detail, so an owner knows how they can pay you.</li>
-          <li>If you save a card, Stripe holds the card. The board keeps Stripe&apos;s customer and card IDs, a label such as &quot;visa ending 3184&quot;, the maximum you set for automatic payment and when you turned it on. Your GitHub user number goes to Stripe with it.</li>
-          <li>If you save PayPal for payments, PayPal Vault holds the payment method. The board stores only the vault token id and a label keyed by GitHub id, plus your per-bounty limit. It does not store your PayPal credentials. The board also stores your default payment rail and fallback preference.</li>
-          <li>For a payment started through the board: the bounty, the solver&apos;s login and account ID, the linked pull request (not necessarily merged for pay-now), the amount, the state and time, and the provider&apos;s payment IDs.</li>
-        </ul>
-      </Section>
-      <Section title="What it never does" id="never">
-        <ul className="list-disc pl-5 flex flex-col gap-2 max-w-prose">
-          <li>It never asks for your email address, and it runs no tracking or analytics scripts.</li>
-          <li>It never follows or checks a payment link beyond its shape.</li>
-        </ul>
-      </Section>
-      <Section title="Everything else" id="facts">
-        <p className="max-w-prose">Bounties, pull requests and their authors are public facts read from public GitHub repositories. If a repository stops being public, the board deletes what it held about it, except the records of payments and approvals. Those are kept by bounty id, without the repository&apos;s name, so that nothing is paid twice. It also keeps a one-way code made from the bounty id, the repository&apos;s name and the issue number, so that no other issue can take that bounty id.</p>
-        <p className="max-w-prose mt-4">When the bounty tool asks the board to look at a bounty now, the board keeps that bounty&apos;s id and the time for one minute, so it looks at most once a minute, and nothing else from the request.</p>
-      </Section>
+      <div className="doc"><h1>Privacy</h1><p className="sub" style={{ margin: '8px 0 0' }}>What we store, and nothing else.</p><div className="pt"><div><span className="ic green"><svg className="i" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" /></svg></span><h3>No tracking.</h3><p className="soft">No analytics and no ads.</p></div><div><span className="ic blue"><svg className="i" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect width="20" height="14" x="2" y="5" rx="2" /><line x1="2" x2="22" y1="10" y2="10" /><path d="M6 14h2" /></svg></span><h3>No card numbers.</h3><p className="soft">Stripe and PayPal keep those.</p></div><div><span className="ic amber"><svg className="i" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg></span><h3>No GitHub access kept.</h3><p className="soft">We read who you are once, then drop the key.</p></div></div><section><h2>When you sign in</h2><ul><li>Your GitHub user number and name, while you are signed in. Signing out removes them, except beside something you chose below.</li><li>A cookie that keeps you signed in for up to 30 days. We keep only a fingerprint of it.</li></ul></section><section><h2>How you pay</h2><ul><li>If you save a card, Stripe holds it. We keep Stripe’s IDs for it and a label such as “Visa 1111”. Your GitHub user number goes to Stripe with it.</li><li>If you save PayPal, PayPal holds it. We keep its ID and a label.</li><li>Your maximum, whether automatic payment is on and since when, and which saved method goes first.</li></ul></section><section><h2>How you get paid</h2><ul><li>If you connect Stripe, your account ID and whether it can take payments. Your country and GitHub user number go to Stripe.</li><li>If you connect PayPal, your account ID. Not your email or name.</li><li>Any other way you add, and who may see it. Remove it and it is gone.</li></ul></section><section><h2>What others can see</h2><ul><li>Any way to be paid that you show to everyone.</li><li>Once you have solved a bounty, whether you connected Stripe or PayPal. Only yes or no.</li><li>When you mark a payment as paid or say it arrived, until you take it back.</li></ul></section><section><h2>Bounties and payments</h2><ul><li>Bounties, solutions and their authors are read from public GitHub repositories.</li><li>For each payment: the bounty, the solver’s name and account ID, the pull request, the amount, the time, its state and the provider’s IDs.</li><li>If a repository stops being public, we delete what we held about it. Payment and approval records stay, without the repository’s name, so nothing is paid twice. So does a one-way code that stops a bounty’s ID being used again.</li><li>When the tool asks us to look at a bounty, we keep its ID and the time for one minute.</li></ul></section><p className="soft sm" style={{ marginTop: 32 }}>Questions? <a className="lk" href="https://github.com/shouteck/omakase-box/issues" target="_blank" rel="noopener">Ask on GitHub</a>, where anyone can read them.</p></div>
     </>
   );
 }

@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
+import { listDirect, MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const REPO = 'example-mara/notes';
@@ -39,7 +39,6 @@ async function signIn(who: { id: number; login: string }): Promise<Jar> {
 }
 const issueOf = (number: number) => `https://github.com/${REPO}/issues/${number}`;
 const issue = (): StandinIssue => r.standin.issues.find(entry => entry.number === 12 && entry.repository === REPO)!;
-const list = (jar: Jar) => post(jar, '/api/list', { issue: issueOf(12), reward: 50 });
 
 beforeEach(async () => {
   r = await rig('standin-read');
@@ -51,7 +50,7 @@ beforeEach(async () => {
 describe('an accepted solution on a listed bounty', () => {
   it('is owed to its author while the pull request is open, and the solver is owed it', async () => {
     const mara = await signIn(MARA);
-    const id = (await (await list(mara)).json() as any).listed as string;
+    const id = (await listDirect(r.env, { github_id: MARA.id, login: MARA.login }, issueOf(12), 50, r.clock.at)).id;
     issue().pulls = [{ number: 41, author: QUILL.login, state: 'open', created_at: new Date(NOW).toISOString(), commits: [SHA] }];
     issue().comments!.push({ login: MARA.login, association: 'OWNER', body: `omakase accept ${id} #41 ${SHA}`, created_at: new Date(NOW + MINUTE).toISOString(), updated_at: new Date(NOW + MINUTE).toISOString() });
     r.clock.at += 20 * MINUTE; await refreshUntilDone(r);
@@ -68,7 +67,7 @@ describe('an accepted solution on a listed bounty', () => {
 
   it('stays owed to its author after the pull request is closed unmerged, and the issue closed too', async () => {
     const mara = await signIn(MARA);
-    const id = (await (await list(mara)).json() as any).listed as string;
+    const id = (await listDirect(r.env, { github_id: MARA.id, login: MARA.login }, issueOf(12), 50, r.clock.at)).id;
     issue().pulls = [{ number: 41, author: QUILL.login, state: 'open', created_at: new Date(NOW).toISOString(), commits: [SHA] }];
     issue().comments!.push({ login: MARA.login, association: 'OWNER', body: `omakase accept ${id} #41 ${SHA}`, created_at: new Date(NOW + MINUTE).toISOString(), updated_at: new Date(NOW + MINUTE).toISOString() });
     r.clock.at += 20 * MINUTE; await refreshUntilDone(r);
