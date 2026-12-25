@@ -13,7 +13,7 @@ import { paypalOn, PayPalUnavailable } from './paypal.js';
 import { readPaymentComments } from './payment-comment.js';
 import { chargeVault } from './paypal-pay.js';
 import { setupLinks } from './payment-setup.js';
-import { chooseRail, paymentRail, type Rail } from './payment-rail.js';
+import { chooseRail, paymentRail, railSettingsOf, type Rail, type RailSettings } from './payment-rail.js';
 import { getMeta, getMetas, REWARD_CHANGED, setMeta } from './store.js';
 import { acceptedOf } from './accept.js';
 
@@ -103,7 +103,7 @@ async function attempt(env: Env, bounty: string, amount: number, decision: Extra
 }
 
 /** The owner's word that they paid by hand, from the tool's record, their page or their comment. `id` is SQL. */
-const RECORDED = (id: string): string => `EXISTS (SELECT 1 FROM events WHERE bounty_id = ${id} AND type = 'paid' AND withdrawn = 0 UNION SELECT 1 FROM paid_clicks WHERE bounty_id = ${id} AND withdrawn = 0)`;
+export const RECORDED = (id: string): string => `EXISTS (SELECT 1 FROM events WHERE bounty_id = ${id} AND type = 'paid' AND withdrawn = 0 UNION SELECT 1 FROM paid_clicks WHERE bounty_id = ${id} AND withdrawn = 0)`;
 const isRecorded = async (env: Env, id: string): Promise<boolean> => await env.DB.prepare(`SELECT 1 FROM bounties b WHERE b.id = ? AND ${RECORDED('b.id')}`).bind(id).first() !== null;
 
 /**
@@ -128,21 +128,23 @@ const APPROVED_AMOUNT = `CASE WHEN ${COMMENTED} THEN b.approved_amount ELSE b.am
 const APPROVED = `(COALESCE(b.approval, '') != 'pending' AND (NOT ${COMMENTED} OR (${APPROVED_AT} IS NOT NULL AND b.amount = ${APPROVED_AMOUNT})))`;
 /** PF63: while the issue says another reward than the one promised, nothing is charged on merge. */
 const REWARD_AGREES = `${REWARD_CHANGED} IS NULL`;
+/** The conditions of a due charge that do not depend on the charge row: DUE and the owner's Your page both use them, so they are never copied. Joins: bounties b, OWNER_SETUP (auto, s, v). */
+export const DUE_CONDITIONS = `b.amount > 0 AND (s.payment_method IS NOT NULL OR v.payment_token IS NOT NULL) AND ${ALLOWED_SINCE} IS NOT NULL
+    AND ${APPROVED} AND ${REWARD_AGREES}
+    AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'merge_payment_off/' || b.id)
+    AND (NOT ${COMMENTED} OR ${paymentCommentsCurrent})
+    AND (EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${landedWhere('p')} AND julianday(p.merged_at) >= julianday(${DEPLOYED_AT}))
+      OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id AND julianday(a.accepted_at) >= julianday(${DEPLOYED_AT})))`;
 /** Only merged, rewarded bounties whose poster, by GitHub id, allows automatic payment on them. */
 const DUE = `SELECT b.id, b.amount, b.poster, b.poster_id, b.merge_rail, auto.maximum, ${COMMENTED} AS commented, ${ALLOWED_SINCE} AS on_at, s.customer_id, s.payment_method, v.payment_token
   FROM bounties b
   ${OWNER_SETUP}
   LEFT JOIN charges c ON c.bounty_id = b.id
-  WHERE b.amount > 0 AND (s.payment_method IS NOT NULL OR v.payment_token IS NOT NULL) AND ${ALLOWED_SINCE} IS NOT NULL
-    AND ${APPROVED} AND ${REWARD_AGREES}
-    AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'merge_payment_off/' || b.id)
-    AND (NOT ${COMMENTED} OR ${paymentCommentsCurrent})
-    AND (EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${landedWhere('p')} AND julianday(p.merged_at) >= julianday(${DEPLOYED_AT}))
-      OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id AND julianday(a.accepted_at) >= julianday(${DEPLOYED_AT})))
+  WHERE ${DUE_CONDITIONS}
     AND (c.state IS NULL OR c.state NOT IN ('paid', 'refunded', 'disputed', 'owner-must-authenticate', 'owner-paying', 'solver-not-ready'))
     AND (c.at IS NULL OR c.at <= ?)
   ORDER BY c.at IS NOT NULL, c.at, b.id LIMIT ?`;
-type DueRow = { id: string; amount: number; poster: string; poster_id: number; merge_rail: Rail | null; commented: number; on_at: string; customer_id: string | null; payment_method: string | null; payment_token: string | null; maximum: number };
+export type DueRow = { id: string; amount: number; poster: string; poster_id: number; merge_rail: Rail | null; commented: number; on_at: string; customer_id: string | null; payment_method: string | null; payment_token: string | null; maximum: number };
 
 const LOOK_AGAIN_MS = 300000; // A state that may change is looked at this often, never faster.
 
@@ -193,6 +195,24 @@ async function reconcileCharge(env: Env, now: number): Promise<boolean> {
   return allowCharge;
 }
 
+export type Payee = { account_id: string; ready: boolean } | null;
+type BountyFacts = { source: string; poster: string; poster_id: number | null; approval: string | null; approval_at: string | null };
+
+/** The solutions owed, from what payeeFacts reads. Pure: no reads or writes. `unknown`: a merged pull request's landing is not yet known. */
+export function landedOf(p: { bounty: BountyFacts | null; commented: boolean; all: readonly Merged[]; unknown: boolean; accepted: { pull_number: number; accepted_at: string } | null; acceptedPull: Omit<Merged, 'merged_at'> | null; chosen: string | undefined }): readonly Merged[] {
+  const { bounty, commented, all, unknown, accepted, acceptedPull, chosen } = p;
+  let eligible = commented && bounty != null ? all.filter(pull => bounty.approval !== 'pending' && bounty.approval_at !== null && Date.parse(pull.merged_at) > Date.parse(bounty.approval_at) && notCounted(pull, bounty.poster, bounty.poster_id) === null) : all;
+  if (commented && bounty != null && unknown) eligible = [];
+  // PF71: an accepted solution is the one owed, whatever its state now (merged, open or closed unmerged), dated by its acceptance.
+  return accepted !== null ? (acceptedPull === null ? [] : [{ ...acceptedPull, author_id: acceptedPull.author_id ?? null, merged_at: accepted.accepted_at }])
+    : chosen === undefined ? eligible : all.filter(pull => pull.author.toLowerCase() === chosen.toLowerCase()).slice(-1);
+}
+
+/** The account a landed solution's author can be paid into, and whether it is ready for this charge. Pure. */
+export function payeeOf(row: { account_id: string; ready: number; ready_at: string | null } | null, landed: readonly Merged[], forMerge: boolean): Payee {
+  return row === null ? null : { account_id: row.account_id, ready: row.ready === 1 && (!forMerge || (row.ready_at !== null && Date.parse(row.ready_at) <= Date.parse(landed[0]!.merged_at))) };
+}
+
 /** Who can be paid here, by GitHub's facts and the account tied to the merged author's id. Shared by the machine and the owner's click. */
 /**
  * Who a payment on this bounty goes to. Without `chosen`, the merge decides (one landed pull request). With `chosen`, the
@@ -201,26 +221,47 @@ async function reconcileCharge(env: Env, now: number): Promise<boolean> {
  */
 export async function payeeFacts(env: Env, id: string, chosen?: string, forMerge = false): Promise<Pick<ChargeFacts, 'landed' | 'solver' | 'recorded' | 'poster_id'>> {
   const db = env.DB;
-  const bounty = await db.prepare(`SELECT source, poster, poster_id, approval, ${APPROVED_AT} AS approval_at FROM bounties b WHERE id = ?`).bind(id).first<{ source: string; poster: string; poster_id: number | null; approval: string | null; approval_at: string | null }>();
+  const bounty = await db.prepare(`SELECT source, poster, poster_id, approval, ${APPROVED_AT} AS approval_at FROM bounties b WHERE id = ?`).bind(id).first<BountyFacts>();
   const listed = chosen !== undefined && bounty?.source === 'listed';
   const commented = forMerge && (bounty?.source === 'listed' || bounty?.approval != null);
   const all = (await db.prepare(`SELECT number, author, author_id, merged_at, association, on_default, landing_sha FROM pull_requests WHERE bounty_id = ? AND ${listed ? '1 = 1' : landedWhere()} ORDER BY number`).bind(id).all<Merged>()).results;
-  let eligible = commented && bounty != null ? all.filter(pull => bounty.approval !== 'pending' && bounty.approval_at !== null && Date.parse(pull.merged_at) > Date.parse(bounty.approval_at) && notCounted(pull, bounty.poster, bounty.poster_id) === null) : all;
+  let unknown = false;
   if (commented && bounty != null) {
-    const unknown = await db.prepare(`SELECT 1 FROM pull_requests WHERE bounty_id = ? AND state = 'merged' AND merged_at > ?
-      AND ((on_default IS NULL AND landing_sha IS NULL) OR landing_check IS NOT NULL OR head_sha IS NULL) LIMIT 1`).bind(id, bounty.approval_at).first();
-    if (unknown !== null) eligible = [];
+    unknown = await db.prepare(`SELECT 1 FROM pull_requests WHERE bounty_id = ? AND state = 'merged' AND merged_at > ?
+      AND ((on_default IS NULL AND landing_sha IS NULL) OR landing_check IS NOT NULL OR head_sha IS NULL) LIMIT 1`).bind(id, bounty.approval_at).first() !== null;
   }
-  // PF71: an accepted solution is the one owed, whatever its state now (merged, open or closed unmerged), dated by its acceptance.
-  // Nothing falls back to another pull request.
   const accepted = chosen === undefined ? await acceptedOf(env, id) : null;
   const acceptedPull = accepted === null ? null : await db.prepare(`SELECT number, author, author_id, association, on_default, landing_sha, head_on_default_at_sight FROM pull_requests
     WHERE bounty_id = ? AND number = ?`).bind(id, accepted.pull_number).first<Omit<Merged, 'merged_at'>>();
-  const landed: readonly Merged[] = accepted !== null ? (acceptedPull === null ? [] : [{ ...acceptedPull, author_id: acceptedPull.author_id ?? null, merged_at: accepted.accepted_at }])
-    : chosen === undefined ? eligible : all.filter(pull => pull.author.toLowerCase() === chosen.toLowerCase()).slice(-1);
+  const landed = landedOf({ bounty, commented, all, unknown, accepted, acceptedPull, chosen });
   const authorId = landed.length === 1 ? landed[0]!.author_id : null;
-  const solver = authorId === null ? null : await db.prepare('SELECT account_id, ready, ready_at FROM stripe_accounts WHERE github_id = ?').bind(authorId).first<{ account_id: string; ready: number; ready_at: string | null }>();
-  return { landed, solver: solver === null ? null : { account_id: solver.account_id, ready: solver.ready === 1 && (!forMerge || (solver.ready_at !== null && Date.parse(solver.ready_at) <= Date.parse(landed[0]!.merged_at))) }, recorded: await isRecorded(env, id), poster_id: bounty?.poster_id ?? null };
+  const solver = authorId === null ? null : payeeOf(await db.prepare('SELECT account_id, ready, ready_at FROM stripe_accounts WHERE github_id = ?').bind(authorId).first<{ account_id: string; ready: number; ready_at: string | null }>(), landed, forMerge);
+  return { landed, solver, recorded: await isRecorded(env, id), poster_id: bounty?.poster_id ?? null };
+}
+
+/** Which saved method a due charge pays from, given the solver's readiness and the owner's rail. Pure. null: no method, or its provider is off. */
+export type Route = { method: string; useStripe: boolean; usePayPal: boolean };
+export function routeOf(p: { row: Pick<DueRow, 'merge_rail' | 'payment_method' | 'payment_token'>; landed: readonly Merged[]; solver: Payee; paypalSolver: { payer_id: string; at: number } | null; settings: Omit<RailSettings, 'override'>; stripeOn: boolean; paypalOn: boolean }): Route | null {
+  const { row, landed, solver, paypalSolver } = p;
+  const paypalReady = paypalSolver !== null && Number.isFinite(paypalSolver.at) && paypalSolver.at <= Date.parse(landed[0]!.merged_at);
+  const rails = chooseRail({ ...p.settings, override: row.merge_rail ?? null }, { stripe: solver?.ready === true, paypal: paypalReady });
+  const useStripe = rails.selected_rail === 'stripe' && p.stripeOn && row.payment_method !== null && solver?.ready === true;
+  const usePayPal = rails.selected_rail === 'paypal' && p.paypalOn && row.payment_token !== null && paypalReady;
+  const method = rails.selected_rail === 'paypal' ? row.payment_token : row.payment_method;
+  if (method === null || (rails.selected_rail === 'stripe' ? !p.stripeOn : !p.paypalOn)) return null;
+  return { method, useStripe, usePayPal };
+}
+
+/** The charge decision for a routed due bounty, or 'held' while a charge with another method is running. Pure. */
+export function decisionOf(p: { row: DueRow; route: Route; landed: readonly Merged[]; solver: Payee; paypalSolver: { payer_id: string } | null; recorded: boolean; held: (ChargeRow & { provider: string | null }) | null; now: number }): Decision | 'held' {
+  const { row, route, held } = p;
+  if (held?.state === 'charging' && (held.payment_method !== route.method || (held.provider === 'paypal') !== route.usePayPal)) return 'held';
+  return decide({
+    amount: row.amount, poster: row.poster, poster_id: row.poster_id, landed: p.landed, on_at: row.on_at,
+    card: { payment_method: route.method, customer: row.customer_id ?? '', limit: row.maximum },
+    solver: route.usePayPal ? { account_id: p.paypalSolver!.payer_id, ready: true } : route.useStripe ? p.solver : null,
+    recorded: p.recorded, row: held, commented: row.commented === 1
+  }, p.now);
 }
 
 /** Automatic payment is allowed and a merge landed: start what is due. Returns how many were looked at. */
@@ -237,21 +278,15 @@ export async function settleCharges(env: Env): Promise<number> {
     if (row.commented === 1 && facts.landed.length !== 1) { await stillUnpaid(env, row.id); facts = await payeeFacts(env, row.id, undefined, true); }
     const { landed, solver, recorded } = facts;
     const paypalSolver = landed.length === 1 && landed[0]!.author_id !== null ? await db.prepare('SELECT payer_id, at FROM paypal_accounts WHERE github_id = ?').bind(landed[0]!.author_id).first<{ payer_id: string; at: number }>() : null;
-    const paypalReady = paypalSolver !== null && Number.isFinite(paypalSolver.at) && paypalSolver.at <= Date.parse(landed[0]!.merged_at);
-    const rails = await paymentRail(env, row.poster_id, row.merge_rail, { stripe: solver?.ready === true, paypal: paypalReady });
-    if (rails.needs_choice) { await saveCharge(env, row.id, 'choose-rail', landed.length === 1 ? landed[0]! : null, null, null, null, row.amount, now); continue; }
-    const useStripe = rails.selected_rail === 'stripe' && stripeOn(env) && row.payment_method !== null && solver?.ready === true;
-    const usePayPal = rails.selected_rail === 'paypal' && paypalOn(env) && row.payment_token !== null && paypalReady;
-    const method = rails.selected_rail === 'paypal' ? row.payment_token : row.payment_method;
-    if (method === null || (rails.selected_rail === 'stripe' ? !stripeOn(env) : !paypalOn(env))) { await saveCharge(env, row.id, 'looked', null, null, null, null, row.amount, now); continue; }
+    const settings = await railSettingsOf(env, row.poster_id);
+    const route = routeOf({ row, landed, solver, paypalSolver, settings, stripeOn: stripeOn(env), paypalOn: paypalOn(env) });
+    if (route === null) { await saveCharge(env, row.id, 'looked', null, null, null, null, row.amount, now); continue; }
     const held = await db.prepare('SELECT state, payment_method, provider, at FROM charges WHERE bounty_id = ?').bind(row.id).first<ChargeRow & { provider: string | null }>();
-    if (held?.state === 'charging' && (held.payment_method !== method || (held.provider === 'paypal') !== usePayPal)) continue;
-    const decision = decide({
-      amount: row.amount, poster: row.poster, poster_id: row.poster_id, landed, on_at: row.on_at,
-      card: { payment_method: method, customer: row.customer_id ?? '', limit: row.maximum },
-      solver: usePayPal ? { account_id: paypalSolver!.payer_id, ready: true } : useStripe ? solver : null,
-      recorded, row: held, commented: row.commented === 1
-    }, now);
+    const planned = decisionOf({ row, route, landed, solver, paypalSolver, recorded, held, now });
+    if (planned === 'held') continue;
+    const decision = planned;
+    const usePayPal = route.usePayPal;
+    const method = route.method;
     // Looked at, and its turn passes: one bounty that cannot move must not hold up the others.
     if (decision.act === 'nothing') { await db.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'looked', ?) ON CONFLICT (bounty_id) DO UPDATE SET at = excluded.at`).bind(row.id, now).run(); continue; }
     if (decision.act === 'settle') { await saveCharge(env, row.id, decision.state, decision.pull, null, null, null, row.amount, now); continue; }
@@ -322,7 +357,6 @@ export async function paySaved(env: Env, id: string, posterId: number, amount: n
   const solver = pull.author_id === null ? null : await db.prepare('SELECT account_id, ready FROM stripe_accounts WHERE github_id = ?').bind(pull.author_id).first<{ account_id: string; ready: number }>();
   const paypal = pull.author_id === null ? null : await db.prepare('SELECT payer_id FROM paypal_accounts WHERE github_id = ?').bind(pull.author_id).first<{ payer_id: string }>();
   const rails = await paymentRail(env, posterId, via ?? bounty.merge_rail, { stripe: solver?.ready === 1, paypal: paypal !== null });
-  if (rails.needs_choice) { await refuse('choose-rail'); return; }
   if (rails.selected_rail === null || !rails.saved_rails.includes(rails.selected_rail) || (rails.selected_rail === 'stripe' ? !stripeOn(env) : !paypalOn(env))) { await refuse('looked'); return; }
   const useStripe = rails.selected_rail === 'stripe' && stripeOn(env) && bounty.payment_method !== null && solver?.ready === 1;
   const usePayPal = rails.selected_rail === 'paypal' && paypalOn(env) && bounty.payment_token !== null && paypal !== null;
@@ -511,7 +545,7 @@ const payFacts = async (env: Env, id: string, chosen?: string, reward?: unknown)
 export async function payOffer(env: Env, id: string, githubId: number, chosen?: string): Promise<{ can_pay: boolean; pay_note: string | null }> {
   const found = await payFacts(env, id, chosen);
   if (found === null || found.poster_id !== githubId || found.facts.recorded || found.facts.landed.length === 0 || found.facts.amount <= 0) return { can_pay: false, pay_note: null };
-  if (!stripeOn(env)) return { can_pay: false, pay_note: 'Paying through Stripe is not set up on this board. The ways to pay on this page still work.' };
+  if (!stripeOn(env)) return { can_pay: false, pay_note: 'Paying through Stripe is not available yet. The ways to pay on this page still work.' };
   const decision = decidePay({ ...found.facts, reward: found.facts.amount }); // Offered on the promised amount; the click names the one it pays.
   return { can_pay: decision.act === 'open', pay_note: decision.act === 'refuse' && decision.shown ? decision.words : null };
 }
@@ -570,7 +604,7 @@ async function closeRecordedPages(env: Env, now: number): Promise<void> {
  */
 export async function openPayPage(env: Env, id: string, origin: string, now: number, chosen?: string, reward?: unknown): Promise<Opened> {
   const found = await payFacts(env, id, chosen, reward);
-  if (found === null) return { error: 'This bounty is not on the board. Nothing was charged.' };
+  if (found === null) return { error: 'This bounty is not on Omakase Box. Nothing was charged.' };
   const decision = decidePay(found.facts);
   if (decision.act === 'refuse') return { error: decision.words };
   const { pull, account, amount } = decision;
@@ -606,8 +640,9 @@ export async function readPayPage(env: Env, id: string, githubId: number, now: n
 }
 
 /** Which of these bounties are paid automatically as things stand: allowed by the poster, a saved method, and a reward the maximum covers. */
-export async function payingIds(env: Env, ids: readonly string[]): Promise<ReadonlySet<string>> {
-  if ((!stripeOn(env) && !paypalOn(env)) || ids.length === 0) return new Set();
+/** PF72: the providers each bounty can be paid automatically through, in the order stripe, paypal; a bounty with none is absent. */
+export async function payingRails(env: Env, ids: readonly string[]): Promise<ReadonlyMap<string, Rail[]>> {
+  if ((!stripeOn(env) && !paypalOn(env)) || ids.length === 0) return new Map();
   const { results } = await env.DB.prepare(`SELECT b.id, b.merge_rail, p.rail, COALESCE(p.fallback, 0) AS fallback,
       s.payment_method IS NOT NULL AS stripe_saved, v.payment_token IS NOT NULL AS paypal_saved FROM bounties b
     ${OWNER_SETUP}
@@ -617,11 +652,23 @@ export async function payingIds(env: Env, ids: readonly string[]): Promise<Reado
       AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state = 'solver-not-ready')`).bind(JSON.stringify(ids)).all<{
           id: string; merge_rail: Rail | null; rail: Rail | null; fallback: number; stripe_saved: number; paypal_saved: number;
         }>();
-  return new Set(results.filter(row => {
+  const rails = new Map<string, Rail[]>();
+  for (const row of results) {
     const choice = chooseRail({ stripe: row.stripe_saved === 1, paypal: row.paypal_saved === 1, rail: row.rail, fallback: row.fallback === 1, override: row.merge_rail });
+    if (choice.selected_rail === null) continue;
     const fits = (rail: Rail) => choice.saved_rails.includes(rail) && (rail === 'stripe' ? stripeOn(env) : paypalOn(env));
-    return choice.selected_rail !== null && (fits(choice.selected_rail) || (choice.fallback && fits(choice.selected_rail === 'stripe' ? 'paypal' : 'stripe')));
-  }).map(row => row.id));
+    // Both saved pay both when fallback is on; otherwise only the selected one, and only when it fits.
+    const paid: Rail[] = choice.fallback
+      ? (['stripe', 'paypal'] as Rail[]).filter(fits)
+      : (fits(choice.selected_rail) ? [choice.selected_rail] : []);
+    if (paid.length > 0) rails.set(row.id, paid);
+  }
+  return rails;
+}
+
+/** Whether each bounty pays automatically at all: the same answer as payingRails, never separately worked out. */
+export async function payingIds(env: Env, ids: readonly string[]): Promise<ReadonlySet<string>> {
+  return new Set((await payingRails(env, ids)).keys());
 }
 
 export async function mergePaymentFact(env: Env, id: string, origin: string) {
@@ -638,7 +685,7 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   const paypalSaved = paypalOn(env) && row.payment_token !== null;
   if (row.changed !== null) reasons.push(`${rewardWords(row.amount, row.changed)} Nothing is charged on merge while they differ: the poster pays the amount they choose from the bounty page, or edits the issue back to $${row.amount}.`);
   if (row.approval === 'pending') reasons.push('The import is pending approval.');
-  if (!stripeSaved && !paypalSaved) reasons.push('The poster has no saved payment method available on this board. A human can save Stripe or PayPal using the setup links.');
+  if (!stripeSaved && !paypalSaved) reasons.push('The poster has no saved payment method available on Omakase Box. A human can save Stripe or PayPal using the setup links.');
   // Automatic payment off is the same reason as no maximum: nothing is charged, whether or not a maximum was chosen.
   const unset = (row.maximum === null || row.automatic_on_at === null) && (stripeSaved || paypalSaved);
   if (unset) reasons.push(CHARGE_WORDS['no-maximum']);
@@ -660,11 +707,10 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   });
   const solver = landed.length === 1 ? solvers.find(p => p.login.toLowerCase() === landed[0]!.author.toLowerCase()) : undefined;
   const rails = await paymentRail(env, owner!.poster_id, owner!.merge_rail, { stripe: solver?.stripe_ready === true, paypal: solver?.paypal_connected === true });
-  if (rails.needs_choice) reasons.push(`${CHARGE_WORDS['choose-rail']} ${links.payment_rail}`);
   const provider = rails.selected_rail === 'stripe' && solver?.stripe_ready && stripeSaved ? 'Stripe' : rails.selected_rail === 'paypal' && solver?.paypal_connected && paypalSaved ? 'PayPal' : null;
   if (rails.selected_rail !== null && !rails.saved_rails.includes(rails.selected_rail)) reasons.push('The selected payment rail has no saved method. Use its setup link.');
   const selectedAvailable = rails.selected_rail !== null && rails.saved_rails.includes(rails.selected_rail) && (rails.selected_rail === 'stripe' ? stripeOn(env) : paypalOn(env));
-  if (rails.selected_rail !== null && !(rails.selected_rail === 'stripe' ? stripeOn(env) : paypalOn(env))) reasons.push('The selected payment provider is not set up on this board.');
+  if (rails.selected_rail !== null && !(rails.selected_rail === 'stripe' ? stripeOn(env) : paypalOn(env))) reasons.push('The selected payment provider is not available yet.');
   const refused = row.consent_at === null ? null : notAllowed(row.amount, row.maximum);
   if (refused !== null) reasons.push(CHARGE_WORDS[refused]);
   if (recorded) reasons.push('A payment is already recorded.');
@@ -689,7 +735,7 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
     const words = chargeWords(charge.state, row.charge_provider); if (words !== null) reasons.push(words);
   }
   return { configured: (await payingIds(env, [id])).has(id), will_pay: reasons.length === 0, automatic_charge_off: automaticChargeOff, provider, reasons,
-    ...(edited.size > 0 ? { edited_comments_ignored: { comments: [...edited.values()].map(Number), note: 'The board ignores an edited comment, because others with write access can edit it. If it is still needed, its author posts a new comment.' } } : {}), rail_choice: { ...rails, choice_url: links.payment_rail },
+    ...(edited.size > 0 ? { edited_comments_ignored: { comments: [...edited.values()].map(Number), note: 'Omakase Box ignores an edited comment, because others with write access can edit it. If it is still needed, its author posts a new comment.' } } : {}), rail_choice: { ...rails, choice_url: links.payment_rail },
     setup_urls: { stripe: links.stripe_card, paypal: links.paypal_vault }, solvers,
     fallback: 'The owner may choose a linked author and pay through Checkout or by hand.' };
 }

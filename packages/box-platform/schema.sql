@@ -4,7 +4,8 @@ CREATE TABLE IF NOT EXISTS repositories (
   name TEXT PRIMARY KEY COLLATE NOCASE,
   language TEXT,
   default_branch TEXT NOT NULL,
-  read_at INTEGER NOT NULL
+  read_at INTEGER NOT NULL,
+  languages TEXT
 );
 CREATE TABLE IF NOT EXISTS bounties (
   id TEXT PRIMARY KEY,
@@ -233,4 +234,5 @@ INSERT OR IGNORE INTO migrations (name, applied_at, note) VALUES
   ('pf47-bt68.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf52.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf59.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
-  ('pf71.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');
+  ('pf71.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
+  ('pf72.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');

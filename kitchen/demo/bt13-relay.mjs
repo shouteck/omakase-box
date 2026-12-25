@@ -10,8 +10,7 @@
 // Scenes (default: all):
 //   first-use      a post that waits — the first-use owner block
 //   allow-free     `allow` output — allowed, $0
-//   allow-reward   `allow --reward 5` output
-//   allow-ask      `allow --ask` output — asked before posts and merges
+//   allow-reward   `config set reward 5` output
 //   merge-wait     ask mode: `apply` holds the merge — the owner block
 //   secret-scan    a publish-held post on a secret-shaped hit
 //   pay-partial    a hand merge that kept none of the solution's files —
@@ -150,12 +149,7 @@ const scenes = {
   'allow-reward': () => {
     const w = world('allow-reward');
     draft(w);
-    run(w.repo, ['allow', 'owner/project', '--reward', '5'], w.env);
-  },
-  'allow-ask': () => {
-    const w = world('allow-ask');
-    draft(w);
-    run(w.repo, ['allow', 'owner/project', '--ask'], w.env);
+    run(w.repo, ['config', 'set', 'reward', '5', 'owner/project'], w.env);
   },
   'merge-wait': () => {
     const w = world('merge-wait');

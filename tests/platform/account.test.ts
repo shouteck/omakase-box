@@ -434,6 +434,23 @@ describe('visibility, on the real routes', () => {
     expect(await gone.text()).not.toContain(SECRET_EMAIL);
     expect((await r.env.DB.prepare('SELECT COUNT(*) AS n FROM receipts').first<{ n: number }>())?.n).toBe(1);
   });
+
+  // 4d(i): "not yet" is the solver's answer on the row (Not arrived), and the banner no longer asks; "received" then clears it.
+  it('4d(i): not yet marks the solver\'s row Not arrived and stops the question; received clears the question', async () => {
+    await saveQuill(await signIn(PAYEE));
+    await record([paidEvent(new Date(NOW).toISOString())]);
+    const payee = await signIn(PAYEE);
+    const listed = async () => (await (await send(payee, '/api/me')).json()) as { to_confirm: { id: string; not_arrived: boolean }[]; solutions: { list: { id: string; needs_confirm: boolean; not_arrived: boolean }[] } };
+    const before = await listed();
+    expect(before.to_confirm.find(row => row.id === STATE_IDS.owed)).toMatchObject({ not_arrived: false });
+    expect(before.solutions.list.find(row => row.id === STATE_IDS.owed)).toMatchObject({ needs_confirm: true, not_arrived: false });
+    expect((await write(payee, `/api/b/${STATE_IDS.owed}/receipt`, 'POST', { says: 'not-received' })).status).toBe(200);
+    const after = await listed();
+    expect(after.to_confirm.find(row => row.id === STATE_IDS.owed)).toMatchObject({ not_arrived: true });
+    expect(after.solutions.list.find(row => row.id === STATE_IDS.owed)).toMatchObject({ needs_confirm: false, not_arrived: true });
+    expect((await write(payee, `/api/b/${STATE_IDS.owed}/receipt`, 'POST', { says: 'received' })).status).toBe(200);
+    expect((await listed()).to_confirm.map(row => row.id)).not.toContain(STATE_IDS.owed);
+  });
 });
 
 describe('a disputed payment, end to end', () => {

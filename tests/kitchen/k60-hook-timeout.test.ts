@@ -35,16 +35,13 @@ describe('K60: the limit on one hook scales with the system', () => {
 });
 
 describe('K60: the Linux browser install cannot be cancelled by a dead mirror', () => {
-  it('4. the browser is its own fatal step; the system libraries are a bounded step that may fail', () => {
+  it('4. the browser is its own fatal step; no separate system-libraries step (K83: the browser test says if a library is missing)', () => {
     const text = workflow();
     expect(text).not.toContain('playwright install --with-deps');
     const browser = stepNamed(text, 'Install Chromium for browser-backed tests');
     expect(browser).toContain('playwright install chromium');
     expect(browser).not.toContain('continue-on-error');
-    const libraries = stepNamed(text, 'Install Chromium system libraries (Linux)');
-    expect(libraries).toContain("runner.os == 'Linux'");
-    expect(libraries).toMatch(/timeout-minutes:\s*5\b/);
-    expect(libraries).toContain('continue-on-error: true');
-    expect(libraries).toContain('install-deps chromium');
+    expect(text).not.toContain('Install Chromium system libraries (Linux)');
+    expect(text).not.toContain('install-deps chromium');
   });
 });

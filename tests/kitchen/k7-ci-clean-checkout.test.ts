@@ -45,7 +45,7 @@ describe('verify dirty preflight', () => {
     writeFileSync(join(dir, 'tracked.txt'), 'clean\n');
     const gitDir = dir.replace(/[\\/]+$/, '').replaceAll(String.fromCharCode(92), '/');
     const git = (args: string[]) => execFileSync('git', ['-c', `safe.directory=${gitDir}`, '-c', 'user.email=kitchen@test.invalid', '-c', 'user.name=kitchen', ...args], { cwd: dir, encoding: 'utf8' });
-    git(['init', '-q']);
+    git(['init', '-q', '-b', 'master']);
     git(['add', '-A']);
     git(['commit', '-qm', 'init']);
     writeFileSync(join(dir, 'tracked.txt'), 'dirty\n');

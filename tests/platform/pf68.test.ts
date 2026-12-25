@@ -3,14 +3,13 @@
 // (refresh) and through a look (lookNow), since both store an issue.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
-import { listIssue } from '../../packages/box-platform/src/listing.js';
 import { lookNow, refresh } from '../../packages/box-platform/src/refresh.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { StripeStandin } from './stripe-standin.js';
-import { askJson, MINUTE, refreshUntilDone, rig, type Rig } from './support.js';
+import { askJson, MINUTE, refreshUntilDone, rig, type Rig, listDirect } from './support.js';
 
 const ORIGIN = 'http://board.test';
 const REPO = 'example-org/ledger';
@@ -237,13 +236,13 @@ describe('PF68: the search reads the maximums once a page', () => {
 
 // An import and a prepared bounty are held by the time their issue is read, so the rule leaves them alone: each behaves as it did
 // on master, above its author's maximum and listed.
-describe('PF68: an import and a prepared bounty are not hidden above the maximum', () => {
+describe('PF68: an import is not hidden above the maximum', () => {
   afterEach(() => { vi.restoreAllMocks(); });
 
   it('a plain import above the maximum is listed, with its approval, as it is without a maximum', async () => {
     await maximum(50);
     r.standin.issues.push({ id: 'plain-71', plain: true, repository: REPO, number: 71, title: 'Import', task: 'Import.', poster: OWNER.login, amount: 0, createdAt: at(-10), state: 'open', pulls: [] });
-    const { id } = await listIssue(r.env, null, `https://github.com/${REPO}/issues/71`, 60, r.clock.at, undefined, true) as { id: string };
+    const { id } = await listDirect(r.env, null, `https://github.com/${REPO}/issues/71`, 60, r.clock.at, true) as { id: string };
     r.standin.issues.at(-1)!.comments = [{ login: OWNER.login, body: `omakase approve ${id} $60`, association: 'OWNER', created_at: new Date(r.clock.at + MINUTE).toISOString() }];
     await read('search', 71, REPO, id);
     expect(await listed(id)).toBe(true);
@@ -252,43 +251,6 @@ describe('PF68: an import and a prepared bounty are not hidden above the maximum
     expect(await keys()).toEqual([]);
   });
 
-  it('a prepared bounty above its author\'s maximum is listed, and its address shows no not_listed', async () => {
-    const author = { login: 'example-pike', id: 7200 };
-    const commit = 'a'.repeat(40);
-    const tree = 'b'.repeat(40);
-    const blob = 'c'.repeat(40);
-    const head = { sha: commit, commit: { tree: { sha: tree } } };
-    const trees = { truncated: false, tree: [{ path: 'src', mode: '040000', type: 'tree', sha: tree }, { path: 'src/parser.ts', mode: '100644', type: 'blob', sha: blob }] };
-    const content = { encoding: 'base64', content: Buffer.from('private/\n').toString('base64') };
-    const realFetch = globalThis.fetch;
-    vi.spyOn(globalThis, 'fetch').mockImplementation((request, init) => {
-      const url = new URL(typeof request === 'string' || request instanceof URL ? request : request.url);
-      if (url.origin === new URL(r.env.GITHUB_API).origin) {
-        if (url.pathname.startsWith(`/repos/${REPO}/commits/box-bounty`)) return Promise.resolve(Response.json(head));
-        if (url.pathname === `/repos/${REPO}/git/trees/${tree}`) return Promise.resolve(Response.json(trees));
-        if (url.pathname === `/repos/${REPO}/git/blobs/${blob}`) return Promise.resolve(Response.json(content));
-      }
-      return realFetch(request, init);
-    });
-    r.standin.accountIds.set(author.login, author.id);
-    await r.env.DB.prepare('INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (?, 50, ?)').bind(author.id, at(-100)).run();
-    const response = await handle(new Request(`${ORIGIN}/api/agents/prepare`, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://elsewhere.test' },
-      body: JSON.stringify({ repository: REPO, commit, title: 'Fix parser', task: 'Keep the export order.', note: 'Tried a smaller parser.', reward: 60, paths: ['src/parser.ts'] }) }), r.env);
-    expect(response.status).toBe(200);
-    const prepared = await response.json() as { id: string; issue: { title: string; body: string } };
-    r.standin.issues.push({ id: prepared.id, repository: REPO, number: 14, title: prepared.issue.title, task: 'Keep the export order.', poster: author.login, amount: 60,
-      createdAt: at(0), rawBody: prepared.issue.body, comments: [], pulls: [] });
-    // The import is what holds the bounty; the issue is read after that, as the search would read it.
-    const imported = await handle(new Request(`${ORIGIN}/api/agents/import`, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://elsewhere.test', cookie: '__Host-board_session=ignored' },
-      body: JSON.stringify({ issue: `https://github.com/${REPO}/issues/14`, reward: 60 }) }), r.env);
-    expect(imported.status).toBe(200);
-    await read('search', 14, REPO, prepared.id);
-    expect(await listed(prepared.id)).toBe(true);
-    expect(await amountOf(prepared.id)).toBe(60);
-    expect(await keys()).toEqual([]);
-    const answer = await askJson(r, handle, `/bounties/${prepared.id}.json`);
-    expect(answer.body).not.toHaveProperty('not_listed');
-  });
 });
 
 // PF68, the default: every owner has a maximum per bounty, $1 until they change it. Listing uses it; charging does not.
