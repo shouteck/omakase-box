@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import PaymentCard, { chipOf } from './PaymentPanel.jsx';
 import { SampleNote, fmtTime } from './ui.jsx';
 import Markdown from './Markdown.jsx';
-import { Avatar, CheckIcon, CircleDotIcon, ClockIcon, DollarIcon, GitHubMark, PullRequestIcon } from './icons.jsx';
+import { Avatar, CheckIcon, CircleDotIcon, ClockIcon, DollarIcon, ExternalIcon, GitHubMark, PullRequestIcon } from './icons.jsx';
 
 const SHOWN_SOLUTIONS = 10;
 const TRACK = [['Open', CheckIcon], ['Solutions in', PullRequestIcon], ['Accepted', CheckIcon], ['Paid', DollarIcon]];
@@ -27,7 +27,9 @@ function View({ data }) {
   const listed = b.source === 'listed';
   const [chipText, chipTone] = chipOf(pay, b, b.state);
   // b.accepted comes from the server with its pull request; it may be missing.
-  const acceptedNumber = b.accepted?.pull_request ?? null;
+  // The owed solution's pull request is the accepted one when the server's field is missing.
+  const owedTo = pay?.payment?.owed?.to ?? null;
+  const acceptedNumber = b.accepted?.pull_request ?? b.solutions.find(s => s.state === 'merged' && s.author === owedTo)?.number ?? null;
   const accepted = acceptedNumber !== null || b.state === 'merged' || b.state === 'merged-more-than-one' || (pay?.payment?.owed ?? null) !== null;
   const paid = pay?.payment?.recorded_paid != null;
   const reached = [true, b.solutions.length > 0, accepted, paid];
@@ -43,7 +45,7 @@ function View({ data }) {
       <div className="btop">
         <h1>{b.title}</h1>
         <div className="meta">
-          <span className={`chip ${chipTone}`}><CircleDotIcon size={14} />{chipText}</span>
+          <span className={`chip ${chipTone}`}>{chipText === 'Paid' ? <CheckIcon size={14} /> : <CircleDotIcon size={14} />}{chipText}</span>
           {b.languages.map(name => <span key={name}><i className="lang" style={{ background: LANGUAGE_COLOUR[name] ?? '#9a9a9a' }} />{name}</span>)}
           <span><ClockIcon />{ago(b.posted_at)}</span>
         </div>
@@ -83,7 +85,8 @@ function View({ data }) {
                       <Avatar name={s.author} />
                       <div><span className="b">#{s.number}</span> <span className="soft">by {s.author}</span></div>
                       <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        <span className={`chip ${tone}`}><PullRequestIcon size={12} />{word}</span>
+                        <span className={`chip ${tone}`}>{word === 'Accepted' ? <CheckIcon size={12} /> : <PullRequestIcon size={12} />}{word}</span>
+                        <ExternalIcon size={14} />
                       </span>
                     </a>
                   );
