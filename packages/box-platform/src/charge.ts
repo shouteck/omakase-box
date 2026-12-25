@@ -12,7 +12,7 @@ import { errorCode, errorWords, isCardError, stripe, StripeUnavailable, stripeOn
 import { paypalOn, PayPalUnavailable } from './paypal.js';
 import { readPaymentComments } from './payment-comment.js';
 import { chargeVault } from './paypal-pay.js';
-import { payComment, setupLinks } from './payment-setup.js';
+import { setupLinks } from './payment-setup.js';
 import { chooseRail, paymentRail, type Rail } from './payment-rail.js';
 import { getMeta, getMetas, REWARD_CHANGED, setMeta } from './store.js';
 import { acceptedOf } from './accept.js';
@@ -691,7 +691,6 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   return { configured: (await payingIds(env, [id])).has(id), will_pay: reasons.length === 0, automatic_charge_off: automaticChargeOff, provider, reasons,
     ...(edited.size > 0 ? { edited_comments_ignored: { comments: [...edited.values()].map(Number), note: 'The board ignores an edited comment, because others with write access can edit it. If it is still needed, its author posts a new comment.' } } : {}), rail_choice: { ...rails, choice_url: links.payment_rail },
     setup_urls: { stripe: links.stripe_card, paypal: links.paypal_vault }, solvers,
-    pay_now: { comment: payComment(id, row.amount), note: 'The poster can post this exact case-insensitive comment on the bounty issue to pay a linked PR author without a merge or board session. The approved reward must fit the poster’s one maximum, with no self/repository-access payee or prior payment/record/in-flight charge. The poster chooses a default rail when both are saved. Fallback is off unless explicitly enabled; a via stripe or via paypal override never falls back. A refused comment is not retried; after fixing setup, post a new comment. An in-flight charge must be resolved first.' },
     fallback: 'The owner may choose a linked author and pay through Checkout or by hand.' };
 }
 

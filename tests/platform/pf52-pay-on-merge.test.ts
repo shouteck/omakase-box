@@ -635,7 +635,7 @@ describe('PF52: explicit saved payment rail choice', () => {
     expect(await state()).toMatchObject({ state: 'refused-over-limit' });
     await r.env.DB.prepare('UPDATE automatic_payment SET maximum = 50').run();
     await preference(other); r.clock.at += 10 * MINUTE; await settleTwice(); expectRail(null);
-    expect((await fact()).pay_on_merge.reasons.join(' ')).toContain('Automatic charge on merge is off for this bounty');
+    expect((await fact()).pay_on_merge.reasons.join(' ')).toContain('Automatic payment is off for this bounty');
     await commands(`omakase pay ${id} $45 to @solver via ${other}`); await settleTwice(); expectRail(other);
   });
   it.each(['stripe', 'paypal'] as const)('an exact agent pay via %s overrides the default without a merge; an old choose-rail command is not queued', async rail => {
@@ -708,14 +708,15 @@ describe('PF52: payout connection after a refused payment', () => {
     const before = await fact();
     expect(before.pay_on_merge.automatic_charge_off).toBe(true);
     expect(before.pay_on_merge.solvers[0].setup_urls).toMatchObject({ stripe: expect.stringContaining('/setup/stripe-payouts/'), paypal: expect.stringContaining('/setup/paypal-payouts/') });
-    expect(before.owed_now).toMatchObject({ amount: 45, pay_now: { comment: `omakase pay ${id} $45 to @<solver-login>` } });
+    expect(before.owed_now).toMatchObject({ amount: 45 });
+    expect(before.owed_now).not.toHaveProperty('pay_now');
     expect(before.owed_now.payout_setup_urls).toEqual(before.pay_on_merge.solvers[0].setup_urls);
     await connect(rail); r.clock.at += 10 * MINUTE; await settleTwice();
     expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
     const after = await fact();
     expect(after.pays_on_merge).toBe(false); expect(after.pay_on_merge.will_pay).toBe(false);
-    expect(after.pay_on_merge.reasons.join(' ')).toContain('Automatic charge on merge is off for this bounty');
-    expect(after.pay_on_merge.reasons.join(' ')).toContain('one-click (Checkout or a fresh omakase pay comment)');
+    expect(after.pay_on_merge.reasons.join(' ')).toContain('Automatic payment is off for this bounty');
+    expect(after.pay_on_merge.reasons.join(' ')).toContain('pay from the bounty page');
     expect((await post(`/api/b/${id}/paid`, { to: SOLVER }, await session())).status).toBe(200);
     expect((await (await get(`/bounties/${id}.json`)).json() as any).bounty.payment.recorded_paid.source).toBe('board');
     await settleTwice(); expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
@@ -894,7 +895,7 @@ describe('PF52: prepared agent branch payments', () => {
     expect(facts).toMatchObject({ source: 'posted', pays_on_merge: true, pay_on_merge: { will_pay: true, provider: rail === 'stripe' ? 'Stripe' : 'PayPal' }, owed_now: { amount: 45, payees: [{ login: SOLVER, methods: [] }] } });
     expect(facts.pay_on_merge.setup_urls).toMatchObject({ stripe: expect.stringContaining(`/setup/stripe-card/?bounty=${id}`), paypal: expect.stringContaining('/setup/paypal-vault/') });
     expect(facts.owed_now.record_payment.comment).toBe(`omakase paid ${id} $45 to @<solver-login>`);
-    expect(facts.pay_on_merge.pay_now.comment).toBe(`omakase pay ${id} $45 to @<solver-login>`);
+    expect(facts.pay_on_merge).not.toHaveProperty('pay_now');
     expect(await r.env.DB.prepare('SELECT 1 FROM pay_repositories').first()).toBeNull();
     await settleTwice();
     expect(await state()).toMatchObject({ state: 'paid' });
@@ -1337,9 +1338,9 @@ describe('PF52: agent pay comments', () => {
     await approve(''); await command();
     expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
     const view = await fact();
-    expect(view.pay_on_merge.pay_now.comment).toBe(`omakase pay ${id} $45 to @<solver-login>`);
-    expect(view.owed_now.pay_now.comment).toBe(`omakase pay ${id} $45 to @<solver-login>`);
-    expect((await (await get('/api/payment-setup/poster')).json() as any).pay_now).toBe('omakase pay <id> $<amount> to @<solver-login>');
+    expect(view.pay_on_merge).not.toHaveProperty('pay_now');
+    expect(view.owed_now).not.toHaveProperty('pay_now');
+    expect((await (await get('/api/payment-setup/poster')).json() as any).accept).toBe('omakase accept <id> #<pull request> <commit>');
   });
   it('claims a repeated comment atomically even when two readers run together', async () => {
     await open();
