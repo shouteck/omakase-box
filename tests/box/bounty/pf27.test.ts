@@ -33,7 +33,7 @@ describe('the solving half, described', () => {
     changeConfig(null, 'set', 'solving', 'off');
     const off = renderDescribe(null).split('\n');
     // PF29 folded this line into the modes line.
-    expect(off.filter(line => line.includes('describe --solving'))).toEqual(['modes: posting and merging: needs a repository to say; taking others\' bounties: off (omakase-box describe --solving).']);
+    expect(off.filter(line => line.includes('describe --solving'))).toEqual(['modes: taking others\' bounties: off (omakase-box describe --solving).']);
     expect(off.some(line => line.startsWith('worth taking when'))).toBe(false);
     changeConfig(null, 'set', 'solving', 'ask');
     expect(renderDescribe(null)).toContain('taking others\' bounties: the owner is asked each time (omakase-box describe --solving).');

@@ -106,14 +106,6 @@ describe('config: never-set settings omitted, retired verbs refused, removals na
     expect(bare).toContain('omakase-box config --full');
     expect(renderConfig(repo, { full: true })).toContain('all-projects: false (off by default), nothing written');
   });
-  it('config add/remove repositories are named refusals that point at allow and deny', () => {
-    const repo = makeRepo({ 'TASK.md': 'task\n' });
-    refused(() => changeConfig(repo, 'add', 'repositories', 'owner/shop'), 'config-command-removed');
-    try { changeConfig(repo, 'add', 'repositories', 'owner/shop'); expect.unreachable(); }
-    catch (error) { expect(String((error as Error).message)).toContain('omakase-box allow owner/shop'); }
-    try { changeConfig(repo, 'remove', 'repositories', 'owner/shop'); expect.unreachable(); }
-    catch (error) { expect(String((error as Error).message)).toContain('omakase-box deny owner/shop'); }
-  });
 });
 
 describe('the first merge and the payment', () => {

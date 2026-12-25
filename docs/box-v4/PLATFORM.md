@@ -154,7 +154,7 @@ Its own records: owners, solvers, the reward amount registered at posting, payme
 
 ## 4. The smallest first version
 
-**In:** the board (list and bounty page, public repositories only); GitHub sign-in; owner: save card, allow/deny/config per repository, approve waiting payments, revoke tokens; solver: Stripe Express onboarding; CLI: `login`, three hints, payment state in `status`; pay: merge verification, mandate rules, destination charge in USD, receipt, issue comment, `paid` memory event.
+**In:** the board (list and bounty page, public repositories only); GitHub sign-in; owner: save card, config per repository, approve waiting payments, revoke tokens; solver: Stripe Express onboarding; CLI: `login`, three hints, payment state in `status`; pay: merge verification, mandate rules, destination charge in USD, receipt, issue comment, `paid` memory event.
 
 **Out (later waves, if real use asks):** funding at posting; a platform fee or margin; stablecoins; currencies other than USD; organisations as owners; GitHub webhooks (hints and search suffice); notifications by email; dispute and refund screens (Stripe's dashboards serve); search and filters; a custom domain.
 
@@ -162,7 +162,7 @@ Its own records: owners, solvers, the reward amount registered at posting, payme
 
 | Person | Once | Per bounty |
 |---|---|---|
-| Owner | 4: sign in with GitHub; save a card; set the repository's payment mode and limits on the site (only the owner's web session writes them; the reward itself still comes from the CLI's `allow`, as today); enter the CLI's device code | "Ask me" (default): 2 per payment, because the first version sends no notification: open the waiting-payment page (the agent's `status` names it), then approve. "Agent decides": 0. Two merged pull requests: 2 (open, choose) |
+| Owner | 4: sign in with GitHub; save a card; set the repository's payment mode and limits on the site (only the owner's web session writes them; the reward itself still comes from the CLI's `config set reward`); enter the CLI's device code | "Ask me" (default): 2 per payment, because the first version sends no notification: open the waiting-payment page (the agent's `status` names it), then approve. "Agent decides": 0. Two merged pull requests: 2 (open, choose) |
 | Solver | 2: sign in with GitHub; Stripe payout onboarding | 1: open the pull request (as today). No payment line |
 | Agent | 1: run `box bounty login` and relay the code to the owner | 0 new: `create`, `post`, `apply` as today; hints are automatic |
 

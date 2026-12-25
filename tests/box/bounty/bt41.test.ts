@@ -22,7 +22,7 @@ describe('BT41 — a stranger reads what the tool does', () => {
     const readme = readFileSync(join(ROOT, 'FIRST-FIVE-MINUTES.md'), 'utf8');
     const openSummary = '.' + 'box/' + 'bounties/OPEN';
     const firstMerge = '.' + 'box/' + 'bounties/FIRST_MERGE';
-    for (const fact of ['config set instructions true', 'refs/box-bounty', '.box/local', 'omakase-box deny', openSummary, firstMerge]) {
+    for (const fact of ['config set instructions true', 'refs/box-bounty', '.box/local', openSummary, firstMerge]) {
       expect(readme, `README lacks ${fact}`).toContain(fact);
     }
     expect(readme).toContain('each project\'s own bounty records are in `.box/local/box.db`');
@@ -59,14 +59,6 @@ describe('BT41 — a stranger reads what the tool does', () => {
     expect(again.stdout).not.toContain('config set instructions true');
   });
 
-  it('allow --help names --reward and no limit; the usual reward is the only money it sets', () => {
-    const help = box(runRoot('bt41-help'), ['allow', '--help']);
-    expect(help.status, help.stderr).toBe(0);
-    const line = help.stdout.split('\n').find(text => text.trimStart().startsWith('--reward '));
-    expect(line, 'allow --help names --reward').toBeDefined();
-    expect(help.stdout).not.toContain('--reward-limit');
-    expect(help.stdout.toLowerCase()).not.toContain('limit');
-  });
 
   it('the public issue with no note has no tried section, and its format block is byte-identical to master\'s shape', () => {
     fixture(({ repo, id, state }) => {

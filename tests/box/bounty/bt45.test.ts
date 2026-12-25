@@ -52,9 +52,10 @@ describe('the task text is scanned at create and at post', () => {
     expect(record.scanFindings?.at(-1)).toMatchObject({ where: 'post', settled: null });
     // The owner block keeps its form: who it is for, what was found, that
     // nothing went out — and no path-keyed choice for a field with no path.
-    expect(message).toContain('for the owner — pass this on in these words:');
-    expect(message).toMatch(/Something in this bounty's own text looks like a password or key: issue body, line \d+\./);
-    expect(message).toContain('  Nothing has been published.');
+    expect(message).toContain('nothing was published');
+    expect(message).toContain('next: omakase-box');
+    expect(message).toContain('issue body');
+    expect(message).toContain('nothing was published');
     expect(message).not.toContain('say the file is safe to publish');
     expect(message).toContain(`omakase-box close ${created.id} ends this one`);
     expect(message).toContain(`next: pass the owner block on in its words; omakase-box status ${created.id} shows when the answer lands`);

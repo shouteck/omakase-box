@@ -60,11 +60,10 @@ sits one option away behind `--full`. Standing explanations are said once
 the first time they apply, recorded in the owner's settings so they are
 never repeated, and live permanently in `help` and `describe`.
 
-The owner has three commands. An agent can run them after the owner's decision:
+The owner's commands. Nothing asks permission; the usual reward is the owner's to set:
 
 ```
-node packages/box-cli/dist/cli.js bounty allow [owner/name|waiting-id] [--ask] [--reward <whole dollars>] [--repo <path>]
-node packages/box-cli/dist/cli.js bounty deny [owner/name] [--repo <path>]
+node packages/box-cli/dist/cli.js bounty allow <id>
 node packages/box-cli/dist/cli.js bounty config [set|add|remove <setting> <value>] [--json] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty status --since <iso> [--repo <path>]
 ```
@@ -911,42 +910,16 @@ repository's canonical `https://github.com/owner/name.git` — while it is
 chosen, `post`, `status`, `look`, `apply` and `close` open with
 `acting on owner/name (2 GitHub remotes; origin)`, or `(…; the remote git config omakase.remote names)`.
 
-The owner has three words:
-
-- `allow [owner/name]` adds a repository. Without a name it adds this
-  repository. The disclosure says bounties are public under the owner's
-  GitHub account, solutions the agent chooses are merged into the owner's
-  code, and this decision covers this repository only. `--ask` means be
-  asked each time before each post and before each merge — the tool's own
-  merge waits for the owner's answer, and `allow <waiting-bounty-id>`
-  releases it. `--reward <whole dollars>` sets this repository's usual reward
-  in the same breath; with none, its bounties state $0 — a bare re-allow keeps
-  what the entry already said.
-- `deny [owner/name]` removes the active entry — its usual reward goes
-  with it. Open bounties are untouched.
-  Its dated removal stays in the settings history and blocks the all-projects
-  default for that repository. Config shows 'not allowed; denied at' and the
-  exact command to re-allow it. Re-allow clears the exception.
-- Bare `config` prints what is in force — one line per repository: its
-  address, allowed or ask, and its usual reward — with the commands that change
-  them. Settings that are off and were never set are left out; the last
-  line names `config --full` for every setting, its history and the long
-  explanations. `config set all-projects true` allows all projects, except
-  dated deny exceptions. It is off by default. `false` turns that default
-  off; `ask` asks before each post and each merge in projects with no
-  entry. `config add repositories owner/name` and `config remove
-  repositories owner/name` are named refusals — `allow` adds a repository
-  and `deny` removes one, one verb per action.
+- Bare `config` prints the settings in force: each repository's usual reward, the publish lists, the board, instructions, solving and the settings file. `config --full` adds the explanations.
 - `config set reward <whole dollars>` is the usual reward: the amount each new
   bounty on that repository states when its agent names none — whole US
   dollars, 0 unless the owner named one.
   It applies to the repository the command runs in, or to one named after
-  the amount: `config set reward 10 owner/name`. Money is promised only for
-  a repository the owner named — an unlisted one is a named refusal, and the
-  all-projects extra never carries a reward. A posted bounty keeps the
+  the amount: `config set reward 10 owner/name`. The entry holds the reward and its
+  date only; any repository can be named. A posted bounty keeps the
   amount it was posted with; a change while bounties are open says so, and
   closing a bounty — merged or not — stops its amount counting. `status` and
-  bare `config` show this repository's usual reward. `allow --help` (beside `--reward`, which `help` points to) and the setup question carry a basis for
+  bare `config` show this repository's usual reward. The amount carries a basis for
   choosing the amount, never an amount: about what the owner would pay a
   person for the time a capable solver needs to understand, change and test
   the work. The first amount above 0 gets one

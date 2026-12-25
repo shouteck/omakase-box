@@ -40,7 +40,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - P1. A private repository is never posted outside (`gh.ts:209` `github-private-repository`) — hard stop 2.
 - P2. Never-ship content never publishes — in the tree, in unpushed commits, in named includes (`publish-plan.ts` `github-never-ship`, `github-include-never-ship`), and again at the push itself from the objects actually sent, fresh posts and retries alike (`publish-sink.ts` `github-publish-never-ship`, BT69) — hard stop 1, outbound side.
 - P3. Only what is named becomes public: unpushed commits only by the with-changes choice, untracked files only via `--include` (`publish-plan.ts:404-407`; untracked list feeds the preview count, never the tree).
-- P4. The owner's yes precedes every post — standing `allowed` or an answered hold; `ask` and `off` hold by name (`gate.ts:29-58`) — hard stop 3.
+- P4. Nothing asks permission: a post is made when the agent posts it, within the three hard stops — hard stop 3 is the authority the owner granted.
 - P5. The secret scan holds a post before anything is published (`scan.ts` and gitleaks' rules in `secret-rules.ts`, `publish-held`): files, commit messages and file names (`commit-scan.ts`), when planned and again at the push (`publish-sink.ts`, BT78), and a solver's commits at `submit` (`attempt.ts`, `submit-held`); a hit names file and line, never the value.
 - P6. The issue states what was published (branch, base commit, include list, reward) and is bound to the record id (`format.ts`, v2/v3 block; `bt10.test.ts`).
 - P7. The repository identity is proven from remotes, not folder paths or names (`repository.ts` `repositoryAddress`, `github-remote-required/mismatch`).
@@ -181,14 +181,14 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Job.** For the owner: be involved once — the standing rules in their own settings outside the repository — then answer only what the rules hold.
 
-**Commands and options.** `omakase-box allow [owner/name|<id>] [--ask] [--reward $]`, `deny`, `config [set|add|remove <setting> <value>|--json]` (`bounty.ts:356-382`, `owner.ts`, `settings.ts`).
+**Commands and options.** `omakase-box allow <id>` (approves a bounty waiting to be taken), `config [set <setting> <value> [owner/name]|--json]` (`bounty.ts`, `owner.ts`, `settings.ts`).
 
 **Inputs and outputs.** Writes only the settings file outside the checkout (`settings.ts` `settingsDir`, `BOX_BOUNTY_SETTINGS_DIR`); decisions: `allowed`/`ask`/`off` per repository and `all-projects`, per-bounty once answers (`writeDecision`), money per repository, instruction-file and first-merge notice settings.
 
 **States.** `waiting` → `posted`/`applied` on an answer (releases the hold); settings themselves are not record states.
 
 **Guarantees.**
-- O1. Nothing is allowed unless a written rule or a written answer says so (`gate.ts`, `settings.ts` `readDecision`) — hard stop 3.
+- O1. The settings file holds only each repository's usual reward and its date; nothing in it grants or refuses a post — hard stop 3.
 - O2. Owner answers live outside the repository — an edited record cannot mark anything approved (`bt13.test.ts:93`).
 - O3. Settings hold choices only — a hard-stop-shaped or unknown setting name is refused (`settings.ts:195` `settings-hard-stop`/`settings-unknown-name`).
 - O4. The settings file never sits inside the repository (`settings.ts:794` `settings-inside-repo`).

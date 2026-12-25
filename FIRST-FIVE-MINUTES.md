@@ -91,10 +91,10 @@ solver in a file, then:
 any of your commits that were not already on GitHub. Posting needs a reward the owner's
 setting names: a bounty is not posted without
 one (at least $1, in whole dollars; the owner names the amount, never the tool
-or the agent). If either is missing, `post` says so and prints the line to put
-to the owner — for a repository they own the answer is:
+or the agent). If either is missing, `post` says so. The owner sets the usual
+reward for a repository with:
 
-    omakase-box allow owner/project --reward <whole dollars>
+    omakase-box config set reward <whole dollars> owner/project
 
 The reward is what each bounty states, a promise in the owner's name; the usual
 reward is what a bounty states when its agent names none.
@@ -203,10 +203,8 @@ list (`.env`, keys, credentials — the tool removes them before anything is
 posted and refuses links out of the repository), private repositories (refused,
 no override), and anything outside the authority the owner granted. The three
 hard stops — never-ship files never leave, a private repository is never
-posted, nothing happens beyond the owner's standing permission — have no
-switch in the tool. The owner's permission lives in the owner's settings,
-which stop accidents and record changes; they are not a lock against an agent
-that deliberately changes them. Everything else is a choice: whether to use
+posted, nothing happens outside the authority the owner granted — have no
+switch in the tool. Everything else is a choice: whether to use
 the tool at all, what the task is, and which solution to take.
 
 ## The session hook
@@ -219,17 +217,13 @@ it; `omakase-box hook` shows whether it is on.
 
 ## How to stop it
 
-- `omakase-box deny owner/project` — stop posting for that repository and
-  leave its open bounties untouched; drafts can still be made, nothing more is
-  posted until `omakase-box allow`.
 - `omakase-box close <id> --reason "<why>"` — end one open bounty with nothing
   merged; without `--reason` it is recorded as withdrawn.
 - `omakase-box hook off --host <name>` — sessions are no longer told about
   bounties.
 - `npm uninstall -g omakase-box` — the tool is gone (below).
 
-There is no command that stops everything. `deny` removes a permission and
-`close` ends one bounty; deleting the local records removes only this
+There is no command that stops everything. `close` ends one bounty; deleting the local records removes only this
 machine's copy. Issues, pull requests and the shared refs a post already
 published stay until removed by hand.
 
