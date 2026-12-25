@@ -1,31 +1,30 @@
 import { postToGitHub, collectPullRequest, applyGitHub, closeGitHub, statusGitHub } from './github-solver.js';
-// BT11a — the owner's reward and the limit on what open bounties promise —
-// and BT11c, which moved both onto each repository's own entry: one reward
-// and one limit per repository on the owner's list, $0 unless the owner named
-// otherwise for that repository, and never the shared setting again. The
-// agent is asked nothing about money: create/post take no amount flag, a
-// project file claiming a reward is refused by name, and the amount bound at
-// posting lives on the record — never taken from anything an agent wrote.
-import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+// BT11a — the owner's usual reward, bound at posting — and BT11c, which put it
+// on each repository's own entry: one usual reward per repository on the
+// owner's list, $0 unless the owner named otherwise for that repository, and
+// never the shared setting again. BT103 removed the limit: the usual reward is
+// the only money an owner sets. The agent is asked nothing about money beyond
+// a named reward on create: a project file claiming a reward is refused by
+// name, and the amount bound at posting lives on the record — never taken from
+// anything an agent wrote.
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { allowRepository, BountyRefused, changeConfig, closeBounty, denyRepository, finalizeBounty, loadRecord, loadSettings, planBounty, postBounty, readReward, repoReward, renderConfig, renderDescribe, renderStatus, settingsFile, stateFile } from '../../../packages/box-bounty/index.js';
 import { readFormat } from '../../../packages/box-bounty/format.js';
 import { fixture, refused } from './github-fixture.js';
-import { CLI_DIST, git, makeRepo, ownerSays, readRecordRaw, rewriteRecordRaw, runRoot, write } from './support.js';
+import { CLI_DIST, git, makeRepo, ownerSays, readRecordRaw, rewriteRecordRaw, write } from './support.js';
 
 const cli = (cwd: string, args: string[]) => spawnSync(process.execPath, [CLI_DIST, ...args], { cwd, encoding: 'utf8', timeout: 60000 });
 const draft = (repo: string, title?: string): { id: string } =>
   finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'stuck', ...(title === undefined ? {} : { title }), }));
 
-describe('BT11c — each repository carries its own reward and limit', () => {
+describe('BT11c — each repository carries its own usual reward', () => {
   it('refuses every amount that is not a whole number of dollars at or above 0', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     for (const value of ['2.5', '-1', '$5', 'five', '1e3', '0x10', '5 ']) {
       refused(() => changeConfig(repo, 'set', 'reward', value), 'reward-amount-invalid');
-      refused(() => changeConfig(repo, 'set', 'reward-limit', value), 'reward-amount-invalid');
     }
     // `allow` amounts answer to the same rule, as CLI options in the same
     // breath as the yes.
@@ -36,85 +35,67 @@ describe('BT11c — each repository carries its own reward and limit', () => {
       expect(run.stderr).toContain('reward-amount-invalid');
       expect(run.stderr).toContain('nothing changed');
     }
-    expect(repoReward(repo)).toEqual({ amount: 0, limit: null });
+    expect(repoReward(repo)).toEqual({ amount: 0 });
     expect(loadSettings().repositories['owner/thing']).toBeUndefined(); // a refused allow wrote nothing
   });
 
-  it('a reward above $0 needs that repository\'s limit first; the limit cannot sit below the reward', () => {
+  it('the first amount above $0 gets the plain-words statement — once ever; back to $0 needs nothing else', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');
-    refused(() => changeConfig(repo, 'set', 'reward', '5'), 'reward-needs-limit');
-    expect(repoReward(repo)).toEqual({ amount: 0, limit: null });
-    expect(changeConfig(repo, 'set', 'reward-limit', '30')).toContain('reward limit: $30');
+    expect(repoReward(repo)).toEqual({ amount: 0 });
     // The first amount above $0 gets the plain-words statement — once ever.
     const first = changeConfig(repo, 'set', 'reward', '5');
     expect(first).toContain('a promise, made in your name, that you pay');
     expect(changeConfig(repo, 'set', 'reward', '6')).not.toContain('promise, made in your name');
-    refused(() => changeConfig(repo, 'set', 'reward-limit', '4'), 'limit-below-reward');
-    refused(() => changeConfig(repo, 'set', 'reward', '50'), 'reward-needs-limit');
-    expect(repoReward(repo)).toEqual({ amount: 6, limit: 30 });
-    expect(changeConfig(repo, 'set', 'reward', '0')).toContain('reward: $0'); // back to no payment, no limit needed
+    expect(repoReward(repo)).toEqual({ amount: 6 });
+    expect(changeConfig(repo, 'set', 'reward', '0')).toContain('reward: $0');
   });
 
-  it('allow takes the reward and the limit in the same breath; with neither the repository states $0', () => {
+  it('allow takes the usual reward in the same breath; with none the repository states $0', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     git(repo, ['remote', 'add', 'origin', 'https://github.com/owner/shop.git']);
-    const paid = cli(repo, ['bounty', 'allow', '--reward', '10', '--reward-limit', '30']);
+    const paid = cli(repo, ['bounty', 'allow', '--reward', '10']);
     expect(paid.status).toBe(0);
     expect(paid.stdout).toContain('owner/shop');
-    expect(paid.stdout).toContain('promises $10, which you pay');
-    expect(repoReward(repo)).toEqual({ amount: 10, limit: 30 });
-    // A limit below the reward is a named refusal — and, after deny cleared
-    // the money, a reward above $0 with no limit to hold it is one too.
-    const before = readFileSync(settingsFile(), 'utf8');
-    const under = cli(repo, ['bounty', 'allow', '--reward-limit', '4']);
-    expect(under.status).toBe(3);
-    expect(under.stderr).toContain('limit-below-reward');
-    expect(readFileSync(settingsFile(), 'utf8')).toBe(before);
+    expect(paid.stdout).toContain('the usual reward on owner/shop is $10');
+    expect(repoReward(repo)).toEqual({ amount: 10 });
     // A bare re-allow keeps what the entry says; deny removes the entry and
     // its money with it, so the next allow states $0 again.
     allowRepository(repo);
-    expect(repoReward(repo)).toEqual({ amount: 10, limit: 30 });
+    expect(repoReward(repo)).toEqual({ amount: 10 });
     const denied = denyRepository(repo);
-    expect(denied).toContain('reward ($10) and limit ($30) went with the entry');
-    const needsLimit = cli(repo, ['bounty', 'allow', '--reward', '10']);
-    expect(needsLimit.status).toBe(3);
-    expect(needsLimit.stderr).toContain('reward-needs-limit');
+    expect(denied).toContain('reward ($10) went with the entry');
     allowRepository(repo);
-    expect(repoReward(repo)).toEqual({ amount: 0, limit: null });
+    expect(repoReward(repo)).toEqual({ amount: 0 });
     const free = cli(repo, ['bounty', 'allow']);
-    expect(free.stdout).toContain('a bounty is not posted without one');
+    expect(free.stdout).toContain('no usual reward is set on owner/shop');
   });
 
-  it('one repository\'s reward and limit never reach another', () => {
+  it('one repository\'s usual reward never reaches another', () => {
     const repoA = makeRepo({ 'TASK.md': 'task\n' });
     const repoB = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repoA, 'allowed');
     ownerSays(repoB, 'allowed');
-    changeConfig(repoA, 'set', 'reward-limit', '30');
     changeConfig(repoA, 'set', 'reward', '10');
-    expect(repoReward(repoA)).toEqual({ amount: 10, limit: 30 });
-    expect(repoReward(repoB)).toEqual({ amount: 0, limit: null });
-    // A bounty posted on B states $0 while A promises $10 — and B's open
-    // bounties owe nothing to A's limit.
+    expect(repoReward(repoA)).toEqual({ amount: 10 });
+    expect(repoReward(repoB)).toEqual({ amount: 0 });
+    // A bounty posted on B states $0 while A's usual reward is $10.
     const { id } = draft(repoB);
-    const { destination } = postToGitHub(repoB, id);
+    postToGitHub(repoB, id);
     expect(loadRecord(repoB, id).reward).toEqual({ amount: 0 });
     expect(loadRecord(repoB, id).github!.body).toContain('No reward ·');
     // Compact status stays silent on a bare $0 (BT17); the full view states
     // it, and neither surface ever names A's $10 on B.
     expect(statusGitHub(repoB)).not.toContain('$10');
-    expect(statusGitHub(repoB, { full: true })).toContain('no reward is set: a bounty is not posted without one');
-    expect(statusGitHub(repoA)).toContain('each new bounty states $10');
+    expect(statusGitHub(repoA)).toContain('usual reward: $10');
   });
 
   it('a repository reached only through all-projects states $0 and cannot be paid on', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     git(repo, ['remote', 'add', 'origin', 'https://github.com/owner/wide.git']);
     changeConfig(repo, 'set', 'all-projects', 'true');
-    expect(repoReward(repo)).toEqual({ amount: 0, limit: null });
+    expect(repoReward(repo)).toEqual({ amount: 0 });
     refused(() => changeConfig(repo, 'set', 'reward', '5'), 'reward-repository-unlisted');
-    refused(() => changeConfig(repo, 'set', 'reward-limit', '5'), 'reward-repository-unlisted');
     // The all-projects extra itself can never carry a reward.
     refused(() => changeConfig(repo, 'set', 'reward', '5', undefined, 'all-projects'), 'reward-all-projects');
     expect(loadSettings().default?.reward).toBeUndefined();
@@ -127,63 +108,60 @@ describe('BT11c — each repository carries its own reward and limit', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed'); // lists tests/<dir>, the checkout's own address
     allowRepository(null, 'owner/shop');
-    expect(changeConfig(repo, 'set', 'reward-limit', '30', undefined, 'owner/shop')).toContain('owner/shop reward limit: $30');
-    expect(changeConfig(repo, 'set', 'reward', '10', undefined, 'owner/shop')).toContain('owner/shop reward: $10');
-    expect(readReward('owner/shop')).toEqual({ amount: 10, limit: 30 });
+    expect(changeConfig(repo, 'set', 'reward', '10', undefined, 'owner/shop')).toContain('owner/shop usual reward: $10');
+    expect(readReward('owner/shop')).toEqual({ amount: 10 });
     // This checkout's own repository is untouched — the named change reached
     // no other entry.
-    expect(repoReward(repo)).toEqual({ amount: 0, limit: null });
+    expect(repoReward(repo)).toEqual({ amount: 0 });
     const run = cli(repo, ['bounty', 'config', 'set', 'reward', '3', 'owner/shop']);
     expect(run.status).toBe(0);
-    expect(readReward('owner/shop')).toEqual({ amount: 3, limit: 30 });
+    expect(readReward('owner/shop')).toEqual({ amount: 3 });
   });
 
-  it('bare config shows one line per repository: its decision, its reward, its limit and what its open bounties promise', () => {
+  it('bare config shows one line per repository: its decision and its usual reward', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');
     const bare = renderConfig(repo);
     const address = Object.keys(loadSettings().repositories)[0]!;
     expect(bare).toContain(`${address}: allowed`);
-    expect(bare).toContain('reward $0, no limit set');
-    expect(bare).toContain('open bounties here promise $0; no limit set');
+    expect(bare).toContain('; usual reward $0;');
     // The money explanations are the long form's (BT14).
     const bareFull = renderConfig(repo, { full: true });
-    expect(bareFull).toContain('a repository with no reward written has none set');
+    expect(bareFull).toContain('a repository with no usual reward has none set');
     expect(bareFull).toContain('omakase-box config set reward <whole dollars>');
-    expect(bareFull).toContain('omakase-box config set reward-limit <whole dollars>');
-    changeConfig(repo, 'set', 'reward-limit', '20');
+    expect(bareFull).not.toMatch(/\blimit\b/);
     changeConfig(repo, 'set', 'reward', '5');
     const full = renderConfig(repo);
     expect(full).toContain(`${address}: allowed`);
-    expect(full).toContain('reward $5, limit $20');
-    expect(full).toContain('open bounties here promise $0 of a $20 limit — $20 left');
-    // Another listed repository's line carries its own numbers — and its
-    // open-promise count stays in its own records, not read here.
+    expect(full).toContain('; usual reward $5;');
+    expect(full).not.toMatch(/\blimit\b/);
+    // Another listed repository's line carries its own number.
     allowRepository(null, 'owner/elsewhere');
-    changeConfig(null, 'set', 'reward-limit', '9', undefined, 'owner/elsewhere');
     changeConfig(null, 'set', 'reward', '9', undefined, 'owner/elsewhere');
     const table = renderConfig(repo);
     expect(table).toContain('owner/elsewhere: allowed');
-    expect(table).toContain('reward $9, limit $9');
-    expect(table).toContain("open-promise count lives in that repository's own records");
+    expect(table).toContain('; usual reward $9;');
+    expect(table).not.toContain('promise');
   });
 });
 
 describe('BT11c — the setting written before this wave applies to nothing', () => {
-  it('a shared reward and limit retire on load, are told once, and reach no repository', () => {
+  it('a shared reward and a shared limit retire on load, are told once, and reach no repository', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');
     const address = Object.keys(loadSettings().repositories)[0]!;
-    // The pre-BT11c file: one shared reward and limit above the list.
+    // The pre-BT11c file: one shared reward above the list, and a limit that
+    // BT103 ignores on load and drops on the next write.
     const legacy = JSON.parse(readFileSync(settingsFile(), 'utf8'));
     legacy['reward'] = { amount: 5, at: '2026-10-14T00:00:00.000Z' };
     legacy['rewardLimit'] = { amount: 50, at: '2026-10-14T00:00:00.000Z' };
     writeFileSync(settingsFile(), JSON.stringify(legacy, null, 2) + '\n');
-    expect(repoReward(repo)).toEqual({ amount: 0, limit: null }); // applied to nothing
+    expect(repoReward(repo)).toEqual({ amount: 0 }); // applied to nothing
     const first = renderConfig(repo);
-    expect(first).toContain('a shared reward of $5 and a $50 limit');
-    expect(first).toContain('has no reward until you set its own');
+    expect(first).toContain('a shared reward of $5');
+    expect(first).toContain('has no usual reward until you set its own');
     expect(first).toContain('omakase-box config set reward <whole dollars>');
+    expect(first).not.toMatch(/\blimit\b/);
     expect(renderConfig(repo)).not.toContain('a shared reward of $5'); // told once ever
     const migrated = JSON.parse(readFileSync(settingsFile(), 'utf8'));
     expect(migrated['reward']).toBeUndefined();
@@ -192,13 +170,12 @@ describe('BT11c — the setting written before this wave applies to nothing', ()
     expect(migrated['retiredReward']).toBeUndefined();
     expect(JSON.parse(readFileSync(stateFile(), 'utf8'))['retiredReward']).toBeDefined();
     // The repository's own entry still states $0 until the owner names one.
-    expect(readReward(address)).toEqual({ amount: 0, limit: null });
+    expect(readReward(address)).toEqual({ amount: 0 });
   });
 
   it('open bounties keep the amount they were posted with', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');
-    changeConfig(repo, 'set', 'reward-limit', '50');
     changeConfig(repo, 'set', 'reward', '12');
     const { id } = draft(repo);
     postToGitHub(repo, id);
@@ -208,45 +185,29 @@ describe('BT11c — the setting written before this wave applies to nothing', ()
     const settings = JSON.parse(readFileSync(settingsFile(), 'utf8'));
     const address = Object.keys(settings['repositories'])[0]!;
     delete settings['repositories'][address]['reward'];
-    delete settings['repositories'][address]['rewardLimit'];
     settings['reward'] = { amount: 12, at: '2026-10-14T00:00:00.000Z' };
-    settings['rewardLimit'] = { amount: 50, at: '2026-10-14T00:00:00.000Z' };
     writeFileSync(settingsFile(), JSON.stringify(settings, null, 2) + '\n');
-    expect(repoReward(repo)).toEqual({ amount: 0, limit: null });
-    expect(statusGitHub(repo)).toContain('open bounties here promise $12');
+    expect(repoReward(repo)).toEqual({ amount: 0 });
+    expect(loadRecord(repo, id).github!.body).toContain('$12 for the merged solution');
     const second = draft(repo, 'next');
     postToGitHub(repo, second.id);
     expect(loadRecord(repo, second.id).reward).toEqual({ amount: 0 });
   });
 });
 
-describe('BT11a — posting binds the amount in force', () => {
-
-  it('a post that would pass the limit is refused by name, states both numbers and changes nothing', () => {
+describe('BT11a — posting binds the usual reward in force', () => {
+  it('a bounty posted after the usual reward changes states the new one; the open one keeps its own', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');
     const first = draft(repo, 'one');
     const second = draft(repo, 'two');
-    changeConfig(repo, 'set', 'reward-limit', '15');
     changeConfig(repo, 'set', 'reward', '10');
     postToGitHub(repo, first.id);
     expect(loadRecord(repo, first.id).reward?.amount).toBe(10);
-    const before = readRecordRaw(repo, second.id);
-    try {
-      postToGitHub(repo, second.id);
-      expect.unreachable('expected a refusal');
-    } catch (error) {
-      expect(error).toBeInstanceOf(BountyRefused);
-      expect(error).toMatchObject({ reason: 'promise-limit-exceeded' });
-      expect((error as Error).message).toContain('20'); // promised 10 + this 10
-      expect((error as Error).message).toContain('15'); // the owner's limit
-    }
-    expect(readRecordRaw(repo, second.id)).toBe(before);
-    expect(loadRecord(repo, second.id).stage).toBe('drafted');
-    // A closed bounty stops counting — merged or not.
-    closeGitHub(repo, first.id);
+    changeConfig(repo, 'set', 'reward', '12');
     postToGitHub(repo, second.id);
-    expect(loadRecord(repo, second.id).reward?.amount).toBe(10);
+    expect(loadRecord(repo, second.id).reward?.amount).toBe(12);
+    expect(loadRecord(repo, first.id).reward?.amount).toBe(10);
   });
 
   it('records written before this wave read as $0 and still post', () => {
@@ -255,33 +216,30 @@ describe('BT11a — posting binds the amount in force', () => {
     const { id } = draft(repo);
     const record = JSON.parse(readRecordRaw(repo, id));
     expect(record.reward).toBeUndefined(); // create binds nothing
-    const { destination } = postToGitHub(repo, id);
+    postToGitHub(repo, id);
     expect(loadRecord(repo, id).reward).toEqual({ amount: 0 });
     expect(loadRecord(repo, id).github!.body).toContain('No reward ·');
   });
 
-  it('status states the reward, the limit, what is promised and what is left', () => {
+  it('status states the usual reward and nothing about a limit or what is promised', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');
-    const { id } = draft(repo);
-    // A bare $0 with nothing promised is silent in the compact view (BT17);
+    draft(repo);
+    // A bare $0 with nothing set is silent in the compact view (BT17);
     // the full view always states it.
-    expect(statusGitHub(repo)).not.toContain('reward:');
-    expect(statusGitHub(repo, { full: true })).toContain('no reward is set: a bounty is not posted without one');
-    changeConfig(repo, 'set', 'reward-limit', '30');
+    expect(statusGitHub(repo)).not.toContain('usual reward: $');
     changeConfig(repo, 'set', 'reward', '10');
-    postToGitHub(repo, id);
-    const status = statusGitHub(repo);
-    expect(status).toContain('each new bounty states $10');
-    expect(status).toContain('promise $10 of a $30 limit — $20 left');
+    const status = renderStatus(repo);
+    expect(status).toContain('usual reward: $10');
+    expect(status).not.toMatch(/\blimit\b|promised/);
   });
 });
 
 describe('BT11a — the agent is asked nothing about money', () => {
-  it('create and post take no amount flag — each spelling is a named refusal', () => {
+  it('create takes only --reward as an amount; the other spellings and post amount flags are named refusals', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');
-    for (const flag of ['--reward', '--amount', '--price', '--pay', '--payment', '--limit', '--budget', '--dollars']) {
+    for (const flag of ['--amount', '--price', '--pay', '--payment', '--limit', '--budget', '--dollars']) {
       const run = cli(repo, ['bounty', 'create', '--task', 'TASK.md', '--why', 'stuck', flag, '5']);
       expect(run.status).toBe(3);
       expect(run.stderr).toContain('reward-agent-set');
@@ -296,15 +254,15 @@ describe('BT11a — the agent is asked nothing about money', () => {
   });
 
   // @guards O1
-  it('a project file claiming a reward or a limit is refused by name and grants nothing', () => {
+  it('a project file claiming a reward is refused by name and grants nothing', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n', '.box/settings.json': '{"reward": 50}\n' });
     refused(() => planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'stuck', }), 'project-claims-reward');
     const repo2 = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo2, 'allowed');
     const { id } = draft(repo2);
-    write(repo2, 'settings.json', '{"rewardLimit": 500}\n');
+    write(repo2, 'settings.json', '{"reward": 500}\n');
     refused(() => postToGitHub(repo2, id), 'project-claims-reward');
-    expect(repoReward(repo2)).toEqual({ amount: 0, limit: null }); // the claim granted nothing
+    expect(repoReward(repo2)).toEqual({ amount: 0 }); // the claim granted nothing
   });
 
   it('a record carrying a malformed reward reads as corrupt, not as an amount', () => {
@@ -320,7 +278,6 @@ describe('BT11a — the agent is asked nothing about money', () => {
 describe('BT11a — the public side and the words around it', () => {
   it('posts the owner\'s amount in the listing and the v2 block', () => fixture(({ repo, id, state }) => {
     allowRepository(repo); // the fixture world allows all-projects; money needs this repository named (BT11c)
-    changeConfig(repo, 'set', 'reward-limit', '100');
     changeConfig(repo, 'set', 'reward', '25');
     postBounty(repo, id, 'github');
     const body = state().issues[0]!.body;
@@ -334,30 +291,15 @@ describe('BT11a — the public side and the words around it', () => {
     expect(loadRecord(repo, id).reward).toEqual({ amount: 25 });
   }));
 
-  it('a GitHub post that would pass the limit refuses by name and sends nothing', () => fixture(({ repo, id, state }) => {
-    allowRepository(repo);
-    changeConfig(repo, 'set', 'reward-limit', '15');
-    changeConfig(repo, 'set', 'reward', '10');
-    // A folder post already promises $10 of the $15 — this issue would take it to $20.
-    const second = draft(repo, 'other');
-    postToGitHub(repo, second.id);
-    refused(() => postBounty(repo, id, 'github'), 'promise-limit-exceeded');
-    expect(state().issues).toEqual([]);
-    expect(loadRecord(repo, id).github).toBeUndefined();
-    expect(loadRecord(repo, id).reward).toBeUndefined();
-    expect(loadRecord(repo, id).stage).toBe('drafted');
-  }));
-
-  it('describe generates its money sentence from the setting', () => {
+  it('describe generates its money sentence from the usual reward', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');
-    expect(renderDescribe(repo)).toContain('No reward is set: a bounty is not posted without one');
-    changeConfig(repo, 'set', 'reward-limit', '40');
+    expect(renderDescribe(repo)).toContain('No usual reward is set: a bounty states the reward its agent names');
     changeConfig(repo, 'set', 'reward', '7');
     const text = renderDescribe(repo);
-    expect(text).toContain('a reward of $7 — a promise in the owner\'s name; posting an answer does not guarantee it. There are three ways to pay it');
+    expect(text).toContain('The usual reward is $7');
     expect(text).toContain('posting an answer does not guarantee it');
-    expect(text).toContain('every bounty states a reward of $7 — the owner pays it');
+    expect(text).not.toMatch(/\blimit\b/);
   });
 
   it('the first-use message carries the reward fact as a fourth fact', () => {
@@ -366,43 +308,36 @@ describe('BT11a — the public side and the words around it', () => {
     const run = cli(repo, ['bounty', 'post', id]);
     expect(run.status).toBe(0); // a held post prints the owner lines and exits 0
     expect(run.stdout).toContain('waiting for the owner');
-    expect(run.stdout).toContain('Each bounty states what it pays — no reward is set, and a bounty is not posted without one.');
+    expect(run.stdout).toContain('Each bounty states what it pays — the reward its agent names, or none, and a bounty naming none is not posted.');
     expect(run.stdout).toContain('allow this repository: omakase-box allow');
   });
 
-  it('an owner whose settings predate the wave is told once that each repository can state its own reward', () => {
+  it('an owner whose settings predate the wave is told once that each repository can set a usual reward', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');
     const first = statusGitHub(repo);
-    expect(first).toContain('each repository can state its own reward');
+    expect(first).toContain('each repository can set a usual reward');
     expect(first).toContain('omakase-box config set reward <whole dollars>');
-    expect(statusGitHub(repo)).not.toContain('each repository can state its own reward'); // once ever
-    // Fresh settings are not told at all — first use already carries the fact.
-    const fresh = runRoot('fresh-owner');
-    const saved = process.env['BOX_BOUNTY_SETTINGS_DIR'];
-    process.env['BOX_BOUNTY_SETTINGS_DIR'] = fresh;
-    try { expect(renderConfig(null)).not.toContain('each repository can state its own reward'); }
-    finally { process.env['BOX_BOUNTY_SETTINGS_DIR'] = saved!; }
+    expect(statusGitHub(repo)).not.toContain('each repository can set a usual reward'); // once ever
   });
 
-  it('allow states the reward each bounty will carry and how to set it', () => {
+  it('allow states the usual reward each bounty will carry and how to set it', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     git(repo, ['remote', 'add', 'origin', 'https://github.com/owner/thing.git']);
     const run = cli(repo, ['bounty', 'allow']);
     expect(run.status).toBe(0);
-    expect(run.stdout).toContain('a bounty is not posted without one');
+    expect(run.stdout).toContain('no usual reward is set on owner/thing');
     expect(run.stdout).toContain('config set reward');
-    const paid = cli(repo, ['bounty', 'allow', '--reward', '5', '--reward-limit', '20']);
+    const paid = cli(repo, ['bounty', 'allow', '--reward', '5']);
     expect(paid.status).toBe(0);
-    expect(paid.stdout).toContain('promises $5, which you pay');
-    expect(paid.stdout).toContain('at most $20 promised across its open bounties at once');
+    expect(paid.stdout).toContain('the usual reward on owner/thing is $5');
+    expect(paid.stdout).not.toMatch(/\blimit\b/);
   });
 });
 
 describe('BT11a fix round — the record file is never a render source', () => {
   it('post → the record\'s reward rewritten → close keeps the bound amount in the listing and the block', () => fixture(({ repo, id, state }) => {
     allowRepository(repo);
-    changeConfig(repo, 'set', 'reward-limit', '200');
     changeConfig(repo, 'set', 'reward', '50');
     postBounty(repo, id, 'github');
     // The pass's attack, replayed: the record file is agent-editable
@@ -422,55 +357,13 @@ describe('BT11a fix round — the record file is never a render source', () => {
     expect(read.value.state).toEqual({ kind: 'closed-none' });
   }));
 
-  it('a forged-down summary cannot shrink what an open bounty promises', () => fixture(({ repo, id }) => {
-    allowRepository(repo);
-    changeConfig(repo, 'set', 'reward-limit', '60');
-    changeConfig(repo, 'set', 'reward', '50');
-    postBounty(repo, id, 'github'); // $50 promised of the $60 limit — $10 left
-    rewriteRecordRaw(repo, id, raw => { raw['reward'] = { amount: 0 }; });
-    // The count reads the posted body's block — the bound $50 still fills the limit.
-    const second = draft(repo, 'another');
-    refused(() => postBounty(repo, second.id, 'github'), 'promise-limit-exceeded');
-  }));
-
-  it('a reward written onto a record that never posted reads corrupt, not as an amount', () => {
+  it('a reward named on a draft that never posted loads as that bounty\'s reward; the amount is whole dollars only', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');
     const { id } = draft(repo);
     rewriteRecordRaw(repo, id, raw => { raw['reward'] = { amount: 50 }; });
+    expect(loadRecord(repo, id).reward).toEqual({ amount: 50 });
+    rewriteRecordRaw(repo, id, raw => { raw['reward'] = { amount: 0.5 }; });
     refused(() => loadRecord(repo, id), 'record-corrupt');
-  });
-
-  // K24: one repository for the two steps — the single lock `it` ran past
-  // half its 15 s limit (the held lock is waited out for up to 3 s before the
-  // named refusal). The suite wipes the owner settings before every `it`, so
-  // each leg writes the same decision and amounts itself — same assertions,
-  // same order.
-  describe('the promise lock makes the limit check and the bind one span', () => {
-    const repo = makeRepo({ 'TASK.md': 'task\n' });
-    const { id } = draft(repo);
-    const before = readRecordRaw(repo, id);
-    const arm = (): void => {
-      ownerSays(repo, 'allowed');
-      changeConfig(repo, 'set', 'reward-limit', '50');
-      changeConfig(repo, 'set', 'reward', '12');
-    };
-
-    it('a held lock refuses by name and changes nothing', () => {
-      arm();
-      // A lock already held is the other post's bind in flight — this one
-      // waits it out, then refuses by name rather than guessing.
-      mkdirSync(join(repo, '.box', 'promise.lock'));
-      refused(() => postToGitHub(repo, id), 'promise-limit-busy');
-      expect(readRecordRaw(repo, id)).toBe(before); // a refused post changed nothing
-      expect(loadRecord(repo, id).stage).toBe('drafted');
-      rmSync(join(repo, '.box', 'promise.lock'), { recursive: true });
-    }, 15000);
-
-    it('the post then binds the amount on the record', () => {
-      arm();
-      const { destination } = postToGitHub(repo, id);
-      expect(loadRecord(repo, id).github!.body).toContain('$12 for the merged solution');
-    });
   });
 });

@@ -16,7 +16,7 @@ import { GH_LEAST } from './gh.js';
 import { HOOK_START_OPEN_LIMIT } from './hook.js';
 import { issueComments,refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
 import { instructionNotices,syncInstructions } from './instructions.js';
-import { promisedTotal } from './money.js';
+import { rewardAmountFor } from './money.js';
 import { ownerStatusLine,waitingSummary } from './owner-text.js';
 import { boardAddress,boardLine,boardNotToldLine,boardTold,payLine } from './board.js';
 import { NO_PAYEE,payToLine } from './pay.js';
@@ -274,27 +274,18 @@ const historyJson = (event: StageEvent): string =>
   foreignJson(event.command === undefined || EVENT_COMMAND_VIEW[event.command] === undefined ? event : { ...event, command: EVENT_COMMAND_VIEW[event.command] });
 
 
-// The reward side of `status`/`config`: what each new bounty on this
-// repository will state, what its open bounties already promise, this
-// repository's own limit and what is left of it (BT11c — one repository's
-// money never leans on another's). A record written before BT11a counts $0 —
-// the amount it was posted with.
-// The reward line says what money is in force and what is already promised —
-// money owed is a fact every call. The standing explanation of what a reward
-// is (a promise in the owner's name, which they pay, set in omakase-box config)
-// is said once per repository, recorded in the owner's settings, and lives in
-// help and describe (BT17). With no amount, nothing promised and no limit
-// there is nothing to say and the compact form stays silent.
-function rewardStatusLine(repoRoot: string, open: readonly BountyRecord[], full: boolean): string | null {
-  const { amount, limit } = repoReward(repoRoot);
-  const promised = promisedTotal(open);
-  if (!full && amount === 0 && promised === 0 && limit === null) return null;
-  const stated = amount === 0 ? 'no reward is set: a bounty is not posted without one' : `each new bounty states $${amount}`;
-  const counted = limit === null ? `open bounties here promise $${promised}` : `open bounties here promise $${promised} of a $${limit} limit — ${promised <= limit ? `$${limit - promised} left` : `$${promised - limit} over`}`;
-  const once = !full && amount > 0 && saidOnce(repoRoot, 'reward-is-a-promise')
-    ? " — a promise in the owner's name, which they pay; the owner sets it in omakase-box config"
+// The usual reward side of `status`: what a bounty here states when it names
+// none (BT11c, BT103). Nothing is said when none is set. The standing
+// explanation of what a reward is (a promise in the owner's name, which they
+// pay) is said once per repository, recorded in the owner's settings, and
+// lives in help and describe (BT17).
+function rewardStatusLine(repoRoot: string, full: boolean): string | null {
+  const { amount } = repoReward(repoRoot);
+  if (amount === 0) return null;
+  const once = !full && saidOnce(repoRoot, 'reward-is-a-promise')
+    ? " — a promise in the owner's name, which they pay"
     : '';
-  return `reward: ${stated}${once}; ${counted}`;
+  return `usual reward: $${amount}${once}`;
 }
 
 // Every scan finding on the record, one line per hit — what was flagged and
@@ -431,7 +422,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   // compact view and both print in the full one (BT17).
   const owner = ownerStatusLine(repoRoot, options.full === true);
   if (owner !== null) lines.push(owner);
-  const reward = rewardStatusLine(repoRoot, open.map(entry => entry.record!), options.full === true);
+  const reward = rewardStatusLine(repoRoot, options.full === true);
   if (reward !== null) lines.push(reward);
   const rewardNotice = rewardNoticeLine();
   if (rewardNotice !== null) lines.push(rewardNotice);
@@ -470,6 +461,11 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     for (const entry of open) {
       const record = entry.record!;
       lines.push(`  ${record.id}  ${record.stage}  "${record.title}"${record.partOf !== undefined ? `  (part of: ${record.partOf})` : ''}  — ${ageClause(record)}`);
+      // What an unposted bounty states when posted (BT103): the reward it names, else the usual one, read now.
+      if ((options.id !== undefined || options.full === true) && record.github === undefined) {
+        const stated = rewardAmountFor(repoRoot, record);
+        lines.push(`      reward: ${record.reward !== undefined ? `$${stated}, named for this bounty` : stated > 0 ? `$${stated}, the usual reward — read at posting` : 'none set'}`);
+      }
       if (unconfirmed(record)) {
         lines.push(`      ${endingUnknown(record.id)}`);
         continue;
@@ -688,7 +684,7 @@ export function renderHelp(): string {
     'nothing a solver wrote is ever run — checks were removed on 11 October 2026: a solution arrives as a',
     'numbered attempt, the report states facts about the change, and apply/close is always your call.',
     '',
-    'a bounty is not posted without a reward, which the owner sets (at least $1, whole dollars; allow --help says how to choose it). Setting BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING=1 posts without one — for testing the tool; such a bounty is never listed.',
+    'a bounty is not posted without a reward: the one it names with create --reward <whole dollars>, else the usual reward (at least $1, whole dollars; allow --help says how to choose it). Setting BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING=1 posts without one — for testing the tool; such a bounty is never listed.',
     boardAddress() === '' ? 'three ways to pay a reward: by hand, one click, on merge.' : `three ways to pay a reward: by hand, one click, on merge. See ${boardAddress()}/how/`,
     '',
     'what ends a bounty: apply, or close — or a solution merged onto the bounty\'s branch with your own',

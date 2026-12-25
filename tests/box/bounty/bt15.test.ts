@@ -20,7 +20,7 @@ it('global help advertises only supported create options and retains post previe
   const result = spawnSync(process.execPath, [CLI_DIST, '--help'], { encoding: 'utf8', env: process.env });
   expect(result.status, result.stderr).toBe(0);
   const lines = result.stdout.split('\n');
-  expect(lines.find(line => line.startsWith('usage: omakase-box create '))).toBe('usage: omakase-box create --task <file|-> --why "<one line>" [--title "<one line>"] [--resume "<context>"] [--repo <path>]');
+  expect(lines.find(line => line.startsWith('usage: omakase-box create '))).toBe('usage: omakase-box create --task <file|-> --why "<one line>" [--title "<one line>"] [--resume "<context>"] [--reward <whole dollars>] [--repo <path>]');
   expect(lines.find(line => line.includes('omakase-box post '))).toContain('[--preview]');
 });
 

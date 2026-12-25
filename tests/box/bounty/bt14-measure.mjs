@@ -75,7 +75,7 @@ writeFileSync(join(collect, 'TASK.md'), 'Repair the app.\n'); // untracked, as t
 const drafted = box(collect, ['bounty', 'create', '--task', 'TASK.md', '--why', 'beyond this agent']);
 const id = /bt-[a-f\d]{12}/.exec(drafted.stdout)?.[0];
 if (id === undefined) throw new Error(`no id in create output: ${drafted.stdout}${drafted.stderr}`);
-const allowed = box(root, ['bounty', 'allow', 'owner/project', '--reward', '10', '--reward-limit', '30']);
+const allowed = box(root, ['bounty', 'allow', 'owner/project', '--reward', '10']);
 if (allowed.status !== 0) throw new Error(`allow failed: ${allowed.stderr}`);
 const posted = box(collect, ['bounty', 'post', id, '--to', 'github']);
 if (posted.status !== 0) throw new Error(`post failed: ${posted.stdout}${posted.stderr}`);

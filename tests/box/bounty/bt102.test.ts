@@ -258,7 +258,7 @@ describe('what GitHub says is refused unless it holds', { timeout: 180000 }, () 
 });
 
 describe('a reward read from GitHub is the owner\'s to confirm', { timeout: 180000 }, () => {
-  const setReward = (repo: string, amount: number) => { changeConfig(repo, 'set', 'reward-limit', '1000'); changeConfig(repo, 'set', 'reward', String(amount)); };
+  const setReward = (repo: string, amount: number) => { changeConfig(repo, 'set', 'reward', String(amount)); };
 
   // @guards M14 D4
   it('edited by another account: the merge waits even where merges are allowed and the amounts agree; allow releases it', () => postedFixture(world => {
@@ -285,18 +285,22 @@ describe('a reward read from GitHub is the owner\'s to confirm', { timeout: 1800
     copy.on(() => { setReward(copy.repo, 25); refused(() => applyBounty(copy.repo, world.id, 1), 'merge-held'); });
   }, solver));
 
-  it('a reward other than this machine\'s setting waits; the same reward edited only by the poster does not', () => postedFixture(world => {
-    changeIssue(world, issue => ({ body: withReward(issue.body, 25), editedBy: ['owner'] }));
-    const differs = freshClone(world);
-    differs.on(() => {
-      setReward(differs.repo, 10);
-      const held = message(() => applyBounty(differs.repo, world.id, 1));
-      expect(held).toContain('$25');
-      expect(held).toContain('$10');
-    });
-    const agrees = freshClone(world);
-    agrees.on(() => { setReward(agrees.repo, 25); expect(applyBounty(agrees.repo, world.id, 1).outcome).toBe('applied'); });
-  }, solver));
+  it('a reward other than this machine\'s usual reward does not wait (BT103: the usual reward is no term of a bounty); the poster\'s own edit is not held', () => {
+    // One world per copy: a merge on one copy is a merge on the shared remote.
+    postedFixture(world => {
+      changeIssue(world, issue => ({ body: withReward(issue.body, 25), editedBy: ['owner'] }));
+      const differs = freshClone(world);
+      differs.on(() => {
+        setReward(differs.repo, 10);
+        expect(applyBounty(differs.repo, world.id, 1).outcome).toBe('applied');
+      });
+    }, solver);
+    postedFixture(world => {
+      changeIssue(world, issue => ({ body: withReward(issue.body, 25), editedBy: ['owner'] }));
+      const agrees = freshClone(world);
+      agrees.on(() => { setReward(agrees.repo, 25); expect(applyBounty(agrees.repo, world.id, 1).outcome).toBe('applied'); });
+    }, solver);
+  });
 
   it('merged by hand before the owner confirmed: the payment line says why the reward is in doubt', () => postedFixture(world => {
     changeIssue(world, issue => ({ body: withReward(issue.body, 25), editedBy: ['collaborator'] }));
@@ -327,7 +331,7 @@ describe('a bounty that already ended', { timeout: 180000 }, () => {
     changeIssue(world, issue => ({ body: withReward(issue.body, 25) }));
     const first = freshClone(world);
     const merge = first.on(() => {
-      changeConfig(first.repo, 'set', 'reward-limit', '100'); changeConfig(first.repo, 'set', 'reward', '25');
+      changeConfig(first.repo, 'set', 'reward', '25');
       applyBounty(first.repo, world.id, 1);
       git(first.repo, ['push', '-q', world.bare, 'HEAD:refs/heads/main']);
       return git(first.repo, ['rev-parse', 'HEAD']);
@@ -460,7 +464,7 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
     // @guards M17
     it(`${poster ? 'the posting machine' : 'a clone'} whose GitHub writes failed retries after another copy finished: one comment, one payment request`, () => postedFixture(world => {
       changeIssue(world, issue => ({ body: withReward(issue.body, 25) }));
-      const pays = (repo: string) => { changeConfig(repo, 'set', 'reward-limit', '100'); changeConfig(repo, 'set', 'reward', '25'); };
+      const pays = (repo: string) => { changeConfig(repo, 'set', 'reward', '25'); };
       const clone = freshClone(world);
       const first = poster ? { repo: world.repo, on: <T>(action: () => T): T => action() } : clone;
       // Two merges of the same parents in the same second are one commit; work of its own keeps the first copy's merge its own.
@@ -510,7 +514,7 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
       changeIssue(world, issue => ({ body: withReward(issue.body, 25) }));
       const copy = poster ? { repo: world.repo, on: <T>(action: () => T): T => action() } : freshClone(world);
       const said = notices(() => copy.on(() => {
-        if (!poster) { changeConfig(copy.repo, 'set', 'reward-limit', '100'); changeConfig(copy.repo, 'set', 'reward', '25'); }
+        if (!poster) { changeConfig(copy.repo, 'set', 'reward', '25'); }
         lookBounty(copy.repo, world.id, 1);
         changeIssue(world, issue => ({ body: withBlock(issue.body, { state: { kind: 'closed-merged', pullRequest: 1, commit: 'c'.repeat(40) } }), editedBy: ['owner', 'collaborator'] }));
         if (poster) expect(applyBounty(copy.repo, world.id, 1).outcome).toBe('applied');
@@ -530,7 +534,7 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
   it('a first copy commented and never closed the issue: the second copy closes it and asks for the payment once', () => postedFixture(world => {
     changeIssue(world, issue => ({ body: withReward(issue.body, 25) }));
     const second = looked(world);
-    second.on(() => { changeConfig(second.repo, 'set', 'reward-limit', '100'); changeConfig(second.repo, 'set', 'reward', '25'); });
+    second.on(() => { changeConfig(second.repo, 'set', 'reward', '25'); });
     world.update({ comments: [{ body: `Applied as commit ${'c'.repeat(40)}.\n\n<!-- box-bounty:${world.id}:apply -->`, user: { login: 'owner' } }] });
     const done = second.on(() => applyBounty(second.repo, world.id, 1));
     expect(done.payMessage).toEqual(['Payment: you owe @solver1 $25.']);
@@ -592,14 +596,14 @@ describe('the payment line of a rebuilt bounty', { timeout: 180000 }, () => {
   const rewarded = (world: Posted, setting: number) => {
     changeIssue(world, issue => ({ body: withReward(issue.body, 25) }));
     const copy = freshClone(world);
-    copy.on(() => { changeConfig(copy.repo, 'set', 'reward-limit', '100'); changeConfig(copy.repo, 'set', 'reward', String(setting)); lookBounty(copy.repo, world.id, 1); });
+    copy.on(() => { changeConfig(copy.repo, 'set', 'reward', String(setting)); lookBounty(copy.repo, world.id, 1); });
     return copy;
   };
 
   it('merged on another copy: the website\'s answer, or not known whether paid', () => postedFixture(world => {
     const copy = rewarded(world, 25);
     const first = freshClone(world);
-    first.on(() => { changeConfig(first.repo, 'set', 'reward-limit', '100'); changeConfig(first.repo, 'set', 'reward', '25'); applyBounty(first.repo, world.id, 1); });
+    first.on(() => { changeConfig(first.repo, 'set', 'reward', '25'); applyBounty(first.repo, world.id, 1); });
     git(first.repo, ['push', '-q', world.bare, 'HEAD:refs/heads/main']);
     dropNotes(world.bare);
     git(copy.repo, ['pull', '-q', '--ff-only', world.bare, 'main']);
@@ -612,8 +616,9 @@ describe('the payment line of a rebuilt bounty', { timeout: 180000 }, () => {
   }, solver));
 
   it('a reward in doubt: never "you owe", with or without a website, at the merge and in status', () => postedFixture(world => {
+    changeIssue(world, issue => ({ editedBy: ['owner', 'collaborator'] }));
     const copy = rewarded(world, 10);
-    const line = 'Payment: $25 to @solver1. The bounty on GitHub promises $25; your setting on this machine is $10.';
+    const line = 'Payment: $25 to @solver1. The bounty on GitHub promises $25, and an account other than yours may have changed its task, commit or reward.';
     copy.on(() => {
       refused(() => applyBounty(copy.repo, world.id, 1), 'merge-held');
       expect(allowBounty(copy.repo, world.id).split('\n').filter(said => said.startsWith('Payment:'))).toEqual([line]);
@@ -657,7 +662,7 @@ describe('what another account can change', { timeout: 180000 }, () => {
     changeIssue(world, issue => ({ body: withReward(issue.body, 25), editedBy: ['owner', 'collaborator'] }));
     const copy = freshClone(world);
     copy.on(() => {
-      changeConfig(copy.repo, 'set', 'reward-limit', '1000'); changeConfig(copy.repo, 'set', 'reward', '25');
+      changeConfig(copy.repo, 'set', 'reward', '25');
       expect(message(() => applyBounty(copy.repo, world.id, 1))).toContain('$25');
       changeIssue(world, issue => ({ body: withReward(issue.body, 900) }));
       refused(() => allowBounty(copy.repo, world.id), 'merge-approval-stale');

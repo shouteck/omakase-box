@@ -59,22 +59,13 @@ describe('BT41 — a stranger reads what the tool does', () => {
     expect(again.stdout).not.toContain('config set instructions true');
   });
 
-  it('allow --help says the limit spans open bounties, and a $5 reward twice is refused at $8', () => {
+  it('allow --help names --reward and no limit; the usual reward is the only money it sets', () => {
     const help = box(runRoot('bt41-help'), ['allow', '--help']);
     expect(help.status, help.stderr).toBe(0);
-    const line = help.stdout.split('\n').find(text => text.trimStart().startsWith('--reward-limit'));
-    expect(line, 'allow --help names --reward-limit').toBeDefined();
-    expect(line).toContain('across');
-    expect(line).toContain('open bounties');
-
-    fixture(({ repo, id }) => {
-      // The first post succeeds; the second would bring the promise to $10
-      // against the owner's $8 limit — refused by name, nothing changed.
-      allowRepository(repo, 'owner/project', false, { reward: '5', rewardLimit: '8' });
-      postBounty(repo, id, 'github');
-      const second = finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'a second handoff' }));
-      refused(() => postBounty(repo, second.id, 'github'), 'promise-limit-exceeded');
-    });
+    const line = help.stdout.split('\n').find(text => text.trimStart().startsWith('--reward '));
+    expect(line, 'allow --help names --reward').toBeDefined();
+    expect(help.stdout).not.toContain('--reward-limit');
+    expect(help.stdout.toLowerCase()).not.toContain('limit');
   });
 
   it('the public issue with no note has no tried section, and its format block is byte-identical to master\'s shape', () => {

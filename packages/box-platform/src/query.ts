@@ -59,7 +59,8 @@ const WHOLE = /^\d{1,9}$/;
 export const UNSETTLED_WHERE = [`NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state = 'paid')`,
   `NOT EXISTS (SELECT 1 FROM (SELECT at, withdrawn, 0 AS by_click FROM events WHERE bounty_id = b.id AND type = 'paid'
     UNION ALL SELECT at, withdrawn, 1 AS by_click FROM paid_clicks WHERE bounty_id = b.id ORDER BY at DESC, by_click DESC LIMIT 1) WHERE withdrawn = 0)`];
-export const OPEN_WHERE = [`b.issue_state = 'open'`, `b.approval IS NOT 'pending'`, `NOT EXISTS (SELECT 1 FROM pull_requests m WHERE m.bounty_id = b.id AND m.state = 'merged')`, ...UNSETTLED_WHERE];
+/** PF73: an accepted bounty is not open: the owner chose its solution (acceptance), until it is unaccepted or paid. */
+export const OPEN_WHERE = [`b.issue_state = 'open'`, `b.approval IS NOT 'pending'`, `NOT EXISTS (SELECT 1 FROM pull_requests m WHERE m.bounty_id = b.id AND m.state = 'merged')`, `NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)`, ...UNSETTLED_WHERE];
 export const OPEN_COUNT = `(SELECT COUNT(*) FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'open')`;
 export const FROM_LISTED = 'FROM bounties b JOIN repositories r ON r.name = b.repository';
 
@@ -113,8 +114,9 @@ type EventRow = { at: string; type: string; pull_request: number | null; amount:
 export type Line = { at: string; event: string; source: 'github' | 'project-record' };
 
 /** The shared memory's events, and GitHub's facts for whatever they do not cover. */
-export function historyOf(b: Pick<BountyRow, 'created_at' | 'issue_state' | 'closed_at'>, pulls: readonly PullRow[], events: readonly EventRow[]): Line[] {
+export function historyOf(b: Pick<BountyRow, 'created_at' | 'issue_state' | 'closed_at'>, pulls: readonly PullRow[], events: readonly EventRow[], accepted: AcceptedRow | null = null): Line[] {
   const lines: Line[] = [];
+  if (accepted !== null) lines.push({ at: accepted.accepted_at, event: `accepted: pull request #${accepted.pull_number}`, source: 'github' });
   const has = (type: string) => events.some(event => event.type === type);
   for (const event of events) {
     const source = 'project-record' as const;
@@ -129,11 +131,16 @@ export function historyOf(b: Pick<BountyRow, 'created_at' | 'issue_state' | 'clo
     if (!events.some(event => event.type === 'solution' && event.pull_request === pull.number)) lines.push({ at: pull.opened_at, event: `solution: pull request #${pull.number}`, source: 'github' });
     if (pull.merged_at !== null) lines.push({ at: pull.merged_at, event: `merged: pull request #${pull.number}`, source: 'github' });
   }
-  if (b.issue_state === 'closed' && b.closed_at !== null && !has('closed') && !pulls.some(pull => pull.merged_at !== null)) lines.push({ at: b.closed_at, event: 'closed without a merge', source: 'github' });
+  if (b.issue_state === 'closed' && b.closed_at !== null && !has('closed') && !pulls.some(pull => pull.merged_at !== null) && accepted === null) lines.push({ at: b.closed_at, event: 'closed without a merge', source: 'github' });
   return lines.sort((x, y) => Date.parse(x.at) - Date.parse(y.at)).slice(-HISTORY_MAX);
 }
 
-export function stateOf(issueState: string, pulls: readonly Pick<PullRow, 'state'>[]): 'open' | 'solutions-waiting' | 'merged' | 'merged-more-than-one' | 'closed-none' {
+export type AcceptedRow = { pull_number: number; commit_sha: string; accepted_at: string; author: string | null };
+export type BountyState = 'accepted' | 'open' | 'solutions-waiting' | 'merged' | 'merged-more-than-one' | 'closed-none';
+
+/** PF73: an accepted bounty is `accepted` before any merged or closed state. A bounty with one merge and no acceptance is `merged`. */
+export function stateOf(issueState: string, pulls: readonly Pick<PullRow, 'state'>[], accepted: Pick<AcceptedRow, 'pull_number'> | null = null): BountyState {
+  if (accepted !== null) return 'accepted';
   const merged = pulls.filter(pull => pull.state === 'merged').length;
   if (merged > 1) return 'merged-more-than-one';
   if (merged === 1) return 'merged';
@@ -141,7 +148,13 @@ export function stateOf(issueState: string, pulls: readonly Pick<PullRow, 'state
   return pulls.some(pull => pull.state === 'open') ? 'solutions-waiting' : 'open';
 }
 
-export type BountyFacts = { row: BountyRow; pulls: readonly PullRow[]; history: Line[] };
+export type BountyFacts = { row: BountyRow; pulls: readonly PullRow[]; history: Line[]; accepted: AcceptedRow | null };
+
+/** The accepted solution, with its author as GitHub recorded them, or null. */
+export async function acceptedFact(db: Db, id: string): Promise<AcceptedRow | null> {
+  return await db.prepare(`SELECT a.pull_number, a.commit_sha, a.accepted_at, p.author FROM acceptances a
+    LEFT JOIN pull_requests p ON p.bounty_id = a.bounty_id AND p.number = a.pull_number WHERE a.bounty_id = ?`).bind(id).first<AcceptedRow>() ?? null;
+}
 
 /** One bounty, or null when the board may not say anything about it. */
 export async function readBounty(env: Env, id: string, now: number): Promise<BountyFacts | null> {
@@ -161,5 +174,6 @@ export async function readBounty(env: Env, id: string, now: number): Promise<Bou
   }
   const pulls = (await env.DB.prepare('SELECT number, author, state, opened_at, merged_at, head_sha, checks_state, checks_sha, checks_read_at FROM pull_requests WHERE bounty_id = ? ORDER BY number').bind(id).all<PullRow>()).results;
   const events = (await env.DB.prepare('SELECT at, type, pull_request, amount, withdrawn, kind FROM events WHERE bounty_id = ? AND type IS NOT NULL').bind(id).all<EventRow>()).results;
-  return { row, pulls, history: historyOf(row, pulls, events) };
+  const accepted = await acceptedFact(env.DB, id);
+  return { row, pulls, history: historyOf(row, pulls, events, accepted), accepted };
 }

@@ -28,7 +28,6 @@ import { publishLists } from './never-ship.js';
 import { adoptOpenShared } from './adopt.js';
 import { BountyRefused } from './errors.js';
 import { applicableAttempts,attemptsOf,baseCommitOf,isOpenStage,listRecords,loadRecord,appendEvents,trackedRecordFiles } from './record.js';
-import { promisedTotal } from './money.js';
 import { boardAddress,boardFact,boardTold,payingOf } from './board.js';
 import { endedElsewhere,paymentOf,unsureOf } from './pay.js';
 import { appliedRevert,bountyAge,endedNextStep,nextStep,notNext,staleReminderLines,validAt } from './render.js';
@@ -297,7 +296,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   refreshSharedMemory(repoRoot);
   adoptOpenShared(repoRoot, options.id).forEach(notice);
   const ownerRead = readDecision(repoRoot);
-  const { amount, limit } = repoReward(repoRoot);
+  const { amount } = repoReward(repoRoot);
   // BT32: a shared-only id is answered from the imported chain row exactly
   // as the text view does — the record the fold built, marked shared.
   let single: BountyRecord | undefined;
@@ -371,7 +370,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   // reward read's said-once line, each recognised-merge fact and the
   // instruction-file notices — same wording, same once-only semantics.
   if (amount > 0 && saidOnce(repoRoot, 'reward-is-a-promise')) {
-    notice("a promise in the owner's name, which they pay; the owner sets it in omakase-box config");
+    notice("a promise in the owner's name, which they pay");
   }
   for (const [address, firstMerge] of Object.entries(loadState().firstMerges)) {
     if (listed.some(entry => entry.record?.events.some(event => event.stage === 'applied' && event.merge === firstMerge.commit))) {
@@ -401,11 +400,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
       denied: ownerRead.denied === true,
       decisionAt: ownerRead.at,
       decisionLevel: ownerRead.level,
-      reward: amount,
-      rewardLimit: limit,
-      // The "open bounties here promise $N" half of the reward line —
-      // this checkout's open-bounty total, the same count the text prints.
-      promised: promisedTotal(open.map(entry => entry.record!))
+      reward: amount
     },
     // The `records:` line as a fact (BT28): whether `.box/bounties/` is
     // tracked in Git, and how many files — the warning's trigger.
@@ -459,7 +454,7 @@ export function lookDocument(result: LookResult): JsonObject {
 // The settings the text config prints, as facts: the file, the all-projects
 // row, every repository entry with its history, this repository's read,
 // the instruction settings and discovered files, the two publish lists,
-// the promised total and what waits on the owner.
+// and what waits on the owner.
 export function configDocument(repoRoot: string | null, notice: (line: string) => void): JsonObject {
   const settings = loadSettings();
   const repositories: JsonObject = {};
@@ -469,7 +464,6 @@ export function configDocument(repoRoot: string | null, notice: (line: string) =
       addedAt: entry.changes[0]?.at ?? entry.at,
       changedAt: entry.at,
       reward: entry.reward?.amount ?? 0,
-      rewardLimit: entry.rewardLimit?.amount ?? null,
       history: entry.changes.map(change => ({ decision: change.bounty === null ? 'denied' : change.bounty, at: change.at }))
     };
   }
@@ -480,7 +474,6 @@ export function configDocument(repoRoot: string | null, notice: (line: string) =
   let decisionAt: string | null = null;
   let decisionLevel: string | null = null;
   let reward = 0;
-  let rewardLimit: number | null = null;
   if (repoRoot !== null) {
     // A remote set the identity read cannot settle is a fact for the owner,
     // not a refusal — the text view prints it as the repository's line;
@@ -494,16 +487,13 @@ export function configDocument(repoRoot: string | null, notice: (line: string) =
         denied = read.denied === true;
         decisionAt = read.at;
         decisionLevel = read.level;
-        const money = repoReward(repoRoot);
-        reward = money.amount;
-        rewardLimit = money.limit;
+        reward = repoReward(repoRoot).amount;
       } catch (error) { notice(`this repository's permission could not be read: ${error instanceof BountyRefused ? `${error.reason}: ${error.message}` : String(error)}`); }
     }
   }
 
   let instructions: JsonObject | null = null;
   let lists: JsonObject | null = null;
-  let promised: number | null = null;
   let trackedFiles: number | null = null;
   const waiting: JsonObject[] = [];
   if (repoRoot !== null) {
@@ -517,7 +507,6 @@ export function configDocument(repoRoot: string | null, notice: (line: string) =
     lists = { safeToPublish: [...publish.safe], neverPublish: [...publish.never] };
     trackedFiles = trackedRecordFiles(repoRoot).length;
     const listed = listRecords(repoRoot);
-    promised = promisedTotal(listed.filter(entry => entry.record !== null && isOpenStage(entry.record.stage)).map(entry => entry.record!));
     for (const entry of listed) {
       if (entry.record?.stage === 'waiting' && entry.record.waiting !== undefined) {
         waiting.push({ id: entry.record.id, ...waitingEntry(entry.record.waiting) });
@@ -554,8 +543,6 @@ export function configDocument(repoRoot: string | null, notice: (line: string) =
     decisionAt,
     decisionLevel,
     reward,
-    rewardLimit,
-    promised,
     instructions,
     publishLists: lists,
     waiting,
@@ -725,7 +712,7 @@ export function submitDocument(
 /** `allow` and `deny`: the owner's word on a repository (or on one waiting bounty), read from the settings the command left. */
 export function ownerDocument(
   command: 'allow' | 'deny',
-  facts: { readonly kind: 'repository' | 'bounty'; readonly repository: string | null; readonly id: string | null; readonly decision: string | null; readonly reward: number | null; readonly rewardLimit: number | null },
+  facts: { readonly kind: 'repository' | 'bounty'; readonly repository: string | null; readonly id: string | null; readonly decision: string | null; readonly reward: number | null },
   lines: readonly string[], notices: readonly string[]
 ): JsonObject {
   return commandDocument(command, { ...facts }, lines, notices);

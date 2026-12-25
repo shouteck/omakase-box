@@ -115,11 +115,11 @@ describe('every normal output on the journey stays inside its budget', () => {
     // A reward-bearing allow states the promise's explanation once; the next
     // status carries the fact only.
     writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-    box(repo, ['allow', 'owner/project', '--reward', '10', '--reward-limit', '30']);
+    box(repo, ['allow', 'owner/project', '--reward', '10']);
     const first = box(repo, ['status']);
     const second = box(repo, ['status']);
     expect(first.stdout).toContain('a promise in the owner\'s name, which they pay');
     expect(second.stdout).not.toContain('a promise in the owner\'s name');
-    expect(second.stdout).toContain('states $10');
+    expect(second.stdout).toContain('usual reward: $10');
   }));
 });

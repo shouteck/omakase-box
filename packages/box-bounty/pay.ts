@@ -221,14 +221,12 @@ export function payNotice(record: { id: string; events: readonly { stage?: strin
 }
 
 // Why the owner must confirm the reward of a bounty rebuilt from GitHub, in words for the owner; empty when nothing does.
+// A bounty's reward is its own (BT103), so only an edit by another account is in doubt.
 export function rewardDoubts(record: BountyRecord): string[] {
   const read = record.adopted?.reward;
   if (read === undefined) return [];
   const amount = boundAmount(record) ?? 0;
-  return [
-    ...(read.editedByOther ? [`The bounty on GitHub promises $${amount}, and an account other than yours may have changed its task, commit or reward.`] : []),
-    ...(read.setting !== amount ? [`The bounty on GitHub promises $${amount}; your setting on this machine is $${read.setting}.`] : [])
-  ];
+  return read.editedByOther ? [`The bounty on GitHub promises $${amount}, and an account other than yours may have changed its task, commit or reward.`] : [];
 }
 
 // ---- BT36: whether a merged bounty's reward stands owed or is recorded paid

@@ -719,7 +719,7 @@ describe('the pages', () => {
       await expect.poll(() => solverStep.innerText()).toContain('One click supports Stripe or PayPal. On your page, connect Stripe');
       expect(await solverStep.innerText()).not.toMatch(/Currently available here:|Set up here:|Availability not confirmed/);
       expect(await solverStep.innerText()).not.toContain('connect PayPal');
-      expect(await solverStep.innerText()).toContain('connect Stripe and an owner can pay you with one click or on merge.');
+      expect(await solverStep.innerText()).toContain('connect Stripe and an owner can pay you with one click or by automatic payment.');
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     } finally { await close(); }
   });
@@ -743,9 +743,9 @@ describe('the pages', () => {
   // PF45: the card and solver guidance separate support from this board's available connections.
   it.each([
     ['no key', [], false, { page: null, connect: 'On your page, list a way and be paid by hand.', absent: ['connect Stripe', 'connect PayPal', 'a bank account in a supported country'] }],
-    ['Stripe only', ['Stripe'], true, { page: "Stripe's page", connect: 'connect Stripe and an owner can pay you with one click or on merge.', absent: ['connect PayPal'] }],
+    ['Stripe only', ['Stripe'], true, { page: "Stripe's page", connect: 'connect Stripe and an owner can pay you with one click or by automatic payment.', absent: ['connect PayPal'] }],
     ['PayPal only', ['PayPal'], false, { page: "PayPal's page", connect: 'connect PayPal and an owner can pay you with one click.', absent: ['connect Stripe', 'a bank account in a supported country'] }],
-    ['both', ['Stripe', 'PayPal'], true, { page: "Stripe's or PayPal's page", connect: 'connect Stripe or PayPal and an owner can pay you with one click or on merge.', absent: [] }]
+    ['both', ['Stripe', 'PayPal'], true, { page: "Stripe's or PayPal's page", connect: 'connect Stripe or PayPal and an owner can pay you with one click or by automatic payment.', absent: [] }]
   ])('with %s, the card and How it works name what this board has', async (_name, one_click, on_merge, want) => {
     const { page, close } = await fresh();
     await page.route('**/api/ways', route => route.fulfill({ json: { by_hand: true, one_click, on_merge } }));
@@ -1300,7 +1300,7 @@ describe('the pages', () => {
     await close();
     // The page's own list: a command added, dropped or reworded fails here.
     expect(lines).toEqual([
-      'omakase-box allow <owner>/<repository> --reward <reward> --reward-limit <limit>',
+      'omakase-box allow <owner>/<repository> --reward <reward>',
       'omakase-box create --task TASK.md --why "beyond what this agent can do"',
       'omakase-box post <id> --preview',
       'omakase-box post <id>',
@@ -1361,20 +1361,22 @@ describe('the pages', () => {
     const install = await page.locator('main code[data-install]').allInnerTexts();
     await close();
     const clone = join(PACKAGE, '../..');
-    const lines = /## Build it from source[\s\S]*?```bash\r?\n([\s\S]*?)```/.exec(readFileSync(join(clone, 'README.md'), 'utf8'))![1]!.trim().split(/\r?\n/);
+    const lines = /## Build\r?\n[\s\S]*?```bash\r?\n([\s\S]*?)```/.exec(readFileSync(join(clone, 'CONTRIBUTING.md'), 'utf8'))![1]!.trim().split(/\r?\n/);
     // The page, the release job and the guide inside the package name one address.
     expect(install).toEqual(['npx -y omakase-box setup']);
     expect(readFileSync(join(clone, 'FIRST-FIVE-MINUTES.md'), 'utf8')).toContain(install[0]!);
-    expect(lines).toHaveLength(6);
+    expect(lines).toHaveLength(7);
     expect(lines[0]).toBe('git clone https://github.com/shouteck/omakase-box');
-    expect(lines[5]).toBe('omakase-box');
+    expect(lines[1]).toBe('cd omakase-box');
+    expect(lines[6]).toBe('omakase-box setup');
     for (const script of ['scripts/pnpm.mjs', 'scripts/tooling/package.json']) expect(existsSync(join(clone, script)), script).toBe(true);
     // The printed install line, into a throwaway prefix: it makes a real `box`, and this machine's own commands are untouched.
     const prefix = mkdtempSync(join(tmpdir(), 'kitchen-PF15-prefix-'));
     const env = { ...process.env, npm_config_prefix: prefix, PATH: [prefix, join(prefix, 'bin'), process.env['PATH']].join(delimiter) };
     const run = (line: string, cwd: string) => spawnSync(line, { cwd, env, shell: true, encoding: 'utf8', timeout: 120000 });
     try {
-      const installed = run(`${lines[4]!} --no-audit --no-fund`, clone);
+      expect(lines[5]).toBe('npm install -g ./packages/box-cli');
+      const installed = run(`${lines[5]!} --no-audit --no-fund`, clone);
       expect(installed.status, installed.stderr).toBe(0);
       const box = run('omakase-box help', prefix);
       expect(box.status, box.stderr).toBe(0);

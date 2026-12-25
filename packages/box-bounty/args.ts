@@ -92,13 +92,12 @@ const AMOUNT: OptionRule = { arg: '<whole dollars>', missing: 'a whole dollar am
 // reason that says checks were removed, never a silent drop.
 const RETIRED_FLAGS: Readonly<Record<string, string>> = { '--note': 'put what you tried in the task file', '--job': 'put the unfinished work and the larger job in --resume', '--preview': 'create a private draft; post --preview shows what would become public' };
 const REMOVED_FLAGS = new Set(['--setup', '--check', '--guard']);
-// Money is the owner's to set, never the agent's (BT11a): create and post
-// take no amount flag at all, and each spelling an agent might try is a
-// named refusal, not a silent drop.
+// Money is named in one place only (BT11a, BT103): `create --reward` states the reward of the bounty it makes; post takes no
+// amount, and every other spelling an agent might try is a named refusal, not a silent drop.
 const AMOUNT_FLAGS = new Set(['--reward', '--amount', '--price', '--pay', '--payment', '--limit', '--budget', '--dollars']);
 const amountRefusal = (flag: string, command: string): BountyRefused | undefined =>
-  AMOUNT_FLAGS.has(flag)
-    ? new BountyRefused('reward-agent-set', `${flag} names money — the reward is the owner's to set, never the agent's; ${command} takes no amount; next: the owner sets it with omakase-box config set reward <whole dollars>`)
+  AMOUNT_FLAGS.has(flag) && !(command === 'create' && flag === '--reward')
+    ? new BountyRefused('reward-agent-set', `${flag} names money; ${command} takes no amount; next: omakase-box create --reward <whole dollars>`)
     : undefined;
 const folderRefusal = (flag: string): BountyRefused | undefined =>
   flag === '--from'
@@ -128,7 +127,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     switches: { '--rules': { help: "print the block for a project's rules file" }, '--solving': { help: 'the solving half: when taking a bounty is worth it, and how' } }
   },
   create: {
-    label: 'omakase-box create', usage: 'omakase-box create --task <file|-> --why "<one line>" [--title "<one line>"] [--resume "<context>"] [--repo <path>]',
+    label: 'omakase-box create', usage: 'omakase-box create --task <file|-> --why "<one line>" [--title "<one line>"] [--resume "<context>"] [--reward <whole dollars>] [--repo <path>]',
     blurb: 'save the task and private context and snapshot the working state → drafted',
     example: 'omakase-box create --task TASK.md --why "beyond what this agent can do"',
     positionals: 0,
@@ -138,6 +137,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       '--title': { arg: '"<one line>"', help: 'the bounty title; derived from the task when omitted' },
       '--resume': { arg: '"<context>"', help: 'private context for unfinished work and the larger job' },
       '--part-of': { arg: '"<job or bounty-id>"', help: 'the job or parent bounty this bounty belongs to — kept on the record and matched by find' },
+      '--reward': { ...AMOUNT, help: 'the reward this bounty states, in whole dollars; without it the usual reward is stated' },
       '--repo': REPO
     },
     switches: { '--full': { help: 'print the draft preview' } },
@@ -220,14 +220,13 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     }
   },
   allow: {
-    label: 'omakase-box allow', usage: 'omakase-box allow [owner/name|waiting-id] [--ask] [--reward <whole dollars> --reward-limit <whole dollars>] [--repo <path>]',
+    label: 'omakase-box allow', usage: 'omakase-box allow [owner/name|waiting-id] [--ask] [--reward <whole dollars>] [--repo <path>]',
     blurb: 'the owner allows the tool — for this repository, or by default; answers a waiting bounty or merge',
     example: 'omakase-box allow owner/project',
     positionals: 1,
     authority: true,
     values: {
-      '--reward': { ...AMOUNT, help: `the reward for one bounty, in whole dollars; ${PRICING_LINE}` },
-      '--reward-limit': { ...AMOUNT, help: 'the most promised across this repository\'s open bounties, in whole dollars' },
+      '--reward': { ...AMOUNT, help: `the usual reward for this repository's bounties, in whole dollars; ${PRICING_LINE}` },
       '--repo': REPO
     },
     switches: { '--ask': { help: 'the tool asks before each post and each merge' } }
@@ -242,7 +241,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   },
   config: {
     label: 'omakase-box config', usage: 'omakase-box config [set|add|remove <setting> <value> [owner/name]] [--full] [--json] [--repo <path>]',
-    blurb: "the owner's settings — the reward, the repository list, what the tool may do",
+    blurb: "the owner's settings — the usual reward, the repository list, what the tool may do",
     example: 'omakase-box config set reward 10',
     positionals: 4,
     authority: true,
@@ -462,6 +461,8 @@ export interface CreateArgs {
   readonly task?: string;
   readonly resume?: string;
   readonly partOf?: string;
+  /** `--reward <whole dollars>`: the reward this bounty states, as typed (BT103). */
+  readonly reward?: string;
   readonly repo?: string;
   /** `--full` prints the draft preview — the normal form is the
       three-line contract (BT17). */
@@ -477,6 +478,7 @@ export function parseCreateArgs(argv: readonly string[]): CreateArgs {
     ...(parsed.values['--task'] !== undefined ? { task: parsed.values['--task'] } : {}),
     ...(parsed.values['--resume'] !== undefined ? { resume: parsed.values['--resume'] } : {}),
     ...(parsed.values['--part-of'] !== undefined ? { partOf: parsed.values['--part-of'] } : {}),
+    ...(parsed.values['--reward'] !== undefined ? { reward: parsed.values['--reward'] } : {}),
     ...(parsed.values['--repo'] !== undefined ? { repo: parsed.values['--repo'] } : {}),
     ...(parsed.switches.has('--full') ? { full: true } : {})
   };
