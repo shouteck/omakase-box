@@ -173,8 +173,12 @@ describe('the pages', () => {
     // PF31c: what is owed to the solver is a Payment due row of Your solutions, linking to the bounty, owed by its poster.
     const owedRow = solver.page.locator(`[data-solution="${STATE_IDS.owed}"]`);
     expect(await owedRow.getAttribute('data-stage')).toBe('due');
-    // Restated (4d(i)): the chip names who owes, in place of the stage's "Payment due" and the "owed by … since" line.
-    expect(await owedRow.innerText()).toMatch(/Duplicate rows after a retry[\s\S]*example-mara owes you[\s\S]*\$45/);
+    // S5: the row's chip is "I got paid", in place of the "owes you" chip; the price stays and the row still links to the bounty.
+    const owedText = await owedRow.innerText();
+    expect(owedText).toMatch(/^Duplicate rows after a retry/);
+    expect(owedText).toContain('$45');
+    expect(owedText).toContain('I got paid');
+    expect(owedText).not.toContain('owes you');
     expect(await owedRow.locator(`a[href="/b/${STATE_IDS.owed}/"]`).count()).toBe(1);
     for (const person of [owner, solver]) await person.close();
   });
