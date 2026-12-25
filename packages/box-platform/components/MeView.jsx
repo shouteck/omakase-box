@@ -5,11 +5,11 @@
 import { useEffect, useRef, useState } from 'react';
 import YourBounties from './YourBounties.jsx';
 import YourBanner from './YourBanner.jsx';
+import HowYouPay from './HowYouPay.jsx';
 import Solutions from './Solutions.jsx';
 import { Avatar } from './icons.jsx';
 import Dialog from './Dialog.jsx';
 import { LABELS } from './Methods.jsx';
-import AutomaticPayment from './AutomaticPayment.jsx';
 import { StripeRow } from './StripeRow.jsx';
 import { Badge, Button, Empty, fmtDate, Row, Rows } from './ui.jsx';
 
@@ -154,8 +154,10 @@ function Owner({ me, setMe }) {
         <h2 id="you-owe" className="scroll-mt-6"><span id="bounties">Your bounties</span> <span className="n">{me.bounties.list.length}</span></h2>
         <YourBounties bounties={me.bounties} />
       </section>
-      <Heading id="pay" note="One saved card or PayPal and one maximum, for all your bounties.">Automatic payment</Heading>
-      <AutomaticPayment pay={me.pay} setPay={pay => setMe(current => ({ ...current, pay }))} />
+      <section id="pay" className="sec scroll-mt-6" style={{ marginTop: 56 }}>
+        <h2>How you pay</h2>
+        <HowYouPay pay={me.pay} setPay={pay => setMe(current => ({ ...current, pay }))} />
+      </section>
     </>
   );
 }
