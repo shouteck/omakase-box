@@ -80,12 +80,17 @@ git(poster, 'push', bare, 'main');
 
 const post = (...args) => box('owner', poster, ...args);
 const solve = (...args) => box('solver', solver, ...args);
-solve('config', 'set', 'board', board);
+// BT110: config is removed; the board address is written to the actor's own settings file, the one the tool reads.
+const setBoard = (actor, address) => {
+  const dir = join(directory, `${actor}-settings`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'settings.json'), `${JSON.stringify({ kind: 'box-owner-settings', board: address }, null, 2)}\n`);
+};
+setBoard('solver', board);
 solve('discover', '--from', 'now', '--any-language');
 
-post('config', 'set', 'board', board);
-post('config', 'set', 'reward', '10');
-const { id } = post('create', '--title', 'Fix the demo app', '--task', 'TASK.md', '--why', 'Rehearse the local handoff', '--json');
+setBoard('owner', board);
+const { id } = post('create', '--title', 'Fix the demo app', '--task', 'TASK.md', '--why', 'Rehearse the local handoff', '--reward', '10', '--json');
 const pathname = `/bounties/${id}.json`;
 assert.equal((await request(pathname)).status, 404);
 const posted = post('post', id, '--json');
@@ -130,7 +135,9 @@ if (squash) {
   git(poster, 'merge', '-q', '--ff-only', 'FETCH_HEAD');
   assert.match(post('status', id), new RegExp(`merged on main at ${landing.slice(0, 12)} — the bounty is closed`));
 } else {
-  post('apply', id, String(submitted.pullRequest.number));
+  // BT107: apply names the pull request and the commit it merges; the commit is the solver's pushed head.
+  const solvedPr = JSON.parse(readFileSync(state, 'utf8')).prs.find(entry => entry.number === submitted.pullRequest.number);
+  post('apply', id, String(submitted.pullRequest.number), solvedPr.head.sha);
 }
 assert.equal(readFileSync(join(poster, 'app.txt'), 'utf8'), 'fixed\n');
 git(poster, 'push', bare, 'main');
@@ -147,9 +154,5 @@ const solverStatus = solve('status', id);
 assert.equal(solverStatus, `${id} accepted, @owner owes you $10`);
 assert.doesNotMatch(solverStatus, /file\(s\) changed/);
 
-post('config', 'set', 'paid', id);
-const { bounty } = await detail();
-assert.equal(bounty.payment.state, 'recorded');
-assert.equal(bounty.payment.recorded_paid.amount, 10);
-assert.equal(solve('status', id), `${id} marked as paid; confirm it: ${board}/b/${id}/`);
-console.log(`Recorded paid on the local board (no money moved): ${board}${pathname}`);
+// BT110: marking a bounty as paid is removed; the rehearsal stops at the owed state.
+console.log(`Owed on the local board (no money moved): ${board}${pathname}`);
