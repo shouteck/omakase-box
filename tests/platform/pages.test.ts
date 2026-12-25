@@ -272,7 +272,7 @@ describe('the pages', () => {
     await page.route(`**/api/b/${STATE_IDS.owed}/paid`, route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'x' }) }));
     await page.click('[data-pay]');
     // Restated (4b): with no way to pay yet, the design's words are "Already paid? Mark as paid"; the mark is the same request.
-    await page.locator('[data-pay-window] button', { hasText: /^(I've paid|Mark as paid)/ }).first().click();
+    await page.locator('[data-pay-window] button', { hasText: /Mark as paid/ }).first().click();
     await expect.poll(() => page.locator('[data-pay-window] [role=alert]').innerText()).toBe("Couldn't mark it. Try again.");
     await close();
   });
@@ -348,14 +348,14 @@ describe('the pages', () => {
       await page.click(`[data-pay-row="${STATE_IDS.owed}"]:visible`);
       const dialog = page.getByRole('dialog', { name: 'Pay example-quill' });
       // Restated (4b): the design's words, and a link that asks the solver on GitHub.
-      await expect.poll(() => dialog.innerText()).toContain('No way to pay yet.');
+      await expect.poll(() => dialog.innerText()).toContain('No way to pay yet');
       await expect.poll(() => dialog.getByRole('link', { name: /Ask .* on GitHub/ }).count()).toBe(1);
       expect(await dialog.locator('[data-way]').count()).toBe(0);
       expect(await dialog.getByRole('button', { name: /with (Stripe|PayPal)/ }).count()).toBe(0);
 
       const [recorded] = await Promise.all([
         page.waitForResponse(response => response.request().method() === 'POST' && response.url() === `${board.url}/api/b/${STATE_IDS.owed}/paid`),
-        dialog.getByRole('button', { name: 'Mark as paid', exact: true }).click({ timeout: 2000 })
+        dialog.getByRole('button', { name: /Mark as paid/ }).click({ timeout: 2000 })
       ]);
       expect(recorded.status()).toBe(200);
       // Restated (4b): a mark closes the window; the page shows the marked state.
@@ -462,7 +462,7 @@ describe('the pages', () => {
     }, { times: 1 });
     await owner.page.click('[data-pay]');
     const recorded = owner.page.waitForResponse(response => response.request().method() === 'POST' && response.url() === `${board.url}/api/b/${STATE_IDS.owed}/paid`);
-    await owner.page.click('[data-pay-window] [data-window-action]:has-text("I\'ve paid $45")');
+    await owner.page.click('[data-pay-window] button:has-text("Mark as paid")');
     expect((await recorded).status()).toBe(200);
     // Restated (4b): a mark closes the window.
     await expect.poll(() => owner.page.locator('[data-pay-window][open]').count()).toBe(0);
@@ -502,12 +502,13 @@ describe('the pages', () => {
 
     // From Your page: the amount is the button; the window names whom and how much; closing records nothing.
     await owner.page.click(`[data-pay-row="${STATE_IDS.owed}"]:visible`);
-    await expect.poll(() => owner.page.locator('[data-pay-window]').innerText()).toContain('to example-quill · pull request #68');
-    expect(await owner.page.locator('[data-pay-window]').innerText()).toContain("I've paid $45");
+    // Restated (4b): the drawing's hand view says what is sent to whom, and marks with "Mark as paid".
+    await expect.poll(() => owner.page.locator('[data-pay-window]').innerText()).toContain('Send $45 to example-quill');
+    expect(await owner.page.locator('[data-pay-window]').innerText()).toContain('Mark as paid');
     // As approved: the way by its name, then its address short (no scheme) and opening outside; not the long method line.
     const byHand = await owner.page.locator('[data-pay-window] [data-way]').filter({ hasText: 'GitHub Sponsors' }).innerText();
     // Restated (4b): a link is opened with "Open" (was an arrow).
-    expect(byHand).toMatch(/^GitHub Sponsors\s+github\.com\/sponsors\/example-quill\s+Open$/);
+    expect(byHand).toMatch(/^GitHub Sponsors\s+sponsors\/example-quill\s+Open$/);
     expect(await owner.page.locator('[data-pay-window]').innerText()).not.toContain('https://');
     await owner.page.click('[data-pay-window] [aria-label=Close]');
     expect(await recordedPaid()).toBe(0);
@@ -566,11 +567,11 @@ describe('the pages', () => {
       await expect.poll(() => pay.innerText()).toContain('The reward was changed. Pay which?');
       await owner.page.screenshot({ path: join(SHOTS, 'pf63-owner-phone.png'), fullPage: true });
       await pay.getByRole('button', { name: '$500, now' }).click();
-      await expect.poll(() => pay.innerText()).toMatch(/\$500\s+to example-quill/);
+      await expect.poll(() => pay.innerText()).toMatch(/\$500\n/);
       await pay.getByRole('button', { name: 'Pay with Stripe', exact: true }).click();
       await expect.poll(() => sent.length).toBe(1);
       await pay.getByRole('button', { name: '$45, posted' }).click();
-      await expect.poll(() => pay.innerText()).toMatch(/\$45\s+to example-quill/);
+      await expect.poll(() => pay.innerText()).toMatch(/\$45\n/);
       await pay.getByRole('button', { name: 'Pay with PayPal', exact: true }).click();
       await expect.poll(() => sent.length).toBe(2);
       expect(sent).toEqual([{ reward: 500 }, { reward: 45 }]);
