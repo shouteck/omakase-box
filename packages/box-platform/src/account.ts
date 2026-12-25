@@ -1,6 +1,6 @@
 // Everything that knows who is asking: sign-in, sessions, methods, and the one
 // answer that may carry an owner-only method. The feed and MCP never come here.
-import { isMaximum, MAXIMUM_WORDS, setMaximum, setupOf, turnOff, turnOn } from './automatic.js';
+import { isMaximum, MAXIMUM_WORDS, savedDefaults, setMaximum, setupOf, turnOff, turnOn } from './automatic.js';
 import { authenticationPage, closeStripePage, openPayPage, payOffer, readPayPage, rewardWords, setStripeReady } from './charge.js';
 import type { Env } from './github.js';
 import { finishOrder, openPayPalPage, paypalAction, paypalOffer, removeVault, vaultSaved, vaultSetup } from './paypal-pay.js';
@@ -9,21 +9,20 @@ import { errorWords, redact, stripe, stripeOn, StripeUnavailable } from './strip
 import { checkMethod, isLink, MAX_METHODS, type Method, parseStored, publicOnly } from './methods.js';
 import { STRIPE_COUNTRIES } from './pay-ways.js';
 import { type BountyPayment, emptyPayment, factsOf, landedOf, loadPayments, paymentOf } from './payments.js';
-import { listIssue, removeListed } from './listing.js';
+import { dueNeeds } from './needs.js';
+import { removeListed } from './listing.js';
 import { FROM_LISTED, readBounty, stateOf } from './query.js';
 import { LOGIN } from './refresh.js';
 import { REWARD_CHANGED, rewardFact } from './store.js';
 import { ownerOnlyAllowed, payeeOf, payeePull, roleOf, same } from './visibility.js';
 import { SETUP_KINDS } from './payment-setup.js';
-import { paymentRail, requireRailChoice } from './payment-rail.js';
+import { paymentRail, setRailInUse } from './payment-rail.js';
 
 const SESSION_COOKIE = '__Host-board_session';
 const STATE_COOKIE = '__Host-board_oauth_state';
 const PAYPAL_STATE_COOKIE = '__Host-board_paypal_state';
 const SETUP_COOKIE = '__Host-board_setup';
 const SETUP_RETURN_COOKIE = '__Host-board_setup_return';
-// PF32: a listing waiting on a one-time sign-in that asks GitHub for the lister's permission on the repository.
-const LIST_COOKIE = '__Host-board_list';
 const SESSION_DAYS = 30;
 const DAY_SECONDS = 86400;
 const BODY_BYTES_MAX = 16_384;
@@ -74,7 +73,7 @@ async function viewerOf(request: Request, env: Env, now: number): Promise<Viewer
 
 /** Every write: from this site's own page, as JSON, small. A missing Origin is refused too. */
 function writeRefusal(request: Request, url: URL, needsBody: boolean): Response | null {
-  if (request.headers.get('origin') !== url.origin) return json(403, { error: 'This request did not come from the board\'s own page. Next: use the page.' });
+  if (request.headers.get('origin') !== url.origin) return json(403, { error: 'This request did not come from Omakase Box\'s own page. Next: use the page.' });
   if (needsBody && !/^application\/json\b/i.test(request.headers.get('content-type') ?? '')) return json(415, { error: 'Send JSON. Next: use the page.' });
   return null;
 }
@@ -99,7 +98,7 @@ async function startSignIn(env: Env, url: URL): Promise<Response> {
   return redirect(to.href, [cookie(STATE_COOKIE, `${state}.${verifier}`, 600)]);
 }
 
-/** PF32: a fresh sign-in's token for one listing, returned to the caller to use once and drop. Never stored. */
+/** A sign-in's token: exchanged for the viewer's identity, used once and dropped. Never stored. */
 async function tokenFrom(env: Env, code: string, redirectUri: string, verifier: string): Promise<string | null> {
   const exchanged = await fetch(`${env.GITHUB_WEB ?? 'https://github.com'}/login/oauth/access_token`, {
     method: 'POST', signal: AbortSignal.timeout(15000),
@@ -206,12 +205,12 @@ async function debtRows(env: Env, login: string, now: number, where: string, min
 
 /** PF31: payments recorded to this solver and not yet confirmed received: they stay on the solver's page until confirmed. */
 async function toConfirm(env: Env, login: string, now: number) {
-  const rows: { id: string; title: string; amount: number; from: string; at: string; by: string; number: number | null }[] = [];
+  const rows: { id: string; title: string; amount: number; from: string; at: string; by: string; not_arrived: boolean; number: number | null }[] = [];
   for (const input of await loadPayments(env.DB, `EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${OWED_TO_LOGIN} AND p.author = ? COLLATE NOCASE)`, login)) {
     const payment = paymentOf(input);
     if ((payment.state !== 'recorded' && payment.state !== 'says-not-received') || payment.recorded_paid === null || byProvider(payment.recorded_paid) || payment.owed === null || !same(payment.owed.to, login) || same(input.poster, login) || rows.length >= LIST_MAX) continue;
     if (await readBounty(env, input.id, now) === null) continue;
-    rows.push({ id: input.id, title: input.title, amount: payment.owed.amount, from: input.poster, at: payment.recorded_paid.at, by: payment.recorded_paid.by, number: landedOf(input).find(pull => same(pull.author, login))?.number ?? null });
+    rows.push({ id: input.id, title: input.title, amount: payment.owed.amount, from: input.poster, at: payment.recorded_paid.at, by: payment.recorded_paid.by, not_arrived: payment.state === 'says-not-received', number: landedOf(input).find(pull => same(pull.author, login))?.number ?? null });
   }
   return rows;
 }
@@ -275,16 +274,18 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
       return { ...base, stage: 'due', merged: payment.owed!.to, merged_one_of: payment.owed!.to === null ? (payment.owed as { to_one_of?: readonly string[] }).to_one_of ?? [] : undefined, note, card_failed: charge !== null && CARD_FAILED.has(charge.state) };
     }
     if (payment.state === 'recorded' || payment.state === 'confirmed' || payment.state === 'says-not-received') {
-      return { ...base, stage: 'paid', merged: payment.owed!.to, paid_by: paidBy(payment.recorded_paid!.source, input.charge?.origin), note: payment.state === 'says-not-received' ? 'The solver says it has not arrived.' : null };
+      return { ...base, stage: 'paid', merged: payment.owed!.to, paid_by: paidBy(payment.recorded_paid!.source, input.charge?.origin), not_arrived: payment.state === 'says-not-received', note: payment.state === 'says-not-received' ? 'The solver says it has not arrived.' : null };
     }
     if (payment.state === 'no-reward') return { ...base, stage: 'paid', merged: landedOf(input)[0]?.author ?? null, paid_by: null, note: 'No reward was stated.' };
     if (payment.state === 'owner-chooses') {
       const merged = input.pulls.filter(pull => pull.state === 'merged');
       return { ...base, stage: input.pulls.length === 0 ? 'waiting' : 'solutions', note: merged.length === 0 ? null : `${merged.map(pull => `#${pull.number}`).join(' and ')} merged · no payment recorded · you choose whom to pay` };
     }
-    return { ...base, stage: 'solutions', note: payment.state === 'merged-not-on-default' ? 'Merged. The board has not yet confirmed it on the default branch.' : null };
+    return { ...base, stage: 'solutions', note: payment.state === 'merged-not-on-default' ? 'Merged. Omakase Box has not yet confirmed it on the default branch.' : null };
   });
-  return { list, more: read.length > OWN_MAX };
+  // Each due payment says what it waits for: four reads for all of them together (dueNeeds).
+  const needs = await dueNeeds(env, list.filter(row => row.stage === 'due').map(row => row.id), now);
+  return { list: list.map(row => row.stage === 'due' && needs.has(row.id) ? { ...row, ...needs.get(row.id)! } : row), more: read.length > OWN_MAX };
 }
 
 type SolutionRow = { id: string; title: string; repository: string; issue_number: number; amount: number; poster: string; number: number; state: string; draft: number | null; checks_state: string | null; opened_at: string; merged_at: string | null };
@@ -317,7 +318,8 @@ async function solutionsOf(env: Env, viewer: Viewer, now: number) {
       if (payment.recorded_paid !== null) {
         if (!mine(payment.owed.to)) return { ...base, stage: 'closed', note: 'Another solution was paid.' };
         const provider = byProvider(payment.recorded_paid);
-        return { ...base, stage: 'paid', paid_by: paidBy(payment.recorded_paid.source, input?.charge?.origin), paid_at: payment.recorded_paid.at, needs_confirm: !provider && payment.solver_says?.word !== 'received' };
+        const notArrived = payment.state === 'says-not-received';
+        return { ...base, stage: 'paid', paid_by: paidBy(payment.recorded_paid.source, input?.charge?.origin), paid_at: payment.recorded_paid.at, not_arrived: notArrived, needs_confirm: !provider && payment.solver_says?.word !== 'received' && !notArrived };
       }
       if (owedToMe) return { ...base, stage: 'due', since: payment.owed.since, one_of: payment.owed.to === null };
       return { ...base, stage: 'closed', note: 'Another solution was merged.' };
@@ -327,7 +329,7 @@ async function solutionsOf(env: Env, viewer: Viewer, now: number) {
     if (row.state === 'open' && payment?.state === 'owner-chooses') return { ...base, stage: 'progress', draft: row.draft === 1, checks: row.checks_state };
     if (row.state === 'merged') return row.amount === 0
       ? { ...base, stage: 'paid', paid_by: null, note: 'No reward was stated.' }
-      : { ...base, stage: 'progress', note: 'Merged. The board has not yet confirmed it on the default branch.' };
+      : { ...base, stage: 'progress', note: 'Merged. Omakase Box has not yet confirmed it on the default branch.' };
     return { ...base, stage: 'closed', note: null };
   });
   return { list, more: read.length > OWN_MAX };
@@ -340,7 +342,7 @@ async function paymentInput(env: Env, id: string, now: number): Promise<BountyPa
 }
 
 const ask = (author: string, number: number) => `Next: ask on pull request #${number} how ${author} wants to be paid.`;
-const NOT_ON_BOARD = { error: 'This bounty is not on the board. Next: search the board.' };
+const NOT_ON_BOARD = { error: 'This bounty is not on Omakase Box. Next: search Omakase Box.' };
 
 /** The GitHub id, not the login: a login can change hands, and this spends money. */
 const isPoster = async (env: Env, id: string, viewer: Viewer): Promise<boolean> =>
@@ -354,6 +356,12 @@ async function offers(env: Env, id: string, viewer: Viewer, chosen?: string) {
 }
 
 /** The public payment facts, and every merged author's methods as this viewer may see them. */
+async function payeeReady(env: Env, githubId: number): Promise<boolean> {
+  const stripe = await env.DB.prepare('SELECT ready FROM stripe_accounts WHERE github_id = ?').bind(githubId).first<{ ready: number }>();
+  if (stripe?.ready === 1) return true;
+  return await env.DB.prepare('SELECT 1 FROM paypal_accounts WHERE github_id = ?').bind(githubId).first() !== null;
+}
+
 async function paymentView(env: Env, id: string, viewer: Viewer | null, now: number): Promise<Response> {
   if (viewer !== null) {
     // Stripe not answering leaves the page as it stands; the webhook still comes.
@@ -374,27 +382,33 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
     // PF32: when the owner chooses, each candidate carries their own one-click offers, so the window shows every way.
     const own = role === 'owner' && payee === null && facts.record === null ? await offers(env, id, viewer!, author) : null;
     const state = input.pulls.find(pull => pull.number === number)?.state ?? 'merged';
-    return { login: author, number, state, methods, next: methods.length === 0 && facts.record === null ? ask(author, number) : null, ...(own === null ? {} : { can_pay: own.can_pay, can_pay_paypal: own.can_pay_paypal }) };
+    return { login: author, number, state, url: `https://github.com/${input.repository}/pull/${number}`, methods, next: methods.length === 0 && facts.record === null ? ask(author, number) : null, ...(own === null ? {} : { can_pay: own.can_pay, can_pay_paypal: own.can_pay_paypal }) };
   })) : [];
+  // What a due payment waits for (Your page and this page read the same function). While automatic payment is charging it, nothing here offers a payment.
+  const needs = role === 'owner' && facts.amount > 0 && ['owed', 'owner-decides'].includes(paymentOf(input).state) ? (await dueNeeds(env, [id], now)).get(id) ?? null : null;
+  const onWay = needs?.need === 'coming';
   const onMerge = input.charge?.origin === 'merge';
+  // Sent only to the solver themself: whether they can receive a payment now (Stripe ready, or PayPal connected).
+  const payee_ready = role === 'payee' && viewer !== null ? await payeeReady(env, viewer.github_id) : null;
   return json(200, {
-    viewer: login, role, payee, payees, on_merge: onMerge,
+    viewer: login, role, title: input.title, payee, payees, on_merge: onMerge, payee_ready,
     payment: paymentOf(input),
     recorded: facts.record === null ? null : { at: facts.record.at, amount: facts.record.amount },
     owner_only_hidden: role === 'owner' && payee !== null && !ownerOnlyAllowed(facts, viewer),
     receipt: facts.receipt,
     // PF31b: only a payment the owner recorded by hand asks the solver; Stripe's or PayPal's word is the record itself.
     can_answer: role === 'payee' && facts.record !== null && !byProvider(facts.record),
-    can_record: role === 'owner' && facts.amount > 0 && facts.merged.length > 0 && facts.record === null,
+    can_record: role === 'owner' && facts.amount > 0 && facts.merged.length > 0 && facts.record === null && !onWay,
     can_withdraw: role === 'owner' && facts.record !== null && !byProvider(facts.record),
     // PF32: Remove and Withdraw never both: a listed bounty with nothing merged and nothing paid.
     can_remove: role === 'owner' && input.source === 'listed' && facts.record === null && !input.pulls.some(pull => pull.state === 'merged') && (input.charge?.state ?? null) !== 'paid',
     source: input.source === 'listed' ? 'listed' : 'posted',
     amount: facts.amount,
     reward_changed: await rewardFact(env.DB, id, facts.amount),
-    can_authenticate: role === 'owner' && input.charge?.provider !== 'paypal' && input.charge?.state === 'owner-must-authenticate' && facts.record === null,
-    paypal_action_url: role === 'owner' ? await paypalAction(env, id) : null,
-    ...(role === 'owner' ? await offers(env, id, viewer!) : { can_pay: false, can_pay_paypal: false, pay_note: null })
+    can_authenticate: role === 'owner' && input.charge?.provider !== 'paypal' && input.charge?.state === 'owner-must-authenticate' && facts.record === null && !onWay,
+    paypal_action_url: role === 'owner' && !onWay ? await paypalAction(env, id) : null,
+    needs: needs?.need ?? null, declined_by: needs?.declined_by ?? null,
+    ...(role === 'owner' && !onWay ? await offers(env, id, viewer!) : { can_pay: false, can_pay_paypal: false, pay_note: null })
   });
 }
 
@@ -402,11 +416,11 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
 async function recordPaid(request: Request, env: Env, id: string, viewer: Viewer, now: number): Promise<Response> {
   const body = await readBody(request);
   if ('refused' in body) return body.refused;
-  const sent = (body.value ?? {}) as { to?: unknown; withdraw?: unknown };
+  const sent = (body.value ?? {}) as { to?: unknown; withdraw?: unknown; reward?: unknown };
   const input = await paymentInput(env, id, now);
   if (input === null) return json(404, NOT_ON_BOARD);
   const facts = factsOf(input);
-  if (roleOf(facts, viewer) !== 'owner') return json(403, { error: facts.poster_id === null ? "Recording is refused: this bounty's account could not be confirmed by GitHub id; nothing changed. Next: the board fills the id at its next read of the issue on GitHub." : 'Only the poster of this bounty can record its payment. Nothing changed.' });
+  if (roleOf(facts, viewer) !== 'owner') return json(403, { error: facts.poster_id === null ? "Recording is refused: this bounty's account could not be confirmed by GitHub id; nothing changed. Next: Omakase Box fills the id at its next read of the issue on GitHub." : 'Only the poster of this bounty can record its payment. Nothing changed.' });
   const at = new Date(now).toISOString();
   const save = (to: string | null, amount: number | null, withdrawn: number) => env.DB.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT (bounty_id) DO UPDATE SET by_login = excluded.by_login, to_login = excluded.to_login, amount = excluded.amount, withdrawn = excluded.withdrawn, at = excluded.at`)
@@ -428,7 +442,16 @@ async function recordPaid(request: Request, env: Env, id: string, viewer: Viewer
     if (same(payeeOf(facts), named)) return paymentView(env, id, viewer, now);
     return json(409, { error: 'A payment to someone else is already recorded. Nothing changed. Next: withdraw that record first.' });
   }
-  await save(named, facts.amount, 0);
+  // PF63: while the issue says another reward, the amount recorded is the one the owner chose: the posted or the present amount, nothing else.
+  let recorded = facts.amount;
+  if (sent.reward !== undefined) {
+    const changed = await rewardFact(env.DB, id, facts.amount);
+    // An issue with no reward, or a fraction of a dollar, names no payable amount.
+    const allowed = changed === null ? [facts.amount] : [facts.amount, changed.issue].filter(amount => Number.isInteger(amount) && amount > 0);
+    if (typeof sent.reward !== 'number' || !allowed.includes(sent.reward)) return json(400, { error: `The amount must be ${allowed.map(amount => `$${amount}`).join(' or ')}. Nothing changed.` });
+    recorded = sent.reward;
+  }
+  await save(named, recorded, 0);
   // Stripe's page, if one is open, must not take the money as well. Stripe not answering changes nothing here: every minute's run tries again.
   if (stripeOn(env)) try { await closeStripePage(env, id, now); } catch (error) { if (!(error instanceof StripeUnavailable)) throw error; }
   return paymentView(env, id, viewer, now);
@@ -444,7 +467,7 @@ async function answerReceipt(request: Request, env: Env, id: string, viewer: Vie
   const input = await paymentInput(env, id, now);
   if (input === null) return json(404, NOT_ON_BOARD);
   const facts = factsOf(input);
-  if (roleOf(facts, viewer) !== 'payee') return json(403, { error: (payeePull(facts)?.author_id ?? null) === null && payeePull(facts) !== null ? "Recording is refused: this bounty's account could not be confirmed by GitHub id; nothing changed. Next: the board fills the id at its next read of the issue on GitHub." : 'Only the author of the merged solution can answer this. Nothing changed.' });
+  if (roleOf(facts, viewer) !== 'payee') return json(403, { error: (payeePull(facts)?.author_id ?? null) === null && payeePull(facts) !== null ? "Recording is refused: this bounty's account could not be confirmed by GitHub id; nothing changed. Next: Omakase Box fills the id at its next read of the issue on GitHub." : 'Only the author of the merged solution can answer this. Nothing changed.' });
   if (facts.record === null) return json(409, { error: 'No payment is recorded on this bounty. Nothing to answer. Next: nothing to do until the owner records one.' });
   await env.DB.prepare('DELETE FROM receipts WHERE bounty_id = ?').bind(id).run();
   if (says !== null) await env.DB.prepare('INSERT INTO receipts (bounty_id, payee, says, record_at, at) VALUES (?, ?, ?, ?, ?)').bind(id, viewer.login, says as string, facts.record.at, new Date(now).toISOString()).run();
@@ -453,7 +476,7 @@ async function answerReceipt(request: Request, env: Env, id: string, viewer: Vie
 
 // ---- automatic payment: the solver's account, the owner's saved method and one maximum (PF11, PF59) ----
 
-const NOT_SET_UP = { error: 'Automatic payment is not set up on this board. Nothing changed. Next: use the other ways to pay on this page.' };
+const NOT_SET_UP = { error: 'Automatic payment is not available yet. Nothing changed. Next: use the other ways to pay on this page.' };
 const COUNTRY = /^[A-Z]{2}$/;
 
 /** What this person has set up, for their own page only. Never an id of Stripe's. */
@@ -525,32 +548,27 @@ async function automaticOf(env: Env, githubId: number): Promise<{ state: string;
   return { state, maximum };
 }
 
-/** Whether a saved method may be replaced without asking for the maximum again: a method is saved and the owner chose a maximum. */
-async function hasMaximum(env: Env, viewer: Viewer): Promise<boolean> {
-  const setup = await setupOf(env, viewer.github_id);
-  return setup.state !== 'none' && setup.chosen;
-}
-
 /** Back from Stripe's page. The session must be this person's own customer's: an address can carry anyone's session id. */
 async function finishCard(request: Request, env: Env, viewer: Viewer, now: number): Promise<Response> {
   const body = await readBody(request);
   if ('refused' in body) return body.refused;
   const { session, maximum } = (body.value ?? {}) as { session?: unknown; maximum?: unknown };
   if (typeof session !== 'string' || !/^cs_[A-Za-z\d_]{1,200}$/.test(session)) return json(400, { error: 'That is not a Stripe session. Nothing changed. Next: save the card again.' });
-  const held = await env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(viewer.github_id).first<{ customer_id: string }>();
-  // A first card is saved with its maximum. One that replaces a card keeps the setting the owner already made.
-  if (maximum === undefined ? !await hasMaximum(env, viewer) : !isMaximum(maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing was saved.`, needs_maximum: true });
+  const held = await env.DB.prepare('SELECT customer_id, payment_method FROM pay_settings WHERE github_id = ?').bind(viewer.github_id).first<{ customer_id: string; payment_method: string | null }>();
+  if (maximum !== undefined && !isMaximum(maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing was saved.` });
   const read = await stripe(env, 'GET', `/v1/checkout/sessions/${session}?expand[]=setup_intent.payment_method`);
   const intent = read.json['setup_intent'] as { payment_method?: { id?: unknown; card?: { brand?: unknown; last4?: unknown } } } | null | undefined;
   const method = intent?.payment_method;
   if (held === null || read.status !== 200 || read.json['customer'] !== held.customer_id || read.json['status'] !== 'complete' || typeof method?.id !== 'string') return json(409, { error: 'Stripe does not show a card saved by you in that session. Nothing changed. Next: save the card again.' });
   const { brand, last4 } = method.card ?? {};
   const label = typeof brand === 'string' && typeof last4 === 'string' && /^[a-z_ ]{1,20}$/.test(brand) && /^\d{4}$/.test(last4) ? `${brand} ending ${last4}` : null;
+  // A newly saved card becomes the method in use; replacing a card keeps the one in use. The maximum is the one in force unless sent.
+  const defaults = await savedDefaults(env, viewer.github_id, maximum as number | undefined);
   await env.DB.batch([
-    ...(isMaximum(maximum) ? setMaximum(env, viewer.github_id, maximum, now, true) : []),
-    env.DB.prepare('UPDATE pay_settings SET payment_method = ?, card_label = ? WHERE github_id = ?').bind(method.id, label, viewer.github_id)
+    ...(defaults.write ? setMaximum(env, viewer.github_id, defaults.maximum, now, defaults.turnOn) : []),
+    env.DB.prepare('UPDATE pay_settings SET payment_method = ?, card_label = ? WHERE github_id = ?').bind(method.id, label, viewer.github_id),
+    ...(held.payment_method === null ? [setRailInUse(env, viewer.github_id, 'stripe')] : [])
   ]);
-  await requireRailChoice(env, viewer.github_id);
   return json(200, { pay: await payOf(env, viewer) });
 }
 
@@ -641,7 +659,6 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     if (viewer === null) return redirect('/auth/github');
     if (path === '/setup/stripe-return/' && stripeOn(env)) await readReady(env, viewer);
     const target = cookieOf(request, SETUP_RETURN_COOKIE);
-    if ((await paymentRail(env, viewer.github_id)).needs_choice) return redirect('/me/?choose-rail=1#pay');
     return redirect(target !== null && /^\/b\/bt-[a-f\d]{12}\/$/.test(target) ? target : '/me/', [cookie(SETUP_RETURN_COOKIE, '', 0)]);
   }
   const setup = /^\/setup\/([^/]+)\/$/.exec(path);
@@ -654,7 +671,7 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     if (setup[1] === 'paypal-payouts') return carry(paypalOn(env) ? startPayPal(env, url) : redirect('/me/?paypal=not-set-up#paypal'));
     try {
       if (setup[1] === 'paypal-vault') {
-        if (!paypalOn(env)) return json(409, { error: 'PayPal is not set up on this board.' });
+        if (!paypalOn(env)) return json(409, { error: 'PayPal is not available yet.' });
         const started = await vaultSetup(env, viewer.github_id, url.origin, now);
         return carry('url' in started ? redirect(started.url) : json(409, started));
       }
@@ -689,15 +706,15 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     const viewer = await viewerOf(request, env, now);
     if (viewer === null) return json(401, SIGN_IN_FIRST);
     if (method === 'GET') return json(200, { set_up: paypalOn(env), saved: await env.DB.prepare('SELECT label FROM paypal_vault WHERE github_id = ?').bind(viewer.github_id).first(), pay: await payOf(env, viewer) });
-    if (!paypalOn(env)) return json(409, { error: 'PayPal is not set up on this board.' });
+    if (!paypalOn(env)) return json(409, { error: 'PayPal is not available yet.' });
     try {
       if (path.endsWith('/remove')) { await removeVault(env, viewer.github_id); return json(200, { removed: true, pay: await payOf(env, viewer) }); }
       if (path.endsWith('/saved')) {
         const body = await readBody(request); if ('refused' in body) return body.refused;
         const input = (body.value ?? {}) as { setup_token?: unknown; maximum?: unknown };
-        if (input.maximum === undefined ? !await hasMaximum(env, viewer) : !isMaximum(input.maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing was saved.`, needs_maximum: true });
+        if (input.maximum !== undefined && !isMaximum(input.maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing was saved.` });
         const result = await vaultSaved(env, viewer.github_id, input.setup_token, input.maximum as number | undefined, now);
-        return json('error' in result ? 409 : 200, result);
+        return json('error' in result ? 409 : 200, 'error' in result ? result : { ...result, pay: await payOf(env, viewer) });
       }
       const result = await vaultSetup(env, viewer.github_id, url.origin, now);
       return json('error' in result ? 409 : 200, result);
@@ -726,6 +743,14 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     if (viewer === null) return redirect('/me/');
     return path === '/auth/paypal' ? startPayPal(env, url) : finishPayPal(request, env, url, viewer, now);
   }
+  if (method === 'POST' && path === '/api/me/stripe/disconnect') {
+    const refusal = writeRefusal(request, url, true);
+    if (refusal !== null) return refusal;
+    const viewer = await viewerOf(request, env, now);
+    if (viewer === null) return json(401, SIGN_IN_FIRST);
+    await env.DB.prepare('DELETE FROM stripe_accounts WHERE github_id = ?').bind(viewer.github_id).run();
+    return json(200, { pay: await payOf(env, viewer) });
+  }
   if (method === 'POST' && path === '/api/me/paypal/disconnect') {
     const refusal = writeRefusal(request, url, true);
     if (refusal !== null) return refusal;
@@ -733,62 +758,6 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     if (viewer === null) return json(401, SIGN_IN_FIRST);
     await env.DB.prepare('DELETE FROM paypal_accounts WHERE github_id = ?').bind(viewer.github_id).run();
     return json(200, { paypal: await paypalOf(env, viewer) });
-  }
-  // PF32: listing an existing issue. A maintainer who did not open the issue is sent through one fresh sign-in, whose
-  // token is used once for their permission on the repository and dropped.
-  if (method === 'POST' && path === '/api/list') {
-    const refusal = writeRefusal(request, url, true);
-    if (refusal !== null) return refusal;
-    const viewer = await viewerOf(request, env, now);
-    if (viewer === null) return json(401, SIGN_IN_FIRST);
-    const body = await readBody(request);
-    if ('refused' in body) return body.refused;
-    const sent = (body.value ?? {}) as { issue?: unknown; reward?: unknown };
-    const listing = await listIssue(env, viewer, sent.issue, sent.reward, now);
-    if ('id' in listing) return json(200, { listed: listing.id });
-    if ('needs_permission' in listing) return json(409, { needs_permission: true, next: `/auth/github/list?${new URLSearchParams({ issue: String(sent.issue), reward: String(sent.reward) })}` });
-    return json(listing.status, { error: listing.error });
-  }
-  // PF44: importing an issue for its owner to approve with a comment on GitHub; the owner never signs in here to approve.
-  if (method === 'POST' && path === '/api/import') {
-    const refusal = writeRefusal(request, url, true);
-    if (refusal !== null) return refusal;
-    const viewer = await viewerOf(request, env, now);
-    if (viewer === null) return json(401, SIGN_IN_FIRST);
-    const body = await readBody(request);
-    if ('refused' in body) return body.refused;
-    const sent = (body.value ?? {}) as { issue?: unknown; reward?: unknown };
-    const listing = await listIssue(env, viewer, sent.issue, sent.reward, now, undefined, true);
-    if ('id' in listing) return json(200, { listed: listing.id, pending: true, approve_with: listing.approve_with });
-    return json('status' in listing ? listing.status : 409, { error: 'error' in listing ? listing.error : 'Nothing was listed.' });
-  }
-  if (method === 'GET' && path === '/auth/github/list') {
-    const viewer = await viewerOf(request, env, now);
-    if (viewer === null || env.GITHUB_OAUTH_CLIENT_ID === undefined) return redirect('/me/');
-    const state = randomToken();
-    const verifier = newVerifier();
-    const pending = encodeURIComponent(JSON.stringify({ state, verifier, issue: url.searchParams.get('issue') ?? '', reward: url.searchParams.get('reward') ?? '' }));
-    const to = new URL('/login/oauth/authorize', env.GITHUB_WEB ?? 'https://github.com');
-    to.searchParams.set('client_id', env.GITHUB_OAUTH_CLIENT_ID);
-    to.searchParams.set('redirect_uri', `${url.origin}/auth/github/list/callback`);
-    to.searchParams.set('state', state);
-    await withChallenge(to, verifier);
-    return redirect(to.href, [cookie(LIST_COOKIE, pending, 600)]);
-  }
-  if (method === 'GET' && path === '/auth/github/list/callback') {
-    const clear = cookie(LIST_COOKIE, '', 0);
-    const viewer = await viewerOf(request, env, now);
-    let pending: { state?: unknown; verifier?: unknown; issue?: unknown; reward?: unknown } = {};
-    try { pending = JSON.parse(decodeURIComponent(cookieOf(request, LIST_COOKIE) ?? '')); } catch { pending = {}; }
-    const code = url.searchParams.get('code');
-    if (viewer === null || code === null || typeof pending.state !== 'string' || pending.state !== url.searchParams.get('state') || typeof pending.verifier !== 'string' || !VERIFIER.test(pending.verifier)) return redirect('/me/?list_error=try-again#bounties', [clear]);
-    let token: string | null = null;
-    try { token = await tokenFrom(env, code, `${url.origin}/auth/github/list/callback`, pending.verifier); } catch { token = null; }
-    if (token === null) return redirect('/me/?list_error=github#bounties', [clear]);
-    const listing = await listIssue(env, viewer, pending.issue, Number(pending.reward), now, token);
-    token = null;
-    if ('id' in listing) return redirect(`/me/?listed=${listing.id}#bounties`, [clear]);
-    return redirect(`/me/?list_error=${encodeURIComponent('error' in listing ? listing.error : 'GitHub did not say you can write to this repository. Nothing was listed. Next: ask the issue\'s author or the repository\'s owner to list it.')}#bounties`, [clear]);
   }
   if (method === 'GET' && path === '/api/me/due') {
     const viewer = await viewerOf(request, env, now);
@@ -834,7 +803,7 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
       if (input === null) return json(404, NOT_ON_BOARD);
       if (roleOf(factsOf(input), viewer) !== 'owner' || !await isPoster(env, id, viewer)) return json(403, { error: 'Only the poster of this bounty can pay from this page. Nothing changed.' });
       const via = payment[2] === 'pay-paypal' ? { on: paypalOn(env), name: 'PayPal' } : { on: stripeOn(env), name: 'Stripe' };
-      if (!via.on) return json(409, { error: `Paying through ${via.name} is not set up on this board. Nothing changed. Next: use the other ways to pay on this page.` });
+      if (!via.on) return json(409, { error: `Paying through ${via.name} is not available yet. Nothing changed. Next: use the other ways to pay on this page.` });
       try {
         // An order the owner already approved is finished first: it must not be left for a second payment beside it.
         if (payment[2] === 'pay' && paypalOn(env) && await finishOrder(env, id, now) === 'paid') return json(200, { paid: true });

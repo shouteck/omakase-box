@@ -4,12 +4,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
-import { listIssue } from '../../packages/box-platform/src/listing.js';
 import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { MINUTE, NOW, refreshUntilDone, rig, type Rig, listDirect } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const REPO = 'example-org/ledger';
@@ -230,7 +229,7 @@ describe('PF63: what is said and kept', () => {
     // A listed bounty's id is public, so anyone who can edit its issue could write a block that names it.
     const plain: StandinIssue = { id: 'plain-2', repository: REPO, number: 2, plain: true, title: 'Plain', task: 'Plain.', poster: OWNER.login, amount: 0, createdAt: at(0) };
     r.standin.issues.push(plain);
-    const listed = await listIssue(r.env, OWNER, `https://github.com/${REPO}/issues/2`, PROMISED, r.clock.at) as { id: string };
+    const listed = await listDirect(r.env, OWNER, `https://github.com/${REPO}/issues/2`, PROMISED, r.clock.at) as { id: string };
     Object.assign(plain, { id: listed.id, plain: false, amount: EDITED });
     await read();
     const row = await r.env.DB.prepare('SELECT amount FROM bounties WHERE id = ?').bind(listed.id).first<{ amount: number }>();
@@ -250,5 +249,39 @@ describe('PF63: what is said and kept', () => {
     expect((await r.env.DB.prepare(`SELECT key FROM meta WHERE key LIKE 'reward_%'`).all()).results).toEqual([]);
     expect((await r.env.DB.prepare('SELECT bounty_id, state, amount FROM charges').all()).results).toEqual([{ bounty_id: ID, state: 'paid', amount: PROMISED }]);
     for (const path of [`/api/b/${ID}`, `/api/b/${ID}/payment`, `/bounties/${ID}.json`]) expect((await handle(new Request(`${ORIGIN}${path}`), r.env)).status, path).toBe(404);
+  });
+});
+
+// 4b: a hand record names the reward the owner chose, the posted or the present one, and nothing else.
+describe('PF63: a hand record keeps the reward the owner chose', () => {
+  const recorded = async () => (await r.env.DB.prepare('SELECT amount, withdrawn FROM paid_clicks WHERE bounty_id = ?').bind(ID).all()).results;
+  it('records the present reward the owner chose as that amount', async () => {
+    merge(); await edit(EDITED);
+    const answer = await post(`/api/b/${ID}/paid`, { to: SOLVER.login, reward: EDITED });
+    expect(answer.status).toBe(200);
+    expect(await recorded()).toEqual([{ amount: EDITED, withdrawn: 0 }]);
+  });
+  it('refuses any other amount, and saves nothing', async () => {
+    merge(); await edit(EDITED);
+    for (const reward of [55, String(EDITED), 0]) {
+      const refused = await post(`/api/b/${ID}/paid`, { to: SOLVER.login, reward });
+      expect(refused.status, JSON.stringify(reward)).toBe(400);
+      expect(refused.body.error).toContain(`$${PROMISED} or $${EDITED}`);
+    }
+    expect(await recorded()).toEqual([]);
+  });
+});
+
+// 4b: an issue with no reward, or a fraction of a dollar, is no amount the owner can record.
+describe('PF63: a changed reward of no dollars is no payable amount', () => {
+  it('an issue that says $0 is never recorded: only the posted amount is named', async () => {
+    merge(); await edit(EDITED);
+    await r.env.DB.prepare(`UPDATE meta SET value = ? WHERE key = ?`).bind('0', `reward_changed/${ID}`).run();
+    for (const reward of [0, EDITED]) {
+      const refused = await post(`/api/b/${ID}/paid`, { to: SOLVER.login, reward });
+      expect(refused.status, String(reward)).toBe(400);
+      expect(refused.body.error).toBe(`The amount must be $${PROMISED}. Nothing changed.`);
+    }
+    expect((await r.env.DB.prepare('SELECT amount FROM paid_clicks WHERE bounty_id = ?').bind(ID).all()).results).toEqual([]);
   });
 });

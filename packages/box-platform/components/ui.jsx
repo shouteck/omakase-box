@@ -3,9 +3,9 @@
 // Links are plain <a>: PLATFORM-UX section 8's static-export trap never arises.
 import Copy from './Copy.jsx';
 
-export function Title({ children, sub }) {
+export function Title({ children, sub, className = 'mb-12' }) {
   return (
-    <header className="mb-12">
+    <header className={className}>
       <h1 className="text-xl sm:text-2xl font-medium tracking-[-0.03em] break-words text-balance">{children}</h1>
       {sub ? <p className="mt-4 text-lg text-soft max-w-[36rem]">{sub}</p> : null}
     </header>
@@ -130,7 +130,7 @@ export function Stale({ data }) {
   const at = fmtTime(data.read_at);
   return (
     <p role="status" className="mt-8 border-l-2 border-accent pl-4">
-      The board could not read GitHub after {at} UTC: {data.stale}. What you see is from {at} UTC. Nothing to do: the board tries again every 15 minutes.
+      Omakase Box could not read GitHub after {at} UTC: {data.stale}. What you see is from {at} UTC. Nothing to do: Omakase Box tries again every 15 minutes.
     </p>
   );
 }
