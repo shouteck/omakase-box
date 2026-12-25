@@ -286,7 +286,7 @@ export async function settleCharges(env: Env): Promise<number> {
   return due.length;
 }
 
-export async function claimCharge(env: Env, id: string, amount: number, pull: Merged, account: string, method: string, heldAt: number | null, now: number, origin: 'merge' | 'agent' = 'merge'): Promise<boolean> {
+export async function claimCharge(env: Env, id: string, amount: number, pull: Merged, account: string, method: string, heldAt: number | null, now: number, origin: 'merge' | 'agent' | 'owner' = 'merge'): Promise<boolean> {
   const claim = await env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, provider, at, origin)
     SELECT ?, 'charging', ?, ?, ?, ?, ?, NULL, ?, ? WHERE NOT ${RECORDED('?')}
     ON CONFLICT (bounty_id) DO UPDATE SET state = 'charging', provider = NULL, pull_number = excluded.pull_number, solver = excluded.solver,
@@ -298,14 +298,51 @@ export async function claimCharge(env: Env, id: string, amount: number, pull: Me
   return claim !== null;
 }
 
-async function chargeStripe(env: Env, id: string, amount: number, decision: Extract<Decision, { act: 'charge' }>, heldAt: number | null, now: number, origin: 'merge' | 'agent' = 'merge', allowCharge = true): Promise<void> {
-  if (!await claimCharge(env, id, amount, decision.pull, decision.account, decision.card.payment_method, heldAt, now, origin)) return;
+/** One Stripe charge through one claim. 'busy': another run or click holds the claim, and nothing is charged here. */
+async function chargeStripe(env: Env, id: string, amount: number, decision: Extract<Decision, { act: 'charge' }>, heldAt: number | null, now: number, origin: 'merge' | 'agent' | 'owner' = 'merge', allowCharge = true): Promise<ChargeState | 'busy'> {
+  if (!await claimCharge(env, id, amount, decision.pull, decision.account, decision.card.payment_method, heldAt, now, origin)) return 'busy';
   try {
     const result = await attempt(env, id, amount, decision, allowCharge);
     if (allowCharge || result.state === 'paid') await saveCharge(env, id, result.state, decision.pull, decision.account, decision.card.payment_method, result.payment_intent, amount, now);
+    return result.state;
   } catch (error) {
     if (!(error instanceof StripeUnavailable)) throw error;
+    return 'charging';
   }
+}
+
+export type OwnerPayAnswer = { state: 'paid' | 'coming' | 'declined' | 'confirm' | 'refused'; message: string };
+/**
+ * The owner's own click: pay one due payment from the saved card (Stripe only). It is the owner's consent, so the maximum,
+ * the automatic payment switch and its date do not apply. It never pays the other way, it pays only the solution that is due,
+ * and it goes through the same claim as the scheduled run, so the two can never both charge.
+ */
+export async function payFromSavedCard(env: Env, id: string, posterId: number, amount: number, now: number): Promise<OwnerPayAnswer> {
+  const refuse = (message: string): OwnerPayAnswer => ({ state: 'refused', message });
+  if (!stripeOn(env)) return refuse('Stripe is not set up here. Nothing was charged.');
+  const bounty = await env.DB.prepare(`SELECT b.poster, b.amount, s.customer_id, s.payment_method FROM bounties b LEFT JOIN pay_settings s ON s.github_id = b.poster_id WHERE b.id = ? AND b.poster_id = ?`)
+    .bind(id, posterId).first<{ poster: string; amount: number; customer_id: string | null; payment_method: string | null }>();
+  if (bounty === null || bounty.amount <= 0) return refuse('Nothing is owed on this bounty. Nothing was charged.');
+  if (bounty.amount !== amount) return refuse(`The amount due is $${bounty.amount}, not $${amount}. Nothing was charged. Next: reload the page.`);
+  if (bounty.payment_method === null || bounty.customer_id === null) return refuse('There is no saved card. Nothing was charged. Next: save a card on this page.');
+  const held = await env.DB.prepare('SELECT state, payment_method, at FROM charges WHERE bounty_id = ?').bind(id).first<ChargeRow>();
+  if (held !== null && SETTLED.includes(held.state)) return { state: 'paid', message: 'Already paid. Nothing was charged.' };
+  if (held?.state === 'charging' && now - held.at < STALE_CLAIM_MS) return { state: 'coming', message: 'On its way. Nothing was charged.' };
+  if (held?.state === 'owner-paying' || held?.state === 'owner-must-authenticate') return { state: 'confirm', message: 'Finish on Stripe to confirm. Nothing more was charged.' };
+  if (await env.DB.prepare("SELECT 1 FROM receipts WHERE bounty_id = ? AND says = 'received'").bind(id).first() !== null) return refuse('The solver has confirmed they got paid. Nothing was charged.');
+  const facts = await payeeFacts(env, id, undefined, true);
+  if (facts.recorded) return refuse('A payment is already recorded on this bounty. Nothing was charged. Next: withdraw that record first.');
+  if (facts.landed.length === 0) return refuse('No solution is due yet. Nothing was charged.');
+  if (facts.landed.length > 1) return refuse('More than one solution landed. Nothing was charged. Next: pay the one you choose by a method they listed.');
+  const pull = facts.landed[0]!;
+  if (notCounted(pull, bounty.poster, posterId) !== null) return refuse('The solver is the poster. Nothing was charged.');
+  if (facts.solver === null || !facts.solver.ready) return refuse(`${pull.author} cannot receive through Stripe. Nothing was charged. Next: pay by a method they listed.`);
+  const result = await chargeStripe(env, id, amount, { act: 'charge', pull, account: facts.solver.account_id, card: { payment_method: bounty.payment_method, customer: bounty.customer_id, limit: null } }, held?.at ?? null, now, 'owner');
+  if (result === 'busy' || result === 'charging' || result === 'looked') return { state: 'coming', message: 'On its way. Nothing more was charged.' };
+  if (result === 'paid') return { state: 'paid', message: `Paid $${amount} to ${pull.author} from the saved card.` };
+  if (result === 'declined' || result === 'stripe-refused') return { state: 'declined', message: 'The card was declined. Nothing was charged. Next: replace the card on this page; the same card is not tried again.' };
+  if (result === 'owner-must-authenticate') return { state: 'confirm', message: 'The card asks its owner to authenticate. Finish on Stripe. Nothing more was charged.' };
+  return { state: 'coming', message: 'On its way. Nothing more was charged.' };
 }
 
 export async function paySaved(env: Env, id: string, posterId: number, amount: number, login: string): Promise<void> {
