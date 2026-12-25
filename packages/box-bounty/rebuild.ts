@@ -1,6 +1,7 @@
 // BT102: any copy of a project can finish a bounty by reading GitHub. `github-bounty.ts` reads and checks it; this file only
 // saves the result as an ordinary private record, so every command then runs its one code path.
 
+import { acceptanceOf } from './accept.js';
 import { BountyRefused } from './errors.js';
 import { api,isObject,invalid,pages,publicationRef,remoteGit,signedAccount,type GitHubPublication } from './gh.js';
 import { git,gitOutcome } from './git.js';
@@ -171,7 +172,8 @@ export function settleFromGitHub(root: string, record: BountyRecord, before: Bef
   }
   const ending = endingOf(root, record.id, publication.repository, publication.account, publication.commit, issue);
   if (ending === null) {
-    if (before !== 'read') endingUnknown(record.id, url);
+    // BT105: an accepted solution closes the issue and leaves its block alone; the bounty is still open, so nothing ends here.
+    if (before !== 'read' && acceptanceOf(root, record.id, publication.repository, number, publication.account) === null) endingUnknown(record.id, url);
     return;
   }
   publication.state = 'closed';

@@ -162,7 +162,7 @@ node node_modules/wrangler/bin/wrangler.js d1 export open-bounty-board --remote 
 
 ### Scheduled encrypted copies (PF47)
 
-`.github/workflows/d1-backup.yml` runs daily at 03:23 UTC when the repository variable `D1_BACKUP_ENABLED` is exactly `true`, and on demand from Actions → **d1-backup** → **Run workflow** (the manual run bypasses the enable switch). Schedules run from the default branch; merely pushing a wave branch does not enable one. It exports `open-bounty-board`, suppresses Wrangler's output (including the download link), checks the dump has every board table, records each table's row count, and encrypts the SQL with **age** before uploading it to GitHub Actions artifacts, outside Cloudflare. Retention is **90 days**, not permanent storage. Watch for failed runs and expiring copies; a successful workflow is not proof that a private key is still available.
+`.github/workflows/d1-backup.yml` runs daily at 03:23 UTC when the repository variable `D1_BACKUP_ENABLED` is exactly `true`, and on demand from Actions → **d1-backup** → **Run workflow** (the manual run bypasses the enable switch). Schedules run from the default branch; merely pushing a wave branch does not enable one. It exports `open-bounty-board`, suppresses Wrangler's output (including the download link), checks the dump has every board table (one a migration not yet recorded on the board may be absent, PF75), records each table's row count, and encrypts the SQL with **age** before uploading it to GitHub Actions artifacts, outside Cloudflare. Retention is **90 days**, not permanent storage. Watch for failed runs and expiring copies; a successful workflow is not proof that a private key is still available.
 
 Owner setup, once:
 
