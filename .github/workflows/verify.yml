@@ -2,7 +2,7 @@
 # of run, one workflow, one last job `verdict` that is never skipped and takes its name from the kind of run:
 #   push to master          Linux and Windows, every job; verdict named `checks` (the merge's check)
 #   push to wave/devin      Linux only, every job; verdict named `quick` (not a merge check; K82)
-#   dispatch run=full       Linux and Windows, every job; verdict named `checks` (the merge's check for a branch)
+#   dispatch run=full       Linux and Windows, every job; verdict named `checks`, and the status `checks` (K82)
 #   schedule, dispatch mac  macOS only, for the tool and its install (K78); verdict named `mac`
 # Ask for a full run of a branch with:
 #   gh workflow run verify.yml --ref <branch> -f run=full
@@ -94,7 +94,8 @@ concurrency:
   group: ${{ github.event_name == 'push' && 'push' || inputs.run == 'full' && 'full' || 'mac' }}-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# No secrets are referenced or needed anywhere in this workflow, and no job writes anything.
+# No secret is referenced or needed. The one write is the commit status job's `statuses: write` (K82), granted to that job alone;
+# every other job has read access only.
 permissions:
   contents: read
 
@@ -629,3 +630,24 @@ jobs:
           echo "full: [$FULL]"
           exit 1
 
+  # K82: a full run's commit status `checks`, written with the run's own token. Branch protection can read a status as well
+  # as a check, and a run started by hand can be left out of a pull request's own list. It runs on a full run only, after the
+  # last job, and writes success only when that job passed, otherwise failure. This is the only write in this file:
+  # `statuses: write` is granted to this job alone. It checks out nothing and runs no other step.
+  status:
+    needs: [verdict]
+    if: always() && inputs.run == 'full'
+    name: commit status
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Write the checks status on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.verdict.result }}
+        run: |
+          state=failure
+          if [ "$RESULT" = success ]; then state=success; fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" -f context=checks -f description="full run: $RESULT"
