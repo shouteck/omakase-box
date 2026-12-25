@@ -61,7 +61,7 @@ export const SOLVING_LINES: readonly string[] = [
 /** The one line `describe` gives the solving half: a pointer, since taking needs no permission (BT109). */
 export const DESCRIBE_SOLVING_LINE = 'taking others\' bounties: omakase-box describe --solving.';
 /** The instruction block's solving line (BT109: always there; taking needs no permission). */
-export const SOLVING_BLOCK_LINE = 'You may also take paid bounties others post: `omakase-box describe --solving`.';
+export const SOLVING_BLOCK_LINE = 'You may also take bounties others post: `omakase-box describe --solving`.';
 
 // What `omakase-box setup` installs and writes (PF16). The npm name replaces the address once the owner publishes.
 export const INSTALL_SPEC = 'omakase-box';

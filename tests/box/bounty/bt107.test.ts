@@ -102,7 +102,7 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
     g.pr('other');
     const other = box(repo, ['look', id, '2']);
     expect(other.stdout.trimEnd().split('\n').at(-1)).toBe(`next: #1 is accepted; omakase-box unaccept ${id} withdraws it first`);
-  }), 120000);
+  }, undefined, undefined, undefined, undefined, 5), 120000);
 
   it('apply 2 names pull request 2: solution 2 is the second version of pull request 1, so pull request 2 is merged and its accept names it', () => fixture(g => {
     const { repo, id, bare, scratch, state, update } = g;

@@ -26,7 +26,7 @@ const EXPECTED = [
   'github-write packages/box-bounty/reconcile.ts sendIssue',
   'github-write packages/box-bounty/take.ts closeTaken',
   'github-write packages/box-bounty/take.ts forkOf',
-  'github-write packages/box-bounty/take.ts takeBounty',
+  'github-write packages/box-bounty/take.ts openDraft', // master's take.ts sends the draft-PR write from openDraft (same exit, new function name)
   // GraphQL queries: they pass a payload but only read; listed so the set-aside is visible
   'graphql-read packages/box-bounty/attempt.ts readAttempt',
   'graphql-read packages/box-bounty/close.ts closingIssue',

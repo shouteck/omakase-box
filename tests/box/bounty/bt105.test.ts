@@ -307,7 +307,7 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
         expect(result.lines[0]).toBe('Accepted: #1 by @solver.');
         expect(result.lines[1]).toMatch(/^Payment: \$\d+ to @solver, automatic\.$/);
       });
-    });
+    }, undefined, undefined, undefined, undefined, 5);
   }, 60000);
   it('with a reward and no website, accept prints the first line only: no payment line is guessed', () => fixture(g => {
     const { repo, id } = g;

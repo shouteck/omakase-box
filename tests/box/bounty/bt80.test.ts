@@ -67,7 +67,7 @@ describe('BT80: apply checks never-ship again, under the rules in force at the m
     prCommit(head, 'solver', ['app.txt']);
     expect(lookBounty(repo, id, 2).attempt.outcome).toBe('answered');
     addNeverPath(repo, 'notes/private.md');
-    const refusal = refusalOf(() => applyBounty(repo, id, 2));
+    const refusal = refusalOf(() => applyBounty(repo, id, 2, { commit: commitFor(repo, id, Number(2)) ?? '' }));
     expect(refusal.reason).toBe('answer-never-ship');
     expect(refusal.message).toContain('"notes/private.md"');
     expect(merged(repo, id)).toBe(false);
