@@ -9,7 +9,7 @@ import worker from '../../packages/box-platform/src/worker.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { StripeStandin } from './stripe-standin.js';
 import { PayPalStandin } from './paypal-standin.js';
-import { MINUTE, NOW, SCHEMA } from './support.js';
+import { MINUTE, NOW, SCHEMA, listDirect } from './support.js';
 
 const PACKAGE = fileURLToPath(new URL('../../packages/box-platform/', import.meta.url));
 const OUT = join(PACKAGE, 'out');
@@ -57,7 +57,7 @@ it.each(['approval_token_id', 'setup_token', 'missing'])('PF52 PayPal Vault brow
 });
 
 describe.each(['stripe', 'paypal'] as const)('PF52 funded local worker: %s', rail => {
-  it.each(['prepared-merge', 'listed-merge', 'agent-pay', 'manual-paid', 'not-ready'] as const)('%s', async mode => {
+  it.each(['listed-merge', 'agent-pay', 'manual-paid', 'not-ready'] as const)('%s', async mode => {
     let clock = NOW;
     const board = await startLocal({ schema: SCHEMA, out: OUT, now: () => clock, seed: standin => {
       standin.repositories.set(REPO, { visibility: 'public', language: 'TypeScript' });
@@ -115,22 +115,12 @@ describe.each(['stripe', 'paypal'] as const)('PF52 funded local worker: %s', rai
         }
       };
       await save(rail);
-      if (mode === 'prepared-merge') {
-        await save(rail === 'stripe' ? 'paypal' : 'stripe');
-        // Restated (4a): the method saved last is in use at once; no default is asked for and no page step follows.
-        const inUse = rail === 'stripe' ? 'paypal' : 'stripe';
-        await expect.poll(async () => (await json(owner, '/api/me')).pay.rail_choice.account_rail).toBe(inUse);
-        expect((await json(owner, '/api/me')).pay.rail_choice).toMatchObject({ saved_rails: ['stripe', 'paypal'], fallback: true });
-      }
       const anonymous: Jar = new Map();
       const listed = mode === 'listed-merge';
-      let prepared: any;
-      if (!listed) prepared = await json(anonymous, '/api/agents/prepare', { repository: REPO, commit: COMMIT, title: 'Funded local repair', task: 'Repair the parser', reward: 45, paths: ['src/fix.ts'] });
-      const issue: StandinIssue = { id: prepared?.id ?? 'plain-local', plain: listed, repository: REPO, number: 12, title: prepared?.issue.title ?? 'Funded listed repair', task: 'Repair the parser', poster: OWNER.login, amount: listed ? 0 : 45, createdAt: new Date(clock).toISOString(), state: 'open', ...(prepared ? { rawBody: prepared.issue.body } : {}), comments: [], pulls: [{ number: 41, author: SOLVER.login, state: 'open', created_at: new Date(clock + MINUTE).toISOString(), landed: false }] };
+      const issue: StandinIssue = { id: 'plain-local', plain: true, repository: REPO, number: 12, title: 'Funded listed repair', task: 'Repair the parser', poster: OWNER.login, amount: listed ? 0 : 45, createdAt: new Date(clock).toISOString(), state: 'open', comments: [], pulls: [{ number: 41, author: SOLVER.login, state: 'open', created_at: new Date(clock + MINUTE).toISOString(), landed: false }] };
       board.standin.issues.push(issue);
-      const imported = await json(anonymous, '/api/agents/import', { issue: `https://github.com/${REPO}/issues/12`, reward: 45 });
-      const id = imported.listed as string;
-      expect(imported.pending).toBe(true);
+      const imported = await listDirect(board.env, null, `https://github.com/${REPO}/issues/12`, 45, clock, true);
+      const id = imported.id;
       const charge = () => board.env.DB.prepare('SELECT state, provider, origin FROM charges WHERE bounty_id = ?').bind(id).first<{ state: string; provider: string | null; origin: string | null }>();
       const ticks = async (count: number) => { for (let n = 0; n < count; n++) { clock += MINUTE; await worker.scheduled({}, board.env); } };
       const until = async (read: () => Promise<boolean>, what: string) => {

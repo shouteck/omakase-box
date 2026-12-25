@@ -59,6 +59,8 @@ export async function listDirect(env: Env, lister: { github_id: number; login: s
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`direct:${repository}#${number}`)));
   const id = `bt-${[...digest.slice(0, 6)].map(byte => byte.toString(16).padStart(2, '0')).join('')}`;
   const poster = pending ? (author ?? lister ?? { github_id: 8001, login: 'owner' }) : (lister ?? { github_id: 8001, login: 'owner' });
+  // The listing read the repository first; the feed joins it, so the fixture writes the same row (a test's own row is kept).
+  await env.DB.prepare('INSERT INTO repositories (name, language, default_branch, read_at) VALUES (?, NULL, ?, ?) ON CONFLICT (name) DO NOTHING').bind(repository, 'main', now).run();
   await env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, seen_at, listed_seq, source, listed_by_id, listed_by, issue_author, approval)
     VALUES (?, ?, ?, ?, ?, ?, ?, 'open', NULL, ?, ?, ?, ?, (SELECT COALESCE(MAX(listed_seq), 0) + 1 FROM bounties), 'listed', ?, ?, ?, ?)`)
     .bind(id, repository, number, `Issue #${number}`, `Task for issue #${number}`, poster.login, poster.github_id, reward, new Date(now).toISOString(), '0'.repeat(40), now,

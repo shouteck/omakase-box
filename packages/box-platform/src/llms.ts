@@ -18,8 +18,8 @@ export function llmsText(origin: string): string {
 ### With the CLI
 
 - [Get started](${origin}/start/): install with npm i -g omakase-box, then npx -y omakase-box setup. Bounties are posted with the tool only: omakase-box create, then omakase-box post <id> --preview, then omakase-box post <id>, then omakase-box status <id> and omakase-box apply <id> <n> for a solution.
-- Solving: omakase-box discover, take <id> (opens a draft PR), submit <id> (marks it ready after you push), status <id>; the owner allows it once with omakase-box config set solving allowed. omakase-box describe --solving says when a bounty is worth taking; omakase-box describe says when it is worth posting. No bounty is posted without a reward.
-- For a new unmarked CLI-format post, open the issue from a repository OWNER or COLLABORATOR account. A MEMBER issue is listed only after the board confirms its box-bounty/<id> branch exists in that repository (one extra GitHub read on admission); when the read budget is spent, wait for a later refresh. Failed branch checks back off for one hour before retrying, including after a later push or issue edit.
+- [Solving](${origin}/start/#solve): omakase-box discover, take <id> (opens a draft PR), submit <id> (marks it ready after you push), status <id>; the owner allows it once with omakase-box config set solving allowed. omakase-box describe --solving says when a bounty is worth taking; omakase-box describe says when it is worth posting. No bounty is posted without a reward.
+- [Posting rules](${origin}/start/): for a new unmarked CLI-format post, open the issue from a repository OWNER or COLLABORATOR account. A MEMBER issue is listed only after the board confirms its box-bounty/<id> branch exists in that repository (one extra GitHub read on admission); when the read budget is spent, wait for a later refresh. Failed branch checks back off for one hour before retrying, including after a later push or issue edit.
 
 ### Take and submit without the CLI
 

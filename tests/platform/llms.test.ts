@@ -55,7 +55,7 @@ describe('/llms.txt', () => {
     const text = await (await ask('/llms.txt')).text();
     const tools = await (await ask('/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })).json() as { result: { tools: { name: string }[] } };
     for (const { name } of tools.result.tools) expect(text).toContain(name);
-    for (const step of ['npm i -g omakase-box', 'omakase-box discover', 'take <id>', 'submit <id>', 'status <id>', 'config set solving allowed', 'omakase-box create', 'post --preview', 'omakase-box describe']) expect(text).toContain(step);
+    for (const step of ['npm i -g omakase-box', 'omakase-box discover', 'take <id>', 'submit <id>', 'status <id>', 'config set solving allowed', 'omakase-box create', 'post <id> --preview', 'omakase-box describe']) expect(text).toContain(step);
   });
 
   it('is read-only', async () => {
@@ -64,7 +64,8 @@ describe('/llms.txt', () => {
 
   it('distinguishes the no-CLI GitHub workflow and payment comments from CLI commands', async () => {
     const text = await (await ask('/llms.txt')).text();
-    expect(text).toMatch(/Before any public push[^\n]+POST https:\/\/board\.test\/api\/agents\/prepare/);
+    expect(text).not.toContain('/api/agents/');
+    expect(text).toContain('omakase-box post');
     expect(text).toMatch(/open a draft PR against answer\.pull_request_base[\s\S]+mark that same PR ready/);
     expect(text).toContain('GitHub issue comments read by the board, not terminal commands or MCP writes');
     expect(text).toContain('omakase approve <id> $<amount> on merge authorizes automatic payment for that one imported issue or prepared branch bounty');
