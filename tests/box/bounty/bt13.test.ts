@@ -1,10 +1,11 @@
+import { addSafePath } from './owner-settings.js';
 // BT13 — "ask me each time" covers merges, and every message meant for the
 // owner opens with a pass-on block in plain words.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, changePublishList, closeBounty, loadRecord, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
+import { applyBounty, closeBounty, loadRecord, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, git, readRecordRaw, write, writeRecordRaw } from './support.js';
 import { fixture, postedFixture, refused } from './github-fixture.js';
 
@@ -44,7 +45,7 @@ describe('messages meant for the owner', () => {
   // @guards P5
   it('a safe-listed scan does not headline "clean"', () => fixture(({ repo, id, scratch }) => {
     plantSecret(repo);
-    changePublishList(repo, 'safe-to-publish', 'add', 'config/creds.txt');
+    addSafePath(repo, 'config/creds.txt');
     const preview = cli(repo, 'post', id, '--to', 'github', '--preview');
     expect(preview.status).toBe(0);
     expect(preview.stdout).toContain('Pre-publish scan: 1 secret-shaped hit(s) sit on paths the owner listed safe to publish — not held');

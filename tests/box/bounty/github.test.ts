@@ -1,8 +1,9 @@
+import { planBounty } from './owner-settings.js';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, closeBounty, finalizeBounty, listGitHubAnswers, loadRecord, lookBounty, planBounty, postBounty, previewGitHub, renderDescribe, renderHelp, renderOpenLine, renderStatus } from '../../../packages/box-bounty/index.js';
+import { applyBounty, closeBounty, finalizeBounty, listGitHubAnswers, loadRecord, lookBounty, postBounty, previewGitHub, renderDescribe, renderHelp, renderOpenLine, renderStatus } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, fingerprint, git, readRecordRaw, runRoot, write } from './support.js';
 import { resolveProgram } from '../../../packages/box-bounty/program.js';
 import { git as objectGit, gitWriteBlob } from '../../../packages/box-bounty/git.js';

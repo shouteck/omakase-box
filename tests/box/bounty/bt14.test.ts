@@ -1,12 +1,12 @@
+import { planBounty, setInstructions } from './owner-settings.js';
 // BT14 — agent-facing clarity: what an agent needs leads every surface,
 // every command it is told to run exists, and nothing it is told cannot
 // work.
 import { spawnSync } from 'node:child_process';
-import { setReward } from './support.js';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { changeConfig, deriveTitle, planBounty, postBounty, renderConfig, renderPreview, renderStatus, TITLE_LIMIT } from '../../../packages/box-bounty/index.js';
+import { deriveTitle, postBounty, renderPreview, renderStatus, TITLE_LIMIT } from '../../../packages/box-bounty/index.js';
 import { fixture, postedFixture, refused } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, runRoot, write } from './support.js';
 
@@ -15,7 +15,7 @@ const cli = (root: string, args: string[]) => spawnSync(process.execPath, [CLI_D
 describe('an instruction-file edit names the file and says it is not committed', () => {
   it('the sync line names the file and the uncommitted fact', () => {
     const repo = makeRepo({ 'TASK.md': 'Fix the sum.\n', 'AGENTS.md': 'owner words\n' });
-    const out = changeConfig(repo, 'set', 'instructions', 'true');
+    const out = setInstructions(repo, true);
     expect(out).toContain('"AGENTS.md": block updated');
     expect(out).toContain('not committed');
   });
@@ -50,7 +50,6 @@ describe('the title rule — a leading #, the first sentence, a stated length', 
     expect(renderPreview(clean)).not.toContain('are dropped');
   });
 });
-
 
 describe('compact status leads with what waits', () => {
   it('waiting solutions and pay facts come first; the collected count is dropped; format lives under --full', () => postedFixture(({ repo, id }) => {

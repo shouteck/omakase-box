@@ -1,8 +1,9 @@
+import { planBounty } from './owner-settings.js';
 import { gitBlob } from '../../../packages/box-bounty/git.js';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BountyRefused, finalizeBounty, planBounty } from '../../../packages/box-bounty/index.js';
+import { BountyRefused, finalizeBounty } from '../../../packages/box-bounty/index.js';
 import type { CreateOptions } from '../../../packages/box-bounty/index.js';
 import { fingerprint, git, listTree, makeRepo, recreateSnapshot, recordExists, runRoot, write } from './support.js';
 

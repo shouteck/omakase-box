@@ -219,18 +219,6 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       '--repo': REPO
     }
   },
-  config: {
-    label: 'omakase-box config', usage: 'omakase-box config [set|add|remove <setting> <value> [owner/name]] [--full] [--json] [--repo <path>]',
-    blurb: "the owner's settings — the usual reward, the repository list, what the tool may do",
-    example: 'omakase-box config set reward 10',
-    positionals: 4,
-    authority: true,
-    values: { '--repo': REPO },
-    switches: {
-      '--full': { help: 'print every setting and where it came from' },
-      '--json': { help: 'print one JSON document (schema box-bounty/config@1) instead of text' }
-    }
-  },
   find: {
     label: 'omakase-box find', usage: 'omakase-box find <query> [--json] [--repo <path>]',
     blurb: 'search every record\'s id, title, why, part-of and task text — open matches first, bounded',

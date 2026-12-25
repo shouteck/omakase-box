@@ -47,7 +47,7 @@ it('3. create --task=TASK.md --why=x is the same as the spaced form', () => {
   // see the first's .box record and report the never-ship removal.
   const repoA = makeRepo({ 'TASK.md': 'Repair the app.\n', 'app.txt': 'owner bytes\n' });
   const repoB = makeRepo({ 'TASK.md': 'Repair the app.\n', 'app.txt': 'owner bytes\n' });
-  const spaced = bounty(repoA, ['create', '--task', 'TASK.md', '--why', 'x']);
+  const spaced = bounty(repoA, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x']);
   const equals = bounty(repoB, ['create', '--task=TASK.md', '--why=x']);
   expect(spaced.status, spaced.stderr).toBe(0);
   expect(equals.status, equals.stderr).toBe(0);
@@ -121,7 +121,7 @@ it('8. status -h is help; status -x is an unknown option, never an id', () => {
 it('9. create --task - still reads the task from standard input', () => {
   const repo = makeRepo({ 'app.txt': 'owner bytes\n' });
   const task = '# Repair the app.\nI tried the existing implementation twice.\n';
-  const run = bounty(repo, ['create', '--task', '-', '--why', 'stuck'], task);
+  const run = bounty(repo, ['create', '--reward', '1', '--task', '-', '--why', 'stuck'], task);
   expect(run.status, run.stderr).toBe(0);
   const id = /bt-[a-f0-9]{12}/.exec(run.stdout)![0];
   expect(loadRecord(repo, id).content?.task).toEqual({ file: 'standard input', text: task });
@@ -130,13 +130,13 @@ it('9. create --task - still reads the task from standard input', () => {
 describe('10. the existing named refusals keep their reason names and exit codes', () => {
   // @guards D4
   it.each([
-    [['create', '--task', 'TASK.md', '--why', 'x', '--setup'], 'checks-removed'],
-    [['create', '--task', 'TASK.md', '--why', 'x', '--check'], 'checks-removed'],
-    [['create', '--task', 'TASK.md', '--why', 'x', '--guard'], 'checks-removed'],
-    [['create', '--task', 'TASK.md', '--why', 'x', '--amount', '5'], 'reward-agent-set'],
-    [['create', '--task', 'TASK.md', '--why', 'x', '--note', 'n'], 'create-option-retired'],
-    [['create', '--task', 'TASK.md', '--why', 'x', '--job', 'j'], 'create-option-retired'],
-    [['create', '--task', 'TASK.md', '--why', 'x', '--out', 'dir'], 'folder-delivery-retired'],
+    [['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--setup'], 'checks-removed'],
+    [['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--check'], 'checks-removed'],
+    [['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--guard'], 'checks-removed'],
+    [['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--amount', '5'], 'reward-agent-set'],
+    [['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--note', 'n'], 'create-option-retired'],
+    [['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--job', 'j'], 'create-option-retired'],
+    [['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--out', 'dir'], 'folder-delivery-retired'],
     [['look', 'bt-000000000000', '1', '--from', 'dir'], 'folder-delivery-retired'],
     [['post', 'bt-000000000000', '--to', 'dir'], 'folder-delivery-retired'],
     [['post', 'bt-000000000000', '--reward', '5'], 'reward-agent-set'],

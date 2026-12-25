@@ -1,9 +1,10 @@
+import { planBounty } from './owner-settings.js';
 import { postToGitHub, statusGitHub } from './github-solver.js';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { changeConfig, closeBounty, finalizeBounty, loadRecord, loadSettings, loadState, planBounty, postBounty, renderConfig, renderStatus, renderSummary, repositoryIdentity, settingsFile } from '../../../packages/box-bounty/index.js';
+import { closeBounty, finalizeBounty, loadRecord, loadSettings, loadState, postBounty, renderStatus, renderSummary, repositoryIdentity, settingsFile } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, git, makeRepo, readRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
 import { fixture, postedFixture, refused, withoutGh } from './github-fixture.js';
 
@@ -20,16 +21,6 @@ const saved = () => existsSync(settingsFile()) ? readFileSync(settingsFile(), 'u
 const oldLevel = (bounty: string) => ({ bounty, at: '2026-10-13T00:00:00.000Z', changes: [] });
 
 describe('a usual reward names its repository explicitly', () => {
-  it('sets the usual reward of an address outside its checkout, and refuses bad addresses without writes', () => {
-    const root = repo();
-    changeConfig(root, 'set', 'reward', '10', undefined, 'owner/shop');
-    expect(loadSettings().repositories['owner/shop']?.reward?.amount).toBe(10);
-    const before = saved();
-    for (const name of ['junk', 'github.example/owner/shop', 'https://github.com.example/owner/shop', 'owner/shop extra']) {
-      refused(() => changeConfig(root, 'set', 'reward', '10', undefined, name), 'repository-address-invalid');
-    }
-    expect(saved()).toBe(before);
-  });
 });
 
 describe('old owner verbs through the built CLI', () => {
@@ -81,7 +72,6 @@ it('GitHub account and API calls pin github.com despite a different GH_HOST', ()
   expect(calls.length).toBeGreaterThan(0);
   expect(calls.every(args => args[args.indexOf('--hostname') + 1] === 'github.com')).toBe(true);
 }));
-
 
 it('a stranger merge notice names the commit once per repository and status retains it', () => postedFixture(({ repo: root, id, waitingPr }) => {
   const first = cli(root, 'apply', id, '1');

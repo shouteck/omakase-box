@@ -208,7 +208,7 @@ describe('3. describe names the case a solver cannot help either', () => {
 describe('4. the tracked-records warning is said once per checkout', () => {
   it('first status warns; second does not; config shares it; --full and --json always state it', () => {
     const repo = makeRepo({ 'TASK.md': 'seed\n' });
-    expect(box(repo, ['create', '--task', 'TASK.md', '--why', 'x']).status).toBe(0);
+    expect(box(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x']).status).toBe(0);
     git(repo, ['add', '-f', RECORDS_DIR_REL]); // records tracked on purpose, as here
     const first = box(repo, ['status']);
     expect(first.status).toBe(0);

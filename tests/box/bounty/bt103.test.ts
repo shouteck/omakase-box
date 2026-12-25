@@ -1,12 +1,12 @@
+import { createBounty } from './owner-settings.js';
 // @guards D4
 // BT103: the agent names the reward for one bounty (`create --reward`); the usual reward is the owner's, read at post time;
 // the tool's own limit on what open bounties promise is gone. Written before the change, each group failing on master.
 import { execFileSync } from 'node:child_process';
-import { setReward } from './support.js';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { applyBounty, BountyRefused, changeConfig, createBounty, loadRecord, lookBounty, postBounty, previewGitHubFacts, renderConfig, renderPreview, renderStatus } from '../../../packages/box-bounty/index.js';
+import { applyBounty, BountyRefused, loadRecord, lookBounty, postBounty, previewGitHubFacts, renderPreview, renderStatus } from '../../../packages/box-bounty/index.js';
 import { readFormat, renderFormat, type BountyFormat } from '../../../packages/box-bounty/format.js';
 import { fixture, postedFixture, type GithubFixture } from './github-fixture.js';
 import { git, readRecordRaw, recordIds, runRoot } from './support.js';
@@ -46,25 +46,7 @@ const refusalOf = (action: () => unknown): BountyRefused => {
 };
 
 describe('BT103: the reward a bounty states', () => {
-  it('1. create --reward 25 with a usual reward of 10: the preview, the issue and status say 25; a bounty without the flag says 10', () => fixture(world => {
-    setReward(world.repo, 10);
-    const named = make(world, 'named', '25');
-    const plain = make(world, 'plain');
-    expect(renderPreview(named.plan)).toContain('$25');
-    expect(renderPreview(plain.plan)).toContain('$10');
-    expect(renderStatus(world.repo, { id: named.id })).toContain('$25');
-    expect(renderStatus(world.repo, { id: plain.id })).toContain('$10');
-    expect(blockOf(previewGitHubFacts(world.repo, named.id).body).reward.amount).toBe(25);
-    expect(blockOf(previewGitHubFacts(world.repo, plain.id).body).reward.amount).toBe(10);
-    postBounty(world.repo, named.id, 'github');
-    postBounty(world.repo, plain.id, 'github');
-    expect(issueAmounts(world)).toEqual([10, 25]);
-    expect(loadRecord(world.repo, named.id).reward).toEqual({ amount: 25 });
-    expect(loadRecord(world.repo, plain.id).reward).toEqual({ amount: 10 });
-  }));
-
   it('2. --reward with no usual reward set posts; with neither, post refuses reward-required and nothing changes', () => fixture(world => {
-    setReward(world.repo, 0);
     const named = make(world, 'named', '5');
     postBounty(world.repo, named.id, 'github');
     expect(issueAmounts(world)).toEqual([5]);
@@ -75,54 +57,6 @@ describe('BT103: the reward a bounty states', () => {
     expect(refusal.message).toBe('a bounty needs a reward of at least $1; nothing was posted; next: omakase-box create --reward <whole dollars>, or set the usual one with omakase-box config set reward <whole dollars>');
     expect(issueAmounts(world)).toEqual([5]);
     expect(JSON.stringify(readRecordRaw(world.repo, plain.id))).toBe(before);
-  }));
-
-  it('3. bad amounts are refused by name and write no draft', () => fixture(world => {
-    setReward(world.repo, 10);
-    const before = draftIds(world);
-    const cases: [string, string][] = [['0', 'reward-required'], ['-1', 'reward-required'], ['1.5', 'reward-amount-invalid'], ['abc', 'reward-amount-invalid'], ['', 'reward-amount-invalid']];
-    for (const [value, reason] of cases) {
-      expect(refusalOf(() => make(world, `bad-${value || 'empty'}`, value)).reason, `--reward "${value}"`).toBe(reason);
-    }
-    expect(draftIds(world)).toEqual(before);
-  }));
-
-  it('4. the usual reward changes between create and post: a named draft keeps its reward; one without takes the new usual reward', () => fixture(world => {
-    setReward(world.repo, 10);
-    const named = make(world, 'named', '25');
-    const plain = make(world, 'plain');
-    setReward(world.repo, 40);
-    postBounty(world.repo, named.id, 'github');
-    postBounty(world.repo, plain.id, 'github');
-    expect(issueAmounts(world)).toEqual([25, 40]);
-  }));
-
-  it('5. settings from before, with rewardLimit in an entry and at the top level: every command works, and the field is gone once the entry is written', () => fixture(world => {
-    const at = '2026-11-01T00:00:00.000Z';
-    writeFileSync(settingsFile(world), JSON.stringify({
-      kind: 'box-owner-settings',
-      rewardLimit: { amount: 100, at },
-      repositories: { 'owner/project': { bounty: 'allowed', at, changes: [], reward: { amount: 10, at }, rewardLimit: { amount: 100, at } } }
-    }, null, 2) + '\n');
-    expect(renderStatus(world.repo)).toContain('usual reward: $10');
-    expect(() => renderConfig(world.repo)).not.toThrow();
-    const old = make(world, 'old');
-    postBounty(world.repo, old.id, 'github');
-    expect(issueAmounts(world)).toEqual([10]);
-    changeConfig(world.repo, 'set', 'reward', '12');
-    const entry = (readSettings(world)['repositories'] as Record<string, Record<string, unknown>>)['owner/project']!;
-    expect(entry).not.toHaveProperty('rewardLimit');
-    expect(readSettings(world)).not.toHaveProperty('rewardLimit');
-    expect(entry['reward']).toMatchObject({ amount: 12 });
-  }));
-
-  it('6. ten open bounties with rewards far above an old limit: the eleventh posts', { timeout: 180000 }, () => fixture(world => {
-    setReward(world.repo, 500);
-    for (let index = 0; index < 11; index += 1) {
-      const bounty = make(world, `big-${index}`);
-      postBounty(world.repo, bounty.id, 'github');
-    }
-    expect(issueAmounts(world)).toEqual(Array(11).fill(500));
   }));
 
   it('7. a bounty rebuilt on a copy whose usual reward differs or is unset: apply does not wait for the reward; one edited by another account still waits', { timeout: 180000 }, () => {

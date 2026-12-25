@@ -163,7 +163,7 @@ export function approveGitHub(root: string, record: BountyRecord, choice: GitHub
   // the amount it went out with — read from the posted body, never from the
   // editable `reward` summary — and a recorded approval predates rewards: its
   // frozen body states $0.
-  const text = listingHistory(record, repository, plan, boundAmount(record) ?? rewardAmountFor(root, record));
+  const text = listingHistory(record, repository, plan, boundAmount(record) ?? rewardAmountFor(record));
   const preview = renderPlanPreview(repository, record, withTextHits(plan, record, text), text);
   return {
     repository,
@@ -188,14 +188,14 @@ export function approveGitHub(root: string, record: BountyRecord, choice: GitHub
 export function previewGitHubFacts(root: string, id: string, choice: GitHubChoice = { withChanges: false, include: [] }): ReturnType<typeof approveGitHub> {
   const record = loadRecord(root, id);
   // BT60: a preview of a post that would be refused is refused the same way, before GitHub is asked anything.
-  if (record.github === undefined && record.githubApproval === undefined) assertMinimumReward(rewardAmountFor(root, record));
+  if (record.github === undefined && record.githubApproval === undefined) assertMinimumReward(rewardAmountFor(record));
   return approveGitHub(root, record, choice);
 }
 
 export function previewGitHub(root: string, id: string, choice: GitHubChoice = { withChanges: false, include: [] }): string {
   const record = loadRecord(root, id);
   // BT60: the preview of a post that would be refused is refused the same way, before GitHub is asked anything.
-  if (record.github === undefined && record.githubApproval === undefined) assertMinimumReward(rewardAmountFor(root, record));
+  if (record.github === undefined && record.githubApproval === undefined) assertMinimumReward(rewardAmountFor(record));
   return approveGitHub(root, record, choice).preview;
 }
 
@@ -213,7 +213,7 @@ export function postGitHub(root: string, id: string, opts?: { choice?: GitHubCho
   // the owner gate writes a wait, so a refused post changes nothing. A
   // recorded approval or a started publication keeps the amount it went out
   // with: none for a pre-BT11a approval, the bound one for a retry.
-  const reward = record.github === undefined && record.githubApproval === undefined ? rewardForPost(root, record) : null;
+  const reward = record.github === undefined && record.githubApproval === undefined ? rewardForPost(record) : null;
   if (reward !== null) assertTextFits(record);
   const repository = publicRepository(root);
   if (record.githubApproval !== undefined && record.githubApproval.repository !== repository) return invalid('github-repository-changed', 'origin no longer names the repository the recorded approval was made for; nothing was posted; next: point origin back at the approved repository, or the owner allows the new one with omakase-box allow <owner/name>');
@@ -234,7 +234,7 @@ export function postGitHub(root: string, id: string, opts?: { choice?: GitHubCho
       const first = hits[0]!;
       const next = isTextField(first.path) ? `the bounty's text: take the flagged text out and create the bounty again; omakase-box close ${id} ends this one`
         : isCommitField(first.path) ? 'an unpushed commit: a new commit removing the content does not help — the unpushed commit has to be rewritten, which is the owner\'s call, not the agent\'s to make alone; omakase-box close ' + id + ' ends this one'
-        : `${showPath(first.path)}: omakase-box config add safe-to-publish <path> if it is safe, or never-publish <path>; or remove the content and post again`
+        : `${showPath(first.path)}: remove the content and post again`
           + (first.commit !== undefined ? ' — for a hit inside an unpushed commit ' + 'a new commit removing the content does not help — the unpushed commit has to be rewritten, which is the owner\'s call, not the agent\'s to make alone' : '');
       return invalid('publish-held', [
         `${id} held: ${hits.length} secret-shaped hit(s); nothing was published`,

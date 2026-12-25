@@ -59,7 +59,7 @@ export function runSetup(): string[] {
     writeFileSync(join(folder, 'SKILL.md'), SKILL_TEXT);
     lines.push(`${target.names}: wrote ${shown(target)}/SKILL.md, nothing else.`);
   }
-  if (targets.length === 0) lines.push('no agent found in its usual place, so no skill was written; next: inside a project, omakase-box config set instructions true adds a block to its instruction files.');
+  if (targets.length === 0) lines.push('no agent found in its usual place, so no skill was written; next: inside a project, omakase-box setup adds a block to its instruction files.');
   else lines.push('your next agent session finds the tool. It asks you what it cannot decide.');
   lines.push('undo: omakase-box setup --remove');
   return lines;

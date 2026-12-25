@@ -37,7 +37,7 @@ const taskContent = (text: string) => ({ task: { file: 'TASK.md', text }, note: 
 
 const create = (repo: string, extra: string[] = []) => {
   write(repo, 'TASK.md', '# task\n');
-  return box(repo, ['create', '--task', 'TASK.md', '--why', 'because', ...extra]);
+  return box(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'because', ...extra]);
 };
 
 describe('1. the ended overview caps at five, newest first', () => {
@@ -140,7 +140,7 @@ describe('3. --part-of records the bounty relation', () => {
   it('--job stays retired', () => {
     const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
     write(repo, 'TASK.md', '# task\n');
-    const run = box(repo, ['create', '--task', 'TASK.md', '--why', 'x', '--job', 'a/b.md']);
+    const run = box(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--job', 'a/b.md']);
     expect(run.status).toBe(3);
     expect(run.stderr + run.stdout).toContain('create-option-retired');
   });

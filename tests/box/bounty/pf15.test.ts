@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { answerGitHub, checkMergedSolutions, loadRecord, postBounty, readBoardFacts, renderHelp, renderOverview, renderStatus } from '../../../packages/box-bounty/index.js';
 import { readFormat } from '../../../packages/box-bounty/format.js';
-import { DESCRIBE_LINES, describeRewardLine } from '../../../packages/box-bounty/wording.js';
+import { DESCRIBE_LINES } from '../../../packages/box-bounty/wording.js';
 import { fixture } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
 
@@ -46,11 +46,6 @@ describe('asked-for and unasked text', () => {
     const help = renderHelp();
     expect(help).toContain('three ways to pay a reward: by hand, one click, on merge.');
     expect(help).not.toMatch(/\blevels?\b|monid/i);
-  });
-  it('describe gains one sentence, only where a reward exists', () => {
-    expect(describeRewardLine(5)).toContain('three ways to pay it: by hand, one click and on merge (omakase-box help)');
-    expect(describeRewardLine(0)).not.toContain('three ways');
-    expect(DESCRIBE_LINES.join('\n')).not.toContain('three ways');
   });
 });
 

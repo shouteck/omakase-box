@@ -1,3 +1,4 @@
+import { createBounty } from './owner-settings.js';
 // BT40 — every refusal the tool can print carries a true `next:` step, and a
 // parser-based guard fails on any new refusal without one. The walker mirrors
 // the CTO's master scan: `new BountyRefused(a, b)` and `invalid(a, b)` calls
@@ -12,7 +13,6 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { createBounty } from '../../../packages/box-bounty/index.js';
 import { sharedPostedFixture } from './github-fixture.js';
 import { collectSites, ROOT } from './refusal-sites.js';
 import { CLI_DIST, git, makeRepo, runRoot } from './support.js';
@@ -103,8 +103,8 @@ describe('BT40 every refusal names its next step', () => {
     const cases: readonly { family: string; cwd: string; args: readonly string[]; reason: string }[] = [
       // Each of the eight families in the brief, with the reason asserted by name.
       { family: 'files and settings', cwd: repo, args: ['config', 'set', 'no-such-setting', '1'], reason: 'settings-unknown-name' },
-      { family: 'missing tool or sign-in', cwd: notARepo, args: ['create', '--task', join(repo, 'TASK.md'), '--why', 'x'], reason: 'not-a-repository' },
-      { family: 'hard stop', cwd: repo, args: ['create', '--task', join(repo, 'secrets', 'TASK2.md'), '--why', 'x'], reason: 'never-ship-input' },
+      { family: 'missing tool or sign-in', cwd: notARepo, args: ['create', '--reward', '1', '--task', join(repo, 'TASK.md'), '--why', 'x'], reason: 'not-a-repository' },
+      { family: 'hard stop', cwd: repo, args: ['create', '--reward', '1', '--task', join(repo, 'secrets', 'TASK2.md'), '--why', 'x'], reason: 'never-ship-input' },
       { family: 'owner authority', cwd: repoTwoRemotes, args: ['post', draftTwo.id], reason: 'repository-choice-needed' },
       { family: 'retired or removed', cwd: repo, args: ['undo'], reason: 'command-removed' },
       { family: 'wrong or missing argument', cwd: repo, args: ['find'], reason: 'missing-query' },

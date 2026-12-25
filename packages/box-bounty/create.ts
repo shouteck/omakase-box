@@ -153,7 +153,8 @@ export function planBounty(options: CreateOptions): BountyPlan {
     throw new BountyRefused('missing-part-of', 'a blank --part-of names no job or bounty; next: pass --part-of "<job or bounty-id>" or leave it out');
   }
   // A reward typed as a bad amount is refused before anything is read or written (BT103).
-  const reward = options.reward === undefined ? undefined : namedReward(options.reward);
+  if (options.reward === undefined) throw new BountyRefused('reward-required', '--reward is missing: a bounty states the reward it names; nothing was written; next: omakase-box create --reward <whole dollars> <options as before>');
+  const reward = namedReward(options.reward);
   const repoRoot = resolveRepoRoot(options.repoPath, 'create');
   const rules = [...shipRules(repoRoot)];
   const task = options.taskPath === '-'
@@ -266,7 +267,7 @@ export function renderPreview(plan: BountyPlan): string {
   lines.push(flagged('(title)') ? `  title: ${WITHHELD}` : `  title: ${plan.title}${plan.titleShortened ? ` (shortened — a leading # and anything past the first sentence or ${TITLE_LIMIT} characters are dropped)` : ''}`);
   lines.push(flagged('(why)') ? `  why: ${WITHHELD}` : `  why: ${plan.why} (record only — never shipped)`);
   // What a post states: the reward named here, else the usual one (BT103) — the same rule `post` applies.
-  const stated = rewardAmountFor(plan.repoRoot, plan);
+  const stated = rewardAmountFor(plan);
   lines.push(plan.reward !== undefined
     ? `  reward: $${stated}, named for this bounty`
     : stated > 0 ? `  reward: $${stated}, the usual reward — read at posting` : '  reward: none set');

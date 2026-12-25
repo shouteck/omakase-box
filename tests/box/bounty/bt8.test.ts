@@ -1,8 +1,9 @@
+import { addSafePath, planBounty } from './owner-settings.js';
 import { postToGitHub, collectPullRequest, applyGitHub, closeGitHub, statusGitHub } from './github-solver.js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BountyRefused, changePublishList, closeBounty, finalizeBounty, loadRecord, loadSettings, planBounty, postBounty, renderStatus, scanText, settingsFile } from '../../../packages/box-bounty/index.js';
+import { BountyRefused, closeBounty, finalizeBounty, loadRecord, loadSettings, postBounty, renderStatus, scanText, settingsFile } from '../../../packages/box-bounty/index.js';
 import type { CreateOptions } from '../../../packages/box-bounty/index.js';
 import { git, makeRepo as makeBareRepo, runRoot, write } from './support.js';
 import { fixture, refused } from './github-fixture.js';
@@ -33,7 +34,6 @@ const rawSettings = (text: string): void => {
 
 const levelJson = (bounty: string): string =>
   JSON.stringify({ kind: 'box-owner-settings', default: { bounty, at: '2026-10-13T00:00:00.000Z', changes: [] }, projects: {} }, null, 2) + '\n';
-
 
 describe('the settings file is a boundary — malformed and unknown names refuse, never ignore', () => {
   it('malformed JSON and a wrong shape are named refusals before anything mutates', () => {
@@ -120,7 +120,7 @@ describe('the pre-publish scan — secret shapes hold the one bounty that carrie
     // BT8c: an owner answer cannot release a scan hold — the owner marks the
     // path safe to publish in config, and the post goes out.
     expect(loadRecord(repo, id).scanFindings?.some(finding => finding.settled === null)).toBe(true);
-    changePublishList(repo, 'safe-to-publish', 'add', 'config.txt');
+    addSafePath(repo, 'config.txt');
     const { record: posted } = postBounty(repo, id, 'github');
     expect(posted.stage).toBe('posted');
     expect(JSON.stringify(posted)).not.toContain('s3cret-hun73r');
@@ -137,7 +137,7 @@ describe('the pre-publish scan — secret shapes hold the one bounty that carrie
     expect(state().issues).toHaveLength(0);
     // A second answer cannot settle the scan's hold either (BT8c) — the
     // owner decides it in config; safe-listing the path sends the bounty.
-    changePublishList(repo, 'safe-to-publish', 'add', 'keys.txt');
+    addSafePath(repo, 'keys.txt');
     postBounty(repo, id, 'github');
     expect(state().issues).toHaveLength(1);
   }));

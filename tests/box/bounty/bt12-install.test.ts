@@ -165,7 +165,7 @@ describe('one install command on an empty machine', () => {
     git(repo, ['remote', 'add', 'origin', REMOTE_URL]);
     git(repo, ['push', '-q', bare, 'main']);
 
-    const created = box(['bounty', 'create', '--task', 'TASK.md', '--why', 'beyond this agent'], repo);
+    const created = box(['bounty', 'create', '--reward', '1', '--task', 'TASK.md', '--why', 'beyond this agent'], repo);
     expect(created.status, `${created.stdout}\n${created.stderr}`).toBe(0);
     const id = /bt-[a-f\d]{12}/.exec(created.stdout)?.[0];
     expect(id, created.stdout).toBeDefined();
@@ -215,7 +215,7 @@ ${applied.stderr}`).toBe(0);
     // A second draft ends by close — then the tool comes off and the
     // project's records are where it left them.
     writeFileSync(join(repo, 'TASK2.md'), 'Something else.\n');
-    const second = box(['bounty', 'create', '--task', 'TASK2.md', '--why', 'another handoff'], repo);
+    const second = box(['bounty', 'create', '--reward', '1', '--task', 'TASK2.md', '--why', 'another handoff'], repo);
     const id2 = /bt-[a-f\d]{12}/.exec(second.stdout)?.[0];
     const closed = box(['bounty', 'close', id2!, '--reason', 'no longer needed'], repo);
     expect(closed.status, `${closed.stdout}

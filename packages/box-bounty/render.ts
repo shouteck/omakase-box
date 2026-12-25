@@ -25,7 +25,7 @@ import { corruptFiles,endedContaining,localEvents,outboxRows,pendingOutbox,share
 import { refreshSharedMemory } from './chain.js';
 import { adoptOpenShared } from './adopt.js';
 import { RESUME_STAYED } from './wording.js';
-import { loadState, localFirstMergeLine, repoReward, rewardNoticeLine, saidOnce } from './settings.js';
+import { loadState, localFirstMergeLine, saidOnce } from './settings.js';
 import type { AttemptOutcome,BountyRecord,ListedBounty,StageEvent } from './record.js';
 
 // The saved job context, under the bounty it belongs to: `indent` places it
@@ -271,22 +271,6 @@ export const endedNextStep = (record: BountyRecord): string => {
 const EVENT_COMMAND_VIEW: Record<string, string> = { answer: 'look', reject: 'close', withdraw: 'close', undo: 'revert', confirm: 'post', 'owner answer': 'allow', 'owner allow': 'allow', 'owner ask': 'allow --ask', 'owner off': 'deny', 'owner on': 'allow', 'owner setup': 'config', 'owner summary': 'status --since' };
 const historyJson = (event: StageEvent): string =>
   foreignJson(event.command === undefined || EVENT_COMMAND_VIEW[event.command] === undefined ? event : { ...event, command: EVENT_COMMAND_VIEW[event.command] });
-
-
-// The usual reward side of `status`: what a bounty here states when it names
-// none (BT11c, BT103). Nothing is said when none is set. The standing
-// explanation of what a reward is (a promise in the owner's name, which they
-// pay) is said once per repository, recorded in the owner's settings, and
-// lives in help and describe (BT17).
-function rewardStatusLine(repoRoot: string, full: boolean): string | null {
-  const { amount } = repoReward(repoRoot);
-  if (amount === 0) return null;
-  const once = !full && saidOnce(repoRoot, 'reward-is-a-promise')
-    ? " — a promise in the owner's name, which they pay"
-    : '';
-  return `usual reward: $${amount}${once}`;
-}
-
 // Every scan finding on the record, one line per hit — what was flagged and
 // what happened. Open bounties print these inside their block; ended ones
 // print them on the asked-for or last-ended detail (every one under --full),
@@ -419,10 +403,6 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   // The standing state lines: each prints only when it has something that
   // needs attention — a flat "allowed" and a $0 reward are silent in the
   // compact view and both print in the full one (BT17).
-  const reward = rewardStatusLine(repoRoot, options.full === true);
-  if (reward !== null) lines.push(reward);
-  const rewardNotice = rewardNoticeLine();
-  if (rewardNotice !== null) lines.push(rewardNotice);
   const localMerge = localFirstMergeLine(repoRoot);
   if (localMerge !== null) lines.push(localMerge);
   // Whether the records are committed is a fact needing attention (BT28):
@@ -458,8 +438,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
       lines.push(`  ${record.id}  ${record.stage}  "${record.title}"${record.partOf !== undefined ? `  (part of: ${record.partOf})` : ''}  — ${ageClause(record)}`);
       // What an unposted bounty states when posted (BT103): the reward it names, else the usual one, read now.
       if ((options.id !== undefined || options.full === true) && record.github === undefined) {
-        const stated = rewardAmountFor(repoRoot, record);
-        lines.push(`      reward: ${record.reward !== undefined ? `$${stated}, named for this bounty` : stated > 0 ? `$${stated}, the usual reward — read at posting` : 'none set'}`);
+        lines.push(`      reward: ${record.reward !== undefined ? `$${rewardAmountFor(record)}, named for this bounty` : 'none named — post needs --reward'}`);
       }
       if (unconfirmed(record)) {
         lines.push(`      ${endingUnknown(record.id)}`);
@@ -644,7 +623,7 @@ export function renderHelp(): string {
   return [
     'omakase-box — hand off work you cannot or should not do: packaged safely, remembered in the project, returned as facts.',
     'GitHub posting is free and public, only to this project\'s already-public repository.',
-    'nothing asks permission; the owner sets the usual reward per repository with omakase-box config set reward <n>. post <id> --preview shows exactly what becomes public — the commit already there, unpushed commits, and only the uncommitted work you ask for (--with-changes, --include <file>). status reads the pull requests waiting; look <id> <n> collects one and shows its change, read from fetched objects — nothing is checked out, nothing is left behind. Every bounty states the reward the owner set for its repository; with none set, nothing is posted.',
+    'nothing asks permission; a bounty states the reward it names with create --reward <n>. post <id> --preview shows exactly what becomes public — the commit already there, unpushed commits, and only the uncommitted work you ask for (--with-changes, --include <file>). status reads the pull requests waiting; look <id> <n> collects one and shows its change, read from fetched objects — nothing is checked out, nothing is left behind. Every bounty states the reward the owner set for its repository; with none set, nothing is posted.',
     '',
     'the journey (what each command does → the stage it leaves):',
     '  create    save the task and private context and snapshot the working state → drafted',
@@ -668,7 +647,7 @@ export function renderHelp(): string {
     'nothing a solver wrote is ever run — checks were removed on 11 October 2026: a solution arrives as a',
     'numbered attempt, the report states facts about the change, and apply/close is always your call.',
     '',
-    'a bounty is not posted without a reward: the one it names with create --reward <whole dollars>, else the usual reward (at least $1, whole dollars; omakase-box config set reward <n> sets the usual reward). Setting BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING=1 posts without one — for testing the tool; such a bounty is never listed.',
+    'a bounty is not posted without a reward: the one it names with create --reward <whole dollars> (at least $1, whole dollars). Setting BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING=1 posts without one — for testing the tool; such a bounty is never listed.',
     boardAddress() === '' ? 'three ways to pay a reward: by hand, one click, on merge.' : `three ways to pay a reward: by hand, one click, on merge. See ${boardAddress()}/how/`,
     '',
     'what ends a bounty: apply, or close — or a solution merged onto the bounty\'s branch with your own',

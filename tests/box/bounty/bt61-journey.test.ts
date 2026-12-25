@@ -45,7 +45,7 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
 
   it('create: the id, the drafted facts and the next step', () => {
     const plain = makeRepo({ 'TASK.md': 'Fix the thing.\n' });
-    const created = doc(plain, ['create', '--task', 'TASK.md', '--why', 'a test of the document', '--json']);
+    const created = doc(plain, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'a test of the document', '--json']);
     expect(created['schema']).toBe('box-bounty/create@1');
     expect(created['id']).toMatch(/^bt-[a-f\d]{12}$/);
     expect(typeof created['record']).toBe('string');
@@ -54,7 +54,7 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     expect(keys(created)[0]).toBe('schema');
     expect((created['lines'] as string[])[0]).toContain('drafted in');
     // the same command without --json prints the lines the document carries
-    const text = box(plain, ['create', '--task', 'TASK.md', '--why', 'again']);
+    const text = box(plain, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'again']);
     expect(text.stdout).toContain('drafted in');
     expect(text.stdout).not.toContain('"schema"');
   });

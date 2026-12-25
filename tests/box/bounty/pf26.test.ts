@@ -1,3 +1,4 @@
+import { setBoardAddress } from './owner-settings.js';
 // PF26: `submit`, and the solver's `status` through review to merged and paid. Against the stand-in GitHub (its
 // graphql answers an attempt's pull request in one read) and PF5's stand-in board for the public answers.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
@@ -5,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { attemptStatus, changeConfig, loadTaken, submitTaken, takeBounty } from '../../../packages/box-bounty/index.js';
+import { attemptStatus, loadTaken, submitTaken, takeBounty } from '../../../packages/box-bounty/index.js';
 import { postedFixture, type GhState } from './github-fixture.js';
 import { creditLine } from '../../../packages/box-bounty/wording.js';
 import { CLI_DIST, git, runRoot } from './support.js';
@@ -38,7 +39,7 @@ const detail = (bare: string, id: string, payment: Record<string, unknown> = { s
 
 /** A taken bounty, its draft opened by the account "solver" (the stand-in's author for a pull request it is asked to open). */
 function taken(bare: string, id: string) {
-  changeConfig(null, 'set', 'board', board);
+  setBoardAddress(board);
   
   route(`/bounties/${id}.json`, detail(bare, id));
   const result = takeBounty(id);

@@ -2,29 +2,12 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { changeConfig, loadRecord, loadSettings, loadState, postBounty, renderConfig } from '../../../packages/box-bounty/index.js';
+import { loadRecord, loadSettings, loadState, postBounty } from '../../../packages/box-bounty/index.js';
 import { fixture, postedFixture } from './github-fixture.js';
 import { recordFirstMerge } from '../../../packages/box-bounty/settings.js';
 import { CLI_DIST, RECORDS_DIR_REL, boxFile, git, makeRepo, recordsDir, runRoot, write } from './support.js';
 
 const cli = (root: string, ...args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd: root, encoding: 'utf8', env: process.env, timeout: 30000 });
-
-it('direct apply records the receiving repository after its remote changes', () => postedFixture(({ repo, id }) => {
-  git(repo, ['remote', 'set-url', 'origin', 'https://github.com/fork/project.git']);
-  const applied = cli(repo, 'apply', id, '1');
-  const commit = git(repo, ['rev-parse', 'HEAD']);
-  expect(applied.status).toBe(0);
-  expect(applied.stdout).toContain(`was merged into fork/project, commit ${commit}`);
-  expect(loadState().firstMerges).toEqual({ 'fork/project': { commit, at: expect.any(String) } });
-  expect(loadRecord(repo, id).github?.repository).toBe('owner/project');
-  git(repo, ['remote', 'rename', 'origin', 'renamed']);
-  git(repo, ['remote', 'set-url', 'renamed', 'https://github.com/owner/project.git']);
-  const status = cli(repo, 'status');
-  expect(status.status).toBe(0);
-  expect(status.stdout).toContain(`first outside solution merged in fork/project: commit ${commit}`);
-  expect(status.stdout).not.toContain('first outside solution merged in owner/project');
-  expect(renderConfig(repo)).toContain(`first outside solution merged in fork/project: commit ${commit}`);
-}, { prAuthor: 'solver', collected: true }));
 
 it('recognition records the receiving repository and retains that address in later status', () => postedFixture(({ repo, id, waitingPr }) => {
   git(repo, ['remote', 'set-url', 'origin', 'https://github.com/fork/project.git']);

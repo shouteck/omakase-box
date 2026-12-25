@@ -101,12 +101,6 @@ export const SCAN_LIMIT_LINE = 'the scan reads text for the shapes listed in BOU
 // What stands in for a field the scan flagged, so the value is never printed.
 export const WITHHELD = '(withheld — the scan flagged it; see the hit above)';
 
-// The money side of `describe`, generated from the owner's setting (BT11a) —
-// the amount is never hard-coded, so the text cannot outlive what is set.
-export const describeRewardLine = (amount: number): string => amount === 0
-  ? 'No usual reward is set: a bounty states the reward its agent names, and one naming none is not posted.'
-  : `The usual reward is $${amount}: a bounty states it unless its agent names another — a promise in the owner's name; posting an answer does not guarantee it. There are three ways to pay it: by hand, one click and on merge (omakase-box help).`;
-
 // BT57: the one line a pull request made with `take` ends with, so a use of the tool points to it. It names the product,
 // not the command, so renaming the command never rewords text already public. The board address comes from this machine's
 // settings, so it is accepted only as a plain lower-case https origin (no path, query, newline or Markdown): anything

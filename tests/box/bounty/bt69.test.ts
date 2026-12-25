@@ -1,3 +1,4 @@
+import { addNeverPath } from './owner-settings.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -5,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BountyRefused } from '../../../packages/box-bounty/errors.js';
 import { loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
 import { git as objectGit, gitWriteBlob } from '../../../packages/box-bounty/git.js';
-import { changePublishList } from '../../../packages/box-bounty/never-ship.js';
+
 import { fixture, refused } from './github-fixture.js';
 import { git, runRoot, write } from './support.js';
 
@@ -101,7 +102,7 @@ describe('BT69: the never-ship check at the publication sink', () => {
     expect(() => postBounty(repo, id, 'github')).toThrow(BountyRefused);
     const frozen = loadRecord(repo, id).github!;
     expect(seam.log).toEqual([`check ${frozen.commit}`, `push ${frozen.commit}:refs/heads/${frozen.branch}`]);
-    changePublishList(repo, 'never-publish', 'add', ' plan.txt');
+    addNeverPath(repo, ' plan.txt');
     seam.log = [];
     refused(() => postBounty(repo, id, 'github'), 'github-publish-never-ship');
     expect(seam.log).toEqual([`check ${frozen.commit}`]);

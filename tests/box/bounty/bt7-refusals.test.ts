@@ -1,7 +1,8 @@
+import { planBounty } from './owner-settings.js';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { answerGitHub, applyBounty, finalizeBounty, loadRecord, appendEvents, planBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
+import { answerGitHub, applyBounty, finalizeBounty, loadRecord, appendEvents, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
 import { fixture, refused } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
 import { CLI_DIST, fingerprint, git, makeRepo, readRecordRaw, runRoot, write, writeRecordRaw } from './support.js';

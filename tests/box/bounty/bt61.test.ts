@@ -1,3 +1,4 @@
+import { planBounty } from './owner-settings.js';
 // BT61: a program gets every answer as data, refusals included. Under --json a refusal or a usage error is one document
 // (`box-bounty/refusal@1`) on standard output with standard error empty, the exit code is today's, and a command that
 // could not take --json before takes it now. The text of every command is frozen by bt61-text.test.ts.
@@ -6,7 +7,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { finalizeBounty, planBounty } from '../../../packages/box-bounty/index.js';
+import { finalizeBounty } from '../../../packages/box-bounty/index.js';
 import { sharedFixture } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, runRoot, write } from './support.js';
 import { watchFields } from './surface.js';
@@ -36,7 +37,7 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
     { command: 'close', cwd: () => repo, args: ['close', '--json'], exit: 3 },
     { command: 'status', cwd: () => repo, args: ['status', 'bt-000000000000', '--json'], exit: 3 },
     { command: 'find', cwd: () => outside, args: ['find', 'x', '--json'], exit: 3 },
-    { command: 'create', cwd: () => repo, args: ['create', '--task', 'missing.md', '--why', 'x', '--json'], exit: 3 },
+    { command: 'create', cwd: () => repo, args: ['create', '--reward', '1', '--task', 'missing.md', '--why', 'x', '--json'], exit: 3 },
     { command: 'take', cwd: () => repo, args: ['take', 'bt-000000000000', '--json'], exit: 3 },
     { command: 'submit', cwd: () => repo, args: ['submit', 'bt-000000000000', '--json'], exit: 3 },
     { command: 'discover', cwd: () => repo, args: ['discover', '--from', 'sideways', '--json'], exit: 3 },
@@ -90,7 +91,7 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
       const doc = one(ran.stdout);
       expect(doc['refused'], args.join(' ')).not.toBe('json-not-supported');
     }
-    const create = box(repo, ['create', '--task', 'TASK.md', '--why', 'x', '--json']);
+    const create = box(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--json']);
     expect(create.stdout + create.stderr).not.toContain('json-not-supported');
   });
 

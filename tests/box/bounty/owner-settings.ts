@@ -1,0 +1,62 @@
+// BT110: the owner's settings are written by tests directly, in the file the tool reads, because `config` is gone. Nothing
+// in product code exists for this; it is a test helper only. Each helper merges into the file that is already there.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { canonicalFolder } from '../../../packages/box-bounty/folder.js';
+import { settingsFile } from '../../../packages/box-bounty/settings.js';
+
+type Json = Record<string, unknown>;
+
+function readSettings(): Json {
+  const path = settingsFile();
+  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) as Json : { kind: 'box-owner-settings' };
+}
+
+/** Merge a patch into the owner's settings file, keeping every other key as it is. */
+export function writeOwnerSettings(patch: Json): void {
+  writeFileSync(settingsFile(), `${JSON.stringify({ ...readSettings(), ...patch }, null, 2)}\n`);
+}
+
+/** The board address the tool calls; '' turns it off. */
+export function setBoardAddress(address: string): void {
+  writeOwnerSettings({ board: address });
+}
+
+/** Keep paths out of every bounty of one folder (the never list, written as the tool wrote it before BT110). */
+export function addNeverPath(folder: string, ...paths: string[]): void {
+  const settings = readSettings();
+  const publishing = (settings['publishing'] ?? {}) as Record<string, { never: string[]; safe: string[] }>;
+  const key = canonicalFolder(folder);
+  const entry = publishing[key] ?? { never: [], safe: [] };
+  writeOwnerSettings({ publishing: { ...publishing, [key]: { never: [...entry.never, ...paths], safe: entry.safe } } });
+}
+
+/** Let the pre-publish scan skip paths in one folder (the safe list, written as the tool wrote it before BT110). */
+export function addSafePath(folder: string, ...paths: string[]): void {
+  const settings = readSettings();
+  const publishing = (settings['publishing'] ?? {}) as Record<string, { never: string[]; safe: string[] }>;
+  const key = canonicalFolder(folder);
+  const entry = publishing[key] ?? { never: [], safe: [] };
+  writeOwnerSettings({ publishing: { ...publishing, [key]: { never: entry.never, safe: [...entry.safe, ...paths] } } });
+}
+
+/** The instruction block setting for one folder. */
+export function setInstructions(folder: string, enabled: boolean, file?: string): void {
+  const settings = readSettings();
+  const instructions = (settings['instructions'] ?? {}) as Record<string, { enabled: boolean; file?: string }>;
+  writeOwnerSettings({ instructions: { ...instructions, [canonicalFolder(folder)]: { enabled, ...(file === undefined ? {} : { file }) } } });
+}
+
+// BT110: a bounty states the reward it names (create --reward). Tests that do not care about the amount name $1 (create refuses $0),
+// which is what the usual reward used to give them. Tests about an amount pass their own reward.
+import { createBounty as createAsGiven, planBounty as planAsGiven } from '../../../packages/box-bounty/index.js';
+type PlanOptions = Parameters<typeof planAsGiven>[0];
+/** planBounty with the reward a test did not name: $1. The product refuses a missing reward. */
+export function planBounty(options: PlanOptions): ReturnType<typeof planAsGiven> {
+  return planAsGiven({ reward: '1', ...options });
+}
+/** createBounty with the reward a test did not name: $1. */
+export function createBounty(options: Parameters<typeof createAsGiven>[0]): ReturnType<typeof createAsGiven> {
+  return createAsGiven({ reward: '1', ...options });
+}
+/** The product's planBounty, for tests about the refusal of a missing reward. */
+export { planAsGiven };

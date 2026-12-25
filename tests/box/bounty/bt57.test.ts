@@ -1,3 +1,4 @@
+import { setBoardAddress } from './owner-settings.js';
 // BT57: a solution made with the tool says so, in one fixed line. Every draft `take` opens ends with it, `submit` keeps it,
 // the poster's side treats it as nothing, and a hostile board address cannot put live text into a pull request. The
 // setup is PF25's (take) and PF26's (submit): the stand-in GitHub, and a stand-in board for the bounty's public detail.
@@ -6,7 +7,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { changeConfig, submitTaken, takeBounty } from '../../../packages/box-bounty/index.js';
+import { submitTaken, takeBounty } from '../../../packages/box-bounty/index.js';
 import { parsePayTo } from '../../../packages/box-bounty/pay.js';
 import { DRAFT_BODY } from '../../../packages/box-bounty/take.js';
 import { creditLine } from '../../../packages/box-bounty/wording.js';
@@ -34,7 +35,7 @@ const detail = (bare: string, id: string, over: Record<string, unknown> = {}) =>
   answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) }, solutions: { total: 1 }, payment: { state: 'nothing-owed' }, solution_list: [], ...over
 } });
 function taken(bare: string, id: string, over: Record<string, unknown> = {}) {
-  changeConfig(null, 'set', 'board', board);
+  setBoardAddress(board);
   
   route(`/bounties/${id}.json`, detail(bare, id, over));
   route('/api/solver/solver', { login: 'solver', methods: [], methods_more: 0, ways_set_up: { one_click: ['Stripe', 'PayPal'], on_merge: true }, takes: { stripe: false, paypal: false } });

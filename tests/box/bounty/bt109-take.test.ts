@@ -1,3 +1,4 @@
+import { setBoardAddress } from './owner-settings.js';
 // BT109: a take that stopped halfway is finished, not begun again. Each stop is made by the stand-in GitHub failing at that
 // step, or by a record that was never saved; the repeat take finds what is already on GitHub and creates only what is missing.
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -5,7 +6,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { changeConfig, loadTaken, takeBounty } from '../../../packages/box-bounty/index.js';
+import { loadTaken, takeBounty } from '../../../packages/box-bounty/index.js';
 import { settingsDir } from '../../../packages/box-bounty/settings.js';
 import { postedFixture, type GhState } from './github-fixture.js';
 import { git, runRoot } from './support.js';
@@ -29,7 +30,7 @@ function useBoard(bare: string, id: string): void {
   const detail = { bounty: { id, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' },
     answer: { branch: `box-bounty/${id}`, base_commit: base }, solutions: { total: 0 }, payment: { state: 'nothing-owed' }, solution_list: [] } };
   writeFileSync(join(folder, 'routes.json'), JSON.stringify({ [`/bounties/${id}.json`]: { status: 200, body: detail } }));
-  changeConfig(null, 'set', 'board', board);
+  setBoardAddress(board);
 }
 const prsFor = (state: () => GhState, id: string) => state().prs.filter(pr => pr.headRef === `box-solve/${id}`);
 const forkCalls = (state: () => GhState) => state().calls.filter(call => call.join(' ').includes('/forks')).length;

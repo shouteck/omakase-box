@@ -66,7 +66,7 @@ describe('every normal output on the journey stays inside its budget', () => {
   it('the posting and collecting journey, command by command — the draft and the post', () => journey.run(() => {
     // Draft, then post: no owner word is asked (BT104) — the posting journey in one world.
     writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-    const created = budget('create', box(repo, ['create', '--task', 'TASK.md', '--why', 'beyond this agent']));
+    const created = budget('create', box(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'beyond this agent']));
     // The contract: the first line says what happened and names the bounty.
     expect(visible(created)[0]).toMatch(/^bt-[a-f\d]{12} — drafted/);
     expect(created).toContain('next: omakase-box post');
@@ -93,7 +93,7 @@ describe('every normal output on the journey stays inside its budget', () => {
   it('the posting and collecting journey, command by command — the second draft, close and the reference commands', () => journey.run(() => {
     // The second draft ends with a reason — `close` stays at two lines.
     write(repo, 'TASK2.md', 'Something else.\n');
-    const second = box(repo, ['create', '--task', 'TASK2.md', '--why', 'a second handoff']);
+    const second = box(repo, ['create', '--reward', '1', '--task', 'TASK2.md', '--why', 'a second handoff']);
     const id2 = /bt-[a-f\d]{12}/.exec(second.stdout)?.[0];
     expect(id2, `second create named no bounty: ${second.stdout}${second.stderr}`).toBeDefined();
     budget('close', box(repo, ['close', id2!, '--reason', 'no longer needed']));

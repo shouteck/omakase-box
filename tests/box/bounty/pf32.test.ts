@@ -1,3 +1,4 @@
+import { setBoardAddress } from './owner-settings.js';
 // PF32: `take` on a bounty an owner listed from the board on an existing issue. Against the stand-in GitHub (a bare
 // remote) and PF5's stand-in board: the clone is the default branch, the draft is against it, and its description closes
 // the issue, so GitHub links it and the board reads it as this bounty's.
@@ -6,7 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { changeConfig, takeBounty } from '../../../packages/box-bounty/index.js';
+import { takeBounty } from '../../../packages/box-bounty/index.js';
 import { postedFixture } from './github-fixture.js';
 import { git, runRoot } from './support.js';
 
@@ -27,7 +28,7 @@ beforeEach(() => { writeFileSync(join(folder, 'requests.jsonl'), ''); routes({})
 
 describe('take on a listed bounty', { timeout: 120000 }, () => {
   it('clones the default branch, opens the draft against it, and the draft\'s description closes the issue', () => postedFixture(({ bare, id, state }) => {
-    changeConfig(null, 'set', 'board', board);
+    setBoardAddress(board);
     
     // The fixture's repository has one branch; it stands for the default branch the board names.
     const main = `box-bounty/${id}`;
@@ -46,7 +47,7 @@ describe('take on a listed bounty', { timeout: 120000 }, () => {
   }));
 
   it('a posted bounty still needs its bounty branch: an answer naming another branch without closing an issue is refused', () => postedFixture(({ id }) => {
-    changeConfig(null, 'set', 'board', board);
+    setBoardAddress(board);
     
     routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, state: 'open', reward: { amount: 45 }, pays_on_merge: false, owner: { login: 'owner' }, repository: { name: 'owner/project' }, answer: { branch: 'main', base_commit: 'c'.repeat(40) } } } } });
     expect(() => takeBounty(id)).toThrow(expect.objectContaining({ reason: 'board-unread' }));

@@ -89,7 +89,7 @@ describe('omakase-box create (built cli)', () => {
   it('refuses create without --why by name, not with a usage wall', () => {
     if (!built) throw new Error('packages/box-cli/dist/cli.js is missing — run the build first');
     const repo = makeRepo({ 'src/x.py': 'x\n', 'TASK.md': 'task\n' });
-    const run = cli(repo, ['bounty', 'create', '--task', 'TASK.md']);
+    const run = cli(repo, ['bounty', 'create', '--reward', '1', '--task', 'TASK.md']);
     expect(run.status).toBe(3);
     expect(run.stderr).toContain('missing-why');
   });
@@ -97,12 +97,12 @@ describe('omakase-box create (built cli)', () => {
   it('creates with the minimum command — task and why only', () => {
     if (!built) throw new Error('packages/box-cli/dist/cli.js is missing — run the build first');
     const repo = makeRepo({ 'src/x.py': 'x\n', 'TASK.md': 'Fix the thing.\n' });
-    const run = cli(repo, ['bounty', 'create', '--task', 'TASK.md', '--why', 'stuck']);
+    const run = cli(repo, ['bounty', 'create', '--reward', '1', '--task', 'TASK.md', '--why', 'stuck']);
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('— drafted in ');
     // The derived title is detail now — the compact surface prints it only
     // when it was shortened; --full carries the whole draft preview (BT17).
-    const full = cli(repo, ['bounty', 'create', '--task', 'TASK.md', '--why', 'stuck', '--full']);
+    const full = cli(repo, ['bounty', 'create', '--reward', '1', '--task', 'TASK.md', '--why', 'stuck', '--full']);
     expect(full.status).toBe(0);
     expect(full.stdout).toContain('title: Fix the thing.');
     // The default place to write: bounties/<slug> next to the repository root.

@@ -1,10 +1,11 @@
+import { setBoardAddress } from './owner-settings.js';
 import childProcess, { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs, { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { changeConfig, loadSettings, loadTaken, previewTake, takeBounty, takePreviewDocument } from '../../../packages/box-bounty/index.js';
+import { loadSettings, loadTaken, previewTake, takeBounty, takePreviewDocument } from '../../../packages/box-bounty/index.js';
 import { postedFixture } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
 import { watchFields } from './surface.js';
@@ -21,7 +22,7 @@ const listed = (bare: string, id: string, over: Record<string, unknown> = {}) =>
   route(id, { id, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, answer: { branch: `box-bounty/${id}`, base_commit: base }, ...over });
   return base;
 };
-const configure = () => changeConfig(null, 'set', 'board', board);
+const configure = () => setBoardAddress(board);
 const cli = (cwd: string, args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 90000 });
 
 beforeAll(async () => {
@@ -94,7 +95,7 @@ describe('take preview', { timeout: 120000 }, () => {
 
   it('shares invalid-id, board and already-taken refusals', () => postedFixture(({ bare, id }) => {
     expect(() => previewTake('invalid')).toThrow(expect.objectContaining({ reason: 'bounty-id-invalid' }));
-    changeConfig(null, 'set', 'board', board);
+    setBoardAddress(board);
     configure();
     expect(() => previewTake(id)).toThrow(expect.objectContaining({ reason: 'board-unread' }));
     listed(bare, id, { state: 'closed-none' });

@@ -158,7 +158,7 @@ const HARD_STOP_WORDS = ['nevership', 'private', 'secret', 'scan', 'hardstop', '
 export function unknownSetting(name: string): never {
   const folded = name.toLowerCase().replace(/[-_]/g, '');
   const hard = HARD_STOP_WORDS.some(word => folded.includes(word));
-  throw new BountyRefused(hard ? 'settings-hard-stop' : 'settings-unknown-name', `${settingsFile()}: "${name}" ${hard ? 'tries to reach a hard stop; hard stops cannot be changed' : 'is not a setting the tool knows; known settings: all-projects, repositories, instructions, instruction-file, reward, paid, board'}. Nothing changed; next: ${hard ? 'a hard stop cannot be configured — choose a configurable setting; omakase-box config lists them' : 'name a known setting — omakase-box config lists them'}`);
+  throw new BountyRefused(hard ? 'settings-hard-stop' : 'settings-unknown-name', `${settingsFile()}: "${name}" ${hard ? 'tries to reach a hard stop; hard stops cannot be changed' : 'is not a setting the tool knows; the settings are read from the owner settings file only'}. Nothing changed; next: ${hard ? 'a hard stop cannot be configured — choose a configurable setting; omakase-box config lists them' : 'name a known setting — omakase-box config lists them'}`);
 }
 const bad = (detail: string): never => { throw new BountyRefused('settings-malformed', `${settingsFile()}: ${detail}; next: fix the settings file or remove it`); };
 function level(value: unknown, where: string): SettingsLevel {
@@ -459,61 +459,6 @@ export function loadSettings(): OwnerSettings {
   return settings;
 }
 
-/** The usual reward of one repository (BT11c, BT103): what a bounty states when it names none — read from that
-    repository's own entry, the owner's settings, never the agent's. A
-    repository with no entry — one allowed only through the all-projects
-    extra — has $0: money is stated only for a repository the owner named,
-    and a null address (no GitHub remote) can never be listed. */
-export function readReward(address: string | null): { readonly amount: number } {
-  const entry = address === null ? undefined : loadSettings().repositories[address];
-  return { amount: entry?.reward?.amount ?? 0 };
-}
-
-/** The reward read for a checkout: resolves this repository's address and
-    reads its own entry. A repository whose remotes cannot name one GitHub
-    address cannot be listed, so it states $0 like one the owner never
-    listed — read paths never fail on a remote problem; `allow` and the post
-    gate are where identity refusals are named. An empty list answers $0
-    without resolving the address at all — the same early read `readDecision`
-    makes, so this adds no Git work to a command that had none. */
-export function repoReward(repoRoot: string): { readonly amount: number } {
-  const settings = loadSettings();
-  if (Object.keys(settings.repositories).length === 0) return { amount: 0 };
-  let address: string | null = null;
-  try { address = repositoryIdentity(repoRoot); } catch { /* an unlistable repository has $0 */ }
-  const entry = address === null ? undefined : settings.repositories[address];
-  return { amount: entry?.reward?.amount ?? 0 };
-}
-
-/** The once-only facts about rewards owed to an owner whose settings predate
-    them. First: a shared reward written before BT11c was retired on load —
-    it applies to nothing now, and the tool says once what it was and how to
-    set a repository's own. Then the older BT11a shape: decisions but no
-    reward anywhere — the tool says once that each repository can set a usual
-    reward. Returns the line the first time it applies and persists that it
-    was shown — told once ever, and a fresh settings file (no decisions
-    written yet) is not told at all: first use already carries the fact. */
-export function rewardNoticeLine(): string | null {
-  // Settings first — its load runs any pending move-out, so the state read
-  // below already holds what an old file carried.
-  const settings = loadSettings();
-  const state = loadState();
-  const at = new Date().toISOString();
-  if (state.retiredReward !== undefined) {
-    if (state.retiredReward.toldAt !== undefined) return null;
-    const retired = state.retiredReward;
-    saveState({ ...state, retiredReward: { ...retired, toldAt: at } });
-    const was = retired.reward === null ? 'a shared reward entry without readable amounts' : `a shared reward of $${retired.reward.amount}`;
-    return `one fact about money: ${was} applied to every repository — it applies to nothing now. Each repository has no usual reward until you set its own: omakase-box config set reward <whole dollars> [owner/name]. Open bounties keep the amount they were posted with (noted ${at})`;
-  }
-  if (state.rewardNoticeAt !== undefined) return null;
-  if (Object.keys(settings.repositories).length === 0) return null;
-  saveState({ ...state, rewardNoticeAt: at });
-  // A reward already set has nothing to be told; it counts as told, so it cannot surface later.
-  if (Object.values(settings.repositories).some(entry => entry.reward !== undefined)) return null;
-  return `each repository can set a usual reward: omakase-box config set reward <whole dollars> [owner/name]. A bounty with no usual reward names its own: omakase-box create --reward <whole dollars> (noted ${at})`;
-}
-
 /** The `said` map is the tool's own record of standing explanations already
     shown — a malformed entry fails loudly in the owner's file like every
     other wrong shape, and resets the tool's own. */
@@ -559,17 +504,6 @@ export function saidOnce(repoRoot: string | null, topic: string): boolean {
   return true;
 }
 
-/** Write the usual reward on one repository entry (BT11c, BT106): the entry is created when the repository has none, and holds only
-    its reward and the time it was set. Allowing a repository is no longer a step, so no entry needs to exist first. */
-export function writeMoney(address: string, patch: { readonly reward: number }): { readonly at: string; readonly key: string; readonly entry: SettingsLevel } {
-  const key = repositoryAddress(address);
-  if (key === null) throw new BountyRefused('repository-address-invalid', `${address} is not a repository address. Nothing changed; next: pass an owner/name repository address`);
-  const settings = loadSettings();
-  const at = new Date().toISOString();
-  const entry: SettingsLevel = { reward: { amount: patch.reward, at } };
-  persist({ ...settings, repositories: { ...settings.repositories, [key]: entry } });
-  return { at, key, entry };
-}
 export function readInstructions(repoRoot: string): InstructionSettings {
   return folderEntry(loadSettings().instructions, repoRoot) ?? { enabled: false };
 }
@@ -666,7 +600,7 @@ export function recordFirstMerge(repoRoot: string, commit: string): FirstMergeNo
       saveState({ ...state, firstMerges: { ...state.firstMerges, [address]: { commit, at: new Date().toISOString() } } });
     }
   } catch (error) {
-    const where = address === null || error instanceof BountyRefused && error.reason.startsWith('first-merge-notice-') ? '.box/bounties/FIRST_MERGE' : 'omakase-box config';
+    const where = address === null || error instanceof BountyRefused && error.reason.startsWith('first-merge-notice-') ? '.box/bounties/FIRST_MERGE' : 'the owner\'s settings file';
     return { line: `Tell the owner: ${fact} The first-merge notice could not be recorded (${error instanceof BountyRefused ? error.reason : 'settings-write-failed'}); the merge stands. Check ${where}.`, receiving };
   }
   return { line: `Tell the owner in your closing message: ${fact} ${address === null ? `The receiving GitHub address could not be determined; this notice is recorded in ${JSON.stringify(localMergeFile(repoRoot))}. ` : ''}This notice is recorded once for this repository.`, receiving };

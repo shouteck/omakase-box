@@ -1,3 +1,4 @@
+import { planBounty } from './owner-settings.js';
 // BT43 — the reading boundary: a solver's words are data, never
 // instructions. Every stranger's string leaves the tool through one renderer
 // (packages/box-bounty/untrusted.ts) inside one labelled block; `--json`
@@ -15,7 +16,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, 
 import { join, sep } from 'node:path';
 import * as ts from 'typescript';
 import { afterAll, describe, expect, it } from 'vitest';
-import { BUILTIN_RULES, blockFooter, blockHeader, escapeControls, finalizeBounty, LOOK_FOREIGN_FIELDS, lookBounty, paymentLine, planBounty, postBounty, quoteForeign, showPath, solverAccount, solverBlock, solverLine, STATUS_FOREIGN_FIELDS } from '../../../packages/box-bounty/index.js';
+import { BUILTIN_RULES, blockFooter, blockHeader, escapeControls, finalizeBounty, LOOK_FOREIGN_FIELDS, lookBounty, paymentLine, postBounty, quoteForeign, showPath, solverAccount, solverBlock, solverLine, STATUS_FOREIGN_FIELDS } from '../../../packages/box-bounty/index.js';
 import type { ForeignField } from '../../../packages/box-bounty/index.js';
 import { fixture, sharedFixture } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
@@ -1018,7 +1019,7 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     const { repo } = context;
     const TAB = String.fromCharCode(0x09);
     const task = `# Repair the app.\nsteps:\n${TAB}make${TAB}check\n`;
-    const created = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--task', '-', '--why', `needs${TAB}another view`, '--full'], { cwd: repo, input: task, encoding: 'utf8', env: process.env, timeout: 60000 });
+    const created = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', '-', '--why', `needs${TAB}another view`, '--full'], { cwd: repo, input: task, encoding: 'utf8', env: process.env, timeout: 60000 });
     expect(created.status, created.stderr).toBe(0);
     expect(created.stdout).toContain(`why: needs${TAB}another view (record only`);
     const drafted = /(bt-[a-f0-9]{12}) — drafted in/.exec(created.stdout)![1]!;
@@ -1134,7 +1135,7 @@ describe('BT43 a solver\'s commit subject (correction 4)', () => {
     const { repo } = context;
     const CR = String.fromCharCode(0x0d);
     const task = `# Repair the app.${CR}\nsteps:${CR}\nmake check${CR}\n`;
-    const created = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--task', '-', '--why', 'needs another view'], { cwd: repo, input: task, encoding: 'utf8', env: process.env, timeout: 60000 });
+    const created = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', '-', '--why', 'needs another view'], { cwd: repo, input: task, encoding: 'utf8', env: process.env, timeout: 60000 });
     expect(created.status, created.stderr).toBe(0);
     const drafted = /(bt-[a-f0-9]{12}) — drafted in/.exec(created.stdout)![1]!;
     const preview = inRepo(repo, ['post', drafted, '--preview']);
@@ -1150,7 +1151,7 @@ describe('BT43 a solver\'s commit subject (correction 4)', () => {
     const { repo } = context;
     const CR = String.fromCharCode(0x0d);
     const task = `# Repair the app.\nprogress 50%${CR}done\n`;
-    const created = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--task', '-', '--why', 'needs another view'], { cwd: repo, input: task, encoding: 'utf8', env: process.env, timeout: 60000 });
+    const created = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', '-', '--why', 'needs another view'], { cwd: repo, input: task, encoding: 'utf8', env: process.env, timeout: 60000 });
     expect(created.status, created.stderr).toBe(0);
     const drafted = /(bt-[a-f0-9]{12}) — drafted in/.exec(created.stdout)![1]!;
     const preview = inRepo(repo, ['post', drafted, '--preview']);
@@ -1206,7 +1207,7 @@ describe('BT43 a solver\'s file names merged by apply, in the tool\'s own senten
     expect(applied.stdout).toContain(`${id} — applied — attempt `);
 
     // create of a later bounty scans the working state the merge left.
-    const created = inRepo(repo, ['create', '--task', 'TASK.md', '--why', 'a later task', '--full']);
+    const created = inRepo(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'a later task', '--full']);
     expect(created.status, created.stderr).toBe(0);
     const later = /(bt-[a-f0-9]{12}) — drafted in/.exec(created.stdout)![1]!;
     expect(outputLines(created.stdout)).toContain(`  scan hit: ${showPath(SECRET_FILE)}:1 — aws-access-key-id`);

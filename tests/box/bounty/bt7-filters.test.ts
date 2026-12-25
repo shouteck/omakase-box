@@ -1,8 +1,9 @@
+import { planBounty } from './owner-settings.js';
 import { gitBlob } from '../../../packages/box-bounty/git.js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { answerGitHub, applyBounty, finalizeBounty, lookBounty, planBounty, postBounty } from '../../../packages/box-bounty/index.js';
+import { answerGitHub, applyBounty, finalizeBounty, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
 import { fixture } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
 import { ahead } from './ordinary-tree.js';

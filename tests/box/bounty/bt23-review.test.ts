@@ -1,7 +1,8 @@
+import { planBounty } from './owner-settings.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applicableAttempts, applyBounty, attemptsOf, BountyRefused, finalizeBounty, loadRecord, planBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
+import { applicableAttempts, applyBounty, attemptsOf, BountyRefused, finalizeBounty, loadRecord, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
 import type { BountyRecord } from '../../../packages/box-bounty/index.js';
 import { git, makeRepo, recordFilePath, rewriteRecordRaw } from './support.js';
 import { withoutGh } from './github-fixture.js';

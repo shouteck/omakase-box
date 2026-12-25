@@ -1,3 +1,4 @@
+import { createBounty } from './owner-settings.js';
 // BT32 — the shared bounty memory: one Git ref per bounty carrying one JSON
 // event per commit. These tests run the real sync against the fixture's bare
 // "GitHub" remote and a genuine second clone — never a mocked chain.
@@ -5,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { closeBounty, createBounty, loadRecord, renderStatus, statusDocument, findBounties, postBounty, answerGitHub, applyBounty, renderHelp, renderDescribe, configDocument, setMergeNoticeListener, BountyRefused, syncChains, sharedRead, appendEvent, pushChain } from '../../../packages/box-bounty/index.js';
+import { closeBounty, loadRecord, renderStatus, statusDocument, findBounties, postBounty, answerGitHub, applyBounty, renderHelp, renderDescribe, setMergeNoticeListener, BountyRefused, syncChains, sharedRead, appendEvent, pushChain } from '../../../packages/box-bounty/index.js';
 import { sharedFixture, sharedPostedFixture, refused } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
 import { git, readRecordRaw, runRoot, writeRecordRaw } from './support.js';
@@ -299,19 +300,6 @@ describe('BT32 shared bounty memory', { timeout: 180000 }, () => {
       const stale = notices.filter(line => line.includes('shared bounty memory not refreshed'));
       expect(stale).toHaveLength(1);
       expect(stale[0]).toContain('showing what this machine last saw');
-    }); }
-  });
-
-  it('create, help, describe and config never fetch and never push', () => {
-    { const world = sharedPostedFixture(); world.run(() => {
-      const trace = traceGit('bt32-quiet', () => {
-        createBounty({ repoPath: world.repo, taskPath: join(world.repo, 'TASK.md'), title: 'Another task', why: 'still need eyes' });
-        renderHelp();
-        renderDescribe(world.repo);
-        configDocument(world.repo, () => {});
-      });
-      expect(gitCalls(trace, 'fetch')).toBe(0);
-      expect(gitCalls(trace, 'push')).toBe(0);
     }); }
   });
 

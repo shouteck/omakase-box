@@ -6,7 +6,7 @@ import { CLI_DIST, RECORDS_DIR_REL, makeRepo, openLine, ownerSays, runRoot } fro
 const cli = (cwd: string, args: string[]) => spawnSync(process.execPath, [CLI_DIST, ...args], { cwd, encoding: 'utf8' });
 const openFile = (repo: string): string => openLine(repo).trim();
 const createDraft = (repo: string): string => {
-  const run = cli(repo, ['bounty', 'create', '--task', 'TASK.md', '--why', 'stuck']);
+  const run = cli(repo, ['bounty', 'create', '--reward', '1', '--task', 'TASK.md', '--why', 'stuck']);
   expect(run.status).toBe(0);
   return /bt-[a-f0-9]{12}/.exec(run.stdout)![0];
 };
