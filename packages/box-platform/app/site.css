@@ -671,3 +671,8 @@
 .om .kinds button{display:grid;justify-items:center;gap:8px;padding:12px 4px;border:1px solid var(--line);border-radius:14px;font-size:12px;line-height:16px;text-align:center;background:none;color:var(--ink);cursor:pointer}
 .om .kinds .on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
 @media(max-width:680px){.om .kinds{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.om .signmenu{position:relative;display:inline-block}
+.om .signpop{position:absolute;top:calc(100% + 8px);left:0;z-index:5;display:flex;flex-direction:column;min-width:168px;padding:6px;background:var(--cardbg);border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh)}
+.om .signpop button{text-align:left;padding:8px 10px;border-radius:10px;font-size:14px;line-height:20px;color:var(--ink);background:none;border:0;cursor:pointer}
+.om .signpop button:hover{background:var(--surface)}
+@media(max-width:680px){.om .eyew{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}

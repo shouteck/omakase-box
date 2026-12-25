@@ -428,7 +428,9 @@ describe('the pages', () => {
     await owner.close();
 
     // Sign-out from the page: the owner-only method is gone for that browser.
+    // Restated (fix 3): Sign out opens a menu; This device is the one for this browser.
     await solver.page.click('.id button:has-text("Sign out")');
+    await solver.page.getByRole('menuitem', { name: 'This device', exact: true }).click();
     await expect.poll(() => solver.page.locator('[data-primary]').innerText()).toBe('Sign in with GitHub');
     expect(await solver.page.locator('main').innerText()).not.toContain(secret);
     await solver.close();
@@ -1310,7 +1312,9 @@ describe('the pages', () => {
       const me = { ...base, login: 'example-quill', pay: pay() };
       const { page, close } = await open(me);
       expect(await page.locator('.id').innerText()).toMatch(/Sign out/);
-      expect(await page.getByRole('button', { name: 'All devices', exact: true }).count()).toBe(1);
+      // Restated (fix 3): Sign out opens a menu with This device and All devices.
+      await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+      expect(await page.getByRole('menuitem', { name: 'All devices', exact: true }).count()).toBe(1);
       await page.locator('button.addb').focus();
       await page.keyboard.press('Enter');
       await page.waitForSelector('dialog[open]');

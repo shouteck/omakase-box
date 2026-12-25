@@ -90,7 +90,7 @@ function Links({ me, setMe, open, setOpen }) {
                 <span className={`ic ${kind.cls}`}><kind.Mark size={18} /></span>
                 <div><div className="b">{kind.button}</div><div className="soft sm addr">{shown(method.value)}</div></div>
                 <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span className="soft xs eye">{method.visibility === 'everyone' ? <><Eye /><span>Everyone</span></> : <><Lock /><span>Who owes you</span></>}</span>
+                  <span className="soft xs eye" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}>{method.visibility === 'everyone' ? <><Eye /><span className="eyew">Everyone</span></> : <><Lock /><span className="eyew">Who owes you</span></>}</span>
                   <button type="button" className="soft" aria-label={`Edit ${kind.button}`} onClick={() => edit(i)} style={{ background: 'none', border: 0, cursor: 'pointer', color: 'var(--soft)', padding: 4 }}><DotsIcon /></button>
                 </span>
               </div>
@@ -131,7 +131,6 @@ function Links({ me, setMe, open, setOpen }) {
               <button key={name} type="button" aria-pressed={draft.visibility === name} className={draft.visibility === name ? 'on' : ''} onClick={() => setDraft({ ...draft, visibility: name })}>{label}</button>
             ))}
           </div>
-          <p className="soft sm">&quot;Who owes you&quot; shows it to one person: the poster of a bounty, on that bounty&apos;s page, while your merged solution is unpaid, or while you say a recorded payment has not arrived. Never on your profile, a feed or the MCP server.</p>
           <button type="submit" className="btn w" style={{ marginTop: 16 }}><span>Save</span></button>
           {draft.index === null ? null : <button type="button" onClick={remove} style={{ alignSelf: 'center', marginTop: 12, background: 'none', border: 0, cursor: 'pointer', color: 'var(--bad)', font: 'inherit' }}>Remove</button>}
         </form>
@@ -167,7 +166,7 @@ function PayPalRow({ paypal, setPayPal, onNote }) {
     <div className="ln" id="paypal">
       <span className="ic pp"><PayPalMark size={18} /></span>
       <div><div className="b">PayPal</div><div className="soft sm">{paypal.set_up ? 'Your PayPal balance' : 'Not set up on this board yet.'}</div></div>
-      <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+      <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
         {!paypal.set_up ? null : paypal.connected ? <><span className="chip green"><svg className="i" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>Connected</span><MoreMenu name="PayPal" onDisconnect={disconnect} /></> : <a className="btn s" href="/auth/paypal"><span>Connect</span></a>}
       </span>
     </div>
@@ -272,6 +271,22 @@ function Solver({ me, setMe }) {
   );
 }
 
+/** Sign out opens a small menu: this device, or every device. */
+function SignOut({ signOut }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="signmenu">
+      <button type="button" className="linkbtn" aria-expanded={open} onClick={() => setOpen(!open)}>Sign out</button>
+      {open ? (
+        <span className="signpop" role="menu">
+          <button type="button" role="menuitem" onClick={() => signOut(false)}>This device</button>
+          <button type="button" role="menuitem" data-sign-out-everywhere onClick={() => signOut(true)}>All devices</button>
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 /** Address, waiting work, saved choice, then a poster-only account; otherwise Solver. */
 function firstRole(me) {
   if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('card')) return 'owner';
@@ -356,7 +371,7 @@ export default function MeView() {
           <Avatar name={me.login} className="av" />
           <div>
             <h1>{me.login}</h1>
-            <span className="signouts"><button type="button" className="linkbtn" onClick={() => signOut(false)}>Sign out</button><button type="button" className="linkbtn" data-sign-out-everywhere onClick={() => signOut(true)}>All devices</button></span>
+            <SignOut signOut={signOut} />
           </div>
         </div>
         <RoleSwitch role={role} setRole={setRole} />
