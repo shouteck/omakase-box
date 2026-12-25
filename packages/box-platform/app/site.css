@@ -428,3 +428,47 @@
 .om .wv{padding:18px 12px 20px}
 .om .wt{font-size:13px;line-height:18px}
 }
+
+/* Open bounties (/board/): the design's search, sort, pills, cards and empty states, under .om. */
+.om .meta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px;font-size:14px;line-height:20px;color:var(--soft);margin-top:2px}
+.om .meta span{display:inline-flex;align-items:center;gap:5px}
+.om .lang{display:inline-block;width:9px;height:9px;border-radius:50%}
+.om .btys{display:grid;gap:12px}
+.om a.bty{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:16px;align-items:center;padding:20px 24px;border:1px solid var(--line);border-radius:20px;background:var(--cardbg);box-shadow:var(--sh1);color:var(--ink);text-decoration:none;transition:transform .2s,border-color .2s,box-shadow .2s}
+.om a.bty:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--ink) 35%,var(--line));box-shadow:0 12px 32px -16px rgb(0 0 0/.3)}
+.om .bty .m{min-width:0}
+.om .bty .t{font-size:18px;line-height:26px;font-weight:500;letter-spacing:-.01em;overflow-wrap:anywhere}
+.om .bty p{font-size:15px;line-height:22px;margin-top:4px;overflow-wrap:anywhere}
+.om .bty .meta{margin-top:10px}
+.om .bty .end{display:grid;justify-items:end;gap:6px;font-size:13px;line-height:20px;color:var(--soft);white-space:nowrap}
+.om .rw{font-size:32px;line-height:40px;font-weight:500;letter-spacing:-.03em;color:var(--ink);align-self:center}
+.om .nr{font-size:14px;line-height:20px;color:var(--soft);white-space:nowrap;align-self:center}
+.om .who{display:flex;align-items:center;gap:8px}
+.om .tools{display:grid;gap:12px;margin:32px 0 20px}
+.om .tools .r1{display:flex;gap:8px}
+.om .srch{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:48px;padding:0 16px;border:1px solid var(--line);border-radius:14px;background:var(--cardbg);color:var(--soft)}
+.om .srch:focus-within{border-color:var(--ink)}
+.om .srch input{flex:1;min-width:0;border:0;background:none;outline:0;font:inherit;color:var(--ink)}
+.om .srch input::placeholder{color:var(--soft)}
+.om .pills{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.om .pill{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 13px;border-radius:17px;border:1px solid var(--line);background:var(--cardbg);font-size:14px;color:var(--ink);transition:.15s}
+.om .pill:hover{border-color:var(--soft)}
+.om .pill.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.om .pills hr{width:1px;height:20px;border:0;background:var(--line);margin:0 4px}
+.om .cnt{font-size:14px;color:var(--soft);margin-bottom:12px;display:flex;gap:12px}
+.om .cnt button{color:var(--link);font-weight:500}
+.om .nores{padding:56px 24px;text-align:center;border:1px dashed var(--line);border-radius:20px;color:var(--soft)}
+.om .pager{display:flex;justify-content:center;gap:12px;margin-top:24px}
+.om .empty{margin-top:32px;padding:64px 24px;text-align:center;border:1px solid var(--line);border-radius:20px;background:var(--cardbg)}
+.om .empty .b{font-size:18px;line-height:26px;font-weight:500}
+.om .empty .btn{margin-top:20px}
+@media(max-width:680px){
+.om a.bty{grid-template-columns:minmax(0,1fr);gap:4px;padding:16px}
+.om .bty .rw{font-size:28px;line-height:34px;align-self:start}
+.om .bty .end{grid-column:1;margin-top:8px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.om .tools .r1{flex-wrap:wrap}
+.om .srch{flex-basis:100%}
+.om .tools .seg{display:flex;flex:1}
+.om .tools .seg button{flex:1;text-align:center;padding:0 6px}
+.om .pills hr{display:none}
+}
