@@ -145,14 +145,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows runs four shards; Linux and macOS run two.
+        # Windows and Linux run four shards (K83: Linux four, filled by measured seconds); macOS runs two.
         os: ${{ fromJSON(needs.select.outputs.systems) }}
         shards: [2, 4]
         shard: [1, 2, 3, 4]
         exclude:
           - { os: windows-2025, shards: 2 }
           - { os: macos-15, shards: 4 }
-          - { os: ubuntu-24.04, shards: 4 }
+          - { os: ubuntu-24.04, shards: 2 }
           - { shards: 2, shard: 3 }
           - { shards: 2, shard: 4 }
     runs-on: ${{ matrix.os }}
