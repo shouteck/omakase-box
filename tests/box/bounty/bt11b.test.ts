@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import './support.js';
 import { applyBounty, answerGitHub, checkMergedSolutions, closeBounty, loadRecord, lookBounty, parsePayTo, payToLine, postBounty, renderStatus, runHook, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
 import { git, readRecordRaw, writeRecordRaw } from './support.js';
-import { fixture, postedFixture } from './github-fixture.js';
+import { fixture, postedFixture, prHead, commitFor } from './github-fixture.js';
 import type { GhState } from './github-fixture.js';
 
 // BT11b — the solver's payment link. A solver who wants paying puts `pay-to:`
@@ -154,7 +154,7 @@ it('applying a solution with a recognised link tells the owner whom to pay, twic
   postBounty(repo, id, 'github');
   pr('solver1'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
   answerGitHub(repo, id, 1);
-  const result = applyBounty(repo, id, 1);
+  const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
   expect(result.outcome).toBe('applied');
   expect(result.payMessage).toEqual(['Payment: you owe @solver1 $5.']);
   expect(result.record.github!.pay!.link).toBe(STRIPE_LIVE);
@@ -192,7 +192,7 @@ it('a merged solution without a recognised link is stated, with its pull request
   postBounty(repo, id, 'github');
   pr('solver2'); body(state, update, 1, `fix\npay-to: hand it over at noon`);
   answerGitHub(repo, id, 1);
-  const result = applyBounty(repo, id, 1);
+  const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
   expect(result.payMessage).toEqual(['Payment: you owe @solver2 $5.']);
   // The pre-close close of a second run tells it again.
   expect(closeBounty(repo, id).payMessage).toEqual(result.payMessage);
@@ -200,7 +200,7 @@ it('a merged solution without a recognised link is stated, with its pull request
 
 it('a merged $0 bounty or a bounty closed without merge never mentions pay', () => postedFixture(({ repo, id, waitingPr }) => {
   answerGitHub(repo, id, 1);
-  const result = applyBounty(repo, id, 1);
+  const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
   expect(result.outcome).toBe('applied');
   expect(result.payMessage).toBeUndefined();
   expect(loadRecord(repo, id).github!.pay).toBeUndefined();

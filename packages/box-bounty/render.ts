@@ -655,7 +655,7 @@ export function renderHelp(): string {
     '  post      publishes the GitHub issue and branch → posted — or waits on the owner',
     '  status    every open bounty, the pull requests waiting, the attempts and the next step; --comments prints comments written by others, marked as theirs',
     '  look [id] <n>  collect pull request n (or show solution n already collected) — its change, written by the solver and marked as theirs; --full prints a large change; --export writes it to a file and prints none',
-    '  apply [id] [<n>]  merge a solution onto the current code — collects like look when n names a pull request — the recorded decision → applied',
+    '  apply [id] [<n> <commit>]  merge a solution onto the current code — on a posted bounty name the pull request and its commit, as accept does; the merge is the acceptance unless an accept stands — the recorded decision → applied',
     '  close [id]  end a bounty with nothing merged; --reason "<why>" stays on the record → rejected, without it → withdrawn',
     '  find <words>  every record whose id, title, why, part-of or task text matches — open first, bounded',
     '  hook      owner-opt-in awareness at session moments: on --host <name> prints the full disclosure and changes nothing until run again with the flag it names; off removes it; start|pause|finish is the command a host entry runs',

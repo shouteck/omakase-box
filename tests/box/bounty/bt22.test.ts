@@ -11,7 +11,7 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadState, saveState, settingsFile, stateFile } from '../../../packages/box-bounty/index.js';
-import { fixture, sharedFixture } from './github-fixture.js';
+import { fixture, sharedFixture, prHead } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, write } from './support.js';
 
 const box = (cwd: string, args: string[]) =>
@@ -62,7 +62,7 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     reads(['status']);
     reads(['status', '--full']);
     reads(['look', id, '1']);
-    reads(['apply', id, '1']);
+    reads(['apply', id, '1', prHead(Number(1)) ?? '']);
     reads(['status']);
     reads(['describe']);
     reads(['config']);

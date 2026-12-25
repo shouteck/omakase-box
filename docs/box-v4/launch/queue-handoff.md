@@ -64,7 +64,7 @@ For any recipe, observe and review a returned solution locally:
 ```sh
 omakase-box status <id> --wait --timeout 600
 omakase-box look <id> <pr-number>
-omakase-box apply <id> <attempt-number>
+omakase-box apply <id> <pr-number> <commit>
 ```
 
 Use the PR number from status for look, then the attempt number look reports

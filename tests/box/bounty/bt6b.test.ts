@@ -2,7 +2,7 @@ import { pullRequestFor } from './github-solver.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { fixture } from './github-fixture.js';
+import { fixture, prHead, commitFor } from './github-fixture.js';
 import { fingerprint, git, makeRepo, runRoot, write } from './support.js';
 import { cli, delivered, filteredRepo, inTreeFilter, loggingFilter, readLog, withLog } from './bt6b-shared.js';
 
@@ -38,7 +38,7 @@ describe('defect 1 — a merge must never run a program the solution can supply 
     expect(cli(repo, 'look', id, String(pullRequestFor(repo, id, folder))).status).toBe(0);
 
     const before = fingerprint(repo);
-    const applied = cli(repo, 'apply', id, '1');
+    const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
     expect(applied.status).toBe(3);
     expect(applied.stderr).toContain('apply-unsafe-config');
     expect(applied.stderr).toContain('filter.own.');
@@ -62,7 +62,7 @@ describe('defect 1 — a merge must never run a program the solution can supply 
     write(folder, 'repo/app.txt', 'fixed\n');
     expect(cli(repo, 'look', id, String(pullRequestFor(repo, id, folder))).status).toBe(0);
 
-    const applied = cli(repo, 'apply', id, '1');
+    const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
     expect(applied.status).toBe(0);
     expect(applied.stdout).toContain('applied');
     // The owner's filter ran on the landed file — the external program is the

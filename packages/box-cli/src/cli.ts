@@ -6,7 +6,7 @@
 //   bounty status [<id>] [--full] [--comments] [--repo <path>]
 //   bounty post [<id>] [--with-changes] [--include <file>] [--preview] [--repo <path>]
 //   bounty look [<id>] <n> [--full] [--repo <path>]
-//   bounty apply [<id>] [<n>] [--repo <path>]
+//   bounty apply [<id>] [<n> <commit>] [--reward <whole dollars>] [--repo <path>]
 //   bounty close [<id>] [--reason "<text>"] [--repo <path>]
 //   bounty allow [owner/name|waiting-id] [--ask] [--reward <whole dollars>]
 //   bounty deny [owner/name]

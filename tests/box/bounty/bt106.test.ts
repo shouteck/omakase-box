@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyBounty, BountyRefused, changeConfig, finalizeBounty, loadRecord, loadSettings, planBounty, postBounty, repoReward, settingsFile } from '../../../packages/box-bounty/index.js';
 import { readFormat, renderFormat, type BountyFormat } from '../../../packages/box-bounty/format.js';
-import { fixture, postedFixture, type GhState, type GithubFixture } from './github-fixture.js';
+import { fixture, postedFixture, type GhState, type GithubFixture, prHead, commitFor } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, runRoot } from './support.js';
 
 const OLD_SETTINGS = {
@@ -72,7 +72,7 @@ describe('apply refuses a reward another account edited, before anything moves',
     changeIssue(world, issue => ({ body: withReward(issue.body, 25), editedBy: ['owner', 'collaborator'] }));
     const copy = freshClone(world);
     changeIssue(world, issue => ({ body: withReward(issue.body, 900) }));
-    const first = refusalOf(() => applyBounty(copy.repo, world.id, 1));
+    const first = refusalOf(() => applyBounty(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }));
     expect(first.reason).toBe('reward-edited');
     expect(first.message).toContain('another account edited this bounty; it now promises $900');
     expect(first.message).toContain(`next: omakase-box apply ${world.id} --reward 900`);

@@ -232,7 +232,7 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
-    applyBounty(repo, id, 1);
+    applyBounty(repo, id, 1, { commit: sha });
     expect(loadRecord(repo, id).stage).toBe('applied');
   }), 60000);
 

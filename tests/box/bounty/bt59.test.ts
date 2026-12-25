@@ -17,6 +17,7 @@ import { resolveProgram } from '../../../packages/box-bounty/program.js';
 import { fixture, refused, STANDIN, type GithubFixture } from './github-fixture.js';
 import { inProcessGh } from './gh-inprocess.js';
 import { git, makeRepo, runRoot } from './support.js';
+import { headOfPull } from './github-fixture.js';
 
 const MARK = ['ghp', 'bt59marker000000000000000000000000'].join('_');
 const SERVER = fileURLToPath(new URL('./api-standin.cjs', import.meta.url));
@@ -191,7 +192,7 @@ describe('BT59: the token on a real journey, against the stand-ins', { timeout: 
     const second = spawned(() => withoutGh(() => withEnv(token(), () => {
       listGitHubAnswers(ctx.repo, ctx.id);
       out.push(renderStatus(ctx.repo, { full: true }));
-      out.push(JSON.stringify(applyBounty(ctx.repo, ctx.id, 1)));
+      out.push(JSON.stringify(applyBounty(ctx.repo, ctx.id, 1, { commit: headOfPull(ctx, 1) })));
       out.push(renderStatus(ctx.repo, { full: true }));
     })));
     const printed = out.join('\n');
@@ -323,7 +324,7 @@ describe('BT59: one journey, two transports, the same outcome', { timeout: 30000
         ctx.pr();
         listGitHubAnswers(ctx.repo, ctx.id);
         lines.push(renderStatus(ctx.repo, { full: true }));
-        lines.push(JSON.stringify(applyBounty(ctx.repo, ctx.id, 1).outcome));
+        lines.push(JSON.stringify(applyBounty(ctx.repo, ctx.id, 1, { commit: headOfPull(ctx, 1) }).outcome));
         lines.push(renderStatus(ctx.repo, { full: true }));
         const record = loadRecord(ctx.repo, ctx.id);
         lines.push(JSON.stringify({ stage: record.stage, github: { state: record.github?.state, issue: record.github?.issue, pending: record.github?.pending } }));

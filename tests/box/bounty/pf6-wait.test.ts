@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as bounty from '../../../packages/box-bounty/index.js';
-import { postedFixture, sharedPostedFixture } from './github-fixture.js';
+import { postedFixture, sharedPostedFixture, prHead, commitFor } from './github-fixture.js';
 import { CLI_DIST, git, readRecord, runRoot, write, writeRecord } from './support.js';
 import { watchFields } from './surface.js';
 import { renderWait, waitForSolutions } from '../../../packages/box-bounty/wait.js';
@@ -136,7 +136,7 @@ describe('PF6 moved-head next step', () => {
     bounty.renderStatus(repo, { id });
     expect(bounty.lookBounty(repo, id, 1).attempt.commit).toBe(first.attempt.commit);
     const before = git(repo, ['rev-parse', 'HEAD']);
-    expect(() => bounty.applyBounty(repo, id, 1)).toThrow(expect.objectContaining({ reason: 'pull-request-moved' }));
+    expect(() => bounty.applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' })).toThrow(expect.objectContaining({ reason: 'pull-request-moved' }));
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(before);
     expect(bounty.lookBounty(repo, id, 1).attempt.commit).toBe(second);
   }));

@@ -10,6 +10,7 @@ import { applyBounty, BountyRefused, changeConfig, createBounty, loadRecord, loo
 import { readFormat, renderFormat, type BountyFormat } from '../../../packages/box-bounty/format.js';
 import { fixture, postedFixture, type GithubFixture } from './github-fixture.js';
 import { git, readRecordRaw, recordIds, runRoot } from './support.js';
+import { headOfPull } from './github-fixture.js';
 
 // The suite runs with the testing allowance on (support.ts); the minimum is what these tests are about, so it is off here.
 const ALLOW = 'BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING';
@@ -141,7 +142,7 @@ describe('BT103: the reward a bounty states', () => {
         const copy = rebuiltCopy(world.bare, usual);
         copy.on(() => {
           lookBounty(copy.repo, world.id, 1);
-          const applied = (() => { try { return applyBounty(copy.repo, world.id, 1).outcome; } catch (error) { return error instanceof BountyRefused ? error.reason : error; } })();
+          const applied = (() => { try { return applyBounty(copy.repo, world.id, 1, { commit: headOfPull(world, 1) }).outcome; } catch (error) { return error instanceof BountyRefused ? error.reason : error; } })();
           result = { lines: paymentLines(copy), outcome: applied };
         });
       }, solver);

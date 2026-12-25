@@ -107,8 +107,8 @@ amount applies to bounties posted after it; open bounties keep theirs.
 Then `omakase-box post <id>` posts the issue and pushes the branch. Solutions
 arrive as pull requests: `omakase-box status` lists them, `omakase-box look <id>
 <n>` collects one and shows its change (marked as the solver's words, never the
-tool's), `omakase-box apply <id> <n>` merges it onto the current code, and
-`omakase-box accept <id> <n> <commit>` pays for one solution (merging is separate),
+tool's), `omakase-box apply <id> <n> <commit>` merges it onto the current code, and
+`omakase-box accept <id> <n> <commit>` names the one solution the reward is owed for (merging is separate; either one owes it),
 `omakase-box unaccept <id>` withdraws it until payment starts, and
 `omakase-box close <id>` ends a bounty with nothing merged. Every command takes
 `--json` (`omakase-box post <id> --json`): one document on standard output, a

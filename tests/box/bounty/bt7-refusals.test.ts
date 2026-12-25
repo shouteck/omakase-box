@@ -5,6 +5,7 @@ import { answerGitHub, applyBounty, finalizeBounty, loadRecord, appendEvents, pl
 import { fixture, refused } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
 import { CLI_DIST, fingerprint, git, makeRepo, readRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
+import { headOfPull } from './github-fixture.js';
 
 // "Done when" cases of BT7 that had no test of their own: a record from
 // before the wave, master's clashing-apply behaviour, and a reply
@@ -42,7 +43,7 @@ it('a clashing apply aborts the merge, keeps the worktree and index byte-identic
   git(context.repo, ['add', 'app.txt']);
   git(context.repo, ['-c', 'user.name=owner', '-c', 'user.email=owner@example.invalid', 'commit', '-qm', 'owner moved']);
   const bytes = fingerprint(context.repo);
-  const result = applyBounty(context.repo, context.id, 1);
+  const result = applyBounty(context.repo, context.id, 1, { commit: headOfPull(context, 1) });
   expect(result.outcome).toBe('conflict');
   expect(result.conflicts).toEqual(['app.txt']);
   // `git merge --abort` rewrites the index file's bookkeeping even when its

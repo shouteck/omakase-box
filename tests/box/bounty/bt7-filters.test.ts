@@ -7,6 +7,7 @@ import { fixture } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
 import { ahead } from './ordinary-tree.js';
 import { fingerprint, git, makeRepo, runRoot, write } from './support.js';
+import { headOfPull } from './github-fixture.js';
 
 // BT7 Correction 1, item 1: filters follow whose content it is. A repository
 // that needs a clean/smudge filter (git-crypt, git-lfs) keeps one form of a
@@ -100,7 +101,7 @@ it('a clean apply leaves the working-tree form and a clean status; look prints t
   expect(filter.log()).toEqual([]);
 
   filter.clear();
-  expect(applyBounty(context.repo, context.id, 1).outcome).toBe('applied');
+  expect(applyBounty(context.repo, context.id, 1, { commit: headOfPull(context, 1) }).outcome).toBe('applied');
   expect(readFileSync(join(context.repo, 'new.dat'), 'utf8')).toBe('solver new\n');
   expect(readFileSync(join(context.repo, 'secret.dat'), 'utf8')).toBe('committed plaintext\n');
   expect(git(context.repo, ['cat-file', 'blob', 'HEAD:new.dat'])).toBe('ENC:solver new');

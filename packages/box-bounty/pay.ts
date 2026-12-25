@@ -6,7 +6,9 @@
 // one line the tool prints when a bounty with a reward closes on a merge.
 
 import { boundAmount } from './format.js';
+import { wholeDollars } from './money.js';
 import type { BountyRecord } from './record.js';
+import { BountyRefused } from './errors.js';
 import { solverPayee } from './untrusted.js';
 
 // What a recognised payment link looks like today, per Stripe's own
@@ -290,4 +292,19 @@ export function paymentOf(record: BountyRecord): PaymentState | null {
     link: record.github?.pay === undefined ? 'unknown' : record.github.pay.link !== null ? 'recorded' : 'none',
     paidAt: paidAtOf(record.events)
   };
+}
+
+/**
+ * The reward rule `accept` and `apply` share (BT106, BT107). A reward another account may have edited is not the owner's
+ * promise until the amount is stated again: `--reward` must equal the amount read now. Without it a doubted reward refuses;
+ * with it a different amount refuses. A stated amount that differs from the reward refuses even when nothing is in doubt.
+ * `retry` is the command the refusal names, without the amount. Refusals are raised before anything is written.
+ */
+export function requireStatedReward(record: BountyRecord, reward: string | undefined, retry: string): void {
+  const doubted = rewardDoubts(record).length > 0;
+  const amount = boundAmount(record) ?? 0;
+  const stated = reward === undefined ? undefined : wholeDollars('--reward', reward);
+  if (stated !== undefined ? stated !== amount : doubted) {
+    throw new BountyRefused('reward-edited', `another account edited this bounty; it now promises $${amount}; next: ${retry} --reward ${amount}`);
+  }
 }

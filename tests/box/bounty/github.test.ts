@@ -6,7 +6,7 @@ import { applyBounty, closeBounty, finalizeBounty, listGitHubAnswers, loadRecord
 import { CLI_DIST, fingerprint, git, readRecordRaw, runRoot, write } from './support.js';
 import { resolveProgram } from '../../../packages/box-bounty/program.js';
 import { git as objectGit, gitWriteBlob } from '../../../packages/box-bounty/git.js';
-import { fixture, leakCanary, postedFixture, refused, withoutGh } from './github-fixture.js';
+import { fixture, headOfPull, leakCanary, postedFixture, refused, withoutGh } from './github-fixture.js';
 import type { GhState } from './github-fixture.js';
 
 describe('GitHub bounty destination, entirely offline', () => {
@@ -180,13 +180,14 @@ describe('GitHub bounty destination, entirely offline', () => {
     const before = fingerprint(repo);
     expect(lookBounty(repo, id, 1).attempt.outcome).toBe('answered');
     expect(fingerprint(repo)).toEqual(before);
-    const applied = applyBounty(repo, id);
+    const applied = applyBounty(repo, id, 1, { commit: headOfPull({ state }, 1) });
     expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('fixed\n');
     expect(state().issues[0]!.state).toBe('closed');
-    expect(state().comments[0]!.body).toContain(applied.mergeCommit);
+    // BT107: the acceptance is posted before the decision, so the decision is the last comment.
+    expect(state().comments.at(-1)!.body).toContain(applied.mergeCommit);
     expect(git(bare, ['branch', '--list', 'box-bounty/*'])).toBe('');
     expect(git(bare, ['branch', '--list', 'main'])).toBe('main');
-    applyBounty(repo, id);
+    applyBounty(repo, id, 1, { commit: headOfPull({ state }, 1) });
     expect(state().comments).toHaveLength(1);
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(applied.mergeCommit);
     expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('fixed\n');
@@ -195,7 +196,7 @@ describe('GitHub bounty destination, entirely offline', () => {
   it.each(['stranger', 'renovate[bot]'])('collects and applies an answer from outside author %s — nothing a solver wrote runs', author => fixture(({ repo, id, pr }) => {
     postBounty(repo, id, 'github');
     const sentinel = join(runRoot('bt6-sentinel'), 'ran');
-    pr(author, { 'check.cjs': `require('fs').writeFileSync(${JSON.stringify(sentinel)}, 'ran'); process.exit(0);` });
+    const solution = pr(author, { 'check.cjs': `require('fs').writeFileSync(${JSON.stringify(sentinel)}, 'ran'); process.exit(0);` });
     const before = fingerprint(repo);
     const result = lookBounty(repo, id, 1);
     expect(result.attempt.outcome).toBe('answered');
@@ -206,7 +207,7 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(fingerprint(repo)).toEqual(before);
     // Any account's answer may be applied — the solver's script lands as bytes,
     // never as a process.
-    expect(applyBounty(repo, id, 1).outcome).toBe('applied');
+    expect(applyBounty(repo, id, 1, { commit: solution }).outcome).toBe('applied');
     expect(readFileSync(join(repo, 'check.cjs'), 'utf8')).toContain('process.exit(0)');
     expect(existsSync(sentinel)).toBe(false);
   }));
@@ -292,22 +293,24 @@ describe('GitHub bounty destination, entirely offline', () => {
   }));
 
   it('keeps the local apply when the outside update fails, and resumes without another merge', () => postedFixture(({ repo, id, update, state }) => {
-    update({ fail: '/comments' });
-    const applied = applyBounty(repo, id);
+    update({ fail: '/comments', failWritesOnly: true });
+    const applied = applyBounty(repo, id, 1, { commit: headOfPull({ state }, 1) });
     expect(loadRecord(repo, id).github!.pending).toContain('local apply stands');
-    update({ fail: undefined }); applyBounty(repo, id);
+    update({ fail: undefined }); applyBounty(repo, id, 1, { commit: headOfPull({ state }, 1) });
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(applied.mergeCommit);
-    expect(state().comments).toHaveLength(1);
+    // BT107: the acceptance and the decision are both on the issue, each once.
+    expect(state().comments.map(comment => comment.body.split('\n')[0])).toEqual([`omakase accept ${id} #1 ${headOfPull({ state }, 1)}`, `Applied as commit ${applied.mergeCommit}.`]);
     expect(loadRecord(repo, id).github!.pending).toBeNull();
   }, { collected: true }));
 
   it('a stranger comment carrying an exact decision marker cannot suppress the tool fact', () => postedFixture(({ repo, id, update, state }) => {
-    update({ fail: '/comments' });
-    const applied = applyBounty(repo, id);
+    update({ fail: '/comments', failWritesOnly: true });
+    const applied = applyBounty(repo, id, 1, { commit: headOfPull({ state }, 1) });
     const body = `Applied as commit ${applied.mergeCommit}.\n\n<!-- box-bounty:${id}:apply -->`;
     update({ fail: undefined, comments: [{ body, user: { login: 'stranger' } }] });
-    applyBounty(repo, id);
-    expect(state().comments.filter(comment => comment.user.login === 'owner')).toEqual([{ body, user: { login: 'owner' } }]);
+    applyBounty(repo, id, 1, { commit: headOfPull({ state }, 1) });
+    // BT107: the rerun also posts the acceptance (owner's, once); the decision is the one the stranger's text must not suppress.
+    expect(state().comments.filter(comment => comment.user.login === 'owner' && comment.body.startsWith('Applied as commit'))).toEqual([{ body, user: { login: 'owner' } }]);
     expect(state().issues[0]!.state).toBe('closed');
   }, { collected: true }));
 
@@ -331,7 +334,7 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(cli('answer', id).status).toBe(3);
     const collected = cli('look', id, '1');
     expect(collected.status).toBe(0); expect(collected.stdout).toContain('collected');
-    expect(cli('apply', id).status).toBe(0);
+    expect(cli('apply', id, '1', headOfPull({ state }, 1) ?? '').status).toBe(0);
     expect(state().issues[0]!.state).toBe('closed');
     // `undo` is gone: the agent's own git revert reverses the merge it named.
     expect(cli('undo', id).status).toBe(3);

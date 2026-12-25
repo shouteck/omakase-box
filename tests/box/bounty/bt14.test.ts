@@ -7,7 +7,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { changeConfig, deriveTitle, planBounty, postBounty, renderConfig, renderPreview, renderStatus, TITLE_LIMIT } from '../../../packages/box-bounty/index.js';
-import { fixture, postedFixture, refused } from './github-fixture.js';
+import { fixture, postedFixture, refused, prHead } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, runRoot, write } from './support.js';
 
 const cli = (root: string, args: string[]) => spawnSync(process.execPath, [CLI_DIST, ...args], { cwd: root, encoding: 'utf8', env: process.env, timeout: 60000 });
@@ -102,7 +102,7 @@ describe('the first merge and the payment', () => {
     writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' } } } }));
     postBounty(repo, id, 'github');
     pr('solver');
-    const applied = cli(repo, ['bounty', 'apply', id, '1']);
+    const applied = cli(repo, ['bounty', 'apply', id, '1', prHead(Number('1')) ?? '']);
     expect(applied.status).toBe(0);
     const lines = applied.stdout.split('\n');
     expect(lines.filter(line => line.includes('a solution written by someone outside was merged'))).toHaveLength(1);
