@@ -400,8 +400,8 @@ function makeWorld(title: string, files: Record<string, string>, resumeNote?: st
   }
   if (publicNote !== undefined) write(repo, 'PUBLIC_NOTE.md', publicNote);
   const created = existing === undefined ? finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title, why: 'need another pair of eyes', ...(resumeNote === undefined ? {} : { resumeNote }),  })) : { id: existing.id, };
-  // The fixture's bounty names the reward its test asks for. Default $0: no reward field is written, as before BT110 (create refuses $0).
-  if (existing === undefined && reward > 0) rewriteRecordRaw(repo, created.id, raw => { raw['reward'] = { amount: reward }; });
+  // The fixture's bounty names the reward its test asks for (default $0: every default bounty is a $0 bounty, as at BT109; create refuses $0 and the test lever allows it).
+  if (existing === undefined) rewriteRecordRaw(repo, created.id, raw => { raw['reward'] = { amount: reward }; });
   if (publicNote !== undefined) {
     // A note from the removed input is a pre-BT15 draft fixture. Its original
     // manifest remains on disk solely to prove read-only draft migration.

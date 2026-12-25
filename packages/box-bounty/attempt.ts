@@ -112,7 +112,7 @@ function scanWorkspace(taken: Taken): string | null {
   const refused = neverShipViolations(commits.flatMap(commit => commit.files.map(path => ({ status: 'A', path }))), BUILTIN_RULES);
   if (scanned.hits.length === 0 && refused.length === 0) return null;
   const found = [...scanned.hits.map(hit => `${hitPlace(hit)} — ${hit.rule} in commit ${hit.commit?.slice(0, 12)}`), ...[...new Map(refused.map(each => [each.path, each])).values()].map(({ path, rule }) => `${showPath(path)} — a file never published ('${rule}')`)];
-  throw new BountyRefused('submit-held', `${taken.id} held: ${found.join('; ')}; nothing changed on GitHub; next: take it out of the commits (a new commit does not), then omakase-box submit ${taken.id} again; if it was already pushed it is public — replace that key first; for a false alarm in a file, the owner runs omakase-box config add safe-to-publish <path> in ${taken.workspace}`);
+  throw new BountyRefused('submit-held', `${taken.id} held: ${found.join('; ')}; nothing changed on GitHub; next: take it out of the commits (a new commit does not), then omakase-box submit ${taken.id} again; if it was already pushed it is public — replace that key first; for a false alarm in a file, remove the content from the commits in ${taken.workspace}`);
 }
 
 /** `submit`: the draft becomes ready for the poster's review. Only work already pushed counts. */
