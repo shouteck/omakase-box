@@ -30,7 +30,7 @@ function Card({ b }) {
       </div>
       <div className="end">
         <span className="who">
-          {b.solvers.length > 0 ? <span className="stack" aria-hidden="true">{b.solvers.map(login => <Avatar key={login} name={login} />)}</span> : null}
+          {b.solvers.length > 0 ? <span className="faces" aria-hidden="true">{b.solvers.map(login => <Avatar key={login} name={login} />)}</span> : null}
           {solutions(b.solutions_open)}
         </span>
         <span className="ago">{ago(b.age_days)}</span>

@@ -56,7 +56,9 @@ describe('intent entry points', () => {
     // payment fact, and the solver's confirmation in the side card.
     expect(component('PaymentPanel')).toContain("'By hand'");
     expect(readFileSync(fileURLToPath(new URL('../../packages/box-platform/components/side-state.js', import.meta.url)), 'utf8')).toContain('confirmed it arrived.');
-    expect(component('SignIn')).toContain('save a payment method or connect a payout account');
+    // Restated (last fixes, coordinator): the sign-in page is the signed-out Your page, with one soft privacy line under its button.
+    expect(component('SignIn')).toContain('We only read your public profile.');
+    expect(component('SignIn')).toContain('SignInButton');
     // The owner's pages never say Stripe is preferred, and the default rail is not explained on them. The payment rules
     // themselves are proved by the pay-on-merge behaviour tests, not by copy.
     for (const name of ['MeView', 'HowYouPay']) expect(component(name)).not.toMatch(/Stripe is preferred|Stripe pays rewards on merge/);

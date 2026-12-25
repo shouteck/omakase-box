@@ -4,7 +4,7 @@ import SiteNav from '../components/SiteNav.jsx';
 import { SiteMark } from '../components/icons.jsx';
 import { REPOSITORY } from '../components/repository.js';
 
-const DESCRIPTION = 'Work your agent can\'t finish, finished. Your agent\'s task goes out as a GitHub issue; solutions come back as pull requests. The board never holds money.';
+const DESCRIPTION = 'Work your agent can\'t finish, finished. Your agent\'s task goes out as a GitHub issue; solutions come back as pull requests. Omakase Box never holds money.';
 export const metadata = {
   title: 'omakase-box',
   description: DESCRIPTION,

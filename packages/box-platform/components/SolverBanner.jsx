@@ -22,7 +22,7 @@ export default function SolverBanner({ me, setMe, onAdd }) {
         solutions: { ...current.solutions, list: current.solutions.list.map(item => item.id === row.id ? { ...item, needs_confirm: false, not_arrived: notArrived } : item) }
       }));
     } catch {
-      setMessage('The board could not be reached. Nothing changed. Next: try again.');
+      setMessage('Omakase Box could not be reached. Nothing changed. Next: try again.');
     }
   };
   if (arrive !== null) {

@@ -55,7 +55,7 @@ describe('the pages', () => {
   };
   const visit = async (page: Page, path: string) => {
     await page.goto(`${board.url}${path}`);
-    await page.waitForFunction(() => !document.body.innerText.includes('Reading the board.'));
+    await page.waitForFunction(() => !document.body.innerText.includes('Reading Omakase Box.'));
   };
 
   beforeAll(async () => {
@@ -834,7 +834,7 @@ describe('the pages', () => {
       const { page, close } = await fresh();
       await page.route('**/api/me', route => route.abort());
       await visit(page, '/me/');
-      await expect.poll(() => page.locator('main').innerText()).toContain('The board could not be reached. Next: reload this page.');
+      await expect.poll(() => page.locator('main').innerText()).toContain('Omakase Box could not be reached. Next: reload this page.');
       expect(await page.locator('[role=tablist]').count()).toBe(0);
       await close();
     });
@@ -1431,7 +1431,7 @@ describe('the pages', () => {
     await page.goto(`${board.url}/sign-in/?error=<script>window.__pwned=1</script>`);
     await page.waitForSelector('[data-primary]');
     const plain = await page.locator('main').innerText();
-    expect(plain).toContain('public profile only');
+    expect(plain).toContain('We only read your public profile.');
     expect(plain).not.toContain('script');
     await page.goto(`${board.url}/sign-in/?error=try-again`);
     await expect.poll(() => page.locator('main [role=alert]').innerText()).toContain('Next: sign in again.');
@@ -1462,7 +1462,7 @@ describe('the pages', () => {
     page.on('response', async response => { try { bodies.push(await response.text()); } catch { /* a redirect has no body */ } });
     await visit(page, `/b/${STATE_IDS.private}/`);
     const text = await page.locator('main').innerText();
-    expect(text).toContain('Not on the board');
+    expect(text).toContain('Not on Omakase Box');
     // Restated (3c): the server's error line is not shown; the page says what it may be, as designed.
     expect(text).toContain('It may be closed, private or above its owner\'s maximum.');
     await visit(page, '/board/?query=PRIVATE');
@@ -1611,7 +1611,7 @@ describe('the pages', () => {
     standin.repositories.get(repository)!.visibility = 'private';
     clock += 6 * MINUTE;
     await visit(page, `/b/${entry.id}/`);
-    expect(await page.locator('main').innerText()).toContain('Not on the board');
+    expect(await page.locator('main').innerText()).toContain('Not on Omakase Box');
     await visit(page, `/board/?repository=${repository}`);
     await expect.poll(() => page.locator('main').innerText()).toContain('No bounty matches');
     await close();
@@ -1820,7 +1820,7 @@ describe('PF41: the empty board says what will be here and how one gets here', (
     const context = await browser.newContext({ viewport: { width: options.width ?? 1440, height: 900 }, colorScheme: options.dark ? 'dark' : 'light' });
     const page = await context.newPage();
     await page.goto(`${board.url}/board/`);
-    await page.waitForFunction(() => !document.body.innerText.includes('Reading the board.'));
+    await page.waitForFunction(() => !document.body.innerText.includes('Reading Omakase Box.'));
     return { page, close: () => context.close() };
   };
 
