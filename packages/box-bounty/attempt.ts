@@ -27,12 +27,12 @@ type BountyView = NonNullable<ReturnType<typeof readBountyView>>;
 interface Note { readonly author: string | null; readonly at: string; readonly kind: 'comment' | 'review' | 'line comment'; readonly verdict: string | null; readonly path: string | null; readonly body: string }
 interface Attempt {
   readonly nodeId: string; readonly draft: boolean; readonly state: 'open' | 'closed' | 'merged'; readonly mergedAt: string | null;
-  readonly base: string; readonly head: string; readonly author: string | null; readonly body: string; readonly changedFiles: number;
+  readonly base: string; readonly head: string; readonly headSha: string; readonly author: string | null; readonly body: string; readonly changedFiles: number;
   readonly notes: readonly Note[]; readonly notShown: number;
 }
 
 const SHOWN = 50;
-const QUERY = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){id isDraft state merged mergedAt baseRefName headRefName author{login} body changedFiles
+const QUERY = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){id isDraft state merged mergedAt baseRefName headRefName headRefOid author{login} body changedFiles
 comments(last:${SHOWN}){totalCount nodes{author{login} body createdAt}}
 reviews(last:${SHOWN}){totalCount nodes{author{login} body state submittedAt comments(first:${SHOWN}){totalCount nodes{author{login} body path createdAt}}}}}}}`;
 
@@ -46,7 +46,7 @@ function readAttempt(taken: Taken): Attempt {
   const data = api(workRoot(taken), 'graphql', { query: QUERY, variables: { owner, name, number: taken.pullRequest!.number } });
   const pr = isObject(data) && isObject(data['data']) && isObject(data['data']['repository']) ? data['data']['repository']['pullRequest'] : undefined;
   if (!isObject(pr) || typeof pr['id'] !== 'string' || typeof pr['isDraft'] !== 'boolean' || !['OPEN', 'CLOSED', 'MERGED'].includes(String(pr['state'])) || typeof pr['baseRefName'] !== 'string'
-    || typeof pr['headRefName'] !== 'string' || typeof pr['body'] !== 'string' || !Number.isSafeInteger(pr['changedFiles']) || !isObject(pr['comments']) || !isObject(pr['reviews'])) return unreadable();
+    || typeof pr['headRefName'] !== 'string' || typeof pr['headRefOid'] !== 'string' || !/^[a-f\d]{40}$/.test(pr['headRefOid']) || typeof pr['body'] !== 'string' || !Number.isSafeInteger(pr['changedFiles']) || !isObject(pr['comments']) || !isObject(pr['reviews'])) return unreadable();
   if (pr['headRefName'] !== taken.branch) throw new BountyRefused('attempt-mismatch', `pull request #${taken.pullRequest!.number} on ${taken.repository} is from ${JSON.stringify(pr['headRefName'].slice(0, 100))}, not ${taken.branch}, so it is not this attempt; nothing changed; next: check ${taken.pullRequest!.url}`);
   const notes: Note[] = [];
   let total = 0;
@@ -75,7 +75,7 @@ function readAttempt(taken: Taken): Attempt {
   notes.sort((a, b) => a.at.localeCompare(b.at));
   return {
     nodeId: pr['id'], draft: pr['isDraft'], state: pr['state'] === 'MERGED' ? 'merged' : pr['state'] === 'CLOSED' ? 'closed' : 'open', mergedAt: typeof pr['mergedAt'] === 'string' ? pr['mergedAt'] : null,
-    base: pr['baseRefName'], head: pr['headRefName'], author: loginOf(pr['author']), body: pr['body'], changedFiles: pr['changedFiles'] as number, notes, notShown: Math.max(0, total - notes.length)
+    base: pr['baseRefName'], head: pr['headRefName'], headSha: pr['headRefOid'], author: loginOf(pr['author']), body: pr['body'], changedFiles: pr['changedFiles'] as number, notes, notShown: Math.max(0, total - notes.length)
   };
 }
 
@@ -276,7 +276,7 @@ function pushBranch(workspace: string, target: string, branch: string, canPush: 
 /** GitHub may show a push a moment late, so it can refuse a new pull request for a branch it has not yet read: the create is
     tried again after 1, 2, 3 and 4 seconds, and an open pull request from the branch found meanwhile is used. Nothing here
     decides "nothing to submit" from GitHub's count; that is Git's (committedWork). */
-const SUBMIT_WAITS = [1, 2, 3, 4];
+export const SUBMIT_WAITS = [1, 2, 3, 4];
 let pauseSeconds = (seconds: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000); };
 /** Tests replace the pause; null restores the real wait. */
 export function setSubmitPauseForTests(pause: ((seconds: number) => void) | null): void {

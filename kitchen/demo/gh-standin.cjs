@@ -57,10 +57,14 @@ if (endpoint === 'graphql') {
     if (pr.head.ref && input.query.includes('headRefName')) {
       syncPull(pr);
       const connection = { totalCount: 0, nodes: [] };
+      // BT108: while pr.lag is above zero, each read answers the head and count from before the last push, and counts one down.
+      const lagging = (pr.lag ?? 0) > 0;
+      const shown = lagging && pr.before ? pr.before : { sha: pr.head.sha, files: filesOf(pr).length };
+      if (lagging) { pr.lag -= 1; save(state); }
       emit({ data: { repository: { pullRequest: {
         id: `PR_${pr.number}`, isDraft: pr.draft, state: pr.merged ? 'MERGED' : pr.state.toUpperCase(), merged: pr.merged === true,
-        mergedAt: pr.merged_at ?? null, baseRefName: pr.base.ref, headRefName: pr.head.ref, author: pr.user, body: pr.body,
-        changedFiles: filesOf(pr).length, comments: connection, reviews: connection
+        mergedAt: pr.merged_at ?? null, baseRefName: pr.base.ref, headRefName: pr.head.ref, headRefOid: shown.sha, author: pr.user, body: pr.body,
+        changedFiles: shown.files, comments: connection, reviews: connection
       } } } });
     }
     emit({ data: { repository: { pullRequest: { body: pr.body ?? '', userContentEdits: { nodes: pr.editedBy ? [{ editor: { login: pr.editedBy } }] : [] } } } } });
@@ -119,6 +123,8 @@ function syncPull(pr) {
     const head = git('rev-parse', '--verify', 'refs/heads/' + pr.head.ref).stdout.trim();
     if (head && head !== pr.head.sha) {
       if (git('update-ref', 'refs/pull/' + pr.number + '/head', head).status !== 0) fail();
+      // BT108: the head and count before this push, served by the lag below (GitHub's summary can lag a push).
+      pr.before = { sha: pr.head.sha, files: filesOf(pr).length };
       pr.head.sha = head;
       pr.updated_at = now();
       save(state);
