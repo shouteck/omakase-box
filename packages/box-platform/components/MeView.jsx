@@ -127,7 +127,7 @@ function Links({ me, setMe, open, setOpen }) {
           {message && open ? <p role="status" className="soft sm" style={{ marginTop: -12 }}>{message}</p> : null}
           <label>Who sees it</label>
           <div className="seg" role="group" aria-label="Who sees it">
-            {Object.entries(CHOICES).map(([name, label]) => (
+            {[['owner-only', 'Only who owes you'], ['everyone', 'Everyone']].map(([name, label]) => (
               <button key={name} type="button" aria-pressed={draft.visibility === name} className={draft.visibility === name ? 'on' : ''} onClick={() => setDraft({ ...draft, visibility: name })}>{label}</button>
             ))}
           </div>
