@@ -14,6 +14,8 @@ export const SANDBOX_REPOSITORY = 'shouteck/box-bounty-sandbox';
 export const FORK_NAME = 'box-bounty-sandbox';
 export const STRIPE_API = 'https://api.stripe.com';
 export const PAYPAL_SANDBOX_API = 'https://api-m.sandbox.paypal.com';
+/** PayPal's sandbox sign-in site: the solver's "Connect" button leads here (loginAddress in packages/box-platform/src/paypal.ts). */
+export const PAYPAL_SANDBOX_WEB = 'https://www.sandbox.paypal.com';
 export const GITHUB_API = 'https://api.github.com';
 export const GITHUB_WEB = 'https://github.com';
 export const KEY_NAMES = ['STRIPE_SECRET_KEY', 'PAYPAL_CLIENT_ID', 'PAYPAL_SECRET'];

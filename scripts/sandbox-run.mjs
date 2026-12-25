@@ -19,13 +19,13 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import {
-  GITHUB_API, GITHUB_WEB, KEY_NAMES, PAYPAL_SANDBOX_API, Refusal, SANDBOX_REPOSITORY, STRIPE_API, buildContext, checkAddress, closeOpened,
+  GITHUB_API, GITHUB_WEB, KEY_NAMES, PAYPAL_SANDBOX_API, PAYPAL_SANDBOX_WEB, Refusal, SANDBOX_REPOSITORY, STRIPE_API, buildContext, checkAddress, closeOpened,
   childRun, gitHelperEnv, ghAccount, ghToken, journalOf, loadKeys, paypalPayments, quiet,
 } from './sandbox-live.mjs';
 import { PRETEND_SOLVER, startRelay } from './sandbox-relay.mjs';
 import { RUN_NAMES, RUNS as RUN_FUNCTIONS, exitCodeFor, finishRun, readRuns, readState, repairAtStart, resultLine } from './sandbox-runs.mjs';
 
-export { Refusal, SANDBOX_REPOSITORY, STRIPE_API, PAYPAL_SANDBOX_API };
+export { Refusal, SANDBOX_REPOSITORY, STRIPE_API, PAYPAL_SANDBOX_API, PAYPAL_SANDBOX_WEB };
 export const REQUIRED_ENV = KEY_NAMES;
 /** The six runs, by name, in order. */
 export const RUNS = RUN_NAMES;
@@ -92,6 +92,55 @@ export function checkPayPalApi(url) {
   if (url !== undefined && url !== PAYPAL_SANDBOX_API) throw new Refusal(`PAYPAL_API must be ${PAYPAL_SANDBOX_API}, the sandbox host; nothing was called`);
 }
 
+/** The solver's PayPal sign-in address (PAYPAL_WEB) must be the sandbox site, or the Connect button would open the live site. */
+export function checkPayPalWeb(url) {
+  if (url !== undefined && url !== PAYPAL_SANDBOX_WEB) throw new Refusal(`PAYPAL_WEB must be ${PAYPAL_SANDBOX_WEB}, the sandbox sign-in site; nothing was called`);
+}
+
+/** The Stripe-Version the board sends to the v2 accounts API (stripe.ts): the same version, so the check asks what the board asks. */
+export const STRIPE_V2_VERSION = '2026-10-28.endive';
+/** The one line when Connect is off for the test account (Stripe's Accounts v2 is not enabled). */
+export const STRIPE_CONNECT_OFF = 'Stripe Connect is off for this test account. Turn it on: https://dashboard.stripe.com/test/connect';
+
+/**
+ * The keys, checked before any link is printed: one GET /v1/account to Stripe, one read-only GET /v2/core/accounts?limit=1 (Connect is on),
+ * one PayPal token call and one setup token (as the board's vault setup asks). Returns the one line to print when a key is refused or a provider cannot be reached, or null when all pass.
+ * Nothing here prints a value or any of the provider's text. `send` is fetch, or a stand-in in the tests.
+ */
+export async function checkProviderKeys({ stripeApi, stripeKey, paypalApi, clientId, secret, port = BOARD_PORT }, send = fetch) {
+  const call = async (url, init) => {
+    try { return await send(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(15000) }); } catch { return null; }
+  };
+  const unreachable = answer => answer === null || answer.status >= 500 || answer.status === 429;
+  const stripe = await call(`${stripeApi}/v1/account`, { headers: { authorization: `Bearer ${stripeKey}` } });
+  if (unreachable(stripe)) return 'Stripe could not be reached from this computer.';
+  if (stripe.status === 401 || stripe.status === 403) return 'Stripe refused the key.';
+  if (stripe.status >= 300) return 'Stripe could not be reached from this computer.';
+  // Read only: a list of one connected account. Nothing is created. Connect switched off makes Stripe refuse the v2 accounts API.
+  const connect = await call(`${stripeApi}/v2/core/accounts?limit=1`, { headers: { authorization: `Bearer ${stripeKey}`, 'stripe-version': STRIPE_V2_VERSION } });
+  if (unreachable(connect)) return 'Stripe could not be reached from this computer.';
+  if (connect.status >= 300) {
+    let error = {};
+    try { error = (await connect.json())?.error ?? {}; } catch { error = {}; }
+    const code = typeof error.code === 'string' ? error.code : '';
+    const message = typeof error.message === 'string' ? error.message : '';
+    if (code === 'accounts_v2_access_blocked' || /accounts v2.*not enabled/i.test(message)) return STRIPE_CONNECT_OFF;
+    return /^[a-z_]{1,80}$/.test(code) ? `Stripe answered with error code ${code}.` : `Stripe answered with status ${connect.status}.`;
+  }
+  const token = await call(`${paypalApi}/v1/oauth2/token`, { method: 'POST', headers: { authorization: `Basic ${Buffer.from(`${clientId}:${secret}`).toString('base64')}`, 'content-type': 'application/x-www-form-urlencoded' }, body: 'grant_type=client_credentials' });
+  if (unreachable(token)) return 'PayPal could not be reached from this computer.';
+  const refusedClient = 'PayPal refused the client ID or secret. Use the Sandbox ones of the app, not Live.';
+  if (token.status !== 200) return refusedClient;
+  let access = null;
+  try { access = (await token.json())?.access_token ?? null; } catch { access = null; }
+  if (typeof access !== 'string') return refusedClient;
+  const setup = await call(`${paypalApi}/v3/vault/setup-tokens`, { method: 'POST', headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json' }, body: JSON.stringify({ payment_source: { paypal: { usage_type: 'MERCHANT', customer_type: 'CONSUMER', experience_context: { return_url: `http://127.0.0.1:${port}/me/?vault=return`, cancel_url: `http://127.0.0.1:${port}/me/#pay` } } } }) });
+  if (unreachable(setup)) return 'PayPal could not be reached from this computer.';
+  if (setup.status === 403) return 'In the PayPal app, switch on saving payment methods (Vault).';
+  if (setup.status >= 300) return `PayPal did not start a setup token (answer ${setup.status}).`;
+  return null;
+}
+
 export function checkRepository(name) {
   if (name !== SANDBOX_REPOSITORY) throw new Refusal(`the repository must be exactly ${SANDBOX_REPOSITORY}; nothing was called`);
 }
@@ -112,6 +161,7 @@ export function checkBoardProviders(options) {
   if (!providers.stripe?.api || !providers.stripe?.key || !providers.paypal?.api || !providers.paypal?.clientId || !providers.paypal?.secret) {
     throw new Refusal('the board was not given the Stripe and PayPal settings, so it could not take a card or a payment; nothing was called');
   }
+  if (providers.paypal.web !== PAYPAL_SANDBOX_WEB) throw new Refusal(`the board's PayPal sign-in site must be ${PAYPAL_SANDBOX_WEB}, the sandbox; nothing was called`);
 }
 
 /** The board's start options, as the sandbox run gives them: the local database file, the real GitHub, the fixed port, the providers. */
@@ -123,7 +173,7 @@ export function boardOptions({ platform, folder, ownerToken, githubApi, stripe, 
     github: { api: githubApi, web: GITHUB_WEB, token: ownerToken }, testing: false,
     providers: {
       stripe: { api: stripe.api, key: stripe.key },
-      paypal: { api: paypal.api, clientId: paypal.clientId, secret: paypal.secret },
+      paypal: { api: paypal.api, web: PAYPAL_SANDBOX_WEB, clientId: paypal.clientId, secret: paypal.secret },
     },
   };
 }
@@ -293,6 +343,7 @@ export async function main(argv = process.argv.slice(2), env = process.env, plat
     checkStripeKey(values.STRIPE_SECRET_KEY);
     checkStripeApi(env.STRIPE_API);
     checkPayPalApi(env.PAYPAL_API);
+    checkPayPalWeb(env.PAYPAL_WEB);
     checkRepository(SANDBOX_REPOSITORY);
     const paypalApi = env.PAYPAL_API ?? PAYPAL_SANDBOX_API;
     if (argv.includes('--check-paypal')) {
@@ -301,6 +352,9 @@ export async function main(argv = process.argv.slice(2), env = process.env, plat
       for (const line of checked.lines) say(line);
       return checked.code;
     }
+    // The keys are checked before any link is printed or any build runs: a refused key or a provider that cannot be reached stops here.
+    const refusedKey = await checkProviderKeys({ stripeApi: env.STRIPE_API ?? STRIPE_API, stripeKey: values.STRIPE_SECRET_KEY, paypalApi, clientId: values.PAYPAL_CLIENT_ID, secret: values.PAYPAL_SECRET });
+    if (refusedKey !== null) { stop(refusedKey); return 2; }
     // The tool and the website are built from this checkout before anything is called (a failed build stops here).
     const built = ensureBuilt(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
     say(built.length === 0 ? 'The tool and the website are up to date with this checkout.' : `Built ${built.join(' and ')} from this checkout, because it was missing or older than its sources.`);

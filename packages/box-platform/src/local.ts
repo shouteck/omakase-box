@@ -43,7 +43,7 @@ export async function startLocal(options: { schema: string; out: string; port?: 
   /** BT108: the testing allowances (zero rewards, a default maximum). Default true, as before; a real-GitHub board runs without them. */
   testing?: boolean;
   /** BT108: the provider addresses (the sandbox runs pass the test systems; the tests pass the stand-ins). */
-  providers?: { stripe?: { api: string; key: string }; paypal?: { api: string; clientId: string; secret: string } } }): Promise<LocalBoard> {
+  providers?: { stripe?: { api: string; key: string }; paypal?: { api: string; web?: string; clientId: string; secret: string } } }): Promise<LocalBoard> {
   const replay = options.replayDir === undefined ? undefined : replayReads(resolve(options.replayDir));
   const standin = new Standin(replay);
   const api = await standin.start();
@@ -56,7 +56,7 @@ export async function startLocal(options: { schema: string; out: string; port?: 
     ...(testing ? { ALLOW_ZERO_FOR_TESTING: '1', DEFAULT_MAXIMUM_FOR_TESTING: '100000' } : {}),
     ...(options.github?.token === undefined ? {} : { GITHUB_TOKEN: options.github.token }),
     ...(options.providers?.stripe === undefined ? {} : { STRIPE_API: options.providers.stripe.api, STRIPE_SECRET_KEY: options.providers.stripe.key }),
-    ...(options.providers?.paypal === undefined ? {} : { PAYPAL_API: options.providers.paypal.api, PAYPAL_CLIENT_ID: options.providers.paypal.clientId, PAYPAL_SECRET: options.providers.paypal.secret }),
+    ...(options.providers?.paypal === undefined ? {} : { PAYPAL_API: options.providers.paypal.api, ...(options.providers.paypal.web === undefined ? {} : { PAYPAL_WEB: options.providers.paypal.web }), PAYPAL_CLIENT_ID: options.providers.paypal.clientId, PAYPAL_SECRET: options.providers.paypal.secret }),
     ...(options.now ? { now: options.now } : {}),
     ...(replay === undefined ? {} : { hintGapMs: 0 }) };
   // eslint-disable-next-line @typescript-eslint/no-misused-promises -- Node ignores the listener return; this handler sends the response and catches request failures.
