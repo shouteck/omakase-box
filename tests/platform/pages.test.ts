@@ -1,3 +1,4 @@
+import { ensureBuild } from './build.js';
 // The real pages in a real browser: the built export, served by the same
 // handle() the Worker runs, reading a GitHub stand-in over HTTP.
 import { spawnSync } from 'node:child_process';
@@ -59,8 +60,7 @@ describe('the pages', () => {
   };
 
   beforeAll(async () => {
-    const built = spawnSync(process.execPath, [join(PACKAGE, 'node_modules/next/dist/bin/next'), 'build'], { cwd: PACKAGE, encoding: 'utf8', env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1' } });
-    if (built.status !== 0) throw new Error(`next build failed:\n${built.stdout}\n${built.stderr}`);
+    ensureBuild();
     // The owner signs in as GitHub id 7100 throughout, so the board reads their bounties with that id (PF21).
     board = await startLocal({ schema: SCHEMA, out: OUT, now: () => clock, seed: standin => { standin.accountIds.set('example-mara', 7100); seedStates(standin, NOW); seed120(standin, NOW); } });
     for (let tick = 0; tick < 80; tick++) {
