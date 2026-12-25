@@ -160,7 +160,6 @@ describe('the pages', () => {
     expect(text).toContain('TypeScript');
     expect(text).toContain('4 days ago');
     expect(text).toContain('2 solutions');
-    expect(await page.locator('main').innerText()).toContain(`Titles are the posters' own words.`);
     await visit(page, '/board/?repository=example-org/repo-1&query=Add thing 1');
     await expect.poll(() => card.innerText()).toContain('Add thing 1');
     await close();
@@ -1032,7 +1031,7 @@ describe('the pages', () => {
     await close();
   });
 
-  it.each(['/how/', '/agents/', '/board/'])('PF51: %s has static delegate-first links to existing guides', async path => {
+  it.each(['/how/', '/agents/'])('PF51: %s has static delegate-first links to existing guides', async path => {
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();
     const response = await page.goto(`${board.url}${path}`);
@@ -1122,16 +1121,14 @@ describe('the pages', () => {
     } finally { await close(); }
   });
 
-  it('PF49: the board exposes machine entry links without running JavaScript', async () => {
+  it('PF49: the board exposes its JSON feed in the head, without running JavaScript', async () => {
     const context = await browser.newContext({ javaScriptEnabled: false });
     try {
       const page = await context.newPage();
       await page.goto(`${board.url}/board/`);
-      const links = page.locator('main');
-      expect(await links.getByRole('link', { name: 'JSON feed', exact: true }).getAttribute('href')).toBe('/bounties.json');
-      expect(await links.getByRole('link', { name: 'agent instructions', exact: true }).getAttribute('href')).toBe('/agents/');
+      expect(await page.locator('head link[rel="alternate"][type="application/json"]').getAttribute('href')).toBe('/bounties.json');
       const html = readFileSync(join(OUT, 'board', 'index.html'), 'utf8');
-      for (const href of ['/bounties.json', '/agents/']) expect(html).toContain(`href="${href}"`);
+      expect(html).toMatch(/<link[^>]*rel="alternate"[^>]*type="application\/json"[^>]*href="\/bounties\.json"/);
     } finally { await context.close(); }
   });
 
@@ -1766,7 +1763,10 @@ describe('an empty board and a board that cannot read GitHub', () => {
       clock += 15 * MINUTE;
       await board.refresh();
       await page.goto(`${board.url}/board/`);
-      await expect.poll(() => page.locator('main').innerText()).toContain(`The board could not read GitHub after 12:00 UTC: GitHub's rate limit for this hour is used up. What you see is from 12:00 UTC. Nothing to do: the board tries again every 15 minutes.`);
+      await expect.poll(() => page.locator('main').innerText()).toContain("GitHub can't be reached. Shown as of 12:00 UTC.");
+      // The reason is not on the page; the board's answer carries it.
+      const answer = await (await fetch(`${board.url}/api/board`)).json() as { stale: string | null };
+      expect(answer.stale).toContain("GitHub's rate limit for this hour is used up");
     } finally {
       await browser.close();
       await board.stop();

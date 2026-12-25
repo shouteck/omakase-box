@@ -87,13 +87,16 @@ export const BoxMark = () => (
 
 // The four people in the scene and the bento. Drawn by this project.
 const FACE = { y: 18.5 };
+const FACES = ['fern', 'quill', 'rook', 'mara'];
+// A login always gets the same drawn face: the scene's four names keep theirs, and any other login is one of them by the sum of its character codes.
 export const Avatar = ({ name }) => {
+  const drawn = FACES.includes(name) ? name : FACES[[...name].reduce((sum, c) => sum + c.charCodeAt(0), 0) % FACES.length];
   const art = {
     fern: <><rect width="40" height="40" fill="#d8efd9" /><path d="M4 42c1-9 8-12 16-12s15 3 16 12z" fill="#2e7d4f" /><circle cx="20" cy="19" r="12" fill="#fff" fillOpacity=".72" /><circle cx="13" cy="18" r="5" fill="none" stroke="#1c3d2a" strokeWidth="1.6" /><circle cx="27" cy="18" r="5" fill="none" stroke="#1c3d2a" strokeWidth="1.6" /><path d="M18 18h4" stroke="#1c3d2a" strokeWidth="1.6" /><circle cx="14.5" cy={FACE.y} r="1.7" fill="#1b1b18" /><circle cx="25.5" cy={FACE.y} r="1.7" fill="#1b1b18" /><path d="M16 27c2 2 6 2 8 0" fill="none" stroke="#1b1b18" strokeWidth="1.7" strokeLinecap="round" /></>,
     quill: <><rect width="40" height="40" fill="#cfe3ff" /><path d="M4 42c1-9 8-12 16-12s15 3 16 12z" fill="#2456a6" /><circle cx="20" cy="19" r="12" fill="#fff" fillOpacity=".72" /><path d="M7 13c3-8 23-8 26 0l-3 2c-6-3-14-3-20 0z" fill="#f2b33d" /><circle cx="14.5" cy={FACE.y} r="1.7" fill="#1b1b18" /><circle cx="25.5" cy={FACE.y} r="1.7" fill="#1b1b18" /><path d="M15 25h10" fill="none" stroke="#1b1b18" strokeWidth="1.7" strokeLinecap="round" /></>,
     rook: <><rect width="40" height="40" fill="#e8dcff" /><path d="M4 42c1-9 8-12 16-12s15 3 16 12z" fill="#6a43b5" /><circle cx="20" cy="19" r="12" fill="#fff" fillOpacity=".72" /><path d="M8 12V5l5 3 7-5 7 5 5-3v7z" fill="#6a43b5" /><circle cx="14.5" cy={FACE.y} r="1.7" fill="#1b1b18" /><circle cx="25.5" cy={FACE.y} r="1.7" fill="#1b1b18" /><path d="M16 26c2 1.5 6 1.5 8 0" fill="none" stroke="#1b1b18" strokeWidth="1.7" strokeLinecap="round" /></>,
     mara: <><rect width="40" height="40" fill="#ffd9c2" /><path d="M4 42c1-9 8-12 16-12s15 3 16 12z" fill="#e4572e" /><circle cx="20" cy="19" r="12" fill="#fff" fillOpacity=".72" /><path d="M6 15c0-7 5-11 14-11s14 4 14 11c-4-3-8-5-14-5s-10 2-14 5z" fill="#3b2317" /><circle cx="14.5" cy={FACE.y} r="1.7" fill="#1b1b18" /><circle cx="25.5" cy={FACE.y} r="1.7" fill="#1b1b18" /><path d="M15 26c3 3 7 3 10 0" fill="none" stroke="#1b1b18" strokeWidth="1.7" strokeLinecap="round" /></>
-  }[name];
+  }[drawn];
   return <svg className="av" viewBox="0 0 40 40" role="img" aria-label={name}>{art}</svg>;
 };
 
@@ -155,4 +158,21 @@ export const CircleDotIcon = ({ size = 16 }) => (
 // Lucide: search
 export const SearchIcon = ({ size = 18 }) => (
   <Line size={size}><path d="m21 21-4.34-4.34" /> <circle cx="11" cy="11" r="8" /></Line>
+);
+
+// The design's icons for the board's pills and its empty state.
+export const NoSolutionsIcon = () => (
+  <svg className="i" aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="18" cy="18" r="3" /><circle cx="6" cy="6" r="3" /><path d="M13 6h3a2 2 0 0 1 2 2v7" /><line x1="6" x2="6" y1="9" y2="21" />
+  </svg>
+);
+export const AutoPayIcon = () => (
+  <svg className="i" aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z" />
+  </svg>
+);
+export const EmptyIcon = () => (
+  <svg className="i" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11" />
+  </svg>
 );
