@@ -355,8 +355,7 @@ export function sharePosted(root: string, record: BountyRecord, task: string): P
       pushed: (publication.pushed ?? []).map(commit => ({ sha: commit.sha, subject: commit.subject })),
       ...(publication.wip !== undefined && publication.wip !== null ? { wip: publication.wip } : {})
     },
-    ...(record.reward !== undefined ? { reward: { amount: record.reward.amount, currency: 'USD' } } : {}),
-    ...(record.allowedBy !== undefined ? { allowedBy: { decision: record.allowedBy.decision, level: record.allowedBy.level } } : {})
+    ...(record.reward !== undefined ? { reward: { amount: record.reward.amount, currency: 'USD' } } : {})
   };
   queueBoardHint(root, record, 'posted');
   return share(root, record, { title: record.title, task, why: record.why, partOf: record.partOf }, event);

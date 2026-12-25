@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
+import { setReward } from './support.js';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { allowRepository, denyRepository, finalizeBounty, loadRecord, loadSettings, loadState, planBounty, postBounty, readDecision, renderConfig, renderStatus, settingsFile, writeDecision } from '../../../packages/box-bounty/index.js';
+import { finalizeBounty, loadRecord, loadSettings, loadState, planBounty, postBounty, renderConfig, renderStatus, settingsFile } from '../../../packages/box-bounty/index.js';
 import { repositoryIdentity, requireRepository } from '../../../packages/box-bounty/settings.js';
 import { CLI_DIST, git, makeRepo } from './support.js';
 import { githubRepository, refused } from './github-fixture.js';
@@ -32,11 +33,10 @@ describe('a checkout with several remotes: the cases that do not choose the repo
     git(root, ['remote', 'add', 'mirror', 'https://gitlab.com/me/project.git']);
     git(root, ['remote', 'set-url', '--push', '--add', 'origin', 'https://gitlab.com/me/project-push.git']);
     expect(repositoryIdentity(root)).toBe('owner/project');
-    expect(readDecision(root).decision).toBeNull();
     expect(renderStatus(root)).not.toContain('the first post will wait for the owner'); // BT104: no wait for a first post
     const { id } = draft(root);
     const world = githubRepository(root, id);
-    world.run(() => allowRepository(root));
+    world.run(() => setReward(root, 0));
     const posted = world.run(() => postBounty(root, id));
     // The post reached GitHub's canonical URL only — a fetch or push aimed
     // at gitlab.com would have died on the network guard, not posted.
@@ -50,13 +50,12 @@ describe('a checkout with several remotes: the cases that do not choose the repo
     git(root, ['remote', 'set-url', '--push', '--add', 'origin', 'https://github.com/other/project.git']);
     refused(() => repositoryIdentity(root), 'github-remote-mismatch');
     refused(() => requireRepository(root), 'github-remote-mismatch');
-    refused(() => allowRepository(root), 'github-remote-mismatch');
-    expect(readDecision(root).decision).toBeNull();
+    refused(() => setReward(root, 0), 'github-remote-mismatch');
     expect(saved()).toBe(before);
   });
   it('case 10: a rewrite redirecting the chosen repository refuses; a rewrite on the other candidate is ignored', () => {
     const root = fork();
-    allowRepository(root, 'me/project');
+    setReward(root, 0);
     const before = saved();
     git(root, ['config', 'url.https://github.com/evil/elsewhere.git.insteadOf', 'https://github.com/me/project.git']);
     refused(() => repositoryIdentity(root), 'repository-destination-mismatch');
@@ -64,11 +63,10 @@ describe('a checkout with several remotes: the cases that do not choose the repo
     git(root, ['config', '--unset', 'url.https://github.com/evil/elsewhere.git.insteadOf']);
     git(root, ['config', 'url.https://github.com/evil/elsewhere.git.insteadOf', 'https://github.com/owner/project.git']);
     expect(repositoryIdentity(root)).toBe('me/project');
-    expect(readDecision(root)).toMatchObject({ decision: 'allowed' });
   });
   it('case 11: a different repository at the same folder is judged on its own remotes', () => {
     const root = fork();
-    allowRepository(root, 'me/project');
+    setReward(root, 0);
     expect(repositoryIdentity(root)).toBe('me/project');
     rmSync(join(root, '.git'), { recursive: true, force: true });
     git(root, ['init', '-b', 'main', '-q']);
@@ -76,12 +74,11 @@ describe('a checkout with several remotes: the cases that do not choose the repo
     git(root, ['-c', 'user.name=bt16-test', '-c', 'user.email=bt16@test.invalid', 'commit', '-qm', 'base']);
     git(root, ['remote', 'add', 'origin', 'https://github.com/other/thing.git']);
     expect(repositoryIdentity(root)).toBe('other/thing');
-    expect(readDecision(root)).toMatchObject({ decision: null });
   });
   it('case 12: the GitHub sign-in without push permission refuses github-push-denied before anything is published', () => {
     const root = makeRepo({ 'app.txt': 'broken\n', 'TASK.md': 'repair it\n' });
     git(root, ['remote', 'add', 'origin', 'https://github.com/owner/project.git']);
-    allowRepository(root);
+    setReward(root, 0);
     const { id } = draft(root);
     const world = githubRepository(root, id);
     world.update({ push: false });
@@ -112,7 +109,6 @@ describe('a checkout with several remotes: the cases that do not choose the repo
     git(root, ['remote', 'add', 'origin', 'https://github.com/owner/project.git']);
     writeFileSync(settingsFile(), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'ghost/elsewhere': oldLevel('allowed') } }));
     expect(repositoryIdentity(root)).toBe('owner/project');
-    expect(readDecision(root)).toMatchObject({ decision: null });
     const config = renderConfig(root);
     expect(config).toContain('ghost/elsewhere');
     expect(config).toContain('this repository: owner/project');

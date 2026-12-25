@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { allowRepository, finalizeBounty, loadRecord, planBounty, postBounty, sharedRead } from '../../../packages/box-bounty/index.js';
+import { finalizeBounty, loadRecord, planBounty, postBounty, sharedRead } from '../../../packages/box-bounty/index.js';
 import { importShared } from '../../../packages/box-bounty/store.js';
 import type { SharedRow } from '../../../packages/box-bounty/store.js';
 import { fixture, refused } from './github-fixture.js';

@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { allowBounty, applyBounty, BountyRefused, closeBounty, loadRecord, lookBounty, postBounty, renderStatus, statusDocument, syncChains } from '../../../packages/box-bounty/index.js';
+import { applyBounty, BountyRefused, closeBounty, loadRecord, lookBounty, postBounty, renderStatus, statusDocument, syncChains } from '../../../packages/box-bounty/index.js';
 import { boundAmount } from '../../../packages/box-bounty/format.js';
 import { fixture, postedFixture, refused, type GithubFixture } from './github-fixture.js';
 import { CLI_DIST, git, recordExists, rewriteRecordRaw, runRoot } from './support.js';

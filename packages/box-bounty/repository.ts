@@ -46,7 +46,6 @@ function namedRemote(config: ConfigEntries): string | null {
 export function repositoryChoiceLines(candidates: readonly RemoteCandidate[]): string[] {
   return [
     ...candidates.map(candidate => `  allow ${candidate.address} (remote ${candidate.remotes.join(', ')}): omakase-box allow ${candidate.address}`),
-    '  or ask me each time: add --ask'
   ];
 }
 

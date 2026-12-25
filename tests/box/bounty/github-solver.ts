@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, readlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { allowBounty, applyBounty, closeBounty, gitOutcome, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
+import { applyBounty, closeBounty, gitOutcome, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
 import { gitBlobs, gitIndexWrite, gitWriteBlob } from '../../../packages/box-bounty/git.js';
 import type { IndexChange } from '../../../packages/box-bounty/git.js';
 import { githubRepository } from './github-fixture.js';
@@ -81,10 +81,6 @@ export const applyGitHub = (repo: string, id: string, n?: number) => {
 export const closeGitHub = (repo: string, id: string, reason?: string) => {
   const world = worlds.get(repo);
   return world === undefined ? closeBounty(repo, id, reason) : world.run(() => closeBounty(repo, id, reason));
-};
-export const allowGitHub = (repo: string, id: string) => {
-  const world = worlds.get(repo);
-  return world === undefined ? allowBounty(repo, id) : world.run(() => allowBounty(repo, id));
 };
 export const statusGitHub = (repo: string, options?: Parameters<typeof renderStatus>[1]) => {
   const world = worlds.get(repo);

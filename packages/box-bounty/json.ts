@@ -35,8 +35,8 @@ import { sharedEnded,sharedOpen,sharedRead } from './store.js';
 import { APPLY_FOREIGN_FIELDS,CLOSE_FOREIGN_FIELDS,CREATE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,POST_PREVIEW_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS } from './untrusted.js';
 import type { ForeignField } from './untrusted.js';
 import { refreshSharedMemory } from './chain.js';
-import type { Attempt,BountyRecord,ScanFinding,StageEvent,WaitingFor } from './record.js';
-import { actingOn,askMergeNoticeLine,loadSettings,loadState,localFirstMergeLine,readDecision,readInstructions,repoReward,repositoryIdentity,rewardNoticeLine,saidOnce,settingsFile } from './settings.js';
+import type { Attempt,BountyRecord,ScanFinding,StageEvent } from './record.js';
+import { actingOn, loadSettings, loadState, localFirstMergeLine, readInstructions, repoReward, repositoryIdentity, rewardNoticeLine, saidOnce, settingsFile } from './settings.js';
 
 type JsonObject = Record<string, unknown>;
 
@@ -50,13 +50,6 @@ const scanHit = (hit: { readonly path: string; readonly line: number; readonly r
   commit: hit.commit ?? null
 });
 
-const waitingEntry = (waiting: WaitingFor): JsonObject => ({
-  for: waiting.for,
-  reason: waiting.reason,
-  since: waiting.at,
-  to: waiting.to ?? null,
-  hits: waiting.hits?.map(scanHit) ?? null
-});
 
 const scanFindingEntry = (finding: ScanFinding): JsonObject => ({
   at: finding.at,
@@ -234,15 +227,8 @@ const bountyEntry = (repoRoot: string, record: BountyRecord, next: string | null
     },
     job: record.partOf ?? record.job?.file ?? null,
     resume: resumeEntry(record),
-    waiting: record.waiting === undefined ? null : waitingEntry(record.waiting),
     github: record.github === undefined ? null : githubEntry(record.github, attempts),
     landingChecks: record.landingChecks?.map(check => ({ ...check })) ?? [],
-    allowedBy: record.allowedBy === undefined ? null : {
-      decision: record.allowedBy.decision,
-      level: record.allowedBy.level,
-      decisionAt: record.allowedBy.decisionAt,
-      usedAt: record.allowedBy.usedAt
-    },
     scanFindings: (record.scanFindings ?? []).map(scanFindingEntry),
     solutions: attempts.map(attempt => solutionEntry(record, attempt)),
     mergeNow: mergeNowEntry(repoRoot, record, attempts),
@@ -268,10 +254,8 @@ const corruptEntry = (file: string): JsonObject => ({
   board: null,
   job: null,
   resume: null,
-  waiting: null,
   github: null,
   landingChecks: [],
-  allowedBy: null,
   scanFindings: [],
   solutions: [],
   mergeNow: null,
@@ -295,7 +279,6 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   // BT32: `status --json` is one of the five commands that refresh shared memory.
   refreshSharedMemory(repoRoot);
   adoptOpenShared(repoRoot, options.id).forEach(notice);
-  const ownerRead = readDecision(repoRoot);
   const { amount } = repoReward(repoRoot);
   // BT32: a shared-only id is answered from the imported chain row exactly
   // as the text view does — the record the fold built, marked shared.
@@ -381,8 +364,6 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   if (localMerge !== null) notice(localMerge);
   const rewardNotice = rewardNoticeLine();
   if (rewardNotice !== null) notice(rewardNotice);
-  const askNotice = askMergeNoticeLine();
-  if (askNotice !== null) notice(askNotice);
   for (const line of instructionNotices(repoRoot)) notice(line);
   // The once-said long-wait lines ride stderr exactly as the text view
   // prints them — said once per bounty whichever form sees it first (BT35).
@@ -395,13 +376,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
     schema: 'box-bounty/status@1',
     repository,
     acting: actingOn(repoRoot),
-    owner: {
-      decision: ownerRead.decision,
-      denied: ownerRead.denied === true,
-      decisionAt: ownerRead.at,
-      decisionLevel: ownerRead.level,
-      reward: amount
-    },
+    owner: { reward: amount },
     // The `records:` line as a fact (BT28): whether `.box/bounties/` is
     // tracked in Git, and how many files — the warning's trigger.
     records: { tracked: trackedFiles > 0, trackedFiles },
@@ -457,45 +432,19 @@ export function lookDocument(result: LookResult): JsonObject {
 // and what waits on the owner.
 export function configDocument(repoRoot: string | null, notice: (line: string) => void): JsonObject {
   const settings = loadSettings();
-  const repositories: JsonObject = {};
-  for (const [key, entry] of Object.entries(settings.repositories)) {
-    repositories[key] = {
-      decision: entry.bounty === null ? 'denied' : entry.bounty,
-      addedAt: entry.changes[0]?.at ?? entry.at,
-      changedAt: entry.at,
-      reward: entry.reward?.amount ?? 0,
-      history: entry.changes.map(change => ({ decision: change.bounty === null ? 'denied' : change.bounty, at: change.at }))
-    };
-  }
-
   let thisRepository: string | null = null;
-  let decision: string | null = null;
-  let denied = false;
-  let decisionAt: string | null = null;
-  let decisionLevel: string | null = null;
   let reward = 0;
   if (repoRoot !== null) {
     // A remote set the identity read cannot settle is a fact for the owner,
-    // not a refusal — the text view prints it as the repository's line;
-    // here it rides stderr and the field stays null.
+    // not a refusal — here it rides stderr and the field stays null.
     try { thisRepository = repositoryIdentity(repoRoot); }
     catch (error) { notice(`this repository could not be identified: ${error instanceof BountyRefused ? `${error.reason}: ${error.message}` : String(error)}`); }
-    if (thisRepository !== null) {
-      try {
-        const read = readDecision(repoRoot);
-        decision = read.decision;
-        denied = read.denied === true;
-        decisionAt = read.at;
-        decisionLevel = read.level;
-        reward = repoReward(repoRoot).amount;
-      } catch (error) { notice(`this repository's permission could not be read: ${error instanceof BountyRefused ? `${error.reason}: ${error.message}` : String(error)}`); }
-    }
+    if (thisRepository !== null) reward = repoReward(repoRoot).amount;
   }
 
   let instructions: JsonObject | null = null;
   let lists: JsonObject | null = null;
   let trackedFiles: number | null = null;
-  const waiting: JsonObject[] = [];
   if (repoRoot !== null) {
     const choice = readInstructions(repoRoot);
     instructions = {
@@ -506,21 +455,13 @@ export function configDocument(repoRoot: string | null, notice: (line: string) =
     const publish = publishLists(repoRoot);
     lists = { safeToPublish: [...publish.safe], neverPublish: [...publish.never] };
     trackedFiles = trackedRecordFiles(repoRoot).length;
-    const listed = listRecords(repoRoot);
-    for (const entry of listed) {
-      if (entry.record?.stage === 'waiting' && entry.record.waiting !== undefined) {
-        waiting.push({ id: entry.record.id, ...waitingEntry(entry.record.waiting) });
-      }
-    }
   }
 
   const rewardNotice = rewardNoticeLine();
   if (rewardNotice !== null) notice(rewardNotice);
-  const askNotice = askMergeNoticeLine();
-  if (askNotice !== null) notice(askNotice);
   const toolState = loadState();
   for (const migration of toolState.migrations) {
-    notice(`migration ${migration.at}: ${JSON.stringify(migration.path)} ${migration.detail}; re-add: omakase-box allow ${migration.repository ?? '<owner/name>'}`);
+    notice(`migration ${migration.at}: ${JSON.stringify(migration.path)} ${migration.detail}`);
   }
   for (const [key, firstMerge] of Object.entries(toolState.firstMerges)) {
     notice(`first outside solution merged in ${key}: commit ${firstMerge.commit} at ${firstMerge.at}; see: omakase-box status --full`);
@@ -534,18 +475,10 @@ export function configDocument(repoRoot: string | null, notice: (line: string) =
   return {
     schema: 'box-bounty/config@1',
     settingsFile: settingsFile(),
-    allProjects: settings.default?.bounty ?? null,
-    allProjectsChangedAt: settings.default?.at ?? null,
-    repositories,
     thisRepository,
-    decision,
-    denied,
-    decisionAt,
-    decisionLevel,
     reward,
     instructions,
     publishLists: lists,
-    waiting,
     // The `records:` line as a fact (BT28) — null outside a checkout.
     records: trackedFiles === null ? null : { tracked: trackedFiles > 0, trackedFiles },
     // PF5: the board's address; null when every call to it is off.
@@ -554,7 +487,6 @@ export function configDocument(repoRoot: string | null, notice: (line: string) =
     solving: (() => { const solving = loadSettings().solving; return solving === undefined ? null : { mode: solving.mode, floor: solving.floor, paysOnMergeOnly: solving.paysOnMergeOnly, skip: [...solving.skip], at: solving.at }; })()
   };
 }
-
 
 // ---- BT61: one document for every refusal and usage error -----------------
 
@@ -587,7 +519,7 @@ const commandDocument = (command: string, facts: JsonObject, lines: readonly str
 
 interface ScanHitLike { readonly path: string; readonly line: number; readonly rule: string; readonly commit?: string }
 
-/** `create`: what was drafted. `waitsForOwner` is the owner's decision when a GitHub post would wait, else null. */
+/** `create`: what was drafted. */
 export function createDocument(
   result: {
     readonly id: string;
@@ -597,7 +529,7 @@ export function createDocument(
       readonly ruleRemovals: readonly { readonly rule: string; readonly removed: unknown }[];
     };
   },
-  facts: { readonly record: string; readonly reward: number; readonly waitsForOwner: string | null; readonly next: string },
+  facts: { readonly record: string; readonly reward: number; readonly next: string },
   lines: readonly string[], notices: readonly string[]
 ): JsonObject {
   const { plan } = result;
@@ -605,7 +537,7 @@ export function createDocument(
     id: result.id, repoRoot: plan.repoRoot, record: facts.record, title: plan.title, titleShortened: plan.titleShortened, taskFile: plan.task.file,
     scan: { hits: plan.scan.hits.map(scanHit), notScanned: [...plan.scan.binary] },
     neverShipRemoved: plan.ruleRemovals.map(entry => ({ rule: entry.rule, removed: entry.removed })),
-    reward: facts.reward, waitsForOwner: facts.waitsForOwner, next: facts.next
+    reward: facts.reward, next: facts.next
   }, lines, notices, CREATE_FOREIGN_FIELDS);
 }
 
@@ -709,17 +641,8 @@ export function submitDocument(
   }, result.text.split('\n'), notices, TAKE_FOREIGN_FIELDS);
 }
 
-/** `allow` and `deny`: the owner's word on a repository (or on one waiting bounty), read from the settings the command left. */
-export function ownerDocument(
-  command: 'allow' | 'deny',
-  facts: { readonly kind: 'repository' | 'bounty'; readonly repository: string | null; readonly id: string | null; readonly decision: string | null; readonly reward: number | null },
-  lines: readonly string[], notices: readonly string[]
-): JsonObject {
-  return commandDocument(command, { ...facts }, lines, notices);
-}
-
 /** Commands whose text is the content: `describe`, `help` and `hook`. `facts` says which view and which action. */
-export function textDocument(command: 'describe' | 'help' | 'hook', facts: JsonObject, lines: readonly string[], notices: readonly string[]): JsonObject {
+export function textDocument(command: 'allow' | 'describe' | 'help' | 'hook', facts: JsonObject, lines: readonly string[], notices: readonly string[]): JsonObject {
   return commandDocument(command, facts, lines, notices);
 }
 

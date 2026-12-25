@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { allowBounty, applyBounty, changePublishList, closeBounty, loadRecord, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
+import { applyBounty, changePublishList, closeBounty, loadRecord, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, git, readRecordRaw, write, writeRecordRaw } from './support.js';
 import { fixture, postedFixture, refused } from './github-fixture.js';
 

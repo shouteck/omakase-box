@@ -1,4 +1,5 @@
 import { postToGitHub, collectPullRequest, applyGitHub, closeGitHub, statusGitHub } from './github-solver.js';
+import { setReward } from './support.js';
 // BT11a — the owner's usual reward, bound at posting — and BT11c, which put it
 // on each repository's own entry: one usual reward per repository on the
 // owner's list, $0 unless the owner named otherwise for that repository, and
@@ -11,7 +12,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { allowRepository, BountyRefused, changeConfig, closeBounty, denyRepository, finalizeBounty, loadRecord, loadSettings, planBounty, postBounty, readReward, repoReward, renderConfig, renderDescribe, renderStatus, settingsFile, stateFile } from '../../../packages/box-bounty/index.js';
+import { BountyRefused, changeConfig, closeBounty, finalizeBounty, loadRecord, loadSettings, planBounty, postBounty, readReward, repoReward, renderConfig, renderDescribe, renderStatus, settingsFile, stateFile } from '../../../packages/box-bounty/index.js';
 import { readFormat } from '../../../packages/box-bounty/format.js';
 import { fixture, refused } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, ownerSays, readRecordRaw, rewriteRecordRaw, write } from './support.js';
@@ -51,25 +52,6 @@ describe('BT11c — each repository carries its own usual reward', () => {
     expect(changeConfig(repo, 'set', 'reward', '0')).toContain('reward: $0');
   });
 
-  it('allow takes the usual reward in the same breath; with none the repository states $0', () => {
-    const repo = makeRepo({ 'TASK.md': 'task\n' });
-    git(repo, ['remote', 'add', 'origin', 'https://github.com/owner/shop.git']);
-    const paid = cli(repo, ['bounty', 'allow', '--reward', '10']);
-    expect(paid.status).toBe(0);
-    expect(paid.stdout).toContain('owner/shop');
-    expect(paid.stdout).toContain('the usual reward on owner/shop is $10');
-    expect(repoReward(repo)).toEqual({ amount: 10 });
-    // A bare re-allow keeps what the entry says; deny removes the entry and
-    // its money with it, so the next allow states $0 again.
-    allowRepository(repo);
-    expect(repoReward(repo)).toEqual({ amount: 10 });
-    const denied = denyRepository(repo);
-    expect(denied).toContain('reward ($10) went with the entry');
-    allowRepository(repo);
-    expect(repoReward(repo)).toEqual({ amount: 0 });
-    const free = cli(repo, ['bounty', 'allow']);
-    expect(free.stdout).toContain('no usual reward is set on owner/shop');
-  });
 
   it('one repository\'s usual reward never reaches another', () => {
     const repoA = makeRepo({ 'TASK.md': 'task\n' });
@@ -90,24 +72,10 @@ describe('BT11c — each repository carries its own usual reward', () => {
     expect(statusGitHub(repoA)).toContain('usual reward: $10');
   });
 
-  it('a repository reached only through all-projects states $0 and cannot be paid on', () => {
-    const repo = makeRepo({ 'TASK.md': 'task\n' });
-    git(repo, ['remote', 'add', 'origin', 'https://github.com/owner/wide.git']);
-    changeConfig(repo, 'set', 'all-projects', 'true');
-    expect(repoReward(repo)).toEqual({ amount: 0 });
-    refused(() => changeConfig(repo, 'set', 'reward', '5'), 'reward-repository-unlisted');
-    // The all-projects extra itself can never carry a reward.
-    refused(() => changeConfig(repo, 'set', 'reward', '5', undefined, 'all-projects'), 'reward-all-projects');
-    expect(loadSettings().default?.reward).toBeUndefined();
-    // The same named refusals land for a repository nobody listed.
-    refused(() => changeConfig(repo, 'set', 'reward', '5', undefined, 'owner/nolist'), 'reward-repository-unlisted');
-    expect(loadSettings().repositories['owner/nolist']).toBeUndefined();
-  });
 
   it('config set writes a named repository without entering its checkout', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed'); // lists tests/<dir>, the checkout's own address
-    allowRepository(null, 'owner/shop');
     expect(changeConfig(repo, 'set', 'reward', '10', undefined, 'owner/shop')).toContain('owner/shop usual reward: $10');
     expect(readReward('owner/shop')).toEqual({ amount: 10 });
     // This checkout's own repository is untouched — the named change reached
@@ -118,31 +86,6 @@ describe('BT11c — each repository carries its own usual reward', () => {
     expect(readReward('owner/shop')).toEqual({ amount: 3 });
   });
 
-  it('bare config shows one line per repository: its decision and its usual reward', () => {
-    const repo = makeRepo({ 'TASK.md': 'task\n' });
-    ownerSays(repo, 'allowed');
-    const bare = renderConfig(repo);
-    const address = Object.keys(loadSettings().repositories)[0]!;
-    expect(bare).toContain(`${address}: allowed`);
-    expect(bare).toContain('; usual reward $0;');
-    // The money explanations are the long form's (BT14).
-    const bareFull = renderConfig(repo, { full: true });
-    expect(bareFull).toContain('a repository with no usual reward has none set');
-    expect(bareFull).toContain('omakase-box config set reward <whole dollars>');
-    expect(bareFull).not.toMatch(/\blimit\b/);
-    changeConfig(repo, 'set', 'reward', '5');
-    const full = renderConfig(repo);
-    expect(full).toContain(`${address}: allowed`);
-    expect(full).toContain('; usual reward $5;');
-    expect(full).not.toMatch(/\blimit\b/);
-    // Another listed repository's line carries its own number.
-    allowRepository(null, 'owner/elsewhere');
-    changeConfig(null, 'set', 'reward', '9', undefined, 'owner/elsewhere');
-    const table = renderConfig(repo);
-    expect(table).toContain('owner/elsewhere: allowed');
-    expect(table).toContain('; usual reward $9;');
-    expect(table).not.toContain('promise');
-  });
 });
 
 describe('BT11c — the setting written before this wave applies to nothing', () => {
@@ -277,7 +220,7 @@ describe('BT11a — the agent is asked nothing about money', () => {
 
 describe('BT11a — the public side and the words around it', () => {
   it('posts the owner\'s amount in the listing and the v2 block', () => fixture(({ repo, id, state }) => {
-    allowRepository(repo); // the fixture world allows all-projects; money needs this repository named (BT11c)
+    setReward(repo, 0); // the fixture world allows all-projects; money needs this repository named (BT11c)
     changeConfig(repo, 'set', 'reward', '25');
     postBounty(repo, id, 'github');
     const body = state().issues[0]!.body;
@@ -327,7 +270,7 @@ describe('BT11a — the public side and the words around it', () => {
 
 describe('BT11a fix round — the record file is never a render source', () => {
   it('post → the record\'s reward rewritten → close keeps the bound amount in the listing and the block', () => fixture(({ repo, id, state }) => {
-    allowRepository(repo);
+    setReward(repo, 0);
     changeConfig(repo, 'set', 'reward', '50');
     postBounty(repo, id, 'github');
     // The pass's attack, replayed: the record file is agent-editable

@@ -7,14 +7,13 @@ import { BountyRefused } from './errors.js';
 import { GitFailed,git,gitOutcome,mergeBase,ownerGitOutcome,unsafeOwnerCommands } from './git.js';
 import type { DryMerge } from './git.js';
 import { applicableAttempts,attemptsOf,dropDurabilityRefs,isOpenStage,loadRecord,appendEvents,requireCurrentDelivery,transitionTo } from './record.js';
-import { waitForOwner } from './gate.js';
-import { mergeWaitLines,waitingSummary } from './owner-text.js';
 import type { Attempt,BountyRecord } from './record.js';
 import { checkSolutionHistory, resolveAttempt } from './collect.js';
 import { sendDecision } from './reconcile.js';
-import { dropMergeAnswer,readMergeAnswer,recordFirstMerge } from './settings.js';
+import { recordFirstMerge } from './settings.js';
 import { boundAmount } from './format.js';
-import { beneath,sayBeneath } from './rebuild.js';
+import { wholeDollars } from './money.js';
+import { sayBeneath } from './rebuild.js';
 import { payNotice,rewardDoubts } from './pay.js';
 import { noteMerged, shareMerged } from './chain.js';
 const TAIL = 2000;
@@ -160,7 +159,7 @@ export type ApplyTarget = number;
 // Uncommitted changes the merge would overwrite are a named refusal, not
 // damage. With several attempts that could be applied, `apply` without a
 // number refuses and names them — the choice is the agent's.
-export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, opts?: { readonly answered?: true }): ApplyResult {
+export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, opts?: { readonly reward?: string }): ApplyResult {
   syncBeforeAction(repoRoot, id, 'merge');
   let record = loadRecord(repoRoot, id);
   requireCurrentDelivery(record);
@@ -200,21 +199,16 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
     }
     attempt = applicable[0]!;
   }
-  // A reward read from GitHub that another account may have edited, or that differs from this machine's setting, is not
-  // yet the owner's promise here: the merge that would owe it waits for their yes (BT102). BT104: no permission is asked
-  // before a merge; this reward hold is the only wait apply keeps.
+  // A reward another account may have edited is not the owner's promise until the amount is stated again: `--reward` must equal
+  // the amount read now. Without it, a doubted reward refuses; with it, a different amount refuses. Refused before anything moves.
+  // The rule also applies when nothing is in doubt: a stated amount that differs from the reward refuses (BT106).
   const doubted = rewardDoubts(record).length > 0;
-  if (doubted && opts?.answered !== true) {
-    const head = gitOutcome(repoRoot, ['rev-parse', 'HEAD']).stdout.trim();
-    const bound = { n: attempt.n, commit: attempt.commit, head };
-    const answer = readMergeAnswer(repoRoot, id);
-    const carried = answer !== null && answer.n === bound.n && answer.commit === bound.commit && answer.head === bound.head;
-    if (!carried) {
-      waitForOwner(repoRoot, record, { for: 'merge', reason: 'owner-reward', at: new Date().toISOString(), merge: bound });
-      throw new BountyRefused('merge-held', [`waiting for the owner: ${record.id} — ${waitingSummary(record)}`, ...mergeWaitLines(record, attempt, rewardDoubts(record), beneath(repoRoot, record)), `next: pass the owner block on in its words; omakase-box status ${record.id} shows when the answer lands`].join('\n'));
-    }
+  const amount = boundAmount(record) ?? 0;
+  const stated = opts?.reward === undefined ? undefined : wholeDollars('--reward', opts.reward);
+  if (stated !== undefined ? stated !== amount : doubted) {
+    throw new BountyRefused('reward-edited', `another account edited this bounty; it now promises $${amount}; next: omakase-box apply ${id} --reward ${amount}`);
   }
-  if (opts?.answered !== true) sayBeneath(repoRoot, record);
+  sayBeneath(repoRoot, record);
   if (gitOutcome(repoRoot, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).status === 0) {
     throw new BountyRefused('merge-in-progress', `a merge is already in progress in ${repoRoot}; next: finish it or run git merge --abort, then run omakase-box apply again`);
   }
@@ -297,7 +291,6 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
     // The merge landed: any recorded owner answer for this bounty is spent —
     // it named this commit and this branch tip, so it could never match
     // again; drop it quietly rather than leave a marker behind.
-    try { dropMergeAnswer(repoRoot, id); } catch { /* a spent answer left behind matches nothing */ }
     // The bounty ended: every durability ref's work is done — the snapshot's
     // and all the other attempts'.
     dropDurabilityRefs(repoRoot, record);

@@ -18,7 +18,7 @@ import { dropDurabilityRefs,isOpenStage,loadRecord,settleScanFindings,transition
 import { shareClosed } from './chain.js';
 import type { BountyRecord } from './record.js';
 
-export function postBounty(repoRoot: string, id: string, to = 'github', opts?: { answered?: boolean; choice?: import('./gh.js').GitHubChoice }): { record: BountyRecord; destination: string } {
+export function postBounty(repoRoot: string, id: string, to = 'github', opts?: { choice?: import('./gh.js').GitHubChoice }): { record: BountyRecord; destination: string } {
   if (to !== 'github') throw new BountyRefused('folder-delivery-retired', 'folder delivery was retired; next: post to GitHub with omakase-box post <id>. A private repository cannot be handed off with this tool');
   return postGitHub(repoRoot, id, opts);
 }

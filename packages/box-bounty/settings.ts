@@ -22,13 +22,12 @@ export const settingsFile = (): string => join(settingsDir(), SETTINGS_FILE_NAME
 // what the tool noted for itself.
 export const STATE_FILE_NAME = 'state.json';
 export const stateFile = (): string => join(settingsDir(), STATE_FILE_NAME);
-export type OwnerDecision = 'allowed' | 'ask' | 'off';
-interface Change { readonly bounty: OwnerDecision | null; readonly at: string }
 interface MoneyEntry { readonly amount: number; readonly at: string }
-export interface SettingsLevel extends Change {
-  readonly changes: readonly Change[];
-  /** The usual reward: what a bounty on this repository states when it names none (BT11c, BT103): whole US
-      dollars, $0 unless the owner set one. Lives on the repository entry — never on the all-projects extra. */
+/** One repository's entry in the owner's file: its usual reward (BT11c, BT106). An entry written now holds only the reward and
+    the time it was set. The old allowed, ask and off words, their dates and the change history an older file carries are read
+    past and never written again. */
+export interface SettingsLevel {
+  /** What a bounty on this repository states when it names none: whole US dollars, $0 unless the owner set one. */
   readonly reward?: MoneyEntry;
 }
 interface Migration { readonly path: string; readonly at: string; readonly repository: string | null; readonly detail: string }
@@ -52,7 +51,6 @@ export interface InstructionNotes {
     here is written by the tool for itself: every field is an answer the
     owner gave or a list the owner set. */
 export interface OwnerSettings {
-  readonly default?: SettingsLevel;
   readonly repositories: Readonly<Record<string, SettingsLevel>>;
   readonly instructions?: Readonly<Record<string, InstructionSettings>>;
   /** The board's address (PF5). Empty: every call to it is off. Absent: the default. */
@@ -67,13 +65,6 @@ export interface OwnerSettings {
       it on this machine. A separate key on purpose: an entry under `repositories` is a posting decision. Folder-keyed `never`
       entries in `publishing` (written before BT77, or for a checkout with no single address) still hold in their folder. */
   readonly neverPublish?: Readonly<Record<string, readonly string[]>>;
-  /** Owner answers to held merges (BT13), keyed `<repository>#<bounty-id>`.
-      They live here, outside every repository, because the bounty record is
-      inside it: an approval written on the record could be forged where the
-      agent works. Each entry binds the answer to the attempt, its commit
-      and the branch tip the owner was shown — a changed solution or moved
-      branch no longer matches and is asked again. */
-  readonly mergeAnswers?: Record<string, MergeAnswer>;
   /** Whether the owner's agents may take bounties (PF24), and the guard rails they cannot loosen. Absent: off. */
   readonly solving?: SolvingSettings;
 }
@@ -118,11 +109,6 @@ export interface ToolState {
       whose settings predate the reward settings — recorded so it is shown
       once ever. */
   readonly rewardNoticeAt?: string;
-  /** When the once-only "ask me each time now covers merges" fact was shown
-      to an owner carrying an `ask` written before BT13 — recorded so it is
-      shown once ever. An `ask` written by this tool is marked at the write:
-      the owner saw the merge sentence in the block they answered. */
-  readonly askMergeNoticeAt?: string;
   /** First outside merges already told (BT8a), keyed by the receiving
       repository's GitHub address. */
   readonly firstMerges: Readonly<Record<string, MergeNotice>>;
@@ -138,23 +124,8 @@ export interface ToolState {
       (kept so "not refreshed" is said once per spell, not per command). */
   readonly chains?: Readonly<Record<string, { readonly fetchedAt?: string; readonly error?: { readonly at: string; readonly reason: string } }>>;
 }
-/** One recorded owner answer to a held merge (BT13). */
-export interface MergeAnswer {
-  readonly n: number;
-  readonly commit: string;
-  readonly head: string;
-  readonly at: string;
-}
 export const projectKey = requireRepository;
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
-
-/** The repositories the owner listed — an `allowed` or `ask` entry names a
-    repository the owner chose. A denied (`null`) or `off` entry is not on
-    the list, and the all-projects extra is never read as choosing between
-    remotes (BT16 rules 4 and 6). */
-function activeAddresses(settings: OwnerSettings): Set<string> {
-  return new Set(Object.entries(settings.repositories).filter(([, entry]) => entry.bounty === 'allowed' || entry.bounty === 'ask').map(([address]) => address));
-}
 
 /** This checkout's GitHub repository: the remotes' single candidate, or the
     one candidate on the owner's list. `null` for no remotes and for a
@@ -182,18 +153,6 @@ export function requireRepository(root: string): string {
   return choice.address;
 }
 
-/** The several candidates when this checkout's remotes cannot be settled by
-    the owner's list — null otherwise and on any remote refusal, which the
-    gate itself names. The wait lines and nothing else need this view. */
-export function unlistedRemotes(repoRoot: string): readonly RemoteCandidate[] | null {
-  try {
-    const choice = chooseRepository(repoRoot);
-    return choice?.kind === 'unlisted' ? choice.candidates : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Rule 8's one line — built once here so the five commands share the
     wording. It is printed only when several GitHub remotes exist and the
     choice is made (by the setting or by origin); with one candidate nothing
@@ -208,7 +167,6 @@ export function actingOn(repoRoot: string): string | null {
     return null;
   }
 }
-const decision = (value: unknown): value is OwnerDecision | null => value === null || value === 'allowed' || value === 'ask' || value === 'off';
 const HARD_STOP_WORDS = ['nevership', 'private', 'secret', 'scan', 'hardstop', 'credential'];
 export function unknownSetting(name: string): never {
   const folded = name.toLowerCase().replace(/[-_]/g, '');
@@ -216,23 +174,12 @@ export function unknownSetting(name: string): never {
   throw new BountyRefused(hard ? 'settings-hard-stop' : 'settings-unknown-name', `${settingsFile()}: "${name}" ${hard ? 'tries to reach a hard stop; hard stops cannot be changed' : 'is not a setting the tool knows; known settings: all-projects, repositories, instructions, instruction-file, reward, paid, board'}. Nothing changed; next: ${hard ? 'a hard stop cannot be configured — choose a configurable setting; omakase-box config lists them' : 'name a known setting — omakase-box config lists them'}`);
 }
 const bad = (detail: string): never => { throw new BountyRefused('settings-malformed', `${settingsFile()}: ${detail}; next: fix the settings file or remove it`); };
-function change(value: unknown, where: string): Change {
-  if (!isObject(value) || !decision(value['bounty']) || typeof value['at'] !== 'string') return bad(`${where} must hold {bounty, at}, with bounty allowed, ask, off or null`);
-  for (const name of Object.keys(value)) if (!['bounty', 'at'].includes(name)) unknownSetting(name);
-  return { bounty: value['bounty'], at: value['at'] };
-}
 function level(value: unknown, where: string): SettingsLevel {
   if (!isObject(value)) return bad(`${where} must hold an object`);
-  // A `rewardLimit` written before BT103 is read past and dropped: the tool keeps no limit, and an old file must still load.
+  // A `rewardLimit` written before BT103 is read past and dropped; the old allowed, ask and off words and the change history
+  // (BT106) are read past too. An entry keeps only its reward.
   for (const name of Object.keys(value)) if (!['bounty', 'at', 'changes', 'reward', 'rewardLimit'].includes(name)) unknownSetting(name);
-  const current = change({ bounty: value['bounty'], at: value['at'] }, where);
-  const raw = value['changes'];
-  if (raw !== undefined && !Array.isArray(raw)) return bad(`${where}.changes must hold a list`);
-  return {
-    ...current,
-    changes: raw === undefined ? [] : raw.map(entry => change(entry, `${where}.changes`)),
-    ...(value['reward'] === undefined ? {} : { reward: moneySetting(value['reward'], `${where}.reward`) })
-  };
+  return value['reward'] === undefined ? {} : { reward: moneySetting(value['reward'], `${where}.reward`) };
 }
 // Both files land whole or not at all (BT22): the new content is written
 // beside the target under this process's own name, then renamed over it in
@@ -351,7 +298,6 @@ function movedState(parsed: Record<string, unknown>, refuse: (detail: string) =>
     ...(retiredReward === undefined ? {} : { retiredReward }),
     ...(typeof parsed['rewardPromiseSaid'] === 'string' ? { rewardPromiseSaid: parsed['rewardPromiseSaid'] } : {}),
     ...(typeof parsed['rewardNoticeAt'] === 'string' ? { rewardNoticeAt: parsed['rewardNoticeAt'] } : {}),
-    ...(typeof parsed['askMergeNoticeAt'] === 'string' ? { askMergeNoticeAt: parsed['askMergeNoticeAt'] } : {}),
     firstMerges,
     migrations,
     instructionNotes,
@@ -363,7 +309,7 @@ function movedState(parsed: Record<string, unknown>, refuse: (detail: string) =>
     the state's own entries win every clash: a said-once mark, a notice's
     time, a first-merge commit. */
 function mergeState(state: ToolState, moved: ToolState): ToolState {
-  const scalar = <K extends 'retiredReward' | 'rewardPromiseSaid' | 'rewardNoticeAt' | 'askMergeNoticeAt'>(key: K): Pick<ToolState, K> | Record<never, never> => {
+  const scalar = <K extends 'retiredReward' | 'rewardPromiseSaid' | 'rewardNoticeAt'>(key: K): Pick<ToolState, K> | Record<never, never> => {
     const value = state[key] ?? moved[key];
     return value === undefined ? {} : { [key]: value } as Pick<ToolState, K>;
   };
@@ -372,7 +318,6 @@ function mergeState(state: ToolState, moved: ToolState): ToolState {
     ...scalar('retiredReward'),
     ...scalar('rewardPromiseSaid'),
     ...scalar('rewardNoticeAt'),
-    ...scalar('askMergeNoticeAt'),
     firstMerges: { ...moved.firstMerges, ...state.firstMerges },
     migrations: [...moved.migrations, ...state.migrations],
     instructionNotes: { ...moved.instructionNotes, ...state.instructionNotes },
@@ -465,7 +410,6 @@ export function loadSettings(): OwnerSettings {
       repositories[address] = level(value, `repositories[${JSON.stringify(key)}]`);
     }
   }
-  const fallback = parsed['default'];
   const instructions: Record<string, InstructionSettings> = {};
   // `notices`/`retired` inside an instruction entry were the tool's own
   // once-only marks written into the owner's file before the state split —
@@ -510,11 +454,7 @@ export function loadSettings(): OwnerSettings {
       neverPublish[key] = list as string[];
     }
   }
-  // The all-projects extra never carries a reward: money is promised only
-  // for a repository the owner named (BT11c). A hand-written file that puts
-  // one there fails loudly like every other wrong shape.
-  const defaultLevel = fallback === undefined ? undefined : level(fallback, 'default');
-  if (defaultLevel !== undefined && defaultLevel.reward !== undefined) return bad('default cannot hold a reward — money belongs to a named repository');
+  // BT106: the all-projects extra (`default`) and the pre-BT8 `projects` list are read past and never applied.
   // What the tool once wrote into the owner's file is still read — and a
   // bad shape still fails loudly — but it is never the owner's again: the
   // first load that finds a moved key folds it into state.json (the state's
@@ -539,62 +479,10 @@ export function loadSettings(): OwnerSettings {
       retiredReward: { reward: moneySetting(parsed['reward'], 'reward'), at: new Date().toISOString() }
     };
   }
-  const mergeAnswers: Record<string, MergeAnswer> = {};
-  const rawAnswers = parsed['mergeAnswers'];
-  if (rawAnswers !== undefined) {
-    if (!isObject(rawAnswers)) return bad('mergeAnswers must hold an object');
-    for (const [key, entry] of Object.entries(rawAnswers)) {
-      if (!isObject(entry) || !Number.isSafeInteger(entry['n']) || (entry['n'] as number) < 1
-        || typeof entry['commit'] !== 'string' || !/^[a-f\d]{40}$/.test(entry['commit'])
-        || typeof entry['head'] !== 'string' || !/^[a-f\d]{40}$/.test(entry['head'])
-        || typeof entry['at'] !== 'string') return bad(`mergeAnswers[${JSON.stringify(key)}] is unreadable`);
-      mergeAnswers[key] = { n: entry['n'] as number, commit: entry['commit'], head: entry['head'], at: entry['at'] };
-    }
-  }
   const solving = parsed['solving'] === undefined ? undefined : solvingSetting(parsed['solving']);
-  const settings: OwnerSettings = { ...(parsed['board'] === undefined ? {} : { board: parsed['board'] as string }), ...(defaultLevel !== undefined ? { default: defaultLevel } : {}), repositories, ...(rawInstructions === undefined ? {} : { instructions }), ...(rawPublishing === undefined ? {} : { publishing }), ...(rawNeverPublish === undefined ? {} : { neverPublish }), ...(Object.keys(mergeAnswers).length === 0 ? {} : { mergeAnswers }), ...(solving === undefined ? {} : { solving }) };
-  const legacy = parsed['projects'];
-  if (legacy !== undefined && !isObject(legacy)) return bad('projects must hold an object keyed by legacy folder path');
+  const settings: OwnerSettings = { ...(parsed['board'] === undefined ? {} : { board: parsed['board'] as string }), repositories, ...(rawInstructions === undefined ? {} : { instructions }), ...(rawPublishing === undefined ? {} : { publishing }), ...(rawNeverPublish === undefined ? {} : { neverPublish }), ...(solving === undefined ? {} : { solving }) };
   const carried = STATE_KEYS.some(key => parsed[key] !== undefined) || Object.keys(movedInstructionNotes).length > 0;
-  if (legacy === undefined) {
-    // State first: if the owner's rewrite then fails, the moved keys still
-    // stand in this file and the fold-in runs again — and the state's own
-    // entries already win every clash.
-    if (carried || retiring) { saveState(mergeState(loadState(), moved)); persist(settings); }
-    return settings;
-  }
-  const entries = Object.entries(legacy).map(([key, value]) => ({ key, entry: level(value, `projects[${JSON.stringify(key)}]`) }));
-  const at = new Date().toISOString();
-  const notices: Migration[] = [];
-  for (const { key, entry } of entries) {
-    let address: string | null = null;
-    try {
-      if (isAbsolute(key) && existsSync(key)) {
-        const top = gitOutcome(key, ['rev-parse', '--show-toplevel']);
-        if (top.status === 0 && canonicalFolder(key).toLowerCase() === canonicalFolder(top.stdout.trim()).toLowerCase()) {
-          // Never repositoryIdentity — it would recurse into loadSettings.
-          // Only a single candidate resolves here, so a two-remote checkout
-          // keeps today's rule: no permission moved (BT104 leaves the choice
-          // by setting or origin out of a migration).
-          const choice = chooseRepository(key);
-          address = choice?.kind === 'one' && choice.via === 'only' ? choice.address : null;
-        }
-      }
-    } catch { /* no safe identity */ }
-    if (address === null) {
-      notices.push({ path: key, repository: null, at, detail: 'could not read exactly one GitHub address; no permission moved. Re-add with omakase-box allow <owner/name>' });
-      continue;
-    }
-    const previous = repositories[address];
-    if (previous !== undefined && previous.bounty !== entry.bounty) {
-      repositories[address] = { bounty: null, at, changes: [...previous.changes, { bounty: previous.bounty, at: previous.at }, ...entry.changes, { bounty: entry.bounty, at: entry.at }] };
-      notices.push({ path: key, repository: address, at, detail: `conflicting old decisions; not allowed. Re-add with omakase-box allow ${address}` });
-    } else if (previous === undefined) repositories[address] = entry;
-    else repositories[address] = { ...previous, changes: [...previous.changes, ...entry.changes, { bounty: entry.bounty, at: entry.at }] };
-    if (!notices.some(notice => notice.path === key)) notices.push({ path: key, repository: address, at, detail: `moved to ${address}` });
-  }
-  saveState(mergeState(loadState(), { ...moved, migrations: [...moved.migrations, ...notices] }));
-  persist(settings);
+  if (carried || retiring) { saveState(mergeState(loadState(), moved)); persist(settings); }
   return settings;
 }
 
@@ -646,27 +534,11 @@ export function rewardNoticeLine(): string | null {
     return `one fact about money: ${was} applied to every repository — it applies to nothing now. Each repository has no usual reward until you set its own: omakase-box config set reward <whole dollars> [owner/name]. Open bounties keep the amount they were posted with (noted ${at})`;
   }
   if (state.rewardNoticeAt !== undefined) return null;
-  if (settings.default === undefined && Object.keys(settings.repositories).length === 0) return null;
+  if (Object.keys(settings.repositories).length === 0) return null;
   saveState({ ...state, rewardNoticeAt: at });
   // A reward already set has nothing to be told; it counts as told, so it cannot surface later.
   if (Object.values(settings.repositories).some(entry => entry.reward !== undefined)) return null;
   return `each repository can set a usual reward: omakase-box config set reward <whole dollars> [owner/name]. A bounty with no usual reward names its own: omakase-box create --reward <whole dollars> (noted ${at})`;
-}
-
-/** The once-only fact owed to an owner carrying an `ask` written before
-    BT13: "ask me each time" now covers merges too. A pre-wave `ask` kept its
-    meaning and then some — the owner is told once that it also asks before
-    each merge. An `ask` the tool wrote already carried the merge sentence,
-    so the write itself marks the fact told. */
-export function askMergeNoticeLine(): string | null {
-  const settings = loadSettings();
-  const state = loadState();
-  if (state.askMergeNoticeAt !== undefined) return null;
-  const asks = settings.default?.bounty === 'ask' || Object.values(settings.repositories).some(entry => entry.bounty === 'ask');
-  if (!asks) return null;
-  const at = new Date().toISOString();
-  saveState({ ...state, askMergeNoticeAt: at });
-  return `one fact about ask me each time: it now covers merges too — the owner is asked before each post and before each merge (noted ${at})`;
 }
 
 /** The `said` map is the tool's own record of standing explanations already
@@ -714,119 +586,16 @@ export function saidOnce(repoRoot: string | null, topic: string): boolean {
   return true;
 }
 
-// The key a merge answer is recorded under — the repository's GitHub
-// address when it has one, the checkout path when it does not, so one
-// bounty id cannot borrow an answer across repositories.
-const mergeAnswerKey = (repoRoot: string, id: string): string => {
-  let address: string | null = null;
-  try { address = repositoryIdentity(repoRoot); } catch { /* an unlistable repository keys on its path */ }
-  return `${address ?? repoRoot}#${id}`;
-};
-
-/** The recorded owner answer to this bounty's held merge — null when none
-    stands. `allow <id>` writes it after re-checking what the owner was
-    shown; a matching apply carries it; a drifted one simply never matches. */
-export function readMergeAnswer(repoRoot: string, id: string): MergeAnswer | null {
-  return loadSettings().mergeAnswers?.[mergeAnswerKey(repoRoot, id)] ?? null;
-}
-export function writeMergeAnswer(repoRoot: string, id: string, bound: { readonly n: number; readonly commit: string; readonly head: string }): void {
-  const settings = loadSettings();
-  persist({ ...settings, mergeAnswers: { ...settings.mergeAnswers, [mergeAnswerKey(repoRoot, id)]: { ...bound, at: new Date().toISOString() } } });
-}
-export function dropMergeAnswer(repoRoot: string, id: string): void {
-  const settings = loadSettings();
-  const key = mergeAnswerKey(repoRoot, id);
-  if (settings.mergeAnswers?.[key] === undefined) return;
-  const rest = { ...settings.mergeAnswers };
-  delete rest[key];
-  persist({ ...settings, mergeAnswers: rest });
-}
-
-export interface DecisionRead {
-  readonly decision: OwnerDecision | null;
-  readonly level: 'project' | 'default' | null;
-  readonly at: string | null;
-  readonly denied?: boolean;
-}
-export function readDecision(repoRoot: string): DecisionRead {
-  const settings = loadSettings();
-  const migrations = loadState().migrations;
-  if (Object.keys(settings.repositories).length === 0 && migrations.length === 0) {
-    if (settings.default === undefined) return { decision: null, level: null, at: null };
-    // The all-projects extra never chooses between remotes (BT16 rule 6): a
-    // checkout whose several GitHub candidates are not on the list stays
-    // undecided here. The remote read runs only on this branch, so a
-    // command that started no Git process before still starts none; a read
-    // that cannot settle keeps the default and the gate names the refusal.
-    let unlisted = false;
-    try { unlisted = chooseRepository(repoRoot)?.kind === 'unlisted'; }
-    catch { /* remotes that cannot name a GitHub repository keep the default */ }
-    return unlisted ? { decision: null, level: null, at: null } : { decision: settings.default.bounty, level: 'default', at: settings.default.at };
-  }
-  const choice = chooseRepository(repoRoot);
-  if (choice?.kind === 'unlisted') return { decision: null, level: null, at: null };
-  const key = choice?.kind === 'one' ? choice.address : null;
-  const entry = key === null ? undefined : settings.repositories[key];
-  if (entry !== undefined) return { decision: entry.bounty, level: 'project', at: entry.at, ...(entry.bounty === null ? { denied: true } : {}) };
-  if (migrations.some(notice => notice.repository === null && resolve(notice.path).toLowerCase() === resolve(repoRoot).toLowerCase())) return { decision: null, level: null, at: null };
-  if (settings.default !== undefined) return { decision: settings.default.bounty, level: 'default', at: settings.default.at };
-  return { decision: null, level: null, at: null };
-}
-export function writeRepository(address: string, bounty: OwnerDecision | null, beforeWrite?: () => void, money?: { readonly reward: number }): { path: string; at: string; key: string } {
-  const key = repositoryAddress(address);
-  if (key === null) throw new BountyRefused('repository-address-invalid', `${address} is not a repository address. Nothing changed; next: pass an owner/name repository address`);
-  const settings = loadSettings();
-  const previous = settings.repositories[key];
-  if (bounty === null && (previous === undefined || previous.bounty === null || previous.bounty === 'off')) throw new BountyRefused('repository-not-listed', `${key} is not listed; nothing changed; next: the owner lists it first with omakase-box allow ${key}`);
-  const at = new Date().toISOString();
-  const changes = [...(previous?.changes ?? []), ...(previous === undefined ? [] : [{ bounty: previous.bounty, at: previous.at }])];
-  // Money lives on this entry alone. `deny` clears it — a re-allowed
-  // repository states $0 until the owner names an amount again — while a
-  // bare `allow` keeps what the entry already said, and an `allow` that
-  // names amounts replaces them.
-  const moneyFields = bounty === null || bounty === 'off' ? {}
-    : money !== undefined ? { reward: { amount: money.reward, at: money.reward === previous?.reward?.amount ? previous.reward!.at : at } }
-    : { ...(previous?.reward === undefined ? {} : { reward: previous.reward }) };
-  const entry: SettingsLevel = { bounty, at, changes, ...moneyFields };
-  beforeWrite?.();
-  // An `ask` written through the tool was answered under wording that said
-  // it covers merges — the once-only fact is already told (BT13). The mark
-  // is the tool's own record: it lands in the state file before the
-  // decision does, so a refused settings write cannot leave a told-mark
-  // with no `ask` it marks.
-  if (bounty === 'ask') {
-    const state = loadState();
-    if (state.askMergeNoticeAt === undefined) saveState({ ...state, askMergeNoticeAt: at });
-  }
-  persist({ ...settings, repositories: { ...settings.repositories, [key]: entry } });
-  return { path: settingsFile(), at, key };
-}
-
-/** Write the usual reward on one repository entry — the entry must already
-    be on the owner's list as allowed or ask: a usual reward is stated only
-    for a repository the owner named (BT11c). */
+/** Write the usual reward on one repository entry (BT11c, BT106): the entry is created when the repository has none, and holds only
+    its reward and the time it was set. Allowing a repository is no longer a step, so no entry needs to exist first. */
 export function writeMoney(address: string, patch: { readonly reward: number }): { readonly at: string; readonly key: string; readonly entry: SettingsLevel } {
   const key = repositoryAddress(address);
   if (key === null) throw new BountyRefused('repository-address-invalid', `${address} is not a repository address. Nothing changed; next: pass an owner/name repository address`);
   const settings = loadSettings();
-  const previous = settings.repositories[key];
-  if (previous === undefined || previous.bounty === null || previous.bounty === 'off') throw new BountyRefused('reward-repository-unlisted', `${key} is not on the owner's list — a usual reward is set only for a repository you named. Nothing changed; next: omakase-box allow ${key} --reward <whole dollars>`);
   const at = new Date().toISOString();
-  const entry: SettingsLevel = { ...previous, reward: { amount: patch.reward, at } };
+  const entry: SettingsLevel = { reward: { amount: patch.reward, at } };
   persist({ ...settings, repositories: { ...settings.repositories, [key]: entry } });
   return { at, key, entry };
-}
-export function writeDecision(repoRoot: string, scope: 'project' | 'default', bounty: OwnerDecision): { path: string; at: string; key: string } {
-  if (scope === 'project') return writeRepository(requireRepository(repoRoot), bounty);
-  const settings = loadSettings();
-  const at = new Date().toISOString();
-  const previous = settings.default;
-  if (bounty === 'ask') {
-    const state = loadState();
-    if (state.askMergeNoticeAt === undefined) saveState({ ...state, askMergeNoticeAt: at });
-  }
-  persist({ ...settings, default: { bounty, at, changes: [...(previous?.changes ?? []), ...(previous === undefined ? [] : [{ bounty: previous.bounty, at: previous.at }])] } });
-  return { path: settingsFile(), at, key: 'all-projects' };
 }
 export function readInstructions(repoRoot: string): InstructionSettings {
   return folderEntry(loadSettings().instructions, repoRoot) ?? { enabled: false };
