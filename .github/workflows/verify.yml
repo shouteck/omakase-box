@@ -99,6 +99,10 @@ concurrency:
 permissions:
   contents: read
 
+# K83: every vitest run writes its per-test and per-file times here; the test jobs upload the folder.
+env:
+  TIMINGS_DIR: .kitchen/timings
+
 jobs:
   # K76: which jobs this push owes. full=false when every changed path is read by the kitchen suite alone
   # (scripts/ci-select.mjs, the rule verify's local reuse uses); then bounty, platform and install-node22
@@ -145,16 +149,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows runs four shards; Linux and macOS run two.
+        # K83: Linux runs five shards, Windows six, macOS two; every shard is filled by measured seconds (one table per OS).
         os: ${{ fromJSON(needs.select.outputs.systems) }}
-        shards: [2, 4]
-        shard: [1, 2, 3, 4]
+        shards: [2, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6]
         exclude:
-          - { os: windows-2025, shards: 2 }
-          - { os: macos-15, shards: 4 }
+          - { os: ubuntu-24.04, shards: 2 }
           - { os: ubuntu-24.04, shards: 4 }
+          - { os: ubuntu-24.04, shards: 6 }
+          - { os: windows-2025, shards: 2 }
+          - { os: windows-2025, shards: 4 }
+          - { os: windows-2025, shards: 5 }
+          - { os: macos-15, shards: 4 }
+          - { os: macos-15, shards: 5 }
+          - { os: macos-15, shards: 6 }
           - { shards: 2, shard: 3 }
           - { shards: 2, shard: 4 }
+          - { shards: 2, shard: 5 }
+          - { shards: 2, shard: 6 }
+          - { shards: 4, shard: 5 }
+          - { shards: 4, shard: 6 }
+          - { shards: 5, shard: 6 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     # Git Bash on Windows: from PowerShell `cat` and `rm` are not on PATH (PF11).
@@ -245,6 +260,7 @@ jobs:
           name: bounty-runs-${{ matrix.shard }}-${{ matrix.os }}-${{ github.run_id }}
           path: |
             .kitchen/runs/
+            .kitchen/timings/
             ${{ runner.temp }}/bounty.log
           retention-days: 7
           if-no-files-found: ignore
@@ -313,26 +329,10 @@ jobs:
 
       # Chromium into the path suite.mjs sets as PLAYWRIGHT_BROWSERS_PATH — needed by
       # tests/kitchen/k16-record.test.ts, which drives the demo recorder's browser.
-      # K60: the browser itself and its system libraries are two steps. The browser is fetched from Playwright's own
-      # download and must succeed. The libraries come from the runner's apt mirror, which was dead on run 43035172554
-      # (three attempts cancelled ten minutes in, the verify step never ran), so that step is bounded and may fail:
-      # the browser-backed test still runs and says by itself if a library is missing. Windows and macOS need none.
+      # K83: no system-libraries step. The browser fetched here must succeed; a missing Linux library makes the
+      # browser-backed test fail and say so (K60's apt step cost 32 s on the critical path of two jobs).
       - name: Install Chromium for browser-backed tests
         run: node scripts/pnpm.mjs exec playwright install chromium
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: .runtime/browsers
-
-      - name: Install Chromium system libraries (Linux)
-        if: runner.os == 'Linux'
-        timeout-minutes: 5
-        continue-on-error: true
-        run: |
-          for attempt in 1 2; do
-            if timeout 150 node scripts/pnpm.mjs exec playwright install-deps chromium; then exit 0; fi
-            echo "attempt $attempt did not finish"
-          done
-          echo "system libraries not installed: the browser-backed test says if one is missing"
-          exit 1
         env:
           PLAYWRIGHT_BROWSERS_PATH: .runtime/browsers
 
@@ -377,6 +377,7 @@ jobs:
           name: kitchen-runs-${{ matrix.os }}-${{ github.run_id }}
           path: |
             .kitchen/runs/
+            .kitchen/timings/
             ${{ runner.temp }}/kitchen.log
           retention-days: 7
           if-no-files-found: ignore
@@ -386,11 +387,19 @@ jobs:
     # K78: pushes only, as kitchen. K82: a full run too.
     if: (github.event_name == 'push' || inputs.run == 'full') && needs.select.outputs.full != 'false'
     # K50: named images and independent results on every OS; no failure cancels another.
-    name: platform (${{ matrix.os }})
+    # K83: Linux runs three shards and Windows two, each on its own machine, filled by measured seconds (scripts/shard-seconds.json).
+    name: platform (${{ matrix.os }} shard ${{ matrix.shard }}/${{ matrix.shards }})
     strategy:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(needs.select.outputs.systems) }}
+        shards: [2, 3]
+        shard: [1, 2, 3]
+        exclude:
+          - { os: ubuntu-24.04, shards: 2 }
+          - { os: windows-2025, shards: 3 }
+          - { os: macos-15, shards: 3 }
+          - { shards: 2, shard: 3 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     # Git Bash on Windows: from PowerShell `cat` and `rm` are not on PATH (PF11).
@@ -398,7 +407,7 @@ jobs:
       run:
         shell: bash
     steps:
-      # fetch-depth: 0 — verify's merge-base and run-history reads need full git history.
+      # fetch-depth: 0 — pf37 reads an earlier schema from Git history (K83: a depth-1 clone cannot, so the platform keeps the full clone).
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -442,26 +451,10 @@ jobs:
 
       # Chromium into the path suite.mjs sets as PLAYWRIGHT_BROWSERS_PATH — needed by
       # tests/kitchen/k16-record.test.ts, which drives the demo recorder's browser.
-      # K60: the browser itself and its system libraries are two steps. The browser is fetched from Playwright's own
-      # download and must succeed. The libraries come from the runner's apt mirror, which was dead on run 43035172554
-      # (three attempts cancelled ten minutes in, the verify step never ran), so that step is bounded and may fail:
-      # the browser-backed test still runs and says by itself if a library is missing. Windows and macOS need none.
+      # K83: no system-libraries step. The browser fetched here must succeed; a missing Linux library makes the
+      # browser-backed test fail and say so (K60's apt step cost 32 s on the critical path of two jobs).
       - name: Install Chromium for browser-backed tests
         run: node scripts/pnpm.mjs exec playwright install chromium
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: .runtime/browsers
-
-      - name: Install Chromium system libraries (Linux)
-        if: runner.os == 'Linux'
-        timeout-minutes: 5
-        continue-on-error: true
-        run: |
-          for attempt in 1 2; do
-            if timeout 150 node scripts/pnpm.mjs exec playwright install-deps chromium; then exit 0; fi
-            echo "attempt $attempt did not finish"
-          done
-          echo "system libraries not installed: the browser-backed test says if one is missing"
-          exit 1
         env:
           PLAYWRIGHT_BROWSERS_PATH: .runtime/browsers
 
@@ -473,7 +466,7 @@ jobs:
       - name: platform suite
         run: |
           set -o pipefail
-          node scripts/suite.mjs platform 2>&1 | tee "$RUNNER_TEMP/platform.log"
+          node scripts/suite.mjs platform --shard ${{ matrix.shard }}/${{ matrix.shards }} 2>&1 | tee "$RUNNER_TEMP/platform.log"
 
       # K50: skips are counted per system, never silent. Each skipped test is named beside its assertion in the
       # tests, with the reason (grep the tests for "Host-only"); this prints how many each suite skipped here.
@@ -506,9 +499,10 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
-          name: platform-runs-${{ matrix.os }}-${{ github.run_id }}
+          name: platform-runs-${{ matrix.os }}-${{ matrix.shard }}-${{ github.run_id }}
           path: |
             .kitchen/runs/
+            .kitchen/timings/
             ${{ runner.temp }}/platform.log
           retention-days: 7
           if-no-files-found: ignore
