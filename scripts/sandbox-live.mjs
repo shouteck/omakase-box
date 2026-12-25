@@ -476,7 +476,7 @@ export function excludeFromGit(workspace, pattern) {
 export async function prepareTools({ tool, ownerWorkspace, folder }) {
   writeFileSync(join(ownerWorkspace, TASK_FILE), TASK_TEXT);
   excludeFromGit(ownerWorkspace, `/${TASK_FILE}`);
-  await tool('solver', 'config', 'set', 'solving', 'allowed');
+  // BT110: config is removed; taking needs no permission (BT109), so no solving setting is set.
   if (!existsSync(join(folder, DISCOVER_START))) {
     await tool('solver', 'discover', '--from', 'now', '--any-language');
     writeFileSync(join(folder, DISCOVER_START), JSON.stringify({ at: Date.now() }));

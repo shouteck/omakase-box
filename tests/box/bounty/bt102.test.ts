@@ -460,7 +460,7 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
       git(first.repo, ['-c', 'user.name=o', '-c', 'user.email=o@test.invalid', 'commit', '-q', '--allow-empty', '-m', 'own work']);
       const second = freshClone(world);
       for (const copy of [first, second]) copy.on(() => { lookBounty(copy.repo, world.id, 1); });
-      world.update({ fail: '/comments' });
+      world.update({ fail: '/comments', failWritesOnly: true });
       const own = first.on(() => { applyBounty(first.repo, world.id, 1, { commit: commitFor(first.repo, world.id, Number(1)) ?? '' }); return git(first.repo, ['rev-parse', 'HEAD']); });
       expect(first.on(() => loadRecord(first.repo, world.id)).github!.pending).not.toBeNull();
       world.update({ fail: undefined });
