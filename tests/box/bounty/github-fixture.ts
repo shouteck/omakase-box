@@ -163,7 +163,8 @@ const onIssue = n => state.comments.filter((comment, index) => issueOf(comment, 
 // answers that only under pulls/<n>/files — so files stays in state and
 // never leaves in a response (K22: the stand-ins must agree key-for-key).
 const publicIssue = issue => { const { editedBy, ...rest } = issue; return rest; };
-const publicPr = pr => { const { files, headRef, notes, reviews, lag, stale, ...rest } = pr; return rest; };
+// Every pull request answers with its state, as GitHub does: open unless it was closed or merged.
+const publicPr = pr => { const { files, headRef, notes, reviews, lag, stale, ...rest } = pr; return { state: 'open', ...rest }; };
 // GitHub's rule (BT51): a pull request is marked merged when its head reaches
 // its base branch, by another pull request or directly, and the mark stays
 // after the branch is gone. markDelay holds the mark back for that many reads.
