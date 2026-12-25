@@ -405,8 +405,10 @@ export function buildContext(o) {
       const response = await outbound(`${o.stripe.api}/v1/payment_methods/${method}/attach`, { method: 'POST', headers: { authorization: `Bearer ${o.stripe.key}`, 'stripe-version': STRIPE_VERSION, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ customer }).toString() }, { solverLogin: o.solver.login });
       if (response.status !== 200) throw new Error(`attach answered ${response.status}`);
       // Stripe answers with the card's own id: that is the card the owner has saved, and the one the website must charge.
-      const id = (await response.json()).id;
-      if (typeof id !== 'string' || id === method) throw new Error('attach gave no card id');
+      const answer = await response.json();
+      const id = answer?.id;
+      // Names the status and the keys of the answer only: no value, since the answer describes the owner's card.
+      if (typeof id !== 'string' || id === method) throw new Error(`attach gave no card id (answer ${response.status}, keys ${Object.keys(answer ?? {}).join(',') || 'none'})`);
       return id;
     },
     solverRows: async () => ({
