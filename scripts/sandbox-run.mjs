@@ -8,9 +8,9 @@
 // The board's fixed address is http://127.0.0.1:8790; register its PayPal return address exactly as the script prints it.
 // Keys: from the environment or from keys.env in the data folder (read by this user only); the script creates it empty when missing.
 // Exit 0: every run that was asked for passed. 1: a run failed or the script stopped in a run. 2: refused or stopped before any run.
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as netServer } from 'node:net';
 import { createInterface } from 'node:readline';
@@ -20,9 +20,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import {
   FORK_NAME, GITHUB_API, GITHUB_WEB, KEY_NAMES, PAYPAL_SANDBOX_API, Refusal, SANDBOX_REPOSITORY, STRIPE_API, buildContext, checkAddress, closeOpened,
-  forkExists, gitHelperEnv, ghAccount, ghToken, loadKeys, paypalPayments,
+  childRun, forkExists, gitHelperEnv, ghAccount, ghToken, loadKeys, paypalPayments, quiet,
 } from './sandbox-live.mjs';
-import { RUN_NAMES, RUNS as RUN_FUNCTIONS, Stopped, exitCodeFor, finishRun, readRuns, readState, repairAtStart, resultLine } from './sandbox-runs.mjs';
+import { RUN_NAMES, RUNS as RUN_FUNCTIONS, exitCodeFor, finishRun, readRuns, readState, repairAtStart, resultLine } from './sandbox-runs.mjs';
 
 export { Refusal, SANDBOX_REPOSITORY, STRIPE_API, PAYPAL_SANDBOX_API };
 export const REQUIRED_ENV = KEY_NAMES;
@@ -157,6 +157,57 @@ export async function checkPayPalLater(folder, { api, clientId, secret, now }) {
   return { lines, code: pass ? 0 : 1 };
 }
 
+const SKIP_IN_SOURCES = new Set(['node_modules', 'out', 'dist', '.next', '.git']);
+
+/** The newest modification time of any file under a folder, leaving out what a build writes. Zero for a missing folder. */
+export function newestIn(folder) {
+  if (!existsSync(folder)) return 0;
+  let newest = 0;
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    if (SKIP_IN_SOURCES.has(entry.name)) continue;
+    const path = join(folder, entry.name);
+    newest = Math.max(newest, entry.isDirectory() ? newestIn(path) : statSync(path).mtimeMs);
+  }
+  return newest;
+}
+
+/** A build output is stale when it is missing or older than any file in its sources. */
+export function isStale(output, sources) {
+  if (!existsSync(output)) return true;
+  const at = statSync(output).mtimeMs;
+  return sources.some(source => newestIn(source) > at);
+}
+
+/** Runs one build command with no key in its environment; returns its exit code. Its output is not shown. */
+function runBuild(file, args, cwd) {
+  const env = { ...process.env };
+  for (const name of KEY_NAMES) delete env[name];
+  const [command, commandArgs] = quiet(file, args);
+  return spawnSync(command, commandArgs, { cwd, env, stdio: ['ignore', 'ignore', 'ignore'] }).status ?? 1;
+}
+
+/**
+ * The build the board's pages and the tool need, with the repository's own commands: the tool (node scripts/workspace.mjs build) and
+ * the website (next build in packages/box-platform, as the platform suite runs it). Each is built only when it is missing or older than
+ * its sources. A build that fails stops the run before any call. Returns the names of what was built.
+ */
+export function ensureBuilt(root, run = runBuild) {
+  const platform = join(root, 'packages', 'box-platform');
+  const next = join(platform, 'node_modules', 'next', 'dist', 'bin', 'next');
+  if (!existsSync(next)) throw new Refusal('the website dependencies are not installed; run node scripts/pnpm.mjs install --frozen-lockfile once in this checkout, then run the script again; nothing was called');
+  const built = [];
+  const tool = join(root, 'packages', 'box-cli', 'dist', 'cli.js');
+  if (isStale(tool, [join(root, 'packages', 'box-cli', 'src'), join(root, 'packages', 'box-bounty')])) {
+    if (run(process.execPath, [join(root, 'scripts', 'workspace.mjs'), 'build'], root) !== 0) throw new Refusal('the tool did not build (node scripts/workspace.mjs build); nothing was called');
+    built.push('the tool');
+  }
+  if (isStale(join(platform, 'out', 'index.html'), [platform])) {
+    if (run(process.execPath, [next, 'build'], platform) !== 0) throw new Refusal('the website did not build (next build in packages/box-platform); nothing was called');
+    built.push('the website');
+  }
+  return built;
+}
+
 /** The owner and the solver must be two different accounts. */
 export function checkDistinctLogins(owner, solver) {
   if (typeof owner !== 'string' || typeof solver !== 'string' || owner === '' || solver === '') throw new Refusal('could not read both GitHub accounts; nothing was called');
@@ -244,6 +295,9 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
       for (const line of checked.lines) say(line);
       return checked.code;
     }
+    // The tool and the website are built from this checkout before anything is called (a failed build stops here).
+    const built = ensureBuilt(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
+    say(built.length === 0 ? 'The tool and the website are up to date with this checkout.' : `Built ${built.join(' and ')} from this checkout, because it was missing or older than its sources.`);
     const owner = await ghAccount(undefined);
     const solver = await ghAccount(values.SOLVER_GH_CONFIG_DIR);
     checkDistinctLogins(owner.login, solver.login);
@@ -289,11 +343,11 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     const workspaces = { owner: join(folder, 'owner-repo'), solver: join(folder, 'solver-repo') };
     if (!existsSync(workspaces.owner)) {
       checkAddress(`${GITHUB_WEB}/${SANDBOX_REPOSITORY}.git`);
-      await execute('git', ['clone', '-q', `${GITHUB_WEB}/${SANDBOX_REPOSITORY}.git`, workspaces.owner], { env: childEnv(env, undefined, folder) });
+      await execute(...quiet('git', ['clone', '-q', `${GITHUB_WEB}/${SANDBOX_REPOSITORY}.git`, workspaces.owner]), { env: childEnv(env, undefined, folder) });
     }
     if (!existsSync(workspaces.solver)) {
       checkAddress(`${GITHUB_WEB}/${solver.login}/box-bounty-sandbox.git`, { solverLogin: solver.login });
-      await execute('git', ['clone', '-q', `${GITHUB_WEB}/${solver.login}/box-bounty-sandbox.git`, workspaces.solver], { env: childEnv(env, values.SOLVER_GH_CONFIG_DIR, folder) });
+      await execute(...quiet('git', ['clone', '-q', `${GITHUB_WEB}/${solver.login}/box-bounty-sandbox.git`, workspaces.solver]), { env: childEnv(env, values.SOLVER_GH_CONFIG_DIR, folder) });
     }
     const ctx = buildContext({
       folder, cli: join(platform, '..', 'box-cli', 'dist', 'cli.js'),
@@ -324,7 +378,11 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     // Ctrl-C: the step in progress finishes and saves its record; then the run stops. Nothing is closed and nothing is cleared,
     // so the next start continues the same bounty and the record of what was opened stays in the journal.
     let interrupted = false;
-    const onInterrupt = () => { interrupted = true; stop('Interrupted. The step in progress is saved; the run stops there. Nothing was closed: run the script again to continue.'); };
+    const onInterrupt = () => {
+      if (interrupted) process.exit(130); // a second Ctrl-C: stop now; every record written so far is kept
+      interrupted = true;
+      stop('Interrupted. The step in progress is saved; the run stops there. Nothing was closed: run the script again to continue. A second Ctrl-C stops at once.');
+    };
     process.on('SIGINT', onInterrupt);
     ctx.interrupted = () => interrupted;
     // Closes what the runs opened and says what it could not close. An item that does not close stays in the journal, tried again later.
@@ -342,7 +400,8 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
         try {
           outcome = await RUN_FUNCTIONS[number](ctx, state);
         } catch (error) {
-          if (interrupted && error instanceof Stopped) break;
+          // After an interrupt any error ends the run without closing or clearing: the record stays for the next start.
+          if (interrupted) break;
           outcome = { number, expected: RUN_NAMES[number - 1], happened: `the run stopped: ${scrub(error instanceof Error ? error.message : 'an unknown error', values)}`, pass: false };
         }
         say(resultLine(outcome.number, outcome.expected, outcome.happened, outcome.pass));

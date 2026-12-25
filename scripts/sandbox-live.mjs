@@ -22,6 +22,27 @@ export const OPENED_JOURNAL = 'opened.json';
 /** How far back the PayPal list of payments looks. Sandbox bounties are created the same day. */
 export const LOOKBACK_DAYS = 30;
 
+/**
+ * Every child the script starts (gh, git, the tool, the build) ignores Ctrl-C. A shell sets SIGINT to ignored and then runs the child
+ * with exec, and an ignored signal survives exec. So a Ctrl-C at the terminal reaches only this script, which lets the step in progress
+ * finish and save its record. (Starting the child detached was tried first: on this Node it stayed in the script's process group.)
+ * Windows has no such signal here: the command is run as it is.
+ */
+export function quiet(file, args) {
+  if (process.platform === 'win32') return [file, args];
+  return ['/bin/sh', ['-c', 'trap "" INT; exec "$0" "$@"', file, ...args]];
+}
+
+/** One child, run to its end: its status (0, or its exit code, or 1 when it could not start) and its output. Never throws. */
+export function childRun(file, args, options = {}) {
+  const [command, commandArgs] = quiet(file, args);
+  return new Promise(done => {
+    execFile(command, commandArgs, { ...options, encoding: 'utf8' }, (error, stdout, stderr) => {
+      done({ status: error === null ? 0 : typeof error.code === 'number' ? error.code : 1, stdout: String(stdout), stderr: String(stderr) });
+    });
+  });
+}
+
 export class Refusal extends Error {
   constructor(message) { super(message); this.name = 'Refusal'; }
 }
@@ -90,7 +111,7 @@ export async function ghAccount(configDir) {
   delete env.GH_TOKEN;
   delete env.GITHUB_TOKEN;
   if (configDir === undefined) delete env.GH_CONFIG_DIR; else env.GH_CONFIG_DIR = configDir;
-  const { stdout } = await execute('gh', ['api', 'user'], { env, encoding: 'utf8' });
+  const { stdout } = await execute(...quiet('gh', ['api', 'user']), { env, encoding: 'utf8' });
   const user = JSON.parse(stdout);
   return { login: String(user.login), id: Number(user.id) };
 }
@@ -100,7 +121,7 @@ export async function ghToken(configDir) {
   delete env.GH_TOKEN;
   delete env.GITHUB_TOKEN;
   if (configDir === undefined) delete env.GH_CONFIG_DIR; else env.GH_CONFIG_DIR = configDir;
-  const { stdout } = await execute('gh', ['auth', 'token'], { env, encoding: 'utf8' });
+  const { stdout } = await execute(...quiet('gh', ['auth', 'token']), { env, encoding: 'utf8' });
   return stdout.trim();
 }
 
@@ -262,9 +283,7 @@ export function buildContext(o) {
     now: o.now,
     tool: async (actor, ...args) => {
       const cwd = actor === 'owner' ? o.ownerWorkspace : o.solverWorkspace;
-      const result = await new Promise(done => {
-        execFile(process.execPath, [o.cli, ...args], { cwd, encoding: 'utf8', env: o.env(actor) }, (error, stdout, stderr) => done({ status: error === null ? 0 : (typeof error.code === 'number' ? error.code : 1), stdout: String(stdout), stderr: String(stderr) }));
-      });
+      const result = await childRun(process.execPath, [o.cli, ...args], { cwd, env: o.env(actor) });
       if (result.status !== 0) {
         let refused = '';
         try { refused = JSON.parse(result.stdout).refused ?? ''; } catch { refused = ''; }
@@ -356,7 +375,8 @@ export function buildContext(o) {
 
 /** Runs git with the given environment, and returns its trimmed output. A failure throws with the command name only. */
 function execFileSyncGit(cwd, env, args) {
-  const result = spawnSync('git', ['-c', 'user.name=box-sandbox', '-c', 'user.email=box-sandbox@invalid', ...args], { cwd, env, encoding: 'utf8' });
+  const [command, commandArgs] = quiet('git', ['-c', 'user.name=box-sandbox', '-c', 'user.email=box-sandbox@invalid', ...args]);
+  const result = spawnSync(command, commandArgs, { cwd, env, encoding: 'utf8' });
   if (result.status !== 0) throw new Error(`git ${args[0]} failed (exit ${result.status})`);
   return result.stdout.trim();
 }

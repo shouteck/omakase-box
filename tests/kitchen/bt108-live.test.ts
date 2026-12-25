@@ -1,10 +1,11 @@
 // BT108: the live side, through the stand-ins with real HTTP and a real local git remote. Only the addresses differ from the live run.
 // Covers: the address guard (a refused host is refused before any call), the keys file, every page of the provider lists, the
 // cleanup of what a run opened (including what cannot close), and the live functions answering through the stand-ins.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GitHubRestStandin } from '../platform/github-rest-standin.js';
 import { KEY_NAMES, OPENED_JOURNAL, Refusal, checkAddress, closeOpened, forkExists, gitHelperEnv, loadKeys, outbound, parseKeys, recordOpened } from '../../scripts/sandbox-live.mjs';
@@ -14,6 +15,7 @@ import { makeHarness } from './sandbox-harness.js';
 // Test keys are built at run time, so no file carries a key-shaped literal.
 const SK = (rest: string, mode = 'test'): string => ['sk', mode, rest].join('_');
 
+const ROOT_OF_TESTS = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const scratches: string[] = [];
 const scratch = (): string => { const dir = mkdtempSync(join(tmpdir(), 'bt108-live-')); scratches.push(dir); return dir; };
 afterAll(() => { for (const dir of scratches) rmSync(dir, { recursive: true, force: true }); });
@@ -247,4 +249,45 @@ describe('git signs in as the actor only, and the solver\'s fork is found, never
       await github.stop();
     }
   });
+});
+
+describe('a Ctrl-C reaches the script only: the children finish, and the step saves', () => {
+  // A parent that waits for one child: `sh -c 'sleep 1; echo child-finished'`. The parent is its own process group, as a terminal's job is,
+  // so a SIGINT to the group is what Ctrl-C sends: to the parent and to every child that does not ignore it.
+  const parentSource = (lib: string, mode: string) => `
+    import { childRun } from '${pathToFileURL(lib).href}';
+    import { execFile } from 'node:child_process';
+    process.on('SIGINT', () => console.log('interrupt-seen'));
+    console.log('started');
+    const run = ${mode === 'plain'
+      ? "() => new Promise(done => execFile('sh', ['-c', 'sleep 1; echo child-finished'], (error, out) => done({ status: error === null ? 0 : 1, stdout: String(out) })))"
+      : "() => childRun('sh', ['-c', 'sleep 1; echo child-finished'])"};
+    const r = await run();
+    console.log('step-done ' + r.status + ' ' + r.stdout.trim());
+  `;
+  const runWithCtrlC = async (mode: string): Promise<string> => {
+    const dir = scratch();
+    const file = join(dir, 'parent.mjs');
+    writeFileSync(file, parentSource(join(ROOT_OF_TESTS, 'scripts', 'sandbox-live.mjs'), mode));
+    const child = spawn(process.execPath, [file], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '';
+    child.stdout.on('data', chunk => { output += String(chunk); });
+    await new Promise<void>(done => { const look = () => (output.includes('started') ? done() : setTimeout(look, 20)); look(); });
+    process.kill(-child.pid!, 'SIGINT');
+    await new Promise(done => child.on('exit', done));
+    return output;
+  };
+
+  it('the step in progress finishes and reports its result, though the Ctrl-C reached the group (the child ignores Ctrl-C)', async () => {
+    const output = await runWithCtrlC('quiet');
+    expect(output).toContain('interrupt-seen');
+    expect(output).toContain('step-done 0 child-finished');
+  }, 60000);
+
+  it('control: a child started without the wrapper dies from the same Ctrl-C, so the step fails', async () => {
+    const output = await runWithCtrlC('plain');
+    expect(output).toContain('interrupt-seen');
+    expect(output).toContain('step-done 1');
+    expect(output).not.toContain('child-finished');
+  }, 60000);
 });

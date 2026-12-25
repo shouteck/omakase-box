@@ -10,8 +10,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { startLocal } from '../../packages/box-platform/src/local.js';
 import {
   BOARD_PORT, MANUAL_STEPS, PAYPAL_RETURN, Refusal, RUNS, SANDBOX_REPOSITORY, boardOptions, checkDistinctLogins, checkLocalAddress, checkPayPalApi, checkRepository,
-  checkStripeKey, checkToolBoard, cookieFor, hashOf, missingEnv, newSession, openBoard, prepareDataFolder, sessionLinkServer,
+  checkStripeKey, checkToolBoard, cookieFor, ensureBuilt, hashOf, isStale, missingEnv, newSession, openBoard, prepareDataFolder, sessionLinkServer,
 } from '../../scripts/sandbox-run.mjs';
+import { mkdirSync, utimesSync } from 'node:fs';
 // Test keys are built at run time, so no file carries a key-shaped literal.
 const SK = (rest: string, mode = 'test'): string => ['sk', mode, rest].join('_');
 
@@ -216,4 +217,48 @@ describe('BT108 the board as the run starts it: the providers and the fixed port
       await new Promise(done => holder.close(done));
     }
   }, 60000);
+});
+
+describe('the build before any call: missing or older outputs are built, and a failed build stops the run', () => {
+  /** A checkout in miniature: the sources, the outputs and the website's dependency, with the times set by hand. */
+  const checkout = (outputsAt: number, sourcesAt: number, dependency = true) => {
+    const root = scratch();
+    const write = (path: string, at: number) => { mkdirSync(join(root, path, '..'), { recursive: true }); writeFileSync(join(root, path), 'x'); utimesSync(join(root, path), at, at); };
+    if (dependency) write('packages/box-platform/node_modules/next/dist/bin/next', sourcesAt);
+    write('packages/box-cli/src/cli.ts', sourcesAt);
+    write('packages/box-bounty/answer.ts', sourcesAt);
+    write('packages/box-cli/dist/cli.js', outputsAt);
+    write('packages/box-platform/out/index.html', outputsAt);
+    write('packages/box-platform/app/page.tsx', sourcesAt);
+    return root;
+  };
+  const past = new Date('2026-01-01T00:00:00Z').getTime() / 1000;
+  const later = past + 3600;
+
+  it('a fresh checkout builds nothing; an output older than its source is built again, and only that one', () => {
+    const fresh = checkout(later, past);
+    const calls: string[][] = [];
+    expect(ensureBuilt(fresh, (_file, args) => { calls.push(args); return 0; })).toEqual([]);
+    expect(calls).toEqual([]);
+    const stale = checkout(past, later);
+    const built: string[][] = [];
+    expect(ensureBuilt(stale, (_file, args) => { built.push(args); return 0; })).toEqual(['the tool', 'the website']);
+    expect(built.map(args => args.slice(-1)[0])).toEqual(['build', 'build']);
+    expect(isStale(join(stale, 'packages/box-cli/dist/cli.js'), [join(stale, 'packages/box-cli/src')])).toBe(true);
+  });
+
+  it('a failed tool build stops before the website is built, and says so by name', () => {
+    const stale = checkout(past, later);
+    const calls: string[][] = [];
+    expect(() => ensureBuilt(stale, (_file, args) => { calls.push(args); return 1; })).toThrow(Refusal);
+    expect(() => ensureBuilt(stale, () => 1)).toThrow('the tool did not build');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('without the website dependencies, it stops and names the install command, and builds nothing', () => {
+    const none = checkout(past, later, false);
+    const calls: string[][] = [];
+    expect(() => ensureBuilt(none, (_file, args) => { calls.push(args); return 0; })).toThrow('node scripts/pnpm.mjs install --frozen-lockfile');
+    expect(calls).toEqual([]);
+  });
 });
