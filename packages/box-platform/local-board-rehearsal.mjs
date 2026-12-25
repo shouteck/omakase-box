@@ -81,7 +81,6 @@ git(poster, 'push', bare, 'main');
 const post = (...args) => box('owner', poster, ...args);
 const solve = (...args) => box('solver', solver, ...args);
 solve('config', 'set', 'board', board);
-solve('config', 'set', 'solving', 'allowed');
 solve('discover', '--from', 'now', '--any-language');
 
 post('config', 'set', 'board', board);
