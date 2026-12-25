@@ -27,7 +27,8 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
   if (publication === undefined) return;
   // 'reject', 'withdraw' and 'undo' stay in the list for records written
   // while those commands existed; 'close' carries the same work now.
-  const decisions = record.events.filter(entry => ['apply', 'reject', 'withdraw', 'undo', 'merged', 'close'].includes(entry.command ?? ''));
+  // A taken or answered step of an apply is not a decision: only the events that end or change the bounty are sent (BT116).
+  const decisions = record.events.filter(entry => ['apply', 'reject', 'withdraw', 'undo', 'merged', 'close'].includes(entry.command ?? '') && !(['taken', 'answered', 'posted'] as readonly string[]).includes(entry.stage));
   const event = decisions.at(-1);
   // An ending taken from another copy, or made on this computer only, has nothing to send (BT102).
   if (event === undefined || record.events.findLast(entry => entry.stage !== 'paid' && !isOpenStage(entry.stage))?.command === 'shared') return;
