@@ -264,22 +264,6 @@ describe('the owner message', { timeout: 180000 }, () => {
   }));
 });
 
-describe('config set paid', { timeout: 180000 }, () => {
-  it('writes the chain event as today, and hints', () => fixture(({ repo, id, scratch, pr }) => {
-    rewarded(scratch, board, repo, id);
-    postBounty(repo, id, 'github');
-    merged(repo, id, pr);
-    flushBoardHints(repo);
-    writeFileSync(join(folder, 'requests.jsonl'), '');
-    const before = git(repo, ['rev-parse', `refs/box-bounty-records/${id}`]);
-    sharePaid(repo, loadRecord(repo, id), 5, false);
-    expect(git(repo, ['rev-parse', `refs/box-bounty-records/${id}`])).not.toBe(before);
-    expect(JSON.parse(git(repo, ['show', `refs/box-bounty-records/${id}:event.json`]))).toMatchObject({ type: 'paid', amount: 5, by: 'owner' });
-    flushBoardHints(repo);
-    expect(requests().map(request => JSON.parse(request.body).event)).toEqual(['paid']);
-  }));
-});
-
 describe('status', { timeout: 180000 }, () => {
   it('a listed bounty: one line, the address built by the tool, nothing of the poster\'s; a second status reads nothing', () => fixture(({ repo, id, scratch }) => {
     rewarded(scratch, board, repo, id);

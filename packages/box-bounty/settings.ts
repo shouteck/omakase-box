@@ -158,7 +158,7 @@ const HARD_STOP_WORDS = ['nevership', 'private', 'secret', 'scan', 'hardstop', '
 export function unknownSetting(name: string): never {
   const folded = name.toLowerCase().replace(/[-_]/g, '');
   const hard = HARD_STOP_WORDS.some(word => folded.includes(word));
-  throw new BountyRefused(hard ? 'settings-hard-stop' : 'settings-unknown-name', `${settingsFile()}: "${name}" ${hard ? 'tries to reach a hard stop; hard stops cannot be changed' : 'is not a setting the tool knows; the settings are read from the owner settings file only'}. Nothing changed; next: ${hard ? 'a hard stop cannot be configured — choose a configurable setting; omakase-box config lists them' : 'name a known setting — omakase-box config lists them'}`);
+  throw new BountyRefused(hard ? 'settings-hard-stop' : 'settings-unknown-name', `${settingsFile()}: "${name}" ${hard ? 'tries to reach a hard stop; hard stops cannot be changed' : 'is not a setting the tool knows; the settings are read from the owner settings file only'}. Nothing changed; next: ${hard ? 'a hard stop cannot be changed by the tool — the settings file holds only the owner\'s choices' : 'name a setting the owner settings file knows'}`);
 }
 const bad = (detail: string): never => { throw new BountyRefused('settings-malformed', `${settingsFile()}: ${detail}; next: fix the settings file or remove it`); };
 function level(value: unknown, where: string): SettingsLevel {

@@ -3,7 +3,7 @@ import { syncInstructions } from '../../../packages/box-bounty/instructions.js';
 import { sharePaid } from '../../../packages/box-bounty/chain.js';
 import { appendEvents, loadRecord } from '../../../packages/box-bounty/index.js';
 // in product code exists for this; it is a test helper only. Each helper merges into the file that is already there.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { canonicalFolder } from '../../../packages/box-bounty/folder.js';
 import { repositoryIdentity, settingsFile } from '../../../packages/box-bounty/settings.js';
 
@@ -36,8 +36,15 @@ export function addNeverPath(folder: string, ...paths: string[]): void {
   const settings = readSettings();
   const publishing = (settings['publishing'] ?? {}) as Record<string, { never: string[]; safe: string[] }>;
   const key = canonicalFolder(folder);
-  const entry = publishing[key] ?? { never: [], safe: [] };
-  writeOwnerSettings({ publishing: { ...publishing, [key]: { never: [...entry.never, ...paths], safe: entry.safe } } });
+  // BT110: the removed command merged every key that names this folder (an older spelling too) into one; so does this helper.
+  const same = (other: string): boolean => {
+    try { return realpathSync.native(other).toLowerCase() === realpathSync.native(folder).toLowerCase(); } catch { return false; }
+  };
+  const matching = Object.keys(publishing).filter(other => other === key || same(other));
+  const never = matching.flatMap(other => publishing[other]?.never ?? []);
+  const safe = matching.flatMap(other => publishing[other]?.safe ?? []);
+  const rest = Object.fromEntries(Object.entries(publishing).filter(([other]) => !matching.includes(other)));
+  writeOwnerSettings({ publishing: { ...rest, [key]: { never: [...never, ...paths], safe } } });
 }
 
 /** Let the pre-publish scan skip paths in one folder (the safe list, written as the tool wrote it before BT110). */
