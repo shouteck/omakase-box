@@ -8,7 +8,7 @@ import { ALLOWED_SINCE, APPROVED_AT, BEFORE_SETUP, COMMENTED, DEPLOYED_AT, notAl
 import { CHARGE_WORDS, chargeWords, type ChargeState } from './charge-words.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable } from './github.js';
 import { landedWhere, notCounted, paymentCommentsCurrent, type MergedPull } from './payments.js';
-import { errorCode, errorWords, isCardError, stripe, StripeUnavailable, stripeOn } from './stripe.js';
+import { accountGone, errorCode, errorWords, isCardError, stripe, StripeUnavailable, stripeOn } from './stripe.js';
 import { paypalOn, PayPalUnavailable } from './paypal.js';
 import { readPaymentComments } from './payment-comment.js';
 import { chargeVault } from './paypal-pay.js';
@@ -72,10 +72,10 @@ type Attempt = { state: ChargeState; payment_intent: string | null };
 /** Whether this account can be charged now, and a payment already on it answers first, so a lost key cannot charge twice. Null: nothing stands in the way. */
 async function lookFirst(env: Env, bounty: string, account: string): Promise<Attempt | null> {
   const about = await stripe(env, 'GET', `/v1/accounts/${account}`);
-  if (about.status === 403 || about.status === 404) return { state: 'solver-disconnected', payment_intent: null }; // Stripe: 403 is no access to the account, 404 no such account; 401 never gets here (StripeUnavailable).
+  if (accountGone(about)) return { state: 'solver-disconnected', payment_intent: null }; // account_invalid (403) or 404; any other refusal of ours is StripeUnavailable, thrown by stripe().
   if (about.json['charges_enabled'] !== true) return { state: 'solver-not-ready', payment_intent: null };
   const found = await stripe(env, 'GET', `/v1/payment_intents/search?query=${encodeURIComponent(`metadata['bounty']:'${bounty}' AND status:'succeeded'`)}&limit=20`, undefined, { account });
-  if (found.status === 403) return { state: 'solver-disconnected', payment_intent: null };
+  if (accountGone(found)) return { state: 'solver-disconnected', payment_intent: null };
   // Only a payment this platform made counts: a solver can put any metadata on a payment of their own.
   const existing = Array.isArray(found.json['data']) ? (found.json['data'] as { id?: string; application?: unknown }[]).find(entry => typeof entry.application === 'string') : undefined;
   return existing?.id === undefined ? null : { state: 'paid', payment_intent: existing.id };
@@ -91,14 +91,14 @@ async function attempt(env: Env, bounty: string, amount: number, decision: Extra
   if (card.customer === '') return { state: 'charging', payment_intent: null };
   const key = keyOf(bounty, pull.number, card.payment_method);
   const clone = await stripe(env, 'POST', '/v1/payment_methods', { customer: card.customer, payment_method: card.payment_method }, { ...on, idempotency: `${key}/clone` });
-  if (clone.status === 403) return { state: 'solver-disconnected', payment_intent: null };
+  if (accountGone(clone)) return { state: 'solver-disconnected', payment_intent: null };
   if (clone.status !== 200 || typeof clone.json['id'] !== 'string') return { state: isCardError(clone) ? 'declined' : 'stripe-refused', payment_intent: null };
   const paid = await stripe(env, 'POST', '/v1/payment_intents', {
     amount: String(amount * 100), currency: 'usd', payment_method: clone.json['id'], confirm: 'true', off_session: 'true',
     'metadata[bounty]': bounty, 'metadata[pull_request]': String(pull.number)
   }, { ...on, idempotency: key });
   if (paid.status === 200) return { state: paid.json['status'] === 'succeeded' ? 'paid' : 'charging', payment_intent: typeof paid.json['id'] === 'string' ? paid.json['id'] : null };
-  if (paid.status === 403) return { state: 'solver-disconnected', payment_intent: null };
+  if (accountGone(paid)) return { state: 'solver-disconnected', payment_intent: null };
   const error = paid.json['error'] as { payment_intent?: { id?: unknown } } | undefined;
   const intent = typeof error?.payment_intent?.id === 'string' ? error.payment_intent.id : null;
   return { state: !isCardError(paid) ? 'stripe-refused' : errorCode(paid) === 'authentication_required' ? 'owner-must-authenticate' : 'declined', payment_intent: intent };

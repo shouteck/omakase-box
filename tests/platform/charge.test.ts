@@ -1127,3 +1127,59 @@ describe('Stripe\'s answers: 403 and 404 are the solver, 401 is our key, and mon
     expect(s.charged(account)).toEqual([]);
   });
 });
+
+describe('Stripe\'s 403 and 401 on the solver\'s account: only account_invalid ends a payment; any other answer about us leaves it as it was', () => {
+  const pay = (token: string | null, body: unknown = {}) => post(`/api/b/${ID}/pay`, token, body);
+  const noMarkOff = async () => (await env.DB.prepare(`SELECT 1 AS yes FROM meta WHERE key = ?`).bind(`merge_payment_off/${ID}`).first()) === null;
+
+  it.each(['other', 'empty'] as const)('403 %s on the run: nothing is named or ended; the next look charges once the key is right', async kind => {
+    await ownerOn();
+    const account = await solverReady();
+    await merged();
+    s.forbidden = kind;
+    await settle();
+    expect(await stateOf()).not.toBe('solver-disconnected');
+    expect(await noMarkOff()).toBe(true);
+    expect(s.charged(account)).toEqual([]);
+    s.forbidden = null;
+    r.clock.at += 10 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toHaveLength(1);
+  });
+  it.each(['other', 'empty'] as const)('403 %s on the owner\'s click: refused as unavailable, the state and the mark stay as they were', async kind => {
+    const token = await ownerOn();
+    const account = await solverReady();
+    await merged();
+    s.forbidden = kind;
+    const refused = await pay(token);
+    expect(refused.status).not.toBe(200);
+    expect(await stateOf()).not.toBe('solver-disconnected');
+    expect(await noMarkOff()).toBe(true);
+    expect(s.charged(account)).toEqual([]);
+    s.forbidden = null;
+  });
+  it('403 account_invalid on the owner\'s click ends the bounty; the run does not charge after a later connection', async () => {
+    const token = await ownerOn();
+    const account = await solverReady();
+    s.accounts.get(account)!.revoked = true;
+    await merged();
+    expect((await pay(token)).status).toBe(409);
+    expect(await noMarkOff()).toBe(false);
+    s.accounts.get(account)!.revoked = false;
+    r.clock.at += 60 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+  it('401 on the run and on the click: unavailable, nothing named, nothing charged', async () => {
+    const token = await ownerOn();
+    const account = await solverReady();
+    await merged();
+    s.keyRefused = true;
+    await settle();
+    expect(await noMarkOff()).toBe(true);
+    expect((await pay(token)).status).not.toBe(200);
+    expect(await stateOf()).not.toBe('solver-disconnected');
+    expect(s.charged(account)).toEqual([]);
+    s.keyRefused = false;
+  });
+});

@@ -16,6 +16,8 @@ export class StripeStandin {
   keyRefused = false;
   /** The account is not there any more: a GET of it answers 404. */
   accountMissing = false;
+  /** Our key lacks a permission: 403 with another code, or 403 with no body. */
+  forbidden: null | 'other' | 'empty' = null;
   private keys = new Map<string, unknown>();
   private next = 1;
   private server: Server | null = null;
@@ -47,6 +49,8 @@ export class StripeStandin {
 
   private answer(method: string, path: string, query: URLSearchParams, form: URLSearchParams, account: string | null): { status: number; json: unknown } {
     if (this.keyRefused) return { status: 401, json: { error: { type: 'invalid_request_error', message: 'Invalid API Key provided.' } } };
+    if (this.forbidden === 'other') return { status: 403, json: { error: { type: 'invalid_request_error', code: 'permission_denied', message: 'The API key doesn\'t have permissions to perform the request.' } } };
+    if (this.forbidden === 'empty') return { status: 403, json: {} };
     const error = (status: number, code: string, extra: object = {}) => ({ status, json: { error: { code, message: this.errorText, ...extra } } });
     // As Stripe answered a new platform in PF18's proof.
     if (method === 'POST' && path === '/v1/accounts') return { status: 400, json: { error: { type: 'invalid_request_error', message: 'Stripe no longer recommends Accounts v1 for new Connect integrations.' } } };

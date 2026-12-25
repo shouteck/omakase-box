@@ -42,10 +42,14 @@ export async function stripe(env: StripeEnv, method: 'GET' | 'POST' | 'DELETE', 
     const json: unknown = await response.json();
     answer = { status: response.status, json: json !== null && typeof json === 'object' ? json as Record<string, unknown> : {} };
   } catch { throw new StripeUnavailable('Stripe sent an answer that could not be read'); }
-  // The board's own key, wrong or short of a permission: says nothing about the solver or the card (PF18). A gone account is 403 account_invalid.
-  if (response.status === 401 || errorCode(answer) === 'more_permissions_required') throw new StripeUnavailable('Stripe refused this board\'s key');
+  // The board's own key, wrong or short of a permission: says nothing about the solver or the card (PF18). A gone account is 403 account_invalid
+  // (Stripe's error codes page); any other 403 is our key lacking a permission, so it is unavailable, never a solver's state.
+  if (response.status === 401 || (response.status === 403 && errorCode(answer) !== 'account_invalid') || errorCode(answer) === 'more_permissions_required') throw new StripeUnavailable('Stripe refused this board\'s key');
   return answer;
 }
+
+/** The solver's Stripe account is gone: it does not exist, is not connected to the platform, or no longer grants access (account_invalid, 403), or the account read says 404. */
+export const accountGone = (answer: StripeAnswer): boolean => answer.status === 404 || (answer.status === 403 && errorCode(answer) === 'account_invalid');
 
 const errorOf = (answer: StripeAnswer): Record<string, unknown> => {
   const error = answer.json['error'];
