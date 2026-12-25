@@ -1200,3 +1200,50 @@ describe('a 404 on the clone or the payment is about our card or customer, never
     expect(s.charged(account)).toEqual([]); // The same card gives the same answer: a refusal is not retried by the run.
   });
 });
+
+describe('S5 rule 2: the solver says they got paid by hand', () => {
+  const receipt = (token: string | null, says: unknown) => post(`/api/b/${ID}/receipt`, token, { says });
+  const view = async (token: string | null) => (await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`, { headers: token === null ? {} : { cookie: `__Host-board_session=${token}` } }), env)).json() as Promise<any>;
+
+  it('the solver\'s "received" records the bounty paid by hand for its reward, and the run then charges nothing', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    await merged();
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    expect((await receipt(solver, 'received')).status).toBe(200);
+    expect(await view(solver)).toMatchObject({ payment: { recorded_paid: expect.objectContaining({ amount: 45 }) } });
+    r.clock.at += 60 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+  it('while a charge is running the answer is refused, and nothing is recorded', async () => {
+    await ownerOn();
+    await solverReady();
+    await merged();
+    await env.DB.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'charging', ?)`).bind(ID, NOW).run();
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    const refused = await receipt(solver, 'received');
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toBe('A payment is on its way. Nothing changed.');
+    expect(await view(solver)).toMatchObject({ payment: { state: 'owed' } });
+  });
+  it('the solver can take the answer back while it is theirs, and the bounty is due again', async () => {
+    await ownerOn();
+    await solverReady();
+    await merged();
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    await receipt(solver, 'received');
+    expect((await receipt(solver, null)).status).toBe(200);
+    expect(await view(solver)).toMatchObject({ payment: { state: 'owed' } });
+  });
+  it('a stranger, and a solver when two are owed, cannot record it', async () => {
+    await ownerOn();
+    await solverReady();
+    const stranger = await signIn(9999, 'example-rook');
+    await merged(issue({ pulls: [{ number: 7, author: SOLVER, state: 'closed', merged: true, merged_at: after, created_at: new Date(NOW).toISOString() }, { number: 8, author: 'example-fern', state: 'closed', merged: true, merged_at: after, created_at: new Date(NOW).toISOString() }] } as Partial<StandinIssue>));
+    expect((await receipt(stranger, 'received')).status).toBe(403);
+    // With two solutions owed there is no single payee, so the solver is not the one owed: refused, the owner chooses.
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    expect((await receipt(solver, 'received')).status).toBe(403);
+  });
+});

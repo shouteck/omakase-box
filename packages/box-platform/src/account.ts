@@ -459,6 +459,11 @@ async function recordPaid(request: Request, env: Env, id: string, viewer: Viewer
 
 const ANSWERS: readonly unknown[] = ['received', 'not-received', null];
 
+/**
+ * The solver's word, S5 rule 2: with no record, "received" records the bounty paid by hand for its reward, by the solver, and nothing
+ * is charged on it after that (isRecorded stops the run). Refused while a charge is running; an open, unused Stripe page is closed
+ * first, as the owner's record does. The solver can take it back while the record is theirs. A record the owner made is answered as before.
+ */
 async function answerReceipt(request: Request, env: Env, id: string, viewer: Viewer, now: number): Promise<Response> {
   const body = await readBody(request);
   if ('refused' in body) return body.refused;
@@ -467,10 +472,35 @@ async function answerReceipt(request: Request, env: Env, id: string, viewer: Vie
   const input = await paymentInput(env, id, now);
   if (input === null) return json(404, NOT_ON_BOARD);
   const facts = factsOf(input);
-  if (roleOf(facts, viewer) !== 'payee') return json(403, { error: (payeePull(facts)?.author_id ?? null) === null && payeePull(facts) !== null ? "Recording is refused: this bounty's account could not be confirmed by GitHub id; nothing changed. Next: Omakase Box fills the id at its next read of the issue on GitHub." : 'Only the author of the merged solution can answer this. Nothing changed.' });
-  if (facts.record === null) return json(409, { error: 'No payment is recorded on this bounty. Nothing to answer. Next: nothing to do until the owner records one.' });
+  if (roleOf(facts, viewer) !== 'payee') return json(403, { error: (payeePull(facts)?.author_id ?? null) === null && payeePull(facts) !== null ? "Recording is refused: this bounty's account could not be confirmed by GitHub id; nothing changed. Next: Omakase Box fills the id at its next read of the issue on GitHub." : 'Only the solver owed on this bounty can answer. Nothing changed.' });
+  const at = new Date(now).toISOString();
+  if (facts.record === null) {
+    if (says !== 'received') return json(409, { error: 'No payment is recorded on this bounty. Nothing to answer. Next: nothing to do until the owner records one.' });
+    if (facts.merged.length !== 1) return json(409, { error: 'More than one solution is owed, so the owner chooses who is paid. Nothing changed.' });
+    const held = await env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(id).first<{ state: string }>();
+    if (held?.state === 'charging') return json(409, { error: 'A payment is on its way. Nothing changed.' });
+    if (stripeOn(env)) {
+      try {
+        const page = await closeStripePage(env, id, now);
+        if (page === 'paid') return paymentView(env, id, viewer, now);
+        if (page === 'failed') return json(409, { error: 'A payment is on its way. Nothing changed.' });
+      } catch (error) { if (!(error instanceof StripeUnavailable)) throw error; }
+    }
+    await env.DB.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, ?, ?, ?, 0, ?)
+      ON CONFLICT (bounty_id) DO UPDATE SET by_login = excluded.by_login, to_login = excluded.to_login, amount = excluded.amount, withdrawn = 0, at = excluded.at`)
+      .bind(id, viewer.login, viewer.login, facts.amount, at).run();
+    await env.DB.prepare('DELETE FROM receipts WHERE bounty_id = ?').bind(id).run();
+    await env.DB.prepare('INSERT INTO receipts (bounty_id, payee, says, record_at, at) VALUES (?, ?, ?, ?, ?)').bind(id, viewer.login, 'received', at, at).run();
+    return paymentView(env, id, viewer, now);
+  }
+  const mine = await env.DB.prepare('SELECT 1 AS yes FROM paid_clicks WHERE bounty_id = ? AND by_login = ? AND withdrawn = 0').bind(id, viewer.login).first();
+  if (says === null && mine !== null && !byProvider(facts.record)) {
+    await env.DB.prepare('UPDATE paid_clicks SET withdrawn = 1, at = ? WHERE bounty_id = ?').bind(at, id).run();
+    await env.DB.prepare('DELETE FROM receipts WHERE bounty_id = ?').bind(id).run();
+    return paymentView(env, id, viewer, now);
+  }
   await env.DB.prepare('DELETE FROM receipts WHERE bounty_id = ?').bind(id).run();
-  if (says !== null) await env.DB.prepare('INSERT INTO receipts (bounty_id, payee, says, record_at, at) VALUES (?, ?, ?, ?, ?)').bind(id, viewer.login, says as string, facts.record.at, new Date(now).toISOString()).run();
+  if (says !== null) await env.DB.prepare('INSERT INTO receipts (bounty_id, payee, says, record_at, at) VALUES (?, ?, ?, ?, ?)').bind(id, viewer.login, says as string, facts.record.at, at).run();
   return paymentView(env, id, viewer, now);
 }
 
