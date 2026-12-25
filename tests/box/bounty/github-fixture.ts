@@ -7,7 +7,7 @@ import { expect, vi } from 'vitest';
 import { BountyRefused, finalizeBounty, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
 import { planBounty } from './owner-settings.js';
 import { removeTree } from './remove-tree.js';
-import { git, makeRepo, readRecordRaw, recordFilePath, runRoot, write, writeRecordRaw } from './support.js';
+import { git, makeRepo, readRecordRaw, recordFilePath, rewriteRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
 import { requireRepository } from '../../../packages/box-bounty/settings.js';
 import { resolveProgram } from '../../../packages/box-bounty/program.js';
 import { useGitHubTransportForTests } from '../../../packages/box-bounty/gh.js';
@@ -400,6 +400,8 @@ function makeWorld(title: string, files: Record<string, string>, resumeNote?: st
   }
   if (publicNote !== undefined) write(repo, 'PUBLIC_NOTE.md', publicNote);
   const created = existing === undefined ? finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title, why: 'need another pair of eyes', ...(resumeNote === undefined ? {} : { resumeNote }),  })) : { id: existing.id, };
+  // The fixture's bounty is the $0 one the world always had: the record names 0 as an old bounty does (create refuses $0).
+  if (existing === undefined) rewriteRecordRaw(repo, created.id, raw => { raw['reward'] = { amount: 0 }; });
   if (publicNote !== undefined) {
     // A note from the removed input is a pre-BT15 draft fixture. Its original
     // manifest remains on disk solely to prove read-only draft migration.
