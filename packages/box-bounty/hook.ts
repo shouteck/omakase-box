@@ -760,7 +760,7 @@ export function hookDisclosure(repoRoot: string, host: HookHost): string {
     `- the entries run: ${slotCommand('start')}, ${slotCommand('pause')} and ${slotCommand('finish')} — reading this project's .box/local/box.db record store and writing .box/hook-told.json (what agents have been told) and .box/hook-on.json (what hook on installed, so hook off restores exactly)`,
     `- it contacts GitHub through your gh sign-in at most once every ${HOOK_GITHUB_INTERVAL_MS / 60000} minutes, only while an open bounty is posted there; each call is capped at ${HOOK_GH_CALL_LIMIT_MS / 1000} seconds, all calls in one run stay within ${HOOK_GITHUB_BUDGET_MS / 1000} seconds and ${HOOK_GH_CALL_COUNT} calls, and the host entry itself times out at ${HOOK_ENTRY_TIMEOUT_SECONDS} seconds`
   ];
-  lines.push('- when a solution the tool handed out is merged, the hook reading the records closes the bounty here and sends nothing; the next close or apply of it sends the ending: the GitHub issue is closed with a comment and nobody is asked');
+  lines.push('- when a solution the tool handed out is merged, the hook reading the records closes the bounty here and sends nothing; the next close or apply of it sends the ending: the GitHub issue is closed with a comment.');
   lines.push(
     '',
     'what it costs:',
