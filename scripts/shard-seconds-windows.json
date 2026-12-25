@@ -138,7 +138,6 @@
  "tests/box/bounty/secret-literals.test.ts": 0.44,
  "tests/box/bounty/snapshot.test.ts": 17.64,
  "tests/box/bounty/standalone.test.ts": 0.12,
- "tests/box/bounty/take-preview.test.ts": 23.8,
  "tests/box/bounty/tell.test.ts": 7.7,
  "tests/box/bounty/unsafe-owner-config-layers.test.ts": 11.95,
  "tests/platform/accept-listed.test.ts": 0.1,
@@ -192,5 +191,8 @@
  "tests/platform/pf75-backup.test.ts": 0.01,
  "tests/platform/pf9b.test.ts": 0.13,
  "tests/platform/refresh.test.ts": 0.73,
- "tests/platform/version.test.ts": 0.36
+ "tests/platform/version.test.ts": 0.36,
+ "tests/box/bounty/bt114.test.ts": 4.0,
+ "tests/box/bounty/bt115-submit.test.ts": 120.0,
+ "tests/box/bounty/bt115-take.test.ts": 12.0
 }

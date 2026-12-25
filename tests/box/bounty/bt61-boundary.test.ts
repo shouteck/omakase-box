@@ -29,7 +29,7 @@ const documents: Record<string, Record<string, unknown>> = {
     { notOnGitHub: null, pending: null, closedNote: null, payMessage: [HOSTILE], firstMergeNotice: null, job: 'A title', next: 'omakase-box look bt-111111111111 1' },
     [HOSTILE], []),
   close: closeDocument({ outcome: 'closed', record }, { reason: null, pay: [HOSTILE], pending: null, closedNote: null, job: 'A title' }, [HOSTILE], []),
-  take: takeDocument({ kind: 'taken', lines: [HOSTILE], taken: { repository: 'owner/project', stage: 'taken', pullRequest: { number: 1, url: 'https://github.com/owner/project/pull/1' } } }, 'bt-111111111111', []),
+  take: takeDocument({ kind: 'taken', lines: [HOSTILE], taken: { repository: 'owner/project', stage: 'taken', workspace: '/tmp/work' } }, 'bt-111111111111', []),
   'close-attempt': closeAttemptDocument('bt-111111111111', HOSTILE, [])
 };
 

@@ -23,18 +23,9 @@ import { sharePaid } from './chain.js';
 import { showPath } from './notice.js';
 import { hitPlace } from './scan.js';
 import { solverAccountOr } from './untrusted.js';
-import { changeSolving, solvingLines } from './solving.js';
-import { approveTake, loadTaken } from './take.js';
-
-// BT106: the permission words are gone. Nothing asks permission, so `allow` and `deny` are refused by name, except that
-// `allow <id>` still answers a bounty waiting to be taken (PF25: solving keeps its own yes, until its step).
-export function allowRemoved(name: string | undefined): string {
-  if (name?.startsWith('bt-') && loadTaken(name)?.stage === 'waiting') return approveTake(name);
-  throw new BountyRefused('command-removed', 'omakase-box allow was removed; nothing asks permission now. next: omakase-box config set reward <whole dollars> <owner>/<repository> sets a usual reward');
-}
-
 // Bare `config` is the working surface (BT14, BT106): the settings in force — the usual reward of each repository, the publish
-// lists, the board, instructions, solving and the file they are in. Explanations and history live under `config --full`.
+// lists, the board, instructions and the file they are in. Explanations and history live under `config --full`.
+// BT109: `allow` is removed (it is refused by name in bounty.ts); nothing here asks permission any more.
 export function renderConfig(repoRoot: string | null, options?: { readonly full?: boolean }): string {
   const full = options?.full === true;
   const settings = loadSettings();
@@ -73,7 +64,6 @@ export function renderConfig(repoRoot: string | null, options?: { readonly full?
   if (full || board !== '' || settings.board !== undefined) lines.push(`board: ${board === '' ? 'off — the tool makes no call to it' : `${board} — ${BOARD_SENDS}`}; change: omakase-box config set board <address>, or "" for off`);
   // Pay on merge is the one step only the owner's signed-in page takes, as the board says it (PF20).
   if (board !== '') lines.push(...payOnMergeLines(Object.keys(settings.repositories)));
-  lines.push(...solvingLines(full));
   if (!full) lines.push('every setting and the commands that change it: omakase-box config --full');
   const rewardNotice = rewardNoticeLine();
   if (rewardNotice !== null) lines.push(rewardNotice);
@@ -148,8 +138,6 @@ export function changeConfig(repoRoot: string | null, verb: string, name: string
     else lines.push('a bounty keeps the amount it was posted with — this changes later bounties only.');
     return lines.join('\n');
   }
-  // The owner's word on solving (PF24): off, ask or allowed, and the limits the agent cannot loosen.
-  if (name === 'solving' || name === 'solving-floor' || name === 'solving-pays-on-merge' || name === 'solving-skip') return changeSolving(verb, name, value);
   return unknownSetting(name);
 }
 

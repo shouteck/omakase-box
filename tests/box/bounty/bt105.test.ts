@@ -206,7 +206,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
       const reasons = ['closed', 'closed-none'].map(state => {
         let reason = '';
         withBoard(scratch, board.url, detail(state), () => {
-          changeConfig(null, 'set', 'solving', 'allowed');
           try { takeBounty(id); } catch (error) { reason = String((error as { reason?: string }).reason); }
         });
         return reason;

@@ -64,7 +64,7 @@ describe('BT11c — each repository carries its own usual reward', () => {
     const { id } = draft(repoB);
     postToGitHub(repoB, id);
     expect(loadRecord(repoB, id).reward).toEqual({ amount: 0 });
-    expect(loadRecord(repoB, id).github!.body).toContain('No reward ·');
+    expect(loadRecord(repoB, id).github!.body.split('\n')[0]).toBe('**No reward**');
     // Compact status stays silent on a bare $0 (BT17); the full view states
     // it, and neither surface ever names A's $10 on B.
     expect(statusGitHub(repoB)).not.toContain('$10');
@@ -130,7 +130,7 @@ describe('BT11c — the setting written before this wave applies to nothing', ()
     settings['reward'] = { amount: 12, at: '2026-10-14T00:00:00.000Z' };
     writeFileSync(settingsFile(), JSON.stringify(settings, null, 2) + '\n');
     expect(repoReward(repo)).toEqual({ amount: 0 });
-    expect(loadRecord(repo, id).github!.body).toContain('$12 for the merged solution');
+    expect(loadRecord(repo, id).github!.body).toContain('**$12 reward**');
     const second = draft(repo, 'next');
     postToGitHub(repo, second.id);
     expect(loadRecord(repo, second.id).reward).toEqual({ amount: 0 });
@@ -160,7 +160,7 @@ describe('BT11a — posting binds the usual reward in force', () => {
     expect(record.reward).toBeUndefined(); // create binds nothing
     postToGitHub(repo, id);
     expect(loadRecord(repo, id).reward).toEqual({ amount: 0 });
-    expect(loadRecord(repo, id).github!.body).toContain('No reward ·');
+    expect(loadRecord(repo, id).github!.body.split('\n')[0]).toBe('**No reward**');
   });
 
   it('status states the usual reward and nothing about a limit or what is promised', () => {
@@ -223,8 +223,8 @@ describe('BT11a — the public side and the words around it', () => {
     changeConfig(repo, 'set', 'reward', '25');
     postBounty(repo, id, 'github');
     const body = state().issues[0]!.body;
-    expect(body).toContain('$25 for the merged solution');
-    expect(body).toContain('paid by the poster directly'); expect(body).toContain("Posting an answer doesn't guarantee payment.");
+    expect(body.split('\n')[0]).toBe('**$25 reward**');
+    expect(body).toContain('Once a solution is accepted or merged, its solver is owed the full $25.');
     const read = readFormat(body);
     if (read.kind !== 'present') throw new Error('format missing');
     // v2 since PF15: a new rewarded post's block no longer names one way to ask for payment.
@@ -280,7 +280,7 @@ describe('BT11a fix round — the record file is never a render source', () => {
     const body = state().issues[0]!.body;
     // Listing text and block state the one bound amount — the forged field
     // reached neither.
-    expect(body).toContain('$50 for the merged solution');
+    expect(body).toContain('**$50 reward**');
     expect(body).not.toContain('99999');
     const read = readFormat(body);
     if (read.kind !== 'present') throw new Error('format missing');
