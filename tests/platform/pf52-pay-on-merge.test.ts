@@ -603,6 +603,12 @@ describe('PF52: explicit saved payment rail choice', () => {
     expect(await mcp.json()).toMatchObject({ result: { structuredContent: { rail_choice: setup.rail_choice } } });
     expect((await get('/setup/payment-rail/')).headers.get('location')).toBe('/auth/github');
   });
+  // 4a: a charge stored as choose-rail before this change is looked at again and paid, not left waiting.
+  it('an old choose-rail charge is looked at again and paid with the method in use', async () => {
+    await both(); await approve(); await r.env.DB.prepare(`UPDATE charges SET state = 'choose-rail' WHERE bounty_id = ?`).bind(id).run();
+    await settleTwice(); expectRail('stripe');
+    expect(await state()).toMatchObject({ state: 'paid' });
+  });
   it.each(['stripe', 'paypal'] as const)('both saved: a wallet choice of %s is used from the next merge', async rail => {
     await both(); await preference(rail); await approve(); await settleTwice(); expectRail(rail);
   });
