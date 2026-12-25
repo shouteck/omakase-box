@@ -177,7 +177,8 @@ describe('BT108 board and sessions, on the local board with the stand-ins', () =
 });
 
 describe('BT108 call-free checks', () => {
-  it('the script itself runs with no gh on its path and reaches no provider when a hard stop fires', () => {
+  // Skipped on Windows: the script runs on macOS and Linux only (this test starts it).
+  it.skipIf(WIN)('the script itself runs with no gh on its path and reaches no provider when a hard stop fires', () => {
     const result = run({ ...fake, STRIPE_SECRET_KEY: 'sk_live_X' });
     expect(result.status).toBe(2);
     expect(result.stderr).not.toContain('gh');

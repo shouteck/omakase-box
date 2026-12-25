@@ -48,7 +48,7 @@ export async function makeHarness(directory: string) {
   const state = join(directory, 'state.json');
   const shim = join(directory, 'shim.cjs');
   const config = join(directory, 'gitconfig');
-  const gitDir = (process.env.PATH ?? '').split(delimiter).find(dir => dir && existsSync(join(dir, 'git')));
+  const gitDir = (process.env.PATH ?? '').split(delimiter).find(dir => dir && (existsSync(join(dir, 'git')) || existsSync(join(dir, 'git.exe'))));
   if (gitDir === undefined) throw new Error('Git is not on PATH');
   for (const path of [bin, poster, solver, join(home, 'AppData', 'Roaming'), join(home, 'AppData', 'Local')]) mkdirSync(path, { recursive: true });
   writeFileSync(state, JSON.stringify({ issues: [], comments: [], prs: [], labels: [] }));
