@@ -35,15 +35,13 @@ describe('BT11c — an old settings file blocks nothing', () => {
   it('a shared reward and a shared limit from before this wave are read without error and reach no bounty', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');
-    const legacy = JSON.parse(readFileSync(settingsFile(), 'utf8'));
-    legacy['reward'] = { amount: 5, at: '2026-10-14T00:00:00.000Z' };
-    legacy['rewardLimit'] = { amount: 50, at: '2026-10-14T00:00:00.000Z' };
+    const legacy: Record<string, unknown> = { kind: 'box-owner-settings', reward: { amount: 5, at: '2026-10-14T00:00:00.000Z' }, rewardLimit: { amount: 50, at: '2026-10-14T00:00:00.000Z' } };
     writeFileSync(settingsFile(), JSON.stringify(legacy, null, 2) + '\n');
     const { id } = draft(repo, undefined, '7');
     postToGitHub(repo, id);
     expect(loadRecord(repo, id).reward).toEqual({ amount: 7 });
     expect(loadRecord(repo, id).github!.body).toContain('$7 for the merged solution');
-    expect(JSON.parse(readFileSync(settingsFile(), 'utf8'))['reward']).toEqual({ amount: 5, at: '2026-10-14T00:00:00.000Z' });
+    expect(JSON.parse(readFileSync(settingsFile(), 'utf8'))).toEqual(legacy); // read, never rewritten
   });
 
   it('open bounties keep the amount they were posted with', () => {
