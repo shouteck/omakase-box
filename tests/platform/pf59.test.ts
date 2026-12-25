@@ -477,3 +477,43 @@ it.each([['no maximum', 'none'], ['automatic payment off', 'off'], ['a reward ab
   expect(await toolSays(id)).toBe('owner');
   expect(taken()).toEqual([]);
 });
+
+// Rule 1 proofs (S5): money sent by hand and not marked is never also charged, through Stripe and through PayPal.
+describe.each(['stripe', 'paypal'] as const)('S5 through %s: money sent by hand and not marked is never also charged', provider => {
+  it('(a) automatic off, sent by hand, automatic on: no charge', async () => {
+    await solver(provider); await save(provider, 100);
+    await post('/api/me/pay', { automatic: false });
+    const id = await merged(20); await settle();
+    expect(await stateOf(id)).toBeNull();
+    expect((await post('/api/me/pay', { automatic: true, maximum: 100 })).body.pay.automatic).toMatchObject({ state: 'on' });
+    await settle();
+    expect(taken()).toEqual([]);
+  });
+  it('(b) only Wise at the merge, sent by hand, then the solver connects: no charge', async () => {
+    await save(provider, 100);
+    await merged(20); await settle();
+    expect(taken()).toEqual([]);
+    await solver(provider); await settle();
+    expect(taken()).toEqual([]);
+  });
+  it('(c) declined, automatic off, sent by hand, method replaced, automatic on: no charge', async () => {
+    await solver(provider); await save(provider, 100);
+    if (provider === 'stripe') stripe.card = 'declined'; else paypal.vaultDeclined = true;
+    const id = await merged(20); await settle();
+    expect(await stateOf(id)).toBe('declined');
+    await post('/api/me/pay', { automatic: false });
+    await r.env.DB.prepare(provider === 'stripe' ? `UPDATE pay_settings SET payment_method = 'pm_new'` : `UPDATE paypal_vault SET payment_token = 'VAULTNEW'`).run();
+    stripe.card = 'ok'; paypal.vaultDeclined = false;
+    await post('/api/me/pay', { automatic: true, maximum: 100 });
+    await settle();
+    expect(taken()).toEqual([]);
+  });
+  it('(d) above the maximum, solver without Stripe or PayPal, sent by hand, maximum raised: no charge', async () => {
+    await save(provider, 10);
+    const id = await merged(20); await settle();
+    expect(await stateOf(id)).toBe('refused-over-limit');
+    await post('/api/me/pay', { automatic: true, maximum: 100 });
+    await settle();
+    expect(taken()).toEqual([]);
+  });
+});

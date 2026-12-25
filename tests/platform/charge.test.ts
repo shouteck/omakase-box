@@ -1183,3 +1183,20 @@ describe('Stripe\'s 403 and 401 on the solver\'s account: only account_invalid e
     s.keyRefused = false;
   });
 });
+
+describe('a 404 on the clone or the payment is about our card or customer, never the solver', () => {
+  it('404 on the clone: stripe-refused, no mark, nothing charged; the same card is not tried again by the run', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    await merged();
+    s.missingOnWrite = true;
+    await settle();
+    expect(await stateOf()).toBe('stripe-refused');
+    expect(await env.DB.prepare('SELECT 1 AS yes FROM meta WHERE key = ?').bind(`merge_payment_off/${ID}`).first()).toBeNull();
+    expect(s.charged(account)).toEqual([]);
+    s.missingOnWrite = false;
+    r.clock.at += 10 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]); // The same card gives the same answer: a refusal is not retried by the run.
+  });
+});

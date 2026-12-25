@@ -48,8 +48,8 @@ export async function stripe(env: StripeEnv, method: 'GET' | 'POST' | 'DELETE', 
   return answer;
 }
 
-/** The solver's Stripe account is gone: it does not exist, is not connected to the platform, or no longer grants access (account_invalid, 403), or the account read says 404. */
-export const accountGone = (answer: StripeAnswer): boolean => answer.status === 404 || (answer.status === 403 && errorCode(answer) === 'account_invalid');
+/** The solver's Stripe account is gone: not connected to the platform or no longer granted (account_invalid, 403). Only on a call that reads the account itself; a 404 elsewhere is about our own card or customer. */
+export const accountGone = (answer: StripeAnswer): boolean => answer.status === 403 && errorCode(answer) === 'account_invalid';
 
 const errorOf = (answer: StripeAnswer): Record<string, unknown> => {
   const error = answer.json['error'];

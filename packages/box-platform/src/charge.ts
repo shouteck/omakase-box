@@ -72,7 +72,7 @@ type Attempt = { state: ChargeState; payment_intent: string | null };
 /** Whether this account can be charged now, and a payment already on it answers first, so a lost key cannot charge twice. Null: nothing stands in the way. */
 async function lookFirst(env: Env, bounty: string, account: string): Promise<Attempt | null> {
   const about = await stripe(env, 'GET', `/v1/accounts/${account}`);
-  if (accountGone(about)) return { state: 'solver-disconnected', payment_intent: null }; // account_invalid (403) or 404; any other refusal of ours is StripeUnavailable, thrown by stripe().
+  if (about.status === 404 || accountGone(about)) return { state: 'solver-disconnected', payment_intent: null }; // account_invalid (403) or 404; any other refusal of ours is StripeUnavailable, thrown by stripe().
   if (about.json['charges_enabled'] !== true) return { state: 'solver-not-ready', payment_intent: null };
   const found = await stripe(env, 'GET', `/v1/payment_intents/search?query=${encodeURIComponent(`metadata['bounty']:'${bounty}' AND status:'succeeded'`)}&limit=20`, undefined, { account });
   if (accountGone(found)) return { state: 'solver-disconnected', payment_intent: null };
