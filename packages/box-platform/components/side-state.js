@@ -50,3 +50,17 @@ export function sideState(view, b, amount, state) {
 
 export const MARKED = ['marked', 'marked-owner', 'marked-solver'];
 export const DUE = ['owe', 'owe-several', 'owed', 'owed-several', 'owed-unpayable'];
+
+/**
+ * The chip's words and colour for a side state, the one place they are written: the bounty page's chip and the board's completed
+ * cards both read it. Null where a state has no chip (no reward; an open bounty on the board).
+ */
+export function chipFor(kind) {
+  if (kind === 'pending') return { text: 'Not approved yet', tone: '' };
+  if (kind === 'closed') return { text: 'Closed', tone: '' };
+  if (kind === 'paid' || kind === 'confirmed') return { text: 'Paid', tone: 'green' };
+  if (MARKED.includes(kind)) return { text: 'Paid by hand', tone: 'blue' };
+  if (DUE.includes(kind)) return { text: 'Payment due', tone: 'blue' };
+  if (kind === 'open') return { text: 'Open', tone: 'green' };
+  return null;
+}
