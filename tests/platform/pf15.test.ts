@@ -23,7 +23,7 @@ describe('the one source', () => {
   it('holds the three ways with the brief\'s facts, and no other word for them', () => {
     expect(WAYS.map(way => way.name)).toEqual(['By hand', 'One click', 'On merge']);
     expect(WAYS.map(way => way.whoSays)).toEqual(['The owner', 'The provider', 'The provider']);
-    expect(WAYS[2]!.through).toBe('Stripe or saved PayPal');
+    expect(WAYS[2]!.through).toBe('Stripe');
     expect(JSON.stringify(WAYS)).not.toMatch(/level|monid|balance/i);
   });
   it.each([

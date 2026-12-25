@@ -124,12 +124,12 @@ describe('the pages', () => {
       return { page, close };
     };
 
-    it('a declined PayPal charge says PayPal declined it, and offers Replace PayPal', async () => {
+    it('a declined PayPal charge says PayPal declined it, and offers no replace button', async () => {
       const { page, close } = await at(me([owed({ card_failed: true })], { pay: pay({ card: null, saved_paypal: true }) }), view({ payment: { state: 'owed', owed: { amount: 45, to: 'example-quill', since: day(2) }, charge: { state: 'declined', provider: 'paypal', words: 'PayPal declined the payment. Nothing was charged.' } } }));
       const banner = page.locator('[data-banner]');
       expect(await banner.innerText()).toContain('PayPal declined it.');
       expect(await banner.innerText()).not.toContain('card was declined');
-      expect(await banner.getByRole('link', { name: 'Replace PayPal' }).count()).toBe(1);
+      expect(await banner.getByRole('link', { name: 'Replace PayPal' }).count()).toBe(0);
       await close();
     });
 
@@ -154,17 +154,11 @@ describe('the pages', () => {
       await close();
     });
 
-    it('with both saved and the solver taking neither, the line names both', async () => {
-      const { page, close } = await at(me([owed()], { pay: pay({ saved_paypal: true }) }), view({ payees: [payee({ can_pay: false, can_pay_paypal: false })] }));
+    it('with a card saved and the solver taking no Stripe, the line says not automatic', async () => {
+      const { page, close } = await at(me([owed()]), view({ payees: [payee({ can_pay: false })] }));
       // The line comes from the payment view, which loads after the page: wait for it rather than read too early.
       await page.locator('[data-banner] [data-line]').waitFor();
-      expect(await page.locator('[data-banner]').innerText()).toContain('Not automatic: example-quill can’t take Stripe or PayPal.');
-      await close();
-    });
-
-    it('with both saved and the solver taking one, there is no such line', async () => {
-      const { page, close } = await at(me([owed()], { pay: pay({ saved_paypal: true }) }), view({ payees: [payee({ can_pay: false, can_pay_paypal: true })] }));
-      expect(await page.locator('[data-banner]').innerText()).not.toContain('Not automatic');
+      expect(await page.locator('[data-banner]').innerText()).toContain('Not automatic: example-quill can’t take Stripe.');
       await close();
     });
 
@@ -256,7 +250,7 @@ describe('the pages', () => {
       // PF21: what is owed is the Payment due stage, chosen when the page opens (it was the "You owe" figure).
       expect(await page.locator('[data-stage-tab][aria-pressed=true]').count()).toBe(0);
       expect(await page.locator(`[data-bounty="${STATE_IDS.owed}"]`).innerText()).toMatch(/Solved by example-quill[\s\S]*Payment due[\s\S]*\$45$/);
-      expect(await page.locator('[data-wallet]').innerText()).toMatch(/Automatic payment[\s\S]*Only to solvers who take Stripe\./);
+      expect(await page.locator('[data-wallet]').innerText()).toMatch(/Automatic payment[\s\S]*To solvers who take Stripe\./);
       expect(await page.locator('[data-max]').inputValue()).toBe('100');
       expect(await page.locator('main table[aria-label*="Repositories"]').count()).toBe(0);
       for (const absent of ['By hand', 'One click', 'Owed to you']) expect(text, absent).not.toContain(absent);
@@ -364,10 +358,10 @@ describe('the pages', () => {
     });
 
     // PF59, the owner: save a card or PayPal, set one maximum as part of it, and that is the whole setup.
-    it.each([
-      ['a card', '/me/?card=cs_first#pay', '**/api/me/card/saved', { session: 'cs_first' }],
-      ['PayPal', '/me/?vault=return&approval_token_id=SETUP1#pay', '**/api/me/paypal/vault/saved', { setup_token: 'SETUP1' }]
-    ] as const)('PF59: back from saving %s, the page says Saving… and then the wallet, with automatic payment on at the maximum in force', async (name, path, route, sentFirst) => {
+    it('PF59: back from saving a card, the page says Saving… and then the wallet, with automatic payment on at the maximum in force', async () => {
+      const path = '/me/?card=cs_first#pay';
+      const route = '**/api/me/card/saved';
+      const sentFirst = { session: 'cs_first' };
       const { page, close } = await fresh();
       let current: object = pay({ paypal_set_up: true });
       const sent: any[] = [];
@@ -378,7 +372,7 @@ describe('the pages', () => {
       await page.route(route, async r => {
         sent.push(r.request().postDataJSON());
         await held;
-        current = pay({ paypal_set_up: true, ...(name === 'PayPal' ? { saved_paypal: true } : { card: 'visa ending 3155' }), ...automatic('on', 100000) });
+        current = pay({ card: 'visa ending 3155', ...automatic('on', 100000) });
         return r.fulfill({ json: { saved: true, pay: current } });
       });
       await visit(page, path);
@@ -464,18 +458,6 @@ describe('the pages', () => {
       await none.close();
     });
 
-    it('How you pay: with both saved, the card behind is a button that makes it the one in use', async () => {
-      const both = { card: 'visa ending 3155', saved_paypal: true, ...automatic('on', 50) };
-      const { page, close } = await open({ ...base, login: 'example-mara', pay: pay({ ...both, rail_choice: { account_rail: 'stripe', fallback: true, saved_rails: ['stripe', 'paypal'] } }) }, '/me/#pay');
-      const sent: any[] = [];
-      await page.route('**/api/me/payment-rail', r => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { pay: pay({ ...both, rail_choice: { account_rail: 'paypal', fallback: true, saved_rails: ['stripe', 'paypal'] } }) } }); });
-      // The card behind peeks out above the front one: the click is on that strip, as a person makes it.
-      await page.getByRole('button', { name: 'Use PayPal', exact: true }).click({ position: { x: 60, y: 12 } });
-      await expect.poll(() => sent.length).toBe(1);
-      expect(sent[0]).toEqual({ rail: 'paypal', fallback: true });
-      await close();
-    });
-
     it('PF59: a bounty above the maximum says why beside what is owed', async () => {
       const { page, close } = await fresh();
       const original = await (await fetch(`${board.url}/api/b/${STATE_IDS.owed}/payment`)).json() as any;
@@ -487,56 +469,6 @@ describe('the pages', () => {
       expect(await page.locator('[data-charge-why]').innerText()).toBe('Above your maximum.');
       expect(await page.locator('[data-payment]').innerText()).toContain('You owe');
       await page.screenshot({ path: join(SHOTS, 'pf59-above-maximum.png'), fullPage: false });
-      await close();
-    });
-
-    it('PF52: PayPal-only owner has one setup, cancels removal, then removes; solver sees PayPal readiness', async () => {
-      const { page, close } = await fresh();
-      let current = pay({ stripe_set_up: false, paypal_set_up: true, saved_paypal: true, ...automatic('on', 50) });
-      const sent: string[] = [];
-      await page.route('**/api/me', route => route.fulfill({ json: { ...base, login: 'example-mara', pay: current, paypal: { set_up: true, connected: true } } }));
-      await page.route('**/api/me/paypal/vault/remove', route => {
-        sent.push('remove');
-        current = pay({ stripe_set_up: false, paypal_set_up: true });
-        return route.fulfill({ json: { removed: true, pay: current } });
-      });
-      await visit(page, '/me/#pay');
-      const box = page.locator('[data-wallet]');
-      await expect.poll(() => box.innerText()).toContain('Saved with PayPal');
-      expect(await box.innerText()).not.toMatch(/Save a card/);
-      await box.getByRole('button', { name: 'Remove', exact: true }).click();
-      await page.locator('dialog[open]').getByRole('button', { name: 'Keep', exact: true }).click();
-      expect(sent).toEqual([]);
-      await page.screenshot({ path: join(SHOTS, 'pf52-paypal-owner.png'), fullPage: true });
-      await box.getByRole('button', { name: 'Remove', exact: true }).click();
-      await page.locator('dialog[open]').getByRole('button', { name: 'Remove', exact: true }).click();
-      await expect.poll(() => page.locator('main').innerText()).toContain('Add a way to pay first.');
-      expect(sent).toEqual(['remove']);
-      await page.getByRole('tab', { name: /Solver/ }).click();
-      // Restated (4d(i)): the solver's PayPal line shows the connection; the On merge sentence is gone.
-      await expect.poll(() => page.locator('#paypal').innerText()).toContain('Connected');
-      await page.screenshot({ path: join(SHOTS, 'pf52-paypal-solver.png'), fullPage: true });
-      await close();
-    });
-
-    it.each(['stripe-first', 'paypal-first'])('PF52: with both saved, Pay with picks the default rail by one click: %s', async order => {
-      const { page, close } = await fresh();
-      const on = automatic('on', 50);
-      let current = pay(order === 'stripe-first' ? { card: 'visa ending 3155', ...on } : { saved_paypal: true, ...on });
-      const sent: unknown[] = [];
-      const both = () => { current = pay({ card: 'visa ending 3155', saved_paypal: true, ...on, rail_choice: { saved_rails: ['stripe', 'paypal'], account_rail: order === 'stripe-first' ? 'stripe' : 'paypal', fallback: false } }); };
-      await page.route('**/api/me', route => route.fulfill({ json: { ...base, login: 'example-mara', pay: current } }));
-      // The maximum already set covers a second method: nothing more is asked (PF59).
-      for (const saved of ['**/api/me/card/saved', '**/api/me/paypal/vault/saved']) await page.route(saved, route => { both(); return route.fulfill({ json: { saved: true, pay: current } }); });
-      await page.route('**/setup/finish/', route => route.fulfill({ status: 302, headers: { location: '/me/#pay' } }));
-      await page.route('**/api/me/payment-rail', route => { sent.push(route.request().postDataJSON()); return route.fulfill({ json: { pay: current } }); });
-      await visit(page, order === 'stripe-first' ? '/me/?approval_token=SETUP1#pay' : '/me/?card=cs_second#pay');
-      await page.waitForSelector('[data-wallet][data-saved="12"]');
-      expect(await page.locator('[data-pwt]').innerText()).toContain('if the solver can’t take');
-      expect(sent).toEqual([]);
-      const rail = order === 'stripe-first' ? 'paypal' : 'stripe';
-      await page.locator(`[data-pw="${rail === 'stripe' ? 1 : 2}"]`).click();
-      await expect.poll(() => sent).toEqual([{ rail, fallback: false }]);
       await close();
     });
 
@@ -582,8 +514,8 @@ describe('the pages', () => {
       expect(await remove.count()).toBe(1);
       await remove.click();
       const dialog = page.locator('dialog[open]');
-      expect(await dialog.getAttribute('aria-label')).toBe('Remove Stripe?');
-      expect(await dialog.innerText()).toMatch(/Remove Stripe\?[\s\S]*Automatic payment stops\./);
+      expect(await dialog.getAttribute('aria-label')).toBe('Remove your card?');
+      expect(await dialog.innerText()).toMatch(/Remove your card\?[\s\S]*Automatic payment stops\./);
       await dialog.getByRole('button', { name: 'Keep', exact: true }).click();
       await expect.poll(() => page.locator('dialog[open]').count()).toBe(0);
       expect(sent).toEqual([]);

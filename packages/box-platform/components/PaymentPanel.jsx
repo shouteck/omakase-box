@@ -8,7 +8,7 @@ import GotPaidWindow from './GotPaidWindow.jsx';
 import CopyButton from './CopyButton.jsx';
 import { Avatar, AutoPayIcon, CopyIcon, DollarIcon, GitHubMark, PersonIcon } from './icons.jsx';
 import { Quiet } from './ui.jsx';
-import { sideState, MARKED, DUE, RAIL } from './side-state.js';
+import { sideState, MARKED, DUE } from './side-state.js';
 
 /** The chip at the top of the page and its tone: Open green, Payment due blue, Marked as paid blue, Paid green, Closed and Not approved yet plain. */
 export function chipOf(view, b, state) {
@@ -29,8 +29,7 @@ function paymentFact(view, b) {
     return 'By hand';
   }
   const rails = b.automatic_with ?? [];
-  if (rails.includes('stripe') && rails.includes('paypal')) return 'Automatic';
-  if (rails.length === 1) return `Automatic, ${RAIL[rails[0]]} only`;
+  if (rails.length > 0) return 'Automatic';
   return view?.role === 'owner' ? 'You pay' : `${b.poster} pays`;
 }
 

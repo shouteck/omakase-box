@@ -31,7 +31,7 @@ export const waysOn = (env: Env): WaysSetUp => waysSetUp({ stripe: stripeOn(env)
 /** One statement of how a bounty pays, built from the ways it can use. */
 const paidWords = (ways: readonly WayId[], here: WaysSetUp): string => {
   if (ways.length === 0) return 'no reward is stated';
-  const saved = here.one_click.includes('Stripe') ? `saved card${here.one_click.includes('PayPal') ? ' or PayPal' : ''}` : 'saved PayPal';
+  const saved = 'saved card';
   const parts = ['by hand, by the owner', ...(ways.includes('one-click') ? [`one click, by the owner, through ${here.one_click.join(' or ')}`] : []), ...(ways.includes('on-merge') ? [`by automatic payment, from the owner's authorized ${saved} through ${here.one_click.join(' or ')} to a connected payout account`] : [])];
   return parts.join('; ');
 };
