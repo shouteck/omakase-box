@@ -37,13 +37,13 @@ describe('intent entry points', () => {
       expect(html).not.toMatch(/Monid|[Hh]uman approves rewards and pays manually|[Hh]uman approves each reward and pays manually/);
     }
     const privacy = await (await ask('/privacy/')).text();
-    // Restated (privacy as drawn): the PayPal line keeps its ID and a label; the maximum is the one in force.
-    expect(privacy).toContain('We keep its ID and a label');
+    // Restated (privacy, PayPal removal): no PayPal holding line; the maximum is the one in force.
+    expect(privacy).not.toContain('If you save PayPal');
     expect(privacy).toContain('Your maximum');
     const terms = await (await ask('/terms/')).text();
     // Restated (terms as drawn): payments follow their providers' terms; automatic payment charges the saved method.
     expect(terms).toContain('Stripe and PayPal payments follow their terms');
-    expect(terms).toContain('charge your saved method');
+    expect(terms).toContain('charge your saved card');
   });
 
   it('PF62: frontend workflow copy names the payment record sources and the sign-in words', () => {

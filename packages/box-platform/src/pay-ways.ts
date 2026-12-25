@@ -18,7 +18,7 @@ export const WAYS: readonly { readonly id: WayId; readonly name: string; readonl
 export const waysSetUp = (keys: { readonly stripe: boolean; readonly paypal: boolean }): WaysSetUp => ({
   by_hand: true,
   one_click: [...(keys.stripe ? ['Stripe' as const] : []), ...(keys.paypal ? ['PayPal' as const] : [])],
-  on_merge: keys.stripe || keys.paypal
+  on_merge: keys.stripe
 });
 
 /** One way as a reader on this board should see it: its name, and whether it is set up here. */
