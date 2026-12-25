@@ -45,7 +45,7 @@ it.each(['approval_token_id', 'setup_token', 'missing'])('PF52 PayPal Vault brow
     await page.goto(`${board.url}/me/${callback}`);
     await expect.poll(() => page.getByRole('tab', { name: 'Owner', exact: true }).getAttribute('aria-selected')).toBe('true');
     if (field === 'missing') {
-      await expect.poll(() => page.getByRole('button', { name: 'Save PayPal', exact: true }).isVisible()).toBe(true);
+      await expect.poll(() => page.getByRole('button', { name: 'Add PayPal', exact: true }).isVisible()).toBe(true);
       expect(await page.getByRole('button', { name: 'Save and turn on', exact: true }).count()).toBe(0);
       expect((await (await page.request.get(`${board.url}/api/me/paypal/vault`)).json()).saved).toBeNull();
     } else {
