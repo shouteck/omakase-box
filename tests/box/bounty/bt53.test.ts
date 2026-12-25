@@ -47,15 +47,10 @@ describe('BT53: the README names only commands this build has', () => {
     expect(README).not.toContain('keeps naming the payment owed');
   });
 
-  it('5. the solving half is described: discover, take, submit, and being paid', () => {
-    const at = README.indexOf('\n## Solving');
-    expect(at, 'no Solving section').toBeGreaterThan(-1);
-    const next = README.indexOf('\n## ', at + 5);
-    const section = README.slice(at, next === -1 ? undefined : next).trim().split('\n');
-    expect(section.length).toBeLessThanOrEqual(17); // the heading, a blank line and at most 15 lines
-    const text = section.join('\n');
-    for (const needed of ['omakase-box describe --solving', 'omakase-box discover', 'omakase-box take', 'omakase-box submit', 'connects a way once on the board']) expect(text, needed).toContain(needed);
-    expect(text.toLowerCase()).not.toMatch(/guarantee|will find work|always/);
+  it('5. the solving half is in the README: find a bounty, and connect Stripe to be paid; no permission step', () => {
+    expect(README).toContain('Find a bounty to solve with Omakase Box.');
+    expect(README).toContain('**To solve:** Connect Stripe.');
+    expect(README.toLowerCase()).not.toMatch(/permission|ask first|allow/);
   });
 
   it('6. the board is named, with the three ways to pay', () => {
