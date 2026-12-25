@@ -107,6 +107,7 @@
 @keyframes om-strike{from{transform:scaleX(0)}}
 .om .fin{color:var(--link)}
 .om .home{position:relative}
+.om .home>*:not(.aur){position:relative}
 .om .hero h1{font-size:92px;line-height:94px;max-width:none}
 .om .ft{border-top:1px solid var(--line);padding:48px 0 40px;display:grid;grid-template-columns:minmax(0,2.4fr) repeat(3,minmax(0,1fr));gap:32px 24px}
 .om .fb p{margin-top:12px;color:var(--soft);font-size:14px;line-height:20px}
@@ -372,14 +373,19 @@
 .om .flow .steps{margin-top:48px}
 .om .qa{display:grid;grid-template-columns:1fr 1.35fr;gap:32px}
 .om .qa .big{text-align:left;font-size:44px;line-height:48px}
-/* Good to know: the question row and its plus icon, from the design's details rules. */
-.om summary{display:flex;justify-content:space-between;align-items:center;padding:20px 0;font-weight:500;cursor:pointer;list-style:none}
-.om summary::-webkit-details-marker{display:none}
-.om summary .i{color:var(--soft);transition:.2s}
-.om details[open] summary .i{transform:rotate(45deg)}
-.om details{border-top:1px solid var(--line)}
-.om details:last-child{border-bottom:1px solid var(--line)}
-.om details p{padding:0 32px 20px 0}
+/* Good to know (.qa only): the question row and its plus icon, from the design's details rules.
+   globals.css adds its own plus sign with summary::before; this section draws its own, so that one goes. */
+.om .qa summary{display:flex;justify-content:space-between;align-items:center;padding:20px 0;font-weight:500;cursor:pointer;list-style:none}
+.om .qa summary::-webkit-details-marker{display:none}
+.om .qa summary::before{content:none}
+.om .qa summary .i{color:var(--soft);transition:.2s}
+.om .qa details[open] summary .i{transform:rotate(45deg)}
+.om .qa details{border-top:1px solid var(--line)}
+.om .qa details:last-child{border-bottom:1px solid var(--line)}
+.om .qa details p{padding:0 32px 20px 0}
+@media(max-width:680px){
+.om .tiles{grid-template-columns:minmax(0,1fr)}
+}
 @media(max-width:1000px){
 .om .gs{gap:20px}
 }
