@@ -197,6 +197,20 @@ jobs:
           Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$dir"
           Add-Content -Path $env:GITHUB_ENV -Value "TMP=$dir"
 
+      # K84: the throwaway runner's Defender scans every file the tests write; the workspace, the temporary folder and the
+      # node and git processes are excluded. If the runner refuses, the message is printed and the job goes on.
+      - name: Defender exclusions for the test work (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP -ExclusionProcess 'node.exe', 'git.exe'
+            Write-Host 'Defender exclusions set'
+          } catch {
+            Write-Host "Defender exclusions refused: $($_.Exception.Message)"
+          }
+
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
@@ -311,6 +325,20 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$dir"
           Add-Content -Path $env:GITHUB_ENV -Value "TMP=$dir"
+
+      # K84: the throwaway runner's Defender scans every file the tests write; the workspace, the temporary folder and the
+      # node and git processes are excluded. If the runner refuses, the message is printed and the job goes on.
+      - name: Defender exclusions for the test work (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP -ExclusionProcess 'node.exe', 'git.exe'
+            Write-Host 'Defender exclusions set'
+          } catch {
+            Write-Host "Defender exclusions refused: $($_.Exception.Message)"
+          }
 
       - uses: actions/setup-node@v7
         with:
@@ -446,6 +474,20 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$dir"
           Add-Content -Path $env:GITHUB_ENV -Value "TMP=$dir"
+
+      # K84: the throwaway runner's Defender scans every file the tests write; the workspace, the temporary folder and the
+      # node and git processes are excluded. If the runner refuses, the message is printed and the job goes on.
+      - name: Defender exclusions for the test work (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP -ExclusionProcess 'node.exe', 'git.exe'
+            Write-Host 'Defender exclusions set'
+          } catch {
+            Write-Host "Defender exclusions refused: $($_.Exception.Message)"
+          }
 
       - uses: actions/setup-node@v7
         with:
