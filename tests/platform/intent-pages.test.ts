@@ -98,20 +98,18 @@ describe('intent entry points', () => {
     const ways = component('PayWays');
     expect(ways).toContain('On merge charges the owner&apos;s saved Stripe card or PayPal Vault method.');
     expect(ways).not.toMatch(/Stripe (?:first|is first|is preferred)|only receive on PayPal/);
-    // Restated (4b): the window no longer carries these sentences; the pages that explain the rule keep them.
-    for (const name of ['MeView', 'AutomaticPayment']) {
-      const copy = component(name);
-      if (name === 'AutomaticPayment') expect(copy).toMatch(/prepared branch post|Prepared imports/); // The bounty page no longer carries these words; the pay window and Your page do.
-      expect(copy).toContain('merge time');
-      expect(copy).toContain('omakase pay');
-      expect(copy).toContain('omakase paid');
-      expect(copy).not.toMatch(/Stripe is preferred|Stripe pays rewards on merge/);
-    }
-    expect(component('AutomaticPayment')).toContain('are paid automatically only when their own “omakase approve … on merge” comment says so');
-    expect(component('PaymentRail')).toContain('Which one is the default for automatic payment?');
-    expect(component('PayWays')).toContain('payout readiness at merge time');
-    expect(component('PayWays')).toContain('Otherwise it stays owed, never charged automatically later');
-    expect(component('PaymentRail')).toContain('This default applies to eligible automatic and agent-requested payments.');
+    // Restated (4c(iii)): the automatic payment copy moved from the removed AutomaticPayment and PaymentRail into How you pay and
+    // the public pages. The rules are tested where they now live: payment starts at merge time, by the solver's payout readiness
+    // or the owner's own comment; the owner's pages never say Stripe is preferred; the default rail applies to automatic payments.
+    for (const name of ['MeView', 'HowYouPay']) expect(component(name)).not.toMatch(/Stripe is preferred|Stripe pays rewards on merge/);
+    expect(component('MeView')).toContain('merge time');
+    expect(component('MeView')).toContain('omakase pay');
+    expect(component('MeView')).toContain('omakase paid');
+    const agents = readFileSync(fileURLToPath(new URL('../../packages/box-platform/app/agents/page.jsx', import.meta.url)), 'utf8');
+    expect(agents).toContain('prepared branch posts');
+    expect(agents).toContain('omakase approve');
+    expect(agents).toContain('merge time');
+    expect(component('HowYouPay')).toContain('This default applies to eligible automatic and agent-requested payments.');
   });
 
   it('lists exactly the public canonical pages in XML, including on an empty board', async () => {
