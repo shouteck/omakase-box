@@ -7,6 +7,10 @@ export type Intent = { id: string; account: string; amount: number; status: stri
 export class StripeStandin {
   accounts = new Map<string, { charges_enabled: boolean; revoked?: boolean }>();
   intents: Intent[] = [];
+  /** The most a search answers in one page (tests lower it to force several pages). */
+  maxPage = 100;
+  /** Whether a search lists every attempt (the sandbox script's check) or only the succeeded ones (the board's own look). */
+  listAll = false;
   calls: string[] = [];
   /** What the next charge does. */
   card: 'ok' | 'declined' | 'authenticate' | 'refused' | 'busy' | 'limited' = 'ok';
@@ -71,8 +75,14 @@ export class StripeStandin {
       return found === undefined || found.revoked ? { status: 403, json: { error: { code: 'account_invalid', message: 'Application access may have been revoked.' } } } : { status: 200, json: { id: match[1], charges_enabled: found.charges_enabled } };
     }
     if (path === '/v1/payment_intents/search') {
+      // BT108: every intent for the bounty on the connected account, in pages as Stripe lists them (has_more, next_page).
       const bounty = /metadata\['bounty'\]:'([^']+)'/.exec(query.get('query') ?? '')?.[1];
-      return { status: 200, json: { data: this.intents.filter(intent => intent.account === account && intent.metadata['bounty'] === bounty && intent.status === 'succeeded') } };
+      const all = this.intents.filter(intent => intent.account === account && intent.metadata['bounty'] === bounty && (this.listAll || intent.status === 'succeeded'));
+      const size = Math.min(Number(query.get('limit') ?? 100), this.maxPage);
+      const offset = Number(query.get('page') ?? 0);
+      const data = all.slice(offset, offset + size);
+      const more = offset + size < all.length;
+      return { status: 200, json: { data, has_more: more, next_page: more ? String(offset + size) : null } };
     }
     // BT108: the test card that saves but fails when charged (4000 0000 0000 0341, pm_card_chargeCustomerFail): its clone is marked, and a charge on it is declined.
     if (method === 'POST' && path === '/v1/payment_methods') return { status: 200, json: { id: `pm_clone_${form.get('payment_method') === 'pm_card_chargeCustomerFail' ? 'fail_' : ''}${this.next++}` } };

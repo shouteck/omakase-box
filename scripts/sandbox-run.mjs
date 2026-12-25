@@ -1,45 +1,52 @@
 #!/usr/bin/env node
-// BT108: one sandbox run of the whole path, on this computer. The board is the local board (packages/box-platform/src/local.ts)
-// with a database file that survives between runs. GitHub is the real sandbox repository; Stripe and PayPal are their test
-// systems. Nothing is deployed and nothing reaches the live site. No webhook is needed: payment results are read from the provider.
+// BT108: the sandbox runs on this computer. The board is the local board (packages/box-platform/src/local.ts) with a database file
+// that survives between runs. GitHub is the real sandbox repository and the solver's fork of it; Stripe and PayPal are their test
+// systems. Nothing is deployed and nothing reaches the live site. Payment results are read from the providers, not from the database.
 //
-// node scripts/sandbox-run.mjs [--fresh] [--data <folder outside the repository>]
-// Settings (names are printed, values never): STRIPE_SECRET_KEY (must start with sk_test_), PAYPAL_CLIENT_ID, PAYPAL_SECRET,
-// SOLVER_GH_CONFIG_DIR (a gh config folder signed in as the solver's own account). Optional: PAYPAL_API (the sandbox host only),
-// STRIPE_API (https://api.stripe.com only).
-// Exit 0: every run passed. 1: a run failed or the script crashed. 2: refused before any call, or stopped by a missing setting.
+// node scripts/sandbox-run.mjs [--fresh] [--data <folder outside the repository>] [--run <1-6>]
+// Keys: from the environment or from keys.env in the data folder (read by this user only); the script creates it empty when missing.
+// Exit 0: every run that was asked for passed. 1: a run failed or the script stopped in a run. 2: refused or stopped before any run.
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createInterface } from 'node:readline';
-import { pathToFileURL } from 'node:url';
 import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import {
+  GITHUB_API, GITHUB_WEB, KEY_NAMES, PAYPAL_SANDBOX_API, Refusal, SANDBOX_REPOSITORY, STRIPE_API, buildContext, checkAddress, closeOpened,
+  ghAccount, ghToken, loadKeys,
+} from './sandbox-live.mjs';
+import { RUN_NAMES, RUNS as RUN_FUNCTIONS, exitCodeFor, readState, repairAtStart, resultLine } from './sandbox-runs.mjs';
 
-export const SANDBOX_REPOSITORY = 'shouteck/box-bounty-sandbox';
-export const PAYPAL_SANDBOX_API = 'https://api-m.sandbox.paypal.com';
-export const STRIPE_API = 'https://api.stripe.com';
-export const REQUIRED_ENV = ['STRIPE_SECRET_KEY', 'PAYPAL_CLIENT_ID', 'PAYPAL_SECRET', 'SOLVER_GH_CONFIG_DIR'];
-export const RUNS = [
-  'Stripe, automatic',
-  'PayPal, automatic',
-  'declined, then nothing charged through the other method',
-  'solver not connected, then unaccept, then the bounty is open again',
-  'accept, then merge: one payment, never two',
-  'merge without accept: owed and paid once',
-];
-// The one-time manual steps, printed first, in plain words. The script checks each one in the local database (manualFactsOf) and
-// prints only the ones still missing before any run. Each step is done once; the database keeps it between runs.
+export { Refusal, SANDBOX_REPOSITORY, STRIPE_API, PAYPAL_SANDBOX_API };
+export const REQUIRED_ENV = KEY_NAMES;
+/** The six runs, by name, in order. */
+export const RUNS = RUN_NAMES;
+
+/** The words of the board's buttons and the provider pages, in one place. wave/S1 changes the page: change them here, then run. */
+export const PAGE_WORDS = {
+  saveCard: 'Save a card',
+  savePayPal: 'Save PayPal',
+  connectStripe: 'Connect Stripe',
+  connectPayPal: 'Connect PayPal',
+};
+
+// The one-time manual steps, in plain words. The script checks each one in the local database (manualFactsOf) and prints only the
+// ones still missing. Each step is done once; the database keeps it between runs.
 export const MANUAL_FACTS = ['ownerCard', 'ownerPayPal', 'solverStripe', 'solverPayPal'];
 export const MANUAL_STEPS = [
-  '1. Owner, the card. In the owner window (the owner link), choose "Save a card". On Stripe\'s page, type the test card number 4242 4242 4242 4242, any date in the future, any three digits and any name, then continue. The board comes back and shows a card as saved.',
-  '2. Owner, PayPal. In the same owner window, choose "Save PayPal". PayPal\'s sandbox page opens: sign in with the sandbox buyer account and approve. The board comes back and shows PayPal as saved.',
-  '3. Solver, Stripe. Open the solver link in a second, private browser window, signed in to GitHub as the solver account. Choose "Connect Stripe" and fill in Stripe\'s test form. The board comes back and shows Stripe connected.',
-  '4. Solver, PayPal. In the same solver window, choose "Connect PayPal", sign in to the PayPal sandbox with the seller account and approve. The board comes back and shows PayPal connected.',
+  `1. Owner, the card. In the owner window (the owner link), choose "${PAGE_WORDS.saveCard}". On Stripe's page, type the test card number 4242 4242 4242 4242, any date in the future, any three digits and any name, then continue. The board comes back and shows a card as saved.`,
+  `2. Owner, PayPal. In the same owner window, choose "${PAGE_WORDS.savePayPal}". PayPal's sandbox page opens: sign in with the sandbox buyer account and approve. The board comes back and shows PayPal as saved.`,
+  `3. Solver, Stripe. Open the solver link in a second, private browser window, signed in to GitHub as the solver account. Choose "${PAGE_WORDS.connectStripe}" and fill in Stripe's test form. The board comes back and shows Stripe connected.`,
+  `4. Solver, PayPal. In the same solver window, choose "${PAGE_WORDS.connectPayPal}", sign in to the PayPal sandbox with the seller account and approve. The board comes back and shows PayPal connected.`,
 ];
+
+export function missingEnv(env) {
+  return REQUIRED_ENV.filter(name => (env[name] ?? '') === '');
+}
 
 /** The four facts, read from the local database: the owner's card, the owner's PayPal vault, the solver's ready Stripe account and the solver's PayPal account. */
 export async function manualFactsOf(db, ownerId, solverId) {
@@ -55,15 +62,6 @@ export async function manualFactsOf(db, ownerId, solverId) {
 /** The manual steps still to do, in order. Only these are printed after the check. */
 export function missingSteps(facts) {
   return MANUAL_STEPS.filter((_, index) => facts[MANUAL_FACTS[index]] !== true);
-}
-
-export class Refusal extends Error {
-  constructor(message) { super(message); this.name = 'Refusal'; }
-}
-
-/** The required names that are unset or empty. Only names are returned. */
-export function missingEnv(env) {
-  return REQUIRED_ENV.filter(name => (env[name] ?? '') === '');
 }
 
 export function checkStripeKey(key) {
@@ -115,7 +113,7 @@ export function prepareDataFolder(folder, fresh) {
   if (!existsSync(path)) mkdirSync(path, { recursive: true, mode: 0o700 });
   chmodSync(path, 0o700);
   if ((statSync(path).mode & 0o077) !== 0) throw new Refusal('the data folder must be readable by this user only; nothing was called');
-  if (fresh) for (const name of ['board.sqlite', 'tool-settings']) rmSync(join(path, name), { recursive: true, force: true });
+  if (fresh) for (const name of ['board.sqlite', 'tool-settings', 'solver-settings']) rmSync(join(path, name), { recursive: true, force: true });
   return path;
 }
 
@@ -136,85 +134,148 @@ export function sessionLinkServer(boardUrl, tokens) {
 }
 
 const execute = promisify(execFile);
-
-/** The signed-in login and id of one gh configuration. The default gh sign-in is used for the owner; a separate folder for the solver. */
-async function ghAccount(configDir) {
-  const env = { ...process.env };
-  delete env.GH_TOKEN;
-  delete env.GITHUB_TOKEN;
-  if (configDir === undefined) delete env.GH_CONFIG_DIR; else env.GH_CONFIG_DIR = configDir;
-  const { stdout } = await execute('gh', ['api', 'user'], { env, encoding: 'utf8' });
-  const user = JSON.parse(stdout);
-  return { login: String(user.login), id: Number(user.id) };
-}
-
-async function ownerToken() {
-  const env = { ...process.env };
-  delete env.GH_CONFIG_DIR;
-  const { stdout } = await execute('gh', ['auth', 'token'], { env, encoding: 'utf8' });
-  return stdout.trim();
-}
-
 const say = line => process.stdout.write(`${line}\n`);
 const stop = line => process.stderr.write(`${line}\n`);
 
-/** The full start: checks, board, tool settings, sessions and links. The six runs are listed but not yet written. */
+/** An error's words with every key value removed, so nothing a provider or a tool said can print a secret. */
+export function scrub(message, values) {
+  let text = String(message);
+  for (const value of Object.values(values)) if (value !== '' && value.length >= 4) text = text.split(value).join('<hidden>');
+  return text;
+}
+
+/** The start and the runs. Stops (exit 2) for any refusal or missing key, and waits until the manual steps are done. */
 export async function main(argv = process.argv.slice(2), env = process.env) {
   const at = argv.indexOf('--data');
   const dataFolder = at >= 0 && argv[at + 1] ? argv[at + 1] : join(homedir(), '.omakase-box-sandbox');
-  say('Do once by hand, in this order:');
-  for (const step of MANUAL_STEPS) say(step);
-  const missing = missingEnv(env);
-  if (missing.length > 0) { stop(`missing settings: ${missing.join(', ')}; nothing was called`); return 2; }
+  const runAt = argv.indexOf('--run');
+  const only = runAt < 0 ? null : Number(argv[runAt + 1]);
+  if (runAt >= 0 && !(Number.isInteger(only) && only >= 1 && only <= RUN_NAMES.length)) { stop('--run takes a number from 1 to 6; nothing was called'); return 2; }
+  let values = {};
+  let board = null;
+  let links = null;
+  let tidy = null;
   try {
-    checkStripeKey(env.STRIPE_SECRET_KEY);
+    const folder = prepareDataFolder(dataFolder, argv.includes('--fresh'));
+    const keys = loadKeys(folder, env);
+    values = keys.values;
+    say(`Keys file (names and values are not printed): ${keys.file}`);
+    if (keys.created) say('The file was created now, empty, with the names only.');
+    if (keys.empty.length > 0) {
+      say(`Still empty, in that file or the environment: ${keys.empty.join(', ')}`);
+      say('Fill them in, keep the file readable by this user only, and run the script again.');
+      return 2;
+    }
+    checkStripeKey(values.STRIPE_SECRET_KEY);
     checkStripeApi(env.STRIPE_API);
     checkPayPalApi(env.PAYPAL_API);
     checkRepository(SANDBOX_REPOSITORY);
-    const folder = prepareDataFolder(dataFolder, argv.includes('--fresh'));
     const owner = await ghAccount(undefined);
-    const solver = await ghAccount(env.SOLVER_GH_CONFIG_DIR);
+    const solver = await ghAccount(values.SOLVER_GH_CONFIG_DIR);
     checkDistinctLogins(owner.login, solver.login);
+    const ownerToken = await ghToken(undefined);
+    const solverToken = await ghToken(values.SOLVER_GH_CONFIG_DIR);
+    const stripeApi = env.STRIPE_API ?? STRIPE_API;
+    const paypalApi = env.PAYPAL_API ?? PAYPAL_SANDBOX_API;
+
     const platform = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'box-platform');
     // The same build the local board uses (packages/box-platform/local.mjs): the board's own code, not a copy of it.
     const { build } = await import('vite');
     await build({ root: platform, logLevel: 'warn', build: { ssr: 'src/local.ts', outDir: 'dist', emptyOutDir: true, sourcemap: false } });
     const { startLocal } = await import(pathToFileURL(join(platform, 'dist', 'local.js')).href);
-    const board = await startLocal({
+    board = await startLocal({
       schema: join(platform, 'schema.sql'), out: join(platform, 'out'), file: join(folder, 'board.sqlite'),
-      github: { api: 'https://api.github.com', web: 'https://github.com', token: await ownerToken() }, testing: false,
+      github: { api: GITHUB_API, web: GITHUB_WEB, token: ownerToken }, testing: false,
     });
-    try {
-      checkLocalAddress(board.url);
-      const settings = join(folder, 'tool-settings');
+    checkLocalAddress(board.url);
+    const ownerSettings = join(folder, 'tool-settings');
+    const solverSettings = join(folder, 'solver-settings');
+    for (const settings of [ownerSettings, solverSettings]) {
       mkdirSync(settings, { recursive: true, mode: 0o700 });
       writeFileSync(join(settings, 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {}, board: board.url }));
-      checkToolBoard(JSON.parse(readFileSync(join(settings, 'settings.json'), 'utf8')).board, board.url);
-      const now = Date.now();
-      const tokens = { owner: await newSession(board.env.DB, owner.id, owner.login, now), solver: await newSession(board.env.DB, solver.id, solver.login, now) };
-      const links = sessionLinkServer(board.url, tokens);
-      await new Promise(done => links.listen(0, '127.0.0.1', done));
-      const port = links.address().port;
-      say(`Owner link: http://localhost:${port}/owner`);
-      say(`Solver link: http://localhost:${port}/solver`);
-      let missing = missingSteps(await manualFactsOf(board.env.DB, owner.id, solver.id));
-      while (missing.length > 0) {
-        say('Still to do (the rest are done):');
-        for (const step of missing) say(step);
-        say('Do these in the windows, then press Enter here to check again.');
-        await new Promise(done => { const reader = createInterface({ input: process.stdin }); reader.once('line', () => { reader.close(); done(); }); });
-        missing = missingSteps(await manualFactsOf(board.env.DB, owner.id, solver.id));
-      }
-      say('All four manual steps are done. The six runs are not wired to the live services yet, so nothing was run.');
-      await new Promise(done => links.close(done));
-      return 2;
-    } finally {
-      await board.stop();
     }
+    checkToolBoard(JSON.parse(readFileSync(join(ownerSettings, 'settings.json'), 'utf8')).board, board.url);
+    const now = Date.now();
+    const sessions = { owner: await newSession(board.env.DB, owner.id, owner.login, now), solver: await newSession(board.env.DB, solver.id, solver.login, now) };
+    links = sessionLinkServer(board.url, sessions);
+    await new Promise(done => links.listen(0, '127.0.0.1', done));
+    const port = links.address().port;
+    say(`Owner link: http://localhost:${port}/owner`);
+    say(`Solver link: http://localhost:${port}/solver`);
+
+    // The live context: the same code as the stand-in tests, with the real addresses.
+    const workspaces = { owner: join(folder, 'owner-repo'), solver: join(folder, 'solver-repo') };
+    if (!existsSync(workspaces.owner)) {
+      checkAddress(`${GITHUB_WEB}/${SANDBOX_REPOSITORY}.git`);
+      await execute('git', ['clone', '-q', `${GITHUB_WEB}/${SANDBOX_REPOSITORY}.git`, workspaces.owner], { env: childEnv(env, undefined, folder) });
+    }
+    if (!existsSync(workspaces.solver)) {
+      checkAddress(`${GITHUB_WEB}/${solver.login}/box-bounty-sandbox.git`, { solverLogin: solver.login });
+      await execute('git', ['clone', '-q', `${GITHUB_WEB}/${solver.login}/box-bounty-sandbox.git`, workspaces.solver], { env: childEnv(env, values.SOLVER_GH_CONFIG_DIR, folder) });
+    }
+    const ctx = buildContext({
+      folder, cli: join(platform, '..', 'box-cli', 'dist', 'cli.js'),
+      env: actor => childEnv(env, actor === 'solver' ? values.SOLVER_GH_CONFIG_DIR : undefined, folder, actor === 'solver' ? solverSettings : ownerSettings),
+      ownerWorkspace: workspaces.owner, solverWorkspace: workspaces.solver, solverRoot: join(folder, 'solver-attempts'),
+      repository: SANDBOX_REPOSITORY, solverRepository: `${solver.login}/box-bounty-sandbox`,
+      solverPush: 'origin', land: 'origin',
+      board: { url: board.url, db: board.env.DB, refresh: () => board.refresh() },
+      sessions: { owner: sessions.owner, solver: sessions.solver }, owner, solver,
+      stripe: { api: stripeApi, key: values.STRIPE_SECRET_KEY }, paypal: { api: paypalApi, clientId: values.PAYPAL_CLIENT_ID, secret: values.PAYPAL_SECRET },
+      now: () => Date.now(),
+      stripeAccount: async () => (await board.env.DB.prepare('SELECT account_id FROM stripe_accounts WHERE github_id = ?').bind(solver.id).first())?.account_id ?? null,
+    });
+    ctx.manualFacts = () => manualFactsOf(board.env.DB, owner.id, solver.id);
+
+    let missing = missingSteps(await ctx.manualFacts());
+    while (missing.length > 0) {
+      say('Still to do (the rest are done):');
+      for (const step of missing) say(step);
+      say('Do these in the windows, then press Enter here to check again.');
+      await new Promise(done => { const reader = createInterface({ input: process.stdin }); reader.once('line', () => { reader.close(); done(); }); });
+      missing = missingSteps(await ctx.manualFacts());
+    }
+    say('All four manual steps are done.');
+
+    const numbers = only === null ? RUN_NAMES.map((_, index) => index + 1) : [only];
+    const results = [];
+    try {
+      for (const put of await repairAtStart(ctx)) say(`Put back at the start: ${put}.`);
+      for (const number of numbers) {
+        const state = readState(folder, number) ?? { run: number, bounty: null, step: null, pull: null, sha: null };
+        let outcome;
+        try {
+          outcome = await RUN_FUNCTIONS[number](ctx, state);
+        } catch (error) {
+          outcome = { number, expected: RUN_NAMES[number - 1], happened: `the run stopped: ${scrub(error instanceof Error ? error.message : 'an unknown error', values)}`, pass: false };
+        }
+        say(resultLine(outcome.number, outcome.expected, outcome.happened, outcome.pass));
+        results.push(outcome);
+        if (!outcome.pass) break;
+      }
+    } finally {
+      tidy = await closeOpened({ folder, api: GITHUB_API, tokens: { owner: ownerToken, solver: solverToken }, solverLogin: solver.login });
+      say(`Closed the sandbox items this run opened: ${tidy.closed.length}.`);
+      for (const item of tidy.failed) say(`Could not close: ${item.label} (${item.why}). It stays in the record and is tried again at the next run.`);
+    }
+    return results.length === numbers.length && exitCodeFor(results) === 0 ? 0 : 1;
   } catch (error) {
-    if (error instanceof Refusal) { stop(`refused: ${error.message}`); return 2; }
-    throw error;
+    if (error instanceof Refusal) { stop(`refused: ${scrub(error.message, values)}`); return 2; }
+    stop(`sandbox run failed: ${scrub(error instanceof Error ? error.message : 'an unknown error', values)}`);
+    return 1;
+  } finally {
+    links?.close();
+    await board?.stop();
   }
+}
+
+/** The environment a child process gets: the key names removed, the actor's gh configuration and tool settings set. */
+function childEnv(env, configDir, folder, settings = join(folder, 'tool-settings')) {
+  const next = { ...env };
+  for (const name of [...KEY_NAMES, 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_CONFIG_DIR']) delete next[name];
+  if (configDir !== undefined) next.GH_CONFIG_DIR = configDir;
+  next.BOX_BOUNTY_SETTINGS_DIR = settings;
+  return next;
 }
 
 if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {

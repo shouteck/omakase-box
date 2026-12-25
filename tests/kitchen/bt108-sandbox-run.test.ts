@@ -27,16 +27,19 @@ describe('BT108 settings and hard stops', () => {
   it('names the missing settings, and never prints a value that is set', () => {
     const result = run({ STRIPE_SECRET_KEY: 'sk_test_FAKEVALUE0001' });
     expect(result.status).toBe(2);
-    expect(result.stderr).toContain('missing settings: PAYPAL_CLIENT_ID, PAYPAL_SECRET, SOLVER_GH_CONFIG_DIR');
+    expect(result.stdout).toContain('Still empty, in that file or the environment: PAYPAL_CLIENT_ID, PAYPAL_SECRET, SOLVER_GH_CONFIG_DIR');
     expect(result.stdout + result.stderr).not.toContain('FAKEVALUE0001');
     expect(missingEnv({ ...fake, PAYPAL_SECRET: '' })).toEqual(['PAYPAL_SECRET']);
   });
 
-  it('prints the one-time steps first, at most six, and names the six runs', () => {
+  it('first says where the keys file is and which names are empty, then names the six runs; the steps follow only when the keys are there', () => {
     expect(MANUAL_STEPS.length).toBeLessThanOrEqual(6);
     expect(RUNS).toHaveLength(6);
     const result = run({});
-    expect(result.stdout.split('\n').slice(0, MANUAL_STEPS.length + 1)).toEqual(['Do once by hand, in this order:', ...MANUAL_STEPS]);
+    const lines = result.stdout.split('\n');
+    expect(lines[0]).toMatch(/^Keys file \(names and values are not printed\): .*keys\.env$/);
+    expect(lines).toContain('Still empty, in that file or the environment: STRIPE_SECRET_KEY, PAYPAL_CLIENT_ID, PAYPAL_SECRET, SOLVER_GH_CONFIG_DIR');
+    expect(result.stdout).not.toContain('Owner, the card.');
   });
 
   it('refuses a live Stripe key before any call, and names the test-mode prefix', () => {
