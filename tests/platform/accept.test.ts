@@ -5,6 +5,7 @@ import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { type StandinIssue, type StandinPull } from '../../packages/box-platform/standin/standin.js';
 import { MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
+import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
 
 type Comment = NonNullable<StandinIssue['comments']>[number];
@@ -254,5 +255,78 @@ describe('PF71: accepting starts a payment', () => {
     await look(); await look(); await look();
     expect(charged()).toHaveLength(1);
     expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM acceptances').first()).toEqual({ n: 1 });
+  });
+});
+
+/** The pull request is closed without merging on GitHub; the board reads it closed. */
+const closeUnmerged = (number: number, issueToo: boolean): void => {
+  Object.assign(board().pulls!.find(entry => entry.number === number)!, { state: 'closed', merged: false });
+  if (issueToo) { board().state = 'closed'; board().closedAt = at(9); }
+};
+/** One turn of the board: the details, and with them the comments, are read again. */
+const refreshNow = async (): Promise<void> => { r.clock.at += 16 * MINUTE; await refreshUntilDone(r); };
+
+describe('PF71: an accepted solution closed without merging stays owed', () => {
+  it.each([false, true])('automatic payment charges it once (the issue closed too: %s)', async issueToo => {
+    await open([pull(7, SHA_A)]);
+    accept(7, SHA_A, 3);
+    await refreshNow();
+    closeUnmerged(7, issueToo);
+    await refreshNow(); await settleCharges(env); await settleCharges(env);
+    expect(charged()).toHaveLength(1);
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+  });
+
+  it.each([false, true])('without automatic payment it is shown as owed to its author (the issue closed too: %s)', async issueToo => {
+    await open([pull(7, SHA_A)]);
+    await env.DB.prepare('UPDATE automatic_payment SET on_at = NULL, maximum = NULL WHERE github_id = ?').bind(OWNER_ID).run();
+    accept(7, SHA_A, 3);
+    await refreshNow();
+    closeUnmerged(7, issueToo);
+    await refreshNow(); await settleCharges(env);
+    expect(charged()).toHaveLength(0);
+    const view = await (await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`), env)).json() as any;
+    expect(view.payment).toMatchObject({ state: 'owed', owed: { to: SOLVER, amount: 45 } });
+  });
+
+  it.each([false, true])('unaccept after it closed clears it: nothing is charged (the issue closed too: %s)', async issueToo => {
+    await open([pull(7, SHA_A)]);
+    accept(7, SHA_A, 3);
+    await refreshNow();
+    closeUnmerged(7, issueToo);
+    await refreshNow();
+    unaccept(5);
+    await refreshNow(); await settleCharges(env);
+    expect(await acceptance()).toBeNull();
+    expect(charged()).toHaveLength(0);
+  });
+
+  it('an accept on a pull request already closed unmerged is refused', async () => {
+    await open([pull(7, SHA_A, { state: 'closed', merged: false })]);
+    accept(7, SHA_A, 3);
+    await refreshNow(); await settleCharges(env);
+    expect(await acceptance()).toBeNull();
+    expect(charged()).toHaveLength(0);
+  });
+});
+
+describe('PF71: the accept path through PayPal', () => {
+  it('accept without a merge: charged once through PayPal, to the solver\'s payer', async () => {
+    const paypal = new PayPalStandin();
+    try {
+      env = { ...env, PAYPAL_CLIENT_ID: 'standin', PAYPAL_SECRET: 'standin', PAYPAL_API: await paypal.start() };
+      await env.DB.prepare('INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (?, 45, ?)').bind(OWNER_ID, NOW).run();
+      await env.DB.prepare(`INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) VALUES (?, 'VAULT1', 'Saved PayPal', 45)`).bind(OWNER_ID).run();
+      await env.DB.prepare('INSERT INTO paypal_accounts (github_id, payer_id, at) VALUES (?, ?, ?)').bind(SOLVER_ID, 'SOLVERPAYPAL1', NOW).run();
+      r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'public' });
+      r.standin.issues = [{ id: ID, repository: REPOSITORY, number: 1, title: 'Fix it', task: 'Fix it.', poster: OWNER, amount: 45, createdAt: at(-1), state: 'open', pulls: [pull(7, SHA_A)], comments: [] }];
+      r.clock.at = NOW + MINUTE;
+      await refreshUntilDone(r);
+      accept(7, SHA_A, 3);
+      await look(); await look();
+      expect(paypal.captures).toHaveLength(1);
+      expect(charged()).toHaveLength(0);
+      expect(await env.DB.prepare('SELECT state, provider FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ state: 'paid', provider: 'paypal' });
+    } finally { await paypal.stop(); }
   });
 });

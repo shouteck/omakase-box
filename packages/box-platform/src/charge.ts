@@ -138,8 +138,7 @@ const DUE = `SELECT b.id, b.amount, b.poster, b.poster_id, b.merge_rail, auto.ma
     AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'merge_payment_off/' || b.id)
     AND (NOT ${COMMENTED} OR ${paymentCommentsCurrent})
     AND (EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${landedWhere('p')} AND julianday(p.merged_at) >= julianday(${DEPLOYED_AT}))
-      OR EXISTS (SELECT 1 FROM acceptances a JOIN pull_requests p ON p.bounty_id = a.bounty_id AND p.number = a.pull_number
-        WHERE a.bounty_id = b.id AND (p.state = 'open' OR ${landedWhere('p')}) AND julianday(a.accepted_at) >= julianday(${DEPLOYED_AT})))
+      OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id AND julianday(a.accepted_at) >= julianday(${DEPLOYED_AT})))
     AND (c.state IS NULL OR c.state NOT IN ('paid', 'refunded', 'disputed', 'owner-must-authenticate', 'owner-paying', 'solver-not-ready'))
     AND (c.at IS NULL OR c.at <= ?)
   ORDER BY c.at IS NOT NULL, c.at, b.id LIMIT ?`;
@@ -212,10 +211,11 @@ export async function payeeFacts(env: Env, id: string, chosen?: string, forMerge
       AND ((on_default IS NULL AND landing_sha IS NULL) OR landing_check IS NOT NULL OR head_sha IS NULL) LIMIT 1`).bind(id, bounty.approval_at).first();
     if (unknown !== null) eligible = [];
   }
-  // PF71: an accepted solution is the one owed, merged or not, dated by its acceptance. Nothing falls back to another pull request.
+  // PF71: an accepted solution is the one owed, whatever its state now (merged, open or closed unmerged), dated by its acceptance.
+  // Nothing falls back to another pull request.
   const accepted = chosen === undefined ? await acceptedOf(env, id) : null;
   const acceptedPull = accepted === null ? null : await db.prepare(`SELECT number, author, author_id, association, on_default, landing_sha, head_on_default_at_sight FROM pull_requests
-    WHERE bounty_id = ? AND number = ? AND (state = 'open' OR ${landedWhere()})`).bind(id, accepted.pull_number).first<Omit<Merged, 'merged_at'>>();
+    WHERE bounty_id = ? AND number = ?`).bind(id, accepted.pull_number).first<Omit<Merged, 'merged_at'>>();
   const landed: readonly Merged[] = accepted !== null ? (acceptedPull === null ? [] : [{ ...acceptedPull, author_id: acceptedPull.author_id ?? null, merged_at: accepted.accepted_at }])
     : chosen === undefined ? eligible : all.filter(pull => pull.author.toLowerCase() === chosen.toLowerCase()).slice(-1);
   const authorId = landed.length === 1 ? landed[0]!.author_id : null;

@@ -50,7 +50,7 @@ function standing(input: BountyPayment, landed: readonly MergedPull[]): Paid | n
 export const landedOf = (input: Pick<BountyPayment, 'pulls' | 'source' | 'accepted'>): MergedPull[] => {
   if (input.accepted != null) {
     const { number, at } = input.accepted;
-    return input.pulls.filter(pull => pull.number === number && (pull.state === 'open' || ((pull.on_default === 1 || pull.landing_sha != null) && pull.head_on_default_at_sight !== 1))).map(pull => ({ ...pull, merged_at: at }));
+    return input.pulls.filter(pull => pull.number === number).map(pull => ({ ...pull, merged_at: at }));
   }
   return input.source === 'listed' ? [...input.pulls] : input.pulls.filter(pull => (pull.on_default === 1 || pull.landing_sha != null) && pull.head_on_default_at_sight !== 1);
 };
