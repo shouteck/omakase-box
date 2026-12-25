@@ -17,11 +17,5 @@ export async function owedNow(env: Env, id: string, origin = '') {
   }));
   return { state: authors.length === 1 ? 'owed' : 'owner-decides', amount: bounty.amount, currency: 'USD', payees,
     payout_setup_urls: { stripe: setupLinks(origin, id).stripe_payouts, paypal: setupLinks(origin, id).paypal_payouts },
-    rail_choice: { ...await paymentRail(env, bounty.poster_id, bounty.merge_rail), choice_url: setupLinks(origin, id).payment_rail },
-    record_payment: {
-      cli: `omakase-box config set paid ${id}`,
-      github_issue: `https://github.com/${bounty.repository}/issues/${bounty.issue_number}`,
-      comment: `omakase paid ${id} $${bounty.amount} to @<solver-login>`,
-      note: 'After paying, the poster GitHub account can comment the exact line with a linked solver login. This records the owner’s word, not provider verification. The CLI command applies to a bounty record in the poster repository. Owner-only methods remain private.'
-    } };
+    rail_choice: { ...await paymentRail(env, bounty.poster_id, bounty.merge_rail), choice_url: setupLinks(origin, id).payment_rail } };
 }

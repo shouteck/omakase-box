@@ -251,37 +251,3 @@ describe('PF63: what is said and kept', () => {
     for (const path of [`/api/b/${ID}`, `/api/b/${ID}/payment`, `/bounties/${ID}.json`]) expect((await handle(new Request(`${ORIGIN}${path}`), r.env)).status, path).toBe(404);
   });
 });
-
-// 4b: a hand record names the reward the owner chose, the posted or the present one, and nothing else.
-describe('PF63: a hand record keeps the reward the owner chose', () => {
-  const recorded = async () => (await r.env.DB.prepare('SELECT amount, withdrawn FROM paid_clicks WHERE bounty_id = ?').bind(ID).all()).results;
-  it('records the present reward the owner chose as that amount', async () => {
-    merge(); await edit(EDITED);
-    const answer = await post(`/api/b/${ID}/paid`, { to: SOLVER.login, reward: EDITED });
-    expect(answer.status).toBe(200);
-    expect(await recorded()).toEqual([{ amount: EDITED, withdrawn: 0 }]);
-  });
-  it('refuses any other amount, and saves nothing', async () => {
-    merge(); await edit(EDITED);
-    for (const reward of [55, String(EDITED), 0]) {
-      const refused = await post(`/api/b/${ID}/paid`, { to: SOLVER.login, reward });
-      expect(refused.status, JSON.stringify(reward)).toBe(400);
-      expect(refused.body.error).toContain(`$${PROMISED} or $${EDITED}`);
-    }
-    expect(await recorded()).toEqual([]);
-  });
-});
-
-// 4b: an issue with no reward, or a fraction of a dollar, is no amount the owner can record.
-describe('PF63: a changed reward of no dollars is no payable amount', () => {
-  it('an issue that says $0 is never recorded: only the posted amount is named', async () => {
-    merge(); await edit(EDITED);
-    await r.env.DB.prepare(`UPDATE meta SET value = ? WHERE key = ?`).bind('0', `reward_changed/${ID}`).run();
-    for (const reward of [0, EDITED]) {
-      const refused = await post(`/api/b/${ID}/paid`, { to: SOLVER.login, reward });
-      expect(refused.status, String(reward)).toBe(400);
-      expect(refused.body.error).toBe(`The amount must be $${PROMISED}. Nothing changed.`);
-    }
-    expect((await r.env.DB.prepare('SELECT amount FROM paid_clicks WHERE bounty_id = ?').bind(ID).all()).results).toEqual([]);
-  });
-});

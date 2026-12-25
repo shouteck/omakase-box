@@ -203,17 +203,6 @@ async function debtRows(env: Env, login: string, now: number, where: string, min
   return rows;
 }
 
-/** PF31: payments recorded to this solver and not yet confirmed received: they stay on the solver's page until confirmed. */
-async function toConfirm(env: Env, login: string, now: number) {
-  const rows: { id: string; title: string; amount: number; from: string; at: string; by: string; not_arrived: boolean; number: number | null }[] = [];
-  for (const input of await loadPayments(env.DB, `EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${OWED_TO_LOGIN} AND p.author = ? COLLATE NOCASE)`, login)) {
-    const payment = paymentOf(input);
-    if ((payment.state !== 'recorded' && payment.state !== 'says-not-received') || payment.recorded_paid === null || byProvider(payment.recorded_paid) || payment.owed === null || !same(payment.owed.to, login) || same(input.poster, login) || rows.length >= LIST_MAX) continue;
-    if (await readBounty(env, input.id, now) === null) continue;
-    rows.push({ id: input.id, title: input.title, amount: payment.owed.amount, from: input.poster, at: payment.recorded_paid.at, by: payment.recorded_paid.by, not_arrived: payment.state === 'says-not-received', number: landedOf(input).find(pull => same(pull.author, login))?.number ?? null });
-  }
-  return rows;
-}
 
 /** PF73: a solution its author is owed for: merged, or accepted by the owner (merged or not). */
 const OWED_TO_LOGIN = `(p.state = 'merged' OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number))`;
@@ -224,7 +213,6 @@ async function debtsOf(env: Env, login: string, now: number) {
   const lists = (where: string, mine: (input: BountyPayment, payment: ReturnType<typeof paymentOf>) => boolean) => debtRows(env, login, now, where, mine);
   return {
     you_owe: await youOwe(env, login, now),
-    to_confirm: await toConfirm(env, login, now),
     owed_to_you: await lists(`EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${OWED_TO_LOGIN} AND p.author = ? COLLATE NOCASE)`, (input, payment) => !same(input.poster, login) && landedOf(input).some(pull => same(pull.author, login)) && (payment.owed!.to === null || same(payment.owed!.to, login)))
   };
 }
@@ -273,8 +261,8 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
       const note = (row.changed === null ? null : `${rewardWords(row.amount, row.changed)} You choose which to pay.`) ?? charge?.words ?? (payment.state === 'owner-decides' ? 'More than one solution was merged. You choose whom to pay.' : (!stripeOn(env) && !paypalOn(env)) || setup.state === 'on' ? null : setup.state === 'off' && !setup.chosen ? 'You have not set a maximum, so automatic payment is off.' : 'Automatic payment is off.');
       return { ...base, stage: 'due', merged: payment.owed!.to, merged_one_of: payment.owed!.to === null ? (payment.owed as { to_one_of?: readonly string[] }).to_one_of ?? [] : undefined, note, card_failed: charge !== null && CARD_FAILED.has(charge.state) };
     }
-    if (payment.state === 'recorded' || payment.state === 'confirmed' || payment.state === 'says-not-received') {
-      return { ...base, stage: 'paid', merged: payment.owed!.to, paid_by: paidBy(payment.recorded_paid!.source, input.charge?.origin), not_arrived: payment.state === 'says-not-received', note: payment.state === 'says-not-received' ? 'The solver says it has not arrived.' : null };
+    if (payment.state === 'recorded' || payment.state === 'confirmed') {
+      return { ...base, stage: 'paid', merged: payment.owed!.to, paid_by: paidBy(payment.recorded_paid!.source, input.charge?.origin), note: null };
     }
     if (payment.state === 'no-reward') return { ...base, stage: 'paid', merged: landedOf(input)[0]?.author ?? null, paid_by: null, note: 'No reward was stated.' };
     if (payment.state === 'owner-chooses') {
@@ -317,9 +305,7 @@ async function solutionsOf(env: Env, viewer: Viewer, now: number) {
       const owedToMe = mine(payment.owed.to) || (payment.owed.to === null && ((payment.owed as { to_one_of?: readonly string[] }).to_one_of ?? []).some(mine));
       if (payment.recorded_paid !== null) {
         if (!mine(payment.owed.to)) return { ...base, stage: 'closed', note: 'Another solution was paid.' };
-        const provider = byProvider(payment.recorded_paid);
-        const notArrived = payment.state === 'says-not-received';
-        return { ...base, stage: 'paid', paid_by: paidBy(payment.recorded_paid.source, input?.charge?.origin), paid_at: payment.recorded_paid.at, not_arrived: notArrived, needs_confirm: !provider && payment.solver_says?.word !== 'received' && !notArrived };
+        return { ...base, stage: 'paid', paid_by: paidBy(payment.recorded_paid.source, input?.charge?.origin), paid_at: payment.recorded_paid.at };
       }
       if (owedToMe) return { ...base, stage: 'due', since: payment.owed.since, one_of: payment.owed.to === null };
       return { ...base, stage: 'closed', note: 'Another solution was merged.' };
@@ -398,8 +384,6 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
     receipt: facts.receipt,
     // PF31b: only a payment the owner recorded by hand asks the solver; Stripe's or PayPal's word is the record itself.
     can_answer: role === 'payee' && (facts.record === null ? paymentOf(input).owed !== null : !byProvider(facts.record)),
-    can_record: role === 'owner' && facts.amount > 0 && facts.merged.length > 0 && facts.record === null && !onWay,
-    can_withdraw: role === 'owner' && facts.record !== null && !byProvider(facts.record),
     // PF32: Remove and Withdraw never both: a listed bounty with nothing merged and nothing paid.
     can_remove: role === 'owner' && input.source === 'listed' && facts.record === null && !input.pulls.some(pull => pull.state === 'merged') && (input.charge?.state ?? null) !== 'paid',
     source: input.source === 'listed' ? 'listed' : 'posted',
@@ -412,52 +396,7 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
   });
 }
 
-/** The owner's click, or its withdrawal. Only the issue's author; the amount is the bounty's; the same click twice changes nothing. */
-async function recordPaid(request: Request, env: Env, id: string, viewer: Viewer, now: number): Promise<Response> {
-  const body = await readBody(request);
-  if ('refused' in body) return body.refused;
-  const sent = (body.value ?? {}) as { to?: unknown; withdraw?: unknown; reward?: unknown };
-  const input = await paymentInput(env, id, now);
-  if (input === null) return json(404, NOT_ON_BOARD);
-  const facts = factsOf(input);
-  if (roleOf(facts, viewer) !== 'owner') return json(403, { error: facts.poster_id === null ? "Recording is refused: this bounty's account could not be confirmed by GitHub id; nothing changed. Next: Omakase Box fills the id at its next read of the issue on GitHub." : 'Only the poster of this bounty can record its payment. Nothing changed.' });
-  const at = new Date(now).toISOString();
-  const save = (to: string | null, amount: number | null, withdrawn: number) => env.DB.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT (bounty_id) DO UPDATE SET by_login = excluded.by_login, to_login = excluded.to_login, amount = excluded.amount, withdrawn = excluded.withdrawn, at = excluded.at`)
-    .bind(id, viewer.login, to, amount, withdrawn, at).run();
-  if (byProvider(facts.record)) return json(409, { error: `${(facts.record as unknown as { by: string }).by} made this payment, so there is no record of yours to change. Nothing changed.` });
-  if (sent.withdraw === true) {
-    if (facts.record !== null) {
-      await save(null, null, 1);
-      await env.DB.prepare('DELETE FROM receipts WHERE bounty_id = ?').bind(id).run();
-    }
-    return paymentView(env, id, viewer, now);
-  }
-  if (facts.amount === 0 || facts.merged.length === 0) return json(409, { error: 'Nothing is owed on this bounty, so there is nothing to record. Nothing changed.' });
-  const named = typeof sent.to === 'string' ? facts.merged.find(pull => same(pull.author, sent.to as string))?.author : facts.merged.length === 1 && facts.listed !== true ? facts.merged[0]!.author : undefined;
-  if (named === undefined) return json(400, { error: facts.listed === true
-    ? `Name whom you paid, from the pull requests linked to the issue: ${facts.merged.map(pull => pull.author).join(' or ')}. Nothing changed.`
-    : `Name one merged author: ${facts.merged.map(pull => pull.author).join(' or ')}. Nothing changed.` });
-  if (facts.record !== null) {
-    if (same(payeeOf(facts), named)) return paymentView(env, id, viewer, now);
-    return json(409, { error: 'A payment to someone else is already recorded. Nothing changed. Next: withdraw that record first.' });
-  }
-  // PF63: while the issue says another reward, the amount recorded is the one the owner chose: the posted or the present amount, nothing else.
-  let recorded = facts.amount;
-  if (sent.reward !== undefined) {
-    const changed = await rewardFact(env.DB, id, facts.amount);
-    // An issue with no reward, or a fraction of a dollar, names no payable amount.
-    const allowed = changed === null ? [facts.amount] : [facts.amount, changed.issue].filter(amount => Number.isInteger(amount) && amount > 0);
-    if (typeof sent.reward !== 'number' || !allowed.includes(sent.reward)) return json(400, { error: `The amount must be ${allowed.map(amount => `$${amount}`).join(' or ')}. Nothing changed.` });
-    recorded = sent.reward;
-  }
-  await save(named, recorded, 0);
-  // Stripe's page, if one is open, must not take the money as well. Stripe not answering changes nothing here: every minute's run tries again.
-  if (stripeOn(env)) try { await closeStripePage(env, id, now); } catch (error) { if (!(error instanceof StripeUnavailable)) throw error; }
-  return paymentView(env, id, viewer, now);
-}
-
-const ANSWERS: readonly unknown[] = ['received', 'not-received', null];
+const ANSWERS: readonly unknown[] = ['received', null];
 
 /**
  * The solver's word, S5 rule 2: with no record, "received" records the bounty paid by hand for its reward, by the solver, and nothing
@@ -468,7 +407,7 @@ async function answerReceipt(request: Request, env: Env, id: string, viewer: Vie
   const body = await readBody(request);
   if ('refused' in body) return body.refused;
   const says = (body.value as { says?: unknown } | null)?.says;
-  if (!ANSWERS.includes(says)) return json(400, { error: 'Say received, not-received or null to withdraw. Next: use the page.' });
+  if (!ANSWERS.includes(says)) return json(400, { error: 'Say received or null to withdraw. Next: use the page.' });
   const input = await paymentInput(env, id, now);
   if (input === null) return json(404, NOT_ON_BOARD);
   const facts = factsOf(input);
@@ -819,7 +758,7 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     const viewer = await viewerOf(request, env, now);
     return viewer === null ? json(401, SIGN_IN_FIRST) : saveMethods(request, env, viewer);
   }
-  const payment = /^\/api\/b\/(bt-[a-f\d]{12})\/(payment|receipt|paid|authenticate|pay|pay-paypal|remove)$/.exec(path);
+  const payment = /^\/api\/b\/(bt-[a-f\d]{12})\/(payment|receipt|authenticate|pay|pay-paypal|remove)$/.exec(path);
   if (payment !== null) {
     const id = payment[1]!;
     if (method === 'POST' && payment[2] !== 'remove' && await env.DB.prepare(`SELECT 1 AS yes FROM bounties WHERE id = ? AND approval = 'pending'`).bind(id).first() !== null) {
@@ -863,7 +802,7 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
       if (refusal !== null) return refusal;
       const viewer = await viewerOf(request, env, now);
       if (viewer === null) return json(401, SIGN_IN_FIRST);
-      return payment[2] === 'receipt' ? answerReceipt(request, env, id, viewer, now) : recordPaid(request, env, id, viewer, now);
+      return payment[2] === 'receipt' ? answerReceipt(request, env, id, viewer, now) : null;
     }
   }
   return null;

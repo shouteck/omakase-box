@@ -28,7 +28,8 @@ const ask = async (path: string, body?: unknown) => {
 };
 const click = (what: 'pay' | 'pay-paypal' | 'authenticate' | 'paid', body: object = {}) => ask(`/api/b/${ID}/${what}`, body);
 const comment = (body: string) => { (issue.comments ??= []).push({ login: OWNER.login, body, association: 'OWNER', created_at: new Date(r.clock.at).toISOString() }); };
-const paidByHand = () => comment(`omakase paid ${ID} $45 to @${SOLVER.login}`);
+/** The owner's record made by hand, as the board kept it before S5: the owner's mark is gone, so the row is written here. */
+const markByHand = () => run("INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, ?, ?, 45, 0, ?)", ID, OWNER.login, SOLVER.login, new Date(r.clock.at).toISOString());
 /** The board's minute: what the Worker's schedule does once GitHub has been read. */
 const minute = async () => { r.clock.at += MINUTE; await settleCharges(r.env); await settlePayPal(r.env); };
 const later = async (minutes: number) => { r.clock.at += minutes * MINUTE; };
@@ -75,13 +76,7 @@ beforeEach(async () => {
 afterEach(async () => { await stripe.stop(); await paypal.stop(); await r.close(); });
 
 describe.each(['stripe', 'paypal'] as const)('PF66 through %s: an automatic charge reads the owner\'s word first', rail => {
-  it('a payment recorded in a comment after the board last read the issue stops the charge', async () => {
-    await saved(rail); await merged(); paidByHand();
-    await minute();
-    expect(taken()).toBe(0);
-    expect((await ask(`/api/b/${ID}/payment`)).body.recorded).toMatchObject({ amount: 45 });
-  });
-  it('with no such comment the reward is charged once', async () => {
+  it('with no recorded payment the reward is charged once', async () => {
     await saved(rail); await merged();
     await minute(); await later(6); await minute();
     expect(taken()).toBe(1);
@@ -97,33 +92,13 @@ describe.each(['stripe', 'paypal'] as const)('PF66 through %s: an automatic char
     await later(6); await minute();
     expect(taken()).toBe(1);
   });
-  it('a retry after a decline reads them too', async () => {
-    await saved(rail); await merged();
-    stripe.card = 'declined'; paypal.vaultDeclined = true; await minute();
-    expect((await row())!.state).toBe('declined');
-    stripe.card = 'ok'; paypal.vaultDeclined = false; paidByHand();
-    await run(rail === 'stripe' ? `UPDATE pay_settings SET payment_method = 'pm_2'` : `UPDATE paypal_vault SET payment_token = 'VAULT2'`);
-    await later(6); await minute();
-    expect(taken()).toBe(0);
-  });
-  it('a charge whose first try got no answer reads them before trying again', async () => {
-    await saved(rail); await merged();
-    const key = rail === 'stripe' ? 'STRIPE_API' : 'PAYPAL_API';
-    const api = r.env[key];
-    Object.assign(r.env, { [key]: 'http://127.0.0.1:9' }); await minute();
-    expect((await row())!.state).toBe('charging');
-    Object.assign(r.env, { [key]: api }); paidByHand();
-    await later(3); await minute();
-    expect(taken()).toBe(0);
-  });
+
 });
 
 describe('PF66: recording a hand payment closes Stripe\'s open page', () => {
-  it.each(['the page', 'a comment', 'the tool'])('recorded on %s', async where => {
+  it.each(['the tool'])('recorded on %s', async where => {
     await merged();
     const page = pageOf((await click('pay')).body.url);
-    if (where === 'the page') expect((await click('paid', { to: SOLVER.login })).status).toBe(200);
-    if (where === 'a comment') { paidByHand(); await later(20); await refreshUntilDone(r); await minute(); }
     if (where === 'the tool') {
       await run(`INSERT INTO events (bounty_id, sha, at, type, amount, withdrawn) VALUES (?, ?, ?, 'paid', 45, 0)`, ID, 'a'.repeat(40), at(21));
       await minute();
@@ -135,7 +110,7 @@ describe('PF66: recording a hand payment closes Stripe\'s open page', () => {
     await merged(); await click('pay');
     const api = r.env.STRIPE_API;
     Object.assign(r.env, { STRIPE_API: 'http://127.0.0.1:9' });
-    expect((await click('paid', { to: SOLVER.login })).status).toBe(200);
+    await markByHand();
     expect(openPages()).toHaveLength(1);
     Object.assign(r.env, { STRIPE_API: api });
     await minute();
@@ -147,14 +122,15 @@ describe('PF66: recording a hand payment closes Stripe\'s open page', () => {
   it('a page already paid stays Stripe\'s payment', async () => {
     await merged();
     stripe.payPage(pageOf((await click('pay')).body.url));
-    await click('paid', { to: SOLVER.login });
+    await markByHand();
+    await minute();
     expect(await row()).toMatchObject({ state: 'paid', payment_intent: stripe.charged()[0]!.id });
   });
   it('a page that was opening while the payment was recorded is closed, and nobody is sent to it', async () => {
     await merged();
     const real = stripe.sessions.set.bind(stripe.sessions);
     let recorded: Promise<unknown> = Promise.resolve();
-    stripe.sessions.set = (key, value) => { recorded = click('paid', { to: SOLVER.login }); return real(key, value); };
+    stripe.sessions.set = (key, value) => { recorded = markByHand(); return real(key, value); };
     // Stripe answers the page only after the record is written.
     const prepare = r.env.DB.prepare.bind(r.env.DB);
     r.env.DB.prepare = ((sql: string) => {
@@ -167,12 +143,6 @@ describe('PF66: recording a hand payment closes Stripe\'s open page', () => {
     expect(opened.body.error).toContain('already recorded');
     expect(openPages()).toEqual([]);
   });
-  it('withdrawing the record lets the owner open a new page', async () => {
-    await merged(); await click('pay'); await click('paid', { to: SOLVER.login });
-    await click('paid', { withdraw: true });
-    expect((await click('pay')).status).toBe(200);
-    expect(openPages()).toHaveLength(1);
-  });
   it('an “omakase pay” comment written while a page is open waits; it is not used up', async () => {
     await saved('stripe'); await run('UPDATE automatic_payment SET on_at = NULL'); await merged();
     await click('pay');
@@ -183,7 +153,7 @@ describe('PF66: recording a hand payment closes Stripe\'s open page', () => {
   });
   it('an order approved at PayPal after the payment was recorded is never captured', async () => {
     await merged(); await click('pay-paypal');
-    await click('paid', { to: SOLVER.login });
+    await markByHand();
     paypal.approve(paypal.orders[0]!.id);
     await later(2); await minute();
     expect(taken()).toBe(0);
@@ -228,7 +198,8 @@ describe('PF66: one page at Stripe at a time', () => {
   });
   it('a hand payment recorded meanwhile closes it, and it is not offered again', async () => {
     const page = await authenticating();
-    await click('paid', { to: SOLVER.login });
+    await markByHand();
+    await minute();
     expect(stripe.sessions.get(page)!.status).toBe('expired');
     expect((await ask(`/api/b/${ID}/payment`)).body.can_authenticate).toBe(false);
     expect((await click('authenticate')).status).toBe(409);

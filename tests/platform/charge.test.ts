@@ -11,7 +11,7 @@ import { decide, decidePay, payeeFacts, settleCharges, type ChargeFacts } from '
 import { redact } from '../../packages/box-platform/src/stripe.js';
 import { dueNeeds, needOf } from '../../packages/box-platform/src/needs.js';
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
+import { MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 
 const ORIGIN = 'https://board.test';
@@ -255,7 +255,7 @@ describe('nothing is charged', () => {
     const token = await ownerOn();
     await solverReady();
     await merged();
-    await post(`/api/b/${ID}/paid`, token, { to: SOLVER });
+    await recordByHand(env.DB, ID, SOLVER, new Date(NOW).toISOString());
     await settle();
     expect(s.intents).toEqual([]);
   });
@@ -779,19 +779,20 @@ describe('the owner\'s own click (PF13)', () => {
   });
   it('a payment recorded by hand opens nothing', async () => {
     const { token } = await ready();
-    await post(`/api/b/${ID}/paid`, token, { to: SOLVER });
+    await recordByHand(env.DB, ID, SOLVER, new Date(NOW).toISOString());
     expect((await pay(token)).status).toBe(409);
     expect((await view(token)).can_pay).toBe(false);
   });
-  it('no key: says not set up, opens nothing, and the manual way still works', async () => {
+  it('no key: says not set up, opens nothing, and a payment recorded by hand still counts', async () => {
     const { token } = await ready();
     const { STRIPE_SECRET_KEY: _key, ...without } = env;
     env = without;
-    expect(await view(token)).toMatchObject({ can_pay: false, can_record: true, pay_note: expect.stringContaining('not available yet') });
+    expect(await view(token)).toMatchObject({ can_pay: false, pay_note: expect.stringContaining('not available yet') });
     const refused = await pay(token);
     expect(refused.status).toBe(409);
     expect(refused.body.error).toContain('not available yet');
-    expect((await post(`/api/b/${ID}/paid`, token, { to: SOLVER })).status).toBe(200);
+    await recordByHand(env.DB, ID, SOLVER, new Date(NOW).toISOString());
+    expect((await view(token)).payment).toMatchObject({ state: 'recorded' });
   });
   it('Stripe down on the click is a named answer', async () => {
     const { token } = await ready();
@@ -942,7 +943,7 @@ describe('a payment on its way: no Pay while the run will charge it', () => {
     await merged();
     s.card = 'declined';
     await settle();
-    expect((await post(`/api/b/${ID}/paid`, token, { to: SOLVER })).status).toBe(200);
+    await recordByHand(env.DB, ID, SOLVER, new Date(NOW).toISOString());
     await replaceCard();
     r.clock.at += 60 * MINUTE;
     await settle();

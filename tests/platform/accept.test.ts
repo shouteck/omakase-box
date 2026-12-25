@@ -6,7 +6,7 @@ import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { lookNow } from '../../packages/box-platform/src/refresh.js';
 import { removeBounty } from '../../packages/box-platform/src/store.js';
 import { type StandinIssue, type StandinPull } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
+import { MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone } from './support.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
 
@@ -204,7 +204,7 @@ describe('PF71: accepting starts a payment', () => {
 
   it('a payment made by hand after accepting: no charge', async () => {
     await open([pull(7, SHA_A)]);
-    accept(7, SHA_A, 3); say(`omakase paid ${ID} $45 to @${SOLVER}`, 4);
+    accept(7, SHA_A, 3); await recordByHand(env.DB, ID, SOLVER, new Date(NOW + 4 * MINUTE).toISOString());
     await look(); await look();
     expect(charged()).toHaveLength(0);
   });

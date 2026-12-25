@@ -51,7 +51,7 @@ describe('intent entry points', () => {
     const payment = component('PayWindow');
     // S5: the window has no mark; the command words are the agent's text in llms.txt.
     expect(payment).not.toContain('Mark as paid');
-    expect(readFileSync(fileURLToPath(new URL('../../packages/box-platform/src/llms.ts', import.meta.url)), 'utf8')).toContain('omakase paid <id>');
+    expect(readFileSync(fileURLToPath(new URL('../../packages/box-platform/src/llms.ts', import.meta.url)), 'utf8')).not.toContain('omakase paid');
     // Restated (4b): a recorded payment closes the window, so the record's source words are on the page: "By hand" in the
     // payment fact, and the solver's confirmation in the side card.
     expect(component('PaymentPanel')).toContain("'By hand'");

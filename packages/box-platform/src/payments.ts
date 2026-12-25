@@ -81,7 +81,7 @@ export function notCounted(pull: Pick<MergedPull, 'author' | 'author_id' | 'asso
 const AUTHORS_SHOWN = 10; // A detail has a stated size; solution_list and the issue have the rest.
 const shownOf = <T>(list: readonly T[]): readonly T[] => list.slice(0, AUTHORS_SHOWN);
 
-export type PaymentState ='no-reward' | 'nothing-owed' | 'merged-not-on-default' | 'owed' | 'owner-decides' | 'owner-chooses' | 'recorded' | 'confirmed' | 'says-not-received';
+export type PaymentState ='no-reward' | 'nothing-owed' | 'merged-not-on-default' | 'owed' | 'owner-decides' | 'owner-chooses' | 'recorded' | 'confirmed';
 
 export function paymentOf(input: BountyPayment) {
   const facts = factsOf(input);
@@ -111,7 +111,7 @@ export function paymentOf(input: BountyPayment) {
   const excluded = reasons.every(reason => reason !== null) ? reasons[0]! : null;
   const record = facts.record as Paid | null;
   const receipt = facts.receipt as (Receipt & { payee: string }) | null;
-  const state: PaymentState = record === null ? (payee === null ? 'owner-decides' : 'owed') : receipt === null ? 'recorded' : receipt.says === 'received' ? 'confirmed' : 'says-not-received';
+  const state: PaymentState = record === null ? (payee === null ? 'owner-decides' : 'owed') : receipt === null ? 'recorded' : 'confirmed';
   return {
     state, owed, charge,
     recorded_paid: record === null ? null : {
@@ -133,13 +133,13 @@ const median = (values: readonly number[]): number | null => {
 };
 const daysBetween = (from: string, to: number): number => Math.max(0, Math.floor((to - Date.parse(from)) / DAY));
 
-export type OwnerRecord = { has_history: boolean; merged: number; recorded_paid: number; confirmed_received: number; from_solvers: number; owed_now: number; oldest_owed_days: number; says_not_received: number; median_days_to_record_paid: number | null };
+export type OwnerRecord = { has_history: boolean; merged: number; recorded_paid: number; confirmed_received: number; from_solvers: number; owed_now: number; oldest_owed_days: number; median_days_to_record_paid: number | null };
 
 /** One owner's counts, from their bounties. Always this shape; a merge not counted is in none of them. */
 export function ownerRecord(inputs: readonly BountyPayment[], now: number): OwnerRecord {
   const counted = inputs.map(paymentOf).filter(payment => payment.owed !== null && payment.excluded_from_counts === null);
   const inState = (...states: PaymentState[]) => counted.filter(payment => states.includes(payment.state));
-  const recorded = inState('recorded', 'confirmed', 'says-not-received');
+  const recorded = inState('recorded', 'confirmed');
   const owing = inState('owed', 'owner-decides');
   const confirmed = inState('confirmed');
   return {
@@ -150,14 +150,13 @@ export function ownerRecord(inputs: readonly BountyPayment[], now: number): Owne
     from_solvers: new Set(confirmed.map(payment => payment.solver_says!.by.toLowerCase())).size,
     owed_now: owing.length,
     oldest_owed_days: owing.reduce((oldest, payment) => Math.max(oldest, daysBetween(payment.owed!.since, now)), 0),
-    says_not_received: inState('says-not-received').length,
     median_days_to_record_paid: median(recorded.map(payment => daysBetween(payment.owed!.since, Date.parse(payment.recorded_paid!.at))))
   };
 }
 
 export const OWNER_RECORD_FILTERS: Record<string, (record: OwnerRecord) => boolean> = {
   'confirmed-payments': record => record.confirmed_received > 0,
-  'confirmed-none-late': record => record.confirmed_received > 0 && record.says_not_received === 0 && record.oldest_owed_days <= LATE_DAYS,
+  'confirmed-none-late': record => record.confirmed_received > 0 && record.oldest_owed_days <= LATE_DAYS,
   'no-history': record => !record.has_history
 };
 

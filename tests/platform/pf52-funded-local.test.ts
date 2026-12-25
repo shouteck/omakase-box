@@ -56,7 +56,7 @@ it.each(['approval_token_id', 'setup_token', 'missing'])('PF52 PayPal Vault brow
 });
 
 describe.each(['stripe', 'paypal'] as const)('PF52 funded local worker: %s', rail => {
-  it.each(['listed-merge', 'agent-pay', 'manual-paid'] as const)('%s', async mode => {
+  it.each(['listed-merge', 'agent-pay'] as const)('%s', async mode => {
     let clock = NOW;
     const board = await startLocal({ schema: SCHEMA, out: OUT, now: () => clock, seed: standin => {
       standin.repositories.set(REPO, { visibility: 'public', language: 'TypeScript' });
@@ -147,23 +147,20 @@ describe.each(['stripe', 'paypal'] as const)('PF52 funded local worker: %s', rai
         }
       };
       const merge = async () => { Object.assign(issue.pulls![0]!, { state: 'closed', merged_at: new Date(clock + MINUTE).toISOString(), landed: true }); await ticks(1); };
-      const command = async (verb: 'pay' | 'paid') => {
+      const command = async (verb: 'pay') => {
         clock += MINUTE;
         issue.comments!.push({ login: OWNER.login, association: 'OWNER', created_at: new Date(clock).toISOString(), body: `omakase ${verb} ${id} $45 to @solver` });
       };
         await connect();
-        if (mode === 'agent-pay' || mode === 'manual-paid') await command(mode === 'agent-pay' ? 'pay' : 'paid'); else await merge();
+        if (mode === 'agent-pay') await command('pay'); else await merge();
         const isPaid = async () => (await json(anonymous, `/api/b/${id}/payment`)).payment.recorded_paid !== null;
         await until(isPaid, 'payment');
         await ticks(20);
-        const manual = mode === 'manual-paid';
-        expect(stripe.charged()).toHaveLength(!manual && rail === 'stripe' ? 1 : 0);
-        expect(paypal.captures).toHaveLength(!manual && rail === 'paypal' ? 1 : 0);
-        if (!manual) {
-          expect(await charge()).toMatchObject({ state: 'paid', origin: mode === 'agent-pay' ? 'agent' : 'merge' });
-          if (rail === 'paypal') expect(paypal.orders[0]).toMatchObject({ status: 'COMPLETED', payee: 'SOLVERPAYPAL1', custom_id: id, amount: '45.00' });
-          else expect(stripe.charged()[0]).toMatchObject({ amount: 4500, metadata: { bounty: id } });
-        }
+        expect(stripe.charged()).toHaveLength(rail === 'stripe' ? 1 : 0);
+        expect(paypal.captures).toHaveLength(rail === 'paypal' ? 1 : 0);
+        expect(await charge()).toMatchObject({ state: 'paid', origin: mode === 'agent-pay' ? 'agent' : 'merge' });
+        if (rail === 'paypal') expect(paypal.orders[0]).toMatchObject({ status: 'COMPLETED', payee: 'SOLVERPAYPAL1', custom_id: id, amount: '45.00' });
+        else expect(stripe.charged()[0]).toMatchObject({ amount: 4500, metadata: { bounty: id } });
         const detail = (await json(anonymous, `/api/b/${id}`)).bounty;
         expect(detail.open_to_answers).toBe(false); expect(detail.owed_now).toBeNull();
         expect(JSON.stringify(await json(anonymous, '/bounties.json'))).not.toContain(id);
@@ -174,7 +171,7 @@ describe.each(['stripe', 'paypal'] as const)('PF52 funded local worker: %s', rai
         expect(mcp.result.structuredContent.bounty.owed_now).toBeNull();
         expect(await (await send(anonymous, '/llms.txt')).text()).toContain('omakase accept');
         // Restated (3c answer 3): "on merge" and the branch line are gone; the card says the rail and date, or Marked as paid.
-        const wording = manual ? 'Marked as paid' : `through ${rail === 'stripe' ? 'Stripe' : 'PayPal'}.`;
+        const wording = `through ${rail === 'stripe' ? 'Stripe' : 'PayPal'}.`;
         await page.goto(`${board.url}/b/${id}/`);
         await expect.poll(() => page.locator('[data-payment]').innerText()).toContain(wording);
         expect(await page.locator('[data-payment]').innerText()).not.toContain('on merge');
