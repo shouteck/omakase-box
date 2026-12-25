@@ -6,7 +6,7 @@ import { handle } from '../../packages/box-platform/src/api.js';
 import { payingIds } from '../../packages/box-platform/src/charge.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { listDirect, MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
+import { listDirect, MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const REPO = 'example-mara/notes';
@@ -91,22 +91,20 @@ describe('a listed bounty on the board', () => {
     expect(me.bounties.list.find((b: any) => b.id === id)).toMatchObject({ stage: 'solutions', note: '#42 merged · no payment recorded · you choose whom to pay' });
     // PF70: the owner's page is gone; the same record is on the bounty's public detail.
     expect((await (await send(null, `/bounties/${id}.json`)).json() as any).bounty.owner.record.owed_now).toBe(0);
-    // A record must name someone, and may name the one not merged.
-    expect((await post(mara, `/api/b/${id}/paid`, {})).status).toBe(400);
-    expect((await post(mara, `/api/b/${id}/paid`, { to: QUILL.login })).status).toBe(200);
+    // The owner's record names one solver, and may name the one not merged.
+    await recordByHand(r.env.DB, id, QUILL.login, new Date(NOW).toISOString());
     view = await (await send(mara, `/api/b/${id}/payment`)).json() as any;
     expect(view.payee).toBe(QUILL.login);
     expect(view.payment.state).toBe('recorded');
     const solver = await (await send(await signIn(QUILL), '/api/me')).json() as any;
-    expect(solver.solutions.list.find((s: any) => s.id === id)).toMatchObject({ stage: 'paid', needs_confirm: true });
+    expect(solver.solutions.list.find((s: any) => s.id === id)).toMatchObject({ stage: 'paid' });
     const other = await (await send(await signIn(ROOK), '/api/me')).json() as any;
     expect(other.solutions.list.find((s: any) => s.id === id)).toMatchObject({ stage: 'closed', note: 'Another solution was paid.' });
-    // Remove and Withdraw never both: paid by hand means Withdraw, not Remove.
-    expect(view.can_withdraw).toBe(true);
+    // Remove and Withdraw never both: a recorded payment means no Remove.
     expect(view.can_remove).toBe(false);
   });
 
-  it('with one merged pull request still names nobody: no payee, nothing owed, and a record must name the person', async () => {
+  it('with one merged pull request still names nobody: no payee, nothing owed', async () => {
     const mara = await signIn(MARA);
     const id = (await listDirect(r.env, { github_id: MARA.id, login: MARA.login }, issueOf(12), 50, r.clock.at)).id;
     const issue = r.standin.issues.find(entry => entry.number === 12 && entry.repository === REPO)!;
@@ -114,7 +112,6 @@ describe('a listed bounty on the board', () => {
     r.clock.at += 20 * MINUTE; await refreshUntilDone(r);
     const view = await (await send(mara, `/api/b/${id}/payment`)).json() as any;
     expect(view).toMatchObject({ payee: null, payment: { state: 'owner-chooses', owed: null } });
-    expect((await post(mara, `/api/b/${id}/paid`, {})).status).toBe(400);
     const rook = await (await send(await signIn(ROOK), '/api/me')).json() as any;
     expect(rook.owed_to_you).toEqual([]);
     expect(rook.solutions.list.find((s: any) => s.id === id)).toMatchObject({ stage: 'progress', note: 'Merged · no payment recorded · the owner chooses whom to pay' });

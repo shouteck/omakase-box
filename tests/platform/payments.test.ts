@@ -2,10 +2,10 @@
 // routes against the stand-in, with disagreements and self-dealing seeded.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
-import { type BountyPayment, notCounted, ownerRecord, paymentOf } from '../../packages/box-platform/src/payments.js';
+import { type BountyPayment, notCounted, notCountedOnRecord, ownerRecord, paymentOf } from '../../packages/box-platform/src/payments.js';
 import { decidePay, payeeFacts } from '../../packages/box-platform/src/charge.js';
 import { type StandinIssue, type StandinPull } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
+import { MINUTE, NOW, rig, type Rig, refreshUntilDone, recordByHand } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const DAY = 86400000;
@@ -16,7 +16,7 @@ const SOLVER = 'example-quill';
 const merged = (over: Partial<BountyPayment['pulls'][number]> = {}) => ({ number: 1, author: SOLVER, merged_at: ago(6), association: 'NONE', on_default: 1, ...over });
 const input = (over: Partial<BountyPayment> = {}): BountyPayment => ({ id: 'bt-000000000001', title: 't', repository: 'o/r', amount: 50, poster: OWNER, pulls: [merged()], chain: [], click: null, receipt: null, ...over });
 const paid = (at: string, withdrawn = 0) => ({ at, amount: 50, withdrawn });
-const says = (word: 'received' | 'not-received', record_at: string) => ({ says: word, record_at, at: ago(0), payee: SOLVER });
+const says = (word: 'received', record_at: string) => ({ says: word, record_at, at: ago(0), payee: SOLVER });
 
 describe('one bounty\'s facts', () => {
   it('a merged rewarded bounty, nothing recorded: owed, since the merge', () => {
@@ -45,12 +45,6 @@ describe('one bounty\'s facts', () => {
     const payment = paymentOf(input({ chain: [paid(ago(4))] }));
     expect(payment.solver_says).toBeNull();
     expect(JSON.stringify(payment)).not.toMatch(/verdict|correct|wrong|true|false/i);
-  });
-  it('they disagree: both facts, each attributed', () => {
-    const at = ago(4);
-    expect(paymentOf(input({ chain: [paid(at)], receipt: says('not-received', at) }))).toMatchObject({
-      state: 'says-not-received', recorded_paid: { by: OWNER, whose_word: 'the owner\'s' }, solver_says: { by: SOLVER, word: 'not-received', whose_word: 'the solver\'s', source: 'board' }
-    });
   });
   it('an answer about an earlier record does not carry over', () => {
     expect(paymentOf(input({ chain: [paid(ago(2))], receipt: says('received', ago(4)) })).state).toBe('recorded');
@@ -89,7 +83,12 @@ describe('self-dealing', () => {
     ['a first timer', SOLVER, 'FIRST_TIME_CONTRIBUTOR', false],
     ['no association', SOLVER, 'NONE', false]
   ])('%s', (_name, author, association, excluded) => {
-    expect(notCounted({ author, association }, OWNER) !== null).toBe(excluded);
+    expect(notCountedOnRecord({ author, association }, OWNER) !== null).toBe(excluded);
+  });
+
+  // The owner, 26 December 2026: only the poster is never paid. Any association, or none, is paid like anyone else.
+  it.each([['the poster', OWNER, null, true], ['listed as owner', SOLVER, 'OWNER', false], ['listed as member', SOLVER, 'MEMBER', false], ['listed as collaborator', SOLVER, 'COLLABORATOR', false], ['GitHub did not say', SOLVER, null, false], ['a contributor', SOLVER, 'CONTRIBUTOR', false]])('payment: %s', (_name, author, association, excluded) => {
+    expect(notCounted({ author, association: association as string | null, author_id: null } as never, OWNER) !== null).toBe(excluded);
   });
 
   it.each<[string, { author?: string; association?: string }]>([['the poster', { author: OWNER }], ['listed as a collaborator', { association: 'COLLABORATOR' }]])('%s: shown on the bounty, counted nowhere', (_name, over) => {
@@ -107,22 +106,21 @@ describe('self-dealing', () => {
 
 describe('an owner\'s counts', () => {
   it('a new owner has the whole shape, no history and zeros, and a null median', () => {
-    expect(ownerRecord([], NOW)).toEqual({ has_history: false, merged: 0, recorded_paid: 0, confirmed_received: 0, from_solvers: 0, owed_now: 0, oldest_owed_days: 0, says_not_received: 0, median_days_to_record_paid: null });
+    expect(ownerRecord([], NOW)).toEqual({ has_history: false, merged: 0, recorded_paid: 0, confirmed_received: 0, from_solvers: 0, owed_now: 0, oldest_owed_days: 0, median_days_to_record_paid: null });
   });
-  it('counts each kind, from seeded disagreements, worked out by hand', () => {
+  it('counts each kind, worked out by hand', () => {
     const at = ago(3); // merged 6 days ago: recorded after 3 days
     const inputs = [
       input({ id: 'bt-1', pulls: [merged()] }),                                                                     // owed 6 days
       input({ id: 'bt-2', pulls: [merged({ merged_at: ago(40) })] }),                                               // owed 40 days
       input({ id: 'bt-3', chain: [paid(at)] }),                                                                     // recorded, 3 days
       input({ id: 'bt-4', chain: [paid(at)], receipt: says('received', at) }),                                      // confirmed, 3 days
-      input({ id: 'bt-5', pulls: [merged({ merged_at: ago(11) })], chain: [paid(at)], receipt: says('not-received', at) }), // disputed, 8 days
       input({ id: 'bt-6', pulls: [merged({ author: 'example-rook' })], chain: [paid(at)], receipt: { ...says('received', at), payee: 'example-rook' } }), // confirmed, 3 days
       input({ id: 'bt-7', pulls: [merged({ author: OWNER })], chain: [paid(at)] }),                                 // self-dealing: nowhere
       input({ id: 'bt-8', amount: 0 }),                                                                             // no reward: nowhere
       input({ id: 'bt-9', pulls: [merged({ on_default: 0 })] })                                                     // not landed: nowhere
     ];
-    expect(ownerRecord(inputs, NOW)).toEqual({ has_history: true, merged: 6, recorded_paid: 4, confirmed_received: 2, from_solvers: 2, owed_now: 2, oldest_owed_days: 40, says_not_received: 1, median_days_to_record_paid: 3 });
+    expect(ownerRecord(inputs, NOW)).toEqual({ has_history: true, merged: 5, recorded_paid: 3, confirmed_received: 2, from_solvers: 2, owed_now: 2, oldest_owed_days: 40, median_days_to_record_paid: 3 });
   });
 });
 
@@ -361,38 +359,14 @@ describe('on the real routes', () => {
     expect((await facts('bt-aaaaaaaaaaa6')).excluded_from_counts).toMatchObject({ because: 'GitHub lists them as member of the repository' });
   });
 
-  it('the paid button: refused to anyone but the issue\'s author, with nothing changed', async () => {
-    for (const who of [SOLVER, 'example-pike']) {
-      const refused = await post(await signIn(who), ID, 'paid', {});
-      expect(refused.status).toBe(403);
-      expect((await refused.json() as any).error).toContain('Nothing changed');
-    }
-    expect((await post(null, ID, 'paid', {})).status).toBe(401);
-    expect((await post(await signIn(OWNER), ID, 'paid', {}, 'https://evil.test')).status).toBe(403);
-    expect(await clicks()).toBe(0);
-    expect((await facts(ID)).state).toBe('owed');
-  });
-
-  it('the poster records it: public, attributed, the amount the bounty\'s whatever is sent', async () => {
-    const jar = await signIn(OWNER);
-    const answer = await post(jar, ID, 'paid', { amount: 1 });
-    expect(answer.status).toBe(200);
+  it('the owner\'s record, made by hand, is public and attributed to the owner', async () => {
+    await recordByHand(r.env.DB, ID, SOLVER, new Date(r.clock.at).toISOString(), 50, OWNER);
     expect(await facts(ID)).toMatchObject({ state: 'recorded', recorded_paid: { by: OWNER, amount: 50, source: 'board', whose_word: 'the owner\'s' } });
     expect((await ownerOf(ID)).record).toMatchObject({ merged: 2, recorded_paid: 1, owed_now: 1 });
   });
 
-  it('the same click twice changes nothing, so a solver\'s answer survives it', async () => {
-    const jar = await signIn(OWNER);
-    await post(jar, ID, 'paid', {});
-    const before = (await facts(ID)).recorded_paid.at;
-    expect((await post(await signIn(SOLVER), ID, 'receipt', { says: 'received' })).status).toBe(200);
-    r.clock.at += MINUTE;
-    expect((await post(jar, ID, 'paid', {})).status).toBe(200);
-    expect(await facts(ID)).toMatchObject({ state: 'confirmed', recorded_paid: { at: before } });
-  });
-
   it('the solver confirms, then withdraws: shown, then removed; counts follow', async () => {
-    await post(await signIn(OWNER), ID, 'paid', {});
+    await recordByHand(r.env.DB, ID, SOLVER, new Date(r.clock.at).toISOString(), 50, OWNER);
     const payee = await signIn(SOLVER);
     expect((await post(payee, ID, 'receipt', { says: 'received' })).status).toBe(200);
     expect((await facts(ID)).solver_says).toMatchObject({ by: SOLVER, word: 'received' });
@@ -403,28 +377,8 @@ describe('on the real routes', () => {
   });
 
   it('a non-payee\'s answer changes nothing', async () => {
-    await post(await signIn(OWNER), ID, 'paid', {});
+    await recordByHand(r.env.DB, ID, SOLVER, new Date(r.clock.at).toISOString(), 50, OWNER);
     expect((await post(await signIn('example-pike'), ID, 'receipt', { says: 'received' })).status).toBe(403);
-    expect((await facts(ID)).solver_says).toBeNull();
-  });
-
-  it('a dispute is public to anyone, in the page\'s answer and the feed\'s', async () => {
-    await post(await signIn(OWNER), ID, 'paid', {});
-    await post(await signIn(SOLVER), ID, 'receipt', { says: 'not-received' });
-    expect(await (await send(null, `/api/b/${ID}/payment`)).json()).toMatchObject({ receipt: { says: 'not-received' }, payment: { state: 'says-not-received' } });
-    expect((await ownerOf(ID)).record.says_not_received).toBe(1);
-  });
-
-  it('withdrawing the record: owed again, and the solver\'s answer goes with it', async () => {
-    const jar = await signIn(OWNER);
-    await post(jar, ID, 'paid', {});
-    await post(await signIn(SOLVER), ID, 'receipt', { says: 'received' });
-    r.clock.at += MINUTE;
-    expect((await post(jar, ID, 'paid', { withdraw: true })).status).toBe(200);
-    expect(await facts(ID)).toMatchObject({ state: 'owed', recorded_paid: null, solver_says: null });
-    expect((await post(jar, ID, 'paid', { withdraw: true })).status).toBe(200);
-    r.clock.at += MINUTE;
-    await post(jar, ID, 'paid', {});
     expect((await facts(ID)).solver_says).toBeNull();
   });
 
@@ -432,29 +386,25 @@ describe('on the real routes', () => {
     r.standin.issues.find(entry => entry.id === ID)!.events = [{ v: 1, type: 'paid', at: ago(1), amount: 50, by: OWNER, withdrawn: false }];
     await reread();
     expect((await facts(ID)).recorded_paid.source).toBe('project-record');
-    await post(await signIn(OWNER), ID, 'paid', { withdraw: true });
+    r.standin.issues.find(entry => entry.id === ID)!.events!.push({ v: 1, type: 'paid', at: new Date(r.clock.at).toISOString(), amount: 50, by: OWNER, withdrawn: true });
+    await reread();
     expect((await facts(ID)).state).toBe('owed');
     r.standin.issues.find(entry => entry.id === ID)!.events!.push({ v: 1, type: 'paid', at: new Date(r.clock.at + DAY).toISOString(), amount: 50, by: OWNER, withdrawn: false });
     await reread();
     expect((await facts(ID)).state).toBe('recorded');
   });
 
-  it('two merged: nobody named until the owner names one; a name not merged is refused; then only they can answer', async () => {
-    const jar = await signIn(OWNER);
+  it('two merged: nobody named until the owner names one; then only that solver can answer', async () => {
     expect(await facts(TWO)).toMatchObject({ state: 'owner-decides', owed: { to: null, to_one_of: ['example-fern', 'example-rook'] } });
-    expect((await post(jar, TWO, 'paid', {})).status).toBe(400);
-    expect((await post(jar, TWO, 'paid', { to: 'example-pike' })).status).toBe(400);
-    expect(await clicks()).toBe(0);
     expect((await post(await signIn('example-rook'), TWO, 'receipt', { says: 'received' })).status).toBe(403);
-    expect((await post(jar, TWO, 'paid', { to: 'example-rook' })).status).toBe(200);
+    await recordByHand(r.env.DB, TWO, 'example-rook', new Date(r.clock.at).toISOString(), 50, OWNER);
     expect(await facts(TWO)).toMatchObject({ state: 'recorded', owed: { to: 'example-rook' }, recorded_paid: { chosen_by_owner_from: ['example-fern', 'example-rook'] } });
-    expect((await post(jar, TWO, 'paid', { to: 'example-fern' })).status).toBe(409);
     expect((await post(await signIn('example-fern'), TWO, 'receipt', { says: 'received' })).status).toBe(403);
     expect((await post(await signIn('example-rook'), TWO, 'receipt', { says: 'received' })).status).toBe(200);
   });
 
-  it('self-dealing on the routes: facts shown, counted nowhere, named on the owner\'s page', async () => {
-    await post(await signIn('example-wren'), SELF, 'paid', {});
+  it('self-dealing: facts shown, counted nowhere, named on the owner\'s page', async () => {
+    await recordByHand(r.env.DB, SELF, 'example-wren', new Date(r.clock.at).toISOString(), 50, 'example-wren');
     expect((await facts(SELF)).excluded_from_counts).toMatchObject({ solver: 'example-wren', because: 'the solver is the poster' });
     expect((await ownerOf(SELF)).record).toMatchObject({ has_history: false, merged: 0, recorded_paid: 0 });
     expect(await facts(SELF)).toMatchObject({ state: 'recorded' });
@@ -464,8 +414,8 @@ describe('on the real routes', () => {
   });
 
   // @guards BD1
-  it('a private repository: nothing of it is shown, and the click is kept for its return', async () => {
-    await post(await signIn(OWNER), ID, 'paid', {});
+  it('a private repository: nothing of it is shown, and the record is kept for its return', async () => {
+    await recordByHand(r.env.DB, ID, SOLVER, new Date(r.clock.at).toISOString(), 50, OWNER);
     r.standin.repositories.get(repository)!.visibility = 'private';
     r.clock.at += 6 * MINUTE;
     expect((await send(null, `/bounties/${ID}.json`)).status).toBe(404);
@@ -484,7 +434,7 @@ describe('on the real routes', () => {
     });
 
     it('an entry carries the owner\'s record, the same on the feed and MCP', async () => {
-      await post(await signIn(OWNER), ID, 'paid', {});
+      await recordByHand(r.env.DB, ID, SOLVER, new Date(r.clock.at).toISOString(), 50, OWNER);
       await post(await signIn(SOLVER), ID, 'receipt', { says: 'received' });
       const page = await (await send(null, '/bounties.json')).json() as any;
       const entry = page.bounties.find((row: any) => row.id === 'bt-bbbbbbbbbbb1');
@@ -499,22 +449,13 @@ describe('on the real routes', () => {
       expect(await ids('owner_record=confirmed-payments')).toEqual([]);
       expect(await ids('owner_record=no-history')).toEqual(expect.arrayContaining(['bt-bbbbbbbbbbb2', 'bt-aaaaaaaaaaa5']));
       expect(await ids('owner_record=no-history')).not.toContain('bt-bbbbbbbbbbb1');
-      await post(await signIn(OWNER), ID, 'paid', {});
+      await recordByHand(r.env.DB, ID, SOLVER, new Date(r.clock.at).toISOString(), 50, OWNER);
       await post(await signIn(SOLVER), ID, 'receipt', { says: 'received' });
       expect(await ids('owner_record=confirmed-payments')).toEqual(['bt-bbbbbbbbbbb1']);
       expect(await ids('owner_record=confirmed-none-late')).toEqual(['bt-bbbbbbbbbbb1']);
       r.clock.at += 20 * DAY; // the other bounty, still owed, passes 14 days
       expect(await ids('owner_record=confirmed-none-late')).toEqual([]);
       expect(await ids('owner_record=confirmed-payments')).toEqual(['bt-bbbbbbbbbbb1']);
-    });
-
-    it('confirmed-none-late drops an owner a solver disputes', async () => {
-      await post(await signIn(OWNER), TWO, 'paid', { to: 'example-rook' });
-      await post(await signIn('example-rook'), TWO, 'receipt', { says: 'received' });
-      await post(await signIn(OWNER), ID, 'paid', {});
-      await post(await signIn(SOLVER), ID, 'receipt', { says: 'not-received' });
-      expect(await ids('owner_record=confirmed-payments')).toEqual(['bt-bbbbbbbbbbb1']);
-      expect(await ids('owner_record=confirmed-none-late')).toEqual([]);
     });
 
     it('a value not allowed is refused and names the next step', async () => {
@@ -531,8 +472,7 @@ describe('on the real routes', () => {
   });
 
   it('words: nothing on any payment surface says funded, guaranteed or escrow as a claim', async () => {
-    await post(await signIn(OWNER), ID, 'paid', {});
-    await post(await signIn(SOLVER), ID, 'receipt', { says: 'not-received' });
+    await recordByHand(r.env.DB, ID, SOLVER, new Date(r.clock.at).toISOString(), 50, OWNER);
     const paths = [`/bounties/${ID}.json`, `/bounties/${TWO}.json`, `/api/b/${ID}/payment`, '/bounties.json', '/api/board'];
     for (const path of paths) {
       const text = await (await send(null, path)).text();

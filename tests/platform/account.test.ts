@@ -3,9 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { checkMethod, KINDS, parseStored } from '../../packages/box-platform/src/methods.js';
-import { currentReceipt, ownerOnlyAllowed, payeeOf, type PaymentFacts, standingRecord } from '../../packages/box-platform/src/visibility.js';
+import { currentReceipt, ownerOnlyAllowed, payeeOf, type PaymentFacts, type Receipt, standingRecord } from '../../packages/box-platform/src/visibility.js';
 import { seedStates, STATE_IDS } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
+import { MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const SECRET_EMAIL = 'hidden-sentinel@example.com';
@@ -75,18 +75,18 @@ afterEach(async () => { await r.close(); });
 // PF31c: the solver's own list, every bounty they answered, each in the stage its facts put it, kept after paying.
 describe('your solutions', () => {
   const stages = async (jar: Jar) => Object.fromEntries(((await (await send(jar, '/api/me')).json() as any).solutions.list as { id: string; stage: string; needs_confirm?: boolean }[]).map(row => [row.id, row]));
-  it('each bounty the solver answered is in its stage: open, owed, paid by hand (to confirm), not merged; a provider payment needs no confirming', async () => {
+  it('each bounty the solver answered is in its stage: open, owed, paid, not merged; a provider payment is Paid too', async () => {
     await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at) VALUES (?, 69, 'example-quill', ?, 'closed', ?)`).bind(STATE_IDS.closed, PAYEE.id, new Date(NOW).toISOString()).run();
     const jar = await signIn(PAYEE);
     let rows = await stages(jar);
     expect(rows[STATE_IDS.waiting]!.stage).toBe('progress');
     expect(rows[STATE_IDS.owed]!.stage).toBe('due');
-    expect(rows[STATE_IDS.merged]).toMatchObject({ stage: 'paid', needs_confirm: true });
+    expect(rows[STATE_IDS.merged]).toMatchObject({ stage: 'paid' });
     expect(rows[STATE_IDS.closed]!.stage).toBe('closed');
     // Paid through Stripe: Paid, and nothing to confirm (PF31b).
     await r.env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, payment_intent, at, provider) VALUES (?, 'paid', 68, 'example-quill', 'acct_x', 45, NULL, 'pi_x', ?, NULL)`).bind(STATE_IDS.owed, NOW).run();
     rows = await stages(jar);
-    expect(rows[STATE_IDS.owed]).toMatchObject({ stage: 'paid', needs_confirm: false });
+    expect(rows[STATE_IDS.owed]).toMatchObject({ stage: 'paid' });
   });
 
   it('never the solver\'s own bounty, never a repository the board does not list', async () => {
@@ -107,7 +107,7 @@ describe('sign-in', () => {
     expect(asked.searchParams.get('state')).toMatch(/^[a-f\d]{64}$/);
 
     const me = await (await send(jar, '/api/me')).json() as any;
-    expect(me).toEqual({ signed_in: true, login: PAYEE.login, sponsors_page: `https://github.com/sponsors/${PAYEE.login}`, pay: { set_up: false }, paypal: { set_up: false, connected: false }, methods: [], you_owe: [], to_confirm: [expect.objectContaining({ id: STATE_IDS.merged, amount: 45, from: 'example-mara', number: 64 })], owed_to_you: [expect.objectContaining({ id: STATE_IDS.owed, amount: 45, to: PAYEE.login })], bounties: { list: [], more: false }, solutions: expect.objectContaining({ more: false }) });
+    expect(me).toEqual({ signed_in: true, login: PAYEE.login, sponsors_page: `https://github.com/sponsors/${PAYEE.login}`, pay: { set_up: false }, paypal: { set_up: false, connected: false }, methods: [], you_owe: [], owed_to_you: [expect.objectContaining({ id: STATE_IDS.owed, amount: 45, to: PAYEE.login })], bounties: { list: [], more: false }, solutions: expect.objectContaining({ more: false }) });
 
     const token = r.standin.tokensIssued[0]!;
     expect(token.length).toBeGreaterThan(10);
@@ -284,7 +284,7 @@ describe('the rule, as a table', () => {
   const as = (who: { id: number; login: string }) => ({ github_id: who.id, login: who.login });
   const base: PaymentFacts = { amount: 45, poster: OWNER.login, poster_id: OWNER.id, merged: [{ number: 1, author: PAYEE.login, author_id: PAYEE.id }], record: null, receipt: null };
   const recorded = { at: '2026-10-30T00:00:00Z', amount: 45, withdrawn: 0 };
-  const says = (value: 'received' | 'not-received', record_at = recorded.at) => ({ says: value, record_at, at: '2026-10-31T00:00:00Z' });
+  const says = (value: 'received' | 'not-received', record_at = recorded.at) => ({ says: value, record_at, at: '2026-10-31T00:00:00Z' }) as Receipt;
   it.each<[string, PaymentFacts, { github_id: number; login: string } | null, boolean]>([
     ['owed, the poster', base, as(OWNER), true],
     ['owed, the poster\'s GitHub ID under a login in another case', base, { github_id: OWNER.id, login: OWNER.login.toUpperCase() }, true],
@@ -294,8 +294,6 @@ describe('the rule, as a table', () => {
     ['owed, nobody signed in', base, null, false],
     ['owed, the payee (their own view is /me/)', base, as(PAYEE), false],
     ['recorded, the poster', { ...base, record: recorded }, as(OWNER), false],
-    ['recorded, says not received, the poster', { ...base, record: recorded, receipt: says('not-received') }, as(OWNER), true],
-    ['recorded, says not received, a stranger', { ...base, record: recorded, receipt: says('not-received') }, as(THIRD), false],
     ['recorded, says received, the poster', { ...base, record: recorded, receipt: says('received') }, as(OWNER), false],
     ['two merged, the poster', { ...base, merged: [{ number: 1, author: PAYEE.login, author_id: PAYEE.id }, { number: 2, author: 'example-rook', author_id: OTHER_MERGED.id }] }, as(OWNER), false],
     ['no reward, the poster', { ...base, amount: 0 }, as(OWNER), false],
@@ -307,7 +305,7 @@ describe('the rule, as a table', () => {
   it('an answer about an earlier record says nothing about the current one', () => {
     expect(currentReceipt(recorded, says('not-received', '2026-01-01T00:00:00Z'))).toBeNull();
     expect(currentReceipt(null, says('not-received'))).toBeNull();
-    expect(currentReceipt(recorded, says('not-received'))?.says).toBe('not-received');
+    expect(currentReceipt(recorded, says('not-received'))).toBeNull(); // a row from before S5 is no answer
   });
 
   it('the latest paid event decides', () => {
@@ -359,10 +357,8 @@ describe('visibility, on the real routes', () => {
     const ownerJar = await signIn(OWNER);
     const owed = async () => ((await (await send(ownerJar, '/api/me')).json() as any).you_owe as any[]).map(debt => debt.id);
     expect(await owed()).toContain(STATE_IDS.owed);
-    expect((await write(ownerJar, `/api/b/${STATE_IDS.owed}/paid`, 'POST', {})).status).toBe(200);
+    await recordByHand(r.env.DB, STATE_IDS.owed, PAYEE.login, new Date(NOW).toISOString(), 45, OWNER.login);
     expect(await owed()).not.toContain(STATE_IDS.owed);
-    expect((await write(ownerJar, `/api/b/${STATE_IDS.owed}/paid`, 'POST', { withdraw: true })).status).toBe(200);
-    expect(await owed()).toContain(STATE_IDS.owed);
     const repository = r.standin.issues.find(issue => issue.id === STATE_IDS.owed)!.repository;
     r.standin.repositories.get(repository)!.visibility = 'private';
     r.clock.at += 6 * MINUTE;
@@ -398,7 +394,7 @@ describe('visibility, on the real routes', () => {
   it('a recorded payment drops the next step of asking how the payee wants to be paid', async () => {
     const owner = await signIn(OWNER);
     expect((await payment(owner)).payees[0].next).toMatch(/^Next: ask on pull request #\d+ how example-quill wants to be paid\.$/);
-    expect((await write(owner, `/api/b/${STATE_IDS.owed}/paid`, 'POST', { to: 'example-quill' })).status).toBe(200);
+    await recordByHand(r.env.DB, STATE_IDS.owed, 'example-quill', new Date(NOW).toISOString(), 45, OWNER.login);
     const after = await payment(owner);
     expect(after.recorded).not.toBeNull();
     expect(after.payees[0].next).toBeNull();
@@ -426,7 +422,7 @@ describe('visibility, on the real routes', () => {
     await saveQuill(await signIn(PAYEE));
     await record([paidEvent(new Date(NOW).toISOString())]);
     const payee = await signIn(PAYEE);
-    expect((await write(payee, `/api/b/${STATE_IDS.owed}/receipt`, 'POST', { says: 'not-received' })).status).toBe(200);
+    expect((await write(payee, `/api/b/${STATE_IDS.owed}/receipt`, 'POST', { says: 'received' })).status).toBe(200);
     r.standin.repositories.get('example-tidepool/ledger-lite')!.visibility = 'private';
     r.clock.at += 6 * MINUTE;
     const gone = await send(await signIn(OWNER), `/api/b/${STATE_IDS.owed}/payment`);
@@ -434,82 +430,9 @@ describe('visibility, on the real routes', () => {
     expect(await gone.text()).not.toContain(SECRET_EMAIL);
     expect((await r.env.DB.prepare('SELECT COUNT(*) AS n FROM receipts').first<{ n: number }>())?.n).toBe(1);
   });
-
-  // 4d(i): "not yet" is the solver's answer on the row (Not arrived), and the banner no longer asks; "received" then clears it.
-  it('4d(i): not yet marks the solver\'s row Not arrived and stops the question; received clears the question', async () => {
-    await saveQuill(await signIn(PAYEE));
-    await record([paidEvent(new Date(NOW).toISOString())]);
-    const payee = await signIn(PAYEE);
-    const listed = async () => (await (await send(payee, '/api/me')).json()) as { to_confirm: { id: string; not_arrived: boolean }[]; solutions: { list: { id: string; needs_confirm: boolean; not_arrived: boolean }[] } };
-    const before = await listed();
-    expect(before.to_confirm.find(row => row.id === STATE_IDS.owed)).toMatchObject({ not_arrived: false });
-    expect(before.solutions.list.find(row => row.id === STATE_IDS.owed)).toMatchObject({ needs_confirm: true, not_arrived: false });
-    expect((await write(payee, `/api/b/${STATE_IDS.owed}/receipt`, 'POST', { says: 'not-received' })).status).toBe(200);
-    const after = await listed();
-    expect(after.to_confirm.find(row => row.id === STATE_IDS.owed)).toMatchObject({ not_arrived: true });
-    expect(after.solutions.list.find(row => row.id === STATE_IDS.owed)).toMatchObject({ needs_confirm: false, not_arrived: true });
-    expect((await write(payee, `/api/b/${STATE_IDS.owed}/receipt`, 'POST', { says: 'received' })).status).toBe(200);
-    expect((await listed()).to_confirm.map(row => row.id)).not.toContain(STATE_IDS.owed);
-  });
 });
 
 describe('a disputed payment, end to end', () => {
-  it('shows again to that owner on "not received"; hides on "received" and on withdrawal', async () => {
-    await saveQuill(await signIn(PAYEE));
-    const owner = await signIn(OWNER);
-    const payee = await signIn(PAYEE);
-    const stranger = await signIn(THIRD);
-    const answer = (says: string | null, jar = payee) => write(jar, `/api/b/${STATE_IDS.owed}/receipt`, 'POST', { says });
-
-    expect(await seesSecret(owner)).toBe(true);
-    expect((await answer('not-received')).status).toBe(409); // nothing recorded yet
-
-    await record([paidEvent(new Date(NOW).toISOString())]);
-    expect(await seesSecret(owner)).toBe(false);
-    expect((await payment(owner)).owner_only_hidden).toBe(true);
-    expect((await payment(payee)).can_answer).toBe(true);
-
-    expect((await answer('not-received', stranger)).status).toBe(403);
-    expect((await answer('not-received', owner)).status).toBe(403);
-    expect(await seesSecret(owner)).toBe(false);
-
-    expect((await answer('not-received')).status).toBe(200);
-    expect(await seesSecret(owner)).toBe(true);
-    expect((await payment(owner)).receipt.says).toBe('not-received');
-    expect(await seesSecret(stranger)).toBe(false);
-    expect(await seesSecret(null)).toBe(false);
-    expect((await payment(stranger)).receipt.says).toBe('not-received'); // public since PF4; the methods are not
-    expect(await seesSecret(owner, STATE_IDS.waiting)).toBe(false);
-    expect(await (await send(owner, `/bounties/${STATE_IDS.owed}.json`)).text()).not.toContain(SECRET_EMAIL);
-
-    expect((await answer('received')).status).toBe(200);
-    expect(await seesSecret(owner)).toBe(false);
-
-    expect((await answer('not-received')).status).toBe(200);
-    expect(await seesSecret(owner)).toBe(true);
-    expect((await answer(null)).status).toBe(200);
-    expect(await seesSecret(owner)).toBe(false);
-    expect((await payment(owner)).receipt).toBeNull();
-  });
-
-  it('a withdrawn record owes again; a new record ignores the answer about the old one', async () => {
-    await saveQuill(await signIn(PAYEE));
-    const owner = await signIn(OWNER);
-    const payee = await signIn(PAYEE);
-    const first = new Date(NOW).toISOString();
-    await record([paidEvent(first)]);
-    await write(payee, `/api/b/${STATE_IDS.owed}/receipt`, 'POST', { says: 'not-received' });
-    expect(await seesSecret(owner)).toBe(true);
-
-    await record([paidEvent(first), paidEvent(new Date(NOW + MINUTE).toISOString(), true)]);
-    expect(await seesSecret(owner)).toBe(true);
-    expect((await payment(owner)).recorded).toBeNull();
-
-    await record([paidEvent(first), paidEvent(new Date(NOW + MINUTE).toISOString(), true), paidEvent(new Date(NOW + 2 * MINUTE).toISOString())]);
-    expect(await seesSecret(owner)).toBe(false);
-    expect((await payment(owner)).receipt).toBeNull();
-  });
-
   it('bad answers are refused by name', async () => {
     await record([paidEvent(new Date(NOW).toISOString())]);
     const payee = await signIn(PAYEE);

@@ -23,13 +23,13 @@ describe('the one source', () => {
   it('holds the three ways with the brief\'s facts, and no other word for them', () => {
     expect(WAYS.map(way => way.name)).toEqual(['By hand', 'One click', 'On merge']);
     expect(WAYS.map(way => way.whoSays)).toEqual(['The owner', 'The provider', 'The provider']);
-    expect(WAYS[2]!.through).toBe('Stripe or saved PayPal');
+    expect(WAYS[2]!.through).toBe('Stripe');
     expect(JSON.stringify(WAYS)).not.toMatch(/level|monid|balance/i);
   });
   it.each([
     ['no key', { stripe: false, paypal: false }, [], false],
     ['Stripe', { stripe: true, paypal: false }, ['Stripe'], true],
-    ['PayPal', { stripe: false, paypal: true }, ['PayPal'], true],
+    ['PayPal', { stripe: false, paypal: true }, ['PayPal'], false],
     ['both', { stripe: true, paypal: true }, ['Stripe', 'PayPal'], true]
   ])('with %s, says what is set up', (_name, keys, oneClick, onMerge) => {
     const here = waysSetUp(keys);
@@ -44,6 +44,11 @@ describe('the one source', () => {
     expect(waysOfBounty(45, here, false)).toEqual(['by-hand', 'one-click']);
     expect(waysOfBounty(45, here, true)).toEqual(['by-hand', 'one-click', 'on-merge']);
     expect(waysOfBounty(45, waysSetUp({ stripe: false, paypal: false }), true)).toEqual(['by-hand']);
+  });
+
+  it('with only PayPal set up, on merge is off and one click still lists PayPal', () => {
+    expect(waysSetUp({ stripe: false, paypal: true })).toEqual({ by_hand: true, one_click: ['PayPal'], on_merge: false });
+    expect(waysOfBounty(45, waysSetUp({ stripe: false, paypal: true }), true)).toEqual(['by-hand', 'one-click']);
   });
 });
 
@@ -62,7 +67,7 @@ describe('what a machine reads', () => {
   it.each([
     ['no key', KEYS.none, [], false, ['by-hand'], 'by hand, by the owner'],
     ['Stripe', KEYS.stripe, ['Stripe'], true, ['by-hand', 'one-click'], 'by hand, by the owner; one click, by the owner, through Stripe'],
-    ['PayPal', KEYS.paypal, ['PayPal'], true, ['by-hand', 'one-click'], 'by hand, by the owner; one click, by the owner, through PayPal']
+    ['PayPal', KEYS.paypal, ['PayPal'], false, ['by-hand', 'one-click'], 'by hand, by the owner; one click, by the owner, through PayPal']
   ])('the feed, with %s', async (_name, keys, oneClick, onMerge, ways, paid) => {
     const page = await read('/bounties.json', keys);
     expect(page.ways_set_up).toEqual({ by_hand: true, one_click: oneClick, on_merge: onMerge });
@@ -76,10 +81,10 @@ describe('what a machine reads', () => {
     expect(none).not.toMatch(/Connecting/);
     const paypal = (await read(`/bounties/${ID}.json`, KEYS.paypal)).bounty.how_to_get_paid.join(' ');
     expect(paypal).toContain('Connecting PayPal');
-    expect(paypal).toContain('automatic payment requires the owner to authorize a saved payment method');
+    expect(paypal).not.toContain('automatic payment requires');
     const both = (await read(`/bounties/${ID}.json`, KEYS.both)).bounty.how_to_get_paid.join(' ');
     expect(both).toContain('Connecting Stripe or PayPal');
-    expect(both).toContain('automatic payment requires the owner to authorize a saved payment method in advance');
+    expect(both).toContain('automatic payment requires the owner to save a card in advance and you to connect Stripe');
   });
 
   // PF18: a solver's agent learns who Stripe can pay before it does the work, on a board with Stripe, and nowhere else.

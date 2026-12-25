@@ -9,9 +9,9 @@ import YouOut, { SignInButton } from './YouOut.jsx';
 import HowYouPay, { PayPalMark, StripeMark } from './HowYouPay.jsx';
 import Solutions from './Solutions.jsx';
 import SolverBanner from './SolverBanner.jsx';
+import GotPaidWindow from './GotPaidWindow.jsx';
 import { Avatar, EthMark, SponsorMark, WiseMark } from './icons.jsx';
 import { DotsIcon, MoreMenu, StripeRow } from './StripeRow.jsx';
-import { fmtDate } from './ui.jsx';
 
 // The ways a solver lists, as drawn in mockup.html: the kind's button, its field, its placeholder and its icon.
 const KINDS = [
@@ -190,50 +190,17 @@ function Owner({ me, setMe }) {
   );
 }
 
-/** The solver's answer, in the same window as the owner's payment (PF31, as approved): the amount and from whom, one button. */
-function ConfirmWindow({ row, message, onClose, onConfirm }) {
-  const ref = useRef(null);
-  useEffect(() => { if (ref.current && !ref.current.open) ref.current.showModal(); }, []);
-  return (
-    <dialog ref={ref} onClose={onClose} aria-label="Did it arrive?" className="m-0 sm:m-auto w-full max-w-none sm:max-w-[30rem] max-sm:h-full max-sm:max-h-none bg-card text-ink sm:rounded-2xl border border-line p-0 backdrop:bg-black/35">
-      <form onSubmit={onConfirm} className="flex flex-col max-sm:h-full">
-        <header className="flex justify-between items-center px-5 py-3.5 border-b border-line"><h2 className="font-medium">Did it arrive?</h2><button type="button" aria-label="Close" className="text-soft text-lg" onClick={onClose}>✕</button></header>
-        <div className="px-5 py-5 flex flex-col gap-4 flex-1 overflow-auto">
-          <div className="text-center pt-1.5">
-            <p className="text-[2.5rem] leading-[2.875rem] font-medium tracking-[-0.03em] tabular-nums">${row.amount}</p>
-            <p className="text-soft">from {row.from}{row.number ? ` · for pull request #${row.number}` : ''}</p>
-          </div>
-          <p className="text-sm text-soft">{row.by === row.from ? `${row.from} recorded paying you on ${fmtDate(row.at)}, by hand.` : `Paid through ${row.by} on ${fmtDate(row.at)}.`} Your answer shows on the bounty as your word.</p>
-          <button type="submit" data-window-action className="w-full rounded-full px-5 py-2.5 font-medium bg-button text-button-ink">Yes, I received ${row.amount}</button>
-          <p className="text-sm text-soft">Not yet? Leave it. The bounty shows it as not confirmed until you say so.</p>
-          {message ? <p role="alert">{message}</p> : null}
-        </div>
-      </form>
-    </dialog>
-  );
-}
-
-/** PF31c: the solver's own list, every bounty they answered in its stage; a by-hand payment's amount is its Confirm button. */
+/** PF31c: the solver's own list, every bounty they answered in its stage. A payment owed to them has an "I got paid" button. */
 function YourSolutions({ me, setMe }) {
   const [open, setOpen] = useState(null);
-  const [message, setMessage] = useState(null);
-  const confirm = async event => {
-    event.preventDefault();
-    try {
-      const response = await fetch(`/api/b/${encodeURIComponent(open.id)}/receipt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ says: 'received' }) });
-      const body = await response.json();
-      if (!response.ok) { setMessage(body.error); return; }
-      setMe(current => ({ ...current, solutions: { ...current.solutions, list: current.solutions.list.map(row => row.id === open.id ? { ...row, needs_confirm: false } : row) } }));
-      setOpen(null);
-    } catch {
-      setMessage('Omakase Box could not be reached. Nothing changed. Next: try again.');
-    }
+  const done = row => {
+    setMe(current => ({ ...current, solutions: { ...current.solutions, list: current.solutions.list.map(item => item.id === row.id ? { ...item, stage: 'paid' } : item) } }));
+    setOpen(null);
   };
-  const asRow = s => ({ id: s.id, amount: s.reward, from: s.from, by: s.from, number: s.pull_number, at: s.paid_at });
   return (
     <>
-      <Solutions solutions={me.solutions} onConfirm={s => { setMessage(null); setOpen(asRow(s)); }} />
-      {open === null ? null : <ConfirmWindow row={open} message={message} onClose={() => setOpen(null)} onConfirm={confirm} />}
+      <Solutions solutions={me.solutions} onConfirm={s => setOpen({ id: s.id, amount: s.reward, from: s.from, title: s.title })} />
+      {open === null ? null : <GotPaidWindow row={open} onClose={() => setOpen(null)} onDone={() => done(open)} />}
     </>
   );
 }
@@ -244,7 +211,7 @@ function Solver({ me, setMe }) {
   const count = (me.solutions?.list ?? []).length;
   return (
     <>
-      <SolverBanner me={me} setMe={setMe} onAdd={() => setAdding(true)} />
+      <SolverBanner me={me} onAdd={() => setAdding(true)} />
       <section className="sec">
         <h2 id="owed-to-you" className="scroll-mt-6"><span id="solutions">Your solutions</span>{count > 0 ? <>{' '}<span className="n">{count}</span></> : null}</h2>
         <YourSolutions me={me} setMe={setMe} />
@@ -295,7 +262,7 @@ function firstRole(me) {
   if ((typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('vault') === 'return') || OWNER_HASHES.includes(hash)) return 'owner';
   if (SOLVER_HASHES.includes(hash)) return 'solver';
   if (me.you_owe.length > 0) return 'owner';
-  if (me.owed_to_you.length > 0 || (me.to_confirm ?? []).length > 0) return 'solver';
+  if (me.owed_to_you.length > 0) return 'solver';
   try { const last = window.localStorage.getItem(ROLE_KEY); if (last === 'owner' || last === 'solver') return last; } catch { /* storage may be blocked */ }
   if ((me.bounties?.list ?? []).length > 0 && (me.solutions?.list ?? []).length === 0) return 'owner';
   return 'solver';

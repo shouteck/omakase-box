@@ -481,6 +481,19 @@
 
 /* The board's and the bounty page's header spacing: the design's, 32px under the subtitle (the shared Title keeps its own). */
 .om .board-head{margin-bottom:32px}
+/* S8: the board's two tabs, Open and Completed, each with its total raised (no total until the answer comes). */
+.om .board-tabs{display:flex;align-items:baseline;gap:28px;flex-wrap:wrap}
+.om .board-tabs a{font-size:40px;line-height:48px;font-weight:500;letter-spacing:-.03em;color:color-mix(in srgb,var(--soft) 78%,var(--paper));transition:color .15s;text-decoration:none}
+.om .board-tabs a:hover{color:var(--soft)}
+.om .board-tabs a.on{color:var(--ink)}
+.om .board-tabs a sup{font-size:15px;line-height:1;font-weight:500;letter-spacing:0;margin-left:6px;vertical-align:super;color:var(--soft);font-variant-numeric:tabular-nums}
+/* S8: a completed card's solver and chip sit together; on a phone the solver, the chip and the age are one row. Long names wrap. */
+.om .bty .by{display:inline-flex;align-items:center;gap:7px;color:var(--ink);font-weight:500;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.om .bty .by .av{width:22px;height:22px;flex:none}
+.om .bty .fin{display:flex;align-items:center;gap:12px;min-width:0}
+.om .bty .meta span{min-width:0;overflow-wrap:anywhere}
+.om .bty .end{min-width:0}
+@media(max-width:680px){.om .board-tabs{gap:20px}.om .board-tabs a{font-size:30px;line-height:36px}.om .board-tabs a sup{font-size:13px;margin-left:4px}.om .bty .fin{display:contents}}
 /* The bounty page (/b/<id>/): the design's crumb, heading, state chip and track, the two columns and the side card. */
 .om .chip.blue{background:var(--linkbg);color:var(--link)}
 .om .crumb{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--soft);margin-bottom:20px}
@@ -600,31 +613,18 @@
 .wal .ctl{display:grid;min-width:0}.ctl>div{display:flex;align-items:center;gap:16px;padding:20px 0;min-height:88px}.ctl>div+div{border-top:1px solid var(--line)}.ctl .m{flex:1;min-width:0}.ctl .ic{background:var(--cardbg)}.om .tog{flex:none;transition:.2s;background:#2f8f52}.om .tog.off{background:var(--line)}.tog::after{transition:.2s}.tog.off::after{right:21px}.stp{display:flex;align-items:center;gap:4px;background:var(--cardbg);border:1px solid var(--line);border-radius:24px;padding:4px;flex:none}.om .stp button{width:36px;height:36px;border-radius:50%;display:grid;place-items:center}.om .stp button:hover{background:var(--surface)}.stp b{min-width:56px;text-align:center;font-size:20px;font-weight:500}.under{display:flex;gap:8px;margin-top:14px}
 @media(max-width:1000px){.wal{grid-template-columns:240px minmax(0,1fr);gap:24px;padding:24px}.gp{grid-template-columns:1fr}.cc{padding:18px;border-radius:16px}.act .a{font-size:34px;line-height:40px}}
 .cc .on2,.cc.ppal .on1{display:none}.cc.ppal .on2{display:inline}.cc.ppal{background:radial-gradient(120% 120% at 100% 0,#2a8fe0,transparent 60%),linear-gradient(135deg,#003087,#001c50)}
-.om .pw .seg button{display:inline-flex;align-items:center;gap:6px}
-@media(max-width:680px){.scene:not(.s1) .ag{left:36%;top:44%}.pw{flex-wrap:wrap}.pw .seg{flex:1 0 100%}.om .pw .seg button{flex:1;justify-content:center}}
-.cc .t>span:not(.chipx){margin-left:auto}.pw .seg{background:var(--line)}
+@media(max-width:680px){.scene:not(.s1) .ag{left:36%;top:44%}}
+.cc .t>span:not(.chipx){margin-left:auto}
 .mx{display:flex;align-items:center;gap:8px;flex:none}.mx label{display:flex;align-items:center;gap:2px;height:44px;padding:0 16px;border:1px solid var(--line);border-radius:14px;background:var(--cardbg);font-size:18px;font-weight:500;cursor:text}.mx label:hover{border-color:var(--soft)}.mx label:focus-within{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}.mx label span{color:var(--soft)}
 .mx input{border:0;outline:0;background:none;color:inherit;font:inherit;font-variant-numeric:tabular-nums;padding:0;min-width:2ch;box-sizing:content-box}.om .mx .btn[hidden]{display:none}
 @media(max-width:680px){.ctl>div:has(.mx){flex-wrap:wrap}.ctl>div:has(.mx) .m{min-width:150px}.mx{margin-left:auto}}
 .stack{display:grid;position:relative;transition:padding .4s cubic-bezier(.2,.8,.2,1)}.stack .cc{grid-area:1/1;transition:transform .5s cubic-bezier(.3,.9,.3,1),opacity .3s,filter .4s;z-index:2}
-.stack.both{padding-top:46px}.stack:not(.both) .cc.back{opacity:0;pointer-events:none;transform:translateY(20px) scale(.92)}
-.stack.both .cc.back{z-index:1;transform:translateY(-46px) scale(.92);transform-origin:50% 0;cursor:pointer;filter:brightness(.86) saturate(.8)}.stack.both .cc.back:hover{transform:translateY(-52px) scale(.92);filter:none}.stack.both .cc.back::after{animation:none}
-.cc .bk{display:none;font-size:13px;line-height:20px;font-weight:500}.stack.both .cc.back .bk{display:block}.stack.both .cc.back .chipx{display:none}.stack.both .cc.back .t{margin-top:-9px}
 @media(max-width:680px){.stack{max-width:300px;margin:0 auto}}
 @media(prefers-reduced-motion:reduce){.stack,.stack .cc{transition:none!important}}
-.cc.pal{background:radial-gradient(120% 120% at 100% 0,#2a8fe0,transparent 60%),linear-gradient(135deg,#003087,#001c50)}
-.cc .t .bk{margin-left:0!important}.stack.both .cc.back .t{align-items:center}.stack.both .cc.back .t .i{width:22px;height:22px}
-.stack{padding-top:46px}.slot{display:none;grid-area:1/1;align-self:start;box-sizing:border-box}
-.om .slot.nobk{position:absolute;top:0;left:4%;right:4%;height:80px;padding:0 18px 34px;border:1.5px dashed color-mix(in srgb,var(--soft) 50%,transparent);border-radius:18px;align-items:center;justify-content:space-between;font-size:13px;line-height:20px;color:var(--soft)}
-.om .slot.nobk b{display:inline-flex;align-items:center;gap:4px;font-weight:500;color:var(--link)}.om .slot.nobk:hover{border-color:var(--ink)}
-.slot.first{aspect-ratio:1.586;border:1.5px dashed color-mix(in srgb,var(--soft) 50%,transparent);border-radius:20px;flex-direction:column;align-items:center;justify-content:center;gap:10px}.slot.first .btn{width:148px}
-.wal[data-saved="1"] .slot.nobk,.wal[data-saved="2"] .slot.nobk,.wal[data-saved=""] .slot.first{display:flex}
-.wal[data-saved=""] .stack{padding-top:0}.wal[data-saved=""] .under,.wal:not([data-saved="12"]) .pw{display:none}
+.stack{padding-top:46px}
+.wal[data-saved=""] .stack{padding-top:0}
 .wal[data-saved=""] .cc,.wal[data-saved="1"] .cc[data-card="2"],.wal[data-saved="2"] .cc[data-card="1"]{opacity:0;pointer-events:none;visibility:hidden}
 .om .tog:disabled{opacity:.5;cursor:default}
-.om .slot.nobk{height:60px;padding:0 18px 14px}
-.om .slot.nobk{grid-area:auto}
-.om .slot.nobk{width:92%;white-space:nowrap}
 .fan{display:none;grid-area:1/1;position:relative;aspect-ratio:1.586}.wal[data-saved=""] .fan{display:block}
 .om .fc2{position:absolute;width:76%;aspect-ratio:1.586;border-radius:18px;padding:16px 18px;color:#fff;box-shadow:0 20px 40px -18px rgb(13 22 38/.6);transition:transform .45s cubic-bezier(.2,1.2,.3,1);overflow:hidden}
 .om .fc2::after{content:'';position:absolute;inset:0;background:linear-gradient(105deg,transparent 40%,rgb(255 255 255/.16) 50%,transparent 60%);transform:translateX(-100%);animation:shine 6s 1s infinite}
@@ -635,7 +635,6 @@
 .om .fc2:hover em,.om .fc2:focus-visible em{background:#fff;color:#0d1626}
 .om .fc2.a:hover,.om .fc2.a:focus-visible{transform:rotate(-8deg) translate(-4px,-12px)}.om .fc2.b:hover,.om .fc2.b:focus-visible{transform:rotate(3deg) translate(4px,-6px)}
 .fan:has(.a:hover) .b{transform:rotate(9deg) translate(8px,14px)}
-.wal[data-saved=""] .slot.first{display:none}
 @media(max-width:680px){.fan{max-width:300px}.wal[data-saved=""]{padding-top:32px}}
 @media(prefers-reduced-motion:reduce){.om .fc2{transition:none}.om .fc2::after{animation:none}}
 .om .fc2{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;padding:14px 14px 14px 16px;width:78%}.fc2 .h{white-space:nowrap;position:relative;z-index:1}
@@ -686,11 +685,22 @@
 .om .doc .pt>div{border-top:1px solid var(--line);padding:24px 16px 0 0}
 .om .doc .pt h3{margin-top:16px;font-size:17px;line-height:24px;font-weight:500;letter-spacing:-.01em}
 .om .doc .pt p{margin-top:4px;text-wrap:pretty}
-.om .doc section{display:grid;grid-template-columns:1fr 2.4fr;gap:16px 32px;border-top:1px solid var(--line);padding:32px 0}
-.om .doc h2{font-size:20px;line-height:28px;font-weight:500;letter-spacing:-.01em}
+/* Privacy and Terms sections: native details, all closed at first; each opens on its own. The look is Good to know (.qa). */
+.om .doc details{border-top:1px solid var(--line)}
+.om .doc details:last-of-type{border-bottom:1px solid var(--line)}
+.om .doc summary{display:flex;justify-content:space-between;align-items:center;padding:20px 0;cursor:pointer;list-style:none}
+.om .doc summary::-webkit-details-marker{display:none}
+.om .doc summary::before{content:none}
+.om .doc summary h2{font-size:17px;line-height:24px;font-weight:500;letter-spacing:-.01em;margin:0}
+.om .doc summary .i{color:var(--soft);transition:.2s;flex:none}
+.om .doc details[open] summary .i{transform:rotate(45deg)}
+@media (prefers-reduced-motion:reduce){.om .doc summary .i{transition:none}}
+.om .doc details ul{padding:0 48px 24px 0;max-width:720px;display:grid;gap:12px}
+/* Printing shows every section, closed or not. */
+@media print{.om .doc details::details-content{content-visibility:visible;display:block}}
 .om .doc ul{list-style:none;padding:0;display:grid;gap:12px}
 .om .doc li{line-height:26px;text-wrap:pretty}
-@media(max-width:720px){.om .doc .pt{grid-template-columns:minmax(0,1fr);gap:28px;margin:32px 0 40px}.om .doc .pt>div{padding-top:20px}.om .doc section{grid-template-columns:minmax(0,1fr);gap:12px;padding:28px 0}}
+@media(max-width:720px){.om .doc .pt{grid-template-columns:minmax(0,1fr);gap:28px;margin:32px 0 40px}.om .doc .pt>div{padding-top:20px}.om .doc details ul{padding:0 0 20px}}
 
 /* Your page on a phone: the name takes the room the switch leaves and is cut with an ellipsis on one line; the switch keeps its size. At 480px and below the switch goes on its own line under the name, as wide as the content, its two halves equal. */
 .om .top{flex-wrap:wrap;min-width:0}

@@ -67,3 +67,8 @@ export async function listDirect(env: Env, lister: { github_id: number; login: s
       lister?.github_id ?? null, lister?.login ?? null, poster.login, pending ? 'pending' : null).run();
   return pending ? { id, approve_with: `omakase approve ${id} $${reward}` } : { id };
 }
+
+/** An owner's record made by hand, as the board kept it before S5 (the owner's mark is gone; the row is the same shape). */
+export const recordByHand = (db: Env['DB'], id: string, to: string, at: string, amount = 45, by = 'owner') =>
+  db.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, ?, ?, ?, 0, ?)
+    ON CONFLICT (bounty_id) DO UPDATE SET by_login = excluded.by_login, to_login = excluded.to_login, amount = excluded.amount, withdrawn = 0, at = excluded.at`).bind(id, by, to, amount, at).run();

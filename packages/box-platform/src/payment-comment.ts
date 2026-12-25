@@ -3,7 +3,6 @@ import { paySaved } from './charge.js';
 import { acceptSaved, unacceptSaved, wasHandled } from './accept.js';
 import { paymentLandingVersion } from './payments.js';
 import { getMeta, setMeta } from './store.js';
-import type { Rail } from './payment-rail.js';
 
 /** GitHub keeps a comment's author and created_at when someone else with write access edits it, so only an untouched comment is its author's word. */
 export const unedited = (comment: { created_at?: unknown; updated_at?: unknown }): boolean => typeof comment.updated_at === 'string' && comment.updated_at === comment.created_at;
@@ -71,29 +70,19 @@ export async function readPaymentComments(env: Env, github: GitHub, id: string, 
         if (outcome === 'retry') return false;
         continue;
       }
-      const match = new RegExp(`^omakase (pay|paid) ${id} \\$${row.amount} to @([a-z\\d](?:[a-z\\d-]{0,37}[a-z\\d])?(?:\\[bot\\])?)(?: via (stripe|paypal))?$`, 'i').exec(body);
+      const match = new RegExp(`^omakase pay ${id} \\$${row.amount} to @([a-z\\d](?:[a-z\\d-]{0,37}[a-z\\d])?(?:\\[bot\\])?)(?: via stripe)?$`, 'i').exec(body);
       if (match === null) continue;
-      if (match[1]!.toLowerCase() === 'paid' && match[3] !== undefined) continue;
-      // While a charge is open, a paid record waits for it to end, as before; an accept or unaccept is handled at once (above).
-      if (match[1]!.toLowerCase() === 'paid' && row.charging === 1 && !inFlight) continue;
       if (!unedited(comment)) { if (Number.isSafeInteger(comment.id)) edited = comment.id as number; continue; }
       edited = null;
-      if (match[1]!.toLowerCase() === 'pay') {
-        if (look) return false; // A look only reads: the regular run makes the payment, and this comment is read again then.
-        if (row.busy === 1) continue; // Not handled, so not spent: it is read again once nothing is open.
-        if (!Number.isSafeInteger(comment.id) || Date.parse(comment.created_at) < Date.parse(row.approval_at ?? row.created_at)) continue;
-        const command = await env.DB.prepare(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING RETURNING key`)
-          .bind(`payment_command/${id}/${comment.id as number}`, comment.created_at).first();
-        if (command === null) continue;
-        await noteEdited(env, id, 'pay', null);
-        await paySaved(env, id, row.poster_id, row.amount, match[2]!, match[3]?.toLowerCase() as Rail | undefined);
-        return false;
-      }
-      const pull = await env.DB.prepare('SELECT author FROM pull_requests WHERE bounty_id = ? AND author = ? COLLATE NOCASE LIMIT 1').bind(id, match[2]!).first<{ author: string }>();
-      if (pull === null) continue;
-      await env.DB.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, ?, ?, ?, 0, ?)
-        ON CONFLICT (bounty_id) DO UPDATE SET by_login = excluded.by_login, to_login = excluded.to_login, amount = excluded.amount, withdrawn = 0, at = excluded.at WHERE paid_clicks.at < excluded.at`)
-        .bind(id, comment.user.login, pull.author, row.amount, comment.created_at).run();
+      if (look) return false; // A look only reads: the regular run makes the payment, and this comment is read again then.
+      if (row.busy === 1) continue; // Not handled, so not spent: it is read again once nothing is open.
+      if (!Number.isSafeInteger(comment.id) || Date.parse(comment.created_at) < Date.parse(row.approval_at ?? row.created_at)) continue;
+      const command = await env.DB.prepare(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING RETURNING key`)
+        .bind(`payment_command/${id}/${comment.id as number}`, comment.created_at).first();
+      if (command === null) continue;
+      await noteEdited(env, id, 'pay', null);
+      await paySaved(env, id, row.poster_id, row.amount, match[1]!);
+      return false;
     }
     await noteEdited(env, id, 'pay', edited);
     if (read.json.length < size) {

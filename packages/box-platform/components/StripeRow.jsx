@@ -9,6 +9,17 @@ import { usePayCall } from './usePayCall.js';
 
 const WINDOW = { background: 'none', border: 0, cursor: 'pointer' };
 
+// While Stripe is checking: 3 seconds after each answer, for at most a minute from the page's load; after that only when the page is shown again.
+const CHECK_EVERY_MS = 3000;
+const CHECK_FOR_MS = 60000;
+
+/** The small spinner. SMIL, not CSS: the site stops CSS animations for reduced motion, and this keeps turning. */
+const Spinner = () => (
+  <svg className="i" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round">
+    <path d="M12 3a9 9 0 0 1 9 9"><animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="0.9s" repeatCount="indefinite" /></path>
+  </svg>
+);
+
 /** The three dots of the drawing, a plain icon with no border. */
 export const DotsIcon = () => <svg className="i" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></svg>;
 
@@ -66,25 +77,44 @@ export function StripeRow({ pay, setPay, onNote }) {
   const [country, setCountry] = useState('US');
   const [connecting, setConnecting] = useState(false);
   const { call, leave, message } = usePayCall(setPay);
+  const solver = pay.solver ?? {};
+  const checking = Boolean(pay.set_up && solver.connected && !solver.ready && solver.needs !== true);
+  const loaded = useRef(Date.now());
+  const busy = useRef(false);
+  // Asks Stripe, one request at a time, while the row is checking. Stops at ready or needs, and when the page is left.
   useEffect(() => {
-    if (pay.set_up && pay.solver?.connected && !pay.solver.ready) call('/api/me/stripe/read');
-  // Once, on arrival.
+    if (!checking) return undefined;
+    let alive = true;
+    let timer = null;
+    const ask = async () => {
+      if (busy.current || !alive) return;
+      busy.current = true;
+      try { await call('/api/me/stripe/read'); } finally { busy.current = false; }
+      if (alive && Date.now() - loaded.current < CHECK_FOR_MS) timer = setTimeout(ask, CHECK_EVERY_MS);
+    };
+    const shown = () => { if (document.visibilityState === 'visible' && Date.now() - loaded.current >= CHECK_FOR_MS) ask(); };
+    ask();
+    document.addEventListener('visibilitychange', shown);
+    return () => { alive = false; clearTimeout(timer); document.removeEventListener('visibilitychange', shown); };
+  // The page's own call is stable for this row; only the checking state starts or stops the asking.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [checking]);
   useEffect(() => { onNote?.(message); }, [message]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!pay.set_up || pay.stripe_set_up === false) {
     return <div className="ln" id="stripe"><span className="ic stripe"><StripeMark size={18} /></span><div><div className="b">Stripe</div><div className="soft sm">Not available yet.</div></div></div>;
   }
-  const { connected, ready } = pay.solver;
+  const { connected, ready, needs } = pay.solver;
+  const stripeLine = !connected || ready ? 'Your bank account' : needs === true ? 'Stripe needs a few more details.' : 'Stripe is checking your details.';
   const disconnect = () => call('/api/me/stripe/disconnect', {});
   return (
     <>
       <div className="ln" id="stripe">
         <span className="ic stripe"><StripeMark size={18} /></span>
-        <div><div className="b">Stripe</div><div className="soft sm">{connected && !ready ? 'Not ready yet.' : 'Your bank account'}</div></div>
-        <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
+        <div><div className="b">Stripe</div><div className="soft sm">{stripeLine}</div></div>
+        <span className="r" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
           {ready ? <><span className="chip green"><svg className="i" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>Connected</span><MoreMenu name="Stripe" onDisconnect={disconnect} /></> : null}
-          {!ready && connected ? <button type="button" className="btn s" onClick={() => leave('/api/me/stripe/connect', { country })}><span>Continue on Stripe</span></button> : null}
+          {!ready && connected && needs === true ? <button type="button" className="btn s" onClick={() => leave('/api/me/stripe/connect', { country })}><span>Continue on Stripe</span></button> : null}
+          {checking ? <span className="chip"><Spinner />Checking</span> : null}
           {!ready && !connected ? <button type="button" className="btn s" onClick={() => setConnecting(true)}><span>Connect</span></button> : null}
         </span>
       </div>
