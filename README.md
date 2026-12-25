@@ -33,7 +33,10 @@ You need Node 22.13 or later, Git 2.40 or later, and the [GitHub CLI](https://cl
 npx -y omakase-box setup
 ```
 
-Set your maximum reward and how you pay or get paid on [your page](https://omakasebox.dev/me/).
+For automatic payment, open [your page](https://omakasebox.dev/me/):
+
+- **To post:** add a card. A bounty can be up to $1 until you raise your maximum.
+- **To solve:** connect Stripe. You're paid automatically when the poster has it on too.
 
 Then ask your agent:
 
