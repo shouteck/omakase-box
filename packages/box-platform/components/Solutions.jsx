@@ -1,7 +1,7 @@
 'use client';
 // Your solutions (4d(i), as drawn in design/solver.html): four stages that filter the list (tap again shows all), with real
-// counts and sums. Each row says where it stands in one chip. A payment that waits on this person's answer reads "Did it
-// arrive?", and that chip opens the answer. Closed without a merge is at the end of "all" only. More than 20 rows: "Show more".
+// counts and sums. Each row says where it stands in one chip. A payment owed to this person has an "I got paid" button in
+// place of its chip, and that button opens the answer. Closed without a merge is at the end of "all" only. More than 20 rows: "Show more".
 import { useState } from 'react';
 import { fmtDate } from './ui.jsx';
 import { Avatar } from './icons.jsx';
@@ -27,12 +27,11 @@ const Svg = ({ size, children }) => <svg className="i" aria-hidden="true" width=
 const sum = rows => rows.reduce((total, row) => total + row.reward, 0);
 const count = n => `${n} ${n === 1 ? 'solution' : 'solutions'}`;
 /** The order of "all": what waits on this person first, then what is owed, open work, paid, and the rest at the end. */
-const rank = s => s.stage === 'paid' && s.needs_confirm ? 0 : s.stage === 'due' ? 1 : s.stage === 'progress' ? 2 : s.stage === 'paid' ? 3 : 4;
+const rank = s => s.stage === 'due' ? 1 : s.stage === 'progress' ? 2 : s.stage === 'paid' ? 3 : 4;
 
 function Chip({ s, onConfirm }) {
-  if (s.stage === 'due') return <span className="chip blue"><Svg size={14}>{COIN}</Svg>{s.one_of ? 'Owner chooses' : `${s.from} owes you`}</span>;
-  if (s.stage === 'paid' && s.needs_confirm) return <button type="button" className="chip blue" data-confirm-row={s.id} onClick={() => onConfirm(s)}><Svg size={14}>{COIN}</Svg>Did it arrive?</button>;
-  if (s.stage === 'paid' && s.not_arrived) return <span className="chip amber"><Svg size={14}>{CROSS}</Svg>Not arrived</span>;
+  if (s.stage === 'due' && s.one_of) return <span className="chip blue"><Svg size={14}>{COIN}</Svg>Owner chooses</span>;
+  if (s.stage === 'due') return <button type="button" className="btn line s" data-got-paid={s.id} onClick={() => onConfirm(s)}><span>I got paid</span></button>;
   if (s.stage === 'paid') return <span className="chip green"><Svg size={14}>{STAGES[2].icon}</Svg>Paid</span>;
   if (s.stage === 'closed') return <span className="chip"><Svg size={14}>{CROSS}</Svg>Not accepted</span>;
   if (s.draft) return <span className="chip"><Svg size={14}>{PENCIL}</Svg>Draft</span>;

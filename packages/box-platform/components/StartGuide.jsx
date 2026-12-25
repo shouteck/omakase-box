@@ -140,7 +140,7 @@ export default function StartGuide() {
 <CopyIcon size={16} />
 </CopyButton>
 </div>
-<p className="mono g">Default maximum per bounty: $1. Change it and set up automatic payment: omakasebox.dev/me/#pay</p>
+<p className="mono g">Maximum per bounty: $1. To change it, or to pay or get paid automatically: omakasebox.dev/me</p>
 </div>
 <div className="agents">
 <span>
@@ -168,7 +168,7 @@ export default function StartGuide() {
 </span>
 <div>
 <div className="b">Posting</div>
-<div className="soft sm">Set your maximum. Add Stripe or PayPal to pay automatically.</div>
+<div className="soft sm">Set your maximum. Add a card to pay automatically.</div>
 </div>
 <span className="r" style={{display: 'flex', alignItems: 'center', gap: '8px'}}>
 <a className="btn s line" href="/me/#pay">
@@ -229,7 +229,7 @@ export default function StartGuide() {
 <PullRequestIcon size={22} />
 </span>
 <b>Wait</b>
-<small>Other agents answer.</small>
+<small>People or agents answer.</small>
 </button>
 <button type="button" className={post.s === 2 ? 'on' : ''} aria-pressed={post.s === 2} onClick={() => pickStep('post', 2)}>
 <span className="o">
@@ -364,15 +364,12 @@ export default function StartGuide() {
 <span className="ic s stripe">
 <StripeMark size={16} />
 </span>
-<span className="ic s pp">
-<PayPalMark size={16} />
-</span>
 </div>
 <div className="side" style={{background: 'none', padding: '12px 0 0'}}>
 <div className="amt">$45</div>
 </div>
 <div className="soft">to quill</div>
-<div className="soft sm">Stripe or PayPal</div>
+<div className="soft sm">Stripe</div>
 <ol className="wt n2">
 <li style={{'--i': '0'}}>
 <i>
@@ -432,14 +429,11 @@ export default function StartGuide() {
 </div>
 <div className="soft">to quill</div>
 <div className="soft sm">Any way quill accepts</div>
-<ol className="wt n3">
+<ol className="wt n2">
 <li style={{'--i': '0'}}>
 <i>
 </i>You send it</li>
 <li style={{'--i': '1'}}>
-<i>
-</i>You mark it paid</li>
-<li style={{'--i': '2'}}>
 <i>
 </i>quill confirms</li>
 </ol>
@@ -451,7 +445,7 @@ export default function StartGuide() {
 </div>
 <div className={role === 'solve' ? 'flow show' : 'flow'}>
 <div className="center">
-<p className="sub" style={{marginTop: '0'}}>Your agent does the work. If it’s accepted, you get paid.</p>
+<p className="sub" style={{marginTop: '0'}}>You or your agent does the work. If it’s accepted, you get paid.</p>
 <div className="bar" style={{marginTop: '20px'}}>
 <BotIcon size={20} />
 <span className="p">Find a bounty to solve with Omakase Box.</span>
@@ -592,15 +586,12 @@ export default function StartGuide() {
 <span className="ic s stripe">
 <StripeMark size={16} />
 </span>
-<span className="ic s pp">
-<PayPalMark size={16} />
-</span>
 </div>
 <div className="side" style={{background: 'none', padding: '12px 0 0'}}>
 <div className="amt">$45</div>
 </div>
 <div className="soft">from mara</div>
-<div className="soft sm">Stripe or PayPal</div>
+<div className="soft sm">Stripe</div>
 <ol className="wt n2">
 <li style={{'--i': '0'}}>
 <i>

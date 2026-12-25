@@ -63,7 +63,7 @@ beforeEach(async () => {
 afterEach(async () => { await r.close(); });
 
 describe('an imported listing before approval', () => {
-  it('says it is not approved, promises nothing, is not in the open list, and nothing can be paid or recorded', async () => {
+  it('says it is not approved, promises nothing, is not in the open list, and nothing can be paid', async () => {
     const { id, line } = await imported();
     issue().pulls = [{ number: 41, author: QUILL.login, state: 'closed', merged_at: new Date(NOW).toISOString(), created_at: new Date(NOW).toISOString() }];
     await run();
@@ -71,7 +71,7 @@ describe('an imported listing before approval', () => {
     expect(bounty).toMatchObject({ source: 'listed', poster: PIKE.login, listed_by: OMAKASE.login, open_to_answers: false, how_it_pays: { ways: [] }, approval: { state: 'pending', approve_with: line, proof: null } });
     expect(await feedIds()).not.toContain(id);
     const pike = await signIn(PIKE);
-    for (const step of ['paid', 'pay', 'pay-paypal']) {
+    for (const step of ['pay', 'pay-paypal']) {
       const answer = await post(pike, `/api/b/${id}/${step}`, { to: QUILL.login });
       expect(answer.status).toBe(409);
       expect((await answer.json() as any).error).toMatch(/^The issue's owner has not approved this listing/);

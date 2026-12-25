@@ -68,7 +68,7 @@ describe('the feed', () => {
     const page = await askJson(r, `/bounties.json?limit=25`);
     const first = page.bounties[0]; // n = 0: newest, no reward, one open pull request, approved once
     expect(first).toMatchObject({
-      id: idOf(1), poster_says: { title: 'Fix thing 0' }, reward: { amount: 0, currency: 'USD' }, owner: { login: 'poster-0', record: { has_history: false, merged: 0, recorded_paid: 0, confirmed_received: 0, from_solvers: 0, owed_now: 0, oldest_owed_days: 0, says_not_received: 0, median_days_to_record_paid: null } },
+      id: idOf(1), poster_says: { title: 'Fix thing 0' }, reward: { amount: 0, currency: 'USD' }, owner: { login: 'poster-0', record: { has_history: false, merged: 0, recorded_paid: 0, confirmed_received: 0, from_solvers: 0, owed_now: 0, oldest_owed_days: 0, median_days_to_record_paid: null } },
       repository: { name: 'example-org/repo-0', language: 'TypeScript', url: 'https://github.com/example-org/repo-0' },
       state: 'solutions-waiting', solutions: { open: 1, total: 1 }, age_days: 0, approved_by: 'owner-this-bounty',
       answer: { branch: `box-bounty/${idOf(1)}`, pull_request_base: `box-bounty/${idOf(1)}` },

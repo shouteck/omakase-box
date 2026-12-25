@@ -37,21 +37,21 @@ describe('intent entry points', () => {
       expect(html).not.toMatch(/Monid|[Hh]uman approves rewards and pays manually|[Hh]uman approves each reward and pays manually/);
     }
     const privacy = await (await ask('/privacy/')).text();
-    // Restated (privacy as drawn): the PayPal line keeps its ID and a label; the maximum is the one in force.
-    expect(privacy).toContain('We keep its ID and a label');
+    // Restated (privacy, PayPal removal): no PayPal holding line; the maximum is the one in force.
+    expect(privacy).not.toContain('If you save PayPal');
     expect(privacy).toContain('Your maximum');
     const terms = await (await ask('/terms/')).text();
     // Restated (terms as drawn): payments follow their providers' terms; automatic payment charges the saved method.
     expect(terms).toContain('Stripe and PayPal payments follow their terms');
-    expect(terms).toContain('charge your saved method');
+    expect(terms).toContain('charge your saved card');
   });
 
   it('PF62: frontend workflow copy names the payment record sources and the sign-in words', () => {
     const component = (name: string) => readFileSync(fileURLToPath(new URL(`../../packages/box-platform/components/${name}.jsx`, import.meta.url)), 'utf8');
     const payment = component('PayWindow');
-    // Restated (4b, the drawings): the window says "Mark as paid"; the command words are the agent's text in llms.txt.
-    expect(payment).toContain('Mark as paid');
-    expect(readFileSync(fileURLToPath(new URL('../../packages/box-platform/src/llms.ts', import.meta.url)), 'utf8')).toContain('omakase paid <id>');
+    // S5: the window has no mark; the command words are the agent's text in llms.txt.
+    expect(payment).not.toContain('Mark as paid');
+    expect(readFileSync(fileURLToPath(new URL('../../packages/box-platform/src/llms.ts', import.meta.url)), 'utf8')).not.toContain('omakase paid');
     // Restated (4b): a recorded payment closes the window, so the record's source words are on the page: "By hand" in the
     // payment fact, and the solver's confirmation in the side card.
     expect(component('PaymentPanel')).toContain("'By hand'");

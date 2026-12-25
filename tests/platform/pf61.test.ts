@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { seedStates, STATE_IDS } from '../../packages/box-platform/standin/standin.js';
-import { NOW, rig, type Rig, refreshUntilDone } from './support.js';
+import { NOW, recordByHand, rig, type Rig, refreshUntilDone } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const SECRET_EMAIL = 'pf61-hidden-sentinel@example.com';
@@ -63,37 +63,32 @@ describe('PF61: roles are decided by GitHub ID', () => {
     expect(row).toEqual({ poster_id: owner.id, author_id: payee.id });
   });
 
-  it('a login that changed hands: the poster\'s old name with another GitHub ID sees no owner-only method and cannot record paid', async () => {
+  it('a login that changed hands: the poster\'s old name with another GitHub ID sees no owner-only method', async () => {
     const impostor = await signIn({ id: owner.id + 1, login: OWNER_LOGIN });
     const seen = await payment(impostor);
     expect(seen.role).toBe('other');
     expect(JSON.stringify(seen)).not.toContain(SECRET_EMAIL);
-    expect((await write(impostor, `/api/b/${STATE_IDS.owed}/paid`, 'POST', {})).status).toBe(403);
     // The same name with the stored GitHub ID is the poster.
     const real = await signIn(owner);
     const shown = await payment(real);
     expect(shown.role).toBe('owner');
     expect(JSON.stringify(shown)).toContain(SECRET_EMAIL);
-    expect((await write(real, `/api/b/${STATE_IDS.owed}/paid`, 'POST', {})).status).toBe(200);
   });
 
   it('a login that changed hands: the payee\'s old name with another GitHub ID cannot answer received', async () => {
-    expect((await write(await signIn(owner), `/api/b/${STATE_IDS.owed}/paid`, 'POST', {})).status).toBe(200);
+    await recordByHand(r.env.DB, STATE_IDS.owed, PAYEE_LOGIN, new Date(NOW).toISOString(), 45, OWNER_LOGIN);
     const impostor = await signIn({ id: payee.id + 1, login: PAYEE_LOGIN });
     expect((await payment(impostor)).role).toBe('other');
     expect((await write(impostor, `/api/b/${STATE_IDS.owed}/receipt`, 'POST', { says: 'received' })).status).toBe(403);
     expect((await write(await signIn(payee), `/api/b/${STATE_IDS.owed}/receipt`, 'POST', { says: 'received' })).status).toBe(200);
   });
 
-  it('a row with no GitHub ID fails safe: owner-only methods hidden, recording refused with the line', async () => {
+  it('a row with no GitHub ID fails safe: owner-only methods hidden', async () => {
     await r.env.DB.prepare('UPDATE bounties SET poster_id = NULL WHERE id = ?').bind(STATE_IDS.owed).run();
     const jar = await signIn(owner);
     const seen = await payment(jar);
     expect(seen.role).toBe('other');
     expect(JSON.stringify(seen)).not.toContain(SECRET_EMAIL);
-    const refused = await write(jar, `/api/b/${STATE_IDS.owed}/paid`, 'POST', {});
-    expect(refused.status).toBe(403);
-    expect(((await refused.json()) as { error: string }).error).toContain("this bounty's account could not be confirmed by GitHub id; nothing changed");
   });
 });
 

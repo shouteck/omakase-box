@@ -73,7 +73,7 @@ const scenarios: Scenario[] = [
   { name: 'migrated authorization and readiness still pay a new post-deploy merge', source: 'posted', approval: null, postDeployMerge: true }
 ];
 
-describe.each(['stripe', 'paypal'] as const)('PF52 migrated pre-PF52 data: %s scheduled worker', rail => {
+describe.each(['stripe'] as const)('PF52 migrated pre-PF52 data: %s scheduled worker', rail => {
   it.each(scenarios)('$name', async scenario => {
     r.standin.repositories.set(REPO, { visibility: 'public', language: 'TypeScript' });
     r.standin.accountIds.set('owner', 8001); r.standin.accountIds.set('solver', 7001);
@@ -109,10 +109,6 @@ describe.each(['stripe', 'paypal'] as const)('PF52 migrated pre-PF52 data: %s sc
     expect(await r.env.DB.prepare('SELECT on_default FROM pull_requests WHERE bounty_id = ?').bind(ID).first()).toEqual({ on_default: scenario.source === 'listed' || scenario.postDeployMerge ? null : 1 });
     expect(await r.env.DB.prepare("SELECT name FROM migrations WHERE name = 'pf52.sql'").first()).toEqual({ name: 'pf52.sql' });
     if (scenario.refused) expect(await r.env.DB.prepare('SELECT value FROM meta WHERE key = ?').bind(`merge_payment_off/${ID}`).first()).toEqual({ value: 'solver-not-ready' });
-    if (rail === 'paypal') {
-      await r.env.DB.prepare("INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) VALUES (8001, 'VAULT1', 'Saved PayPal', 50)").run();
-      await r.env.DB.prepare("INSERT INTO payment_preferences (github_id, rail, fallback) VALUES (8001, 'paypal', 0)").run();
-    }
     if (scenario.lateSolver) {
       stripe.accounts.set('acct_solver', { charges_enabled: true });
       await r.env.DB.prepare('UPDATE stripe_accounts SET ready = 1 WHERE github_id = 7001').run();
@@ -138,11 +134,8 @@ describe.each(['stripe', 'paypal'] as const)('PF52 migrated pre-PF52 data: %s sc
     const consent = scenario.comment === 'late-consent';
     expect(await r.env.DB.prepare('SELECT merge_consent FROM bounties WHERE id = ?').bind(ID).first()).toEqual({ merge_consent: consent ? 1 : 0 });
     if (scenario.comment === 'old-consent' || consent) expect(await r.env.DB.prepare('SELECT approval_at FROM bounties WHERE id = ?').bind(ID).first()).toEqual({ approval_at: at(consent ? 1 : -100) });
-    expect(stripe.charged()).toHaveLength(scenario.postDeployMerge && rail === 'stripe' ? 1 : 0);
-    expect(stripe.calls.filter(call => call.startsWith('POST /v1/payment_intents'))).toHaveLength(scenario.postDeployMerge && rail === 'stripe' ? 1 : 0);
-    expect(paypal.orders).toHaveLength(scenario.postDeployMerge && rail === 'paypal' ? 1 : 0);
-    expect(paypal.calls.filter(call => call === 'POST /v2/checkout/orders')).toHaveLength(scenario.postDeployMerge && rail === 'paypal' ? 1 : 0);
-    expect(paypal.captures).toHaveLength(scenario.postDeployMerge && rail === 'paypal' ? 1 : 0);
+    expect(stripe.charged()).toHaveLength(scenario.postDeployMerge ? 1 : 0);
+    expect(stripe.calls.filter(call => call.startsWith('POST /v1/payment_intents'))).toHaveLength(scenario.postDeployMerge ? 1 : 0);
     expect(await r.env.DB.prepare("SELECT COUNT(*) AS n FROM charges WHERE state = 'paid'").first()).toEqual({ n: scenario.postDeployMerge ? 1 : 0 });
     if (scenario.source === 'posted' && scenario.approval === null && !scenario.postDeployMerge) expect(await mergePaymentFact(r.env, ID, 'http://localhost')).toMatchObject({ will_pay: false, automatic_charge_off: true, reasons: expect.arrayContaining([expect.stringContaining('pre-deployment merges')]) });
     if (scenario.refused) expect(await r.env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ state: 'solver-not-ready' });
