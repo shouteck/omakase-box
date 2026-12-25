@@ -252,3 +252,23 @@ describe('PF63: what is said and kept', () => {
     for (const path of [`/api/b/${ID}`, `/api/b/${ID}/payment`, `/bounties/${ID}.json`]) expect((await handle(new Request(`${ORIGIN}${path}`), r.env)).status, path).toBe(404);
   });
 });
+
+// 4b: a hand record names the reward the owner chose, the posted or the present one, and nothing else.
+describe('PF63: a hand record keeps the reward the owner chose', () => {
+  const recorded = async () => (await r.env.DB.prepare('SELECT amount, withdrawn FROM paid_clicks WHERE bounty_id = ?').bind(ID).all()).results;
+  it('records the present reward the owner chose as that amount', async () => {
+    merge(); await edit(EDITED);
+    const answer = await post(`/api/b/${ID}/paid`, { to: SOLVER.login, reward: EDITED });
+    expect(answer.status).toBe(200);
+    expect(await recorded()).toEqual([{ amount: EDITED, withdrawn: 0 }]);
+  });
+  it('refuses any other amount, and saves nothing', async () => {
+    merge(); await edit(EDITED);
+    for (const reward of [55, String(EDITED), 0]) {
+      const refused = await post(`/api/b/${ID}/paid`, { to: SOLVER.login, reward });
+      expect(refused.status, JSON.stringify(reward)).toBe(400);
+      expect(refused.body.error).toContain(`$${PROMISED} or $${EDITED}`);
+    }
+    expect(await recorded()).toEqual([]);
+  });
+});

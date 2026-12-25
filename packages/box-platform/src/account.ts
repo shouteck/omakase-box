@@ -410,7 +410,7 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
 async function recordPaid(request: Request, env: Env, id: string, viewer: Viewer, now: number): Promise<Response> {
   const body = await readBody(request);
   if ('refused' in body) return body.refused;
-  const sent = (body.value ?? {}) as { to?: unknown; withdraw?: unknown };
+  const sent = (body.value ?? {}) as { to?: unknown; withdraw?: unknown; reward?: unknown };
   const input = await paymentInput(env, id, now);
   if (input === null) return json(404, NOT_ON_BOARD);
   const facts = factsOf(input);
@@ -436,7 +436,15 @@ async function recordPaid(request: Request, env: Env, id: string, viewer: Viewer
     if (same(payeeOf(facts), named)) return paymentView(env, id, viewer, now);
     return json(409, { error: 'A payment to someone else is already recorded. Nothing changed. Next: withdraw that record first.' });
   }
-  await save(named, facts.amount, 0);
+  // PF63: while the issue says another reward, the amount recorded is the one the owner chose: the posted or the present amount, nothing else.
+  let recorded = facts.amount;
+  if (sent.reward !== undefined) {
+    const changed = await rewardFact(env.DB, id, facts.amount);
+    const allowed = changed === null ? [facts.amount] : [facts.amount, changed.issue];
+    if (typeof sent.reward !== 'number' || !allowed.includes(sent.reward)) return json(400, { error: `The amount must be ${allowed.map(amount => `$${amount}`).join(' or ')}. Nothing changed.` });
+    recorded = sent.reward;
+  }
+  await save(named, recorded, 0);
   // Stripe's page, if one is open, must not take the money as well. Stripe not answering changes nothing here: every minute's run tries again.
   if (stripeOn(env)) try { await closeStripePage(env, id, now); } catch (error) { if (!(error instanceof StripeUnavailable)) throw error; }
   return paymentView(env, id, viewer, now);
