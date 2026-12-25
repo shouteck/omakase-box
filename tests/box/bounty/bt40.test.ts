@@ -45,9 +45,12 @@ describe('BT40 every refusal names its next step', () => {
     // 80d1f51. Descend into every site's message argument: any plain string
     // literal carrying `${` is a missed template.
     const bad: string[] = [];
+    // Parsed once per file: every site in a file shares the same source.
+    const parsed = new Map<string, ts.SourceFile>();
     for (const site of collectSites()) {
       if (site.excepted) continue;
-      const sf = ts.createSourceFile(site.file, readFileSync(join(ROOT, site.file), 'utf8'), ts.ScriptTarget.Latest, true);
+      if (!parsed.has(site.file)) parsed.set(site.file, ts.createSourceFile(site.file, readFileSync(join(ROOT, site.file), 'utf8'), ts.ScriptTarget.Latest, true));
+      const sf = parsed.get(site.file)!;
       const visit = (node: ts.Node) => {
         if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && node.text.includes('${')) {
           const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));

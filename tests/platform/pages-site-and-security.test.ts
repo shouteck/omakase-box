@@ -15,6 +15,8 @@ import { seed120, seedStates, STATE_IDS } from '../../packages/box-platform/stan
 import { CLI, journeyWorld, wordsOf } from './commands.js';
 import { MINUTE, NOW, SCHEMA } from './support.js';
 import { BOUNTY_COMMANDS, SETUP_USAGE } from '../../packages/box-bounty/index.js';
+import { pageEvidence } from './page-evidence.js';
+const evidence = pageEvidence();
 
 const PACKAGE = fileURLToPath(new URL('../../packages/box-platform/', import.meta.url));
 const OUT = join(PACKAGE, 'out');
@@ -68,7 +70,7 @@ describe('the pages', () => {
       if ((await board.refresh()).state === 'done') break;
       await board.env.DB.prepare(`DELETE FROM meta WHERE key LIKE 'budget_%'`).run();
     }
-    browser = await chromium.launch();
+    browser = await evidence.launch(chromium);
     mkdirSync(SHOTS, { recursive: true });
   }, 300000);
   afterAll(async () => { await browser?.close(); await board?.stop(); });
@@ -538,7 +540,7 @@ describe('an empty board and a board that cannot read GitHub', () => {
   it('each names its next step', async () => {
     let clock = NOW;
     const board = await startLocal({ schema: SCHEMA, out: OUT, now: () => clock, seed: () => undefined });
-    const browser = await chromium.launch();
+    const browser = await evidence.launch(chromium);
     try {
       await board.refresh();
       const page = await browser.newPage();
@@ -573,7 +575,7 @@ describe('PF41: the empty board says what will be here and how one gets here', (
   beforeAll(async () => {
     board = await startLocal({ schema: SCHEMA, out: OUT, now: () => NOW, seed: () => undefined });
     await board.refresh();
-    browser = await chromium.launch();
+    browser = await evidence.launch(chromium);
     mkdirSync(SHOTS, { recursive: true });
   }, 120000);
   afterAll(async () => { await browser?.close(); await board?.stop(); });
