@@ -3,13 +3,14 @@
 // applied in the dump's own migrations table. Every other missing table refuses and is named. Fixtures are built from schema.sql
 // in memory; nothing reaches a board.
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const here = new URL('../../packages/box-platform/', import.meta.url);
 const { manifest, tablesByMigration } = await import(new URL('backup.mjs', here).href);
 const schema = readFileSync(new URL('schema.sql', here), 'utf8');
 const required = Object.keys(manifest(schema).tables);
-const owners = tablesByMigration(new URL('migrations', here).pathname);
+const owners = tablesByMigration(fileURLToPath(new URL('migrations', here)));
 
 // Remove one CREATE TABLE statement from the schema text, as a board that has not applied its migration would lack it.
 const without = (text: string, table: string): string => text.replace(new RegExp(`CREATE TABLE IF NOT EXISTS ${table} \\([^;]*\\);`), '');
