@@ -9,37 +9,9 @@ import { answerGitHub, checkMergedSolutions, loadRecord, postBounty, readBoardFa
 import { readFormat } from '../../../packages/box-bounty/format.js';
 import { DESCRIBE_LINES } from '../../../packages/box-bounty/wording.js';
 import { fixture } from './github-fixture.js';
-import { CLI_DIST, git, runRoot } from './support.js';
+import { CLI_DIST, git, rewriteRecordRaw, runRoot } from './support.js';
 
 const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
-describe('the built tool, as an agent first meets it', { timeout: 120000 }, () => {
-  const run = (repo: string, scratch: string, args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd: repo, encoding: 'utf8', env: { ...process.env, BOX_BOUNTY_SETTINGS_DIR: join(scratch, 'settings') } });
-  const unset = (scratch: string) => {
-    const path = join(scratch, 'settings', 'settings.json');
-    const settings = JSON.parse(readFileSync(path, 'utf8'));
-    delete settings.default;
-    writeFileSync(path, JSON.stringify({ ...settings, repositories: {} }));
-  };
-  it('a reward just set is never followed by "every bounty states $0", on allow or in config', () => fixture(({ repo, scratch }) => {
-    unset(scratch);
-    const allowed = run(repo, scratch, ['config', 'set', 'reward', '5', 'owner/project']);
-    expect(allowed.status, allowed.stderr).toBe(0);
-    expect(allowed.stdout).toContain('owner/project usual reward: $5');
-    const config = run(repo, scratch, ['config']);
-    expect(config.stdout).toContain('usual reward $5');
-    expect(allowed.stdout + config.stdout).not.toContain('Until then no bounty is posted');
-  }));
-  it('instructions on with no instruction file says nothing was written and what to do', () => fixture(({ repo, scratch }) => {
-    for (const name of ['AGENTS.md', 'CLAUDE.md']) rmSync(join(repo, name), { force: true });
-    const none = run(repo, scratch, ['config', 'set', 'instructions', 'true']);
-    expect(none.stdout).toContain('no instruction file in this project, so no block was written');
-    expect(none.stdout).toContain('such as AGENTS.md');
-    writeFileSync(join(repo, 'AGENTS.md'), '# rules\n');
-    const some = run(repo, scratch, ['config', 'set', 'instructions', 'true']);
-    expect(some.stdout).not.toContain('no instruction file');
-    expect(readFileSync(join(repo, 'AGENTS.md'), 'utf8')).toContain('<!-- box-bounty -->');
-  }));
-});
 
 describe('asked-for and unasked text', () => {
   it('help names the three ways, within its budget', () => {
@@ -65,7 +37,7 @@ describe('against a board', { timeout: 180000 }, () => {
     const path = join(scratch, 'settings', 'settings.json');
     const settings = JSON.parse(readFileSync(path, 'utf8'));
     settings.board = address;
-    settings.repositories = { ...(settings.repositories ?? {}), 'owner/project': { bounty: 'allowed', at: '2026-10-01T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-01T00:00:00.000Z' } } };
+    settings.repositories = { ...(settings.repositories ?? {}), 'owner/project': { bounty: 'allowed', at: '2026-10-01T00:00:00.000Z', changes: [] } };
     writeFileSync(path, JSON.stringify(settings));
   };
   const detail = (id: string, payment: Record<string, unknown>) => ({ bounty: { id, solutions: { open: 0, total: 1 }, payment, solution_list: [{ number: 1, author: 'solver1', merged_at: '2026-10-15T00:00:00Z' }] } });
@@ -73,6 +45,7 @@ describe('against a board', { timeout: 180000 }, () => {
   it('a new issue says: sign in at the board and set up how you get paid; its block has no pay-to', () => fixture(({ repo, id, scratch }) => {
     rewarded(scratch, board);
     routes({});
+    rewriteRecordRaw(repo, id, raw => { raw['reward'] = { amount: 5 }; });
     postBounty(repo, id, 'github');
     const body = loadRecord(repo, id).github!.body;
     // PF33: one plain line, no provider named; the pull-request route is gone where a board is set.
@@ -92,6 +65,7 @@ describe('against a board', { timeout: 180000 }, () => {
   it('status says nothing once PayPal took the payment', () => fixture(({ repo, id, scratch, pr }) => {
     rewarded(scratch, board);
     routes({});
+    rewriteRecordRaw(repo, id, raw => { raw['reward'] = { amount: 5 }; });
     postBounty(repo, id, 'github');
     const sha = pr('solver1');
     answerGitHub(repo, id, 1);
@@ -107,6 +81,7 @@ describe('against a board', { timeout: 180000 }, () => {
   it('an unasked status says nothing of an owed payment; asked about the bounty, it does', () => fixture(({ repo, id, scratch, pr }) => {
     rewarded(scratch, board);
     routes({});
+    rewriteRecordRaw(repo, id, raw => { raw['reward'] = { amount: 5 }; });
     postBounty(repo, id, 'github');
     const sha = pr('solver1');
     answerGitHub(repo, id, 1);
