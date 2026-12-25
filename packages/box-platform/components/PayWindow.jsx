@@ -61,13 +61,15 @@ export function windowState(view, chosen) {
 }
 
 // The words when a provider's window did not open (design: pay-error). Nothing was charged in either case.
+const WORDS = { 2: 'Two', 3: 'Three', 4: 'Four', 5: 'Five' };
 const providerError = path => (path === 'pay-paypal' ? "PayPal didn't open. Nothing was charged." : "Stripe didn't open. Nothing was charged.");
 
 export default function PayWindow({ id, open, onClose, onChange }) {
   const ref = useRef(null);
   const [view, setView] = useState(null);
   const [chosen, setChosen] = useState(null);
-  const [picked, setPicked] = useState(null);
+  const [pickedAmount, setPickedAmount] = useState(null);
+  const [showHow, setShowHow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -112,8 +114,8 @@ export default function PayWindow({ id, open, onClose, onChange }) {
   const amount = owed?.amount ?? view?.amount;
   const listed = view?.source === 'listed';
   const recorded = view?.payment.recorded_paid;
-  const title = state.kind === 'choose' ? 'Whom are you paying?' : state.kind === 'pay' ? `Pay ${state.person.login}` : state.kind === 'done' && recorded ? `Pay ${recorded.chosen_by_owner_from ? view.payee : owed?.to ?? view.payee}` : 'Pay';
-  const close = () => { setChosen(null); setPicked(null); onClose(); };
+  const title = state.kind === 'choose' ? `Who gets the $${amount}?` : state.kind === 'pay' ? `Pay ${state.person.login}` : state.kind === 'done' && recorded ? `Pay ${recorded.chosen_by_owner_from ? view.payee : owed?.to ?? view.payee}` : 'Pay';
+  const close = () => { setChosen(null); setPickedAmount(null); setShowHow(false); onClose(); };
 
   let body = null;
   if (state.kind === 'reading') body = <p className="text-soft" aria-live="polite">Reading the board.</p>;
@@ -126,19 +128,18 @@ export default function PayWindow({ id, open, onClose, onChange }) {
   } else if (state.kind === 'paypal-action') {
     body = <><Big amount={amount} line="PayPal needs the owner to finish this payment." /><a href={view.paypal_action_url} rel="noopener noreferrer" target="_blank" className="w-full rounded-full px-5 py-2.5 font-medium bg-button text-button-ink text-center">Continue on PayPal ↗</a><p className="text-sm text-soft">The existing order is recorded when PayPal confirms payment. No second payment is started.</p></>;
   } else if (state.kind === 'choose') {
+    // 4b: a tap on a person goes straight on; no radio and no Continue.
     body = (
       <>
-        <Big amount={amount} line={listed ? 'One solution is paid. You choose; the board does not.' : 'GitHub marks more than one solution merged. One is paid; you choose, the board does not.'} />
-        <div role="radiogroup" aria-label="Whom you are paying" className="flex flex-col gap-2">
+        <p className="soft text-sm">{listed ? 'One is paid.' : `${WORDS[view.payees.length] ?? view.payees.length} solutions were merged. One is paid.`}</p>
+        <div role="group" aria-label="Whom you are paying" className="border border-line rounded-2xl px-4 divide-y divide-line">
           {view.payees.map(payee => (
-            <label key={payee.login} className={`flex items-start gap-2.5 border rounded-xl px-3.5 py-3 cursor-pointer ${picked === payee.login ? 'border-ink' : 'border-line'}`}>
-              <input type="radio" name="payee" value={payee.login} checked={picked === payee.login} onChange={() => setPicked(payee.login)} className="mt-1.5" />
-              <span><span className="block">{payee.login}</span><span className="block text-sm text-soft">Pull request #{payee.number} · {payee.state === 'merged' ? 'merged' : payee.state === 'closed' ? 'closed' : 'open'}</span></span>
-            </label>
+            <button key={payee.login} type="button" onClick={() => setChosen(payee.login)} className="w-full flex items-center gap-3 py-3 text-left">
+              <span className="flex-1 min-w-0"><span className="block font-medium">{payee.login}</span><span className="block text-sm text-soft">Solution #{payee.number}, {payee.state === 'merged' ? 'merged' : payee.state === 'closed' ? 'closed' : 'open'}</span></span>
+              <span aria-hidden="true" className="text-soft">→</span>
+            </button>
           ))}
         </div>
-        <Wide disabled={picked === null} onClick={() => setChosen(picked)}>Continue</Wide>
-        <p className="text-sm text-soft">Next you see every way this person can be paid.</p>
       </>
     );
   } else {
@@ -146,50 +147,69 @@ export default function PayWindow({ id, open, onClose, onChange }) {
     const stripeOk = view.payee !== null ? view.can_pay : person.can_pay === true;
     const paypalOk = view.payee !== null ? view.can_pay_paypal : person.can_pay_paypal === true;
     const oneClick = stripeOk || paypalOk;
-    // PF63: when the issue says another reward than the one promised, each button is one of the two, and the click names it.
+    // PF63 / 4b: when the issue says another reward than the one promised, the owner picks which one is paid; the big amount,
+    // the buttons and the record all use the picked one.
     const changed = view.reward_changed;
-    const rewards = changed ? [changed.promised, changed.issue].filter(reward => reward > 0) : [undefined];
+    const sendAmount = changed ? (pickedAmount ?? changed.promised) : amount;
     const to = view.payee === null ? person.login : undefined;
     const pullNumber = person.number ?? view.payees.find(entry => entry.login === person.login)?.number;
+    const byHandNames = person.methods.map(method => LABELS[method.kind]).join(' or ');
+    const byHandWays = person.methods.length > 0 ? (
+      <Way label={`By hand, ${person.methods.length === 1 ? 'a way' : 'ways'} ${person.login} listed`}>
+        {/* 4b: at most two ways in the first window, then "and more". */}
+        <ul className="flex flex-col gap-3">{person.methods.slice(0, 2).map((method, i) => <WayRow key={i} method={method} />)}</ul>
+        {person.methods.length > 2 ? <p className="text-sm text-soft">and more</p> : null}
+        <p className="text-sm text-soft">You pay outside the board, then record it here or have your agent comment omakase paid &lt;id&gt; $&lt;amount&gt; to @&lt;solver&gt; on the GitHub issue. It is your word, not provider-verified.</p>
+      </Way>
+    ) : null;
     body = (
       <>
-        <Big amount={amount} line={`to ${person.login}${pullNumber ? ` · pull request #${pullNumber}${listed ? ` (${person.state === 'merged' ? 'merged' : 'not merged'})` : `, merged ${fmtDate(owed.since)}`}` : ''}`} />
-        {changed ? <p data-reward-changed>This bounty was listed at ${changed.promised}, and its issue now says ${changed.issue}. Nothing is charged until you choose which to pay.</p> : null}
+        {changed ? <p className="soft text-sm text-center">The reward was changed. Pay which?</p> : null}
+        <Big amount={sendAmount} line={`to ${person.login}${pullNumber ? ` · pull request #${pullNumber}${listed ? ` (${person.state === 'merged' ? 'merged' : 'not merged'})` : `, merged ${fmtDate(owed.since)}`}` : ''}`} />
+        {error && state.kind === 'pay' ? <p role="alert" className="text-center">{error}</p> : null}
+        {changed ? (
+          <div role="group" aria-label="Which reward to pay" data-reward-changed className="flex gap-1 p-1 rounded-xl bg-surface">
+            {[changed.promised, changed.issue].filter(reward => reward > 0).map(reward => (
+              <button key={reward} type="button" aria-pressed={sendAmount === reward} onClick={() => setPickedAmount(reward)}
+                className={`flex-1 py-2 rounded-lg text-sm ${sendAmount === reward ? 'bg-card font-medium text-ink' : 'text-soft'}`}>{reward === changed.promised ? `$${reward}, posted` : `$${reward}, now`}</button>
+            ))}
+          </div>
+        ) : null}
         {oneClick ? (
-          <Way label="One click">
-            {stripeOk ? rewards.map(reward => <Wide key={`stripe-${reward}`} quiet={changed != null} disabled={busy} onClick={() => toProvider('pay', to, reward)}>Pay ${reward ?? amount} with Stripe</Wide>) : null}
-            {paypalOk ? rewards.map(reward => <Wide key={`paypal-${reward}`} quiet={stripeOk || changed != null} disabled={busy} onClick={() => toProvider('pay-paypal', to, reward)}>Pay ${reward ?? amount} with PayPal</Wide>) : null}
+          <>
+            {stripeOk ? <Wide disabled={busy} onClick={() => toProvider('pay', to, changed ? sendAmount : undefined)}>Pay with Stripe</Wide> : null}
+            {paypalOk ? <Wide quiet={stripeOk} disabled={busy} onClick={() => toProvider('pay-paypal', to, changed ? sendAmount : undefined)}>Pay with PayPal</Wide> : null}
             <p className="text-sm text-soft">On {stripeOk && paypalOk ? 'Stripe\'s or PayPal\'s' : stripeOk ? 'Stripe\'s' : 'PayPal\'s'} own page, straight to {person.login}&apos;s account. The board holds nothing and records it when the provider confirms. The provider&apos;s fee comes out of the reward.</p>
-          </Way>
+          </>
         ) : null}
-        {person.methods.length > 0 ? (
-          <Way label={`By hand, ${person.methods.length === 1 ? 'a way' : 'ways'} ${person.login} listed`}>
-            {/* 4b: at most two ways in the first window, then "and more". */}
-            <ul className="flex flex-col gap-3">{person.methods.slice(0, 2).map((method, i) => <WayRow key={i} method={method} />)}</ul>
-            {person.methods.length > 2 ? <p className="text-sm text-soft">and more</p> : null}
-            <p className="text-sm text-soft">You pay outside the board, then record it here or have your agent comment omakase paid &lt;id&gt; $&lt;amount&gt; to @&lt;solver&gt; on the GitHub issue. It is your word, not provider-verified.</p>
-          </Way>
-        ) : null}
+        {oneClick && person.methods.length > 0 && !showHow ? (
+          <div className="border border-line rounded-2xl p-4 flex items-center gap-3">
+            <div className="flex-1 min-w-0"><p className="font-medium">Pay by hand</p><p className="text-sm text-soft">{byHandNames}</p></div>
+            <button type="button" className="text-sm underline" aria-expanded={false} onClick={() => setShowHow(true)}>Show how</button>
+          </div>
+        ) : byHandWays}
         {!oneClick && person.methods.length === 0 ? (
-          <Way label="No payment method listed">
-            <p>{person.login} has not connected an account or listed a way to be paid.</p>
-            {person.next ? <p className="text-sm text-soft">{person.next}</p> : null}
-          </Way>
+          <>
+            <p>No way to pay yet. {person.login} hasn&apos;t added one.</p>
+            {person.url ? <a href={person.url} rel="noopener noreferrer" target="_blank" className="text-sm underline">Ask {person.login} on GitHub</a> : null}
+          </>
         ) : null}
-        <Wide quiet={oneClick} disabled={busy} onClick={() => recordPaid(person.login)}>I&apos;ve paid ${amount}{oneClick ? ' by hand' : ''}</Wide>
-        <p className="text-sm text-soft -mt-2">Use this only if you already paid {person.login} outside the board. Recording does not send money. To charge a saved Stripe card or PayPal Vault method instead, the poster&apos;s agent can comment omakase pay &lt;id&gt; $&lt;amount&gt; to @&lt;solver&gt; on the GitHub issue, within the saved limit. The solver must have a usable payout account on the selected rail at merge time for automatic payment, or when an omakase pay comment is read. Otherwise it stays owed and not automatic: connecting later never triggers a new automatic charge. After connection, the poster can post a new omakase pay issue comment without a merge, or pay outside and record it with omakase paid. Board Checkout is also available when eligible; prepared and ordinary posted bounties require a verified landing first. With both methods saved, the poster chooses the default rail during setup; agents can read rail_choice in the payment-setup or bounty facts. Stripe is not an automatic default. Fallback is off unless enabled; an explicit via stripe or via paypal issue comment never falls back. Use the exact bounty reward.</p>
-        {view.payee === null && chosen !== null ? <button type="button" className="text-sm text-left" style={{ color: 'var(--color-accent)' }} onClick={() => setChosen(null)}>← Choose someone else</button> : null}
+        {!oneClick && person.methods.length === 0
+          ? <p>Already paid? <button type="button" disabled={busy} onClick={() => recordPaid(person.login)} className="underline disabled:opacity-60">Mark as paid</button></p>
+          : <Wide quiet={oneClick} disabled={busy} onClick={() => recordPaid(person.login)}>I&apos;ve paid ${sendAmount}{oneClick ? ' by hand' : ''}</Wide>}
+        <p className="text-sm text-soft -mt-2">Use this only if you already paid {person.login} outside the board. Recording does not send money. To charge a saved Stripe card or PayPal Vault method instead, the poster&apos;s agent can comment omakase pay &lt;id&gt; $&lt;amount&gt; to @&lt;solver&gt; on the GitHub issue, within the saved limit. The solver must have a usable payout account on the selected rail at merge time for automatic payment, or when an omakase pay comment is read. Otherwise it stays owed and not automatic: connecting later never triggers a new automatic charge. After connection, the poster can post a new omakase pay issue comment without a merge, or pay outside and record it with omakase paid. Board Checkout is also available when eligible; prepared and ordinary posted bounties require a verified landing first. With both methods saved, the method in use is the one saved last, or the one set on your page; if the solver cannot receive through it, the other saved method pays, but a declined payment never switches. An explicit via stripe or via paypal issue comment uses that method as written. Use the exact bounty reward.</p>
+        {view.payee === null && chosen !== null && oneClick ? <button type="button" className="text-sm text-left" style={{ color: 'var(--color-accent)' }} onClick={() => setChosen(null)}>← Choose someone else</button> : null}
       </>
     );
   }
 
   return (
-    <dialog ref={ref} onClose={close} aria-label={title} data-pay-window className="m-0 sm:m-auto w-full max-w-none sm:max-w-[30rem] max-sm:h-full max-sm:max-h-none bg-card text-ink sm:rounded-2xl border border-line p-0 backdrop:bg-black/35">
-      <div className="flex flex-col max-sm:h-full">
+    <dialog ref={ref} onClose={close} aria-label={title} data-pay-window onClick={event => { if (event.target === ref.current) close(); }} className="m-3 sm:m-auto w-[calc(100%-1.5rem)] sm:w-full max-w-none sm:max-w-[30rem] max-h-[calc(100%-1.5rem)] bg-card text-ink rounded-2xl border border-line p-0 backdrop:bg-black/35">
+      <div className="flex flex-col">
         <header className="flex justify-between items-center px-5 py-3.5 border-b border-line"><h2 className="font-medium">{title}</h2><button type="button" aria-label="Close" className="text-soft text-lg" onClick={close}>✕</button></header>
         <div className="px-5 py-5 flex flex-col gap-4 flex-1 overflow-auto">
           {body}
-          {error ? <p role="alert">{error}</p> : null}
+          {error && state.kind !== 'pay' ? <p role="alert">{error}</p> : null}
         </div>
       </div>
     </dialog>
