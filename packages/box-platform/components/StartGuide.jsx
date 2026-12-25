@@ -429,14 +429,11 @@ export default function StartGuide() {
 </div>
 <div className="soft">to quill</div>
 <div className="soft sm">Any way quill accepts</div>
-<ol className="wt n3">
+<ol className="wt n2">
 <li style={{'--i': '0'}}>
 <i>
 </i>You send it</li>
 <li style={{'--i': '1'}}>
-<i>
-</i>You mark it paid</li>
-<li style={{'--i': '2'}}>
 <i>
 </i>quill confirms</li>
 </ol>
