@@ -61,7 +61,7 @@ const isKitchenRead = path => KITCHEN_TEST_READS.includes(path) || LIVE_RULE_FIL
 // packages/ (build output excluded) contains its text. The hand lists above
 // had it wrong in the dangerous direction: bounty tests load
 // kitchen/demo/gh-standin.cjs, and bt12, bt41, pf6 and bt10 read
-// FIRST-FIVE-MINUTES.md, docs/box-v4/LAUNCH.md and BOUNTY-FORMAT.md, which
+// README.md, docs/box-v4/LAUNCH.md and BOUNTY-FORMAT.md, which
 // counted as kitchen-only or inert. The scan over-counts (a comment naming a
 // file makes it product-read), which only ever runs more; a path a test builds
 // from pieces is not seen. One scan per process; an unreadable listing names

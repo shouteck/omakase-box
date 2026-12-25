@@ -290,8 +290,7 @@ export interface BountyRecord {
   conflicts?: { readonly paths: readonly string[]; readonly at: string } | null;
   landingChecks?: { readonly pr: number; readonly head: string; readonly tip: string; readonly state: 'unknown' | 'waiting' | 'not-merged' | 'not-landed' }[];
   events: StageEvent[];
-  /** Set while an action is held for the owner — the named waiting state
-      status and the open-bounties line show. Cleared when the action runs. */
+  /** Set while an action is held on a recorded state (a take waiting on its owner-set switch); status shows it. Cleared when the action runs. */
   waiting?: WaitingFor;
   /** Every pre-publish scan finding — what was flagged and what happened.
       Written at create (informational) and at a held post; status shows it. */

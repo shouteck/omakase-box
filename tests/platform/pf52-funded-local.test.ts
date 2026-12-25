@@ -10,6 +10,8 @@ import type { StandinIssue } from '../../packages/box-platform/standin/standin.j
 import { StripeStandin } from './stripe-standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { MINUTE, NOW, SCHEMA, listDirect } from './support.js';
+import { pageEvidence } from './page-evidence.js';
+const evidence = pageEvidence();
 
 const PACKAGE = fileURLToPath(new URL('../../packages/box-platform/', import.meta.url));
 const OUT = join(PACKAGE, 'out');
@@ -24,7 +26,7 @@ let browser: Browser;
 
 beforeAll(async () => {
   ensureBuild();
-  browser = await chromium.launch();
+  browser = await evidence.launch(chromium);
   mkdirSync(SHOTS, { recursive: true });
 }, 300000);
 afterAll(async () => { await browser?.close(); });

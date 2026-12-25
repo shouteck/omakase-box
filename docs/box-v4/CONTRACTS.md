@@ -34,20 +34,20 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Inputs and outputs.** Reads the record, the owner decision (`gate.ts` `ownerGate`), remotes (`repository.ts` identity), Git history (`publish-plan.ts`), the never-ship rules and the secret-scan rules (`scan.ts` `scanText`). Writes `record.github` (issue, branch, account, bound amount), pushes the branch, creates the issue via `gh`, and appends the `posted` chain event pushed to `refs/box-bounty-records/<id>` (`chain.ts` `sharePosted`; Bounties posted before version 0.2.0 keep their record at `refs/box-bounty/<id>` and are continued there (BT58).)
 
-**States.** `drafted | confirmed` → `posted`; on a held post → `waiting` (record.waiting for `post`).
+**States.** `drafted | confirmed` → `posted`; a post the scan holds stays `drafted` with a scan finding on the record (`scanFindings`, settled in `config`).
 
 **Guarantees.**
 - P1. A private repository is never posted outside (`gh.ts:209` `github-private-repository`) — hard stop 2.
 - P2. Never-ship content never publishes — in the tree, in unpushed commits, in named includes (`publish-plan.ts` `github-never-ship`, `github-include-never-ship`), and again at the push itself from the objects actually sent, fresh posts and retries alike (`publish-sink.ts` `github-publish-never-ship`, BT69) — hard stop 1, outbound side.
 - P3. Only what is named becomes public: unpushed commits only by the with-changes choice, untracked files only via `--include` (`publish-plan.ts:404-407`; untracked list feeds the preview count, never the tree).
-- P4. The owner's yes precedes every post — standing `allowed` or an answered hold; `ask` and `off` hold by name (`gate.ts:29-58`) — hard stop 3.
+- P4. Nothing asks permission: a post is made when the agent posts it, within the three hard stops — hard stop 3 is the authority the owner granted.
 - P5. The secret scan holds a post before anything is published (`scan.ts` and gitleaks' rules in `secret-rules.ts`, `publish-held`): files, commit messages and file names (`commit-scan.ts`), when planned and again at the push (`publish-sink.ts`, BT78), and a solver's commits at `submit` (`attempt.ts`, `submit-held`); a hit names file and line, never the value.
 - P6. The issue states what was published (branch, base commit, include list, reward) and is bound to the record id (`format.ts`, v2/v3 block; `bt10.test.ts`).
 - P7. The repository identity is proven from remotes, not folder paths or names (`repository.ts` `repositoryAddress`, `github-remote-required/mismatch`).
 - P8. Pushes use the proven exact SHA (`<provenSha>:<ref>`), not a mutable name (`publish-plan.ts`; `bt32-pass-toctou.test.ts`).
 - P9. No bounty is posted without a reward of at least `MINIMUM_REWARD_USD` (1, in `format.ts`): `post` and `post --preview` refuse by name (`reward-required`, `money.ts` `assertMinimumReward`) before any GitHub read, and the check runs again where the reward binds, so a reward lowered since cannot pass (BT60; `bt60.test.ts`). The one exception is the testing allowance, `BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING=1`, read in that one function; a bounty posted under it is never listed (the board's own rule).
 
-**Refusals.** `issue-too-large`, `title-too-long` (`post.ts`, before anything is pushed, BT49), `publish-held` (scan hit held for the owner), `allow-scan-held`, `github-never-ship`, `github-publish-never-ship`, `github-include-missing`, `github-include-invalid`, `github-include-never-ship`, `github-no-public-base`, `github-non-plain-path`, `github-unmerged-paths`, `github-filter-failed`, `github-preview-stale`, `github-post-incomplete`, `github-repository-changed`, `github-private-repository`, `github-remote-required`, `github-remote-mismatch`, `repository-destination-mismatch`, `legacy-task-unavailable`, `manifest-tampered`, `not-postable`, `project-claims-list`, `project-claims-reward` (a project file may not grant authority or money, `never-ship.ts:172-178`), `publish-list-outside`, `publish-list-link`, `publish-list-never-ship`, `publish-list-not-listed`, `publish-list-settings-link` (owner publish-list checks, `never-ship.ts:215-266`).
+**Refusals.** `issue-too-large`, `title-too-long` (`post.ts`, before anything is pushed, BT49), `publish-held` (scan hit held; nothing published), `github-never-ship`, `github-publish-never-ship`, `github-include-missing`, `github-include-invalid`, `github-include-never-ship`, `github-no-public-base`, `github-non-plain-path`, `github-unmerged-paths`, `github-filter-failed`, `github-preview-stale`, `github-post-incomplete`, `github-repository-changed`, `github-private-repository`, `github-remote-required`, `github-remote-mismatch`, `repository-destination-mismatch`, `legacy-task-unavailable`, `manifest-tampered`, `not-postable`, `project-claims-list`, `project-claims-reward` (a project file may not grant authority or money, `never-ship.ts:172-178`), `publish-list-outside`, `publish-list-link`, `publish-list-never-ship`, `publish-list-not-listed`, `publish-list-settings-link` (owner publish-list checks, `never-ship.ts:215-266`).
 
 **Scale target.** One post under 30 s (PLAN.md); measured by `tests/box/bounty/measure-post.mjs`.
 
@@ -104,7 +104,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Inputs and outputs.** Reads the record, attempts, owner decision, the worktree state, Git ancestry. Writes the merge commit, `applied`/`rejected`/`withdrawn` stage, `merged`/`closed` chain events (`shareMerged`, `shareClosed`), GitHub decision comment, issue close, branch removal (`close.ts`).
 
-**States.** `answered|taken|posted` → `applied | rejected | withdrawn`; merge-held → `waiting`.
+**States.** `answered|taken|posted` → `applied | rejected | withdrawn`.
 
 **Guarantees.**
 - D1. The merge lands as one ordinary commit naming the bounty — ordinary `git revert` undoes it (`answer.test.ts:70`).
@@ -113,7 +113,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - D3a. GitHub-marked rewritten landings (BT68, `bt68.test.ts`) also end the bounty: when no original-head landing explains new creating-branch commits after the posting base, the scan reads a seen PR's `pulls/<n>` facts. It requires `merged: true`, the bounty base ref and repository, the pinned original head, and a full merge-result SHA locally reachable from that creating branch and strictly descended from the posting base. Failed reads remain unknown; a hand squash GitHub does not mark merged stays open. Status and JSON state the unrecognised landing with a retry or close-without-pay next step, only in that unexplained-commits case. The applied event records `landing` separately; the attempt keeps its original head, so BT67 still decides the payee. GitHub close-up accepts the already-merged PR without pushing the original head onto the bounty branch. Ordinary apply and original-head recognition retain priority; no patch likeness or commit text is evidence.
   Settled landing checks are memoised per `(PR number, pinned head, creating-branch tip)`; unreadable facts retry at the same tip. An open, unmerged PR waits quietly. Only a closed, unmerged PR states the hand-squash fact. A merged PR with mismatching metadata or a result absent from the creating branch records settled `not-landed`, not an unreadable fact; status names the mismatch and asks for a pull of default and another status read. A moved tip invalidates settled checks (`bt68-review.test.ts`).
   A rewritten result does not identify the whole rebased range. Ended status (text and JSON) states that the rollback range is unknown rather than offering a broad revert, and no omitted-file claims are inferred from the final rewritten commit alone (`bt68-range.test.ts`). Rollback for rebased landings remains a known limit; the posting-base-to-result range may also contain independent owner work.
-- D4. "Ask me each time" holds merges exactly as posts; the shown state is bound to the answered allow (`answer.ts:217` `merge-held`; `bt13.test.ts:29,62`) — hard stop 3.
+- D4. A reward another account edited is not merged on the record's word: `apply` refuses `reward-edited` until `--reward` states the amount it shows (`answer.ts` `applyBounty`; `bt102.test.ts`, `bt103.test.ts`) — hard stop 3.
 - D5. A dirty worktree path the merge would touch is a named refusal, not damage (`answer.ts:245` `apply-worktree-dirty`).
 - D6. Closing never waits and always finishes outside work — comment, close, branch removal — even when the standing answer changed (`close.ts`; `bt13.test.ts:161`).
 - D7. When the owner was not asked, the output that recognises the merge says so, and so does `status` (`bt13.test.ts:133,151`).
@@ -156,7 +156,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Guarantees.**
 - M1. Drafts stay local: no chain ref and no push before post (`bt32.test.ts:53-56`) — the shared side of "drafts never shared".
-- M2. Shared events carry only allow-listed fields; local-only fields (`waiting`, `snapshot`, `scanFindings`, …) never enter a chain (`chain.ts:55` `EVENT_FIELDS`; `bt32.test.ts:66-71`).
+- M2. Shared events carry only allow-listed fields; local-only fields (`snapshot`, `scanFindings`, …) never enter a chain (`chain.ts:55` `EVENT_FIELDS`; `bt32.test.ts:66-71`).
 - M3. Shared event free text is scan-held like a publish (`chain.ts:74` `scanHold`).
 - M4. Pushes carry proven exact tips only: authored/pending/pushed/imported provenance, a planted or swapped ref never publishes (`chain.ts:135-140`; `bt32.test.ts:135,158`; `bt32-pass-toctou.test.ts`).
 - M5. A forged local ref is never trusted as remote cache (`bt32.test.ts:135`).
@@ -168,7 +168,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - M11. A chain ref write names the old tip it was built on; one mismatch is rebuilt on the tip actually read, and a second refuses `chain-changed` with nothing written (`chain.ts` `commitEvent`, `appendEvent`; `git.ts` `gitRefCompareAndSwap`).
 - M12. Sent outbox rows are never deleted; readers query pending rows through the `outbox_state` index rather than scanning settled history (`store.ts` `pendingOutbox`, schema migration; `bt96.test.ts`).
 - M13. A bounty this copy has no record of is rebuilt from its GitHub issue only when the account signed in here opened it, it names this repository and `box-bounty/<id>`, and the live branch is at the commit it names; anything else records nothing (`github-bounty.ts` `checkBounty`; `bt102.test.ts`).
-- M14. A rebuilt bounty waits for the owner before a merge when another account may have edited its issue or its reward was edited by another account, both read again at `apply` (`pay.ts` `rewardDoubts`, `rebuild.ts` `refreshTerms`, `answer.ts` `applyBounty`; `bt102.test.ts`) — hard stop 3. A usual reward on this machine that differs from the issue is no reason to wait (BT103).
+- M14. `apply` and `accept` refuse `reward-edited` when another account may have edited a rebuilt bounty's issue or reward, until `--reward` states the amount it shows (`pay.ts` `rewardDoubts`, `rebuild.ts` `refreshTerms`, `answer.ts` `applyBounty`; `bt102.test.ts`) — hard stop 3. A usual reward on this machine that differs from the issue is no reason to wait (BT103).
 - M15. A closed issue ends a rebuilt bounty only by its format block's state while no other account edited it, and a merge only when Git here holds that commit on the current or main branch; `apply` and `allow` merge nothing while the issue or its ending cannot be read or counted (`github-bounty.ts` `readEnding`, `confirmMerge`, `rebuild.ts` `settleFromGitHub`; `bt102.test.ts`).
 - M16. Every commit a rebuilt bounty would bring in that this copy's main branch lacks meets the never-ship rules, those beneath the posted commit too (`collect.ts` `checkSolutionHistory`; `bt102.test.ts`) — hard stop 1.
 - M17. A retried decision writes no comment and asks for no payment only when the issue is closed and its format block, never edited by another account, names a merge this record does not hold; a comment is no evidence (`close.ts` `mergedElsewhere`; `bt102.test.ts`).
@@ -181,22 +181,22 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Job.** For the owner: be involved once — the standing rules in their own settings outside the repository — then answer only what the rules hold.
 
-**Commands and options.** `omakase-box allow [owner/name|<id>] [--ask] [--reward $]`, `deny`, `config [set|add|remove <setting> <value>|--json]` (`bounty.ts:356-382`, `owner.ts`, `settings.ts`).
+**Commands and options.** `config [set <setting> <value> [owner/name]|--json]` (`bounty.ts`, `owner.ts`, `settings.ts`).
 
-**Inputs and outputs.** Writes only the settings file outside the checkout (`settings.ts` `settingsDir`, `BOX_BOUNTY_SETTINGS_DIR`); decisions: `allowed`/`ask`/`off` per repository and `all-projects`, per-bounty once answers (`writeDecision`), money per repository, instruction-file and first-merge notice settings.
+**Inputs and outputs.** Writes only the settings file outside the checkout (`settings.ts` `settingsDir`, `BOX_BOUNTY_SETTINGS_DIR`): the usual reward per repository (`writeMoney`), publish lists, instruction settings and the solving switch. Nothing in it grants or refuses a post (O1).
 
-**States.** `waiting` → `posted`/`applied` on an answer (releases the hold); settings themselves are not record states.
+**States.** Settings are not record states. A scan hold leaves the record `drafted` with a scan finding.
 
 **Guarantees.**
-- O1. Nothing is allowed unless a written rule or a written answer says so (`gate.ts`, `settings.ts` `readDecision`) — hard stop 3.
+- O1. The settings file holds only each repository's usual reward and its date; nothing in it grants or refuses a post — hard stop 3.
 - O2. Owner answers live outside the repository — an edited record cannot mark anything approved (`bt13.test.ts:93`).
 - O3. Settings hold choices only — a hard-stop-shaped or unknown setting name is refused (`settings.ts:195` `settings-hard-stop`/`settings-unknown-name`).
 - O4. The settings file never sits inside the repository (`settings.ts:794` `settings-inside-repo`).
-- O5. Money is per repository: one repository's usual reward never reaches another; `all-projects` grants no money (`bt11.test.ts`).
+- O5. Money is per repository: one repository's usual reward never reaches another; no repository's reward reaches another (`bt11.test.ts`).
 - O6. An answered hold releases exactly the shown state — a moved branch or stale answer re-asks (`owner.ts:180` `merge-approval-stale`; `bt13.test.ts:62,80`).
 - O7. Once-only notices: each standing explanation is said once (`settings.ts` `said` map; `bt17.test.ts:108`).
 
-**Refusals.** `allow-arguments`, `owner-answer-not-waiting`, `merge-approval-stale`, `repository-address-required`, `repository-address-invalid`, `repository-choice-needed`, `repository-not-listed`, `reward-repository-unlisted`, `reward-all-projects`, `reward-amount-invalid`, `config-command-removed`, `config-value-invalid`, `settings-malformed`, `settings-hard-stop`, `settings-unknown-name`, `settings-inside-repo`, `settings-write-failed`, `instruction-settings-link`, `instruction-settings-not-file`, `first-merge-notice-malformed`, `first-merge-notice-unsafe-path`.
+**Refusals.** `repository-address-required`, `repository-address-invalid`, `repository-choice-needed`, `repository-not-listed`, `reward-repository-unlisted`, `reward-amount-invalid`, `config-command-removed`, `config-value-invalid`, `settings-malformed`, `settings-hard-stop`, `settings-unknown-name`, `settings-inside-repo`, `settings-write-failed`, `instruction-settings-link`, `instruction-settings-not-file`, `first-merge-notice-malformed`, `first-merge-notice-unsafe-path`.
 
 **Scale target.** — (none in PLAN.md).
 

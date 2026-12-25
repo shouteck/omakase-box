@@ -15,6 +15,8 @@ import { seed120, seedStates, STATE_IDS } from '../../packages/box-platform/stan
 import { CLI, journeyWorld, wordsOf } from './commands.js';
 import { MINUTE, NOW, SCHEMA } from './support.js';
 import { BOUNTY_COMMANDS, SETUP_USAGE } from '../../packages/box-bounty/index.js';
+import { pageEvidence } from './page-evidence.js';
+const evidence = pageEvidence();
 
 const PACKAGE = fileURLToPath(new URL('../../packages/box-platform/', import.meta.url));
 const OUT = join(PACKAGE, 'out');
@@ -68,7 +70,7 @@ describe('the pages', () => {
       if ((await board.refresh()).state === 'done') break;
       await board.env.DB.prepare(`DELETE FROM meta WHERE key LIKE 'budget_%'`).run();
     }
-    browser = await chromium.launch();
+    browser = await evidence.launch(chromium);
     mkdirSync(SHOTS, { recursive: true });
   }, 300000);
   afterAll(async () => { await browser?.close(); await board?.stop(); });

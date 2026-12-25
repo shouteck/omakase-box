@@ -40,24 +40,25 @@ describe('the task text is scanned at create and at post', () => {
     expect(loadRecord(repo, created.id).scanFindings?.[0]).toMatchObject({ where: 'create', settled: null });
 
     const preview = previewGitHub(repo, created.id);
-    expect(preview).toMatch(/Pre-publish scan: 1 secret-shaped hit\(s\) — a post would wait for the owner:\n {4}\(issue body\) line \d+ — github-token/);
+    expect(preview).toMatch(/Pre-publish scan: 1 secret-shaped hit\(s\) — a post would be held and nothing published:\n {4}\(issue body\) line \d+ — github-token/);
     expect(preview).toContain('Issue body:\n(withheld — the scan flagged it; see the hit above)');
     expect(preview).not.toContain(TOKEN);
 
     const message = heldMessage(repo, created.id);
     expect(state().issues).toHaveLength(0);
     const record = loadRecord(repo, created.id);
-    expect(record.waiting?.reason).toBe('secrets');
-    expect(record.waiting?.hits?.[0]).toMatchObject({ path: '(issue body)', rule: 'github-token' });
+    expect(record.waiting).toBeUndefined(); // BT106: a scan hold is a finding on the record, not an owner wait
+    expect(record.scanFindings?.at(-1)?.hits[0]).toMatchObject({ path: '(issue body)', rule: 'github-token' });
     expect(record.scanFindings?.at(-1)).toMatchObject({ where: 'post', settled: null });
     // The owner block keeps its form: who it is for, what was found, that
     // nothing went out — and no path-keyed choice for a field with no path.
-    expect(message).toContain('for the owner — pass this on in these words:');
-    expect(message).toMatch(/Something in this bounty's own text looks like a password or key: issue body, line \d+\./);
-    expect(message).toContain('  Nothing has been published.');
+    expect(message).toContain('nothing was published');
+    expect(message).toContain('next: the bounty\'s text: take the flagged text out and create the bounty again');
+    expect(message).toContain('issue body');
+    expect(message).toContain('nothing was published');
     expect(message).not.toContain('say the file is safe to publish');
     expect(message).toContain(`omakase-box close ${created.id} ends this one`);
-    expect(message).toContain(`next: pass the owner block on in its words; omakase-box status ${created.id} shows when the answer lands`);
+    expect(message).toContain('next: the bounty\'s text: take the flagged text out and create the bounty again');
     expect(message).not.toContain(TOKEN);
   }));
 

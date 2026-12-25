@@ -5,7 +5,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { allowRepository, appendEvent, closeBounty, denyRepository, loadRecord, postBounty, renderHistory } from '../../../packages/box-bounty/index.js';
+import { appendEvent, closeBounty, loadRecord, postBounty, renderHistory } from '../../../packages/box-bounty/index.js';
 import { closeStores, localEvents, metaGet, outboxRows, storeDbPath } from '../../../packages/box-bounty/store.js';
 import { reconcile } from '../../../packages/box-bounty/reconcile.js';
 import { fixture, postedFixture, refused } from './github-fixture.js';

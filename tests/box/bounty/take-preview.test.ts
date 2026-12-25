@@ -1,10 +1,11 @@
 import childProcess, { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { allowRemoved } from '../../../packages/box-bounty/index.js';
 import fs, { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { allowRepository, changeConfig, loadSettings, loadTaken, previewTake, takeBounty, takePreviewDocument } from '../../../packages/box-bounty/index.js';
+import { changeConfig, loadSettings, loadTaken, previewTake, takeBounty, takePreviewDocument } from '../../../packages/box-bounty/index.js';
 import { postedFixture } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
 import { watchFields } from './surface.js';
@@ -105,7 +106,7 @@ describe('take preview', { timeout: 120000 }, () => {
   it('a one-use approval survives previews and is consumed only by real take', () => postedFixture(({ bare, id }) => {
     configure('ask'); listed(bare, id);
     expect(takeBounty(id).kind).toBe('waiting');
-    allowRepository(null, id);
+    allowRemoved(id);
     const before = loadSettings();
     const waiting = loadTaken(id);
     const result = previewTake(id);

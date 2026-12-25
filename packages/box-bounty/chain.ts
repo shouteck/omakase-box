@@ -89,7 +89,7 @@ const scanHold = (fields: Record<string, string | null | undefined>): void => {
   throw new BountyRefused('publish-held', [
     `the shared bounty memory event was held — ${hits.length} secret-shaped hit(s) in its text:`,
     ...hits.map(hit => `  ${hit.name}:${hit.line} — ${hit.rule}`),
-    'nothing was written to the chain and nothing was pushed. The scan is a stated pattern list, not proof of absence.', `next: pass the owner block on in its words; the answer lands on the publish lists — omakase-box config add safe-to-publish <path> or add never-publish <path>`
+    'nothing was written to the chain and nothing was pushed. The scan is a stated pattern list, not proof of absence.', `next: omakase-box config add safe-to-publish <path> if the hit is safe, or omakase-box config add never-publish <path>; nothing was recorded`
   ].join('\n'));
 };
 
@@ -355,8 +355,7 @@ export function sharePosted(root: string, record: BountyRecord, task: string): P
       pushed: (publication.pushed ?? []).map(commit => ({ sha: commit.sha, subject: commit.subject })),
       ...(publication.wip !== undefined && publication.wip !== null ? { wip: publication.wip } : {})
     },
-    ...(record.reward !== undefined ? { reward: { amount: record.reward.amount, currency: 'USD' } } : {}),
-    ...(record.allowedBy !== undefined ? { allowedBy: { decision: record.allowedBy.decision, level: record.allowedBy.level } } : {})
+    ...(record.reward !== undefined ? { reward: { amount: record.reward.amount, currency: 'USD' } } : {})
   };
   queueBoardHint(root, record, 'posted');
   return share(root, record, { title: record.title, task, why: record.why, partOf: record.partOf }, event);

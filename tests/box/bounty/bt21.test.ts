@@ -22,15 +22,6 @@ const mergeSolution = (repo: string, sha: string): string => {
   return git(repo, ['rev-parse', 'HEAD']);
 };
 
-// Write the fixture world's owner-list entry straight — the same shape the
-// allow/deny commands persist (`bounty: null` is a dated deny).
-const ownerLists = (scratch: string, bounty: string | null): void => {
-  const path = join(scratch, 'settings', 'settings.json');
-  const settings = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
-  settings['repositories'] = { 'owner/project': { bounty, at: '2026-10-01T00:00:00.000Z', changes: [] } };
-  writeFileSync(path, JSON.stringify(settings));
-};
-
 const unasked = (): string[] => noticed.filter(line => line.includes('without asking'));
 
 it('under allowed an agent-merged solution closes up on GitHub — quietly', () => postedFixture(({ repo, id, bare, waitingPr, state }) => {
@@ -43,38 +34,6 @@ it('under allowed an agent-merged solution closes up on GitHub — quietly', () 
   expect(state().comments.some(comment => comment.body.includes(`<!-- box-bounty:${id}:merged -->`))).toBe(true);
   expect(git(bare, ['show-ref'])).not.toContain(`refs/heads/box-bounty/${id}`); // BT32: the chain ref stays; the solver branch is what close removes
   expect(unasked()).toEqual([]);
-}, { collected: true }));
-
-it('under deny the same close-up happens — and says so once, naming deny', () => postedFixture(({ repo, id, bare, waitingPr, state, scratch }) => {
-  ownerLists(scratch, null);
-  mergeSolution(repo, waitingPr);
-  noticed.length = 0;
-  checkMergedSolutions(repo);
-  expect(state().issues[0]!.state).toBe('closed');
-  expect(git(bare, ['show-ref'])).not.toContain(`refs/heads/box-bounty/${id}`); // BT32: the chain ref stays; the solver branch is what close removes
-  const lines = unasked();
-  expect(lines).toHaveLength(1);
-  expect(lines[0]).toContain(id);
-  expect(lines[0]).toContain('closed up on GitHub without asking');
-  expect(lines[0]).toContain('your standing answer here is deny');
-  // Told once: a repeat that changes nothing on GitHub adds no line.
-  noticed.length = 0;
-  checkMergedSolutions(repo);
-  renderStatus(repo);
-  expect(closeBounty(repo, id).outcome).toBe('already-ended');
-  expect(unasked()).toEqual([]);
-}, { collected: true }));
-
-it("under 'ask me each time' the same close-up happens — and says so once", () => postedFixture(({ repo, id, bare, waitingPr, state, scratch }) => {
-  ownerLists(scratch, 'ask');
-  mergeSolution(repo, waitingPr);
-  noticed.length = 0;
-  checkMergedSolutions(repo);
-  expect(state().issues[0]!.state).toBe('closed');
-  expect(git(bare, ['show-ref'])).not.toContain(`refs/heads/box-bounty/${id}`); // BT32: the chain ref stays; the solver branch is what close removes
-  const lines = unasked();
-  expect(lines).toHaveLength(1);
-  expect(lines[0]).toContain('ask me each time');
 }, { collected: true }));
 
 it('instruction-file aimed at .git or .box is refused by name — bytes and settings untouched', () => {
