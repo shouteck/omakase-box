@@ -23,7 +23,7 @@ export const settingsFile = (): string => join(settingsDir(), SETTINGS_FILE_NAME
 export const STATE_FILE_NAME = 'state.json';
 export const stateFile = (): string => join(settingsDir(), STATE_FILE_NAME);
 interface MoneyEntry { readonly amount: number; readonly at: string }
-/** One repository's entry in the owner's file: its usual reward (BT11c, BT106). An entry written now holds only the reward and
+/** One repository's entry in the owner's file (BT11c, BT106). BT110 removed the usual reward: nothing reads it. An entry written now holds only the reward and
     the time it was set. The old allowed, ask and off words, their dates and the change history an older file carries are read
     past and never written again. */
 export interface SettingsLevel {
@@ -77,7 +77,7 @@ export interface ToolState {
       project, `*` for facts about the settings themselves. The value is
       the time the line was shown. */
   readonly said?: Readonly<Record<string, string>>;
-  /** The usual reward is per repository since BT11c — it lives on each
+  /** BT110 removed the usual reward; the per-repository entries are read past. Before BT11c it lived on each
       `repositories` entry in the owner's file. A file written before then
       carried one shared `reward` for everything; the owner never chose it
       per repository (one was left by a demo run), so on first load it is
@@ -196,7 +196,7 @@ function writeAtomic(path: string, text: string): void {
 }
 
 // The one write path to the owner's file — reached only when the owner
-// changed something: `allow`, `deny`, `config set`/`add`/`remove`, the merge
+// changed something: `allow`, `deny`, the merge
 // answers `allow <id>` records and `apply` releases, and the two one-time
 // migrations on load (legacy `projects`, and the bookkeeping keys moving to
 // state.json). A read command never reaches it. Exported for the publish

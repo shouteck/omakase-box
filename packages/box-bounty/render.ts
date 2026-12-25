@@ -438,7 +438,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     for (const entry of open) {
       const record = entry.record!;
       lines.push(`  ${record.id}  ${record.stage}  "${record.title}"${record.partOf !== undefined ? `  (part of: ${record.partOf})` : ''}  — ${ageClause(record)}`);
-      // What an unposted bounty states when posted (BT103): the reward it names, else the usual one, read now.
+      // What an unposted bounty states when posted (BT103): the reward it names (BT110: there is no usual reward).
       if ((options.id !== undefined || options.full === true) && record.github === undefined) {
         lines.push(`      reward: ${record.reward !== undefined ? `$${rewardAmountFor(record)}, named for this bounty` : 'none named — post needs --reward'}`);
       }

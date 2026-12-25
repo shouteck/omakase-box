@@ -144,9 +144,24 @@ export function shipRules(repoRoot: string): readonly NeverShipRule[] {
   return rules;
 }
 
-// Where a `config add` entry lands: resolve the spelling against the
+// Where a safe-list or never-list entry lands: resolve the spelling against the
 // repository, realpath the nearest existing ancestor and re-append the
 // missing tail, then take the offset — the canonical repo-relative spelling
+/** The safe list cannot carry what the never-ship table keeps out. Every write of a safe entry calls this first (BT110: the
+    config command that did is removed; the owner-settings writer is the one place a safe entry is written). Judged against the
+    built-ins, .boxignore and the never list; the refusal names the rule and changes nothing. Returns the entry as written. */
+export function refuseSafeEntry(repoRoot: string, named: string): string {
+  const offset = publishEntryPath(repoRoot, 'safe-to-publish', named);
+  const listed = showPath(offset);
+  const ownerList = loadOwnerList(repoRoot);
+  const rules: NeverShipRule[] = [...BUILTIN_RULES, ...(ownerList === null ? [] : [ownerList.rule])];
+  const existing = neverEntriesOf(loadSettings(), repoRoot).map(entry => entry.path);
+  if (existing.length > 0) rules.push({ name: 'owner-never-publish', match: path => neverListed(existing, path) });
+  const rule = rules.find(candidate => candidate.match(offset.toLowerCase()));
+  if (rule !== undefined) throw new BountyRefused('publish-list-never-ship', `safe to publish ${listed} names a path the never-ship rule '${rule.name}' keeps out — the safe list cannot carry a never-ship path; nothing changed; next: remove ${listed} from the safe list — never-ship paths cannot be listed`);
+  return offset;
+}
+
 // the scans and the rule table speak. A link at any existing component of
 // the spelled path is refused by name; so is a path that lands outside.
 function publishEntryPath(repoRoot: string, which: string, named: string): string {

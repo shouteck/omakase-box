@@ -261,7 +261,7 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
       for (const entry of plan.ruleRemovals) lines.push(`  never-ship removed (${entry.rule}): ${entry.removed}`);
       if (plan.titleShortened) lines.push(`  title: ${plan.title} (shortened)`);
       const amount = rewardAmountFor(plan);
-      if (amount > 0) lines.push(`  states $${amount} when posted${plan.reward === undefined ? ' — the usual reward' : ', named for this bounty'}`);
+      if (amount > 0) lines.push(`  states $${amount} when posted, named for this bounty`); // a draft with no reward named states none: rewardAmountFor reads the named one only
       // BT104: posting asks no permission, so create never says it waits. The field stays in the document until step 3.
       if (full) {
         lines.push(`  record: ${result.recordPath}`);

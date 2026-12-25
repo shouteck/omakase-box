@@ -18,7 +18,7 @@ export function wholeDollars(flag: string, value: string): number {
 // The reward a bounty names at create. Zero or less is refused as reward-required, before anything is written — the
 // testing allowance does not reach here: it is for posting, never for a reward a person typed.
 export function namedReward(value: string): number {
-  if (/^-?\d+$/.test(value) && Number(value) <= 0) throw new BountyRefused('reward-required', 'a bounty needs a reward of at least $1; nothing was posted; next: omakase-box create --reward <whole dollars>, or set the usual one with omakase-box create --reward <whole dollars>');
+  if (/^-?\d+$/.test(value) && Number(value) <= 0) throw new BountyRefused('reward-required', 'a bounty needs a reward of at least $1; nothing was posted; next: omakase-box create --reward <whole dollars> on a new bounty');
   return wholeDollars('--reward', value);
 }
 

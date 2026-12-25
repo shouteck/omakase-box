@@ -137,7 +137,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       '--title': { arg: '"<one line>"', help: 'the bounty title; derived from the task when omitted' },
       '--resume': { arg: '"<context>"', help: 'private context for unfinished work and the larger job' },
       '--part-of': { arg: '"<job or bounty-id>"', help: 'the job or parent bounty this bounty belongs to — kept on the record and matched by find' },
-      '--reward': { ...AMOUNT, help: 'the reward this bounty states, in whole dollars; without it the usual reward is stated' },
+      '--reward': { ...AMOUNT, help: 'the reward this bounty states, in whole dollars; post needs it' },
       '--repo': REPO
     },
     switches: { '--full': { help: 'print the draft preview' } },

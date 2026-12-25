@@ -234,7 +234,7 @@ export function rewardDoubts(record: BountyRecord): string[] {
 // ---- BT36: whether a merged bounty's reward stands owed or is recorded paid
 //
 // The fact is a `paid` event on the record — the owner's word, written by
-// `omakase-box config set paid <id>`; a second `paid` event marked
+// `omakase-box config set paid <id>` (removed by BT110; old records still read); a second `paid` event marked
 // `withdrawn` takes a mistaken record back. The amount is always the bound
 // reward read fresh — never a number typed anywhere — and the tool never
 // checks, moves or enforces the money.

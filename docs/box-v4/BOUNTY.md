@@ -60,10 +60,9 @@ sits one option away behind `--full`. Standing explanations are said once
 the first time they apply, recorded in the owner's settings so they are
 never repeated, and live permanently in `help` and `describe`.
 
-The owner's commands. Nothing asks permission; the usual reward is the owner's to set:
+The owner's commands. Nothing asks permission; each bounty names its own reward with `create --reward` (BT110 removed `config`):
 
 ```
-node packages/box-cli/dist/cli.js bounty config [set|add|remove <setting> <value>] [--json] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty status --since <iso> [--repo <path>]
 ```
 
@@ -347,8 +346,7 @@ text appears only under a listed field. A test (`bt61-agreement.test.ts`) maps e
 (`next:`, `github:`, `scan hit:` ...) to a field the same document carries, and fails when one is missing.
 
 
-`status --json` prints `{schema, repository, acting, owner, bounties}` —
-`owner` is this checkout's read (`{reward}`, the usual reward) and each bounty carries
+`status --json` prints `{schema, repository, acting, bounties}` (BT110 removed `owner`) and each bounty carries
 `id, title, why, stage, createdAt, openedAt, lastActivityAt, baseCommit, reward, payment, job, resume,
 github, scanFindings, solutions, mergeNow, events,
 next, corrupt`. `payment` is `{owed, solver, paidAt}` on a merged bounty
@@ -839,9 +837,9 @@ alone.
 ## The owner's settings
 
 Posting, merging and closing need no approval: the tool is for an agent to use
-without asking. The owner's settings are the usual reward of each repository,
-the publish lists, the instruction settings, and the solving switch. Nothing
-in them grants or refuses a post (O1, hard stop 3).
+without asking. The owner's settings are the publish lists and the instruction
+settings; no reward is set there (BT110). Nothing in them grants or refuses a
+post (O1, hard stop 3).
 
 The settings live in the owner's own folder on this machine, outside every
 repository:

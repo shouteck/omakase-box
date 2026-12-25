@@ -83,7 +83,7 @@ export interface StageEvent {
       from the bound reward at write, never typed (BT36). */
   readonly amount?: number;
   /** Recorded on `paid` only: whose word the event is — 'owner', the only
-      writer `config set paid` accepts. */
+      writer accepted before BT110 removed the command. */
   readonly by?: 'owner';
   /** Recorded on `paid` only: a second `paid` event marked true withdraws a
       mistaken record; history keeps both events and the bounty reads owed
@@ -265,9 +265,8 @@ export interface BountyRecord {
       must come back byte-identical, which is what binds it to this bounty. */
   readonly manifestSha256?: string;
   /** The reward this bounty states, in whole dollars (BT11a, BT103). Named
-      on the draft by `create --reward`, or bound at posting from the usual
-      reward in force then. A bounty keeps it for life — later changes to a
-      usual reward are for later bounties. Absent on a draft that names none
+      on the draft by `create --reward` and bound at posting. A bounty keeps
+      it for life. Absent on a draft that names none
       and on records posted before BT11a, which read as $0. */
   reward?: { readonly amount: number };
   stage: BountyStage; // the latest event's stage, denormalized for a one-glance read

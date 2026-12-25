@@ -38,7 +38,7 @@ export interface CreateOptions {
       `find` (BT28). */
   readonly partOf?: string;
   readonly taskPath: string;
-  /** `--reward "<whole dollars>"`: the reward this bounty states, as typed (BT103). Absent: the usual reward, read at posting. */
+  /** `--reward "<whole dollars>"`: the reward this bounty states, as typed (BT103). Absent: none is named, and post needs one. */
   readonly reward?: string;
 }
 
@@ -266,11 +266,11 @@ export function renderPreview(plan: BountyPlan): string {
   const flagged = (label: string): boolean => plan.scan.hits.some(hit => hit.path === label);
   lines.push(flagged('(title)') ? `  title: ${WITHHELD}` : `  title: ${plan.title}${plan.titleShortened ? ` (shortened — a leading # and anything past the first sentence or ${TITLE_LIMIT} characters are dropped)` : ''}`);
   lines.push(flagged('(why)') ? `  why: ${WITHHELD}` : `  why: ${plan.why} (record only — never shipped)`);
-  // What a post states: the reward named here, else the usual one (BT103) — the same rule `post` applies.
+  // What a post states: the reward named here (BT103, BT110: there is no usual reward) — the same rule `post` applies.
   const stated = rewardAmountFor(plan);
   lines.push(plan.reward !== undefined
     ? `  reward: $${stated}, named for this bounty`
-    : stated > 0 ? `  reward: $${stated}, the usual reward — read at posting` : '  reward: none set');
+    : '  reward: none set');
   lines.push(`  task: ${plan.task.file === 'standard input' ? plan.task.file : showPath(plan.task.file)}`);
   lines.push('  note: written by the tool from the changed files — kept locally');
   lines.push(plan.task.file === 'standard input' ? '  standard input creates no task file' : '  the task file stays where it is — the tool reads it and never commits or removes it');
