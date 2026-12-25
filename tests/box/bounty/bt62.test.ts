@@ -51,7 +51,8 @@ describe('BT62: the surface is on record', () => {
 
   it('the static surface is not empty: the walkers found the table, the codes and the refusals', () => {
     const lines = staticLines();
-    expect(lines.filter(line => line.startsWith('command ')).length).toBeGreaterThanOrEqual(17);
+    // BT109: `allow` is removed, so the table has one command fewer than before.
+    expect(lines.filter(line => line.startsWith('command ')).length).toBeGreaterThanOrEqual(16);
     expect(lines.filter(line => line.startsWith('refusal ')).length).toBeGreaterThanOrEqual(100);
     expect(lines.filter(line => line.startsWith('held ')).length).toBeGreaterThanOrEqual(1);
   });

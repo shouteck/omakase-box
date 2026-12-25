@@ -49,8 +49,8 @@ describe('old owner verbs through the built CLI', () => {
     // name what was wrong; bad addresses and unknown or hard-stop settings
     // stay named refusals (exit 3). Every case writes nothing.
     for (const [args, status, needle] of [
-      [['allow', 'owner/project', 'stray'], 2, 'stray'],
-      [['allow', '--yes'], 2, '--yes'],
+      [['allow', 'owner/project', 'stray'], 3, 'command-removed'],
+      [['allow', '--yes'], 3, 'command-removed'],
       [['deny', 'junk'], 3, 'command-removed'],
       [['config', 'set', 'unknown', 'true'], 3, 'refused'],
       [['config', 'set', 'never-ship', 'false'], 3, 'refused']

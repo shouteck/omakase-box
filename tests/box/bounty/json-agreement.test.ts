@@ -83,8 +83,6 @@ const LABELS: Record<string, Record<string, string | null>> = {
     'records': '/records/tracked',
     'legacy record files': '/records/tracked',
     'board': '/board',
-    // PF24: the owner's word on solving.
-    'solving': '/solving',
     'usual reward here': '/reward'
   }
 };

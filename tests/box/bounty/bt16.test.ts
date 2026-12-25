@@ -168,7 +168,8 @@ describe('the repository of a checkout with several GitHub remotes: origin, or t
       let reason = '';
       try { postBounty(root, id, 'github'); expect.unreachable('expected a refusal'); }
       catch (error) { reason = (error as { reason: string }).reason; }
-      expect(reason).toMatch(/^github-(visibility-unreadable|private-repository)$/);
+      // BT109's fixture answers the solver's own copy as 404 before a fork exists: a repository the fake lacks is "missing".
+      expect(reason).toBe('github-repository-missing');
     });
     expect(loadRecord(root, id).github?.repository).toBe('me/project');
     expect(world.state().issues).toHaveLength(issues);

@@ -6,7 +6,7 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { mergeMeaningLine, type BountyRecord } from '../../box-bounty/index.js';
-import { acceptBounty, acceptDocument, unacceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, allowRemoved, renderConfig, changeConfig, renderSummary, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderDescribe, renderHelp, renderPreview, renderRules, renderStatus, renderHistory, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, setInstructionNoticeListener, renderOverview, showPath, statusDocument, lookDocument, configDocument, HOOK_GH_CALL_COUNT, HOOK_GH_CALL_LIMIT_MS, HOOK_GITHUB_BUDGET_MS, hookDisclosure, hookHost, hookOff, hookOn, hookStatus, limitGitHubCalls, runHook, readOnlyProcess } from '../../box-bounty/index.js';
+import { acceptBounty, acceptDocument, unacceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, renderConfig, changeConfig, renderSummary, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderDescribe, renderHelp, renderPreview, renderRules, renderStatus, renderHistory, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, setInstructionNoticeListener, renderOverview, showPath, statusDocument, lookDocument, configDocument, HOOK_GH_CALL_COUNT, HOOK_GH_CALL_LIMIT_MS, HOOK_GITHUB_BUDGET_MS, hookDisclosure, hookHost, hookOff, hookOn, hookStatus, limitGitHubCalls, runHook, readOnlyProcess } from '../../box-bounty/index.js';
 import { boardAddress, boardNotToldLine, flushBoardHints, readBoardFacts } from '../../box-bounty/index.js';
 import { waitBounty, renderWait } from '../../box-bounty/index.js';
 import type { ParsedOptions } from '../../box-bounty/index.js';
@@ -186,6 +186,7 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
       withdraw: 'ending a bounty with nothing merged is one command now; next: omakase-box close <id>',
       remind: 'the tool no longer supplies reminders; next: omakase-box status shows the current overview',
       deny: 'omakase-box deny was removed; nothing asks permission now. next: omakase-box config set reward <whole dollars> <owner>/<repository> sets a usual reward',
+      allow: 'omakase-box allow was removed; nothing asks permission now, so taking a bounty needs no yes. next: omakase-box discover, then omakase-box take <id>',
       confirm: 'the tool asks nothing once per bounty; next: preview with omakase-box post <id> --preview, publish with omakase-box post <id>; settings are in omakase-box config'
     };
     if (removed[subcommand!] !== undefined) {
@@ -599,7 +600,7 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
           job: record.partOf ?? record.job?.file ?? record.title
         }, out.join(String.fromCharCode(10)).split(String.fromCharCode(10)), notices));
       }
-    } else if (subcommand === 'allow' || subcommand === 'config') {
+    } else if (subcommand === 'config') {
       // These two keep authority-arguments for what is about values —
       // a repeated option, a missing amount (the parser's authority specs).
       const parsed = parse(subcommand);
@@ -611,12 +612,7 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
       let root: string | null = null;
       try { root = resolveRepoRoot(repoPath(parsed), subcommand); }
       catch (error) { if (!(error instanceof BountyRefused) || error.reason !== 'not-a-repository' || parsed.values['--repo'] !== undefined) throw error; }
-      if (subcommand === 'allow') {
-        // Only a bounty waiting to be taken is approved here (BT106); the rest is removed.
-        const said = allowRemoved(values[0]);
-        if (jsonRequested) printDocument(textDocument('allow', { id: values[0] ?? null }, said.split(String.fromCharCode(10)), notices)); else console.log(said);
-      }
-      else if (values.length === 0 && parsed.switches.has('--json')) {
+      if (values.length === 0 && parsed.switches.has('--json')) {
         // One settings document on standard output; notices ride stderr (BT19).
         setInstructionNoticeListener(line => console.error(line));
         setMergeNoticeListener(line => console.error(line));

@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { changeConfig, takeBounty } from '../../../packages/box-bounty/index.js';
+import { changeConfig, submitTaken, takeBounty } from '../../../packages/box-bounty/index.js';
 import { postedFixture } from './github-fixture.js';
 import { git, runRoot } from './support.js';
 
@@ -26,28 +26,36 @@ afterAll(() => { server.kill(); });
 beforeEach(() => { writeFileSync(join(folder, 'requests.jsonl'), ''); routes({}); });
 
 describe('take on a listed bounty', { timeout: 120000 }, () => {
-  it('clones the default branch, opens the draft against it, and the draft\'s description closes the issue', () => postedFixture(({ bare, id, state }) => {
+  it('take clones the default branch into a folder and writes nothing; submit opens the pull request against it, closing the issue', () => postedFixture(({ bare, id, state }) => {
     changeConfig(null, 'set', 'board', board);
-    changeConfig(null, 'set', 'solving', 'allowed');
+    
     // The fixture's repository has one branch; it stands for the default branch the board names.
     const main = `box-bounty/${id}`;
     const head = git(bare, ['rev-parse', `refs/heads/${main}`]);
-    routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, state: 'open', way_in: 'listed', reward: { amount: 45 }, pays_on_merge: false, owner: { login: 'owner' }, repository: { name: 'owner/project' }, answer: { branch: main, base_commit: 'c'.repeat(40), pull_request_base: main, closes_issue: 'Fixes #7' } } } } });
+    routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, state: 'open', way_in: 'listed', reward: { amount: 45 }, pays_on_merge: false, owner: { login: 'owner' }, repository: { name: 'owner/project' }, links: { issue: 'https://github.com/owner/project/issues/7' }, answer: { branch: main, base_commit: 'c'.repeat(40), pull_request_base: main, closes_issue: 'Fixes #7' } } } } });
+    const before = state().prs.length;
     const result = takeBounty(id);
     expect(result.kind).toBe('taken');
     if (result.kind !== 'taken') return;
-    // The start commit sits on the default branch's head (the listing's commit is only what it was then).
-    const pushed = git(bare, ['rev-parse', `refs/heads/box-solve/${id}`]);
-    expect(git(bare, ['rev-parse', `${pushed}^`])).toBe(head);
-    const draft = state().prs.at(-1)!;
-    expect(draft).toMatchObject({ draft: true, base: { ref: main } });
-    // BT57: the closing line stays on its own line; the credit line follows it.
-    expect(draft.body).toMatch(/\n\nFixes #7\n\nMade with omakase-box/);
+    // BT115: take writes nothing to GitHub; the folder is the default branch's head.
+    expect(state().prs).toHaveLength(before);
+    const workspace = result.taken.workspace!;
+    expect(git(workspace, ['rev-parse', 'HEAD'])).toBe(head);
+    expect(git(bare, ['for-each-ref', '--format=%(refname)', 'refs/heads/box-solve/'])).toBe('');
+    writeFileSync(join(workspace, 'app.txt'), 'fixed\n');
+    git(workspace, ['add', 'app.txt']);
+    git(workspace, ['commit', '-q', '-m', 'Fix app.txt']);
+    expect(submitTaken(id).startsWith('Submitted: #')).toBe(true);
+    // The pull request is against the default branch, and its description ends with the closing line.
+    const pr = state().prs.at(-1)!;
+    expect(pr).toMatchObject({ draft: false, base: { ref: main } });
+    expect(pr.body).toMatch(/\n\nFixes #7$/);
+    expect(pr.body).not.toContain('Made with omakase-box');
   }));
 
   it('a posted bounty still needs its bounty branch: an answer naming another branch without closing an issue is refused', () => postedFixture(({ id }) => {
     changeConfig(null, 'set', 'board', board);
-    changeConfig(null, 'set', 'solving', 'allowed');
+    
     routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, state: 'open', reward: { amount: 45 }, pays_on_merge: false, owner: { login: 'owner' }, repository: { name: 'owner/project' }, answer: { branch: 'main', base_commit: 'c'.repeat(40) } } } } });
     expect(() => takeBounty(id)).toThrow(expect.objectContaining({ reason: 'board-unread' }));
   }));

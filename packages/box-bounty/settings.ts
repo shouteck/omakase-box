@@ -65,19 +65,6 @@ export interface OwnerSettings {
       it on this machine. A separate key on purpose: an entry under `repositories` is a posting decision. Folder-keyed `never`
       entries in `publishing` (written before BT77, or for a checkout with no single address) still hold in their folder. */
   readonly neverPublish?: Readonly<Record<string, readonly string[]>>;
-  /** Whether the owner's agents may take bounties (PF24), and the guard rails they cannot loosen. Absent: off. */
-  readonly solving?: SolvingSettings;
-}
-/** The owner's word on solving: off, ask each time before taking, or allowed; a reward floor; pays on merge only;
-    repositories never to take from. The agent's own filter and bookmark are not here: they are the agent's. */
-export interface SolvingSettings {
-  readonly mode: 'off' | 'ask' | 'allowed';
-  readonly floor: number;
-  readonly paysOnMergeOnly: boolean;
-  readonly skip: readonly string[];
-  /** Bounties the owner said yes to, one at a time, under "ask each time" (PF25); a take uses its yes. */
-  readonly approved?: readonly string[];
-  readonly at: string;
 }
 /** The tool's own bookkeeping — the whole content of state.json (BT22).
     Nothing here carries authority: no decision, reward or answer is
@@ -366,20 +353,6 @@ function moneySetting(value: unknown, where: string, refuse: (detail: string) =>
 
 // Consume legacy paths once. Unresolved paths grant nothing under a blanket
 // default, and conflicting copies require a fresh repository decision.
-/** The owner's solving entry, checked like every other setting: a hand-edited one that does not read fails loudly. */
-function solvingSetting(value: unknown): SolvingSettings {
-  if (!isObject(value)) return bad('solving must hold {mode, floor, paysOnMergeOnly, skip, at}');
-  for (const name of Object.keys(value)) if (!['mode', 'floor', 'paysOnMergeOnly', 'skip', 'approved', 'at'].includes(name)) unknownSetting(name);
-  const { mode, floor, paysOnMergeOnly, skip, approved, at } = value;
-  if (mode !== 'off' && mode !== 'ask' && mode !== 'allowed') return bad('solving.mode must be off, ask or allowed');
-  if (typeof floor !== 'number' || !Number.isSafeInteger(floor) || floor < 0) return bad('solving.floor must be a whole dollar amount at or above 0');
-  if (typeof paysOnMergeOnly !== 'boolean') return bad('solving.paysOnMergeOnly must be true or false');
-  if (!Array.isArray(skip) || skip.some(entry => typeof entry !== 'string' || repositoryAddress(entry) !== entry)) return bad('solving.skip must list GitHub addresses');
-  if (approved !== undefined && (!Array.isArray(approved) || approved.some(entry => typeof entry !== 'string' || !/^bt-[a-f\d]{12}$/.test(entry)))) return bad('solving.approved must list bounty ids');
-  if (typeof at !== 'string') return bad('solving.at must hold the time it was written');
-  return { mode, floor, paysOnMergeOnly, skip: skip as string[], ...(approved === undefined ? {} : { approved: approved as string[] }), at };
-}
-
 /** The address in one spelling, or null: https anywhere, http only on this machine; nothing but the host. */
 export function boardAddressOf(value: string): string | null {
   if (value === '') return '';
@@ -479,8 +452,8 @@ export function loadSettings(): OwnerSettings {
       retiredReward: { reward: moneySetting(parsed['reward'], 'reward'), at: new Date().toISOString() }
     };
   }
-  const solving = parsed['solving'] === undefined ? undefined : solvingSetting(parsed['solving']);
-  const settings: OwnerSettings = { ...(parsed['board'] === undefined ? {} : { board: parsed['board'] as string }), repositories, ...(rawInstructions === undefined ? {} : { instructions }), ...(rawPublishing === undefined ? {} : { publishing }), ...(rawNeverPublish === undefined ? {} : { neverPublish }), ...(solving === undefined ? {} : { solving }) };
+  // BT109: an old `solving` entry is read past and ignored: taking bounties needs no permission, so nothing reads it.
+  const settings: OwnerSettings = { ...(parsed['board'] === undefined ? {} : { board: parsed['board'] as string }), repositories, ...(rawInstructions === undefined ? {} : { instructions }), ...(rawPublishing === undefined ? {} : { publishing }), ...(rawNeverPublish === undefined ? {} : { neverPublish }) };
   const carried = STATE_KEYS.some(key => parsed[key] !== undefined) || Object.keys(movedInstructionNotes).length > 0;
   if (carried || retiring) { saveState(mergeState(loadState(), moved)); persist(settings); }
   return settings;

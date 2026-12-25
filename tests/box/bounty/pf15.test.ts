@@ -81,13 +81,13 @@ describe('against a board', { timeout: 180000 }, () => {
     postBounty(repo, id, 'github');
     const body = loadRecord(repo, id).github!.body;
     // PF33: one plain line, no provider named; the pull-request route is gone where a board is set.
-    expect(body).toContain(`To be paid: sign in with your GitHub account at ${board}/me/ and set up how you get paid there.`);
+    // BT114: the first line states the reward and links the bounty; the reward section links how to be paid.
+    expect(body.split('\n')[0]).toBe(`**$5 reward** · [See it on Omakase Box](${board}/b/${id}/)`);
+    expect(body).toContain(`[Set up how you get paid](${board}/me/#get-paid)`);
     expect(body).not.toContain('say how in your pull request');
-    expect(body).toContain(`On the board: ${board}/b/`);
-    // GitHub joins lines with no blank line between: each fact stands as its own paragraph.
-    expect(body).toMatch(/posted \d{1,2} [A-Z][a-z]{2} \d{4}\n\nOn the board: /);
-    expect(body).toMatch(/earn nothing\.\n\nTo be paid: [^\n]+\n\nPosting an answer [^\n]+\n\nLicence: /);
-    expect(body).toMatch(/^Agents: `omakase-box take bt-[a-f\d]{12}` does steps 1 and 2/m);
+    expect(body).not.toContain('On the board:');
+    expect(body).toMatch(/owed the full \$5\. One solution earns it\.\n\n\[Set up how you get paid\]/);
+    expect(body).toMatch(/^Or let the tool do both: `omakase-box take bt-[a-f\d]{12}`\. To install it: `npx -y omakase-box setup`\.$/m);
     expect(body).not.toContain('pay-to');
     const read = readFormat(body);
     expect(read.kind === 'present' && read.value.schemaVersion).toBe(2);

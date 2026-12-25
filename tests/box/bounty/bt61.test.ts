@@ -125,7 +125,7 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
 
   it('every command table entry takes --json, except the bare overview', () => {
     const scratch = runRoot('bt61-help');
-    for (const command of ['help', 'describe', 'create', 'post', 'apply', 'close', 'allow', 'take', 'submit', 'hook', 'find', 'status', 'look', 'config', 'discover']) {
+    for (const command of ['help', 'describe', 'create', 'post', 'apply', 'close', 'take', 'submit', 'hook', 'find', 'status', 'look', 'config', 'discover']) {
       const ran = spawnSync(process.execPath, [CLI_DIST, 'bounty', command, '--help'], { cwd: scratch, encoding: 'utf8', env: process.env });
       expect(ran.status, command).toBe(0);
       expect(ran.stdout.split('--json').length - 1, `${command} --help names --json once`).toBeGreaterThanOrEqual(1);
