@@ -13,6 +13,7 @@ const STAGES = [
 ];
 const ORDER = ['due', 'solutions', 'waiting', 'paid', 'closed'];
 const SHOW = 20;
+const INBOX = <><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11" /></>;
 const CLOSED_ICON = <><circle cx="12" cy="12" r="10" /><path d="m15 9-6 6M9 9l6 6" /></>;
 
 const Svg = ({ size, children }) => <svg className="i" aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
@@ -75,7 +76,13 @@ export default function YourBounties({ bounties, now = Date.now() }) {
         })}
       </div>
       {list.length === 0
-        ? <p data-no-bounties className="box lst" style={{ padding: 20 }}>No bounties yet.</p>
+        ? (
+          <div data-no-bounties className="box center" style={{ padding: "64px 24px", marginTop: 0 }}>
+            <div style={{ display: "grid", placeItems: "center" }}><span className="ic"><Svg size={18}>{INBOX}</Svg></span></div>
+            <div className="b" style={{ marginTop: 16 }}>No bounties yet</div>
+            <div style={{ marginTop: 20 }}><a className="btn s" href="/start/"><span>Post a bounty</span></a></div>
+          </div>
+        )
         : (
           <div className="box lst" data-list>
             {visible.map(b => <Row key={b.id} b={b} now={now} />)}
