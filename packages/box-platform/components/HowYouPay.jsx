@@ -91,7 +91,7 @@ export default function HowYouPay({ pay, setPay }) {
   }, []);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  if (!pay.set_up) return <p className="soft">Automatic payment is not set up on this board yet.</p>;
+  if (!pay.set_up) return <p className="soft">Automatic payment is not available yet.</p>;
   if (back !== null) return <p className="soft" role="status">Saving…</p>;
 
   const { state, maximum } = pay.automatic;

@@ -55,7 +55,7 @@ describe('the pages', () => {
   };
   const visit = async (page: Page, path: string) => {
     await page.goto(`${board.url}${path}`);
-    await page.waitForFunction(() => !document.body.innerText.includes('Reading Omakase Box.'));
+    await page.waitForFunction(() => !document.body.innerText.includes('Loading'));
   };
 
   beforeAll(async () => {
@@ -274,6 +274,23 @@ describe('the pages', () => {
     // Restated (4b): with no way to pay yet, the design's words are "Already paid? Mark as paid"; the mark is the same request.
     await page.locator('[data-pay-window] button', { hasText: /Mark as paid/ }).first().click();
     await expect.poll(() => page.locator('[data-pay-window] [role=alert]').innerText()).toBe("Couldn't mark it. Try again.");
+    await close();
+  });
+
+  // Your page on a phone: the longest GitHub login (39 characters) is cut on one line, nothing passes the right edge, and the switch stays inside the margin.
+  it.each([390, 320])('Your page with the longest GitHub login fits %s px: no sideways scroll, the switch inside the margin', async width => {
+    const login = `example-${'a'.repeat(31)}`;
+    expect(login.length).toBe(39);
+    board.standin.accountIds.set(login, 7555);
+    board.standin.signInAs = { id: 7555, login };
+    const { page, close } = await fresh({ width });
+    await visit(page, '/me/');
+    await page.click('[data-primary]');
+    await page.waitForSelector('[role=tablist]');
+    await visit(page, '/me/');
+    const layout = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, switchRight: document.querySelector('.om .sw')!.getBoundingClientRect().right }));
+    expect(layout.scroll).toBe(width);
+    expect(layout.switchRight).toBeLessThanOrEqual(width - 16);
     await close();
   });
 
@@ -1820,7 +1837,7 @@ describe('PF41: the empty board says what will be here and how one gets here', (
     const context = await browser.newContext({ viewport: { width: options.width ?? 1440, height: 900 }, colorScheme: options.dark ? 'dark' : 'light' });
     const page = await context.newPage();
     await page.goto(`${board.url}/board/`);
-    await page.waitForFunction(() => !document.body.innerText.includes('Reading Omakase Box.'));
+    await page.waitForFunction(() => !document.body.innerText.includes('Loading'));
     return { page, close: () => context.close() };
   };
 

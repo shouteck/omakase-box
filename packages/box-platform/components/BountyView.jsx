@@ -119,7 +119,7 @@ export default function BountyView() {
       }
     })();
   }, []);
-  if (answer === null) return <p className="text-sm text-soft" aria-live="polite">Reading Omakase Box.</p>;
+  if (answer === null) return <p className="text-sm text-soft" aria-live="polite">Loading</p>;
   if (answer.data) return <View data={answer.data} />;
   return (
     <div className="btop">

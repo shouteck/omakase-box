@@ -34,7 +34,7 @@ function formerPage(url: URL): Response | null {
 }
 const SOLUTIONS_MAX = 50;
 
-const NOT_ON_BOARD = 'This bounty is not on the board. The address may be mistyped, on a private repository (those are never listed), or posted in the last few minutes. Next: search the board.';
+const NOT_ON_BOARD = 'This bounty is not on Omakase Box. The address may be mistyped, on a private repository (those are never listed), or posted in the last few minutes. Next: search Omakase Box.';
 
 const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), {
   status,

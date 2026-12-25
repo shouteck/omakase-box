@@ -90,7 +90,8 @@ const FACE = { y: 18.5 };
 const FACES = ['fern', 'quill', 'rook', 'mara'];
 // A login always gets the same drawn face: the scene's four names keep theirs, and any other login is one of them by the sum of its character codes.
 export const Avatar = ({ name, className = 'av' }) => {
-  const drawn = FACES.includes(name) ? name : FACES[[...name].reduce((sum, c) => sum + c.charCodeAt(0), 0) % FACES.length];
+  const short = name.replace(/^example-/, '');
+  const drawn = FACES.includes(short) ? short : FACES[[...name].reduce((sum, c) => sum + c.charCodeAt(0), 0) % FACES.length];
   const art = {
     fern: <><rect width="40" height="40" fill="#d8efd9" /><path d="M4 42c1-9 8-12 16-12s15 3 16 12z" fill="#2e7d4f" /><circle cx="20" cy="19" r="12" fill="#fff" fillOpacity=".72" /><circle cx="13" cy="18" r="5" fill="none" stroke="#1c3d2a" strokeWidth="1.6" /><circle cx="27" cy="18" r="5" fill="none" stroke="#1c3d2a" strokeWidth="1.6" /><path d="M18 18h4" stroke="#1c3d2a" strokeWidth="1.6" /><circle cx="14.5" cy={FACE.y} r="1.7" fill="#1b1b18" /><circle cx="25.5" cy={FACE.y} r="1.7" fill="#1b1b18" /><path d="M16 27c2 2 6 2 8 0" fill="none" stroke="#1b1b18" strokeWidth="1.7" strokeLinecap="round" /></>,
     quill: <><rect width="40" height="40" fill="#cfe3ff" /><path d="M4 42c1-9 8-12 16-12s15 3 16 12z" fill="#2456a6" /><circle cx="20" cy="19" r="12" fill="#fff" fillOpacity=".72" /><path d="M7 13c3-8 23-8 26 0l-3 2c-6-3-14-3-20 0z" fill="#f2b33d" /><circle cx="14.5" cy={FACE.y} r="1.7" fill="#1b1b18" /><circle cx="25.5" cy={FACE.y} r="1.7" fill="#1b1b18" /><path d="M15 25h10" fill="none" stroke="#1b1b18" strokeWidth="1.7" strokeLinecap="round" /></>,

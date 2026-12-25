@@ -73,7 +73,7 @@ export function StripeRow({ pay, setPay, onNote }) {
   }, []);
   useEffect(() => { onNote?.(message); }, [message]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!pay.set_up || pay.stripe_set_up === false) {
-    return <div className="ln" id="stripe"><span className="ic stripe"><StripeMark size={18} /></span><div><div className="b">Stripe</div><div className="soft sm">Not set up on this board yet.</div></div></div>;
+    return <div className="ln" id="stripe"><span className="ic stripe"><StripeMark size={18} /></span><div><div className="b">Stripe</div><div className="soft sm">Not available yet.</div></div></div>;
   }
   const { connected, ready } = pay.solver;
   const disconnect = () => call('/api/me/stripe/disconnect', {});

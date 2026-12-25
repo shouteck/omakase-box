@@ -161,7 +161,7 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
 
       <div className="facts">
         <div><PersonIcon /><span className="soft">Posted by</span><b><Avatar name={b.poster} />{b.poster}</b></div>
-        {amount > 0 ? <div>{side.kind === 'owe' || side.kind === 'owe-several' ? <DollarIcon size={16} /> : <AutoPayIcon />}<span className="soft">Payment</span><b>{paymentFact(view, b)}</b></div> : null}
+        {amount > 0 ? <div>{paymentFact(view, b).startsWith('Automatic') ? <AutoPayIcon /> : <DollarIcon size={16} />}<span className="soft">Payment</span><b>{paymentFact(view, b)}</b></div> : null}
       </div>
 
       <div className="soft xs" style={{ marginTop: 16 }}>

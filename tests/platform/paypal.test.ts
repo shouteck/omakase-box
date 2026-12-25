@@ -254,7 +254,7 @@ describe('the owner\'s click', () => {
     expect((await view(owner)).can_pay_paypal).toBe(false);
     const refused = await pay(owner);
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain('not set up');
+    expect(refused.body.error).toContain('not available yet');
     const me = await (await handle(new Request(`${ORIGIN}/api/me`, { headers: headers(owner) }), env)).json() as any;
     expect(me.paypal).toEqual({ set_up: false, connected: false });
     expect((await handle(new Request(`${ORIGIN}/auth/paypal`, { headers: headers(owner) }), env)).headers.get('location')).toContain('not-set-up');
