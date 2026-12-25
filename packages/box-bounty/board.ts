@@ -149,12 +149,12 @@ export function readBountyDetail(id: string): { readonly detail: Record<string, 
 
 // ---- hints -----------------------------------------------------------------
 
-export type HintEvent = 'posted' | 'merged' | 'closed' | 'paid' | 'accepted' | 'unaccepted';
+export type HintEvent = 'posted' | 'merged' | 'closed' | 'paid';
 export interface Hint { readonly repository: string; readonly issue: number; readonly bounty: string; readonly event: HintEvent }
 
 const ID = /^bt-[a-f\d]{12}$/;
 const REPOSITORY = /^[A-Za-z\d-]{1,39}\/[A-Za-z\d._-]{1,100}$/;
-const EVENTS: readonly unknown[] = ['posted', 'merged', 'closed', 'paid', 'accepted', 'unaccepted'];
+const EVENTS: readonly unknown[] = ['posted', 'merged', 'closed', 'paid'];
 
 // The whole of what a hint may say, field by field: this is the allow-list,
 // and everything sent or kept passes through it.
@@ -183,7 +183,8 @@ export function queueBoardHint(root: string, record: BountyRecord, event: HintEv
  * The allow-list above names the bounty, its repository and issue only. A failed send says nothing; the board reads the
  * comment itself within about fifteen minutes.
  */
-export function sendAcceptHint(repository: string, issue: number, bounty: string, event: 'accepted' | 'unaccepted'): void {
+// The website's hint allow-list has no accept kinds: accept sends `closed` (the issue closed), unaccept sends `posted` (it is open again).
+export function sendAcceptHint(repository: string, issue: number, bounty: string, event: 'closed' | 'posted'): void {
   if (!boardOn()) return;
   try {
     const hint = hintOf(repository, issue, bounty, event);

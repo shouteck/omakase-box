@@ -129,7 +129,7 @@ export function acceptBounty(root: string, id: string, n: number, commit: string
     posted = true;
   }
   setIssueState(root, repository, number, 'closed');
-  sendAcceptHint(repository, number, id, 'accepted');
+  sendAcceptHint(repository, number, id, 'closed');
   const amount = boundAmount(record);
   const payment = paymentLineFor(id, n, solver, amount);
   const lines = [`Accepted: #${n} by ${solverPayee(solver)}.`, ...(payment === null ? [] : [payment])];
@@ -138,11 +138,17 @@ export function acceptBounty(root: string, id: string, n: number, commit: string
 
 export interface UnacceptResult { readonly lines: readonly string[]; readonly n: number | null }
 
+// Charge states in which nothing was paid (`looked` is the website's "no charge"): unacceptSaved removes the acceptance in these, so unaccept goes on.
+// Any other charge state (paid, charging, owner-paying, owner-must-authenticate, refunded, disputed, a state this tool does
+// not know) refuses, as does a recorded payment.
+const NOTHING_PAID = ['looked', 'choose-rail', 'not-counted', 'owner-decides', 'no-maximum', 'refused-over-limit', 'solver-not-ready', 'solver-disconnected', 'declined', 'stripe-refused', 'provider-refused'];
+
 function paymentStarted(detail: Record<string, unknown>): boolean {
   const bounty = isObject(detail['bounty']) ? detail['bounty'] : {};
   const payment = isObject(bounty['payment']) ? bounty['payment'] : {};
   const charge = isObject(payment['charge']) ? payment['charge'] : null;
-  return (charge !== null && typeof charge['state'] === 'string') || ['recorded', 'confirmed', 'says-not-received'].includes(payment['state'] as string);
+  const chargeStarted = charge !== null && (typeof charge['state'] !== 'string' || !NOTHING_PAID.includes(charge['state']));
+  return chargeStarted || ['recorded', 'confirmed', 'says-not-received'].includes(payment['state'] as string);
 }
 
 export function unacceptBounty(root: string, id: string): UnacceptResult {
@@ -156,7 +162,7 @@ export function unacceptBounty(root: string, id: string): UnacceptResult {
     const last = decisions.at(-1);
     if (last?.kind === 'unaccept' && issueOf(root, repository, number)['state'] === 'closed') {
       setIssueState(root, repository, number, 'open');
-      sendAcceptHint(repository, number, id, 'unaccepted');
+      sendAcceptHint(repository, number, id, 'posted');
       return { lines: [`Withdrawn${lastAccept === undefined ? '' : `: #${lastAccept.n}`}. The bounty is open again.`], n: lastAccept?.n ?? null };
     }
     throw new BountyRefused('not-accepted', `${id} has no accepted solution; nothing was sent; next: omakase-box status ${id}`);
@@ -166,6 +172,6 @@ export function unacceptBounty(root: string, id: string): UnacceptResult {
   if (paymentStarted(detail.detail)) throw new BountyRefused('payment-started', `payment has started for ${id}; nothing was sent; next: omakase-box status ${id}`);
   postComment(root, repository, number, unacceptText(id));
   setIssueState(root, repository, number, 'open');
-  sendAcceptHint(repository, number, id, 'unaccepted');
+  sendAcceptHint(repository, number, id, 'posted');
   return { lines: [`Withdrawn: #${standing!.n}. The bounty is open again.`], n: standing!.n };
 }

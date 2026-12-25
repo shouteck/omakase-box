@@ -8,6 +8,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { acceptBounty, allowRepository, applyBounty, closeBounty, loadRecord, postBounty, renderStatus, unacceptBounty } from '../../../packages/box-bounty/index.js';
 import { acceptText, standingOf, unacceptText } from '../../../packages/box-bounty/accept.js';
 import { sendAcceptHint } from '../../../packages/box-bounty/board.js';
+import { changeConfig, takeBounty } from '../../../packages/box-bounty/index.js';
+import { CHARGE_WORDS, type ChargeState } from '../../../packages/box-platform/src/charge-words.js';
+import { git } from './support.js';
 import { fixture, refused, type GithubFixture } from './github-fixture.js';
 import { runRoot } from './support.js';
 
@@ -155,6 +158,64 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     });
   }, 60000);
 
+  it('unaccept goes on in every charge state where nothing was paid, and refuses in every other; a recorded payment refuses', async () => {
+    board ??= await startBoard();
+    fixture(g => {
+      const { repo, id, scratch } = g;
+      postBounty(repo, id, 'github');
+      const sha = g.pr('solver');
+      acceptBounty(repo, id, 1, sha);
+      // Every ChargeState has an answer here: the type makes a missing state a compile error.
+      const refuses: Record<ChargeState, boolean> = {
+        looked: false, charging: true, 'choose-rail': false, 'not-counted': false, 'owner-decides': false, 'no-maximum': false,
+        'refused-over-limit': false, 'solver-not-ready': false, 'solver-disconnected': false, declined: false, 'stripe-refused': false,
+        'provider-refused': false, 'owner-must-authenticate': true, 'owner-paying': true, paid: true, refunded: true, disputed: true,
+      };
+      const cases: [string, Record<string, unknown>, boolean][] = [
+        ...Object.entries(refuses).map(([state, refused]): [string, Record<string, unknown>, boolean] => [`charge ${state}`, { state: 'owed', charge: { state } }, refused]),
+        ['a charge state this tool does not know', { state: 'owed', charge: { state: 'an-unknown-state' } }, true],
+        ['a recorded payment', { state: 'recorded' }, true],
+        ['a confirmed payment', { state: 'confirmed' }, true],
+        ['a payment that says it was not received', { state: 'says-not-received' }, true],
+      ];
+      for (const [label, payment, refuse] of cases) {
+        withBoard(scratch, board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, payment } } } }, () => {
+          if (refuse) {
+            refused(() => unacceptBounty(repo, id), 'payment-started');
+            expect(commentsOf(g).at(-1), `${label}: nothing sent`).toBe(acceptText(id, 1, sha));
+          } else {
+            expect(unacceptBounty(repo, id).lines, label).toEqual(['Withdrawn: #1. The bounty is open again.']);
+            expect(commentsOf(g).at(-1), label).toBe(unacceptText(id));
+            acceptBounty(repo, id, 1, sha);
+          }
+        });
+      }
+    });
+  }, 120000);
+
+  it('take on an accepted bounty refuses as for a closed one, and asks GitHub nothing', async () => {
+    board ??= await startBoard();
+    fixture(g => {
+      const { repo, id, scratch, bare } = g;
+      postBounty(repo, id, 'github');
+      acceptBounty(repo, id, 1, g.pr('solver'));
+      const base = git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]);
+      const detail = (state: string) => ({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, state, reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, answer: { branch: `box-bounty/${id}`, base_commit: base } } } } });
+      const pulls = g.state().prs.length;
+      // The website shows the bounty closed once the accept hint has been sent; a bounty closed with no solution shows the same state.
+      const reasons = ['closed', 'closed-none'].map(state => {
+        let reason = '';
+        withBoard(scratch, board.url, detail(state), () => {
+          changeConfig(null, 'set', 'solving', 'allowed');
+          try { takeBounty(id); } catch (error) { reason = String((error as { reason?: string }).reason); }
+        });
+        return reason;
+      });
+      expect(reasons).toEqual(['bounty-not-open', 'bounty-not-open']);
+      expect(g.state().prs.length).toBe(pulls);
+    });
+  }, 120000);
+
   it('a stop halfway through unaccept (comment posted, issue still closed) is finished by the rerun, with no second comment', () => fixture(g => {
     const { repo, id } = g;
     postBounty(repo, id, 'github');
@@ -201,14 +262,20 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
       const { repo, id, scratch } = g;
       postBounty(repo, id, 'github');
       const before = loadRecord(repo, id).events.length;
-      withBoard(scratch, board.url, {}, () => sendAcceptHint('owner/project', 12, id, 'accepted'));
-      const hint = readFileSync(join(board.folder, 'requests.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(entry => entry.path === '/api/hint').at(-1);
-      const sent = JSON.parse(hint.body);
-      expect(sent.repository).toBe('owner/project');
-      expect(sent.issue).toBe(12);
-      expect(sent.bounty).toBe(id);
-      expect(sent.event).toBe('accepted');
-      expect(Object.keys(sent).sort()).toEqual(['bounty', 'event', 'issue', 'repository']);
+      // The website's own allow-list for hint kinds (packages/box-platform/src/hint.ts): each hint sent must be one of them.
+      const websiteEvents = (/const EVENTS[^=]*= \[([^\]]*)\]/.exec(readFileSync(join(ROOT, 'packages', 'box-platform', 'src', 'hint.ts'), 'utf8'))?.[1] ?? '')
+        .split(',').map(word => word.trim().replace(/'/g, '')).filter(Boolean);
+      for (const event of ['closed', 'posted'] as const) {
+        withBoard(scratch, board.url, {}, () => sendAcceptHint('owner/project', 12, id, event));
+        const hint = readFileSync(join(board.folder, 'requests.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(entry => entry.path === '/api/hint').at(-1);
+        const sent = JSON.parse(hint.body);
+        expect(sent.repository).toBe('owner/project');
+        expect(sent.issue).toBe(12);
+        expect(sent.bounty).toBe(id);
+        expect(sent.event).toBe(event);
+        expect(websiteEvents, `the website reads ${event}`).toContain(event);
+        expect(Object.keys(sent).sort()).toEqual(['bounty', 'event', 'issue', 'repository']);
+      }
       expect(loadRecord(repo, id).events.length).toBe(before);
     });
   }, 60000);
