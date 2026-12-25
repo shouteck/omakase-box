@@ -14,6 +14,7 @@ import { gitOutcome } from './git.js';
 import { bountyIssueTitle } from './issue.js';
 import { githubRemotes } from './repository.js';
 import { requireRepository } from './settings.js';
+import { branchChangeExplained } from './merged-solutions.js';
 
 export type Issue = Record<string, unknown>;
 
@@ -95,8 +96,8 @@ export function endingOf(root: string, id: string, repository: string, account: 
 const time = (value: unknown): string | undefined => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : undefined;
 
 /** BT107: a standing accept whose pull request GitHub says is merged ends the bounty as accepted and merged, whatever the block says. */
-export function mergedAcceptEnding(root: string, id: string, repository: string, number: number, poster: string): Ending | null {
-  const standing = acceptanceOf(root, id, repository, number, poster);
+export function mergedAcceptEnding(root: string, id: string, repository: string, number: number, poster: string, branch: string): Ending | null {
+  const standing = acceptanceOf(root, id, repository, number, poster, branch);
   if (standing === null) return null;
   const merge = acceptedMergeCommit(root, repository, standing.n);
   return merge === null ? null : { stage: 'applied', merge, pullRequest: standing.n };
@@ -120,14 +121,15 @@ export function checkBounty(root: string, id: string, issue: Issue): GitHubBount
   const edited = editedByOther(root, repository, number, account);
   // BT105: a closed issue whose block names no ending is open bounty when the poster accepted a solution; otherwise it is unexplained.
   const issueOpen = issue['state'] === 'open';
-  const acceptedEnd = issueOpen ? null : mergedAcceptEnding(root, id, repository, number, account);
+  const acceptedEnd = issueOpen ? null : mergedAcceptEnding(root, id, repository, number, account, branch);
   const endingRead = issueOpen ? null : endingOf(root, id, repository, account, commit, issue, edited) ?? (acceptedEnd === null ? null : { ...acceptedEnd, at: time(issue['closed_at']) ?? new Date().toISOString() });
-  const open = issueOpen || (endingRead === null && acceptanceOf(root, id, repository, number, account) !== null);
+  const open = issueOpen || (endingRead === null && acceptanceOf(root, id, repository, number, account, branch) !== null);
   const ending = open ? null : endingRead;
   if (!open && ending === null) return endingUnknown(id, url);
   if (open) {
     const tip = remoteBranchSha(root, repository, branch);
-    if (tip !== commit) return invalid('github-branch-changed', `${branch} on GitHub is ${tip ?? 'gone'}, not the ${commit} its issue names; nothing was recorded; next: ask the owner`);
+    // BT116: a tip GitHub explains by a merge of a solution into this branch is not a change.
+    if (tip !== commit && !branchChangeExplained(root, repository, branch, account, commit, tip)) return invalid('github-branch-changed', `${branch} on GitHub is ${tip ?? 'gone'}, not the ${commit} its issue names; nothing was recorded; next: ask the owner`);
   }
   const prefix = bountyIssueTitle(id, '');
   const issueTitle = typeof issue['title'] === 'string' ? issue['title'] : id;

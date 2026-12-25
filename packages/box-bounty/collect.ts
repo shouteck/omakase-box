@@ -1,8 +1,10 @@
 import { parseNameStatus,neverShipViolations,commitStatuses,EMPTY_TREE } from './publish-plan.js';
-import { acceptanceOf, shownAcceptance } from './accept.js';
+import { acceptanceOf, mergedOf, shownAcceptance, shownMerged } from './accept.js';
+import type { MergedSolution } from './merged-solutions.js';
 import { invalid,isObject,type GitHubPublication,remoteBranchSha,remoteGit,api,pages,number,redact,login,READABLE_LOGIN,namesGitHubCause } from './gh.js';
 import { NOTHING_RUN,quoteForeign,showPath } from './notice.js';
 import { BountyRefused } from './errors.js';
+import { branchChangeExplained } from './merged-solutions.js';
 import { dryMergeOnto,git,gitOutcome } from './git.js';
 import type { DryMerge } from './git.js';
 import { shipRules } from './never-ship.js';
@@ -52,10 +54,22 @@ type Sight = { readonly onBranch?: true; readonly firstSight?: FirstSight };
 // before BT67 keeps having no evidence: it is not first sight any more, so nothing is read for it now.
 function firstSightReader(root: string, record: BountyRecord): (n: number, commit: string) => Sight {
   const defaults = new Map<string, string | null>();
+  // BT116: the heads GitHub says are merged into this bounty's branch, read once. A head there is a solution, never "already on the default branch".
+  let mergedHeads: Set<string> | null = null;
+  let mergedUnreadable = false;
+  const merged = (): Set<string> | null => {
+    if (mergedHeads === null && !mergedUnreadable) {
+      try { mergedHeads = new Set(mergedOf(root, record).map(solution => solution.head)); }
+      catch (error) { if (!(error instanceof BountyRefused)) throw error; mergedUnreadable = true; }
+    }
+    return mergedHeads;
+  };
   return (n, commit) => {
     const known = record.github!.seenPullRequests?.find(entry => entry.n === n && entry.commit === commit)
       ?? record.github!.availablePullRequests?.find(entry => entry.n === n && entry.commit === commit);
     if (known !== undefined) return { ...(known.onBranch === true ? { onBranch: true as const } : {}), ...(known.firstSight !== undefined ? { firstSight: known.firstSight } : {}) };
+    if (merged()?.has(commit.toLowerCase()) === true) return { firstSight: { local: 'new', remote: 'new' } };
+    if (mergedUnreadable) return { firstSight: { local: 'unknown', remote: 'unknown' } };
     const local: Containment = creatingBranch(record) === null ? 'unknown' : alreadyOnBranch(root, record, commit) ? 'contained' : 'new';
     const firstSight = { local, remote: onDefaultBranch(root, record.github!.repository, commit, defaults) };
     return { ...(local === 'contained' ? { onBranch: true as const } : {}), firstSight };
@@ -174,8 +188,17 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
     publication.questions = { count: comments.length, latestAt: comments.map(comment => comment.at).sort().at(-1) ?? null, ...(unnamed > 0 ? { unnamed } : {}), ...(fromPoster > 0 ? { fromPoster } : {}) };
     publication.outside = { at: new Date().toISOString(), issueState: issue['state'], answers };
     // BT105: a closed issue with an accepted solution is open bounty, not an ending; status shows the acceptance it reads.
-    const accepted = issue['state'] === 'closed' ? acceptanceOf(root, record.id, publication.repository, publication.issue.number, publication.account) : null;
+    // BT116: the acceptance is read whatever the issue says, so a merged solution shows as accepted before anyone writes anything.
+    // An unreadable GitHub shows no acceptance, never a guessed one.
+    let accepted: ReturnType<typeof acceptanceOf> = null;
+    let merged: MergedSolution[] = [];
+    try {
+      accepted = acceptanceOf(root, record.id, publication.repository, publication.issue.number, publication.account, publication.branch);
+      if (accepted === null) merged = mergedOf(root, record);
+    }
+    catch (error) { if (!(error instanceof BountyRefused)) throw error; }
     if (accepted === null) shownAcceptance.delete(record.id); else shownAcceptance.set(record.id, accepted);
+    if (merged.length > 1) shownMerged.set(record.id, merged); else shownMerged.delete(record.id);
     publication.unavailableAt = null;
     publication.unavailableReason = null;
   } catch (error) {
@@ -461,7 +484,8 @@ function collectHistoryPullRequest(root: string, record: BountyRecord, publicati
     return invalid('github-pr-not-descended', `the pull request's history does not descend from ${publication.branch}, the bounty branch — there is nothing sound to compare it with; nothing was collected; next: ask the solver to rebase the pull request on ${publication.branch}, or do not collect it`);
   }
   const remoteTip = remoteBranchSha(root, publication.repository, publication.branch);
-  if (remoteTip !== publication.commit) {
+  // BT116: a tip that is the merge commit of a pull request GitHub merged into this branch explains the change.
+  if (remoteTip !== publication.commit && !branchChangeExplained(root, publication.repository, publication.branch, publication.account, publication.commit, remoteTip)) {
     return invalid('github-branch-changed', `${publication.branch} on the remote is ${remoteTip ?? 'gone'}, not the ${publication.commit} this tool posted — it was changed outside the tool; nothing was collected; next: ask the owner — the remote branch was changed outside the tool`);
   }
   const newCommits = checkSolutionHistory(root, record, publication, commit);

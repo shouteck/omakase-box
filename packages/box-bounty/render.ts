@@ -4,7 +4,7 @@
 // it reads records — none of it is read BY the record store. Moved out of
 // record.ts unchanged (BT25).
 
-import { shownAcceptance } from './accept.js';
+import { shownAcceptance, shownMerged } from './accept.js';
 import { solverPayee } from './untrusted.js';
 import { existsSync,mkdirSync,readFileSync,writeFileSync } from 'node:fs';
 import { BountyRefused } from './errors.js';
@@ -480,8 +480,11 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
       // command beside it. `0 collected` beside waiting pull requests read
       // as "nothing waiting" — the count now only prints when there is one.
       if (!options.full && record.github?.pending !== null && record.github?.pending !== undefined) lines.push(`      github: ${record.github.pending}`);
-      const accepted = record.github?.outside?.issueState === 'closed' ? shownAcceptance.get(record.id) : undefined;
+      // BT116: a merged solution is accepted whatever the issue says, so the acceptance is shown from what collect read.
+      const accepted = shownAcceptance.get(record.id);
       if (accepted !== undefined) lines.push(`      accepted: #${accepted.n} by ${solverPayee(accepted.solver)}`);
+      const unchosen = accepted === undefined ? (shownMerged.get(record.id) ?? []) : [];
+      if (unchosen.length > 1) lines.push(`      merged, not accepted: ${unchosen.map(solution => `#${solution.n}`).join(', ')}; next: omakase-box accept ${record.id} <number> <commit>`);
       if (record.github?.outside !== undefined) {
         if (options.full) lines.push(`      outside state recorded ${record.github.outside.at}: issue ${record.github.outside.issueState}`);
         // The recorded listing embeds a collect/look command per pull

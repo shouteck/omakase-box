@@ -7,7 +7,8 @@
 // brief's lower-level-module rule, since moving them here would have closed
 // a github.ts <-> commands.ts import cycle.)
 
-import { acceptanceOf, acceptedMergeCommit } from './accept.js';
+import { acceptanceOf, acceptedMergeCommit, mergedOf, settleAcceptance } from './accept.js';
+import { mergedWords, type MergedSolution } from './merged-solutions.js';
 import { syncBeforeAction } from './adopt.js';
 import { BountyRefused } from './errors.js';
 import { boundAmount } from './format.js';
@@ -48,12 +49,21 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
   if (isOpenStage(record.stage) && record.github?.state === 'posted' && record.github.issue != null) {
     // Best effort: when GitHub cannot say whether a solution stands, close stands here as before and stays pending.
     let accepted: ReturnType<typeof acceptanceOf> = null;
-    try { accepted = acceptanceOf(repoRoot, id, record.github.repository, record.github.issue.number, record.github.account); }
+    try { accepted = acceptanceOf(repoRoot, id, record.github.repository, record.github.issue.number, record.github.account, record.github.branch); }
     catch (error) { if (!(error instanceof BountyRefused)) throw error; }
     // BT107: close ends an accepted bounty only when GitHub says the accepted pull request is merged; it then ends as accepted and merged.
     const merge = accepted === null ? null : acceptedMergeCommit(repoRoot, record.github.repository, accepted.n);
     if (accepted !== null && merge === null) throw new BountyRefused('accepted', `${id} has an accepted solution (#${accepted.n}); nothing was closed; next: omakase-box unaccept ${id}`);
+    if (accepted === null) {
+      // BT116: several merged solutions and none accepted: nobody is chosen for the poster, so close refuses and names accept.
+      let merged: MergedSolution[] = [];
+      try { merged = mergedOf(repoRoot, record); }
+      catch (error) { if (!(error instanceof BountyRefused)) throw error; }
+      if (merged.length > 1) throw new BountyRefused('merged-unchosen', `${mergedWords(merged)}, and none is accepted; nothing was closed; next: omakase-box accept ${id} <number> <commit>`);
+    }
     if (accepted !== null && merge !== null) {
+      // BT116: a merge with no accept comment is settled as accept settles it (one comment, the issue closed), then ends accepted.
+      settleAcceptance(repoRoot, record, accepted);
       record.github.state = 'closed';
       record.github.pending = null;
       transitionTo(repoRoot, record, 'applied', { command: 'close', merge, reason: `pull request #${accepted.n}` });

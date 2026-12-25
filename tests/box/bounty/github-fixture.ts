@@ -172,7 +172,11 @@ const markMerged = pr => {
   if (pr.merged === true || !process.env.BT8A_GIT_REMOTE || !ancestorOnRemote(pr.head.sha, 'refs/heads/' + pr.base.ref)) return;
   if ((state.markDelay ?? 0) > 0) { state.markDelay -= 1; return; }
   pr.merged = true; pr.merged_at = new Date().toISOString(); pr.state = 'closed';
+  // BT116: GitHub names the commit a merge made as merge_commit_sha; a merge that landed the head itself is the base tip.
+  pr.merge_commit_sha ??= remoteTip(pr.base.ref);
 };
+const remoteTip = ref => require('node:child_process').spawnSync('git', ['-C', process.env.BT8A_GIT_REMOTE, 'rev-parse', '--verify', '--quiet', ref.length === 40 ? ref : 'refs/heads/' + ref], { windowsHide: true, encoding: 'utf8' }).stdout.trim();
+const isAncestor = (sha, ref) => require('node:child_process').spawnSync('git', ['-C', process.env.BT8A_GIT_REMOTE, 'merge-base', '--is-ancestor', sha, ref], { windowsHide: true }).status === 0;
 let result;
 // PF26: a taken attempt's pull request in one read, and submit's mark ready (with the description, when asked).
 // Hidden fields, never in a REST answer: headRef (the branch a POST named), notes (conversation comments), reviews.
@@ -246,12 +250,17 @@ else if (endpoint.includes('/pulls/')) {
   if (!endpoint.includes('/files')) markMerged(pr);
   result = endpoint.includes('/files') ? paged(pr.files) : { merged: false, merged_at: null, state: 'open', created_at: '2020-01-01T00:00:00Z', ...publicPr(pr) };
 } else if (endpoint.includes('/compare/')) {
-  // compare/<base>...<head>: 'behind' or 'identical' when head is already on base.
+  // compare/<base>...<head>, as GitHub answers: base may be a branch or a commit. 'behind': head is already in base.
   const [base, head] = resource.split('/compare/')[1].split('...');
-  result = { status: ancestorOnRemote(head, 'refs/heads/' + base) ? 'behind' : 'ahead' };
+  const baseSha = base.length === 40 ? base : remoteTip(base);
+  const headSha = head.length === 40 ? head : remoteTip(head);
+  const status = baseSha === headSha ? 'identical' : isAncestor(headSha, baseSha) ? 'behind' : isAncestor(baseSha, headSha) ? 'ahead' : 'diverged';
+  result = { status };
 } else if (resource.endsWith('/pulls')) {
   const wanted = query.get('state') ?? 'open';
   const base = query.get('base');
+  // BT116: a listing answers GitHub's mark as a single read does (a head reached its base is merged).
+  state.prs.forEach(markMerged);
   result = paged(state.prs.filter(pr => (wanted === 'all' || (pr.state ?? 'open') === wanted) && (base === null || pr.base.ref === base)).map(publicPr));
 }
 else if (endpoint.includes('/labels/')) {

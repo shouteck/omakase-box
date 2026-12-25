@@ -3,6 +3,7 @@ import { readPaying } from './board.js';
 import { DoorRefused, scanOutgoing } from './outbound.js';
 import { emitMergeNotice, showPath } from './notice.js';
 import { checkSolutionHistory } from './collect.js';
+import { mergedSolutions, unlandedMerges } from './merged-solutions.js';
 import { BountyRefused } from './errors.js';
 import { editedByOther,readEnding,type Ending } from './github-bounty.js';
 import { git,gitOutcome } from './git.js';
@@ -150,7 +151,7 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
     } else {
       const tip = remoteBranchSha(root, publication.repository, publication.branch);
       if (tip !== null && tip !== publication.commit) throw branchChanged(publication, tip);
-      if (tip !== null) { remoteGit(root, publication.repository, ['push', `:refs/heads/${publication.branch}`]); changed = true; }
+      if (tip !== null && removeBountyBranch(root, publication)) changed = true;
     }
     git(root, ['update-ref', '-d', publicationRef(record.id)]);
     publication.state = 'closed';
@@ -254,6 +255,16 @@ export function setMarkPauseForTests(pause: ((seconds: number) => void) | null):
 // reports it merged — `gh pr merge`'s order. Every way this stops leaves the
 // branch and is a named reason; only a branch changed by someone else keeps
 // today's refusal.
+/** BT116: removes the bounty branch, unless it holds merged work GitHub's default branch does not have; then the branch is kept and one line says so. */
+function removeBountyBranch(root: string, publication: GitHubPublication): boolean {
+  const kept = unlandedMerges(root, publication.repository, mergedSolutions(root, publication.repository, publication.branch, publication.account));
+  if (kept.length > 0) {
+    emitMergeNotice(`${publication.branch} was kept: it holds merged work not on the default branch (${kept.map(solution => `#${solution.n}`).join(', ')})`);
+    return false;
+  }
+  remoteGit(root, publication.repository, ['push', `:refs/heads/${publication.branch}`]);
+  return true;
+}
 function advanceBountyBranch(root: string, record: BountyRecord, publication: GitHubPublication, solution: { commit: string; pr: number; collectedAt?: string }, merge: string | undefined, landing?: string): { notAdvanced: string | null; pushed: boolean; deleted: boolean } {
   let pushed = false;
   const stop = (notAdvanced: string) => ({ notAdvanced, pushed, deleted: false });
@@ -263,8 +274,7 @@ function advanceBountyBranch(root: string, record: BountyRecord, publication: Gi
       const tip = remoteBranchSha(root, publication.repository, publication.branch);
       if (tip === null) return { notAdvanced: null, pushed, deleted: false };
       if (tip !== publication.commit && tip !== landing) throw branchChanged(publication, tip);
-      remoteGit(root, publication.repository, ['push', `:refs/heads/${publication.branch}`]);
-      return { notAdvanced: null, pushed, deleted: true };
+      return { notAdvanced: null, pushed, deleted: removeBountyBranch(root, publication) };
     }
     if (gitOutcome(root, ['merge-base', '--is-ancestor', publication.commit, solution.commit]).status !== 0) return stop('head-not-descended');
     try { checkSolutionHistory(root, record, publication, solution.commit); }
@@ -295,8 +305,7 @@ function advanceBountyBranch(root: string, record: BountyRecord, publication: Gi
       marked = readPull(root, publication, solution.pr).merged;
     }
     if (!marked) return stop('not-marked-merged');
-    remoteGit(root, publication.repository, ['push', `:refs/heads/${publication.branch}`]);
-    return { notAdvanced: null, pushed, deleted: true };
+    return { notAdvanced: null, pushed, deleted: removeBountyBranch(root, publication) };
   } catch (error) {
     if (error instanceof BountyRefused && error.reason !== 'github-branch-changed') return stop(error.reason);
     throw error;
