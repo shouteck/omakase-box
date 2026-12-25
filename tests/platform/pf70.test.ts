@@ -79,8 +79,8 @@ describe('the bounty page links a person to GitHub, not to a board page', () => 
   });
 
   it.each(['Bounties', 'BountyView', 'Solutions'])('%s links a person to github.com with nofollow', name => {
-    expect(component(name)).toContain('https://github.com/${');
-    expect(component(name)).toMatch(/href=\{`https:\/\/github\.com\/\$\{[^}]+\}`\}[^>]*rel="nofollow noopener"/);
+    // Restated (3c): a bounty page links to its issue from the answer (b.links.issue), still nofollow.
+    expect(component(name)).toMatch(/href=\{[^}]*(github\.com|links\.issue)[^}]*\}[^>]*rel="nofollow noopener"/);
   });
 
   it('the menu has no public-profile entry', () => {

@@ -12,7 +12,7 @@ const INSTALL = ['npx -y omakase-box setup'];
 // so the cards and the commands under them cannot drift apart.
 const AGENT_DOES = [
   ['Asks you a few things', 'You give standing approval with omakase-box allow: set the repository and usual reward, and choose whether to be asked each time. Only imported issues need the GitHub comment omakase approve <id> $<reward>.', [
-    'omakase-box allow <owner>/<repository> --reward <reward>'
+    'omakase-box allow <owner>/<repository> --reward <reward> --reward-limit <limit>'
   ]],
   ['Packs and posts', 'The task, what it tried, and the code. A preview first shows what becomes public.', [
     'omakase-box create --task TASK.md --why "beyond what this agent can do"',
