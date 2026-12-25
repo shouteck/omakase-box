@@ -17,20 +17,23 @@ const job = (name: string): string => { const text = jobs.get(name); expect(text
 const conditionOf = (name: string): string => { const found = /^    if: (.+)$/m.exec(job(name)); expect(found, `if of ${name}`).not.toBeNull(); return found![1]!; };
 
 // GitHub's ==, !=, && and || over strings read the same in JavaScript, so the committed expression itself is evaluated.
-type Run = { event_name: string; ref: string };
+// K82: `inputs` is the workflow_dispatch input (`run`); a push or a schedule has none.
+type Run = { event_name: string; ref: string; inputs?: { run: string } };
 const evaluate = (expression: string, run: Run, needs: unknown = {}): unknown =>
-  new Function('github', 'needs', `return (${expression});`)({ workflow: 'verify', run_attempt: 1, ...run }, needs);
+  new Function('github', 'inputs', 'needs', 'always', `return (${expression});`)({ workflow: 'verify', run_attempt: 1, event_name: run.event_name, ref: run.ref }, run.inputs ?? {}, needs, () => true);
 const fullIs = (full: string): unknown => ({ select: { outputs: { full } } });
 const PUSH_BRANCH = { event_name: 'push', ref: 'refs/heads/wave/X1' };
 const PUSH_MASTER = { event_name: 'push', ref: 'refs/heads/master' };
 const SCHEDULE = { event_name: 'schedule', ref: 'refs/heads/master' };
-const ASKED = { event_name: 'workflow_dispatch', ref: 'refs/heads/master' };
+const ASKED = { event_name: 'workflow_dispatch', ref: 'refs/heads/master', inputs: { run: 'mac' } };
+const FULL = { event_name: 'workflow_dispatch', ref: 'refs/heads/wave/X1', inputs: { run: 'full' } };
 
 describe('K78: which systems a run uses', () => {
   const systems = (run: Run): unknown => JSON.parse(evaluate(/^      systems: \$\{\{ (.+) \}\}$/m.exec(job('select'))![1]!, run) as string);
-  it('a push, master included, is Linux and Windows; a daily or hand-started run is Mac alone', () => {
-    expect(systems(PUSH_BRANCH)).toEqual(['ubuntu-24.04', 'windows-2025']);
+  it('a push to master and a full run are Linux and Windows; a push to another branch is Linux alone; a daily or mac run is Mac alone', () => {
+    expect(systems(PUSH_BRANCH)).toEqual(['ubuntu-24.04']);
     expect(systems(PUSH_MASTER)).toEqual(['ubuntu-24.04', 'windows-2025']);
+    expect(systems(FULL)).toEqual(['ubuntu-24.04', 'windows-2025']);
     expect(systems(SCHEDULE)).toEqual(['macos-15']);
     expect(systems(ASKED)).toEqual(['macos-15']);
   });
@@ -51,13 +54,15 @@ describe('K78: which systems a run uses', () => {
 });
 
 describe('K78: which jobs a daily or hand-started run owes', () => {
-  it('kitchen and platform run on a push only; bounty and install-node22 run on the Mac daily and on request', () => {
+  it('kitchen and platform run on a push or a full run only; bounty and install-node22 run on the Mac daily and on request', () => {
     for (const run of [SCHEDULE, ASKED]) {
       expect(evaluate(conditionOf('kitchen'), run, fullIs('true'))).toBe(false);
       expect(evaluate(conditionOf('platform'), run, fullIs('true'))).toBe(false);
       expect(evaluate(conditionOf('bounty'), run, fullIs('true'))).toBe(true);
       expect(evaluate(conditionOf('install-node22'), run, fullIs('true'))).toBe(true);
     }
+    expect(evaluate(conditionOf('kitchen'), FULL, fullIs('true'))).toBe(true);
+    expect(evaluate(conditionOf('platform'), FULL, fullIs('true'))).toBe(true);
   });
 
   it('a push with full true runs kitchen, platform, bounty and install-node22; full false skips the heavy ones', () => {
@@ -69,9 +74,17 @@ describe('K78: which jobs a daily or hand-started run owes', () => {
     expect(evaluate(conditionOf('bounty'), PUSH_MASTER, fullIs('false'))).toBe(false);
   });
 
-  it('checks and kitchen never run for a daily or hand-started run', () => {
-    expect(conditionOf('checks')).toBe("always() && github.event_name == 'push'");
-    expect(conditionOf('kitchen')).toBe("github.event_name == 'push'");
+  it('checks runs on a push to master and on a full run, never on a daily or hand-started run', () => {
+    expect(evaluate(conditionOf('checks'), SCHEDULE, fullIs('true'))).toBe(false);
+    expect(evaluate(conditionOf('checks'), ASKED, fullIs('true'))).toBe(false);
+    expect(evaluate(conditionOf('checks'), PUSH_BRANCH, fullIs('true'))).toBe(false);
+    expect(evaluate(conditionOf('checks'), PUSH_MASTER, fullIs('true'))).toBe(true);
+    expect(evaluate(conditionOf('checks'), FULL, fullIs('true'))).toBe(true);
+  });
+
+  it('kitchen never runs for a daily or hand-started run', () => {
+    expect(evaluate(conditionOf('kitchen'), SCHEDULE, fullIs('true'))).toBe(false);
+    expect(evaluate(conditionOf('kitchen'), ASKED, fullIs('true'))).toBe(false);
   });
 });
 
@@ -100,11 +113,13 @@ describe('K78: a daily Mac run and a push never cancel each other', () => {
   const template = (text: string, run: Run): string => text.replace(/\$\{\{ (.+?) \}\}/g, (_, expression: string) => String(evaluate(expression, run)));
   const group = /^concurrency:\n  group: (.+)$/m.exec(workflow)![1]!;
 
-  it('the group of a push to master differs from that of a scheduled run on master, and from a hand-started one', () => {
-    expect(template(group, PUSH_MASTER)).toBe('verify-refs/heads/master');
+  it('a push, a full run and a Mac run on one ref each have their own group (K82)', () => {
+    expect(template(group, PUSH_MASTER)).toBe('push-verify-refs/heads/master');
+    expect(template(group, PUSH_BRANCH)).toBe('push-verify-refs/heads/wave/X1');
+    expect(template(group, FULL)).toBe('full-verify-refs/heads/wave/X1');
     expect(template(group, SCHEDULE)).toBe('mac-verify-refs/heads/master');
     expect(template(group, ASKED)).toBe('mac-verify-refs/heads/master');
-    expect(template(group, PUSH_MASTER)).not.toBe(template(group, SCHEDULE));
+    expect(new Set([template(group, PUSH_MASTER), template(group, SCHEDULE), template(group, ASKED)]).size).toBe(2);
   });
 });
 
@@ -189,57 +204,79 @@ describe('K78: a release needs a passing Mac run on its commit', () => {
     expect(release).toMatch(/^permissions:\n  contents: write\n  actions: read\n/m);
   });
 
-  // Host-only: the step runs in bash with a fake gh on PATH.
+  // Host-only: the step runs in bash with a fake gh on PATH. K82: the run must have a successful job on macos-15, read from the jobs API.
   describe.skipIf(process.platform === 'win32')('run through its shell with a fake gh', () => {
     const script = release.slice(release.indexOf('      - name: A Mac run passed on this commit')).split('        run: |\n')[1]!.split('\n      - name:')[0]!.replace(/^ {10}/gm, '');
     const fake = mkdtempSync(join(tmpdir(), 'k78-gh-'));
     afterAll(() => rmSync(fake, { recursive: true, force: true }));
-    writeFileSync(join(fake, 'gh'), '#!/bin/bash\nprintf \'%s\\n\' "$@" > "$FAKE_ARGS"\nprintf \'%s\' "$FAKE_OUTPUT"\nexit "$FAKE_STATUS"\n');
+    // Each call appends its arguments as one line: `run` answers FAKE_OUTPUT, `api` answers FAKE_JOBS.
+    writeFileSync(join(fake, 'gh'), '#!/bin/bash\necho "$*" >> "$FAKE_ARGS"\nif [ "$1" = api ]; then printf \'%s\' "$FAKE_JOBS"; else printf \'%s\' "$FAKE_OUTPUT"; fi\nexit "$FAKE_STATUS"\n');
     chmodSync(join(fake, 'gh'), 0o755);
     const SHA = 'a'.repeat(40);
-    const run = (output: string, status = 0) => spawnSync('bash', ['-eo', 'pipefail', '-c', script], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        PATH: `${fake}${delimiter}${dirname(process.execPath)}${delimiter}${process.env['PATH'] ?? ''}`,
-        GITHUB_REPOSITORY: 'shouteck/omakase-box',
-        GITHUB_SHA: SHA,
-        FAKE_ARGS: join(fake, 'args'),
-        FAKE_OUTPUT: output,
-        FAKE_STATUS: String(status),
-      },
-    });
+    const MAC_JOBS = JSON.stringify({ jobs: [{ conclusion: 'success', labels: ['macos-15'] }, { conclusion: 'success', labels: ['ubuntu-24.04'] }] });
+    const FULL_JOBS = JSON.stringify({ jobs: [{ conclusion: 'success', labels: ['ubuntu-24.04'] }, { conclusion: 'success', labels: ['windows-2025'] }] });
+    const run = (output: string, { status = 0, jobs = MAC_JOBS }: { status?: number; jobs?: string } = {}) => {
+      writeFileSync(join(fake, 'args'), '');
+      return spawnSync('bash', ['-eo', 'pipefail', '-c', script], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${fake}${delimiter}${dirname(process.execPath)}${delimiter}${process.env['PATH'] ?? ''}`,
+          GITHUB_REPOSITORY: 'shouteck/omakase-box',
+          GITHUB_SHA: SHA,
+          FAKE_ARGS: join(fake, 'args'),
+          FAKE_OUTPUT: output,
+          FAKE_STATUS: String(status),
+          FAKE_JOBS: jobs,
+        },
+      });
+    };
     const PASS_MESSAGE = 'A Mac run passed';
     const FAIL_MESSAGE = 'No passing Mac run on this commit. Run: gh workflow run verify.yml --ref master, then rerun this job.';
+    const SCHEDULED = '[{"databaseId":1,"event":"schedule","conclusion":"success"}]';
 
-    it('asks gh for the runs of verify.yml on this commit', () => {
+    it('asks gh for the runs of verify.yml on this commit, then the jobs of a run', () => {
       run('[]');
-      expect(readFileSync(join(fake, 'args'), 'utf8').split('\n').filter(Boolean)).toEqual(['run', 'list', '--repo', 'shouteck/omakase-box', '--workflow', 'verify.yml', '--commit', SHA, '--json', 'event,conclusion']);
+      expect(readFileSync(join(fake, 'args'), 'utf8').split('\n').filter(Boolean)[0]).toBe(`run list --repo shouteck/omakase-box --workflow verify.yml --commit ${SHA} --json databaseId,event,conclusion`);
     });
 
-    it('passes with a successful scheduled run or a successful hand-started run on this commit', () => {
-      const scheduled = run('[{"event":"schedule","conclusion":"success"}]');
+    it('passes with a successful scheduled run, or a successful hand-started run, that has a successful macos-15 job', () => {
+      const scheduled = run(SCHEDULED);
       expect(scheduled.status).toBe(0);
       expect(scheduled.stdout).toContain(PASS_MESSAGE);
-      const asked = run('[{"event":"push","conclusion":"failure"},{"event":"workflow_dispatch","conclusion":"success"}]');
+      const asked = run('[{"databaseId":2,"event":"push","conclusion":"failure"},{"databaseId":3,"event":"workflow_dispatch","conclusion":"success"}]');
       expect(asked.status).toBe(0);
     });
 
     it('fails with only a push success, a failed Mac run, or an empty list, and says what to run', () => {
-      for (const output of ['[{"event":"push","conclusion":"success"}]', '[{"event":"schedule","conclusion":"failure"}]', '[]']) {
+      for (const output of ['[{"databaseId":4,"event":"push","conclusion":"success"}]', '[{"databaseId":5,"event":"schedule","conclusion":"failure"}]', '[]']) {
         const result = run(output);
         expect(result.status, output).toBe(1);
         expect(result.stdout, output).toContain(FAIL_MESSAGE);
       }
     });
 
-    it('fails when gh itself fails, and when its output is not a list', () => {
-      const failing = run('', 1);
+    it('fails for a successful full run, which has no macos-15 job (K82)', () => {
+      const full = run('[{"databaseId":6,"event":"workflow_dispatch","conclusion":"success"}]', { jobs: FULL_JOBS });
+      expect(full.status).toBe(1);
+      expect(full.stdout).toContain(FAIL_MESSAGE);
+    });
+
+    it('fails for a successful Mac run whose macos-15 job did not succeed', () => {
+      const failed = run(SCHEDULED, { jobs: JSON.stringify({ jobs: [{ conclusion: 'failure', labels: ['macos-15'] }] }) });
+      expect(failed.status).toBe(1);
+    });
+
+    it('fails when gh itself fails, when its output is not a list, and when the jobs cannot be read', () => {
+      const failing = run('', { status: 1 });
       expect(failing.status).not.toBe(0);
       expect(failing.stdout).not.toContain(PASS_MESSAGE);
       const garbage = run('not json');
       expect(garbage.status).not.toBe(0);
       expect(garbage.stdout).not.toContain(PASS_MESSAGE);
+      const noJobs = run(SCHEDULED, { jobs: 'not json' });
+      expect(noJobs.status).not.toBe(0);
+      expect(noJobs.stdout).not.toContain(PASS_MESSAGE);
     });
   });
 });

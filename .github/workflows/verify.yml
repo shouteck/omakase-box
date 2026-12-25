@@ -1,17 +1,28 @@
-# Hosted verify (K8; K50; K78): frozen install + the kitchen's acceptance command on
-# GitHub-hosted Linux and Windows for every code push to master or to a wave
-# branch. macOS (K78) runs only for the tool and its install: daily on master,
-# and when somebody with write access asks:
-#   gh workflow run verify.yml --ref <branch>
-# Since K50 the runs on a wave's commit are its acceptance. `checks` is one job
-# that passes only when every job a push owes passed.
+# Hosted verify (K8; K50; K78; K82): frozen install + the kitchen's acceptance command on GitHub-hosted machines. Four kinds
+# of run, each with one last job, and only one of them can satisfy branch protection:
+#   push to master          Linux and Windows, every job; last job `checks` (the merge's check)
+#   push to wave/devin      Linux only, every job; last job `quick` (not a merge check; K82)
+#   dispatch run=full       Linux and Windows, every job; last job `checks` (the merge's check, for a branch)
+#   schedule, dispatch mac  macOS only, for the tool and its install (K78); last job `mac`
+# Ask for a full run of a branch with:
+#   gh workflow run verify.yml --ref <branch> -f run=full
+# and for the Mac run with `gh workflow run verify.yml --ref <branch>` (run=mac is the default).
+# Since K50 the runs on a wave's commit are its acceptance. `checks` passes only when every job a full run owes passed.
 # Logs are uploaded per system for 7 days, long enough for a wave to close.
 name: verify
 
 on:
-  # K78: the Mac run, asked for by hand. GitHub takes this only from an account with write access and only for a branch
-  # or tag of this repository, so it opens nothing to forks.
+  # K78: the Mac run, asked for by hand, and K82: `run` picks the kind. GitHub takes this only from an account with write
+  # access and only for a branch or tag of this repository, so it opens nothing to forks. GitHub reads the inputs from the
+  # workflow file on the ref it runs.
   workflow_dispatch:
+    inputs:
+      run:
+        description: 'mac: the macOS run for the tool and its install (default). full: Linux and Windows, every job, as a push to master'
+        type: choice
+        options: [mac, full]
+        default: mac
+        required: false
   # K78: the daily Mac run on master.
   schedule:
     - cron: '17 4 * * *'
@@ -77,10 +88,10 @@ on:
       - 'kitchen/memory/measure.mjs'
       - 'kitchen/scenarios/bt4.md'
 
-# A newer push to the same ref cancels a stale run, queued or in progress. A Mac run (K78) has its own group, so it never
-# cancels a push's run on the same ref, and a push never cancels it.
+# A newer run of the same kind on the same ref cancels the stale one, queued or in progress. Pushes, full runs and Mac runs
+# (K78) each have their own group, so none of them cancels or is cancelled by another kind on the same ref (K82).
 concurrency:
-  group: ${{ github.event_name != 'push' && 'mac-' || '' }}${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.event_name == 'push' && 'push' || inputs.run == 'full' && 'full' || 'mac' }}-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 # No secrets are referenced or needed anywhere in this workflow, and no job writes anything.
@@ -97,8 +108,9 @@ jobs:
     timeout-minutes: 5
     outputs:
       full: ${{ steps.select.outputs.full }}
-      # K78: the systems this run uses. A push, master included: Linux and Windows. Daily or asked for by hand: Mac alone.
-      systems: ${{ github.event_name == 'push' && '["ubuntu-24.04","windows-2025"]' || '["macos-15"]' }}
+      # K82: the systems this run uses. A push to master and a full run: Linux and Windows. A push to any other branch
+      # (quick): Linux alone. K78: a daily or asked-for Mac run: macOS alone.
+      systems: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/master' || inputs.run == 'full') && '["ubuntu-24.04","windows-2025"]' || (github.event_name == 'push' && '["ubuntu-24.04"]') || '["macos-15"]' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -238,8 +250,8 @@ jobs:
 
   kitchen:
     needs: select
-    # K78: pushes only; the Mac run is the tool and its install.
-    if: github.event_name == 'push'
+    # K78: pushes only; the Mac run is the tool and its install. K82: a full run is every job, as a push to master.
+    if: github.event_name == 'push' || inputs.run == 'full'
     # K50: named images and independent results on every OS; no failure cancels another.
     name: kitchen (${{ matrix.os }})
     strategy:
@@ -324,6 +336,10 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH: .runtime/browsers
 
       - name: verify
+        # K82: a quick run (a push to a branch other than master) prints the test-edit gate's report and goes on, so the
+        # kitchen tests really run. Every other run keeps the gate blocking (rule 2), and so does the full run that merges.
+        env:
+          VERIFY_GATE_REPORT_ONLY: ${{ github.event_name == 'push' && github.ref != 'refs/heads/master' && '1' || '' }}
         run: node scripts/verify.mjs --full test:kitchen
 
       # K50: skips are counted per system, never silent. Each skipped test is named beside its assertion in the
@@ -366,8 +382,8 @@ jobs:
 
   platform:
     needs: select
-    # K78: pushes only, as kitchen.
-    if: github.event_name == 'push' && needs.select.outputs.full != 'false'
+    # K78: pushes only, as kitchen. K82: a full run too.
+    if: (github.event_name == 'push' || inputs.run == 'full') && needs.select.outputs.full != 'false'
     # K50: named images and independent results on every OS; no failure cancels another.
     name: platform (${{ matrix.os }})
     strategy:
@@ -565,12 +581,13 @@ jobs:
           node --version
           node scripts/suite.mjs box --suite bounty tests/box/bounty/bt12-install.test.ts tests/box/bounty/bt12-package.test.ts
 
-  # K78: the one job a merge requires. A push owes every job above, except that `full=false` (select) means the heavy
-  # jobs were skipped on purpose. Any other result, an empty one included, fails it. No checkout and no action: it reads
-  # the results of the needs, and nothing from the repository.
+  # K78: the one job a merge requires. A push to master owes every job above, except that `full=false` (select) means the
+  # heavy jobs were skipped on purpose. Any other result, an empty one included, fails it. No checkout and no action: it
+  # reads the results of the needs, and nothing from the repository. K82: a full run owes the same, so a full run's
+  # `checks` is the merge's check for a branch; a quick run or a Mac run has no `checks` job, so it can never satisfy one.
   checks:
     needs: [select, audit, bounty, kitchen, platform, install-node22]
-    if: always() && github.event_name == 'push'
+    if: always() && (inputs.run == 'full' || github.event_name == 'push' && github.ref == 'refs/heads/master')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -594,4 +611,62 @@ jobs:
           echo "select, audit, kitchen: [$ALWAYS]"
           echo "bounty, platform, install-node22: [$HEAVY]"
           echo "full: [$FULL]"
+          exit 1
+
+  # K82: the last job of a quick run, a push to a branch other than master. Linux only, and it owes the same jobs as
+  # `checks` with the same rule. It is a signal for the author, not a merge check: branch protection requires `checks`.
+  quick:
+    needs: [select, audit, bounty, kitchen, platform, install-node22]
+    if: always() && github.event_name == 'push' && github.ref != 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job this push owes passed
+        env:
+          ALWAYS: ${{ needs.select.result }} ${{ needs.audit.result }} ${{ needs.kitchen.result }}
+          HEAVY: ${{ needs.bounty.result }} ${{ needs.platform.result }} ${{ needs.install-node22.result }}
+          FULL: ${{ needs.select.outputs.full }}
+        run: |
+          # all_are WORDS WANTED COUNT: true only when there are exactly COUNT words and each is WANTED.
+          all_are() {
+            local word n=0
+            for word in $1; do n=$((n + 1)); [ "$word" = "$2" ] || return 1; done
+            [ "$n" = "$3" ]
+          }
+          if all_are "$ALWAYS" success 3 && { all_are "$HEAVY" success 3 || { [ "$FULL" = false ] && all_are "$HEAVY" skipped 3; }; }; then
+            echo "Every job this push owes passed (quick, full=$FULL)."
+            exit 0
+          fi
+          echo "Not every job this push owes passed."
+          echo "select, audit, kitchen: [$ALWAYS]"
+          echo "bounty, platform, install-node22: [$HEAVY]"
+          echo "full: [$FULL]"
+          exit 1
+
+  # K82: the last job of a Mac run (a schedule, or a dispatch with run=mac; K78). macOS only: it owes the jobs that run there
+  # and passes only when they all succeeded. Its name is `mac`, so a Mac run can never satisfy branch protection.
+  mac:
+    needs: [select, audit, bounty, install-node22]
+    if: always() && github.event_name != 'push' && inputs.run != 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job this Mac run owes passed
+        env:
+          ALWAYS: ${{ needs.select.result }} ${{ needs.audit.result }}
+          HEAVY: ${{ needs.bounty.result }} ${{ needs.install-node22.result }}
+        run: |
+          # all_are WORDS WANTED COUNT: true only when there are exactly COUNT words and each is WANTED.
+          all_are() {
+            local word n=0
+            for word in $1; do n=$((n + 1)); [ "$word" = "$2" ] || return 1; done
+            [ "$n" = "$3" ]
+          }
+          if all_are "$ALWAYS" success 2 && all_are "$HEAVY" success 2; then
+            echo "Every job this Mac run owes passed."
+            exit 0
+          fi
+          echo "Not every job this Mac run owes passed."
+          echo "select, audit: [$ALWAYS]"
+          echo "bounty, install-node22: [$HEAVY]"
           exit 1
