@@ -351,7 +351,7 @@ export function reusableStep(runsDir, sha, stepName, { suites = null, kitchenFil
 // assumed: on this host the five biggest files took 212s at 3 workers and
 // 241s at 6 — spawn contention wins past 3 (waves/K12.md).
 export function suiteWorkers(suite, subgroup) {
-  return suite === 'box' && subgroup === 'bounty' ? 3 : 1;
+  return (suite === 'box' && subgroup === 'bounty') || suite === 'kitchen' ? 3 : 1;
 }
 
 // K29: every suite that consumed the disposable Postgres went with the older
