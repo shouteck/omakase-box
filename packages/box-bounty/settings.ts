@@ -524,8 +524,7 @@ export function loadSettings(): OwnerSettings {
   // was, but it is applied to no repository ever again. The shared reward a
   // pre-BT11c file carried applies to nothing: the owner never chose it per
   // repository, so it retires into the record the once-only fact reports —
-  // it is never read as a setting again. A shared `rewardLimit` is read past
-  // and dropped (BT103): the tool keeps no limit. Open bounties keep the
+  // it is never read as a setting again. Open bounties keep the
   // amount they were posted with; that lives on records.
   // A shared `rewardLimit` is read past and dropped (BT103): the tool keeps no limit. Its presence still rewrites this file
   // once, so the key is gone after the first load.
