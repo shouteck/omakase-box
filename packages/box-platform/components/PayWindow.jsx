@@ -54,6 +54,8 @@ export function windowState(view, chosen) {
   // PF32: a listed bounty has nothing owed, and its owner still chooses whom to pay from its linked pull requests.
   const chooses = view.payment.state === 'owner-chooses' && view.payees.length > 0;
   if (view.role !== 'owner' || (view.payment.owed === null && !chooses)) return { kind: 'nothing' };
+  // On its way: the run charges it by itself. No window, no pay button, no mark by hand.
+  if (view.needs === 'coming') return { kind: 'on-its-way' };
   if (view.recorded !== null) return { kind: 'done' };
   const payee = view.payee ?? chosen;
   if (payee === null || payee === undefined) return { kind: 'choose' };
@@ -92,7 +94,7 @@ export default function PayWindow({ id, open, onClose, onChange }) {
   useEffect(() => {
     if (!open || view === null) return;
     const kind = windowState(view, chosen).kind;
-    if (kind === 'done' || kind === 'nothing') { if (ref.current?.open) ref.current.close(); onClose(); }
+    if (kind === 'done' || kind === 'nothing' || kind === 'on-its-way') { if (ref.current?.open) ref.current.close(); onClose(); }
   }, [open, view, chosen]);
 
   const close = () => { setChosen(null); setPickedAmount(null); setShowHow(false); onClose(); };
@@ -161,7 +163,7 @@ export default function PayWindow({ id, open, onClose, onChange }) {
         </div>
       </>
     );
-  } else if (state.kind === 'done' || state.kind === 'nothing') {
+  } else if (state.kind === 'done' || state.kind === 'nothing' || state.kind === 'on-its-way') {
     // Not drawn, and not shown: the effect above closes the window and the page shows its own state.
     body = null;
   } else {

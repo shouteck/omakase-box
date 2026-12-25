@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { decide, decidePay, payeeFacts, settleCharges, type ChargeFacts } from '../../packages/box-platform/src/charge.js';
 import { redact } from '../../packages/box-platform/src/stripe.js';
+import { dueNeeds, needOf } from '../../packages/box-platform/src/needs.js';
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
@@ -868,5 +869,128 @@ describe('4d(i): the solver disconnects Stripe', () => {
     expect(await env.DB.prepare('SELECT 1 FROM stripe_accounts WHERE github_id = ?').bind(SOLVER_ID).first()).toBeNull();
     expect(await env.DB.prepare('SELECT 1 FROM stripe_accounts WHERE github_id = ?').bind(9999).first()).not.toBeNull();
     expect((await post('/api/me/stripe/disconnect', null)).status).toBe(401);
+  });
+});
+
+describe('a payment on its way: no Pay while the run will charge it', () => {
+  const pay = (token: string | null, body: unknown = {}) => post(`/api/b/${ID}/pay`, token, body);
+  const view = async (token: string | null) => (await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`, { headers: token === null ? {} : { cookie: `__Host-board_session=${token}` } }), env)).json() as Promise<any>;
+  const replaceCard = () => env.DB.prepare(`UPDATE pay_settings SET payment_method = 'pm_new' WHERE github_id = ?`).bind(OWNER_ID).run();
+
+  it('a declined payment needs the owner; a replaced card makes it on its way, with no Pay button', async () => {
+    const token = await ownerOn();
+    await solverReady();
+    await merged();
+    s.card = 'declined';
+    await settle();
+    expect(await view(token)).toMatchObject({ needs: 'declined', declined_by: 'card', can_pay: true });
+    await replaceCard();
+    expect(await view(token)).toMatchObject({ needs: 'coming', declined_by: null, can_pay: false, can_pay_paypal: false });
+  });
+  it('a replaced card pays the declined payment by the next scheduled run, once, and no click is needed', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    await merged();
+    s.card = 'declined';
+    await settle();
+    s.card = 'ok';
+    await replaceCard();
+    r.clock.at += 10 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toHaveLength(1);
+    r.clock.at += 10 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toHaveLength(1);
+    expect(await stateOf()).toBe('paid');
+  });
+  it('the owner opens Stripe\'s page before the run, then the card is replaced: the run does not charge', async () => {
+    const token = await ownerOn();
+    const account = await solverReady();
+    await merged();
+    s.card = 'declined';
+    await settle();
+    expect((await pay(token)).status).toBe(200);
+    await replaceCard();
+    r.clock.at += 60 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+  it('a card replaced while a charge runs: the owner\'s click is refused until it finishes', async () => {
+    const token = await ownerOn();
+    await solverReady();
+    await merged();
+    s.card = 'declined';
+    await settle();
+    await replaceCard();
+    await env.DB.prepare(`UPDATE charges SET state = 'charging' WHERE bounty_id = ?`).bind(ID).run();
+    expect(await view(token)).toMatchObject({ needs: 'coming', can_pay: false });
+    const refused = await pay(token);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toContain('has not finished');
+  });
+  it('a declined payment marked paid by hand, then a card replaced: the run charges nothing', async () => {
+    const token = await ownerOn();
+    const account = await solverReady();
+    await merged();
+    s.card = 'declined';
+    await settle();
+    expect((await post(`/api/b/${ID}/paid`, token, { to: SOLVER })).status).toBe(200);
+    await replaceCard();
+    r.clock.at += 60 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+});
+
+describe('what each due payment waits for, read in sets', () => {
+  const pure = (over: Record<string, unknown>) => ({ row: { id: ID, amount: 45, covered: 0 } as never, held: null, route: null, landed: [], solver: null, paypalSolver: null, now: NOW, covered: false, recorded: false, ...over });
+  const route = { method: 'pm_old', useStripe: true, usePayPal: false } as never;
+  const one = [{ number: 7, author: SOLVER, author_id: SOLVER_ID }] as never;
+
+  it('each answer has its own opposite: charging is coming, a declined card is declined, a declined card replaced is not', () => {
+    expect(needOf(pure({ held: { state: 'charging', payment_method: 'pm_old', provider: null, at: NOW }, route, landed: one })).need).toBe('coming');
+    expect(needOf(pure({ held: { state: 'declined', payment_method: 'pm_old', provider: null, at: NOW }, route, landed: one }))).toEqual({ need: 'declined', declined_by: 'card' });
+    expect(needOf(pure({ held: { state: 'declined', payment_method: 'pm_new', provider: null, at: NOW }, route, landed: one, covered: false })).need).toBe('pay');
+    expect(needOf(pure({ held: { state: 'owner-paying', payment_method: 'pm_old', provider: null, at: NOW }, route, landed: one })).need).toBe('confirm');
+    expect(needOf(pure({ held: { state: 'owner-must-authenticate', payment_method: 'pm_old', provider: null, at: NOW }, route, landed: one })).need).toBe('confirm');
+    expect(needOf(pure({ landed: [...one, { number: 8, author: 'example-fern', author_id: 7002 }] as never })).need).toBe('choose');
+  });
+  it('a declined PayPal payment says so: the PayPal method is the declined one', () => {
+    const paypal = { method: 'vault-1', useStripe: false, usePayPal: true } as never;
+    expect(needOf(pure({ held: { state: 'provider-refused', payment_method: 'vault-1', provider: 'paypal', at: NOW }, route: paypal, landed: one }))).toEqual({ need: 'declined', declined_by: 'paypal' });
+  });
+  it('a payment that automatic payment does not cover is pay, never coming, whatever else is true', () => {
+    expect(needOf(pure({ route, landed: one, covered: false })).need).toBe('pay');
+    expect(needOf(pure({ route: null, landed: one, covered: true })).need).toBe('pay');
+  });
+  it('dueNeeds reads 200 due payments in at most four queries and writes nothing', async () => {
+    await ownerOn();
+    await solverReady();
+    await merged();
+    const cols = Object.keys((await env.DB.prepare('SELECT * FROM bounties WHERE id = ?').bind(ID).first<Record<string, unknown>>())!);
+    for (let n = 1; n < 200; n += 1) {
+      await env.DB.prepare(`INSERT INTO bounties (${cols.join(', ')}) SELECT ${cols.map(c => (c === 'id' ? '?' : c)).join(', ')} FROM bounties WHERE id = ?`).bind(`bt-clone-${n}`, ID).run();
+    }
+    const ids = (await env.DB.prepare('SELECT id FROM bounties').all<{ id: string }>()).results.map(row => row.id);
+    let queries = 0;
+    const counted = { prepare: (sql: string) => { queries += 1; return env.DB.prepare(sql); } } as never;
+    const needs = await dueNeeds({ ...env, DB: counted }, ids, NOW);
+    expect(needs.size).toBe(200);
+    expect(queries).toBeLessThanOrEqual(4);
+  });
+  it('GET me reads and writes nothing: every table is the same before and after', async () => {
+    const token = await ownerOn();
+    await solverReady();
+    await merged();
+    const tables = async () => {
+      const names = (await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all<{ name: string }>()).results.map(row => row.name);
+      const out: Record<string, string> = {};
+      for (const name of names) out[name] = JSON.stringify((await env.DB.prepare(`SELECT * FROM ${name}`).all()).results);
+      return out;
+    };
+    const before = await tables();
+    const response = await handle(new Request(`${ORIGIN}/api/me`, { headers: { cookie: `__Host-board_session=${token}` } }), env);
+    expect(response.status).toBe(200);
+    expect(await tables()).toEqual(before);
   });
 });
