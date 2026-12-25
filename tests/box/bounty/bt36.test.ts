@@ -177,7 +177,7 @@ describe('the shared part carries the paid fact — and nothing else of the owne
         default: { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [] },
         projects: {},
         repositories: {
-          'owner/project': { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' }, rewardLimit: { amount: 50, at: '2026-10-13T00:00:00.000Z' } }
+          'owner/project': { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' } }
         }
       }, null, 2) + '\n');
       postBounty(world.repo, world.id, 'github');

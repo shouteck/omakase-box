@@ -50,7 +50,7 @@ describe('BT61: the text of every command is byte-identical to the snapshot', { 
     run(['post', id, '--preview']);
     writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
     run(['post', id]); // held: the owner has not allowed it (exit 0)
-    run(['allow', 'owner/project', '--reward', '10', '--reward-limit', '30']);
+    run(['allow', 'owner/project', '--reward', '10']);
     run(['post', id]);
     run(['status']);
     pr('solver-a');

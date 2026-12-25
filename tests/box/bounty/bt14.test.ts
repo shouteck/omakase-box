@@ -131,12 +131,12 @@ describe('config: never-set settings omitted, retired verbs refused, removals na
     try { changeConfig(repo, 'remove', 'repositories', 'owner/shop'); expect.unreachable(); }
     catch (error) { expect(String((error as Error).message)).toContain('omakase-box deny owner/shop'); }
   });
-  it('deny names the reward and the limit that went with the entry, and the table offers re-allow not a second remove', () => {
+  it('deny names the reward that went with the entry, and the table offers re-allow not a second remove', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     git(repo, ['remote', 'add', 'origin', 'https://github.com/owner/shop.git']);
-    allowRepository(repo, 'owner/shop', false, { reward: '10', rewardLimit: '30' });
+    allowRepository(repo, 'owner/shop', false, { reward: '10' });
     const denied = denyRepository(repo);
-    expect(denied).toContain('reward ($10) and limit ($30) went with the entry');
+    expect(denied).toContain('reward ($10) went with the entry');
     const row = renderConfig(repo).split('\n').find(line => line.includes('owner/shop: not allowed'));
     expect(row).toBeDefined();
     expect(row).toContain('re-allow: omakase-box allow owner/shop');
@@ -146,7 +146,7 @@ describe('config: never-set settings omitted, retired verbs refused, removals na
 
 describe('the first merge and the payment', () => {
   it('a paid apply says the first merge once and the payment once, each on its own line', () => fixture(({ repo, id, scratch, pr }) => {
-    writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' }, rewardLimit: { amount: 20, at: '2026-10-13T00:00:00.000Z' } } } }));
+    writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' } } } }));
     postBounty(repo, id, 'github');
     pr('solver');
     const applied = cli(repo, ['bounty', 'apply', id, '1']);

@@ -5,7 +5,7 @@
 // repository.
 import { lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, allowRepository, denyRepository, renderConfig, changeConfig, renderSummary, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, readDecision, renderDescribe, renderHelp, renderPreview, renderRules, renderStatus, renderHistory, repoReward, requireRepository, resolveRepoRoot, setMergeNoticeListener, setInstructionNoticeListener, renderOverview, showPath, statusDocument, lookDocument, configDocument, HOOK_GH_CALL_COUNT, HOOK_GH_CALL_LIMIT_MS, HOOK_GITHUB_BUDGET_MS, hookDisclosure, hookHost, hookOff, hookOn, hookStatus, limitGitHubCalls, runHook, readOnlyProcess } from '../../box-bounty/index.js';
+import { actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, allowRepository, denyRepository, renderConfig, changeConfig, renderSummary, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, readDecision, renderDescribe, renderHelp, renderPreview, renderRules, renderStatus, renderHistory, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, setInstructionNoticeListener, renderOverview, showPath, statusDocument, lookDocument, configDocument, HOOK_GH_CALL_COUNT, HOOK_GH_CALL_LIMIT_MS, HOOK_GITHUB_BUDGET_MS, hookDisclosure, hookHost, hookOff, hookOn, hookStatus, limitGitHubCalls, runHook, readOnlyProcess } from '../../box-bounty/index.js';
 import { boardAddress, boardNotToldLine, flushBoardHints, readBoardFacts } from '../../box-bounty/index.js';
 import { waitBounty, renderWait } from '../../box-bounty/index.js';
 import type { ParsedOptions } from '../../box-bounty/index.js';
@@ -239,7 +239,8 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
         ...(parsed.title !== undefined ? { title: parsed.title } : {}),
         taskPath: parsed.task === '-' ? '-' : resolve(parsed.task),
         ...(parsed.resume !== undefined ? { resumeNote: parsed.resume } : {}),
-        ...(parsed.partOf !== undefined ? { partOf: parsed.partOf } : {})
+        ...(parsed.partOf !== undefined ? { partOf: parsed.partOf } : {}),
+        ...(parsed.reward !== undefined ? { reward: parsed.reward } : {})
       });
       // The contract (BT17): one line says what happened, then only facts
       // needing attention now, then one next line. The draft preview is the
@@ -255,8 +256,8 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
       if (plan.scan.binary.length > 0) lines.push(`  not scanned — Git would treat them as binary: ${plan.scan.binary.map(showPath).join(', ')}`);
       for (const entry of plan.ruleRemovals) lines.push(`  never-ship removed (${entry.rule}): ${entry.removed}`);
       if (plan.titleShortened) lines.push(`  title: ${plan.title} (shortened)`);
-      const { amount } = repoReward(plan.repoRoot);
-      if (amount > 0) lines.push(`  states $${amount} when posted — the reward in force now for this repository`);
+      const amount = rewardAmountFor(plan.repoRoot, plan);
+      if (amount > 0) lines.push(`  states $${amount} when posted${plan.reward === undefined ? ' — the usual reward' : ', named for this bounty'}`);
       let waitsForOwner: string | null = null;
       try {
         const address = requireRepository(plan.repoRoot);
@@ -578,30 +579,28 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
         }, out.join(String.fromCharCode(10)).split(String.fromCharCode(10)), notices));
       }
     } else if (subcommand === 'allow' || subcommand === 'deny' || subcommand === 'config') {
-      // `allow` carries the repository's own money in the same breath
-      // (BT11c): --reward and --reward-limit each take a whole-dollar amount.
+      // `allow` carries the repository's usual reward in the same breath
+      // (BT11c): --reward takes a whole-dollar amount.
       // These three keep authority-arguments for what is about values —
       // a repeated option, a missing amount (the parser's authority specs).
       const parsed = parse(subcommand);
       const values = [...parsed.positionals];
       const reward = parsed.values['--reward'];
-      const rewardLimit = parsed.values['--reward-limit'];
-      const money = reward === undefined && rewardLimit === undefined ? undefined
-        : { ...(reward !== undefined ? { reward } : {}), ...(rewardLimit !== undefined ? { rewardLimit } : {}) };
+      const money = reward === undefined ? undefined : { reward };
       // `config set <name> <value>` is three words; four is allowed only for
-      // `reward`/`reward-limit`'s repository target and for `paid`'s `no`.
-      const withTarget = values[0] === 'set' && (values[1] === 'reward' || values[1] === 'reward-limit' || values[1] === 'paid');
-      if (subcommand === 'config' && values.length !== 0 && values.length !== 3 && !(values.length === 4 && withTarget)) throw new BountyRefused('authority-arguments', 'unexpected arguments. Nothing changed; next: omakase-box allow [owner/name|waiting-id] [--ask] [--reward <whole dollars> --reward-limit <whole dollars>], omakase-box deny [owner/name], or omakase-box config [set|add|remove <setting> <value>]');
+      // `reward`'s repository target and for `paid`'s `no`.
+      const withTarget = values[0] === 'set' && (values[1] === 'reward' || values[1] === 'paid');
+      if (subcommand === 'config' && values.length !== 0 && values.length !== 3 && !(values.length === 4 && withTarget)) throw new BountyRefused('authority-arguments', 'unexpected arguments. Nothing changed; next: omakase-box allow [owner/name|waiting-id] [--ask] [--reward <whole dollars>], omakase-box deny [owner/name], or omakase-box config [set|add|remove <setting> <value>]');
       let root: string | null = null;
       try { root = resolveRepoRoot(repoPath(parsed), subcommand); }
       catch (error) { if (!(error instanceof BountyRefused) || error.reason !== 'not-a-repository' || parsed.values['--repo'] !== undefined) throw error; }
       // BT61: the owner's word read from the settings the command left (typed state), beside the text it printed.
       const ownerFacts = (name: string | undefined) => {
-        if (name?.startsWith('bt-')) return { kind: 'bounty' as const, repository: null, id: name, decision: null, reward: null, rewardLimit: null };
+        if (name?.startsWith('bt-')) return { kind: 'bounty' as const, repository: null, id: name, decision: null, reward: null };
         let address: string | null = name ?? null;
         if (address === null && root !== null) { try { address = repositoryIdentity(root); } catch { address = null; } }
         const entry = address === null ? undefined : Object.entries(loadSettings().repositories).find(([key]) => key.toLowerCase() === address!.toLowerCase())?.[1];
-        return { kind: 'repository' as const, repository: address, id: null, decision: entry?.bounty ?? null, reward: entry?.reward?.amount ?? null, rewardLimit: entry?.rewardLimit?.amount ?? null };
+        return { kind: 'repository' as const, repository: address, id: null, decision: entry?.bounty ?? null, reward: entry?.reward?.amount ?? null };
       };
       if (subcommand === 'allow') {
         const said = allowRepository(root, values[0], parsed.switches.has('--ask'), money, aside);

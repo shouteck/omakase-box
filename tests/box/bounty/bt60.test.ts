@@ -20,7 +20,7 @@ const settingsPath = (world: GithubFixture): string => join(world.scratch, 'sett
 const writeReward = (world: GithubFixture, reward: number): void => {
   const at = '2026-11-01T00:00:00.000Z';
   mkdirSync(join(world.scratch, 'settings'), { recursive: true });
-  writeFileSync(settingsPath(world), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': { bounty: 'allowed', at, changes: [], reward: { amount: reward, at }, ...(reward > 0 ? { rewardLimit: { amount: reward, at } } : {}) } } }, null, 2) + '\n');
+  writeFileSync(settingsPath(world), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': { bounty: 'allowed', at, changes: [], reward: { amount: reward, at } } } }, null, 2) + '\n');
 };
 const nothingReached = (world: GithubFixture): void => {
   expect(world.state().issues, 'an issue reached GitHub').toEqual([]);
@@ -40,12 +40,12 @@ describe('BT60: no bounty is posted without a reward', () => {
   it('2. the same for post --preview: refused before GitHub is asked anything', () => fixture(world => {
     const calls = world.state().calls.length;
     refused(() => previewGitHub(world.repo, world.id), 'reward-required');
-    expect(() => previewGitHub(world.repo, world.id)).toThrow(/in this checkout, the owner runs omakase-box allow --reward N --reward-limit LIMIT.*at least N.*--ask.*retry your command/);
+    expect(() => previewGitHub(world.repo, world.id)).toThrow(/a bounty needs a reward of at least \$1; nothing was posted; next: omakase-box create --reward <whole dollars>/);
     expect(world.state().calls.length, 'a gh call was made').toBe(calls);
   }));
 
-  it('3. a reward of the minimum with a limit posts, and the issue states it', () => fixture(world => {
-    allowRepository(world.repo, undefined, false, { reward: String(MINIMUM_REWARD_USD), rewardLimit: String(MINIMUM_REWARD_USD) });
+  it('3. a reward of the minimum posts, and the issue states it', () => fixture(world => {
+    allowRepository(world.repo, undefined, false, { reward: String(MINIMUM_REWARD_USD) });
     postBounty(world.repo, world.id, 'github');
     const record = loadRecord(world.repo, world.id);
     expect(record.stage).toBe('posted');
@@ -67,7 +67,7 @@ describe('BT60: no bounty is posted without a reward', () => {
   }));
 
   it('5. a reward set, a draft already made, then the reward set to 0: post is refused', () => fixture(world => {
-    allowRepository(world.repo, undefined, false, { reward: '5', rewardLimit: '5' });
+    allowRepository(world.repo, undefined, false, { reward: '5' });
     changeConfig(world.repo, 'set', 'reward', '0');
     refused(() => postBounty(world.repo, world.id, 'github'), 'reward-required');
     nothingReached(world);
@@ -100,7 +100,7 @@ describe('BT60: no bounty is posted without a reward', () => {
     const texts: Record<string, string> = { help: renderHelp(), describe: renderDescribe(repo), config: renderConfig(repo, { full: true }), overview: renderOverview(repo), allow: allowed, status: renderStatus(repo) };
     for (const [name, text] of Object.entries(texts)) expect(text, `${name} says a bounty states $0`).not.toMatch(/states? (a reward of )?\$0/);
     // each place that talks about a repository with no reward says one is needed, and names no amount to pick
-    for (const name of ['describe', 'allow']) expect(texts[name]!.toLowerCase(), name).toContain('not posted without');
+    for (const name of ['describe', 'allow']) expect(texts[name]!.toLowerCase(), name).toMatch(/not posted without|posted only with the reward|needs its own reward/);
     for (const [name, text] of Object.entries(texts)) expect(text, `${name} suggests an amount`).not.toMatch(/for example \$\d|e\.g\. \$\d|such as \$\d/i);
     // the testing allowance is stated once, in help
     expect(texts['help']).toContain('for testing the tool; such a bounty is never listed');

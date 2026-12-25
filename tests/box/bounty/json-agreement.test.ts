@@ -41,6 +41,7 @@ const LABELS: Record<string, Record<string, string | null>> = {
   'status --full': {
     'owner': '/owner/decision',
     'reward': '/owner/reward',
+    'usual reward': '/owner/reward',
     'next': '/bounties/0/next',
     'branch': '/bounties/0/resume/branch',
     'changed files': '/bounties/0/resume/changed',
@@ -150,7 +151,7 @@ describe('every label a --full text view prints is a document fact or a named no
   }));
 
   it('the allowed and pull-request-seen views', () => world.run(() => {
-  box(repo, ['allow', 'owner/project', '--reward', '10', '--reward-limit', '30']);
+  box(repo, ['allow', 'owner/project', '--reward', '10']);
   step('posted', false);
   pr('solver-a');
   step('pr-seen', false);

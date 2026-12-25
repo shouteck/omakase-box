@@ -2,7 +2,7 @@ import { syncBeforeAction } from './adopt.js';
 import { BountyRefused } from './errors.js';
 import { postBounty } from './commands.js';
 import { listRecords, loadRecord, openRecords, appendEvents, retiredRoute, trackedRecordFiles } from './record.js';
-import { promisedTotal } from './money.js';
+import { wholeDollars } from './money.js';
 import { DECISION_WORDS, ownerBlock } from './owner-text.js';
 import { attemptsOf } from './record.js';
 import { applyBounty } from './answer.js';
@@ -33,13 +33,13 @@ import { approveTake, loadTaken } from './take.js';
 // pays, and whether the owner is asked before posts and merges (BT13 — the
 // merge sentences are part of the choice itself). The agent's part after
 // the block says what the settings are not.
-const disclosure = (address: string, amount: number, limit: number | null, ask: boolean): string[] => [
+const disclosure = (address: string, usual: number, ask: boolean): string[] => [
   ...ownerBlock([
     'A bounty asks people outside the project to fix something, and it is posted publicly on GitHub under your account.',
     'Your answer covers this repository only. A solution your agent chooses is merged into your code.',
-    amount === 0
-      ? `No reward is set on ${address}: a bounty is not posted without one.`
-      : `Each bounty on ${address} promises $${amount}, which you pay — at most $${limit} promised across its open bounties at once.`,
+    usual === 0
+      ? `No usual reward is set on ${address}: a bounty is posted only with the reward its agent names.`
+      : `The usual reward on ${address} is $${usual}: a bounty states it unless its agent names another. You pay what a bounty states.`,
     ask
       ? 'You will be asked before each post and before each merge.'
       : 'You will not be asked before a post or a merge.',
@@ -52,41 +52,32 @@ const disclosure = (address: string, amount: number, limit: number | null, ask: 
 // recorded, and kept in help and describe (BT17).
 const NOT_A_LOCK = 'the settings stop accidents and record changes; they are not a lock against an agent that deliberately changes them.';
 
-const wholeDollars = (flag: string, value: string): number => {
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) throw new BountyRefused('reward-amount-invalid', `${flag} "${value}" is not a whole dollar amount at or above 0; nothing changed; next: pass a whole dollar amount at or above 0`);
-  return Number(value);
-};
-
 export interface AllowMoney {
   readonly reward?: string;
-  readonly rewardLimit?: string;
 }
 
 export function allowRepository(repoRoot: string | null, name?: string, ask = false, money?: AllowMoney, emitDisclosure?: (text: string) => void): string {
   if (name?.startsWith('bt-')) {
     // PF25: the owner's yes on one bounty an agent wants to take, under "ask each time". Needs no checkout.
     if (!ask && money === undefined && loadTaken(name)?.stage === 'waiting') return approveTake(name);
-    if (ask || repoRoot === null || money?.reward !== undefined || money?.rewardLimit !== undefined) throw new BountyRefused('allow-arguments', 'a waiting bounty requires a repository and takes no money options; nothing changed; next: run omakase-box allow inside the checkout, without money options');
+    if (ask || repoRoot === null || money?.reward !== undefined) throw new BountyRefused('allow-arguments', 'a waiting bounty requires a repository and takes no money options; nothing changed; next: run omakase-box allow inside the checkout, without money options');
     return allowBounty(repoRoot, name);
   }
   const address = name === undefined ? (repoRoot === null ? null : requireRepository(repoRoot)) : repositoryAddress(name);
   if (address === null) throw new BountyRefused('repository-address-invalid', 'allow needs a GitHub repository address, owner/name, or a waiting bounty; nothing changed; next: omakase-box allow --help');
-  // Allowing a repository and stating what its bounties promise is one
-  // command: --reward and --reward-limit write this entry's own money
-  // (BT11c). With neither, the repository is allowed at $0 — unless the
-  // entry already states an amount, which a bare allow keeps.
+  // Allowing a repository and stating its usual reward is one command:
+  // --reward writes this entry's usual reward (BT11c). With none, the
+  // repository is allowed at $0 — unless the entry already states an amount,
+  // which a bare allow keeps.
   const previous = loadSettings().repositories[address];
   const reward = money?.reward === undefined ? previous?.reward?.amount ?? 0 : wholeDollars('--reward', money.reward);
-  const limit = money?.rewardLimit === undefined ? previous?.rewardLimit?.amount ?? null : wholeDollars('--reward-limit', money.rewardLimit);
-  if (reward > 0 && limit === null) throw new BountyRefused('reward-needs-limit', `a reward above $0 needs the most that may be promised across ${address}'s open bounties; nothing changed; next: add --reward-limit <whole dollars> or set it first with omakase-box config set reward-limit <whole dollars> ${address}`);
-  if (reward > 0 && limit !== null && limit < reward) throw new BountyRefused('limit-below-reward', `--reward-limit $${limit} sits below a $${reward} reward for ${address}; nothing changed; next: raise the limit with omakase-box config set reward-limit <whole dollars> ${address}, or lower the reward`);
-  const words = disclosure(address, reward, limit, ask);
+  const words = disclosure(address, reward, ask);
   // The once-ever explanation is decided now but recorded only after the
   // decision write — recording it first would write the owner's settings
   // before the disclosure the owner reads was shown (the BT8a order guard).
   const sayNotALock = !saidAlready(null, 'settings-not-a-lock');
   const wordsForOwner = sayNotALock ? [...words, NOT_A_LOCK] : words;
-  writeRepository(address, ask ? 'ask' : 'allowed', emitDisclosure === undefined ? undefined : () => emitDisclosure(wordsForOwner.join('\n')), money === undefined ? undefined : { reward, rewardLimit: limit });
+  writeRepository(address, ask ? 'ask' : 'allowed', emitDisclosure === undefined ? undefined : () => emitDisclosure(wordsForOwner.join('\n')), money === undefined ? undefined : { reward });
   if (sayNotALock) markSaid(null, 'settings-not-a-lock');
   // What this checkout now resolves to — computed after the write, because
   // in a several-remote checkout the write is what settles the choice (BT16
@@ -99,7 +90,7 @@ export function allowRepository(repoRoot: string | null, name?: string, ask = fa
       currentAddress = repositoryIdentity(repoRoot);
     } catch { /* named addresses work outside this checkout */ }
   }
-  const lines = [...(emitDisclosure === undefined ? wordsForOwner : []), `${ask ? 'ask me each time' : 'allowed'}: ${address} — written to the owner's settings.`, reward === 0 ? `no reward is set on ${address}: a bounty is not posted without one — set its limit with omakase-box config set reward-limit <whole dollars> ${address}, then the reward with omakase-box config set reward <whole dollars> ${address}` : `bounties on ${address} state $${reward} — a promise you pay; at most $${limit} promised open at once`];
+  const lines = [...(emitDisclosure === undefined ? wordsForOwner : []), `${ask ? 'ask me each time' : 'allowed'}: ${address} — written to the owner's settings.`, reward === 0 ? `no usual reward is set on ${address}: a bounty needs its own reward, or set one with omakase-box config set reward <whole dollars> ${address}` : `the usual reward on ${address} is $${reward}, a bounty states it unless its agent names another — a promise you pay`];
   // Instructions stay off unless the owner turns them on (BT41): the tool
   // offers the one command here and never writes the block itself.
   if (repoRoot !== null && !readInstructions(repoRoot).enabled) lines.push('an agent omakase-box setup does not cover learns of the tool only once instructions are on — omakase-box config set instructions true writes the block into this project\'s instruction files');
@@ -149,15 +140,13 @@ export function allowRepository(repoRoot: string | null, name?: string, ask = fa
 export function denyRepository(repoRoot: string | null, name?: string): string {
   const address = name === undefined ? (repoRoot === null ? null : requireRepository(repoRoot)) : repositoryAddress(name);
   if (address === null) throw new BountyRefused('repository-address-invalid', 'deny needs a GitHub repository address, owner/name; nothing changed; next: omakase-box deny <owner/name>');
-  // deny returns the repository to nothing written — its reward and limit go
+  // deny returns the repository to nothing written — its usual reward goes
   // with the entry, so a re-allowed repository states $0 again.
   const previous = loadSettings().repositories[address];
   writeRepository(address, null);
-  // The removal's consequence is named in the same breath (BT14): the
-  // reward and the limit that went with the entry, so a later re-allow
-  // knows what to state again.
-  const money = previous !== undefined && (previous.reward !== undefined || previous.rewardLimit !== undefined)
-    ? ` Its reward ($${previous.reward?.amount ?? 0})${previous.rewardLimit !== undefined ? ` and limit ($${previous.rewardLimit.amount})` : ''} went with the entry — re-allow states them again.` : '';
+  // The removal's consequence is named in the same breath (BT14): the usual
+  // reward that went with the entry, so a later re-allow states it again.
+  const money = previous?.reward !== undefined ? ` Its usual reward ($${previous.reward.amount}) went with the entry — re-allow states it again.` : '';
   const retiredNotice = rewardNoticeLine();
   const askNotice = askMergeNoticeLine();
   return `${address}: not allowed — removed from the active list; all-projects does not re-allow it; open bounties are untouched.${money}\nnext: omakase-box allow ${address} re-allows it${retiredNotice === null ? '' : `\n${retiredNotice}`}${askNotice === null ? '' : `\n${askNotice}`}`;
@@ -231,10 +220,6 @@ export function renderConfig(repoRoot: string | null, options?: { readonly full?
     catch (error) { identityFact = error instanceof BountyRefused ? `${error.reason}: ${error.message}` : String(error); }
   }
   const active = Object.entries(settings.repositories).filter(([, entry]) => entry.bounty === 'allowed' || entry.bounty === 'ask');
-  // The promise count lives in each repository's own records — readable only
-  // for the checkout this command runs in.
-  let promisedHere: number | null = null;
-  if (repoRoot !== null) promisedHere = promisedTotal(openRecords(repoRoot));
   const global = settings.default?.bounty === 'allowed' ? 'true' : settings.default?.bounty === 'ask' ? 'ask' : 'false (off by default)';
   const undecided: string[] = [];
   if (address === null) undecided.push('a GitHub address for this checkout');
@@ -257,9 +242,9 @@ export function renderConfig(repoRoot: string | null, options?: { readonly full?
       '  true grants publication permission in repositories without their own decision; false grants no blanket permission; ask asks before each post and each merge in repositories without their own decision.',
       '  A repository entry overrides all-projects. A dated deny removal keeps that repository not allowed even when all-projects is true or ask; omakase-box allow <owner/name> re-allows it.'
     ] : []),
-    `repositories: ${active.length} active — each entry carries its own reward and its own limit; allow: omakase-box allow <owner/name>; deny: omakase-box deny <owner/name>`,
+    `repositories: ${active.length} active — each entry carries its own usual reward; allow: omakase-box allow <owner/name>; deny: omakase-box deny <owner/name>`,
     ...(full ? [
-      '  a repository with no reward written has none set, and a bounty is not posted there without one. Set one: omakase-box config set reward <whole dollars> [owner/name]; its limit: omakase-box config set reward-limit <whole dollars> [owner/name] — run inside its checkout or name the repository. The all-projects extra never carries a reward.',
+      '  a repository with no usual reward has none set: its bounties name their own reward (omakase-box create --reward <whole dollars>). Set one: omakase-box config set reward <whole dollars> [owner/name] — run inside its checkout or name the repository. The all-projects extra never carries a reward.',
       'ask me each time covers each post and each merge: the tool\'s own post or merge waits for the owner\'s answer; a merge the agent lands by hand still closes the bounty and is stated as not asked. Closing never waits.'
     ] : []),
     `not decided yet: ${undecided.length === 0 ? 'nothing among the settings shown' : undecided.join('; ')}`
@@ -295,7 +280,7 @@ export function renderConfig(repoRoot: string | null, options?: { readonly full?
     else if (full) lines.push('legacy record files: none in .box/bounties/ are tracked in Git (local to this checkout)');
     const listed = openRecords(repoRoot);
     if (address === null || settings.repositories[address] === undefined) {
-      lines.push(`promised across this repository's open bounties: $${promisedHere ?? 0} — this repository is not listed, so no bounty is posted here until the owner allows it with a reward`);
+      lines.push('this repository is not listed: no bounty is posted here until the owner allows it');
     }
     const waiting = listed.flatMap(record => record.stage === 'waiting' ? [record] : []);
     for (const record of waiting) {
@@ -308,25 +293,19 @@ export function renderConfig(repoRoot: string | null, options?: { readonly full?
     }
     if (waiting.length === 0) lines.push('waiting actions: none; see current actions with omakase-box status');
   }
-  // The repository table: one line each — address, its decision, its reward,
-  // its limit, and what its open bounties promise now. The promise count is
-  // readable only in this checkout; every other repository's lives in its own
-  // records. The commands that change each sit on the header lines above.
+  // The repository table: one line each — address, its decision and its usual
+  // reward. The commands that change each sit on the header lines above.
   for (const [key, entry] of Object.entries(settings.repositories)) {
     const state = entry.bounty === null || entry.bounty === 'off'
       ? `not allowed; denied at ${entry.at}; all-projects does not apply after deny`
       : `${entry.bounty === 'ask' ? DECISION_WORDS.ask : 'allowed'}, added ${entry.changes[0]?.at ?? entry.at}, changed ${entry.at}`;
     const reward = entry.reward?.amount ?? 0;
-    const limit = entry.rewardLimit?.amount ?? null;
-    const promise = key === address && promisedHere !== null
-      ? (limit === null ? `open bounties here promise $${promisedHere}; no limit set` : `open bounties here promise $${promisedHere} of a $${limit} limit — ${promisedHere <= limit ? `$${limit - promisedHere} left` : `$${promisedHere - limit} over`}`)
-      : 'open-promise count lives in that repository\'s own records';
     // A denied entry offers a re-allow, never a second remove for a
     // repository already gone (BT14); its history is the long form's.
     const change = entry.bounty === null || entry.bounty === 'off'
       ? `re-allow: omakase-box allow ${key}`
       : `change: omakase-box allow ${key}${entry.bounty === 'ask' ? '' : ' --ask'}; remove: omakase-box deny ${key}`;
-    lines.push(`  ${key}: ${state}; reward $${reward}${limit === null ? ', no limit set' : `, limit $${limit}`}; ${promise}; ${change}`);
+    lines.push(`  ${key}: ${state}; usual reward $${reward}; ${change}`);
     if (full) for (const previous of entry.changes) lines.push(`    history: ${previous.bounty ?? 'denied'} at ${previous.at}`);
   }
   // A board the tool calls is always said; only "off, and nobody chose it" stays off the bare surface.
@@ -396,57 +375,37 @@ export function changeConfig(repoRoot: string | null, verb: string, name: string
       ? 'board: off — the tool makes no call to it; nothing else changes.'
       : `board: ${address} — ${BOARD_SENDS}`;
   }
-  if (name === 'reward' || name === 'reward-limit') {
-    if (verb !== 'set') throw new BountyRefused('config-value-invalid', `nothing changed; next: omakase-box config set ${name} <whole dollars> [owner/name]`);
+  if (name === 'reward') {
+    if (verb !== 'set') throw new BountyRefused('config-value-invalid', 'nothing changed; next: omakase-box config set reward <whole dollars> [owner/name]');
     if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) throw new BountyRefused('reward-amount-invalid', `"${value}" is not a whole dollar amount at or above 0; nothing changed; next: pass a whole dollar amount at or above 0`);
     const amount = Number(value);
-    // Money is a fact of one repository entry — the checkout this runs in, or
-    // the repository named after the amount. A repository not on the owner's
-    // list cannot be paid on; the all-projects extra never carries a reward.
-    if (target === 'all-projects') throw new BountyRefused('reward-all-projects', `the all-projects extra is not a repository and never carries a reward; nothing changed; next: omakase-box config set ${name} ${value} <owner/name>`);
+    // The usual reward is a fact of one repository entry — the checkout this
+    // runs in, or the repository named after the amount. A repository not on
+    // the owner's list has none; the all-projects extra never carries one.
+    if (target === 'all-projects') throw new BountyRefused('reward-all-projects', `the all-projects extra is not a repository and never carries a reward; nothing changed; next: omakase-box config set reward ${value} <owner/name>`);
     const address = target === undefined
       ? (repoRoot === null ? null : repositoryIdentity(repoRoot))
       : repositoryAddress(target);
-    if (address === null) throw new BountyRefused('repository-address-invalid', `config set ${name} needs a repository; nothing changed; next: run it inside a checkout with one GitHub address or name one — omakase-box config set ${name} ${value} <owner/name>`);
+    if (address === null) throw new BountyRefused('repository-address-invalid', `config set reward needs a repository; nothing changed; next: run it inside a checkout with one GitHub address or name one — omakase-box config set reward ${value} <owner/name>`);
     const settings = loadSettings();
     const entry = settings.repositories[address];
     if (entry === undefined || entry.bounty === null || entry.bounty === 'off') throw new BountyRefused('reward-repository-unlisted', entry === undefined
-      ? `${address} is not on the owner's list — allow it first, with its amounts in the same breath: omakase-box allow ${address} --reward <whole dollars> --reward-limit <whole dollars>; nothing changed; next: omakase-box allow ${address} --reward <whole dollars> --reward-limit <whole dollars>`
-      : `${address} is denied — allow it again before setting what it pays; nothing changed; next: allow it again with omakase-box allow ${address}, then set what it pays`);
-    const lines: string[] = [];
-    if (name === 'reward') {
-      const limit = entry.rewardLimit?.amount ?? null;
-      if (amount > 0 && (limit === null || limit < amount)) throw new BountyRefused('reward-needs-limit', limit === null
-        ? `a reward above $0 on ${address} first needs the most that may be promised across that repository's open bounties — set it: omakase-box config set reward-limit <whole dollars> ${address}; nothing changed; next: omakase-box config set reward-limit <whole dollars> ${address}`
-        : `${address}'s open-bounty limit is $${limit}, below a $${amount} reward — raise it first: omakase-box config set reward-limit <whole dollars> ${address}; nothing changed; next: omakase-box config set reward-limit <whole dollars> ${address}`);
-      // The first amount above 0 is the moment the tool says in plain words
-      // what a reward is — once ever, recorded so it is never repeated.
-      const firstNaming = amount > 0 && loadState().rewardPromiseSaid === undefined;
-      const written = writeMoney(address, { reward: amount });
-      if (firstNaming) saveState({ ...loadState(), rewardPromiseSaid: written.at });
-      lines.push(`${address} reward: $${amount}, written ${written.at} to ${settingsFile()} — each bounty posted on ${address} now states it; other repositories are unchanged.`);
-      if (firstNaming) lines.push('A bounty reward is a promise, made in your name, that you pay — the tool never moves money.');
-    } else {
-      const reward = entry.reward?.amount ?? 0;
-      if (amount < reward) throw new BountyRefused('limit-below-reward', `${address}'s reward is $${reward} — the limit on what its open bounties may promise cannot be set below it; nothing changed; next: omakase-box config set reward-limit <whole dollars> ${address} at or above the $${reward} reward`);
-      const written = writeMoney(address, { rewardLimit: amount });
-      lines.push(`${address} reward limit: $${amount}, written ${written.at} to ${settingsFile()} — the most that may be promised across ${address}'s open bounties; other repositories are unchanged.`);
-    }
+      ? `${address} is not on the owner's list — allow it first: omakase-box allow ${address} --reward <whole dollars>; nothing changed; next: omakase-box allow ${address} --reward <whole dollars>`
+      : `${address} is denied — allow it again before setting its usual reward; nothing changed; next: allow it again with omakase-box allow ${address}, then set the usual reward`);
+    // The first amount above 0 is the moment the tool says in plain words
+    // what a reward is — once ever, recorded so it is never repeated.
+    const firstNaming = amount > 0 && loadState().rewardPromiseSaid === undefined;
+    const written = writeMoney(address, { reward: amount });
+    if (firstNaming) saveState({ ...loadState(), rewardPromiseSaid: written.at });
+    const lines: string[] = [`${address} usual reward: $${amount}, written ${written.at} to ${settingsFile()} — each bounty posted on ${address} that names no reward of its own states it; other repositories are unchanged.`];
+    if (firstNaming) lines.push('A bounty reward is a promise, made in your name, that you pay — the tool never moves money.');
     // Bounties already out keep the amount they were posted with — a change
     // here is for later bounties only, and the tool says so while any are
-    // open. Only this checkout's records can be counted; another repository's
-    // promise lives in its own records.
-    const open = repoRoot !== null && repositoryIdentity(repoRoot) === address
-      ? openRecords(repoRoot)
-      : [];
-    const posted = open.filter(record => boundAmount(record) !== undefined).length;
+    // open. Only this checkout's records can be counted.
+    const open = repoRoot !== null && repositoryIdentity(repoRoot) === address ? openRecords(repoRoot) : [];
+    const posted = open.filter(record => record.github !== undefined || record.githubApproval !== undefined).length;
     if (posted > 0) lines.push(`${posted} open ${posted === 1 ? 'bounty keeps' : 'bounties keep'} the amount each was posted with — this changes later bounties only.`);
     else lines.push('a bounty keeps the amount it was posted with — this changes later bounties only.');
-    if (repoRoot !== null && repositoryIdentity(repoRoot) === address) {
-      const promised = promisedTotal(open);
-      const limit = name === 'reward-limit' ? amount : entry.rewardLimit?.amount ?? null;
-      lines.push(limit === null ? `promised now: $${promised} across this repository's open bounties; no limit is set` : `promised now: $${promised} across this repository's open bounties — ${promised <= limit ? `$${limit - promised} left of` : `$${promised - limit} over`} the $${limit} limit`);
-    }
     return lines.join('\n');
   }
   // The owner's word on solving (PF24): off, ask or allowed, and the limits the agent cannot loosen.

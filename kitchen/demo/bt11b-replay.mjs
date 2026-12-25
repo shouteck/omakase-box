@@ -48,7 +48,6 @@ const REPO = resolve(HERE, '..', '..');
 const CLI = join(REPO, 'packages', 'box-cli', 'dist', 'cli.js');
 const TEST_LINK = 'https://buy.stripe.com/test_28E7sLbHrbu70eC5C5afS00';
 const REWARD = 1;        // the amount the owner's test payment link asks for
-const REWARD_LIMIT = 5;  // the most promised across the demo's open bounties
 
 const args = process.argv.slice(2);
 const real = args.includes('--real');
@@ -234,10 +233,10 @@ async function main() {
   }
   cleanup.env = env;
 
-  await beat('the owner, once — before any agent acts', `allows this one repository and states its reward ($${REWARD}) and its limit ($${REWARD_LIMIT})`);
+  await beat('the owner, once — before any agent acts', `allows this one repository and states its usual reward ($${REWARD})`);
   // The one decision the product asks of the owner, in one command. It is
   // written to the run's own settings folder — never the owner's real file.
-  run(scratch, process.execPath, [CLI, 'bounty', 'allow', real ? REAL_REPO : STANDIN_REPO, '--reward', String(REWARD), '--reward-limit', String(REWARD_LIMIT)], env);
+  run(scratch, process.execPath, [CLI, 'bounty', 'allow', real ? REAL_REPO : STANDIN_REPO, '--reward', String(REWARD)], env);
 
   await beat('the posting agent', 'prepares a repository with a broken app');
   run(scratch, 'git', ['init', '-q', '-b', 'main', owner], {}, { screen: false });

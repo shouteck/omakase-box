@@ -27,12 +27,9 @@ interface Change { readonly bounty: OwnerDecision | null; readonly at: string }
 interface MoneyEntry { readonly amount: number; readonly at: string }
 export interface SettingsLevel extends Change {
   readonly changes: readonly Change[];
-  /** The reward each new bounty posted to this repository states (BT11c):
-      whole US dollars, $0 unless the owner named one for this repository.
-      Lives on the repository entry — never on the all-projects extra. */
+  /** The usual reward: what a bounty on this repository states when it names none (BT11c, BT103): whole US
+      dollars, $0 unless the owner set one. Lives on the repository entry — never on the all-projects extra. */
   readonly reward?: MoneyEntry;
-  /** The most that may be promised across this repository's open bounties. */
-  readonly rewardLimit?: MoneyEntry;
 }
 interface Migration { readonly path: string; readonly at: string; readonly repository: string | null; readonly detail: string }
 interface MergeNotice { readonly commit: string; readonly at: string }
@@ -92,7 +89,7 @@ export interface SolvingSettings {
   readonly at: string;
 }
 /** The tool's own bookkeeping — the whole content of state.json (BT22).
-    Nothing here carries authority: no decision, reward, limit or answer is
+    Nothing here carries authority: no decision, reward or answer is
     ever read from this file, so a hand-edited one can only make the tool
     forget — and an unreadable one is reset, never refused. */
 export interface ToolState {
@@ -102,15 +99,15 @@ export interface ToolState {
       project, `*` for facts about the settings themselves. The value is
       the time the line was shown. */
   readonly said?: Readonly<Record<string, string>>;
-  /** The reward and limit are per repository since BT11c — they live on each
+  /** The usual reward is per repository since BT11c — it lives on each
       `repositories` entry in the owner's file. A file written before then
-      carried one shared `reward`/`rewardLimit` for everything; the owner
-      never chose them per repository (one was left by a demo run), so on
-      first load they are retired into this record — applied to nothing —
-      and the tool says so once, recording `toldAt` when the fact was shown. */
+      carried one shared `reward` for everything; the owner never chose it
+      per repository (one was left by a demo run), so on first load it is
+      retired into this record — applied to nothing — and the tool says so
+      once, recording `toldAt` when the fact was shown. A shared `rewardLimit`
+      is ignored (BT103) and never recorded. */
   readonly retiredReward?: {
     readonly reward: MoneyEntry | null;
-    readonly limit: MoneyEntry | null;
     readonly at: string;
     readonly toldAt?: string;
   };
@@ -213,7 +210,7 @@ const HARD_STOP_WORDS = ['nevership', 'private', 'secret', 'scan', 'hardstop', '
 export function unknownSetting(name: string): never {
   const folded = name.toLowerCase().replace(/[-_]/g, '');
   const hard = HARD_STOP_WORDS.some(word => folded.includes(word));
-  throw new BountyRefused(hard ? 'settings-hard-stop' : 'settings-unknown-name', `${settingsFile()}: "${name}" ${hard ? 'tries to reach a hard stop; hard stops cannot be changed' : 'is not a setting the tool knows; known settings: all-projects, repositories, instructions, instruction-file, reward, reward-limit, paid, board'}. Nothing changed; next: ${hard ? 'a hard stop cannot be configured — choose a configurable setting; omakase-box config lists them' : 'name a known setting — omakase-box config lists them'}`);
+  throw new BountyRefused(hard ? 'settings-hard-stop' : 'settings-unknown-name', `${settingsFile()}: "${name}" ${hard ? 'tries to reach a hard stop; hard stops cannot be changed' : 'is not a setting the tool knows; known settings: all-projects, repositories, instructions, instruction-file, reward, paid, board'}. Nothing changed; next: ${hard ? 'a hard stop cannot be configured — choose a configurable setting; omakase-box config lists them' : 'name a known setting — omakase-box config lists them'}`);
 }
 const bad = (detail: string): never => { throw new BountyRefused('settings-malformed', `${settingsFile()}: ${detail}; next: fix the settings file or remove it`); };
 function change(value: unknown, where: string): Change {
@@ -223,6 +220,7 @@ function change(value: unknown, where: string): Change {
 }
 function level(value: unknown, where: string): SettingsLevel {
   if (!isObject(value)) return bad(`${where} must hold an object`);
+  // A `rewardLimit` written before BT103 is read past and dropped: the tool keeps no limit, and an old file must still load.
   for (const name of Object.keys(value)) if (!['bounty', 'at', 'changes', 'reward', 'rewardLimit'].includes(name)) unknownSetting(name);
   const current = change({ bounty: value['bounty'], at: value['at'] }, where);
   const raw = value['changes'];
@@ -230,8 +228,7 @@ function level(value: unknown, where: string): SettingsLevel {
   return {
     ...current,
     changes: raw === undefined ? [] : raw.map(entry => change(entry, `${where}.changes`)),
-    ...(value['reward'] === undefined ? {} : { reward: moneySetting(value['reward'], `${where}.reward`) }),
-    ...(value['rewardLimit'] === undefined ? {} : { rewardLimit: moneySetting(value['rewardLimit'], `${where}.rewardLimit`) })
+    ...(value['reward'] === undefined ? {} : { reward: moneySetting(value['reward'], `${where}.reward`) })
   };
 }
 // Both files land whole or not at all (BT22): the new content is written
@@ -322,13 +319,12 @@ function movedState(parsed: Record<string, unknown>, refuse: (detail: string) =>
   let retiredReward: ToolState['retiredReward'];
   const rawRetired = parsed['retiredReward'];
   if (rawRetired !== undefined) {
+    // `limit` is what a state file written before BT103 may still hold: read past, never kept.
     if (!isObject(rawRetired) || typeof rawRetired['at'] !== 'string' || !(rawRetired['toldAt'] === undefined || typeof rawRetired['toldAt'] === 'string')
-      || !(rawRetired['reward'] === null || rawRetired['reward'] === undefined || isObject(rawRetired['reward']))
-      || !(rawRetired['limit'] === null || rawRetired['limit'] === undefined || isObject(rawRetired['limit']))) return refuse('a retired reward record is unreadable');
+      || !(rawRetired['reward'] === null || rawRetired['reward'] === undefined || isObject(rawRetired['reward']))) return refuse('a retired reward record is unreadable');
     for (const name of Object.keys(rawRetired)) if (!['reward', 'limit', 'at', 'toldAt'].includes(name)) unknownName(name);
     retiredReward = {
       reward: rawRetired['reward'] === null || rawRetired['reward'] === undefined ? null : moneySetting(rawRetired['reward'], 'retiredReward.reward', refuse, unknownName),
-      limit: rawRetired['limit'] === null || rawRetired['limit'] === undefined ? null : moneySetting(rawRetired['limit'], 'retiredReward.limit', refuse, unknownName),
       at: rawRetired['at'],
       ...(typeof rawRetired['toldAt'] === 'string' ? { toldAt: rawRetired['toldAt'] } : {})
     };
@@ -515,7 +511,7 @@ export function loadSettings(): OwnerSettings {
   // for a repository the owner named (BT11c). A hand-written file that puts
   // one there fails loudly like every other wrong shape.
   const defaultLevel = fallback === undefined ? undefined : level(fallback, 'default');
-  if (defaultLevel !== undefined && (defaultLevel.reward !== undefined || defaultLevel.rewardLimit !== undefined)) return bad('default cannot hold a reward or a limit — money belongs to a named repository');
+  if (defaultLevel !== undefined && defaultLevel.reward !== undefined) return bad('default cannot hold a reward — money belongs to a named repository');
   // What the tool once wrote into the owner's file is still read — and a
   // bad shape still fails loudly — but it is never the owner's again: the
   // first load that finds a moved key folds it into state.json (the state's
@@ -525,21 +521,19 @@ export function loadSettings(): OwnerSettings {
   let moved = movedState(parsed, bad, unknownSetting);
   if (Object.keys(movedInstructionNotes).length > 0) moved = { ...moved, instructionNotes: { ...moved.instructionNotes, ...movedInstructionNotes } };
   // A retired shared reward is kept so the once-only fact can say what it
-  // was, but it is applied to no repository ever again. The shared
-  // reward/limit a pre-BT11c file carried apply to nothing: the owner never
-  // chose them per repository, so they retire into the record the once-only
-  // fact reports — they are never read as a setting again. Open bounties
-  // keep the amount they were posted with; that lives on records.
+  // was, but it is applied to no repository ever again. The shared reward a
+  // pre-BT11c file carried applies to nothing: the owner never chose it per
+  // repository, so it retires into the record the once-only fact reports —
+  // it is never read as a setting again. Open bounties keep the
+  // amount they were posted with; that lives on records.
+  // A shared `rewardLimit` is read past and dropped (BT103): the tool keeps no limit. Its presence still rewrites this file
+  // once, so the key is gone after the first load.
   const retiring = parsed['reward'] !== undefined || parsed['rewardLimit'] !== undefined;
-  if (retiring) {
+  if (parsed['reward'] !== undefined) {
     if (moved.retiredReward !== undefined) return bad('the settings file holds both a shared reward and a retired one');
     moved = {
       ...moved,
-      retiredReward: {
-        reward: parsed['reward'] === undefined ? null : moneySetting(parsed['reward'], 'reward'),
-        limit: parsed['rewardLimit'] === undefined ? null : moneySetting(parsed['rewardLimit'], 'rewardLimit'),
-        at: new Date().toISOString()
-      }
+      retiredReward: { reward: moneySetting(parsed['reward'], 'reward'), at: new Date().toISOString() }
     };
   }
   const mergeAnswers: Record<string, MergeAnswer> = {};
@@ -600,15 +594,14 @@ export function loadSettings(): OwnerSettings {
   return settings;
 }
 
-/** The reward each new bounty posted to one repository will state and the
-    most that may be promised across its open bounties (BT11c) — read from
-    that repository's own entry, the owner's settings, never the agent's. A
+/** The usual reward of one repository (BT11c, BT103): what a bounty states when it names none — read from that
+    repository's own entry, the owner's settings, never the agent's. A
     repository with no entry — one allowed only through the all-projects
-    extra — states $0: money is promised only for a repository the owner
-    named, and a null address (no GitHub remote) can never be listed. */
-export function readReward(address: string | null): { readonly amount: number; readonly limit: number | null } {
+    extra — has $0: money is stated only for a repository the owner named,
+    and a null address (no GitHub remote) can never be listed. */
+export function readReward(address: string | null): { readonly amount: number } {
   const entry = address === null ? undefined : loadSettings().repositories[address];
-  return { amount: entry?.reward?.amount ?? 0, limit: entry?.rewardLimit?.amount ?? null };
+  return { amount: entry?.reward?.amount ?? 0 };
 }
 
 /** The reward read for a checkout: resolves this repository's address and
@@ -618,21 +611,21 @@ export function readReward(address: string | null): { readonly amount: number; r
     gate are where identity refusals are named. An empty list answers $0
     without resolving the address at all — the same early read `readDecision`
     makes, so this adds no Git work to a command that had none. */
-export function repoReward(repoRoot: string): { readonly amount: number; readonly limit: number | null } {
+export function repoReward(repoRoot: string): { readonly amount: number } {
   const settings = loadSettings();
-  if (Object.keys(settings.repositories).length === 0) return { amount: 0, limit: null };
+  if (Object.keys(settings.repositories).length === 0) return { amount: 0 };
   let address: string | null = null;
-  try { address = repositoryIdentity(repoRoot); } catch { /* an unlistable repository states $0 */ }
+  try { address = repositoryIdentity(repoRoot); } catch { /* an unlistable repository has $0 */ }
   const entry = address === null ? undefined : settings.repositories[address];
-  return { amount: entry?.reward?.amount ?? 0, limit: entry?.rewardLimit?.amount ?? null };
+  return { amount: entry?.reward?.amount ?? 0 };
 }
 
 /** The once-only facts about rewards owed to an owner whose settings predate
-    them. First: a shared reward/limit written before BT11c was retired on
-    load — it applies to nothing now, and the tool says once what it was and
-    how to set a repository's own. Then the older BT11a shape: decisions but
-    no reward anywhere — the tool says once that each repository can state
-    its own. Returns the line the first time it applies and persists that it
+    them. First: a shared reward written before BT11c was retired on load —
+    it applies to nothing now, and the tool says once what it was and how to
+    set a repository's own. Then the older BT11a shape: decisions but no
+    reward anywhere — the tool says once that each repository can set a usual
+    reward. Returns the line the first time it applies and persists that it
     was shown — told once ever, and a fresh settings file (no decisions
     written yet) is not told at all: first use already carries the fact. */
 export function rewardNoticeLine(): string | null {
@@ -645,15 +638,15 @@ export function rewardNoticeLine(): string | null {
     if (state.retiredReward.toldAt !== undefined) return null;
     const retired = state.retiredReward;
     saveState({ ...state, retiredReward: { ...retired, toldAt: at } });
-    const was = retired.reward === null && retired.limit === null ? 'a shared reward entry without readable amounts' : `a shared reward of $${retired.reward?.amount ?? 0}${retired.limit === null ? '' : ` and a $${retired.limit.amount} limit`}`;
-    return `one fact about money: ${was} applied to every repository — it applies to nothing now. Each repository has no reward until you set its own, and a bounty is not posted without one: omakase-box config set reward <whole dollars> [owner/name]. Open bounties keep the amount they were posted with (noted ${at})`;
+    const was = retired.reward === null ? 'a shared reward entry without readable amounts' : `a shared reward of $${retired.reward.amount}`;
+    return `one fact about money: ${was} applied to every repository — it applies to nothing now. Each repository has no usual reward until you set its own: omakase-box config set reward <whole dollars> [owner/name]. Open bounties keep the amount they were posted with (noted ${at})`;
   }
   if (state.rewardNoticeAt !== undefined) return null;
   if (settings.default === undefined && Object.keys(settings.repositories).length === 0) return null;
   saveState({ ...state, rewardNoticeAt: at });
   // A reward already set has nothing to be told; it counts as told, so it cannot surface later.
   if (Object.values(settings.repositories).some(entry => entry.reward !== undefined)) return null;
-  return `each repository can state its own reward — the owner sets it inside its checkout or by name: omakase-box config set reward <whole dollars> [owner/name]. Until then no bounty is posted (noted ${at})`;
+  return `each repository can set a usual reward: omakase-box config set reward <whole dollars> [owner/name]. A bounty with no usual reward names its own: omakase-box create --reward <whole dollars> (noted ${at})`;
 }
 
 /** The once-only fact owed to an owner carrying an `ask` written before
@@ -775,7 +768,7 @@ export function readDecision(repoRoot: string): DecisionRead {
   if (settings.default !== undefined) return { decision: settings.default.bounty, level: 'default', at: settings.default.at };
   return { decision: null, level: null, at: null };
 }
-export function writeRepository(address: string, bounty: OwnerDecision | null, beforeWrite?: () => void, money?: { readonly reward: number; readonly rewardLimit: number | null }): { path: string; at: string; key: string } {
+export function writeRepository(address: string, bounty: OwnerDecision | null, beforeWrite?: () => void, money?: { readonly reward: number }): { path: string; at: string; key: string } {
   const key = repositoryAddress(address);
   if (key === null) throw new BountyRefused('repository-address-invalid', `${address} is not a repository address. Nothing changed; next: pass an owner/name repository address`);
   const settings = loadSettings();
@@ -788,11 +781,8 @@ export function writeRepository(address: string, bounty: OwnerDecision | null, b
   // bare `allow` keeps what the entry already said, and an `allow` that
   // names amounts replaces them.
   const moneyFields = bounty === null || bounty === 'off' ? {}
-    : money !== undefined ? {
-      reward: { amount: money.reward, at: money.reward === previous?.reward?.amount ? previous.reward!.at : at },
-      ...(money.rewardLimit === null ? {} : { rewardLimit: { amount: money.rewardLimit, at: money.rewardLimit === previous?.rewardLimit?.amount ? previous.rewardLimit!.at : at } })
-    }
-    : { ...(previous?.reward === undefined ? {} : { reward: previous.reward }), ...(previous?.rewardLimit === undefined ? {} : { rewardLimit: previous.rewardLimit }) };
+    : money !== undefined ? { reward: { amount: money.reward, at: money.reward === previous?.reward?.amount ? previous.reward!.at : at } }
+    : { ...(previous?.reward === undefined ? {} : { reward: previous.reward }) };
   const entry: SettingsLevel = { bounty, at, changes, ...moneyFields };
   beforeWrite?.();
   // An `ask` written through the tool was answered under wording that said
@@ -808,19 +798,17 @@ export function writeRepository(address: string, bounty: OwnerDecision | null, b
   return { path: settingsFile(), at, key };
 }
 
-/** Write the reward or the limit on one repository entry — the entry must
-    already be on the owner's list as allowed or ask: money is promised only
-    for a repository the owner named (BT11c). The pair rules — a reward above
-    $0 needs a limit at or above it, a limit never sits below the reward —
-    are the caller's to check, so the refusal can name which side failed. */
-export function writeMoney(address: string, patch: { readonly reward?: number; readonly rewardLimit?: number }): { readonly at: string; readonly key: string; readonly entry: SettingsLevel } {
+/** Write the usual reward on one repository entry — the entry must already
+    be on the owner's list as allowed or ask: a usual reward is stated only
+    for a repository the owner named (BT11c). */
+export function writeMoney(address: string, patch: { readonly reward: number }): { readonly at: string; readonly key: string; readonly entry: SettingsLevel } {
   const key = repositoryAddress(address);
   if (key === null) throw new BountyRefused('repository-address-invalid', `${address} is not a repository address. Nothing changed; next: pass an owner/name repository address`);
   const settings = loadSettings();
   const previous = settings.repositories[key];
-  if (previous === undefined || previous.bounty === null || previous.bounty === 'off') throw new BountyRefused('reward-repository-unlisted', `${key} is not on the owner's list — money is promised only for a repository you named. Nothing changed; next: omakase-box allow ${key} [--reward <whole dollars> --reward-limit <whole dollars>]`);
+  if (previous === undefined || previous.bounty === null || previous.bounty === 'off') throw new BountyRefused('reward-repository-unlisted', `${key} is not on the owner's list — a usual reward is set only for a repository you named. Nothing changed; next: omakase-box allow ${key} --reward <whole dollars>`);
   const at = new Date().toISOString();
-  const entry: SettingsLevel = { ...previous, ...(patch.reward === undefined ? {} : { reward: { amount: patch.reward, at } }), ...(patch.rewardLimit === undefined ? {} : { rewardLimit: { amount: patch.rewardLimit, at } }) };
+  const entry: SettingsLevel = { ...previous, reward: { amount: patch.reward, at } };
   persist({ ...settings, repositories: { ...settings.repositories, [key]: entry } });
   return { at, key, entry };
 }

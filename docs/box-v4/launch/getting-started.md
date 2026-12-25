@@ -45,12 +45,12 @@ omakase-box
 ```
 
 It shows what is set up and what to ask the owner. The owner decides whether
-posting and merging are allowed and sets the stated reward and total limit.
+posting and merging are allowed and sets the usual reward each bounty states.
 After their decision, run the command filled with their values, or give it to
 them to run. Placeholders below are not defaults:
 
 ```sh
-omakase-box allow <owner>/<repository> --reward <whole-dollars> --reward-limit <whole-dollars>
+omakase-box allow <owner>/<repository> --reward <whole-dollars>
 ```
 
 The owner can add `--ask` to approve each post and merge. Write `TASK.md` with
