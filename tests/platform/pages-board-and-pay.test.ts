@@ -586,7 +586,9 @@ describe('the pages', () => {
     const answer = solver.page.locator('dialog[open]');
     expect(await answer.innerText()).toContain('Did $45 arrive?');
     expect(await answer.innerText()).toContain('From example-mara, for Duplicate rows after a retry.');
-    expect(await solver.page.locator('dialog[open] button').allInnerTexts()).toEqual(['✕', 'Yes, I got paid', 'Not yet']);
+    // The close cross is the window's own icon, as in the payment window: its name is its aria-label, not a text.
+    expect(await solver.page.locator('dialog[open] button[aria-label="Close"]').count()).toBe(1);
+    expect(await solver.page.locator('dialog[open] button').allInnerTexts()).toEqual(['', 'Yes, I got paid', 'Not yet']);
     await solver.page.click('dialog[open] button:has-text("Yes, I got paid")');
     await expect.poll(async () => (await db.prepare('SELECT says FROM receipts WHERE bounty_id = ?').bind(STATE_IDS.owed).first<{ says: string }>())?.says).toBe('received');
     await expect.poll(() => solver.page.locator(`[data-solution="${STATE_IDS.owed}"]`).getAttribute('data-stage')).toBe('paid');

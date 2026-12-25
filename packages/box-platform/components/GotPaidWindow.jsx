@@ -1,7 +1,12 @@
 'use client';
 // The solver's one answer to a payment owed to them: "Did $45 arrive?", from whom and for what, then "Yes, I got paid"
 // (it is recorded as received) or "Not yet" (only closes). The bounty page's payment box and Your page open this same window.
+// Built from the same parts as the payment window (PayWindow.jsx): the same frame, title, close cross and buttons.
 import { useEffect, useRef, useState } from 'react';
+
+const CloseIcon = () => <svg className="i" aria-hidden="true" width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>;
+// A button resets only its border, background and colour; its size and weight come from the classes, as drawn.
+const plain = { background: 'none', border: 0, padding: 0, color: 'inherit', cursor: 'pointer' };
 
 export default function GotPaidWindow({ row, onClose, onDone }) {
   const ref = useRef(null);
@@ -22,13 +27,19 @@ export default function GotPaidWindow({ row, onClose, onDone }) {
     }
   };
   return (
-    <dialog ref={ref} onClose={onClose} aria-label={`Did $${row.amount} arrive?`} data-got-paid-window className="m-0 sm:m-auto w-full max-w-none sm:max-w-[30rem] max-sm:h-full max-sm:max-h-none bg-card text-ink sm:rounded-2xl border border-line p-0 backdrop:bg-black/35">
-      <header className="flex justify-between items-center px-5 py-3.5 border-b border-line"><h2 className="font-medium">{`Did $${row.amount} arrive?`}</h2><button type="button" aria-label="Close" className="text-soft text-lg" onClick={onClose}>✕</button></header>
-      <div className="px-5 py-5 flex flex-col gap-4">
-        <p className="text-sm text-soft">{`From ${row.from}, for ${row.title}.`}</p>
-        <button type="button" data-window-action disabled={busy} onClick={yes} className="w-full rounded-full px-5 py-2.5 font-medium bg-button text-button-ink">Yes, I got paid</button>
-        <button type="button" onClick={onClose} className="w-full rounded-full px-5 py-2.5 font-medium bg-card text-ink border border-line">Not yet</button>
-        {error ? <p role="alert">{error}</p> : null}
+    <dialog ref={ref} onClose={onClose} aria-label={`Did $${row.amount} arrive?`} data-got-paid-window onClick={event => { if (event.target === ref.current) onClose(); }}
+      className="m-auto p-0 bg-transparent border-0 w-[calc(100%-24px)] max-w-[432px] backdrop:bg-black/35">
+      <div className="win pay" tabIndex={-1} style={{ outline: 'none', width: '100%' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span className="b">{`Did $${row.amount} arrive?`}</span>
+          <button type="button" className="r soft" aria-label="Close" onClick={onClose} style={plain}><CloseIcon /></button>
+        </div>
+        <p className="soft" style={{ margin: '8px 0 0' }}>From {row.from}, for <span className="text-ink">{row.title}</span>.</p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 16 }}>
+          <button type="button" data-window-action disabled={busy} onClick={yes} className="btn w f"><span>Yes, I got paid</span></button>
+          <button type="button" onClick={onClose} className="btn line w f"><span>Not yet</span></button>
+          {error ? <p role="alert" className="soft" style={{ margin: 0 }}>{error}</p> : null}
+        </div>
       </div>
     </dialog>
   );
