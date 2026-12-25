@@ -17,7 +17,6 @@ export function checkPayPalApi(url: string | undefined): void;
 export function checkRepository(name: string): void;
 export function checkLocalAddress(url: string): void;
 export function checkToolBoard(toolBoard: string | undefined, localUrl: string): void;
-export function checkDistinctLogins(owner: string | undefined, solver: string | undefined): void;
 export function hashOf(token: string): string;
 export function cookieFor(token: string): string;
 export function prepareDataFolder(folder: string, fresh: boolean): string;
@@ -28,7 +27,7 @@ export function main(argv?: string[], env?: Record<string, string | undefined>):
 export const BOARD_PORT: number;
 export const PAYPAL_RETURN: string;
 export function checkBoardProviders(options: Record<string, any> | undefined): void;
-export function boardOptions(options: { platform: string; folder: string; ownerToken: string; stripe: { api: string; key: string }; paypal: { api: string; clientId: string; secret: string }; port?: number }): Record<string, any>;
+export function boardOptions(options: { platform: string; folder: string; ownerToken: string; githubApi: string; stripe: { api: string; key: string }; paypal: { api: string; clientId: string; secret: string }; port?: number }): Record<string, any>;
 export function openBoard(options: any, start: (options: any) => Promise<any>): Promise<any>;
 export function checkPayPalLater(folder: string, options: { api: string; clientId: string; secret: string; now: number }): Promise<{ lines: string[]; code: number }>;
 export function childEnv(env: Record<string, any>, configDir: string | undefined, folder: string, settings?: string): Record<string, any>;

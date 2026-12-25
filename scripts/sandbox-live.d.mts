@@ -24,7 +24,7 @@ export function paypalCapture(api: string, clientId: string, secret: string, cap
 export function paypalPayments(api: string, clientId: string, secret: string, bountyId: string, now: number): Promise<{ state: string; amount: number }[]>;
 export function stripeIntents(api: string, key: string, account: string | null, since: number): Promise<Record<string, any>[]>;
 export function gitHelperEnv(): Record<string, string>;
-export function forkExists(api: string, login: string, token: string): Promise<boolean>;
 export function quiet(file: string, args: string[]): [string, string[]];
 export function childRun(file: string, args: string[], options?: Record<string, any>): Promise<{ status: number; stdout: string; stderr: string }>;
 export function setClearsLimits(on: boolean): void;
+export function journalOf(folder: string, repository: string): { branches: string[]; pulls: number[] };

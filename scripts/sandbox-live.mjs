@@ -16,7 +16,7 @@ export const STRIPE_API = 'https://api.stripe.com';
 export const PAYPAL_SANDBOX_API = 'https://api-m.sandbox.paypal.com';
 export const GITHUB_API = 'https://api.github.com';
 export const GITHUB_WEB = 'https://github.com';
-export const KEY_NAMES = ['STRIPE_SECRET_KEY', 'PAYPAL_CLIENT_ID', 'PAYPAL_SECRET', 'SOLVER_GH_CONFIG_DIR'];
+export const KEY_NAMES = ['STRIPE_SECRET_KEY', 'PAYPAL_CLIENT_ID', 'PAYPAL_SECRET'];
 export const KEYS_FILE = 'keys.env';
 export const OPENED_JOURNAL = 'opened.json';
 /** How far back the PayPal list of payments looks. Sandbox bounties are created the same day. */
@@ -126,6 +126,16 @@ export async function ghToken(configDir) {
 }
 
 /** A GitHub item the run opened: a bounty's issue, a pull request, or a branch on the solver's fork. */
+/** What this run opened in one repository, from the journal: its branches (known from take, before any pull request exists) and its pull request numbers. */
+export function journalOf(folder, repository) {
+  const list = readJson(folder, OPENED_JOURNAL) ?? [];
+  const here = list.filter(entry => entry.repository === repository);
+  return {
+    branches: here.filter(entry => entry.kind === 'branch').map(entry => String(entry.ref)),
+    pulls: here.filter(entry => entry.kind === 'pull').map(entry => Number(entry.number)),
+  };
+}
+
 export function recordOpened(folder, item) {
   const list = readJson(folder, OPENED_JOURNAL) ?? [];
   if (!list.some(entry => entry.kind === item.kind && entry.repository === item.repository && String(entry.number ?? entry.ref) === String(item.number ?? item.ref))) list.push(item);
@@ -258,14 +268,6 @@ export function gitHelperEnv() {
   };
 }
 
-/** Whether the solver's fork of the sandbox repository exists. The script never makes it: it says the command when it is missing. */
-export async function forkExists(api, login, token) {
-  const response = await outbound(`${api}/repos/${login}/${FORK_NAME}`, { headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json' } }, { solverLogin: login });
-  if (response.status === 200) return true;
-  if (response.status === 404) return false;
-  throw new Error(`GitHub answered ${response.status} for the solver's fork; nothing was made`);
-}
-
 /**
  * The context the six runs use. `o` holds the addresses and the workspaces; the stand-in tests pass local addresses and the live
  * script passes the real ones. Calls: tool (the built CLI as owner or solver), board (the board's own routes with a session), hint,
@@ -282,6 +284,10 @@ export function buildContext(o) {
   const record = (item) => recordOpened(o.folder, item);
   const posted = new Map();
   const gitRun = (cwd, env, ...args) => execFileSyncGit(cwd, env, args);
+  // The relay stops the run at its first problem: an answer it could not rewrite with certainty is never used.
+  const relayCheck = () => {
+    if (o.relay !== undefined && o.relay.problems.length > 0) throw new Error(`the relay stopped the run: ${o.relay.problems[0]}`);
+  };
   const clearLimits = async () => {
     if (!clearsLimits) return;
     await o.board.db.prepare("DELETE FROM meta WHERE key LIKE 'budget_%' OR key IN ('hint_minute', 'hint_count')").run();
@@ -294,7 +300,9 @@ export function buildContext(o) {
     tool: async (actor, ...args) => {
       const cwd = actor === 'owner' ? o.ownerWorkspace : o.solverWorkspace;
       if (actor === 'owner') await clearLimits();
+      relayCheck();
       const result = await childRun(process.execPath, [o.cli, ...args], { cwd, env: o.env(actor) });
+      relayCheck();
       if (result.status !== 0) {
         let refused = '';
         try { refused = JSON.parse(result.stdout).refused ?? ''; } catch { refused = ''; }
@@ -362,7 +370,9 @@ export function buildContext(o) {
       gitRun(o.ownerWorkspace, o.env('owner'), 'push', o.land, 'main');
     },
     refresh: async () => {
+      relayCheck();
       await o.board.refresh();
+      relayCheck();
       await o.board.db.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run();
     },
     setRail: async (rail) => {

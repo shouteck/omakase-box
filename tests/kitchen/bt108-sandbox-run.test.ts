@@ -1,6 +1,7 @@
 // reads: scripts/sandbox-run.mjs, scripts/sandbox-live.mjs, scripts/workspace.mjs, packages/box-platform/src/local.ts
 // BT108: the sandbox run's hard stops, its settings names, its data folder and its sessions, tested with the stand-ins only.
 // Nothing here calls GitHub, Stripe or PayPal: the script is run with no gh on its path, so any call it makes fails.
+import { PRETEND_SOLVER } from '../../scripts/sandbox-relay.mjs';
 import { spawnSync } from 'node:child_process';
 import { createServer as netServer } from 'node:net';
 import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -10,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { startLocal } from '../../packages/box-platform/src/local.js';
 import {
-  BOARD_PORT, MANUAL_STEPS, PAYPAL_RETURN, Refusal, RUNS, SANDBOX_REPOSITORY, boardOptions, checkDistinctLogins, checkLocalAddress, checkPayPalApi, checkRepository,
+  BOARD_PORT, MANUAL_STEPS, PAYPAL_RETURN, Refusal, RUNS, SANDBOX_REPOSITORY, boardOptions, checkLocalAddress, checkPayPalApi, checkRepository,
   checkStripeKey, checkToolBoard, cookieFor, ensureBuilt, hashOf, isStale, missingEnv, newSession, openBoard, prepareDataFolder, sessionLinkServer,
 } from '../../scripts/sandbox-run.mjs';
 import { mkdirSync, utimesSync } from 'node:fs';
@@ -26,13 +27,14 @@ afterAll(() => { for (const dir of scratches) rmSync(dir, { recursive: true, for
 
 /** Runs the script with only the given environment and no gh on its path: a call to GitHub would fail, not succeed. */
 const run = (env: Record<string, string>) => spawnSync(process.execPath, [SCRIPT, '--data', scratch()], { env: { PATH: '', ...env }, encoding: 'utf8', timeout: 60000 });
-const fake = { STRIPE_SECRET_KEY: SK('FAKEVALUE0001'), PAYPAL_CLIENT_ID: 'FAKEID', PAYPAL_SECRET: 'FAKESECRET', SOLVER_GH_CONFIG_DIR: '/nonexistent' };
+const fake = { STRIPE_SECRET_KEY: SK('FAKEVALUE0001'), PAYPAL_CLIENT_ID: 'FAKEID', PAYPAL_SECRET: 'FAKESECRET' };
+const RELAY = 'http://127.0.0.1:9';
 
 describe('BT108 settings and hard stops', () => {
   it('names the missing settings, and never prints a value that is set', () => {
     const result = run({ STRIPE_SECRET_KEY: SK('FAKEVALUE0001') });
     expect(result.status).toBe(2);
-    expect(result.stdout).toContain('Still empty, in that file or the environment: PAYPAL_CLIENT_ID, PAYPAL_SECRET, SOLVER_GH_CONFIG_DIR');
+    expect(result.stdout).toContain('Still empty, in that file or the environment: PAYPAL_CLIENT_ID, PAYPAL_SECRET');
     expect(result.stdout + result.stderr).not.toContain('FAKEVALUE0001');
     expect(missingEnv({ ...fake, PAYPAL_SECRET: '' })).toEqual(['PAYPAL_SECRET']);
   });
@@ -43,7 +45,7 @@ describe('BT108 settings and hard stops', () => {
     const result = run({});
     const lines = result.stdout.split('\n');
     expect(lines[0]).toMatch(/^Keys file \(names and values are not printed\): .*keys\.env$/);
-    expect(lines).toContain('Still empty, in that file or the environment: STRIPE_SECRET_KEY, PAYPAL_CLIENT_ID, PAYPAL_SECRET, SOLVER_GH_CONFIG_DIR');
+    expect(lines).toContain('Still empty, in that file or the environment: STRIPE_SECRET_KEY, PAYPAL_CLIENT_ID, PAYPAL_SECRET');
     expect(result.stdout).not.toContain('Owner, the card.');
   });
 
@@ -80,10 +82,10 @@ describe('BT108 settings and hard stops', () => {
     expect(() => checkToolBoard('http://localhost:4320', 'http://localhost:4320')).not.toThrow();
   });
 
-  it('refuses when the solver account is the owner account, whatever the case', () => {
-    expect(() => checkDistinctLogins('Quill', 'quill')).toThrow('owner account');
-    expect(() => checkDistinctLogins('owner', 'solver')).not.toThrow();
-    expect(() => checkDistinctLogins('owner', '')).toThrow('could not read');
+  it('the pretend solver is a login GitHub does not allow, so no real account can have it', () => {
+    // GitHub allows single hyphens only, and none at either end.
+    expect(PRETEND_SOLVER.login).toMatch(/--/);
+    expect(PRETEND_SOLVER.login).not.toMatch(/^[A-Za-z\d]+(-[A-Za-z\d]+)*$/);
   });
 
   it('checks a Stripe key by its prefix only', () => {
@@ -179,22 +181,27 @@ describe('BT108 the board as the run starts it: the providers and the fixed port
   const stripe = { api: 'https://api.stripe.com', key: SK('FAKEVALUE0003') };
   const paypal = { api: 'https://api-m.sandbox.paypal.com', clientId: 'FAKEID', secret: 'FAKESECRET' };
 
+  it('the board reads GitHub through the local relay only, never api.github.com', () => {
+    expect(() => boardOptions({ platform: PLATFORM, folder: scratch(), ownerToken: 'T', githubApi: 'https://api.github.com', stripe, paypal })).toThrow(Refusal);
+    expect(boardOptions({ platform: PLATFORM, folder: scratch(), ownerToken: 'T', githubApi: RELAY, stripe, paypal }).github.api).toBe(RELAY);
+  });
+
   it('the port is fixed, and the PayPal return address is the one the script prints', () => {
     expect(BOARD_PORT).toBe(8790);
     expect(PAYPAL_RETURN).toBe('http://127.0.0.1:8790/auth/paypal/callback');
-    expect(boardOptions({ platform: PLATFORM, folder: scratch(), ownerToken: 'T', stripe, paypal }).port).toBe(BOARD_PORT);
+    expect(boardOptions({ platform: PLATFORM, folder: scratch(), ownerToken: 'T', githubApi: RELAY, stripe, paypal }).port).toBe(BOARD_PORT);
   });
 
   it('the board is not started without the Stripe and PayPal settings, and says so', async () => {
     let started = false;
     const start = async () => { started = true; return null; };
-    const options = boardOptions({ platform: PLATFORM, folder: scratch(), ownerToken: 'T', stripe: { ...stripe, key: '' }, paypal, port: 0 });
+    const options = boardOptions({ platform: PLATFORM, folder: scratch(), ownerToken: 'T', githubApi: RELAY, stripe: { ...stripe, key: '' }, paypal, port: 0 });
     await expect(openBoard(options, start)).rejects.toBeInstanceOf(Refusal);
     expect(started).toBe(false);
   });
 
   it('the board the run starts has the Stripe and PayPal settings', async () => {
-    const board = await openBoard(boardOptions({ platform: PLATFORM, folder: scratch(), ownerToken: 'T', stripe, paypal, port: 0 }), startLocal);
+    const board = await openBoard(boardOptions({ platform: PLATFORM, folder: scratch(), ownerToken: 'T', githubApi: RELAY, stripe, paypal, port: 0 }), startLocal);
     try {
       expect(board.env.STRIPE_API).toBe('https://api.stripe.com');
       expect(board.env.STRIPE_SECRET_KEY).toBe(SK('FAKEVALUE0003'));
@@ -211,7 +218,7 @@ describe('BT108 the board as the run starts it: the providers and the fixed port
     await new Promise<void>(done => holder.listen(0, '127.0.0.1', done));
     const port = (holder.address() as { port: number }).port;
     try {
-      const attempt = openBoard(boardOptions({ platform: PLATFORM, folder: scratch(), ownerToken: 'T', stripe, paypal, port }), startLocal);
+      const attempt = openBoard(boardOptions({ platform: PLATFORM, folder: scratch(), ownerToken: 'T', githubApi: RELAY, stripe, paypal, port }), startLocal);
       await expect(attempt).rejects.toBeInstanceOf(Refusal);
       await expect(attempt).rejects.toThrow(`port ${port} is taken`);
     } finally {

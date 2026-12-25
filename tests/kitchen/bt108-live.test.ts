@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GitHubRestStandin } from '../platform/github-rest-standin.js';
-import { KEY_NAMES, OPENED_JOURNAL, Refusal, checkAddress, closeOpened, forkExists, gitHelperEnv, loadKeys, outbound, parseKeys, recordOpened } from '../../scripts/sandbox-live.mjs';
+import { KEY_NAMES, OPENED_JOURNAL, Refusal, checkAddress, closeOpened, gitHelperEnv, loadKeys, outbound, parseKeys, recordOpened } from '../../scripts/sandbox-live.mjs';
 import { checkPayPalLater, childEnv, scrub } from '../../scripts/sandbox-run.mjs';
 import { STATE_FILE, captureCheck, readJson, writeJson } from '../../scripts/sandbox-runs.mjs';
 import { makeHarness } from './sandbox-harness.js';
@@ -81,7 +81,7 @@ describe('the keys file', () => {
     expect(keys.created).toBe(false);
     expect(keys.values['PAYPAL_CLIENT_ID']).toBe('ENVID');
     expect(keys.values['STRIPE_SECRET_KEY']).toBe(SK('FROMFILE1'));
-    expect(keys.empty).toEqual(['PAYPAL_SECRET', 'SOLVER_GH_CONFIG_DIR']);
+    expect(keys.empty).toEqual(['PAYPAL_SECRET']);
   });
 
   it('parses KEY=value lines, and scrub removes any value from a message', () => {
@@ -213,7 +213,7 @@ describe('the cleanup closes what the run opened, and says what it could not clo
   });
 });
 
-describe('git signs in as the actor only, and the solver\'s fork is found, never made', () => {
+describe('git signs in as the actor only', () => {
   it('with other helpers saved on this computer (a global and a system one), the solver\'s git gets the solver\'s sign-in, and neither other helper is asked', () => {
     const dir = scratch();
     const bin = join(dir, 'bin');
@@ -236,19 +236,6 @@ describe('git signs in as the actor only, and the solver\'s fork is found, never
     expect(solver.stdout).not.toContain('OTHER-HELPER-VALUE');
     expect(solver.stdout).not.toContain('SYSTEM-HELPER-VALUE');
     expect(gitHelperEnv()['GIT_CONFIG_VALUE_0']).toBe('');
-  });
-
-  it('the fork is found when it exists, reported missing when it does not, and no call makes it', async () => {
-    const github = new GitHubRestStandin();
-    const api = await github.start();
-    try {
-      github.forks.add('solver/box-bounty-sandbox');
-      expect(await forkExists(api, 'solver', 'SOLVER-TOKEN')).toBe(true);
-      expect(await forkExists(api, 'other', 'SOLVER-TOKEN')).toBe(false);
-      expect(github.calls.filter(call => call.method !== 'GET')).toHaveLength(0);
-    } finally {
-      await github.stop();
-    }
   });
 });
 

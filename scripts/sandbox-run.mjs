@@ -19,9 +19,10 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import {
-  FORK_NAME, GITHUB_API, GITHUB_WEB, KEY_NAMES, PAYPAL_SANDBOX_API, Refusal, SANDBOX_REPOSITORY, STRIPE_API, buildContext, checkAddress, closeOpened,
-  childRun, forkExists, gitHelperEnv, ghAccount, ghToken, loadKeys, paypalPayments, quiet,
+  GITHUB_API, GITHUB_WEB, KEY_NAMES, PAYPAL_SANDBOX_API, Refusal, SANDBOX_REPOSITORY, STRIPE_API, buildContext, checkAddress, closeOpened,
+  childRun, gitHelperEnv, ghAccount, ghToken, journalOf, loadKeys, paypalPayments, quiet,
 } from './sandbox-live.mjs';
+import { PRETEND_SOLVER, startRelay } from './sandbox-relay.mjs';
 import { RUN_NAMES, RUNS as RUN_FUNCTIONS, exitCodeFor, finishRun, readRuns, readState, repairAtStart, resultLine } from './sandbox-runs.mjs';
 
 export { Refusal, SANDBOX_REPOSITORY, STRIPE_API, PAYPAL_SANDBOX_API };
@@ -108,10 +109,12 @@ export function checkBoardProviders(options) {
 }
 
 /** The board's start options, as the sandbox run gives them: the local database file, the real GitHub, the fixed port, the providers. */
-export function boardOptions({ platform, folder, ownerToken, stripe, paypal, port = BOARD_PORT }) {
+export function boardOptions({ platform, folder, ownerToken, githubApi, stripe, paypal, port = BOARD_PORT }) {
+  // The board reads GitHub through the relay's address only: never api.github.com directly.
+  if (typeof githubApi !== 'string' || !/^http:\/\/127\.0\.0\.1:\d+$/.test(githubApi)) throw new Refusal('the board must read GitHub through the local relay; nothing was called');
   return {
     schema: join(platform, 'schema.sql'), out: join(platform, 'out'), file: join(folder, 'board.sqlite'), port,
-    github: { api: GITHUB_API, web: GITHUB_WEB, token: ownerToken }, testing: false,
+    github: { api: githubApi, web: GITHUB_WEB, token: ownerToken }, testing: false,
     providers: {
       stripe: { api: stripe.api, key: stripe.key },
       paypal: { api: paypal.api, clientId: paypal.clientId, secret: paypal.secret },
@@ -208,12 +211,6 @@ export function ensureBuilt(root, run = runBuild) {
   return built;
 }
 
-/** The owner and the solver must be two different accounts. */
-export function checkDistinctLogins(owner, solver) {
-  if (typeof owner !== 'string' || typeof solver !== 'string' || owner === '' || solver === '') throw new Refusal('could not read both GitHub accounts; nothing was called');
-  if (owner.toLowerCase() === solver.toLowerCase()) throw new Refusal('SOLVER_GH_CONFIG_DIR signs in as the owner account; the solver must be a second real account; nothing was called');
-}
-
 /** The board keeps the SHA-256 of the cookie token, never the token (account.ts hashOf). */
 export function hashOf(token) {
   return createHash('sha256').update(token, 'utf8').digest('hex');
@@ -271,6 +268,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   if (runAt >= 0 && !(Number.isInteger(only) && only >= 1 && only <= RUN_NAMES.length)) { stop('--run takes a number from 1 to 6; nothing was called'); return 2; }
   let values = {};
   let board = null;
+  let relay = null;
   let links = null;
   let tidy = null;
   try {
@@ -298,16 +296,13 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     // The tool and the website are built from this checkout before anything is called (a failed build stops here).
     const built = ensureBuilt(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
     say(built.length === 0 ? 'The tool and the website are up to date with this checkout.' : `Built ${built.join(' and ')} from this checkout, because it was missing or older than its sources.`);
+    say('Real: GitHub, Stripe test, PayPal sandbox, the tool, the website code. Pretend: the solver\'s GitHub name.');
+    say(`One account: the owner's GitHub account posts and submits. The solver is ${PRETEND_SOLVER.login}, which GitHub does not allow as a login, so no real account has it.`);
     const owner = await ghAccount(undefined);
-    const solver = await ghAccount(values.SOLVER_GH_CONFIG_DIR);
-    checkDistinctLogins(owner.login, solver.login);
     const ownerToken = await ghToken(undefined);
-    const solverToken = await ghToken(values.SOLVER_GH_CONFIG_DIR);
-    if (!(await forkExists(GITHUB_API, solver.login, solverToken))) {
-      say(`The solver's fork ${solver.login}/${FORK_NAME} does not exist yet, and the script does not make it. Make it with the solver's sign-in, then run the script again:`);
-      say(`GH_CONFIG_DIR="$SOLVER_GH_CONFIG_DIR" gh repo fork ${SANDBOX_REPOSITORY} --clone=false`);
-      return 2;
-    }
+    const solver = PRETEND_SOLVER;
+    // The relay passes the board's reads through unchanged, except this run's own pull requests (see sandbox-relay.mjs).
+    relay = await startRelay({ upstream: GITHUB_API, repository: SANDBOX_REPOSITORY, journal: () => journalOf(folder, SANDBOX_REPOSITORY) });
     const stripeApi = env.STRIPE_API ?? STRIPE_API;
 
     const platform = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'box-platform');
@@ -316,7 +311,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     await build({ root: platform, logLevel: 'warn', build: { ssr: 'src/local.ts', outDir: 'dist', emptyOutDir: true, sourcemap: false } });
     const { startLocal } = await import(pathToFileURL(join(platform, 'dist', 'local.js')).href);
     board = await openBoard(boardOptions({
-      platform, folder, ownerToken,
+      platform, folder, ownerToken, githubApi: relay.url,
       stripe: { api: stripeApi, key: values.STRIPE_SECRET_KEY },
       paypal: { api: paypalApi, clientId: values.PAYPAL_CLIENT_ID, secret: values.PAYPAL_SECRET },
     }), startLocal);
@@ -346,19 +341,18 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
       await execute(...quiet('git', ['clone', '-q', `${GITHUB_WEB}/${SANDBOX_REPOSITORY}.git`, workspaces.owner]), { env: childEnv(env, undefined, folder) });
     }
     if (!existsSync(workspaces.solver)) {
-      checkAddress(`${GITHUB_WEB}/${solver.login}/box-bounty-sandbox.git`, { solverLogin: solver.login });
-      await execute(...quiet('git', ['clone', '-q', `${GITHUB_WEB}/${solver.login}/box-bounty-sandbox.git`, workspaces.solver]), { env: childEnv(env, values.SOLVER_GH_CONFIG_DIR, folder) });
+      await execute(...quiet('git', ['clone', '-q', `${GITHUB_WEB}/${SANDBOX_REPOSITORY}.git`, workspaces.solver]), { env: childEnv(env, undefined, folder) });
     }
     const ctx = buildContext({
       folder, cli: join(platform, '..', 'box-cli', 'dist', 'cli.js'),
-      env: actor => childEnv(env, actor === 'solver' ? values.SOLVER_GH_CONFIG_DIR : undefined, folder, actor === 'solver' ? solverSettings : ownerSettings),
+      env: actor => childEnv(env, undefined, folder, actor === 'solver' ? solverSettings : ownerSettings),
       ownerWorkspace: workspaces.owner, solverWorkspace: workspaces.solver, solverRoot: join(folder, 'solver-attempts'),
-      repository: SANDBOX_REPOSITORY, solverRepository: `${solver.login}/box-bounty-sandbox`,
+      repository: SANDBOX_REPOSITORY, solverRepository: SANDBOX_REPOSITORY,
       solverPush: 'origin', land: 'origin',
       board: { url: boardUrl, db: board.env.DB, refresh: () => board.refresh() },
       sessions: { owner: sessions.owner, solver: sessions.solver }, owner, solver,
       stripe: { api: stripeApi, key: values.STRIPE_SECRET_KEY }, paypal: { api: paypalApi, clientId: values.PAYPAL_CLIENT_ID, secret: values.PAYPAL_SECRET },
-      now: () => Date.now(),
+      now: () => Date.now(), relay,
       stripeAccount: async () => (await board.env.DB.prepare('SELECT account_id FROM stripe_accounts WHERE github_id = ?').bind(solver.id).first())?.account_id ?? null,
     });
     ctx.manualFacts = () => manualFactsOf(board.env.DB, owner.id, solver.id);
@@ -387,7 +381,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     ctx.interrupted = () => interrupted;
     // Closes what the runs opened and says what it could not close. An item that does not close stays in the journal, tried again later.
     const tidyUp = async () => {
-      const closing = await closeOpened({ folder, api: GITHUB_API, tokens: { owner: ownerToken, solver: solverToken }, solverLogin: solver.login });
+      const closing = await closeOpened({ folder, api: GITHUB_API, tokens: { owner: ownerToken, solver: ownerToken }, solverLogin: solver.login });
       say(`Closed the sandbox items this run opened: ${closing.closed.length}.`);
       for (const item of closing.failed) say(`Could not close: ${item.label} (${item.why}). It stays in the record and is tried again at the next run.`);
       return closing;
@@ -424,6 +418,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   } finally {
     links?.close();
     await board?.stop();
+    await relay?.stop();
   }
 }
 
