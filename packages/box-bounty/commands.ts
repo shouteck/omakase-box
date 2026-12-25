@@ -47,16 +47,21 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
   const hereOnly = syncBeforeAction(repoRoot, id, 'close');
   const record = loadRecord(repoRoot, id);
   if (isOpenStage(record.stage) && record.github?.state === 'posted' && record.github.issue != null) {
-    // BT116/E: GitHub must answer before an ending is written. A read that fails refuses here and writes nothing, so a later
-    // close cannot record a rejection that a merged solution contradicts.
+    // BT116/E: a read that fails is no answer here. The ending is recorded, and the decision step reads GitHub again before it
+    // writes anything: a merged solution settles the bounty as accepted, and a failed read leaves the decision pending.
     const pub = record.github;
-    const accepted = acceptanceOf(repoRoot, id, pub.repository, pub.issue!.number, pub.account, pub.branch, pub.commit);
+    let accepted: ReturnType<typeof acceptanceOf> = null;
+    let answered = true;
+    try { accepted = acceptanceOf(repoRoot, id, pub.repository, pub.issue!.number, pub.account, pub.branch, pub.commit); }
+    catch (error) { if (!(error instanceof BountyRefused)) throw error; answered = false; }
     // BT107: close ends an accepted bounty only when GitHub says the accepted pull request is merged; it then ends as accepted and merged.
     const merge = accepted === null ? null : acceptedMergeCommit(repoRoot, pub.repository, accepted.n);
     if (accepted !== null && merge === null) throw new BountyRefused('accepted', `${id} has an accepted solution (#${accepted.n}); nothing was closed; next: omakase-box unaccept ${id}`);
-    if (accepted === null) {
+    if (accepted === null && answered) {
       // BT116: several merged solutions and none accepted: nobody is chosen for the poster, so close refuses and names accept.
-      const merged = mergedOf(repoRoot, record);
+      let merged: ReturnType<typeof mergedOf> = [];
+      try { merged = mergedOf(repoRoot, record); }
+      catch (error) { if (!(error instanceof BountyRefused)) throw error; }
       if (merged.length > 1) throw new BountyRefused('merged-unchosen', `${mergedWords(merged)}, and none is accepted; nothing was closed; next: omakase-box accept ${id} <number> <commit>`);
       // BT116/D: only the poster's own merged pull request: the bounty ends with nobody owed.
       const own = merged.length === 0 ? ownMerged(repoRoot, pub.repository, pub.branch, pub.account, pub.commit) : [];

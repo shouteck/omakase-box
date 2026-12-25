@@ -148,15 +148,17 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     }
   }));
 
-  it('GitHub fails at close and answers at the retry: a merged solution ends accepted, and no Rejected comment is ever written', () => fixture(g => {
+  it('GitHub fails at close and answers at the retry: the decision stays pending with nothing written, then a merged solution ends accepted with no Rejected comment', () => fixture(g => {
     const { repo, id } = g;
     postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     markMerged(g, 1, landOn(g, sha, 'merge'));
-    g.update({ ghFailure: { on: 'pulls', exit: 1, stderr: 'GitHub is not answering', times: 1 } });
-    expect(messageOf(() => closeBounty(repo, id))).not.toBe('no error');
+    // Two failed reads: close's own read, then the decision step's read before it would write anything.
+    g.update({ ghFailure: { on: 'pulls', exit: 1, stderr: 'GitHub is not answering', times: 2 } });
+    closeBounty(repo, id);
     expect(commentsOf(g)).toEqual([]);
-    expect(loadRecord(repo, id).stage).toBe('posted');
+    expect(issueState(g)).toBe('open');
+    expect(loadRecord(repo, id).github?.pending).toContain('github-decision-pending');
     expect(closeBounty(repo, id).outcome).toBe('already-ended');
     expect(loadRecord(repo, id).stage).toBe('applied');
     expect(acceptCommentsOf(g)).toEqual([acceptText(id, 1, sha)]);
@@ -164,7 +166,7 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     expect(issueState(g)).toBe('closed');
   }));
 
-  it('the poster\x27s own merge alone ends the bounty with nobody owed, and does not stop an accept of another solution', () => fixture(g => {
+  it('the poster own merge alone ends the bounty with nobody owed, and does not stop an accept of another solution', () => fixture(g => {
     const { repo, id } = g;
     postBounty(repo, id, 'github');
     const own = g.pr('owner');

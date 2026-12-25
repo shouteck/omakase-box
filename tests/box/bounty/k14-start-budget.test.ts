@@ -117,7 +117,7 @@ const BUDGET: Record<string, { git: number; gh: number }> = {
   // pushed after collection is never merged unseen.
   // BT80: Git +3 — the never-ship question again just before the merge, under the rules in force then: ls-tree tree safety,
   // rev-list new history, one never-ship read per new commit (this journey's head has one).
-  'apply': { git: 32, gh: 12 }, // BT107: +6 gh — apply on a posted bounty reads the poster's accept comments, the pull request's head and the standing accept before it merges, and settles the accept after
+  'apply': { git: 32, gh: 13 }, // BT116: +1 gh, the pull request listing apply reads to refuse a second solution once one is merged (the only +1; no other read added). BT107: +6 gh — apply on a posted bounty reads the poster's accept comments, the pull request's head and the standing accept before it merges, and settles the accept after
   'status-applied': { git: 3, gh: 0 }, // BT32: +6 — same refresh + import as status-posted
   'close-ended': { git: 5, gh: 3 }, // BT104: +1, the acting-on line's read of the remote setting, as close-draft.
   'close-reason': { git: 4, gh: 0 }, // BT104: +1, the acting-on line's read of the remote setting, as close-draft.

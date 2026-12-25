@@ -3,7 +3,8 @@ import { readPaying } from './board.js';
 import { DoorRefused, scanOutgoing } from './outbound.js';
 import { emitMergeNotice, showPath } from './notice.js';
 import { checkSolutionHistory } from './collect.js';
-import { branchChangeExplained } from './merged-solutions.js';
+import { branchChangeExplained, mergedSolutions, mergedWords } from './merged-solutions.js';
+import { settleAcceptance } from './accept.js';
 import { BountyRefused } from './errors.js';
 import { editedByOther,readEnding,type Ending } from './github-bounty.js';
 import { git,gitOutcome } from './git.js';
@@ -55,6 +56,22 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
         transitionTo(root, record, 'applied', { command: 'shared', merge: other.merge, ...(other.pullRequest === null ? {} : { reason: `pull request #${other.pullRequest}` }) });
         emitMergeNotice(`${record.id} — another copy finished it on GitHub (merged as ${other.merge.slice(0, 12)}); no comment and no payment request from here`);
         return;
+      }
+      // BT116/E: a rejection or withdrawal is never written while GitHub says a solution is merged into this bounty's branch.
+      // A read that fails throws here, so the decision stays pending and nothing is written.
+      if (event.stage === 'rejected' || event.stage === 'withdrawn') {
+        const merged = mergedSolutions(root, publication.repository, publication.branch, publication.account, publication.commit);
+        if (merged.length > 1) throw new BountyRefused('merged-unchosen', `${mergedWords(merged)}, and none is accepted; nothing was written; next: omakase-box accept ${record.id} <number> <commit>`);
+        if (merged.length === 1) {
+          const solution = merged[0]!;
+          settleAcceptance(root, record, { n: solution.n, commit: solution.head, solver: solution.author });
+          git(root, ['update-ref', '-d', publicationRef(record.id)]);
+          publication.state = 'closed';
+          publication.pending = null;
+          transitionTo(root, record, 'applied', { command: 'close', merge: solution.mergeCommit, reason: `pull request #${solution.n}` });
+          appendEvents(root, record, 'decision-sent');
+          return;
+        }
       }
       for (const decision of decisions) {
         const marker = `<!-- box-bounty:${record.id}:${decision.command} -->`;
