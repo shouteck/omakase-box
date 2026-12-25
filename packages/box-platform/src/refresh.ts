@@ -519,7 +519,7 @@ async function readEvents(env: Env, github: GitHub, id: string, repository: stri
       // A commit that holds no valid event stays recorded with no type, so it costs one read only.
       let event: ReturnType<typeof projectEvent> = null;
       try { event = content === null ? null : projectEvent(decode(content)); } catch { event = null; }
-      writes.push(db.prepare('INSERT INTO events (bounty_id, sha, at, type, pull_request, amount, withdrawn, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      writes.push(db.prepare('INSERT OR IGNORE INTO events (bounty_id, sha, at, type, pull_request, amount, withdrawn, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         .bind(id, sha, event?.at ?? null, event?.type ?? null, event?.pull_request ?? null, event?.amount ?? null, event?.withdrawn ?? null, event?.kind ?? null));
       if (event?.approved !== null && event?.approved !== undefined) writes.push(db.prepare('UPDATE bounties SET approved_by = ? WHERE id = ?').bind(event.approved, id));
     }

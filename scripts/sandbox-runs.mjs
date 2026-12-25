@@ -14,7 +14,13 @@
 //   paypalCapture(id) → null | { status, customId, amount, currency }   the capture the board recorded for this bounty, asked from PayPal by its id (null: none)
 //   land()                         the default branch reaches GitHub after a merge
 //   refresh()                      the board reads GitHub once, as its own refresh does
-//   setRail(rail)                  the owner's default payment rail, through the board's own route (fallback off)
+//   automaticNow() → { state, maximum }   the owner's automatic payment: 'none' (no method), 'off' or 'on'
+//   setAutomatic(on, maximum?)     the owner's automatic payment on or off, through the board's own pay route
+//   bountyPage(id) → string        the address of the bounty's page on the board, where the owner pays by hand
+//   announce(line)                 one line for the person at the keyboard
+//   sleep(ms)                      waits; tests replace it
+//   now()                          the clock in milliseconds
+//   interrupted?()                 true after a Ctrl-C
 //   cardNow() / setCard(method)    the owner's saved card method (setCard is the one exception the script makes, see the journal)
 //   attachCard(method)             the Stripe test API attaches a test card to the owner's saved customer
 //   solverRows() / putSolverRows(rows) / removeSolverRows()   the solver's connection rows, set aside for run 4 and put back
@@ -26,7 +32,7 @@ export const AMOUNT_CENTS = 100;
 export const STEPS = ['created', 'posted', 'submitted', 'looked', 'accepted', 'unaccepted', 'merged', 'asked', 'again', 'done'];
 export const RUN_NAMES = [
   'Stripe, automatic',
-  'PayPal, automatic',
+  'PayPal, one click',
   'declined, then nothing charged through the other method',
   'solver not connected, then unaccept, then the bounty is open again',
   'accept, then merge: one payment, never two',
@@ -38,6 +44,22 @@ export const FAILING_CARD = 'pm_card_chargeCustomerFail';
 export const STATE_FILE = 'run-state.json';
 export const CARD_JOURNAL = 'card-restore.json';
 export const SOLVER_JOURNAL = 'set-aside.json';
+export const AUTOMATIC_JOURNAL = 'automatic-restore.json';
+/** Run 2: the owner has this long to press Pay with PayPal, checked every PAY_POLL_MS. */
+export const PAY_WAIT_MS = 30 * 60 * 1000;
+export const PAY_POLL_MS = 15 * 1000;
+/**
+ * The manual steps each run needs (names as in MANUAL_FACTS in sandbox-run.mjs). Run 2 pays by hand with PayPal, so it needs the
+ * solver's PayPal connection only. Run 4 sets the solver's connections aside and puts them back, so it needs the Stripe one.
+ */
+export const RUN_NEEDS = {
+  1: ['ownerCard', 'solverStripe'],
+  2: ['solverPayPal'],
+  3: ['ownerCard', 'solverStripe'],
+  4: ['solverStripe'],
+  5: ['ownerCard', 'solverStripe'],
+  6: ['ownerCard', 'solverStripe'],
+};
 
 export class Stopped extends Error {
   constructor(step) { super(`stopped after ${step}`); this.name = 'Stopped'; this.step = step; }
@@ -101,6 +123,11 @@ export async function finishRun({ folder, number, pass, close }) {
 
 /** True once the state has reached this step. */
 export const reached = (state, step) => STEPS.indexOf(state.step) >= STEPS.indexOf(step);
+
+/** The manual facts the runs in `numbers` need, each once. */
+export function factsNeeded(numbers) {
+  return [...new Set(numbers.flatMap(number => RUN_NEEDS[number] ?? []))];
+}
 
 /** Exactly `count` payments in `state` for this bounty, as the provider lists them. */
 export function paymentCheck(payments, count, state = 'succeeded') {
@@ -187,7 +214,6 @@ const result = (number, expected, happened, pass) => ({ number, expected, happen
 /** Run 1: the owner's Stripe card, automatic payment on, accepted and merged. Expects one Stripe payment. */
 export async function runStripeAutomatic(ctx, state) {
   const d = await drive(ctx, state);
-  await ctx.setRail('stripe');
   await openAndSubmit(ctx, d, state, 'Sandbox run 1');
   await accept(ctx, d, state);
   await merge(ctx, d, state);
@@ -198,20 +224,71 @@ export async function runStripeAutomatic(ctx, state) {
   return result(1, 'exactly one succeeded Stripe test payment of $1 to the solver, and the board records it as paid', `${check.words}; board says ${payment.state ?? 'nothing'}`, check.ok && paidState(payment.state));
 }
 
-/** Run 2: the same as run 1 with PayPal as the rail. Expects one PayPal payment and no Stripe payment. */
-export async function runPayPalAutomatic(ctx, state) {
+/**
+ * Puts the owner's automatic payment back to what the journal says (on, with its maximum), then removes the journal. Returns false
+ * when no journal was left. Used at the end of run 2 and by the start repair, so a stopped run never leaves it off.
+ */
+export async function restoreAutomatic(ctx) {
+  const before = readJson(ctx.folder, AUTOMATIC_JOURNAL);
+  if (before === null) return false;
+  if (before.state === 'on') await ctx.setAutomatic(true, before.maximum);
+  removeJson(ctx.folder, AUTOMATIC_JOURNAL);
+  return true;
+}
+
+/**
+ * The website reads GitHub when it is asked, so a merge or an approval can show a little late. Reads again every 10 seconds for at
+ * most a minute, until `done()` says so, then once more: the count after that read is the one that is checked.
+ */
+export async function readUntil(ctx, done) {
+  for (let tries = 0; tries < 6 && !(await done()); tries += 1) {
+    await ctx.sleep(10000);
+    await ctx.refresh();
+  }
+  await ctx.refresh();
+}
+
+/** The owner's capture from PayPal for the bounty, asked every PAY_POLL_MS for at most PAY_WAIT_MS. null when none came in time. */
+export async function waitForCapture(ctx, id) {
+  const deadline = ctx.now() + PAY_WAIT_MS;
+  for (;;) {
+    const capture = await ctx.paypalCapture(id);
+    if (capture !== null) return capture;
+    if (ctx.now() >= deadline) return null;
+    if (ctx.interrupted?.() === true) throw new Stopped('waiting for the owner to pay');
+    await ctx.sleep(Math.min(PAY_POLL_MS, deadline - ctx.now()));
+  }
+}
+
+/**
+ * Run 2: PayPal, one click. Automatic payment is off while the bounty is created, posted, submitted, accepted and merged, so nothing is
+ * charged by itself; it is put back in a finally block. Then the owner pays by hand on the bounty page with PayPal. Expects one completed
+ * PayPal payment of $1, none through Stripe, and the board records it as paid.
+ */
+export async function runPayPalOneClick(ctx, state) {
   const d = await drive(ctx, state);
-  await ctx.setRail('paypal');
-  await openAndSubmit(ctx, d, state, 'Sandbox run 2');
-  await accept(ctx, d, state);
-  await merge(ctx, d, state);
-  // PayPal's list of payments is delayed by up to three hours, so this check asks PayPal for the capture the board recorded.
-  // The list is checked later, with --check-paypal.
-  const check = captureCheck(await ctx.paypalCapture(state.bounty), state.bounty);
+  if (!reached(state, 'merged')) {
+    const before = await ctx.automaticNow();
+    writeJson(ctx.folder, AUTOMATIC_JOURNAL, before);
+    if (before.state === 'on') await ctx.setAutomatic(false, before.maximum);
+    try {
+      await openAndSubmit(ctx, d, state, 'Sandbox run 2');
+      await accept(ctx, d, state);
+      await merge(ctx, d, state);
+    } finally {
+      await restoreAutomatic(ctx);
+    }
+  }
+  ctx.announce(`Bounty page: ${ctx.bountyPage(state.bounty)}`);
+  ctx.announce('Owner: press Pay with PayPal on this page and approve it with the sandbox Personal account.');
+  const capture = await waitForCapture(ctx, state.bounty);
+  // After the approval the website reads again, so it records the payment; the check comes after that read.
+  if (capture !== null) await readUntil(ctx, async () => paidState((await boardPayment(ctx, state.bounty)).state));
+  const check = captureCheck(capture, state.bounty);
   const other = attemptCheck(await ctx.payments('stripe', state.bounty, state.started));
   const payment = await boardPayment(ctx, state.bounty);
   d.save('done');
-  return result(2, 'one completed PayPal payment of $1 for this bounty, none through Stripe, and the board records it as paid', `${check.words}; ${other.words}; board says ${payment.state ?? 'nothing'}; PayPal's full list: check later with --check-paypal`, check.ok && other.ok && paidState(payment.state));
+  return result(2, 'one completed PayPal payment of $1 for this bounty, none through Stripe, and the board records it as paid', `${check.words}; ${other.words}; board says ${payment.state ?? 'nothing'}`, check.ok && other.ok && paidState(payment.state));
 }
 
 /**
@@ -221,12 +298,12 @@ export async function runPayPalAutomatic(ctx, state) {
  */
 export async function runDeclined(ctx, state) {
   const d = await drive(ctx, state);
-  await ctx.setRail('stripe');
   if (!reached(state, 'done')) {
     const good = await ctx.cardNow();
-    writeJson(ctx.folder, CARD_JOURNAL, { good });
-    await ctx.attachCard(FAILING_CARD);
-    await ctx.setCard(FAILING_CARD);
+    // Stripe answers the attach with the card's own id. The website must charge that id, as it does for a card an owner saved.
+    const failing = await ctx.attachCard(FAILING_CARD);
+    writeJson(ctx.folder, CARD_JOURNAL, { good, failing });
+    await ctx.setCard(failing);
     try {
       await openAndSubmit(ctx, d, state, 'Sandbox run 3');
       await accept(ctx, d, state);
@@ -249,7 +326,6 @@ export async function runDeclined(ctx, state) {
  */
 export async function runNotConnected(ctx, state) {
   const d = await drive(ctx, state);
-  await ctx.setRail('stripe');
   if (!reached(state, 'done')) {
     const rows = await ctx.solverRows();
     writeJson(ctx.folder, SOLVER_JOURNAL, rows);
@@ -275,7 +351,6 @@ export async function runNotConnected(ctx, state) {
 /** Run 5: accept, then merge. Expects exactly one Stripe payment, and still one after a second hint. */
 export async function runAcceptThenMerge(ctx, state) {
   const d = await drive(ctx, state);
-  await ctx.setRail('stripe');
   await openAndSubmit(ctx, d, state, 'Sandbox run 5');
   await accept(ctx, d, state);
   await merge(ctx, d, state);
@@ -288,15 +363,16 @@ export async function runAcceptThenMerge(ctx, state) {
 /** Run 6: merge without accept. Expects exactly one Stripe payment. */
 export async function runMergeOnly(ctx, state) {
   const d = await drive(ctx, state);
-  await ctx.setRail('stripe');
   await openAndSubmit(ctx, d, state, 'Sandbox run 6');
   await merge(ctx, d, state);
+  // GitHub can show a merge a moment late, and the website pays when it next reads it: read again, for at most a minute, then once more.
+  await readUntil(ctx, async () => (await ctx.payments('stripe', state.bounty, state.started)).length > 0);
   const check = paymentCheck(await ctx.payments('stripe', state.bounty, state.started), 1);
   d.save('done');
   return result(6, 'exactly one succeeded Stripe test payment of $1, with no accept', check.words, check.ok);
 }
 
-export const RUNS = { 1: runStripeAutomatic, 2: runPayPalAutomatic, 3: runDeclined, 4: runNotConnected, 5: runAcceptThenMerge, 6: runMergeOnly };
+export const RUNS = { 1: runStripeAutomatic, 2: runPayPalOneClick, 3: runDeclined, 4: runNotConnected, 5: runAcceptThenMerge, 6: runMergeOnly };
 
 /**
  * Before any run: a card left failing by a stopped run goes back to the good one (restored first when a start finds it still
@@ -306,11 +382,12 @@ export async function repairAtStart(ctx) {
   const repaired = [];
   const card = readJson(ctx.folder, CARD_JOURNAL);
   if (card !== null) {
-    if ((await ctx.cardNow()) === FAILING_CARD) { await ctx.setCard(card.good); repaired.push('owner card'); }
+    if ((await ctx.cardNow()) === card.failing) { await ctx.setCard(card.good); repaired.push('owner card'); }
     removeJson(ctx.folder, CARD_JOURNAL);
   }
   const rows = readJson(ctx.folder, SOLVER_JOURNAL);
   if (rows !== null) { await ctx.putSolverRows(rows); removeJson(ctx.folder, SOLVER_JOURNAL); repaired.push('solver rows'); }
+  if (await restoreAutomatic(ctx)) repaired.push('automatic payment');
   return repaired;
 }
 

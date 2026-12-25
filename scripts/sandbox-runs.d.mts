@@ -7,6 +7,15 @@ export const FAILING_CARD: string;
 export const STATE_FILE: string;
 export const CARD_JOURNAL: string;
 export const SOLVER_JOURNAL: string;
+export const AUTOMATIC_JOURNAL: string;
+export const PAY_WAIT_MS: number;
+export const PAY_POLL_MS: number;
+export const RUN_NEEDS: Record<number, string[]>;
+export function factsNeeded(numbers: number[]): string[];
+export function restoreAutomatic(ctx: any): Promise<boolean>;
+export function readUntil(ctx: any, done: () => Promise<boolean>): Promise<void>;
+export function waitForCapture(ctx: any, id: string): Promise<{ status: string; customId: string | null; amount: string | null; currency: string | null } | null>;
+export function runPayPalOneClick(ctx: any, state: any): Promise<{ number: number; expected: string; happened: string; pass: boolean }>;
 export class Stopped extends Error { step: string }
 export function writeJson(folder: string, name: string, value: unknown): void;
 export function readJson(folder: string, name: string): any;

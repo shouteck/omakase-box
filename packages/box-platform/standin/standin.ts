@@ -64,6 +64,8 @@ export class Standin {
   repositories = new Map<string, StandinRepository>();
   issues: StandinIssue[] = [];
   requests: string[] = [];
+  /** Milliseconds each event read waits before it is answered (0: none). Tests use it to overlap two reads. */
+  eventDelayMs = 0;
   /** BT58: the `sha` of every read of a repository's commits, in order: which record name the board asked for. */
   commitRefs: string[] = [];
   /** Requests left before GitHub answers 403 with x-ratelimit-remaining: 0. */
@@ -272,6 +274,8 @@ export class Standin {
         }
         this.rateLimitAfter -= 1;
       }
+      // BT108: a test can hold each event read back, so two reads of one bounty overlap.
+      if (this.eventDelayMs > 0 && /\/contents\/event\.json$/.test(url.pathname)) await new Promise(done => setTimeout(done, this.eventDelayMs));
       const { status, json } = this.answer(url.pathname, url.searchParams, (request.headers.authorization ?? '').replace(/^Bearer /, ''));
       response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(json ?? { message: 'Not Found' }));
     });

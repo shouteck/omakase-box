@@ -29,18 +29,21 @@ The solver's sign-in on the local board is a session the script creates for the 
 
 - `tests/kitchen/bt108-one-account.test.ts` (12 tests): the pretend login is one GitHub does not allow; the pull list, a single pull and search results change exactly this run's pull requests; another pull request keeps its real author; an unknown shape naming a run pull request stops the run; a commit list passes through; the relay answers only the sandbox repository and only GET; a relay problem is recorded.
 - `tests/kitchen/bt108-sandbox-run.test.ts`: the board refuses any GitHub address but the relay's; the pretend solver check replaces the distinct-accounts check.
+- Part 2 (BT108): the owner's PayPal save is gone; run 2 is one click on the bounty page, with automatic payment off for its merge and put back after; `--run N` asks only for the steps that run needs.
 - Removed tests: `forkExists` (the fork is not used any more) and `checkDistinctLogins` (there is no second account). Their behaviour is gone.
 
 ## For the owner: how to run it
 
 Have ready: a Stripe test secret key (starts `sk_test_`); a PayPal sandbox app's client ID and secret, with the return address
-`http://127.0.0.1:8790/auth/paypal/callback` in the app; one PayPal sandbox buyer (personal) and one seller (business) account.
+`http://127.0.0.1:8790/auth/paypal/callback` in the app; one PayPal sandbox seller (business) account, and one buyer (personal) account for run 2.
 Where: Stripe dashboard, test mode, Developers, API keys, "Reveal test key". PayPal developer site, Apps and Credentials, Sandbox, the app.
 Accounts: PayPal developer site, Testing Tools, Sandbox, Accounts. Put the three keys in the data folder's keys.env (names are created empty).
 Command, from `/Users/mac/orca/workspaces/omakase-box/bt105` (branch wave/BT108): `node scripts/sandbox-run.mjs`
-Clicks, each once: owner window (the owner link), tab Owner, "Add Stripe" (test card 4242 4242 4242 4242), "Add PayPal" (buyer account);
+Clicks, each once: owner window (the owner link), tab Owner, "Add Stripe" (test card 4242 4242 4242 4242);
 then a private Google Chrome window (the solver link), tab Solver, "Connect" in the Stripe row, "Continue on Stripe", the test form;
-"Connect" in the PayPal row (seller account), approve.
-Time: the four clicks take a few minutes. The six runs were about 9 minutes on the stand-ins; the live run has not been timed.
+"Connect" in the PayPal row (seller account), approve. Run 2 only needs the PayPal row: `--run 2` asks for that step alone.
+Run 2 ("PayPal, one click") then waits for the owner: the script prints the bounty page's address; on that page press "Pay with PayPal"
+and approve it with the sandbox Personal (buyer) account. The script waits up to 30 minutes for PayPal's payment.
+Time: the clicks take a few minutes. The six runs were about 9 minutes on the stand-ins; the live run has not been timed.
 Stop: Ctrl-C finishes the step in progress and stops. Run the same command again to go on from the same bounty.
 A run that fails is cleaned up: its items close and the next start makes a new bounty. Items that do not close stay in opened.json.

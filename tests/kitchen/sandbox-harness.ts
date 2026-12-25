@@ -1,6 +1,6 @@
 // BT108: the stand-in context for the sandbox runs. The context is the live one (scripts/sandbox-live.mjs buildContext); only the
 // addresses differ: the local board, the Stripe, PayPal and GitHub stand-ins on localhost, the built CLI with the gh shim, and a real
-// local git remote. setUp does the four manual steps through the board's own routes, as a person does on the page.
+// local git remote. setUp does the three manual steps through the board's own routes, as a person does on the page.
 import { execFile, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
@@ -103,9 +103,24 @@ export async function makeHarness(directory: string) {
     sessions, owner: OWNER, solver: SOLVER,
     stripe: { api: stripeUrl, key: 'sk_test_standin' }, paypal: { api: paypalUrl, clientId: 'standin', secret: 'standin' },
     now: () => Date.now(),
+    announce: (line: string) => announced.push(line),
+    // Run 2 waits for the owner to pay on the bounty page. The first wait is the owner's payment: the owner pays with PayPal and approves it.
+    sleep: async () => { const id = lastPage(); if (!paidByOwner && id !== null) { paidByOwner = true; await ownerPaysWithPayPal(id); } },
     stripeAccount: async () => (await board.env.DB.prepare('SELECT account_id FROM stripe_accounts WHERE github_id = ?').bind(SOLVER.id).first<{ account_id: string }>())?.account_id ?? null,
   });
   const boardCall = ctx.board;
+  /** What the script printed for the owner (run 2's bounty page), and whether the owner has paid yet. */
+  const announced: string[] = [];
+  let paidByOwner = false;
+  const lastPage = (): string | null => { const line = announced.findLast(entry => entry.startsWith('Bounty page: ')); return line === undefined ? null : (/\/b\/(bt-[a-f\d]{12})\//.exec(line)?.[1] ?? null); };
+  /** The owner's PayPal payment, as the bounty page makes it: the order is approved on PayPal's page, then the board reads it and records the capture. */
+  const ownerPaysWithPayPal = async (id: string) => {
+    const started = await boardCall('owner', 'POST', `/api/b/${id}/pay-paypal`, { to: SOLVER.login, reward: 1 });
+    if (started.status !== 200) throw new Error(`pay-paypal: ${started.status} ${JSON.stringify(started.json)}`);
+    paypal.approve(new URL(started.json.url).searchParams.get('token')!);
+    const seen = await boardCall('owner', 'GET', `/api/b/${id}/payment`);
+    if (seen.status !== 200) throw new Error(`payment read: ${seen.status}`);
+  };
 
   /** A board route that answers with a redirect or a cookie: the raw response, redirects not followed. */
   const boardRaw = async (actor: Actor | undefined, path: string, cookies: string[] = []) => {
@@ -118,10 +133,10 @@ export async function makeHarness(directory: string) {
 
   const cell = async <T>(sql: string, ...values: (string | number | null)[]): Promise<T | null> => board.env.DB.prepare(sql).bind(...values).first();
 
-  /** The four facts the script checks, read by the script's own check. */
+  /** The facts the script checks, read by the script's own check. */
   const manualFacts = () => manualFactsOf(board.env.DB, OWNER.id, SOLVER.id);
 
-  /** The four manual steps, done as a person does them on the page. The provider answers are the stand-ins'. */
+  /** The three manual steps, done as a person does them on the page. The provider answers are the stand-ins'. */
   const manualSteps = async () => {
     // Step 1, owner: save the Stripe test card 4242 4242 4242 4242 through Stripe's page, then return to the board.
     const started = await boardCall('owner', 'POST', '/api/me/card');
@@ -129,38 +144,31 @@ export async function makeHarness(directory: string) {
     const session = new URL(started.json.url).pathname.split('/').pop();
     const saved = await boardCall('owner', 'POST', '/api/me/card/saved', { session, maximum: AMOUNT_MAX });
     if (saved.status !== 200) throw new Error(`card saved: ${saved.status} ${JSON.stringify(saved.json)}`);
-    // Step 2, owner: approve PayPal on the PayPal sandbox page, then return to the board.
-    const vault = await boardCall('owner', 'POST', '/api/me/paypal/vault');
-    if (vault.status !== 200) throw new Error(`paypal vault: ${vault.status} ${JSON.stringify(vault.json)}`);
-    const setupId = (await cell<{ setup_id: string }>('SELECT setup_id FROM paypal_vault_setup WHERE github_id = ?', OWNER.id))!.setup_id;
-    const vaulted = await boardCall('owner', 'POST', '/api/me/paypal/vault/saved', { setup_token: setupId, maximum: AMOUNT_MAX });
-    if (vaulted.status !== 200) throw new Error(`paypal saved: ${vaulted.status} ${JSON.stringify(vaulted.json)}`);
-    // Step 3, solver: connect the Stripe test account through the board, then Stripe's page marks it ready.
+    // Step 2, solver: connect the Stripe test account through the board, then Stripe's page marks it ready.
     const connect = await boardCall('solver', 'POST', '/api/me/stripe/connect', { country: 'US' });
     if (connect.status !== 200) throw new Error(`stripe connect: ${connect.status} ${JSON.stringify(connect.json)}`);
     const account = (await cell<{ account_id: string }>('SELECT account_id FROM stripe_accounts WHERE github_id = ?', SOLVER.id))!.account_id;
     stripe.accounts.get(account)!.charges_enabled = true;
     const read = await boardCall('solver', 'POST', '/api/me/stripe/read', {});
     if (read.status !== 200 || read.json.pay.solver.ready !== true) throw new Error(`stripe read: ${JSON.stringify(read.json)}`);
-    // Step 4, solver: connect the PayPal sandbox seller account through PayPal's login page.
+    // Step 3, solver: connect the PayPal sandbox seller account through PayPal's login page (run 2 needs it).
     const start = await boardRaw('solver', '/auth/paypal');
     const state = new URL(start.location!).searchParams.get('state')!;
     const stateCookie = start.setCookies.map(line => line.split(';')[0]!).find(line => line.startsWith(`${PAYPAL_STATE}=`))!;
     paypal.logins.set('solver-login', { payer_id: 'SOLVERPAYPAL1' });
     const back = await boardRaw('solver', `/auth/paypal/callback?state=${encodeURIComponent(state)}&code=solver-login`, [stateCookie]);
     if (back.status !== 302) throw new Error(`paypal connect: ${back.status}`);
-    await ctx.setRail('stripe');
     const pay = await boardCall('owner', 'POST', '/api/me/pay', { maximum: AMOUNT_MAX, automatic: true });
     if (pay.status !== 200) throw new Error(`pay: ${pay.status} ${JSON.stringify(pay.json)}`);
   };
-  /** The four steps, then the tool's preparation: the same function the script calls before run 1. */
+  /** The three steps, then the tool's preparation: the same function the script calls before run 1. */
   const setUp = async () => {
     await manualSteps();
     await prepareTools({ tool: ctx.tool, ownerWorkspace: poster, folder: directory });
   };
 
   return {
-    ctx: { ...ctx, manualFacts } as Record<string, any>, board, stripe, paypal, github, githubUrl, stripeUrl, paypalUrl, tokens: TOKENS, poster, solver, manualSteps, setUp,
+    ctx: { ...ctx, manualFacts } as Record<string, any>, board, stripe, paypal, github, githubUrl, stripeUrl, paypalUrl, tokens: TOKENS, poster, solver, manualSteps, setUp, announced,
     stop: async () => { await board.stop(); await github.stop(); },
   };
 }

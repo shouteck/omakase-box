@@ -1,5 +1,5 @@
 // reads: scripts/sandbox-run.mjs, scripts/sandbox-live.mjs, tests/kitchen/sandbox-harness.ts
-// BT108: the script's own path from "all four manual steps are done" to the end of run 1, on the stand-ins. The test prepares nothing:
+// BT108: the script's own path from "all three manual steps are done" to the end of run 1, on the stand-ins. The test prepares nothing:
 // the tool's task, the solver's settings and the owner's allowance are the script's (prepareTools, called by runRuns).
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,7 +8,7 @@ import { expect, it } from 'vitest';
 import { runRuns } from '../../scripts/sandbox-run.mjs';
 import { makeHarness } from './sandbox-harness.js';
 
-it('run 1 passes from "all four steps done", with nothing prepared by the test', async () => {
+it('run 1 passes from "all three steps done", with nothing prepared by the test', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bt108-main-'));
   const folder = join(dir, 'run');
   const harness = await makeHarness(folder);

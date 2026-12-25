@@ -19,7 +19,7 @@ const CLIENT_ID = 'FAKECLIENT0001';
 const SECRET = 'FAKESECRET0001';
 const SANDBOX = { stripeApi: 'https://api.stripe.com', stripeKey: STRIPE_KEY, paypalApi: 'https://api-m.sandbox.paypal.com', clientId: CLIENT_ID, secret: SECRET };
 
-type Plan = { stripe?: number | 'down'; connect?: number | 'down'; connectError?: { code?: string; message?: string }; token?: number | 'down'; access?: string | null; setup?: number | 'down' };
+type Plan = { stripe?: number | 'down'; connect?: number | 'down'; connectError?: { code?: string; message?: string }; token?: number | 'down'; access?: string | null; };
 type Call = { url: string; method: string; headers: Record<string, string>; body?: string | undefined };
 
 /** A stand-in for fetch: each provider answers with the planned status, or fails to connect when the plan says 'down'. */
@@ -27,38 +27,37 @@ function sender(plan: Plan) {
   const calls: Call[] = [];
   const send = async (url: string, init: { method?: string; headers?: Record<string, string>; body?: string }) => {
     calls.push({ url, method: init.method ?? 'GET', headers: init.headers ?? {}, body: init.body });
-    const kind = url.includes('/v1/account') ? 'stripe' : url.includes('/v2/core/accounts') ? 'connect' : url.includes('/oauth2/token') ? 'token' : 'setup';
+    const kind = url.includes('/v1/account') ? 'stripe' : url.includes('/v2/core/accounts') ? 'connect' : 'token';
     const status = plan[kind] ?? 200;
     if (status === 'down') throw new TypeError('fetch failed');
     const body = kind === 'token' ? { access_token: plan.access === undefined ? 'FAKEACCESS0001' : plan.access }
       : kind === 'connect' && plan.connectError !== undefined ? { error: plan.connectError }
-      : kind === 'connect' ? { data: [] } : { id: 'FAKESETUP0001' };
+      : { data: [] };
     return new Response(JSON.stringify(body), { status });
   };
   return { send, calls };
 }
 
 describe('BT108 the keys are checked at the start, before any link is printed', () => {
-  it('all four checks pass: no line; the calls are reads, then one PayPal setup token; no Stripe account is created', async () => {
+  it('all three checks pass: no line; the calls are two Stripe reads, then one PayPal token; no Stripe account is created, and no PayPal Vault call', async () => {
     const { send, calls } = sender({});
     expect(await checkProviderKeys(SANDBOX, send)).toBeNull();
     expect(calls.map(call => `${call.method} ${call.url}`)).toEqual([
       'GET https://api.stripe.com/v1/account',
       'GET https://api.stripe.com/v2/core/accounts?limit=1',
       'POST https://api-m.sandbox.paypal.com/v1/oauth2/token',
-      'POST https://api-m.sandbox.paypal.com/v3/vault/setup-tokens',
     ]);
     expect(calls[0]!.headers['authorization']).toBe(`Bearer ${STRIPE_KEY}`);
     expect(calls[1]!.headers['stripe-version']).toBe('2026-10-28.endive');
     expect(calls.some(call => call.method === 'POST' && call.url.includes('stripe'))).toBe(false);
-    expect(calls[3]!.headers['authorization']).toBe('Bearer FAKEACCESS0001');
-    expect(calls[3]!.body).toContain(`http://127.0.0.1:${BOARD_PORT}/me/?vault=return`);
+    expect(calls[2]!.headers['authorization']).toBe(`Basic ${Buffer.from(`${CLIENT_ID}:${SECRET}`).toString('base64')}`);
+    expect(calls.some(call => call.url.includes('vault'))).toBe(false);
   });
 
   it('Connect enabled: the Stripe read passes and the run goes on to PayPal', async () => {
     const { send, calls } = sender({ connect: 200 });
     expect(await checkProviderKeys(SANDBOX, send)).toBeNull();
-    expect(calls.length).toBe(4);
+    expect(calls.length).toBe(3);
   });
 
   it('Connect switched off (Accounts v2 is not enabled): the one line, exactly, and PayPal is not asked', async () => {
@@ -111,12 +110,14 @@ describe('BT108 the keys are checked at the start, before any link is printed', 
     expect(await checkProviderKeys(SANDBOX, sender({ token: 503 }).send)).toBe('PayPal could not be reached from this computer.');
   });
 
-  it('a setup token refused for a missing permission asks for Vault in the PayPal app', async () => {
-    expect(await checkProviderKeys(SANDBOX, sender({ setup: 403 }).send)).toBe('In the PayPal app, switch on saving payment methods (Vault).');
+  it('the PayPal Vault start check is gone: a PayPal token that works is the whole PayPal check, and no setup token is asked', async () => {
+    const { send, calls } = sender({});
+    expect(await checkProviderKeys(SANDBOX, send)).toBeNull();
+    expect(calls.filter(call => call.url.includes('paypal'))).toHaveLength(1);
   });
 
   it('no printed line carries a key value or any provider text', async () => {
-    const lines = [await checkProviderKeys(SANDBOX, sender({ stripe: 401 }).send), await checkProviderKeys(SANDBOX, sender({ token: 401 }).send), await checkProviderKeys(SANDBOX, sender({ setup: 403 }).send), await checkProviderKeys(SANDBOX, sender({ connect: 400, connectError: { code: 'accounts_v2_access_blocked' } }).send)];
+    const lines = [await checkProviderKeys(SANDBOX, sender({ stripe: 401 }).send), await checkProviderKeys(SANDBOX, sender({ token: 401 }).send), await checkProviderKeys(SANDBOX, sender({ token: 500 }).send), await checkProviderKeys(SANDBOX, sender({ connect: 400, connectError: { code: 'accounts_v2_access_blocked' } }).send)];
     for (const line of lines) {
       expect(line).not.toBeNull();
       for (const value of [STRIPE_KEY, CLIENT_ID, SECRET, 'FAKEACCESS0001']) expect(line).not.toContain(value);

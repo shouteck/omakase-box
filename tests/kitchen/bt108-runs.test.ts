@@ -35,22 +35,60 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-it('the four manual steps: the script names the four still to do on an empty board, the board takes them through its own routes, and then none are named', async () => {
-  expect(MANUAL_STEPS).toHaveLength(4);
+it('the three manual steps: the script names the three still to do on an empty board, the board takes them through its own routes, and then none are named', async () => {
+  expect(MANUAL_STEPS).toHaveLength(3);
   expect(MANUAL_STEPS.join('\n')).toContain('4242 4242 4242 4242');
   expect(MANUAL_STEPS.join('\n')).not.toContain('0002');
+  expect(MANUAL_STEPS.join('\n')).not.toContain('PayPal (buyer');
   expect(missingSteps(await ctx.manualFacts())).toEqual(MANUAL_STEPS);
   await harness.setUp();
   expect(missingSteps(await ctx.manualFacts())).toEqual([]);
 }, 300000);
 
+it('--run N asks only for the steps that run needs: run 2 the solver\'s PayPal step alone; runs 1 and 3 the card and Stripe', async () => {
+  const facts = { ownerCard: false, solverStripe: false, solverPayPal: false };
+  expect(missingSteps(facts, [2])).toEqual([MANUAL_STEPS[2]]);
+  expect(missingSteps(facts, [1])).toEqual([MANUAL_STEPS[0], MANUAL_STEPS[1]]);
+  expect(missingSteps(facts, [4])).toEqual([MANUAL_STEPS[1]]);
+}, 60000);
+
 it('run 1: one Stripe test payment of $1, asked from Stripe, and the board records it as paid', async () => {
   const outcome = await runOne(1); say(1, outcome); expect(outcome.pass).toBe(true);
 }, 900000);
 
-it('run 2: one PayPal test payment of $1, asked from PayPal, none through Stripe, and the board records it as paid', async () => {
+it('run 2: one PayPal test payment of $1, asked from PayPal, none through Stripe, and the board records it as paid; automatic payment is on again after, and its journal is gone', async () => {
   const outcome = await runOne(2); say(2, outcome); expect(outcome.pass).toBe(true);
+  expect(outcome.happened).toContain('board says');
+  expect(await ctx.automaticNow()).toMatchObject({ state: 'on' });
+  expect(existsSync(join(ctx.folder, runs.AUTOMATIC_JOURNAL))).toBe(false);
+  expect(harness.announced.some((line: string) => line.startsWith('Bounty page: ') && line.endsWith(`/b/${runs.readState(ctx.folder, 2)!.bounty}/`))).toBe(true);
+  expect(harness.announced).toContain('Owner: press Pay with PayPal on this page and approve it with the sandbox Personal account.');
 }, 900000);
+
+it('run 2 waits for the owner for at most 30 minutes, asking PayPal every 15 seconds, then says none came', async () => {
+  let clock = 1000;
+  const sleeps: number[] = [];
+  const asked = { calls: 0 };
+  const waiting = { now: () => clock, sleep: async (ms: number) => { sleeps.push(ms); clock += ms; }, paypalCapture: async () => { asked.calls += 1; return null; } };
+  expect(await runs.waitForCapture(waiting, 'bt-000000000001')).toBeNull();
+  expect(sleeps.reduce((total, ms) => total + ms, 0)).toBe(runs.PAY_WAIT_MS);
+  expect(Math.max(...sleeps)).toBe(runs.PAY_POLL_MS);
+  expect(asked.calls).toBe(sleeps.length + 1);
+  // A payment that comes in at the second ask is taken at once.
+  let seen = 0;
+  const paid = { now: () => 0, sleep: async () => {}, paypalCapture: async () => (seen += 1) === 2 ? { status: 'COMPLETED', customId: 'x', amount: '1.00', currency: 'USD' } : null };
+  expect(await runs.waitForCapture(paid, 'x')).toMatchObject({ status: 'COMPLETED' });
+  expect(seen).toBe(2);
+}, 60000);
+
+it('after a merge the website reads again for at most a minute, then once more: a payment that shows late is still one', async () => {
+  let reads = 0;
+  let shown = false;
+  const late = { sleep: async () => {}, refresh: async () => { reads += 1; if (reads === 3) shown = true; } };
+  await runs.readUntil(late, async () => shown);
+  expect(reads).toBe(4); // three reads until the payment shows, then one more
+  expect(shown).toBe(true);
+}, 60000);
 
 it('run 3: the failing card is swapped in for the run and the good one put back; nothing paid, nothing tried through PayPal, the board says declined, and the payment is still owed', async () => {
   const outcome = await runOne(3); say(3, outcome); expect(outcome.pass).toBe(true);
@@ -106,8 +144,10 @@ it('a run stopped after accept and before its payment, started again, makes one 
 
 it('a card left failing by a stopped run is put back at the next start, and a stopped run 3 puts the good card back in its finally block', async () => {
   const good = await ctx.cardNow();
-  runs.writeJson(ctx.folder, runs.CARD_JOURNAL, { good });
-  await ctx.setCard(runs.FAILING_CARD);
+  // The failing card is the id Stripe gives the attached test card, as run 3 records it.
+  const failing = await ctx.attachCard(runs.FAILING_CARD);
+  runs.writeJson(ctx.folder, runs.CARD_JOURNAL, { good, failing });
+  await ctx.setCard(failing);
   expect(await runs.repairAtStart(ctx)).toEqual(['owner card']);
   expect(await ctx.cardNow()).toBe(good);
   expect(runs.readJson(ctx.folder, runs.CARD_JOURNAL)).toBeNull();

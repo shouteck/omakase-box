@@ -382,10 +382,21 @@ export function buildContext(o) {
       relayCheck();
       await o.board.db.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run();
     },
-    setRail: async (rail) => {
-      const response = await ctx.board('owner', 'POST', '/api/me/payment-rail', { rail, fallback: false });
-      if (response.status !== 200) throw new Error(`payment-rail answered ${response.status}`);
+    /** The owner's automatic payment, as the board's Your page reads it: 'none', 'off' or 'on', and its maximum. */
+    automaticNow: async () => {
+      const response = await ctx.board('owner', 'GET', '/api/me');
+      const automatic = response.json?.pay?.automatic;
+      if (response.status !== 200 || typeof automatic?.state !== 'string') throw new Error(`the board's Your page answered ${response.status} without automatic payment`);
+      return { state: automatic.state, maximum: automatic.maximum };
     },
+    /** Automatic payment on or off, through the board's own pay route. Turning it on sends the maximum back; it never reaches back to a bounty. */
+    setAutomatic: async (on, maximum) => {
+      const response = await ctx.board('owner', 'POST', '/api/me/pay', on ? { automatic: true, maximum } : { automatic: false });
+      if (response.status !== 200) throw new Error(`pay answered ${response.status}`);
+    },
+    bountyPage: id => `${o.board.url}/b/${id}/`,
+    announce: o.announce ?? (line => process.stdout.write(`${line}\n`)),
+    sleep: o.sleep ?? (ms => new Promise(done => setTimeout(done, ms))),
     cardNow: async () => (await o.board.db.prepare('SELECT payment_method FROM pay_settings WHERE github_id = ?').bind(o.owner.id).first())?.payment_method ?? null,
     setCard: async (method) => { await o.board.db.prepare('UPDATE pay_settings SET payment_method = ? WHERE github_id = ?').bind(method, o.owner.id).run(); },
     attachCard: async (method) => {
@@ -393,6 +404,10 @@ export function buildContext(o) {
       if (typeof customer !== 'string') throw new Error('the owner has no saved card to attach to');
       const response = await outbound(`${o.stripe.api}/v1/payment_methods/${method}/attach`, { method: 'POST', headers: { authorization: `Bearer ${o.stripe.key}`, 'stripe-version': STRIPE_VERSION, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ customer }).toString() }, { solverLogin: o.solver.login });
       if (response.status !== 200) throw new Error(`attach answered ${response.status}`);
+      // Stripe answers with the card's own id: that is the card the owner has saved, and the one the website must charge.
+      const id = (await response.json()).id;
+      if (typeof id !== 'string' || id === method) throw new Error('attach gave no card id');
+      return id;
     },
     solverRows: async () => ({
       stripe: await o.board.db.prepare('SELECT * FROM stripe_accounts WHERE github_id = ?').bind(o.solver.id).first(),

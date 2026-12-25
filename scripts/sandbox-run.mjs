@@ -23,7 +23,7 @@ import {
   DISCOVER_START, childRun, gitHelperEnv, ghAccount, ghToken, journalOf, loadKeys, paypalPayments, prepareTools, quiet, redacted, writeSettings,
 } from './sandbox-live.mjs';
 import { PRETEND_SOLVER, startRelay } from './sandbox-relay.mjs';
-import { RUN_NAMES, RUNS as RUN_FUNCTIONS, exitCodeFor, finishRun, readRuns, readState, repairAtStart, resultLine } from './sandbox-runs.mjs';
+import { RUN_NAMES, RUNS as RUN_FUNCTIONS, exitCodeFor, factsNeeded, finishRun, readRuns, readState, repairAtStart, resultLine } from './sandbox-runs.mjs';
 
 export { Refusal, SANDBOX_REPOSITORY, STRIPE_API, STRIPE_VERSION, PAYPAL_SANDBOX_API, PAYPAL_SANDBOX_WEB };
 export const REQUIRED_ENV = KEY_NAMES;
@@ -38,46 +38,45 @@ export const PAYPAL_RETURN = `http://127.0.0.1:${BOARD_PORT}/auth/paypal/callbac
 
 /**
  * The words of the board's buttons, read from the built Your page (Chromium, the board on 127.0.0.1): the owner's tab "Owner" and
- * under "How you pay" the buttons "Add Stripe" and "Add PayPal"; the solver's tab "Solver" and under "Straight to your account" the
- * "Connect" buttons of the Stripe and PayPal rows. wave/S1 changes the page: change them here, then run.
+ * under "How you pay" the button "Add Stripe"; the solver's tab "Solver" and under "Straight to your account" the "Connect" buttons of the
+ * Stripe and PayPal rows. wave/S1 changes the page: change them here, then run.
  */
 export const PAGE_WORDS = {
   tabOwner: 'Owner',
   tabSolver: 'Solver',
   addStripe: 'Add Stripe',
-  addPayPal: 'Add PayPal',
   connect: 'Connect',
   continueStripe: 'Continue on Stripe',
 };
 
 // The one-time manual steps, in plain words. The script checks each one in the local database (manualFactsOf) and prints only the
-// ones still missing. Each step is done once; the database keeps it between runs. Saving the first card also turns automatic payment on.
-export const MANUAL_FACTS = ['ownerCard', 'ownerPayPal', 'solverStripe', 'solverPayPal'];
+// ones still missing for the runs asked for (missingSteps). Each step is done once; the database keeps it between runs. Saving the
+// first card also turns automatic payment on. Run 2 pays by hand on the bounty page, so it needs the solver's PayPal step only.
+export const MANUAL_FACTS = ['ownerCard', 'solverStripe', 'solverPayPal'];
 export const MANUAL_STEPS = [
   `1. Owner, the card. In the owner window (the owner link), open the tab "${PAGE_WORDS.tabOwner}" and, under "How you pay", choose "${PAGE_WORDS.addStripe}". On Stripe's page, type the test card number 4242 4242 4242 4242, any date in the future, any three digits and any name, then continue. The board comes back and shows the card under "How you pay".`,
-  `2. Owner, PayPal. In the same owner window, under "How you pay", choose "${PAGE_WORDS.addPayPal}". PayPal's sandbox page opens: sign in with the sandbox buyer account and approve. The board comes back and shows "Saved with PayPal".`,
-  `3. Solver, Stripe. Open the solver link in a private window of Google Chrome, not Safari (Safari refuses the sign-in cookie the link sets on 127.0.0.1). The page opens signed in. Choose the tab "${PAGE_WORDS.tabSolver}" at the top of "Your page". Under "Straight to your account", in the Stripe row, choose "${PAGE_WORDS.connect}", pick the bank's country in the Connect Stripe window, then "${PAGE_WORDS.continueStripe}" and fill in Stripe's test form. The board comes back and the Stripe row says "Connected".`,
-  `4. Solver, PayPal. In the same solver window, under "Straight to your account", in the PayPal row, choose "${PAGE_WORDS.connect}", sign in to the PayPal sandbox with the seller account and approve. The board comes back and the PayPal row says "Connected".`,
+  `2. Solver, Stripe. Open the solver link in a private window of Google Chrome, not Safari (Safari refuses the sign-in cookie the link sets on 127.0.0.1). The page opens signed in. Choose the tab "${PAGE_WORDS.tabSolver}" at the top of "Your page". Under "Straight to your account", in the Stripe row, choose "${PAGE_WORDS.connect}", pick the bank's country in the Connect Stripe window, then "${PAGE_WORDS.continueStripe}" and fill in Stripe's test form. The board comes back and the Stripe row says "Connected".`,
+  `3. Solver, PayPal (needed only for run 2). In the same solver window, under "Straight to your account", in the PayPal row, choose "${PAGE_WORDS.connect}", sign in to the PayPal sandbox with the seller account and approve. The board comes back and the PayPal row says "Connected".`,
 ];
 
 export function missingEnv(env) {
   return REQUIRED_ENV.filter(name => (env[name] ?? '') === '');
 }
 
-/** The four facts, read from the local database: the owner's card, the owner's PayPal vault, the solver's ready Stripe account and the solver's PayPal account. */
+/** The three facts, read from the local database: the owner's saved card, the solver's ready Stripe account and the solver's PayPal account. */
 export async function manualFactsOf(db, ownerId, solverId) {
   const first = (sql, ...values) => db.prepare(sql).bind(...values).first();
   return {
     ownerCard: (await first('SELECT payment_method FROM pay_settings WHERE github_id = ? AND payment_method IS NOT NULL', ownerId)) !== null,
-    ownerPayPal: (await first('SELECT payment_token FROM paypal_vault WHERE github_id = ?', ownerId)) !== null,
     solverStripe: (await first('SELECT ready FROM stripe_accounts WHERE github_id = ? AND ready = 1', solverId)) !== null,
     solverPayPal: (await first('SELECT payer_id FROM paypal_accounts WHERE github_id = ?', solverId)) !== null,
   };
 }
 
-/** The manual steps still to do, in order. Only these are printed after the check. */
-export function missingSteps(facts) {
-  return MANUAL_STEPS.filter((_, index) => facts[MANUAL_FACTS[index]] !== true);
+/** The manual steps still to do for the runs in `numbers` (all six by default), in order. Only these are printed after the check. */
+export function missingSteps(facts, numbers = RUN_NAMES.map((_, index) => index + 1)) {
+  const needed = factsNeeded(numbers);
+  return MANUAL_STEPS.filter((_, index) => needed.includes(MANUAL_FACTS[index]) && facts[MANUAL_FACTS[index]] !== true);
 }
 
 export function checkStripeKey(key) {
@@ -102,10 +101,10 @@ export const STRIPE_CONNECT_OFF = 'Stripe Connect is off for this test account. 
 
 /**
  * The keys, checked before any link is printed: one GET /v1/account to Stripe, one read-only GET /v2/core/accounts?limit=1 (Connect is on),
- * one PayPal token call and one setup token (as the board's vault setup asks). Returns the one line to print when a key is refused or a provider cannot be reached, or null when all pass.
+ * and one PayPal token call. Returns the one line to print when a key is refused or a provider cannot be reached, or null when all pass.
  * Nothing here prints a value or any of the provider's text. `send` is fetch, or a stand-in in the tests.
  */
-export async function checkProviderKeys({ stripeApi, stripeKey, paypalApi, clientId, secret, port = BOARD_PORT }, send = fetch) {
+export async function checkProviderKeys({ stripeApi, stripeKey, paypalApi, clientId, secret }, send = fetch) {
   const call = async (url, init) => {
     try { return await send(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(15000) }); } catch { return null; }
   };
@@ -132,10 +131,6 @@ export async function checkProviderKeys({ stripeApi, stripeKey, paypalApi, clien
   let access = null;
   try { access = (await token.json())?.access_token ?? null; } catch { access = null; }
   if (typeof access !== 'string') return refusedClient;
-  const setup = await call(`${paypalApi}/v3/vault/setup-tokens`, { method: 'POST', headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json' }, body: JSON.stringify({ payment_source: { paypal: { usage_type: 'MERCHANT', customer_type: 'CONSUMER', experience_context: { return_url: `http://127.0.0.1:${port}/me/?vault=return`, cancel_url: `http://127.0.0.1:${port}/me/#pay` } } } }) });
-  if (unreachable(setup)) return 'PayPal could not be reached from this computer.';
-  if (setup.status === 403) return 'In the PayPal app, switch on saving payment methods (Vault).';
-  if (setup.status >= 300) return `PayPal did not start a setup token (answer ${setup.status}).`;
   return null;
 }
 
@@ -465,17 +460,17 @@ export async function main(argv = process.argv.slice(2), env = process.env, plat
     });
     ctx.manualFacts = () => manualFactsOf(board.env.DB, owner.id, solver.id);
 
-    let missing = missingSteps(await ctx.manualFacts());
+    const numbers = only === null ? RUN_NAMES.map((_, index) => index + 1) : [only];
+    let missing = missingSteps(await ctx.manualFacts(), numbers);
     while (missing.length > 0) {
       say('Still to do (the rest are done):');
       for (const step of missing) say(step);
       say('Do these in the windows, then press Enter here to check again.');
       await new Promise(done => { const reader = createInterface({ input: process.stdin }); reader.once('line', () => { reader.close(); done(); }); });
-      missing = missingSteps(await ctx.manualFacts());
+      missing = missingSteps(await ctx.manualFacts(), numbers);
     }
-    say('All four manual steps are done.');
+    say(only === null ? 'All manual steps are done.' : `The manual steps run ${only} needs are done.`);
 
-    const numbers = only === null ? RUN_NAMES.map((_, index) => index + 1) : [only];
     const results = [];
     // Ctrl-C: the step in progress finishes and saves its record; then the run stops. Nothing is closed and nothing is cleared,
     // so the next start continues the same bounty and the record of what was opened stays in the journal.
