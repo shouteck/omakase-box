@@ -1,5 +1,5 @@
 // Everything that knows who is asking: sign-in, sessions, profiles, and the one
-// answer that may carry an owner-only method. The feed, MCP and RSS never come here.
+// answer that may carry an owner-only method. The feed and MCP never come here.
 import { isMaximum, MAXIMUM_WORDS, setMaximum, setupOf, turnOff, turnOn } from './automatic.js';
 import { authenticationPage, closeStripePage, openPayPage, payOffer, readPayPage, rewardWords, setStripeReady } from './charge.js';
 import type { Env } from './github.js';

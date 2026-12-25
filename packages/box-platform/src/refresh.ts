@@ -233,7 +233,7 @@ export const unlisted = (env: Env, name: string): boolean => unlistedNames(env).
 
 export async function readRepository(env: Env, github: GitHub, name: string, now: number): Promise<boolean> {
   // The one gate every listing passes, from the search or a notice: an unlisted repository is treated as a private one,
-  // its bounties removed and nothing of it read, so the feed, pages, numbers, MCP and owner records leave it out too.
+  // its bounties removed and nothing of it read, so the feed, pages, MCP and owner records leave it out too.
   if (unlisted(env, name)) {
     await purgeRepository(env.DB, name);
     await log(env.DB, now, 'repository-unlisted', null);

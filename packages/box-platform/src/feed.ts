@@ -1,5 +1,5 @@
 // The machine interface's facts (PLATFORM-UX section 2): one entry and one detail,
-// built here and only here, for the feed, the detail file, MCP and RSS. A stranger's
+// built here and only here, for the feed, the detail file and MCP. A stranger's
 // text is only ever under poster_says.
 import { MINIMUM_REWARD_USD } from '../../box-bounty/format.js';
 import { attemptOf } from './attempt.js';
@@ -10,7 +10,6 @@ import { pageWords, STRIPE_COUNTRIES, STRIPE_REACH, type WayId, waysOfBounty, wa
 import { authorTakes } from './paypal-pay.js';
 import { paypalOn } from './paypal.js';
 import { emptyPayment, LISTED_WITH_ACCESS, loadPayments, type OwnerRecord, ownerRecords, paymentOf } from './payments.js';
-import { NUMBERS_SCHEMA, numbersCached } from './numbers.js';
 import { addOwnerRecord, type BountyRow, checksFact, DAY, filterOf, freshness, FROM_LISTED, OPEN_COUNT, readBounty, stateOf } from './query.js';
 import { notListedIssues, REWARD_CHANGED } from './store.js';
 import { stripeOn } from './stripe.js';
@@ -176,9 +175,9 @@ function fromSince(bookmark: string): number | null {
 }
 
 /** One page of the list, or the words of what is wrong with the request. */
-export async function findBounties(env: Env, q: URLSearchParams, now: number, origin: string, inputs: readonly string[] = FEED_INPUTS) {
+export async function findBounties(env: Env, q: URLSearchParams, now: number, origin: string) {
   for (const name of q.keys()) {
-    if (!inputs.includes(name)) return { error: `${name.slice(0, 40)}: not a filter. Next: one of ${inputs.join(', ')}.` };
+    if (!FEED_INPUTS.includes(name)) return { error: `${name.slice(0, 40)}: not a filter. Next: one of ${FEED_INPUTS.join(', ')}.` };
   }
   const filter = filterOf(q, now, ['min_reward', 'max_age_days', 'limit']);
   if ('error' in filter) return filter;
@@ -373,29 +372,3 @@ export async function detailResponse(request: Request, env: Env, id: string, now
 }
 
 export const schemaResponse = (request: Request): Promise<Response> => tagged(request, JSON.stringify(FEED_SCHEMA), JSON_TYPE);
-/** PF29: the board as a whole, with the feed's tag, so a repeat check costs a 304. */
-export const numbersResponse = async (request: Request, env: Env): Promise<Response> => tagged(request, JSON.stringify(await numbersCached(env)), JSON_TYPE);
-export const numbersSchemaResponse = (request: Request): Promise<Response> => tagged(request, JSON.stringify(NUMBERS_SCHEMA), JSON_TYPE);
-
-// XML 1.0 has no way to write these at all; escaping is not enough.
-const xml = (text: string): string => text
-  .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
-  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
-
-/** New open bounties, newest first, the feed's largest page. */
-export async function rssResponse(request: Request, env: Env, now: number): Promise<Response> {
-  const url = new URL(request.url);
-  const q = new URLSearchParams(url.searchParams);
-  q.set('limit', String(LIMIT_MAX));
-  const page = await findBounties(env, q, now, url.origin, ['language', 'limit']);
-  if ('error' in page) return refused(400, page.error);
-  const sample = 'sample_data' in page ? ' (sample data)' : '';
-  const items = page.bounties.map(entry => {
-    const title = `${entry.reward.amount > 0 ? `$${entry.reward.amount}: ` : ''}${entry.poster_says.title}`;
-    const date = new Date(entry.posted_at);
-    const posted = date.toUTCString();
-    return `<item><title>${xml(title)}</title><link>${xml(entry.links.page)}</link><guid isPermaLink="false">${entry.id}</guid><pubDate>${posted}</pubDate><description>${xml(`${entry.repository.name}. Posted ${posted.slice(5, 16)}. The title is the poster's words.`)}</description></item>`;
-  });
-  const body = `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel>\n<title>Open bounty board: new bounties${sample}</title>\n<link>${xml(`${url.origin}/`)}</link>\n<description>The board never holds money. An owner pays a merged solution's author by hand, with one click, or on merge from a saved card, as each bounty's page says.</description>\n${items.join('\n')}\n</channel></rss>\n`;
-  return tagged(request, body, 'application/rss+xml; charset=utf-8');
-}

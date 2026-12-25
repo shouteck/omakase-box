@@ -31,7 +31,6 @@ describe('a repository the board never lists', () => {
     await refreshUntilDone(r);
     expect(await listedIds(unlistedEnv)).toEqual([idOf(0xa902)]);
     expect((await ask(unlistedEnv, `/bounties/${idOf(0xa901)}.json`)).status).toBe(404);
-    expect((await json(unlistedEnv, '/numbers.json')).bounties.listed).toBe(1);
     const mcp = await (await handle(new Request(`${ORIGIN}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'find_bounties', arguments: {} } }) }), unlistedEnv)).json() as any;
     expect(mcp.result.structuredContent.bounties.map((b: { id: string }) => b.id)).toEqual([idOf(0xa902)]);
     expect((await unlistedEnv.DB.prepare('SELECT COUNT(*) AS n FROM bounties WHERE repository = ?').bind(HIDDEN).first<{ n: number }>())!.n).toBe(0);
