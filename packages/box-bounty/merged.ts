@@ -21,14 +21,13 @@ import { shipRules } from './never-ship.js';
 import { attemptsOf,baseCommitOf,dropDurabilityRefs,isOpenStage,openRecords,appendEvents,setRecordReadScan,transitionTo } from './record.js';
 import { api,isObject } from './gh.js';
 import type { Attempt,BountyRecord } from './record.js';
-import { adoptedWithoutPermission } from './adopt.js';
 import { BountyRefused } from './errors.js';
 import { settleFromGitHub } from './rebuild.js';
 import { owe } from './store.js';
 import { inRead, sendDecision } from './reconcile.js';
 import { payNotice,rewardDoubts } from './pay.js';
 import { emitMergeNotice as emit,showPath } from './notice.js';
-import { readDecision,recordFirstMerge } from './settings.js';
+import { recordFirstMerge } from './settings.js';
 import { boundAmount } from './format.js';
 import { noteMerged, shareMerged } from './chain.js';
 import { payComesWithClosingLine } from './wording.js';
@@ -299,16 +298,11 @@ function closeOne(repoRoot: string, record: BountyRecord, branch: string, candid
     ? []
     : [...candidate.attempt.changed, ...candidate.attempt.added, ...candidate.attempt.deleted]
         .filter(path => !touched.has(path.toLowerCase()));
-  // A hand merge lands outside the tool's gate. When the decision asked to
-  // be asked — or nothing was written, or a merge wait still stood — the
-  // owner was not asked before it, and the closing output and
-  // status both say so. The merge still closes the bounty: closing
-  // never waits (BT13). One conservative edge, also recorded at BT13: a
-  // merge the owner answered whose tool apply then conflicted — the agent
-  // hand-merging afterwards — still reads "not asked", because the wait
-  // was never released; wrong but conservative on that narrow path.
-  const decision = readDecision(repoRoot);
-  const unasked = record.waiting?.for === 'merge' || decision.decision !== 'allowed' || rewardDoubts(record).length > 0;
+  // A hand merge lands outside the tool's gate. When a merge wait still
+  // stood, or a reward doubt did, the owner was not asked before it, and the
+  // closing output and status both say so. The merge still closes the
+  // bounty: closing never waits (BT13). BT104: no permission is asked.
+  const unasked = record.waiting?.for === 'merge' || rewardDoubts(record).length > 0;
   const label = candidate.attempt !== undefined ? `solution ${candidate.attempt.n}` : `a solution from pull request #${candidate.pr}`;
   record.conflicts = null;
   delete record.landingChecks;
@@ -329,10 +323,8 @@ function closeOne(repoRoot: string, record: BountyRecord, branch: string, candid
     if (inRead()) owe(repoRoot, record.id, 'decision');
     if (!inRead()) record = sendDecision(repoRoot, record.id);
   }
-  if (!adoptedWithoutPermission(repoRoot, record)) {
-    if (inRead()) noteMerged(repoRoot, record, candidate.attempt?.n, merge, unasked);
-    if (!inRead()) shareMerged(repoRoot, record, candidate.attempt?.n, merge, unasked);
-  }
+  if (inRead()) noteMerged(repoRoot, record, candidate.attempt?.n, merge, unasked);
+  if (!inRead()) shareMerged(repoRoot, record, candidate.attempt?.n, merge, unasked);
   emit(`${record.id} — ${label} is merged on ${branch} at ${merge.slice(0, 12)} — the bounty is closed (recorded applied)`);
   if (unasked) emit(`${record.id} — fact: the owner was not asked before this merge`);
   if (partial.length > 0) emit(`${record.id} — fact: of the files the solution changed, the merge left these as they were: ${partial.map(showPath).join(', ')}`);

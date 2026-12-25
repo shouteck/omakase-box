@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { toolVersion } from './create.js';
 import { git } from './git.js';
 import { checkProjectClaims,shipRules } from './never-ship.js';
-import { allowedByFor,ownerGate,sameShown,waitForOwner } from './gate.js';
+import { sameShown,waitForOwner } from './gate.js';
 import { boardAddress } from './board.js';
 import { sharePosted } from './chain.js';
 import { loadRecord,appendEvents,recordScanFinding,retiredRoute,settleScanFindings,transitionTo } from './record.js';
@@ -216,27 +216,15 @@ export function postGitHub(root: string, id: string, opts?: { answered?: boolean
   // with: none for a pre-BT11a approval, the bound one for a retry.
   const reward = record.github === undefined && record.githubApproval === undefined ? rewardForPost(root, record) : null;
   if (reward !== null) assertTextFits(record);
-  // Read local permission before any gh probe. A waiting post publishes
-  // nothing; visibility remains a hard stop once permission permits a call.
-  // `reused` is true when the gate passed on a recorded one-bounty answer
-  // still bound to the same published state (BT8c) — the post then credits
-  // that answer, not a standing decision.
-  let reusedAnswer = false;
-  if (record.stage !== 'confirmed' && opts?.answered !== true && record.github === undefined && record.githubApproval === undefined) {
-    reusedAnswer = ownerGate(root, record, { for: 'post', to: 'github', choice: opts?.choice ?? { withChanges: false, include: [] } }).reused === true;
-  }
   const repository = publicRepository(root);
   if (record.githubApproval !== undefined && record.githubApproval.repository !== repository) return invalid('github-repository-changed', 'origin no longer names the repository the recorded approval was made for; nothing was posted; next: point origin back at the approved repository, or the owner allows the new one with omakase-box allow <owner/name>');
   if (record.github !== undefined && record.github.repository !== repository) return invalid('github-repository-changed', 'origin no longer names the repository approved for this bounty; nothing was posted; next: point origin back at the approved repository, or the owner allows the new one with omakase-box allow <owner/name>');
   const account = signedAccount(root);
   if (record.github !== undefined && record.github.account !== account) return invalid('github-account-changed', 'sign in to the account that started this post before retrying; nothing was posted; next: sign in to that account with gh auth login, then run omakase-box post again');
   if (record.github === undefined && record.githubApproval === undefined) {
-    // The standing-decision path (BT8): no per-bounty approval exists or is
-    // needed. The owner's written answer gates the post; the pre-publish
-    // scan holds what it finds; a named untracked file always holds.
+    // No permission is asked: the pre-publish scan is the only hold on a post.
     const choice = opts?.choice ?? { withChanges: false, include: [] };
     const priorWait = record.waiting;
-    const legacyConfirmed = record.stage === 'confirmed';
     // A scan hold is never answered away (BT8c): `allow <bounty>` on one is
     // a named refusal — the owner settles it in `config` (safe to publish /
     // never publish), or the flagged content is removed and the post rerun.
@@ -255,10 +243,6 @@ export function postGitHub(root: string, id: string, opts?: { answered?: boolean
     if (opts?.answered === true && priorWait?.to === 'github' && shown !== undefined && !sameShown(shown, shownOfPlan(plan))) {
       return invalid('github-preview-stale', `what would be published changed since this post first waited — the owner's answer was for what they were shown and does not carry over; nothing was posted; next: run omakase-box post ${id} again so the wait records the new state for the owner`);
     }
-    // An owner answer clears only what the recorded wait named: a post held
-    // for the decision alone can still carry scan hits the owner never saw —
-    // those hold again, listing them. Rerunning `post` is never an answer.
-    const seen = opts?.answered === true ? priorWait?.reason : undefined;
     const text = listingHistory(record, repository, plan, reward!.amount);
     const hits = withTextHits(plan, record, text).scan.hits;
     if (hits.length > 0) {
@@ -302,13 +286,6 @@ export function postGitHub(root: string, id: string, opts?: { answered?: boolean
         SCAN_LIMIT_LINE, `next: pass the owner block on in its words; omakase-box status ${id} shows when the answer lands`
       ].join('\n'));
     }
-    if (plan.include.length > 0 && seen !== 'untracked-file') {
-      waitForOwner(root, record, { for: 'post', reason: 'untracked-file', at: new Date().toISOString(), to: 'github', choice, shown: shownOfPlan(plan) });
-      return invalid('publish-held', [
-        `${id} — an untracked file is named for publishing (${plan.include.map(showPath).join(', ')}); this bounty waits for the owner`,
-        `the owner answers this one with omakase-box allow ${id} — the answer is bound to what would be published now — or ends it with omakase-box close ${id}`, `next: pass the owner block on in its words; omakase-box status ${id} shows when the answer lands`
-      ].join('\n'));
-    }
     const publication: GitHubPublication = {
       repository,
       account,
@@ -329,7 +306,6 @@ export function postGitHub(root: string, id: string, opts?: { answered?: boolean
     // The reward gate ran before the waits above; the re-check and the write
     // that binds the reward stay one step, in that order (BT60).
     assertMinimumReward(reward!.amount);
-    record.allowedBy = allowedByFor(root, record, opts?.answered === true || reusedAnswer, legacyConfirmed);
     record.reward = { amount: reward!.amount };
     record.github = publication;
     git(root, ['update-ref', publicationRef(id), publication.commit]);
@@ -391,9 +367,6 @@ export function postGitHub(root: string, id: string, opts?: { answered?: boolean
     } else {
       return invalid('record-corrupt', `the recorded GitHub approval carries only some plan fields (${present.join(', ')}) — it is not a readable approval; nothing was posted; next: run omakase-box post ${id} again so the owner is shown a fresh approval`);
     }
-    // The recorded approval was the owner's own written yes — kept as the
-    // answer that allowed this post.
-    record.allowedBy = allowedByFor(root, record, opts?.answered === true, true);
     record.github = publication;
     git(root, ['update-ref', publicationRef(id), publication.commit]);
     appendEvents(root, record, 'post-planned');

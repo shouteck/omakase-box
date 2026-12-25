@@ -12,7 +12,7 @@ import { mergeWaitLines,waitingSummary } from './owner-text.js';
 import type { Attempt,BountyRecord } from './record.js';
 import { checkSolutionHistory, resolveAttempt } from './collect.js';
 import { sendDecision } from './reconcile.js';
-import { dropMergeAnswer,readDecision,readMergeAnswer,recordFirstMerge } from './settings.js';
+import { dropMergeAnswer,readMergeAnswer,recordFirstMerge } from './settings.js';
 import { boundAmount } from './format.js';
 import { beneath,sayBeneath } from './rebuild.js';
 import { payNotice,rewardDoubts } from './pay.js';
@@ -200,31 +200,17 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
     }
     attempt = applicable[0]!;
   }
-  // "Ask me each time" covers merges (BT13): under ask — or off, the
-  // strictly stronger "ask each time" — the tool's own merge becomes a named
-  // waiting state the owner releases with `allow <id>`, bound to this
-  // attempt at this commit on this branch tip so a changed solution or a
-  // moved branch asks again. `allowed` and nothing-written merge as before:
-  // a hand merge was always possible, so the gate is a promise kept to
-  // owners who asked to be asked — not a barrier the agent could not cross.
-  // The answer is read from the owner's settings — outside this repository:
-  // written there only by `omakase-box allow`, after the bound state is
-  // re-checked; nothing an agent passes, and nothing on the record file
-  // inside this checkout, marks a merge approved.
-  // A bounty picked up from another machine has no earlier "yes" behind it
-  // here: with nothing written, the merge waits too (BT52).
-  const mergeRead = readDecision(repoRoot);
-  const unpermitted = record.adopted !== undefined && mergeRead.decision === null;
   // A reward read from GitHub that another account may have edited, or that differs from this machine's setting, is not
-  // yet the owner's promise here: the merge that would owe it waits for their yes, even where merges are allowed (BT102).
+  // yet the owner's promise here: the merge that would owe it waits for their yes (BT102). BT104: no permission is asked
+  // before a merge; this reward hold is the only wait apply keeps.
   const doubted = rewardDoubts(record).length > 0;
-  if ((mergeRead.decision === 'ask' || mergeRead.decision === 'off' || unpermitted || doubted) && opts?.answered !== true) {
+  if (doubted && opts?.answered !== true) {
     const head = gitOutcome(repoRoot, ['rev-parse', 'HEAD']).stdout.trim();
     const bound = { n: attempt.n, commit: attempt.commit, head };
     const answer = readMergeAnswer(repoRoot, id);
     const carried = answer !== null && answer.n === bound.n && answer.commit === bound.commit && answer.head === bound.head;
     if (!carried) {
-      waitForOwner(repoRoot, record, { for: 'merge', reason: doubted ? 'owner-reward' : mergeRead.decision === 'ask' ? 'owner-ask' : mergeRead.decision === 'off' ? 'owner-off' : 'owner-allow', at: new Date().toISOString(), merge: bound });
+      waitForOwner(repoRoot, record, { for: 'merge', reason: 'owner-reward', at: new Date().toISOString(), merge: bound });
       throw new BountyRefused('merge-held', [`waiting for the owner: ${record.id} — ${waitingSummary(record)}`, ...mergeWaitLines(record, attempt, rewardDoubts(record), beneath(repoRoot, record)), `next: pass the owner block on in its words; omakase-box status ${record.id} shows when the answer lands`].join('\n'));
     }
   }
