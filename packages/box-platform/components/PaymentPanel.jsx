@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import PayWindow from './PayWindow.jsx';
 import CopyButton from './CopyButton.jsx';
-import { Avatar, AutoPayIcon, CopyIcon, GitHubMark, PersonIcon } from './icons.jsx';
+import { Avatar, AutoPayIcon, CopyIcon, DollarIcon, GitHubMark, PersonIcon } from './icons.jsx';
 import { Quiet } from './ui.jsx';
 
 const RAIL = { stripe: 'Stripe', paypal: 'PayPal' };
@@ -214,7 +214,7 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
 
       <div className="facts">
         <div><PersonIcon /><span className="soft">Posted by</span><b><Avatar name={b.poster} />{b.poster}</b></div>
-        {amount > 0 ? <div><AutoPayIcon /><span className="soft">Payment</span><b>{paymentFact(view, b)}</b></div> : null}
+        {amount > 0 ? <div>{side.kind === 'owe' || side.kind === 'owe-several' ? <DollarIcon size={16} /> : <AutoPayIcon />}<span className="soft">Payment</span><b>{paymentFact(view, b)}</b></div> : null}
       </div>
 
       <div className="soft xs" style={{ marginTop: 16 }}>
