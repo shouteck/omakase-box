@@ -196,6 +196,10 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$dir"
           Add-Content -Path $env:GITHUB_ENV -Value "TMP=$dir"
+          # K84 4: Node's compile cache for the tools the tests start, in the same folder.
+          $cache = Join-Path $dir 'node-compile-cache'
+          New-Item -ItemType Directory -Force -Path $cache | Out-Null
+          Add-Content -Path $env:GITHUB_ENV -Value "NODE_COMPILE_CACHE=$cache"
 
       - uses: actions/setup-node@v7
         with:
@@ -311,6 +315,10 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$dir"
           Add-Content -Path $env:GITHUB_ENV -Value "TMP=$dir"
+          # K84 4: Node's compile cache for the tools the tests start, in the same folder.
+          $cache = Join-Path $dir 'node-compile-cache'
+          New-Item -ItemType Directory -Force -Path $cache | Out-Null
+          Add-Content -Path $env:GITHUB_ENV -Value "NODE_COMPILE_CACHE=$cache"
 
       - uses: actions/setup-node@v7
         with:
@@ -446,6 +454,10 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$dir"
           Add-Content -Path $env:GITHUB_ENV -Value "TMP=$dir"
+          # K84 4: Node's compile cache for the tools the tests start, in the same folder.
+          $cache = Join-Path $dir 'node-compile-cache'
+          New-Item -ItemType Directory -Force -Path $cache | Out-Null
+          Add-Content -Path $env:GITHUB_ENV -Value "NODE_COMPILE_CACHE=$cache"
 
       - uses: actions/setup-node@v7
         with:
