@@ -1,0 +1,168 @@
+// BT108: the sandbox run's hard stops, its settings names, its data folder and its sessions, tested with the stand-ins only.
+// Nothing here calls GitHub, Stripe or PayPal: the script is run with no gh on its path, so any call it makes fails.
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, it } from 'vitest';
+import { startLocal } from '../../packages/box-platform/src/local.js';
+import {
+  MANUAL_STEPS, RUNS, SANDBOX_REPOSITORY, checkDistinctLogins, checkLocalAddress, checkPayPalApi, checkRepository, checkStripeKey,
+  checkToolBoard, cookieFor, hashOf, missingEnv, newSession, prepareDataFolder, sessionLinkServer,
+} from '../../scripts/sandbox-run.mjs';
+
+const ROOT = resolve(fileURLToPath(new URL('../../', import.meta.url)));
+const SCRIPT = join(ROOT, 'scripts', 'sandbox-run.mjs');
+const PLATFORM = join(ROOT, 'packages', 'box-platform');
+const scratches: string[] = [];
+const scratch = (): string => { const dir = mkdtempSync(join(tmpdir(), 'bt108-')); scratches.push(dir); return dir; };
+afterAll(() => { for (const dir of scratches) rmSync(dir, { recursive: true, force: true }); });
+
+/** Runs the script with only the given environment and no gh on its path: a call to GitHub would fail, not succeed. */
+const run = (env: Record<string, string>) => spawnSync(process.execPath, [SCRIPT, '--data', scratch()], { env: { PATH: '', ...env }, encoding: 'utf8', timeout: 60000 });
+const fake = { STRIPE_SECRET_KEY: 'sk_test_FAKEVALUE0001', PAYPAL_CLIENT_ID: 'FAKEID', PAYPAL_SECRET: 'FAKESECRET', SOLVER_GH_CONFIG_DIR: '/nonexistent' };
+
+describe('BT108 settings and hard stops', () => {
+  it('names the missing settings, and never prints a value that is set', () => {
+    const result = run({ STRIPE_SECRET_KEY: 'sk_test_FAKEVALUE0001' });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('missing settings: PAYPAL_CLIENT_ID, PAYPAL_SECRET, SOLVER_GH_CONFIG_DIR');
+    expect(result.stdout + result.stderr).not.toContain('FAKEVALUE0001');
+    expect(missingEnv({ ...fake, PAYPAL_SECRET: '' })).toEqual(['PAYPAL_SECRET']);
+  });
+
+  it('prints the one-time steps first, at most six, and names the six runs', () => {
+    expect(MANUAL_STEPS.length).toBeLessThanOrEqual(6);
+    expect(RUNS).toHaveLength(6);
+    const result = run({});
+    expect(result.stdout.split('\n').slice(0, MANUAL_STEPS.length + 1)).toEqual(['Do once by hand, in this order:', ...MANUAL_STEPS]);
+  });
+
+  it('refuses a live Stripe key before any call, and names the test-mode prefix', () => {
+    const result = run({ ...fake, STRIPE_SECRET_KEY: 'sk_live_FAKEVALUE0002' });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('sk_test_');
+    expect(result.stdout + result.stderr).not.toContain('FAKEVALUE0002');
+  });
+
+  it('refuses a PayPal host that is not the sandbox host, before any call', () => {
+    expect(() => checkPayPalApi('https://api-m.paypal.com')).toThrow('api-m.sandbox.paypal.com');
+    expect(() => checkPayPalApi('https://api-m.sandbox.paypal.com')).not.toThrow();
+    const result = run({ ...fake, PAYPAL_API: 'https://api-m.paypal.com' });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('sandbox host');
+  });
+
+  it('refuses any repository but the sandbox one', () => {
+    expect(() => checkRepository('owner/project')).toThrow(SANDBOX_REPOSITORY);
+    expect(() => checkRepository(`${SANDBOX_REPOSITORY}-copy`)).toThrow();
+    expect(() => checkRepository(SANDBOX_REPOSITORY)).not.toThrow();
+  });
+
+  it('refuses a board address that is not on this computer', () => {
+    expect(() => checkLocalAddress('https://omakasebox.dev')).toThrow('not on this computer');
+    expect(() => checkLocalAddress('http://localhost:4320')).not.toThrow();
+    expect(() => checkLocalAddress('http://127.0.0.1:9')).not.toThrow();
+  });
+
+  it('refuses when the tool board address is not the local board, before any command', () => {
+    expect(() => checkToolBoard('https://omakasebox.dev', 'http://localhost:4320')).toThrow('not the local board');
+    expect(() => checkToolBoard(undefined, 'http://localhost:4320')).toThrow('not the local board');
+    expect(() => checkToolBoard('http://localhost:4320', 'http://localhost:4320')).not.toThrow();
+  });
+
+  it('refuses when the solver account is the owner account, whatever the case', () => {
+    expect(() => checkDistinctLogins('Quill', 'quill')).toThrow('owner account');
+    expect(() => checkDistinctLogins('owner', 'solver')).not.toThrow();
+    expect(() => checkDistinctLogins('owner', '')).toThrow('could not read');
+  });
+
+  it('checks a Stripe key by its prefix only', () => {
+    expect(() => checkStripeKey('sk_live_x')).toThrow('sk_test_');
+    expect(() => checkStripeKey(undefined)).toThrow('sk_test_');
+    expect(() => checkStripeKey('sk_test_x')).not.toThrow();
+  });
+});
+
+describe('BT108 data folder', () => {
+  it('refuses a folder inside the repository, and makes a new one readable by this user only', () => {
+    expect(() => prepareDataFolder(join(ROOT, 'scripts'), false)).toThrow('outside the repository');
+    const folder = prepareDataFolder(join(scratch(), 'sandbox'), false);
+    expect(statSync(folder).mode & 0o077).toBe(0);
+  });
+
+  it('--fresh removes the database and the tool settings; without it both are kept', () => {
+    const folder = scratch();
+    prepareDataFolder(folder, false);
+    writeFileSync(join(folder, 'board.sqlite'), 'x');
+    prepareDataFolder(folder, false);
+    expect(statSync(join(folder, 'board.sqlite')).size).toBe(1);
+    prepareDataFolder(folder, true);
+    expect(() => statSync(join(folder, 'board.sqlite'))).toThrow();
+  });
+});
+
+describe('BT108 board and sessions, on the local board with the stand-ins', () => {
+  it('the session the script writes is the one the board reads as the same account', async () => {
+    const dir = scratch();
+    const board = await startLocal({ schema: join(PLATFORM, 'schema.sql'), out: join(PLATFORM, 'out'), file: join(dir, 'board.sqlite'), testing: false });
+    try {
+      const token = await newSession(board.env.DB, 4242, 'owner-login', Date.now());
+      const links = sessionLinkServer(board.url, { owner: token, solver: 'unused' });
+      await new Promise<void>(done => links.listen(0, '127.0.0.1', done));
+      const port = (links.address() as { port: number }).port;
+      const link = await fetch(`http://localhost:${port}/owner`, { redirect: 'manual' });
+      expect(link.status).toBe(302);
+      expect(link.headers.get('set-cookie')).toBe(cookieFor(token));
+      const me = await fetch(`${board.url}/api/me`, { headers: { cookie: `__Host-board_session=${token}` } });
+      expect(await me.json()).toMatchObject({ signed_in: true, login: 'owner-login' });
+      const stored = await board.env.DB.prepare('SELECT token_hash FROM sessions WHERE github_id = ?').bind(4242).first<{ token_hash: string }>();
+      expect(stored?.token_hash).toBe(hashOf(token));
+      expect(stored?.token_hash).not.toBe(token);
+      await new Promise(done => links.close(done));
+    } finally {
+      await board.stop();
+    }
+  }, 60000);
+
+  it('the database file survives a restart; the same session is there the next run', async () => {
+    const file = join(scratch(), 'board.sqlite');
+    const first = await startLocal({ schema: join(PLATFORM, 'schema.sql'), out: join(PLATFORM, 'out'), file, testing: false });
+    const token = await newSession(first.env.DB, 7, 'kept', Date.now());
+    await first.stop();
+    const second = await startLocal({ schema: join(PLATFORM, 'schema.sql'), out: join(PLATFORM, 'out'), file, testing: false });
+    try {
+      const me = await fetch(`${second.url}/api/me`, { headers: { cookie: `__Host-board_session=${token}` } });
+      expect(await me.json()).toMatchObject({ signed_in: true, login: 'kept' });
+    } finally {
+      await second.stop();
+    }
+  }, 60000);
+
+  it('without the testing allowances, a real-GitHub board has no zero-reward or default-maximum allowance', async () => {
+    const real = await startLocal({ schema: join(PLATFORM, 'schema.sql'), out: join(PLATFORM, 'out'), github: { api: 'https://api.github.com', web: 'https://github.com', token: 'FAKETOKEN' }, testing: false });
+    try {
+      expect(real.env.GITHUB_API).toBe('https://api.github.com');
+      expect(real.env.GITHUB_TOKEN).toBe('FAKETOKEN');
+      expect(real.env.ALLOW_ZERO_FOR_TESTING).toBeUndefined();
+      expect(real.env.DEFAULT_MAXIMUM_FOR_TESTING).toBeUndefined();
+    } finally {
+      await real.stop();
+    }
+    const testing = await startLocal({ schema: join(PLATFORM, 'schema.sql'), out: join(PLATFORM, 'out') });
+    try {
+      expect(testing.env.ALLOW_ZERO_FOR_TESTING).toBe('1');
+    } finally {
+      await testing.stop();
+    }
+  }, 60000);
+});
+
+describe('BT108 call-free checks', () => {
+  it('the script itself runs with no gh on its path and reaches no provider when a hard stop fires', () => {
+    const result = run({ ...fake, STRIPE_SECRET_KEY: 'sk_live_X' });
+    expect(result.status).toBe(2);
+    expect(result.stderr).not.toContain('gh');
+  });
+});
