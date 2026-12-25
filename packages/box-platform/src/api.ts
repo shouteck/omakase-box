@@ -4,7 +4,7 @@ import { accountResponse } from './account.js';
 import { agentImportResponse } from './agent-import.js';
 import { agentPrepareResponse } from './agent-prepare.js';
 import { attemptOf } from './attempt.js';
-import { applyEvent, payingIds, payOnMergeOf, mergePaymentFact } from './charge.js';
+import { applyEvent, payingIds, payingRails, payOnMergeOf, mergePaymentFact } from './charge.js';
 import { owedNow } from './payment-agent.js';
 import { paymentSetupFacts } from './payment-setup.js';
 import { applyPayPalEvent, authorTakes } from './paypal-pay.js';
@@ -19,7 +19,7 @@ import { sitemapResponse } from './sitemap.js';
 import { mcpResponse } from './mcp.js';
 import { ownerRecords } from './payments.js';
 import { secured } from './security-headers.js';
-import { addOwnerRecord, DAY, filterOf, freshness, FROM_LISTED, OPEN_COUNT, OPEN_WHERE, UNSETTLED_WHERE, readBounty, stateOf } from './query.js';
+import { addOwnerRecord, DAY, filterOf, freshness, FROM_LISTED, languagesOf, OPEN_COUNT, OPEN_WHERE, summaryOf, UNSETTLED_WHERE, readBounty, stateOf } from './query.js';
 import { approvalLine } from './refresh.js';
 
 const PAGE_SIZE = 20;
@@ -43,36 +43,82 @@ const json = (status: number, body: unknown): Response => new Response(JSON.stri
   headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
 });
 
-type CardRow = { id: string; title: string; amount: number; repository: string; language: string | null; created_at: string; poster: string; solutions_open: number };
+type CardRow = { id: string; title: string; task: string; amount: number; repository: string; language: string | null; languages: string | null; created_at: string; poster: string; solutions_open: number };
+
+/** PF72: the board's own sorts, on top of the shared newest and reward. */
+const BOARD_SORTS = ['newest', 'reward', 'fewest'];
+const BOARD_QUERY_MAX = 100;
 
 async function board(env: Env, url: URL, now: number): Promise<Response> {
   const q = url.searchParams;
-  const filter = filterOf(q, now, ['min_reward', 'max_age_days', 'page']);
+  // The shared filters come from filterOf, which the feed and the machine interface use too. The board's own (several
+  // languages, the task in the search, automatic payment, the fewest sort) are added here, so those answers do not change.
+  const shared = new URLSearchParams(q);
+  for (const name of ['language', 'query', 'sort', 'automatic']) shared.delete(name);
+  const filter = filterOf(shared, now, ['min_reward', 'max_age_days', 'page']);
   if ('error' in filter) return json(400, { error: filter.error });
+  const sort = q.get('sort') ?? 'newest';
+  if (!BOARD_SORTS.includes(sort)) return json(400, { error: `sort: "${sort.slice(0, 40)}" is not allowed. Next: one of ${BOARD_SORTS.join(', ')}.` });
+  const query = q.get('query') ?? '';
+  if (query.length > BOARD_QUERY_MAX) return json(400, { error: `query: at most ${BOARD_QUERY_MAX} characters. Next: shorten it.` });
+  if (q.get('automatic') !== null && q.get('automatic') !== '1') return json(400, { error: 'automatic: "' + (q.get('automatic') ?? '').slice(0, 40) + '" is not allowed. Next: 1, or leave it out.' });
   await addOwnerRecord(env.DB, q, filter, now);
   const { where, values } = filter;
+  const languageNames = q.getAll('language').filter(name => name !== '');
+  if (languageNames.length > 0) {
+    // Any of the named languages matches: the main language, or any of the held list.
+    where.push(`(${languageNames.map(() => `(r.language = ? COLLATE NOCASE OR EXISTS (SELECT 1 FROM json_each(COALESCE(r.languages, '[]')) WHERE value = ? COLLATE NOCASE))`).join(' OR ')})`);
+    for (const name of languageNames) values.push(name, name);
+  }
+  if (query) {
+    const like = `%${query.replace(/[\\%_]/g, c => `\\${c}`)}%`;
+    where.push(`(b.title LIKE ? ESCAPE '\\' OR b.task LIKE ? ESCAPE '\\' OR b.repository LIKE ? ESCAPE '\\')`);
+    values.push(like, like, like);
+  }
+  if (q.get('automatic') === '1') {
+    const matching = await env.DB.prepare(`SELECT b.id AS id ${FROM_LISTED} WHERE ${where.join(' AND ')}`).bind(...values).all<{ id: string }>();
+    const paying = await payingIds(env, matching.results.map(row => row.id));
+    where.push('b.id IN (SELECT value FROM json_each(?))');
+    values.push(JSON.stringify([...paying]));
+  }
   const from = `${FROM_LISTED} WHERE ${where.join(' AND ')}`;
   const total = (await env.DB.prepare(`SELECT COUNT(*) AS n ${from}`).bind(...values).first<{ n: number }>())?.n ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(Math.max(1, Number(q.get('page') ?? 1)), pages);
-  const order = q.get('sort') === 'reward' ? 'b.amount DESC, b.created_at DESC, b.id' : 'b.created_at DESC, b.id';
-  const rows = await env.DB.prepare(`SELECT b.id, b.title, b.amount, b.repository, r.language, b.created_at, b.poster, ${OPEN_COUNT} AS solutions_open ${from} ORDER BY ${order} LIMIT ? OFFSET ?`)
+  const order = sort === 'reward' ? 'b.amount DESC, b.created_at DESC, b.id'
+    : sort === 'fewest' ? `${OPEN_COUNT} ASC, b.created_at DESC, b.id`
+      : 'b.created_at DESC, b.id';
+  const rows = await env.DB.prepare(`SELECT b.id, b.title, b.task, b.amount, b.repository, r.language, r.languages, b.created_at, b.poster, ${OPEN_COUNT} AS solutions_open ${from} ORDER BY ${order} LIMIT ? OFFSET ?`)
     .bind(...values, PAGE_SIZE, (page - 1) * PAGE_SIZE).all<CardRow>();
   const allOpen = `${FROM_LISTED} WHERE ${OPEN_WHERE.join(' AND ')}`;
   const openTotal = (await env.DB.prepare(`SELECT COUNT(*) AS n ${allOpen}`).first<{ n: number }>())?.n ?? 0;
-  const languages = await env.DB.prepare(`SELECT DISTINCT r.language AS v ${allOpen} AND r.language IS NOT NULL ORDER BY v`).all<{ v: string }>();
+  // The languages of all open bounties, most bounties first, then by name.
+  const openLanguages = await env.DB.prepare(`SELECT r.language, r.languages ${allOpen}`).all<{ language: string | null; languages: string | null }>();
+  const counted = new Map<string, number>();
+  for (const row of openLanguages.results) for (const name of languagesOf(row.language, row.languages)) counted.set(name, (counted.get(name) ?? 0) + 1);
+  const languages = [...counted].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([name]) => name);
   const repositories = await env.DB.prepare(`SELECT DISTINCT b.repository AS v ${allOpen} ORDER BY v`).all<{ v: string }>();
   const records = await ownerRecords(env.DB, rows.results.map(row => row.poster), now);
+  const paying = await payingIds(env, rows.results.map(row => row.id));
+  const items = [];
+  for (const row of rows.results) {
+    // Up to three different authors of open solutions, by when they first answered.
+    const solvers = await env.DB.prepare(`SELECT p.author AS login FROM pull_requests p WHERE p.bounty_id = ? AND p.state = 'open' GROUP BY p.author ORDER BY MIN(p.opened_at), p.author LIMIT 3`)
+      .bind(row.id).all<{ login: string }>();
+    items.push({
+      id: row.id, title: row.title, amount: row.amount, repository: row.repository, language: row.language,
+      languages: languagesOf(row.language, row.languages), summary: summaryOf(row.task, row.title),
+      poster: row.poster, record: records.get(row.poster.toLowerCase()), solutions_open: row.solutions_open,
+      solvers: solvers.results.map(one => one.login), automatic: paying.has(row.id),
+      age_days: Math.max(0, Math.floor((now - Date.parse(row.created_at)) / DAY))
+    });
+  }
   return json(200, {
     ...await freshness(env),
     open_total: openTotal, count: total, page, pages, page_size: PAGE_SIZE,
-    languages: languages.results.map(row => row.v),
+    languages,
     repositories: repositories.results.map(row => row.v),
-    bounties: rows.results.map(row => ({
-      id: row.id, title: row.title, amount: row.amount, repository: row.repository, language: row.language,
-      poster: row.poster, record: records.get(row.poster.toLowerCase()), solutions_open: row.solutions_open,
-      age_days: Math.max(0, Math.floor((now - Date.parse(row.created_at)) / DAY))
-    }))
+    bounties: items
   });
 }
 
@@ -82,7 +128,8 @@ async function bounty(env: Env, id: string, now: number, origin: string): Promis
   const { row, pulls, history } = facts;
   const base = `https://github.com/${row.repository}`;
   const listed = row.source === 'listed';
-  const paying = (await payingIds(env, [row.id])).has(row.id);
+  const rails = (await payingRails(env, [row.id])).get(row.id) ?? [];
+  const paying = rails.length > 0;
   const settled = (await env.DB.prepare(`SELECT NOT (${UNSETTLED_WHERE.join(' AND ')}) AS settled FROM bounties b WHERE b.id = ?`).bind(row.id).first<{ settled: number }>())?.settled === 1;
   const state = stateOf(row.issue_state, pulls);
   const pending = row.approval === 'pending';
@@ -104,6 +151,8 @@ async function bounty(env: Env, id: string, now: number, origin: string): Promis
       closed_at: row.closed_at,
       repository: row.repository,
       language: row.language,
+      languages: languagesOf(row.language, row.languages),
+      automatic_with: rails,
       default_branch: row.default_branch,
       posted_at: row.created_at,
       approved_by: row.approved_by,

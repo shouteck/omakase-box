@@ -590,8 +590,9 @@ export async function readPayPage(env: Env, id: string, githubId: number, now: n
 }
 
 /** Which of these bounties are paid automatically as things stand: allowed by the poster, a saved method, and a reward the maximum covers. */
-export async function payingIds(env: Env, ids: readonly string[]): Promise<ReadonlySet<string>> {
-  if ((!stripeOn(env) && !paypalOn(env)) || ids.length === 0) return new Set();
+/** PF72: the providers each bounty can be paid automatically through, in the order stripe, paypal; a bounty with none is absent. */
+export async function payingRails(env: Env, ids: readonly string[]): Promise<ReadonlyMap<string, Rail[]>> {
+  if ((!stripeOn(env) && !paypalOn(env)) || ids.length === 0) return new Map();
   const { results } = await env.DB.prepare(`SELECT b.id, b.merge_rail, p.rail, COALESCE(p.fallback, 0) AS fallback,
       s.payment_method IS NOT NULL AS stripe_saved, v.payment_token IS NOT NULL AS paypal_saved FROM bounties b
     ${OWNER_SETUP}
@@ -601,11 +602,23 @@ export async function payingIds(env: Env, ids: readonly string[]): Promise<Reado
       AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state = 'solver-not-ready')`).bind(JSON.stringify(ids)).all<{
           id: string; merge_rail: Rail | null; rail: Rail | null; fallback: number; stripe_saved: number; paypal_saved: number;
         }>();
-  return new Set(results.filter(row => {
+  const rails = new Map<string, Rail[]>();
+  for (const row of results) {
     const choice = chooseRail({ stripe: row.stripe_saved === 1, paypal: row.paypal_saved === 1, rail: row.rail, fallback: row.fallback === 1, override: row.merge_rail });
+    if (choice.selected_rail === null) continue;
     const fits = (rail: Rail) => choice.saved_rails.includes(rail) && (rail === 'stripe' ? stripeOn(env) : paypalOn(env));
-    return choice.selected_rail !== null && (fits(choice.selected_rail) || (choice.fallback && fits(choice.selected_rail === 'stripe' ? 'paypal' : 'stripe')));
-  }).map(row => row.id));
+    // Both saved pay both when fallback is on; otherwise only the selected one, and only when it fits.
+    const paid: Rail[] = choice.fallback
+      ? (['stripe', 'paypal'] as Rail[]).filter(fits)
+      : (fits(choice.selected_rail) ? [choice.selected_rail] : []);
+    if (paid.length > 0) rails.set(row.id, paid);
+  }
+  return rails;
+}
+
+/** Whether each bounty pays automatically at all: the same answer as payingRails, never separately worked out. */
+export async function payingIds(env: Env, ids: readonly string[]): Promise<ReadonlySet<string>> {
+  return new Set((await payingRails(env, ids)).keys());
 }
 
 export async function mergePaymentFact(env: Env, id: string, origin: string) {

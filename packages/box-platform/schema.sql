@@ -3,6 +3,7 @@
 CREATE TABLE IF NOT EXISTS repositories (
   name TEXT PRIMARY KEY COLLATE NOCASE,
   language TEXT,
+  languages TEXT,
   default_branch TEXT NOT NULL,
   read_at INTEGER NOT NULL
 );
@@ -223,4 +224,5 @@ INSERT OR IGNORE INTO migrations (name, applied_at, note) VALUES
   ('pf46-bt68.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf47-bt68.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf52.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
-  ('pf59.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');
+  ('pf59.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
+  ('pf72.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');

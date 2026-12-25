@@ -251,11 +251,43 @@ export async function readRepository(env: Env, github: GitHub, name: string, now
     return false;
   }
   const repository = answer.json as Record<string, unknown>;
+  const language = typeof repository['language'] === 'string' ? repository['language'] : null;
+  // PF72: the languages are read after the listing (readHeldLanguages), never here, so no read for them can take a listing's
+  // budget. A changed main language clears the held list, and the next run reads it again.
   await env.DB.prepare(`INSERT INTO repositories (name, language, default_branch, read_at) VALUES (?, ?, ?, ?)
-    ON CONFLICT (name) DO UPDATE SET language = excluded.language, default_branch = excluded.default_branch, read_at = excluded.read_at`)
-    .bind(name, typeof repository['language'] === 'string' ? repository['language'] : null, typeof repository['default_branch'] === 'string' ? repository['default_branch'] : 'main', now)
+    ON CONFLICT (name) DO UPDATE SET languages = CASE WHEN repositories.language IS excluded.language THEN repositories.languages ELSE NULL END,
+      language = excluded.language, default_branch = excluded.default_branch, read_at = excluded.read_at`)
+    .bind(name, language, typeof repository['default_branch'] === 'string' ? repository['default_branch'] : 'main', now)
     .run();
   return true;
+}
+
+/** PF72: how many repositories' languages one run reads. */
+const LANGUAGES_PER_RUN = 5;
+
+/** PF72: the languages of repositories that hold none, read after the listing and the details, a few per run. A read GitHub
+ *  refuses, or the budget spent, stops this step; what is held stays, and the next run goes on. */
+async function readHeldLanguages(db: Db, github: GitHub): Promise<void> {
+  const due = await db.prepare('SELECT name FROM repositories WHERE languages IS NULL ORDER BY read_at LIMIT ?').bind(LANGUAGES_PER_RUN).all<{ name: string }>();
+  for (const { name } of due.results) {
+    const languages = await readLanguages(github, name);
+    if (languages === undefined) return;
+    await db.prepare('UPDATE repositories SET languages = ? WHERE name = ?').bind(languages, name).run();
+  }
+}
+
+/** PF72: the names of a repository's languages, most bytes first, at most three, as a JSON list. Undefined when no answer came. */
+async function readLanguages(github: GitHub, name: string): Promise<string | undefined> {
+  try {
+    const answer = await github.get(`/repos/${name}/languages`);
+    if (answer.status !== 200 || !record(answer.json)) return undefined;
+    const ranked = Object.entries(answer.json).filter((entry): entry is [string, number] => typeof entry[1] === 'number' && entry[1] > 0)
+      .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    return JSON.stringify(ranked.slice(0, 3).map(([language]) => language));
+  } catch (error) {
+    if (error instanceof BudgetSpent || error instanceof GitHubUnavailable) return undefined;
+    throw error;
+  }
 }
 
 /** One repository GitHub gives no answer about is passed over; what is held of it stays. */
@@ -782,6 +814,7 @@ export async function refresh(env: Env): Promise<RefreshResult> {
         throw error;
       }
     }
+    await readHeldLanguages(db, github);
     if (searched) await markRead(db, now);
     return { requests: github.used, state: 'done' };
   } catch (error) {
