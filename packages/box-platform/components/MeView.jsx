@@ -10,6 +10,7 @@ import HowYouPay, { PayPalMark, StripeMark } from './HowYouPay.jsx';
 import Solutions from './Solutions.jsx';
 import SolverBanner from './SolverBanner.jsx';
 import GotPaidWindow from './GotPaidWindow.jsx';
+import { usePayCall } from './usePayCall.js';
 import { Avatar, SponsorMark, WalletIcon, WiseMark } from './icons.jsx';
 import { DotsIcon, MoreMenu, StripeRow } from './StripeRow.jsx';
 
@@ -174,19 +175,19 @@ function PayPalRow({ paypal, setPayPal, onNote }) {
   );
 }
 
-function Owner({ me, setMe }) {
+function Owner({ me, setMe, onCard }) {
   // After a payment the page's own answer is read again, so the card and the bounties agree with the server.
   const reload = () => fetch('/api/me').then(response => response.json()).then(answer => setMe(answer)).catch(() => {});
   return (
     <>
-      <PayCard me={me} onChanged={reload} />
+      <PayCard me={me} onChanged={reload} onCard={onCard} />
       <section className="sec">
         <h2 id="you-owe" className="scroll-mt-6"><span id="bounties">Your bounties</span> {me.bounties.list.length > 0 ? <>{" "}<span className="n">{me.bounties.list.length}</span></> : null}</h2>
         <YourBounties bounties={me.bounties} />
       </section>
       <section id="pay" className="sec scroll-mt-6" style={{ marginTop: 56 }}>
         <h2>How you pay</h2>
-        <HowYouPay pay={me.pay} setPay={pay => setMe(current => ({ ...current, pay }))} />
+        <HowYouPay pay={me.pay} setPay={pay => setMe(current => ({ ...current, pay }))} onCard={onCard} />
       </section>
     </>
   );
@@ -296,6 +297,9 @@ function RoleSwitch({ role, setRole }) {
 
 export default function MeView() {
   const [me, setMe] = useState(null);
+  // Add a card and Replace the card: one action, used by How you pay and by the payment card.
+  const { leave: leaveCard } = usePayCall(pay => setMe(current => ({ ...current, pay })));
+  const onCard = () => leaveCard('/api/me/card');
   const [failed, setFailed] = useState(false);
   const [role, setRoleState] = useState(null);
   useEffect(() => {
@@ -340,7 +344,7 @@ export default function MeView() {
         <RoleSwitch role={role} setRole={setRole} />
       </div>
       <div role="tabpanel" aria-label={role === 'owner' ? 'Owner' : 'Solver'}>
-        {role === 'owner' ? <Owner me={me} setMe={setMe} /> : <Solver me={me} setMe={setMe} />}
+        {role === 'owner' ? <Owner me={me} setMe={setMe} onCard={onCard} /> : <Solver me={me} setMe={setMe} />}
       </div>
     </div>
   );

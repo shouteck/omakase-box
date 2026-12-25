@@ -1,9 +1,14 @@
 'use client';
-// The owner's payment card on Your page: what is due, by the way each solver takes it. Words, tabs, order and sizes are the
-// drawing's (pay-several-pick-7.html, approved by the owner). The card pays from the saved card, one request at a time; the
-// rest is the bounty's own pay page (#pay on each bounty), as before.
+// The owner's payment card on Your page: what is due, by the way each solver takes it. The layout, colours and words
+// are the approved drawing (pay-several-pick-8.html). Only a Stripe card can be saved; PayPal, Wise, GitHub Sponsors
+// and wallets are paid on their own page or by hand.
 import { useEffect, useRef, useState } from 'react';
 import { Avatar, PayPalMark, SponsorMark, StripeMark, WalletIcon, WiseMark } from './icons.jsx';
+import { labelOf } from './HowYouPay.jsx';
+
+const OtherIcon = () => (
+  <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="18" cy="12" r="1.6" /></svg>
+);
 
 const TABS = [
   { key: 'stripe', name: 'Stripe', ways: ['stripe'], Mark: StripeMark, tile: 'st' },
@@ -11,24 +16,34 @@ const TABS = [
   { key: 'wise', name: 'Wise', ways: ['wise-email'], Mark: WiseMark, tile: 'wise' },
   { key: 'github-sponsors', name: 'GitHub Sponsors', ways: ['github-sponsors'], Mark: SponsorMark, tile: 'spon' },
   { key: 'wallet', name: 'Wallet', ways: ['wallet'], Mark: WalletIcon, tile: 'eth' },
-  { key: 'other', name: 'Other', ways: [], Mark: null, tile: 'other' },
+  { key: 'other', name: 'Other', ways: [], Mark: OtherIcon, tile: 'other' },
 ];
 const BY_HAND = new Set(['wise', 'github-sponsors', 'wallet']);
+const KIND_OF = { wise: 'wise-email', 'github-sponsors': 'github-sponsors', wallet: 'wallet' };
 const plural = (n, one, many) => (n === 1 ? one : many);
 
-/** The tabs a payment stands in: every way its solver takes; a coming, declined or to-be-confirmed one only in its own. */
+/** The tabs a payment stands in: every way its solver takes. Only a payment on its way or to be confirmed stays in its own tab. */
 export function tabsOf(row) {
   if (row.to === null || row.to === undefined) return ['other'];
-  if (['coming', 'declined', 'confirm'].includes(row.charge)) return [row.via === 'paypal' ? 'paypal' : 'stripe'];
+  if (row.charge === 'coming' || row.charge === 'confirm') return [row.via === 'paypal' ? 'paypal' : 'stripe'];
   const names = new Set((row.ways ?? []).map(way => way.way));
   const keys = TABS.filter(tab => tab.ways.some(way => names.has(way))).map(tab => tab.key);
   return keys.length > 0 ? keys : ['other'];
 }
 
-const short = value => (value.length > 14 ? `${value.slice(0, 8)}…${value.slice(-4)}` : value);
+/** The address a by-hand way is paid to, as the second line: no protocol, a wallet shortened. */
+function addressOf(key, method) {
+  if (!method || typeof method.value !== 'string' || method.value === '') return null;
+  if (key === 'github-sponsors') return method.value.replace(/^https?:\/\//, '');
+  if (key === 'wallet') {
+    const short = method.value.length > 10 ? `${method.value.slice(0, 6)}…${method.value.slice(-4)}` : method.value;
+    return method.chain ? `${method.chain} · ${short}` : short;
+  }
+  return method.value;
+}
 
-export default function PayCard({ me, onChanged }) {
-  const due = (me.you_owe ?? []);
+export default function PayCard({ me, onChanged, onCard }) {
+  const due = me.you_owe ?? [];
   const [tab, setTab] = useState(null);
   const [ticked, setTicked] = useState(() => new Set());
   const [status, setStatus] = useState({});
@@ -43,21 +58,23 @@ export default function PayCard({ me, onChanged }) {
   const live = due.filter(row => status[row.id]?.state !== 'paid');
   if (live.length === 0) return null;
 
-  const stripeSaved = Boolean(me.pay?.card);
-  const paypalSaved = Boolean(me.pay?.saved_paypal);
-  const saved = key => (key === 'stripe' ? stripeSaved : key === 'paypal' ? paypalSaved : false);
+  const stripeOn = Boolean(me.pay?.card);
+  const cardAddable = me.pay?.stripe_set_up !== false;
+  const declined = live.some(row => row.charge === 'declined');
   const rowsOf = key => live.filter(row => tabsOf(row).includes(key));
   const shownTabs = TABS.filter(t => rowsOf(t.key).length > 0);
-  const defaultTab = [stripeSaved ? 'stripe' : null, paypalSaved ? 'paypal' : null].find(key => key && rowsOf(key).length > 0) ?? shownTabs[0]?.key;
+  const defaultTab = (stripeOn && rowsOf('stripe').length > 0 ? 'stripe' : null) ?? shownTabs[0]?.key;
   const current = shownTabs.some(t => t.key === tab) ? tab : defaultTab;
   const inTab = rowsOf(current);
   const onWay = row => status[row.id]?.state === 'sent' || row.charge === 'coming';
-  const pickable = inTab.filter(row => !onWay(row) && !['declined', 'confirm'].includes(row.charge));
+  const notOnWay = inTab.filter(row => !onWay(row)).length; // N: the payments in this tab that are not on their way
+  // Tick boxes: only on the Stripe tab while the saved card is not declined.
+  const boxed = current === 'stripe' && stripeOn && !declined;
+  const pickable = boxed ? inTab.filter(row => !onWay(row) && row.charge !== 'confirm') : [];
   const chosen = pickable.filter(row => ticked.has(row.id));
   const sum = rows => rows.reduce((total, row) => total + row.amount, 0);
   const solvers = new Set(live.map(row => row.to ?? row.id)).size;
-  const boxed = BY_HAND.has(current) ? false : saved(current);
-  const declinedHere = inTab.some(row => row.charge === 'declined');
+  const card = labelOf(me.pay?.card);
 
   const pickTab = key => { setTab(key); setTicked(new Set()); };
   const onTabKey = (event, index) => {
@@ -69,7 +86,7 @@ export default function PayCard({ me, onChanged }) {
     tabButtons.current[next.key]?.focus();
   };
 
-  // The by-hand values are read once per bounty, when its tab is first opened (the same answer as the pay page's).
+  // The by-hand address is read once per bounty, when its tab is first opened (the same answer as the pay page's).
   useEffect(() => {
     if (!BY_HAND.has(current)) return;
     for (const row of inTab) {
@@ -77,8 +94,7 @@ export default function PayCard({ me, onChanged }) {
       setValues(v => ({ ...v, [row.id]: null }));
       fetch(`/api/b/${encodeURIComponent(row.id)}/payment`).then(res => (res.ok ? res.json() : null)).then(answer => {
         const methods = answer?.payees?.find(p => p.login === row.to)?.methods ?? [];
-        const kind = current === 'wise' ? 'wise-email' : current === 'github-sponsors' ? 'github-sponsors' : 'wallet';
-        const found = methods.find(m => m.kind === kind) ?? null;
+        const found = methods.find(m => m.kind === KIND_OF[current]) ?? null;
         setValues(v => ({ ...v, [row.id]: found }));
       }).catch(() => setValues(v => ({ ...v, [row.id]: null })));
     }
@@ -116,57 +132,75 @@ export default function PayCard({ me, onChanged }) {
   };
 
   const heading = solvers === 1 ? `You owe ${live[0].to ?? 'one solver'}` : `You owe ${solvers} solvers · ${live.length} ${plural(live.length, 'payment', 'payments')}`;
-  const cardLabel = current === 'paypal' ? 'PayPal' : me.pay?.card;
 
   const rowView = row => {
     const id = row.id;
-    const line = tabsOf(row).includes('other') && !BY_HAND.has(current) ? (row.to_one_of ? 'Choose who to pay' : row.to ? `${row.to} has not set up a way to be paid` : row.title) : row.title;
-    const mid = (
+    const found = values[id];
+    const second = row.to == null
+      ? 'Choose who to pay'
+      : current === 'other'
+        ? 'No way to be paid yet'
+        : BY_HAND.has(current)
+          ? (addressOf(current, found) ?? row.title)
+          : row.title;
+    const avatar = row.to ? <Avatar name={row.to} className="av" /> : null;
+    const cells = (
       <>
-        {row.to ? <Avatar name={row.to} className="av" /> : null}
-        <span className="m"><span className="n">{row.to ?? 'Choose'}</span><div className="t">{line}</div>{status[id]?.message ? <div className="t" role="status">{status[id].message}</div> : null}</span>
+        {avatar}
+        <div className="m"><div className="n">{row.to ?? row.title}</div><div className="t">{second}</div>{status[id]?.message ? <div className="t" role="status">{status[id].message}</div> : null}</div>
+        {onWay(row) ? <span className="way">On its way</span> : null}
         <span className="p">${row.amount}</span>
       </>
     );
-    if (onWay(row)) {
-      return (
-        <div className="rw1" key={id}>
-          {row.to ? <Avatar name={row.to} className="av" /> : null}
-          <span className="m"><span className="n">{row.to ?? 'Choose'}</span><div className="t">{row.title}</div></span>
-          <span className="p">${row.amount}</span>
-          <span className="way">On its way</span>
-        </div>
-      );
-    }
-    if (row.charge === 'confirm') return <div className="rw1" key={id}>{mid}<a className="cp" href={`/b/${encodeURIComponent(id)}/#pay`}>Finish ↗</a></div>;
-    if (row.charge === 'declined') return <div className={`rw1 bad`} key={id}>{mid}<a className="cp" href="#pay">Replace</a></div>;
+    const spacer = boxed ? <span className="nob" aria-hidden="true" /> : null;
+    if (onWay(row)) return <div className="rw1" key={id}>{spacer}{cells}</div>;
+    if (row.charge === 'confirm') return <div className="rw1" key={id}>{spacer}{cells}<a className="cp" href={`/b/${encodeURIComponent(id)}/#pay`}>Finish ↗</a></div>;
     if (BY_HAND.has(current)) {
-      const found = values[id];
-      if (current === 'github-sponsors') return <div className="rw1" key={id}>{mid}<a className="cp" href={found?.value ?? '#'}>Open ↗</a></div>;
-      const text = found?.value ?? '';
+      if (current === 'github-sponsors') {
+        return found?.value
+          ? <div className="rw1" key={id}>{cells}<a className="cp" href={found.value} target="_blank" rel="noreferrer">Open ↗</a></div>
+          : <div className="rw1" key={id}>{cells}<button type="button" className="cp" disabled>Open ↗</button></div>;
+      }
       const label = current === 'wise' ? 'Copy email' : 'Copy address';
-      const wallet = current === 'wallet' && found?.chain ? `${found.chain} · ${short(text)}` : null;
+      const text = found?.value ?? '';
       return (
         <div className="rw1" key={id}>
-          {mid}
-          {wallet ? <span className="t" aria-hidden="true">{wallet}</span> : null}
-          <button type="button" className={`cp${copied[id] ? ' done' : ''}`} disabled={!text} onClick={() => copy(row, text)} aria-label={`${label} for ${row.to}`}>{copied[id] ? 'Copied' : label}</button>
+          {cells}
+          <button type="button" className={`cp${copied[id] ? ' done' : ''}`} disabled={!text} onClick={() => copy(row, text)} aria-label={`${label} for ${row.to ?? row.title}`}>{copied[id] ? 'Copied' : label}</button>
         </div>
       );
     }
-    if (current === 'other') return <div className="rw1" key={id}>{mid}<a className="cp" href={`/b/${encodeURIComponent(id)}/`}>Open</a></div>;
-    if (!saved(current)) return <div className="rw1" key={id}>{mid}<a className="cp" href={`/b/${encodeURIComponent(id)}/#pay`}>Pay ↗</a></div>;
+    if (current === 'other') return <div className="rw1" key={id}>{cells}<a className="cp" href={`/b/${encodeURIComponent(id)}/`}>Open</a></div>;
+    if (!boxed) return <div className="rw1" key={id}>{cells}<a className="cp" href={`/b/${encodeURIComponent(id)}/#pay`}>Pay ↗</a></div>;
+    if (!pickable.includes(row)) return <div className="rw1" key={id}>{spacer}{cells}</div>;
     const isOn = ticked.has(id);
     return (
       <label className="rw1" key={id}>
-        <input type="checkbox" checked={isOn} onChange={() => toggle(id)} aria-label={`Pay ${row.to} $${row.amount}, ${row.title}`} />
-        {mid}
+        <input type="checkbox" checked={isOn} onChange={() => toggle(id)} aria-label={`Pay ${row.to ?? row.title} $${row.amount}, ${row.title}`} />
+        {cells}
         {isOn ? null : <a className="cp" href={`/b/${encodeURIComponent(id)}/#pay`}>Pay ↗</a>}
       </label>
     );
   };
 
+  // The small card tile at the foot of the Stripe tab: the same action as the card in How you pay.
+  const cardTile = () => {
+    if (!stripeOn && !cardAddable) return null;
+    if (!stripeOn) {
+      return <button type="button" className="mc add" onClick={onCard} disabled={!onCard}><span className="mk"><StripeMark size={18} /></span><span className="bot">Add card</span></button>;
+    }
+    const main = declined ? 'Declined' : card.last4 ? `•••• ${card.last4}` : 'Card saved';
+    return (
+      <button type="button" className={`mc${declined ? ' bad' : ''}`} onClick={onCard} disabled={!onCard}>
+        <span className="mk"><StripeMark size={18} /></span>
+        <span className="bot">{main}<span className="x">Replace</span></span>
+      </button>
+    );
+  };
+
   const footer = () => {
+    if (current === 'other') return null;
+    if (current === 'paypal') return <div className="ft"><span className="hint1">You approve each one on PayPal’s page.</span></div>;
     if (BY_HAND.has(current)) {
       return (
         <div className="ft">
@@ -175,28 +209,14 @@ export default function PayCard({ me, onChanged }) {
         </div>
       );
     }
-    if (current === 'other') return null;
-    const isSaved = saved(current);
-    const tag = (
-      <a className={`mc${current === 'paypal' ? ' p' : ''}${declinedHere ? ' bad' : ''}`} href="#pay">
-        <span className="tile"><span className={`k ${TABS.find(t => t.key === current).tile}`}>{(() => { const Mark = TABS.find(t => t.key === current).Mark; return <Mark size={15} />; })()}</span></span>
-        <span>{cardLabel}<br /><span className="x">{declinedHere ? 'Declined' : 'Replace'}</span></span>
-      </a>
-    );
-    if (!isSaved) {
-      const nothingSaved = !stripeSaved && !paypalSaved;
+    if (!stripeOn || declined) {
+      const sentence = !stripeOn
+        ? (notOnWay >= 2 ? `Pay all ${notOnWay} at once. New ones are paid automatically.` : notOnWay === 1 ? 'New ones are paid automatically.' : null)
+        : (notOnWay >= 2 ? `Replace it to pay all ${notOnWay} at once.` : notOnWay === 1 ? 'Replace it to pay.' : null);
       return (
         <div className="ft">
-          <a className={`mc add${declinedHere ? ' bad' : ''}`} href="#pay">{current === 'stripe' ? 'Add card' : 'Add PayPal'}</a>
-          <span className="hint1">{live.length === 1 ? 'Pay it from here.' : `Pay all ${inTab.length} at once.${nothingSaved ? ' New ones are paid automatically.' : ''}`}</span>
-        </div>
-      );
-    }
-    if (declinedHere) {
-      return (
-        <div className="ft">
-          {tag}
-          <span className="hint1">{`Replace it to pay all ${inTab.length} at once.`}</span>
+          {cardTile()}
+          {sentence ? <span className="hint1">{sentence}</span> : null}
         </div>
       );
     }
@@ -204,7 +224,7 @@ export default function PayCard({ me, onChanged }) {
     const total = sum(chosen);
     return (
       <div className="ft">
-        {tag}
+        {cardTile()}
         <button type="button" className="go" disabled={n === 0} onClick={() => setWin(true)} ref={payButton} aria-live="polite">
           {n === 0 ? 'Pay' : `Pay ${n === 1 ? '' : `${n} · `}$${total}`}
         </button>
@@ -230,7 +250,7 @@ export default function PayCard({ me, onChanged }) {
               <button key={t.key} type="button" role="tab" id={`tab-${t.key}`} aria-selected={t.key === current} aria-controls="pc-rows" tabIndex={t.key === current ? 0 : -1}
                 className={`tab${t.key === current ? ' on' : ''}`} ref={el => { tabButtons.current[t.key] = el; }}
                 onClick={() => pickTab(t.key)} onKeyDown={event => onTabKey(event, index)} aria-label={t.name}>
-                <span className={`k ${t.tile}`}>{Mark ? <Mark size={15} /> : null}</span>
+                <span className={`k ${t.tile}`}><Mark size={15} /></span>
                 <span className="nm">{t.name}</span><span className="c">{count}</span>
               </button>
             );
@@ -242,14 +262,14 @@ export default function PayCard({ me, onChanged }) {
       </div>
       {footer()}
       {win && chosen.length > 0 ? (
-        <Window rows={chosen} total={sum(chosen)} label={cardLabel} tab={current} Mark={TABS.find(t => t.key === current)?.Mark} onClose={() => { setWin(false); payButton.current?.focus(); }} onPay={() => sendAll(chosen)} />
+        <Window rows={chosen} total={sum(chosen)} last4={card.last4} onClose={() => { setWin(false); payButton.current?.focus(); }} onPay={() => sendAll(chosen)} />
       ) : null}
     </section>
   );
 }
 
-/** The window after Pay, as drawn: one line with the method and the sum, one button, a close cross, Escape closes it. */
-function Window({ rows, total, label, tab, Mark, onClose, onPay }) {
+/** The window after Pay, as drawn: one line with the card and the sum, one button, a close cross, Escape closes it. */
+function Window({ rows, total, last4, onClose, onPay }) {
   const solvers = new Set(rows.map(row => row.to)).size;
   const first = useRef(null);
   useEffect(() => { first.current?.focus(); }, []);
@@ -259,7 +279,7 @@ function Window({ rows, total, label, tab, Mark, onClose, onPay }) {
       <div className="pc-win" role="dialog" aria-modal="true" aria-label={`Pay $${total}`}>
         <button type="button" className="cl" onClick={onClose} aria-label="Close">×</button>
         <h3>{`Pay $${total} to ${solvers} ${plural(solvers, 'solver', 'solvers')}?`}</h3>
-        <div className="ln"><span className={`k ${tab === 'stripe' ? 'st' : 'pp'}`}>{Mark ? <Mark size={15} /> : null}</span><span className="m">{label ? `${tab === 'paypal' ? 'PayPal' : 'Stripe'} · ${label}` : ''}</span><span className="p">${total}</span></div>
+        <div className="ln"><span className="ks"><StripeMark size={18} /></span><span className="m">{last4 ? `Stripe •••• ${last4}` : 'Stripe card saved'}</span><span className="p">${total}</span></div>
         <button ref={first} type="button" className="yes" onClick={onPay}>{`Pay $${total}`}</button>
       </div>
     </div>

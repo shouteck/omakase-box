@@ -43,14 +43,14 @@ export function switchWords(card, on) {
 }
 
 /** "visa ending 4242" as the brand's word and the last four digits; anything else has no brand to show. */
-function labelOf(label) {
+export function labelOf(label) {
   const match = typeof label === 'string' ? label.match(/^([a-z ]{1,20}) ending (\d{4})$/) : null;
   if (!match) return { brand: null, last4: null };
   return { brand: match[1].charAt(0).toUpperCase() + match[1].slice(1), last4: match[2] };
 }
 
-export default function HowYouPay({ pay, setPay }) {
-  const { call, leave, message } = usePayCall(setPay);
+export default function HowYouPay({ pay, setPay, onCard }) {
+  const { call, message } = usePayCall(setPay);
   // The return from Stripe's page, read once when the page opens; the answer is the wallet again.
   const [back, setBack] = useState(() => (typeof window === 'undefined' ? null : backFrom()));
   const [error, setError] = useState(null);
@@ -99,7 +99,8 @@ export default function HowYouPay({ pay, setPay }) {
   const valid = FIELD.test(shown) && number >= 1 && number <= MAX;
   const changed = shown !== String(maximum);
   const { brand, last4 } = labelOf(pay.card);
-  const cardAdd = pay.stripe_set_up === false ? null : () => leave('/api/me/card');
+  // Add and Replace are the one action in MeView, shared with the payment card.
+  const cardAdd = pay.stripe_set_up === false ? null : onCard;
 
   const saveMaximum = async event => {
     event.preventDefault();
@@ -139,7 +140,7 @@ export default function HowYouPay({ pay, setPay }) {
         </div>
         {card ? (
           <div className="under">
-            <button type="button" className="btn s line" onClick={() => leave('/api/me/card')}><span>Replace</span></button>
+            <button type="button" className="btn s line" onClick={onCard}><span>Replace</span></button>
             <button type="button" className="btn s line" data-rm onClick={() => setRemoving(true)}>Remove</button>
           </div>
         ) : null}
