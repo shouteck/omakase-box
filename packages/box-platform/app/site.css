@@ -520,6 +520,8 @@
 .om .facts div:last-child{margin-bottom:-12px}
 .om .facts b{margin-left:auto;font-weight:500;display:flex;align-items:center;gap:8px}
 .om .facts .av{width:20px;height:20px}
+.om .facts svg{color:var(--soft)}
+.om .out{color:var(--soft);display:inline-flex}
 @media(max-width:680px){
 .om .two{grid-template-columns:minmax(0,1fr)}
 .om .two>.side{order:-1}
