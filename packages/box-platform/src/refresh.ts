@@ -519,7 +519,7 @@ async function readEvents(env: Env, github: GitHub, id: string, repository: stri
       // A commit that holds no valid event stays recorded with no type, so it costs one read only.
       let event: ReturnType<typeof projectEvent> = null;
       try { event = content === null ? null : projectEvent(decode(content)); } catch { event = null; }
-      writes.push(db.prepare('INSERT INTO events (bounty_id, sha, at, type, pull_request, amount, withdrawn, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      writes.push(db.prepare('INSERT OR IGNORE INTO events (bounty_id, sha, at, type, pull_request, amount, withdrawn, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         .bind(id, sha, event?.at ?? null, event?.type ?? null, event?.pull_request ?? null, event?.amount ?? null, event?.withdrawn ?? null, event?.kind ?? null));
       if (event?.approved !== null && event?.approved !== undefined) writes.push(db.prepare('UPDATE bounties SET approved_by = ? WHERE id = ?').bind(event.approved, id));
     }
@@ -568,7 +568,7 @@ async function readApproval(env: Env, github: GitHub, id: string, repository: st
   const mark = (proof: string, at: string) => env.DB.prepare(`INSERT INTO meta (key, value) SELECT 'approval_unedited/' || id, approval_at FROM bounties WHERE id = ? AND approval_proof = ? AND approval_at = ?
     ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE value != excluded.value`).bind(id, proof, at);
   let edited: number | null | undefined;
-  let chosen: { proof: string; login: string; userId: number; at: string; consent: boolean; via: 'stripe' | 'paypal' | null } | null = null;
+  let chosen: { proof: string; login: string; userId: number; at: string; consent: boolean; via: 'stripe' | null } | null = null;
   for (const comment of comments) {
     if (!record(comment) || !record(comment['user']) || typeof comment['body'] !== 'string' || typeof comment['html_url'] !== 'string' || typeof comment['created_at'] !== 'string') continue;
     const stored = row.approval === 'comment' && comment['html_url'] === row.approval_proof && comment['created_at'] === row.approval_at;
@@ -576,9 +576,11 @@ async function readApproval(env: Env, github: GitHub, id: string, repository: st
     const login = comment['user']['login'];
     const userId = comment['user']['id'];
     const body = comment['body'].trim().toLowerCase();
-    const via: 'stripe' | 'paypal' | null = body === `${line} on merge via stripe` ? 'stripe' : body === `${line} on merge via paypal` ? 'paypal' : null;
+    const via: 'stripe' | null = body === `${line} on merge via stripe` ? 'stripe' : null;
     const onMerge = body === `${line} on merge` || via !== null;
-    if (typeof login !== 'string' || !LOGIN.test(login) || !Number.isSafeInteger(userId) || (body !== line && !onMerge)) continue;
+    // PayPal's own line lists the bounty as approved, and gives no automatic payment: it is read as the plain line.
+    const listedByPayPal = body === `${line} on merge via paypal`;
+    if (typeof login !== 'string' || !LOGIN.test(login) || !Number.isSafeInteger(userId) || (body !== line && !onMerge && !listedByPayPal)) continue;
     if (!Number.isFinite(Date.parse(comment['created_at']))) continue;
     if (Date.parse(comment['created_at']) < Date.parse(row.created_at)) continue;
     const at = comment['created_at'];

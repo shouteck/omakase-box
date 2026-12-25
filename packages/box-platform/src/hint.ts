@@ -58,7 +58,9 @@ export async function hintResponse(request: Request, env: Env, now: number): Pro
   ]);
   if (await db.prepare('SELECT at FROM hints WHERE bounty_id = ?').bind(hint.bounty).first() !== null) return LATER('This bounty was looked at in the last minute.');
   if (budgetHalfSpent(env, meta, now)) return LATER('The board is saving its GitHub reads this hour.');
-  await db.prepare('INSERT INTO hints (bounty_id, at) VALUES (?, ?)').bind(hint.bounty, now).run();
+  // Two hints for one bounty can pass the check above at once: the insert keeps the first and the second is told the same thing.
+  const kept = await db.prepare('INSERT INTO hints (bounty_id, at) VALUES (?, ?) ON CONFLICT (bounty_id) DO NOTHING RETURNING at').bind(hint.bounty, now).first();
+  if (kept === null) return LATER('This bounty was looked at in the last minute.');
   // A merge the tool just told the board about is charged now, not at the next minute's run.
   const look = lookNow(env, hint.repository, hint.issue, hint.bounty, now).then(async result => { await settleCharges(env); return result; });
   if (env.defer !== undefined) {

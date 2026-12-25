@@ -36,6 +36,15 @@ const detail = (bare: string, id: string, payment: Record<string, unknown> = { s
 } });
 
 /** A taken bounty, its draft opened by the account "solver" (the stand-in's author for a pull request it is asked to open). */
+/** The solver's own push of app.txt to the branch take named: submit reads what Git shows on the remote, so a change must be pushed. */
+function pushSolverFix(id: string): void {
+  const taken = loadTaken(id)!;
+  writeFileSync(join(taken.workspace!, 'app.txt'), `fixed for ${id}\n`);
+  git(taken.workspace!, ['add', 'app.txt']);
+  git(taken.workspace!, ['commit', '-q', '-m', 'Fix the demo app']);
+  git(taken.workspace!, ['push', '-q', 'origin', `HEAD:refs/heads/${taken.branch!}`]);
+}
+
 function taken(bare: string, id: string) {
   changeConfig(null, 'set', 'board', board);
   changeConfig(null, 'set', 'solving', 'allowed');
@@ -58,6 +67,7 @@ describe('submit', { timeout: 120000 }, () => {
     expect(state().prs.find(pr => pr.number === number)).toMatchObject({ draft: true });
     expect(loadTaken(id)?.stage).toBe('taken');
     change(state, update, number, pr => ({ ...pr, files: [{ filename: 'app.txt' }], body: `${pr.body}\n\nFixed the off-by-one in app.txt.` }));
+    pushSolverFix(id);
     const said = submitTaken(id);
     expect(said).toContain(`${id} — submitted: pull request #${number} is ready for the poster's review, 1 file(s) changed`);
     expect(said).toContain(`next: omakase-box status ${id}`);
@@ -107,6 +117,7 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
   it('follows the attempt to merged: the bounty branch reaching the attempt\'s head is a merge', () => postedFixture(({ bare, id, state, update }) => {
     const number = taken(bare, id);
     change(state, update, number, pr => ({ ...pr, files: [{ filename: 'app.txt' }] }));
+    pushSolverFix(id);
     submitTaken(id);
     expect(attemptStatus(id)).toContain(`pull request #${number} is ready for review`);
     // The poster's tool lands the attempt on the bounty branch; GitHub then marks the pull request merged.
