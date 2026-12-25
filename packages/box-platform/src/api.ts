@@ -1,8 +1,6 @@
 // What a browser may have: only facts about bounties on public repositories,
 // filtered here on the server. No unfiltered record ever leaves this file.
 import { accountResponse } from './account.js';
-import { agentImportResponse } from './agent-import.js';
-import { agentPrepareResponse } from './agent-prepare.js';
 import { attemptOf } from './attempt.js';
 import { applyEvent, payingIds, payingRails, payOnMergeOf, mergePaymentFact } from './charge.js';
 import { owedNow } from './payment-agent.js';
@@ -221,8 +219,6 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
   const now = env.now?.() ?? Date.now();
   if (url.pathname === '/mcp') return mcpResponse(request, env, now);
-  if (url.pathname === '/api/agents/prepare' && request.method === 'POST') return agentPrepareResponse(request, env, now);
-  if (url.pathname === '/api/agents/import' && request.method === 'POST') return agentImportResponse(request, env, now);
   const account = await accountResponse(request, env, url, now);
   if (account !== null) return account;
   if (url.pathname === '/api/hint' && request.method === 'POST') return hintResponse(request, env, now);

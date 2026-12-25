@@ -9,7 +9,7 @@ import { errorWords, redact, stripe, stripeOn, StripeUnavailable } from './strip
 import { checkMethod, isLink, MAX_METHODS, type Method, parseStored, publicOnly } from './methods.js';
 import { STRIPE_COUNTRIES } from './pay-ways.js';
 import { type BountyPayment, emptyPayment, factsOf, landedOf, loadPayments, paymentOf } from './payments.js';
-import { listIssue, removeListed } from './listing.js';
+import { removeListed } from './listing.js';
 import { FROM_LISTED, readBounty, stateOf } from './query.js';
 import { LOGIN } from './refresh.js';
 import { REWARD_CHANGED, rewardFact } from './store.js';
@@ -22,8 +22,6 @@ const STATE_COOKIE = '__Host-board_oauth_state';
 const PAYPAL_STATE_COOKIE = '__Host-board_paypal_state';
 const SETUP_COOKIE = '__Host-board_setup';
 const SETUP_RETURN_COOKIE = '__Host-board_setup_return';
-// PF32: a listing waiting on a one-time sign-in that asks GitHub for the lister's permission on the repository.
-const LIST_COOKIE = '__Host-board_list';
 const SESSION_DAYS = 30;
 const DAY_SECONDS = 86400;
 const BODY_BYTES_MAX = 16_384;
@@ -99,7 +97,7 @@ async function startSignIn(env: Env, url: URL): Promise<Response> {
   return redirect(to.href, [cookie(STATE_COOKIE, `${state}.${verifier}`, 600)]);
 }
 
-/** PF32: a fresh sign-in's token for one listing, returned to the caller to use once and drop. Never stored. */
+/** A sign-in's token: exchanged for the viewer's identity, used once and dropped. Never stored. */
 async function tokenFrom(env: Env, code: string, redirectUri: string, verifier: string): Promise<string | null> {
   const exchanged = await fetch(`${env.GITHUB_WEB ?? 'https://github.com'}/login/oauth/access_token`, {
     method: 'POST', signal: AbortSignal.timeout(15000),
@@ -753,62 +751,6 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     if (viewer === null) return json(401, SIGN_IN_FIRST);
     await env.DB.prepare('DELETE FROM paypal_accounts WHERE github_id = ?').bind(viewer.github_id).run();
     return json(200, { paypal: await paypalOf(env, viewer) });
-  }
-  // PF32: listing an existing issue. A maintainer who did not open the issue is sent through one fresh sign-in, whose
-  // token is used once for their permission on the repository and dropped.
-  if (method === 'POST' && path === '/api/list') {
-    const refusal = writeRefusal(request, url, true);
-    if (refusal !== null) return refusal;
-    const viewer = await viewerOf(request, env, now);
-    if (viewer === null) return json(401, SIGN_IN_FIRST);
-    const body = await readBody(request);
-    if ('refused' in body) return body.refused;
-    const sent = (body.value ?? {}) as { issue?: unknown; reward?: unknown };
-    const listing = await listIssue(env, viewer, sent.issue, sent.reward, now);
-    if ('id' in listing) return json(200, { listed: listing.id });
-    if ('needs_permission' in listing) return json(409, { needs_permission: true, next: `/auth/github/list?${new URLSearchParams({ issue: String(sent.issue), reward: String(sent.reward) })}` });
-    return json(listing.status, { error: listing.error });
-  }
-  // PF44: importing an issue for its owner to approve with a comment on GitHub; the owner never signs in here to approve.
-  if (method === 'POST' && path === '/api/import') {
-    const refusal = writeRefusal(request, url, true);
-    if (refusal !== null) return refusal;
-    const viewer = await viewerOf(request, env, now);
-    if (viewer === null) return json(401, SIGN_IN_FIRST);
-    const body = await readBody(request);
-    if ('refused' in body) return body.refused;
-    const sent = (body.value ?? {}) as { issue?: unknown; reward?: unknown };
-    const listing = await listIssue(env, viewer, sent.issue, sent.reward, now, undefined, true);
-    if ('id' in listing) return json(200, { listed: listing.id, pending: true, approve_with: listing.approve_with });
-    return json('status' in listing ? listing.status : 409, { error: 'error' in listing ? listing.error : 'Nothing was listed.' });
-  }
-  if (method === 'GET' && path === '/auth/github/list') {
-    const viewer = await viewerOf(request, env, now);
-    if (viewer === null || env.GITHUB_OAUTH_CLIENT_ID === undefined) return redirect('/me/');
-    const state = randomToken();
-    const verifier = newVerifier();
-    const pending = encodeURIComponent(JSON.stringify({ state, verifier, issue: url.searchParams.get('issue') ?? '', reward: url.searchParams.get('reward') ?? '' }));
-    const to = new URL('/login/oauth/authorize', env.GITHUB_WEB ?? 'https://github.com');
-    to.searchParams.set('client_id', env.GITHUB_OAUTH_CLIENT_ID);
-    to.searchParams.set('redirect_uri', `${url.origin}/auth/github/list/callback`);
-    to.searchParams.set('state', state);
-    await withChallenge(to, verifier);
-    return redirect(to.href, [cookie(LIST_COOKIE, pending, 600)]);
-  }
-  if (method === 'GET' && path === '/auth/github/list/callback') {
-    const clear = cookie(LIST_COOKIE, '', 0);
-    const viewer = await viewerOf(request, env, now);
-    let pending: { state?: unknown; verifier?: unknown; issue?: unknown; reward?: unknown } = {};
-    try { pending = JSON.parse(decodeURIComponent(cookieOf(request, LIST_COOKIE) ?? '')); } catch { pending = {}; }
-    const code = url.searchParams.get('code');
-    if (viewer === null || code === null || typeof pending.state !== 'string' || pending.state !== url.searchParams.get('state') || typeof pending.verifier !== 'string' || !VERIFIER.test(pending.verifier)) return redirect('/me/?list_error=try-again#bounties', [clear]);
-    let token: string | null = null;
-    try { token = await tokenFrom(env, code, `${url.origin}/auth/github/list/callback`, pending.verifier); } catch { token = null; }
-    if (token === null) return redirect('/me/?list_error=github#bounties', [clear]);
-    const listing = await listIssue(env, viewer, pending.issue, Number(pending.reward), now, token);
-    token = null;
-    if ('id' in listing) return redirect(`/me/?listed=${listing.id}#bounties`, [clear]);
-    return redirect(`/me/?list_error=${encodeURIComponent('error' in listing ? listing.error : 'GitHub did not say you can write to this repository. Nothing was listed. Next: ask the issue\'s author or the repository\'s owner to list it.')}#bounties`, [clear]);
   }
   if (method === 'GET' && path === '/api/me/due') {
     const viewer = await viewerOf(request, env, now);

@@ -5,12 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { checkedPaying } from '../../packages/box-bounty/pay.js';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
-import { listIssue } from '../../packages/box-platform/src/listing.js';
 import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { MINUTE, NOW, refreshUntilDone, rig, type Rig, listDirect } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const [LEDGER, LITE] = ['example-org/ledger', 'example-org/lite'];
@@ -99,7 +98,7 @@ const imported = async (number: number, comment: (id: string) => string) => {
   r.standin.issues.push({ id: `plain-${number}`, plain: true, repository: LEDGER, number, title: 'Fix it', task: 'Fix it', poster: OWNER.login, amount: 0, createdAt: at(-10), state: 'open',
     pulls: [{ number: number + 100, author: SOLVER.login, state: 'open', created_at: at(-5), landed: false }] });
   const issue = r.standin.issues.at(-1)!;
-  const { id } = await listIssue(r.env, OWNER, `https://github.com/${LEDGER}/issues/${number}`, 20, r.clock.at) as { id: string };
+  const { id } = await listDirect(r.env, OWNER, `https://github.com/${LEDGER}/issues/${number}`, 20, r.clock.at) as { id: string };
   issue.comments = [{ login: OWNER.login, body: comment(id), association: 'OWNER', created_at: new Date(r.clock.at + MINUTE).toISOString() }];
   await read();
   const land = async () => { Object.assign(issue.pulls![0]!, { state: 'closed', merged_at: new Date(r.clock.at).toISOString(), landed: true }); await read(); await settle(); };
@@ -263,7 +262,7 @@ describe.each(['stripe', 'paypal'] as const)('PF59 through %s: one saved method 
     await solver(provider); await save(provider, 50);
     const list = async (number: number, reward: number, suffix: string) => {
       r.standin.issues.push({ id: `plain-${number}`, plain: true, repository: LEDGER, number, title: 'Fix it', task: 'Fix it', poster: OWNER.login, amount: 0, createdAt: at(-10), state: 'open', pulls: [] });
-      const { id } = await listIssue(r.env, OWNER, `https://github.com/${LEDGER}/issues/${number}`, reward, r.clock.at, undefined, true) as { id: string };
+      const { id } = await listDirect(r.env, OWNER, `https://github.com/${LEDGER}/issues/${number}`, reward, r.clock.at, true) as { id: string };
       const issue = r.standin.issues.at(-1)!;
       issue.comments = [{ login: OWNER.login, body: `omakase approve ${id} $${reward}${suffix}`, association: 'OWNER', created_at: new Date(r.clock.at + MINUTE).toISOString() }];
       await read();
