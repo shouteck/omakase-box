@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
-import { listIssue } from '../../packages/box-platform/src/listing.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
 import { metaStatement } from '../../packages/box-platform/src/store.js';
-import { MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { MINUTE, NOW, refreshUntilDone, rig, type Rig, listDirect } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const REPO = 'example-org/tools';
@@ -118,7 +117,7 @@ describe('PF52 sessionless imports', () => {
     const expired = await imported();
     const approved = await imported(15);
     await r.env.DB.prepare("UPDATE bounties SET approval = 'comment' WHERE id = ?").bind(approved.listed).run();
-    const session = await listIssue(r.env, { github_id: 7400, login: 'example-importer' }, issueUrl(16), 50, NOW, undefined, true);
+    const session = await listDirect(r.env, { github_id: 7400, login: 'example-importer' }, issueUrl(16), 50, NOW, true);
     expect('id' in session).toBe(true);
     r.clock.at = NOW + MINUTE;
     const recent = await imported(17);

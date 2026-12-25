@@ -3,14 +3,13 @@
 // (refresh) and through a look (lookNow), since both store an issue.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
-import { listIssue } from '../../packages/box-platform/src/listing.js';
 import { lookNow, refresh } from '../../packages/box-platform/src/refresh.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { StripeStandin } from './stripe-standin.js';
-import { askJson, MINUTE, refreshUntilDone, rig, type Rig } from './support.js';
+import { askJson, MINUTE, refreshUntilDone, rig, type Rig, listDirect } from './support.js';
 
 const ORIGIN = 'http://board.test';
 const REPO = 'example-org/ledger';
@@ -243,7 +242,7 @@ describe('PF68: an import and a prepared bounty are not hidden above the maximum
   it('a plain import above the maximum is listed, with its approval, as it is without a maximum', async () => {
     await maximum(50);
     r.standin.issues.push({ id: 'plain-71', plain: true, repository: REPO, number: 71, title: 'Import', task: 'Import.', poster: OWNER.login, amount: 0, createdAt: at(-10), state: 'open', pulls: [] });
-    const { id } = await listIssue(r.env, null, `https://github.com/${REPO}/issues/71`, 60, r.clock.at, undefined, true) as { id: string };
+    const { id } = await listDirect(r.env, null, `https://github.com/${REPO}/issues/71`, 60, r.clock.at, true) as { id: string };
     r.standin.issues.at(-1)!.comments = [{ login: OWNER.login, body: `omakase approve ${id} $60`, association: 'OWNER', created_at: new Date(r.clock.at + MINUTE).toISOString() }];
     await read('search', 71, REPO, id);
     expect(await listed(id)).toBe(true);

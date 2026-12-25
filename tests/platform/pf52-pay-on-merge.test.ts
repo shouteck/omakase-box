@@ -5,9 +5,8 @@ import worker from '../../packages/box-platform/src/worker.js';
 import { GitHub } from '../../packages/box-platform/src/github.js';
 import { readPaymentComments } from '../../packages/box-platform/src/payment-comment.js';
 import { applyEvent, decidePay, payeeFacts, paySaved, settleCharges, setStripeReady } from '../../packages/box-platform/src/charge.js';
-import { listIssue } from '../../packages/box-platform/src/listing.js';
 import { applyPayPalEvent, settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
-import { refreshUntilDone, rig, MINUTE, NOW, type Rig } from './support.js';
+import { refreshUntilDone, rig, MINUTE, NOW, type Rig, listDirect } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
@@ -74,7 +73,7 @@ beforeEach(async () => {
   issue = { id: 'plain-12', plain: true, repository: REPO, number: 12, title: 'Fix it', task: 'Fix it', poster: OWNER.login, amount: 0, createdAt: at(-10), state: 'open',
     pulls: [{ number: 41, author: SOLVER, state: 'closed', merged_at: at(5), created_at: at(2) }] };
   r.standin.issues.push(issue);
-  const listed = await listIssue(r.env, OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW, undefined, true);
+  const listed = await listDirect(r.env, OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW, true);
   expect(listed).toHaveProperty('id'); id = (listed as { id: string }).id;
 });
 afterEach(async () => { vi.restoreAllMocks(); await stripe.stop(); await paypal.stop(); await r.close(); });
@@ -312,7 +311,7 @@ describe('PF52: direct listing consent', () => {
   });
   it.each((['direct', 'pending', 'plain', 'consented'] as const).flatMap(approval => [1, 2].map(budget => ({ approval, budget }))))('discovers new PRs for $approval listings with only one remaining read under budget $budget', async ({ approval, budget }) => {
     await r.env.DB.prepare('DELETE FROM bounties WHERE id = ?').bind(id).run();
-    expect(await listIssue(r.env, OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW, undefined, approval === 'pending')).toMatchObject({ id });
+    expect(await listDirect(r.env, OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW, approval === 'pending')).toMatchObject({ id });
     issue.pulls = []; issue.comments = [];
     if (approval === 'plain' || approval === 'consented') await r.env.DB.prepare("UPDATE bounties SET approval = 'comment', approval_at = ?, approved_amount = amount, merge_consent = ? WHERE id = ?").bind(at(1), approval === 'consented' ? 1 : 0, id).run();
     const tick = async () => {
@@ -330,7 +329,7 @@ describe('PF52: direct listing consent', () => {
   });
   it.each((['stripe', 'paypal'] as const).flatMap(rail => [undefined, 0, 3, 5, 6, 'invalid'].map(edit => ({ rail, edit }))))('ignores $rail consent added by an edit at $edit, and keeps the plain approval read before it', async ({ rail, edit }) => {
     await r.env.DB.prepare('DELETE FROM bounties WHERE id = ?').bind(id).run();
-    expect(await listIssue(r.env, OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW, undefined, true)).toMatchObject({ id });
+    expect(await listDirect(r.env, OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW, true)).toMatchObject({ id });
     if (rail === 'stripe') { await card(); await connectedStripe(); } else await vault();
     issue.comments = [{ login: OWNER.login, association: 'OWNER', body: `omakase approve ${id} $45`, created_at: at(1) }];
     r.clock.at += 20 * MINUTE; await refreshUntilDone(r);
@@ -345,7 +344,7 @@ describe('PF52: direct listing consent', () => {
   });
   it.each([['stripe', 5], ['paypal', 5], ['stripe', 2.5], ['paypal', 2.5]] as const)('upgrades historical plain approval with fresh numeric-poster %s consent for a merge at %s', async (rail, mergedAt) => {
     await r.env.DB.prepare('DELETE FROM bounties WHERE id = ?').bind(id).run();
-    expect(await listIssue(r.env, OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW)).toEqual({ id });
+    expect(await listDirect(r.env, OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW)).toEqual({ id });
     await r.env.DB.prepare("UPDATE meta SET value = ? WHERE key = 'pf52_deployed_at'").bind(at(2)).run();
     if (rail === 'stripe') { await card(); await connectedStripe(); } else await vault();
     issue.pulls![0]!.merged_at = at(mergedAt);
@@ -366,7 +365,7 @@ describe('PF52: direct listing consent', () => {
   });
   it('resumes an untouched consent turn after routine reads exhaust the worker budget', async () => {
     await r.env.DB.prepare('DELETE FROM bounties WHERE id = ?').bind(id).run();
-    expect(await listIssue(r.env, OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW)).toEqual({ id });
+    expect(await listDirect(r.env, OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW)).toEqual({ id });
     issue.pulls = [];
     issue.comments = [{ login: OWNER.login, association: 'OWNER', body: `omakase approve ${id} $45 on merge`, created_at: at(1) }];
     r.clock.at += 20 * MINUTE;
@@ -389,7 +388,7 @@ describe('PF52: direct listing consent', () => {
   });
   it.each([false, true])('only newly approved imports appear after an existing feed bookmark: pending=%s', async pending => {
     await r.env.DB.prepare('DELETE FROM bounties WHERE id = ?').bind(id).run();
-    expect(await listIssue(r.env, OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW, undefined, pending)).toHaveProperty('id', id);
+    expect(await listDirect(r.env, OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW, pending)).toHaveProperty('id', id);
     issue.pulls = [];
     const sequence = async () => (await r.env.DB.prepare('SELECT listed_seq FROM bounties WHERE id = ?').bind(id).first<{ listed_seq: number }>())!.listed_seq;
     const before = await sequence();
@@ -403,7 +402,7 @@ describe('PF52: direct listing consent', () => {
   });
   it('discovers new solutions without consent and later reads consent through the two-read worker', async () => {
     await r.env.DB.prepare('DELETE FROM bounties WHERE id = ?').bind(id).run();
-    expect(await listIssue(r.env, OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW)).toEqual({ id });
+    expect(await listDirect(r.env, OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW)).toEqual({ id });
     issue.pulls = [];
     await card(); await connectedStripe();
     for (let turn = 0; turn < 10; turn += 1) { r.clock.at += MINUTE; await worker.scheduled({}, r.env); }
@@ -420,7 +419,7 @@ describe('PF52: direct listing consent', () => {
   });
   it.each(['stripe', 'paypal'] as const)('opts an already-approved direct listing into %s only by numeric poster consent', async rail => {
     await r.env.DB.prepare('DELETE FROM bounties WHERE id = ?').bind(id).run();
-    expect(await listIssue(r.env, OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW)).toEqual({ id });
+    expect(await listDirect(r.env, OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW)).toEqual({ id });
     if (rail === 'stripe') { await card(); await connectedStripe(); } else await vault();
     issue.comments = [
       { login: OWNER.login, association: 'OWNER', body: `omakase approve ${id} $45`, created_at: at(1) },

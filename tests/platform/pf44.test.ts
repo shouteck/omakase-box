@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
+import { listDirect, MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const REPO = 'example-org/tools';
@@ -47,11 +47,9 @@ async function run(): Promise<void> { r.clock.at += 20 * MINUTE; await refreshUn
 /** Omakase, which cannot write to the repository, imports Pike's issue at $50. */
 async function imported(): Promise<{ omakase: Jar; id: string; line: string }> {
   const omakase = await signIn(OMAKASE);
-  const answer = await post(omakase, '/api/import', { issue: `https://github.com/${REPO}/issues/14`, reward: 50 });
-  expect(answer.status).toBe(200);
-  const body = await answer.json() as any;
-  expect(body).toMatchObject({ pending: true, approve_with: `omakase approve ${body.listed} $50` });
-  return { omakase, id: body.listed, line: body.approve_with };
+  const body = await listDirect(r.env, { github_id: OMAKASE.id, login: OMAKASE.login }, `https://github.com/${REPO}/issues/14`, 50, r.clock.at, true, { github_id: PIKE.id, login: PIKE.login });
+  expect(body).toMatchObject({ approve_with: `omakase approve ${body.id} $50` });
+  return { omakase, id: body.id, line: body.approve_with! };
 }
 
 beforeEach(async () => {

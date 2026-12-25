@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
-import { MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
+import { listDirect, MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const REPO = 'example-mara/notes';
@@ -64,9 +64,7 @@ const orderOf = (url: string) => new URL(url).searchParams.get('token')!;
 /** Mara lists Pike's issue at $50; Quill has an open pull request linked to it and Rook a merged one. */
 async function listed(): Promise<{ mara: Jar; id: string }> {
   const mara = await signIn(MARA);
-  const answer = await post(mara, '/api/list', { issue: `https://github.com/${REPO}/issues/12`, reward: 50 });
-  expect(answer.status).toBe(200);
-  const id = (await answer.json() as any).listed as string;
+  const { id } = await listDirect(r.env, { github_id: MARA.id, login: MARA.login }, `https://github.com/${REPO}/issues/12`, 50, r.clock.at);
   const issue = r.standin.issues.find(entry => entry.number === 12)!;
   issue.pulls = [{ number: 41, author: QUILL.login, state: 'open', created_at: new Date(NOW).toISOString() }, { number: 42, author: ROOK.login, state: 'closed', merged_at: new Date(NOW).toISOString(), created_at: new Date(NOW).toISOString() }];
   r.clock.at += 20 * MINUTE; await refreshUntilDone(r);
