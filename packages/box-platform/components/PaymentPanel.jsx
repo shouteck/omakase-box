@@ -8,17 +8,12 @@ import GotPaidWindow from './GotPaidWindow.jsx';
 import CopyButton from './CopyButton.jsx';
 import { Avatar, AutoPayIcon, CopyIcon, DollarIcon, GitHubMark, PersonIcon } from './icons.jsx';
 import { Quiet } from './ui.jsx';
-import { sideState, MARKED, DUE } from './side-state.js';
+import { sideState, chipFor } from './side-state.js';
 
-/** The chip at the top of the page and its tone: Open green, Payment due blue, Paid by hand blue, Paid green, Closed and Not approved yet plain. */
+/** The chip at the top of the page and its tone, from the shared words (side-state.js): anything without a chip reads Open. */
 export function chipOf(view, b, state) {
-  const { kind } = sideState(view, b, b.amount, state);
-  if (kind === 'pending') return ['Not approved yet', ''];
-  if (kind === 'closed') return ['Closed', ''];
-  if (kind === 'paid' || kind === 'confirmed') return ['Paid', 'green'];
-  if (MARKED.includes(kind)) return ['Paid by hand', 'blue'];
-  if (DUE.includes(kind)) return ['Payment due', 'blue'];
-  return ['Open', 'green'];
+  const chip = chipFor(sideState(view, b, b.amount, state).kind) ?? { text: 'Open', tone: 'green' };
+  return [chip.text, chip.tone];
 }
 
 /** The payment fact: how the reward is paid by the rails it can use, or how it was paid once it is. */

@@ -17,7 +17,7 @@ import { sitemapResponse } from './sitemap.js';
 import { mcpResponse } from './mcp.js';
 import { ownerRecords } from './payments.js';
 import { secured } from './security-headers.js';
-import { addOwnerRecord, DAY, filterOf, freshness, FROM_LISTED, languagesOf, OPEN_COUNT, OPEN_WHERE, summaryOf, UNSETTLED_WHERE, readBounty, stateOf } from './query.js';
+import { addOwnerRecord, chipFactsOf, COMPLETED_AT, COMPLETED_WHERE, DAY, filterOf, freshness, FROM_LISTED, languagesOf, OPEN_COUNT, OPEN_WHERE, paymentsOf, solverOf, summaryOf, UNSETTLED_WHERE, readBounty, stateOf } from './query.js';
 import { approvalLine } from './refresh.js';
 
 const PAGE_SIZE = 20;
@@ -47,8 +47,17 @@ type CardRow = { id: string; title: string; task: string; amount: number; reposi
 const BOARD_SORTS = ['newest', 'reward', 'fewest'];
 const BOARD_QUERY_MAX = 100;
 
+const COMPLETED_SORTS = ['newest', 'reward'];
+const COMPLETED_KEYS = new Set(['show', 'query', 'sort', 'page']);
+const COMPLETED_FROM = `${FROM_LISTED} WHERE ${COMPLETED_WHERE.join(' AND ')}`;
+const OPEN_FROM = `${FROM_LISTED} WHERE ${OPEN_WHERE.join(' AND ')}`;
+
 async function board(env: Env, url: URL, now: number): Promise<Response> {
   const q = url.searchParams;
+  // S8: show=completed is the other list; its own answer, with its own (smaller) set of words.
+  const show = q.get('show') ?? 'open';
+  if (show !== 'open' && show !== 'completed') return json(400, { error: `show: "${show.slice(0, 40)}" is not allowed. Next: open or completed.` });
+  if (show === 'completed') return completedBoard(env, url, now);
   // The shared filters come from filterOf, which the feed and the machine interface use too. The board's own (several
   // languages, the task in the search, automatic payment, the fewest sort) are added here, so those answers do not change.
   const shared = new URLSearchParams(q);
@@ -90,6 +99,7 @@ async function board(env: Env, url: URL, now: number): Promise<Response> {
     .bind(...values, PAGE_SIZE, (page - 1) * PAGE_SIZE).all<CardRow>();
   const allOpen = `${FROM_LISTED} WHERE ${OPEN_WHERE.join(' AND ')}`;
   const openTotal = (await env.DB.prepare(`SELECT COUNT(*) AS n ${allOpen}`).first<{ n: number }>())?.n ?? 0;
+  const completedTotal = (await env.DB.prepare(`SELECT COUNT(*) AS n ${COMPLETED_FROM}`).first<{ n: number }>())?.n ?? 0;
   // The languages of all open bounties, most bounties first, then by name.
   const openLanguages = await env.DB.prepare(`SELECT r.language, r.languages ${allOpen}`).all<{ language: string | null; languages: string | null }>();
   const counted = new Map<string, number>();
@@ -113,9 +123,55 @@ async function board(env: Env, url: URL, now: number): Promise<Response> {
   }
   return json(200, {
     ...await freshness(env),
-    open_total: openTotal, count: total, page, pages, page_size: PAGE_SIZE,
+    open_total: openTotal, completed_total: completedTotal, count: total, page, pages, page_size: PAGE_SIZE,
     languages,
     repositories: repositories.results.map(row => row.v),
+    bounties: items
+  });
+}
+
+/** S8: the completed list. Search and sort only; no filters. Its payment facts are read for the rows shown, and no GitHub request is made. */
+async function completedBoard(env: Env, url: URL, now: number): Promise<Response> {
+  const q = url.searchParams;
+  for (const name of new Set(q.keys())) {
+    if (!COMPLETED_KEYS.has(name)) return json(400, { error: `${name.slice(0, 40)}: not on the completed list. Next: remove it. This list takes only query and sort.` });
+  }
+  const sort = q.get('sort') ?? 'newest';
+  if (!COMPLETED_SORTS.includes(sort)) return json(400, { error: `sort: "${sort.slice(0, 40)}" is not allowed on the completed list. Next: one of ${COMPLETED_SORTS.join(', ')}.` });
+  const query = q.get('query') ?? '';
+  if (query.length > BOARD_QUERY_MAX) return json(400, { error: `query: at most ${BOARD_QUERY_MAX} characters. Next: shorten it.` });
+  if (q.get('page') && !/^\d{1,9}$/.test(q.get('page')!)) return json(400, { error: 'page: must be a whole number. Next: remove it or give a number.' });
+  const where = [...COMPLETED_WHERE];
+  const values: (string | number)[] = [];
+  if (query) {
+    const like = `%${query.replace(/[\\%_]/g, c => `\\${c}`)}%`;
+    where.push(`(b.title LIKE ? ESCAPE '\\' OR b.task LIKE ? ESCAPE '\\' OR b.repository LIKE ? ESCAPE '\\')`);
+    values.push(like, like, like);
+  }
+  const from = `${FROM_LISTED} WHERE ${where.join(' AND ')}`;
+  const total = (await env.DB.prepare(`SELECT COUNT(*) AS n ${from}`).bind(...values).first<{ n: number }>())?.n ?? 0;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const page = Math.min(Math.max(1, Number(q.get('page') ?? 1)), pages);
+  const order = sort === 'reward' ? `b.amount DESC, ${COMPLETED_AT} DESC, b.id` : `${COMPLETED_AT} DESC, b.id`;
+  const rows = await env.DB.prepare(`SELECT b.id, b.title, b.amount, b.repository, b.poster, b.poster_id, b.source, r.language, r.languages, ${COMPLETED_AT} AS completed_at ${from} ORDER BY ${order} LIMIT ? OFFSET ?`)
+    .bind(...values, PAGE_SIZE, (page - 1) * PAGE_SIZE).all<CardRow & { poster_id: number | null; source: string; completed_at: string }>();
+  const facts = await paymentsOf(env.DB, rows.results);
+  const items = rows.results.map(row => {
+    const { input, payment } = facts.get(row.id)!;
+    return {
+      id: row.id, title: row.title, amount: row.amount, repository: row.repository,
+      languages: languagesOf(row.language, row.languages),
+      completed_at: new Date(row.completed_at).toISOString(),
+      age_days: Math.max(0, Math.floor((now - Date.parse(row.completed_at)) / DAY)),
+      solver: solverOf(input, payment),
+      payment: chipFactsOf(payment)
+    };
+  });
+  const openTotal = (await env.DB.prepare(`SELECT COUNT(*) AS n ${OPEN_FROM}`).first<{ n: number }>())?.n ?? 0;
+  const completedTotal = (await env.DB.prepare(`SELECT COUNT(*) AS n ${COMPLETED_FROM}`).first<{ n: number }>())?.n ?? 0;
+  return json(200, {
+    ...await freshness(env),
+    open_total: openTotal, completed_total: completedTotal, count: total, page, pages, page_size: PAGE_SIZE,
     bounties: items
   });
 }
