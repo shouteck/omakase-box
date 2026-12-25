@@ -20,7 +20,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import {
   GITHUB_API, GITHUB_WEB, KEY_NAMES, PAYPAL_SANDBOX_API, PAYPAL_SANDBOX_WEB, Refusal, SANDBOX_REPOSITORY, STRIPE_API, STRIPE_VERSION, buildContext, checkAddress, closeOpened,
-  childRun, gitHelperEnv, ghAccount, ghToken, journalOf, loadKeys, paypalPayments, quiet,
+  DISCOVER_START, childRun, gitHelperEnv, ghAccount, ghToken, journalOf, loadKeys, paypalPayments, prepareTools, quiet, redacted, writeSettings,
 } from './sandbox-live.mjs';
 import { PRETEND_SOLVER, startRelay } from './sandbox-relay.mjs';
 import { RUN_NAMES, RUNS as RUN_FUNCTIONS, exitCodeFor, finishRun, readRuns, readState, repairAtStart, resultLine } from './sandbox-runs.mjs';
@@ -303,7 +303,7 @@ export function prepareDataFolder(folder, fresh) {
   if (!existsSync(path)) mkdirSync(path, { recursive: true, mode: 0o700 });
   chmodSync(path, 0o700);
   if ((statSync(path).mode & 0o077) !== 0) throw new Refusal('the data folder must be readable by this user only; nothing was called');
-  if (fresh) for (const name of ['board.sqlite', 'tool-settings', 'solver-settings']) rmSync(join(path, name), { recursive: true, force: true });
+  if (fresh) for (const name of ['board.sqlite', 'tool-settings', 'solver-settings', DISCOVER_START]) rmSync(join(path, name), { recursive: true, force: true });
   return path;
 }
 
@@ -332,6 +332,36 @@ export function scrub(message, values) {
   let text = String(message);
   for (const value of Object.values(values)) if (value !== '' && value.length >= 4) text = text.split(value).join('<hidden>');
   return text;
+}
+
+/**
+ * The tool and the runs, from "all four manual steps are done" to the end. main() calls this; so does the kitchen test, so the path that
+ * is tested is this one. Prepares what the runs need (prepareTools), puts back what an earlier start left, then runs the numbers in order.
+ * A run that does not pass is cleaned up and the list stops there. Returns the results.
+ */
+export async function runRuns(ctx, { folder, numbers, ownerWorkspace, tidyUp, interrupted = () => false, values = {} }) {
+  await prepareTools({ tool: ctx.tool, ownerWorkspace, folder });
+  for (const put of await repairAtStart(ctx)) say(`Put back at the start: ${put}.`);
+  const results = [];
+  for (const number of numbers) {
+    const state = readState(folder, number) ?? { run: number, bounty: null, step: null, pull: null, sha: null, started: null };
+    let outcome;
+    try {
+      outcome = await RUN_FUNCTIONS[number](ctx, state);
+    } catch (error) {
+      // After an interrupt any error ends the run without closing or clearing: the record stays for the next start.
+      if (interrupted()) break;
+      outcome = { number, expected: RUN_NAMES[number - 1], happened: `the run stopped: ${scrub(error instanceof Error ? error.message : 'an unknown error', values)}`, pass: false };
+    }
+    say(resultLine(outcome.number, outcome.expected, outcome.happened, outcome.pass));
+    results.push(outcome);
+    // A run that did not pass is cleaned up now: its items close, its record goes, and the next start makes a new bounty.
+    // A run that passed keeps its record, for --check-paypal.
+    const ended = await finishRun({ folder, number, pass: outcome.pass, close: tidyUp });
+    if (ended.cleared) say(`Run ${number} did not pass: its record is removed, so the next start makes a new bounty.`);
+    if (!outcome.pass) break;
+  }
+  return results;
 }
 
 /** The start and the runs. Stops (exit 2) for any refusal or missing key, and waits until the manual steps are done. */
@@ -402,10 +432,7 @@ export async function main(argv = process.argv.slice(2), env = process.env, plat
     say(`PayPal return address, to register in the sandbox app exactly as it is: ${PAYPAL_RETURN}`);
     const ownerSettings = join(folder, 'tool-settings');
     const solverSettings = join(folder, 'solver-settings');
-    for (const settings of [ownerSettings, solverSettings]) {
-      mkdirSync(settings, { recursive: true, mode: 0o700 });
-      writeFileSync(join(settings, 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {}, board: boardUrl }));
-    }
+    for (const settings of [ownerSettings, solverSettings]) writeSettings(settings, boardUrl);
     checkToolBoard(JSON.parse(readFileSync(join(ownerSettings, 'settings.json'), 'utf8')).board, boardUrl);
     const now = Date.now();
     const sessions = { owner: await newSession(board.env.DB, owner.id, owner.login, now), solver: await newSession(board.env.DB, solver.id, solver.login, now) };
@@ -468,25 +495,7 @@ export async function main(argv = process.argv.slice(2), env = process.env, plat
       return closing;
     };
     try {
-      for (const put of await repairAtStart(ctx)) say(`Put back at the start: ${put}.`);
-      for (const number of numbers) {
-        const state = readState(folder, number) ?? { run: number, bounty: null, step: null, pull: null, sha: null, started: null };
-        let outcome;
-        try {
-          outcome = await RUN_FUNCTIONS[number](ctx, state);
-        } catch (error) {
-          // After an interrupt any error ends the run without closing or clearing: the record stays for the next start.
-          if (interrupted) break;
-          outcome = { number, expected: RUN_NAMES[number - 1], happened: `the run stopped: ${scrub(error instanceof Error ? error.message : 'an unknown error', values)}`, pass: false };
-        }
-        say(resultLine(outcome.number, outcome.expected, outcome.happened, outcome.pass));
-        results.push(outcome);
-        // A run that did not pass is cleaned up now: its items close, its record goes, and the next start makes a new bounty.
-        // A run that passed keeps its record, for --check-paypal.
-        const ended = await finishRun({ folder, number, pass: outcome.pass, close: tidyUp });
-        if (ended.cleared) say(`Run ${number} did not pass: its record is removed, so the next start makes a new bounty.`);
-        if (!outcome.pass) break;
-      }
+      results.push(...await runRuns(ctx, { folder, numbers, ownerWorkspace: workspaces.owner, tidyUp, interrupted: () => interrupted, values }));
     } finally {
       process.off('SIGINT', onInterrupt);
       tidy = interrupted ? null : await tidyUp();

@@ -308,9 +308,12 @@ export function buildContext(o) {
       const result = await childRun(process.execPath, [o.cli, ...args], { cwd, env: o.env(actor) });
       relayCheck();
       if (result.status !== 0) {
-        let refused = '';
-        try { refused = JSON.parse(result.stdout).refused ?? ''; } catch { refused = ''; }
-        throw new Error(`omakase-box ${args[0]} (${actor}) exited ${result.status}${refused === '' ? '' : `: ${refused}`}`);
+        // The tool's refusal document (stdout, JSON): its reason, its message and its next words. Cut at 300 characters, keys removed.
+        let refusal = {};
+        try { refusal = JSON.parse(result.stdout) ?? {}; } catch { refusal = {}; }
+        const words = [refusal.refused, refusal.message, refusal.next].filter(part => typeof part === 'string' && part !== '').join(' ') || String(result.stderr ?? '').trim();
+        const shown = redacted(words, [o.stripe?.key, o.paypal?.secret]).slice(0, 300);
+        throw new Error(`omakase-box ${args[0]} (${actor}) exited ${result.status}${shown === '' ? '' : `: ${shown}`}`);
       }
       const output = result.stdout.trim();
       const parsed = args.includes('--json') ? JSON.parse(output) : output;
@@ -413,4 +416,53 @@ function execFileSyncGit(cwd, env, args) {
   const result = spawnSync(command, commandArgs, { cwd, env, encoding: 'utf8' });
   if (result.status !== 0) throw new Error(`git ${args[0]} failed (exit ${result.status})`);
   return result.stdout.trim();
+}
+
+// ---- What the six runs need from the tool, prepared once before run 1 (BT108) ----------------------------------------------------------
+
+/** The task text the runs give `create --task TASK.md`. Written into the owner's clone and excluded from git: nothing is committed to the sandbox repository. */
+export const TASK_TEXT = 'Change app.txt so it says fixed.\n';
+const TASK_FILE = 'TASK.md';
+/** Written once, when the discover start is set: a restarted run keeps the same start, so it still finds the bounty it posted. */
+export const DISCOVER_START = 'discover-start.json';
+
+/** The values in a text, removed. Short values are not secrets and are left alone. */
+export function redacted(text, values) {
+  let out = String(text);
+  for (const value of values) if (typeof value === 'string' && value.length >= 4) out = out.split(value).join('<hidden>');
+  return out;
+}
+
+/** One settings folder: the board address changes; everything a tool command or an earlier start saved stays. */
+export function writeSettings(directory, board) {
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const file = join(directory, 'settings.json');
+  let saved = {};
+  if (existsSync(file)) { try { saved = JSON.parse(readFileSync(file, 'utf8')) ?? {}; } catch { saved = {}; } }
+  writeFileSync(file, JSON.stringify({ kind: 'box-owner-settings', repositories: {}, ...saved, board }));
+}
+
+/** Adds one pattern to a clone's .git/info/exclude (once), so git ignores it without a commit. */
+export function excludeFromGit(workspace, pattern) {
+  const info = join(workspace, '.git', 'info');
+  mkdirSync(info, { recursive: true });
+  const file = join(info, 'exclude');
+  const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  if (text.split(/\r?\n/).includes(pattern)) return;
+  writeFileSync(file, `${text}${text === '' || text.endsWith('\n') ? '' : '\n'}${pattern}\n`);
+}
+
+/**
+ * Everything the six runs need from the tool and the workspaces, before run 1. The sandbox script (runRuns in sandbox-run.mjs) and the
+ * kitchen harness both call this one function: nothing a run needs is prepared anywhere else.
+ */
+export async function prepareTools({ tool, ownerWorkspace, folder }) {
+  writeFileSync(join(ownerWorkspace, TASK_FILE), TASK_TEXT);
+  excludeFromGit(ownerWorkspace, `/${TASK_FILE}`);
+  await tool('solver', 'config', 'set', 'solving', 'allowed');
+  if (!existsSync(join(folder, DISCOVER_START))) {
+    await tool('solver', 'discover', '--from', 'now', '--any-language');
+    writeFileSync(join(folder, DISCOVER_START), JSON.stringify({ at: Date.now() }));
+  }
+  await tool('owner', 'allow', '--reward', '1');
 }

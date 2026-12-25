@@ -40,3 +40,4 @@ export function newestIn(folder: string): number;
 export function isStale(output: string, sources: string[]): boolean;
 export function ensureBuilt(root: string, run?: (file: string, args: string[], cwd: string) => number | { status: number; line?: string }): string[];
 export function firstErrorLine(output: string): string;
+export function runRuns(ctx: Record<string, any>, options: { folder: string; numbers: number[]; ownerWorkspace: string; tidyUp: () => Promise<{ closed?: unknown[]; failed?: unknown[] }>; interrupted?: () => boolean; values?: Record<string, string> }): Promise<{ number: number; expected: string; happened: string; pass: boolean }[]>;

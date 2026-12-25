@@ -10,7 +10,7 @@ import { StripeStandin } from '../platform/stripe-standin.js';
 import { GitHubRestStandin } from '../platform/github-rest-standin.js';
 import { startLocal } from '../../packages/box-platform/src/local.js';
 import { newSession, manualFactsOf } from '../../scripts/sandbox-run.mjs';
-import { buildContext } from '../../scripts/sandbox-live.mjs';
+import { buildContext, prepareTools, writeSettings } from '../../scripts/sandbox-live.mjs';
 
 export type Actor = 'owner' | 'solver';
 
@@ -70,9 +70,8 @@ export async function makeHarness(directory: string) {
   };
   git(directory, 'init', '--bare', '-b', 'main', bare);
   git(poster, 'init', '-b', 'main');
-  writeFileSync(join(poster, 'app.txt'), 'broken\n');
-  writeFileSync(join(poster, 'TASK.md'), 'Change the word in app.txt from broken to fixed.\n');
-  git(poster, 'add', 'app.txt', 'TASK.md');
+  writeFileSync(join(poster, 'README.md'), '# Demo project\n');
+  git(poster, 'add', 'README.md');
   git(poster, 'commit', '-m', 'Create the demo project');
   git(poster, 'remote', 'add', 'origin', 'https://github.com/owner/project.git');
   git(poster, 'push', bare, 'main');
@@ -89,6 +88,9 @@ export async function makeHarness(directory: string) {
     schema: SCHEMA, out: OUT, replayDir: directory, testing: false,
     providers: { stripe: { api: stripeUrl, key: 'sk_test_standin' }, paypal: { api: paypalUrl, clientId: 'standin', secret: 'standin' } },
   });
+  // The settings folders the tools read (the script's own writer): the board address only, as the script writes them.
+  writeSettings(join(directory, 'owner-settings'), board.url);
+  writeSettings(join(directory, 'solver-settings'), board.url);
   const sessions: Record<Actor, string> = {
     owner: await newSession(board.env.DB, OWNER.id, OWNER.login, Date.now()),
     solver: await newSession(board.env.DB, SOLVER.id, SOLVER.login, Date.now()),
@@ -119,13 +121,8 @@ export async function makeHarness(directory: string) {
   /** The four facts the script checks, read by the script's own check. */
   const manualFacts = () => manualFactsOf(board.env.DB, OWNER.id, SOLVER.id);
 
-  /** The manual steps, done as a person does them on the page. The provider answers are the stand-ins'. */
-  const setUp = async () => {
-    await ctx.tool('owner', 'config', 'set', 'board', board.url);
-    await ctx.tool('solver', 'config', 'set', 'board', board.url);
-    await ctx.tool('solver', 'config', 'set', 'solving', 'allowed');
-    await ctx.tool('solver', 'discover', '--from', 'now', '--any-language');
-    await ctx.tool('owner', 'allow', '--reward', '1');
+  /** The four manual steps, done as a person does them on the page. The provider answers are the stand-ins'. */
+  const manualSteps = async () => {
     // Step 1, owner: save the Stripe test card 4242 4242 4242 4242 through Stripe's page, then return to the board.
     const started = await boardCall('owner', 'POST', '/api/me/card');
     if (started.status !== 200) throw new Error(`card: ${started.status} ${JSON.stringify(started.json)}`);
@@ -156,9 +153,14 @@ export async function makeHarness(directory: string) {
     const pay = await boardCall('owner', 'POST', '/api/me/pay', { maximum: AMOUNT_MAX, automatic: true });
     if (pay.status !== 200) throw new Error(`pay: ${pay.status} ${JSON.stringify(pay.json)}`);
   };
+  /** The four steps, then the tool's preparation: the same function the script calls before run 1. */
+  const setUp = async () => {
+    await manualSteps();
+    await prepareTools({ tool: ctx.tool, ownerWorkspace: poster, folder: directory });
+  };
 
   return {
-    ctx: { ...ctx, manualFacts } as Record<string, any>, board, stripe, paypal, github, githubUrl, stripeUrl, paypalUrl, tokens: TOKENS, setUp,
+    ctx: { ...ctx, manualFacts } as Record<string, any>, board, stripe, paypal, github, githubUrl, stripeUrl, paypalUrl, tokens: TOKENS, poster, solver, manualSteps, setUp,
     stop: async () => { await board.stop(); await github.stop(); },
   };
 }
