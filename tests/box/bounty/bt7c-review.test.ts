@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyBounty, BountyRefused, closeBounty, finalizeBounty, loadRecord, lookBounty, planBounty, postBounty, renderDescribe, renderHelp, renderOpenLine, renderRules, renderRulesBlock, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
-import { postedFixture, sharedPostedFixture } from './github-fixture.js';
+import { postedFixture, sharedPostedFixture, prHead, commitFor } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, openLine, readRecord, runRoot, write, writeRecord, writeRecordRaw } from './support.js';
 
 
@@ -80,7 +80,7 @@ describe('no output names a removed command', () => {
     grab(() => postToGitHub(repo, id));
     grab(() => lookBounty(repo, id, 99));
     grab(() => lookBounty(repo, id, 1000));
-    grab(() => applyBounty(repo, id, 99));
+    grab(() => applyBounty(repo, id, 99, { commit: commitFor(repo, id, Number(99)) ?? '' }));
     const ended = finalizeBounty(planBounty({ repoPath: repo, title: 'close me', taskPath: join(repo, 'TASK.md'), why: 'ended', }));
     grab(() => closeGitHub(repo, ended.id, '   ')); // empty reason refused
     closeGitHub(repo, ended.id);

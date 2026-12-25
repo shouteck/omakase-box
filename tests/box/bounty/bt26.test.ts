@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { basename, dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyBounty, changeConfig, finalizeBounty, loadRecord, lookBounty, parseOptions, planBounty, settingsFile } from '../../../packages/box-bounty/index.js';
-import { postedFixture, refused } from './github-fixture.js';
+import { postedFixture, refused, prHead, commitFor } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, readRecordRaw, rewriteRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
 
 const bounty = (cwd: string, args: string[]) =>
@@ -105,7 +105,7 @@ it('a record with no commits diffs its attempts against the empty tree — never
 
 it('an apply merge message has no snapshot: line, for a new record and for one carrying a snapshot field', () => {
   postedFixture(({ repo, id }) => {
-    const result = applyBounty(repo, id, 1);
+    const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
     expect(result.outcome).toBe('applied');
     const message = git(repo, ['log', '-1', '--format=%B']);
     expect(message.split('\n').some(line => line.startsWith('snapshot:'))).toBe(false);
@@ -116,7 +116,7 @@ it('an apply merge message has no snapshot: line, for a new record and for one c
     const head = record.github.commit;
     record.snapshot = { commit: head, tree: head, baseCommit: head };
     writeRecordRaw(repo, id, JSON.stringify(record));
-    const result = applyBounty(repo, id, 1);
+    const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
     expect(result.outcome).toBe('applied');
     const message = git(repo, ['log', '-1', '--format=%B']);
     expect(message.split('\n').some(line => line.startsWith('snapshot:'))).toBe(false);

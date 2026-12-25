@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { appendEvents, applyBounty, closeBounty, loadRecord, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
 import { localEvents, storedRaw } from '../../../packages/box-bounty/store.js';
 import { foldLocal, INTENTS } from '../../../packages/box-bounty/fold.js';
-import { fixture } from './github-fixture.js';
+import { fixture, prHead, commitFor } from './github-fixture.js';
 
 const kinds = (repo: string, id: string) => localEvents(repo, id).map(event => event.kind);
 const foldEqualsRow = (repo: string, id: string): void => {
@@ -18,7 +18,7 @@ describe('BT101 stage 4: intent events', () => {
     postBounty(repo, id, 'github');
     pr('solver');
     lookBounty(repo, id, 1);
-    applyBounty(repo, id, 1);
+    applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
     closeBounty(repo, id);
     const written = kinds(repo, id).filter(kind => !OUTBOX.has(kind));
     expect(written).not.toContain('patched');

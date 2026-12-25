@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { expect, it } from 'vitest';
-import { fixture } from './github-fixture.js';
+import { commitFor, fixture } from './github-fixture.js';
 import { CLI_DIST, git, recordIds, runRoot, write } from './support.js';
 
 // The spy, loaded into each CLI process (and inherited by its children):
@@ -104,9 +104,9 @@ const BUDGET: Record<string, { git: number; gh: number }> = {
   'status-comments': { git: 5, gh: 6 },
   // BT32: +9 — `look` is a fetching surface; collecting the answer also
   // appends the `solution` chain event and pushes it.
-  'look-pr': { git: 25, gh: 1 },
-  'look': { git: 6, gh: 0 }, // second read inside the minute: the throttle serves the cache — count unchanged
-  'look-full': { git: 6, gh: 0 },
+  'look-pr': { git: 25, gh: 2 }, // BT107: +1 gh — the look's last next line reads the poster's accept comments for a posted bounty
+  'look': { git: 10, gh: 1 }, // BT107: +4 git, +1 gh — the last next line reads the poster's accept comments (the throttle does not serve that read, and each read starts git)
+  'look-full': { git: 6, gh: 1 }, // BT107: +1 gh, as look
   // BT32: +11 — the merge appends `solution`/`merged` events and pushes the
   // chain on top of the refresh the command already pays.
   // BT51 (owner, 1 November 2026): Git +6 — merge-base descent, ls-tree tree
@@ -117,7 +117,7 @@ const BUDGET: Record<string, { git: number; gh: number }> = {
   // pushed after collection is never merged unseen.
   // BT80: Git +3 — the never-ship question again just before the merge, under the rules in force then: ls-tree tree safety,
   // rev-list new history, one never-ship read per new commit (this journey's head has one).
-  'apply': { git: 32, gh: 6 },
+  'apply': { git: 32, gh: 12 }, // BT107: +6 gh — apply on a posted bounty reads the poster's accept comments, the pull request's head and the standing accept before it merges, and settles the accept after
   'status-applied': { git: 3, gh: 0 }, // BT32: +6 — same refresh + import as status-posted
   'close-ended': { git: 5, gh: 3 }, // BT104: +1, the acting-on line's read of the remote setting, as close-draft.
   'close-reason': { git: 4, gh: 0 }, // BT104: +1, the acting-on line's read of the remote setting, as close-draft.
@@ -191,7 +191,7 @@ it('every bounty command stays within its Git and gh start budget', () => fixtur
   run('look-pr', 'look', id, '1');
   run('look', 'look', id, '1');
   run('look-full', 'look', id, '1', '--full');
-  run('apply', 'apply', id, '1');
+  run('apply', 'apply', id, '1', commitFor(repo, id, 1) ?? '');
   run('status-applied', 'status', id);
   run('close-ended', 'close', id);
 

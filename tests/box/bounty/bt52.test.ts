@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyBounty, BountyRefused, closeBounty, loadRecord, lookBounty, postBounty, renderStatus, statusDocument, syncChains } from '../../../packages/box-bounty/index.js';
 import { boundAmount } from '../../../packages/box-bounty/format.js';
-import { fixture, postedFixture, refused, type GithubFixture } from './github-fixture.js';
+import { fixture, headOfPull, postedFixture, refused, type GithubFixture } from './github-fixture.js';
 import { CLI_DIST, git, recordExists, rewriteRecordRaw, runRoot } from './support.js';
 
 const allowed = (bounty: 'allowed' | 'ask' | null | 'nothing-written'): string => {
@@ -79,7 +79,7 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
   it('fresh clone, apply: merges, GitHub marks it merged, the chain records one merged event', () => postedFixture(world => {
     const b = machineB(world);
     b.on(() => {
-      const result = applyBounty(b.repo, world.id, 1);
+      const result = applyBounty(b.repo, world.id, 1, { commit: headOfPull(world, 1) });
       expect(result.outcome).toBe('applied');
       expect(git(b.repo, ['merge-base', '--is-ancestor', world.waitingPr, 'HEAD'])).toBe('');
       expect(loadRecord(b.repo, world.id).github!.pending).toBeNull();
@@ -111,7 +111,7 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
         expect(renderStatus(b.repo)).toContain('not picked up here (shared-record-mismatch)');
         expect(recordExists(b.repo, world.id)).toBe(false);
         refused(() => lookBounty(b.repo, world.id, 1), 'shared-record-mismatch');
-        refused(() => applyBounty(b.repo, world.id, 1), 'shared-record-mismatch');
+        refused(() => applyBounty(b.repo, world.id, 1, { commit: headOfPull(world, 1) }), 'shared-record-mismatch');
         expect(recordExists(b.repo, world.id)).toBe(false);
       });
       expect(world.state().prs[0]!.merged).not.toBe(true);
@@ -132,7 +132,7 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
     b.on(() => {
       renderStatus(b.repo);
       expect(loadRecord(b.repo, world.id).attempts).toEqual([]);
-      expect(() => applyBounty(b.repo, world.id, 77)).toThrow(BountyRefused);
+      expect(() => applyBounty(b.repo, world.id, 77, { commit: headOfPull(world, 77) })).toThrow(BountyRefused);
       expect(git(b.repo, ['log', '--format=%H']).split('\n')).not.toContain('b'.repeat(40));
     });
   }, { prAuthor: 'solver1' }));
@@ -168,14 +168,14 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
 
   it('the posting machine runs afterwards: it sees the bounty ended, and nothing is done twice', () => postedFixture(world => {
     const b = machineB(world);
-    b.on(() => applyBounty(b.repo, world.id, 1));
+    b.on(() => applyBounty(b.repo, world.id, 1, { commit: headOfPull(world, 1) }));
     const comments = world.state().comments.length;
     const head = git(world.repo, ['rev-parse', 'HEAD']);
     const status = renderStatus(world.repo);
     expect(status).toContain('no open bounties');
     expect(loadRecord(world.repo, world.id).stage).toBe('applied');
     expect(loadRecord(world.repo, world.id).events.at(-1)?.command).toBe('shared');
-    expect(applyBounty(world.repo, world.id, 1).outcome).toBe('applied');
+    expect(applyBounty(world.repo, world.id, 1, { commit: headOfPull(world, 1) }).outcome).toBe('applied');
     closeBounty(world.repo, world.id);
     expect(world.state().comments.length).toBe(comments);
     expect(git(world.repo, ['rev-parse', 'HEAD'])).toBe(head);
@@ -186,10 +186,10 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
     const b = machineB(world);
     b.on(() => lookBounty(b.repo, world.id, 1));
     const c = machineB(world);
-    c.on(() => applyBounty(c.repo, world.id, 1));
+    c.on(() => applyBounty(c.repo, world.id, 1, { commit: headOfPull(world, 1) }));
     const head = git(b.repo, ['rev-parse', 'HEAD']);
     b.on(() => {
-      expect(applyBounty(b.repo, world.id, 1).outcome).toBe('applied');
+      expect(applyBounty(b.repo, world.id, 1, { commit: headOfPull(world, 1) }).outcome).toBe('applied');
       expect(loadRecord(b.repo, world.id).events.at(-1)?.command).toBe('shared');
     });
     expect(git(b.repo, ['rev-parse', 'HEAD'])).toBe(head);

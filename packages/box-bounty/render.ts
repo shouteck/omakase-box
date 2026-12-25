@@ -236,7 +236,7 @@ export const nextStep = (record: BountyRecord): string => {
     case 'waiting': return 'held — see its scan finding';
     case 'posted': return record.github?.availablePullRequests?.length === 0
       ? `wait for a submitted solution — omakase-box status ${record.id} reads GitHub again`
-      : `omakase-box look ${record.id} <number> collects a pull request and shows its change; omakase-box apply ${record.id} <number> collects and merges`;
+      : `omakase-box look ${record.id} <number> collects a pull request and shows its change; omakase-box apply ${record.id} <number> <commit> collects and merges`;
     case 'taken': return 'a solution is being read against the snapshot it was made for — run omakase-box status again in a moment';
     case 'answered': {
       const conflicts = record.conflicts?.paths;
@@ -655,7 +655,7 @@ export function renderHelp(): string {
     '  post      publishes the GitHub issue and branch → posted — or waits on the owner',
     '  status    every open bounty, the pull requests waiting, the attempts and the next step; --comments prints comments written by others, marked as theirs',
     '  look [id] <n>  collect pull request n (or show solution n already collected) — its change, written by the solver and marked as theirs; --full prints a large change; --export writes it to a file and prints none',
-    '  apply [id] [<n>]  merge a solution onto the current code — collects like look when n names a pull request — the recorded decision → applied',
+    '  apply [id] [<n> <commit>]  merge a solution onto the current code — on a posted bounty name the pull request and its commit, as accept does; the merge is the acceptance unless an accept stands — the recorded decision → applied',
     '  close [id]  end a bounty with nothing merged; --reason "<why>" stays on the record → rejected, without it → withdrawn',
     '  find <words>  every record whose id, title, why, part-of or task text matches — open first, bounded',
     '  hook      owner-opt-in awareness at session moments: on --host <name> prints the full disclosure and changes nothing until run again with the flag it names; off removes it; start|pause|finish is the command a host entry runs',

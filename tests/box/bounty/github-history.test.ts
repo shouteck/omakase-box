@@ -8,6 +8,7 @@ import { fingerprint, git, readRecordRaw, runRoot, write, writeRecord, writeReco
 import { git as objectGit, gitWriteBlob } from '../../../packages/box-bounty/git.js';
 import { fixture, postedFixture, refused } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
+import { headOfPull } from './github-fixture.js';
 
 // BT6a: the bounty branch is real history — the newest commit GitHub already
 // had, the poster's unpushed commits, and at most one tool-built commit of
@@ -326,7 +327,7 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     expect(existsSync(sentinel)).toBe(false);
   }), 120000);
 
-  it('a returned .gitattributes names no filter or hook — nothing solver-carried executes on fetch, report or merge', () => postedFixture(({ repo, id, scratch, pr }) => {
+  it('a returned .gitattributes names no filter or hook — nothing solver-carried executes on fetch, report or merge', () => postedFixture(({ repo, id, scratch, pr, state }) => {
     // The owner checkout HAS a filter configured that writes a sentinel if it
     // ever runs: only a foreign .gitattributes could select it for the answer.
     const sentinel = join(scratch, 'filter-ran');
@@ -338,7 +339,7 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     const result = lookBounty(repo, id, 2);
     expect(result.attempt.outcome).toBe('answered');
     expect(existsSync(sentinel)).toBe(false);
-    expect(applyBounty(repo, id, 2).outcome).toBe('applied');
+    expect(applyBounty(repo, id, 2, { commit: headOfPull({ state }, 2) }).outcome).toBe('applied');
     expect(existsSync(sentinel)).toBe(false);
     // It landed as ordinary bytes — it never ran anywhere in between.
     expect(readFileSync(join(repo, '.gitattributes'), 'utf8')).toBe('* filter=hostile\n');

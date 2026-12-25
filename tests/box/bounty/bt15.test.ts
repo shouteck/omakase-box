@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, it } from 'vitest';
 import { applyBounty, closeBounty, finalizeBounty, loadRecord, lookBounty, planBounty, postBounty, renderDescribe, renderHelp, renderStatus, settingsFile } from '../../../packages/box-bounty/index.js';
-import { fixture, postedFixture, refused, withoutGh } from './github-fixture.js';
+import { fixture, postedFixture, refused, withoutGh, prHead, commitFor } from './github-fixture.js';
 import { CLI_DIST, fingerprint, git, makeRepo, ownerSays, readRecordRaw, recordIds, runRoot, write, writeRecordRaw } from './support.js';
 import { settleScanFindings } from '../../../packages/box-bounty/record.js';
 
@@ -262,7 +262,7 @@ it('an old folder-posted record is readable and closes offline, while collection
   withoutGh(() => {
     expect(renderStatus(repo, { id: made.id })).toContain(`omakase-box close ${made.id}`);
     refused(() => lookBounty(repo, made.id, 1), 'legacy-delivery-retired');
-    refused(() => applyBounty(repo, made.id, 1), 'legacy-delivery-retired');
+    refused(() => applyBounty(repo, made.id, 1, { commit: commitFor(repo, made.id, Number(1)) ?? '' }), 'legacy-delivery-retired');
     expect(readRecordRaw(repo, made.id)).toEqual(before);
     expect(closeBounty(repo, made.id, 'retired delivery').outcome).toBe('rejected');
     expect(renderStatus(repo, { id: made.id })).toContain('OLD_JOB.md');
@@ -278,7 +278,7 @@ it('a pre-BT6a GitHub publication still shows its history and closes; collection
   expect(renderStatus(repo, { id, full: true })).toContain('snapshot-posted');
   const before = readRecordRaw(repo, id);
   refused(() => lookBounty(repo, id, 1), 'legacy-delivery-retired');
-  refused(() => applyBounty(repo, id, 1), 'legacy-delivery-retired');
+  refused(() => applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' }), 'legacy-delivery-retired');
   expect(readRecordRaw(repo, id)).toEqual(before);
   expect(closeBounty(repo, id).outcome).toBe('withdrawn');
   expect(remote().issues[0]?.state).toBe('closed');

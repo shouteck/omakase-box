@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fingerprint, git, runRoot, write } from './support.js';
 import { cli, delivered, filteredRepo } from './bt6b-shared.js';
+import { prHead, commitFor } from './github-fixture.js';
 
 // Third pass — one level deeper: a program reached through another program's
 // operand (find -exec, wsl, ssh, stdbuf and every program like them), an
@@ -22,7 +23,7 @@ describe('third pass — operand-level exec, option values and quoted data', () 
     write(folder, 'repo/app.txt', 'fixed\n');
     expect(cli(repo, 'look', id, String(pullRequestFor(repo, id, folder))).status).toBe(0);
 
-    const applied = cli(repo, 'apply', id, '1');
+    const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
     expect(applied.status).toBe(0);
     expect(applied.stdout).toContain('applied');
     expect(readFileSync(join(repo, 'zz.dat'), 'utf8')).toContain('a;b');
@@ -38,7 +39,7 @@ describe('third pass — operand-level exec, option values and quoted data', () 
     write(folder, 'repo/app.txt', 'fixed\n');
     expect(cli(repo, 'look', id, String(pullRequestFor(repo, id, folder))).status).toBe(0);
 
-    const applied = cli(repo, 'apply', id, '1');
+    const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
     expect(applied.status).toBe(0);
     expect(applied.stdout).toContain('applied');
   });

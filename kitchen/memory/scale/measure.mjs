@@ -498,7 +498,7 @@ async function target4() {
       ids.push(id);
     }
     const ld = await load();
-    const applyRuns = ids.slice(0, 5).map((id, i) => box(world, ['apply', id, String(i + 1)]).ms);
+    const applyRuns = ids.slice(0, 5).map((id, i) => box(world, ['apply', id, String(i + 1), readState(world).prs.find(pr => pr.number === i + 1).head.sha]).ms);
     const closeRuns = ids.slice(5).map(id => box(world, ['close', id, '--reason', 'scale']).ms);
     out[n] = {
       recordsSeeded: n, recordFilesSeen: stored,

@@ -9,6 +9,7 @@ import type { GithubFixture } from './github-fixture.js';
 import { CLI_DIST, fingerprint, git, write, makeRepo } from './support.js';
 import { ordinaryTree } from './ordinary-tree.js';
 import { resolveProgram } from '../../../packages/box-bounty/program.js';
+import { headOfPull } from './github-fixture.js';
 
 const files = { 'app.txt': 'broken\n', 'untouched.txt': 'owner bytes\n' };
 
@@ -140,14 +141,14 @@ describe('BT7a look', () => {
       // the solution replaced. Since BT6b the tool refuses that merge by
       // name, before the working tree, index or branch is touched.
       expect(readFileSync(join(context.repo, 'trip.cjs'), 'utf8')).toBe(ownerScript);
-      expect(refusalOf(() => applyBounty(context.repo, context.id, 2))).toBe('apply-unsafe-config');
+      expect(refusalOf(() => applyBounty(context.repo, context.id, 2, { commit: headOfPull(context, 2) }))).toBe('apply-unsafe-config');
       expect(existsSync(sentinel)).toBe(false);
       return;
     }
     // The solver supplies the attributes AND the program every configured
     // command names — `node trip.cjs` resolves inside the tree the merge
     // fills — so apply refuses by name before it can land anything.
-    expect(refusalOf(() => applyBounty(context.repo, context.id, 2))).toBe('apply-unsafe-config');
+    expect(refusalOf(() => applyBounty(context.repo, context.id, 2, { commit: headOfPull(context, 2) }))).toBe('apply-unsafe-config');
     expect(existsSync(sentinel)).toBe(false);
     // Nothing landed: the solver's files never reached the working tree and
     // the record still waits on the collected attempt.
@@ -181,7 +182,7 @@ describe('BT7 questions', () => {
     expect(renderStatus(context.repo, { id: context.id })).toContain('PRIVATE_BT7_RESUME_73c5');
     expect(git(context.bare, ['ls-tree', '-r', record.github?.branch ?? 'main'])).not.toContain('local-job-context-73c5.txt');
     ghComment(context, 'Thank you.');
-    applyBounty(context.repo, context.id, 1);
+    applyBounty(context.repo, context.id, 1, { commit: headOfPull(context, 1) });
     const publicText = [...context.state().issues.map(issue => issue.body), ...context.state().comments.map(comment => comment.body)].join('\n');
     expect(publicText).not.toContain('PRIVATE_BT7_RESUME_73c5');
     expect(publicText).not.toContain('.box/bt7-local-context.txt');
