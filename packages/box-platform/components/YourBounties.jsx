@@ -23,6 +23,7 @@ const paidWith = paid => paid === null ? 'Paid by hand' : /^Stripe/.test(paid) ?
 
 function Chip({ b }) {
   if (b.stage === 'due') return <span className="chip blue"><Svg size={14}>{STAGES[2].icon}</Svg>Payment due</span>;
+  if (b.stage === 'paid' && b.not_arrived) return <span className="chip amber">Not arrived</span>;
   if (b.stage === 'paid') return <span className="chip green"><Svg size={14}>{STAGES[3].icon}</Svg>Paid</span>;
   if (b.stage === 'solutions') return <span className="chip amber"><Svg size={14}>{STAGES[1].icon}</Svg>{b.solutions} {b.solutions === 1 ? 'solution' : 'solutions'}</span>;
   if (b.stage === 'closed') return <span className="chip">Closed</span>;
@@ -33,7 +34,7 @@ function Row({ b, now }) {
   const solved = b.merged ? <span>Solved by {b.merged}</span> : null;
   const icon = (b.stage === 'due' || b.stage === 'paid') && b.merged
     ? <Avatar name={b.merged} className="av l" />
-    : <span className={`ic ${STAGES.find(s => s.key === b.stage)?.tone ?? ''}`}><Svg size={18}>{b.stage === 'closed' ? CLOSED_ICON : (STAGES.find(s => s.key === b.stage)?.icon ?? STAGES[0].icon)}</Svg></span>;
+    : <span className="ic"><Svg size={18}>{b.stage === 'closed' ? CLOSED_ICON : (STAGES.find(s => s.key === b.stage)?.icon ?? STAGES[0].icon)}</Svg></span>;
   const meta = b.stage === 'paid'
     ? <><span>{b.repository}</span>{solved}<span>{paidWith(b.paid_by)}</span></>
     : b.stage === 'due'
@@ -67,8 +68,8 @@ export default function YourBounties({ bounties, now = Date.now() }) {
           return (
             <button key={stage.key} type="button" className={`stage${on ? ' on' : ''}${total === 0 ? ' z' : ''}`} data-stage-tab={stage.key} aria-pressed={on} onClick={() => choose(stage.key)}>
               <span className="t"><span className={`ic s ${stage.tone}`}><Svg size={16}>{stage.icon}</Svg></span>{stage.name}</span>
-              <span className="v">{total === 0 ? 'None' : `$${total}`}</span>
-              <span className="c">{count(rowsOf.length)}</span>
+              <span className="v">${total}</span>
+              <span className="c">{rowsOf.length === 0 ? 'None' : count(rowsOf.length)}</span>
             </button>
           );
         })}

@@ -4,6 +4,7 @@
 // needed to answer a bounty; it is how money between the two finds its way.
 import { useEffect, useRef, useState } from 'react';
 import YourBounties from './YourBounties.jsx';
+import YourBanner from './YourBanner.jsx';
 import Solutions from './Solutions.jsx';
 import { Avatar } from './icons.jsx';
 import Dialog from './Dialog.jsx';
@@ -148,6 +149,7 @@ const Way = ({ name, note, children }) => <div className="mt-5"><h3 className="f
 function Owner({ me, setMe }) {
   return (
     <>
+      <YourBanner me={me} />
       <section className="sec">
         <h2 id="you-owe" className="scroll-mt-6"><span id="bounties">Your bounties</span> <span className="n">{me.bounties.list.length}</span></h2>
         <YourBounties bounties={me.bounties} />
@@ -312,10 +314,7 @@ export default function MeView() {
           <Avatar name={me.login} className="av" />
           <div>
             <h1>{me.login}</h1>
-            <div style={{ display: 'flex', gap: 14 }}>
-              <button type="button" className="soft" onClick={() => signOut(false)}>Sign out</button>
-              <button type="button" className="soft" data-sign-out-everywhere onClick={() => signOut(true)}>All devices</button>
-            </div>
+            <button type="button" className="linkbtn" onClick={() => signOut(false)}>Sign out</button>
           </div>
         </div>
         <RoleSwitch role={role} setRole={setRole} />
@@ -323,6 +322,7 @@ export default function MeView() {
       <div role="tabpanel" aria-label={role === 'owner' ? 'Owner' : 'Solver'}>
         {role === 'owner' ? <Owner me={me} setMe={setMe} /> : <Solver me={me} setMe={setMe} />}
       </div>
+      <p className="mt-12 text-center"><button type="button" className="linkbtn" data-sign-out-everywhere onClick={() => signOut(true)}>Sign out on all devices</button></p>
     </div>
   );
 }
