@@ -129,7 +129,7 @@ export function changeConfig(repoRoot: string | null, verb: string, name: string
     // The usual reward is a fact of one repository: the checkout this runs in, or the repository named after the amount. An
     // entry is created when it has none (BT106): no allow comes first.
     const address = target === undefined
-      ? (repoRoot === null ? null : repositoryIdentity(repoRoot))
+      ? (repoRoot === null ? null : requireRepository(repoRoot))
       : repositoryAddress(target);
     if (address === null) throw new BountyRefused('repository-address-invalid', `config set reward needs a repository; nothing changed; next: run it inside a checkout with one GitHub address or name one — omakase-box config set reward ${value} <owner/name>`);
     // The first amount above 0 is the moment the tool says in plain words
