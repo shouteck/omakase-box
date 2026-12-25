@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { changeConfig, submitTaken, takeBounty } from '../../../packages/box-bounty/index.js';
+import { loadTaken } from '../../../packages/box-bounty/take.js';
 import { parsePayTo } from '../../../packages/box-bounty/pay.js';
 import { DRAFT_BODY } from '../../../packages/box-bounty/take.js';
 import { creditLine } from '../../../packages/box-bounty/wording.js';
@@ -33,6 +34,15 @@ const detail = (bare: string, id: string, over: Record<string, unknown> = {}) =>
   id, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' },
   answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) }, solutions: { total: 1 }, payment: { state: 'nothing-owed' }, solution_list: [], ...over
 } });
+/** The solver's own push of app.txt to the branch take named: submit reads what Git shows on the remote, so a change must be pushed. */
+function pushSolverFix(id: string): void {
+  const taken = loadTaken(id)!;
+  writeFileSync(join(taken.workspace!, 'app.txt'), `fixed for ${id}\n`);
+  git(taken.workspace!, ['add', 'app.txt']);
+  git(taken.workspace!, ['commit', '-q', '-m', 'Fix the demo app']);
+  git(taken.workspace!, ['push', '-q', 'origin', `HEAD:refs/heads/${taken.branch!}`]);
+}
+
 function taken(bare: string, id: string, over: Record<string, unknown> = {}) {
   changeConfig(null, 'set', 'board', board);
   changeConfig(null, 'set', 'solving', 'allowed');
@@ -57,6 +67,7 @@ describe('BT57: the credit line', { timeout: 120000 }, () => {
   it('2. submit keeps it, once, last: the draft sentence became the ready sentence', () => postedFixture(({ bare, id, state, update }) => {
     const number = taken(bare, id);
     change(state, update, number, pr => ({ ...pr, files: [{ filename: 'app.txt' }] }));
+    pushSolverFix(id);
     submitTaken(id);
     const pr = state().prs.find(entry => entry.number === number)!;
     expect(pr.draft).toBe(false);
@@ -95,6 +106,7 @@ describe('BT57: the credit line', { timeout: 120000 }, () => {
   it('6. a body the solver edited to remove the line is left as it is by submit', () => postedFixture(({ bare, id, state, update }) => {
     const number = taken(bare, id);
     change(state, update, number, pr => ({ ...pr, files: [{ filename: 'app.txt' }], body: (pr.body ?? '').replace(`\n\n${creditLine(board)}`, '') }));
+    pushSolverFix(id);
     submitTaken(id);
     expect(state().prs.find(entry => entry.number === number)!.body).toBe(`A solution to bounty ${id}, ready for review.`);
   }));

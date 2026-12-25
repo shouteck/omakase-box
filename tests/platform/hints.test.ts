@@ -111,6 +111,23 @@ describe('POST /api/hint', () => {
     expect((await send(r, hint())).status).toBe(202);
   });
 
+  it('two hints for one bounty sent together: one looks, the other is told so, no server error, one look at GitHub', async () => {
+    const solo = await rig();
+    solo.standin.repositories.set(REPOSITORY, { language: 'Go', visibility: 'public' });
+    solo.standin.issues.push(issue());
+    expect((await send(solo, hint())).status).toBe(202);
+    const oneLook = solo.standin.requests.length;
+    solo.close();
+
+    const [a, b] = await Promise.all([send(r, hint()), send(r, hint({ event: 'paid' }))]);
+    expect([a.status, b.status].sort()).toEqual([202, 429]);
+    const refused = a.status === 429 ? a : b;
+    expect(await refused.json()).toEqual({ error: 'This bounty was looked at in the last minute. Nothing changed. Next: the board also reads GitHub every 15 minutes.' });
+    expect(r.standin.requests.length).toBe(oneLook);
+    expect(await count(r, 'hints')).toBe(1);
+    expect(await count(r, 'bounties')).toBe(1);
+  });
+
   it('answers at once where the host can finish the work afterwards', async () => {
     const later: Promise<unknown>[] = [];
     const env = { ...r.env, defer: (work: Promise<unknown>) => { later.push(work); } };

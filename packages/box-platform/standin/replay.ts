@@ -7,7 +7,7 @@ const missing = { status: 404 };
 const ok = (json: unknown) => ({ status: 200, json });
 type Issue = { number: number; state: string; user: { login: string } };
 type Pull = { number: number; state: string; head: { sha: string }; base: { ref: string; repo?: { full_name: string } }; merge_commit_sha?: string; user: { login: string }; merged_at?: string; created_at: string; updated_at: string };
-type ReplayState = { issues: Issue[]; prs: Pull[] };
+type ReplayState = { issues: Issue[]; prs: Pull[]; comments?: { issue: number; body: string; user?: { login: string }; created_at: string }[] };
 
 export type ReplayReads = ReturnType<typeof replayReads>;
 
@@ -26,6 +26,15 @@ export function replayReads(directory: string) {
     if (path === REPO) return ok({ full_name: 'owner/project', visibility: 'public', private: false, language: null, default_branch: 'main' });
     if (!path.startsWith(`${REPO}/`)) return undefined;
     const route = path.slice(REPO.length + 1);
+    const commentsOf = /^issues\/(\d+)\/comments$/.exec(route)?.[1];
+    if (commentsOf !== undefined) {
+      // BT108: the comments the gh stand-in recorded for this issue, as GitHub lists them (an unknown issue is a 404).
+      if (!state().issues.some(entry => entry.number === Number(commentsOf))) return missing;
+      return ok((state().comments ?? []).filter(comment => comment.issue === Number(commentsOf)).map((comment, index) => ({
+        id: index + 1, body: comment.body, user: { login: comment.user?.login ?? 'owner', id: 1, type: 'User' }, author_association: 'OWNER', created_at: comment.created_at, updated_at: comment.created_at,
+        html_url: `https://github.com/owner/project/issues/${commentsOf}#issuecomment-${index + 1}`,
+      })));
+    }
     const issueNumber = /^issues\/(\d+)$/.exec(route)?.[1];
     if (issueNumber !== undefined) {
       const issue = issues().find(entry => entry.number === Number(issueNumber));
@@ -42,6 +51,18 @@ export function replayReads(directory: string) {
       if (pr === undefined) return missing;
       const shown = pull(pr);
       return ok({ ...shown, merged: shown.merged_at !== null, merge_commit_sha: pr.merge_commit_sha ?? null, base: { ...pr.base, repo: { full_name: 'owner/project' } } });
+    }
+    const pullCommits = /^pulls\/(\d+)\/commits$/.exec(route)?.[1];
+    if (pullCommits !== undefined) {
+      // BT108: the commits of a pull request's head, paged as GitHub pages them (onPull asks for per_page and page).
+      const pr = state().prs.find(entry => entry.number === Number(pullCommits));
+      if (pr === undefined) return missing;
+      const listed = git('rev-list', '--max-count=250', pr.head.sha);
+      if (listed.status !== 0) return missing;
+      const perPage = Number(query.get('per_page') ?? 30);
+      const page = Number(query.get('page') ?? 1);
+      const shas = listed.stdout.trim().split('\n').filter(Boolean);
+      return ok(shas.slice((page - 1) * perPage, page * perPage).map(sha => ({ sha })));
     }
     const compare = /^compare\/([a-f\d]{40})\.\.\.main$/.exec(route);
     if (compare !== null) return ok({ status: onBranch(compare[1]!, 'main') ? 'ahead' : 'diverged' });
