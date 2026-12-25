@@ -133,7 +133,7 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     work(workspace);
     const first = submitTakenResult(id);
     const taken = loadTaken(id)!;
-    saveTaken({ ...taken, stage: 'taken', pullRequest: undefined } as Taken);
+    saveTaken({ ...taken, stage: 'taken', pullRequest: undefined } as unknown as Taken);
     const again = submitTakenResult(id);
     expect(again.pullRequest).toBe(first.pullRequest);
     expect(attemptsOf(state, id)).toHaveLength(1);
@@ -238,7 +238,7 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     const workspace = takeIt(bare, id, { title: hostile });
     work(workspace);
     submitTakenResult(id);
-    const pr = attemptsOf(state, id)[0]!;
+    const pr = attemptsOf(state, id)[0]! as unknown as { title: string; body: string };
     expect(pr.title).toBe('Solution: Fix &lt;b> @someone fixes #3 ## Injected [link](https://evil.example)');
     expect(pr.title.includes('\n')).toBe(false);
     expect(pr.body).toBe(bodyOf(board, id, 'owner'));
