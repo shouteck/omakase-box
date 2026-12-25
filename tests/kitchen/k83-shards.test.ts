@@ -26,8 +26,8 @@ describe('K83: shards partition the bounty files exactly', () => {
     expect(shardFiles(bounty, 2, 4, seconds)).toEqual(shardFiles([...bounty].reverse(), 2, 4, seconds));
   });
 
-  it('by measured seconds the four Linux shards are balanced: the heaviest is within 15% of the lightest', () => {
-    const loads = Array.from({ length: 4 }, (_, index) => shardFiles(bounty, index + 1, 4, seconds).reduce((sum: number, file: string) => sum + (seconds[file] ?? 0), 0));
+  it('by measured seconds the five Linux shards are balanced: the heaviest is within 15% of the lightest', () => {
+    const loads = Array.from({ length: 5 }, (_, index) => shardFiles(bounty, index + 1, 5, seconds).reduce((sum: number, file: string) => sum + (seconds[file] ?? 0), 0));
     expect(Math.max(...loads) / Math.min(...loads)).toBeLessThan(1.15);
   });
 

@@ -149,16 +149,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows and Linux run four shards (K83: Linux four, filled by measured seconds); macOS runs two.
+        # K83: Linux runs five shards, Windows four, macOS two; every shard is filled by measured seconds.
         os: ${{ fromJSON(needs.select.outputs.systems) }}
-        shards: [2, 4]
-        shard: [1, 2, 3, 4]
+        shards: [2, 4, 5]
+        shard: [1, 2, 3, 4, 5]
         exclude:
-          - { os: windows-2025, shards: 2 }
-          - { os: macos-15, shards: 4 }
           - { os: ubuntu-24.04, shards: 2 }
+          - { os: ubuntu-24.04, shards: 4 }
+          - { os: windows-2025, shards: 2 }
+          - { os: windows-2025, shards: 5 }
+          - { os: macos-15, shards: 4 }
+          - { os: macos-15, shards: 5 }
           - { shards: 2, shard: 3 }
           - { shards: 2, shard: 4 }
+          - { shards: 2, shard: 5 }
+          - { shards: 4, shard: 5 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     # Git Bash on Windows: from PowerShell `cat` and `rm` are not on PATH (PF11).
@@ -387,6 +392,7 @@ jobs:
         exclude:
           - { os: ubuntu-24.04, shards: 2 }
           - { os: windows-2025, shards: 3 }
+          - { os: macos-15, shards: 3 }
           - { shards: 2, shard: 3 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
