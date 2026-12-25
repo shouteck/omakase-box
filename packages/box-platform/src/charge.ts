@@ -15,6 +15,7 @@ import { chargeVault } from './paypal-pay.js';
 import { payComment, setupLinks } from './payment-setup.js';
 import { chooseRail, paymentRail, type Rail } from './payment-rail.js';
 import { getMeta, getMetas, REWARD_CHANGED, setMeta } from './store.js';
+import { acceptedOf } from './accept.js';
 
 /** Nothing can change these by trying again. Everything else is looked at again when its facts change. */
 const SETTLED: readonly ChargeState[] = ['paid', 'refunded', 'disputed'];
@@ -136,7 +137,8 @@ const DUE = `SELECT b.id, b.amount, b.poster, b.poster_id, b.merge_rail, auto.ma
     AND ${APPROVED} AND ${REWARD_AGREES}
     AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'merge_payment_off/' || b.id)
     AND (NOT ${COMMENTED} OR ${paymentCommentsCurrent})
-    AND EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${landedWhere('p')} AND julianday(p.merged_at) >= julianday(${DEPLOYED_AT}))
+    AND (EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${landedWhere('p')} AND julianday(p.merged_at) >= julianday(${DEPLOYED_AT}))
+      OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id AND julianday(a.accepted_at) >= julianday(${DEPLOYED_AT})))
     AND (c.state IS NULL OR c.state NOT IN ('paid', 'refunded', 'disputed', 'owner-must-authenticate', 'owner-paying', 'solver-not-ready'))
     AND (c.at IS NULL OR c.at <= ?)
   ORDER BY c.at IS NOT NULL, c.at, b.id LIMIT ?`;
@@ -145,9 +147,10 @@ type DueRow = { id: string; amount: number; poster: string; poster_id: number; m
 const LOOK_AGAIN_MS = 300000; // A state that may change is looked at this often, never faster.
 
 async function retryMergeAllowed(env: Env, id: string, number: number, account: string, provider: string | null): Promise<boolean> {
-  const row = await env.DB.prepare(`SELECT ${ALLOWED_SINCE} AS consent_at, ${COMMENTED} AS commented, ${DEPLOYED_AT} AS deployed_at, p.merged_at,
+  const row = await env.DB.prepare(`SELECT ${ALLOWED_SINCE} AS consent_at, ${COMMENTED} AS commented, ${DEPLOYED_AT} AS deployed_at, COALESCE(p.merged_at, a.accepted_at) AS merged_at,
     t.account_id, t.ready, t.ready_at, a.payer_id, a.at AS paypal_at FROM bounties b
     JOIN pull_requests p ON p.bounty_id = b.id AND p.number = ?
+    LEFT JOIN acceptances a ON a.bounty_id = b.id AND a.pull_number = p.number
     ${OWNER_SETUP}
     LEFT JOIN stripe_accounts t ON t.github_id = p.author_id LEFT JOIN paypal_accounts a ON a.github_id = p.author_id WHERE b.id = ? AND ${REWARD_AGREES}`).bind(number, id).first<{
       consent_at: string | null; commented: number; deployed_at: string | null; merged_at: string | null;
@@ -208,7 +211,13 @@ export async function payeeFacts(env: Env, id: string, chosen?: string, forMerge
       AND ((on_default IS NULL AND landing_sha IS NULL) OR landing_check IS NOT NULL OR head_sha IS NULL) LIMIT 1`).bind(id, bounty.approval_at).first();
     if (unknown !== null) eligible = [];
   }
-  const landed = chosen === undefined ? eligible : all.filter(pull => pull.author.toLowerCase() === chosen.toLowerCase()).slice(-1);
+  // PF71: an accepted solution is the one owed, whatever its state now (merged, open or closed unmerged), dated by its acceptance.
+  // Nothing falls back to another pull request.
+  const accepted = chosen === undefined ? await acceptedOf(env, id) : null;
+  const acceptedPull = accepted === null ? null : await db.prepare(`SELECT number, author, author_id, association, on_default, landing_sha, head_on_default_at_sight FROM pull_requests
+    WHERE bounty_id = ? AND number = ?`).bind(id, accepted.pull_number).first<Omit<Merged, 'merged_at'>>();
+  const landed: readonly Merged[] = accepted !== null ? (acceptedPull === null ? [] : [{ ...acceptedPull, author_id: acceptedPull.author_id ?? null, merged_at: accepted.accepted_at }])
+    : chosen === undefined ? eligible : all.filter(pull => pull.author.toLowerCase() === chosen.toLowerCase()).slice(-1);
   const authorId = landed.length === 1 ? landed[0]!.author_id : null;
   const solver = authorId === null ? null : await db.prepare('SELECT account_id, ready, ready_at FROM stripe_accounts WHERE github_id = ?').bind(authorId).first<{ account_id: string; ready: number; ready_at: string | null }>();
   return { landed, solver: solver === null ? null : { account_id: solver.account_id, ready: solver.ready === 1 && (!forMerge || (solver.ready_at !== null && Date.parse(solver.ready_at) <= Date.parse(landed[0]!.merged_at))) }, recorded: await isRecorded(env, id), poster_id: bounty?.poster_id ?? null };
@@ -223,7 +232,10 @@ export async function settleCharges(env: Env): Promise<number> {
   if (await reconcileCharge(env, now)) return 1;
   const due = (await db.prepare(DUE).bind(now - LOOK_AGAIN_MS, CHARGES_PER_RUN).all<DueRow>()).results;
   for (const row of due) {
-    const { landed, solver, recorded } = await payeeFacts(env, row.id, undefined, true);
+    // PF71: while no single solution is owed, a new acceptance or unaccept is read before the decision, not after it.
+    let facts = await payeeFacts(env, row.id, undefined, true);
+    if (row.commented === 1 && facts.landed.length !== 1) { await stillUnpaid(env, row.id); facts = await payeeFacts(env, row.id, undefined, true); }
+    const { landed, solver, recorded } = facts;
     const paypalSolver = landed.length === 1 && landed[0]!.author_id !== null ? await db.prepare('SELECT payer_id, at FROM paypal_accounts WHERE github_id = ?').bind(landed[0]!.author_id).first<{ payer_id: string; at: number }>() : null;
     const paypalReady = paypalSolver !== null && Number.isFinite(paypalSolver.at) && paypalSolver.at <= Date.parse(landed[0]!.merged_at);
     const rails = await paymentRail(env, row.poster_id, row.merge_rail, { stripe: solver?.ready === true, paypal: paypalReady });
@@ -243,10 +255,13 @@ export async function settleCharges(env: Env): Promise<number> {
     // Looked at, and its turn passes: one bounty that cannot move must not hold up the others.
     if (decision.act === 'nothing') { await db.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'looked', ?) ON CONFLICT (bounty_id) DO UPDATE SET at = excluded.at`).bind(row.id, now).run(); continue; }
     if (decision.act === 'settle') { await saveCharge(env, row.id, decision.state, decision.pull, null, null, null, row.amount, now); continue; }
+    const acceptedBefore = await acceptedOf(env, row.id);
     if (!await stillUnpaid(env, row.id)) {
       await db.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'looked', ?) ON CONFLICT (bounty_id) DO UPDATE SET at = excluded.at WHERE charges.at = ?`).bind(row.id, now, held?.at ?? -1).run();
       continue;
     }
+    // The acceptance moved while the comments were read: the decision is made again on the next run, not on the old one.
+    if (JSON.stringify(acceptedBefore) !== JSON.stringify(await acceptedOf(env, row.id))) continue;
     if (usePayPal) {
       try { await chargeVault(env, row.id, row.amount, decision.pull, decision.account, method, held?.at ?? null, now); }
       catch (error) { if (!(error instanceof PayPalUnavailable)) throw error; }
@@ -290,8 +305,9 @@ export async function paySaved(env: Env, id: string, posterId: number, amount: n
   if (held?.state === 'solver-not-ready') await db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES (?, 'solver-not-ready')`).bind(`merge_payment_off/${id}`).run();
   if (held !== null && [...SETTLED, 'charging', 'owner-paying', 'owner-must-authenticate'].includes(held.state)) return;
   if (await isRecorded(env, id)) return;
+  const accepted = await acceptedOf(env, id);
   const pull = await db.prepare(`SELECT number, author, author_id, merged_at, association, on_default, landing_sha FROM pull_requests
-    WHERE bounty_id = ? AND author = ? COLLATE NOCASE ORDER BY number DESC LIMIT 1`).bind(id, login).first<Merged>();
+    WHERE bounty_id = ? AND author = ? COLLATE NOCASE AND (? IS NULL OR number = ?) ORDER BY number DESC LIMIT 1`).bind(id, login, accepted?.pull_number ?? null, accepted?.pull_number ?? null).first<Merged>();
   if (pull === null) return;
   const now = env.now?.() ?? Date.now();
   const refuse = async (state: ChargeState) => {

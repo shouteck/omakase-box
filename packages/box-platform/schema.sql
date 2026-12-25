@@ -201,6 +201,15 @@ CREATE TABLE IF NOT EXISTS meta (
   value TEXT NOT NULL
 );
 INSERT OR IGNORE INTO meta (key, value) VALUES ('pf52_deployed_at', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+-- PF71: the owner accepts one solution by comment. Accepting is not merging and starts a payment. One row per bounty:
+-- the first accepted solution; unaccept removes it until a payment has started.
+CREATE TABLE IF NOT EXISTS acceptances (
+  bounty_id TEXT PRIMARY KEY,
+  pull_number INTEGER NOT NULL,
+  commit_sha TEXT NOT NULL,
+  comment_id INTEGER NOT NULL,
+  accepted_at TEXT NOT NULL
+);
 -- PF37: which migration files this database holds. A new board is built from this schema, which already holds every one;
 -- a live board gets the table from migrations/pf37.sql. A new migration adds its own line here and ends with its own insert.
 CREATE TABLE IF NOT EXISTS migrations (
@@ -223,4 +232,5 @@ INSERT OR IGNORE INTO migrations (name, applied_at, note) VALUES
   ('pf46-bt68.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf47-bt68.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf52.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
-  ('pf59.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');
+  ('pf59.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
+  ('pf71.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');

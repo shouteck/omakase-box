@@ -26,6 +26,8 @@ export type BountyPayment = {
   click: (PaidEvent & { by: string }) | null;
   receipt: (Receipt & { payee: string }) | null;
   charge?: ChargeFact | null;
+  /** PF71: the solution the owner accepted, and when. Null: none. Its author is owed whether or not it has merged. */
+  accepted?: { number: number; at: string } | null;
 };
 
 /** The standing word, or null. A charge a provider made outranks anyone's word; a record that names no merged author, or none where several merged, settles nothing. */
@@ -45,7 +47,13 @@ function standing(input: BountyPayment, landed: readonly MergedPull[]): Paid | n
  * Who can be paid. A posted bounty: merged, with its head or verified landing on default. A listed bounty (PF32):
  * every linked pull request, merged or not, since its owner chooses.
  */
-export const landedOf = (input: Pick<BountyPayment, 'pulls' | 'source'>): MergedPull[] => input.source === 'listed' ? [...input.pulls] : input.pulls.filter(pull => (pull.on_default === 1 || pull.landing_sha != null) && pull.head_on_default_at_sight !== 1);
+export const landedOf = (input: Pick<BountyPayment, 'pulls' | 'source' | 'accepted'>): MergedPull[] => {
+  if (input.accepted != null) {
+    const { number, at } = input.accepted;
+    return input.pulls.filter(pull => pull.number === number).map(pull => ({ ...pull, merged_at: at }));
+  }
+  return input.source === 'listed' ? [...input.pulls] : input.pulls.filter(pull => (pull.on_default === 1 || pull.landing_sha != null) && pull.head_on_default_at_sight !== 1);
+};
 export const landedWhere = (alias = ''): string => {
   const p = alias === '' ? '' : `${alias}.`;
   return `${p}state = 'merged' AND (${p}on_default = 1 OR ${p}landing_sha IS NOT NULL) AND COALESCE(${p}head_on_default_at_sight, 0) != 1`;
@@ -96,7 +104,8 @@ export function paymentOf(input: BountyPayment) {
   const payee = payeeOf(facts);
   const paidPull = payee === null ? undefined : landed.find(pull => same(pull.author, payee));
   const since = input.source === 'listed' || (chargedPull !== undefined && chargedPull.state !== 'merged') ? (facts.record?.at ?? new Date(0).toISOString()) : (paidPull ?? landed.reduce((first, pull) => pull.merged_at < first.merged_at ? pull : first)).merged_at;
-  const fact = (input.source === 'listed' || chargedPull !== undefined) && paidPull !== undefined ? `pull request #${paidPull.number} ${paidPull.state === 'merged' ? 'merged' : 'linked to the issue'}` : paidPull === undefined ? `pull requests ${shownOf(landed).map(pull => `#${pull.number}`).join(' and ')}${landed.length > AUTHORS_SHOWN ? ` and ${landed.length - AUTHORS_SHOWN} more` : ''} merged` : `pull request #${paidPull.number} merged`;
+  const fact = input.accepted != null && paidPull !== undefined ? `pull request #${paidPull.number} accepted`
+    : (input.source === 'listed' || chargedPull !== undefined) && paidPull !== undefined ? `pull request #${paidPull.number} ${paidPull.state === 'merged' ? 'merged' : 'linked to the issue'}` : paidPull === undefined ? `pull requests ${shownOf(landed).map(pull => `#${pull.number}`).join(' and ')}${landed.length > AUTHORS_SHOWN ? ` and ${landed.length - AUTHORS_SHOWN} more` : ''} merged` : `pull request #${paidPull.number} merged`;
   const owed = { to: payee, ...(payee === null ? { to_one_of: shownOf(landed).map(pull => pull.author) } : {}), amount: input.amount, since, fact, source: 'github' as const };
   const reasons = (paidPull === undefined ? landed : [paidPull]).map(pull => notCounted(pull, input.poster, input.poster_id));
   const excluded = reasons.every(reason => reason !== null) ? reasons[0]! : null;
@@ -154,14 +163,15 @@ export const OWNER_RECORD_FILTERS: Record<string, (record: OwnerRecord) => boole
 
 /** Every bounty matching `where` with a merge, listed choice or provider attempt. `where` is SQL over `b`. */
 export async function loadPayments(db: Db, where: string, ...values: readonly (string | number)[]): Promise<BountyPayment[]> {
-  const scope = `FROM bounties b WHERE ${where} AND (EXISTS (SELECT 1 FROM pull_requests m WHERE m.bounty_id = b.id AND (m.state = 'merged' OR b.source = 'listed')) OR EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state != 'looked') OR EXISTS (SELECT 1 FROM paid_clicks c WHERE c.bounty_id = b.id))`;
+  const scope = `FROM bounties b WHERE ${where} AND (EXISTS (SELECT 1 FROM pull_requests m WHERE m.bounty_id = b.id AND (m.state = 'merged' OR b.source = 'listed')) OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id) OR EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state != 'looked') OR EXISTS (SELECT 1 FROM paid_clicks c WHERE c.bounty_id = b.id))`;
   const rows = (await db.prepare(`SELECT b.id, b.title, b.repository, b.amount, b.poster, b.poster_id, b.source ${scope}`).bind(...values).all<Pick<BountyPayment, 'id' | 'title' | 'repository' | 'amount' | 'poster' | 'poster_id' | 'source'>>()).results;
   if (rows.length === 0) return [];
   const within = `bounty_id IN (SELECT b.id ${scope})`;
-  const pulls = (await db.prepare(`SELECT bounty_id, number, author, author_id, merged_at, association, on_default, landing_sha, head_on_default_at_sight, state FROM pull_requests WHERE (state = 'merged' OR bounty_id IN (SELECT id FROM bounties WHERE source = 'listed') OR EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = pull_requests.bounty_id AND c.pull_number = pull_requests.number AND c.state = 'paid') OR EXISTS (SELECT 1 FROM paid_clicks c WHERE c.bounty_id = pull_requests.bounty_id AND c.to_login = pull_requests.author COLLATE NOCASE AND c.withdrawn = 0)) AND ${within} ORDER BY number`).bind(...values).all<MergedPull & { bounty_id: string }>()).results;
+  const pulls = (await db.prepare(`SELECT bounty_id, number, author, author_id, merged_at, association, on_default, landing_sha, head_on_default_at_sight, state FROM pull_requests WHERE (state = 'merged' OR bounty_id IN (SELECT id FROM bounties WHERE source = 'listed') OR EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = pull_requests.bounty_id AND c.pull_number = pull_requests.number AND c.state = 'paid') OR EXISTS (SELECT 1 FROM paid_clicks c WHERE c.bounty_id = pull_requests.bounty_id AND c.to_login = pull_requests.author COLLATE NOCASE AND c.withdrawn = 0) OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = pull_requests.bounty_id AND a.pull_number = pull_requests.number)) AND ${within} ORDER BY number`).bind(...values).all<MergedPull & { bounty_id: string }>()).results;
   const chain = (await db.prepare(`SELECT bounty_id, at, amount, withdrawn FROM events WHERE type = 'paid' AND ${within}`).bind(...values).all<PaidEvent & { bounty_id: string }>()).results;
   const clicks = (await db.prepare(`SELECT bounty_id, by_login AS by, to_login AS "to", at, amount, withdrawn FROM paid_clicks WHERE ${within}`).bind(...values).all<PaidEvent & { bounty_id: string; by: string }>()).results;
   const receipts = (await db.prepare(`SELECT bounty_id, payee, says, record_at, at FROM receipts WHERE ${within}`).bind(...values).all<Receipt & { bounty_id: string; payee: string }>()).results;
+  const accepted = (await db.prepare(`SELECT bounty_id, pull_number AS number, accepted_at AS at FROM acceptances WHERE ${within}`).bind(...values).all<{ bounty_id: string; number: number; at: string }>()).results;
   const charges = (await db.prepare(`SELECT bounty_id, state, at, solver, provider, origin, amount FROM charges WHERE state != 'looked' AND ${within}`).bind(...values).all<{ bounty_id: string; state: string; at: number; solver: string | null; provider: string | null; origin: string | null; amount: number | null }>()).results;
   return rows.map(row => ({
     charge: ((found = charges.find(entry => entry.bounty_id === row.id)) => found === undefined ? null : { state: found.state, at: new Date(found.at).toISOString(), solver: found.solver, provider: found.provider, origin: found.origin, amount: found.amount })(),
@@ -169,7 +179,8 @@ export async function loadPayments(db: Db, where: string, ...values: readonly (s
     pulls: pulls.filter(pull => pull.bounty_id === row.id),
     chain: chain.filter(event => event.bounty_id === row.id),
     click: clicks.find(click => click.bounty_id === row.id) ?? null,
-    receipt: receipts.find(receipt => receipt.bounty_id === row.id) ?? null
+    receipt: receipts.find(receipt => receipt.bounty_id === row.id) ?? null,
+    accepted: ((found = accepted.find(entry => entry.bounty_id === row.id)) => found === undefined ? null : { number: found.number, at: found.at })()
   }));
 }
 
