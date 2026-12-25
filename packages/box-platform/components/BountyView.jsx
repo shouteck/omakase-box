@@ -1,11 +1,12 @@
 'use client';
 import { useEffect, useState } from 'react';
 import PaymentCard, { chipOf } from './PaymentPanel.jsx';
-import { Section, CodeBlock, SampleNote, fmtTime } from './ui.jsx';
-import { Avatar, CheckIcon, CircleDotIcon, ClockIcon, ExternalIcon, GitHubMark, PullRequestIcon } from './icons.jsx';
+import { SampleNote, fmtTime } from './ui.jsx';
+import Markdown from './Markdown.jsx';
+import { Avatar, CheckIcon, CircleDotIcon, ClockIcon, DollarIcon, GitHubMark, PullRequestIcon } from './icons.jsx';
 
 const SHOWN_SOLUTIONS = 10;
-const TRACK = ['Open', 'Solutions in', 'Accepted', 'Paid'];
+const TRACK = [['Open', CheckIcon], ['Solutions in', PullRequestIcon], ['Accepted', CheckIcon], ['Paid', DollarIcon]];
 const DAY = 86400000;
 
 const ago = iso => {
@@ -13,13 +14,10 @@ const ago = iso => {
   return days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
 };
 
-/** A solution's word, from GitHub's state and the payment answer: accepted when it is the one being paid. */
-function solutionWord(s, pay) {
-  if (s.state === 'merged') {
-    const owed = pay?.payment?.owed;
-    const chosen = owed?.to === s.author || (owed?.to_one_of ?? []).includes(s.author);
-    return chosen ? ['Accepted', 'green'] : ['Merged', 'green'];
-  }
+/** A solution's word: Accepted when it is the accepted pull request, even if open or closed; otherwise GitHub's state. */
+function solutionWord(s, acceptedNumber) {
+  if (s.number === acceptedNumber) return ['Accepted', 'green'];
+  if (s.state === 'merged') return ['Merged', 'green'];
   return s.state === 'open' ? ['Open', ''] : ['Closed', ''];
 }
 
@@ -27,9 +25,10 @@ function View({ data }) {
   const b = data.bounty;
   const [pay, setPay] = useState(null);
   const listed = b.source === 'listed';
-  const pending = b.approval?.state === 'pending';
   const [chipText, chipTone] = chipOf(pay, b, b.state);
-  const accepted = b.state === 'merged' || b.state === 'merged-more-than-one' || (pay?.payment?.owed ?? null) !== null;
+  // b.accepted comes from the server with its pull request; it may be missing.
+  const acceptedNumber = b.accepted?.pull_request ?? null;
+  const accepted = acceptedNumber !== null || b.state === 'merged' || b.state === 'merged-more-than-one' || (pay?.payment?.owed ?? null) !== null;
   const paid = pay?.payment?.recorded_paid != null;
   const reached = [true, b.solutions.length > 0, accepted, paid];
   // The last step reached is the one the bounty is in; the steps before it are done, and Paid is done once reached.
@@ -51,9 +50,9 @@ function View({ data }) {
       </div>
 
       <div className="track">
-        {TRACK.map((label, i) => (
+        {TRACK.map(([label, Icon], i) => (
           <div key={label} className={i < last || (i === last && last === TRACK.length - 1) ? 'done' : i === last ? 'now' : undefined}>
-            <i>{i < last || (i === last && last === TRACK.length - 1) ? <CheckIcon size={14} /> : i === last ? <CircleDotIcon size={12} /> : null}</i>{label}
+            <i><Icon size={14} /></i>{label}
           </div>
         ))}
       </div>
@@ -68,31 +67,23 @@ function View({ data }) {
                 <span><b className="b" style={{ color: 'var(--ink)' }}>{author}</b> wrote this</span>
                 <a className="r" href={b.links.issue} rel="nofollow noopener"><GitHubMark size={14} />Issue #{b.issue_number}</a>
               </div>
-              <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{b.task}</p>
+              <Markdown text={b.task} />
             </div>
           </section>
 
-          {pending ? (
-            <Section title="Not approved by the issue's owner" id="approval">
-              <p>This issue was imported to the board. Its owner has not approved the listing, so no reward is promised and nothing can be paid through the board yet. Do not start work for this reward until it is approved.</p>
-              <p className="mt-4">To approve, an authorized approver posts this exact comment (sessionless agent imports require a repository owner or collaborator) on the <a href={b.links.issue} rel="nofollow noopener">GitHub issue</a>. No sign-in to the board is needed:</p>
-              <CodeBlock lines={[b.approval.approve_with]} what="comment" className="mt-2" />
-            </Section>
-          ) : null}
 
           <section className="sec" id="solutions">
             <h2>Solutions {b.solutions.length > 0 ? <span className="n">{b.solutions.length}</span> : null}</h2>
-            {b.solutions.length === 0 ? <p className="soft">No solutions yet.</p> : (
+            {b.solutions.length === 0 ? <div className="box"><p className="soft">No solutions yet.</p></div> : (
               <div className="box">
                 {b.solutions.slice(0, SHOWN_SOLUTIONS).map(s => {
-                  const [word, tone] = solutionWord(s, pay);
+                  const [word, tone] = solutionWord(s, acceptedNumber);
                   return (
-                    <a key={s.number} className={`ln go`} href={s.url} rel="nofollow noopener" title={`Open pull request #${s.number} on GitHub`}>
-                      <PullRequestIcon />
+                    <a key={s.number} className="ln go" href={s.url} rel="nofollow noopener" title={`Open pull request #${s.number} on GitHub`}>
+                      <Avatar name={s.author} />
                       <div><span className="b">#{s.number}</span> <span className="soft">by {s.author}</span></div>
                       <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        <span className={`chip ${tone}`}>{word}</span>
-                        <span className="out"><ExternalIcon size={14} /></span>
+                        <span className={`chip ${tone}`}><PullRequestIcon size={12} />{word}</span>
                       </span>
                     </a>
                   );
@@ -100,7 +91,6 @@ function View({ data }) {
                 {b.solutions.length > SHOWN_SOLUTIONS ? <a className="ln" href={b.links.issue} rel="nofollow noopener">See all on GitHub</a> : null}
               </div>
             )}
-            {b.solutions.length > 0 ? <p className="soft sm mt-3">The board lists them; it does not judge or rank them.</p> : null}
           </section>
         </div>
 
@@ -132,7 +122,6 @@ export default function BountyView() {
     <div className="btop">
       <h1>Not on the board</h1>
       <p className="soft">It may be closed, private or above its owner&apos;s maximum.</p>
-      <p className="soft sm">{answer.error}</p>
       <div style={{ marginTop: 20 }}><a className="btn s" href="/board/"><span>Browse bounties</span></a></div>
     </div>
   );

@@ -1,29 +1,27 @@
 'use client';
 // The bounty page's side card: the reward, where its payment stands, and the one action this visitor has. The requests
 // and rules are the ones this card always made (the pay window, Stripe and PayPal, confirming, withdrawing, removing);
-// what is drawn follows the design. The answer for this visitor comes from the server, and it is passed up to the page.
+// what is drawn follows the design's states. The answer for this visitor comes from the server, and it is passed up.
 import { useEffect, useRef, useState } from 'react';
 import PayWindow from './PayWindow.jsx';
 import CopyButton from './CopyButton.jsx';
-import { Avatar, GitHubMark } from './icons.jsx';
+import { Avatar, AutoPayIcon, CopyIcon, GitHubMark, PersonIcon } from './icons.jsx';
 import { Quiet } from './ui.jsx';
-import { CHARGE_WORDS } from '../src/charge-words.ts';
 
 const RAIL = { stripe: 'Stripe', paypal: 'PayPal' };
 const dayMonth = iso => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
-const mergedNumber = b => b.solutions.find(s => s.state === 'merged')?.number;
+const join = names => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
-/** Which of the design's side states this visitor is in, with the words for each. Pure: it only reads the answer. */
+/** Which of the design's side states this visitor is in, with the words for each. It only reads the answer. */
 export function sideState(view, b, amount, state) {
-  const pending = b.approval?.state === 'pending';
-  if (amount === 0) return { kind: 'none', label: 'Reward', value: 'No reward' };
-  if (pending) return { kind: 'pending', label: 'Not approved yet', sub: `Not promised until ${b.poster} approves it.` };
+  if (b.approval?.state === 'pending') return { kind: 'pending', label: 'Reward', sub: `Not promised until ${b.poster} approves it.` };
+  if (amount === 0) return { kind: 'none' };
   const p = view?.payment ?? null;
-  const number = mergedNumber(b);
-  const accepted = number === undefined ? 'The solution was accepted.' : `Solution #${number} was accepted.`;
   if (view === null || p === null) return { kind: 'open', label: 'Reward', sub: 'Paid when a solution is accepted.' };
+  const accepted = b.accepted ?? (b.solutions.find(s => s.state === 'merged')?.number ?? null);
+  const sentence = accepted === null ? 'The solution was accepted.' : `Solution #${accepted} was accepted.`;
   if (p.owed === null) {
-    if (state === 'closed-none') return { kind: 'closed', label: 'Closed. Nothing is owed.' };
+    if (state === 'closed-none') return { kind: 'closed', label: 'Reward', sub: 'Closed. Nothing is owed.' };
     if (p.state === 'owner-chooses') return view.role === 'owner'
       ? { kind: 'chooses', label: 'You choose whom to pay', sub: `${view.payees.length} ${view.payees.length === 1 ? 'solution' : 'solutions'} linked to the issue.` }
       : { kind: 'open', label: 'The owner chooses whom to pay', sub: 'From every pull request linked to the issue.' };
@@ -34,23 +32,48 @@ export function sideState(view, b, amount, state) {
   const several = p.state === 'owner-decides';
   const owner = view.role === 'owner';
   const payee = view.role === 'payee';
+  const merged = (view.payees ?? []).filter(one => one.state === 'merged').map(one => `#${one.number}`);
   if (recorded === null) {
     if (owner) return several
-      ? { kind: 'owe-several', label: 'You owe one solver', sub: 'Choose who to pay.' }
-      : { kind: 'owe', label: `You owe ${to}`, sub: accepted };
+      ? { kind: 'owe-several', label: 'You owe one solver', sub: `${join(merged)} ${merged.length === 1 ? 'was' : 'were'} merged. Choose one.` }
+      : { kind: 'owe', label: `You owe ${to}`, sub: sentence };
     if (payee) {
-      const me = view.payees?.find(one => one.login === view.viewer);
-      return { kind: me && me.methods.length > 0 ? 'owed' : 'owed-unpayable', label: "You're owed", sub: accepted };
+      const me = (view.payees ?? []).find(one => one.login === view.viewer);
+      const canReceive = view.payee_ready === true || (me?.methods.length ?? 0) > 0;
+      return canReceive ? { kind: 'owed', label: "You're owed", sub: sentence } : { kind: 'owed-unpayable', label: "You're owed", sub: 'Add a way to get paid.' };
     }
-    return several ? { kind: 'owed', label: 'Owed to one solver', sub: 'The owner chooses whom to pay.' } : { kind: 'owed', label: `Owed to ${to}`, sub: accepted };
+    return several
+      ? { kind: 'owed-several', label: 'Owed to one solver', sub: `${b.poster} chooses between ${join(merged)}.` }
+      : { kind: 'owed', label: `Owed to ${to}`, sub: sentence };
   }
-  if (recorded.source === 'stripe' || recorded.source === 'paypal') return { kind: 'paid', label: `Paid to ${payee ? 'you' : to}`, sub: `${dayMonth(recorded.at)}, through ${RAIL[recorded.source]}.` };
-  if (says?.word === 'received') return { kind: 'confirmed', label: `Paid to ${to}`, sub: `${says.by} confirmed it arrived.` };
+  if (recorded.source === 'stripe' || recorded.source === 'paypal') {
+    return { kind: 'paid', label: payee ? 'Paid to you' : `Paid to ${to}`, sub: `${dayMonth(recorded.at)}, through ${RAIL[recorded.source]}.` };
+  }
+  if (says?.word === 'received') return { kind: 'confirmed', label: payee ? 'Paid to you' : `Paid to ${to}`, sub: payee ? 'You confirmed it arrived.' : `${says.by} confirmed it arrived.` };
+  if (says?.word === 'not-received') {
+    if (payee) return { kind: 'not-arrived-solver', label: 'Marked as paid', sub: "You said it hasn't arrived." };
+    return { kind: 'not-arrived', label: 'Marked as paid', sub: `${to} says it hasn't arrived.` };
+  }
   if (payee) return { kind: 'marked-solver', label: 'Marked as paid', sub: 'Did it arrive?' };
-  return { kind: owner ? 'marked-owner' : 'marked', label: 'Marked as paid', sub: `Waiting for ${to} to confirm it arrived.` };
+  if (owner) return { kind: 'marked-owner', label: 'Marked as paid', sub: `Waiting for ${to} to confirm it arrived.` };
+  return { kind: 'marked', label: 'Marked as paid', sub: `${to} hasn't confirmed it yet.` };
 }
 
-/** The payment fact in the side card: what happens to the reward, by the rails it can use, or how it was paid. */
+const MARKED = ['marked', 'marked-owner', 'marked-solver', 'not-arrived', 'not-arrived-solver'];
+const DUE = ['owe', 'owe-several', 'owed', 'owed-several', 'owed-unpayable'];
+
+/** The chip at the top of the page and its tone: Open green, Payment due blue, Marked as paid blue, Paid green, Closed and Not approved yet plain. */
+export function chipOf(view, b, state) {
+  const { kind } = sideState(view, b, b.amount, state);
+  if (kind === 'pending') return ['Not approved yet', ''];
+  if (kind === 'closed') return ['Closed', ''];
+  if (kind === 'paid' || kind === 'confirmed') return ['Paid', 'green'];
+  if (MARKED.includes(kind)) return ['Marked as paid', 'blue'];
+  if (DUE.includes(kind)) return ['Payment due', 'blue'];
+  return ['Open', 'green'];
+}
+
+/** The payment fact: how the reward is paid by the rails it can use, or how it was paid once it is. */
 function paymentFact(view, b) {
   const rec = view?.payment?.recorded_paid ?? null;
   if (rec !== null) {
@@ -63,14 +86,21 @@ function paymentFact(view, b) {
   return view?.role === 'owner' ? 'You pay' : `${b.poster} pays`;
 }
 
-const CHIP = { open: ['Open', 'green'], chooses: ['Open', 'green'], owed: ['Payment due', 'blue'], 'owed-unpayable': ['Payment due', 'blue'], owe: ['Payment due', 'blue'], 'owe-several': ['Payment due', 'blue'], paid: ['Paid', 'green'], confirmed: ['Paid', 'green'], marked: ['Paid', 'green'], 'marked-owner': ['Paid', 'green'], 'marked-solver': ['Paid', 'green'], closed: ['Closed', ''], pending: ['Not approved yet', ''] };
-
-/** The chip at the top of the page: which state of the bounty it is. */
-export function chipOf(view, b, state) {
-  const side = sideState(view, b, b.amount, state);
-  if (side.kind === 'pending') return CHIP.pending;
-  if (state === 'closed-none' || side.kind === 'closed') return CHIP.closed;
-  return CHIP[side.kind] ?? ['Open', 'green'];
+/** What did not go through, in one line. Only the owner is told the maximum. */
+function chargeNote(view) {
+  const p = view?.payment;
+  const charge = p?.charge ?? null;
+  if (charge === null || p.recorded_paid !== null || p.owed === null) return null;
+  const to = p.owed.to ?? 'The solver';
+  switch (charge.state) {
+    case 'declined': return 'The card was declined.';
+    case 'solver-not-ready': case 'solver-disconnected': return `${to} can't take automatic payments yet.`;
+    case 'refused-over-limit': return view.role === 'owner' ? 'Above your maximum.' : null;
+    case 'stripe-refused': return 'Stripe refused it.';
+    case 'provider-refused': return 'PayPal refused it.';
+    case 'charging': return 'Payment on its way.';
+    default: return null;
+  }
 }
 
 /** PF32: removing a listed bounty, asked once. It leaves the board; the GitHub issue and its pull requests are not touched. */
@@ -112,7 +142,7 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
     if (window.location.hash === '#pay') setPaying(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
-  // The page's track and chip read the same answer.
+  // The page's track, chip and solutions read the same answer.
   useEffect(() => { onView?.(view); }, [view, onView]);
 
   const post = async (path, body) => {
@@ -145,21 +175,20 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
   // A listed bounty with candidates: the owner chooses; nothing is owed to anyone yet.
   const chooses = view !== null && view.role === 'owner' && view.payment.state === 'owner-chooses' && view.payees.length > 0 && amount > 0;
   const side = sideState(view, b, amount, state);
-  const charge = view?.payment.charge ?? null;
-  const why = amount > 0 && charge !== null && charge.state !== 'looked' && view.payment.recorded_paid === null ? charge.words : null;
-  const confirm = view?.can_answer && view.receipt?.says !== 'received' && view.payment.recorded_paid !== null;
-  // The prompt names this bounty's own address on the board. Its wording is a proposal until the owner approves it.
+  const note = chargeNote(view);
+  const confirm = view?.can_answer && view.receipt?.says !== 'received' && view.payment.recorded_paid !== null && (side.kind === 'marked-solver' || side.kind === 'not-arrived-solver');
+  // The prompt names this bounty's own address on the board. Its wording is approved by the owner.
   const copy = `Solve this bounty with Omakase Box: ${typeof window === 'undefined' ? '' : window.location.origin}/b/${b.id}/`;
   const approval = b.approval?.approve_with;
 
   return (
     <aside className="side" aria-label="Summary">
       <div data-payment>
-        <div className="soft sm">{side.label}</div>
-        {amount > 0 ? <div className="amt" data-standing>${amount}</div> : <div className="amt text-base" data-standing>{side.value}</div>}
-        {side.sub ? <div className="soft sm">{side.sub}</div> : null}
-        {why ? <p data-charge-why className="soft sm" style={{ marginTop: 12 }}>{why}</p> : null}
-        {changed ? <p data-reward-changed className="soft sm" style={{ marginTop: 12 }}>This bounty was listed at ${changed.promised}, and its issue now says ${changed.issue}. Nothing is charged on merge while they differ. The owner chooses which to pay.</p> : null}
+        {side.label && amount > 0 ? <div className="soft sm">{side.label}</div> : null}
+        {amount > 0 ? <div className="amt" data-standing>${amount}</div> : <div className="text-base font-medium" data-standing>No reward</div>}
+        {side.sub && amount > 0 ? <div className="soft sm">{side.sub}</div> : null}
+        {changed ? <p data-reward-changed className="soft sm" style={{ marginTop: 12 }}>The issue now says ${changed.issue}. {b.poster} decides which to pay.</p> : null}
+        {note ? <p data-charge-why className="soft sm" style={{ marginTop: 12 }}>{note}</p> : null}
 
         {owes || chooses ? (
           <button type="button" data-pay onClick={openWindow} className="btn w f">
@@ -167,9 +196,13 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
           </button>
         ) : null}
         {side.kind === 'pending' && approval ? <CopyButton text={approval} label="Copy approval comment" className="btn w f" /> : null}
-        {side.kind === 'none' || side.kind === 'open' ? <CopyButton text={copy} label="Copy prompt" className="btn w f" /> : null}
+        {side.kind === 'open' || side.kind === 'none' ? (
+          <>
+            <CopyButton text={copy} label="Copy prompt" className="btn w f"><CopyIcon size={16} /></CopyButton>
+            <p className="soft xs center" style={{ marginTop: 8 }}>Paste it into your coding agent to solve this.</p>
+          </>
+        ) : null}
         {side.kind === 'owed-unpayable' ? <a className="btn w f" href="/me/#get-paid"><span>Get paid</span></a> : null}
-        {side.kind === 'owed-unpayable' ? <p className="soft xs center" style={{ marginTop: 8 }}>Add a way to get paid.</p> : null}
         {view?.can_authenticate ? <button type="button" onClick={() => toStripe('authenticate')} className="btn w f">Finish on Stripe</button> : null}
         {view?.role === 'owner' && view.paypal_action_url ? <a href={view.paypal_action_url} rel="nofollow noopener noreferrer" className="btn w f">Continue on PayPal</a> : null}
         {confirm ? <button type="button" data-confirm onClick={() => post('receipt', { says: 'received' })} className="btn w f"><span>Yes, it arrived</span></button> : null}
@@ -180,27 +213,16 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
       </div>
 
       <div className="facts">
-        <div><span className="soft">Posted by</span><b><Avatar name={b.poster} />{b.poster}</b></div>
-        <div><span className="soft">Payment</span><b>{paymentFact(view, b)}</b></div>
+        <div><PersonIcon /><span className="soft">Posted by</span><b><Avatar name={b.poster} />{b.poster}</b></div>
+        {amount > 0 ? <div><AutoPayIcon /><span className="soft">Payment</span><b>{paymentFact(view, b)}</b></div> : null}
       </div>
 
       <div className="soft xs" style={{ marginTop: 16 }}>
         {view?.can_answer && view.receipt ? <p><Quiet onClick={() => post('receipt', { says: null })}>Withdraw my answer</Quiet></p> : null}
-        {view?.can_record ? <p>Recording a payment is the same as running <code>omakase-box config set paid {id}</code>. Recording moves no money.</p> : null}
-        {b.pay_on_merge?.edited_comments_ignored && view?.role === 'owner' ? <p data-edited-ignored>
-          {b.pay_on_merge.edited_comments_ignored.note} Ignored: {b.pay_on_merge.edited_comments_ignored.comments.map(n => <a key={n} className="mr-2" href={`${b.links.issue}#issuecomment-${n}`} rel="nofollow noopener">comment {n}</a>)}
-        </p> : null}
-        {b.pay_on_merge?.reasons.includes(CHARGE_WORDS['solver-not-ready']) && b.owed_now ? <div data-automatic-charge-off>
-          <p>{CHARGE_WORDS['solver-not-ready']} After connection, post a new omakase pay issue comment, or pay outside and record it with omakase paid. One-click Checkout for posted bounties, including prepared imports, requires a verified landing first.</p>
-          <p className="mt-2 flex flex-wrap gap-x-3">
-            <a href={b.owed_now.payout_setup_urls.stripe}>Connect Stripe payouts</a>
-            <a href={b.owed_now.payout_setup_urls.paypal}>Connect PayPal payouts</a>
-          </p>
-        </div> : null}
+        {b.pay_on_merge?.edited_comments_ignored && view?.role === 'owner' ? <p data-edited-ignored>An edited comment was ignored. Post a new one.</p> : null}
         {view?.can_remove ? (
           <p style={{ marginTop: 12 }}>
             <button type="button" data-remove onClick={() => setRemoving(true)} className="text-sm underline">Remove from the board</button>
-            <span className="block mt-1">Possible until a linked pull request is merged. The GitHub issue is not touched.</span>
           </p>
         ) : null}
       </div>

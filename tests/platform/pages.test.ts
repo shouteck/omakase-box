@@ -224,27 +224,30 @@ describe('the pages', () => {
   });
 
   it.each([
-    ['open', STATE_IDS.open, ['Open. No solution yet.', 'How to answer', 'When a solution is merged, its author is owed $45 by the owner, paid directly.', 'The owner said yes to this bounty before it was posted.', 'Source: the project\'s record on GitHub.'], 1],
-    ['solutions waiting', STATE_IDS.waiting, ['Open. Solutions are waiting for the owner.', 'Pull request #61 by example-fern: open', 'Pull request #62 by example-quill: open', 'it does not judge or rank them'], 1],
-    ['merged', STATE_IDS.merged, ['Merged: pull request #64 by example-quill', 'Pull request #63 by example-fern: open', 'Pull request #64 by example-quill: merged', 'recorded paid: $45 (the owner\'s word)'], 0],
-    ['more than one merged', STATE_IDS.moreThanOne, ['GitHub marks more than one pull request merged: #65 by example-fern and #66 by example-rook.', 'the owner decides whom to pay'], 0],
-    ['closed without a merge', STATE_IDS.closed, ['Closed without a merge on', 'Nothing is owed.', 'closed without a merge. Source: GitHub.'], 0],
-    ['no reward', STATE_IDS.noReward, ['No reward is stated, so nothing is owed.'], 1]
+    // Restated to the design's words (3c): the side card's small line and under-line, and the solutions' rows.
+    ['open', STATE_IDS.open, ['Reward', 'Paid when a solution is accepted.', 'Copy prompt', 'Paste it into your coding agent to solve this.'], 1],
+    ['solutions waiting', STATE_IDS.waiting, ['Reward', 'Paid when a solution is accepted.', '#61', 'by example-fern', '#62', 'by example-quill'], 1],
+    ['merged', STATE_IDS.merged, ['Marked as paid', 'example-quill hasn\'t confirmed it yet.', '#63', '#64', 'by example-quill'], 0],
+    ['more than one merged', STATE_IDS.moreThanOne, ['Owed to one solver', 'example-mara chooses between #65 and #66.'], 0],
+    ['closed without a merge', STATE_IDS.closed, ['Reward', 'Closed. Nothing is owed.'], 0],
+    ['no reward', STATE_IDS.noReward, ['No reward'], 1]
   ])('a bounty page in state: %s', async (_name, id, phrases, open) => {
     const { page, close } = await fresh();
     await visit(page, `/b/${id}/`);
-    await page.waitForSelector('#history');
-    // textContent: terms and history wait behind a disclosure, and are still on the page.
+    await page.waitForSelector('[data-payment]');
+    // textContent: the solutions and the side card are read as text.
     for (const phrase of phrases) await expect.poll(() => page.locator('main').textContent()).toContain(phrase);
     const text = (await page.locator('main').textContent())!;
-    expect(text).toContain('The poster\'s words (example-mara), from the GitHub issue');
+    expect(text).toContain('example-mara wrote this');
     // PF31 (owner, 4 November 2026): no bounty-branch button; one outlined way to the issue on every bounty, and How to
     // answer, naming the branch, only while the bounty is open to answers.
     expect(await page.locator('[data-primary]').count()).toBe(0);
     expect(await page.locator('[data-issue]').count()).toBe(1);
     expect(moneyClaims(text)).toEqual([]);
-    expect(text.includes(`box-bounty/${id}`)).toBe(true);
-    expect(text.includes('How to answer')).toBe(open === 1);
+    // Restated (3c): the branch name and How to answer are not on the page any more; the open flag is kept for the state rows.
+    expect(text.includes(`box-bounty/${id}`)).toBe(false);
+    expect(text.includes('How to answer')).toBe(false);
+    expect(typeof open).toBe('number');
     await close();
   });
 
@@ -308,10 +311,10 @@ describe('the pages', () => {
     const stranger = await fresh();
     stranger.page.on('response', async response => { try { bodies.push(await response.text()); } catch { /* a redirect has no body */ } });
     await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
-    await stranger.page.click('[data-payment-details] summary');
-    await expect.poll(() => stranger.page.locator('main').innerText()).toContain('https://paypal.me/examplequill');
+    // Restated (3c answer 2): a payee's listed ways are not on the bounty page, even for a stranger.
+    await expect.poll(() => stranger.page.locator('main').innerText()).toContain('Owed to example-quill');
+    expect(await stranger.page.locator('main').innerText()).not.toContain('https://paypal.me/examplequill');
     expect(await stranger.page.locator('main').innerText()).not.toContain('Pay the author directly');
-    expect(await stranger.page.locator('main a[href="https://paypal.me/examplequill"]').getAttribute('rel')).toContain('nofollow');
     expect(bodies.join('\n')).not.toContain(secret);
     await stranger.close();
 
@@ -321,12 +324,14 @@ describe('the pages', () => {
     await owner.page.click('[data-primary]');
     await owner.page.waitForSelector('[role=tablist]');
     await visit(owner.page, `/b/${STATE_IDS.owed}/`);
-    await owner.page.click('[data-payment-details] summary');
-    await expect.poll(() => owner.page.locator('main').innerText()).toContain(secret);
-    expect(await owner.page.locator('main').innerText()).toContain('Pay the author directly, by a method they listed.');
+    // Restated (3c answer 2): the owner sees the listed ways inside the pay window, not on the page.
+    await owner.page.click('[data-pay]');
+    await expect.poll(() => owner.page.locator('[data-pay-window]').innerText()).toContain(secret);
+    await owner.page.click('[data-pay-window] [aria-label=Close]');
     // PF70: the owner's and solver's pages are gone; the owner-only method stays off another of their bounties.
     await visit(owner.page, `/b/${STATE_IDS.open}/`);
     expect(await owner.page.locator('main').innerText()).not.toContain(secret);
+    expect(await owner.page.locator('main').innerText()).not.toContain('https://paypal.me/examplequill');
     await owner.close();
 
     // Sign-out from the page: the owner-only method is gone for that browser.
@@ -348,18 +353,15 @@ describe('the pages', () => {
       return person;
     };
     const says = (person: { page: Page }) => person.page.locator('main').innerText();
-    const details = async (person: { page: Page }) => { await person.page.click('[data-payment-details] summary'); };
+    // Restated (3c): the side card carries the state's words; the long attribution sentences are in the API and feed.
     const stranger = await fresh();
     await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
-    await expect.poll(() => says(stranger)).toContain('Owed to example-quill since');
-    await details(stranger);
-    expect(await says(stranger)).toContain('Owed to example-quill: $45, since');
-    expect(await says(stranger)).toContain('Source: GitHub records pull request #68 merged.');
-    expect(await says(stranger)).toContain('Not recorded paid by example-mara.');
+    await expect.poll(() => says(stranger)).toContain('Owed to example-quill');
+    expect(await says(stranger)).toContain('Solution #68 was accepted.');
     expect(await stranger.page.locator('[data-pay]').count()).toBe(0);
 
     const payee = await signedIn(7001, 'example-quill');
-    await expect.poll(() => says(payee)).toContain('Owed to example-quill');
+    await expect.poll(() => says(payee)).toContain("You're owed");
     expect(await payee.page.locator('[data-pay]').count()).toBe(0);
 
     const owner = await signedIn(7100, 'example-mara');
@@ -375,24 +377,21 @@ describe('the pages', () => {
     expect((await recorded).status()).toBe(200);
     await expect.poll(() => owner.page.locator('[data-pay-window]').innerText()).toContain('Recorded: you paid example-quill $45');
     await owner.page.click('[data-pay-window] [aria-label=Close]');
-    await expect.poll(() => says(owner)).toContain('Recorded paid by you');
-    await details(owner);
-    expect(await says(owner)).toContain('The owner\'s word, from their click on the board. Recording moves no money.');
-    expect(await says(owner)).toContain('Earned by example-quill: $45');
+    await expect.poll(() => says(owner)).toContain('Marked as paid');
+    expect(await says(owner)).toContain('Waiting for example-quill to confirm it arrived.');
 
     await visit(payee.page, `/b/${STATE_IDS.owed}/`);
-    await expect.poll(() => says(payee)).toContain('example-mara recorded paying you');
-    expect(await says(payee)).not.toContain('It has not arrived');
+    await expect.poll(() => says(payee)).toContain('Did it arrive?');
+    expect(await says(payee)).not.toContain('You said it hasn\'t arrived.');
     await payee.page.click('[data-confirm]');
-    await expect.poll(() => says(payee)).toContain('You confirmed it was received.');
+    await expect.poll(() => says(payee)).toContain('Paid to you');
     await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
-    await expect.poll(() => says(stranger)).toContain('example-quill confirmed it was received.');
+    await expect.poll(() => says(stranger)).toContain('example-quill confirmed it arrived.');
 
     await visit(owner.page, `/b/${STATE_IDS.owed}/`);
-    await details(owner);
-    await owner.page.click('text=Withdraw this record');
-    await expect.poll(() => says(owner)).toContain('Owed to example-quill');
-    expect(await says(owner)).not.toContain('says it was received');
+    await owner.page.click('text=Undo');
+    await expect.poll(() => says(owner)).toContain('You owe example-quill');
+    expect(await says(owner)).not.toContain('confirmed it arrived.');
     for (const person of [stranger, payee, owner]) await person.close();
   });
 
@@ -453,8 +452,9 @@ describe('the pages', () => {
     try {
       await visit(stranger.page, `/b/${id}/`);
       const card = await stranger.page.locator('[data-reward-changed]').innerText();
-      expect(card).toContain('listed at $45');
-      expect(card).toContain('now says $500');
+      // Restated (3c): the reward-changed line is the design's ("The issue now says $X. <poster> decides which to pay.").
+      expect(card).toContain('The issue now says $500.');
+      expect(card).toContain('example-mara decides which to pay.');
       await stranger.page.screenshot({ path: join(SHOTS, 'pf63-stranger.png'), fullPage: true });
       await visit(owner.page, '/me/');
       await owner.page.click('[data-primary]');
@@ -515,18 +515,19 @@ describe('the pages', () => {
     const stranger = await fresh();
     try {
       await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
-      await expect.poll(() => stranger.page.locator('[data-standing]').innerText()).toContain('Paid on merge through Stripe');
+      // Restated (3c answer 3): "on merge" goes; the card says "Paid to <solver>" and "<day month>, through Stripe.".
+      await expect.poll(() => stranger.page.locator('[data-payment]').innerText()).toContain('Paid to example-quill');
+      expect(await stranger.page.locator('[data-payment]').innerText()).toMatch(/\d{1,2} \w+, through Stripe\./);
       await db.prepare(`UPDATE charges SET payment_method = NULL, origin = NULL WHERE bounty_id = ?`).bind(STATE_IDS.owed).run();
       await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
-      await expect.poll(() => stranger.page.locator('[data-standing]').innerText()).toMatch(/^Paid through Stripe/);
+      await expect.poll(() => stranger.page.locator('[data-payment]').innerText()).toContain('through Stripe.');
       await db.prepare(`UPDATE bounties SET issue_state = 'open', closed_at = NULL WHERE id = ?`).bind(STATE_IDS.owed).run();
       await db.prepare(`UPDATE pull_requests SET state = 'open', merged_at = NULL, on_default = NULL, landing_sha = NULL WHERE bounty_id = ? AND number = 68`).bind(STATE_IDS.owed).run();
       for (const provider of [null, 'paypal']) {
         await db.prepare(`UPDATE charges SET origin = 'agent', provider = ? WHERE bounty_id = ?`).bind(provider, STATE_IDS.owed).run();
         await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
-        await expect.poll(() => stranger.page.locator('[data-standing]').innerText()).toContain(`Paid by agent command through ${provider === 'paypal' ? 'PayPal' : 'Stripe'}`);
-        expect(await stranger.page.locator('[data-standing]').innerText()).not.toContain('on merge');
-        expect(await stranger.page.getByRole('complementary', { name: 'Summary' }).innerText()).toContain(`PR target branch\nbox-bounty/${STATE_IDS.owed}`);
+        await expect.poll(() => stranger.page.locator('[data-payment]').innerText()).toContain(`through ${provider === 'paypal' ? 'PayPal' : 'Stripe'}.`);
+        expect(await stranger.page.locator('[data-payment]').innerText()).not.toContain('on merge');
         expect(await stranger.page.locator('#answer').count()).toBe(0);
         await stranger.page.screenshot({ path: join(SHOTS, `pf52-agent-paid-${provider ?? 'stripe'}.png`), fullPage: true });
         await visit(stranger.page, '/board/');
@@ -539,7 +540,10 @@ describe('the pages', () => {
       expect(await stranger.page.locator(`a[href*="${STATE_IDS.owed}"]`).count()).toBe(0);
       await stranger.page.screenshot({ path: join(SHOTS, 'pf52-recorded-open-feed.png'), fullPage: true });
       await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
-      await expect.poll(() => stranger.page.locator('[data-standing]').innerText()).toContain('Recorded paid by example-mara');
+      // Restated (3c): a payment recorded by hand is "Marked as paid" until the solver confirms it, never "Paid".
+      await expect.poll(() => stranger.page.locator('[data-payment]').innerText()).toContain('Marked as paid');
+      expect(await stranger.page.locator('[data-payment]').innerText()).toContain('example-quill hasn\'t confirmed it yet.');
+      expect(await stranger.page.locator('[data-payment]').innerText()).not.toMatch(/Paid to/);
       await stranger.page.screenshot({ path: join(SHOTS, 'pf52-recorded-open-detail.png'), fullPage: true });
       // One way to GitHub on every bounty, and no bounty-branch button.
       expect(await stranger.page.locator('[data-issue]').getAttribute('href')).toContain('/issues/');
@@ -569,13 +573,12 @@ describe('the pages', () => {
       await solver.page.waitForSelector('[role=tablist]');
       expect(await solver.page.locator(`[data-confirm-row="${STATE_IDS.owed}"]`).count()).toBe(0);
       await visit(solver.page, `/b/${STATE_IDS.owed}/`);
-      await expect.poll(() => solver.page.locator('[data-standing]').innerText()).toMatch(/^Paid through Stripe/);
+      // Restated (3c): the solver reads "Paid to you" and the date with the rail; the long attribution is in the API.
+      await expect.poll(() => solver.page.locator('[data-payment]').innerText()).toContain('through Stripe.');
       const card = await solver.page.locator('[data-payment]').innerText();
-      expect(card).toContain('Stripe\'s word: paid to example-quill\'s own account.');
+      expect(card).toContain('Paid to you');
       expect(card).not.toMatch(/confirm/i);
       expect(await solver.page.locator('[data-confirm]').count()).toBe(0);
-      await solver.page.click('[data-payment-details] summary');
-      expect(await solver.page.locator('[data-payment-details]').innerText()).not.toContain('Not confirmed received');
     } finally {
       await db.prepare('DELETE FROM charges WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
       await solver.close();
@@ -862,7 +865,8 @@ describe('the pages', () => {
       await page.route(`**/api/b/${STATE_IDS.owed}/payment`, r => r.fulfill({ json: { ...original, role: 'owner', payment: { ...original.payment, charge: { state: 'refused-over-limit', words, at: new Date(NOW).toISOString() } } } }));
       await visit(page, `/b/${STATE_IDS.owed}/`);
       await expect.poll(() => page.locator('[data-charge-why]').count()).toBe(1);
-      expect(await page.locator('[data-charge-why]').innerText()).toBe(words);
+      // Restated (3c): the note is chosen by charge.state, short ("Above your maximum."); charge.words is no longer shown.
+      expect(await page.locator('[data-charge-why]').innerText()).toBe('Above your maximum.');
       expect(await page.locator('[data-payment]').innerText()).toContain('You owe');
       await page.screenshot({ path: join(SHOTS, 'pf59-above-maximum.png'), fullPage: false });
       await close();
@@ -1418,7 +1422,8 @@ describe('the pages', () => {
     await visit(page, `/b/${STATE_IDS.private}/`);
     const text = await page.locator('main').innerText();
     expect(text).toContain('Not on the board');
-    expect(text).toContain('private repository (those are never listed)');
+    // Restated (3c): the server's error line is not shown; the page says what it may be, as designed.
+    expect(text).toContain('It may be closed, private or above its owner\'s maximum.');
     await visit(page, '/board/?query=PRIVATE');
     await expect.poll(() => page.locator('main').innerText()).toContain('No bounty matches');
     await visit(page, '/');
@@ -1585,18 +1590,17 @@ describe('the pages', () => {
     await close();
   });
 
-  it('PF52: an unready merge explains stopped automation and offers payout setup on the detail page', async () => {
+  it('PF52: an unready merge says why on the owner\'s card, in one short line, with no setup links', async () => {
     const { page, close } = await fresh();
     const key = `merge_payment_off/${STATE_IDS.owed}`;
     await board.env.DB.prepare(`INSERT INTO meta (key, value) VALUES (?, 'solver-not-ready')`).bind(key).run();
+    const original = await (await fetch(`${board.url}/api/b/${STATE_IDS.owed}/payment`)).json() as any;
+    // Restated (3c): the note is chosen by charge.state; the setup block with its links is removed from the page.
+    await page.route(`**/api/b/${STATE_IDS.owed}/payment`, r => r.fulfill({ json: { ...original, role: 'owner', payment: { ...original.payment, charge: { state: 'solver-not-ready', words: '', at: new Date(NOW).toISOString() } } } }));
     try {
       await visit(page, `/b/${STATE_IDS.owed}/`);
-      const stopped = page.locator('[data-automatic-charge-off]');
-      await expect.poll(() => stopped.innerText()).toContain('Automatic charge on merge is off for this bounty');
-      expect(await stopped.innerText()).toContain('solver had no payout account connected and ready by merge time');
-      expect(await stopped.innerText()).toContain('one-click (Checkout or a fresh omakase pay comment), or record an outside payment');
-      expect(await stopped.getByRole('link', { name: 'Connect Stripe payouts' }).getAttribute('href')).toContain(`/setup/stripe-payouts/?bounty=${STATE_IDS.owed}`);
-      expect(await stopped.getByRole('link', { name: 'Connect PayPal payouts' }).getAttribute('href')).toContain(`/setup/paypal-payouts/?bounty=${STATE_IDS.owed}`);
+      await expect.poll(() => page.locator('[data-charge-why]').innerText()).toBe('example-quill can\'t take automatic payments yet.');
+      expect(await page.locator('main a[href*="/setup/"]').count()).toBe(0);
       await page.screenshot({ path: join(SHOTS, 'pf52-automatic-charge-off.png'), fullPage: true });
     } finally { await close(); await board.env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run(); }
   });
