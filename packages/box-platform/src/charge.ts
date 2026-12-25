@@ -213,11 +213,10 @@ export function payeeOf(row: { account_id: string; ready: number; ready_at: stri
   return row === null ? null : { account_id: row.account_id, ready: row.ready === 1 && (!forMerge || (row.ready_at !== null && Date.parse(row.ready_at) <= Date.parse(landed[0]!.merged_at))) };
 }
 
-/** Who can be paid here, by GitHub's facts and the account tied to the merged author's id. Shared by the machine and the owner's click. */
 /**
  * Who a payment on this bounty goes to. Without `chosen`, the merge decides (one landed pull request). With `chosen`, the
  * owner's choice (PF32): on a listed bounty any linked pull request's author, merged or not; on a posted bounty one of
- * the landed ones. The rest of the rule (connected, ready, not self-dealt) is unchanged.
+ * the landed ones. The rest of the rule (connected, ready, not self-dealt) is unchanged. Shared by the machine and the owner's click.
  */
 export async function payeeFacts(env: Env, id: string, chosen?: string, forMerge = false): Promise<Pick<ChargeFacts, 'landed' | 'solver' | 'recorded' | 'poster_id'>> {
   const db = env.DB;

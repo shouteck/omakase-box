@@ -877,6 +877,14 @@ describe('a payment on its way: no Pay while the run will charge it', () => {
   const view = async (token: string | null) => (await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`, { headers: token === null ? {} : { cookie: `__Host-board_session=${token}` } }), env)).json() as Promise<any>;
   const replaceCard = () => env.DB.prepare(`UPDATE pay_settings SET payment_method = 'pm_new' WHERE github_id = ?`).bind(OWNER_ID).run();
 
+  it('a solver who disconnected reads pay, even when the stripe row still says ready: the run cannot succeed until they connect', async () => {
+    const token = await ownerOn();
+    await solverReady();
+    await merged();
+    await env.DB.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'solver-disconnected', ?)`).bind(ID, NOW).run();
+    expect(await env.DB.prepare('SELECT ready FROM stripe_accounts WHERE github_id = ?').bind(SOLVER_ID).first<{ ready: number }>()).toMatchObject({ ready: 1 });
+    expect(await view(token)).toMatchObject({ needs: 'pay' });
+  });
   it('a declined payment needs the owner; a replaced card makes it on its way, with no Pay button', async () => {
     const token = await ownerOn();
     await solverReady();
