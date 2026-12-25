@@ -11,6 +11,7 @@
 // BT102: the checks against GitHub live in github-bounty.ts, and a bounty the shared notes do not hold is rebuilt from its issue
 // alone. The notes, where there are some, are still read first and still refuse by name when they disagree with GitHub.
 
+import { acceptanceOf } from './accept.js';
 import { BountyRefused } from './errors.js';
 import { api,invalid,isObject,namesGitHubCause } from './gh.js';
 import { readFormat } from './format.js';
@@ -47,7 +48,7 @@ function adoptShared(root: string, id: string, shared: BountyRecord): BountyReco
     if (issue['state'] === 'open') return invalid('shared-record-disputed', `the shared record says ${id} ended, but its issue ${url} is still open; nothing was collected; next: finish it on the machine that ended it with omakase-box close ${id}, or ask the owner`);
     return invalid('shared-only', `${id} ended on another machine; its issue is ${url}; nothing is left to do here; next: omakase-box status ${id}`);
   }
-  if (issue['state'] !== 'open') return invalid('shared-issue-closed', `the issue of ${id} is closed on GitHub, but its shared record does not say it ended; nothing was collected; next: read ${url}, and ask the owner whether to continue`);
+  if (issue['state'] !== 'open' && acceptanceOf(root, id, repository, claimed.issue.number, claimed.account) === null) return invalid('shared-issue-closed', `the issue of ${id} is closed on GitHub, but its shared record does not say it ended; nothing was collected; next: read ${url}, and ask the owner whether to continue`);
   const format = readFormat(issue['body']);
   if (format.kind !== 'present') return mismatch(`issue ${claimed.issue.number} carries no readable format block`);
   const branch = `box-bounty/${id}`;

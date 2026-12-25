@@ -11,6 +11,8 @@ export default defineConfig({
     // K60: the same for a setup hook (30 s on Windows, Vitest's 10 s elsewhere).
     hookTimeout: hookTimeoutMs(),
     // No test run may tell the live board anything; children inherit this. A test names its own board in settings.
-    env: { BOX_BOARD_DEFAULT: '' }
+    env: { BOX_BOARD_DEFAULT: '' },
+    // K83: times per test and per file, written only when TIMINGS_DIR names a folder (CI uploads it).
+    ...(process.env.TIMINGS_DIR ? { reporters: ['default', './scripts/timing-reporter.mjs'] } : {})
   }
 });

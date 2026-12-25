@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Build the published artifact (BT12): one bundled file carrying the bounty
 // tool and nothing else — no export/submit/verify/trace, no dependencies to
-// resolve at install — plus the licence files, the first-five-minutes page
-// as README, and a manifest with no install-time scripts. Then `npm pack`
+// resolve at install — plus the licence files, the repository's README
+// (its relative links made absolute), and a manifest with no install-time scripts. Then `npm pack`
 // it into <out>/omakase-box-<version>.tgz — the exact bytes `npm publish`
 // would send, never published by this script.
 //
@@ -41,6 +41,30 @@ const MANIFEST = {
   keywords: ['bounty', 'github', 'agent', 'delegation', 'bounties', 'coding-agent', 'agent-skills', 'mcp', 'paid-work', 'open-source']
 };
 
+// npm shows the package README away from GitHub, so the packed copy makes every relative address absolute:
+// images from the raw file host, links to the repository's blob view. A relative address left over fails the pack.
+const RAW = 'https://raw.githubusercontent.com/shouteck/omakase-box/master/';
+const BLOB = 'https://github.com/shouteck/omakase-box/blob/master/';
+const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+const absolute = (url, base) => (SCHEME.test(url) ? url : base + url.replace(/^\.\//, ''));
+function packedReadme(text) {
+  const srcset = list => list.split(',').map(candidate => {
+    const [url, ...descriptor] = candidate.trim().split(/\s+/);
+    return [absolute(url, RAW), ...descriptor].join(' ');
+  }).join(', ');
+  const packed = text
+    .replace(/\b(src|srcset)="([^"]*)"/g, (_, attribute, value) => `${attribute}="${attribute === 'srcset' ? srcset(value) : absolute(value, RAW)}"`)
+    .replace(/\bhref="([^"]*)"/g, (_, value) => `href="${absolute(value, BLOB)}"`)
+    .replace(/(!?)\[([^\]]*)\]\(([^)\s]+)\)/g, (_, bang, label, url) => `${bang}[${label}](${absolute(url, bang ? RAW : BLOB)})`);
+  const urls = [
+    ...[...packed.matchAll(/\b(?:src|srcset|href)="([^"]*)"/g)].flatMap(match => match[1].split(',').map(candidate => candidate.trim().split(/\s+/)[0])),
+    ...[...packed.matchAll(/\]\(([^)\s]+)\)/g)].map(match => match[1])
+  ];
+  const relative = urls.filter(url => !SCHEME.test(url));
+  if (relative.length > 0) { console.error(`pack: relative link or image address left in the package README: ${relative.join(', ')}`); process.exit(1); }
+  return packed;
+}
+
 rmSync(PKG, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
 mkdirSync(PKG, { recursive: true });
 // One file: the entry's whole import graph is static, so the build emits a
@@ -56,7 +80,7 @@ await build({
 writeFileSync(join(PKG, 'package.json'), `${JSON.stringify(MANIFEST, null, 2)}\n`);
 copyFileSync(join(ROOT, 'LICENSE'), join(PKG, 'LICENSE'));
 copyFileSync(join(HERE, 'NOTICE'), join(PKG, 'NOTICE'));
-copyFileSync(join(ROOT, 'FIRST-FIVE-MINUTES.md'), join(PKG, 'README.md'));
+writeFileSync(join(PKG, 'README.md'), packedReadme(readFileSync(join(ROOT, 'README.md'), 'utf8')));
 
 // `npm` is a .cmd on Windows — spawn it through cmd there, not bare.
 const run = (program, argv) => process.platform === 'win32'

@@ -233,10 +233,10 @@ async function main() {
   }
   cleanup.env = env;
 
-  await beat('the owner, once — before any agent acts', `allows this one repository and states its usual reward ($${REWARD})`);
+  await beat('the owner, once — before any agent acts', `sets this one repository's usual reward ($${REWARD})`);
   // The one decision the product asks of the owner, in one command. It is
   // written to the run's own settings folder — never the owner's real file.
-  run(scratch, process.execPath, [CLI, 'bounty', 'allow', real ? REAL_REPO : STANDIN_REPO, '--reward', String(REWARD)], env);
+  run(scratch, process.execPath, [CLI, 'bounty', 'config', 'set', 'reward', String(REWARD), real ? REAL_REPO : STANDIN_REPO], env);
 
   await beat('the posting agent', 'prepares a repository with a broken app');
   run(scratch, 'git', ['init', '-q', '-b', 'main', owner], {}, { screen: false });

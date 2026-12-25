@@ -1,17 +1,28 @@
-# Hosted verify (K8; K50; K78): frozen install + the kitchen's acceptance command on
-# GitHub-hosted Linux and Windows for every code push to master or to a wave
-# branch. macOS (K78) runs only for the tool and its install: daily on master,
-# and when somebody with write access asks:
-#   gh workflow run verify.yml --ref <branch>
-# Since K50 the runs on a wave's commit are its acceptance. `checks` is one job
-# that passes only when every job a push owes passed.
+# Hosted verify (K8; K50; K78; K82): frozen install + the kitchen's acceptance command on GitHub-hosted machines. Four kinds
+# of run, one workflow, one last job `verdict` that is never skipped and takes its name from the kind of run:
+#   push to master          Linux and Windows, every job; verdict named `checks` (the merge's check)
+#   push to wave/devin      Linux only, every job; verdict named `quick` (not a merge check; K82)
+#   dispatch run=full       Linux and Windows, every job; verdict named `checks`, and the status `checks` (K82)
+#   schedule, dispatch mac  macOS only, for the tool and its install (K78); verdict named `mac`
+# Ask for a full run of a branch with:
+#   gh workflow run verify.yml --ref <branch> -f run=full
+# and for the Mac run with `gh workflow run verify.yml --ref <branch>` (run=mac is the default).
+# Since K50 the runs on a wave's commit are its acceptance. `checks` passes only when every job a full run owes passed.
 # Logs are uploaded per system for 7 days, long enough for a wave to close.
 name: verify
 
 on:
-  # K78: the Mac run, asked for by hand. GitHub takes this only from an account with write access and only for a branch
-  # or tag of this repository, so it opens nothing to forks.
+  # K78: the Mac run, asked for by hand, and K82: `run` picks the kind. GitHub takes this only from an account with write
+  # access and only for a branch or tag of this repository, so it opens nothing to forks. GitHub reads the inputs from the
+  # workflow file on the ref it runs.
   workflow_dispatch:
+    inputs:
+      run:
+        description: 'mac: the macOS run for the tool and its install (default). full: Linux and Windows, every job, as a push to master'
+        type: choice
+        options: [mac, full]
+        default: mac
+        required: false
   # K78: the daily Mac run on master.
   schedule:
     - cron: '17 4 * * *'
@@ -68,7 +79,6 @@ on:
       - '.gitignore'
       - 'CLAUDE.md'
       - 'CONTRIBUTING.md'
-      - 'FIRST-FIVE-MINUTES.md'
       - 'README.md'
       - 'docs/box-v4/BOUNTY-FORMAT.md'
       - 'docs/box-v4/LAUNCH.md'
@@ -77,15 +87,20 @@ on:
       - 'kitchen/memory/measure.mjs'
       - 'kitchen/scenarios/bt4.md'
 
-# A newer push to the same ref cancels a stale run, queued or in progress. A Mac run (K78) has its own group, so it never
-# cancels a push's run on the same ref, and a push never cancels it.
+# A newer run of the same kind on the same ref cancels the stale one, queued or in progress. Pushes, full runs and Mac runs
+# (K78) each have their own group, so none of them cancels or is cancelled by another kind on the same ref (K82).
 concurrency:
-  group: ${{ github.event_name != 'push' && 'mac-' || '' }}${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.event_name == 'push' && 'push' || inputs.run == 'full' && 'full' || 'mac' }}-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# No secrets are referenced or needed anywhere in this workflow, and no job writes anything.
+# No secret is referenced or needed. The one write is the commit status job's `statuses: write` (K82), granted to that job alone;
+# every other job has read access only.
 permissions:
   contents: read
+
+# K83: every vitest run writes its per-test and per-file times here; the test jobs upload the folder.
+env:
+  TIMINGS_DIR: .kitchen/timings
 
 jobs:
   # K76: which jobs this push owes. full=false when every changed path is read by the kitchen suite alone
@@ -97,8 +112,15 @@ jobs:
     timeout-minutes: 5
     outputs:
       full: ${{ steps.select.outputs.full }}
-      # K78: the systems this run uses. A push, master included: Linux and Windows. Daily or asked for by hand: Mac alone.
-      systems: ${{ github.event_name == 'push' && '["ubuntu-24.04","windows-2025"]' || '["macos-15"]' }}
+      # K84: the quick run's skips for a push (scripts/quick-select.mjs). A full run and a Mac run have both true. `skipped`
+      # names what this push does not owe; the verdict job checks each skip is a skip and names it.
+      bounty_owed: ${{ steps.select.outputs.bounty_owed }}
+      platform_owed: ${{ steps.select.outputs.platform_owed }}
+      skipped: ${{ steps.select.outputs.skipped }}
+      reason: ${{ steps.select.outputs.reason }}
+      # K82: the systems this run uses. A push to master and a full run: Linux and Windows. A push to any other branch
+      # (quick): Linux alone. K78: a daily or asked-for Mac run: macOS alone.
+      systems: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/master' || inputs.run == 'full') && '["ubuntu-24.04","windows-2025"]' || (github.event_name == 'push' && '["ubuntu-24.04"]') || '["macos-15"]' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -122,26 +144,37 @@ jobs:
           elif [ "$EVENT" != push ]; then
             before=""
           fi
-          node scripts/ci-select.mjs "$before" "$AFTER"
+          node scripts/ci-select.mjs "$before" "$AFTER" "$REF"
 
   bounty:
     needs: select
-    if: needs.select.outputs.full != 'false'
+    if: needs.select.outputs.bounty_owed == 'true'
     # K50: named images and independent results on every OS; no failure cancels another.
     name: bounty (${{ matrix.os }} shard ${{ matrix.shard }}/${{ matrix.shards }})
     strategy:
       fail-fast: false
       matrix:
-        # Windows runs four shards; Linux and macOS run two.
+        # K83: Linux runs five shards, Windows six, macOS two; every shard is filled by measured seconds (one table per OS).
         os: ${{ fromJSON(needs.select.outputs.systems) }}
-        shards: [2, 4]
-        shard: [1, 2, 3, 4]
+        shards: [2, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6]
         exclude:
-          - { os: windows-2025, shards: 2 }
-          - { os: macos-15, shards: 4 }
+          - { os: ubuntu-24.04, shards: 2 }
           - { os: ubuntu-24.04, shards: 4 }
+          - { os: ubuntu-24.04, shards: 6 }
+          - { os: windows-2025, shards: 2 }
+          - { os: windows-2025, shards: 4 }
+          - { os: windows-2025, shards: 5 }
+          - { os: macos-15, shards: 4 }
+          - { os: macos-15, shards: 5 }
+          - { os: macos-15, shards: 6 }
           - { shards: 2, shard: 3 }
           - { shards: 2, shard: 4 }
+          - { shards: 2, shard: 5 }
+          - { shards: 2, shard: 6 }
+          - { shards: 4, shard: 5 }
+          - { shards: 4, shard: 6 }
+          - { shards: 5, shard: 6 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     # Git Bash on Windows: from PowerShell `cat` and `rm` are not on PATH (PF11).
@@ -158,6 +191,16 @@ jobs:
       # master, and bt8b diffs master...HEAD (run 42802182752, all systems).
       - name: Make master resolvable on a wave branch
         run: git rev-parse -q --verify refs/heads/master >/dev/null || git branch master origin/master
+
+      # K84: os.tmpdir() on a Windows runner is on C:; RUNNER_TEMP is on D:, the drive the workspace is on. The tests use TEMP.
+      - name: Test temporary folder on the workspace drive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'tests-tmp'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$dir"
+          Add-Content -Path $env:GITHUB_ENV -Value "TMP=$dir"
 
       - uses: actions/setup-node@v7
         with:
@@ -232,14 +275,15 @@ jobs:
           name: bounty-runs-${{ matrix.shard }}-${{ matrix.os }}-${{ github.run_id }}
           path: |
             .kitchen/runs/
+            .kitchen/timings/
             ${{ runner.temp }}/bounty.log
           retention-days: 7
           if-no-files-found: ignore
 
   kitchen:
     needs: select
-    # K78: pushes only; the Mac run is the tool and its install.
-    if: github.event_name == 'push'
+    # K78: pushes only; the Mac run is the tool and its install. K82: a full run is every job, as a push to master.
+    if: github.event_name == 'push' || inputs.run == 'full'
     # K50: named images and independent results on every OS; no failure cancels another.
     name: kitchen (${{ matrix.os }})
     strategy:
@@ -262,6 +306,16 @@ jobs:
       # master, and bt8b diffs master...HEAD (run 42802182752, all systems).
       - name: Make master resolvable on a wave branch
         run: git rev-parse -q --verify refs/heads/master >/dev/null || git branch master origin/master
+
+      # K84: os.tmpdir() on a Windows runner is on C:; RUNNER_TEMP is on D:, the drive the workspace is on. The tests use TEMP.
+      - name: Test temporary folder on the workspace drive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'tests-tmp'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$dir"
+          Add-Content -Path $env:GITHUB_ENV -Value "TMP=$dir"
 
       - uses: actions/setup-node@v7
         with:
@@ -300,30 +354,18 @@ jobs:
 
       # Chromium into the path suite.mjs sets as PLAYWRIGHT_BROWSERS_PATH — needed by
       # tests/kitchen/k16-record.test.ts, which drives the demo recorder's browser.
-      # K60: the browser itself and its system libraries are two steps. The browser is fetched from Playwright's own
-      # download and must succeed. The libraries come from the runner's apt mirror, which was dead on run 43035172554
-      # (three attempts cancelled ten minutes in, the verify step never ran), so that step is bounded and may fail:
-      # the browser-backed test still runs and says by itself if a library is missing. Windows and macOS need none.
+      # K83: no system-libraries step. The browser fetched here must succeed; a missing Linux library makes the
+      # browser-backed test fail and say so (K60's apt step cost 32 s on the critical path of two jobs).
       - name: Install Chromium for browser-backed tests
         run: node scripts/pnpm.mjs exec playwright install chromium
         env:
           PLAYWRIGHT_BROWSERS_PATH: .runtime/browsers
 
-      - name: Install Chromium system libraries (Linux)
-        if: runner.os == 'Linux'
-        timeout-minutes: 5
-        continue-on-error: true
-        run: |
-          for attempt in 1 2; do
-            if timeout 150 node scripts/pnpm.mjs exec playwright install-deps chromium; then exit 0; fi
-            echo "attempt $attempt did not finish"
-          done
-          echo "system libraries not installed: the browser-backed test says if one is missing"
-          exit 1
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: .runtime/browsers
-
       - name: verify
+        # K82: a quick run (a push to a branch other than master) prints the test-edit gate's report and goes on, so the
+        # kitchen tests really run. Every other run keeps the gate blocking (rule 2), and so does the full run that merges.
+        env:
+          VERIFY_GATE_REPORT_ONLY: ${{ github.event_name == 'push' && github.ref != 'refs/heads/master' && '1' || '' }}
         run: node scripts/verify.mjs --full test:kitchen
 
       # K50: skips are counted per system, never silent. Each skipped test is named beside its assertion in the
@@ -360,20 +402,29 @@ jobs:
           name: kitchen-runs-${{ matrix.os }}-${{ github.run_id }}
           path: |
             .kitchen/runs/
+            .kitchen/timings/
             ${{ runner.temp }}/kitchen.log
           retention-days: 7
           if-no-files-found: ignore
 
   platform:
     needs: select
-    # K78: pushes only, as kitchen.
-    if: github.event_name == 'push' && needs.select.outputs.full != 'false'
+    # K78: pushes only, as kitchen. K82: a full run too.
+    if: (github.event_name == 'push' || inputs.run == 'full') && needs.select.outputs.platform_owed == 'true'
     # K50: named images and independent results on every OS; no failure cancels another.
-    name: platform (${{ matrix.os }})
+    # K83: Linux runs three shards and Windows two, each on its own machine, filled by measured seconds (scripts/shard-seconds.json).
+    name: platform (${{ matrix.os }} shard ${{ matrix.shard }}/${{ matrix.shards }})
     strategy:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(needs.select.outputs.systems) }}
+        shards: [2, 3]
+        shard: [1, 2, 3]
+        exclude:
+          - { os: ubuntu-24.04, shards: 2 }
+          - { os: windows-2025, shards: 3 }
+          - { os: macos-15, shards: 3 }
+          - { shards: 2, shard: 3 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     # Git Bash on Windows: from PowerShell `cat` and `rm` are not on PATH (PF11).
@@ -381,7 +432,7 @@ jobs:
       run:
         shell: bash
     steps:
-      # fetch-depth: 0 — verify's merge-base and run-history reads need full git history.
+      # fetch-depth: 0 — pf37 reads an earlier schema from Git history (K83: a depth-1 clone cannot, so the platform keeps the full clone).
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -390,6 +441,16 @@ jobs:
       # master, and bt8b diffs master...HEAD (run 42802182752, all systems).
       - name: Make master resolvable on a wave branch
         run: git rev-parse -q --verify refs/heads/master >/dev/null || git branch master origin/master
+
+      # K84: os.tmpdir() on a Windows runner is on C:; RUNNER_TEMP is on D:, the drive the workspace is on. The tests use TEMP.
+      - name: Test temporary folder on the workspace drive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'tests-tmp'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$dir"
+          Add-Content -Path $env:GITHUB_ENV -Value "TMP=$dir"
 
       - uses: actions/setup-node@v7
         with:
@@ -425,26 +486,10 @@ jobs:
 
       # Chromium into the path suite.mjs sets as PLAYWRIGHT_BROWSERS_PATH — needed by
       # tests/kitchen/k16-record.test.ts, which drives the demo recorder's browser.
-      # K60: the browser itself and its system libraries are two steps. The browser is fetched from Playwright's own
-      # download and must succeed. The libraries come from the runner's apt mirror, which was dead on run 43035172554
-      # (three attempts cancelled ten minutes in, the verify step never ran), so that step is bounded and may fail:
-      # the browser-backed test still runs and says by itself if a library is missing. Windows and macOS need none.
+      # K83: no system-libraries step. The browser fetched here must succeed; a missing Linux library makes the
+      # browser-backed test fail and say so (K60's apt step cost 32 s on the critical path of two jobs).
       - name: Install Chromium for browser-backed tests
         run: node scripts/pnpm.mjs exec playwright install chromium
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: .runtime/browsers
-
-      - name: Install Chromium system libraries (Linux)
-        if: runner.os == 'Linux'
-        timeout-minutes: 5
-        continue-on-error: true
-        run: |
-          for attempt in 1 2; do
-            if timeout 150 node scripts/pnpm.mjs exec playwright install-deps chromium; then exit 0; fi
-            echo "attempt $attempt did not finish"
-          done
-          echo "system libraries not installed: the browser-backed test says if one is missing"
-          exit 1
         env:
           PLAYWRIGHT_BROWSERS_PATH: .runtime/browsers
 
@@ -456,7 +501,7 @@ jobs:
       - name: platform suite
         run: |
           set -o pipefail
-          node scripts/suite.mjs platform 2>&1 | tee "$RUNNER_TEMP/platform.log"
+          node scripts/suite.mjs platform --shard ${{ matrix.shard }}/${{ matrix.shards }} 2>&1 | tee "$RUNNER_TEMP/platform.log"
 
       # K50: skips are counted per system, never silent. Each skipped test is named beside its assertion in the
       # tests, with the reason (grep the tests for "Host-only"); this prints how many each suite skipped here.
@@ -489,9 +534,10 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
-          name: platform-runs-${{ matrix.os }}-${{ github.run_id }}
+          name: platform-runs-${{ matrix.os }}-${{ matrix.shard }}-${{ github.run_id }}
           path: |
             .kitchen/runs/
+            .kitchen/timings/
             ${{ runner.temp }}/platform.log
           retention-days: 7
           if-no-files-found: ignore
@@ -565,20 +611,32 @@ jobs:
           node --version
           node scripts/suite.mjs box --suite bounty tests/box/bounty/bt12-install.test.ts tests/box/bounty/bt12-package.test.ts
 
-  # K78: the one job a merge requires. A push owes every job above, except that `full=false` (select) means the heavy
-  # jobs were skipped on purpose. Any other result, an empty one included, fails it. No checkout and no action: it reads
-  # the results of the needs, and nothing from the repository.
-  checks:
+  # K82: the one last job of every run. It is never skipped (`if: always()`), so its check exists on every commit that
+  # was run. Its name is the kind of run: `checks` (a push to master, or a full run: the merge's check), `quick` (a push to
+  # any other branch), `mac` (a schedule or run=mac). It passes only when every job that kind owes succeeded. A push and a
+  # full run owe every job, and a heavy job may be skipped only when select printed full=false (K76); a Mac run owes select,
+  # audit, bounty and install-node22. No checkout and no action: it reads the results of the needs, and nothing from the
+  # repository.
+  verdict:
     needs: [select, audit, bounty, kitchen, platform, install-node22]
-    if: always() && github.event_name == 'push'
+    if: always()
+    name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && 'checks' || github.event_name == 'push' && 'quick' || inputs.run == 'full' && 'checks' || 'mac' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Every job this push owes passed
+      - name: Every job this kind of run owes passed
         env:
-          ALWAYS: ${{ needs.select.result }} ${{ needs.audit.result }} ${{ needs.kitchen.result }}
-          HEAVY: ${{ needs.bounty.result }} ${{ needs.platform.result }} ${{ needs.install-node22.result }}
+          KIND: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && 'checks' || github.event_name == 'push' && 'quick' || inputs.run == 'full' && 'checks' || 'mac' }}
           FULL: ${{ needs.select.outputs.full }}
+          BOUNTY_ON: ${{ needs.select.outputs.bounty_owed }}
+          PLATFORM_ON: ${{ needs.select.outputs.platform_owed }}
+          SKIPPED: ${{ needs.select.outputs.skipped }}
+          REASON: ${{ needs.select.outputs.reason }}
+          SELECT_AUDIT: ${{ needs.select.result }} ${{ needs.audit.result }}
+          KITCHEN: ${{ needs.kitchen.result }}
+          BOUNTY: ${{ needs.bounty.result }}
+          PLATFORM: ${{ needs.platform.result }}
+          INSTALL: ${{ needs.install-node22.result }}
         run: |
           # all_are WORDS WANTED COUNT: true only when there are exactly COUNT words and each is WANTED.
           all_are() {
@@ -586,12 +644,66 @@ jobs:
             for word in $1; do n=$((n + 1)); [ "$word" = "$2" ] || return 1; done
             [ "$n" = "$3" ]
           }
-          if all_are "$ALWAYS" success 3 && { all_are "$HEAVY" success 3 || { [ "$FULL" = false ] && all_are "$HEAVY" skipped 3; }; }; then
-            echo "Every job this push owes passed (full=$FULL)."
+          if [ "$KIND" = mac ]; then
+            if all_are "$SELECT_AUDIT" success 2 && all_are "$BOUNTY $INSTALL" success 2; then
+              echo "Every job this Mac run owes passed."
+              exit 0
+            fi
+            echo "Not every job this Mac run owes passed."
+            echo "select, audit: [$SELECT_AUDIT]"
+            echo "bounty, install-node22: [$BOUNTY $INSTALL]"
+            exit 1
+          fi
+          # K84: a job the push owes must have succeeded; a job it does not owe must have been skipped. A skip is named
+          # below and in the run summary, never reported as a pass. install-node22 is owed on every run that is not kitchen-only.
+          want() { if [ "$1" = true ]; then echo success; else echo skipped; fi; }
+          # K84: a checks run that is a full run, or a push to master with the suites owed (FULL=true), refuses any skipped suite:
+          # its status must mean both ran. A kitchen-only push (FULL=false) owes neither suite on purpose.
+          if [ "$KIND" = checks ] && [ "$FULL" = true ] && { [ "$BOUNTY_ON" != true ] || [ "$PLATFORM_ON" != true ]; }; then
+            echo "The checks run refuses a skipped suite: bounty owed=$BOUNTY_ON, platform owed=$PLATFORM_ON."
+            exit 1
+          fi
+          owed_ok=true
+          expect() {
+            if [ "$2" != "$3" ]; then echo "$1: $2 (expected $3)"; owed_ok=false; fi
+          }
+          expect bounty "$BOUNTY" "$(want "$BOUNTY_ON")"
+          expect platform "$PLATFORM" "$(want "$PLATFORM_ON")"
+          expect install-node22 "$INSTALL" "$(want "$FULL")"
+          if all_are "$SELECT_AUDIT $KITCHEN" success 3 && [ "$owed_ok" = true ]; then
+            echo "Every job this $KIND run owes passed (full=$FULL, bounty=$BOUNTY_ON, platform=$PLATFORM_ON)."
+            if [ -n "$SKIPPED" ] && [ "$SKIPPED" != none ]; then
+              echo "Not owed by this push, so skipped: $SKIPPED. $REASON"
+            fi
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              echo "- Skipped, not owed by this push: ${SKIPPED:-none}. $REASON" >> "$GITHUB_STEP_SUMMARY"
+            fi
             exit 0
           fi
-          echo "Not every job this push owes passed."
-          echo "select, audit, kitchen: [$ALWAYS]"
-          echo "bounty, platform, install-node22: [$HEAVY]"
-          echo "full: [$FULL]"
+          echo "Not every job this $KIND run owes passed."
+          echo "select, audit, kitchen: [$SELECT_AUDIT $KITCHEN]"
+          echo "bounty: [$BOUNTY] platform: [$PLATFORM] install-node22: [$INSTALL]"
+          echo "owed: bounty=$BOUNTY_ON platform=$PLATFORM_ON full=$FULL"
           exit 1
+
+  # K82: a full run's commit status `checks`, written with the run's own token. Branch protection can read a status as well
+  # as a check, and a run started by hand can be left out of a pull request's own list. It runs on a full run only, after the
+  # last job, and writes success only when that job passed, otherwise failure. This is the only write in this file:
+  # `statuses: write` is granted to this job alone. It checks out nothing and runs no other step.
+  status:
+    needs: [verdict]
+    if: always() && inputs.run == 'full'
+    name: commit status
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Write the checks status on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.verdict.result }}
+        run: |
+          state=failure
+          if [ "$RESULT" = success ]; then state=success; fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" -f context=checks -f description="full run: $RESULT"

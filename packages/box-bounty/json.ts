@@ -604,6 +604,11 @@ export function closeDocument(
   }, lines, notices, CLOSE_FOREIGN_FIELDS);
 }
 
+/** BT105: `accept` and `unaccept`: the bounty, the solution it names, and the lines the command printed. */
+export function acceptDocument(command: 'accept' | 'unaccept', facts: JsonObject, lines: readonly string[], notices: readonly string[]): JsonObject {
+  return commandDocument(command, facts, lines, notices);
+}
+
 export function takePreviewDocument(facts: ReturnType<typeof previewTake>, notices: readonly string[]): JsonObject {
   const { lines, ...data } = facts;
   return commandDocument('take-preview', data, lines, notices, TAKE_FOREIGN_FIELDS);

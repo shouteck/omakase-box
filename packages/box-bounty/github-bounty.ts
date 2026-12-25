@@ -6,6 +6,7 @@
 // trusted for: the owner's permission (this machine's settings decide), a solution (each pull request is collected through
 // `answerGitHub`, with every check), and a reward another account may have touched (`editedByOther`: the owner confirms).
 
+import { acceptanceOf } from './accept.js';
 import { BountyRefused } from './errors.js';
 import { readFormat } from './format.js';
 import { api,invalid,isObject,pages,remoteBranchSha,signedAccount } from './gh.js';
@@ -109,8 +110,11 @@ export function checkBounty(root: string, id: string, issue: Issue): GitHubBount
   const url = `https://github.com/${repository}/issues/${number}`;
   if (repository.toLowerCase() !== requireRepository(root).toLowerCase() || issue['html_url'] !== url) return refuse(`issue ${number} names another repository than this copy's remote`);
   const edited = editedByOther(root, repository, number, account);
-  const open = issue['state'] === 'open';
-  const ending = open ? null : endingOf(root, id, repository, account, commit, issue, edited);
+  // BT105: a closed issue whose block names no ending is open bounty when the poster accepted a solution; otherwise it is unexplained.
+  const issueOpen = issue['state'] === 'open';
+  const endingRead = issueOpen ? null : endingOf(root, id, repository, account, commit, issue, edited);
+  const open = issueOpen || (endingRead === null && acceptanceOf(root, id, repository, number, account) !== null);
+  const ending = open ? null : endingRead;
   if (!open && ending === null) return endingUnknown(id, url);
   if (open) {
     const tip = remoteBranchSha(root, repository, branch);
