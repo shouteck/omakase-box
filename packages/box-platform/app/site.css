@@ -582,6 +582,10 @@
 .om .lst{margin-top:12px}
 .om .lst .item{min-height:76px}
 .om .lst .end2{display:flex;align-items:center;gap:16px}
+/* Your page: a long unbroken title wraps inside its column and never runs under the amount. */
+.om .lst .item>.m,.om .act .m{min-width:0;overflow-wrap:anywhere}
+.om .lst .item .b,.om .act .m .soft{overflow-wrap:anywhere}
+.om .lst .end2{flex:none}
 .om .lst .price{min-width:44px;text-align:right}
 .om .ic.blue{background:var(--linkbg);color:var(--link)}
 .om .ic.amber{background:var(--waitbg);color:var(--wait)}

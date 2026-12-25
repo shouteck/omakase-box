@@ -298,3 +298,42 @@ describe('the saved card over a page left open, and the answers', () => {
     expect(stripe.charged()).toHaveLength(0);
   });
 });
+
+describe('the card is never held by a page that cannot be used', () => {
+  const click = async () => (await clickAsOwner());
+  const rowAt = (provider: string | null, at: number) => r.env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, provider, payment_intent, origin, at) VALUES (?, 'owner-paying', 41, 'solver', 'acct_solver', 45, NULL, ?, NULL, 'owner', ?)`).bind(id, provider, at).run();
+  const connectPayPal = () => r.env.DB.prepare(`INSERT INTO paypal_accounts (github_id, payer_id, at) VALUES (7001, 'SOLVERPAYPAL1', ?)`).bind(NOW).run();
+
+  it.each([null, 'paypal'] as (string | null)[])('a page with provider %s that never got an intent is replaced once it is stale: paid by the card', async provider => {
+    await cardOnly(); await connectedStripe(); await connectPayPal(); await approve();
+    await rowAt(provider, r.clock.at - 3 * MINUTE);
+    expect(await answer(await click())).toMatchObject({ status: 200, body: { state: 'paid' } });
+    expect(stripe.charged()).toHaveLength(1);
+  });
+  it.each([null, 'paypal'] as (string | null)[])('a page with provider %s and no intent, younger than a stale claim, stays coming and charges nothing', async provider => {
+    await cardOnly(); await connectedStripe(); await connectPayPal(); await approve();
+    await rowAt(provider, r.clock.at - 30 * 1000);
+    expect(await answer(await click())).toMatchObject({ status: 200, body: { state: 'coming' } });
+    expect(stripe.charged()).toHaveLength(0);
+  });
+  it('a PayPal order PayPal no longer has (404) is free: the card pays', async () => {
+    await cardOnly(); await connectedStripe(); await connectPayPal(); await approve();
+    await (await post(`/api/b/${id}/pay-paypal`, {}, await session())).json();
+    paypal.orders.length = 0;
+    expect(await answer(await click())).toMatchObject({ status: 200, body: { state: 'paid' } });
+    expect(stripe.charged()).toHaveLength(1);
+  });
+  it('a voided PayPal order is free: the card pays, and PayPal captures nothing later', async () => {
+    await cardOnly(); await connectedStripe(); await connectPayPal(); await approve();
+    await (await post(`/api/b/${id}/pay-paypal`, {}, await session())).json();
+    paypal.orders[0]!.status = 'VOIDED';
+    expect(await answer(await click())).toMatchObject({ status: 200, body: { state: 'paid' } });
+    expect(stripe.charged()).toHaveLength(1); expect(paypal.captures).toHaveLength(0);
+  });
+  it('Stripe refusing the payment is refused, not declined, and charges nothing', async () => {
+    await cardOnly(); await connectedStripe(); await approve();
+    stripe.card = 'refused';
+    expect(await answer(await click())).toMatchObject({ status: 409, body: { state: 'refused', message: 'Stripe refused this payment. Nothing was charged.' } });
+    expect(stripe.charged()).toHaveLength(0);
+  });
+});

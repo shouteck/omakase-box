@@ -14,7 +14,7 @@ export async function removeListed(env: Env, lister: Lister, id: string): Promis
   const merged = await env.DB.prepare(`SELECT 1 AS yes FROM pull_requests WHERE bounty_id = ? AND state = 'merged'`).bind(id).first();
   if (merged !== null) return { error: 'A linked pull request is merged, so this bounty stays on Omakase Box as a fact. Nothing changed. Next: pay whom you choose, or leave it.', status: 409 };
   const paid = await env.DB.prepare(`SELECT 1 AS yes FROM paid_clicks WHERE bounty_id = ? AND withdrawn = 0 UNION SELECT 1 FROM charges WHERE bounty_id = ? AND state = 'paid'`).bind(id, id).first();
-  if (paid !== null) return { error: 'This is already paid by hand, so it stays. Nothing changed.', status: 409 };
+  if (paid !== null) return { error: 'This is already paid, so it stays. Nothing changed.', status: 409 };
   await removeBounty(env.DB, id);
   return { removed: true };
 }

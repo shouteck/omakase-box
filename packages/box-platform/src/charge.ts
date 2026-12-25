@@ -287,7 +287,7 @@ export async function settleCharges(env: Env): Promise<number> {
 }
 
 /** A page a person opened and left: its own provider and intent, the time it was written. Only the saved-card click takes such a row over. */
-export type Replacing = { intent: string; provider: 'paypal' | null } | null;
+export type Replacing = { intent: string | null; provider: 'paypal' | null } | null;
 
 export async function claimCharge(env: Env, id: string, amount: number, pull: Merged, account: string, method: string, heldAt: number | null, now: number, origin: 'merge' | 'agent' | 'owner' = 'merge', replacing: Replacing = null): Promise<boolean> {
   const claim = await env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, provider, at, origin)

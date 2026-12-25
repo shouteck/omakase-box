@@ -37,7 +37,11 @@ export async function payFromSavedCard(env: Env, id: string, posterId: number, a
   if (decision.act === 'refuse') return refuse(decision.words);
   const { pull, account } = decision;
   let replacing: Replacing = null;
-  if (held?.state === 'owner-paying' && held.provider === null && held.payment_intent?.startsWith('cs_') === true) {
+  if (held?.state === 'owner-paying' && held.payment_intent === null) {
+    // A page nobody got to open: Stripe or PayPal refused to make it. It is replaced once it is as old as a stale claim, never sooner.
+    if (now - held.at < STALE_CLAIM_MS) return COMING;
+    replacing = { intent: null, provider: held.provider === 'paypal' ? 'paypal' : null };
+  } else if (held?.state === 'owner-paying' && held.provider === null && held.payment_intent?.startsWith('cs_') === true) {
     const page = await closeStripePage(env, id, now);
     if (page === 'paid') return PAID;
     if (page === 'failed') return refuse(STILL_OPEN);
@@ -59,7 +63,8 @@ export async function payFromSavedCard(env: Env, id: string, posterId: number, a
     return refuse('This payment just changed. Nothing was charged. Next: reload the page.');
   }
   if (outcome === 'paid') return { state: 'paid', message: `Paid $${decision.amount} to ${pull.author} from the saved card.` };
-  if (outcome === 'declined' || outcome === 'stripe-refused') return { state: 'declined', message: 'The card was declined. Nothing was charged. Next: replace the card on this page; the same card is not tried again.' };
+  if (outcome === 'declined') return { state: 'declined', message: 'The card was declined. Nothing was charged. Next: replace the card on this page; the same card is not tried again.' };
+  if (outcome === 'stripe-refused') return refuse('Stripe refused this payment. Nothing was charged.');
   if (outcome === 'owner-must-authenticate') return { state: 'confirm', message: 'The card asks its owner to authenticate. Finish on Stripe. Nothing more was charged.' };
   if (outcome === 'solver-disconnected' || outcome === 'solver-not-ready') return refuse(`${pull.author} can't receive through Stripe right now. Nothing was charged.`);
   return COMING;

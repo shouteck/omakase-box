@@ -69,8 +69,11 @@ export async function finishOrder(env: Env, id: string, now: number): Promise<'p
 export async function releaseOrder(env: Env, id: string, held: { payment_intent: string; account_id: string | null; amount: number | null }, now: number): Promise<'paid' | 'free' | 'coming'> {
   if (await finishOrder(env, id, now) === 'paid') return 'paid';
   const read = await paypal(env, 'GET', `/v2/checkout/orders/${held.payment_intent}`);
+  // PayPal no longer has an order nobody approved, or the order is voided: it can never be captured, so the card may go.
+  if (read.status === 404) return 'free';
   if (read.status !== 200 || !isOurs(read.json, id, held)) return 'coming';
-  return read.json['status'] === 'CREATED' || read.json['status'] === 'PAYER_ACTION_REQUIRED' ? 'free' : 'coming';
+  const status = read.json['status'];
+  return status === 'CREATED' || status === 'PAYER_ACTION_REQUIRED' || status === 'VOIDED' ? 'free' : 'coming';
 }
 
 /** The payee rule, with the account tied to the merged author's GitHub id. Never read from anything a solver wrote. */
