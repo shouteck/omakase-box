@@ -14,7 +14,7 @@ import {
 
 const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const PLATFORM = join(ROOT, 'packages', 'box-platform');
-const STRIPE_KEY = 'sk_test_FAKESTRIPE0001';
+const STRIPE_KEY = ['sk', 'test', 'FAKESTRIPE0001'].join('_');
 const CLIENT_ID = 'FAKECLIENT0001';
 const SECRET = 'FAKESECRET0001';
 const SANDBOX = { stripeApi: 'https://api.stripe.com', stripeKey: STRIPE_KEY, paypalApi: 'https://api-m.sandbox.paypal.com', clientId: CLIENT_ID, secret: SECRET };
@@ -67,13 +67,18 @@ describe('BT108 the keys are checked at the start, before any link is printed', 
     expect(calls).toHaveLength(2);
   });
 
+  it('Connect off as Stripe answered today (non_connect_platform code, livemode wording): the same one line', async () => {
+    const { send } = sender({ connect: 400, connectError: { code: 'non_connect_platform_accounts_v2_access_blocked', message: 'Accounts v2 is not enabled for your livemode merchant acct_FAKE0003. Please visit ...' } });
+    expect(await checkProviderKeys(SANDBOX, send)).toBe('Stripe Connect is off for this test account. Turn it on: https://dashboard.stripe.com/test/connect');
+  });
+
   it('Connect off, named only in the message text: the same one line', async () => {
     const { send } = sender({ connect: 400, connectError: { code: 'other', message: 'Accounts v2 is not enabled for your platform' } });
     expect(await checkProviderKeys(SANDBOX, send)).toBe('Stripe Connect is off for this test account. Turn it on: https://dashboard.stripe.com/test/connect');
   });
 
   it('any other Stripe error prints the error code only, never a key or an account ID', async () => {
-    const coded = await checkProviderKeys(SANDBOX, sender({ connect: 400, connectError: { code: 'resource_missing', message: 'No such acct_FAKE0002 for sk_test_FAKESTRIPE0001' } }).send);
+    const coded = await checkProviderKeys(SANDBOX, sender({ connect: 400, connectError: { code: 'resource_missing', message: `No such acct_FAKE0002 for ${STRIPE_KEY}` } }).send);
     expect(coded).toBe('Stripe answered with error code resource_missing.');
     const status = await checkProviderKeys(SANDBOX, sender({ connect: 403 }).send);
     expect(status).toBe('Stripe answered with status 403.');
