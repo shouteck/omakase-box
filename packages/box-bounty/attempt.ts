@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readBountyFact, type BoardFact } from './board.js';
+import { readBountyView } from './board.js';
 import { scanCommits } from './commit-scan.js';
 import { BountyRefused } from './errors.js';
 import { api, invalid, isObject, READABLE_LOGIN, redact } from './gh.js';
@@ -17,6 +17,8 @@ import { hitPlace } from './scan.js';
 import { settingsDir, writeToolFile } from './settings.js';
 import { DRAFT_BODY, loadTaken, saveTaken, takenIds, type Taken } from './take.js';
 import { solverAccount, solverBlock, solverPayee } from './untrusted.js';
+
+type BountyView = NonNullable<ReturnType<typeof readBountyView>>;
 
 /** What someone wrote on the pull request: a comment, a review, or a review's comment on a line. */
 interface Note { readonly author: string | null; readonly at: string; readonly kind: 'comment' | 'review' | 'line comment'; readonly verdict: string | null; readonly path: string | null; readonly body: string }
@@ -153,73 +155,78 @@ export function submitTakenResult(id: string): SubmitResult {
 
 // ---- payment, from the solver's side, as the board's public answers say it ----
 
-const day = (at: string | null): string => at?.slice(0, 10) ?? 'an unstated date';
-
-function paymentLine(fact: BoardFact | undefined, solver: string | null): string {
-  if (fact === undefined) return 'Payment: not known, no website is set.';
-  if (fact.kind === 'unreachable') return `Payment: not known, the website could not be read (${fact.reason}).`;
-  if (fact.kind === 'not-listed') return 'Payment: not known, the website does not list this bounty yet.';
-  const to = fact.to !== null && fact.to.toLowerCase() === solver?.toLowerCase() ? 'you' : solverPayee(fact.to);
-  const amount = `Payment: $${fact.amount ?? '?'}`;
-  if (fact.charge === 'refunded' || fact.charge === 'disputed') return `${amount} to ${to}, ${fact.charge}. ${fact.page}`;
-  if (fact.stripe === true || fact.paypal === true || fact.charge === 'paid' || fact.payment === 'confirmed') return `${amount} paid to ${to}.`;
+/** The payment part of an accepted solution's line, from the board's public answer only (BT109). Never a guess: an unreadable
+    answer says so, and an amount the board does not state is not invented. */
+function acceptedLine(id: string, view: BountyView | null, number: number, mergedHere: boolean, poster: string | null, solver: string | null): string {
+  const who = poster === null ? 'the poster' : `@${poster}`;
+  if (view === null || view.fact.kind === 'unreachable') return `${id} accepted; the website could not be read, so payment is not stated`;
+  if (view.fact.kind === 'not-listed') return `${id} accepted; the website does not list this bounty yet, so payment is not stated`;
+  if (view.fact.kind !== 'listed') return `${id} accepted; payment is not stated`;
+  const fact = view.fact;
+  const amount = fact.amount === null ? null : `$${fact.amount}`;
+  const notReady = fact.charge === 'solver-not-ready' || fact.charge === 'solver-disconnected';
   switch (fact.payment) {
-    case 'no-reward': return 'Payment: no reward.';
-    case 'nothing-owed': case 'merged-not-on-default': return 'Payment: nothing owed yet.';
-    case 'owed': return `${amount} owed to ${to}.`;
-    case 'owner-decides': case 'owner-chooses': return 'Payment: the owner chooses whom to pay.';
-    // The owner's word alone, which the solver may dispute there.
-    case 'recorded': case 'says-not-received': return `${amount} recorded as paid to ${to}. ${fact.page}`;
+    case 'recorded': case 'says-not-received':
+      if (fact.stripe === true) return `${id} paid${amount === null ? '' : ` ${amount}`} through Stripe`;
+      if (fact.paypal === true) return `${id} paid${amount === null ? '' : ` ${amount}`} through PayPal`;
+      return `${id} marked as paid; confirm it: ${fact.page}`;
+    case 'confirmed': return `${id} paid${amount === null ? '' : ` ${amount}`}; you said you received it`;
+    case 'owed': {
+      if (fact.to === null) return `${id} accepted, ${who} owes ${amount ?? 'an amount the website does not state'}`;
+      const to = fact.to.toLowerCase() === solver?.toLowerCase() ? 'you' : solverPayee(fact.to);
+      const owed = `${id} accepted, ${who} owes ${to}${amount === null ? '' : ` ${amount}`}`;
+      return `${owed}${notReady ? '; next: omakasebox.dev/me/#get-paid' : ''}`;
+    }
+    case 'no-reward': return `${id} accepted; no reward, so nothing is owed`;
+    case 'nothing-owed': case 'merged-not-on-default': return `${id} accepted; nothing owed yet`;
+    case 'owner-decides': case 'owner-chooses': return `${id} accepted; ${who} chooses whom to pay`;
   }
+}
+
+/** The notes a `status --comments` shows after its line: what others wrote, marked as theirs (PF26). */
+function commentLines(attempt: Attempt, poster: string | null, solver: string | null): string[] {
+  const same = (a: string | null, b: string | null): boolean => a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
+  const fromPoster = attempt.notes.filter(note => same(note.author, poster)).length;
+  const yours = attempt.notes.filter(note => same(note.author, solver) && !same(note.author, poster)).length;
+  const lines = [`  on the pull request: ${attempt.notes.length} comment(s) and review(s)${poster === null ? '' : `, ${fromPoster} from the account that posted this bounty`}${yours === 0 ? '' : `, ${yours} of your own`}; latest ${attempt.notes.at(-1)?.at ?? 'none'}${attempt.notShown > 0 ? `; ${attempt.notShown} more on GitHub, not shown` : ''}`];
+  lines.push(`  ${attempt.notes.length} written on GitHub, not by the tool:`);
+  for (const note of attempt.notes) {
+    const who = note.author === null ? 'an account whose name could not be read' : solverAccount(note.author);
+    const role = same(note.author, poster) && same(note.author, solver) ? ' (you; you also posted this bounty)' : same(note.author, poster) ? ' (the account that posted this bounty)' : same(note.author, solver) ? ' (you)' : '';
+    const what = note.kind === 'review' ? `review${note.verdict === null ? '' : `, ${note.verdict}`}` : note.kind === 'line comment' ? `comment on ${note.path === null ? 'a line' : JSON.stringify(note.path.slice(0, 200))}` : 'comment';
+    lines.push(`    ${who}${role}, ${what}, at ${note.at}:`);
+    if (note.body !== '') lines.push(...solverBlock('other account', note.body.split('\n'), '      '));
+  }
+  return lines;
 }
 
 // ---- status ----
 
 const stageWords = (taken: Taken): string => ({ taken: 'taken', submitted: 'submitted', withdrawn: 'withdrawn' })[taken.stage];
 
-/** `status <id>` on a bounty this account took. */
+/** `status <id>` on a bounty this account took (BT109): one line that says how it stands, read from GitHub and the board's
+    public answer; with --comments, what others wrote follows it. The order matters: GitHub first, then the board's answer. */
 export function attemptStatus(id: string, options: { readonly comments?: boolean } = {}): string {
   const taken = takenOrRefuse(id);
+  if (taken.stage === 'withdrawn') return `${id} withdrawn by you${taken.pullRequest === undefined ? '' : `; pull request #${taken.pullRequest.number} is closed`}`;
   const number = taken.pullRequest!.number;
   const attempt = readAttempt(taken);
-  const board = readBountyFact(id);
-  const poster = board?.poster ?? null;
+  const view = readBountyView(id);
+  const poster = view?.poster ?? null;
   const solver = attempt.author;
-  const same = (a: string | null, b: string | null): boolean => a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
-  const merged = attempt.state === 'merged';
-  const pr = merged ? `merged${attempt.mergedAt === null ? '' : ` on ${day(attempt.mergedAt)}`}`
-    : attempt.state === 'closed' ? 'closed without a merge'
-    : attempt.draft ? 'a draft' : 'ready for review';
-  const stage = merged && attempt.base === taken.bountyBranch ? 'merged' : stageWords(taken);
-  const files = merged ? '' : `, ${attempt.changedFiles} file(s) changed`;
-  const lines = [`${id} — ${stage} on ${taken.repository}: pull request #${number} is ${pr}${files} · ${taken.pullRequest!.url}`];
-  if (attempt.base !== taken.bountyBranch) lines.push(`  ${retargeted(taken, attempt)}; a merge there is not a merge into the bounty`);
-  const fromPoster = attempt.notes.filter(note => same(note.author, poster)).length;
-  const yours = attempt.notes.filter(note => same(note.author, solver) && !same(note.author, poster)).length;
-  if (attempt.notes.length > 0 || options.comments === true) {
-    lines.push(`  on the pull request: ${attempt.notes.length} comment(s) and review(s)${poster === null ? '' : `, ${fromPoster} from the account that posted this bounty`}${yours === 0 ? '' : `, ${yours} of your own`}; latest ${attempt.notes.at(-1)?.at ?? 'none'}${attempt.notShown > 0 ? `; ${attempt.notShown} more on GitHub, not shown` : ''}`);
-  }
-  if (options.comments === true) {
-    lines.push(`  ${attempt.notes.length} written on GitHub, not by the tool:`);
-    for (const note of attempt.notes) {
-      const who = note.author === null ? 'an account whose name could not be read' : solverAccount(note.author);
-      const role = same(note.author, poster) && same(note.author, solver) ? ' (you; you also posted this bounty)' : same(note.author, poster) ? ' (the account that posted this bounty)' : same(note.author, solver) ? ' (you)' : '';
-      const what = note.kind === 'review' ? `review${note.verdict === null ? '' : `, ${note.verdict}`}` : note.kind === 'line comment' ? `comment on ${note.path === null ? 'a line' : JSON.stringify(note.path.slice(0, 200))}` : 'comment';
-      lines.push(`    ${who}${role}, ${what}, at ${note.at}:`);
-      if (note.body !== '') lines.push(...solverBlock('other account', note.body.split('\n'), '      '));
-    }
-  }
-  lines.push(`  ${paymentLine(board?.fact, solver)}`);
-  lines.push(`next: ${nextStep(taken, attempt, options.comments === true)}`);
-  return lines.join('\n');
-}
-
-function nextStep(taken: Taken, attempt: Attempt, read: boolean): string {
-  const id = taken.id;
-  if (attempt.state === 'merged') return `nothing more to do on GitHub; omakase-box status ${id} later shows payment`;
-  if (attempt.state === 'closed') return `the attempt ended without a merge; omakase-box close ${id} withdraws it on record`;
-  if (attempt.draft) return `work in ${taken.workspace ?? 'your workspace'}, push to ${taken.target} ${taken.branch}, then omakase-box submit ${id}`;
-  return attempt.notes.length > 0 && !read ? `read what was written: omakase-box status ${id} --comments; push to ${taken.target} ${taken.branch} to answer` : `wait for the poster's review; omakase-box status ${id} reads it again`;
+  const who = poster === null ? 'the poster' : `@${poster}`;
+  const mergedHere = attempt.state === 'merged' && attempt.base === taken.bountyBranch;
+  // A merge into the bounty branch counts as accepted, with or without an accept (BT109).
+  const accepted = mergedHere || view?.accepted === number;
+  const line = accepted ? acceptedLine(id, view, number, mergedHere, poster, solver)
+    : view !== null && view.accepted !== null ? `${id} not accepted, #${view.accepted} was`
+    : view?.state === 'closed' ? `${id} closed, nothing accepted`
+    : attempt.state === 'open' && attempt.base !== taken.bountyBranch ? `${id} ${retargeted(taken, attempt)}`
+    : attempt.state === 'closed' ? `${id} pull request #${number} closed on GitHub without a merge; nothing accepted`
+    : attempt.state === 'merged' ? `${id} pull request #${number} merged into ${attempt.base}, not ${taken.bountyBranch}; nothing accepted`
+    : attempt.draft ? `${id} draft #${number}; next: omakase-box submit ${id}`
+    : `${id} submitted #${number}, waiting for ${who}`;
+  return options.comments === true ? [line, ...commentLines(attempt, poster, solver)].join('\n') : line;
 }
 
 /** The attempts this account took, from the local record alone: no GitHub read. */

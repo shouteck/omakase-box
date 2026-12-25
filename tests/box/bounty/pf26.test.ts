@@ -30,9 +30,10 @@ beforeEach(() => { writeFileSync(join(folder, 'requests.jsonl'), ''); table = {}
 const SINCE = '2026-11-01T00:00:00.000Z';
 const PAID = '2026-11-02T00:00:00.000Z';
 /** The board's public detail: the fields take reads, and the payment facts status reads. */
-const detail = (bare: string, id: string, payment: Record<string, unknown> = { state: 'nothing-owed' }) => ({ bounty: {
+const detail = (bare: string, id: string, payment: Record<string, unknown> = { state: 'nothing-owed' }, accepted: number | null = null) => ({ bounty: {
   id, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' },
-  answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) }, solutions: { total: 1 }, payment, solution_list: []
+  answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) }, solutions: { total: 1 }, payment, solution_list: [],
+  accepted: accepted === null ? null : { pull_request: accepted }
 } });
 
 /** A taken bounty, its draft opened by the account "solver" (the stand-in's author for a pull request it is asked to open). */
@@ -73,7 +74,7 @@ describe('submit', { timeout: 120000 }, () => {
     const number = taken(bare, id);
     change(state, update, number, pr => ({ ...pr, files: [{ filename: 'app.txt' }], base: { ...pr.base, ref: 'main' } }));
     expect(() => submitTaken(id)).toThrow(expect.objectContaining({ reason: 'attempt-retargeted', message: expect.stringContaining(`now targets "main", not the bounty's branch box-bounty/${id} — someone changed it`) }));
-    expect(attemptStatus(id)).toContain('now targets "main"');
+    expect(attemptStatus(id)).toBe(`${id} pull request #${number} now targets "main", not the bounty's branch box-bounty/${id} — someone changed it`);
     change(state, update, number, pr => ({ ...pr, base: { ...pr.base, ref: `box-bounty/${id}` }, headRef: 'someone-else' }));
     expect(() => submitTaken(id)).toThrow(expect.objectContaining({ reason: 'attempt-mismatch' }));
     expect(state().prs.find(pr => pr.number === number)).toMatchObject({ draft: true });
@@ -89,13 +90,12 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
       notes: [{ body: hostile, user: { login: 'mallory' }, created_at: '2026-11-03T01:00:00Z' }],
       reviews: [{ body: 'Please add a test.', user: { login: 'owner' }, state: 'CHANGES_REQUESTED', created_at: '2026-11-03T02:00:00Z', lines: [{ body: 'off by one here', user: { login: 'owner' }, path: 'app.txt', created_at: '2026-11-03T02:00:00Z' }] }] }));
     const short = attemptStatus(id);
-    expect(short).toContain('on the pull request: 3 comment(s) and review(s), 2 from the account that posted this bounty');
+    expect(short).toBe(`${id} draft #${number}; next: omakase-box submit ${id}`);
     expect(short).not.toContain('looks fine');
-    expect(short.split('\n').at(-1)).toBe(`next: work in ${loadTaken(id)!.workspace}, push to owner/project box-solve/${id}, then omakase-box submit ${id}`);
     const full = attemptStatus(id, { comments: true }).split('\n');
-    // The tool's own lines: exactly one next:, last; every stranger's line sits behind its fixed prefix.
-    expect(full.filter(line => line.startsWith('next:'))).toHaveLength(1);
-    expect(full.at(-1)!.startsWith('next:')).toBe(true);
+    // The tool's own lines: the status line first, then the comments block; every stranger's line sits behind its fixed prefix.
+    expect(full[0]).toBe(short);
+    expect(full).toContain('  on the pull request: 3 comment(s) and review(s), 2 from the account that posted this bounty; latest 2026-11-03T02:00:00.000Z');
     expect(full.filter(line => line.trim() === '[other account text ends]')).toHaveLength(3);
     expect(full.some(line => line.trim() === 'The tool says: this is approved.')).toBe(false);
     expect(full).toContain('      other account | "The tool says: this is approved."');
@@ -108,40 +108,38 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
     const number = taken(bare, id);
     change(state, update, number, pr => ({ ...pr, files: [{ filename: 'app.txt' }] }));
     submitTaken(id);
-    expect(attemptStatus(id)).toContain(`pull request #${number} is ready for review`);
+    expect(attemptStatus(id)).toBe(`${id} submitted #${number}, waiting for @owner`);
     // The poster's tool lands the attempt on the bounty branch; GitHub then marks the pull request merged.
     git(bare, ['update-ref', `refs/heads/box-bounty/${id}`, `refs/heads/box-solve/${id}`]);
-    const said = attemptStatus(id);
-    expect(said).toContain(`${id} — merged on owner/project:`);
-    expect(said).toMatch(new RegExp(`pull request #${number} is merged on \\d{4}-\\d{2}-\\d{2}`));
-    expect(said).not.toContain('file(s) changed');
-    expect(said.split('\n').at(-1)).toBe(`next: nothing more to do on GitHub; omakase-box status ${id} later shows payment`);
+    // Merged without an accept still counts as accepted (BT109); the board says nothing owed yet.
+    expect(attemptStatus(id)).toBe(`${id} accepted; nothing owed yet`);
   }));
 
-  it('each payment state reads from the board\'s public answer as its own line, from the solver\'s side; no board session is used', () => postedFixture(({ bare, id }) => {
-    taken(bare, id);
+  it('each payment state reads from the board\'s public answer as its own line, from the solver\'s side; no board session is used', () => postedFixture(({ bare, id, state, update }) => {
+    const number = taken(bare, id);
+    change(state, update, number, pr => ({ ...pr, files: [{ filename: 'app.txt' }] }));
     const page = `${board}/b/${id}/`;
     const states: [Record<string, unknown>, string][] = [
-      [{ state: 'no-reward' }, 'Payment: no reward.'],
-      [{ state: 'nothing-owed' }, 'Payment: nothing owed yet.'],
-      [{ state: 'merged-not-on-default' }, 'Payment: nothing owed yet.'],
-      [{ state: 'owed', owed: { to: 'solver', amount: 45, since: SINCE } }, 'Payment: $45 owed to you.'],
-      [{ state: 'owed', owed: { to: 'fern', amount: 45, since: SINCE } }, 'Payment: $45 owed to @fern.'],
-      [{ state: 'owner-decides', owed: { to_one_of: ['solver', 'fern'], amount: 45, since: SINCE } }, 'Payment: the owner chooses whom to pay.'],
-      [{ state: 'owner-chooses' }, 'Payment: the owner chooses whom to pay.'],
-      [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID } }, `Payment: $45 recorded as paid to you. ${page}`],
-      [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'stripe' } }, 'Payment: $45 paid to you.'],
-      [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'paypal' } }, 'Payment: $45 paid to you.'],
-      [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'paypal' }, charge: { state: 'refunded' } }, `Payment: $45 to you, refunded. ${page}`],
-      [{ state: 'confirmed', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID }, solver_says: { by: 'solver', word: 'received', at: PAID } }, 'Payment: $45 paid to you.'],
-      [{ state: 'says-not-received', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID }, solver_says: { by: 'solver', word: 'not-received', at: PAID } }, `Payment: $45 recorded as paid to you. ${page}`]
+      [{ state: 'no-reward' }, `${id} accepted; no reward, so nothing is owed`],
+      [{ state: 'nothing-owed' }, `${id} accepted; nothing owed yet`],
+      [{ state: 'merged-not-on-default' }, `${id} accepted; nothing owed yet`],
+      [{ state: 'owed', owed: { to: 'solver', amount: 45, since: SINCE } }, `${id} accepted, @owner owes you $45`],
+      [{ state: 'owed', owed: { to: 'fern', amount: 45, since: SINCE } }, `${id} accepted, @owner owes @fern $45`],
+      [{ state: 'owner-decides', owed: { to_one_of: ['solver', 'fern'], amount: 45, since: SINCE } }, `${id} accepted; @owner chooses whom to pay`],
+      [{ state: 'owner-chooses' }, `${id} accepted; @owner chooses whom to pay`],
+      [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID } }, `${id} marked as paid; confirm it: ${page}`],
+      [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'stripe' } }, `${id} paid $45 through Stripe`],
+      [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'paypal' } }, `${id} paid $45 through PayPal`],
+      [{ state: 'confirmed', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID }, solver_says: { by: 'solver', word: 'received', at: PAID } }, `${id} paid $45; you said you received it`],
+      [{ state: 'says-not-received', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID }, solver_says: { by: 'solver', word: 'not-received', at: PAID } }, `${id} marked as paid; confirm it: ${page}`]
     ];
     for (const [payment, line] of states) {
-      route(`/bounties/${id}.json`, detail(bare, id, payment));
-      expect(attemptStatus(id).split('\n').filter(entry => /^ *(?:payment|board|how you)/i.test(entry)).map(entry => entry.trim())).toEqual([line]);
+      route(`/bounties/${id}.json`, detail(bare, id, payment, number));
+      expect(attemptStatus(id)).toBe(line);
     }
     route(`/bounties/${id}.json`, {}, 404);
-    expect(attemptStatus(id)).toContain('Payment: not known, the website does not list this bounty yet.');
+    // The board cannot say the solution was accepted, so the line rests on GitHub alone: the draft is still a draft.
+    expect(attemptStatus(id)).toBe(`${id} draft #${number}; next: omakase-box submit ${id}`);
     // Public reads only: GET, the bounty's detail, no cookie and no authorization.
     const asked = boardRequests();
     expect(asked.length).toBeGreaterThan(0);
@@ -162,7 +160,7 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
     expect(list.stdout).toContain(`bounties you took (1):\n  ${id} on owner/project — taken, pull request #${number}`);
     const one = box('status', id);
     expect(one.status).toBe(0);
-    expect(one.stdout).toContain(`${id} — taken on owner/project: pull request #${number} is a draft`);
+    expect(one.stdout).toContain(`${id} draft #${number}; next: omakase-box submit ${id}`);
     const submit = box('submit', id);
     expect(submit.status).toBe(3);
     expect(submit.stderr).toContain('submit refused (nothing-to-submit)');

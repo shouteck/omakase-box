@@ -84,6 +84,8 @@ export interface GhState {
   rateLimitReset?: number;
   loseIssueResponse?: boolean;
   failBodyUpdate?: boolean;
+  /** BT109: a pull request create that fails as a dropped connection does: the stop after a push, before the draft exists. */
+  failPulls?: boolean;
   graphqlMode?: 'empty-next' | 'repeat-next' | 'bad-edge';
   account: string;
   repository: string;
@@ -220,7 +222,9 @@ else if (endpoint === 'graphql') {
 }
 // PF25: a fork under the signed-in account, its own repository answer, and a pull request's state changed (close).
 else if (resource === 'repos/' + state.repository + '/forks' && input) { state.forked = state.account + '/' + state.repository.split('/')[1]; result = { full_name: state.forked, owner: { login: state.account } }; }
-else if (state.forked && resource === 'repos/' + state.forked) result = { full_name: state.forked, private: false, visibility: 'public', permissions: { push: true }, fork: true };
+// BT109: before the fork exists, the solver's own copy of the repository is 404, as GitHub answers it.
+else if (!state.forked && state.account && state.account + '/' + state.repository.split('/')[1] !== state.repository && resource === 'repos/' + state.account + '/' + state.repository.split('/')[1]) { save(); process.stdout.write('HTTP/2.0 404 Not Found\r\n\r\n{"message":"Not Found"}'); process.exit(1); }
+else if (state.forked && resource === 'repos/' + state.forked) result = { full_name: state.forked, private: false, visibility: 'public', permissions: { push: true }, fork: true, parent: { full_name: state.repository } }; // BT109: a fork names its parent
 else if (resource.includes('/pulls/') && input && typeof input.state === 'string') { const pr = state.prs.find(entry => entry.number === Number(resource.split('/pulls/')[1])); if (!pr) fail(); pr.state = input.state; result = publicPr(pr); }
 else if (endpoint === 'user') result = { login: state.account };
 else if (endpoint === 'repos/' + state.repository) result = state.malformed ? { visibility: '${leakCanary}' } : { full_name: state.repository, private: state.private, visibility: state.visibility, permissions: { push: state.push ?? true }, html_url: 'https://github.com/' + state.repository, default_branch: 'main' };
@@ -230,6 +234,7 @@ else if (resource.startsWith('repos/' + state.repository + '/git/ref/heads/')) {
   if (ref.status !== 0) fail();
   result = { ref: 'refs/heads/' + branch, object: { type: 'commit', sha: ref.stdout.trim() } };
 }
+else if (resource.endsWith('/pulls') && input && state.failPulls) fail();
 else if (resource.endsWith('/pulls') && input) {
   const n = nextNumber();
   result = { number: n, html_url: 'https://github.com/' + state.repository + '/pull/' + n, state: 'open', draft: input.draft === true, title: input.title, body: input.body, user: { login: input.user ?? input.author ?? 'solver' }, head: { sha: input.head ?? '0'.repeat(40) }, base: { ref: input.base ?? 'main', repo: { full_name: state.repository } } };
@@ -248,7 +253,9 @@ else if (endpoint.includes('/pulls/')) {
 } else if (resource.endsWith('/pulls')) {
   const wanted = query.get('state') ?? 'open';
   const base = query.get('base');
-  result = paged(state.prs.filter(pr => (wanted === 'all' || (pr.state ?? 'open') === wanted) && (base === null || pr.base.ref === base)).map(publicPr));
+  // BT109: head=owner:branch filters by the branch name, and each pull request says its head ref, as GitHub does.
+  const head = query.get('head');
+  result = paged(state.prs.filter(pr => (wanted === 'all' || (pr.state ?? 'open') === wanted) && (base === null || pr.base.ref === base) && (head === null || pr.headRef === head.split(':').pop())).map(pr => ({ ...publicPr(pr), head: { ...publicPr(pr).head, ref: pr.headRef } })));
 }
 else if (endpoint.includes('/labels/')) {
   const name = decodeURIComponent(endpoint.split('/labels/')[1].split('?')[0]);

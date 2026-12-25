@@ -316,6 +316,23 @@ function factFrom(id: string, detail: Record<string, unknown>, at: string, payee
   };
 }
 
+/** BT109: one public read of a bounty for a solver's one-line status: the payment fact, the poster, the bounty's state, and the
+    solution number the owner accepted (null when none, or when the board does not say). Never kept; never signed in. */
+export function readBountyView(id: string): { readonly fact: BoardFact; readonly poster: string | null; readonly state: string | null; readonly accepted: number | null } | null {
+  if (boardAddress() === '') return null;
+  const at = new Date().toISOString();
+  const read = readBountyDetail(id);
+  if ('failed' in read) return { fact: read.failed === 'the board does not list it' ? { kind: 'not-listed', at } : { kind: 'unreachable', at, reason: read.failed }, poster: null, state: null, accepted: null };
+  const bounty = isObject(read.detail['bounty']) ? read.detail['bounty'] : {};
+  const accepted = isObject(bounty['accepted']) ? countOr(bounty['accepted']['pull_request']) : null;
+  return {
+    fact: factFrom(id, read.detail, at) ?? { kind: 'unreachable', at, reason: 'its answer could not be read' },
+    poster: isObject(bounty['owner']) ? loginOr(bounty['owner']['login']) : null,
+    state: typeof bounty['state'] === 'string' ? bounty['state'] : null,
+    accepted: accepted !== null && accepted > 0 ? accepted : null
+  };
+}
+
 /** One bounty's public detail read now, as the facts a solver's status states (PF26): never kept, never signed in. */
 export function readBountyFact(id: string): { readonly fact: BoardFact; readonly poster: string | null } | null {
   if (boardAddress() === '') return null;
