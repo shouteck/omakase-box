@@ -14,6 +14,8 @@ export class StripeStandin {
   /** Whether a search lists every attempt (the sandbox script's check) or only the succeeded ones (the board's own look). */
   listAll = false;
   calls: string[] = [];
+  /** Every request as sent: its method, path, Stripe-Version header (null when missing) and form. Refused ones are kept too. */
+  sent: { method: string; path: string; version: string | null; form: URLSearchParams }[] = [];
   /** What the next charge does. */
   card: 'ok' | 'declined' | 'authenticate' | 'refused' | 'busy' | 'limited' = 'ok';
   /** Words Stripe's error carries, for the redaction test. */
@@ -58,7 +60,7 @@ export class StripeStandin {
       const url = `https://checkout.stripe.test/${id}`;
       // BT108: a setup session belongs to the customer it was made for; the completed session reads back with that customer.
       if (form.get('mode') === 'setup') this.sessionCustomer = String(form.get('customer') ?? '');
-      if (form.get('mode') === 'payment') this.sessions.set(id, { id, url, account: account!, status: 'open', payment_status: 'unpaid', payment_intent: null, amount_total: Number(form.get('line_items[0][price_data][unit_amount]')), bounty: form.get('payment_intent_data[metadata][bounty]') ?? '', methods: form.get('payment_method_types[0]'), adaptive: form.get('adaptive_pricing[enabled]') });
+      if (form.get('mode') === 'payment') this.sessions.set(id, { id, url, account: account!, status: 'open', payment_status: 'unpaid', payment_intent: null, amount_total: Number(form.get('line_items[0][price_data][unit_amount]')), bounty: form.get('payment_intent_data[metadata][bounty]') ?? '', methods: form.get('allowed_payment_method_types[0]'), adaptive: form.get('adaptive_pricing[enabled]') });
       return { status: 200, json: { id, url } };
     }
     let match = /^\/v1\/checkout\/sessions\/(cs_[\w]+)\/expire$/.exec(path);
@@ -116,6 +118,13 @@ export class StripeStandin {
     return { status: 404, json: { error: { message: `no such route ${path}` } } };
   }
 
+  /** Stripe's refusals for the two things the board must no longer send (BT108 STRIPE_VERSION): no version, or the removed parameter. */
+  private refusalOf(version: string | null, form: URLSearchParams): { status: number; json: unknown } | null {
+    if (version === null || version === '') return { status: 400, json: { error: { type: 'invalid_request_error', message: 'You did not provide an API version.' } } };
+    if ([...form.keys()].some(name => name.startsWith('payment_method_types'))) return { status: 400, json: { error: { type: 'invalid_request_error', message: 'The `payment_method_types` parameter is no longer supported when creating a Checkout Session.' } } };
+    return null;
+  }
+
   /** The customer the next read session belongs to. */
   sessionCustomer = '';
 
@@ -127,10 +136,14 @@ export class StripeStandin {
       const key = request.headers['idempotency-key'];
       const account = typeof request.headers['stripe-account'] === 'string' ? request.headers['stripe-account'] : null;
       this.calls.push(`${request.method} ${url.pathname}${account === null ? '' : ` as ${account}`}`);
-      const stored = typeof key === 'string' ? this.keys.get(key) : undefined;
       const body = Buffer.concat(chunks).toString();
-      const answer = (stored ?? (url.pathname === '/v2/core/accounts' ? this.accountV2(body, request.headers['stripe-version']) : this.answer(request.method ?? 'GET', url.pathname, url.searchParams, new URLSearchParams(body), account))) as { status: number; json: unknown };
-      if (typeof key === 'string' && answer.status !== 409 && answer.status !== 429) this.keys.set(key, answer);
+      const version = typeof request.headers['stripe-version'] === 'string' ? request.headers['stripe-version'] : null;
+      this.sent.push({ method: request.method ?? 'GET', path: url.pathname, version, form: new URLSearchParams(body) });
+      // As Stripe answers: a call that does not name its version, and a Checkout Session that still asks for payment_method_types, are refused.
+      const refused = this.refusalOf(version, new URLSearchParams(body));
+      const stored = typeof key === 'string' ? this.keys.get(key) : undefined;
+      const answer = (refused ?? stored ?? (url.pathname === '/v2/core/accounts' ? this.accountV2(body, request.headers['stripe-version']) : this.answer(request.method ?? 'GET', url.pathname, url.searchParams, new URLSearchParams(body), account))) as { status: number; json: unknown };
+      if (typeof key === 'string' && refused === null && answer.status !== 409 && answer.status !== 429) this.keys.set(key, answer);
       response.writeHead(answer.status, { 'content-type': 'application/json' }).end(JSON.stringify(answer.json));
     });
     await new Promise<void>(done => this.server!.listen(0, '127.0.0.1', done));

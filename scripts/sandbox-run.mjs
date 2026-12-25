@@ -19,13 +19,13 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import {
-  GITHUB_API, GITHUB_WEB, KEY_NAMES, PAYPAL_SANDBOX_API, PAYPAL_SANDBOX_WEB, Refusal, SANDBOX_REPOSITORY, STRIPE_API, buildContext, checkAddress, closeOpened,
+  GITHUB_API, GITHUB_WEB, KEY_NAMES, PAYPAL_SANDBOX_API, PAYPAL_SANDBOX_WEB, Refusal, SANDBOX_REPOSITORY, STRIPE_API, STRIPE_VERSION, buildContext, checkAddress, closeOpened,
   childRun, gitHelperEnv, ghAccount, ghToken, journalOf, loadKeys, paypalPayments, quiet,
 } from './sandbox-live.mjs';
 import { PRETEND_SOLVER, startRelay } from './sandbox-relay.mjs';
 import { RUN_NAMES, RUNS as RUN_FUNCTIONS, exitCodeFor, finishRun, readRuns, readState, repairAtStart, resultLine } from './sandbox-runs.mjs';
 
-export { Refusal, SANDBOX_REPOSITORY, STRIPE_API, PAYPAL_SANDBOX_API, PAYPAL_SANDBOX_WEB };
+export { Refusal, SANDBOX_REPOSITORY, STRIPE_API, STRIPE_VERSION, PAYPAL_SANDBOX_API, PAYPAL_SANDBOX_WEB };
 export const REQUIRED_ENV = KEY_NAMES;
 /** The six runs, by name, in order. */
 export const RUNS = RUN_NAMES;
@@ -97,8 +97,6 @@ export function checkPayPalWeb(url) {
   if (url !== undefined && url !== PAYPAL_SANDBOX_WEB) throw new Refusal(`PAYPAL_WEB must be ${PAYPAL_SANDBOX_WEB}, the sandbox sign-in site; nothing was called`);
 }
 
-/** The Stripe-Version the board sends to the v2 accounts API (stripe.ts): the same version, so the check asks what the board asks. */
-export const STRIPE_V2_VERSION = '2026-10-28.endive';
 /** The one line when Connect is off for the test account (Stripe's Accounts v2 is not enabled). */
 export const STRIPE_CONNECT_OFF = 'Stripe Connect is off for this test account. Turn it on: https://dashboard.stripe.com/test/connect';
 
@@ -112,12 +110,12 @@ export async function checkProviderKeys({ stripeApi, stripeKey, paypalApi, clien
     try { return await send(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(15000) }); } catch { return null; }
   };
   const unreachable = answer => answer === null || answer.status >= 500 || answer.status === 429;
-  const stripe = await call(`${stripeApi}/v1/account`, { headers: { authorization: `Bearer ${stripeKey}` } });
+  const stripe = await call(`${stripeApi}/v1/account`, { headers: { authorization: `Bearer ${stripeKey}`, 'stripe-version': STRIPE_VERSION } });
   if (unreachable(stripe)) return 'Stripe could not be reached from this computer.';
   if (stripe.status === 401 || stripe.status === 403) return 'Stripe refused the key.';
   if (stripe.status >= 300) return 'Stripe could not be reached from this computer.';
   // Read only: a list of one connected account. Nothing is created. Connect switched off makes Stripe refuse the v2 accounts API.
-  const connect = await call(`${stripeApi}/v2/core/accounts?limit=1`, { headers: { authorization: `Bearer ${stripeKey}`, 'stripe-version': STRIPE_V2_VERSION } });
+  const connect = await call(`${stripeApi}/v2/core/accounts?limit=1`, { headers: { authorization: `Bearer ${stripeKey}`, 'stripe-version': STRIPE_VERSION } });
   if (unreachable(connect)) return 'Stripe could not be reached from this computer.';
   if (connect.status >= 300) {
     let error = {};

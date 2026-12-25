@@ -2,6 +2,7 @@
 export const SANDBOX_REPOSITORY: string;
 export const FORK_NAME: string;
 export const STRIPE_API: string;
+export const STRIPE_VERSION: string;
 export const PAYPAL_SANDBOX_API: string;
 export const PAYPAL_SANDBOX_WEB: string;
 export const GITHUB_API: string;

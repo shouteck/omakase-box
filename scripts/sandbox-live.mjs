@@ -13,6 +13,8 @@ const execute = promisify(execFile);
 export const SANDBOX_REPOSITORY = 'shouteck/box-bounty-sandbox';
 export const FORK_NAME = 'box-bounty-sandbox';
 export const STRIPE_API = 'https://api.stripe.com';
+/** The Stripe-Version every Stripe call of the sandbox names (the board's STRIPE_VERSION, stripe.ts): the same version, so the check asks what the board asks. */
+export const STRIPE_VERSION = '2026-10-28.endive';
 export const PAYPAL_SANDBOX_API = 'https://api-m.sandbox.paypal.com';
 /** PayPal's sandbox sign-in site: the solver's "Connect" button leads here (loginAddress in packages/box-platform/src/paypal.ts). */
 export const PAYPAL_SANDBOX_WEB = 'https://www.sandbox.paypal.com';
@@ -245,7 +247,7 @@ export async function stripeIntents(api, key, account, since) {
     url.searchParams.set('limit', '100');
     url.searchParams.set('created[gte]', String(Math.floor(since / 1000)));
     if (after !== null) url.searchParams.set('starting_after', after);
-    const response = await outbound(url.href, { headers: { authorization: `Bearer ${key}`, ...(account === null ? {} : { 'stripe-account': account }) } });
+    const response = await outbound(url.href, { headers: { authorization: `Bearer ${key}`, 'stripe-version': STRIPE_VERSION, ...(account === null ? {} : { 'stripe-account': account }) } });
     const body = response.status === 200 ? await response.json() : null;
     if (body === null || !Array.isArray(body.data)) throw new Error(`Stripe answered ${response.status} for the list; the payments could not be asked`);
     found.push(...body.data);
@@ -386,7 +388,7 @@ export function buildContext(o) {
     attachCard: async (method) => {
       const customer = (await o.board.db.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(o.owner.id).first())?.customer_id;
       if (typeof customer !== 'string') throw new Error('the owner has no saved card to attach to');
-      const response = await outbound(`${o.stripe.api}/v1/payment_methods/${method}/attach`, { method: 'POST', headers: { authorization: `Bearer ${o.stripe.key}`, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ customer }).toString() }, { solverLogin: o.solver.login });
+      const response = await outbound(`${o.stripe.api}/v1/payment_methods/${method}/attach`, { method: 'POST', headers: { authorization: `Bearer ${o.stripe.key}`, 'stripe-version': STRIPE_VERSION, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ customer }).toString() }, { solverLogin: o.solver.login });
       if (response.status !== 200) throw new Error(`attach answered ${response.status}`);
     },
     solverRows: async () => ({

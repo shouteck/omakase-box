@@ -16,7 +16,7 @@ export function checkStripeKey(key: string | undefined): void;
 export function checkStripeApi(url: string | undefined): void;
 export function checkPayPalApi(url: string | undefined): void;
 export function checkPayPalWeb(url: string | undefined): void;
-export const STRIPE_V2_VERSION: string;
+export const STRIPE_VERSION: string;
 export const STRIPE_CONNECT_OFF: string;
 export function checkProviderKeys(options: { stripeApi: string; stripeKey: string | undefined; paypalApi: string; clientId: string | undefined; secret: string | undefined; port?: number }, send?: (url: string, init: any) => Promise<any>): Promise<string | null>;
 export function checkRepository(name: string): void;
