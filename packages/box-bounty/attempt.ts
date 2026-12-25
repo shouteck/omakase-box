@@ -189,7 +189,11 @@ function openPullFrom(root: string, id: string, repository: string, target: stri
     if (base !== bountyBranch) throw new BountyRefused('attempt-retargeted', `pull request #${open['number']} now targets ${JSON.stringify(String(base).slice(0, 100))}, not the bounty's branch ${bountyBranch} — someone changed it; nothing changed; next: set its base back to ${bountyBranch} at ${open['html_url']}, then submit again`);
     return { number: open['number'], url: open['html_url'], nodeId: typeof open['node_id'] === 'string' ? open['node_id'] : '', draft: open['draft'] === true };
   }
-  if (pulls.length > 0) throw new BountyRefused('pull-request-closed', `pull request #${String(pulls[0]!['number'])} from ${branch} is closed, so nothing was opened; nothing changed; next: reopen it on GitHub, or omakase-box close ${id}`);
+  if (pulls.length > 0) {
+    const ended = pulls[0]!;
+    const merged = typeof ended['merged_at'] === 'string';
+    throw new BountyRefused('pull-request-closed', `pull request #${String(ended['number'])} from ${branch} is ${merged ? 'merged' : 'closed'} on GitHub, so nothing was pushed or opened; nothing changed; next: ${merged ? `omakase-box status ${id}` : `reopen it on GitHub, or omakase-box close ${id}`}`);
+  }
   return null;
 }
 
@@ -231,6 +235,8 @@ export function submitTakenResult(id: string): SubmitResult {
   const info = readOnlyApi(workspace, `repos/${facts.repository}`);
   const canPush = isObject(info) && isObject(info['permissions']) && info['permissions']['push'] === true;
   const target = canPush ? facts.repository : existingFork(workspace, facts.repository, login) ?? forkOf(workspace, facts.repository, login);
+  // 4b. A pull request already opened from this branch is read before anything is pushed: a closed or merged one is refused here.
+  const existing = openPullFrom(workspace, id, facts.repository, target, branch, facts.bountyBranch);
   // 5. The push. Never forced: a branch with commits this folder does not have is refused.
   const local = git(workspace, ['rev-parse', 'HEAD']);
   const remote = remoteHead(workspace, target, branch);
@@ -249,7 +255,6 @@ export function submitTakenResult(id: string): SubmitResult {
     pushed = true;
   }
   // 6. One pull request from the branch into the bounty branch, ready for review.
-  const existing = openPullFrom(workspace, id, facts.repository, target, branch, facts.bountyBranch);
   const pr = existing ?? openPullRequest(workspace, id, facts, target, branch, text);
   if (existing?.draft === true) markReady(workspace, id, existing);
   const outcome: SubmitResult['outcome'] = taken.stage !== 'submitted' ? 'submitted' : pushed ? 'updated' : 'already-submitted';

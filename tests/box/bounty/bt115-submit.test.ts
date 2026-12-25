@@ -160,6 +160,18 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     expect(again.text.split('\n').at(-1)).toBe(`next: omakase-box status ${id}`);
   }));
 
+  it('a pull request already merged or closed: a new commit is refused by name before anything is pushed', () => postedFixture(({ bare, id, update, state }) => {
+    const workspace = takeIt(bare, id);
+    work(workspace);
+    const first = submitTakenResult(id);
+    update({ prs: state().prs.map(pr => pr.number === first.pullRequest ? { ...pr, state: 'closed', merged: true, merged_at: '2026-12-26T00:00:00Z' } as typeof pr : pr) });
+    const before = git(bare, ['rev-parse', `refs/heads/box-solve/${id}`]);
+    work(workspace, 'after the merge\n', 'After the merge');
+    expect(() => submitTakenResult(id)).toThrow(`pull request #${first.pullRequest} from box-solve/${id} is merged on GitHub, so nothing was pushed or opened; nothing changed; next: omakase-box status ${id}`);
+    expect(git(bare, ['rev-parse', `refs/heads/box-solve/${id}`])).toBe(before);
+    expect(loadTaken(id)).toMatchObject({ stage: 'submitted', pullRequest: { number: first.pullRequest } });
+  }));
+
   it('a branch with commits this folder does not have is refused as branch-moved, and nothing is pushed over it', () => postedFixture(({ bare, id, scratch }) => {
     const workspace = takeIt(bare, id);
     work(workspace);
