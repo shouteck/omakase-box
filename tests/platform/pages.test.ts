@@ -291,6 +291,20 @@ describe('the pages', () => {
     const layout = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, switchRight: document.querySelector('.om .sw')!.getBoundingClientRect().right }));
     expect(layout.scroll).toBe(width);
     expect(layout.switchRight).toBeLessThanOrEqual(width - 16);
+    const halves = await page.locator('.om .top .sw button').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().width));
+    expect(Math.abs(halves[0]! - halves[1]!)).toBeLessThanOrEqual(1);
+    await close();
+  });
+
+  it.each([390])('Your page at %s px: example-mara is not cut', async width => {
+    board.standin.signInAs = { id: 7100, login: 'example-mara' };
+    const { page, close } = await fresh({ width });
+    await visit(page, '/me/');
+    await page.click('[data-primary]');
+    await page.waitForSelector('[role=tablist]');
+    await visit(page, '/me/');
+    const name = await page.locator('.om .top .id h1').evaluate(element => ({ scroll: element.scrollWidth, client: element.clientWidth }));
+    expect(name.scroll).toBe(name.client);
     await close();
   });
 
