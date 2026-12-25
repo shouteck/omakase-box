@@ -19,6 +19,8 @@ import { acceptedOf } from './accept.js';
 
 /** Nothing can change these by trying again. Everything else is looked at again when its facts change. */
 const SETTLED: readonly ChargeState[] = ['paid', 'refunded', 'disputed'];
+/** A solver who cannot be paid now (not ready, or disconnected): automatic payment for the bounty ends, as the owner decided. */
+export const TERMINAL_SOLVER: readonly ChargeState[] = ['solver-not-ready', 'solver-disconnected'];
 const STALE_CLAIM_MS = 120000;
 
 export type Merged = MergedPull & { author_id: number | null };
@@ -70,10 +72,10 @@ type Attempt = { state: ChargeState; payment_intent: string | null };
 /** Whether this account can be charged now, and a payment already on it answers first, so a lost key cannot charge twice. Null: nothing stands in the way. */
 async function lookFirst(env: Env, bounty: string, account: string): Promise<Attempt | null> {
   const about = await stripe(env, 'GET', `/v1/accounts/${account}`);
-  if (about.status === 401 || about.status === 403 || about.status === 404) return { state: 'solver-disconnected', payment_intent: null };
+  if (about.status === 403 || about.status === 404) return { state: 'solver-disconnected', payment_intent: null }; // Stripe: 403 is no access to the account, 404 no such account; 401 never gets here (StripeUnavailable).
   if (about.json['charges_enabled'] !== true) return { state: 'solver-not-ready', payment_intent: null };
   const found = await stripe(env, 'GET', `/v1/payment_intents/search?query=${encodeURIComponent(`metadata['bounty']:'${bounty}' AND status:'succeeded'`)}&limit=20`, undefined, { account });
-  if (found.status === 401 || found.status === 403) return { state: 'solver-disconnected', payment_intent: null };
+  if (found.status === 403) return { state: 'solver-disconnected', payment_intent: null };
   // Only a payment this platform made counts: a solver can put any metadata on a payment of their own.
   const existing = Array.isArray(found.json['data']) ? (found.json['data'] as { id?: string; application?: unknown }[]).find(entry => typeof entry.application === 'string') : undefined;
   return existing?.id === undefined ? null : { state: 'paid', payment_intent: existing.id };
@@ -89,14 +91,14 @@ async function attempt(env: Env, bounty: string, amount: number, decision: Extra
   if (card.customer === '') return { state: 'charging', payment_intent: null };
   const key = keyOf(bounty, pull.number, card.payment_method);
   const clone = await stripe(env, 'POST', '/v1/payment_methods', { customer: card.customer, payment_method: card.payment_method }, { ...on, idempotency: `${key}/clone` });
-  if (clone.status === 401 || clone.status === 403) return { state: 'solver-disconnected', payment_intent: null };
+  if (clone.status === 403) return { state: 'solver-disconnected', payment_intent: null };
   if (clone.status !== 200 || typeof clone.json['id'] !== 'string') return { state: isCardError(clone) ? 'declined' : 'stripe-refused', payment_intent: null };
   const paid = await stripe(env, 'POST', '/v1/payment_intents', {
     amount: String(amount * 100), currency: 'usd', payment_method: clone.json['id'], confirm: 'true', off_session: 'true',
     'metadata[bounty]': bounty, 'metadata[pull_request]': String(pull.number)
   }, { ...on, idempotency: key });
   if (paid.status === 200) return { state: paid.json['status'] === 'succeeded' ? 'paid' : 'charging', payment_intent: typeof paid.json['id'] === 'string' ? paid.json['id'] : null };
-  if (paid.status === 401 || paid.status === 403) return { state: 'solver-disconnected', payment_intent: null };
+  if (paid.status === 403) return { state: 'solver-disconnected', payment_intent: null };
   const error = paid.json['error'] as { payment_intent?: { id?: unknown } } | undefined;
   const intent = typeof error?.payment_intent?.id === 'string' ? error.payment_intent.id : null;
   return { state: !isCardError(paid) ? 'stripe-refused' : errorCode(paid) === 'authentication_required' ? 'owner-must-authenticate' : 'declined', payment_intent: intent };
@@ -141,7 +143,7 @@ const DUE = `SELECT b.id, b.amount, b.poster, b.poster_id, b.merge_rail, auto.ma
   ${OWNER_SETUP}
   LEFT JOIN charges c ON c.bounty_id = b.id
   WHERE ${DUE_CONDITIONS}
-    AND (c.state IS NULL OR c.state NOT IN ('paid', 'refunded', 'disputed', 'owner-must-authenticate', 'owner-paying', 'solver-not-ready'))
+    AND (c.state IS NULL OR c.state NOT IN ('paid', 'refunded', 'disputed', 'owner-must-authenticate', 'owner-paying', 'solver-not-ready', 'solver-disconnected'))
     AND (c.at IS NULL OR c.at <= ?)
   ORDER BY c.at IS NOT NULL, c.at, b.id LIMIT ?`;
 export type DueRow = { id: string; amount: number; poster: string; poster_id: number; merge_rail: Rail | null; commented: number; on_at: string; customer_id: string | null; payment_method: string | null; payment_token: string | null; maximum: number };
@@ -336,7 +338,7 @@ export async function paySaved(env: Env, id: string, posterId: number, amount: n
     .bind(id, posterId, amount).first<{ poster: string; merge_rail: Rail | null; customer_id: string | null; payment_method: string | null; payment_token: string | null; maximum: number | null }>();
   if (bounty === null) return;
   const held = await db.prepare('SELECT state, payment_method, at FROM charges WHERE bounty_id = ?').bind(id).first<ChargeRow>();
-  if (held?.state === 'solver-not-ready') await db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES (?, 'solver-not-ready')`).bind(`merge_payment_off/${id}`).run();
+  if (held !== null && TERMINAL_SOLVER.includes(held.state)) await db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)`).bind(`merge_payment_off/${id}`, held.state).run();
   if (held !== null && [...SETTLED, 'charging', 'owner-paying', 'owner-must-authenticate'].includes(held.state)) return;
   if (await isRecorded(env, id)) return;
   const accepted = await acceptedOf(env, id);
@@ -345,7 +347,7 @@ export async function paySaved(env: Env, id: string, posterId: number, amount: n
   if (pull === null) return;
   const now = env.now?.() ?? Date.now();
   const refuse = async (state: ChargeState) => {
-    if (state === 'solver-not-ready') await db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES (?, 'solver-not-ready')`).bind(`merge_payment_off/${id}`).run();
+    if (TERMINAL_SOLVER.includes(state)) await db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)`).bind(`merge_payment_off/${id}`, state).run();
     await db.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, amount, at) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT (bounty_id) DO UPDATE SET state = excluded.state, pull_number = excluded.pull_number, solver = excluded.solver,
         amount = excluded.amount, provider = NULL, payment_method = NULL, payment_intent = NULL, account_id = NULL, at = excluded.at
@@ -370,7 +372,7 @@ export async function paySaved(env: Env, id: string, posterId: number, amount: n
 }
 
 async function saveCharge(env: Env, id: string, state: ChargeState, pull: Merged | null, account: string | null, card: string | null, intent: string | null, amount: number, now: number): Promise<void> {
-  if (state === 'solver-not-ready') await env.DB.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES (?, 'solver-not-ready')`).bind(`merge_payment_off/${id}`).run();
+  if (TERMINAL_SOLVER.includes(state)) await env.DB.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)`).bind(`merge_payment_off/${id}`, state).run();
   await env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, payment_intent, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (bounty_id) DO UPDATE SET state = excluded.state, pull_number = excluded.pull_number, solver = excluded.solver, account_id = excluded.account_id, amount = excluded.amount, payment_method = excluded.payment_method, payment_intent = excluded.payment_intent, at = excluded.at, provider = NULL
     WHERE charges.state NOT IN ('paid', 'refunded', 'disputed') AND (? IS NOT NULL OR charges.state NOT IN ('charging', 'owner-paying', 'owner-must-authenticate'))`)
@@ -476,6 +478,7 @@ export async function authenticationPage(env: Env, id: string, origin: string, n
   }
   const first = await lookFirst(env, id, row.account_id);
   if (first?.state === 'paid') { await recordPage(env, id, { payment_intent: first.payment_intent }, now); return { paid: true }; }
+  if (first?.state === 'solver-disconnected') await saveCharge(env, id, 'solver-disconnected', null, row.account_id, null, null, row.amount, now); // The same end as the run's: automatic payment for this bounty stops.
   if (first !== null) return { error: CHARGE_WORDS[first.state as 'solver-disconnected' | 'solver-not-ready'] };
   // The key names what this page replaces, so clicks at once share one page.
   const session = await stripe(env, 'POST', '/v1/checkout/sessions', checkoutForm(id, row.amount, row.pull_number, origin), { ...on, idempotency: `pf11/${id}/authenticate/${held ?? 'first'}` });
@@ -621,6 +624,7 @@ export async function openPayPage(env: Env, id: string, origin: string, now: num
     await saveCharge(env, id, 'paid', pull, account, null, first.payment_intent, amount, now);
     return { paid: true };
   }
+  if (first?.state === 'solver-disconnected') await saveCharge(env, id, 'solver-disconnected', pull, account, null, null, amount, now); // The same end as the run's: automatic payment for this bounty stops.
   if (first !== null) return { error: CHARGE_WORDS[first.state as 'solver-disconnected' | 'solver-not-ready'] };
   const now_held = await claimPage(env, id, row, pull, account, amount, null, held, now);
   if (now_held === null) return { error: 'A charge has been started and has not finished. Nothing more was charged. Next: reload this page in a few minutes.' };
@@ -648,7 +652,7 @@ export async function payingRails(env: Env, ids: readonly string[]): Promise<Rea
     LEFT JOIN payment_preferences p ON p.github_id = b.poster_id
     WHERE b.id IN (SELECT value FROM json_each(?)) AND b.amount > 0 AND b.amount <= auto.maximum AND ${ALLOWED_SINCE} IS NOT NULL AND ${APPROVED} AND ${REWARD_AGREES}
       AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'merge_payment_off/' || b.id)
-      AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state = 'solver-not-ready')`).bind(JSON.stringify(ids)).all<{
+      AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state IN ('solver-not-ready', 'solver-disconnected'))`).bind(JSON.stringify(ids)).all<{
           id: string; merge_rail: Rail | null; rail: Rail | null; fallback: number; stripe_saved: number; paypal_saved: number;
         }>();
   const rails = new Map<string, Rail[]>();
@@ -723,12 +727,12 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   const edited = await getMetas(env.DB, [`edited_comment/approve/${id}`, `edited_comment/pay/${id}`]);
   const charge = await chargeOf(env, id);
   const off = await getMeta(env.DB, `merge_payment_off/${id}`);
-  const terminal = charge?.state === 'solver-not-ready' || off !== null;
+  const terminal = (charge !== null && TERMINAL_SOLVER.includes(charge.state)) || off !== null;
   const preDeployment = landed.length > 0 && landed.every(pull => row.deployed_at === null || !(Date.parse(pull.merged_at) >= Date.parse(row.deployed_at)));
   // The owner's setup does not cover it, or covered it only after it merged: their tool reads this to say that they pay.
   const notCovered = row.consent_at === null || refused !== null || (landed.length > 0 && landed.every(predates));
   const automaticChargeOff = terminal || preDeployment || notCovered;
-  if (charge?.state !== 'solver-not-ready' && terminal) reasons.push(off === BEFORE_SETUP ? 'It was merged before the poster\'s automatic payment setting covered it, and a later setting never reaches back. The poster can pay it with one click or by hand.' : CHARGE_WORDS['solver-not-ready']);
+  if ((charge === null || !TERMINAL_SOLVER.includes(charge.state)) && terminal) reasons.push(off === BEFORE_SETUP ? 'It was merged before the poster\'s automatic payment setting covered it, and a later setting never reaches back. The poster can pay it with one click or by hand.' : CHARGE_WORDS['solver-not-ready']);
   if (preDeployment) reasons.push('Automatic payment is off for pre-deployment merges. The poster can pay by one-click or record an outside payment.');
   if (charge !== null && charge.state !== 'owner-decides' && charge.state !== refused) {
     const words = chargeWords(charge.state, row.charge_provider); if (words !== null) reasons.push(words);

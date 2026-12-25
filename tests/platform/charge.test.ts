@@ -1002,3 +1002,128 @@ describe('what each due payment waits for, read in sets', () => {
     expect(await tables()).toEqual(before);
   });
 });
+
+describe('Stripe\'s answers: 403 and 404 are the solver, 401 is our key, and money sent by hand is never also charged', () => {
+  const pay = (token: string | null, body: unknown = {}) => post(`/api/b/${ID}/pay`, token, body);
+  const setAutomatic = (token: string, body: object) => post('/api/me/pay', token, body);
+  const noMarkOff = async () => (await env.DB.prepare(`SELECT 1 AS yes FROM meta WHERE key = ?`).bind(`merge_payment_off/${ID}`).first()) === null;
+
+  it('401 on the account read is our key refused: nothing is named, nothing ends, and the next look charges', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    await merged();
+    s.keyRefused = true;
+    await settle();
+    expect(await stateOf()).not.toBe('solver-disconnected');
+    expect(await noMarkOff()).toBe(true);
+    s.keyRefused = false;
+    r.clock.at += 10 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toHaveLength(1);
+  });
+  it('401 on the owner\'s click is refused as unavailable, and names no disconnect', async () => {
+    const token = await ownerOn();
+    await solverReady();
+    await merged();
+    s.keyRefused = true;
+    const refused = await pay(token);
+    expect(refused.status).not.toBe(200);
+    expect(await stateOf()).not.toBe('solver-disconnected');
+    expect(await noMarkOff()).toBe(true);
+    s.keyRefused = false;
+  });
+  it('403 on the account read is the solver disconnected: automatic payment for the bounty ends, and a later connection is not charged', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    s.accounts.get(account)!.revoked = true;
+    await merged();
+    await settle();
+    expect(await stateOf()).toBe('solver-disconnected');
+    expect(await noMarkOff()).toBe(false);
+    s.accounts.get(account)!.revoked = false;
+    r.clock.at += 60 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+  it('404 on the account read is the same as 403', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    s.accountMissing = true;
+    await merged();
+    await settle();
+    expect(await stateOf()).toBe('solver-disconnected');
+    s.accountMissing = false;
+    r.clock.at += 60 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+  it('403 on the owner\'s click refuses with the disconnect words, and ends automatic payment for the bounty', async () => {
+    const token = await ownerOn();
+    const account = await solverReady();
+    s.accounts.get(account)!.revoked = true;
+    await merged();
+    const refused = await pay(token);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toContain('had disconnected');
+    expect(await noMarkOff()).toBe(false);
+  });
+
+  it('(a) automatic off, sent by hand, then automatic on: no charge', async () => {
+    const account = await solverReady();
+    await merged();
+    r.clock.at = NOW + 30 * MINUTE;
+    await settle();
+    await ownerOn();
+    r.clock.at += 10 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+  it('(b) the solver had only Wise, sent by hand, then connected Stripe: no charge', async () => {
+    const token = await ownerOn();
+    await merged();
+    await settle();
+    const account = await solverReady();
+    r.clock.at += 60 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+    expect(token).toBeTruthy();
+  });
+  it('(c) declined, automatic off, sent by hand, card replaced, automatic on: no charge', async () => {
+    const token = await ownerOn();
+    const account = await solverReady();
+    await merged();
+    s.card = 'declined';
+    await settle();
+    expect((await setAutomatic(token, { automatic: false })).status).toBe(200);
+    await env.DB.prepare(`UPDATE pay_settings SET payment_method = 'pm_new' WHERE github_id = ?`).bind(OWNER_ID).run();
+    expect((await setAutomatic(token, { automatic: true, maximum: 45 })).status).toBe(200);
+    s.card = 'ok';
+    r.clock.at += 10 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+  it('(d) above the maximum, solver without Stripe, sent by hand, maximum raised: no charge', async () => {
+    const token = await ownerOn(10);
+    const account = await solverReady(SOLVER_ID, SOLVER, false);
+    await merged();
+    await settle();
+    await env.DB.prepare('DELETE FROM stripe_accounts WHERE github_id = ?').bind(SOLVER_ID).run();
+    expect((await setAutomatic(token, { automatic: true, maximum: 100 })).status).toBe(200);
+    r.clock.at += 10 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+  it('(e) automatic on, solver disconnected, sent by hand, solver connects again: no charge', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    s.accounts.get(account)!.revoked = true;
+    await merged();
+    await settle();
+    expect(await stateOf()).toBe('solver-disconnected');
+    s.accounts.get(account)!.revoked = false;
+    await solverReady();
+    r.clock.at += 60 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+});

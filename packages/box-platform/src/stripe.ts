@@ -35,7 +35,8 @@ export async function stripe(env: StripeEnv, method: 'GET' | 'POST' | 'DELETE', 
     });
   } catch { throw new StripeUnavailable('Stripe could not be reached'); }
   // 409 is the same key still in flight and 429 is Stripe's rate limit: neither says anything about the card.
-  if (response.status >= 500 || response.status === 409 || response.status === 429) throw new StripeUnavailable(`Stripe answered ${response.status}`);
+  // 401 is our own key refused: a problem with us, never a solver who disconnected, so it is unavailable, not a state.
+  if (response.status >= 500 || response.status === 401 || response.status === 409 || response.status === 429) throw new StripeUnavailable(`Stripe answered ${response.status}`);
   let answer: StripeAnswer;
   try {
     const json: unknown = await response.json();

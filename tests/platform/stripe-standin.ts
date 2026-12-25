@@ -12,6 +12,10 @@ export class StripeStandin {
   card: 'ok' | 'declined' | 'authenticate' | 'refused' | 'busy' | 'limited' = 'ok';
   /** Words Stripe's error carries, for the redaction test. */
   errorText = 'Your card was declined.';
+  /** Our own key is refused: every call answers 401, as Stripe does for a wrong key. */
+  keyRefused = false;
+  /** The account is not there any more: a GET of it answers 404. */
+  accountMissing = false;
   private keys = new Map<string, unknown>();
   private next = 1;
   private server: Server | null = null;
@@ -42,6 +46,7 @@ export class StripeStandin {
   }
 
   private answer(method: string, path: string, query: URLSearchParams, form: URLSearchParams, account: string | null): { status: number; json: unknown } {
+    if (this.keyRefused) return { status: 401, json: { error: { type: 'invalid_request_error', message: 'Invalid API Key provided.' } } };
     const error = (status: number, code: string, extra: object = {}) => ({ status, json: { error: { code, message: this.errorText, ...extra } } });
     // As Stripe answered a new platform in PF18's proof.
     if (method === 'POST' && path === '/v1/accounts') return { status: 400, json: { error: { type: 'invalid_request_error', message: 'Stripe no longer recommends Accounts v1 for new Connect integrations.' } } };
@@ -65,6 +70,7 @@ export class StripeStandin {
     if (match) return { status: 200, json: { id: match[1], customer: this.sessionCustomer, status: 'complete', setup_intent: { payment_method: { id: 'pm_saved', card: { brand: 'visa', last4: '4242' } } } } };
     match = /^\/v1\/accounts\/(acct_\w+)$/.exec(path);
     if (match) {
+      if (this.accountMissing && method === 'GET') return { status: 404, json: { error: { type: 'invalid_request_error', message: 'No such account.' } } };
       const found = this.accounts.get(match[1]!);
       return found === undefined || found.revoked ? { status: 403, json: { error: { code: 'account_invalid', message: 'Application access may have been revoked.' } } } : { status: 200, json: { id: match[1], charges_enabled: found.charges_enabled } };
     }

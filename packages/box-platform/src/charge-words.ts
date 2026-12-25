@@ -10,7 +10,7 @@ export const CHARGE_WORDS: Record<Exclude<ChargeState, 'looked'>, string> = {
   'no-maximum': 'Automatic payment is off. Nothing was charged. The owner can pay the full reward with one click or by hand.',
   'refused-over-limit': 'The reward is above the most the owner lets one bounty be paid automatically. Nothing was charged. The reward stays the same: the owner can pay all of it with one click or by hand.',
   'solver-not-ready': 'Automatic payment is off for this bounty because the solver had no payout account connected and ready when the solution was accepted or merged. Once connected, the poster can pay from the bounty page, or record an outside payment. Nothing was charged.',
-  'solver-disconnected': 'The solver\'s Stripe account is no longer connected. Nothing was charged.',
+  'solver-disconnected': 'Automatic payment is off for this bounty because the solver had disconnected their Stripe account when the payment was due. Once connected again, the poster can pay from the bounty page, or record a payment by hand. Nothing was charged.',
   declined: 'The card was declined. Nothing was charged.',
   'stripe-refused': 'Stripe refused this charge for a reason other than the card. Nothing was charged.',
   'provider-refused': 'The payment provider refused this charge. No payment is confirmed. Use Checkout or pay by hand.',
