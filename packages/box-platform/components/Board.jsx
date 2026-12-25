@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { SampleNote, fmtTime, plural } from './ui.jsx';
-import { SearchIcon } from './icons.jsx';
+import { AutoPayIcon, Avatar, EmptyIcon, NoSolutionsIcon, SearchIcon } from './icons.jsx';
 
 // The dot colour of each language on the board: one small map. Every other language is grey.
 const LANGUAGE_COLOUR = { TypeScript: '#3178c6', SQL: '#d98324', Python: '#3572a5', Go: '#00add8', Rust: '#c98a63', CSS: '#7b4fc9', C: '#7a7a7a', Shell: '#6aa84f' };
@@ -29,7 +29,10 @@ function Card({ b }) {
         </div>
       </div>
       <div className="end">
-        <span className="who">{solutions(b.solutions_open)}</span>
+        <span className="who">
+          {b.solvers.length > 0 ? <span className="stack" aria-hidden="true">{b.solvers.map(login => <Avatar key={login} name={login} />)}</span> : null}
+          {solutions(b.solutions_open)}
+        </span>
         <span className="ago">{ago(b.age_days)}</span>
       </div>
     </a>
@@ -122,8 +125,8 @@ export default function Board() {
             </div>
           </div>
           <div className="pills">
-            <button type="button" className={`pill${none ? ' on' : ''}`} aria-pressed={none} onClick={() => single('solutions', 'none')}>No solutions yet</button>
-            <button type="button" className={`pill${automatic ? ' on' : ''}`} aria-pressed={automatic} onClick={() => single('automatic', '1')}>Pays automatically</button>
+            <button type="button" className={`pill${none ? ' on' : ''}`} aria-pressed={none} onClick={() => single('solutions', 'none')}><NoSolutionsIcon />No solutions yet</button>
+            <button type="button" className={`pill${automatic ? ' on' : ''}`} aria-pressed={automatic} onClick={() => single('automatic', '1')}><AutoPayIcon />Pays automatically</button>
             {languages.length > 0 ? <hr /> : null}
             {languages.map(name => (
               <button key={name} type="button" className={`pill${picked.includes(name) ? ' on' : ''}`} aria-pressed={picked.includes(name)} onClick={() => toggle('language', name)}>
@@ -135,19 +138,20 @@ export default function Board() {
       ) : null}
 
       {data?.stale && data.read_at ? <p role="status" className="soft mb-4">GitHub can&apos;t be reached. Shown as of {fmtTime(data.read_at)} UTC.</p> : null}
-      {busy && !failed ? <p className="soft mb-4" aria-live="polite">Loading…</p> : null}
+      {data === null && busy && !failed ? <p className="soft mb-4" aria-live="polite">Loading…</p> : null}
 
       {failed ? <p role="status" className="mt-8 border-l-2 border-accent pl-4">Can&apos;t load bounties. Reload the page.</p> : null}
 
       {data === null || failed ? null : data.open_total === 0 ? (
-        <div className="empty">
-          <p className="b">None open right now</p>
-          <a className="btn s" href="/start/">Post a bounty</a>
+        <div className="box empty" style={{ padding: '64px 24px', marginTop: 32, textAlign: 'center' }}>
+          <div style={{ display: 'grid', placeItems: 'center' }}><span className="ic"><EmptyIcon /></span></div>
+          <div className="b" style={{ marginTop: 16 }}>None open right now</div>
+          <div style={{ marginTop: 20 }}><a className="btn s" href="/start/"><span>Post a bounty</span></a></div>
         </div>
       ) : (
         <>
           <div className="cnt">
-            <span data-count aria-live="polite">{plural(data.count, 'bounty', 'bounties')}</span>
+            {data.count > 0 ? <span data-count aria-live="polite">{plural(data.count, 'bounty', 'bounties')}</span> : null}
             {filtered ? <button type="button" data-clear onClick={clear}>Clear filters</button> : null}
           </div>
           {data.count === 0 ? <p className="nores">No bounty matches. Try fewer filters.</p> : (
