@@ -14,7 +14,7 @@ const CONFIRM_STRIPE = ['owner-paying', 'owner-must-authenticate'];
 export function stateOf(first, view, pay) {
   const charge = view?.payment?.charge ?? null;
   const viaPayPal = charge?.provider === 'paypal' || (charge?.words ?? '').includes('PayPal');
-  if (charge?.state === 'charging') return { running: true, text: 'Payment on its way.' };
+  if (first.needs === 'coming' || charge?.state === 'charging') return { running: true, text: 'Payment on its way.' };
   if (view?.paypal_action_url) return { text: null, confirm: { href: view.paypal_action_url, label: 'Continue on PayPal' } };
   if (charge && CONFIRM_STRIPE.includes(charge.state)) return { text: null, confirm: { href: `/b/${first.id}/#pay`, label: 'Finish on Stripe' } };
   if (first.card_failed) return viaPayPal ? { text: 'PayPal declined it.', replace: 'Replace PayPal' } : { text: 'Your card was declined.', replace: 'Replace card' };

@@ -782,6 +782,8 @@ describe('the pages', () => {
 
     it('with both saved and the solver taking neither, the line names both', async () => {
       const { page, close } = await at(me([owed()], { pay: pay({ saved_paypal: true }) }), view({ payees: [payee({ can_pay: false, can_pay_paypal: false })] }));
+      // The line comes from the payment view, which loads after the page: wait for it rather than read too early.
+      await page.locator('[data-banner] [data-line]').waitFor();
       expect(await page.locator('[data-banner]').innerText()).toContain('Not automatic: example-quill can’t take Stripe or PayPal.');
       await close();
     });

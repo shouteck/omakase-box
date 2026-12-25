@@ -769,6 +769,8 @@ describe('the owner\'s own click (PF13)', () => {
     expect((await view(token)).can_pay).toBe(true);
     expect((await pay(token)).status).toBe(200);
     await env.DB.prepare(`UPDATE charges SET state = 'refused-over-limit' WHERE bounty_id = ?`).bind(ID).run();
+    // Over the limit means the maximum is below the reward; with a maximum that covers it the run would charge, so it is on its way.
+    await env.DB.prepare('UPDATE automatic_payment SET maximum = 40').run();
     expect((await view(token)).can_pay).toBe(true);
     await env.DB.prepare(`UPDATE charges SET state = 'owner-must-authenticate' WHERE bounty_id = ?`).bind(ID).run();
     expect(await view(token)).toMatchObject({ can_pay: false, can_authenticate: true });

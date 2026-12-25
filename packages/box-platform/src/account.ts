@@ -9,6 +9,7 @@ import { errorWords, redact, stripe, stripeOn, StripeUnavailable } from './strip
 import { checkMethod, isLink, MAX_METHODS, type Method, parseStored, publicOnly } from './methods.js';
 import { STRIPE_COUNTRIES } from './pay-ways.js';
 import { type BountyPayment, emptyPayment, factsOf, landedOf, loadPayments, paymentOf } from './payments.js';
+import { dueNeeds } from './needs.js';
 import { removeListed } from './listing.js';
 import { FROM_LISTED, readBounty, stateOf } from './query.js';
 import { LOGIN } from './refresh.js';
@@ -282,7 +283,9 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
     }
     return { ...base, stage: 'solutions', note: payment.state === 'merged-not-on-default' ? 'Merged. Omakase Box has not yet confirmed it on the default branch.' : null };
   });
-  return { list, more: read.length > OWN_MAX };
+  // Each due payment says what it waits for: four reads for all of them together (dueNeeds).
+  const needs = await dueNeeds(env, list.filter(row => row.stage === 'due').map(row => row.id), now);
+  return { list: list.map(row => row.stage === 'due' && needs.has(row.id) ? { ...row, ...needs.get(row.id)! } : row), more: read.length > OWN_MAX };
 }
 
 type SolutionRow = { id: string; title: string; repository: string; issue_number: number; amount: number; poster: string; number: number; state: string; draft: number | null; checks_state: string | null; opened_at: string; merged_at: string | null };
@@ -381,6 +384,9 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
     const state = input.pulls.find(pull => pull.number === number)?.state ?? 'merged';
     return { login: author, number, state, url: `https://github.com/${input.repository}/pull/${number}`, methods, next: methods.length === 0 && facts.record === null ? ask(author, number) : null, ...(own === null ? {} : { can_pay: own.can_pay, can_pay_paypal: own.can_pay_paypal }) };
   })) : [];
+  // What a due payment waits for (Your page and this page read the same function). While automatic payment is charging it, nothing here offers a payment.
+  const needs = role === 'owner' && facts.amount > 0 && ['owed', 'owner-decides'].includes(paymentOf(input).state) ? (await dueNeeds(env, [id], now)).get(id) ?? null : null;
+  const onWay = needs?.need === 'coming';
   const onMerge = input.charge?.origin === 'merge';
   // Sent only to the solver themself: whether they can receive a payment now (Stripe ready, or PayPal connected).
   const payee_ready = role === 'payee' && viewer !== null ? await payeeReady(env, viewer.github_id) : null;
@@ -392,16 +398,17 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
     receipt: facts.receipt,
     // PF31b: only a payment the owner recorded by hand asks the solver; Stripe's or PayPal's word is the record itself.
     can_answer: role === 'payee' && facts.record !== null && !byProvider(facts.record),
-    can_record: role === 'owner' && facts.amount > 0 && facts.merged.length > 0 && facts.record === null,
+    can_record: role === 'owner' && facts.amount > 0 && facts.merged.length > 0 && facts.record === null && !onWay,
     can_withdraw: role === 'owner' && facts.record !== null && !byProvider(facts.record),
     // PF32: Remove and Withdraw never both: a listed bounty with nothing merged and nothing paid.
     can_remove: role === 'owner' && input.source === 'listed' && facts.record === null && !input.pulls.some(pull => pull.state === 'merged') && (input.charge?.state ?? null) !== 'paid',
     source: input.source === 'listed' ? 'listed' : 'posted',
     amount: facts.amount,
     reward_changed: await rewardFact(env.DB, id, facts.amount),
-    can_authenticate: role === 'owner' && input.charge?.provider !== 'paypal' && input.charge?.state === 'owner-must-authenticate' && facts.record === null,
-    paypal_action_url: role === 'owner' ? await paypalAction(env, id) : null,
-    ...(role === 'owner' ? await offers(env, id, viewer!) : { can_pay: false, can_pay_paypal: false, pay_note: null })
+    can_authenticate: role === 'owner' && input.charge?.provider !== 'paypal' && input.charge?.state === 'owner-must-authenticate' && facts.record === null && !onWay,
+    paypal_action_url: role === 'owner' && !onWay ? await paypalAction(env, id) : null,
+    needs: needs?.need ?? null, declined_by: needs?.declined_by ?? null,
+    ...(role === 'owner' && !onWay ? await offers(env, id, viewer!) : { can_pay: false, can_pay_paypal: false, pay_note: null })
   });
 }
 
