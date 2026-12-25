@@ -50,6 +50,8 @@ export class StripeStandin {
     if (method === 'POST' && path === '/v1/checkout/sessions') {
       const id = `cs_test_${this.next++}`;
       const url = `https://checkout.stripe.test/${id}`;
+      // BT108: a setup session belongs to the customer it was made for; the completed session reads back with that customer.
+      if (form.get('mode') === 'setup') this.sessionCustomer = String(form.get('customer') ?? '');
       if (form.get('mode') === 'payment') this.sessions.set(id, { id, url, account: account!, status: 'open', payment_status: 'unpaid', payment_intent: null, amount_total: Number(form.get('line_items[0][price_data][unit_amount]')), bounty: form.get('payment_intent_data[metadata][bounty]') ?? '', methods: form.get('payment_method_types[0]'), adaptive: form.get('adaptive_pricing[enabled]') });
       return { status: 200, json: { id, url } };
     }
@@ -72,8 +74,15 @@ export class StripeStandin {
       const bounty = /metadata\['bounty'\]:'([^']+)'/.exec(query.get('query') ?? '')?.[1];
       return { status: 200, json: { data: this.intents.filter(intent => intent.account === account && intent.metadata['bounty'] === bounty && intent.status === 'succeeded') } };
     }
-    if (method === 'POST' && path === '/v1/payment_methods') return { status: 200, json: { id: `pm_clone_${this.next++}` } };
+    // BT108: the test card that saves but fails when charged (4000 0000 0000 0341, pm_card_chargeCustomerFail): its clone is marked, and a charge on it is declined.
+    if (method === 'POST' && path === '/v1/payment_methods') return { status: 200, json: { id: `pm_clone_${form.get('payment_method') === 'pm_card_chargeCustomerFail' ? 'fail_' : ''}${this.next++}` } };
+    if (method === 'POST' && /^\/v1\/payment_methods\/[\w]+\/attach$/.test(path)) return { status: 200, json: { id: path.split('/')[3] } };
     if (method === 'POST' && path === '/v1/payment_intents') {
+      if (String(form.get('payment_method')).startsWith('pm_clone_fail_')) {
+        // Stripe keeps a declined attempt as a payment intent that never succeeded; a provider list shows it.
+        this.intents.push({ id: `pi_${this.next++}`, account: account!, amount: Number(form.get('amount')), status: 'requires_payment_method', metadata: { bounty: String(form.get('metadata[bounty]')) }, application: null });
+        return error(402, 'card_declined', { type: 'card_error' });
+      }
       if (this.card === 'declined') return error(402, 'card_declined', { type: 'card_error' });
       if (this.card === 'refused') return { status: 400, json: { error: { type: 'invalid_request_error', message: 'Your account cannot currently make charges.' } } };
       if (this.card === 'busy') return error(409, 'idempotency_key_in_use', { type: 'idempotency_error' });

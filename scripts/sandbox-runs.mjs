@@ -1,23 +1,28 @@
 // BT108: the sandbox runs. Each run is one function with its own bounty of $1, driven through the built tool's commands and
 // checked against the providers' own lists, never our database. The context (ctx) is passed in: the real script builds it from the
-// local board, the tool's CLI, GitHub and the two test systems; the tests build it from the stand-ins. The run's steps are saved in a
-// state file, so a stopped run continues where it stopped and never asks for a second payment.
+// local board, the tool's CLI, GitHub and the two test systems; the tests build it from the stand-ins. A run's steps are saved in
+// the state file, so a stopped run continues where it stopped and never asks for a second payment.
 //
 // ctx = {
-//   folder,                       the data folder (state file lives here)
+//   folder,                        the data folder (state and journal files live here)
+//   stopAfter?                     a step name: the run stops (throws Stopped) right after saving it; tests use it for restarts
 //   tool(actor, ...args) → parsed JSON (the tool's --json output), throws on a non-zero exit
-//   board(actor, method, path, body?) → { status, json }   the board's own HTTP routes, with the actor's session
-//   hint(id, event)               the tool's own board hint, as the tool sends it after a change
+//   board(actor, method, path, body?) → { status, json }   the board's own HTTP routes, with the actor's session (actor undefined: none)
+//   hint(id, event)                the tool's own board hint, as the tool sends it after a change
 //   solverSubmit(id) → { number, sha }   the solver takes the bounty and submits a pull request (tool commands and git)
-//   payments(provider, id) → [{ state, amount }]   asked from the provider itself, filtered by this bounty's id
-//   land()                        the default branch reaches GitHub after a merge
-//   refresh()                     the board reads GitHub once, as its own refresh does, so the solver's discover sees the bounty
+//   payments(provider, id) → [{ state, amount }]   asked from the provider itself, filtered by this bounty's id; every attempt is listed
+//   land()                         the default branch reaches GitHub after a merge
+//   refresh()                      the board reads GitHub once, as its own refresh does
+//   setRail(rail)                  the owner's default payment rail, through the board's own route (fallback off)
+//   cardNow() / setCard(method)    the owner's saved card method (setCard is the one exception the script makes, see the journal)
+//   attachCard(method)             the Stripe test API attaches a test card to the owner's saved customer
+//   solverRows() / putSolverRows(rows) / removeSolverRows()   the solver's connection rows, set aside for run 4 and put back
 // }
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const AMOUNT_CENTS = 100;
-export const STEPS = ['created', 'posted', 'submitted', 'looked', 'accepted', 'merged', 'asked', 'done'];
+export const STEPS = ['created', 'posted', 'submitted', 'looked', 'accepted', 'unaccepted', 'merged', 'asked', 'again', 'done'];
 export const RUN_NAMES = [
   'Stripe, automatic',
   'PayPal, automatic',
@@ -27,24 +32,53 @@ export const RUN_NAMES = [
   'merge without accept: owed and paid once',
 ];
 export const TASK = 'Change the word in app.txt from broken to fixed.\n';
+/** The test card that saves but fails when charged (4000 0000 0000 0341). */
+export const FAILING_CARD = 'pm_card_chargeCustomerFail';
+export const STATE_FILE = 'run-state.json';
+export const CARD_JOURNAL = 'card-restore.json';
+export const SOLVER_JOURNAL = 'set-aside.json';
 
-/** The state file: only the run number, the bounty id and the last step reached. Written whole, then renamed into place. */
-export function readState(folder) {
-  try {
-    const state = JSON.parse(readFileSync(join(folder, 'run-state.json'), 'utf8'));
-    return typeof state.run === 'number' && typeof state.step === 'string' ? state : null;
-  } catch { return null; }
+export class Stopped extends Error {
+  constructor(step) { super(`stopped after ${step}`); this.name = 'Stopped'; this.step = step; }
 }
 
-export function writeState(folder, state) {
+/** Writes one JSON file whole, then renames it into place, owner-only. */
+export function writeJson(folder, name, value) {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const file = join(folder, 'run-state.json');
-  writeFileSync(`${file}.tmp`, `${JSON.stringify({ run: state.run, bounty: state.bounty ?? null, step: state.step })}\n`, { mode: 0o600 });
+  const file = join(folder, name);
+  writeFileSync(`${file}.tmp`, `${JSON.stringify(value)}\n`, { mode: 0o600 });
   renameSync(`${file}.tmp`, file);
 }
 
+export function readJson(folder, name) {
+  try { return JSON.parse(readFileSync(join(folder, name), 'utf8')); } catch { return null; }
+}
+
+export function removeJson(folder, name) {
+  rmSync(join(folder, name), { force: true });
+}
+
+/** The state file: one record per run (run number, bounty id, last step reached, and the pull request number and commit once known). */
+const validRun = entry => entry !== null && typeof entry === 'object' && typeof entry.run === 'number' && typeof entry.step === 'string';
+
+export function readRuns(folder) {
+  const file = readJson(folder, STATE_FILE);
+  return Array.isArray(file?.runs) ? file.runs.filter(validRun) : [];
+}
+
+export function readState(folder, run) {
+  return readRuns(folder).find(entry => entry.run === run) ?? null;
+}
+
+export function writeState(folder, state) {
+  const runs = readRuns(folder).filter(entry => entry.run !== state.run);
+  runs.push({ run: state.run, bounty: state.bounty ?? null, step: state.step, pull: state.pull ?? null, sha: state.sha ?? null });
+  runs.sort((first, second) => first.run - second.run);
+  writeJson(folder, STATE_FILE, { runs });
+}
+
 export function clearState(folder) {
-  rmSync(join(folder, 'run-state.json'), { force: true });
+  removeJson(folder, STATE_FILE);
 }
 
 /** True once the state has reached this step. */
@@ -56,42 +90,201 @@ export function paymentCheck(payments, count, state = 'succeeded') {
   return { ok: matching.length === count, words: `${matching.length} ${state} payment(s) on the provider for this bounty` };
 }
 
+/** No attempt at all on the provider for this bounty. */
+export function attemptCheck(payments) {
+  return { ok: payments.length === 0, words: `${payments.length} payment attempt(s) on the provider for this bounty` };
+}
+
 export function resultLine(number, expected, happened, pass) {
   return `Run ${number}: expected ${expected}; happened ${happened}; ${pass ? 'pass' : 'fail'}`;
 }
 
-/**
- * Runs one bounty's path, step by step. `steps` names the path; the run keeps `state` current and saves each step before the next.
- * A step already reached is skipped, so a resumed run never repeats a tool command that changed something.
- */
-export async function drive(ctx, state) {
-  const save = step => { state.step = step; writeState(ctx.folder, state); };
-  const once = async (step, action) => { if (!reached(state, step)) { await action(); save(step); } };
-  return { once, save, id: () => state.bounty };
+/** 0 when every run passed, 1 otherwise: the script's exit code for the runs. */
+export function exitCodeFor(results) {
+  return results.every(result => result.pass) ? 0 : 1;
 }
 
-/** Run 1: the owner's Stripe card, automatic payment on, one $1 bounty, accepted and merged. Expects one Stripe payment. */
-export async function runStripeAutomatic(ctx, state) {
-  const d = await drive(ctx, state);
+/**
+ * The step keeper for one run: `once` performs a step only when the state has not reached it, and saves it after. `save` also
+ * stops the run when ctx.stopAfter names the step just saved.
+ */
+export async function drive(ctx, state) {
+  const save = step => {
+    state.step = step;
+    writeState(ctx.folder, state);
+    if (ctx.stopAfter === step) throw new Stopped(step);
+  };
+  const once = async (step, action) => { if (!reached(state, step)) { await action(); save(step); } };
+  return { once, save };
+}
+
+const paidState = state => state === 'recorded' || state === 'confirmed';
+
+async function boardPayment(ctx, id) {
+  const detail = await ctx.board('owner', 'GET', `/bounties/${id}.json`);
+  return detail.json?.bounty?.payment ?? {};
+}
+
+/** The bounty, its pull request and the solver's commit, all through the tool and the solver's git. */
+async function openAndSubmit(ctx, d, state, title) {
   await d.once('created', async () => {
-    const created = await ctx.tool('owner', 'create', '--title', 'Sandbox run 1', '--task', 'TASK.md', '--why', 'Sandbox run 1', '--reward', '1', '--json');
+    const created = await ctx.tool('owner', 'create', '--title', title, '--task', 'TASK.md', '--why', title, '--reward', '1', '--json');
     state.bounty = created.id;
   });
   const id = state.bounty;
   await d.once('posted', async () => { await ctx.tool('owner', 'post', id, '--json'); await ctx.refresh(); });
   await d.once('submitted', async () => { const submitted = await ctx.solverSubmit(id); state.pull = submitted.number; state.sha = submitted.sha; });
   await d.once('looked', () => ctx.tool('owner', 'look', id, String(state.pull), '--json'));
-  await d.once('accepted', () => ctx.tool('owner', 'accept', id, String(state.pull), state.sha, '--json'));
-  await d.once('merged', async () => { await ctx.tool('owner', 'apply', id, String(state.pull), '--json'); await ctx.land(); });
-  await d.once('asked', () => ctx.hint(id, 'merged'));
-  const payments = await ctx.payments('stripe', id);
-  const check = paymentCheck(payments, 1);
-  const detail = await ctx.board('owner', 'GET', `/bounties/${id}.json`);
-  // The board records a Stripe payment as 'recorded' until the solver confirms receipt; both mean paid.
-  const paid = ['recorded', 'confirmed'].includes(detail.json?.bounty?.payment?.state);
-  d.save('done');
-  const pass = check.ok && paid;
-  return { number: 1, expected: 'exactly one succeeded Stripe test payment of $1 to the solver, and the board records it as paid', happened: `${check.words}; board says ${detail.json?.bounty?.payment?.state ?? 'nothing'}`, pass };
 }
 
-export const RUNS = { 1: runStripeAutomatic };
+async function accept(ctx, d, state) {
+  await d.once('accepted', () => ctx.tool('owner', 'accept', state.bounty, String(state.pull), state.sha, '--json'));
+}
+
+async function merge(ctx, d, state) {
+  await d.once('merged', async () => { await ctx.tool('owner', 'apply', state.bounty, String(state.pull), '--json'); await ctx.land(); });
+  await d.once('asked', () => ctx.hint(state.bounty, 'merged'));
+}
+
+const result = (number, expected, happened, pass) => ({ number, expected, happened, pass });
+
+/** Run 1: the owner's Stripe card, automatic payment on, accepted and merged. Expects one Stripe payment. */
+export async function runStripeAutomatic(ctx, state) {
+  const d = await drive(ctx, state);
+  await ctx.setRail('stripe');
+  await openAndSubmit(ctx, d, state, 'Sandbox run 1');
+  await accept(ctx, d, state);
+  await merge(ctx, d, state);
+  const check = paymentCheck(await ctx.payments('stripe', state.bounty), 1);
+  const payment = await boardPayment(ctx, state.bounty);
+  d.save('done');
+  // The board records a Stripe payment as 'recorded' until the solver confirms receipt; both mean paid.
+  return result(1, 'exactly one succeeded Stripe test payment of $1 to the solver, and the board records it as paid', `${check.words}; board says ${payment.state ?? 'nothing'}`, check.ok && paidState(payment.state));
+}
+
+/** Run 2: the same as run 1 with PayPal as the rail. Expects one PayPal payment and no Stripe payment. */
+export async function runPayPalAutomatic(ctx, state) {
+  const d = await drive(ctx, state);
+  await ctx.setRail('paypal');
+  await openAndSubmit(ctx, d, state, 'Sandbox run 2');
+  await accept(ctx, d, state);
+  await merge(ctx, d, state);
+  const check = paymentCheck(await ctx.payments('paypal', state.bounty), 1);
+  const other = attemptCheck(await ctx.payments('stripe', state.bounty));
+  const payment = await boardPayment(ctx, state.bounty);
+  d.save('done');
+  return result(2, 'exactly one succeeded PayPal test payment of $1 to the solver, none through Stripe, and the board records it as paid', `${check.words}; ${other.words}; board says ${payment.state ?? 'nothing'}`, check.ok && other.ok && paidState(payment.state));
+}
+
+/**
+ * Run 3: the owner's card fails when charged. The script attaches the failing test card, points the owner's saved card at it, and
+ * puts the good one back in a finally block. Expects nothing paid, nothing tried through PayPal, the board says declined, and the
+ * payment is still owed, so the owner can pay.
+ */
+export async function runDeclined(ctx, state) {
+  const d = await drive(ctx, state);
+  await ctx.setRail('stripe');
+  if (!reached(state, 'done')) {
+    const good = await ctx.cardNow();
+    writeJson(ctx.folder, CARD_JOURNAL, { good });
+    await ctx.attachCard(FAILING_CARD);
+    await ctx.setCard(FAILING_CARD);
+    try {
+      await openAndSubmit(ctx, d, state, 'Sandbox run 3');
+      await accept(ctx, d, state);
+      await merge(ctx, d, state);
+    } finally {
+      await ctx.setCard(good);
+      removeJson(ctx.folder, CARD_JOURNAL);
+    }
+  }
+  const none = paymentCheck(await ctx.payments('stripe', state.bounty), 0);
+  const other = attemptCheck(await ctx.payments('paypal', state.bounty));
+  const payment = await boardPayment(ctx, state.bounty);
+  d.save('done');
+  return result(3, 'nothing paid, nothing tried through PayPal, the board says declined, and the payment is still owed', `${none.words}; ${other.words}; board says ${payment.charge?.state ?? 'nothing'}; payment ${payment.state ?? 'nothing'}`, none.ok && other.ok && payment.charge?.state === 'declined' && payment.state === 'owed');
+}
+
+/**
+ * Run 4: the solver is not connected. The solver's rows are set aside for this run and put back in a finally block. The owner
+ * accepts (nothing can be charged), then unaccepts, and the bounty is open again. Expects nothing charged and the bounty open.
+ */
+export async function runNotConnected(ctx, state) {
+  const d = await drive(ctx, state);
+  await ctx.setRail('stripe');
+  if (!reached(state, 'done')) {
+    const rows = await ctx.solverRows();
+    writeJson(ctx.folder, SOLVER_JOURNAL, rows);
+    await ctx.removeSolverRows();
+    try {
+      await openAndSubmit(ctx, d, state, 'Sandbox run 4');
+      await accept(ctx, d, state);
+      await d.once('unaccepted', () => ctx.tool('owner', 'unaccept', state.bounty, '--json'));
+      await ctx.refresh();
+    } finally {
+      await ctx.putSolverRows(rows);
+      removeJson(ctx.folder, SOLVER_JOURNAL);
+    }
+  }
+  const stripe = attemptCheck(await ctx.payments('stripe', state.bounty));
+  const paypal = attemptCheck(await ctx.payments('paypal', state.bounty));
+  const detail = await ctx.board(undefined, 'GET', `/api/b/${state.bounty}`);
+  const open = detail.json?.bounty?.open_to_answers === true;
+  d.save('done');
+  return result(4, 'nothing charged, the issue open, and the bounty open on the board', `${stripe.words}; ${paypal.words}; bounty ${open ? 'open' : 'not open'}`, stripe.ok && paypal.ok && open);
+}
+
+/** Run 5: accept, then merge. Expects exactly one Stripe payment, and still one after a second hint. */
+export async function runAcceptThenMerge(ctx, state) {
+  const d = await drive(ctx, state);
+  await ctx.setRail('stripe');
+  await openAndSubmit(ctx, d, state, 'Sandbox run 5');
+  await accept(ctx, d, state);
+  await merge(ctx, d, state);
+  await d.once('again', () => ctx.hint(state.bounty, 'merged'));
+  const check = paymentCheck(await ctx.payments('stripe', state.bounty), 1);
+  d.save('done');
+  return result(5, 'exactly one succeeded Stripe test payment of $1, still one after a second hint', check.words, check.ok);
+}
+
+/** Run 6: merge without accept. Expects exactly one Stripe payment. */
+export async function runMergeOnly(ctx, state) {
+  const d = await drive(ctx, state);
+  await ctx.setRail('stripe');
+  await openAndSubmit(ctx, d, state, 'Sandbox run 6');
+  await merge(ctx, d, state);
+  const check = paymentCheck(await ctx.payments('stripe', state.bounty), 1);
+  d.save('done');
+  return result(6, 'exactly one succeeded Stripe test payment of $1, with no accept', check.words, check.ok);
+}
+
+export const RUNS = { 1: runStripeAutomatic, 2: runPayPalAutomatic, 3: runDeclined, 4: runNotConnected, 5: runAcceptThenMerge, 6: runMergeOnly };
+
+/**
+ * Before any run: a card left failing by a stopped run goes back to the good one (restored first when a start finds it still
+ * there), and solver rows a stopped run set aside go back. Each journal is removed once its restore is done.
+ */
+export async function repairAtStart(ctx) {
+  const repaired = [];
+  const card = readJson(ctx.folder, CARD_JOURNAL);
+  if (card !== null) {
+    if ((await ctx.cardNow()) === FAILING_CARD) { await ctx.setCard(card.good); repaired.push('owner card'); }
+    removeJson(ctx.folder, CARD_JOURNAL);
+  }
+  const rows = readJson(ctx.folder, SOLVER_JOURNAL);
+  if (rows !== null) { await ctx.putSolverRows(rows); removeJson(ctx.folder, SOLVER_JOURNAL); repaired.push('solver rows'); }
+  return repaired;
+}
+
+/** Runs the six in order. A stopped run continues from its record in the state file; a finished run is only checked again. */
+export async function runAll(ctx, report = () => {}) {
+  const repaired = await repairAtStart(ctx);
+  const results = [];
+  for (let number = 1; number <= RUN_NAMES.length; number += 1) {
+    const state = readState(ctx.folder, number) ?? { run: number, bounty: null, step: null, pull: null, sha: null };
+    const outcome = await RUNS[number](ctx, state);
+    report(resultLine(outcome.number, outcome.expected, outcome.happened, outcome.pass));
+    results.push(outcome);
+  }
+  return { repaired, results, exitCode: exitCodeFor(results) };
+}

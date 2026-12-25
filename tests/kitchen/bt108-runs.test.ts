@@ -1,0 +1,138 @@
+// BT108: the six sandbox runs against the stand-ins, in order, on one database as the script keeps it. Then the wrong-result checks
+// (each run prints fail and the exit code is non-zero), the restarts (a run stopped after each step continues and pays once), and the
+// journals (a card or solver rows left aside by a stopped run go back at the next start).
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import * as runs from '../../scripts/sandbox-runs.mjs';
+import { MANUAL_STEPS, missingSteps } from '../../scripts/sandbox-run.mjs';
+import { makeHarness } from './sandbox-harness.js';
+
+let dir = '';
+let harness!: Awaited<ReturnType<typeof makeHarness>>;
+let ctx: any;
+const states: Record<number, any> = {};
+const fresh = (run: number) => ({ run, bounty: null, step: null, pull: null, sha: null });
+const runOne = (run: number, extra: object = {}) => {
+  const state = runs.readState(ctx.folder, run) ?? fresh(run);
+  states[run] = state;
+  return RUN(run)(extra ? { ...ctx, ...extra } : ctx, state);
+};
+const RUN = (run: number) => runs.RUNS[run]!;
+const say = (number: number, outcome: { expected: string; happened: string; pass: boolean }) => console.log(runs.resultLine(number, outcome.expected, outcome.happened, outcome.pass));
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'bt108-runs-'));
+  harness = await makeHarness(join(dir, 'run'));
+  ctx = harness.ctx;
+}, 120000);
+
+afterAll(async () => {
+  await harness.stop();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+it('the four manual steps: the script names the four still to do on an empty board, the board takes them through its own routes, and then none are named', async () => {
+  expect(MANUAL_STEPS).toHaveLength(4);
+  expect(MANUAL_STEPS.join('\n')).toContain('4242 4242 4242 4242');
+  expect(MANUAL_STEPS.join('\n')).not.toContain('0002');
+  expect(missingSteps(await ctx.manualFacts())).toEqual(MANUAL_STEPS);
+  await harness.setUp();
+  expect(missingSteps(await ctx.manualFacts())).toEqual([]);
+}, 300000);
+
+it('run 1: one Stripe test payment of $1, asked from Stripe, and the board records it as paid', async () => {
+  const outcome = await runOne(1); say(1, outcome); expect(outcome.pass).toBe(true);
+}, 900000);
+
+it('run 2: one PayPal test payment of $1, asked from PayPal, none through Stripe, and the board records it as paid', async () => {
+  const outcome = await runOne(2); say(2, outcome); expect(outcome.pass).toBe(true);
+}, 900000);
+
+it('run 3: the failing card is swapped in for the run and the good one put back; nothing paid, nothing tried through PayPal, the board says declined, and the payment is still owed', async () => {
+  const outcome = await runOne(3); say(3, outcome); expect(outcome.pass).toBe(true);
+  expect(await ctx.cardNow()).not.toBe(runs.FAILING_CARD);
+}, 900000);
+
+it('run 4: the solver rows are set aside for the run and put back; nothing charged and the bounty open again', async () => {
+  const outcome = await runOne(4); say(4, outcome); expect(outcome.pass).toBe(true);
+  expect((await ctx.solverRows()).stripe).not.toBeNull();
+  expect((await ctx.solverRows()).paypal).not.toBeNull();
+}, 900000);
+
+it('run 5: accept, then merge: exactly one Stripe payment, still one after a second hint', async () => {
+  const outcome = await runOne(5); say(5, outcome); expect(outcome.pass).toBe(true);
+}, 900000);
+
+it('run 6: merge without accept: exactly one Stripe payment', async () => {
+  const outcome = await runOne(6); say(6, outcome); expect(outcome.pass).toBe(true);
+}, 900000);
+
+// A wrong provider answer: one more succeeded payment than the run expects is added to each provider's list. Each run then prints fail
+// and the exit code is non-zero. The bounty is the one the run already finished; the board is not changed.
+for (const number of [1, 2, 3, 4, 5, 6]) {
+  it(`run ${number}: a wrong answer from the providers prints fail and the exit code is non-zero`, async () => {
+    const wrong = { ...ctx, payments: async (provider: string, id: string) => [...await ctx.payments(provider, id), { state: 'succeeded', amount: 1 }] };
+    expect(states[number]!.step).toBe('done');
+    const outcome = await RUN(number)(wrong, { ...states[number], step: 'done' });
+    say(number, outcome);
+    expect(outcome.pass).toBe(false);
+    expect(runs.exitCodeFor([outcome])).toBe(1);
+  }, 300000);
+}
+
+it('a run stopped after each step continues from its record and makes one payment, never a second bounty', async () => {
+  for (const step of ['created', 'posted', 'submitted', 'looked', 'accepted', 'merged', 'asked', 'again']) {
+    await expect(RUN(5)({ ...ctx, stopAfter: step }, fresh(5))).rejects.toBeInstanceOf(runs.Stopped);
+    const stored = runs.readState(ctx.folder, 5)!;
+    expect(stored.step).toBe(step);
+    const resumed = await RUN(5)(ctx, { ...stored });
+    expect({ step, pass: resumed.pass, happened: resumed.happened }).toEqual({ step, pass: true, happened: expect.stringContaining('1 succeeded payment(s)') });
+    expect(runs.readState(ctx.folder, 5)!.bounty).toBe(stored.bounty);
+  }
+}, 1800000);
+
+it('a run stopped after accept and before its payment, started again, makes one payment', async () => {
+  await expect(RUN(5)({ ...ctx, stopAfter: 'accepted' }, fresh(5))).rejects.toBeInstanceOf(runs.Stopped);
+  const stored = runs.readState(ctx.folder, 5)!;
+  expect(stored.step).toBe('accepted');
+  const resumed = await RUN(5)(ctx, { ...stored });
+  say(5, resumed);
+  expect(resumed.pass).toBe(true);
+}, 900000);
+
+it('a card left failing by a stopped run is put back at the next start, and a stopped run 3 puts the good card back in its finally block', async () => {
+  const good = await ctx.cardNow();
+  runs.writeJson(ctx.folder, runs.CARD_JOURNAL, { good });
+  await ctx.setCard(runs.FAILING_CARD);
+  expect(await runs.repairAtStart(ctx)).toEqual(['owner card']);
+  expect(await ctx.cardNow()).toBe(good);
+  expect(runs.readJson(ctx.folder, runs.CARD_JOURNAL)).toBeNull();
+  await expect(RUN(3)({ ...ctx, stopAfter: 'accepted' }, fresh(3))).rejects.toBeInstanceOf(runs.Stopped);
+  expect(await ctx.cardNow()).toBe(good);
+  const resumed = await RUN(3)(ctx, { ...runs.readState(ctx.folder, 3)! });
+  expect(resumed.pass).toBe(true);
+}, 900000);
+
+it('solver rows left set aside by a stopped run are put back at the next start', async () => {
+  const rows = await ctx.solverRows();
+  runs.writeJson(ctx.folder, runs.SOLVER_JOURNAL, rows);
+  await ctx.removeSolverRows();
+  expect((await ctx.solverRows()).stripe).toBeNull();
+  expect(await runs.repairAtStart(ctx)).toEqual(['solver rows']);
+  expect((await ctx.solverRows()).stripe).not.toBeNull();
+  expect((await ctx.solverRows()).paypal).not.toBeNull();
+  expect(existsSync(join(ctx.folder, runs.SOLVER_JOURNAL))).toBe(false);
+}, 60000);
+
+it('the state file keeps only the run number, bounty, step, pull request number and commit', () => {
+  const file = JSON.parse(readFileSync(join(ctx.folder, runs.STATE_FILE), 'utf8'));
+  expect(file.runs.length).toBeGreaterThan(0);
+  for (const entry of file.runs) expect(Object.keys(entry).sort()).toEqual(['bounty', 'pull', 'run', 'sha', 'step']);
+});
+
+it('the exit code is 0 only when every run passed', () => {
+  expect(runs.exitCodeFor([{ pass: true }, { pass: true }])).toBe(0);
+  expect(runs.exitCodeFor([{ pass: true }, { pass: false }])).toBe(1);
+});

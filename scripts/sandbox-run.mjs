@@ -31,15 +31,31 @@ export const RUNS = [
   'accept, then merge: one payment, never two',
   'merge without accept: owed and paid once',
 ];
-// The one-time manual steps, printed first. Draft: checked against the code in the PR description, not yet run.
+// The one-time manual steps, printed first, in plain words. The script checks each one in the local database (manualFactsOf) and
+// prints only the ones still missing before any run. Each step is done once; the database keeps it between runs.
+export const MANUAL_FACTS = ['ownerCard', 'ownerPayPal', 'solverStripe', 'solverPayPal'];
 export const MANUAL_STEPS = [
-  '1. Open the owner link the script prints in a browser window. Save a Stripe test card (4242 4242 4242 4242) on the owner account.',
-  '2. In the same window, save a second Stripe test card that declines (4000 0000 0000 0002) for run 3.',
-  '3. Open the solver link in a private window and connect the solver Stripe test account.',
-  '4. Open the PayPal sandbox, sign in as the buyer and approve the buyer when the owner link asks.',
-  '5. Open the solver link in the private window again and connect the PayPal sandbox seller account.',
-  '6. Nothing else. The script does the rest through the test APIs and the local board.',
+  '1. Owner, the card. In the owner window (the owner link), choose "Save a card". On Stripe\'s page, type the test card number 4242 4242 4242 4242, any date in the future, any three digits and any name, then continue. The board comes back and shows a card as saved.',
+  '2. Owner, PayPal. In the same owner window, choose "Save PayPal". PayPal\'s sandbox page opens: sign in with the sandbox buyer account and approve. The board comes back and shows PayPal as saved.',
+  '3. Solver, Stripe. Open the solver link in a second, private browser window, signed in to GitHub as the solver account. Choose "Connect Stripe" and fill in Stripe\'s test form. The board comes back and shows Stripe connected.',
+  '4. Solver, PayPal. In the same solver window, choose "Connect PayPal", sign in to the PayPal sandbox with the seller account and approve. The board comes back and shows PayPal connected.',
 ];
+
+/** The four facts, read from the local database: the owner's card, the owner's PayPal vault, the solver's ready Stripe account and the solver's PayPal account. */
+export async function manualFactsOf(db, ownerId, solverId) {
+  const first = (sql, ...values) => db.prepare(sql).bind(...values).first();
+  return {
+    ownerCard: (await first('SELECT payment_method FROM pay_settings WHERE github_id = ? AND payment_method IS NOT NULL', ownerId)) !== null,
+    ownerPayPal: (await first('SELECT payment_token FROM paypal_vault WHERE github_id = ?', ownerId)) !== null,
+    solverStripe: (await first('SELECT ready FROM stripe_accounts WHERE github_id = ? AND ready = 1', solverId)) !== null,
+    solverPayPal: (await first('SELECT payer_id FROM paypal_accounts WHERE github_id = ?', solverId)) !== null,
+  };
+}
+
+/** The manual steps still to do, in order. Only these are printed after the check. */
+export function missingSteps(facts) {
+  return MANUAL_STEPS.filter((_, index) => facts[MANUAL_FACTS[index]] !== true);
+}
 
 export class Refusal extends Error {
   constructor(message) { super(message); this.name = 'Refusal'; }
@@ -181,9 +197,15 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
       const port = links.address().port;
       say(`Owner link: http://localhost:${port}/owner`);
       say(`Solver link: http://localhost:${port}/solver`);
-      say(`The six runs are listed (${RUNS.length}) but not written yet; nothing was called.`);
-      say('Open both links, do the steps above, then press Enter here to stop.');
-      await new Promise(done => { const reader = createInterface({ input: process.stdin }); reader.once('line', () => { reader.close(); done(); }); });
+      let missing = missingSteps(await manualFactsOf(board.env.DB, owner.id, solver.id));
+      while (missing.length > 0) {
+        say('Still to do (the rest are done):');
+        for (const step of missing) say(step);
+        say('Do these in the windows, then press Enter here to check again.');
+        await new Promise(done => { const reader = createInterface({ input: process.stdin }); reader.once('line', () => { reader.close(); done(); }); });
+        missing = missingSteps(await manualFactsOf(board.env.DB, owner.id, solver.id));
+      }
+      say('All four manual steps are done. The six runs are not wired to the live services yet, so nothing was run.');
       await new Promise(done => links.close(done));
       return 2;
     } finally {
