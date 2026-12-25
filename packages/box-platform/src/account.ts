@@ -1,7 +1,8 @@
 // Everything that knows who is asking: sign-in, sessions, methods, and the one
 // answer that may carry an owner-only method. The feed and MCP never come here.
 import { isMaximum, MAXIMUM_WORDS, savedDefaults, setMaximum, setupOf, turnOff, turnOn } from './automatic.js';
-import { authenticationPage, closeStripePage, openPayPage, payFromSavedCard, payOffer, readPayPage, rewardWords, setStripeReady } from './charge.js';
+import { authenticationPage, closeStripePage, openPayPage, payOffer, readPayPage, rewardWords, setStripeReady } from './charge.js';
+import { payFromSavedCard } from './saved-card.js';
 import type { Env } from './github.js';
 import { finishOrder, openPayPalPage, paypalAction, paypalOffer } from './paypal-pay.js';
 import { loginAddress, payerFrom, paypalOn, PayPalUnavailable } from './paypal.js';

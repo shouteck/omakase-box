@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
+import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
+import type { Env } from '../../packages/box-platform/src/github.js';
 import { refreshUntilDone, rig, MINUTE, NOW, type Rig, listDirect } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 import { PayPalStandin } from './paypal-standin.js';
@@ -188,5 +190,110 @@ describe('/api/me: how a you_owe payment is sent', () => {
     }
     expect((await me()).length).toBe(50);
     expect(await extra()).toBe(one);
+  });
+});
+
+describe('the saved card over a page left open, and the answers', () => {
+  const oneClick = async () => { const res = await post(`/api/b/${id}/pay`, { amount: 45 }, await session()); return (await res.json() as { url: string }).url; };
+  const payPal = async () => { const res = await post(`/api/b/${id}/pay-paypal`, {}, await session()); expect(res.status).toBe(200); return (await res.json() as { url: string }).url; };
+  const connectPayPal = () => r.env.DB.prepare(`INSERT INTO paypal_accounts (github_id, payer_id, at) VALUES (7001, 'SOLVERPAYPAL1', ?)`).bind(NOW).run();
+  const sessionOf = (url: string) => stripe.sessions.get(url.split('/').pop()!)!;
+  /** The claim finds a row another run or click wrote a moment before it: the change runs first, inside the claim's own read. */
+  const racing = (change: string): Env => {
+    const real = r.env.DB;
+    const DB = new Proxy(real, { get(target, key) {
+      if (key !== 'prepare') { const v = Reflect.get(target, key); return typeof v === 'function' ? v.bind(target) : v; }
+      return (sql: string) => {
+        const stmt = target.prepare(sql);
+        if (!sql.includes("DO UPDATE SET state = 'charging'")) return stmt;
+        return { bind: (...args: unknown[]) => { const bound = stmt.bind(...args); return { first: async () => { await target.prepare(change).run(); return bound.first(); }, run: () => bound.run(), all: () => bound.all() }; } };
+      };
+    } });
+    return { ...r.env, DB } as Env;
+  };
+  const insertRow = (state: string, at: number) => `INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, provider, origin, at) VALUES ('${id}', '${state}', 41, 'solver', 'acct_solver', 45, 'pm_owner', NULL, 'owner', ${at})`;
+  const clickIn = async (env: Env) => handle(new Request(`${ORIGIN}/api/b/${id}/pay-saved`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${await session()}` }, body: JSON.stringify({ amount: 45 }) }), env);
+
+  it('an abandoned Stripe page does not block the saved card: charged once, and the old page is expired', async () => {
+    await cardOnly(); await connectedStripe(); await approve();
+    const url = await oneClick(); const page = sessionOf(url);
+    expect(await answer(await clickAsOwner())).toMatchObject({ status: 200, body: { state: 'paid' } });
+    expect(stripe.charged()).toHaveLength(1);
+    expect(page.status).toBe('expired');
+    expect(await state()).toMatchObject({ state: 'paid' });
+  });
+  it('a Stripe page paid just before it is closed: answered paid, the saved card charges nothing more', async () => {
+    await cardOnly(); await connectedStripe(); await approve();
+    const page = sessionOf(await oneClick());
+    stripe.payPage(page.id);
+    expect(await answer(await clickAsOwner())).toMatchObject({ status: 200, body: { state: 'paid' } });
+    expect(stripe.charged()).toHaveLength(1);
+  });
+  it('an open PayPal order does not block the saved card: charged once, and a later approval captures nothing', async () => {
+    await cardOnly(); await connectedStripe(); await connectPayPal(); await approve();
+    await payPal();
+    const order = paypal.orders[0]!;
+    expect(order.status).toBe('PAYER_ACTION_REQUIRED');
+    expect(await answer(await clickAsOwner())).toMatchObject({ status: 200, body: { state: 'paid' } });
+    expect(stripe.charged()).toHaveLength(1);
+    paypal.approve(order.id);
+    await settlePayPal(r.env);
+    expect(paypal.captures).toHaveLength(0);
+    expect(stripe.charged()).toHaveLength(1);
+  });
+  it('an approved PayPal order that PayPal will not capture: the saved card answers coming, and nothing is charged', async () => {
+    await cardOnly(); await connectedStripe(); await connectPayPal(); await approve();
+    await payPal(); paypal.approve(paypal.orders[0]!.id); paypal.captureRefused = true;
+    expect(await answer(await clickAsOwner())).toMatchObject({ status: 200, body: { state: 'coming' } });
+    expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
+  });
+  it('an approved PayPal order that captures: the saved card answers paid and charges nothing', async () => {
+    await cardOnly(); await connectedStripe(); await connectPayPal(); await approve();
+    await payPal(); paypal.approve(paypal.orders[0]!.id);
+    expect(await answer(await clickAsOwner())).toMatchObject({ status: 200, body: { state: 'paid' } });
+    expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(1);
+  });
+  it('a PayPal capture and the saved card at the same moment: one payment, whichever order they run in', async () => {
+    await cardOnly(); await connectedStripe(); await connectPayPal(); await approve();
+    await payPal(); paypal.approve(paypal.orders[0]!.id);
+    await Promise.all([settlePayPal(r.env), clickAsOwner()]);
+    expect(paypal.captures.length + stripe.charged().length).toBe(1);
+  });
+  it('the saved card first, then the capture: one payment; the capture finds the order replaced and captures nothing', async () => {
+    await cardOnly(); await connectedStripe(); await connectPayPal(); await approve();
+    await payPal();
+    expect(await answer(await clickAsOwner())).toMatchObject({ status: 200, body: { state: 'paid' } });
+    paypal.approve(paypal.orders[0]!.id);
+    await settlePayPal(r.env);
+    expect(paypal.captures).toHaveLength(0); expect(stripe.charged()).toHaveLength(1);
+  });
+  it('the capture first, then the saved card: one payment, and the card answers paid', async () => {
+    await cardOnly(); await connectedStripe(); await connectPayPal(); await approve();
+    await payPal(); paypal.approve(paypal.orders[0]!.id);
+    await settlePayPal(r.env);
+    expect(paypal.captures).toHaveLength(1);
+    expect(await answer(await clickAsOwner())).toMatchObject({ status: 200, body: { state: 'paid' } });
+    expect(stripe.charged()).toHaveLength(0);
+  });
+  it('Stripe says the solver cannot receive: refused, and nothing is charged', async () => {
+    await cardOnly(); await connectedStripe(); await approve();
+    stripe.accounts.delete('acct_solver');
+    expect(await answer(await clickAsOwner())).toMatchObject({ status: 409, body: { state: 'refused', message: expect.stringContaining("can't receive through Stripe right now. Nothing was charged.") } });
+    expect(stripe.charged()).toHaveLength(0);
+  });
+  it('the claim finds a fresh run on the bounty: coming, nothing charged', async () => {
+    await cardOnly(); await connectedStripe(); await approve();
+    expect(await answer(await clickIn(racing(insertRow('charging', r.clock.at))))).toMatchObject({ status: 200, body: { state: 'coming' } });
+    expect(stripe.charged()).toHaveLength(0);
+  });
+  it('the claim finds the bounty already paid: paid, nothing charged again', async () => {
+    await cardOnly(); await connectedStripe(); await approve();
+    expect(await answer(await clickIn(racing(insertRow('paid', r.clock.at))))).toMatchObject({ status: 200, body: { state: 'paid' } });
+    expect(stripe.charged()).toHaveLength(0);
+  });
+  it('the claim finds the bounty changed to something else: refused, and the page says so', async () => {
+    await cardOnly(); await connectedStripe(); await approve();
+    expect(await answer(await clickIn(racing(insertRow('owner-must-authenticate', r.clock.at))))).toMatchObject({ status: 409, body: { state: 'refused', message: 'This payment just changed. Nothing was charged. Next: reload the page.' } });
+    expect(stripe.charged()).toHaveLength(0);
   });
 });
