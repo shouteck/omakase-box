@@ -20,7 +20,20 @@ export const CLI_DIST = join(ROOT, 'packages', 'box-cli', 'dist', 'cli.js');
 const BS = String.fromCharCode(92);
 
 const runDirectories: string[] = [];
+// K85: while a shared master is built (master-cache.ts), its folders are named in order under the cache folder and are
+// not removed when this process exits: other test files read them after this one has finished.
+let sharedRoot: { readonly dir: string; next: number } | undefined;
+export function underSharedRoot<T>(dir: string, build: () => T): T {
+  const saved = sharedRoot;
+  sharedRoot = { dir, next: 0 };
+  try { return build(); } finally { sharedRoot = saved; }
+}
 export function runRoot(label: string): string {
+  if (sharedRoot !== undefined) {
+    const dir = join(sharedRoot.dir, `${label}-${sharedRoot.next++}`);
+    mkdirSync(dir, { recursive: true });
+    return realpathSync.native(dir);
+  }
   // K50: the folder in its one canonical spelling, which is what the CLI hands the library (resolveRepoRoot). The
   // hosted runners spell a temp folder otherwise (GitHub's Windows: C:UsersRUNNER~1; macOS: /var, a link to
   // /private/var), and a test that gave the library the other spelling failed on them, not on this host.

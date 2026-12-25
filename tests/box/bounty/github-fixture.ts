@@ -1,3 +1,4 @@
+import { sharedMaster } from './master-cache.js';
 import { createHash } from 'node:crypto';
 import childProcess, { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
@@ -562,7 +563,15 @@ interface PostedWorld extends World {
   readonly prSha: string;
 }
 
-const postedMasters = new Map<string, PostedWorld>();
+// K85: the posted master is built once per machine for each set of options and read by every test that needs it; see master-cache.ts.
+// The master the default posted fixture reads, for tests that check it (master-cache.test.ts).
+export function postedMasterFor(options: PostedOptions = {}): PostedWorld {
+  return postedMaster({ prAuthor: options.prAuthor ?? 'owner', collected: options.collected ?? false, files: options.files ?? DEFAULT_FILES });
+}
+
+export function postedMaster(options: Required<PostedOptions>): PostedWorld {
+  return sharedMaster('posted', options, () => buildPostedMaster(options));
+}
 
 function buildPostedMaster(options: Required<PostedOptions>): PostedWorld {
   const world = makeWorld('Repair app', options.files);
@@ -629,9 +638,7 @@ function cloneWorld<M extends World & { readonly prSha?: string }>(master: M, sc
 
 export function postedFixture(run: (context: GithubFixture & { readonly waitingPr: string }) => void, options: PostedOptions = {}) {
   const settled = { prAuthor: options.prAuthor ?? 'owner', collected: options.collected ?? false, files: options.files ?? DEFAULT_FILES };
-  const key = JSON.stringify(settled);
-  let master = postedMasters.get(key);
-  if (master === undefined) { master = buildPostedMaster(settled); postedMasters.set(key, master); }
+  const master = postedMaster(settled);
   const world = cloneWorld(master, runRoot('posted-scratch'), join(runRoot('posted-repo'), 'repo'));
   withGhEnv(world, () => run({ ...contextFor(world), waitingPr: world.prSha }));
 }
@@ -651,7 +658,7 @@ export function sharedFixture(title = 'Repair app', files: Record<string, string
 // The posted-world variant for a split journey that starts posted.
 export function sharedPostedFixture(options: PostedOptions = {}) {
   const settled = { prAuthor: options.prAuthor ?? 'owner', collected: options.collected ?? false, files: options.files ?? DEFAULT_FILES };
-  const world = buildPostedMaster(settled);
+  const world = postedMaster(settled);
   return { ...contextFor(world), waitingPr: world.prSha, run: <T>(action: () => T): T => withGhEnv(world, action) };
 }
 
