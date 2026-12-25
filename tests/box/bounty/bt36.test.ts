@@ -4,11 +4,12 @@
 // withdraws a mistaken record, status/status --json/the `omakase-box`
 // overview show owed or paid, and the fact travels the shared memory —
 // never the issue (payment stays private between owner and solver).
+import { sharePaid } from '../../../packages/box-bounty/chain.js';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { answerGitHub, applyBounty, paymentOf, postBounty, renderStatus, sharedRead, syncChains } from '../../../packages/box-bounty/index.js';
+import { answerGitHub, applyBounty, loadRecord, paymentOf, postBounty, renderStatus, sharedRead, syncChains } from '../../../packages/box-bounty/index.js';
 import { sharedFixture } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, readRecordRaw, runRoot, writeRecordRaw } from './support.js';
 
@@ -168,4 +169,57 @@ describe('the shared part carries the paid fact — and nothing else of the owne
     return clone;
   };
 
+  it('config set paid lands a paid chain event; a second machine imports it and shows paid, then owed again on withdrawal', () => {
+    { const world = sharedFixture(); world.run(() => {
+      // The repository states $5 under a $50 limit — written before the post
+      // so the bounty binds it at posting.
+      writeFileSync(join(world.scratch, 'settings', 'settings.json'), JSON.stringify({
+        kind: 'box-owner-settings',
+        default: { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [] },
+        projects: {},
+        repositories: {
+          'owner/project': { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' } }
+        }
+      }, null, 2) + '\n');
+      postBounty(world.repo, world.id, 'github');
+      world.pr('solver');
+      answerGitHub(world.repo, world.id, 1);
+      const result = applyBounty(world.repo, world.id, 1);
+      expect(result.outcome).toBe('applied');
+      expect(renderStatus(world.repo, { id: world.id })).toContain('Payment: you owe @solver $5.');
+
+      const callsBefore = world.state().calls.length;
+      const commentsBefore = world.state().comments.length;
+      sharePaid(world.repo, loadRecord(world.repo, world.id), 5, false);
+      // The command made no GitHub call — nothing about payment is posted.
+      expect(world.state().calls.length).toBe(callsBefore);
+      expect(world.state().comments.length).toBe(commentsBefore);
+
+      // Exactly the allow-listed fields on the chain event — no settings.
+      const events = eventsOf(world.repo, bareTip(world, world.id)!);
+      const paid = events.filter(event => event['type'] === 'paid');
+      expect(paid).toHaveLength(1);
+      expect(Object.keys(paid[0]!).sort()).toEqual(['actor', 'amount', 'at', 'by', 'type', 'v']);
+      expect(paid[0]).toMatchObject({ amount: 5, by: 'owner' });
+      expect(JSON.stringify(paid[0])).not.toContain('solver');
+      expect(JSON.stringify(paid[0])).not.toContain('buy.stripe.com');
+
+      // A second machine's shared memory carries the paid fact.
+      const other = secondMachine(world);
+      syncChains(other, true);
+      const shared = sharedRead(other, world.id);
+      expect(shared?.stage).toBe('applied');
+      expect(shared?.events.some(event => event.stage === 'paid' && event.amount === 5 && event.by === 'owner')).toBe(true);
+      expect(paymentOf(shared!)?.paidAt).not.toBeNull();
+      expect(renderStatus(other, { id: world.id })).not.toContain('Payment:');
+
+      // And the withdrawal travels the same way: owed again on both.
+      sharePaid(world.repo, loadRecord(world.repo, world.id), 5, true);
+      syncChains(other, true);
+      const withdrawn = sharedRead(other, world.id);
+      expect(withdrawn?.events.some(event => event.stage === 'paid' && event.withdrawn === true)).toBe(true);
+      expect(paymentOf(withdrawn!)?.paidAt).toBeNull();
+      expect(renderStatus(other, { id: world.id })).toContain('Payment: you owe @solver $5.');
+    }); }
+  });
 });

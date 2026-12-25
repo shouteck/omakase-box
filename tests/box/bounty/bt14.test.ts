@@ -1,8 +1,9 @@
-import { planBounty, setInstructions } from './owner-settings.js';
+import { planBounty, setInstructions, turnOnInstructions } from './owner-settings.js';
 // BT14 — agent-facing clarity: what an agent needs leads every surface,
 // every command it is told to run exists, and nothing it is told cannot
 // work.
 import { spawnSync } from 'node:child_process';
+
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -15,7 +16,7 @@ const cli = (root: string, args: string[]) => spawnSync(process.execPath, [CLI_D
 describe('an instruction-file edit names the file and says it is not committed', () => {
   it('the sync line names the file and the uncommitted fact', () => {
     const repo = makeRepo({ 'TASK.md': 'Fix the sum.\n', 'AGENTS.md': 'owner words\n' });
-    const out = setInstructions(repo, true);
+    const out = turnOnInstructions(repo);
     expect(out).toContain('"AGENTS.md": block updated');
     expect(out).toContain('not committed');
   });
@@ -50,6 +51,7 @@ describe('the title rule — a leading #, the first sentence, a stated length', 
     expect(renderPreview(clean)).not.toContain('are dropped');
   });
 });
+
 
 describe('compact status leads with what waits', () => {
   it('waiting solutions and pay facts come first; the collected count is dropped; format lives under --full', () => postedFixture(({ repo, id }) => {

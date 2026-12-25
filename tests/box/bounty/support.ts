@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeEach } from 'vitest';
+import { resetRewardNext } from './owner-settings.js';
 import { closeStores, dropStored, forgetFileSha, recordExists as storeRecordExists, recordIds as storeRecordIds, repositoryIdentity, storeDbPath, storedRaw } from '../../../packages/box-bounty/index.js';
 import type { BountyRecord } from '../../../packages/box-bounty/index.js';
 import { removeTree } from './remove-tree.js';
@@ -85,6 +86,7 @@ afterAll(() => {
 // BT60: set at load as well, for a file that posts while it is being collected (a world built at module level).
 process.env['BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING'] = '1';
 beforeEach(() => {
+  resetRewardNext();
   // BT22: both files the folder holds — the owner's settings and the tool's
   // own state beside it.
   rmSync(join(ownerSettingsRoot, 'settings.json'), { force: true });

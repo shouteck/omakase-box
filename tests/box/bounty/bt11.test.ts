@@ -1,19 +1,75 @@
 import { postToGitHub, closeGitHub } from './github-solver.js';
-// BT11a — the amount a bounty states is bound at posting, from the reward its own create named (BT110: no usual reward,
-// no config). The agent is asked nothing about money beyond a named reward on create: a project file claiming a reward
-// is refused by name, and the amount bound at posting lives on the record — never taken from anything an agent wrote.
+// BT11a/BT11c — a bounty states the reward its own create named (BT110: no usual reward, no config). Amounts are whole
+// dollars through --reward; a project file claiming a reward is refused by name; the amount bound at posting lives on the
+// record — never taken from anything an agent wrote, nor from an old settings file.
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { finalizeBounty, loadRecord, postBounty, planBounty as planAsGiven } from '../../../packages/box-bounty/index.js';
+import { BountyRefused, finalizeBounty, loadRecord, postBounty, planBounty as planAsGiven } from '../../../packages/box-bounty/index.js';
 import { readFormat } from '../../../packages/box-bounty/format.js';
 import { fixture, refused } from './github-fixture.js';
-import { CLI_DIST, makeRepo, ownerSays, rewriteRecordRaw, write } from './support.js';
-import { planBounty } from './owner-settings.js';
+import { CLI_DIST, makeRepo, ownerSays, readRecordRaw, rewriteRecordRaw, write } from './support.js';
+import { planBounty, writeOwnerSettings } from './owner-settings.js';
+import { settingsFile } from '../../../packages/box-bounty/settings.js';
 
 const cli = (cwd: string, args: string[]) => spawnSync(process.execPath, [CLI_DIST, ...args], { cwd, encoding: 'utf8', timeout: 60000 });
 const draft = (repo: string, title?: string, reward?: string): { id: string } =>
   finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'stuck', ...(title === undefined ? {} : { title }), ...(reward === undefined ? {} : { reward }) }));
+
+describe('BT11c — the reward a create names is a whole number of dollars', () => {
+  it('refuses every amount that is not whole dollars, through --reward and through the CLI, and writes nothing', () => {
+    const repo = makeRepo({ 'TASK.md': 'task\n' });
+    ownerSays(repo, 'allowed');
+    for (const value of ['2.5', '$5', 'five', '1e3', '0x10', '5 ']) {
+      refused(() => planAsGiven({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'stuck', reward: value }), 'reward-amount-invalid');
+      const run = cli(repo, ['bounty', 'create', '--reward', value, '--task', 'TASK.md', '--why', 'stuck']);
+      expect(run.status).toBe(3);
+      expect(run.stderr).toContain('reward-amount-invalid');
+      expect(run.stderr).toContain('nothing changed');
+    }
+  });
+});
+
+describe('BT11c — an old settings file blocks nothing', () => {
+  it('a shared reward and a shared limit from before this wave are read without error and reach no bounty', () => {
+    const repo = makeRepo({ 'TASK.md': 'task\n' });
+    ownerSays(repo, 'allowed');
+    const legacy = JSON.parse(readFileSync(settingsFile(), 'utf8'));
+    legacy['reward'] = { amount: 5, at: '2026-10-14T00:00:00.000Z' };
+    legacy['rewardLimit'] = { amount: 50, at: '2026-10-14T00:00:00.000Z' };
+    writeFileSync(settingsFile(), JSON.stringify(legacy, null, 2) + '\n');
+    const { id } = draft(repo, undefined, '7');
+    postToGitHub(repo, id);
+    expect(loadRecord(repo, id).reward).toEqual({ amount: 7 });
+    expect(loadRecord(repo, id).github!.body).toContain('$7 for the merged solution');
+    expect(JSON.parse(readFileSync(settingsFile(), 'utf8'))['reward']).toEqual({ amount: 5, at: '2026-10-14T00:00:00.000Z' });
+  });
+
+  it('open bounties keep the amount they were posted with', () => {
+    const repo = makeRepo({ 'TASK.md': 'task\n' });
+    ownerSays(repo, 'allowed');
+    const first = draft(repo, 'one', '12');
+    postToGitHub(repo, first.id);
+    writeOwnerSettings({ reward: { amount: 50, at: '2026-10-14T00:00:00.000Z' } });
+    const second = draft(repo, 'two', '3');
+    postToGitHub(repo, second.id);
+    expect(loadRecord(repo, first.id).reward).toEqual({ amount: 12 });
+    expect(loadRecord(repo, first.id).github!.body).toContain('$12 for the merged solution');
+    expect(loadRecord(repo, second.id).reward).toEqual({ amount: 3 });
+  });
+
+  it('records written before this wave still load, with no reward named', () => {
+    const repo = makeRepo({ 'TASK.md': 'task\n' });
+    ownerSays(repo, 'allowed');
+    const { id } = draft(repo);
+    const record = JSON.parse(readRecordRaw(repo, id));
+    expect(record.reward).toBeDefined();
+    rewriteRecordRaw(repo, id, raw => { delete raw['reward']; });
+    expect(loadRecord(repo, id).reward).toBeUndefined();
+    expect(loadRecord(repo, id).stage).toBe('drafted');
+  });
+});
 
 describe('BT11a — posting binds the reward the bounty names', () => {
   it('the amount in the listing and the v2 block is the one create named', () => fixture(({ repo, state }) => {
@@ -29,15 +85,6 @@ describe('BT11a — posting binds the reward the bounty names', () => {
     expect(read.value.reward).toEqual({ amount: 25, currency: 'USD' });
     expect(loadRecord(repo, id).reward).toEqual({ amount: 25 });
   }));
-
-  it('a bounty states the reward its create named, on the record and in the posted block', () => {
-    const repo = makeRepo({ 'TASK.md': 'task\n' });
-    ownerSays(repo, 'allowed');
-    const { id } = draft(repo, undefined, '7');
-    postToGitHub(repo, id);
-    expect(loadRecord(repo, id).reward).toEqual({ amount: 7 });
-    expect(loadRecord(repo, id).github!.body).toContain('$7 for the merged solution');
-  });
 });
 
 describe('BT11a — the agent is asked nothing about money', () => {
@@ -61,7 +108,7 @@ describe('BT11a — the agent is asked nothing about money', () => {
   it('create without --reward refuses in one line that names --reward and writes nothing', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');
-    const run = cli(repo, ['bounty', 'create', '--reward', '1', '--task', 'TASK.md', '--why', 'stuck']);
+    const run = cli(repo, ['bounty', 'create', '--task', 'TASK.md', '--why', 'stuck']);
     expect(run.status).toBe(3);
     expect(run.stderr).toContain('reward-required');
     expect(run.stderr).toContain('--reward');
@@ -71,19 +118,19 @@ describe('BT11a — the agent is asked nothing about money', () => {
   // @guards O1
   it('a project file claiming a reward is refused by name and grants nothing', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n', '.box/settings.json': '{"reward": 50}\n' });
-    refused(() => planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'stuck', }), 'project-claims-reward');
+    refused(() => planAsGiven({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'stuck', reward: '5' }), 'project-claims-reward');
     const repo2 = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo2, 'allowed');
-    const { id } = draft(repo2);
+    const { id } = draft(repo2, undefined, '5');
     write(repo2, 'settings.json', '{"reward": 500}\n');
     refused(() => postToGitHub(repo2, id), 'project-claims-reward');
-    expect(loadRecord(repo2, id).reward).toEqual({ amount: 1 }); // the claim granted nothing
+    expect(loadRecord(repo2, id).reward).toEqual({ amount: 5 }); // the claim granted nothing
   });
 
   it('a record carrying a malformed reward reads as corrupt, not as an amount', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');
-    const { id } = draft(repo);
+    const { id } = draft(repo, undefined, '5');
     postToGitHub(repo, id);
     rewriteRecordRaw(repo, id, raw => { raw['reward'] = { amount: 0.5 }; });
     refused(() => loadRecord(repo, id), 'record-corrupt');

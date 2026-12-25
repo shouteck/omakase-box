@@ -102,6 +102,20 @@ describe('BT77: never publish reaches every copy of the repository', () => {
   });
 
   // @guards C1
+  it('an entry written before BT77, keyed by its folder, still holds there and nowhere else', () => {
+    const a = withOrigin({ 'src/app.py': 'x\n' });
+    const b = cloneOf(a, 'bt77-old-b');
+    writeFolderEntry(a, ['old-notes.md']);
+    expect(named(a, 'old-notes.md')).toBe('owner-never-publish');
+    expect(named(b, 'old-notes.md')).toBe(null);
+  });
+
   // @guards C1
+  it('a checkout with no GitHub address keeps the entry for its folder and says so', () => {
+    const repo = makeRepo({ 'src/app.py': 'x\n', 'private.md': 'mine\n' });
+    addNeverPath(repo, 'private.md');
+    expect(planBounty(options(repo)).files.map(file => file.path)).not.toContain('private.md');
+  });
+
   // @guards C1
 });

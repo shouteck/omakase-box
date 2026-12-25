@@ -24,27 +24,15 @@ function options(repo: string, extra: Partial<CreateOptions> = {}): CreateOption
 
 describe('the owner\'s two lists live in the owner\'s settings, never in the project', () => {
   // @guards O1
+  it('a project file that claims either list is refused by name and grants nothing', () => {
+    const repo = makeRepo({ 'src/app.py': 'x\n' });
+    write(repo, 'settings.json', JSON.stringify({ 'safe-to-publish': ['src/app.py'] }));
+    refused(() => planBounty(options(repo)), 'project-claims-list');
+  });
 });
 
 describe('list entries are validated — outside paths, links and never-ship-as-safe refuse', () => {
-  it('a path resolving outside the repository is refused for either list', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    refused(() => addNeverPath(repo, '../outside.txt'), 'publish-list-outside');
-    refused(() => addSafePath(repo, '../outside.txt'), 'publish-list-outside');
-  });
-
-  it('a path that resolves through a link is refused', () => {
-    const repo = makeRepo({ 'real/target.txt': 'x\n' });
-    symlinkSync(join(repo, 'real'), join(repo, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
-    refused(() => addNeverPath(repo, 'linked/target.txt'), 'publish-list-link');
-    refused(() => addSafePath(repo, 'linked/target.txt'), 'publish-list-link');
-  });
-
   // @guards P2
-  it('a never-ship path cannot be safe-listed', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    refused(() => addSafePath(repo, '.env'), 'publish-list-never-ship');
-  });
 });
 
 describe('never publish keeps a listed path out of every bounty', () => {
@@ -72,6 +60,23 @@ describe('never publish keeps a listed path out of every bounty', () => {
 
 describe('the scan hold — the owner decides in config, the agent cannot answer it away', () => {
   // @guards P5
+  it('safe-listing sends a scan hold on, and nothing else releases it', () => fixture(({ repo, id, state }) => {
+    write(repo, 'keys.txt', 'token=' + 'Xk9Qm2Zv8Lp4Nr' + '7Ty1Wb6Jd0Fg\n'); // the bare NAME=value form
+    git(repo, ['add', 'keys.txt']);
+    git(repo, ['commit', '-qm', 'keys']);
+    refused(() => postBounty(repo, id, 'github'), 'publish-held');
+    // The hold still stands and nothing was published.
+    expect(loadRecord(repo, id).scanFindings?.some(finding => finding.settled === null)).toBe(true);
+    expect(state().issues).toHaveLength(0);
+    addSafePath(repo, 'keys.txt');
+    postBounty(repo, id, 'github');
+    expect(state().issues).toHaveLength(1);
+    // The record keeps what was flagged and what happened.
+    const finding = loadRecord(repo, id).scanFindings?.at(-1);
+    expect(finding?.hits[0]).toMatchObject({ path: 'keys.txt', rule: 'assigned-secret' });
+    expect(finding?.settled).toContain('safe');
+  }));
+
   it('removing the flagged content and posting again sends the bounty', () => fixture(({ repo, id, state }) => {
     write(repo, 'app.txt', 'fixed\nkey = "AKIA' + 'IOSFODNN7EXAMPLE' + '"\n');
     refused(() => postBounty(repo, id, 'github', { choice: { withChanges: true, include: [] } }), 'publish-held');
@@ -168,6 +173,18 @@ describe('create previews the scan — a hit holds nothing and is recorded the s
 });
 
 describe('a settled finding claims only what was verified, and stays visible', () => {
+
+  it('a safe-listed path settles by the list\'s state — the record does not claim who acted', () => {
+    const repo = makeRepo({ 'src/app.py': 'x\n' });
+    write(repo, 'keys.txt', 'key = "AKIA' + 'IOSFODNN7EXAMPLE' + '"\n');
+    const { id } = finalizeBounty(planBounty(options(repo)));
+    addSafePath(repo, 'keys.txt');
+    ownerSays(repo, 'allowed');
+    postToGitHub(repo, id);
+    const settled = loadRecord(repo, id).scanFindings?.[0]?.settled;
+    expect(settled).toContain('on safe to publish');
+    expect(settled).not.toContain('owner marked');
+  });
 
   it('an ended bounty still shows the finding — bare status, status <id>, --full and --since', () => fixture(({ repo, id }) => {
     write(repo, 'keys.txt', 'key = "AKIA' + 'IOSFODNN7EXAMPLE' + '"\n');

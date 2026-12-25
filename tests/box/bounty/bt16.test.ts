@@ -1,5 +1,6 @@
 import { planBounty } from './owner-settings.js';
 import { spawnSync } from 'node:child_process';
+
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -42,6 +43,16 @@ describe('a checkout with several remotes: the cases that do not choose the repo
     expect(posted.destination).toContain('github.com/owner/project/issues/');
     expect(world.state().issues).toHaveLength(1);
   });
+  it('case 6: one remote naming two different GitHub addresses still refuses github-remote-mismatch', () => {
+    const root = makeRepo({ 'app.txt': 'broken\n', 'TASK.md': 'repair it\n' });
+    git(root, ['remote', 'add', 'origin', 'https://github.com/owner/project.git']);
+    const before = saved();
+    git(root, ['remote', 'set-url', '--push', '--add', 'origin', 'https://github.com/other/project.git']);
+    refused(() => repositoryIdentity(root), 'github-remote-mismatch');
+    refused(() => requireRepository(root), 'github-remote-mismatch');
+    refused(() => planBounty({ repoPath: root, taskPath: join(root, 'TASK.md'), why: 'stuck' }), 'github-remote-mismatch');
+    expect(saved()).toBe(before);
+  });
   it('case 10: a rewrite redirecting the chosen repository refuses; a rewrite on the other candidate is ignored', () => {
     const root = fork();
     const before = saved();
@@ -80,6 +91,20 @@ describe('a checkout with several remotes: the cases that do not choose the repo
     expect(world.state().labels).toEqual([]);
     expect(git(world.bare, ['branch', '--list', 'box-bounty/*'])).toBe('');
     expect(saved()).toBe(before);
+  });
+  it('case 14: a legacy projects entry over a two-remote checkout still migrates as no permission moved', () => {
+    const root = fork();
+    writeFileSync(settingsFile(), JSON.stringify({ kind: 'box-owner-settings', projects: { [root]: oldLevel('allowed') } }));
+    // BT106: the legacy projects list is read past and never applied — no entry, no permission, nothing recorded.
+    expect(loadSettings().repositories).toEqual({});
+    });
+  it('case 15: a hand-edited settings entry naming no remote is inert for this checkout', () => {
+    const root = makeRepo({ 'app.txt': 'broken\n', 'TASK.md': 'repair it\n' });
+    git(root, ['remote', 'add', 'origin', 'https://github.com/owner/project.git']);
+    writeFileSync(settingsFile(), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'ghost/elsewhere': oldLevel('allowed') } }));
+    expect(repositoryIdentity(root)).toBe('owner/project');
+    // BT106: an entry for another repository is inert here: this checkout's own entry is absent and its reward stays $0.
+    expect(loadSettings().repositories['owner/project']).toBeUndefined();
   });
 });
 

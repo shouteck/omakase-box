@@ -1,4 +1,4 @@
-import { planBounty } from './owner-settings.js';
+import { planBounty, rewardNext } from './owner-settings.js';
 // @guards P4
 // BT106 — the permission commands are gone. An old settings file is read and ignored, a usual reward is set on any
 // repository, and apply refuses a reward another account may have edited until the amount is stated again.
@@ -23,6 +23,21 @@ const OLD_SETTINGS = {
 };
 
 describe('an old settings file is read and blocks nothing', () => {
+  it('reads without error, is not rewritten by reading, and create and post still work', () => fixture(({ repo, id }) => {
+    writeFileSync(settingsFile(), JSON.stringify(OLD_SETTINGS));
+    const before = readFileSync(settingsFile(), 'utf8');
+    expect(() => loadSettings()).not.toThrow();
+    expect(readFileSync(settingsFile(), 'utf8')).toBe(before);
+    expect(postBounty(repo, id, 'github').record.stage).toBe('posted');
+  }));
+
+  it('a denied or off entry for another repository blocks nothing here', () => {
+    const root = makeRepo({ 'app.txt': 'broken\n', 'TASK.md': 'repair it\n' });
+    git(root, ['remote', 'add', 'origin', 'https://github.com/owner/denied.git']);
+    writeFileSync(settingsFile(), JSON.stringify(OLD_SETTINGS));
+    const draft = finalizeBounty(planBounty({ repoPath: root, taskPath: join(root, 'TASK.md'), why: 'another pair of eyes', title: 'repair' }));
+    expect(draft.id).toMatch(/^bt-/);
+  });
 });
 
 // apply: a reward another account edited is not the owner's promise until its amount is stated again.

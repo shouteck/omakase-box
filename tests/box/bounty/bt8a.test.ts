@@ -73,6 +73,7 @@ it('GitHub account and API calls pin github.com despite a different GH_HOST', ()
   expect(calls.every(args => args[args.indexOf('--hostname') + 1] === 'github.com')).toBe(true);
 }));
 
+
 it('a stranger merge notice names the commit once per repository and status retains it', () => postedFixture(({ repo: root, id, waitingPr }) => {
   const first = cli(root, 'apply', id, '1');
   expect(first.status).toBe(0);

@@ -81,6 +81,7 @@ describe('BT38 contract guarantees proven directly', () => {
     });
   });
 
+
   it('C5: the snapshot object create makes resolves and rebuilds the captured state (post-BT24: unpinned)', () => {
     const repo = makeRepo({ 'TASK.md': 'Fix the sum.\n', 'app.txt': 'broken\n' }, current => {
       write(current, 'app.txt', 'changed while drafting\n');

@@ -35,6 +35,7 @@ const rawSettings = (text: string): void => {
 const levelJson = (bounty: string): string =>
   JSON.stringify({ kind: 'box-owner-settings', default: { bounty, at: '2026-10-13T00:00:00.000Z', changes: [] }, projects: {} }, null, 2) + '\n';
 
+
 describe('the settings file is a boundary — malformed and unknown names refuse, never ignore', () => {
   it('malformed JSON and a wrong shape are named refusals before anything mutates', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });

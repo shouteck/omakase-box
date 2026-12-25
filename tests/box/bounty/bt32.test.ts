@@ -303,6 +303,18 @@ describe('BT32 shared bounty memory', { timeout: 180000 }, () => {
     }); }
   });
 
+  it('create, help and describe never fetch and never push', () => {
+    { const world = sharedPostedFixture(); world.run(() => {
+      const trace = traceGit('bt32-quiet', () => {
+        createBounty({ repoPath: world.repo, taskPath: join(world.repo, 'TASK.md'), title: 'Another task', why: 'still need eyes' });
+        renderHelp();
+        renderDescribe(world.repo);
+      });
+      expect(gitCalls(trace, 'fetch')).toBe(0);
+      expect(gitCalls(trace, 'push')).toBe(0);
+    }); }
+  });
+
   it('chain import costs a fixed handful of Git processes at any scale (scale-gate regression)', () => {
     { const world = sharedPostedFixture(); world.run(() => {
       // Seed chains straight onto the bare remote with one fast-import —

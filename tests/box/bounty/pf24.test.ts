@@ -64,6 +64,7 @@ describe('a listed bounty', () => {
   });
 });
 
+
 describe('discover', () => {
   it('first run: every open bounty; then only what is new since the bookmark, each once, across runs', () => {
     useBoard();
