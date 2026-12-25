@@ -223,6 +223,44 @@ describe('the pages', () => {
     await close();
   });
 
+  // The side card per role (3c): one page test each for a stranger, the owner and the solver, on the same owed bounty.
+  const owedCard = async (role: 'other' | 'owner' | 'payee', payeeReady: boolean) => {
+    const { page, close } = await fresh();
+    const original = await (await fetch(`${board.url}/api/b/${STATE_IDS.owed}`)).json() as any;
+    const payment = await (await fetch(`${board.url}/api/b/${STATE_IDS.owed}/payment`)).json() as any;
+    const answer = { ...payment, role, payee_ready: payeeReady, viewer: role === 'owner' ? 'example-mara' : role === 'payee' ? 'example-quill' : null, payment: { ...payment.payment, state: 'owed', owed: { to: 'example-quill', amount: 45, since: new Date(NOW).toISOString(), fact: 'pull request #68 merged', source: 'github' }, recorded_paid: null } };
+    await page.route(`**/api/b/${STATE_IDS.owed}`, r => r.fulfill({ json: original }));
+    await page.route(`**/api/b/${STATE_IDS.owed}/payment`, r => r.fulfill({ json: answer }));
+    await visit(page, `/b/${STATE_IDS.owed}/`);
+    await page.waitForSelector('[data-payment]');
+    return { page, close, card: page.locator('[data-payment]') };
+  };
+
+  it('the side card, a stranger: Owed to the solver, and no action', async () => {
+    const { page, close, card } = await owedCard('other', false);
+    await expect.poll(() => card.innerText()).toContain('Owed to example-quill');
+    expect(await card.innerText()).toContain('Solution #68 was accepted.');
+    expect(await page.locator('[data-pay]').count()).toBe(0);
+    expect(await page.locator('[data-payment] a[href="/me/#get-paid"]').count()).toBe(0);
+    await close();
+  });
+
+  it('the side card, the owner: You owe the solver, with Pay', async () => {
+    const { page, close, card } = await owedCard('owner', false);
+    await expect.poll(() => card.innerText()).toContain('You owe example-quill');
+    expect(await page.locator('[data-pay]').innerText()).toContain('Pay $45');
+    await close();
+  });
+
+  it('the side card, the solver who cannot receive: You\'re owed, Add a way, and Get paid', async () => {
+    const { page, close, card } = await owedCard('payee', false);
+    await expect.poll(() => card.innerText()).toContain("You're owed");
+    expect(await card.innerText()).toContain('Add a way to get paid.');
+    expect(await page.locator('[data-payment] a[href="/me/#get-paid"]').innerText()).toContain('Get paid');
+    expect(await page.locator('[data-pay]').count()).toBe(0);
+    await close();
+  });
+
   // Markdown (3c follow-up): GitHub's common forms read as they do there, and everything else stays text.
   it.each([
     ['a heading is one bold line of normal size', '# Title here\n\nBody.', async (page: Page) => {

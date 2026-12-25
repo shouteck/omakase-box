@@ -45,7 +45,7 @@ function View({ data }) {
       <div className="btop">
         <h1>{b.title}</h1>
         <div className="meta">
-          <span className={`chip ${chipTone}`}>{chipText === 'Paid' ? <CheckIcon size={14} /> : <CircleDotIcon size={14} />}{chipText}</span>
+          <span className={`chip ${chipTone}`}>{chipText === 'Paid' ? <CheckIcon size={14} /> : chipText === 'Payment due' ? <ClockIcon /> : <CircleDotIcon size={14} />}{chipText}</span>
           {b.languages.map(name => <span key={name}><i className="lang" style={{ background: LANGUAGE_COLOUR[name] ?? '#9a9a9a' }} />{name}</span>)}
           <span><ClockIcon />{ago(b.posted_at)}</span>
         </div>
@@ -54,7 +54,7 @@ function View({ data }) {
       <div className="track">
         {TRACK.map(([label, Icon], i) => (
           <div key={label} className={i < last || (i === last && last === TRACK.length - 1) ? 'done' : i === last ? 'now' : undefined}>
-            <i><Icon size={14} /></i>{label}
+            <i>{i < last || (i === last && last === TRACK.length - 1) ? <CheckIcon size={14} /> : <Icon size={14} />}</i>{label}
           </div>
         ))}
       </div>
@@ -86,7 +86,7 @@ function View({ data }) {
                       <div><span className="b">#{s.number}</span> <span className="soft">by {s.author}</span></div>
                       <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                         <span className={`chip ${tone}`}>{word === 'Accepted' ? <CheckIcon size={12} /> : <PullRequestIcon size={12} />}{word}</span>
-                        <ExternalIcon size={14} />
+                        <span className="out"><ExternalIcon size={14} /></span>
                       </span>
                     </a>
                   );
