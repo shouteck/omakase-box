@@ -87,14 +87,17 @@ describe('intent entry points', () => {
     const listing = component('ListIssue');
     for (const fact of ['draft pull requests', 'ready for review', 'PayPal Vault', 'on merge</code> issue comment', '/agents/#http']) expect(listing).toContain(fact);
     const payment = component('PayWindow');
-    for (const fact of ['omakase pay &lt;id&gt;', 'omakase paid &lt;id&gt;', 'not provider-verified', 'GitHub issue', 'saved limit']) expect(payment).toContain(fact);
+    // Restated (4b, the drawings): the window says "Mark as paid"; the command words are the agent's text in llms.txt.
+    expect(payment).toContain('Mark as paid');
+    expect(readFileSync(fileURLToPath(new URL('../../packages/box-platform/src/llms.ts', import.meta.url)), 'utf8')).toContain('omakase paid <id>');
     expect(component('PayWindow')).toContain('Your word, shown on this bounty');
     expect(component('PayWindow')).toContain('confirmed it.');
     expect(component('SignIn')).toContain('save a payment method or connect a payout account');
     const ways = component('PayWays');
     expect(ways).toContain('On merge charges the owner&apos;s saved Stripe card or PayPal Vault method.');
     expect(ways).not.toMatch(/Stripe (?:first|is first|is preferred)|only receive on PayPal/);
-    for (const name of ['MeView', 'AutomaticPayment', 'PayWindow']) {
+    // Restated (4b): the window no longer carries these sentences; the pages that explain the rule keep them.
+    for (const name of ['MeView', 'AutomaticPayment']) {
       const copy = component(name);
       if (name === 'AutomaticPayment') expect(copy).toMatch(/prepared branch post|Prepared imports/); // The bounty page no longer carries these words; the pay window and Your page do.
       expect(copy).toContain('merge time');

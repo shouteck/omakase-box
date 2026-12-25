@@ -386,7 +386,7 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
   // Sent only to the solver themself: whether they can receive a payment now (Stripe ready, or PayPal connected).
   const payee_ready = role === 'payee' && viewer !== null ? await payeeReady(env, viewer.github_id) : null;
   return json(200, {
-    viewer: login, role, payee, payees, on_merge: onMerge, payee_ready,
+    viewer: login, role, title: input.title, payee, payees, on_merge: onMerge, payee_ready,
     payment: paymentOf(input),
     recorded: facts.record === null ? null : { at: facts.record.at, amount: facts.record.amount },
     owner_only_hidden: role === 'owner' && payee !== null && !ownerOnlyAllowed(facts, viewer),

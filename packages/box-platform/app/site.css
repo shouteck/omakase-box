@@ -531,3 +531,24 @@
 .om .btop h1{font-size:30px;line-height:36px}
 }
 .om .side .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
+
+/* 4b: the payment window, as drawn in design/pay*.html with states.css (the drawing's own rules, scoped to .om). */
+.om .shade{padding:48px 24px;display:grid;place-items:center}
+.om .pay{width:100%;max-width:432px;padding:24px;border-radius:20px}
+.om .pay .btn+.btn{margin-top:8px}
+.om .win.pay{padding:18px}
+@media(max-width:480px){.om .wash.shade:has(.pay){padding:12px}}
+.om .pay .av{width:40px;height:40px}
+.om .pnote{background:var(--waitbg);color:var(--wait);border-radius:12px;padding:10px 14px;font-size:14px;margin-bottom:12px}
+.om .seg.wide{display:flex;margin-bottom:16px}
+.om .seg.wide button{flex:1;text-align:center}
+.om button.btn{border:0;font:inherit;cursor:pointer}
+.om .btn:disabled{opacity:.6;cursor:default}
+.om .hand{list-style:none;padding:0;margin:24px 0 0;counter-reset:h;display:grid;gap:28px;grid-template-columns:minmax(0,1fr)}
+.om .hand>li{counter-increment:h;position:relative;padding-left:40px;min-width:0}
+@media(max-width:720px){.om .hand>li{padding-left:36px}}
+.om .hand>li::before{content:counter(h);position:absolute;left:0;top:0;width:26px;height:26px;border-radius:50%;background:var(--ink);color:var(--paper);font-size:13px;line-height:26px;text-align:center;font-weight:500}
+@media(max-width:480px){.om .hand>li{padding-left:0}.om .hand>li>.b:first-child{padding-left:36px;line-height:26px}.om .hand>li>.b+.soft{padding-left:36px}}
+.om .hand .ln{padding-left:12px;padding-right:12px;gap:10px}
+.om .hand .ln>div{min-width:0;overflow-wrap:anywhere}
+@media(max-width:480px){.om .hand .ln .btn .i{display:none}}
