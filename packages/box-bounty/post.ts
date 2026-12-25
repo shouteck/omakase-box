@@ -233,7 +233,7 @@ export function postGitHub(root: string, id: string, opts?: { choice?: GitHubCho
       appendEvents(root, record, 'post-held');
       const first = hits[0]!;
       const next = isTextField(first.path) ? `the bounty's text: take the flagged text out and create the bounty again; omakase-box close ${id} ends this one`
-        : isCommitField(first.path) ? 'an unpushed commit: rewrite it without the flagged text, then post again'
+        : first.commit !== undefined || isCommitField(first.path) ? 'an unpushed commit: a new commit removing the content does not help — the unpushed commit has to be rewritten, which is the owner\'s call, not the agent\'s to make alone; omakase-box close ' + id + ' ends this one'
         : `${showPath(first.path)}: omakase-box config add safe-to-publish <path> if it is safe, or never-publish <path>; or remove the content and post again`;
       return invalid('publish-held', [
         `${id} held: ${hitPlace(first)} — ${first.rule}${hits.length > 1 ? `, and ${hits.length - 1} more` : ''}; nothing was published`,

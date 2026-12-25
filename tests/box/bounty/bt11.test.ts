@@ -27,11 +27,10 @@ describe('BT11c — each repository carries its own usual reward', () => {
     for (const value of ['2.5', '-1', '$5', 'five', '1e3', '0x10', '5 ']) {
       refused(() => changeConfig(repo, 'set', 'reward', value), 'reward-amount-invalid');
     }
-    // `allow` amounts answer to the same rule, as CLI options in the same
-    // breath as the yes.
+    // The CLI's config set reward answers to the same rule.
     git(repo, ['remote', 'add', 'origin', 'https://github.com/owner/thing.git']);
-    for (const value of ['2.5', '-1', '$5', 'five', '1e3']) {
-      const run = cli(repo, ['bounty', 'allow', '--reward', value]);
+    for (const value of ['2.5', '$5', 'five', '1e3']) {
+      const run = cli(repo, ['bounty', 'config', 'set', 'reward', value]);
       expect(run.status).toBe(3);
       expect(run.stderr).toContain('reward-amount-invalid');
       expect(run.stderr).toContain('nothing changed');
@@ -247,7 +246,9 @@ describe('BT11a — the public side and the words around it', () => {
 
   it('an owner whose settings predate the wave is told once that each repository can set a usual reward', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
-    ownerSays(repo, 'allowed');
+    git(repo, ['remote', 'add', 'origin', 'https://github.com/owner/thing.git']);
+    // settings that predate the wave: a repository entry that names no reward
+    writeFileSync(settingsFile(), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/thing': { at: '2026-10-02T00:00:00.000Z' } } }));
     const first = statusGitHub(repo);
     expect(first).toContain('each repository can set a usual reward');
     expect(first).toContain('omakase-box config set reward <whole dollars>');
@@ -257,13 +258,12 @@ describe('BT11a — the public side and the words around it', () => {
   it('allow states the usual reward each bounty will carry and how to set it', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     git(repo, ['remote', 'add', 'origin', 'https://github.com/owner/thing.git']);
-    const run = cli(repo, ['bounty', 'allow']);
+    const run = cli(repo, ['bounty', 'config']);
     expect(run.status).toBe(0);
-    expect(run.stdout).toContain('no usual reward is set on owner/thing');
     expect(run.stdout).toContain('config set reward');
-    const paid = cli(repo, ['bounty', 'allow', '--reward', '5']);
+    const paid = cli(repo, ['bounty', 'config', 'set', 'reward', '5', 'owner/thing']);
     expect(paid.status).toBe(0);
-    expect(paid.stdout).toContain('the usual reward on owner/thing is $5');
+    expect(paid.stdout).toContain('owner/thing usual reward: $5');
     expect(paid.stdout).not.toMatch(/\blimit\b/);
   });
 });

@@ -16,12 +16,4 @@ describe('pricing guidance for posters', { timeout: 120000 }, () => {
     expect(PRICING_LINE).not.toMatch(/\$\d/);
   });
 
-  it('the setup question the agent puts to the owner carries the basis beside the reward', () => fixture(({ repo, scratch }) => {
-    const path = join(scratch, 'settings', 'settings.json');
-    const settings = JSON.parse(readFileSync(path, 'utf8'));
-    delete settings.default;
-    writeFileSync(path, JSON.stringify({ ...settings, repositories: {} }));
-    expect(renderOverview(repo)).toContain(`in whole dollars (a reward is ${PRICING_BASIS})?`);
-  }));
-
 });

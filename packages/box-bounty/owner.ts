@@ -30,7 +30,7 @@ import { approveTake, loadTaken } from './take.js';
 // `allow <id>` still answers a bounty waiting to be taken (PF25: solving keeps its own yes, until its step).
 export function allowRemoved(name: string | undefined): string {
   if (name?.startsWith('bt-') && loadTaken(name)?.stage === 'waiting') return approveTake(name);
-  throw new BountyRefused('command-removed', 'omakase-box allow was removed; nothing asks permission now.');
+  throw new BountyRefused('command-removed', 'omakase-box allow was removed; nothing asks permission now. next: omakase-box config set reward <whole dollars> <owner>/<repository> sets a usual reward');
 }
 
 // Bare `config` is the working surface (BT14, BT106): the settings in force — the usual reward of each repository, the publish

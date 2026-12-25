@@ -184,7 +184,7 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
       reject: 'ending a bounty with nothing merged is one command now; next: omakase-box close <id> --reason "<why>" keeps the reason on the record',
       withdraw: 'ending a bounty with nothing merged is one command now; next: omakase-box close <id>',
       remind: 'the tool no longer supplies reminders; next: omakase-box status shows the current overview',
-      deny: 'omakase-box deny was removed; nothing asks permission now.',
+      deny: 'omakase-box deny was removed; nothing asks permission now. next: omakase-box config set reward <whole dollars> <owner>/<repository> sets a usual reward',
       confirm: 'the tool asks nothing once per bounty; next: preview with omakase-box post <id> --preview, publish with omakase-box post <id>; settings are in omakase-box config'
     };
     if (removed[subcommand!] !== undefined) {

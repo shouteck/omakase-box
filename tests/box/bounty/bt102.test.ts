@@ -239,7 +239,7 @@ describe('a reward read from GitHub is the owner\'s to confirm', { timeout: 1800
   it('edited by an account GitHub does not name counts as another account', () => postedFixture(world => {
     changeIssue(world, issue => ({ body: withReward(issue.body, 25), editedBy: [null] }));
     const copy = freshClone(world);
-    copy.on(() => { setReward(copy.repo, 25); refused(() => applyBounty(copy.repo, world.id, 1), 'merge-held'); });
+    copy.on(() => { setReward(copy.repo, 25); refused(() => applyBounty(copy.repo, world.id, 1), 'reward-edited'); });
   }, solver));
 
   it('a reward other than this machine\'s usual reward does not wait (BT103: the usual reward is no term of a bounty); the poster\'s own edit is not held', () => {
@@ -463,7 +463,7 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
         changeIssue(world, issue => ({ body: withBlock(issue.body, { state: { kind: 'closed-merged', pullRequest: 1, commit: 'c'.repeat(40) } }), editedBy: ['owner', 'collaborator'] }));
         if (poster) expect(applyBounty(copy.repo, world.id, 1).outcome).toBe('applied');
         else {
-          refused(() => applyBounty(copy.repo, world.id, 1), 'merge-held');
+          refused(() => applyBounty(copy.repo, world.id, 1), 'reward-edited');
         }
       }));
       expect(said).not.toContain('another copy finished it');
@@ -566,11 +566,10 @@ describe('what another account can change', { timeout: 180000 }, () => {
     const sha = planted(world, { 'backdoor.js': 'evil()\n' });
     const copy = freshClone(world);
     copy.on(() => {
+      // BT106: the owner block is gone; the refusal names the commit and the reward it promises.
       const held = message(() => applyBounty(copy.repo, world.id, 2));
-      const owner = held.slice(held.indexOf('for the owner'), held.indexOf('for you'));
-      expect(owner).toContain('may have changed its task, commit or reward');
-      expect(owner).toContain(`${sha.slice(0, 12)} "tidy"`);
-      expect(owner).not.toContain('promised in your name');
+      expect(held).toContain('may have changed its task, commit or reward');
+      expect(held).toContain(`${sha.slice(0, 12)} "tidy"`);
     });
   }, solver));
 

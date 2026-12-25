@@ -1240,12 +1240,14 @@ describe('BT43 a solver\'s file names merged by apply, in the tool\'s own senten
     const held = inRepo(repo, ['post', later]);
     expect(held.status, held.stderr).toBe(0);
     const owner = outputLines(held.stdout);
-    expect(owner).toContain(`  Something in your project looks like a password or key: file ${showPath(SECRET_FILE)}, line 1.`);
+    expect(held.stdout).toContain(`held: ${showPath(SECRET_FILE)}:1 — aws-access-key-id, and 1 more; nothing was published`);
     expect(owner.some(line => line.startsWith(`  hit: ${showPath(SECRET_FILE)}:1 — aws-access-key-id`)), held.stdout).toBe(true);
     expect(owner).toContain(`not scanned — Git treats them as binary: ${showPath(BINARY_FILE)}`);
     expectQuoted(held.stdout, SECRET_FILE);
     expectQuoted(held.stdout, BINARY_FILE);
-    expect(nextLines(held.stdout)).toEqual([`next: pass the owner block on in its words; omakase-box status ${later} shows when the answer lands`]);
+    // the file's hits sit in unpushed commits, so the next step is the commit rule (the owner's call)
+    expect(nextLines(held.stdout)).toHaveLength(1);
+    expect(nextLines(held.stdout)[0]).toContain('next: an unpushed commit: a new commit removing the content does not help');
 
     // The owner says the file is safe to publish: config names it quoted.
     const listed = inRepo(repo, ['config', 'add', 'safe-to-publish', SECRET_FILE]);

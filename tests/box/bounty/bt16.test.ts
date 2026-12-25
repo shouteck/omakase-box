@@ -98,20 +98,18 @@ describe('a checkout with several remotes: the cases that do not choose the repo
   it('case 14: a legacy projects entry over a two-remote checkout still migrates as no permission moved', () => {
     const root = fork();
     writeFileSync(settingsFile(), JSON.stringify({ kind: 'box-owner-settings', projects: { [root]: oldLevel('allowed') } }));
-    loadSettings(); // the fold-in runs on the settings read; its record lands in state.json
-    expect(loadState().migrations[0]).toMatchObject({ repository: null });
-    expect(loadState().migrations[0]?.detail).toContain('no permission moved');
+    // BT106: the legacy projects list is read past and never applied — no entry, no permission, nothing recorded.
     expect(loadSettings().repositories).toEqual({});
-    expect(renderConfig(root)).toContain('no permission moved');
+    expect(renderConfig(root)).toContain('usual reward here: $0');
   });
   it('case 15: a hand-edited settings entry naming no remote is inert for this checkout', () => {
     const root = makeRepo({ 'app.txt': 'broken\n', 'TASK.md': 'repair it\n' });
     git(root, ['remote', 'add', 'origin', 'https://github.com/owner/project.git']);
     writeFileSync(settingsFile(), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'ghost/elsewhere': oldLevel('allowed') } }));
     expect(repositoryIdentity(root)).toBe('owner/project');
-    const config = renderConfig(root);
-    expect(config).toContain('ghost/elsewhere');
-    expect(config).toContain('this repository: owner/project');
+    // BT106: an entry for another repository is inert here: this checkout's own entry is absent and its reward stays $0.
+    expect(loadSettings().repositories['owner/project']).toBeUndefined();
+    expect(renderConfig(root)).toContain('usual reward here: $0');
   });
 });
 

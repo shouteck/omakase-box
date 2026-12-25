@@ -22,7 +22,6 @@ const BUDGETS: Record<string, Budget> = {
   'create':            { lines: 6,  characters: 700 },
   'status (drafted)':  { lines: 14, characters: 1000 },
   'post':              { lines: 20, characters: 1500 },
-  'allow':             { lines: 18, characters: 2200 },
   // BT104: the journey no longer writes an owner setting, so the overview prints the not-set-up block (2,269 characters measured).
   'bounty (overview)': { lines: 22, characters: 2300 },
   'status (posted)':   { lines: 24, characters: 2200 },
@@ -32,7 +31,6 @@ const BUDGETS: Record<string, Budget> = {
   'status (ended)':    { lines: 22, characters: 1600 },
   'close':             { lines: 5,  characters: 400 },
   'config':            { lines: 18, characters: 2400 },
-  'deny':              { lines: 6,  characters: 600 },
   // BT60: help gained one line, the rule that a bounty is not posted without a reward and the testing allowance (about 260
   // characters), the one fact an agent must know before it posts. A reviewed raise, with that reason.
   // 0.4.1 poster friction 8: the reward rule points to allow --help for how to choose the amount (+36 characters); the
@@ -100,19 +98,16 @@ describe('every normal output on the journey stays inside its budget', () => {
     expect(id2, `second create named no bounty: ${second.stdout}${second.stderr}`).toBeDefined();
     budget('close', box(repo, ['close', id2!, '--reason', 'no longer needed']));
     budget('config', box(repo, ['config']));
-    // deny needs a listed repository, so the owner's list is written first (the allow the journey no longer needs to post).
-    budget('allow', box(repo, ['allow', 'owner/project']));
-    budget('deny', box(repo, ['deny', 'owner/project']));
     budget('help', box(repo, ['help']));
     budget('describe', box(repo, ['describe']));
     budget('describe --rules', box(repo, ['describe', '--rules']));
   }));
 
   it('the "said once" record keeps a standing explanation off the second call', () => fixture(({ repo, scratch }) => {
-    // A reward-bearing allow states the promise's explanation once; the next
+    // A usual reward set by config states the promise's explanation once; the next
     // status carries the fact only.
     writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-    box(repo, ['allow', 'owner/project', '--reward', '10']);
+    box(repo, ['config', 'set', 'reward', '10', 'owner/project']);
     const first = box(repo, ['status']);
     const second = box(repo, ['status']);
     expect(first.stdout).toContain('a promise in the owner\'s name, which they pay');

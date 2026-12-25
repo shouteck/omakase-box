@@ -106,7 +106,6 @@ describe('BT40 every refusal names its next step', () => {
       { family: 'missing tool or sign-in', cwd: notARepo, args: ['create', '--task', join(repo, 'TASK.md'), '--why', 'x'], reason: 'not-a-repository' },
       { family: 'hard stop', cwd: repo, args: ['create', '--task', join(repo, 'secrets', 'TASK2.md'), '--why', 'x'], reason: 'never-ship-input' },
       { family: 'owner authority', cwd: repoTwoRemotes, args: ['post', draftTwo.id], reason: 'repository-choice-needed' },
-      { family: 'wrong state', cwd: repo, args: ['allow', draft.id], reason: 'owner-answer-not-waiting' },
       { family: 'retired or removed', cwd: repo, args: ['undo'], reason: 'command-removed' },
       { family: 'wrong or missing argument', cwd: repo, args: ['find'], reason: 'missing-query' },
     ];

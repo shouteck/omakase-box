@@ -214,10 +214,3 @@ describe('the conversion table, row by row', () => {
   });
 });
 
-describe('one check names every retired delivery route', () => {
-  const githubRecord = (record: BountyRecord, kind?: 'history'): BountyRecord => ({
-    ...record,
-    github: { repository: 'o/n', account: 'a', branch: `box-bounty/${record.id}`, commit: 'a'.repeat(40), title: 't', body: 'b', ...(kind === undefined ? {} : { kind }), state: 'posted', issue: null, pending: null }
-  });
-
-});

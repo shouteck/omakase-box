@@ -38,7 +38,7 @@ describe('a post', { timeout: 120_000 }, () => {
     const name = commit(repo, { [`notes/${TOKEN}.txt`]: 'n\n' });
     const held = refusal(() => postBounty(repo, id, 'github'));
     expect(held.reason).toBe('publish-held');
-    expect(held.message.split('\n')[0]).toBe(`${id} held: "config/app.json":2 — assigned-secret, and 2 more; this bounty waits for the owner:`);
+    expect(held.message.split('\n')[0]).toBe(`${id} held: "config/app.json":2 — assigned-secret, and 2 more; nothing was published`);
     expect(held.message).toContain(`hit: (commit message) line 3 — github-token — in unpushed commit ${message.slice(0, 12)}`);
     expect(held.message).toContain(`hit: (file name) — github-token — in unpushed commit ${name.slice(0, 12)}`);
     expect(held.message).toContain('the unpushed commit has to be rewritten');

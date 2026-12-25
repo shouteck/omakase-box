@@ -42,21 +42,13 @@ describe('BT41 — a stranger reads what the tool does', () => {
     }
   });
 
-  it('allow offers `config set instructions true` while instructions are off, not while on, and never switches them on', () => {
+  it('config shows instructions off until config set instructions true turns them on', () => {
     const repo = makeRepo({ 'app.txt': 'seed\n' });
-    const off = box(repo, ['allow', 'owner/project']);
-    expect(off.status, off.stderr).toBe(0);
-    expect(off.stdout).toContain('an agent omakase-box setup does not cover learns of the tool only once instructions are on');
-    expect(off.stdout).toContain('omakase-box config set instructions true');
     expect(box(repo, ['config']).stdout).toContain('instructions: off');
 
     const on = box(repo, ['config', 'set', 'instructions', 'true']);
     expect(on.status, on.stderr).toBe(0);
     expect(box(repo, ['config']).stdout).toContain('instructions: on');
-
-    const again = box(repo, ['allow', 'owner/project']);
-    expect(again.status, again.stderr).toBe(0);
-    expect(again.stdout).not.toContain('config set instructions true');
   });
 
 

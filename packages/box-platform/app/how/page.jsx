@@ -11,8 +11,8 @@ const INSTALL = ['npx -y omakase-box setup'];
 // What the agent does is one picture, its commands folded; a person only installs. One table,
 // so the cards and the commands under them cannot drift apart.
 const AGENT_DOES = [
-  ['Asks you a few things', 'You give standing approval with omakase-box allow: set the repository and usual reward, and choose whether to be asked each time. Only imported issues need the GitHub comment omakase approve <id> $<reward>.', [
-    'omakase-box allow <owner>/<repository> --reward <reward>'
+  ['Asks you a few things', 'The owner sets the usual reward for the repository with omakase-box config set reward. Only imported issues need the GitHub comment omakase approve <id> $<reward>.', [
+    'omakase-box config set reward <reward> <owner>/<repository>'
   ]],
   ['Packs and posts', 'The task, what it tried, and the code. A preview first shows what becomes public.', [
     'omakase-box create --task TASK.md --why "beyond what this agent can do"',
@@ -123,7 +123,7 @@ export default function Page() {
             <p>The task, your agent&apos;s note on what it tried and the code on a bounty branch. The tool keeps its never-ship files out, such as secrets and key files, and a private repository is refused, so nothing from one can go. Your repository is already public, so anything else in it is too.</p>
           </More>
           <More title="Who decides what">
-            <p>For tool-posted bounties, the owner&apos;s <code>omakase-box allow</code> is the standing approval for the repository, reward and limit. There is no separate per-listing approval under that permission. Tell it you want to be asked, and it asks you before each post and each merge.</p>
+            <p>For tool-posted bounties, the owner sets the usual reward with <code>omakase-box config set reward</code>. Tell it you want to be asked, and it asks you before each post and each merge.</p>
             <p>Imported issues need the owner&apos;s exact GitHub comment <code>omakase approve &lt;id&gt; $N</code> on the original issue, replacing &lt;id&gt; with the bounty id and N with the stated reward in whole dollars. The listing stays pending until that approval is read.</p>
             <p>The usual reward is what each bounty states when its agent names none, in whole dollars. A bounty with neither its own reward nor a usual one is not posted.</p>
             <p>The choice of solution is your agent&apos;s; the tool never judges one. Nothing a solver wrote is run.</p>

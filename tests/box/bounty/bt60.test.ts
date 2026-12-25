@@ -97,11 +97,11 @@ describe('BT60: no bounty is posted without a reward', () => {
   it('8. help, describe, config, the overview and allow\'s lines never say a bounty states $0 and say a reward is needed', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     git(repo, ['remote', 'add', 'origin', 'https://github.com/owner/shop.git']);
-    const allowed = JSON.stringify(setReward(repo, 0));
-    const texts: Record<string, string> = { help: renderHelp(), describe: renderDescribe(repo), config: renderConfig(repo, { full: true }), overview: renderOverview(repo), allow: allowed, status: renderStatus(repo) };
+    setReward(repo, 0);
+    const texts: Record<string, string> = { help: renderHelp(), describe: renderDescribe(repo), config: renderConfig(repo, { full: true }), overview: renderOverview(repo), status: renderStatus(repo) };
     for (const [name, text] of Object.entries(texts)) expect(text, `${name} says a bounty states $0`).not.toMatch(/states? (a reward of )?\$0/);
     // each place that talks about a repository with no reward says one is needed, and names no amount to pick
-    for (const name of ['describe', 'allow']) expect(texts[name]!.toLowerCase(), name).toMatch(/not posted without|posted only with the reward|needs its own reward/);
+    for (const name of ['describe']) expect(texts[name]!.toLowerCase(), name).toMatch(/not posted without|posted only with the reward|needs its own reward/);
     for (const [name, text] of Object.entries(texts)) expect(text, `${name} suggests an amount`).not.toMatch(/for example \$\d|e\.g\. \$\d|such as \$\d/i);
     // the testing allowance is stated once, in help
     expect(texts['help']).toContain('for testing the tool; such a bounty is never listed');

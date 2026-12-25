@@ -606,7 +606,7 @@ describe('the pages', () => {
     expect(how).toContain('Save a Stripe card or PayPal Vault method, once');
     expect(how).toContain('merges it locally and prints the git push command for you to run');
     expect(how).toContain('Only imported issues need the GitHub comment omakase approve <id> $<reward>');
-    expect(how).toContain('There is no separate per-listing approval under that permission');
+    expect(how).toContain('For tool-posted bounties, the owner sets the usual reward with omakase-box config set reward.');
     expect(how).toContain('omakase approve <id> $N');
     expect(how).toContain('The listing stays pending until that approval is read');
     expect(how).not.toContain('After that it can post without asking you');
@@ -618,7 +618,7 @@ describe('the pages', () => {
       commands: [...element.querySelectorAll('code[data-command]')].map(code => code.textContent!.split(' ').slice(0, 2).join(' '))
     })));
     expect(groups).toEqual([
-      { title: '# Asks you a few things', commands: ['omakase-box allow'] },
+      { title: '# Asks you a few things', commands: ['omakase-box config'] },
       { title: '# Packs and posts', commands: ['omakase-box create', 'omakase-box post', 'omakase-box post'] },
       { title: '# Reads the solutions', commands: ['omakase-box status', 'omakase-box look'] },
       { title: '# Merges one', commands: ['omakase-box apply'] }
@@ -1208,7 +1208,7 @@ describe('the pages', () => {
     await block.click();
     await expect.poll(() => block.innerText()).toBe('Copied');
     const copied = await page.evaluate(() => navigator.clipboard.readText());
-    for (const line of ['# Packs and posts', 'omakase-box allow <owner>/<repository>', 'omakase-box apply <id> <n>']) expect(copied).toContain(line);
+    for (const line of ['# Packs and posts', 'omakase-box config set reward <reward> <owner>/<repository>', 'omakase-box apply <id> <n>']) expect(copied).toContain(line);
     await page.locator('main button[aria-label="Copy install line"]').click();
     const install = await page.locator('main code[data-install]').allInnerTexts();
     // Windows' clipboard hands back \r\n for the \n the page wrote.
@@ -1251,7 +1251,7 @@ describe('the pages', () => {
     await close();
     // The page's own list: a command added, dropped or reworded fails here.
     expect(lines).toEqual([
-      'omakase-box allow <owner>/<repository> --reward <reward>',
+      'omakase-box config set reward <reward> <owner>/<repository>',
       'omakase-box create --task TASK.md --why "beyond what this agent can do"',
       'omakase-box post <id> --preview',
       'omakase-box post <id>',

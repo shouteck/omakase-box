@@ -231,10 +231,10 @@ describe('pay on merge, as the board reports it', { timeout: 180000 }, () => {
     expect(renderConfig(repo)).toMatch(/pay on merge on owner\/project: not read \(it could not be reached\); see or turn it on at http:\/\/127\.0\.0\.1:9\/me\/#pay/);
   }));
 
-  it('allow names the step with its page, read from the board', () => fixture(({ repo, scratch }) => {
+  it('config names the step with its page, read from the board', () => fixture(({ repo, scratch }) => {
     rewarded(scratch, board);
     answer({ repository: 'owner/project', set_up: true, on_for: [] });
-    expect(setReward(repo, 0)).toMatch(/pay on merge on owner\/project: off for a saved card; .* See http/);
+    expect(renderConfig(repo)).toMatch(/pay on merge on owner\/project: off for a saved card; .* See http/);
   }));
 });
 

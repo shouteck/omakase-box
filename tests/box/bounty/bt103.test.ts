@@ -153,7 +153,7 @@ describe('BT103: the reward a bounty states', () => {
       expect(differs.outcome, `usual reward ${usual ?? 'unset'}`).toBe('applied');
       expect(differs.lines, `usual reward ${usual ?? 'unset'}`).toEqual(normal.lines);
     }
-    expect(rebuiltOn(null, ['collaborator']).outcome).toBe('merge-held');
+    expect(rebuiltOn(null, ['collaborator']).outcome).toBe('reward-edited');
   });
 });
 

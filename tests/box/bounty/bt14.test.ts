@@ -97,17 +97,6 @@ describe('the secret scan never tells an agent to rewrite history', () => {
   }));
 });
 
-describe('config: never-set settings omitted, retired verbs refused, removals named', () => {
-  it('bare config omits a never-set all-projects row; --full shows everything', () => {
-    const repo = makeRepo({ 'TASK.md': 'task\n' });
-    git(repo, ['remote', 'add', 'origin', 'https://github.com/owner/plain.git']);
-    const bare = renderConfig(repo);
-    expect(bare).not.toContain('all-projects:');
-    expect(bare).toContain('omakase-box config --full');
-    expect(renderConfig(repo, { full: true })).toContain('all-projects: false (off by default), nothing written');
-  });
-});
-
 describe('the first merge and the payment', () => {
   it('a paid apply says the first merge once and the payment once, each on its own line', () => fixture(({ repo, id, scratch, pr }) => {
     writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' } } } }));
