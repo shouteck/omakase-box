@@ -25,3 +25,9 @@ export function newSession(db: { prepare(sql: string): { bind(...values: unknown
 export function sessionLinkServer(boardUrl: string, tokens: { owner: string; solver: string }): import('node:http').Server;
 export function scrub(message: string, values: Record<string, string>): string;
 export function main(argv?: string[], env?: Record<string, string | undefined>): Promise<number>;
+export const BOARD_PORT: number;
+export const PAYPAL_RETURN: string;
+export function checkBoardProviders(options: Record<string, any> | undefined): void;
+export function boardOptions(options: { platform: string; folder: string; ownerToken: string; stripe: { api: string; key: string }; paypal: { api: string; clientId: string; secret: string }; port?: number }): Record<string, any>;
+export function openBoard(options: Record<string, any>, start: (options: Record<string, any>) => Promise<any>): Promise<any>;
+export function checkPayPalLater(folder: string, options: { api: string; clientId: string; secret: string; now: number }): Promise<{ lines: string[]; code: number }>;

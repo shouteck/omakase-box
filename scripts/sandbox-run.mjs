@@ -4,27 +4,36 @@
 // systems. Nothing is deployed and nothing reaches the live site. Payment results are read from the providers, not from the database.
 //
 // node scripts/sandbox-run.mjs [--fresh] [--data <folder outside the repository>] [--run <1-6>]
+// node scripts/sandbox-run.mjs --check-paypal [--data <folder>]   PayPal's full list for runs 2, 3 and 4, later (delayed up to three hours)
+// The board's fixed address is http://127.0.0.1:8790; register its PayPal return address exactly as the script prints it.
 // Keys: from the environment or from keys.env in the data folder (read by this user only); the script creates it empty when missing.
 // Exit 0: every run that was asked for passed. 1: a run failed or the script stopped in a run. 2: refused or stopped before any run.
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as netServer } from 'node:net';
 import { createInterface } from 'node:readline';
 import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import {
-  GITHUB_API, GITHUB_WEB, KEY_NAMES, PAYPAL_SANDBOX_API, Refusal, SANDBOX_REPOSITORY, STRIPE_API, buildContext, checkAddress, closeOpened,
-  ghAccount, ghToken, loadKeys,
+  FORK_NAME, GITHUB_API, GITHUB_WEB, KEY_NAMES, PAYPAL_SANDBOX_API, Refusal, SANDBOX_REPOSITORY, STRIPE_API, buildContext, checkAddress, closeOpened,
+  forkExists, gitHelperEnv, ghAccount, ghToken, loadKeys, paypalPayments,
 } from './sandbox-live.mjs';
-import { RUN_NAMES, RUNS as RUN_FUNCTIONS, exitCodeFor, readState, repairAtStart, resultLine } from './sandbox-runs.mjs';
+import { RUN_NAMES, RUNS as RUN_FUNCTIONS, Stopped, exitCodeFor, finishRun, readRuns, readState, repairAtStart, resultLine } from './sandbox-runs.mjs';
 
 export { Refusal, SANDBOX_REPOSITORY, STRIPE_API, PAYPAL_SANDBOX_API };
 export const REQUIRED_ENV = KEY_NAMES;
 /** The six runs, by name, in order. */
 export const RUNS = RUN_NAMES;
+/**
+ * The board's one fixed port, on 127.0.0.1. PayPal sends the solver back to the return address, which must be registered in the
+ * sandbox app exactly, so the port never changes. If it is taken, the script stops and says so.
+ */
+export const BOARD_PORT = 8790;
+export const PAYPAL_RETURN = `http://127.0.0.1:${BOARD_PORT}/auth/paypal/callback`;
 
 /** The words of the board's buttons and the provider pages, in one place. wave/S1 changes the page: change them here, then run. */
 export const PAGE_WORDS = {
@@ -88,6 +97,64 @@ export function checkLocalAddress(url) {
 /** The tool's own board address, read from its settings before any command, must be the local board. */
 export function checkToolBoard(toolBoard, localUrl) {
   if (toolBoard !== localUrl) throw new Refusal(`the tool's board address is not the local board; the run stops before any command, so nothing can reach the live site`);
+}
+
+/** The board must be given the Stripe and PayPal settings, or it could not save a card or pay anyone. Checked before the board starts. */
+export function checkBoardProviders(options) {
+  const providers = options?.providers ?? {};
+  if (!providers.stripe?.api || !providers.stripe?.key || !providers.paypal?.api || !providers.paypal?.clientId || !providers.paypal?.secret) {
+    throw new Refusal('the board was not given the Stripe and PayPal settings, so it could not take a card or a payment; nothing was called');
+  }
+}
+
+/** The board's start options, as the sandbox run gives them: the local database file, the real GitHub, the fixed port, the providers. */
+export function boardOptions({ platform, folder, ownerToken, stripe, paypal, port = BOARD_PORT }) {
+  return {
+    schema: join(platform, 'schema.sql'), out: join(platform, 'out'), file: join(folder, 'board.sqlite'), port,
+    github: { api: GITHUB_API, web: GITHUB_WEB, token: ownerToken }, testing: false,
+    providers: {
+      stripe: { api: stripe.api, key: stripe.key },
+      paypal: { api: paypal.api, clientId: paypal.clientId, secret: paypal.secret },
+    },
+  };
+}
+
+/** Whether a local port is free on 127.0.0.1. */
+function portFree(port) {
+  return new Promise(done => {
+    const probe = netServer();
+    probe.once('error', () => done(false));
+    probe.listen(port, '127.0.0.1', () => probe.close(() => done(true)));
+  });
+}
+
+/**
+ * Starts the board with the given start function (the sandbox run passes the real one). Refuses before starting when the providers are
+ * missing, and when the fixed port is taken: a clear stop, never a crash in the middle of a run.
+ */
+export async function openBoard(options, start) {
+  checkBoardProviders(options);
+  if (!(await portFree(options.port))) throw new Refusal(`port ${options.port} is taken by another program; close it, then run again; nothing was called`);
+  return start(options);
+}
+
+/**
+ * --check-paypal: PayPal's full list of payments for the bounties of runs 2, 3 and 4, read later (the list is delayed by up to three
+ * hours). Run 2 expects exactly one payment; runs 3 and 4 expect none. Returns the result lines and the exit code (0, 1, or 2 when no run is recorded).
+ */
+export async function checkPayPalLater(folder, { api, clientId, secret, now }) {
+  const recorded = readRuns(folder).filter(entry => typeof entry.bounty === 'string' && [2, 3, 4].includes(entry.run)).sort((first, second) => first.run - second.run);
+  if (recorded.length === 0) return { lines: ['No run 2, 3 or 4 is recorded with a bounty, so there is nothing to check on PayPal\'s full list.'], code: 2 };
+  const lines = [];
+  let pass = true;
+  for (const entry of recorded) {
+    const list = await paypalPayments(api, clientId, secret, entry.bounty, now);
+    const succeeded = list.filter(payment => payment.state === 'succeeded').length;
+    const ok = entry.run === 2 ? list.length === 1 && succeeded === 1 : list.length === 0;
+    pass = pass && ok;
+    lines.push(resultLine(entry.run, entry.run === 2 ? 'one PayPal test payment of $1 on PayPal\'s full list for this bounty' : 'no payment attempt on PayPal\'s full list for this bounty', `${list.length} payment(s) on PayPal's full list for this bounty, ${succeeded} succeeded`, ok));
+  }
+  return { lines, code: pass ? 0 : 1 };
 }
 
 /** The owner and the solver must be two different accounts. */
@@ -170,38 +237,53 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     checkStripeApi(env.STRIPE_API);
     checkPayPalApi(env.PAYPAL_API);
     checkRepository(SANDBOX_REPOSITORY);
+    const paypalApi = env.PAYPAL_API ?? PAYPAL_SANDBOX_API;
+    if (argv.includes('--check-paypal')) {
+      // Later than the runs: PayPal's full list is delayed by up to three hours. Needs the PayPal keys only.
+      const checked = await checkPayPalLater(folder, { api: paypalApi, clientId: values.PAYPAL_CLIENT_ID, secret: values.PAYPAL_SECRET, now: Date.now() });
+      for (const line of checked.lines) say(line);
+      return checked.code;
+    }
     const owner = await ghAccount(undefined);
     const solver = await ghAccount(values.SOLVER_GH_CONFIG_DIR);
     checkDistinctLogins(owner.login, solver.login);
     const ownerToken = await ghToken(undefined);
     const solverToken = await ghToken(values.SOLVER_GH_CONFIG_DIR);
+    if (!(await forkExists(GITHUB_API, solver.login, solverToken))) {
+      say(`The solver's fork ${solver.login}/${FORK_NAME} does not exist yet, and the script does not make it. Make it with the solver's sign-in, then run the script again:`);
+      say(`GH_CONFIG_DIR="$SOLVER_GH_CONFIG_DIR" gh repo fork ${SANDBOX_REPOSITORY} --clone=false`);
+      return 2;
+    }
     const stripeApi = env.STRIPE_API ?? STRIPE_API;
-    const paypalApi = env.PAYPAL_API ?? PAYPAL_SANDBOX_API;
 
     const platform = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'box-platform');
     // The same build the local board uses (packages/box-platform/local.mjs): the board's own code, not a copy of it.
     const { build } = await import('vite');
     await build({ root: platform, logLevel: 'warn', build: { ssr: 'src/local.ts', outDir: 'dist', emptyOutDir: true, sourcemap: false } });
     const { startLocal } = await import(pathToFileURL(join(platform, 'dist', 'local.js')).href);
-    board = await startLocal({
-      schema: join(platform, 'schema.sql'), out: join(platform, 'out'), file: join(folder, 'board.sqlite'),
-      github: { api: GITHUB_API, web: GITHUB_WEB, token: ownerToken }, testing: false,
-    });
-    checkLocalAddress(board.url);
+    board = await openBoard(boardOptions({
+      platform, folder, ownerToken,
+      stripe: { api: stripeApi, key: values.STRIPE_SECRET_KEY },
+      paypal: { api: paypalApi, clientId: values.PAYPAL_CLIENT_ID, secret: values.PAYPAL_SECRET },
+    }), startLocal);
+    // The board's address is the fixed one on 127.0.0.1: the solver's PayPal sign-in comes back to it.
+    const boardUrl = `http://127.0.0.1:${BOARD_PORT}`;
+    checkLocalAddress(boardUrl);
+    say(`PayPal return address, to register in the sandbox app exactly as it is: ${PAYPAL_RETURN}`);
     const ownerSettings = join(folder, 'tool-settings');
     const solverSettings = join(folder, 'solver-settings');
     for (const settings of [ownerSettings, solverSettings]) {
       mkdirSync(settings, { recursive: true, mode: 0o700 });
-      writeFileSync(join(settings, 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {}, board: board.url }));
+      writeFileSync(join(settings, 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {}, board: boardUrl }));
     }
-    checkToolBoard(JSON.parse(readFileSync(join(ownerSettings, 'settings.json'), 'utf8')).board, board.url);
+    checkToolBoard(JSON.parse(readFileSync(join(ownerSettings, 'settings.json'), 'utf8')).board, boardUrl);
     const now = Date.now();
     const sessions = { owner: await newSession(board.env.DB, owner.id, owner.login, now), solver: await newSession(board.env.DB, solver.id, solver.login, now) };
-    links = sessionLinkServer(board.url, sessions);
+    links = sessionLinkServer(boardUrl, sessions);
     await new Promise(done => links.listen(0, '127.0.0.1', done));
     const port = links.address().port;
-    say(`Owner link: http://localhost:${port}/owner`);
-    say(`Solver link: http://localhost:${port}/solver`);
+    say(`Owner link: http://127.0.0.1:${port}/owner`);
+    say(`Solver link: http://127.0.0.1:${port}/solver`);
 
     // The live context: the same code as the stand-in tests, with the real addresses.
     const workspaces = { owner: join(folder, 'owner-repo'), solver: join(folder, 'solver-repo') };
@@ -219,7 +301,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
       ownerWorkspace: workspaces.owner, solverWorkspace: workspaces.solver, solverRoot: join(folder, 'solver-attempts'),
       repository: SANDBOX_REPOSITORY, solverRepository: `${solver.login}/box-bounty-sandbox`,
       solverPush: 'origin', land: 'origin',
-      board: { url: board.url, db: board.env.DB, refresh: () => board.refresh() },
+      board: { url: boardUrl, db: board.env.DB, refresh: () => board.refresh() },
       sessions: { owner: sessions.owner, solver: sessions.solver }, owner, solver,
       stripe: { api: stripeApi, key: values.STRIPE_SECRET_KEY }, paypal: { api: paypalApi, clientId: values.PAYPAL_CLIENT_ID, secret: values.PAYPAL_SECRET },
       now: () => Date.now(),
@@ -239,24 +321,41 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
 
     const numbers = only === null ? RUN_NAMES.map((_, index) => index + 1) : [only];
     const results = [];
+    // Ctrl-C: the step in progress finishes and saves its record; then the run stops. Nothing is closed and nothing is cleared,
+    // so the next start continues the same bounty and the record of what was opened stays in the journal.
+    let interrupted = false;
+    const onInterrupt = () => { interrupted = true; stop('Interrupted. The step in progress is saved; the run stops there. Nothing was closed: run the script again to continue.'); };
+    process.on('SIGINT', onInterrupt);
+    ctx.interrupted = () => interrupted;
+    // Closes what the runs opened and says what it could not close. An item that does not close stays in the journal, tried again later.
+    const tidyUp = async () => {
+      const closing = await closeOpened({ folder, api: GITHUB_API, tokens: { owner: ownerToken, solver: solverToken }, solverLogin: solver.login });
+      say(`Closed the sandbox items this run opened: ${closing.closed.length}.`);
+      for (const item of closing.failed) say(`Could not close: ${item.label} (${item.why}). It stays in the record and is tried again at the next run.`);
+      return closing;
+    };
     try {
       for (const put of await repairAtStart(ctx)) say(`Put back at the start: ${put}.`);
       for (const number of numbers) {
-        const state = readState(folder, number) ?? { run: number, bounty: null, step: null, pull: null, sha: null };
+        const state = readState(folder, number) ?? { run: number, bounty: null, step: null, pull: null, sha: null, started: null };
         let outcome;
         try {
           outcome = await RUN_FUNCTIONS[number](ctx, state);
         } catch (error) {
+          if (interrupted && error instanceof Stopped) break;
           outcome = { number, expected: RUN_NAMES[number - 1], happened: `the run stopped: ${scrub(error instanceof Error ? error.message : 'an unknown error', values)}`, pass: false };
         }
         say(resultLine(outcome.number, outcome.expected, outcome.happened, outcome.pass));
         results.push(outcome);
+        // A run that did not pass is cleaned up now: its items close, its record goes, and the next start makes a new bounty.
+        // A run that passed keeps its record, for --check-paypal.
+        const ended = await finishRun({ folder, number, pass: outcome.pass, close: tidyUp });
+        if (ended.cleared) say(`Run ${number} did not pass: its record is removed, so the next start makes a new bounty.`);
         if (!outcome.pass) break;
       }
     } finally {
-      tidy = await closeOpened({ folder, api: GITHUB_API, tokens: { owner: ownerToken, solver: solverToken }, solverLogin: solver.login });
-      say(`Closed the sandbox items this run opened: ${tidy.closed.length}.`);
-      for (const item of tidy.failed) say(`Could not close: ${item.label} (${item.why}). It stays in the record and is tried again at the next run.`);
+      process.off('SIGINT', onInterrupt);
+      tidy = interrupted ? null : await tidyUp();
     }
     return results.length === numbers.length && exitCodeFor(results) === 0 ? 0 : 1;
   } catch (error) {
@@ -270,10 +369,13 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
 }
 
 /** The environment a child process gets: the key names removed, the actor's gh configuration and tool settings set. */
-function childEnv(env, configDir, folder, settings = join(folder, 'tool-settings')) {
+export function childEnv(env, configDir, folder, settings = join(folder, 'tool-settings')) {
   const next = { ...env };
   for (const name of [...KEY_NAMES, 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_CONFIG_DIR']) delete next[name];
+  for (const name of Object.keys(next)) if (name.startsWith('GIT_CONFIG_')) delete next[name];
   if (configDir !== undefined) next.GH_CONFIG_DIR = configDir;
+  // Git asks only this actor's gh for github.com (the empty helper first clears any saved by the machine), so the owner's sign-in is never used for the solver.
+  Object.assign(next, gitHelperEnv());
   next.BOX_BOUNTY_SETTINGS_DIR = settings;
   return next;
 }

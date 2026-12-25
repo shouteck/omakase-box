@@ -99,8 +99,12 @@ export class PayPalStandin {
       const page = Number(query.get('page') ?? 1);
       return { status: 200, json: { transaction_details: rows.slice((page - 1) * size, page * size), page, total_pages: Math.max(1, Math.ceil(rows.length / size)) } };
     }
+    // BT108: a capture as PayPal shows it: its state, the amount in USD and the bounty id (custom_id) of the order it was taken for.
     match = /^\/v2\/payments\/captures\/(\w+)$/.exec(path);
-    if (match) return { status: 200, json: { id: match[1], status: this.captureStatus.get(match[1]!) ?? 'COMPLETED' } };
+    if (match) {
+      const order = this.orders.find(entry => entry.capture?.id === match![1]);
+      return { status: 200, json: { id: match[1], status: this.captureStatus.get(match[1]!) ?? order?.capture?.status ?? 'COMPLETED', ...(order ? { custom_id: order.custom_id, amount: { value: order.amount, currency_code: 'USD' } } : {}) } };
+    }
     return { status: 404, json: { message: `no such route ${path}` } };
   }
 

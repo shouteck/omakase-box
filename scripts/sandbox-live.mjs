@@ -139,13 +139,39 @@ export async function closeOpened({ folder, api, tokens, solverLogin }) {
   return { closed, failed: failed.map(({ label, why }) => ({ label, why })) };
 }
 
-/** The PayPal list of payments for one bounty: every page of the reporting list, from one request per 30-day window. */
-async function paypalPayments(api, clientId, secret, bountyId, now) {
+/** The app's access token at PayPal (client credentials). Its value is returned to the caller only. */
+export async function paypalToken(api, clientId, secret) {
   const tokenResponse = await outbound(`${api}/v1/oauth2/token`, {
     method: 'POST', headers: { authorization: `Basic ${Buffer.from(`${clientId}:${secret}`).toString('base64')}`, 'content-type': 'application/x-www-form-urlencoded' }, body: 'grant_type=client_credentials',
   });
   if (tokenResponse.status !== 200) throw new Error(`PayPal answered ${tokenResponse.status} for the token; the payments could not be asked`);
-  const token = (await tokenResponse.json()).access_token;
+  return (await tokenResponse.json()).access_token;
+}
+
+/**
+ * One PayPal capture, asked by the capture id the board recorded when the payment completed. The board keeps no order id after a payment
+ * (it deletes its payment action record at capture), so the check starts from the capture. null when PayPal has no such capture.
+ */
+export async function paypalCapture(api, clientId, secret, captureId) {
+  const token = await paypalToken(api, clientId, secret);
+  const response = await outbound(`${api}/v2/payments/captures/${encodeURIComponent(captureId)}`, { headers: { authorization: `Bearer ${token}` } });
+  if (response.status === 404) return null;
+  const body = response.status === 200 ? await response.json() : null;
+  if (body === null || typeof body.status !== 'string') throw new Error(`PayPal answered ${response.status} for the capture; the payment could not be asked`);
+  return {
+    status: body.status,
+    customId: typeof body.custom_id === 'string' ? body.custom_id : null,
+    amount: typeof body.amount?.value === 'string' ? body.amount.value : null,
+    currency: typeof body.amount?.currency_code === 'string' ? body.amount.currency_code : null,
+  };
+}
+
+/**
+ * The PayPal reporting list of payments for one bounty: every page, from one request per 30-day window. The list is delayed by up to
+ * three hours, so it is checked later (--check-paypal), never right after a payment.
+ */
+export async function paypalPayments(api, clientId, secret, bountyId, now) {
+  const token = await paypalToken(api, clientId, secret);
   const seen = new Map();
   const start = now - LOOKBACK_DAYS * 86400000;
   for (let from = start; from < now; from += 30 * 86400000) {
@@ -174,29 +200,56 @@ async function paypalPayments(api, clientId, secret, bountyId, now) {
   return [...seen.values()];
 }
 
-/** The Stripe list of payment intents for one bounty, on the solver's connected account: every page. */
-async function stripePayments(api, key, account, bountyId) {
+/**
+ * Stripe's plain list of payment intents on the solver's connected account, every page, created since `since` (milliseconds).
+ * Search is documented as near-immediate but can lag, so the list is used; the bounty is matched on its metadata here.
+ */
+export async function stripeIntents(api, key, account, since) {
   const found = [];
-  let next = null;
+  let after = null;
   do {
-    const url = new URL('/v1/payment_intents/search', api);
-    url.searchParams.set('query', `metadata['bounty']:'${bountyId}'`);
+    const url = new URL('/v1/payment_intents', api);
     url.searchParams.set('limit', '100');
-    if (next !== null) url.searchParams.set('page', next);
+    url.searchParams.set('created[gte]', String(Math.floor(since / 1000)));
+    if (after !== null) url.searchParams.set('starting_after', after);
     const response = await outbound(url.href, { headers: { authorization: `Bearer ${key}`, ...(account === null ? {} : { 'stripe-account': account }) } });
     const body = response.status === 200 ? await response.json() : null;
     if (body === null || !Array.isArray(body.data)) throw new Error(`Stripe answered ${response.status} for the list; the payments could not be asked`);
-    for (const intent of body.data) if (intent.metadata?.bounty === bountyId) found.push({ state: intent.status, amount: intent.amount });
-    if (body.has_more === true && typeof body.next_page !== 'string') throw new Error('Stripe listed more payments without a next page; the payments could not be asked');
-    next = body.has_more === true ? body.next_page : null;
-  } while (next !== null);
+    found.push(...body.data);
+    if (body.has_more === true && (body.data.length === 0 || typeof body.data.at(-1)?.id !== 'string')) throw new Error('Stripe listed more payments without a last id; the payments could not be asked');
+    after = body.has_more === true ? body.data.at(-1).id : null;
+  } while (after !== null);
   return found;
+}
+
+/** The solver's Stripe payments for one bounty: every intent created since the run started, matched on the bounty in its metadata. */
+async function stripePayments(api, key, account, bountyId, since) {
+  return (await stripeIntents(api, key, account, since)).filter(intent => intent.metadata?.bounty === bountyId).map(intent => ({ state: intent.status, amount: intent.amount }));
+}
+
+/** Git's sign-in for one actor: only that actor's gh is a credential helper for github.com (the empty helper first clears the others). */
+export function gitHelperEnv() {
+  return {
+    GIT_CONFIG_COUNT: '2',
+    GIT_CONFIG_KEY_0: 'credential.https://github.com.helper', GIT_CONFIG_VALUE_0: '',
+    GIT_CONFIG_KEY_1: 'credential.https://github.com.helper', GIT_CONFIG_VALUE_1: '!gh auth git-credential',
+    GIT_TERMINAL_PROMPT: '0',
+  };
+}
+
+/** Whether the solver's fork of the sandbox repository exists. The script never makes it: it says the command when it is missing. */
+export async function forkExists(api, login, token) {
+  const response = await outbound(`${api}/repos/${login}/${FORK_NAME}`, { headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json' } }, { solverLogin: login });
+  if (response.status === 200) return true;
+  if (response.status === 404) return false;
+  throw new Error(`GitHub answered ${response.status} for the solver's fork; nothing was made`);
 }
 
 /**
  * The context the six runs use. `o` holds the addresses and the workspaces; the stand-in tests pass local addresses and the live
  * script passes the real ones. Calls: tool (the built CLI as owner or solver), board (the board's own routes with a session), hint,
- * solverSubmit (take, commit, push, submit), payments (asked from Stripe or PayPal, every page), land, refresh, and the card and
+ * solverSubmit (take, commit, push, submit), payments (Stripe's list, every page), paypalCapture (PayPal's capture by the id the board recorded), paypalList
+ * (PayPal's reporting list, every page; --check-paypal only), land, refresh, and the card and
  * connection rows the script itself may change.
  */
 export function buildContext(o) {
@@ -206,6 +259,7 @@ export function buildContext(o) {
   const ctx = {
     folder: o.folder,
     stopAfter: undefined,
+    now: o.now,
     tool: async (actor, ...args) => {
       const cwd = actor === 'owner' ? o.ownerWorkspace : o.solverWorkspace;
       const result = await new Promise(done => {
@@ -250,14 +304,19 @@ export function buildContext(o) {
       record({ kind: 'pull', repository: o.repository, number: submitted.pullRequest.number, as: 'solver' });
       return { number: submitted.pullRequest.number, sha: gitRun(taken.workspace, o.env('solver'), 'rev-parse', 'HEAD') };
     },
-    payments: async (provider, id) => {
-      if (provider === 'stripe') {
-        const account = await o.stripeAccount();
-        return stripePayments(o.stripe.api, o.stripe.key, account, id);
-      }
-      if (provider === 'paypal') return paypalPayments(o.paypal.api, o.paypal.clientId, o.paypal.secret, id, o.now());
-      throw new Error(`no provider ${provider}`);
+    payments: async (provider, id, since = 0) => {
+      if (provider !== 'stripe') throw new Error(`no provider ${provider}: PayPal is asked by paypalCapture or paypalList`);
+      const account = await o.stripeAccount();
+      return stripePayments(o.stripe.api, o.stripe.key, account, id, since);
     },
+    /** The PayPal payment the board recorded for the bounty (its charge row holds the capture id once paid), asked from PayPal by that id; null when none. */
+    paypalCapture: async (id) => {
+      const row = await o.board.db.prepare('SELECT provider, payment_intent FROM charges WHERE bounty_id = ?').bind(id).first();
+      if (!row || row.provider !== 'paypal' || typeof row.payment_intent !== 'string') return null;
+      return paypalCapture(o.paypal.api, o.paypal.clientId, o.paypal.secret, row.payment_intent);
+    },
+    /** PayPal's reporting list for the bounty: every page. Delayed by up to three hours; used by --check-paypal. */
+    paypalList: (id) => paypalPayments(o.paypal.api, o.paypal.clientId, o.paypal.secret, id, o.now()),
     land: async () => {
       gitRun(o.ownerWorkspace, o.env('owner'), 'fetch', '-q', o.land, 'main');
       gitRun(o.ownerWorkspace, o.env('owner'), 'merge', '-q', '--ff-only', 'FETCH_HEAD');

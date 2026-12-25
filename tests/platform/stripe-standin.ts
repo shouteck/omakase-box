@@ -2,7 +2,9 @@
 // Like Stripe, it charges any account it is handed: the limit and payee are the board's to enforce.
 import { createServer, type Server } from 'node:http';
 
-export type Intent = { id: string; account: string; amount: number; status: string; metadata: Record<string, string>; application: string | null };
+export type Intent = { id: string; account: string; amount: number; status: string; metadata: Record<string, string>; application: string | null; created?: number };
+/** Stripe's clock: seconds since the epoch, as a payment intent's created field is stamped. */
+const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
 export class StripeStandin {
   accounts = new Map<string, { charges_enabled: boolean; revoked?: boolean }>();
@@ -26,7 +28,7 @@ export class StripeStandin {
   sessions = new Map<string, { id: string; url: string; account: string; status: string; payment_status: string; payment_intent: string | null; amount_total: number; bounty: string; methods: string | null; adaptive: string | null }>();
   payPage(id: string): Intent {
     const session = this.sessions.get(id)!;
-    const intent: Intent = { id: `pi_${this.next++}`, account: session.account, amount: session.amount_total, status: 'succeeded', metadata: { bounty: session.bounty }, application: 'ca_platform' };
+    const intent: Intent = { id: `pi_${this.next++}`, account: session.account, amount: session.amount_total, status: 'succeeded', metadata: { bounty: session.bounty }, application: 'ca_platform', created: nowSeconds() };
     this.intents.push(intent);
     Object.assign(session, { status: 'complete', payment_status: 'paid', payment_intent: intent.id });
     return intent;
@@ -74,6 +76,15 @@ export class StripeStandin {
       const found = this.accounts.get(match[1]!);
       return found === undefined || found.revoked ? { status: 403, json: { error: { code: 'account_invalid', message: 'Application access may have been revoked.' } } } : { status: 200, json: { id: match[1], charges_enabled: found.charges_enabled } };
     }
+    if (method === 'GET' && path === '/v1/payment_intents') {
+      // BT108: the plain list (what the sandbox script reads): the connected account's intents created since `created[gte]`, in pages by starting_after.
+      const since = Number(query.get('created[gte]') ?? 0);
+      const listed = this.intents.filter(intent => intent.account === account && (intent.created ?? 0) >= since);
+      const after = query.get('starting_after');
+      const start = after === null ? 0 : listed.findIndex(intent => intent.id === after) + 1;
+      const size = Math.min(Number(query.get('limit') ?? 100), this.maxPage);
+      return { status: 200, json: { object: 'list', data: listed.slice(start, start + size), has_more: start + size < listed.length } };
+    }
     if (path === '/v1/payment_intents/search') {
       // BT108: every intent for the bounty on the connected account, in pages as Stripe lists them (has_more, next_page).
       const bounty = /metadata\['bounty'\]:'([^']+)'/.exec(query.get('query') ?? '')?.[1];
@@ -90,14 +101,14 @@ export class StripeStandin {
     if (method === 'POST' && path === '/v1/payment_intents') {
       if (String(form.get('payment_method')).startsWith('pm_clone_fail_')) {
         // Stripe keeps a declined attempt as a payment intent that never succeeded; a provider list shows it.
-        this.intents.push({ id: `pi_${this.next++}`, account: account!, amount: Number(form.get('amount')), status: 'requires_payment_method', metadata: { bounty: String(form.get('metadata[bounty]')) }, application: null });
+        this.intents.push({ id: `pi_${this.next++}`, account: account!, amount: Number(form.get('amount')), status: 'requires_payment_method', metadata: { bounty: String(form.get('metadata[bounty]')) }, application: null, created: nowSeconds() });
         return error(402, 'card_declined', { type: 'card_error' });
       }
       if (this.card === 'declined') return error(402, 'card_declined', { type: 'card_error' });
       if (this.card === 'refused') return { status: 400, json: { error: { type: 'invalid_request_error', message: 'Your account cannot currently make charges.' } } };
       if (this.card === 'busy') return error(409, 'idempotency_key_in_use', { type: 'idempotency_error' });
       if (this.card === 'limited') return error(429, 'rate_limit', { type: 'rate_limit_error' });
-      const intent: Intent = { id: `pi_${this.next++}`, account: account!, amount: Number(form.get('amount')), status: this.card === 'ok' ? 'succeeded' : 'requires_payment_method', metadata: { bounty: form.get('metadata[bounty]') ?? '' }, application: 'ca_platform' };
+      const intent: Intent = { id: `pi_${this.next++}`, account: account!, amount: Number(form.get('amount')), status: this.card === 'ok' ? 'succeeded' : 'requires_payment_method', metadata: { bounty: form.get('metadata[bounty]') ?? '' }, application: 'ca_platform', created: nowSeconds() };
       this.intents.push(intent);
       return this.card === 'authenticate' ? error(402, 'authentication_required', { type: 'card_error', payment_intent: { id: intent.id } }) : { status: 200, json: intent };
     }

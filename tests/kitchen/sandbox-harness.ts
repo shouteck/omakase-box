@@ -158,7 +158,7 @@ export async function makeHarness(directory: string) {
   };
 
   return {
-    ctx: { ...ctx, manualFacts } as Record<string, any>, board, stripe, paypal, github, githubUrl, tokens: TOKENS, setUp,
+    ctx: { ...ctx, manualFacts } as Record<string, any>, board, stripe, paypal, github, githubUrl, stripeUrl, paypalUrl, tokens: TOKENS, setUp,
     stop: async () => { await board.stop(); await github.stop(); },
   };
 }

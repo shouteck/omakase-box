@@ -1,14 +1,15 @@
 // BT108: the live side, through the stand-ins with real HTTP and a real local git remote. Only the addresses differ from the live run.
 // Covers: the address guard (a refused host is refused before any call), the keys file, every page of the provider lists, the
 // cleanup of what a run opened (including what cannot close), and the live functions answering through the stand-ins.
+import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GitHubRestStandin } from '../platform/github-rest-standin.js';
-import { KEY_NAMES, OPENED_JOURNAL, Refusal, checkAddress, closeOpened, loadKeys, outbound, parseKeys, recordOpened } from '../../scripts/sandbox-live.mjs';
-import { scrub } from '../../scripts/sandbox-run.mjs';
-import { readJson } from '../../scripts/sandbox-runs.mjs';
+import { KEY_NAMES, OPENED_JOURNAL, Refusal, checkAddress, closeOpened, forkExists, gitHelperEnv, loadKeys, outbound, parseKeys, recordOpened } from '../../scripts/sandbox-live.mjs';
+import { checkPayPalLater, childEnv, scrub } from '../../scripts/sandbox-run.mjs';
+import { STATE_FILE, captureCheck, readJson, writeJson } from '../../scripts/sandbox-runs.mjs';
 import { makeHarness } from './sandbox-harness.js';
 // Test keys are built at run time, so no file carries a key-shaped literal.
 const SK = (rest: string, mode = 'test'): string => ['sk', mode, rest].join('_');
@@ -101,7 +102,7 @@ describe('the provider lists read every page', () => {
     const account = (await harness.board.env.DB.prepare('SELECT account_id FROM stripe_accounts WHERE github_id = ?').bind(2).first<{ account_id: string }>())!.account_id;
     for (let n = 0; n < 5; n += 1) harness.stripe.intents.push({ id: `pi_paging_${n}`, account, amount: 100, status: 'succeeded', metadata: { bounty: 'bt-paging' }, application: null });
     harness.stripe.intents.push({ id: 'pi_other', account, amount: 100, status: 'succeeded', metadata: { bounty: 'bt-other' }, application: null });
-    const found = await harness.ctx.payments('stripe', 'bt-paging');
+    const found = await harness.ctx.payments('stripe', 'bt-paging', 0);
     expect(found).toHaveLength(5);
     expect(found.every((payment: { state: string; amount: number }) => payment.state === 'succeeded' && payment.amount === 100)).toBe(true);
     harness.stripe.maxPage = 100;
@@ -112,10 +113,55 @@ describe('the provider lists read every page', () => {
     for (let n = 0; n < 3; n += 1) harness.paypal.orders.push({ id: `ORDERP${n}`, status: 'COMPLETED', request: null, payee: 'SOLVERPAYPAL1', amount: '1.00', custom_id: 'bt-paging-pp', capture: { id: `CAPP${n}`, status: 'COMPLETED' } });
     harness.paypal.orders.push({ id: 'ORDERX', status: 'COMPLETED', request: null, payee: 'SOLVERPAYPAL1', amount: '1.00', custom_id: 'bt-other-pp', capture: { id: 'CAPX', status: 'COMPLETED' } });
     const before = harness.paypal.calls.filter(call => call.includes('/v1/reporting/transactions')).length;
-    const found = await harness.ctx.payments('paypal', 'bt-paging-pp');
+    const found = await harness.ctx.paypalList('bt-paging-pp');
     expect(found).toEqual([{ state: 'succeeded', amount: 100 }, { state: 'succeeded', amount: 100 }, { state: 'succeeded', amount: 100 }]);
     expect(harness.paypal.calls.filter(call => call.includes('/v1/reporting/transactions')).length - before).toBeGreaterThanOrEqual(2);
     harness.paypal.reportMaxPage = 500;
+  });
+
+  it('Stripe: the plain list counts only the intents created since the run started, and only this bounty', async () => {
+    const account = (await harness.board.env.DB.prepare('SELECT account_id FROM stripe_accounts WHERE github_id = ?').bind(2).first<{ account_id: string }>())!.account_id;
+    const now = Math.floor(Date.now() / 1000);
+    harness.stripe.intents.push({ id: 'pi_old_since', account, amount: 100, status: 'succeeded', metadata: { bounty: 'bt-since' }, application: null, created: now - 3600 });
+    harness.stripe.intents.push({ id: 'pi_new_since', account, amount: 100, status: 'succeeded', metadata: { bounty: 'bt-since' }, application: null, created: now });
+    expect(await harness.ctx.payments('stripe', 'bt-since', (now - 60) * 1000)).toEqual([{ state: 'succeeded', amount: 100 }]);
+  });
+
+  it('PayPal: the capture the board recorded is asked from PayPal by its id, and the check reads its state, bounty id and amount', async () => {
+    harness.paypal.orders.push({ id: 'ORDERQ', status: 'COMPLETED', request: null, payee: 'SOLVERPAYPAL1', amount: '1.00', custom_id: 'bt-order', capture: { id: 'CAPQ', status: 'COMPLETED' } });
+    // As the board keeps it once paid: the charge row holds the capture id (the order id is deleted from the board's record at capture).
+    await harness.board.env.DB.prepare('INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, payment_intent, at, provider, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind('bt-order', 'paid', null, 'solver', 'SOLVERPAYPAL1', 1, null, 'CAPQ', Date.now(), 'paypal', 'merge').run();
+    expect(await harness.ctx.paypalCapture('bt-order')).toEqual({ status: 'COMPLETED', customId: 'bt-order', amount: '1.00', currency: 'USD' });
+    expect(await harness.ctx.paypalCapture('bt-no-order')).toBeNull();
+    expect(captureCheck(await harness.ctx.paypalCapture('bt-order'), 'bt-order').ok).toBe(true);
+    expect(captureCheck(await harness.ctx.paypalCapture('bt-order'), 'bt-other').ok).toBe(false);
+    // Before payment the charge row holds the order id, which PayPal has no capture for: the check fails.
+    await harness.board.env.DB.prepare('UPDATE charges SET payment_intent = ? WHERE bounty_id = ?').bind('ORDERQ', 'bt-order').run();
+    expect(captureCheck(await harness.ctx.paypalCapture('bt-order'), 'bt-order').ok).toBe(false);
+    // The board's record naming some other capture fails the check.
+    await harness.board.env.DB.prepare('UPDATE charges SET payment_intent = ? WHERE bounty_id = ?').bind('CAPOTHER', 'bt-order').run();
+    expect(captureCheck(await harness.ctx.paypalCapture('bt-order'), 'bt-order').ok).toBe(false);
+  });
+
+  it('--check-paypal: run 2 expects exactly one payment on PayPal\'s full list, runs 3 and 4 none; a second payment for run 2 fails', async () => {
+    const folder = scratch();
+    harness.paypal.orders.push({ id: 'ORDERR', status: 'COMPLETED', request: null, payee: 'SOLVERPAYPAL1', amount: '1.00', custom_id: 'bt-later-2', capture: { id: 'CAPR', status: 'COMPLETED' } });
+    writeJson(folder, STATE_FILE, { runs: [
+      { run: 2, bounty: 'bt-later-2', step: 'done', pull: 1, sha: 'abc', started: null },
+      { run: 3, bounty: 'bt-later-3', step: 'done', pull: null, sha: null, started: null },
+      { run: 4, bounty: 'bt-later-4', step: 'done', pull: null, sha: null, started: null },
+    ] });
+    const args = { api: harness.paypalUrl, clientId: 'standin', secret: 'standin', now: Date.now() };
+    const good = await checkPayPalLater(folder, args);
+    expect(good.code).toBe(0);
+    expect(good.lines).toHaveLength(3);
+    expect(good.lines[0]).toContain('pass');
+    harness.paypal.orders.push({ id: 'ORDERS', status: 'COMPLETED', request: null, payee: 'SOLVERPAYPAL1', amount: '1.00', custom_id: 'bt-later-2', capture: { id: 'CAPS', status: 'COMPLETED' } });
+    const twice = await checkPayPalLater(folder, args);
+    expect(twice.code).toBe(1);
+    expect(twice.lines[0]).toContain('fail');
+    expect((await checkPayPalLater(scratch(), args)).code).toBe(2);
   });
 
   it('the live functions answer through the stand-ins: the board, the tool, a refresh, a hint', async () => {
@@ -161,5 +207,44 @@ describe('the cleanup closes what the run opened, and says what it could not clo
     expect(result.closed).toEqual([]);
     expect(result.failed).toHaveLength(1);
     expect(result.failed[0]!.why).toBe('GitHub did not answer');
+  });
+});
+
+describe('git signs in as the actor only, and the solver\'s fork is found, never made', () => {
+  it('with other helpers saved on this computer (a global and a system one), the solver\'s git gets the solver\'s sign-in, and neither other helper is asked', () => {
+    const dir = scratch();
+    const bin = join(dir, 'bin');
+    mkdirSync(bin, { recursive: true });
+    // A fake gh: answers git's `auth git-credential get` with the sign-in of the gh configuration it was given.
+    writeFileSync(join(bin, 'gh'), '#!/bin/sh\nif [ "$1" = auth ] && [ "$2" = git-credential ] && [ "$3" = get ]; then echo "username=solver"; echo "password=SIGN-IN-$(basename "$GH_CONFIG_DIR")"; fi\n', { mode: 0o755 });
+    // Two other helpers, saved where a person's git keeps them: one for the global configuration, one for the system's.
+    writeFileSync(join(dir, 'global-helper'), '#!/bin/sh\necho username=other\necho password=OTHER-HELPER-VALUE\n', { mode: 0o755 });
+    writeFileSync(join(dir, 'system-helper'), '#!/bin/sh\necho username=system\necho password=SYSTEM-HELPER-VALUE\n', { mode: 0o755 });
+    const config = join(dir, 'gitconfig');
+    writeFileSync(config, `[credential]\n\thelper = !${join(dir, 'global-helper')}\n`);
+    const system = join(dir, 'system-gitconfig');
+    writeFileSync(system, `[credential]\n\thelper = !${join(dir, 'system-helper')}\n`);
+    const base = { PATH: `${bin}:${process.env['PATH'] ?? ''}`, HOME: dir, GIT_CONFIG_GLOBAL: config, GIT_CONFIG_SYSTEM: system };
+    const fill = (env: Record<string, string>) => spawnSync('git', ['credential', 'fill'], { input: 'protocol=https\nhost=github.com\n\n', env, encoding: 'utf8', cwd: dir });
+    // Control: without the script's environment, the saved helpers answer.
+    expect(fill(base).stdout).toMatch(/HELPER-VALUE/);
+    const solver = fill(childEnv(base, join(dir, 'solver-gh'), join(dir, 'data')));
+    expect(solver.stdout).toContain('password=SIGN-IN-solver-gh');
+    expect(solver.stdout).not.toContain('OTHER-HELPER-VALUE');
+    expect(solver.stdout).not.toContain('SYSTEM-HELPER-VALUE');
+    expect(gitHelperEnv()['GIT_CONFIG_VALUE_0']).toBe('');
+  });
+
+  it('the fork is found when it exists, reported missing when it does not, and no call makes it', async () => {
+    const github = new GitHubRestStandin();
+    const api = await github.start();
+    try {
+      github.forks.add('solver/box-bounty-sandbox');
+      expect(await forkExists(api, 'solver', 'SOLVER-TOKEN')).toBe(true);
+      expect(await forkExists(api, 'other', 'SOLVER-TOKEN')).toBe(false);
+      expect(github.calls.filter(call => call.method !== 'GET')).toHaveLength(0);
+    } finally {
+      await github.stop();
+    }
   });
 });

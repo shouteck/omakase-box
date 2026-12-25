@@ -24,3 +24,7 @@ export function drive(ctx: any, state: any): Promise<{ once(step: string, action
 export const RUNS: Record<number, (ctx: any, state: any) => Promise<{ number: number; expected: string; happened: string; pass: boolean }>>;
 export function repairAtStart(ctx: any): Promise<string[]>;
 export function runAll(ctx: any, report?: (line: string) => void): Promise<{ repaired: string[]; results: { number: number; expected: string; happened: string; pass: boolean }[]; exitCode: number }>;
+export function removeRunState(folder: string, run: number): void;
+export function finishRun(options: { folder: string; number: number; pass: boolean; close: () => Promise<unknown> }): Promise<{ cleared: boolean; closed: unknown }>;
+export function captureCheck(capture: { status: string; customId: string | null; amount: string | null; currency: string | null } | null, id: string): { ok: boolean; words: string };
+export function noPaymentCheck(capture: unknown): { ok: boolean; words: string };

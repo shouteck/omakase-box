@@ -73,7 +73,7 @@ it('run 6: merge without accept: exactly one Stripe payment', async () => {
 // and the exit code is non-zero. The bounty is the one the run already finished; the board is not changed.
 for (const number of [1, 2, 3, 4, 5, 6]) {
   it(`run ${number}: a wrong answer from the providers prints fail and the exit code is non-zero`, async () => {
-    const wrong = { ...ctx, payments: async (provider: string, id: string) => [...await ctx.payments(provider, id), { state: 'succeeded', amount: 1 }] };
+    const wrong = { ...ctx, payments: async (provider: string, id: string, since?: number) => [...await ctx.payments(provider, id, since), { state: 'succeeded', amount: 1 }] };
     expect(states[number]!.step).toBe('done');
     const outcome = await RUN(number)(wrong, { ...states[number], step: 'done' });
     say(number, outcome);
@@ -126,13 +126,44 @@ it('solver rows left set aside by a stopped run are put back at the next start',
   expect(existsSync(join(ctx.folder, runs.SOLVER_JOURNAL))).toBe(false);
 }, 60000);
 
-it('the state file keeps only the run number, bounty, step, pull request number and commit', () => {
+it('the state file keeps only the run number, bounty, step, pull request number, commit and the start time', () => {
   const file = JSON.parse(readFileSync(join(ctx.folder, runs.STATE_FILE), 'utf8'));
   expect(file.runs.length).toBeGreaterThan(0);
-  for (const entry of file.runs) expect(Object.keys(entry).sort()).toEqual(['bounty', 'pull', 'run', 'sha', 'step']);
+  for (const entry of file.runs) expect(Object.keys(entry).sort()).toEqual(['bounty', 'pull', 'run', 'sha', 'started', 'step']);
 });
 
 it('the exit code is 0 only when every run passed', () => {
   expect(runs.exitCodeFor([{ pass: true }, { pass: true }])).toBe(0);
   expect(runs.exitCodeFor([{ pass: true }, { pass: false }])).toBe(1);
+});
+
+it('an interrupt stops the run at the next saved step: the record is written first, and the run keeps its record', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'bt108-interrupt-'));
+  try {
+    const state = { run: 5, bounty: 'bt-interrupted', step: null as string | null, pull: null, sha: null, started: null };
+    const driven = await runs.drive({ folder, now: () => 1, interrupted: () => true }, state);
+    expect(() => driven.save('created')).toThrow(runs.Stopped);
+    expect(runs.readState(folder, 5)).toMatchObject({ run: 5, bounty: 'bt-interrupted', step: 'created' });
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+it('a run that did not pass is closed first, then its record is removed, so the next start makes a new bounty; a run that passed keeps its record', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'bt108-finish-'));
+  try {
+    runs.writeState(folder, { run: 5, bounty: 'bt-kept', step: 'done', pull: 1, sha: 'a' });
+    runs.writeState(folder, { run: 6, bounty: 'bt-failed', step: 'asked', pull: 2, sha: 'b' });
+    let seenAtClose: unknown = null;
+    const closing = async () => { seenAtClose = runs.readState(folder, 6); return { closed: ['issue 1'], failed: [] }; };
+    expect(await runs.finishRun({ folder, number: 5, pass: true, close: closing })).toEqual({ cleared: false, closed: null });
+    expect(runs.readState(folder, 5)!.bounty).toBe('bt-kept');
+    const ended = await runs.finishRun({ folder, number: 6, pass: false, close: closing });
+    expect(ended.cleared).toBe(true);
+    expect(seenAtClose).toMatchObject({ run: 6, bounty: 'bt-failed' });
+    expect(runs.readState(folder, 6)).toBeNull();
+    expect(runs.readState(folder, 5)!.bounty).toBe('bt-kept');
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

@@ -1,6 +1,7 @@
 // BT108: the sandbox run's hard stops, its settings names, its data folder and its sessions, tested with the stand-ins only.
 // Nothing here calls GitHub, Stripe or PayPal: the script is run with no gh on its path, so any call it makes fails.
 import { spawnSync } from 'node:child_process';
+import { createServer as netServer } from 'node:net';
 import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -8,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { startLocal } from '../../packages/box-platform/src/local.js';
 import {
-  MANUAL_STEPS, RUNS, SANDBOX_REPOSITORY, checkDistinctLogins, checkLocalAddress, checkPayPalApi, checkRepository, checkStripeKey,
-  checkToolBoard, cookieFor, hashOf, missingEnv, newSession, prepareDataFolder, sessionLinkServer,
+  BOARD_PORT, MANUAL_STEPS, PAYPAL_RETURN, Refusal, RUNS, SANDBOX_REPOSITORY, boardOptions, checkDistinctLogins, checkLocalAddress, checkPayPalApi, checkRepository,
+  checkStripeKey, checkToolBoard, cookieFor, hashOf, missingEnv, newSession, openBoard, prepareDataFolder, sessionLinkServer,
 } from '../../scripts/sandbox-run.mjs';
 // Test keys are built at run time, so no file carries a key-shaped literal.
 const SK = (rest: string, mode = 'test'): string => ['sk', mode, rest].join('_');
@@ -170,4 +171,49 @@ describe('BT108 call-free checks', () => {
     expect(result.status).toBe(2);
     expect(result.stderr).not.toContain('gh');
   });
+});
+
+describe('BT108 the board as the run starts it: the providers and the fixed port', () => {
+  const stripe = { api: 'https://api.stripe.com', key: SK('FAKEVALUE0003') };
+  const paypal = { api: 'https://api-m.sandbox.paypal.com', clientId: 'FAKEID', secret: 'FAKESECRET' };
+
+  it('the port is fixed, and the PayPal return address is the one the script prints', () => {
+    expect(BOARD_PORT).toBe(8790);
+    expect(PAYPAL_RETURN).toBe('http://127.0.0.1:8790/auth/paypal/callback');
+    expect(boardOptions({ platform: PLATFORM, folder: scratch(), ownerToken: 'T', stripe, paypal }).port).toBe(BOARD_PORT);
+  });
+
+  it('the board is not started without the Stripe and PayPal settings, and says so', async () => {
+    let started = false;
+    const start = async () => { started = true; return null; };
+    const options = boardOptions({ platform: PLATFORM, folder: scratch(), ownerToken: 'T', stripe: { ...stripe, key: '' }, paypal, port: 0 });
+    await expect(openBoard(options, start)).rejects.toBeInstanceOf(Refusal);
+    expect(started).toBe(false);
+  });
+
+  it('the board the run starts has the Stripe and PayPal settings', async () => {
+    const board = await openBoard(boardOptions({ platform: PLATFORM, folder: scratch(), ownerToken: 'T', stripe, paypal, port: 0 }), startLocal);
+    try {
+      expect(board.env.STRIPE_API).toBe('https://api.stripe.com');
+      expect(board.env.STRIPE_SECRET_KEY).toBe(SK('FAKEVALUE0003'));
+      expect(board.env.PAYPAL_API).toBe('https://api-m.sandbox.paypal.com');
+      expect(board.env.PAYPAL_CLIENT_ID).toBe('FAKEID');
+      expect(board.env.PAYPAL_SECRET).toBe('FAKESECRET');
+    } finally {
+      await board.stop();
+    }
+  }, 60000);
+
+  it('a taken fixed port stops the run with a refusal that says so, before the board starts', async () => {
+    const holder = netServer();
+    await new Promise<void>(done => holder.listen(0, '127.0.0.1', done));
+    const port = (holder.address() as { port: number }).port;
+    try {
+      const attempt = openBoard(boardOptions({ platform: PLATFORM, folder: scratch(), ownerToken: 'T', stripe, paypal, port }), startLocal);
+      await expect(attempt).rejects.toBeInstanceOf(Refusal);
+      await expect(attempt).rejects.toThrow(`port ${port} is taken`);
+    } finally {
+      await new Promise(done => holder.close(done));
+    }
+  }, 60000);
 });
