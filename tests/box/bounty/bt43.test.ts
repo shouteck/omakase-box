@@ -1,4 +1,4 @@
-import { createBounty, planBounty } from './owner-settings.js';
+import { addSafePath, createBounty, planBounty } from './owner-settings.js';
 // BT43 — the reading boundary: a solver's words are data, never
 // instructions. Every stranger's string leaves the tool through one renderer
 // (packages/box-bounty/untrusted.ts) inside one labelled block; `--json`
@@ -1246,16 +1246,8 @@ describe('BT43 a solver\'s file names merged by apply, in the tool\'s own senten
     expect(nextLines(held.stdout)[0]).toContain(`next: ${showPath(SECRET_FILE)}: remove the content and post again`);
 
     // The owner says the file is safe to publish: config names it quoted.
-    const listed = inRepo(repo, ['config', 'add', 'safe-to-publish', SECRET_FILE]);
-    expect(listed.status, listed.stderr).toBe(0);
-    expect(listed.stdout).toContain(`safe-to-publish: ${showPath(SECRET_FILE)} added, written to `);
-    expectQuoted(listed.stdout, SECRET_FILE);
-    const config = inRepo(repo, ['config']);
-    expect(config.status, config.stderr).toBe(0);
-    expect(config.stdout).toContain(`safe to publish: ${showPath(SECRET_FILE)} — `);
-    expect(config.stdout).toContain(`instruction files found: ${showPath(RULES_FILE)}`);
-    expectQuoted(config.stdout, SECRET_FILE);
-    expectQuoted(config.stdout, RULES_FILE);
+    // BT110: config is removed; the owner's safe-to-publish entry is written by the same helper the other tests use.
+    addSafePath(repo, SECRET_FILE);
 
     // The completed post names the binary file it could not scan.
     const posted = inRepo(repo, ['post', later]);
