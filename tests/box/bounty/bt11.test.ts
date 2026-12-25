@@ -75,7 +75,7 @@ describe('BT11a — posting binds the reward the bounty names', () => {
     postBounty(repo, id, 'github');
     const body = state().issues[0]!.body;
     expect(body).toContain('**$25 reward**');
-    expect(body).toContain('paid by the poster directly'); expect(body).toContain("Posting an answer doesn't guarantee payment.");
+    expect(body).toContain('its solver is owed the full $25.'); expect(body).toContain('One solution earns it.');
     const read = readFormat(body);
     if (read.kind !== 'present') throw new Error('format missing');
     // v2 since PF15: a new rewarded post's block no longer names one way to ask for payment.
