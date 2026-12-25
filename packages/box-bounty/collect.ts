@@ -1,9 +1,11 @@
 import { parseNameStatus,neverShipViolations,commitStatuses,EMPTY_TREE } from './publish-plan.js';
 import { acceptanceOf, mergedOf, shownAcceptance, shownMerged } from './accept.js';
+import { bountyPullsEndpoint } from './merged-solutions.js';
 import type { MergedSolution } from './merged-solutions.js';
-import { invalid,isObject,type GitHubPublication,remoteBranchSha,remoteGit,api,pages,number,redact,login,READABLE_LOGIN,namesGitHubCause } from './gh.js';
+import { invalid,isObject,type GitHubPublication,remoteBranchSha,remoteGit,api,pages, pagesOnce,number,redact,login,READABLE_LOGIN,namesGitHubCause } from './gh.js';
 import { NOTHING_RUN,quoteForeign,showPath } from './notice.js';
 import { BountyRefused } from './errors.js';
+import { listOnce } from './git.js';
 import { branchChangeExplained } from './merged-solutions.js';
 import { dryMergeOnto,git,gitOutcome } from './git.js';
 import type { DryMerge } from './git.js';
@@ -86,7 +88,8 @@ const alreadyThereLine = (record: BountyRecord, id: string): string =>
 
 export function readOpenPullRequests(root: string, publication: Pick<GitHubPublication, 'repository' | 'branch'>, options: GitHubReadOptions = { readOnly: true }) {
   const { repository, branch } = publication;
-  const data = pages(root, `repos/${repository}/pulls?state=open&base=${branch}`, options);
+  // BT116: one listing of every state; the open ones are answers, the merged ones are read by merged-solutions from the same list.
+  const data = listOnce(`${root}\n${bountyPullsEndpoint(repository, branch)}`, () => pages(root, bountyPullsEndpoint(repository, branch), options));
   // Every fact a listing line prints except the changed-file names — one
   // pull-request listing read, no per-request file calls yet. When this fact
   // set (plus the bounty branch tip below) is unchanged the recorded answers
@@ -97,7 +100,7 @@ export function readOpenPullRequests(root: string, publication: Pick<GitHubPubli
   const facts: { entry: unknown; n: number; commit: string; author: string; payTo: PayToFact }[] = [];
   for (const entry of data) {
     if (!isObject(entry) || !isObject(entry['user'])) return invalid('github-response-invalid', 'GitHub returned an unreadable pull request; next: check gh and rerun the same command');
-    if (entry['draft'] === true) continue;
+    if (entry['draft'] === true || entry['state'] !== 'open') continue;
     const n = number(entry['number']);
     if (!isObject(entry['head']) || typeof entry['head']['sha'] !== 'string' || !/^[a-f\d]{40}$/.test(entry['head']['sha'])) return invalid('github-response-invalid', 'GitHub returned an unreadable solution commit; next: check gh and rerun the same command');
     facts.push({ entry, n, commit: entry['head']['sha'], author: login(entry['user']['login']), payTo: parsePayTo(typeof entry['body'] === 'string' ? entry['body'] : '') });
@@ -192,9 +195,11 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
     // An unreadable GitHub shows no acceptance, never a guessed one.
     let accepted: ReturnType<typeof acceptanceOf> = null;
     let merged: MergedSolution[] = [];
+    // The comments are read only when they can matter: a closed issue, or a merged solution (the listing read is shared).
     try {
-      accepted = acceptanceOf(root, record.id, publication.repository, publication.issue.number, publication.account, publication.branch);
-      if (accepted === null) merged = mergedOf(root, record);
+      merged = mergedOf(root, record);
+      if (issue['state'] === 'closed' || merged.length > 0) accepted = acceptanceOf(root, record.id, publication.repository, publication.issue.number, publication.account, publication.branch, publication.commit);
+      if (accepted === null && merged.length <= 1) merged = [];
     }
     catch (error) { if (!(error instanceof BountyRefused)) throw error; }
     if (accepted === null) shownAcceptance.delete(record.id); else shownAcceptance.set(record.id, accepted);
@@ -246,7 +251,7 @@ export function issueComments(root: string, record: BountyRecord, fetched?: unkn
   // account (`close.ts`). Both are required: anyone can type the marker.
   const toolMarker = `<!-- box-bounty:${record.id}:`;
   const fromTool = (body: unknown, fromPoster: boolean): boolean => fromPoster && typeof body === 'string' && body.slice(body.lastIndexOf('\n') + 1).startsWith(toolMarker);
-  return pages(root, `repos/${issue.repository}/issues/${issue.number}/comments`).flatMap(entry => {
+  return pagesOnce(root, `repos/${issue.repository}/issues/${issue.number}/comments`).flatMap(entry => {
     if (!isObject(entry) || !isObject(entry['user'])) return [];
     const fromPoster = entry['user']['login'] === issue.account;
     if (fromTool(entry['body'], fromPoster)) return [];

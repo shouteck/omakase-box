@@ -96,8 +96,8 @@ export function endingOf(root: string, id: string, repository: string, account: 
 const time = (value: unknown): string | undefined => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : undefined;
 
 /** BT107: a standing accept whose pull request GitHub says is merged ends the bounty as accepted and merged, whatever the block says. */
-export function mergedAcceptEnding(root: string, id: string, repository: string, number: number, poster: string, branch: string): Ending | null {
-  const standing = acceptanceOf(root, id, repository, number, poster, branch);
+export function mergedAcceptEnding(root: string, id: string, repository: string, number: number, poster: string, branch: string, posted: string): Ending | null {
+  const standing = acceptanceOf(root, id, repository, number, poster, branch, posted);
   if (standing === null) return null;
   const merge = acceptedMergeCommit(root, repository, standing.n);
   return merge === null ? null : { stage: 'applied', merge, pullRequest: standing.n };
@@ -121,9 +121,9 @@ export function checkBounty(root: string, id: string, issue: Issue): GitHubBount
   const edited = editedByOther(root, repository, number, account);
   // BT105: a closed issue whose block names no ending is open bounty when the poster accepted a solution; otherwise it is unexplained.
   const issueOpen = issue['state'] === 'open';
-  const acceptedEnd = issueOpen ? null : mergedAcceptEnding(root, id, repository, number, account, branch);
+  const acceptedEnd = issueOpen ? null : mergedAcceptEnding(root, id, repository, number, account, branch, commit);
   const endingRead = issueOpen ? null : endingOf(root, id, repository, account, commit, issue, edited) ?? (acceptedEnd === null ? null : { ...acceptedEnd, at: time(issue['closed_at']) ?? new Date().toISOString() });
-  const open = issueOpen || (endingRead === null && acceptanceOf(root, id, repository, number, account, branch) !== null);
+  const open = issueOpen || (endingRead === null && acceptanceOf(root, id, repository, number, account, branch, commit) !== null);
   const ending = open ? null : endingRead;
   if (!open && ending === null) return endingUnknown(id, url);
   if (open) {

@@ -5,7 +5,7 @@
 // repository.
 import { lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { mergeMeaningLine, type BountyRecord } from '../../box-bounty/index.js';
+import { asWholeRun, mergeMeaningLine, type BountyRecord } from '../../box-bounty/index.js';
 import { acceptBounty, acceptDocument, unacceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, allowRemoved, renderConfig, changeConfig, renderSummary, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderDescribe, renderHelp, renderPreview, renderRules, renderStatus, renderHistory, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, setInstructionNoticeListener, renderOverview, showPath, statusDocument, lookDocument, configDocument, HOOK_GH_CALL_COUNT, HOOK_GH_CALL_LIMIT_MS, HOOK_GITHUB_BUDGET_MS, hookDisclosure, hookHost, hookOff, hookOn, hookStatus, limitGitHubCalls, runHook, readOnlyProcess } from '../../box-bounty/index.js';
 import { boardAddress, boardNotToldLine, flushBoardHints, readBoardFacts } from '../../box-bounty/index.js';
 import { waitBounty, renderWait } from '../../box-bounty/index.js';
@@ -71,6 +71,11 @@ const MULTI_LINE_REFUSALS: ReadonlySet<string> = new Set(['repository-choice-nee
 const oneLine = (message: string): string => message.replaceAll('\n', '\\n');
 
 export async function runBounty(rest: readonly string[], host: BountyHost): Promise<void> {
+  // BT116: the whole run shares one read memo (see asWholeRun in box-bounty).
+  return asWholeRun(() => runBountyRun(rest, host));
+}
+
+async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<void> {
   const printDocument = guardOutput();
   const [requested, ...commandArgs] = rest;
   // A leading option means the overview: `omakase-box --repo <path>` (and

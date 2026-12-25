@@ -4,7 +4,7 @@
 import { BountyRefused } from './errors.js';
 import { boardAddress, readBountyDetail, sendAcceptHint } from './board.js';
 import { boundAmount } from './format.js';
-import { api, isObject, login, pages, signedAccount } from './gh.js';
+import { api, isObject, login, pagesOnce, signedAccount } from './gh.js';
 import { checkedPaying, paymentLine, requireStatedReward } from './pay.js';
 import { solverPayee } from './untrusted.js';
 import { mergedSolutions, mergedWords, type MergedSolution } from './merged-solutions.js';
@@ -25,7 +25,7 @@ export function decisionsOf(root: string, id: string, repository: string, number
   const accept = new RegExp(`^omakase accept ${id} #(\\d+) ([a-f\\d]{40})$`, 'i');
   const unaccept = new RegExp(`^omakase unaccept ${id}$`, 'i');
   const decisions: Decision[] = [];
-  for (const entry of pages(root, `repos/${repository}/issues/${number}/comments`)) {
+  for (const entry of pagesOnce(root, `repos/${repository}/issues/${number}/comments`)) {
     if (!isObject(entry) || !isObject(entry['user']) || typeof entry['body'] !== 'string') continue;
     if (entry['user']['login'] !== poster) continue;
     if (typeof entry['updated_at'] === 'string' && entry['updated_at'] !== entry['created_at']) continue;
@@ -53,12 +53,12 @@ export interface Acceptance { readonly n: number; readonly commit: string; reado
  * The acceptance a closed issue shows, read from GitHub. Nothing is kept on this computer: `status` shows the one it read in
  * this process (`shownAcceptance`), and every reader that meets a closed issue asks again.
  */
-export function acceptanceOf(root: string, id: string, repository: string, number: number, poster: string, branch: string): Acceptance | null {
+export function acceptanceOf(root: string, id: string, repository: string, number: number, poster: string, branch: string, posted: string): Acceptance | null {
   const standing = standingOf(decisionsOf(root, id, repository, number, poster));
   if (standing === null) {
     // BT116: with no accept comment, the one solution GitHub says is merged into the branch stands accepted. Several merged
     // solutions stand for nothing until the poster's accept chooses one.
-    const merged = mergedSolutions(root, repository, branch, poster);
+    const merged = mergedSolutions(root, repository, branch, poster, posted);
     return merged.length === 1 ? { n: merged[0]!.n, commit: merged[0]!.head, solver: merged[0]!.author } : null;
   }
   const pull = api(root, `repos/${repository}/pulls/${standing.n}`);
@@ -71,7 +71,7 @@ export function acceptanceOf(root: string, id: string, repository: string, numbe
 export function mergedOf(root: string, record: BountyRecord): MergedSolution[] {
   const publication = record.github;
   if (publication === undefined || publication.issue === null) return [];
-  return mergedSolutions(root, publication.repository, publication.branch, publication.account);
+  return mergedSolutions(root, publication.repository, publication.branch, publication.account, publication.commit);
 }
 
 /**
@@ -83,6 +83,13 @@ export function settleAcceptance(root: string, record: BountyRecord, accepted: A
   if (publication === undefined || publication.issue === null) return;
   const standing = standingOf(decisionsOf(root, record.id, publication.repository, publication.issue.number, publication.account));
   recordAcceptance(root, record.id, { repository: publication.repository, number: publication.issue.number, poster: publication.account, n: accepted.n, head: accepted.commit, standing });
+}
+
+/** BT116/D: closes the issue of a bounty that ends with the poster's own merge: nothing is posted, nobody is owed. */
+export function closeIssueAsEnded(root: string, record: BountyRecord): void {
+  const publication = record.github;
+  if (publication === undefined || publication.issue === null) return;
+  setIssueState(root, publication.repository, publication.issue.number, 'closed');
 }
 
 /** This process's reading of each closed bounty's acceptance, for the status line. Never written anywhere. */
@@ -216,7 +223,7 @@ export function checkApplyAcceptance(root: string, record: BountyRecord, n: numb
   const standing = standingOf(decisionsOf(root, id, repository, number, poster));
   if (standing !== null && standing.n !== n) throw new BountyRefused('already-accepted', `#${standing.n} is accepted; nothing was sent; next: omakase-box unaccept ${id}`);
   if (standing === null) {
-    const merged = mergedSolutions(root, repository, branch, poster);
+    const merged = mergedSolutions(root, repository, branch, poster, record.github!.commit);
     if (merged.length > 0 && !merged.some(solution => solution.n === n)) throw mergedElsewhere(id, merged);
   }
   return { repository, number, poster, n, head, standing };
@@ -239,7 +246,7 @@ export function acceptBounty(root: string, id: string, n: number, commit: string
   }
   if (standing === null) {
     // BT116: with no accept comment, a merged solution is the accepted one. Another solution is refused, naming the merged one.
-    const merged = mergedSolutions(root, repository, branch, poster);
+    const merged = mergedSolutions(root, repository, branch, poster, record.github!.commit);
     if (merged.length > 0 && !merged.some(solution => solution.n === n)) throw mergedElsewhere(id, merged);
   }
   const posted = recordAcceptance(root, id, { repository, number, poster, n, head, standing });
@@ -265,13 +272,13 @@ function paymentStarted(detail: Record<string, unknown>): boolean {
 }
 
 export function unacceptBounty(root: string, id: string): UnacceptResult {
-  const { repository, number, poster, branch } = postedRecord(root, id);
+  const { record, repository, number, poster, branch } = postedRecord(root, id);
   if (signedAccount(root) !== poster) throw new BountyRefused('accept-not-yours', `${id} was posted by ${poster}; nothing was sent; next: sign in as ${poster}`);
   const decisions = decisionsOf(root, id, repository, number, poster);
   const standing = standingOf(decisions);
   const lastAccept = [...decisions].reverse().find(decision => decision.kind === 'accept') as Extract<Decision, { kind: 'accept' }> | undefined;
   // BT116: a merged solution that stands cannot be withdrawn; with no comment, one merged solution stands on its own.
-  const merged = mergedSolutions(root, repository, branch, poster);
+  const merged = mergedSolutions(root, repository, branch, poster, record.github!.commit);
   const withdrawnMerged = standing === null ? (merged.length === 1 ? merged[0] : undefined) : merged.find(solution => solution.n === standing.n);
   if (withdrawnMerged !== undefined) throw new BountyRefused('merged-not-withdrawn', `${mergedWords([withdrawnMerged])}; merged work cannot be withdrawn; nothing was sent; next: omakase-box status ${id}`);
   if (standing === null) {

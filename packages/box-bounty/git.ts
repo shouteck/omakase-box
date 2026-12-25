@@ -129,13 +129,39 @@ let pinsByRepo: Map<string, readonly ConfigEntry[]> | null = null;
 export function readGitPinsOncePerProcess(): void { pinsByRepo ??= new Map(); }
 let commandPins: Map<string, readonly ConfigEntry[]> | null = null;
 let commandDepth = 0;
+// BT116: one command reads each GitHub list once. The memo lives in one command and is dropped on any write.
+let commandLists: Map<string, unknown[]> | null = null;
+export function listOnce(key: string, read: () => unknown[]): unknown[] {
+  if (commandLists === null) return read();
+  const known = commandLists.get(key);
+  if (known !== undefined) return known;
+  const fresh = read();
+  commandLists.set(key, fresh);
+  return fresh;
+}
+
+export function forgetLists(): void { commandLists?.clear(); }
+
+// BT116: one whole command-line run (its reads after the command's own work included) shares one read memo.
+export async function asWholeRun<T>(run: () => Promise<T>): Promise<T> {
+  commandDepth += 1;
+  commandPins ??= new Map();
+  commandLists ??= new Map();
+  try { return await run(); }
+  finally {
+    commandDepth -= 1;
+    if (commandDepth === 0) { commandPins = null; commandLists = null; }
+  }
+}
+
 export function asOneCommand<T>(run: () => T): T {
   commandDepth += 1;
   commandPins ??= new Map();
+  commandLists ??= new Map();
   try { return run(); }
   finally {
     commandDepth -= 1;
-    if (commandDepth === 0) commandPins = null;
+    if (commandDepth === 0) { commandPins = null; commandLists = null; }
   }
 }
 

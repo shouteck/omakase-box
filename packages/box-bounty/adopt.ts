@@ -48,7 +48,7 @@ function adoptShared(root: string, id: string, shared: BountyRecord): BountyReco
     if (issue['state'] === 'open') return invalid('shared-record-disputed', `the shared record says ${id} ended, but its issue ${url} is still open; nothing was collected; next: finish it on the machine that ended it with omakase-box close ${id}, or ask the owner`);
     return invalid('shared-only', `${id} ended on another machine; its issue is ${url}; nothing is left to do here; next: omakase-box status ${id}`);
   }
-  if (issue['state'] !== 'open' && acceptanceOf(root, id, repository, claimed.issue.number, claimed.account, claimed.branch) === null) return invalid('shared-issue-closed', `the issue of ${id} is closed on GitHub, but its shared record does not say it ended; nothing was collected; next: read ${url}, and ask the owner whether to continue`);
+  if (issue['state'] !== 'open' && acceptanceOf(root, id, repository, claimed.issue.number, claimed.account, claimed.branch, claimed.commit) === null) return invalid('shared-issue-closed', `the issue of ${id} is closed on GitHub, but its shared record does not say it ended; nothing was collected; next: read ${url}, and ask the owner whether to continue`);
   const format = readFormat(issue['body']);
   if (format.kind !== 'present') return mismatch(`issue ${claimed.issue.number} carries no readable format block`);
   const branch = `box-bounty/${id}`;

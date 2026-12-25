@@ -172,8 +172,8 @@ const markMerged = pr => {
   if (pr.merged === true || !process.env.BT8A_GIT_REMOTE || !ancestorOnRemote(pr.head.sha, 'refs/heads/' + pr.base.ref)) return;
   if ((state.markDelay ?? 0) > 0) { state.markDelay -= 1; return; }
   pr.merged = true; pr.merged_at = new Date().toISOString(); pr.state = 'closed';
-  // BT116: GitHub names the commit a merge made as merge_commit_sha; a merge that landed the head itself is the base tip.
-  pr.merge_commit_sha ??= remoteTip(pr.base.ref);
+  // BT116: GitHub names the head as merge_commit_sha when the head reached the branch by a push (an ancestor, as here).
+  pr.merge_commit_sha ??= pr.head.sha;
 };
 const remoteTip = ref => require('node:child_process').spawnSync('git', ['-C', process.env.BT8A_GIT_REMOTE, 'rev-parse', '--verify', '--quiet', ref.length === 40 ? ref : 'refs/heads/' + ref], { windowsHide: true, encoding: 'utf8' }).stdout.trim();
 const isAncestor = (sha, ref) => require('node:child_process').spawnSync('git', ['-C', process.env.BT8A_GIT_REMOTE, 'merge-base', '--is-ancestor', sha, ref], { windowsHide: true }).status === 0;
