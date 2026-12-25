@@ -444,3 +444,69 @@ describe('PF71: a handled comment read again, racing a second read, writes nothi
     expect(await acceptance()).toEqual({ pull_number: 8 });
   });
 });
+
+describe('PF73: an accepted bounty reads as accepted everywhere', () => {
+  const read = async (path: string, token: string | null = null) => {
+    const response = await handle(new Request(`${ORIGIN}${path}`, { headers: token === null ? {} : { cookie: `__Host-board_session=${token}` } }), env);
+    return { status: response.status, body: await response.json() as any };
+  };
+  const detail = async () => (await read(`/api/b/${ID}`)).body.bounty;
+
+  it('the detail says accepted, names the solution, is not open, and the feed leaves it out until unaccepted', async () => {
+    await open([pull(7, SHA_A), pull(8, SHA_B)]);
+    await autoOff();
+    expect((await detail()).state).toBe('solutions-waiting');
+    accept(8, SHA_B, 3);
+    await refreshNow();
+    const bounty = await detail();
+    expect(bounty.state).toBe('accepted');
+    expect(bounty.accepted).toEqual({ pull_request: 8, commit: SHA_B, author: SOLVER, at: at(3) });
+    expect(bounty.open_to_answers).toBe(false);
+    expect(bounty.history).toContainEqual({ at: at(3), event: 'accepted: pull request #8', source: 'github' });
+    const feedIds = (body: any) => body.bounties.map((entry: { id: string }) => entry.id);
+    expect(feedIds((await read('/bounties.json')).body)).not.toContain(ID);
+    unaccept(6);
+    await refreshNow();
+    const again = await detail();
+    expect(again.state).toBe('solutions-waiting');
+    expect(again.accepted).toBeNull();
+    expect(again.open_to_answers).toBe(true);
+    expect(again.history.some((line: { event: string }) => line.event.startsWith('accepted'))).toBe(false);
+    expect(feedIds((await read('/bounties.json')).body)).toContain(ID);
+  });
+
+  it('one merge and no acceptance stays merged', async () => {
+    await open([pull(7, SHA_A)]);
+    await autoOff();
+    await mergeOn(7, 4);
+    expect((await detail()).state).toBe('merged');
+  });
+
+  it('an accepted, unmerged solution is owed now, and the author is shown as able to take it', async () => {
+    await open([pull(7, SHA_A)]);
+    await autoOff();
+    accept(7, SHA_A, 3);
+    await refreshNow();
+    const bounty = await detail();
+    expect(bounty.owed_now).toMatchObject({ state: 'owed', amount: 45, payees: [{ login: SOLVER }] });
+    expect(bounty.author_takes_stripe).toBe(true);
+  });
+
+  it('the poster sees it as due and the solver as owed; after payment the poster sees paid', async () => {
+    await open([pull(7, SHA_A)]);
+    const posterToken = await signIn(OWNER_ID, OWNER);
+    const solverToken = await signIn(SOLVER_ID, SOLVER);
+    await autoOff();
+    accept(7, SHA_A, 3);
+    await refreshNow();
+    const mine = (await read('/api/me', posterToken)).body.bounties.list;
+    expect(mine.find((row: { id: string }) => row.id === ID)).toMatchObject({ stage: 'due', reward: 45 });
+    const owed = (await read('/api/me', solverToken)).body.owed_to_you;
+    expect(owed).toMatchObject([{ id: ID, amount: 45, to: SOLVER }]);
+    await env.DB.prepare('UPDATE automatic_payment SET on_at = ?, maximum = 45 WHERE github_id = ?').bind(NOW, OWNER_ID).run();
+    await refreshNow(); await settleCharges(env);
+    expect(charged()).toHaveLength(1);
+    const after = (await read('/api/me', posterToken)).body.bounties.list.find((row: { id: string }) => row.id === ID);
+    expect(after.stage).toBe('paid');
+  });
+});

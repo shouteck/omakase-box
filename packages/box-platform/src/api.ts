@@ -79,12 +79,12 @@ async function board(env: Env, url: URL, now: number): Promise<Response> {
 async function bounty(env: Env, id: string, now: number, origin: string): Promise<Response> {
   const facts = await readBounty(env, id, now);
   if (facts === null) return json(404, { error: NOT_ON_BOARD });
-  const { row, pulls, history } = facts;
+  const { row, pulls, history, accepted } = facts;
   const base = `https://github.com/${row.repository}`;
   const listed = row.source === 'listed';
   const paying = (await payingIds(env, [row.id])).has(row.id);
   const settled = (await env.DB.prepare(`SELECT NOT (${UNSETTLED_WHERE.join(' AND ')}) AS settled FROM bounties b WHERE b.id = ?`).bind(row.id).first<{ settled: number }>())?.settled === 1;
-  const state = stateOf(row.issue_state, pulls);
+  const state = stateOf(row.issue_state, pulls, accepted);
   const pending = row.approval === 'pending';
   return json(200, {
     ...await freshness(env),
@@ -100,7 +100,7 @@ async function bounty(env: Env, id: string, now: number, origin: string): Promis
       issue_number: row.issue_number,
       issue_author: listed ? row.issue_author ?? null : row.poster,
       listed_by: listed ? row.listed_by ?? null : null,
-      open_to_answers: !pending && !settled && (listed ? row.issue_state === 'open' : state === 'open' || state === 'solutions-waiting'),
+      open_to_answers: !pending && !settled && accepted === null && (listed ? row.issue_state === 'open' : state === 'open' || state === 'solutions-waiting'),
       closed_at: row.closed_at,
       repository: row.repository,
       language: row.language,
@@ -112,6 +112,8 @@ async function bounty(env: Env, id: string, now: number, origin: string): Promis
       links: { issue: `${base}/issues/${row.issue_number}`, branch: listed ? null : `${base}/tree/box-bounty/${row.id}` },
       solutions: pulls.slice(0, SOLUTIONS_MAX).map(pull => ({ number: pull.number, author: pull.author, state: pull.state, opened_at: pull.opened_at, merged_at: pull.merged_at, url: `${base}/pull/${pull.number}` })),
       history,
+      // PF73: the solution the owner accepted, or null. Accepting is not merging; its author is owed the full reward.
+      accepted: accepted === null ? null : { pull_request: accepted.pull_number, commit: accepted.commit_sha, author: accepted.author, at: accepted.accepted_at },
       pays_on_merge: paying,
       pay_on_merge: await mergePaymentFact(env, row.id, origin),
       owed_now: pending ? null : await owedNow(env, row.id, origin),
