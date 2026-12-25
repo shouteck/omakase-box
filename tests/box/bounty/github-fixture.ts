@@ -90,6 +90,10 @@ export interface GhState {
   failBodyUpdate?: boolean;
   /** BT109: a pull request create that fails as a dropped connection does: the stop after a push, before the draft exists. */
   failPulls?: boolean;
+  /** BT115: the author of a pull request the create makes (default 'solver'). */
+  prAuthor?: string;
+  /** BT115: a pull request create GitHub refuses with its own words (a 422 with errors), for the refusals that are not retried. */
+  refusePulls?: { message: string; errors?: { code: string; field?: string; message?: string }[] } | undefined;
   graphqlMode?: 'empty-next' | 'repeat-next' | 'bad-edge';
   account: string;
   repository: string;
@@ -244,10 +248,12 @@ else if (resource.startsWith('repos/' + state.repository + '/git/ref/heads/')) {
   if (ref.status !== 0) fail();
   result = { ref: 'refs/heads/' + branch, object: { type: 'commit', sha: ref.stdout.trim() } };
 }
-else if (resource.endsWith('/pulls') && input && state.failPulls) fail();
+// BT115: "no commits yet" is what GitHub answers for a head branch it has not read: the create is retried.
+else if (resource.endsWith('/pulls') && input && state.failPulls) { save(); process.stdout.write('HTTP/2.0 422 Unprocessable Entity\n\n' + JSON.stringify({ message: 'Validation Failed', errors: [{ resource: 'PullRequest', code: 'custom', message: 'No commits between owner:main and box-solve' }] })); process.exit(1); }
+else if (resource.endsWith('/pulls') && input && state.refusePulls) { save(); process.stdout.write('HTTP/2.0 422 Unprocessable Entity\n\n' + JSON.stringify({ message: 'Validation Failed', ...state.refusePulls })); process.exit(1); }
 else if (resource.endsWith('/pulls') && input) {
   const n = nextNumber();
-  result = { number: n, html_url: 'https://github.com/' + state.repository + '/pull/' + n, state: 'open', draft: input.draft === true, title: input.title, body: input.body, user: { login: input.user ?? input.author ?? 'solver' }, head: { sha: input.head ?? '0'.repeat(40) }, base: { ref: input.base ?? 'main', repo: { full_name: state.repository } } };
+  result = { number: n, html_url: 'https://github.com/' + state.repository + '/pull/' + n, state: 'open', draft: input.draft === true, title: input.title, body: input.body, user: { login: input.user ?? input.author ?? state.prAuthor ?? 'solver' }, head: { sha: input.head ?? '0'.repeat(40) }, base: { ref: input.base ?? 'main', repo: { full_name: state.repository } } };
   state.prs.push({ ...result, files: [], ...(typeof input.head === 'string' ? { headRef: input.head.split(':').pop() } : {}) });
 }
 else if (endpoint.includes('/pulls/')) {

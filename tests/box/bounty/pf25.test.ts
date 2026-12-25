@@ -84,7 +84,7 @@ describe('take', { timeout: 120000 }, () => {
     git(result.taken.workspace!, ['commit', '-qam', 'Fix app.txt']);
     const submitted = submitTaken(id);
     const number = Number(/#(\d+)/.exec(submitted)![1]);
-    expect(closeTaken(id)).toContain(`pull request #${number} closed. The branch box-solve/${id} on owner/project`);
+    expect(closeTaken(id)).toContain(`pull request #${number} closed. The branch box-solve/${id}-owner on owner/project`);
     expect(state().prs.find(pr => pr.number === number)).toMatchObject({ state: 'closed' });
     expect(loadTaken(id)?.stage).toBe('withdrawn');
     expect(closeTaken(id)).toContain('already withdrawn');
