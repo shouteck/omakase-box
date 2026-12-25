@@ -12,7 +12,7 @@ export default class TimingReporter {
 
   onTestCaseResult(testCase) {
     const file = this.#file(testCase.module.moduleId);
-    const duration = testCase.result().duration ?? 0;
+    const duration = testCase.diagnostic()?.duration ?? 0;
     file.tests.push({ name: testCase.fullName, seconds: duration / 1000 });
   }
 
