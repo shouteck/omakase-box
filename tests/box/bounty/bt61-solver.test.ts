@@ -60,8 +60,13 @@ describe('BT61: the solver\'s half answers --json', { timeout: 300000 }, () => {
     expect(typeof taken['workspace']).toBe('string');
     expect((taken['lines'] as string[]).join('\n')).toContain('taken');
 
-    // the solver pushes a file; the stand-in's pull request then changes one
+    // the solver pushes a file to the taken branch; the stand-in's pull request then changes one (submit reads the pushed branch)
     type Pr = GhState['prs'][number];
+    const workspace = String(taken['workspace']);
+    writeFileSync(join(workspace, 'app.txt'), `fixed for ${id}\n`);
+    git(workspace, ['add', 'app.txt']);
+    git(workspace, ['commit', '-q', '-m', 'Fix the demo app']);
+    git(workspace, ['push', '-q', 'origin', `HEAD:refs/heads/${String(taken['branch'])}`]);
     update({ prs: state().prs.map((entry: Pr) => entry.number === pullRequest.number ? { ...entry, files: [{ filename: 'app.txt' }] } : entry) });
     const submitted = one(repo, ['submit', id, '--json']);
     expect(submitted['schema']).toBe('box-bounty/submit@1');

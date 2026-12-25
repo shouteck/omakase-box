@@ -416,7 +416,7 @@ export async function applyEvent(env: Env, event: Event, now: number): Promise<v
  * The stated reward's currency: left on, Stripe's page offered S$59.82 under a button saying $45 (PF13).
  */
 const checkoutForm = (id: string, amount: number, pull: number, origin: string): Record<string, string> => ({
-  mode: 'payment', success_url: `${origin}/b/${id}/`, cancel_url: `${origin}/b/${id}/`, 'payment_method_types[0]': 'card', 'adaptive_pricing[enabled]': 'false',
+  mode: 'payment', success_url: `${origin}/b/${id}/`, cancel_url: `${origin}/b/${id}/`, 'allowed_payment_method_types[0]': 'card', 'adaptive_pricing[enabled]': 'false',
   'line_items[0][quantity]': '1', 'line_items[0][price_data][currency]': 'usd', 'line_items[0][price_data][unit_amount]': String(amount * 100), 'line_items[0][price_data][product_data][name]': `Bounty ${id}`,
   'payment_intent_data[metadata][bounty]': id, 'payment_intent_data[metadata][pull_request]': String(pull)
 });

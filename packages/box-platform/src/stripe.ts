@@ -5,8 +5,8 @@ export type StripeEnv = { readonly STRIPE_SECRET_KEY?: string; readonly STRIPE_W
 export type StripeAnswer = { readonly status: number; readonly json: Record<string, unknown> };
 type Options = { readonly account?: string; readonly idempotency?: string; readonly json?: object };
 
-/** A v2 call must name its version. Stable, and proven in PF18. */
-const V2_VERSION = '2026-10-28.endive';
+/** Every call names its version, so a Stripe account's own default can never change what the board sends or reads. */
+export const STRIPE_VERSION = '2026-10-28.endive';
 
 /** Stripe could not be reached or read. Named; what was asked may or may not have happened. */
 export class StripeUnavailable extends Error {}
@@ -26,7 +26,8 @@ export async function stripe(env: StripeEnv, method: 'GET' | 'POST' | 'DELETE', 
       headers: {
         authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
         ...(form === undefined ? {} : { 'content-type': 'application/x-www-form-urlencoded' }),
-        ...(options.json === undefined ? {} : { 'content-type': 'application/json', 'stripe-version': V2_VERSION }),
+        'stripe-version': STRIPE_VERSION,
+        ...(options.json === undefined ? {} : { 'content-type': 'application/json' }),
         ...(options.account === undefined ? {} : { 'stripe-account': options.account }),
         ...(options.idempotency === undefined ? {} : { 'idempotency-key': options.idempotency })
       },

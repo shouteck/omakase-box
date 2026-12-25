@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { readBountyView } from './board.js';
 import { scanCommits } from './commit-scan.js';
 import { BountyRefused } from './errors.js';
-import { api, invalid, isObject, READABLE_LOGIN, redact } from './gh.js';
+import { api, invalid, isObject, READABLE_LOGIN, redact, remoteUrl } from './gh.js';
 import { gitOutcome } from './git.js';
 import { BUILTIN_RULES, safePublishList } from './never-ship.js';
 import { showPath } from './notice.js';
@@ -24,12 +24,12 @@ type BountyView = NonNullable<ReturnType<typeof readBountyView>>;
 interface Note { readonly author: string | null; readonly at: string; readonly kind: 'comment' | 'review' | 'line comment'; readonly verdict: string | null; readonly path: string | null; readonly body: string }
 interface Attempt {
   readonly nodeId: string; readonly draft: boolean; readonly state: 'open' | 'closed' | 'merged'; readonly mergedAt: string | null;
-  readonly base: string; readonly head: string; readonly author: string | null; readonly body: string; readonly changedFiles: number;
+  readonly base: string; readonly head: string; readonly headSha: string; readonly author: string | null; readonly body: string; readonly changedFiles: number;
   readonly notes: readonly Note[]; readonly notShown: number;
 }
 
 const SHOWN = 50;
-const QUERY = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){id isDraft state merged mergedAt baseRefName headRefName author{login} body changedFiles
+const QUERY = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){id isDraft state merged mergedAt baseRefName headRefName headRefOid author{login} body changedFiles
 comments(last:${SHOWN}){totalCount nodes{author{login} body createdAt}}
 reviews(last:${SHOWN}){totalCount nodes{author{login} body state submittedAt comments(first:${SHOWN}){totalCount nodes{author{login} body path createdAt}}}}}}}`;
 
@@ -43,7 +43,7 @@ function readAttempt(taken: Taken): Attempt {
   const data = api(workRoot(taken), 'graphql', { query: QUERY, variables: { owner, name, number: taken.pullRequest!.number } });
   const pr = isObject(data) && isObject(data['data']) && isObject(data['data']['repository']) ? data['data']['repository']['pullRequest'] : undefined;
   if (!isObject(pr) || typeof pr['id'] !== 'string' || typeof pr['isDraft'] !== 'boolean' || !['OPEN', 'CLOSED', 'MERGED'].includes(String(pr['state'])) || typeof pr['baseRefName'] !== 'string'
-    || typeof pr['headRefName'] !== 'string' || typeof pr['body'] !== 'string' || !Number.isSafeInteger(pr['changedFiles']) || !isObject(pr['comments']) || !isObject(pr['reviews'])) return unreadable();
+    || typeof pr['headRefName'] !== 'string' || typeof pr['headRefOid'] !== 'string' || !/^[a-f\d]{40}$/.test(pr['headRefOid']) || typeof pr['body'] !== 'string' || !Number.isSafeInteger(pr['changedFiles']) || !isObject(pr['comments']) || !isObject(pr['reviews'])) return unreadable();
   if (pr['headRefName'] !== taken.branch) throw new BountyRefused('attempt-mismatch', `pull request #${taken.pullRequest!.number} on ${taken.repository} is from ${JSON.stringify(pr['headRefName'].slice(0, 100))}, not ${taken.branch}, so it is not this attempt; nothing changed; next: check ${taken.pullRequest!.url}`);
   const notes: Note[] = [];
   let total = 0;
@@ -72,7 +72,7 @@ function readAttempt(taken: Taken): Attempt {
   notes.sort((a, b) => a.at.localeCompare(b.at));
   return {
     nodeId: pr['id'], draft: pr['isDraft'], state: pr['state'] === 'MERGED' ? 'merged' : pr['state'] === 'CLOSED' ? 'closed' : 'open', mergedAt: typeof pr['mergedAt'] === 'string' ? pr['mergedAt'] : null,
-    base: pr['baseRefName'], head: pr['headRefName'], author: loginOf(pr['author']), body: pr['body'], changedFiles: pr['changedFiles'] as number, notes, notShown: Math.max(0, total - notes.length)
+    base: pr['baseRefName'], head: pr['headRefName'], headSha: pr['headRefOid'], author: loginOf(pr['author']), body: pr['body'], changedFiles: pr['changedFiles'] as number, notes, notShown: Math.max(0, total - notes.length)
   };
 }
 
@@ -120,15 +120,63 @@ export function submitTaken(id: string): string {
   return submitTakenResult(id).text;
 }
 
+// BT108 (Part 1): GitHub's summary of a pull request can lag a moment behind a push. `submit` decides from the branch as Git reads it on
+// the target, and reads GitHub again after each wait until its head and count show that commit (SUBMIT_WAITS, in seconds).
+export const SUBMIT_WAITS = [1, 2, 3, 4];
+const pauseRealSeconds = (seconds: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000); };
+let pauseSeconds: (seconds: number) => void = pauseRealSeconds;
+/** Tests replace the pause (as the mark waits are replaced); null restores the real wait. */
+export function setSubmitPauseForTests(pause: ((seconds: number) => void) | null): void { pauseSeconds = pause ?? pauseRealSeconds; }
+
+/** The commit the solver's branch has on the target, read by Git (ls-remote), as the rest of the tool reads remotes. null when the branch is not there. */
+function pushedTip(taken: Taken): string | null {
+  const unreadable = (): never => { throw new BountyRefused('github-git-failed', `Git could not read ${taken.branch ?? 'your branch'} on ${taken.target ?? 'its remote'}; nothing changed; next: check that folder with git status, then omakase-box submit ${taken.id} again`); };
+  if (taken.workspace === undefined || !existsSync(taken.workspace) || taken.target === undefined || taken.branch === undefined) return unreadable();
+  const remote = gitOutcome(taken.workspace, ['ls-remote', remoteUrl(taken.target), `refs/heads/${taken.branch}`]);
+  if (remote.status !== 0 || remote.error !== undefined) return unreadable();
+  const sha = remote.stdout.trim().split(/\s+/)[0] ?? '';
+  return /^[a-f\d]{40}$/.test(sha) ? sha : null;
+}
+
+/** The tip is the empty start commit take pushed: its parent is the base commit, and its tree is the base commit's tree. Commits, not times. */
+function isStartTip(taken: Taken, tip: string): boolean {
+  if (taken.workspace === undefined || taken.baseCommit === undefined) return false;
+  const parent = gitOutcome(taken.workspace, ['rev-parse', '--verify', '-q', `${tip}^`]);
+  if (parent.status !== 0 || parent.stdout.trim() !== taken.baseCommit) return false;
+  const treeOf = (rev: string): string => gitOutcome(taken.workspace!, ['rev-parse', '--verify', '-q', `${rev}^{tree}`]).stdout.trim();
+  const tree = treeOf(tip);
+  return tree !== '' && tree === treeOf(taken.baseCommit);
+}
+
 export function submitTakenResult(id: string): SubmitResult {
   const taken = takenOrRefuse(id);
   if (taken.stage === 'withdrawn') throw new BountyRefused('attempt-withdrawn', `${id} was withdrawn; nothing changed; next: omakase-box take ${id} starts a new attempt`);
   const unscanned = scanWorkspace(taken);
-  const attempt = readAttempt(taken);
   const number = taken.pullRequest!.number;
-  if (attempt.state !== 'open') throw new BountyRefused('attempt-ended', `pull request #${number} is already ${attempt.state} on GitHub; nothing changed; next: omakase-box status ${id}`);
-  if (attempt.base !== taken.bountyBranch) throw new BountyRefused('attempt-retargeted', `${retargeted(taken, attempt)}; nothing changed; next: set its base back to ${taken.bountyBranch} at ${taken.pullRequest!.url}, then submit again`);
-  if (attempt.changedFiles === 0) throw new BountyRefused('nothing-to-submit', `pull request #${number} changes no file on GitHub — only the empty start commit is there; nothing changed; next: commit in ${taken.workspace ?? 'your workspace'} and push to ${taken.target} ${taken.branch}, then omakase-box submit ${id}`);
+  const pushHint = `commit in ${taken.workspace ?? 'your workspace'} and push to ${taken.target} ${taken.branch}, then omakase-box submit ${id} again`;
+  const nothingToSubmit = (): never => { throw new BountyRefused('nothing-to-submit', `pull request #${number} changes no file on GitHub — only the empty start commit is there; nothing changed; next: ${pushHint}`); };
+  // GitHub shows the pushed commit as its head, and still counts no file: the push changed nothing (a change pushed and then undone).
+  const headShowsNoChange = (): never => { throw new BountyRefused('nothing-to-submit', `pull request #${number} changes no file on GitHub; nothing changed; next: ${pushHint}`); };
+  const checkEnded = (read: Attempt): void => {
+    if (read.state !== 'open') throw new BountyRefused('attempt-ended', `pull request #${number} is already ${read.state} on GitHub; nothing changed; next: omakase-box status ${id}`);
+    if (read.base !== taken.bountyBranch) throw new BountyRefused('attempt-retargeted', `${retargeted(taken, read)}; nothing changed; next: set its base back to ${taken.bountyBranch} at ${taken.pullRequest!.url}, then submit again`);
+  };
+  let attempt = readAttempt(taken);
+  checkEnded(attempt);
+  const tip = pushedTip(taken);
+  if (tip === null || isStartTip(taken, tip)) nothingToSubmit();
+  // Shows the push: GitHub's head is the pushed commit and its count is not zero. Read again after each wait until it does.
+  const shows = (read: Attempt): boolean => read.headSha === tip && read.changedFiles > 0;
+  for (const seconds of SUBMIT_WAITS) {
+    if (shows(attempt)) break;
+    pauseSeconds(seconds);
+    attempt = readAttempt(taken);
+  }
+  if (!shows(attempt)) {
+    if (attempt.headSha === tip) headShowsNoChange();
+    throw new BountyRefused('github-behind', `GitHub does not show your push yet; nothing changed; next: omakase-box submit ${id} again`);
+  }
+  checkEnded(attempt);
   if (!attempt.draft) {
     if (taken.stage !== 'submitted') saveTaken({ ...taken, stage: 'submitted', at: new Date().toISOString() });
     return { id, outcome: 'already-ready', pullRequest: number, url: taken.pullRequest!.url, changedFiles: attempt.changedFiles, target: taken.target ?? null, branch: taken.branch ?? null, text: `${id} — pull request #${number} is already ready for review; nothing more to do. next: omakase-box status ${id}` };
