@@ -1,7 +1,8 @@
-// K84: the quick run's skip rule for a push. Full runs never skip anything; ci-select.mjs asks this file only after a push
-// has a before commit. A push that changes only packages/box-platform and tests/platform (plus waves/ and docs/) owes no bounty
-// job, unless a file a bounty test reads changed. A push that changes only tests/box (plus waves/ and docs/) owes no platform
-// job, unless a file a platform test reads changed. Mixed pushes run everything. The reads are derived from the tests' own
+// K84: the quick run's skip rule for a push to a branch other than master. ci-select.mjs asks this file only after a push
+// with a before commit to a branch; a push to master, a full run, a Mac run and a push with no ref run both suites. A push that
+// changes only packages/box-platform and tests/platform (plus waves/ and docs/) owes no bounty job, unless a file a bounty test
+// reads changed. A push that changes only tests/box (plus waves/ and docs/) owes no platform job, unless a file a platform test
+// reads changed. Mixed pushes run everything. The reads are derived from the tests' own
 // text by repoReads(): every quoted path a test names (joined the way path.join joins comma-separated parts, and resolved
 // from the test's folder too) that is a file on disk. Nothing is listed by hand; tests/kitchen/k84-quick-select.test.ts
 // checks the derivation against fixtures and the real tree.

@@ -145,7 +145,7 @@ jobs:
           elif [ "$EVENT" != push ]; then
             before=""
           fi
-          node scripts/ci-select.mjs "$before" "$AFTER"
+          node scripts/ci-select.mjs "$before" "$AFTER" "$REF"
 
   bounty:
     needs: select
@@ -658,6 +658,11 @@ jobs:
           # K84: a job the push owes must have succeeded; a job it does not owe must have been skipped. A skip is named
           # below and in the run summary, never reported as a pass. install-node22 is owed on every run that is not kitchen-only.
           want() { if [ "$1" = true ]; then echo success; else echo skipped; fi; }
+          # K84: the checks run (a push to master, or a full run) refuses any skipped suite: its status must mean both ran.
+          if [ "$KIND" = checks ] && { [ "$BOUNTY_ON" != true ] || [ "$PLATFORM_ON" != true ]; }; then
+            echo "The checks run refuses a skipped suite: bounty owed=$BOUNTY_ON, platform owed=$PLATFORM_ON."
+            exit 1
+          fi
           owed_ok=true
           expect() {
             if [ "$2" != "$3" ]; then echo "$1: $2 (expected $3)"; owed_ok=false; fi

@@ -3,6 +3,7 @@
 // tests/box-only push owes no platform job unless a file a platform test reads changed. The reads are derived from the tests'
 // own text, so these tests check the derivation against fixtures and against the real tree: a read the scan misses would
 // let a push skip a suite that should run.
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -37,7 +38,8 @@ describe('the bounty and platform reads are derived from the tests', () => {
     const missed: string[] = [];
     for (const file of readdirTests(join(root, 'tests', 'box'))) {
       // A quoted path is a read; a path in a comment (bt105's note on payment-comment.ts) is not.
-      for (const [, , literal] of readFileSync(file, 'utf8').matchAll(/(['"`])(packages\/box-platform\/[\w./-]+)\1/g)) {
+      for (const match of readFileSync(file, 'utf8').matchAll(/(['"`])(packages\/box-platform\/[\w./-]+)\1/g)) {
+        const literal = match[2]!;
         const candidates = [literal, literal.replace(/\.js$/, '.ts')];
         const onDisk = candidates.find(candidate => existsSync(join(root, candidate)));
         if (onDisk && !bountyReads.has(onDisk)) missed.push(`${file}: ${onDisk}`);
@@ -128,6 +130,58 @@ describe('the workflow passes the quick decision on and names what a push skippe
     expect(verdict).toContain("expect bounty \"$BOUNTY\" \"$(want \"$BOUNTY_ON\")\"");
     expect(verdict).toContain("expect platform \"$PLATFORM\" \"$(want \"$PLATFORM_ON\")\"");
     expect(verdict).toContain('Not owed by this push, so skipped');
+  });
+
+  // A scratch repository with one base commit, then one commit changing `paths`: the push ci-select reads.
+  const pushOf = (paths: string[]) => {
+    const repo = mkdtempSync(join(tmpdir(), 'kitchen-K84-push-'));
+    scratch.push(repo);
+    const git = (...args: string[]) => execFileSync('git', ['-c', `safe.directory=${repo.replaceAll('\\', '/')}`, '-c', 'user.name=k84', '-c', 'user.email=k84@test.invalid', ...args], { cwd: repo, encoding: 'utf8' }).trim();
+    git('init', '-q', '-b', 'main');
+    writeFileSync(join(repo, 'base.txt'), 'base\n');
+    git('add', '-A');
+    git('commit', '-qm', 'base');
+    const before = git('rev-parse', 'HEAD');
+    for (const path of paths) {
+      mkdirSync(dirname(join(repo, path)), { recursive: true });
+      writeFileSync(join(repo, path), `changed ${path}\n`);
+    }
+    git('add', '-A');
+    git('commit', '-qm', 'change');
+    return { repo, before, after: git('rev-parse', 'HEAD') };
+  };
+
+  it('K84: only a push to a branch may skip; a push to master, a push with no ref, and an unknown ref run both suites', () => {
+    const paths = ['packages/box-platform/src/new.ts'];
+    const decide = (ref?: string) => {
+      const { repo, before, after } = pushOf(paths);
+      const env = { ...process.env };
+      delete env['GITHUB_OUTPUT'];
+      const args = [join(root, 'scripts', 'ci-select.mjs'), before, after, ...(ref === undefined ? [] : [ref])];
+      const run = spawnSync(process.execPath, args, { cwd: repo, encoding: 'utf8', env });
+      expect(run.status, run.stderr).toBe(0);
+      const answer = /^full=\S+ bounty=(\S+) platform=(\S+)/m.exec(run.stdout);
+      expect(answer, run.stdout).not.toBeNull();
+      return [answer![1], answer![2]];
+    };
+    expect(decide('refs/heads/wave/K84')).toEqual(['false', 'true']);
+    expect(decide('refs/heads/master')).toEqual(['true', 'true']);
+    expect(decide()).toEqual(['true', 'true']);
+    expect(decide('')).toEqual(['true', 'true']);
+    expect(decide('refs/tags/v1')).toEqual(['true', 'true']);
+  }, 60_000);
+
+  it.skipIf(process.platform === 'win32')('K84: the checks run refuses a skipped suite, and a quick run names the skip and passes', () => {
+    const script = job('verdict').split('        run: |\n')[1]!.replace(/^ {10}/gm, '');
+    const verdict = (env: Record<string, string>) => spawnSync('bash', ['-eo', 'pipefail', '-c', script], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '', ...env } });
+    const OK = { KIND: 'checks', FULL: 'true', BOUNTY_ON: 'true', PLATFORM_ON: 'true', SKIPPED: 'none', REASON: '', SELECT_AUDIT: 'success success', KITCHEN: 'success', BOUNTY: 'success', INSTALL: 'success', PLATFORM: 'success' };
+    expect(verdict(OK).status).toBe(0);
+    const refused = verdict({ ...OK, BOUNTY_ON: 'false', BOUNTY: 'skipped', SKIPPED: 'bounty' });
+    expect(refused.status).not.toBe(0);
+    expect(refused.stdout).toContain('refuses a skipped suite');
+    const quick = verdict({ ...OK, KIND: 'quick', BOUNTY_ON: 'false', BOUNTY: 'skipped', SKIPPED: 'bounty', REASON: 'platform-only push' });
+    expect(quick.status).toBe(0);
+    expect(quick.stdout).toContain('Not owed by this push, so skipped: bounty');
   });
 });
 
