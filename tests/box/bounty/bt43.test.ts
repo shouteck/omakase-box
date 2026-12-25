@@ -325,7 +325,6 @@ const NOT_FOREIGN: readonly { readonly file: string; readonly text: string; read
   { file: 'packages/box-bounty/take.ts', text: 'pullRequest.body', count: 1, why: 'the draft body composed by the tool from its fixed start text, validated issue closing line and credit, before anything is published' },
   { file: 'packages/box-bounty/git.ts', text: 'path', count: 1, why: 'gitBlobs builds `<commit>:<path>` object names for one cat-file batch read — a Git argument, never printed' },
   { file: 'packages/box-bounty/hook.ts', text: 'paths', count: 1, why: 'the told-once key for a conflict set, written to .box/hook-told.json — never printed; the line beside it prints only the count' },
-  { file: 'packages/box-bounty/owner-text.ts', text: 'waiting.to', count: 1, why: 'a held post\'s destination, which the agent named; PF5\'s board fact `to` gave the walk the field name `to`, but this one is no stranger\'s' }
 ];
 
 describe('BT43 the parser walk over the shipped source', () => {
@@ -361,7 +360,6 @@ describe('BT43 the parser walk over the shipped source', () => {
       'packages/box-bounty/attempt.ts solverAccount',
       'packages/box-bounty/attempt.ts solverBlock',
       'packages/box-bounty/attempt.ts solverPayee',
-      'packages/box-bounty/owner-text.ts solverAccount',
       'packages/box-bounty/owner.ts solverAccountOr',
       'packages/box-bounty/pay.ts solverPayee',
       'packages/box-bounty/render.ts solverAccount',
@@ -964,7 +962,7 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     // that names the setting to add; it does not list the remotes.
     git(repo, ['remote', 'add', 'fork', 'https://github.com/bt43-fork/project.git']);
     git(repo, ['remote', 'add', 'upstream', 'https://github.com/bt43-upstream/project.git']);
-    const choice = inRepo(repo, ['allow']);
+    const choice = inRepo(repo, ['config', 'set', 'reward', '10']);
     expect(choice.status, choice.stderr).toBe(3);
     expect(choice.stderr).toContain('refused (repository-choice-needed)');
     expect(choice.stderr.split('\n').filter(line => line.trim() !== '')).toHaveLength(1);
@@ -1245,12 +1243,14 @@ describe('BT43 a solver\'s file names merged by apply, in the tool\'s own senten
     const held = inRepo(repo, ['post', later]);
     expect(held.status, held.stderr).toBe(0);
     const owner = outputLines(held.stdout);
-    expect(owner).toContain(`  Something in your project looks like a password or key: file ${showPath(SECRET_FILE)}, line 1.`);
+    expect(held.stdout).toContain('secret-shaped hit(s); nothing was published');
     expect(owner.some(line => line.startsWith(`  hit: ${showPath(SECRET_FILE)}:1 — aws-access-key-id`)), held.stdout).toBe(true);
     expect(owner).toContain(`not scanned — Git treats them as binary: ${showPath(BINARY_FILE)}`);
     expectQuoted(held.stdout, SECRET_FILE);
     expectQuoted(held.stdout, BINARY_FILE);
-    expect(nextLines(held.stdout)).toEqual([`next: pass the owner block on in its words; omakase-box status ${later} shows when the answer lands`]);
+    // the file's hits sit in unpushed commits, so the next step is the commit rule (the owner's call)
+    expect(nextLines(held.stdout)).toHaveLength(1);
+    expect(nextLines(held.stdout)[0]).toContain(`next: ${showPath(SECRET_FILE)}: omakase-box config add safe-to-publish <path> if it is safe`);
 
     // The owner says the file is safe to publish: config names it quoted.
     const listed = inRepo(repo, ['config', 'add', 'safe-to-publish', SECRET_FILE]);

@@ -11,22 +11,9 @@ import { CLI_DIST } from './support.js';
 
 describe('pricing guidance for posters', { timeout: 120000 }, () => {
   it('the guidance gives the basis and what a change applies to, and names no amount of its own', () => {
-    expect(renderHelp()).toContain('(at least $1, whole dollars; allow --help says how to choose it)');
+    expect(renderHelp()).toContain('(at least $1, whole dollars; omakase-box config set reward <n> sets the usual reward)');
     for (const words of ['the time a capable solver needs to understand, change and test the work', 'Only the solution you merge is paid', 'open bounties keep theirs']) expect(PRICING_LINE).toContain(words);
     expect(PRICING_LINE).not.toMatch(/\$\d/);
   });
 
-  it('the setup question the agent puts to the owner carries the basis beside the reward', () => fixture(({ repo, scratch }) => {
-    const path = join(scratch, 'settings', 'settings.json');
-    const settings = JSON.parse(readFileSync(path, 'utf8'));
-    delete settings.default;
-    writeFileSync(path, JSON.stringify({ ...settings, repositories: {} }));
-    expect(renderOverview(repo)).toContain(`in whole dollars (a reward is ${PRICING_BASIS})?`);
-  }));
-
-  it('allow --help carries the guidance beside --reward', () => {
-    const ran = spawnSync(process.execPath, [CLI_DIST, 'allow', '--help'], { encoding: 'utf8' });
-    expect(ran.status).toBe(0);
-    expect(ran.stdout).toContain(`--reward <whole dollars> — the usual reward for this repository's bounties, in whole dollars; ${PRICING_LINE}`);
-  });
 });

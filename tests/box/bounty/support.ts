@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeEach } from 'vitest';
-import { closeStores, dropStored, forgetFileSha, readDecision, recordExists as storeRecordExists, recordIds as storeRecordIds, storeDbPath, storedRaw, writeDecision } from '../../../packages/box-bounty/index.js';
-import type { BountyRecord, OwnerDecision } from '../../../packages/box-bounty/index.js';
+import { closeStores, dropStored, forgetFileSha, recordExists as storeRecordExists, recordIds as storeRecordIds, repositoryIdentity, storeDbPath, storedRaw, writeMoney } from '../../../packages/box-bounty/index.js';
+import type { BountyRecord } from '../../../packages/box-bounty/index.js';
 import { removeTree } from './remove-tree.js';
 
 // BT59: a token in the shell that runs the tests must not change what the tool does in them: with GH_TOKEN or GITHUB_TOKEN set
@@ -96,13 +96,15 @@ beforeEach(() => {
   // tests remove it. Spawned tools inherit it with the rest of the environment.
   process.env['BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING'] = '1';
 });
-// Write one level of the owner's decision inside the temp folder — the same
-// bytes `omakase-box owner allow/ask/off` writes.
-export function ownerSays(repoRoot: string, decision: OwnerDecision, level: 'project' | 'default' = 'project'): void {
-  if (level === 'project' && git(repoRoot, ['remote']).trim() === '') git(repoRoot, ['remote', 'add', 'origin', `https://github.com/tests/${repoRoot.split(/[\\/]/).slice(-2, -1)[0]}.git`]);
-  writeDecision(repoRoot, level, decision);
+// BT106: nothing asks permission any more. A repository's entry holds its usual reward only, so "allowed" here sets a $0
+// usual reward (the test-only zero lever is on); any other word sets nothing.
+export function ownerSays(repoRoot: string, decision: string, level: 'project' | 'default' = 'project'): void {
+  void level;
+  if (decision !== 'allowed') return;
+  if (git(repoRoot, ['remote']).trim() === '') git(repoRoot, ['remote', 'add', 'origin', `https://github.com/tests/${repoRoot.split(/[\\/]/).slice(-2, -1)[0]}.git`]);
+  const address = repositoryIdentity(repoRoot);
+  if (address !== null) writeMoney(address, { reward: 0 });
 }
-export const ownerRead = (repoRoot: string) => readDecision(repoRoot);
 
 // A deterministic fixture identity on every call: the suite must not depend on
 // the host's global config — CI runners carry none, so merge/commit/revert
@@ -266,4 +268,11 @@ export function recreateSnapshot(repo: string, commit: string): { dir: string; f
   run(['read-tree', commit]);
   run(['checkout-index', '-a', '--prefix=' + dir.split(BS).join('/') + '/']);
   return { dir, files: listTree(dir) };
+}
+
+// BT106: a repository's usual reward, set the way `omakase-box config set reward <n>` sets it (no earlier entry needed).
+export function setReward(repoRoot: string, amount: number): void {
+  const address = repositoryIdentity(repoRoot);
+  if (address === null) throw new Error(`no repository identity at ${repoRoot}`);
+  writeMoney(address, { reward: amount });
 }

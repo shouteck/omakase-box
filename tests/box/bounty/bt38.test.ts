@@ -125,7 +125,6 @@ describe('BT38 contract guarantees proven directly', () => {
       { section: 'review', cwd: repo, args: ['look', draft.id, '1'], reason: 'unknown-attempt' },
       { section: 'pay', cwd: repo, args: ['create', '--task', 'TASK.md', '--why', 'x', '--amount', '5'], reason: 'reward-agent-set' },
       { section: 'memory', cwd: repo, args: ['status', 'bt-000000000000'], reason: 'unknown-bounty' },
-      { section: 'the owner', cwd: repo, args: ['allow', draft.id], reason: 'owner-answer-not-waiting' },
       { section: 'the platform', cwd: repo, args: ['undo'], reason: 'command-removed' },
     ];
     for (const entry of cases) {

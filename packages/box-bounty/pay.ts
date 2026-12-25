@@ -220,7 +220,7 @@ export function payNotice(record: { id: string; events: readonly { stage?: strin
   return [paymentLine(record.id, amount, pay.solver, doubted && pay.paying !== undefined ? { ...pay.paying, way: 'unknown' } : pay.paying, unsureOf(record as BountyRecord))];
 }
 
-// Why the owner must confirm the reward of a bounty rebuilt from GitHub, in words for the owner; empty when nothing does.
+// Why a reward edited by another account is in doubt, in words for the owner; empty when nothing is.
 // A bounty's reward is its own (BT103), so only an edit by another account is in doubt.
 export function rewardDoubts(record: BountyRecord): string[] {
   const read = record.adopted?.reward;

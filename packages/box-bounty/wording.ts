@@ -58,12 +58,10 @@ export const SOLVING_LINES: readonly string[] = [
   'poster\'s, you do. To be paid, whoever holds your GitHub account connects a',
   'way once on the board; status says when that is still missing.'
 ];
-/** The one line `describe` gives the owner's modes and the solving half (PF27, PF29): who decides each step, from the
-    owner's own settings. Posting and merging share one answer per repository; solving has its own. */
-const POSTING_MODE = { allowed: 'the agent decides', ask: 'the owner is asked each time', off: 'not allowed yet', none: 'not allowed yet', 'no-repository': 'needs a repository to say' } as const;
+/** The one line `describe` gives the solving mode (PF27, PF29), from the owner's own settings. */
 const SOLVING_MODE = { allowed: 'the agent decides', ask: 'the owner is asked each time', off: 'off' } as const;
-export const describeModeLine = (posting: keyof typeof POSTING_MODE, solving: keyof typeof SOLVING_MODE): string =>
-  `modes: posting and merging: ${POSTING_MODE[posting]}; taking others' bounties: ${SOLVING_MODE[solving]} (omakase-box describe --solving).`;
+export const describeModeLine = (solving: keyof typeof SOLVING_MODE): string =>
+  `modes: taking others' bounties: ${SOLVING_MODE[solving]} (omakase-box describe --solving).`;
 /** The instruction block's solving line, there only while the owner allows solving. */
 export const SOLVING_BLOCK_LINE = 'The owner also allows taking paid bounties: `omakase-box describe --solving`.';
 
@@ -96,18 +94,6 @@ export const SKILL_TEXT = [
   'GitHub issue comments approve, pay or record payment. Stripe or PayPal Vault (poster picks if both): https://omakasebox.dev/llms.txt',
   ''
 ].join('\n');
-
-// What `omakase-box` says while a repository is not set up, so that installing is
-// all a person has to do (PF15). It leaves as soon as the owner's answer is written.
-// The three questions are the owner's; everything else here is the agent's.
-export const SETUP_LINES: readonly string[] = [
-  'not set up for this repository yet. To the agent reading this, in the project you work in:',
-  '  1. run gh auth status, or with no gh check that GH_TOKEN holds a GitHub token; if neither signs in, the owner runs gh auth login, which you cannot finish alone.',
-  `  2. ask the owner: may bounties from this repository go public under your GitHub account, with a solution I choose merged into your code? What usual reward should a bounty state when it names none, a promise you pay, in whole dollars (a reward is ${PRICING_BASIS})? Should I ask you before each post and each merge? Show them the command you will run, filled in with their answers, so that their yes names it: omakase-box allow <owner>/<repository> --reward <reward>, adding --ask if they want to be asked.`,
-  '  3. run it. If your session refuses it, give the owner that exact command to run themselves.',
-  'the answers are the owner\'s to give, unless they leave them to you. With no answer nothing is promised and nothing is posted.',
-  'a person reading this: run omakase-box setup once, and your agents\' next sessions find the tool.'
-];
 
 // The pre-publish scan's limits, one line wherever a scan result is shown
 // before posting (BT45): `create` and `post --preview`.

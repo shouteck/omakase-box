@@ -5,7 +5,7 @@ import { applicableAttempts, applyBounty, attemptsOf, BountyRefused, closeBounty
 import type { BountyRecord } from '../../../packages/box-bounty/index.js';
 import { retiredRoute } from '../../../packages/box-bounty/record.js';
 import { nextStep } from '../../../packages/box-bounty/render.js';
-import { ownerWaitLines } from '../../../packages/box-bounty/owner-text.js';
+
 import { ROOT, git, makeRepo, readRecordRaw, recordFilePath, recordsDir, rewriteRecordRaw, runRoot } from './support.js';
 import { withoutGh } from './github-fixture.js';
 
@@ -214,27 +214,3 @@ describe('the conversion table, row by row', () => {
   });
 });
 
-describe('one check names every retired delivery route', () => {
-  const githubRecord = (record: BountyRecord, kind?: 'history'): BountyRecord => ({
-    ...record,
-    github: { repository: 'o/n', account: 'a', branch: `box-bounty/${record.id}`, commit: 'a'.repeat(40), title: 't', body: 'b', ...(kind === undefined ? {} : { kind }), state: 'posted', issue: null, pending: null }
-  });
-
-  it('the snapshot post, the folder post and the folder post wait each return a reason — today’s shapes return none', () => {
-    const repo = makeRepo({ 'TASK.md': 'x\n' });
-    const made = created(repo);
-    const record = loadRecord(repo, made.id);
-    expect(retiredRoute(record)).toBeNull(); // a drafted record is not retired
-    expect(retiredRoute(githubRecord(record, 'history'))).toBeNull(); // a post on the code's own history
-    expect(retiredRoute(githubRecord(record))).not.toBeNull(); // a pre-history GitHub publication
-    expect(retiredRoute({ ...record, stage: 'posted' })).not.toBeNull(); // a folder post left no publication
-    expect(retiredRoute({ ...record, stage: 'waiting', waiting: { for: 'post', reason: 'owner-allow', at: record.createdAt, to: join(runRoot('bt23-route'), 'folder') } })).not.toBeNull();
-    // And the three places the shape was checked now read it through the one
-    // function: the refusal look/apply pass, the `next:` line, and the
-    // owner-facing wait text.
-    const folderPosted = rewrite(repo, made.id, raw => { raw['stage'] = 'posted'; raw['events'] = [...(raw['events'] as unknown[]), { stage: 'posted', at: '2026-10-01T00:00:00.000Z', destination: join(runRoot('bt23-route2'), 'delivered') }]; });
-    expect(nextStep(folderPosted)).toContain('this delivery route was retired');
-    expect(ownerWaitLines(repo, folderPosted, { decision: 'allowed', level: 'project', at: null })).toEqual([expect.stringContaining('This delivery route was retired')]);
-    refused(() => applyBounty(repo, made.id, 1), 'legacy-delivery-retired');
-  });
-});

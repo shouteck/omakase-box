@@ -4,7 +4,7 @@
 // like secrets before it goes out. The shapes are gitleaks' published rules
 // (BT78, secret-rules.ts) and the few below that it lacks in this form, kept
 // in step with BOUNTY.md. A hit names file and line, never the value, and
-// holds that one bounty for the owner. Not proof of absence — a protection of
+// holds that one post until the finding is settled. Not proof of absence — a protection of
 // the owner's, like never-ship, not a judgement on the agent. No setting
 // switches it off.
 // ---------------------------------------------------------------------------

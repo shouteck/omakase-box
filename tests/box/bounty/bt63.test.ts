@@ -9,7 +9,6 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BOUNTY_COMMANDS, changeConfig, closeBounty, postBounty, RULES_LINES, renderStatus, SKILL_TEXT } from '../../../packages/box-bounty/index.js';
-import { SETUP_LINES } from '../../../packages/box-bounty/wording.js';
 import { fixture } from './github-fixture.js';
 import { CLI_DIST, makeRepo, runRoot } from './support.js';
 
@@ -28,7 +27,7 @@ describe('1. nothing the tool prints names the old command', () => {
   it('the command table, the skill, the setup lines and the instruction block', () => {
     const found: string[] = [];
     for (const [name, spec] of Object.entries(BOUNTY_COMMANDS)) found.push(...offending(`table ${name}`, [spec.label, spec.usage, spec.blurb, spec.example].join('\n')));
-    found.push(...offending('skill', SKILL_TEXT), ...offending('setup lines', SETUP_LINES.join('\n')), ...offending('block', RULES_LINES.join('\n')));
+    found.push(...offending('skill', SKILL_TEXT), ...offending('block', RULES_LINES.join('\n')));
     expect(found).toEqual([]);
   });
   it('every command through the new entry: its help, and one refusal in a folder that is no repository', () => {

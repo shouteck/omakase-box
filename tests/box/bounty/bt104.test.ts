@@ -25,7 +25,8 @@ describe('BT104 — no permission step', () => {
     noOwnerWord(scratch);
     write(repo, 'notes/hint.txt', 'api_key = "AKIA' + 'IOSFODNN7EXAMPLE' + '"\n');
     refused(() => postBounty(repo, id, 'github', { choice: { withChanges: false, include: ['notes/hint.txt'] } }), 'publish-held');
-    expect(loadRecord(repo, id).waiting?.reason).toBe('secrets');
+    expect(loadRecord(repo, id).waiting).toBeUndefined(); // BT106: a scan hold is a finding, not an owner wait
+    expect(loadRecord(repo, id).scanFindings?.some(finding => finding.settled === null)).toBe(true);
     expect(state().issues).toHaveLength(0);
   }));
 });

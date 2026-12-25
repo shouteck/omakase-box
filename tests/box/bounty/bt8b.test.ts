@@ -1,4 +1,4 @@
-import { postToGitHub, allowGitHub, statusGitHub } from './github-solver.js';
+import { postToGitHub, statusGitHub } from './github-solver.js';
 import { linkSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';

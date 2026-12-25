@@ -46,7 +46,7 @@ describe('BT42 — the instruction block states the decision facts in constant w
       const repo = makeRepo({ 'AGENTS.md': '# rules\n' });
       git(repo, ['remote', 'add', 'origin', `https://github.com/owner/${name}.git`]);
       if (allow) {
-        const allowed = box(repo, ['allow', `owner/${name}`, '--reward', '25']);
+        const allowed = box(repo, ['config', 'set', 'reward', '25', `owner/${name}`]);
         expect(allowed.status, allowed.stderr).toBe(0);
       }
       const on = box(repo, ['config', 'set', 'instructions', 'true']);
@@ -58,8 +58,8 @@ describe('BT42 — the instruction block states the decision facts in constant w
     // The settings really differ: config states each one.
     const configA = box(a, ['config']).stdout;
     const configB = box(b, ['config']).stdout;
-    expect(configA).toContain('allowed by this repository entry');
-    expect(configB).toContain('not allowed');
+    expect(configA).toContain('owner/bt42-a: usual reward $25');
+    expect(configB).not.toContain('owner/bt42-b: usual reward $25');
     const statusA = box(a, ['status']).stdout;
     expect(statusA).toContain('$25');
     expect(box(b, ['status']).stdout).not.toContain('$25');

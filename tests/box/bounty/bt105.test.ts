@@ -5,10 +5,10 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { acceptBounty, allowRepository, applyBounty, closeBounty, loadRecord, postBounty, renderStatus, unacceptBounty } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, applyBounty, changeConfig, closeBounty, loadRecord, postBounty, renderStatus, unacceptBounty } from '../../../packages/box-bounty/index.js';
 import { acceptText, standingOf, unacceptText } from '../../../packages/box-bounty/accept.js';
 import { sendAcceptHint } from '../../../packages/box-bounty/board.js';
-import { changeConfig, takeBounty } from '../../../packages/box-bounty/index.js';
+import { takeBounty } from '../../../packages/box-bounty/index.js';
 import { CHARGE_WORDS, type ChargeState } from '../../../packages/box-platform/src/charge-words.js';
 import { git } from './support.js';
 import { fixture, refused, type GithubFixture } from './github-fixture.js';
@@ -299,7 +299,7 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     board ??= await startBoard();
     fixture(g => {
       const { repo, id, scratch } = g;
-      allowRepository(repo, undefined, false, { reward: '5' });
+      changeConfig(repo, 'set', 'reward', '5');
       postBounty(repo, id, 'github');
       const sha = g.pr('solver');
       withBoard(scratch, board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, owner: { login: 'owner' }, accepted: { pull_request: 1 }, payment: { state: 'owed', owed: { to: 'solver', amount: 5 } }, pays_on_merge: true, pay_on_merge: { automatic_charge_off: false, solvers: [{ login: 'solver', can_receive: true }] } } } } }, () => {
@@ -311,7 +311,7 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
   }, 60000);
   it('with a reward and no website, accept prints the first line only: no payment line is guessed', () => fixture(g => {
     const { repo, id } = g;
-    allowRepository(repo, undefined, false, { reward: '5' });
+    changeConfig(repo, 'set', 'reward', '5');
     postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     expect(acceptBounty(repo, id, 1, sha).lines).toEqual(['Accepted: #1 by @solver.']);

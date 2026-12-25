@@ -1,9 +1,9 @@
-import { postToGitHub, allowGitHub, statusGitHub } from './github-solver.js';
+import { postToGitHub, statusGitHub } from './github-solver.js';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { allowBounty, allowRepository, changeConfig, closeBounty, denyRepository, finalizeBounty, loadRecord, loadSettings, loadState, planBounty, postBounty, readDecision, renderConfig, renderStatus, renderSummary, repositoryIdentity, settingsFile } from '../../../packages/box-bounty/index.js';
+import { changeConfig, closeBounty, finalizeBounty, loadRecord, loadSettings, loadState, planBounty, postBounty, renderConfig, renderStatus, renderSummary, repositoryIdentity, settingsFile } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, git, makeRepo, readRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
 import { fixture, postedFixture, refused, withoutGh } from './github-fixture.js';
 
@@ -19,183 +19,20 @@ const cli = (root: string, ...args: string[]) => spawnSync(process.execPath, [CL
 const saved = () => existsSync(settingsFile()) ? readFileSync(settingsFile(), 'utf8') : null;
 const oldLevel = (bounty: string) => ({ bounty, at: '2026-10-13T00:00:00.000Z', changes: [] });
 
-it('the built CLI prints disclosure while authority is unchanged, then writes the decision', () => {
-  const root = repo(), scratch = runRoot('BT8a-order'), preload = join(scratch, 'observe.cjs'), log = join(scratch, 'order.json');
-  writeFileSync(preload, String.raw`
-const fs = require('node:fs');
-const path = require('node:path');
-const settings = path.join(process.env.BOX_BOUNTY_SETTINGS_DIR, 'settings.json');
-const events = [];
-const before = () => fs.existsSync(settings) ? fs.readFileSync(settings, 'utf8') : null;
-const stdout = process.stdout.write;
-process.stdout.write = function(chunk, ...args) {
-  events.push({ kind: 'stdout', text: String(chunk), before: before() });
-  return Reflect.apply(stdout, this, [chunk, ...args]);
-};
-const write = fs.writeFileSync;
-fs.writeFileSync = function(file, data, ...args) {
-  if (path.resolve(String(file)) === path.resolve(settings)) events.push({ kind: 'settings-write', before: before() });
-  return Reflect.apply(write, this, [file, data, ...args]);
-};
-// BT22: the file is written atomically — temp file plus rename — so the
-// rename to the settings path is the moment its content changes.
-const rename = fs.renameSync;
-fs.renameSync = function(from, to, ...args) {
-  if (path.resolve(String(to)) === path.resolve(settings)) events.push({ kind: 'settings-write', before: before() });
-  return Reflect.apply(rename, this, [from, to, ...args]);
-};
-require('node:module').syncBuiltinESMExports();
-process.on('exit', () => write(process.env.BT8A_ORDER_LOG, JSON.stringify(events)));
-`);
-  const observed = (...args: string[]) => {
-    const previous = saved();
-    const run = spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, BT8A_ORDER_LOG: log, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require ${preload.replaceAll('\\', '/')}`.trim() } });
-    const events: { kind: string; text?: string; before: string | null }[] = JSON.parse(readFileSync(log, 'utf8'));
-    return { previous, run, events };
-  };
-  for (const args of [['allow'], ['allow', '--ask'], ['allow', 'owner/shop']]) {
-    const { previous, run, events } = observed(...args);
-    expect(run.status).toBe(0);
-    const written = events.findIndex(event => event.kind === 'settings-write');
-    expect(written).toBeGreaterThan(0);
-    const printed = events.slice(0, written).filter(event => event.kind === 'stdout');
-    expect(printed.map(event => event.text).join('')).toContain('posted publicly on GitHub under your account');
-    expect(printed.every(event => event.before === previous)).toBe(true);
-    expect(events[written]?.before).toBe(previous);
-    expect(saved()).not.toBe(previous);
-  }
-  // A stray word on allow is a usage error, exit 2 — BT18 moved argument
-  // shape out of authority-arguments; a hard-stop setting stays a named
-  // refusal, exit 3. Either way nothing is written.
-  for (const [args, status] of [[['allow', 'owner/shop', 'stray'], 2], [['config', 'set', 'scan', 'false'], 3]] as const) {
-    const { previous, run, events } = observed(...args);
-    expect(run.status).toBe(status);
-    expect(run.stdout).toBe('');
-    expect(events.some(event => event.kind === 'settings-write')).toBe(false);
-    expect(saved()).toBe(previous);
-  }
-  writeFileSync(settingsFile(), '{unreadable');
-  const invalid = observed('allow');
-  expect(invalid.run.status).toBe(3);
-  expect(invalid.run.stdout).toBe('');
-  expect(invalid.events.some(event => event.kind === 'settings-write')).toBe(false);
-  expect(saved()).toBe(invalid.previous);
-});
-
-describe('repository authority replaces path authority', () => {
-  it('covers copies and canonical case/.git, remote names can change, and a fork or path replacement gets no yes', () => {
+describe('a usual reward names its repository explicitly', () => {
+  it('sets the usual reward of an address outside its checkout, and refuses bad addresses without writes', () => {
     const root = repo();
-    allowRepository(root);
-    expect(readDecision(repo('OWNER/PROJECT.git'))).toMatchObject({ decision: 'allowed', level: 'project' });
-    git(root, ['remote', 'rename', 'origin', 'renamed']);
-    expect(readDecision(root).decision).toBe('allowed');
-    expect(readDecision(repo('fork/project')).decision).toBeNull();
-    git(root, ['remote', 'set-url', 'renamed', 'https://github.com/owner/replacement.git']);
-    expect(readDecision(root).decision).toBeNull();
-  });
-  it('a different second remote and an edited push destination cannot borrow a yes', () => {
-    const root = repo();
-    allowRepository(root);
-    git(root, ['remote', 'add', 'second', 'https://github.com/fork/project.git']);
-    // BT16: several GitHub remotes resolve through the owner's list — the
-    // checkout is still owner/project, and the fork's own checkout holds no
-    // yes. Listing both is a named refusal to choose, not a borrowed one.
-    expect(repositoryIdentity(root)).toBe('owner/project');
-    expect(readDecision(repo('fork/project')).decision).toBeNull();
-    allowRepository(root, 'fork/project');
-    const before = saved();
-    // BT104: origin is the choice with several GitHub remotes; the fork's yes is not read.
-    expect(readDecision(root).decision).toBe('allowed');
-    expect(saved()).toBe(before);
-    git(root, ['remote', 'remove', 'second']);
-    git(root, ['remote', 'set-url', '--push', 'origin', 'https://github.com/other/project.git']);
-    refused(() => readDecision(root), 'github-remote-mismatch');
-    expect(saved()).toBe(before);
-  });
-  it('URL rewrites to another destination refuse, same-address protocol/case rewrites work', () => {
-    const root = repo();
-    allowRepository(root);
-    git(root, ['config', 'url.https://github.com/other/project.git.insteadOf', 'https://github.com/owner/project.git']);
-    refused(() => readDecision(root), 'repository-destination-mismatch');
-    git(root, ['config', '--unset', 'url.https://github.com/other/project.git.insteadOf']);
-    git(root, ['config', 'url.git@github.com:OWNER/PROJECT.git.insteadOf', 'https://github.com/owner/project.git']);
-    expect(readDecision(root).decision).toBe('allowed');
-  });
-  it('allows an explicit address outside its checkout and refuses missing addresses and lookalikes without writes', () => {
-    const root = repo();
-    allowRepository(null, 'owner/shop');
-    expect(readDecision(repo('owner/shop')).decision).toBe('allowed');
+    changeConfig(root, 'set', 'reward', '10', undefined, 'owner/shop');
+    expect(loadSettings().repositories['owner/shop']?.reward?.amount).toBe(10);
     const before = saved();
     for (const name of ['junk', 'github.example/owner/shop', 'https://github.com.example/owner/shop', 'owner/shop extra']) {
-      refused(() => allowRepository(root, name), 'repository-address-invalid');
-      refused(() => denyRepository(root, name), 'repository-address-invalid');
+      refused(() => changeConfig(root, 'set', 'reward', '10', undefined, name), 'repository-address-invalid');
     }
-    refused(() => allowRepository(makeRepo({ 'a': 'a' })), 'repository-address-required');
-    refused(() => denyRepository(root, 'owner/missing'), 'repository-not-listed');
     expect(saved()).toBe(before);
   });
-  it('deny retains history, removes the active entry, blocks a blanket default, and re-allow clears the exception', () => {
-    const root = repo();
-    allowRepository(root);
-    changeConfig(root, 'set', 'all-projects', 'true');
-    const { id } = draft(root);
-    denyRepository(root);
-    expect(loadRecord(root, id).stage).toBe('drafted');
-    expect(readDecision(root)).toMatchObject({ decision: null, denied: true });
-    expect(renderConfig(root)).toContain('repositories: 0 active');
-    expect(statusGitHub(root)).toContain('this repository is no longer allowed; denied at');
-    expect(loadSettings().repositories['owner/project']?.changes.map(entry => entry.bounty)).toEqual(['allowed']);
-    allowRepository(root);
-    expect(readDecision(root).decision).toBe('allowed');
-    expect(loadSettings().repositories['owner/project']?.changes.map(entry => entry.bounty)).toEqual(['allowed', null]);
-  });
 });
 
-describe('one-time legacy settings migration', () => {
-  it('moves a readable path once to its address and retains the legacy default without widening it', () => {
-    const root = repo();
-    writeFileSync(settingsFile(), JSON.stringify({ kind: 'box-owner-settings', default: oldLevel('ask'), projects: { [root]: oldLevel('allowed') } }));
-    expect(readDecision(root).decision).toBe('allowed');
-    expect(readDecision(repo('owner/elsewhere')).decision).toBe('ask');
-    expect(saved()).not.toContain('"projects"');
-    expect(renderConfig(root)).toContain('moved to owner/project');
-    const once = saved();
-    loadSettings();
-    expect(saved()).toBe(once);
-  });
-  it('conflicting old copies require a new decision even with a permissive default', () => {
-    const root = repo(), copy = repo();
-    writeFileSync(settingsFile(), JSON.stringify({ kind: 'box-owner-settings', default: oldLevel('allowed'), projects: { [root]: oldLevel('allowed'), [copy]: oldLevel('ask') } }));
-    expect(readDecision(root)).toMatchObject({ decision: null, denied: true });
-    expect(readDecision(copy).decision).toBeNull();
-    expect(renderConfig(root)).toContain('conflicting old decisions; not allowed');
-    allowRepository(root);
-    expect(readDecision(copy).decision).toBe('allowed');
-  });
-  it('unreadable and ambiguous paths are consumed with a re-add command and do not inherit a permissive default', () => {
-    const missing = join(runRoot('BT8a-missing'), 'gone'), root = repo();
-    git(root, ['remote', 'add', 'other', 'https://github.com/other/project.git']);
-    writeFileSync(settingsFile(), JSON.stringify({ kind: 'box-owner-settings', default: oldLevel('allowed'), projects: { [root]: oldLevel('ask'), [missing]: oldLevel('allowed') } }));
-    loadSettings(); // the fold-in runs on the settings read; its record lands in state.json
-    expect(loadState().migrations).toHaveLength(2);
-    expect(renderConfig(root)).toContain('no permission moved');
-    git(root, ['remote', 'remove', 'other']);
-    expect(readDecision(root).decision).toBeNull();
-    expect(saved()).not.toContain('"projects"');
-    allowRepository(root);
-    expect(readDecision(root).decision).toBe('allowed');
-  });
-  it('a legacy subfolder cannot borrow the surrounding repository address', () => {
-    const root = repo();
-    write(root, 'nested/file.txt', 'a file\n');
-    writeFileSync(settingsFile(), JSON.stringify({ kind: 'box-owner-settings', projects: { [join(root, 'nested')]: oldLevel('allowed') } }));
-    expect(loadSettings().repositories).toEqual({});
-    expect(readDecision(root).decision).toBeNull();
-    expect(renderConfig(root)).toContain('no permission moved');
-  });
-});
-
-describe('the three owner words through the built CLI', () => {
+describe('old owner verbs through the built CLI', () => {
   it.each(['setup', 'allow', 'ask', 'off', 'on', 'answer', 'summary'])('old owner %s is refused before settings or GitHub calls', verb => {
     const root = repo();
     const before = saved();
@@ -214,7 +51,7 @@ describe('the three owner words through the built CLI', () => {
     for (const [args, status, needle] of [
       [['allow', 'owner/project', 'stray'], 2, 'stray'],
       [['allow', '--yes'], 2, '--yes'],
-      [['deny', 'junk'], 3, 'refused'],
+      [['deny', 'junk'], 3, 'command-removed'],
       [['config', 'set', 'unknown', 'true'], 3, 'refused'],
       [['config', 'set', 'never-ship', 'false'], 3, 'refused']
     ] as const) {
@@ -223,56 +60,6 @@ describe('the three owner words through the built CLI', () => {
       expect(run.stderr).toContain(needle);
       expect(saved()).toBeNull();
     }
-  });
-  it('config names all settings, shows what is undecided and gives working changes', () => {
-    const root = repo();
-    const shown = cli(root, 'config');
-    expect(shown.status).toBe(0);
-    // A never-set all-projects is not a setting — the bare surface omits
-    // its row and names the long form on one line (BT14).
-    expect(shown.stdout).not.toContain('all-projects:');
-    expect(shown.stdout).toContain('omakase-box config --full');
-    expect(shown.stdout).toContain('not decided yet: no repository permission');
-    expect(shown.stdout).toContain('omakase-box allow owner/project --ask');
-    const full = cli(root, 'config', '--full');
-    expect(full.status).toBe(0);
-    expect(full.stdout).toContain('all-projects: false (off by default), nothing written');
-    expect(full.stdout).toContain('covers each post and each merge');
-    // The retired `config add/remove repositories` verbs are named refusals
-    // that point at allow and deny — never a silent old behaviour (BT14).
-    const add = cli(root, 'config', 'add', 'repositories', 'owner/shop');
-    expect(add.status).toBe(3);
-    expect(add.stderr).toContain('config-command-removed');
-    expect(add.stderr).toContain('omakase-box allow owner/shop');
-    expect(readDecision(repo('owner/shop')).decision).toBeNull();
-    expect(cli(root, 'allow', '--ask').status).toBe(0);
-    expect(readDecision(root).decision).toBe('ask');
-    const remove = cli(root, 'config', 'remove', 'repositories', 'owner/shop');
-    expect(remove.status).toBe(3);
-    expect(remove.stderr).toContain('config-command-removed');
-    expect(remove.stderr).toContain('omakase-box deny owner/shop');
-    expect(readDecision(repo('owner/shop')).decision).toBeNull();
-  });
-  // @guards P4 O1
-  it('config distinguishes effective authority, undecided defaults and applicable waiting choices', () => {
-    const root = repo();
-    allowRepository(root);
-    const allowed = renderConfig(root);
-    expect(allowed).toContain('this repository: owner/project; allowed by this repository entry');
-    expect(allowed).toContain('not decided yet: all-projects (nothing written; defaults to off)');
-    expect(allowed).toContain('allow: omakase-box allow <owner/name>; deny: omakase-box deny <owner/name>');
-    expect(allowed).toContain('waiting actions: none');
-    expect(allowed).not.toContain('<waiting-bounty-id>');
-    expect(allowed).not.toContain('add it:');
-    // The long explanations are the long form's (BT14).
-    const allowedFull = renderConfig(root, { full: true });
-    expect(allowedFull).toContain('true grants publication permission');
-    expect(allowedFull).toContain('false grants no blanket permission');
-    expect(allowedFull).toContain('ask asks before each post and each merge');
-    changeConfig(root, 'set', 'all-projects', 'true');
-    denyRepository(root);
-    expect(renderConfig(root)).toContain('this repository: owner/project; not allowed; denied at');
-    expect(renderConfig(root, { full: true })).toContain('A dated deny removal keeps that repository not allowed even when all-projects is true or ask');
   });
 });
 

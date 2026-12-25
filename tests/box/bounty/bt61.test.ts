@@ -40,7 +40,7 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
     { command: 'take', cwd: () => repo, args: ['take', 'bt-000000000000', '--json'], exit: 3 },
     { command: 'submit', cwd: () => repo, args: ['submit', 'bt-000000000000', '--json'], exit: 3 },
     { command: 'discover', cwd: () => repo, args: ['discover', '--from', 'sideways', '--json'], exit: 3 },
-    { command: 'allow', cwd: () => repo, args: ['allow', '--reward', 'five', '--json'], exit: 3 },
+    { command: 'allow', cwd: () => repo, args: ['allow', 'bt-000000000000', '--json'], exit: 3 },
     { command: 'config', cwd: () => repo, args: ['config', 'unexpected', '--json'], exit: 3 }
   ];
 
@@ -125,7 +125,7 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
 
   it('every command table entry takes --json, except the bare overview', () => {
     const scratch = runRoot('bt61-help');
-    for (const command of ['help', 'describe', 'create', 'post', 'apply', 'close', 'allow', 'deny', 'take', 'submit', 'hook', 'find', 'status', 'look', 'config', 'discover']) {
+    for (const command of ['help', 'describe', 'create', 'post', 'apply', 'close', 'allow', 'take', 'submit', 'hook', 'find', 'status', 'look', 'config', 'discover']) {
       const ran = spawnSync(process.execPath, [CLI_DIST, 'bounty', command, '--help'], { cwd: scratch, encoding: 'utf8', env: process.env });
       expect(ran.status, command).toBe(0);
       expect(ran.stdout.split('--json').length - 1, `${command} --help names --json once`).toBeGreaterThanOrEqual(1);
