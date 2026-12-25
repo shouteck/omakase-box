@@ -12,9 +12,6 @@ import { fixture } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
 
 const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
-describe('setting up with only an install', { timeout: 120000 }, () => {
-});
-
 describe('the built tool, as an agent first meets it', { timeout: 120000 }, () => {
   const run = (repo: string, scratch: string, args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd: repo, encoding: 'utf8', env: { ...process.env, BOX_BOUNTY_SETTINGS_DIR: join(scratch, 'settings') } });
   const unset = (scratch: string) => {

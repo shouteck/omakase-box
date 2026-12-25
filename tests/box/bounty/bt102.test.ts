@@ -564,23 +564,25 @@ describe('the payment line of a rebuilt bounty', { timeout: 180000 }, () => {
 
 describe('what another account can change', { timeout: 180000 }, () => {
   // @guards M14
-  it('a commit of its own under the bounty: the owner\'s question names it and says the task or commit may have been changed', () => postedFixture(world => {
+  it('a commit of its own under the bounty: the look names it, and a merge stated again by its own command lands', () => postedFixture(world => {
     const copy = freshClone(world); // cloned before the commit lands: this copy's main lacks it
     const sha = planted(world, { 'backdoor.js': 'evil()\n' });
+    const short = sha.slice(0, 12);
     copy.on(() => {
-      // BT106: the refusal names the reward another account edited; the amount it shows, stated again, lets the merge
-      // through, and the output still names the commit the merge brings in.
       changeConfig(copy.repo, 'set', 'reward', '25'); // this copy's own usual reward, as the forged-block test sets it
-      lookBounty(copy.repo, world.id, 2); // the look adopts the reward and says what this copy lacks
+      // sayBeneath speaks once per process: the look, in this process, is where the commit is named.
+      const looked = notices(() => lookBounty(copy.repo, world.id, 2));
+      expect(looked).toContain(short);
+      expect(looked).toContain('tidy');
       const held = message(() => applyBounty(copy.repo, world.id, 2));
-      const shown = /promises \$(\d+)/.exec(held)?.[1];
       expect(held).toContain('another account edited this bounty');
+      const shown = /promises \$(\d+)/.exec(held)?.[1];
       expect(shown, held).toBeDefined();
-      const out = notices(() => applyBounty(copy.repo, world.id, 2, shown === undefined ? {} : { reward: shown }));
-      // BT106 loss, flagged to the coordinator: the apply output no longer names the commit of its own (the owner block that
-      // did is removed, and sayBeneath names only commits this copy's main lacks, which this copy has). The merge's output is the check.
-      expect(out).not.toContain('another account edited this bounty');
-      expect(sha).toMatch(/^[a-f\d]{12,}$/);
+      // Its own process, as the owner runs it: the output names the commit again and the merge lands.
+      const run = copy.cli('apply', world.id, '2', '--reward', shown!);
+      expect(run.status, run.stdout + run.stderr).toBe(0);
+      expect(run.stdout + run.stderr).toContain(`${short} "tidy"`);
+      expect(git(copy.repo, ['ls-tree', '--name-only', 'HEAD'])).toContain('backdoor.js'); // the merge landed on this copy's main
     });
   }, solver));
 
