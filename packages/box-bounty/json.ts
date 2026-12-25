@@ -614,27 +614,26 @@ export function takePreviewDocument(facts: ReturnType<typeof previewTake>, notic
   return commandDocument('take-preview', data, lines, notices, TAKE_FOREIGN_FIELDS);
 }
 
-/** `take`: the attempt started. */
+/** `take`: the folder is ready; nothing was written to GitHub (BT115). */
 export function takeDocument(
   result: {
     readonly kind: string; readonly lines: readonly string[];
     readonly taken?: {
-      readonly repository: string; readonly stage: string; readonly target?: string; readonly branch?: string; readonly bountyBranch?: string; readonly baseCommit?: string;
-      readonly workspace?: string; readonly pullRequest?: { readonly number: number; readonly url: string }; readonly reward?: number; readonly ownBounty?: boolean;
+      readonly repository: string; readonly stage: string; readonly branch?: string; readonly bountyBranch?: string; readonly baseCommit?: string;
+      readonly workspace?: string; readonly reward?: number;
     };
   },
   id: string, notices: readonly string[]
 ): JsonObject {
   const taken = result.taken;
   return commandDocument('take', {
-    id, outcome: result.kind, repository: taken?.repository ?? null, stage: taken?.stage ?? null, target: taken?.target ?? null, branch: taken?.branch ?? null,
+    id, outcome: result.kind, repository: taken?.repository ?? null, stage: taken?.stage ?? null, branch: taken?.branch ?? null,
     bountyBranch: taken?.bountyBranch ?? null, baseCommit: taken?.baseCommit ?? null, workspace: taken?.workspace ?? null,
-    pullRequest: taken?.pullRequest === undefined ? null : { number: taken.pullRequest.number, url: taken.pullRequest.url },
-    reward: taken?.reward ?? null, ownBounty: taken?.ownBounty ?? null
+    reward: taken?.reward ?? null
   }, result.lines, notices, TAKE_FOREIGN_FIELDS);
 }
 
-/** `submit`: the draft is ready for the poster's review. */
+/** `submit`: the pull request is ready for the poster's review (BT115: submitted, updated or already submitted). */
 export function submitDocument(
   result: { readonly id: string; readonly outcome: string; readonly pullRequest: number; readonly url: string; readonly changedFiles: number; readonly target: string | null; readonly branch: string | null; readonly text: string },
   notices: readonly string[]
@@ -649,7 +648,7 @@ export function textDocument(command: 'describe' | 'help' | 'hook', facts: JsonO
   return commandDocument(command, facts, lines, notices);
 }
 
-/** `close <id>` on a bounty this account took: the attempt withdrawn on GitHub. */
+/** `close <id>` on a bounty this account took: the attempt withdrawn (on GitHub only once a pull request exists). */
 export function closeAttemptDocument(id: string, text: string, notices: readonly string[]): JsonObject {
   return commandDocument('close', { id, outcome: 'attempt-withdrawn' }, text.split('\n'), notices, TAKE_FOREIGN_FIELDS);
 }
