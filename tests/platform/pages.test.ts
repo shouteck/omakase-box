@@ -152,48 +152,49 @@ describe('the pages', () => {
   it('the board lists the seeded bounties with their card facts, and says whose words the titles are', async () => {
     const { page, close } = await fresh();
     await visit(page, '/board/?repository=example-tidepool/ledger-lite&query=Import');
-    const card = page.locator('main ul li').first();
+    const card = page.locator('main a.bty').first();
     await expect.poll(() => card.innerText()).toContain('Import fails on a BOM');
     const text = await card.innerText();
     expect(text).toContain('$45');
-    expect(text).toContain('example-tidepool/ledger-lite · TypeScript · 4 days old · 2 solutions waiting');
-    expect(text).toContain('example-mara: ');
-    expect(text).toMatch(/\d merged · \d paid, the owner or provider's word · \d received, the solvers' word/);
+    expect(text).toContain('example-tidepool/ledger-lite');
+    expect(text).toContain('TypeScript');
+    expect(text).toContain('4 days ago');
+    expect(text).toContain('2 solutions');
     expect(await page.locator('main').innerText()).toContain(`Titles are the posters' own words.`);
     await visit(page, '/board/?repository=example-org/repo-1&query=Add thing 1');
-    await expect.poll(() => card.innerText()).toContain('poster-1: no payment history yet.');
+    await expect.poll(() => card.innerText()).toContain('Add thing 1');
     await close();
   });
 
   it('filters and paging work from the page, and the address keeps them', async () => {
     const { page, close } = await fresh();
     await visit(page, '/board/');
-    await expect.poll(() => page.locator('main').innerText()).toContain('open bounties.');
-    await page.selectOption('select[name=language]', 'Rust');
+    await expect.poll(() => page.locator('main').innerText()).toMatch(/\d+ bounties/);
+    await page.click('main .pill:has-text("Rust")');
     await page.waitForURL(/language=Rust/);
-    await expect.poll(() => page.locator('main [aria-live]').innerText()).toMatch(/^30 of \d+ open bounties match\./);
-    expect(await page.locator('main ul li').count()).toBe(20);
-    await page.click('text=Next page');
+    await expect.poll(() => page.locator('main [data-count]').innerText()).toMatch(/^\d+ bounties$/);
+    expect(await page.locator('main a.bty').count()).toBe(20);
+    await page.click('nav[aria-label=Pages] >> text=Next');
     await page.waitForURL(/page=2/);
-    await expect.poll(() => page.locator('main ul li').count()).toBe(10);
-    expect(await page.inputValue('select[name=language]')).toBe('Rust');
+    await expect.poll(() => page.locator('main a.bty').count()).toBe(10);
+    expect(await page.locator('main .pill[aria-pressed=true]').innerText()).toContain('Rust');
     await close();
   });
 
   it('PF41: with bounties seeded, the board shows no sample and no empty message', async () => {
     const { page, close } = await fresh();
     await visit(page, '/board/');
-    await expect.poll(() => page.locator('main ul li').count()).toBe(20);
+    await expect.poll(() => page.locator('main a.bty').count()).toBe(20);
     expect(await page.locator('[data-example]').count()).toBe(0);
-    expect(await page.locator('main').innerText()).not.toContain('No open bounties yet.');
+    expect(await page.locator('main').innerText()).not.toContain('None open right now');
     await close();
   });
 
   it('PF41: filters that match nothing on a board with bounties keep their own message, with no sample', async () => {
     const { page, close } = await fresh();
     await visit(page, '/board/?query=zzz-nothing');
-    await expect.poll(() => page.locator('main').innerText()).toContain('No open bounty matches these filters.');
-    expect(await page.locator('main').innerText()).not.toContain('No open bounties yet.');
+    await expect.poll(() => page.locator('main').innerText()).toContain('No bounty matches. Try fewer filters.');
+    expect(await page.locator('main').innerText()).not.toContain('None open right now');
     expect(await page.locator('[data-example]').count()).toBe(0);
     await close();
   });
@@ -201,9 +202,9 @@ describe('the pages', () => {
   it('no match names its next step, and the step works', async () => {
     const { page, close } = await fresh();
     await visit(page, '/board/?query=zzz-nothing');
-    await expect.poll(() => page.locator('main').innerText()).toContain('No open bounty matches these filters.');
-    await page.click('main >> text=clear the filters');
-    await expect.poll(() => page.locator('main ul li').count()).toBe(20);
+    await expect.poll(() => page.locator('main').innerText()).toContain('No bounty matches. Try fewer filters.');
+    await page.click('main >> text=Clear filters');
+    await expect.poll(() => page.locator('main a.bty').count()).toBe(20);
     await close();
   });
 
@@ -1213,8 +1214,8 @@ describe('the pages', () => {
       await route.fulfill({ response, json: body });
     });
     await visit(page, '/board/');
-    await expect.poll(() => page.locator('main ul').innerText()).toContain('<img src=x onerror=');
-    expect(await page.locator('main ul img').count()).toBe(0);
+    await expect.poll(() => page.locator('main .btys').innerText()).toContain('<img src=x onerror=');
+    expect(await page.locator('main .btys img').count()).toBe(0);
     expect(await page.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)).toBeUndefined();
     await close();
   });
@@ -1422,7 +1423,7 @@ describe('the pages', () => {
     expect(text).toContain('Not on the board');
     expect(text).toContain('private repository (those are never listed)');
     await visit(page, '/board/?query=PRIVATE');
-    await expect.poll(() => page.locator('main').innerText()).toContain('No open bounty matches');
+    await expect.poll(() => page.locator('main').innerText()).toContain('No bounty matches');
     await visit(page, '/');
     await page.waitForTimeout(200);
     const all = bodies.join('\n');
@@ -1454,13 +1455,13 @@ describe('the pages', () => {
   it('clicks through two pages with nothing answering 404', async () => {
     const { page, notFound, close } = await fresh();
     await visit(page, '/board/');
-    await page.click('main ul li a');
+    await page.click('main a.bty');
     await page.waitForURL(/\/b\/bt-/);
     await expect.poll(() => page.locator('main').innerText()).toContain('Payment details and terms');
     await page.click('nav[aria-label=Site] >> text=Get started');
     await page.waitForURL(/\/start\//);
     await page.click('nav[aria-label=Site] a[href="/board/"]');
-    await expect.poll(() => page.locator('main [aria-live]').innerText()).toContain('open bounties');
+    await expect.poll(() => page.locator('main [data-count]').innerText()).toContain('bounties');
     expect(notFound).toEqual([]);
     await close();
   });
@@ -1494,7 +1495,7 @@ describe('the pages', () => {
       const { page, close } = await fresh({ width, dark });
       for (const [name, path] of [['front', '/'], ['start', '/start/'], ['board', '/board/'], ['bounty', `/b/${STATE_IDS.waiting}/`]] as const) {
         await visit(page, path);
-        await expect.poll(() => page.locator('main').innerText()).toMatch(/three ways|Set up once|open bounties.|Browse bounties|Payment details and terms/);
+        await expect.poll(() => page.locator('main').innerText()).toMatch(/three ways|Set up once|Solve one on GitHub|Browse bounties|Payment details and terms/);
         const measured = await page.evaluate(() => {
           const sizes = new Set<string>(); const weights = new Set<string>(); const families = new Set<string>();
           for (const element of document.querySelectorAll('body *')) {
@@ -1503,7 +1504,7 @@ describe('the pages', () => {
           }
           return { sizes: [...sizes], weights: [...weights], families: [...families], overflow: document.documentElement.scrollWidth > window.innerWidth, primaries: document.querySelectorAll('[data-primary]').length };
         });
-        for (const size of measured.sizes) expect(['12.5px', '13px', '14px', '15px', '16px', '18px', '20px', '22px', '24px', '28px', '38px', '40px', '44px', '46px', '56px', '64px', '80px', '92px']).toContain(size);
+        for (const size of measured.sizes) expect(['12.5px', '13px', '14px', '15px', '16px', '18px', '20px', '22px', '24px', '28px', '32px', '38px', '40px', '44px', '46px', '56px', '64px', '80px', '92px']).toContain(size);
         for (const weight of measured.weights) expect(['400', '500', '600']).toContain(weight);
         for (const family of measured.families) expect(['"Geist Sans"', '"Geist Mono"']).toContain(family);
         expect(measured.families).toContain('"Geist Sans"');
@@ -1583,7 +1584,7 @@ describe('the pages', () => {
     await visit(page, `/b/${entry.id}/`);
     expect(await page.locator('main').innerText()).toContain('Not on the board');
     await visit(page, `/board/?repository=${repository}`);
-    await expect.poll(() => page.locator('main').innerText()).toContain('No open bounty matches');
+    await expect.poll(() => page.locator('main').innerText()).toContain('No bounty matches');
     await close();
   });
 
@@ -1752,8 +1753,8 @@ describe('an empty board and a board that cannot read GitHub', () => {
       await board.refresh();
       const page = await browser.newPage();
       await page.goto(`${board.url}/board/`);
-      await expect.poll(() => page.locator('main').innerText()).toContain('A bounty appears here a few minutes after someone posts one on a public GitHub repository.');
-      expect(await page.locator('main a[href="/how/"]').count()).toBe(1);
+      await expect.poll(() => page.locator('main').innerText()).toContain('None open right now');
+      expect(await page.locator('main a[href="/start/"]').count()).toBe(1);
       // No filter panel over nothing.
       expect(await page.locator('main form[role=search]').count()).toBe(0);
       // The front page simply leaves the list out.
@@ -1792,51 +1793,18 @@ describe('PF41: the empty board says what will be here and how one gets here', (
     return { page, close: () => context.close() };
   };
 
-  it('shows "No open bounties yet." and one way in to /how/ and one to /me/, inside main', async () => {
+  it('shows "None open right now" and one way in to /start/, inside main', async () => {
     const { page, close } = await open();
-    await expect.poll(() => page.locator('main').innerText()).toContain('No open bounties yet.');
-    expect(await page.locator('main a[href="/how/"]', { hasText: 'Post one with your agent' }).count()).toBe(1);
-    expect(await page.locator('main a[href="/me/"]', { hasText: 'List an issue you already have' }).count()).toBe(1);
+    await expect.poll(() => page.locator('main').innerText()).toContain('None open right now');
+    expect(await page.locator('main a[href="/start/"]', { hasText: 'Post a bounty' }).count()).toBe(1);
     await close();
   });
 
-  it('the sample says it is an example and links to no bounty', async () => {
+  it('the empty board shows no example bounty', async () => {
     const { page, close } = await open();
-    await expect.poll(() => page.locator('main [data-example]').count()).toBe(1);
-    const example = page.locator('main [data-example]');
-    expect(await example.innerText()).toContain('An example. Every name in it is invented.');
-    expect(await example.innerText()).toContain('example-org/ledger');
-    expect(await example.locator('a[href^="/b/"]').count()).toBe(0);
+    await expect.poll(() => page.locator('main .empty').count()).toBe(1);
+    expect(await page.locator('main [data-example]').count()).toBe(0);
     await close();
-  });
-
-  it('the empty board sample text meets AA contrast after compositing opacity in both themes', async () => {
-    for (const dark of [false, true]) {
-      const { page, close } = await open({ dark });
-      try {
-        const sample = page.locator('main [data-example]');
-        await sample.waitFor();
-        const pairs = await sample.locator('p').evaluateAll(elements => {
-          const rgb = (color: string) => (color.match(/[\d.]+/g) ?? []).map(Number);
-          const hex = (color: number[]) => '#' + color.slice(0, 3).map(value => Math.round(value).toString(16).padStart(2, '0')).join('');
-          return elements.map(element => {
-            const ink = rgb(getComputedStyle(element).color);
-            let opacity = 1;
-            let ground: number[] = [];
-            for (let at: Element | null = element; at; at = at.parentElement) {
-              const style = getComputedStyle(at);
-              opacity *= Number(style.opacity);
-              const background = rgb(style.backgroundColor);
-              if (ground.length === 0 && background[3] !== 0) ground = background;
-            }
-            return { text: element.textContent, ink: hex(ink.map((value, i) => value * opacity + ground[i]! * (1 - opacity))), ground: hex(ground) };
-          });
-        });
-        for (const pair of pairs) expect(ratio(pair.ink, pair.ground), `${dark ? 'dark' : 'light'}: "${pair.text}" ${pair.ink} on ${pair.ground}`).toBeGreaterThanOrEqual(4.5);
-      } finally {
-        await close();
-      }
-    }
   });
 
   it('the sample never reaches the feed or MCP', async () => {
@@ -1856,7 +1824,7 @@ describe('PF41: the empty board says what will be here and how one gets here', (
   it('fits a 390-pixel phone, light and dark, and at 1440', async () => {
     for (const [width, dark] of [[390, false], [390, true], [1440, false], [1440, true]] as const) {
       const { page, close } = await open({ width, dark });
-      await expect.poll(() => page.locator('main [data-example]').count()).toBe(1);
+      await expect.poll(() => page.locator('main .empty').count()).toBe(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await page.screenshot({ path: join(SHOTS, `pf41-board-empty-${width}-${dark ? 'dark' : 'light'}.png`), fullPage: true });
       await close();
