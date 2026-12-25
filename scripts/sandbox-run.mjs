@@ -260,7 +260,9 @@ export function scrub(message, values) {
 }
 
 /** The start and the runs. Stops (exit 2) for any refusal or missing key, and waits until the manual steps are done. */
-export async function main(argv = process.argv.slice(2), env = process.env) {
+export async function main(argv = process.argv.slice(2), env = process.env, platform = process.platform) {
+  // The owner's Mac is the only place this runs. Refused before anything is read or written.
+  if (platform === 'win32') { stop('This script runs on macOS and Linux only.'); return 1; }
   const at = argv.indexOf('--data');
   const dataFolder = at >= 0 && argv[at + 1] ? argv[at + 1] : join(homedir(), '.omakase-box-sandbox');
   const runAt = argv.indexOf('--run');

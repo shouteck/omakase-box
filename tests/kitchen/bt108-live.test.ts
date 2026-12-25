@@ -11,6 +11,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GitHubRestStandin } from '../platform/github-rest-standin.js';
 import { KEY_NAMES, OPENED_JOURNAL, Refusal, checkAddress, closeOpened, gitHelperEnv, loadKeys, outbound, parseKeys, recordOpened } from '../../scripts/sandbox-live.mjs';
 import { checkPayPalLater, childEnv, scrub } from '../../scripts/sandbox-run.mjs';
+
+// On Windows the tests that start the script, its helpers, its process groups or its data folder are skipped: the script runs on macOS and Linux only.
+const WIN = process.platform === 'win32';
 import { STATE_FILE, captureCheck, readJson, writeJson } from '../../scripts/sandbox-runs.mjs';
 import { makeHarness } from './sandbox-harness.js';
 // Test keys are built at run time, so no file carries a key-shaped literal.
@@ -53,7 +56,8 @@ describe('the address guard: every call goes through it, and a refused address i
   });
 });
 
-describe('the keys file', () => {
+// Skipped on Windows: the script runs on macOS and Linux only (its keys file and data folder).
+describe.skipIf(WIN)('the keys file', () => {
   it('is created empty with only the names when missing, readable by this user only', () => {
     const folder = scratch();
     const keys = loadKeys(folder, {});
@@ -213,7 +217,8 @@ describe('the cleanup closes what the run opened, and says what it could not clo
   });
 });
 
-describe('git signs in as the actor only', () => {
+// Skipped on Windows: the script runs on macOS and Linux only (its git helper is a shell script).
+describe.skipIf(WIN)('git signs in as the actor only', () => {
   it('with other helpers saved on this computer (a global and a system one), the solver\'s git gets the solver\'s sign-in, and neither other helper is asked', () => {
     const dir = scratch();
     const bin = join(dir, 'bin');
@@ -239,7 +244,8 @@ describe('git signs in as the actor only', () => {
   });
 });
 
-describe('a Ctrl-C reaches the script only: the children finish, and the step saves', () => {
+// Skipped on Windows: the script runs on macOS and Linux only (it relies on process groups and SIGINT).
+describe.skipIf(WIN)('a Ctrl-C reaches the script only: the children finish, and the step saves', () => {
   // A parent that waits for one child. The child writes the ready file as its first act, so the file exists only once the child is
   // running (for the wrapper, once its shell has set the ignore). The test sends the interrupt after that, to the parent's own process
   // group, as a terminal does. The child then sleeps far longer than the test needs, so the result is never a race with the clock.

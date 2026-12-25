@@ -8,13 +8,13 @@ import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { startLocal } from '../../packages/box-platform/src/local.js';
 import {
   BOARD_PORT, MANUAL_STEPS, PAYPAL_RETURN, Refusal, RUNS, SANDBOX_REPOSITORY, boardOptions, checkLocalAddress, checkPayPalApi, checkRepository,
-  checkStripeKey, checkToolBoard, cookieFor, ensureBuilt, hashOf, isStale, missingEnv, newSession, openBoard, prepareDataFolder, sessionLinkServer,
+  checkStripeKey, checkToolBoard, cookieFor, ensureBuilt, hashOf, isStale, main, missingEnv, newSession, openBoard, prepareDataFolder, sessionLinkServer,
 } from '../../scripts/sandbox-run.mjs';
-import { mkdirSync, utimesSync } from 'node:fs';
+import { existsSync, mkdirSync, utimesSync } from 'node:fs';
 // Test keys are built at run time, so no file carries a key-shaped literal.
 const SK = (rest: string, mode = 'test'): string => ['sk', mode, rest].join('_');
 
@@ -27,11 +27,14 @@ afterAll(() => { for (const dir of scratches) rmSync(dir, { recursive: true, for
 
 /** Runs the script with only the given environment and no gh on its path: a call to GitHub would fail, not succeed. */
 const run = (env: Record<string, string>) => spawnSync(process.execPath, [SCRIPT, '--data', scratch()], { env: { PATH: '', ...env }, encoding: 'utf8', timeout: 60000 });
+// On Windows the tests that start the script, its helpers or its data folder are skipped: the script runs on macOS and Linux only.
+const WIN = process.platform === 'win32';
 const fake = { STRIPE_SECRET_KEY: SK('FAKEVALUE0001'), PAYPAL_CLIENT_ID: 'FAKEID', PAYPAL_SECRET: 'FAKESECRET' };
 const RELAY = 'http://127.0.0.1:9';
 
 describe('BT108 settings and hard stops', () => {
-  it('names the missing settings, and never prints a value that is set', () => {
+  // Skipped on Windows: the script runs on macOS and Linux only.
+  it.skipIf(WIN)('names the missing settings, and never prints a value that is set', () => {
     const result = run({ STRIPE_SECRET_KEY: SK('FAKEVALUE0001') });
     expect(result.status).toBe(2);
     expect(result.stdout).toContain('Still empty, in that file or the environment: PAYPAL_CLIENT_ID, PAYPAL_SECRET');
@@ -39,7 +42,8 @@ describe('BT108 settings and hard stops', () => {
     expect(missingEnv({ ...fake, PAYPAL_SECRET: '' })).toEqual(['PAYPAL_SECRET']);
   });
 
-  it('first says where the keys file is and which names are empty, then names the six runs; the steps follow only when the keys are there', () => {
+  // Skipped on Windows: the script runs on macOS and Linux only.
+  it.skipIf(WIN)('first says where the keys file is and which names are empty, then names the six runs; the steps follow only when the keys are there', () => {
     expect(MANUAL_STEPS.length).toBeLessThanOrEqual(6);
     expect(RUNS).toHaveLength(6);
     const result = run({});
@@ -49,14 +53,16 @@ describe('BT108 settings and hard stops', () => {
     expect(result.stdout).not.toContain('Owner, the card.');
   });
 
-  it('refuses a live Stripe key before any call, and names the test-mode prefix', () => {
+  // Skipped on Windows: the script runs on macOS and Linux only.
+  it.skipIf(WIN)('refuses a live Stripe key before any call, and names the test-mode prefix', () => {
     const result = run({ ...fake, STRIPE_SECRET_KEY: SK('FAKEVALUE0002', 'live') });
     expect(result.status).toBe(2);
     expect(result.stderr).toContain('sk_test_');
     expect(result.stdout + result.stderr).not.toContain('FAKEVALUE0002');
   });
 
-  it('refuses a PayPal host that is not the sandbox host, before any call', () => {
+  // Skipped on Windows: the script runs on macOS and Linux only.
+  it.skipIf(WIN)('refuses a PayPal host that is not the sandbox host, before any call', () => {
     expect(() => checkPayPalApi('https://api-m.paypal.com')).toThrow('api-m.sandbox.paypal.com');
     expect(() => checkPayPalApi('https://api-m.sandbox.paypal.com')).not.toThrow();
     const result = run({ ...fake, PAYPAL_API: 'https://api-m.paypal.com' });
@@ -95,7 +101,8 @@ describe('BT108 settings and hard stops', () => {
   });
 });
 
-describe('BT108 data folder', () => {
+// Skipped on Windows: the script runs on macOS and Linux only (the data folder is read by this user only, as a file mode).
+describe.skipIf(WIN)('BT108 data folder', () => {
   it('refuses a folder inside the repository, and makes a new one readable by this user only', () => {
     expect(() => prepareDataFolder(join(ROOT, 'scripts'), false)).toThrow('outside the repository');
     const folder = prepareDataFolder(join(scratch(), 'sandbox'), false);
@@ -268,5 +275,20 @@ describe('the build before any call: missing or older outputs are built, and a f
     const calls: string[][] = [];
     expect(() => ensureBuilt(none, (_file, args) => { calls.push(args); return 0; })).toThrow('node scripts/pnpm.mjs install --frozen-lockfile');
     expect(calls).toEqual([]);
+  });
+});
+
+describe('BT108 the script refuses on Windows as its first act (this runs on every platform)', () => {
+  it('main on win32 prints the one line, returns 1, and reads or writes nothing: no data folder is made', async () => {
+    const data = join(scratch(), 'not-yet');
+    const lines: string[] = [];
+    const spy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk: any) => { lines.push(String(chunk)); return true; });
+    try {
+      expect(await main(['--data', data], {}, 'win32')).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(lines.join('')).toContain('This script runs on macOS and Linux only.');
+    expect(existsSync(data)).toBe(false);
   });
 });

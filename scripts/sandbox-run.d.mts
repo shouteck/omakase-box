@@ -23,7 +23,7 @@ export function prepareDataFolder(folder: string, fresh: boolean): string;
 export function newSession(db: { prepare(sql: string): { bind(...values: unknown[]): { run(): Promise<unknown> } } }, githubId: number, login: string, now: number): Promise<string>;
 export function sessionLinkServer(boardUrl: string, tokens: { owner: string; solver: string }): import('node:http').Server;
 export function scrub(message: string, values: Record<string, string>): string;
-export function main(argv?: string[], env?: Record<string, string | undefined>): Promise<number>;
+export function main(argv?: string[], env?: Record<string, string | undefined>, platform?: string): Promise<number>;
 export const BOARD_PORT: number;
 export const PAYPAL_RETURN: string;
 export function checkBoardProviders(options: Record<string, any> | undefined): void;
