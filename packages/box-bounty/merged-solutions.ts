@@ -47,14 +47,14 @@ export function branchChangeExplained(root: string, repository: string, branch: 
   return isObject(compared) && compared['status'] === 'ahead';
 }
 
-/** The merged solutions whose merge commit the default branch does not contain: the branch's merged work not yet landed there. */
+/** The merged solutions whose work the default branch does not contain: the solution's head, which a merge into the default branch also carries. */
 export function unlandedMerges(root: string, repository: string, merged: readonly MergedSolution[]): MergedSolution[] {
   if (merged.length === 0) return [];
   const info = api(root, `repos/${repository}`);
   const defaultBranch = isObject(info) && typeof info['default_branch'] === 'string' ? info['default_branch'] : null;
   if (defaultBranch === null) throw new BountyRefused('github-response-invalid', 'GitHub returned an unreadable repository; nothing was written; next: check gh and run the same command again');
   return merged.filter(solution => {
-    const compared = api(root, `repos/${repository}/compare/${defaultBranch}...${solution.mergeCommit}`);
+    const compared = api(root, `repos/${repository}/compare/${defaultBranch}...${solution.head}`);
     const status = isObject(compared) ? compared['status'] : undefined;
     return status !== 'behind' && status !== 'identical';
   });
