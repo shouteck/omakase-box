@@ -149,8 +149,7 @@ assert(merged.solution_list.some(pr => pr.number === taken.pullRequest.number &&
 assert.equal(merged.payment.state, 'owed');
 assert.equal(merged.payment.owed.to, 'solver');
 const solverStatus = solve('status', id);
-assert(solverStatus.startsWith(`${id} — merged on owner/project:`));
-assert.match(solverStatus, /Payment: \$10 owed to you\./);
+assert.equal(solverStatus, `${id} accepted, @owner owes you $10`);
 assert.doesNotMatch(solverStatus, /file\(s\) changed/);
 
 // The rehearsal stops at the merged bounty that is owed: the paid step is a manual record the owner makes, not part of the handoff.
