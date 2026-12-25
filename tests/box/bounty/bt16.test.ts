@@ -1,4 +1,4 @@
-import { planBounty } from './owner-settings.js';
+import { addNeverPath, planBounty } from './owner-settings.js';
 import { spawnSync } from 'node:child_process';
 
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -50,7 +50,7 @@ describe('a checkout with several remotes: the cases that do not choose the repo
     git(root, ['remote', 'set-url', '--push', '--add', 'origin', 'https://github.com/other/project.git']);
     refused(() => repositoryIdentity(root), 'github-remote-mismatch');
     refused(() => requireRepository(root), 'github-remote-mismatch');
-    refused(() => planBounty({ repoPath: root, taskPath: join(root, 'TASK.md'), why: 'stuck' }), 'github-remote-mismatch');
+    refused(() => addNeverPath(root, 'x.md'), 'github-remote-mismatch');
     expect(saved()).toBe(before);
   });
   it('case 10: a rewrite redirecting the chosen repository refuses; a rewrite on the other candidate is ignored', () => {
