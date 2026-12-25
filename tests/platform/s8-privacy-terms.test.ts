@@ -163,9 +163,9 @@ describe('Privacy and Terms: the sections fold', () => {
           try {
             await visit(page, path);
             const mode = dark ? 'dark' : 'light';
-            await page.screenshot({ path: join(SHOTS, `${name}-${width}-${mode}-closed.png`), fullPage: true });
+            await page.screenshot({ path: join(SHOTS, `built-fold-${name}-${width}-${mode}-closed.png`), fullPage: true });
             await page.locator('main .doc details summary').nth(0).click();
-            await page.screenshot({ path: join(SHOTS, `${name}-${width}-${mode}-open.png`), fullPage: true });
+            await page.screenshot({ path: join(SHOTS, `built-fold-${name}-${width}-${mode}-open.png`), fullPage: true });
           } finally { await close(); }
         }
       }
