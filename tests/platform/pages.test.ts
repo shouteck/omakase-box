@@ -1492,9 +1492,9 @@ describe('the pages', () => {
   it('the visual rules, measured on the real pages, both themes and both widths', async () => {
     for (const dark of [false, true]) for (const width of [1280, 390]) {
       const { page, close } = await fresh({ width, dark });
-      for (const [name, path] of [['front', '/'], ['board', '/board/'], ['bounty', `/b/${STATE_IDS.waiting}/`]] as const) {
+      for (const [name, path] of [['front', '/'], ['start', '/start/'], ['board', '/board/'], ['bounty', `/b/${STATE_IDS.waiting}/`]] as const) {
         await visit(page, path);
-        await expect.poll(() => page.locator('main').innerText()).toMatch(/three ways|open bounties.|Browse bounties|Payment details and terms/);
+        await expect.poll(() => page.locator('main').innerText()).toMatch(/three ways|Set up once|open bounties.|Browse bounties|Payment details and terms/);
         const measured = await page.evaluate(() => {
           const sizes = new Set<string>(); const weights = new Set<string>(); const families = new Set<string>();
           for (const element of document.querySelectorAll('body *')) {
@@ -1503,7 +1503,7 @@ describe('the pages', () => {
           }
           return { sizes: [...sizes], weights: [...weights], families: [...families], overflow: document.documentElement.scrollWidth > window.innerWidth, primaries: document.querySelectorAll('[data-primary]').length };
         });
-        for (const size of measured.sizes) expect(['12.5px', '13px', '14px', '15px', '16px', '18px', '20px', '22px', '28px', '38px', '40px', '46px', '56px', '64px', '80px', '92px']).toContain(size);
+        for (const size of measured.sizes) expect(['12.5px', '13px', '14px', '15px', '16px', '18px', '20px', '22px', '24px', '28px', '38px', '40px', '44px', '46px', '56px', '64px', '80px', '92px']).toContain(size);
         for (const weight of measured.weights) expect(['400', '500', '600']).toContain(weight);
         for (const family of measured.families) expect(['"Geist Sans"', '"Geist Mono"']).toContain(family);
         expect(measured.families).toContain('"Geist Sans"');
@@ -1533,7 +1533,7 @@ describe('the pages', () => {
     for (const colorScheme of ['light', 'dark'] as const) {
       const context = await browser.newContext({ colorScheme, reducedMotion: 'reduce', viewport: { width: 1280, height: 900 } });
       const page = await context.newPage();
-      for (const path of ['/', '/how/', '/board/', `/b/${STATE_IDS.waiting}/`]) {
+      for (const path of ['/', '/start/', '/how/', '/board/', `/b/${STATE_IDS.waiting}/`]) {
         await visit(page, path);
         const pairs = await page.evaluate(() => {
           const parse = (value: string) => /^rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)$/.exec(value)?.slice(1).map(part => part === undefined ? 1 : Number(part));
@@ -1860,6 +1860,116 @@ describe('PF41: the empty board says what will be here and how one gets here', (
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await page.screenshot({ path: join(SHOTS, `pf41-board-empty-${width}-${dark ? 'dark' : 'light'}.png`), fullPage: true });
       await close();
+    }
+  });
+
+  // The get started page (/start/), built from the approved design.
+  const startVisit = async (page: Page, path: string) => {
+    await page.goto(`${board.url}${path}`);
+    // Clicks count only once React has attached its handlers to the page.
+    await page.waitForFunction(() => { const b = document.querySelector('.sw button'); return b !== null && Object.keys(b).some(key => key.startsWith('__reactProps')); });
+  };
+  const startContext = async (options: { width?: number; reduce?: boolean; javaScript?: boolean } = {}) => {
+    const context = await browser.newContext({
+      viewport: { width: options.width ?? 1200, height: 900 },
+      reducedMotion: options.reduce ? 'reduce' : 'no-preference',
+      javaScriptEnabled: options.javaScript ?? true,
+      permissions: ['clipboard-read', 'clipboard-write'],
+    });
+    return { page: await context.newPage(), close: () => context.close() };
+  };
+  const activeStep = (page: Page) => page.locator('.flow.show .steps button[aria-pressed="true"] b').innerText();
+
+  it('START: the three setup steps are named, and Post is the side that opens first', async () => {
+    const { page, close } = await startContext();
+    try {
+      await startVisit(page, '/start/');
+      expect(await page.locator('main h2').allInnerTexts()).toEqual(expect.arrayContaining(['Have these three', 'Run one command', 'Say how money moves']));
+      expect(await page.getByRole('button', { name: 'Post a bounty' }).getAttribute('aria-pressed')).toBe('true');
+      expect(await page.locator('.flow.show .bar .p').innerText()).toBe('Post this bug as a $1 bounty with Omakase Box.');
+    } finally { await close(); }
+  });
+
+  it('START: the command and both prompts copy exactly, and say Copied for a moment', async () => {
+    const { page, close } = await startContext();
+    try {
+      await startVisit(page, '/start/');
+      const command = page.locator('.cmdl button');
+      await command.click();
+      await expect.poll(() => command.innerText()).toBe('Copied');
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('npx -y omakase-box setup');
+      await expect.poll(() => command.innerText(), { timeout: 3000 }).toBe('Copy');
+
+      const prompt = page.locator('.flow.show .bar button');
+      await prompt.click();
+      await expect.poll(() => prompt.innerText()).toBe('Copied');
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Post this bug as a $1 bounty with Omakase Box.');
+
+      await page.getByRole('button', { name: 'Solve a bounty' }).dispatchEvent('click');
+      await prompt.click();
+      await expect.poll(() => prompt.innerText()).toBe('Copied');
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Find a bounty to solve with Omakase Box.');
+    } finally { await close(); }
+  });
+
+  it('START: Post and Solve switch in place, /start/#solve opens Solve, and the page does not scroll', async () => {
+    const { page, close } = await startContext();
+    try {
+      await startVisit(page, '/start/');
+      await page.evaluate(() => window.scrollTo(0, 400));
+      const before = await page.evaluate(() => window.scrollY);
+      await page.getByRole('button', { name: 'Solve a bounty' }).dispatchEvent('click');
+      expect(new URL(page.url()).hash).toBe('#solve');
+      expect(await page.evaluate(() => window.scrollY)).toBe(before);
+      await expect.poll(() => page.locator('.flow.show .bar .p').innerText()).toBe('Find a bounty to solve with Omakase Box.');
+      await page.getByRole('button', { name: 'Post a bounty' }).dispatchEvent('click');
+      expect(new URL(page.url()).hash).toBe('');
+    } finally { await close(); }
+    // A fresh visit to /start/#solve opens Solve.
+    const arriving = await startContext();
+    try {
+      await startVisit(arriving.page, '/start/#solve');
+      await expect.poll(() => arriving.page.locator('.flow.show .bar .p').innerText()).toBe('Find a bounty to solve with Omakase Box.');
+    } finally { await arriving.close(); }
+  });
+
+  it('START: the steps play every three seconds, a click holds that panel, and reduced motion shows step one and never plays', async () => {
+    const moving = await startContext();
+    try {
+      await startVisit(moving.page, '/start/');
+      expect(await activeStep(moving.page)).toBe('Ask');
+      await expect.poll(() => activeStep(moving.page), { timeout: 5000 }).toBe('Wait');
+      await moving.page.locator('.flow.show .steps button').nth(2).dispatchEvent('click');
+      await moving.page.waitForTimeout(3500);
+      expect(await activeStep(moving.page)).toBe('Choose');
+    } finally { await moving.close(); }
+    const still = await startContext({ reduce: true });
+    try {
+      await startVisit(still.page, '/start/');
+      await still.page.waitForTimeout(6500);
+      expect(await activeStep(still.page)).toBe('Ask');
+    } finally { await still.close(); }
+  }, 60000);
+
+  it('START: without scripts the page shows Post, step one and all its words', async () => {
+    const { page, close } = await startContext({ javaScript: false });
+    try {
+      await page.goto(`${board.url}/start/`);
+      const text = await page.locator('main').innerText();
+      for (const words of ['Have these three', 'Say how money moves', 'Set your maximum. Add Stripe or PayPal to pay automatically.', 'Default maximum per bounty: $1. Change it and set up automatic payment: omakasebox.dev/me/#pay', 'Post this bug as a $1 bounty with Omakase Box.']) expect(text, words).toContain(words);
+      expect(await page.locator('.flow').nth(0).isVisible()).toBe(true);
+      expect(await page.locator('.flow').nth(1).isVisible()).toBe(false);
+      expect(await page.locator('.flow.show .steps button[aria-pressed="true"] b').innerText()).toBe('Ask');
+    } finally { await close(); }
+  });
+
+  it('START: no sideways scroll at 320 and 1200 pixels', async () => {
+    for (const width of [320, 1200]) {
+      const { page, close } = await startContext({ width });
+      try {
+        await startVisit(page, '/start/');
+        expect(await page.evaluate(() => document.documentElement.scrollWidth), String(width)).toBeLessThanOrEqual(width);
+      } finally { await close(); }
     }
   });
 });
