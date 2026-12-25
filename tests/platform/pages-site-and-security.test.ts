@@ -230,7 +230,7 @@ describe('the pages', () => {
     await page.goto(`${board.url}/sign-in/?error=try-again`);
     await expect.poll(() => page.locator('main [role=alert]').innerText()).toContain('Next: sign in again.');
     await visit(page, '/privacy/');
-    const privacy = await page.locator('main').innerText();
+    const privacy = await page.locator('main').evaluate(node => node.textContent ?? ''); // textContent: the sections are closed details
     // Restated (privacy as drawn): no analytics, and the stored facts in the drawing's words.
     expect(privacy).toContain('No analytics and no ads');
     for (const stored of ['your account ID', 'We keep Stripe’s IDs', 'the provider’s IDs']) expect(privacy).toContain(stored);
@@ -243,7 +243,7 @@ describe('the pages', () => {
     expect(await page.locator('footer').innerText()).toContain('Free and open source.');
     await page.click('footer >> text=Terms');
     await page.waitForURL(/\/terms\//);
-    const terms = await page.locator('main').innerText();
+    const terms = await page.locator('main').evaluate(node => node.textContent ?? ''); // textContent: the sections are closed details
     for (const phrase of ['never hold your money', 'do not guarantee that anyone pays', 'they handle refunds and disputes', 'with no warranty']) expect(terms).toContain(phrase);
     expect(notFound).toEqual([]);
     await close();
