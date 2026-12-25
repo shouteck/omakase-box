@@ -1282,7 +1282,7 @@ describe('the pages', () => {
       const dialog = page.locator('dialog[open]');
       expect(await dialog.getByRole('heading', { name: 'Edit a way to be paid' }).count()).toBe(1);
       expect(await dialog.locator('#way-value').inputValue()).toBe('mara@example.com');
-      expect(await dialog.locator('.seg button[aria-pressed="true"]').innerText()).toBe('Who owes you');
+      expect(await dialog.locator('.seg button[aria-pressed="true"]').innerText()).toBe('Only who owes you');
       expect(await dialog.getByRole('button', { name: 'Remove', exact: true }).count()).toBe(1);
       await page.keyboard.press('Escape');
       await page.locator('#other-ways button.addb').click();
