@@ -206,7 +206,7 @@ describe('the saved card over a page left open, and the answers', () => {
       return (sql: string) => {
         const stmt = target.prepare(sql);
         if (!sql.includes("DO UPDATE SET state = 'charging'")) return stmt;
-        return { bind: (...args: unknown[]) => { const bound = stmt.bind(...args); return { first: async () => { await target.prepare(change).run(); return bound.first(); }, run: () => bound.run(), all: () => bound.all() }; } };
+        return { bind: (...args: (string | number | null)[]) => { const bound = stmt.bind(...args); return { first: async () => { await target.prepare(change).run(); return bound.first(); }, run: () => bound.run(), all: () => bound.all() }; } };
       };
     } });
     return { ...r.env, DB } as Env;
@@ -237,7 +237,7 @@ describe('the saved card over a page left open, and the answers', () => {
     expect(await answer(await clickAsOwner())).toMatchObject({ status: 200, body: { state: 'paid' } });
     expect(stripe.charged()).toHaveLength(1);
     paypal.approve(order.id);
-    await settlePayPal(r.env);
+    r.clock.at += 2 * MINUTE; await settlePayPal(r.env); // The sweep takes orders a minute old or more.
     expect(paypal.captures).toHaveLength(0);
     expect(stripe.charged()).toHaveLength(1);
   });
@@ -256,6 +256,7 @@ describe('the saved card over a page left open, and the answers', () => {
   it('a PayPal capture and the saved card at the same moment: one payment, whichever order they run in', async () => {
     await cardOnly(); await connectedStripe(); await connectPayPal(); await approve();
     await payPal(); paypal.approve(paypal.orders[0]!.id);
+    r.clock.at += 2 * MINUTE;
     await Promise.all([settlePayPal(r.env), clickAsOwner()]);
     expect(paypal.captures.length + stripe.charged().length).toBe(1);
   });
@@ -264,13 +265,13 @@ describe('the saved card over a page left open, and the answers', () => {
     await payPal();
     expect(await answer(await clickAsOwner())).toMatchObject({ status: 200, body: { state: 'paid' } });
     paypal.approve(paypal.orders[0]!.id);
-    await settlePayPal(r.env);
+    r.clock.at += 2 * MINUTE; await settlePayPal(r.env); // The sweep takes orders a minute old or more.
     expect(paypal.captures).toHaveLength(0); expect(stripe.charged()).toHaveLength(1);
   });
   it('the capture first, then the saved card: one payment, and the card answers paid', async () => {
     await cardOnly(); await connectedStripe(); await connectPayPal(); await approve();
     await payPal(); paypal.approve(paypal.orders[0]!.id);
-    await settlePayPal(r.env);
+    r.clock.at += 2 * MINUTE; await settlePayPal(r.env); // The sweep takes orders a minute old or more.
     expect(paypal.captures).toHaveLength(1);
     expect(await answer(await clickAsOwner())).toMatchObject({ status: 200, body: { state: 'paid' } });
     expect(stripe.charged()).toHaveLength(0);
