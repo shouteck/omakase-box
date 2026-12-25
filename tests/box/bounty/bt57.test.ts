@@ -35,7 +35,7 @@ const detail = (bare: string, id: string, over: Record<string, unknown> = {}) =>
 } });
 function taken(bare: string, id: string, over: Record<string, unknown> = {}) {
   changeConfig(null, 'set', 'board', board);
-  changeConfig(null, 'set', 'solving', 'allowed');
+  
   route(`/bounties/${id}.json`, detail(bare, id, over));
   route('/api/solver/solver', { login: 'solver', methods: [], methods_more: 0, ways_set_up: { one_click: ['Stripe', 'PayPal'], on_merge: true }, takes: { stripe: false, paypal: false } });
   const result = takeBounty(id);

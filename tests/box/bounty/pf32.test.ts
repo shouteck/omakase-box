@@ -28,7 +28,7 @@ beforeEach(() => { writeFileSync(join(folder, 'requests.jsonl'), ''); routes({})
 describe('take on a listed bounty', { timeout: 120000 }, () => {
   it('clones the default branch, opens the draft against it, and the draft\'s description closes the issue', () => postedFixture(({ bare, id, state }) => {
     changeConfig(null, 'set', 'board', board);
-    changeConfig(null, 'set', 'solving', 'allowed');
+    
     // The fixture's repository has one branch; it stands for the default branch the board names.
     const main = `box-bounty/${id}`;
     const head = git(bare, ['rev-parse', `refs/heads/${main}`]);
@@ -47,7 +47,7 @@ describe('take on a listed bounty', { timeout: 120000 }, () => {
 
   it('a posted bounty still needs its bounty branch: an answer naming another branch without closing an issue is refused', () => postedFixture(({ id }) => {
     changeConfig(null, 'set', 'board', board);
-    changeConfig(null, 'set', 'solving', 'allowed');
+    
     routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, state: 'open', reward: { amount: 45 }, pays_on_merge: false, owner: { login: 'owner' }, repository: { name: 'owner/project' }, answer: { branch: 'main', base_commit: 'c'.repeat(40) } } } } });
     expect(() => takeBounty(id)).toThrow(expect.objectContaining({ reason: 'board-unread' }));
   }));

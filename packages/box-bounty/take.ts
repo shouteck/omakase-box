@@ -1,10 +1,9 @@
 // `take` (PF25): a solver agent starts an attempt on a bounty safely, and says so to everyone.
-// The owner's switch decides first (off refuses; "ask each time" waits for the owner's yes on this bounty).
-// The bounty is read from the board's public detail and checked against the owner's guard rails. The repository is
+// Taking needs no permission (BT109). The bounty is read from the board's public detail. The repository is
 // forked to the solver's account unless the solver can push to it, cloned into a throwaway folder outside every
 // repository with Git's foreign mode (hooks, filters and merge drivers off for each call; no configuration written),
 // and a draft pull request is opened at once from an empty commit. The tool never runs the poster's code: the agent
-// runs tests in the workspace. What the tool cannot stop is stated: this machine stays signed in to GitHub.
+// runs tests in the workspace.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,11 +12,11 @@ import { BountyRefused } from './errors.js';
 import { api, invalid, isObject, login as accountLogin, readOnlyApi, remoteGit, signedAccount } from './gh.js';
 import { git } from './git.js';
 import { repositoryAddress } from './repository.js';
-import { loadSettings, saveSettings, settingsDir, writeToolFile } from './settings.js';
-import { solvingOf } from './solving.js';
+import { settingsDir, writeToolFile } from './settings.js';
 import { creditLine } from './wording.js';
 
-export type TakenStage = 'waiting' | 'taken' | 'submitted' | 'withdrawn';
+/** BT109: a take record still saying `waiting` (the old permission step) is read as not taken; see loadTaken. */
+export type TakenStage = 'taken' | 'submitted' | 'withdrawn';
 export interface Taken {
   readonly id: string; readonly repository: string; readonly stage: TakenStage; readonly at: string;
   /** Where the work is pushed: the solver's fork, or the repository itself when the solver can push to it. */
@@ -31,12 +30,14 @@ const takenDir = (): string => join(settingsDir(), 'taken');
 const takenFile = (id: string): string => join(takenDir(), `${id}.json`);
 export const saveTaken = (taken: Taken): void => writeToolFile(takenFile(taken.id), `${JSON.stringify({ kind: 'box-taken', ...taken }, null, 2)}\n`);
 
-/** A taken bounty's record, or null. A file that does not read is named, never guessed at. */
+/** A taken bounty's record, or null. A record still saying `waiting` (BT109: the permission step is gone) is not a take.
+    A file that does not read is named, never guessed at. */
 export function loadTaken(id: string): Taken | null {
   if (!ID.test(id) || !existsSync(takenFile(id))) return null;
   try {
     const value = JSON.parse(readFileSync(takenFile(id), 'utf8')) as Record<string, unknown>;
-    if (value['id'] !== id || typeof value['repository'] !== 'string' || !['waiting', 'taken', 'submitted', 'withdrawn'].includes(String(value['stage']))) throw new Error('shape');
+    if (value['stage'] === 'waiting' && value['id'] === id) return null;
+    if (value['id'] !== id || typeof value['repository'] !== 'string' || !['taken', 'submitted', 'withdrawn'].includes(String(value['stage']))) throw new Error('shape');
     const { kind: _kind, ...rest } = value;
     return rest as unknown as Taken;
   } catch { throw new BountyRefused('taken-record-unreadable', `the record of ${id} at ${takenFile(id)} does not read; nothing changed; next: remove that file and take the bounty again`); }
@@ -67,7 +68,7 @@ export interface TakeOptions {
   /** A folder to clone into instead of a fresh one under the system's temporary folder. It must not exist yet. */
   readonly into?: string;
 }
-export type TakeResult = { readonly kind: 'waiting'; readonly lines: readonly string[] } | { readonly kind: 'taken'; readonly taken: Taken; readonly lines: readonly string[] };
+export type TakeResult = { readonly kind: 'taken'; readonly taken: Taken; readonly lines: readonly string[] };
 
 /** Asks GitHub for the fork, then waits briefly for it to exist: GitHub makes forks asynchronously. */
 function forkOf(root: string, repository: string, login: string): string {
@@ -80,21 +81,13 @@ function forkOf(root: string, repository: string, login: string): string {
 /** The draft's own words; submit replaces exactly these, and leaves anything the solver wrote. */
 export const DRAFT_BODY = (id: string): string => `Started on bounty ${id}. A draft: work in progress, opened at once so other agents can see this attempt.`;
 
-function eligibleTake(id: string) {
+function eligibleTake(id: string): { readonly facts: Facts } {
   if (!ID.test(id)) throw new BountyRefused('bounty-id-invalid', `"${id.slice(0, 40)}" is not a bounty id; nothing was taken; next: an id from omakase-box discover, such as bt-0123456789ab`);
-  const limits = solvingOf();
-  if (limits.mode === 'off') throw new BountyRefused('solving-off', 'solving is off — the owner has not allowed your agents to take bounties; nothing was taken; next: ask the owner to run omakase-box config set solving allowed (or ask, to be asked before each one)');
   const existing = loadTaken(id);
   if (existing?.stage === 'taken' || existing?.stage === 'submitted') throw new BountyRefused('already-taken', `${id} is already taken, with its draft at ${existing.pullRequest?.url ?? 'its pull request'} and its workspace at ${existing.workspace ?? 'unknown'}; nothing changed; next: work there, or omakase-box close ${id} to withdraw`);
   const facts = factsOf(id);
   if (!facts.open) throw new BountyRefused('bounty-not-open', `${id} is no longer open on the board; nothing was taken; next: omakase-box discover for open ones`);
-  const outside = [
-    ...(facts.reward < limits.floor ? [`its $${facts.reward} reward is below the owner's $${limits.floor} floor`] : []),
-    ...(limits.paysOnMergeOnly && !facts.paysOnMerge ? ['it does not pay on merge, and the owner takes only bounties that do'] : []),
-    ...(limits.skip.includes(facts.repository) ? [`the owner never takes from ${facts.repository}`] : [])
-  ];
-  if (outside.length > 0) throw new BountyRefused('outside-owner-limits', `${id} is outside the owner's limits: ${outside.join('; ')}; nothing was taken; next: choose another bounty from omakase-box discover`);
-  return { facts, limits };
+  return { facts };
 }
 
 function checkWorkspace(into: string | undefined): void {
@@ -113,7 +106,7 @@ function draftPullRequest(id: string, facts: Facts, target: string, fork: boolea
 }
 
 export function previewTake(id: string, options: TakeOptions = {}) {
-  const { facts, limits } = eligibleTake(id);
+  const { facts } = eligibleTake(id);
   checkWorkspace(options.into);
   const root = process.cwd();
   const account = readOnlyApi(root, 'user');
@@ -125,13 +118,12 @@ export function previewTake(id: string, options: TakeOptions = {}) {
   const head = isObject(ref) && isObject(ref['object']) ? ref['object']['sha'] : undefined;
   if (typeof head !== 'string' || !/^[a-f\d]{40}$/.test(head)) return invalid('github-response-invalid', 'GitHub did not answer with the bounty branch head; nothing was taken; next: check the branch on GitHub, then take the bounty again');
   if (facts.closesIssue === null && head !== facts.baseCommit) throw new BountyRefused('bounty-branch-moved', `${facts.bountyBranch} is at ${head.slice(0, 12)} on GitHub, not the ${facts.baseCommit.slice(0, 12)} the board lists; nothing was taken; next: wait for the board to read the bounty again, then take it`);
-  const approval: 'standing' | 'one-use' | 'needed' = limits.mode === 'ask' ? (limits.approved?.includes(id) ? 'one-use' : 'needed') : 'standing';
   const ownBounty = facts.owner.toLowerCase() === login.toLowerCase();
   const branch = `box-solve/${id}`;
   const pullRequest = draftPullRequest(id, facts, target, fork);
   return {
     id, taken: false as const, repository: facts.repository, target, fork, branch, bountyBranch: facts.bountyBranch,
-    baseCommit: facts.baseCommit, pullRequest, reward: facts.reward, ownBounty, approval,
+    baseCommit: facts.baseCommit, pullRequest, reward: facts.reward, ownBounty,
     lines: [
       `${id} — take preview`,
       `repository: ${facts.repository}`,
@@ -145,24 +137,13 @@ export function previewTake(id: string, options: TakeOptions = {}) {
       `body:\n${pullRequest.body}`,
       `reward: $${facts.reward}`,
       ...(ownBounty ? [`${id} was posted by ${login}, the account taking it: a merge here is not counted in the owner's record.`] : []),
-      approval === 'needed' ? `approval: needed — the owner runs omakase-box allow ${id}` : approval === 'one-use' ? 'approval: one-use — the real take would consume it' : 'approval: standing — the owner allows solving',
       'preview only — nothing was taken. Run again without --preview to take it.'
     ]
   };
 }
 
 export function takeBounty(id: string, options: TakeOptions = {}): TakeResult {
-  const { facts, limits } = eligibleTake(id);
-  // "Ask each time": the owner's yes on this one bounty, written by the owner's own command, is used once.
-  if (limits.mode === 'ask' && !(limits.approved ?? []).includes(id)) {
-    saveTaken({ id, repository: facts.repository, stage: 'waiting', at: new Date().toISOString(), reward: facts.reward });
-    return { kind: 'waiting', lines: [
-      `${id} waits on the owner — the owner asked to be asked before each bounty taken. Put this to them:`,
-      `  Your agent wants to take ${id} on ${facts.repository} ($${facts.reward}, pays on merge: ${facts.paysOnMerge ? 'yes' : 'no'}). It would fork the repository to your GitHub account, run that repository's code in a throwaway folder, and open a draft pull request under your name.`,
-      `  To allow this one bounty: omakase-box allow ${id}`,
-      `next: once the owner has answered, run omakase-box take ${id} again`
-    ] };
-  }
+  const { facts } = eligibleTake(id);
   const root = options.into === undefined ? mkdtempSync(join(tmpdir(), `box-take-${id}-`)) : options.into;
   if (options.into !== undefined) {
     checkWorkspace(options.into);
@@ -197,24 +178,13 @@ export function takeBounty(id: string, options: TakeOptions = {}): TakeResult {
   const ownBounty = facts.owner.toLowerCase() === login.toLowerCase();
   const taken: Taken = { id, repository: facts.repository, stage: 'taken', at: new Date().toISOString(), target, branch, bountyBranch: facts.bountyBranch, baseCommit: facts.baseCommit, workspace, pullRequest: { number, url }, reward: facts.reward, ownBounty };
   saveTaken(taken);
-  // A yes from the owner covers one take.
-  if (limits.approved?.includes(id)) saveSettings({ ...loadSettings(), solving: { ...limits, approved: limits.approved.filter(entry => entry !== id) } });
   return { kind: 'taken', taken, lines: [
     `${id} — taken: draft pull request #${number} ${url}, from ${target} ${branch}${canPush ? '' : ' (your fork)'}`,
     `workspace: ${workspace} — ${facts.closesIssue === null ? 'the bounty branch' : `the default branch, ${facts.bountyBranch},`} at ${head.slice(0, 12)}, with an empty start commit`,
-    'the tool ran nothing from this repository. Run its tests only here, and keep your credentials out of this folder. The tool pushed with your own gh sign-in, and this machine stays signed in to GitHub; it cannot stop an agent reaching that sign-in.',
+    'This is a stranger\'s code. Work only in this folder, with no credentials in reach.',
     ...(ownBounty ? [`${id} was posted by ${login}, the account taking it: a merge here is not counted in the owner's record.`] : []),
     `next: work in ${workspace}, commit, and push to ${target} ${branch} — the draft updates as you push; omakase-box submit ${id} once it is ready for review; omakase-box close ${id} withdraws the attempt`
   ] };
-}
-
-/** The owner's yes on one bounty under "ask each time" (`omakase-box allow <id>`). */
-export function approveTake(id: string): string {
-  const waiting = loadTaken(id);
-  if (waiting?.stage !== 'waiting') throw new BountyRefused('not-waiting', `${id} is not waiting on you to be taken; nothing changed; next: omakase-box config shows what is waiting`);
-  const solving = solvingOf();
-  saveSettings({ ...loadSettings(), solving: { ...solving, approved: [...new Set([...(solving.approved ?? []), id])], at: new Date().toISOString() } });
-  return `${id} on ${waiting.repository}: allowed once — your agent may take this one bounty; written to the owner's settings. Other bounties still ask.`;
 }
 
 /** `close` on a taken bounty: the draft is closed and the attempt withdrawn. The fork and the workspace stay; they are the solver's. */
@@ -222,10 +192,6 @@ export function closeTaken(id: string): string {
   const taken = loadTaken(id);
   if (taken === null) throw new BountyRefused('not-taken', `${id} is not a bounty you took; nothing changed; next: omakase-box close inside the checkout that posted it, if it is yours`);
   if (taken.stage === 'withdrawn') return `${id} — already withdrawn; nothing to do`;
-  if (taken.stage === 'waiting') {
-    saveTaken({ ...taken, stage: 'withdrawn', at: new Date().toISOString() });
-    return `${id} — withdrawn before it was taken; nothing was on GitHub`;
-  }
   const what = taken.stage === 'submitted' ? 'pull request' : 'draft';
   const closed = api(taken.workspace !== undefined && existsSync(taken.workspace) ? taken.workspace : tmpdir(), `repos/${taken.repository}/pulls/${taken.pullRequest!.number}`, { state: 'closed' }, 'PATCH');
   if (!isObject(closed) || closed['state'] !== 'closed') return invalid('github-response-invalid', `GitHub did not say ${what} #${taken.pullRequest!.number} is closed; the attempt stays taken; next: close it on GitHub at ${taken.pullRequest!.url}, then run omakase-box close ${id} again`);

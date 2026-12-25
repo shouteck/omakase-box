@@ -219,14 +219,6 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       '--repo': REPO
     }
   },
-  allow: {
-    label: 'omakase-box allow', usage: 'omakase-box allow <id>',
-    blurb: 'approves one bounty waiting to be taken',
-    example: 'omakase-box allow bt-123',
-    positionals: 1,
-    authority: true,
-    values: {}
-  },
   config: {
     label: 'omakase-box config', usage: 'omakase-box config [set|add|remove <setting> <value> [owner/name]] [--full] [--json] [--repo <path>]',
     blurb: "the owner's settings — the usual reward, the repository list, what the tool may do",
@@ -249,15 +241,15 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       '--json': { help: 'print one JSON document (schema box-bounty/find@1) instead of text' }
     }
   },
-  // The solver's half (PF24): only once the owner allowed solving. Monid's verb for finding, so agents know it.
+  // The solver's half (PF24). Monid's verb for finding, so agents know it.
   discover: {
     label: 'omakase-box discover', usage: 'omakase-box discover [--language <name>]... [--any-language] [--min-reward <whole dollars>] [--from <start|now>] [--json]',
-    blurb: 'new bounties since your own bookmark that pass your filter and the owner\'s limits — each once, with the facts to judge it',
+    blurb: 'new bounties since your own bookmark that pass your filter — each once, with the facts to judge it',
     example: 'omakase-box discover --language TypeScript --min-reward 40',
     positionals: 0,
     values: {
       '--language': { arg: '<name>', missing: 'a language name', repeatable: true, help: 'a language you take, as GitHub names it; once per language; saved for next time' },
-      '--min-reward': { arg: '<whole dollars>', missing: 'a whole dollar amount', help: 'your own minimum, never below the owner\'s floor; saved for next time' },
+      '--min-reward': { arg: '<whole dollars>', missing: 'a whole dollar amount', help: 'your own minimum; saved for next time' },
       '--from': { arg: '<start|now>', missing: 'start or now', help: 'begin again: from every open bounty, or only from now' }
     },
     switches: {

@@ -1,14 +1,13 @@
 // PF25: `take` starts an attempt safely, and says so to everyone. Against the stand-in GitHub (a bare remote for the
 // repository, a second one for the solver's fork) and PF5's stand-in board for the bounty's public detail.
 import childProcess, { spawn, type ChildProcess } from 'node:child_process';
-import { allowRemoved } from '../../../packages/box-bounty/index.js';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { changeConfig, closeTaken, loadSettings, loadTaken, takeBounty } from '../../../packages/box-bounty/index.js';
+import { changeConfig, closeTaken, loadTaken, takeBounty } from '../../../packages/box-bounty/index.js';
 import { postedFixture } from './github-fixture.js';
 import { git, runRoot } from './support.js';
 
@@ -33,25 +32,12 @@ const listed = (bare: string, id: string, over: Record<string, unknown> = {}) =>
   routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, answer: { branch: `box-bounty/${id}`, base_commit: base }, ...over } } } });
   return base;
 };
-const allowSolving = (mode = 'allowed') => { changeConfig(null, 'set', 'board', board); changeConfig(null, 'set', 'solving', mode); };
+const useBoard = () => changeConfig(null, 'set', 'board', board);
 const ghCalls = (state: { calls: string[][] }) => state.calls.filter(call => call[0] === 'api').map(call => call.slice(call.indexOf('--hostname') + 2).join(' '));
 
 describe('take', { timeout: 120000 }, () => {
-  it('with solving off, or a bounty outside the owner\'s limits, refuses by name and asks GitHub nothing', () => postedFixture(({ bare, id, state }) => {
-    changeConfig(null, 'set', 'board', board);
-    listed(bare, id);
-    expect(() => takeBounty(id)).toThrow(expect.objectContaining({ reason: 'solving-off' }));
-    changeConfig(null, 'set', 'solving', 'allowed');
-    changeConfig(null, 'set', 'solving-floor', '50');
-    expect(() => takeBounty(id)).toThrow(expect.objectContaining({ reason: 'outside-owner-limits', message: expect.stringContaining('below the owner\'s $50 floor') }));
-    changeConfig(null, 'set', 'solving-floor', '0');
-    changeConfig(null, 'add', 'solving-skip', 'owner/project');
-    expect(() => takeBounty(id)).toThrow(expect.objectContaining({ reason: 'outside-owner-limits', message: expect.stringContaining('never takes from owner/project') }));
-    expect(ghCalls(state())).toEqual([]);
-  }));
-
   it('on a repository the solver can push to: no fork; an empty start commit on the bounty branch, pushed; a draft opened at once', () => postedFixture(({ bare, id, state, repo }) => {
-    allowSolving();
+    useBoard();
     const base = listed(bare, id);
     const result = takeBounty(id);
     expect(result.kind).toBe('taken');
@@ -72,14 +58,13 @@ describe('take', { timeout: 120000 }, () => {
     expect(git(workspace, ['rev-parse', 'HEAD'])).toBe(pushed);
     expect(readdirSync(workspace).some(name => /settings|state|discover/.test(name))).toBe(false);
     expect(loadTaken(id)).toMatchObject({ stage: 'taken', target: 'owner/project', pullRequest: { number: draft.number } });
-    expect(result.lines.join('\n')).toContain('the tool ran nothing from this repository');
-    expect(result.lines.join('\n')).toContain('this machine stays signed in to GitHub; it cannot stop an agent reaching that sign-in');
+    expect(result.lines.join('\n')).toContain('This is a stranger\'s code. Work only in this folder, with no credentials in reach.');
     // The account taking it posted it: said, since such a merge is not counted.
     expect(result.lines.join('\n')).toContain('was posted by owner, the account taking it');
   }));
 
   it('on a repository the solver cannot push to: the fork gets the branch, never the poster\'s repository', () => postedFixture(({ bare, id, update, state, scratch }) => {
-    allowSolving();
+    useBoard();
     listed(bare, id);
     update({ push: false, account: 'solver1' });
     git(scratch, ['init', '--quiet', '--bare', join(scratch, 'fork.git')]);
@@ -94,7 +79,7 @@ describe('take', { timeout: 120000 }, () => {
   }));
 
   it('runs nothing from the repository: a filter the bounty branch asks for never runs on the clone, and only git and gh are started', () => postedFixture(({ bare, id, scratch }) => {
-    allowSolving();
+    useBoard();
     // The bounty branch asks for a filter; this machine's own Git configuration defines one that would leave a mark.
     const marker = join(scratch, 'filter-ran');
     const author = join(scratch, 'author');
@@ -130,21 +115,8 @@ describe('take', { timeout: 120000 }, () => {
     expect(started.filter(program => !/(?:^|[\\/])(?:git|gh|node|cmd)(?:\.exe)?$/i.test(program))).toEqual([]);
   }));
 
-  it('ask each time: it waits on the owner; the owner\'s yes on that one bounty lets it through once', () => postedFixture(({ bare, id, state }) => {
-    allowSolving('ask');
-    listed(bare, id);
-    const waiting = takeBounty(id);
-    expect(waiting.kind).toBe('waiting');
-    expect(waiting.lines.join('\n')).toContain(`To allow this one bounty: omakase-box allow ${id}`);
-    expect(ghCalls(state())).toEqual([]);
-    expect(allowRemoved(id)).toContain('allowed once');
-    expect(loadSettings().solving?.approved).toEqual([id]);
-    expect(takeBounty(id).kind).toBe('taken');
-    expect(loadSettings().solving?.approved).toEqual([]);
-  }));
-
   it('close on a taken bounty closes the draft and withdraws the attempt; taking it again is refused while it stands', () => postedFixture(({ bare, id, state }) => {
-    allowSolving();
+    useBoard();
     listed(bare, id);
     const result = takeBounty(id);
     if (result.kind !== 'taken') throw new Error('not taken');
@@ -156,7 +128,7 @@ describe('take', { timeout: 120000 }, () => {
   }));
 
   it('a bounty the board no longer lists as open, or whose branch moved, is refused by name', () => postedFixture(({ bare, id }) => {
-    allowSolving();
+    useBoard();
     listed(bare, id, { state: 'closed-none' });
     expect(() => takeBounty(id)).toThrow(expect.objectContaining({ reason: 'bounty-not-open' }));
     listed(bare, id, { answer: { branch: `box-bounty/${id}`, base_commit: 'b'.repeat(40) } });

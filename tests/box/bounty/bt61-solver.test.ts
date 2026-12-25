@@ -43,7 +43,6 @@ const one = (cwd: string, args: string[], exit = 0): Doc => {
 describe('BT61: the solver\'s half answers --json', { timeout: 300000 }, () => {
   it('take and submit: one document each, with the pull request as a number and an address', () => postedFixture(({ bare, id, state, update, repo }) => {
     changeConfig(null, 'set', 'board', board);
-    changeConfig(null, 'set', 'solving', 'allowed');
     route(`/bounties/${id}.json`, { bounty: {
       id, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' },
       answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) }, solutions: { total: 1 }, payment: { state: 'nothing-owed' }, solution_list: []

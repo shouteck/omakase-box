@@ -96,6 +96,5 @@ describe('BT99: surface differences are classified by the contract', () => {
     expect(lines).toContain('values box-bounty/status@1 bounties[].stage open answered|applied|confirmed|drafted|posted|rejected|taken|undone|waiting|withdrawn');
     expect(lines).toContain('values box-bounty/status@1 foreignFields[].source closed other%20account|solver');
     expect(lines).toContain('values box-bounty/status@1 bounties[].landingChecks[].state open not-landed|not-merged|unknown|waiting');
-    expect(lines).toContain('values box-bounty/config@1 solving.mode open allowed|ask|off');
   });
 });

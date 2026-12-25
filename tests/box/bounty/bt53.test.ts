@@ -53,14 +53,14 @@ describe('BT53: the README names only commands this build has', () => {
     expect(README).toMatch(/`omakase-box status <id>`[^.]*(owed|paid)/);
   });
 
-  it('5. the solving half is described: off until the owner allows it, then discover, take, submit, and being paid', () => {
+  it('5. the solving half is described: discover, take, submit, and being paid', () => {
     const at = README.indexOf('\n## Solving');
     expect(at, 'no Solving section').toBeGreaterThan(-1);
     const next = README.indexOf('\n## ', at + 5);
     const section = README.slice(at, next === -1 ? undefined : next).trim().split('\n');
     expect(section.length).toBeLessThanOrEqual(17); // the heading, a blank line and at most 15 lines
     const text = section.join('\n');
-    for (const needed of ['omakase-box config set solving allowed', 'omakase-box discover', 'omakase-box take', 'omakase-box submit', 'connects a way once on the board']) expect(text, needed).toContain(needed);
+    for (const needed of ['omakase-box describe --solving', 'omakase-box discover', 'omakase-box take', 'omakase-box submit', 'connects a way once on the board']) expect(text, needed).toContain(needed);
     expect(text.toLowerCase()).not.toMatch(/guarantee|will find work|always/);
   });
 

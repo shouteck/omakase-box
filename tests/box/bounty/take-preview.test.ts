@@ -1,5 +1,4 @@
 import childProcess, { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { allowRemoved } from '../../../packages/box-bounty/index.js';
 import fs, { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
@@ -22,7 +21,7 @@ const listed = (bare: string, id: string, over: Record<string, unknown> = {}) =>
   route(id, { id, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, answer: { branch: `box-bounty/${id}`, base_commit: base }, ...over });
   return base;
 };
-const configure = (mode = 'allowed') => { changeConfig(null, 'set', 'board', board); changeConfig(null, 'set', 'solving', mode); };
+const configure = () => changeConfig(null, 'set', 'board', board);
 const cli = (cwd: string, args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 90000 });
 
 beforeAll(async () => {
@@ -34,7 +33,7 @@ afterAll(() => { server.kill(); });
 beforeEach(() => { writeFileSync(join(folder, 'requests.jsonl'), ''); writeFileSync(join(folder, 'routes.json'), '{}'); });
 
 describe('take preview', { timeout: 120000 }, () => {
-  it('only reads: no filesystem writes, git clone/push, taken record, approval change or workspace; the draft equals the real take', () => postedFixture(({ bare, id, state, scratch }) => {
+  it('only reads: no filesystem writes, git clone/push, taken record or workspace; the draft equals the real take', () => postedFixture(({ bare, id, state, scratch }) => {
     configure();
     const base = listed(bare, id);
     const before = loadSettings();
@@ -65,7 +64,7 @@ describe('take preview', { timeout: 120000 }, () => {
     expect(existsSync(into)).toBe(false);
     expect(loadTaken(id)).toBeNull();
     expect(loadSettings()).toEqual(before);
-    expect(result!).toMatchObject({ taken: false, repository: 'owner/project', target: 'owner/project', fork: false, baseCommit: base, approval: 'standing', ownBounty: true });
+    expect(result!).toMatchObject({ taken: false, repository: 'owner/project', target: 'owner/project', fork: false, baseCommit: base, ownBounty: true });
     expect(result!.lines.at(-1)).toBe('preview only — nothing was taken. Run again without --preview to take it.');
     expect(takeBounty(id).kind).toBe('taken');
     const draft = state().prs.at(-1)!;
@@ -93,35 +92,9 @@ describe('take preview', { timeout: 120000 }, () => {
     expect(state().calls.some(call => call.includes('--input') || call.includes('--method'))).toBe(false);
   }));
 
-  it('ask mode names the approval command but writes no waiting record', () => postedFixture(({ bare, id }) => {
-    configure('ask'); listed(bare, id);
-    const before = loadSettings();
-    const result = previewTake(id);
-    expect(result.approval).toBe('needed');
-    expect(result.lines.join('\n')).toContain(`omakase-box allow ${id}`);
-    expect(loadTaken(id)).toBeNull();
-    expect(loadSettings()).toEqual(before);
-  }));
-
-  it('a one-use approval survives previews and is consumed only by real take', () => postedFixture(({ bare, id }) => {
-    configure('ask'); listed(bare, id);
-    expect(takeBounty(id).kind).toBe('waiting');
-    allowRemoved(id);
-    const before = loadSettings();
-    const waiting = loadTaken(id);
-    const result = previewTake(id);
-    expect(result.approval).toBe('one-use');
-    expect(result.lines.join('\n')).toContain('the real take would consume it');
-    expect(loadSettings()).toEqual(before);
-    expect(loadTaken(id)).toEqual(waiting);
-    expect(takeBounty(id).kind).toBe('taken');
-    expect(loadSettings().solving?.approved).toEqual([]);
-  }));
-
-  it('shares invalid-id, settings, limits, board and already-taken refusals', () => postedFixture(({ bare, id }) => {
+  it('shares invalid-id, board and already-taken refusals', () => postedFixture(({ bare, id }) => {
     expect(() => previewTake('invalid')).toThrow(expect.objectContaining({ reason: 'bounty-id-invalid' }));
     changeConfig(null, 'set', 'board', board);
-    expect(() => previewTake(id)).toThrow(expect.objectContaining({ reason: 'solving-off' }));
     configure();
     expect(() => previewTake(id)).toThrow(expect.objectContaining({ reason: 'board-unread' }));
     listed(bare, id, { state: 'closed-none' });
@@ -129,16 +102,6 @@ describe('take preview', { timeout: 120000 }, () => {
     listed(bare, id, { reward: { amount: '45' } });
     expect(() => previewTake(id)).toThrow(expect.objectContaining({ reason: 'board-unread' }));
     listed(bare, id);
-    changeConfig(null, 'set', 'solving-floor', '50');
-    expect(() => previewTake(id)).toThrow(expect.objectContaining({ reason: 'outside-owner-limits' }));
-    changeConfig(null, 'set', 'solving-floor', '0');
-    changeConfig(null, 'set', 'solving-pays-on-merge', 'true');
-    listed(bare, id, { pays_on_merge: false });
-    expect(() => previewTake(id)).toThrow(expect.objectContaining({ reason: 'outside-owner-limits' }));
-    listed(bare, id);
-    changeConfig(null, 'add', 'solving-skip', 'owner/project');
-    expect(() => previewTake(id)).toThrow(expect.objectContaining({ reason: 'outside-owner-limits' }));
-    changeConfig(null, 'remove', 'solving-skip', 'owner/project');
     takeBounty(id);
     expect(() => previewTake(id)).toThrow(expect.objectContaining({ reason: 'already-taken' }));
   }));
@@ -174,8 +137,8 @@ describe('take preview', { timeout: 120000 }, () => {
     expect(ran.stdout.trim().split('\n')).toHaveLength(1);
     const doc = fields.see(JSON.parse(ran.stdout));
     expect(doc).toEqual(expected);
-    expect(doc).toMatchObject({ schema: 'box-bounty/take-preview@1', id, taken: false, target: 'owner/project', fork: false, branch: `box-solve/${id}`, approval: 'standing', reward: 45, ownBounty: true, pullRequest: { title: `Attempt on bounty ${id}`, base: `box-bounty/${id}`, head: `box-solve/${id}`, draft: true }, foreignFields: [{ field: 'lines[]', source: 'other account' }] });
-    expect(Object.keys(doc).sort()).toEqual(['schema', 'id', 'taken', 'repository', 'target', 'fork', 'branch', 'bountyBranch', 'baseCommit', 'pullRequest', 'reward', 'ownBounty', 'approval', 'lines', 'notices', 'foreignFields'].sort());
+    expect(doc).toMatchObject({ schema: 'box-bounty/take-preview@1', id, taken: false, target: 'owner/project', fork: false, branch: `box-solve/${id}`, reward: 45, ownBounty: true, pullRequest: { title: `Attempt on bounty ${id}`, base: `box-bounty/${id}`, head: `box-solve/${id}`, draft: true }, foreignFields: [{ field: 'lines[]', source: 'other account' }] });
+    expect(Object.keys(doc).sort()).toEqual(['schema', 'id', 'taken', 'repository', 'target', 'fork', 'branch', 'bountyBranch', 'baseCommit', 'pullRequest', 'reward', 'ownBounty', 'lines', 'notices', 'foreignFields'].sort());
     const human = cli(repo, ['take', id, '--preview']);
     expect(human.status, human.stderr).toBe(0);
     expect(human.stdout.trim()).toBe(doc.lines.join('\n'));
@@ -188,9 +151,5 @@ describe('take preview', { timeout: 120000 }, () => {
     expect(help.status).toBe(0);
     expect(help.stdout).toContain('--preview');
     expect(help.stdout).toContain('show what take would create; takes nothing');
-    changeConfig(null, 'set', 'solving', 'off');
-    const refused = cli(repo, ['take', id, '--preview', '--json']);
-    expect(refused.status).toBe(3);
-    expect(JSON.parse(refused.stdout)).toMatchObject({ refused: 'solving-off' });
   }));
 });

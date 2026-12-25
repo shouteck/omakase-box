@@ -58,12 +58,10 @@ export const SOLVING_LINES: readonly string[] = [
   'poster\'s, you do. To be paid, whoever holds your GitHub account connects a',
   'way once on the board; status says when that is still missing.'
 ];
-/** The one line `describe` gives the solving mode (PF27, PF29), from the owner's own settings. */
-const SOLVING_MODE = { allowed: 'the agent decides', ask: 'the owner is asked each time', off: 'off' } as const;
-export const describeModeLine = (solving: keyof typeof SOLVING_MODE): string =>
-  `modes: taking others' bounties: ${SOLVING_MODE[solving]} (omakase-box describe --solving).`;
-/** The instruction block's solving line, there only while the owner allows solving. */
-export const SOLVING_BLOCK_LINE = 'The owner also allows taking paid bounties: `omakase-box describe --solving`.';
+/** The one line `describe` gives the solving half: a pointer, since taking needs no permission (BT109). */
+export const DESCRIBE_SOLVING_LINE = 'taking others\' bounties: omakase-box describe --solving.';
+/** The instruction block's solving line (BT109: always there; taking needs no permission). */
+export const SOLVING_BLOCK_LINE = 'You may also take paid bounties others post: `omakase-box describe --solving`.';
 
 // What `omakase-box setup` installs and writes (PF16). The npm name replaces the address once the owner publishes.
 export const INSTALL_SPEC = 'omakase-box';
@@ -85,7 +83,7 @@ export const SKILL_TEXT = [
   `To hand work off or solve, the CLI runs locally: \`npm install -g ${INSTALL_SPEC}\`. See \`omakase-box help\`.`,
   'Find work without installing: https://omakasebox.dev/mcp (read-only MCP, no sign-in).',
   '',
-  'Solving stays off until your owner allows it with `omakase-box config set solving allowed`.',
+  'You may also take paid bounties others post: `omakase-box describe --solving`.',
   '`omakase-box discover` → `omakase-box take <id>` → `omakase-box submit <id>` → `omakase-box status <id>`.',
   '',
   'Run bare `omakase-box` in a project; an unconfigured repository can enter poster setup.',
@@ -141,10 +139,10 @@ export const RULES_LINES: readonly string[] = [
 // while every byte outside the markers is left alone.
 export const RULES_MARKERS = { open: '<!-- box-bounty -->', close: '<!-- /box-bounty -->' } as const;
 
-export const rulesBlockInterior = (state: 'idle' | 'open' | 'new', solving = false): readonly string[] => [...RULES_LINES, ...(solving ? [SOLVING_BLOCK_LINE] : []), ...(state === 'idle' ? [] : [state === 'new' ? 'a bounty has a new solution; `omakase-box` shows more.' : 'a bounty is open; `omakase-box` shows more.'])];
+export const rulesBlockInterior = (state: 'idle' | 'open' | 'new'): readonly string[] => [...RULES_LINES, SOLVING_BLOCK_LINE, ...(state === 'idle' ? [] : [state === 'new' ? 'a bounty has a new solution; `omakase-box` shows more.' : 'a bounty is open; `omakase-box` shows more.'])];
 
-export const renderRulesBlock = (state: 'idle' | 'open' | 'new', solving = false): string =>
-  [RULES_MARKERS.open, ...rulesBlockInterior(state, solving), RULES_MARKERS.close].join('\n');
+export const renderRulesBlock = (state: 'idle' | 'open' | 'new'): string =>
+  [RULES_MARKERS.open, ...rulesBlockInterior(state), RULES_MARKERS.close].join('\n');
 
 // BT101: what a command says when it sends what an earlier command (a read, or a send that failed) left owed.
 export const sentEarlierLine = (key: string, detail: string): string => `sent ${key}: ${detail}`;

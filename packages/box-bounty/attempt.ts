@@ -77,7 +77,6 @@ function readAttempt(taken: Taken): Attempt {
 function takenOrRefuse(id: string): Taken {
   const taken = loadTaken(id);
   if (taken === null) throw new BountyRefused('not-taken', `${id} is not a bounty you took; nothing changed; next: omakase-box take ${id}, or omakase-box status inside the checkout that posted it`);
-  if (taken.stage === 'waiting') throw new BountyRefused('not-taken-yet', `${id} waits on the owner's yes and is not taken yet; nothing changed; next: once the owner has answered, omakase-box take ${id}`);
   return taken;
 }
 
@@ -176,7 +175,7 @@ function paymentLine(fact: BoardFact | undefined, solver: string | null): string
 
 // ---- status ----
 
-const stageWords = (taken: Taken): string => ({ waiting: 'waiting on the owner\'s yes', taken: 'taken', submitted: 'submitted', withdrawn: 'withdrawn' })[taken.stage];
+const stageWords = (taken: Taken): string => ({ taken: 'taken', submitted: 'submitted', withdrawn: 'withdrawn' })[taken.stage];
 
 /** `status <id>` on a bounty this account took. */
 export function attemptStatus(id: string, options: { readonly comments?: boolean } = {}): string {

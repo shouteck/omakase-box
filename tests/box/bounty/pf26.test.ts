@@ -38,7 +38,7 @@ const detail = (bare: string, id: string, payment: Record<string, unknown> = { s
 /** A taken bounty, its draft opened by the account "solver" (the stand-in's author for a pull request it is asked to open). */
 function taken(bare: string, id: string) {
   changeConfig(null, 'set', 'board', board);
-  changeConfig(null, 'set', 'solving', 'allowed');
+  
   route(`/bounties/${id}.json`, detail(bare, id));
   const result = takeBounty(id);
   if (result.kind !== 'taken') throw new Error('not taken');
