@@ -188,7 +188,8 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(git(bare, ['branch', '--list', 'box-bounty/*'])).toBe('');
     expect(git(bare, ['branch', '--list', 'main'])).toBe('main');
     applyBounty(repo, id, 1, { commit: headOfPull({ state }, 1) });
-    expect(state().comments).toHaveLength(1);
+    // BT107: the acceptance and the decision are two comments; a second apply posts nothing more.
+    expect(state().comments).toHaveLength(2);
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(applied.mergeCommit);
     expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('fixed\n');
   }));

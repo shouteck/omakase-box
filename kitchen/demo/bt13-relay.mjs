@@ -157,10 +157,10 @@ const scenes = {
     const id = draft(w);
     run(w.repo, ['post', id, '--to', 'github'], w.env);      // held — ask mode
     run(w.repo, ['allow', id], w.env);                      // the owner's yes posts it
-    const { n } = solverPr(w, id, 'fixes the bounty');
+    const { n, head } = solverPr(w, id, 'fixes the bounty');
     run(w.repo, ['look', id, String(n)], w.env);
     console.log('\n# apply under "ask me each time" — the merge waits');
-    run(w.repo, ['apply', id, String(n)], w.env);           // merge-held
+    run(w.repo, ['apply', id, String(n), head], w.env);     // merge-held
     run(w.repo, ['status'], w.env);                         // status names the wait
   },
   'secret-scan': () => {
