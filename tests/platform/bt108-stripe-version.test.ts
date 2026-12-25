@@ -121,3 +121,28 @@ describe('BT108: the Stripe version is named on every call, and the sessions ask
     expect(await removed.json()).toMatchObject({ error: { message: 'The `payment_method_types` parameter is no longer supported when creating a Checkout Session.' } });
   });
 });
+
+describe('BT108: connecting Stripe answers the sign-up questions the solver would be asked', () => {
+  it('the new account is created with the card merchant category 7372, the solver\'s GitHub page and the description; no name or email is sent', async () => {
+    const token = await signIn(SOLVER_ID, SOLVER);
+    expect((await post('/api/me/stripe/connect', token, { country: 'US' })).status).toBe(200);
+    expect(s.accountBodies).toHaveLength(1);
+    const body = s.accountBodies[0]!;
+    expect(body).toMatchObject({
+      identity: { country: 'us' },
+      configuration: { merchant: { mcc: '7372', capabilities: { card_payments: { requested: true } } } },
+      defaults: { responsibilities: { fees_collector: 'stripe', losses_collector: 'stripe' }, profile: { business_url: `https://github.com/${SOLVER}`, product_description: 'Solves software tasks posted on Omakase Box' } }
+    });
+    expect(JSON.stringify(body)).not.toContain('@');
+  });
+
+  it('the stand-in refuses a create that leaves out any of the three answers', async () => {
+    const complete = { dashboard: 'full', identity: { country: 'us' }, metadata: { github_id: '7001' }, configuration: { merchant: { capabilities: { card_payments: { requested: true } }, mcc: '7372' } }, defaults: { responsibilities: { fees_collector: 'stripe', losses_collector: 'stripe' }, profile: { business_url: `https://github.com/${SOLVER}`, product_description: 'Solves software tasks posted on Omakase Box' } } };
+    const create = (json: unknown) => fetch(`${env.STRIPE_API}/v2/core/accounts`, { method: 'POST', headers: { authorization: 'Bearer standin-key', 'stripe-version': STRIPE_VERSION, 'content-type': 'application/json' }, body: JSON.stringify(json) });
+    expect((await create(complete)).status).toBe(200);
+    const without = (edit: (value: any) => void) => { const copy = structuredClone(complete); edit(copy); return copy; };
+    expect((await create(without(value => { delete value.configuration.merchant.mcc; }))).status).toBe(400);
+    expect((await create(without(value => { value.defaults.profile.business_url = 'https://github.com/a/b'; }))).status).toBe(400);
+    expect((await create(without(value => { delete value.defaults.profile.product_description; }))).status).toBe(400);
+  });
+});

@@ -39,10 +39,18 @@ export class StripeStandin {
   charged = (account?: string): Intent[] => this.intents.filter(intent => intent.status === 'succeeded' && (account === undefined || intent.account === account));
 
   /** Refuses what Stripe refuses, and what would make this setup cost the platform: Stripe must collect the fees and carry the losses. */
+  /** The bodies Stripe was sent for a new account, as parsed (kept also when refused). */
+  accountBodies: Record<string, unknown>[] = [];
   private accountV2(body: string, version: unknown): { status: number; json: unknown } {
     const refuse = (message: string) => ({ status: 400, json: { error: { type: 'invalid_request_error', message } } });
     if (typeof version !== 'string' || version === '') return refuse('You did not provide an API version.');
-    const asked = JSON.parse(body) as { dashboard?: string; identity?: { country?: string }; configuration?: { merchant?: { capabilities?: { card_payments?: { requested?: boolean } } } }; defaults?: { responsibilities?: { fees_collector?: string; losses_collector?: string } } };
+    const asked = JSON.parse(body) as { dashboard?: string; identity?: { country?: string }; configuration?: { merchant?: { capabilities?: { card_payments?: { requested?: boolean } }; mcc?: string } }; defaults?: { responsibilities?: { fees_collector?: string; losses_collector?: string }; profile?: { business_url?: string; product_description?: string } } };
+    this.accountBodies.push(asked);
+    // BT108: the sign-up page's three answers must come with the create: the card merchant category, the solver's GitHub page, and the description.
+    const profile = asked.defaults?.profile;
+    if (asked.configuration?.merchant?.mcc !== '7372') return refuse('configuration.merchant.mcc is required: 7372.');
+    if (typeof profile?.business_url !== 'string' || !/^https:\/\/github\.com\/[A-Za-z\d-]+$/.test(profile.business_url)) return refuse('defaults.profile.business_url must be the GitHub page of the account.');
+    if (profile.product_description !== 'Solves software tasks posted on Omakase Box') return refuse('defaults.profile.product_description is required.');
     if (asked.dashboard !== 'full' || asked.configuration?.merchant?.capabilities?.card_payments?.requested !== true || asked.defaults?.responsibilities?.fees_collector !== 'stripe' || asked.defaults.responsibilities.losses_collector !== 'stripe' || typeof asked.identity?.country !== 'string') return refuse('This setup would not be the one that costs the platform nothing.');
     const id = `acct_standin${this.next++}`;
     this.accounts.set(id, { charges_enabled: false });
@@ -98,8 +106,17 @@ export class StripeStandin {
       return { status: 200, json: { data, has_more: more, next_page: more ? String(offset + size) : null } };
     }
     // BT108: the test card that saves but fails when charged (4000 0000 0000 0341, pm_card_chargeCustomerFail): its clone is marked, and a charge on it is declined.
-    if (method === 'POST' && path === '/v1/payment_methods') return { status: 200, json: { id: `pm_clone_${form.get('payment_method') === 'pm_card_chargeCustomerFail' ? 'fail_' : ''}${this.next++}` } };
-    if (method === 'POST' && /^\/v1\/payment_methods\/[\w]+\/attach$/.test(path)) return { status: 200, json: { id: path.split('/')[3] } };
+    // The bare test name is not a card on an account: Stripe refuses to copy it, so only the attached card's own id can be charged.
+    if (method === 'POST' && path === '/v1/payment_methods') {
+      const source = String(form.get('payment_method'));
+      if (source === 'pm_card_chargeCustomerFail') return { status: 400, json: { error: { type: 'invalid_request_error', message: 'No such PaymentMethod: pm_card_chargeCustomerFail' } } };
+      return { status: 200, json: { id: `pm_clone_${source.startsWith('pm_attached_fail_') ? 'fail_' : ''}${this.next++}` } };
+    }
+    // Attach answers with the card's own id (as Stripe does), marked when it is the failing test card.
+    if (method === 'POST' && /^\/v1\/payment_methods\/[\w]+\/attach$/.test(path)) {
+      const source = path.split('/')[3];
+      return { status: 200, json: { id: `pm_attached_${source === 'pm_card_chargeCustomerFail' ? 'fail_' : ''}${this.next++}` } };
+    }
     if (method === 'POST' && path === '/v1/payment_intents') {
       if (String(form.get('payment_method')).startsWith('pm_clone_fail_')) {
         // Stripe keeps a declined attempt as a payment intent that never succeeded; a provider list shows it.

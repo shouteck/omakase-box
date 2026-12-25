@@ -503,11 +503,15 @@ async function connectStripe(request: Request, env: Env, url: URL, viewer: Viewe
     if (typeof country !== 'string' || !COUNTRY.test(country)) return json(400, { error: 'Say which country your bank account is in. Next: choose it on the page.' });
     // Accounts v2 (PF18): a new platform's v1 call is refused. Every other call stays v1, which Stripe keeps working on these accounts.
     const made = await stripe(env, 'POST', '/v2/core/accounts', undefined, {
-      idempotency: `pf18/connect/${viewer.github_id}/${country}`,
+      idempotency: `bt108/connect/${viewer.github_id}/${country}`,
       json: {
         dashboard: 'full', identity: { country: country.toLowerCase() }, metadata: { github_id: String(viewer.github_id) },
-        configuration: { merchant: { capabilities: { card_payments: { requested: true } } } },
-        defaults: { responsibilities: { fees_collector: 'stripe', losses_collector: 'stripe' } }
+        // BT108: the three answers Stripe's sign-up page would ask the solver. The business page is the solver's GitHub page; nothing else of the viewer is sent.
+        configuration: { merchant: { capabilities: { card_payments: { requested: true } }, mcc: '7372' } },
+        defaults: {
+          responsibilities: { fees_collector: 'stripe', losses_collector: 'stripe' },
+          profile: { business_url: `https://github.com/${encodeURIComponent(viewer.login)}`, product_description: 'Solves software tasks posted on Omakase Box' }
+        }
       }
     });
     if (made.status !== 200 || typeof made.json['id'] !== 'string') return json(409, { error: `${errorWords(made)} Nothing changed. Next: list another way to be paid below.` });
