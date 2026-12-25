@@ -1257,7 +1257,7 @@ describe('the pages', () => {
       'omakase-box post <id>',
       'omakase-box status <id>',
       'omakase-box look <id> <n>',
-      'omakase-box apply <id> <n>'
+      'omakase-box apply <id> <n> <commit>'
     ]);
     const world = journeyWorld();
     try {
@@ -1285,6 +1285,7 @@ describe('the pages', () => {
       const printed = run(post, 'posted');
       expect(printed).toContain(posted.replaceAll('bt-4f2a91c07d3e', values['<id>']!).replace(/https:\/\/github\.com\/example-org\/ledger\/issues\/48$/, ''));
       values['<n>'] = String(world.answer(values['<id>']!));
+      values['<commit>'] = world.answeredCommit();
       run(status, values['<id>']!);
       run(look, 'written by the solver');
       for (const line of [look, apply]) {

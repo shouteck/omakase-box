@@ -24,7 +24,7 @@ const AGENT_DOES = [
     'omakase-box look <id> <n>'
   ]],
   ['Merges one', 'It picks one, merges it locally and prints the git push command for you to run.', [
-    'omakase-box apply <id> <n>'
+    'omakase-box apply <id> <n> <commit>'
   ]]
 ];
 

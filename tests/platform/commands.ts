@@ -71,6 +71,7 @@ export function journeyWorld() {
     return { status: run.status, output: `${run.stdout}\n${run.stderr}` };
   };
   /** A solver's pull request against the bounty's branch. Its number comes back. */
+  let answered = '';
   const answer = (id: string): number => {
     const solver = join(root, 'solver');
     git(root, ['clone', '-q', bare, solver]);
@@ -78,6 +79,7 @@ export function journeyWorld() {
     writeFileSync(join(solver, 'app.txt'), 'fixed\n');
     git(solver, ['add', '-A']);
     git(solver, ['commit', '-qm', 'fix']);
+    answered = spawnSync('git', ['-C', solver, 'rev-parse', 'HEAD'], { encoding: 'utf8', env }).stdout.trim();
     const seen = JSON.parse(readFileSync(state, 'utf8')) as { issues: { number: number }[]; prs: { number: number }[] };
     const n = 1 + Math.max(0, ...seen.issues.map(issue => issue.number), ...seen.prs.map(pr => pr.number));
     git(solver, ['push', '-q', 'origin', `HEAD:refs/pull/${n}/head`]);
@@ -88,7 +90,7 @@ export function journeyWorld() {
     return n;
   };
   return {
-    repo, box, answer,
+    repo, box, answer, answeredCommit: () => answered,
     fixed: () => readFileSync(join(repo, 'app.txt'), 'utf8').trim() === 'fixed',
     close: () => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 })
   };
