@@ -73,7 +73,7 @@ describe('Your page: the payment card', () => {
     expect(await page.locator('.pc-win h3').innerText()).toBe('Pay $45 to 1 solver?');
     await page.locator('.pc-win .yes').click();
     await expect.poll(() => sent.length).toBe(1);
-    expect(JSON.parse(sent[0].body)).toEqual({ amount: 45 });
+    expect(JSON.parse(sent[0]?.body ?? '{}')).toEqual({ amount: 45 });
     await close();
   });
 
