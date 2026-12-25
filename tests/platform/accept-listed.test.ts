@@ -60,6 +60,7 @@ describe('an accepted solution on a listed bounty', () => {
     expect(payment.payment.state).toBe('owed');
     expect(payment.payment.owed).toMatchObject({ to: QUILL.login, amount: 50 });
 
+    expect(((await (await send(mara, '/api/me')).json()) as any).you_owe).toEqual([expect.objectContaining({ id, to: QUILL.login, from: MARA.login, amount: 50 })]);
     const quill = await signIn(QUILL);
     const me = await (await send(quill, '/api/me')).json() as any;
     expect(me.owed_to_you).toEqual([expect.objectContaining({ id, to: QUILL.login, from: MARA.login, amount: 50 })]);
@@ -81,5 +82,6 @@ describe('an accepted solution on a listed bounty', () => {
     const history = ((await (await send(null, `/api/b/${id}`)).json()) as any).bounty.history.map((line: any) => line.event);
     expect(history).toContain(`accepted: pull request #41`);
     expect(history).not.toContain('closed without a merge');
+    expect(((await (await send(mara, '/api/me')).json()) as any).you_owe).toEqual([expect.objectContaining({ id, to: QUILL.login, amount: 50 })]);
   });
 });
