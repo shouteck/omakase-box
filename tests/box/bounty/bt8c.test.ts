@@ -99,7 +99,7 @@ describe('the scan hold — the owner decides in config, the agent cannot answer
     git(repo, ['commit', '-qm', 'keys']);
     refused(() => postBounty(repo, id, 'github'), 'publish-held');
     // The hold still stands and nothing was published.
-    expect(loadRecord(repo, id).waiting?.reason).toBe('secrets');
+    expect(loadRecord(repo, id).scanFindings?.some(finding => finding.settled === null)).toBe(true);
     expect(state().issues).toHaveLength(0);
     changeConfig(repo, 'add', 'safe-to-publish', 'keys.txt');
     postBounty(repo, id, 'github');
@@ -139,9 +139,9 @@ describe('the scan hold — the owner decides in config, the agent cannot answer
     git(repo, ['add', 'keys.txt']);
     git(repo, ['commit', '-qm', 'keys']);
     refused(() => postBounty(repo, id, 'github'), 'publish-held');
-    const status = statusGitHub(repo);
+    const status = renderStatus(repo, { id });
     expect(status).toContain('keys.txt');
-    expect(status).toContain('omakase-box config');
+    expect(status).toContain('flagged — unsettled');
     expect(status).not.toContain('IOSFODNN');
   }));
 });

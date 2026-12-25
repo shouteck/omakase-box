@@ -27,17 +27,16 @@ const plantSecret = (repo: string): void => {
 
 describe('messages meant for the owner', () => {
   // @guards P5
-  it('the secret-scan hold tells the owner what was found, where, that nothing was published, and their choices', () => fixture(({ repo, id, scratch }) => {
+  it('the secret-scan hold says what was found, where, that nothing was published, and the one next step', () => fixture(({ repo, id, scratch }) => {
     plantSecret(repo);
     const held = cli(repo, 'post', id, '--to', 'github');
     if (held.status !== 0) console.log('STDERR:', held.stderr);
     expect(held.status).toBe(0); // publish-held prints on stdout with exit 0
-    expect(held.stdout).toContain('for the owner — pass this on in these words:');
-    expect(held.stdout).toContain('looks like a password or key: file "config/creds.txt"');
-    expect(held.stdout).toContain('Nothing has been published');
-    expect(held.stdout).toContain('which do you want?');
-    expect(held.stdout).toContain('safe-to-publish');
-    expect(loadRecord(repo, id).waiting?.reason).toBe('secrets');
+    expect(held.stdout).toContain('config/creds.txt');
+    expect(held.stdout).toContain('nothing was published');
+    expect(held.stdout).toContain('next: omakase-box config add safe-to-publish');
+    expect(held.stdout).not.toContain('for the owner');
+    expect(loadRecord(repo, id).waiting).toBeUndefined();
     // The value itself is never echoed — file and line are named, never the secret.
     expect(held.stdout).not.toContain(secretValue);
   }));
@@ -75,20 +74,3 @@ describe('messages meant for the owner', () => {
   }));
 });
 
-describe('a pre-wave ask keeps its meaning, and is told once', () => {
-  it('an ask written before ask covered merges gets the once-only notice', () => fixture(({ repo, scratch }) => {
-    askWorld(scratch); // hand-written bytes — no askMergeNoticeAt marker
-    const first = cli(repo, 'status');
-    expect(first.stdout).toContain('ask me each time: it now covers merges too');
-    const second = cli(repo, 'status');
-    expect(second.stdout).not.toContain('it now covers merges');
-  }));
-
-  it('an ask the tool wrote is told already — no notice', () => fixture(({ repo, scratch }) => {
-    worldSettings(scratch, {});
-    const ask = cli(repo, 'allow', '--ask');
-    expect(ask.status).toBe(0);
-    const status = cli(repo, 'status');
-    expect(status.stdout).not.toContain('it now covers merges');
-  }));
-});

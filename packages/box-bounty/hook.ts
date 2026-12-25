@@ -221,7 +221,6 @@ function runHookAsRead(repoRoot: string, slot: HookSlot, notices: readonly strin
         const suffixes: string[] = [];
         const waiting = arrivalKeys(record).length;
         if (waiting > 0) suffixes.push(`${waiting} solution(s) waiting`);
-        if (record.waiting !== undefined) suffixes.push('waits on the owner');
         const outside = record.github?.outside;
         if (record.github?.state === 'posted' && outside !== undefined) suffixes.push(`issue ${outside.issueState} as of ${outside.at}`);
         else if (record.github?.state === 'posted' && record.github.unavailableAt !== null && record.github.unavailableAt !== undefined) suffixes.push(`GitHub unreachable at ${record.github.unavailableAt}`);

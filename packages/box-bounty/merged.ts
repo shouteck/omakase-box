@@ -298,11 +298,10 @@ function closeOne(repoRoot: string, record: BountyRecord, branch: string, candid
     ? []
     : [...candidate.attempt.changed, ...candidate.attempt.added, ...candidate.attempt.deleted]
         .filter(path => !touched.has(path.toLowerCase()));
-  // A hand merge lands outside the tool's gate. When a merge wait still
-  // stood, or a reward doubt did, the owner was not asked before it, and the
-  // closing output and status both say so. The merge still closes the
-  // bounty: closing never waits (BT13). BT104: no permission is asked.
-  const unasked = record.waiting?.for === 'merge' || rewardDoubts(record).length > 0;
+  // A hand merge lands outside the tool's gate. A reward doubt that stood when it
+  // landed is said in the closing output and status. The merge still closes the
+  // bounty: closing never waits (BT13).
+  const unasked = rewardDoubts(record).length > 0;
   const label = candidate.attempt !== undefined ? `solution ${candidate.attempt.n}` : `a solution from pull request #${candidate.pr}`;
   record.conflicts = null;
   delete record.landingChecks;
@@ -326,7 +325,7 @@ function closeOne(repoRoot: string, record: BountyRecord, branch: string, candid
   if (inRead()) noteMerged(repoRoot, record, candidate.attempt?.n, merge, unasked);
   if (!inRead()) shareMerged(repoRoot, record, candidate.attempt?.n, merge, unasked);
   emit(`${record.id} — ${label} is merged on ${branch} at ${merge.slice(0, 12)} — the bounty is closed (recorded applied)`);
-  if (unasked) emit(`${record.id} — fact: the owner was not asked before this merge`);
+  if (unasked) emit(`${record.id} — fact: the reward was in doubt when this merge landed`);
   if (partial.length > 0) emit(`${record.id} — fact: of the files the solution changed, the merge left these as they were: ${partial.map(showPath).join(', ')}`);
   const author = candidate.attempt?.author ?? record.github?.seenPullRequests?.find(pr => pr.n === candidate.pr && pr.commit === candidate.commit)?.author;
   const firstMerge = (candidate.attempt !== undefined && author === undefined || author !== undefined && author !== record.github?.account) ? recordFirstMerge(repoRoot, merge) : null;

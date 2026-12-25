@@ -591,7 +591,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     const finding = (record.scanFindings ?? []).length > 0 ? ' — scan finding recorded' : '';
     // A hand merge the owner's decision would have held (ask/off) is marked
     // where it is read back: the owner was not asked before that merge (BT13).
-    const unasked = record.events.some(event => event.stage === 'applied' && event.unasked === true) ? ' — the owner was not asked before the merge' : '';
+    const unasked = record.events.some(event => event.stage === 'applied' && event.unasked === true) ? ' — the reward was in doubt when the merge landed' : '';
     // applied/rejected/undone name the job the bounty came from, so the record
     // alone says which piece of work is unblocked — falling back to the title.
     if (record.stage === 'applied' || record.stage === 'rejected' || record.stage === 'undone') return `${record.id} ${record.stage}${unasked}${finding} (job: ${record.partOf ?? record.job?.file ?? record.title})`;
