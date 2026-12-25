@@ -223,6 +223,39 @@ describe('the pages', () => {
     await close();
   });
 
+  // Markdown (3c follow-up): GitHub's common forms read as they do there, and everything else stays text.
+  it.each([
+    ['a heading is one bold line of normal size', '# Title here\n\nBody.', async (page: Page) => {
+      expect(await page.locator('main .task-body strong').allInnerTexts()).toContain('Title here');
+      expect(await page.locator('main .task-body h1, main .task-body h2').count()).toBe(0);
+    }],
+    ['bold text is bold, and nothing else is', 'A **bold** word and a *slanted* one.', async (page: Page) => {
+      expect(await page.locator('main .task-body strong').allInnerTexts()).toEqual(['bold']);
+      expect(await page.locator('main .task-body').innerText()).toContain('*slanted*');
+    }],
+    ['a plain address becomes a link without the full stop after it', 'See https://example.com/a. Then stop.', async (page: Page) => {
+      const link = page.locator('main .task-body a');
+      expect(await link.getAttribute('href')).toBe('https://example.com/a');
+      expect(await link.getAttribute('rel')).toBe('nofollow noopener');
+      expect(await page.locator('main .task-body').innerText()).toContain('https://example.com/a. Then stop.');
+    }],
+    ['task marks show as box characters', '- [ ] open item\n- [x] done item', async (page: Page) => {
+      expect(await page.locator('main .task-body li').allInnerTexts()).toEqual(['☐ open item', '☑ done item']);
+    }],
+    ['lines of one paragraph keep their breaks', 'one line\ntwo line', async (page: Page) => {
+      expect(await page.locator('main .task-body p br').count()).toBe(1);
+      expect(await page.locator('main .task-body p').innerText()).toBe('one line\ntwo line');
+    }]
+  ])('markdown: %s', async (_name, task, check) => {
+    const { page, close } = await fresh();
+    const original = await (await fetch(`${board.url}/api/b/${STATE_IDS.open}`)).json() as any;
+    await page.route(`**/api/b/${STATE_IDS.open}`, r => r.fulfill({ json: { ...original, bounty: { ...original.bounty, task } } }));
+    await visit(page, `/b/${STATE_IDS.open}/`);
+    await page.waitForSelector('main .task-body');
+    await check(page);
+    await close();
+  });
+
   it.each([
     // Restated to the design's words (3c): the side card's small line and under-line, and the solutions' rows.
     ['open', STATE_IDS.open, ['Reward', 'Paid when a solution is accepted.', 'Copy prompt', 'Paste it into your coding agent to solve this.'], 1],
