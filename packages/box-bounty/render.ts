@@ -19,7 +19,6 @@ import { HOOK_START_OPEN_LIMIT } from './hook.js';
 import { issueComments,refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
 import { instructionNotices,syncInstructions } from './instructions.js';
 import { rewardAmountFor } from './money.js';
-import { ownerStatusLine,waitingSummary } from './owner-text.js';
 import { boardAddress,boardLine,boardNotToldLine,boardTold,payLine } from './board.js';
 import { NO_PAYEE,payToLine } from './pay.js';
 import { applicableAttempts,attemptsOf,endedCount,endedRecords,isOpenStage,listRecords,loadRecord,openRecords,appendEvents,recordDir,retiredRoute,setOpenSurfacesSync,trackedRecordFiles } from './record.js';
@@ -27,8 +26,8 @@ import { carriesPatch } from './fold.js';
 import { corruptFiles,endedContaining,localEvents,outboxRows,pendingOutbox,sharedEnded,sharedEndedCount,sharedOpen,sharedRead } from './store.js';
 import { refreshSharedMemory } from './chain.js';
 import { adoptOpenShared } from './adopt.js';
-import { RESUME_STAYED,SETUP_LINES } from './wording.js';
-import { askMergeNoticeLine,loadState,localFirstMergeLine,readDecision,repoReward,rewardNoticeLine,saidOnce } from './settings.js';
+import { RESUME_STAYED } from './wording.js';
+import { loadState, localFirstMergeLine, repoReward, rewardNoticeLine, saidOnce } from './settings.js';
 import type { AttemptOutcome,BountyRecord,ListedBounty,StageEvent } from './record.js';
 
 // The saved job context, under the bounty it belongs to: `indent` places it
@@ -234,7 +233,7 @@ export const nextStep = (record: BountyRecord): string => {
   switch (record.stage) {
     case 'drafted':
     case 'confirmed': return `deliver it — omakase-box post ${record.id} (preview first with --preview)`;
-    case 'waiting': return `waiting for the owner — ${waitingSummary(record)}`;
+    case 'waiting': return 'held — see its scan finding';
     case 'posted': return record.github?.availablePullRequests?.length === 0
       ? `wait for a submitted solution — omakase-box status ${record.id} reads GitHub again`
       : `omakase-box look ${record.id} <number> collects a pull request and shows its change; omakase-box apply ${record.id} <number> collects and merges`;
@@ -422,14 +421,10 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   // The standing state lines: each prints only when it has something that
   // needs attention — a flat "allowed" and a $0 reward are silent in the
   // compact view and both print in the full one (BT17).
-  const owner = ownerStatusLine(repoRoot, options.full === true);
-  if (owner !== null) lines.push(owner);
   const reward = rewardStatusLine(repoRoot, options.full === true);
   if (reward !== null) lines.push(reward);
   const rewardNotice = rewardNoticeLine();
   if (rewardNotice !== null) lines.push(rewardNotice);
-  const askNotice = askMergeNoticeLine();
-  if (askNotice !== null) lines.push(askNotice);
   const localMerge = localFirstMergeLine(repoRoot);
   if (localMerge !== null) lines.push(localMerge);
   // Whether the records are committed is a fact needing attention (BT28):
@@ -499,16 +494,6 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
           lines.push(`      ${options.full ? line : noCommands(line)}`);
         }
       }
-      if (record.waiting !== undefined) {
-        const liveFinding = (record.scanFindings ?? []).some(finding => finding.settled === null);
-        for (const hit of record.waiting.hits ?? []) {
-          if (record.waiting.reason === 'secrets' && liveFinding) break; // the finding below names the same hits
-          lines.push(`      scan hit: ${hitPlace(hit)} (${hit.rule})`);
-        }
-        lines.push(record.waiting.reason === 'secrets'
-          ? '      the owner decides in omakase-box config — the path goes on safe to publish or never publish there'
-          : `      the owner answers this one with: omakase-box allow ${record.id}`);
-      }
       lines.push(...scanFindingLines(record, '      '));
       // This is the bounty's one `next:`; the collected count only says
       // something when there is one.
@@ -558,7 +543,6 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
       // The github: facts are the long form's — reviews found agents never
       // used them in the short one.
       if (options.full && record.github !== undefined) lines.push(`      github: ${record.github.repository} ${record.github.branch} ${record.github.issue?.url ?? 'issue pending'} (${record.github.state}${record.github.kind !== 'history' ? ', snapshot-posted — from before the bounty became an issue on the code that is already there' : ''})${record.github.pending !== null ? `; ${record.github.pending}` : ''}`);
-      if (options.full && record.allowedBy !== undefined) lines.push(`      allowed by: the owner's ${record.allowedBy.decision === 'allowed' ? `${record.allowedBy.level === 'default' ? 'all-projects setting' : 'repository entry'} "allowed" written ${record.allowedBy.decisionAt}` : 'one-bounty answer'}`);
       if (record.github?.outside !== undefined) {
         record.github.seenPullRequests = [...record.github.seenPullRequests ?? [], ...record.github.availablePullRequests?.filter(pr => !record.github?.seenPullRequests?.some(seen => seen.n === pr.n && seen.commit === pr.commit)) ?? []];
         appendEvents(repoRoot, record, 'seen-marked');
@@ -611,7 +595,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     const finding = (record.scanFindings ?? []).length > 0 ? ' — scan finding recorded' : '';
     // A hand merge the owner's decision would have held (ask/off) is marked
     // where it is read back: the owner was not asked before that merge (BT13).
-    const unasked = record.events.some(event => event.stage === 'applied' && event.unasked === true) ? ' — the owner was not asked before the merge' : '';
+    const unasked = record.events.some(event => event.stage === 'applied' && event.unasked === true) ? ' — the reward was in doubt when the merge landed' : '';
     // applied/rejected/undone name the job the bounty came from, so the record
     // alone says which piece of work is unblocked — falling back to the title.
     if (record.stage === 'applied' || record.stage === 'rejected' || record.stage === 'undone') return `${record.id} ${record.stage}${unasked}${finding} (job: ${record.partOf ?? record.job?.file ?? record.title})`;
@@ -664,7 +648,7 @@ export function renderHelp(): string {
   return [
     'omakase-box — hand off work you cannot or should not do: packaged safely, remembered in the project, returned as facts.',
     'GitHub posting is free and public, only to this project\'s already-public repository.',
-    'the owner allows the tool once — a decision kept in the owner\'s own settings outside the repository. Those settings stop accidents and record changes; they are not a lock against an agent that deliberately changes them. Until then the first post waits and prints the few lines to put to them. post <id> --preview shows exactly what becomes public — the commit already there, unpushed commits, and only the uncommitted work you ask for (--with-changes, --include <file>). status reads the pull requests waiting; look <id> <n> collects one and shows its change, read from fetched objects — nothing is checked out, nothing is left behind. Every bounty states the reward the owner set for its repository; with none set, nothing is posted.',
+    'nothing asks permission; the owner sets the usual reward per repository with omakase-box config set reward <n>. post <id> --preview shows exactly what becomes public — the commit already there, unpushed commits, and only the uncommitted work you ask for (--with-changes, --include <file>). status reads the pull requests waiting; look <id> <n> collects one and shows its change, read from fetched objects — nothing is checked out, nothing is left behind. Every bounty states the reward the owner set for its repository; with none set, nothing is posted.',
     '',
     'the journey (what each command does → the stage it leaves):',
     '  create    save the task and private context and snapshot the working state → drafted',
@@ -688,7 +672,7 @@ export function renderHelp(): string {
     'nothing a solver wrote is ever run — checks were removed on 11 October 2026: a solution arrives as a',
     'numbered attempt, the report states facts about the change, and apply/close is always your call.',
     '',
-    'a bounty is not posted without a reward: the one it names with create --reward <whole dollars>, else the usual reward (at least $1, whole dollars; allow --help says how to choose it). Setting BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING=1 posts without one — for testing the tool; such a bounty is never listed.',
+    'a bounty is not posted without a reward: the one it names with create --reward <whole dollars>, else the usual reward (at least $1, whole dollars; omakase-box config set reward <n> sets the usual reward). Setting BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING=1 posts without one — for testing the tool; such a bounty is never listed.',
     boardAddress() === '' ? 'three ways to pay a reward: by hand, one click, on merge.' : `three ways to pay a reward: by hand, one click, on merge. See ${boardAddress()}/how/`,
     '',
     'what ends a bounty: apply, or close — or a solution merged onto the bounty\'s branch with your own',
@@ -743,12 +727,7 @@ function seenAge(at: string): string {
 }
 
 export function renderOverview(repoRoot: string): string {
-  const decision = readDecision(repoRoot);
-  const setUp = decision.decision !== null || decision.denied;
-  // Until the tool is published no `box` is on the path: say what it means here, from how this ran.
-  const ran = process.argv[1];
-  const means = !setUp && ran !== undefined && basename(ran) === 'cli.js' ? [`if box is not found here, use: node ${JSON.stringify(resolve(ran))}`] : [];
-  return ['omakase-box can hand work to an outside solver; omakase-box describe says when it is worth using.', ...(setUp ? [] : [...SETUP_LINES, ...means]), renderStatus(repoRoot)].join('\n');
+  return ['omakase-box can hand work to an outside solver; omakase-box describe says when it is worth using.', renderStatus(repoRoot)].join('\n');
 }
 
 // The write side of the surfaces: every record write re-renders them. The

@@ -185,18 +185,18 @@
    ]
   },
   {
-   "id": "merge-hold-disabled",
-   "guarantees": [
-    "D4"
-   ],
-   "file": "packages/box-bounty/answer.ts",
-   "find": "if (doubted && opts?.answered !== true) {",
-   "replace": "if (Boolean(0) && doubted && opts?.answered !== true) {",
-   "note": "a merge is no longer held for the owner because of a reward doubt, which is the one hold left",
-   "tests": [
-    "tests/box/bounty/bt18.test.ts",
-    "tests/box/bounty/bt61.test.ts"
-   ]
+    "id": "merge-hold-disabled",
+    "guarantees": [
+      "D4"
+    ],
+    "file": "packages/box-bounty/answer.ts",
+    "find": "if (stated !== undefined ? stated !== amount : doubted) {",
+    "replace": "if (Boolean(0) && (stated !== undefined ? stated !== amount : doubted)) {",
+    "note": "a reward another account edited is no longer refused at apply: the one hold left is gone",
+    "tests": [
+      "tests/box/bounty/bt102.test.ts",
+      "tests/box/bounty/bt103.test.ts"
+    ]
   },
   {
    "id": "reward-doubt-disabled",
@@ -253,109 +253,31 @@
     "tests/platform/machine.test.ts"
    ]
   },
-  {
-   "id": "decision-project-ignored",
-   "guarantees": [
-    "P4",
-    "O1"
-   ],
-   "file": "packages/box-bounty/settings.ts",
-   "find": "if (entry !== undefined) return { decision: entry.bounty, level: 'project'",
-   "replace": "if (Boolean(0) && entry !== undefined) return { decision: entry.bounty, level: 'project'",
-   "note": "a repository's own decision is ignored: the default decides",
-   "tests": [
-    "tests/box/bounty/owner-decision-layers.test.ts",
-    "tests/box/bounty/bt8.test.ts"
-   ]
-  },
-  {
-   "id": "decision-default-ignored",
-   "guarantees": [
-    "P4",
-    "O1"
-   ],
-   "file": "packages/box-bounty/settings.ts",
-   "find": "  if (settings.default !== undefined) return { decision: settings.default.bounty, level: 'default', at: settings.default.at };",
-   "replace": "  if (Boolean(0) && settings.default !== undefined) return { decision: settings.default.bounty, level: 'default', at: settings.default.at };",
-   "note": "the all-projects default stops applying to a repository with no word of its own",
-   "tests": [
-    "tests/box/bounty/owner-decision-layers.test.ts",
-    "tests/box/bounty/bt8.test.ts"
-   ]
-  },
-  {
-   "id": "decision-denial-forgotten",
-   "guarantees": [
-    "P4",
-    "O1"
-   ],
-   "file": "packages/box-bounty/settings.ts",
-   "find": "if (entry !== undefined) return { decision: entry.bounty",
-   "replace": "if (entry !== undefined && entry.bounty !== null) return { decision: entry.bounty",
-   "note": "a denied repository falls through to the default",
-   "tests": [
-    "tests/box/bounty/owner-decision-layers.test.ts",
-    "tests/box/bounty/bt8.test.ts"
-   ]
-  },
-  {
-   "id": "decision-denied-flag",
-   "guarantees": [
-    "P4",
-    "O1"
-   ],
-   "file": "packages/box-bounty/settings.ts",
-   "find": "...(entry.bounty === null ? { denied: true } : {})",
-   "replace": "...(entry.bounty === null && Boolean(0) ? { denied: true } : {})",
-   "note": "a denial stops being marked denied",
-   "tests": [
-    "tests/box/bounty/owner-decision-layers.test.ts",
-    "tests/box/bounty/bt8.test.ts"
-   ]
-  },
-  {
-   "id": "decision-unlisted-ignored",
-   "guarantees": [
-    "P4",
-    "O1"
-   ],
-   "file": "packages/box-bounty/settings.ts",
-   "find": "if (choice?.kind === 'unlisted') return { decision: null, level: null, at: null };",
-   "replace": "if (Boolean(0) && choice?.kind === 'unlisted') return { decision: null, level: null, at: null };",
-   "note": "a checkout with several unlisted remotes is no longer left undecided (a repository is listed elsewhere)",
-   "tests": [
-    "tests/box/bounty/owner-decision-layers.test.ts",
-    "tests/box/bounty/bt8.test.ts"
-   ]
-  },
-  {
-   "id": "nothing-written-is-allowed",
-   "guarantees": [
-    "P4",
-    "O1"
-   ],
-   "file": "packages/box-bounty/settings.ts",
-   "find": "if (settings.default === undefined) return { decision: null, level: null, at: null };",
-   "replace": "if (settings.default === undefined) return { decision: 'allowed', level: 'default', at: null };",
-   "note": "with nothing written the owner is read as having allowed",
-   "tests": [
-    "tests/box/bounty/owner-decision-layers.test.ts",
-    "tests/box/bounty/bt8.test.ts"
-   ]
-  },
-  {
-   "id": "decision-unlisted-ignored-default-path",
-   "guarantees": [
-    "O1"
-   ],
-   "file": "packages/box-bounty/settings.ts",
-   "find": "return unlisted ? { decision: null, level: null, at: null } :",
-   "replace": "return unlisted && Boolean(0) ? { decision: null, level: null, at: null } :",
-   "note": "the same, when nothing is listed and only the default speaks",
-   "tests": [
-    "tests/box/bounty/owner-decision-layers.test.ts",
-    "tests/box/bounty/bt8.test.ts"
-   ]
-  }
- ]
+    {
+      "id": "post-waits-without-answer",
+      "guarantees": [
+        "P4"
+      ],
+      "file": "packages/box-bounty/post.ts",
+      "find": "  const plan = planGitHub(root, repository, record, shipRules(root), choice);",
+      "replace": "  if (Boolean(1)) throw new BountyRefused('owner-answer-needed', 'a post waits for the owner; next: omakase-box config');\n  const plan = planGitHub(root, repository, record, shipRules(root), choice);",
+      "note": "a post waits for an owner answer again, which the removal of the permission step forbids",
+      "tests": [
+        "tests/box/bounty/bt106.test.ts"
+      ]
+    },
+    {
+      "id": "settings-empty-refuses",
+      "guarantees": [
+        "O1"
+      ],
+      "file": "packages/box-bounty/settings.ts",
+      "find": "  if (Object.keys(settings.repositories).length === 0) return { amount: 0 };",
+      "replace": "  if (Object.keys(settings.repositories).length === 0) throw new Error('an empty settings file refuses every post');",
+      "note": "an empty settings file refuses posts: the settings file would grant or refuse a post",
+      "tests": [
+        "tests/box/bounty/bt22.test.ts"
+      ]
+    }
+  ]
 }

@@ -2,10 +2,11 @@
 // every command it is told to run exists, and nothing it is told cannot
 // work.
 import { spawnSync } from 'node:child_process';
+import { setReward } from './support.js';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { allowRepository, changeConfig, deriveTitle, denyRepository, planBounty, postBounty, renderConfig, renderPreview, renderStatus, TITLE_LIMIT } from '../../../packages/box-bounty/index.js';
+import { changeConfig, deriveTitle, planBounty, postBounty, renderConfig, renderPreview, renderStatus, TITLE_LIMIT } from '../../../packages/box-bounty/index.js';
 import { fixture, postedFixture, refused } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, runRoot, write } from './support.js';
 
@@ -94,36 +95,6 @@ describe('the secret scan never tells an agent to rewrite history', () => {
       expect(message).not.toContain('rewrite history');
     }
   }));
-});
-
-describe('config: never-set settings omitted, retired verbs refused, removals named', () => {
-  it('bare config omits a never-set all-projects row; --full shows everything', () => {
-    const repo = makeRepo({ 'TASK.md': 'task\n' });
-    git(repo, ['remote', 'add', 'origin', 'https://github.com/owner/plain.git']);
-    const bare = renderConfig(repo);
-    expect(bare).not.toContain('all-projects:');
-    expect(bare).toContain('omakase-box config --full');
-    expect(renderConfig(repo, { full: true })).toContain('all-projects: false (off by default), nothing written');
-  });
-  it('config add/remove repositories are named refusals that point at allow and deny', () => {
-    const repo = makeRepo({ 'TASK.md': 'task\n' });
-    refused(() => changeConfig(repo, 'add', 'repositories', 'owner/shop'), 'config-command-removed');
-    try { changeConfig(repo, 'add', 'repositories', 'owner/shop'); expect.unreachable(); }
-    catch (error) { expect(String((error as Error).message)).toContain('omakase-box allow owner/shop'); }
-    try { changeConfig(repo, 'remove', 'repositories', 'owner/shop'); expect.unreachable(); }
-    catch (error) { expect(String((error as Error).message)).toContain('omakase-box deny owner/shop'); }
-  });
-  it('deny names the reward that went with the entry, and the table offers re-allow not a second remove', () => {
-    const repo = makeRepo({ 'TASK.md': 'task\n' });
-    git(repo, ['remote', 'add', 'origin', 'https://github.com/owner/shop.git']);
-    allowRepository(repo, 'owner/shop', false, { reward: '10' });
-    const denied = denyRepository(repo);
-    expect(denied).toContain('reward ($10) went with the entry');
-    const row = renderConfig(repo).split('\n').find(line => line.includes('owner/shop: not allowed'));
-    expect(row).toBeDefined();
-    expect(row).toContain('re-allow: omakase-box allow owner/shop');
-    expect(row).not.toContain('remove:');
-  });
 });
 
 describe('the first merge and the payment', () => {

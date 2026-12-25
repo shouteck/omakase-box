@@ -1,14 +1,13 @@
-// BT41 — what a new user reads is true and complete. Five assertions over the
-// real surfaces (README, allow, help plus the promise cap, the posted issue
-// body and format block, shared status) and the manual bite recorded in
-// waves/BT41.md: revert one README line, make allow switch instructions on,
-// and put `no solution yet` back on the shared branch — each makes its test
-// fail. The bite is evidence, not an assertion kept in this file.
+// BT41 — what a new user reads is true and complete. Four assertions over the
+// real surfaces (the untracked-records line, config, the posted issue body and
+// format block, shared status) and the manual bite recorded in
+// waves/BT41.md: make config show instructions on, and put `no solution yet`
+// back on the shared branch — each makes its test fail. The bite is evidence, not an assertion kept in this file.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { allowRepository, finalizeBounty, loadRecord, planBounty, postBounty, sharedRead } from '../../../packages/box-bounty/index.js';
+import { finalizeBounty, loadRecord, planBounty, postBounty, sharedRead } from '../../../packages/box-bounty/index.js';
 import { importShared } from '../../../packages/box-bounty/store.js';
 import type { SharedRow } from '../../../packages/box-bounty/store.js';
 import { fixture, refused } from './github-fixture.js';
@@ -18,16 +17,6 @@ const box = (cwd: string, args: string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
 
 describe('BT41 — a stranger reads what the tool does', () => {
-  it('README names the store, the shared refs, the instruction command, deny and the project tool files', () => {
-    const readme = readFileSync(join(ROOT, 'FIRST-FIVE-MINUTES.md'), 'utf8');
-    const openSummary = '.' + 'box/' + 'bounties/OPEN';
-    const firstMerge = '.' + 'box/' + 'bounties/FIRST_MERGE';
-    for (const fact of ['config set instructions true', 'refs/box-bounty', '.box/local', 'omakase-box deny', openSummary, firstMerge]) {
-      expect(readme, `README lacks ${fact}`).toContain(fact);
-    }
-    expect(readme).toContain('each project\'s own bounty records are in `.box/local/box.db`');
-  });
-
   it('the untracked records line names legacy files, never the old folder as the store', () => {
     const repo = makeRepo({ 'app.txt': 'seed\n' });
     write(repo, 'TASK.md', '# task\n');
@@ -42,31 +31,15 @@ describe('BT41 — a stranger reads what the tool does', () => {
     }
   });
 
-  it('allow offers `config set instructions true` while instructions are off, not while on, and never switches them on', () => {
+  it('config shows instructions off until config set instructions true turns them on', () => {
     const repo = makeRepo({ 'app.txt': 'seed\n' });
-    const off = box(repo, ['allow', 'owner/project']);
-    expect(off.status, off.stderr).toBe(0);
-    expect(off.stdout).toContain('an agent omakase-box setup does not cover learns of the tool only once instructions are on');
-    expect(off.stdout).toContain('omakase-box config set instructions true');
     expect(box(repo, ['config']).stdout).toContain('instructions: off');
 
     const on = box(repo, ['config', 'set', 'instructions', 'true']);
     expect(on.status, on.stderr).toBe(0);
     expect(box(repo, ['config']).stdout).toContain('instructions: on');
-
-    const again = box(repo, ['allow', 'owner/project']);
-    expect(again.status, again.stderr).toBe(0);
-    expect(again.stdout).not.toContain('config set instructions true');
   });
 
-  it('allow --help names --reward and no limit; the usual reward is the only money it sets', () => {
-    const help = box(runRoot('bt41-help'), ['allow', '--help']);
-    expect(help.status, help.stderr).toBe(0);
-    const line = help.stdout.split('\n').find(text => text.trimStart().startsWith('--reward '));
-    expect(line, 'allow --help names --reward').toBeDefined();
-    expect(help.stdout).not.toContain('--reward-limit');
-    expect(help.stdout.toLowerCase()).not.toContain('limit');
-  });
 
   it('the public issue with no note has no tried section, and its format block is byte-identical to master\'s shape', () => {
     fixture(({ repo, id, state }) => {

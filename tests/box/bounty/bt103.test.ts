@@ -1,10 +1,11 @@
 // BT103: the agent names the reward for one bounty (`create --reward`); the usual reward is the owner's, read at post time;
 // the tool's own limit on what open bounties promise is gone. Written before the change, each group failing on master.
 import { execFileSync } from 'node:child_process';
+import { setReward } from './support.js';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { allowRepository, applyBounty, BountyRefused, changeConfig, createBounty, loadRecord, lookBounty, postBounty, previewGitHubFacts, renderConfig, renderPreview, renderStatus } from '../../../packages/box-bounty/index.js';
+import { applyBounty, BountyRefused, changeConfig, createBounty, loadRecord, lookBounty, postBounty, previewGitHubFacts, renderConfig, renderPreview, renderStatus } from '../../../packages/box-bounty/index.js';
 import { readFormat, renderFormat, type BountyFormat } from '../../../packages/box-bounty/format.js';
 import { fixture, postedFixture, type GithubFixture } from './github-fixture.js';
 import { git, readRecordRaw, recordIds, runRoot } from './support.js';
@@ -44,8 +45,9 @@ const refusalOf = (action: () => unknown): BountyRefused => {
 };
 
 describe('BT103: the reward a bounty states', () => {
+// @guards D4
   it('1. create --reward 25 with a usual reward of 10: the preview, the issue and status say 25; a bounty without the flag says 10', () => fixture(world => {
-    allowRepository(world.repo, undefined, false, { reward: '10' });
+    setReward(world.repo, 10);
     const named = make(world, 'named', '25');
     const plain = make(world, 'plain');
     expect(renderPreview(named.plan)).toContain('$25');
@@ -62,7 +64,7 @@ describe('BT103: the reward a bounty states', () => {
   }));
 
   it('2. --reward with no usual reward set posts; with neither, post refuses reward-required and nothing changes', () => fixture(world => {
-    allowRepository(world.repo);
+    setReward(world.repo, 0);
     const named = make(world, 'named', '5');
     postBounty(world.repo, named.id, 'github');
     expect(issueAmounts(world)).toEqual([5]);
@@ -76,7 +78,7 @@ describe('BT103: the reward a bounty states', () => {
   }));
 
   it('3. bad amounts are refused by name and write no draft', () => fixture(world => {
-    allowRepository(world.repo, undefined, false, { reward: '10' });
+    setReward(world.repo, 10);
     const before = draftIds(world);
     const cases: [string, string][] = [['0', 'reward-required'], ['-1', 'reward-required'], ['1.5', 'reward-amount-invalid'], ['abc', 'reward-amount-invalid'], ['', 'reward-amount-invalid']];
     for (const [value, reason] of cases) {
@@ -86,10 +88,10 @@ describe('BT103: the reward a bounty states', () => {
   }));
 
   it('4. the usual reward changes between create and post: a named draft keeps its reward; one without takes the new usual reward', () => fixture(world => {
-    allowRepository(world.repo, undefined, false, { reward: '10' });
+    setReward(world.repo, 10);
     const named = make(world, 'named', '25');
     const plain = make(world, 'plain');
-    allowRepository(world.repo, undefined, false, { reward: '40' });
+    setReward(world.repo, 40);
     postBounty(world.repo, named.id, 'github');
     postBounty(world.repo, plain.id, 'github');
     expect(issueAmounts(world)).toEqual([25, 40]);
@@ -115,7 +117,7 @@ describe('BT103: the reward a bounty states', () => {
   }));
 
   it('6. ten open bounties with rewards far above an old limit: the eleventh posts', { timeout: 180000 }, () => fixture(world => {
-    allowRepository(world.repo, undefined, false, { reward: '500' });
+    setReward(world.repo, 500);
     for (let index = 0; index < 11; index += 1) {
       const bounty = make(world, `big-${index}`);
       postBounty(world.repo, bounty.id, 'github');
@@ -152,7 +154,7 @@ describe('BT103: the reward a bounty states', () => {
       expect(differs.outcome, `usual reward ${usual ?? 'unset'}`).toBe('applied');
       expect(differs.lines, `usual reward ${usual ?? 'unset'}`).toEqual(normal.lines);
     }
-    expect(rebuiltOn(null, ['collaborator']).outcome).toBe('merge-held');
+    expect(rebuiltOn(null, ['collaborator']).outcome).toBe('reward-edited');
   });
 });
 

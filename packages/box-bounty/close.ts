@@ -8,7 +8,7 @@ import { editedByOther,readEnding,type Ending } from './github-bounty.js';
 import { git,gitOutcome } from './git.js';
 import { attemptsOf,appendEvents,isOpenStage,transitionTo } from './record.js';
 import type { BountyRecord } from './record.js';
-import { readDecision } from './settings.js';
+
 import { boundAmount,formatFact,formatFor,readFormat,renderFormat } from './format.js';
 import { parsePayTo,unattributedOf,type PayOutcome,type Unattributed } from './pay.js';
 
@@ -161,20 +161,6 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
     }
     publication.pending = null;
     delete record.waiting; // the held outside close is done
-    // The owner decided the tool may still close up a bounty it opened
-    // (15 October 2026) — and says so when the standing answer is not
-    // 'allowed'. Only a run that changed GitHub gets the line; a retry that
-    // finds it all done, and every run under 'allowed', stays quiet.
-    if (changed) {
-      let answer = 'not given';
-      try {
-        const read = readDecision(root);
-        if (read.decision === 'allowed') answer = '';
-        else if (read.decision === 'ask') answer = 'ask me each time';
-        else if (read.denied === true || read.decision === 'off') answer = 'deny';
-      } catch { /* a repository whose identity cannot be read counts as not allowed — 'not given' stands */ }
-      if (answer !== '') emitMergeNotice(`${record.id} — closed up on GitHub without asking: the issue is closed and the bounty branch removed; your standing answer here is ${answer}`);
-    }
   } catch (error) {
     const detail = error instanceof BountyRefused ? ` (${error.reason}: ${error.message})` : '';
     // The retry is `close` whatever the local decision was — on an ended
@@ -256,7 +242,12 @@ function landedBeforePull(root: string, publication: GitHubPublication, solution
   return compared['status'] === 'behind' || compared['status'] === 'identical';
 }
 
-const MARK_WAITS = [1, 2, 3, 4];
+// The shipped waits, in seconds, after a push before the mark is read.
+export const MARK_WAITS = [1, 2, 3, 4];
+const pauseRealSeconds = (seconds: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000); };
+let pauseSeconds: (seconds: number) => void = pauseRealSeconds;
+// Tests replace the pause (as setMergeNoticeListener replaces the notice); null restores the real wait.
+export function setMarkPauseForTests(pause: ((seconds: number) => void) | null): void { pauseSeconds = pause ?? pauseRealSeconds; }
 
 // PLATFORM.md 3.3 step 3. Move the bounty branch to the chosen head without
 // force, read the pull request back, and remove the branch only when GitHub
@@ -300,7 +291,7 @@ function advanceBountyBranch(root: string, record: BountyRecord, publication: Gi
     let marked = readPull(root, publication, solution.pr).merged;
     for (const seconds of pushed ? MARK_WAITS : []) {
       if (marked) break;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000);
+      pauseSeconds(seconds);
       marked = readPull(root, publication, solution.pr).merged;
     }
     if (!marked) return stop('not-marked-merged');

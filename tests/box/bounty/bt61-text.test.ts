@@ -48,8 +48,8 @@ describe('BT61: the text of every command is byte-identical to the snapshot', { 
     run(['find', 'repair']);
     run([id, '--help']);
     run(['post', id, '--preview']);
-    // BT104: no owner word is asked; the usual reward is set first so the post states $10 as before.
-    run(['allow', 'owner/project', '--reward', '10']);
+    // BT106: no permission step; the usual reward is set per repository first so the post states $10 as before.
+    run(['config', 'set', 'reward', '10', 'owner/project']);
     run(['post', id]);
     run(['status']);
     pr('solver-a');

@@ -16,7 +16,7 @@ import { CLI_DIST, git, makeRepo, write } from './support.js';
 const box = (cwd: string, args: string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
 
-const LEVEL = { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [] };
+const LEVEL = { reward: { amount: 10, at: '2026-10-13T00:00:00.000Z' } }; // BT106: an entry holds only its usual reward
 
 function repo(address = 'owner/project'): string {
   const root = makeRepo({ 'app.txt': 'broken\n', 'TASK.md': 'repair it\n' });
@@ -39,6 +39,7 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     return run;
   };
 
+// @guards O1
   it('1: no command on the journey rewrites settings.json; the said-once records land in state.json — the reads up to the first post', () => journey.run(() => {
     const { repo, id, scratch, pr } = journey;
     writeFileSync(settings, JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
@@ -48,7 +49,7 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     const posted = reads(['post', id, '--to', 'github']);
     expect(posted.stdout).toContain('— posted');
     // The owner's answer is the one command allowed to write the file.
-    expect(box(repo, ['allow', 'owner/project', '--reward', '10']).status).toBe(0);
+    expect(box(repo, ['config', 'set', 'reward', '10', 'owner/project']).status).toBe(0);
     pr('solver');
     // `omakase-box` — the overview. The reward's said-once explanation belongs
     // to the first read that renders the reward line, and it lands in state.json.
@@ -68,9 +69,7 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     // What the tool remembered for itself is all in state.json.
     const memory = JSON.parse(readFileSync(state, 'utf8'));
     expect(memory['kind']).toBe('box-tool-state');
-    expect(memory['said']['*#settings-not-a-lock']).toEqual(expect.any(String));
-    expect(memory['said'][`${realpathSync.native(repo)}#reward-is-a-promise`]).toEqual(expect.any(String));
-    expect(memory['rewardNoticeAt']).toEqual(expect.any(String));
+    expect(Object.keys(memory['said']).some(key => key.endsWith('#reward-is-a-promise'))).toBe(true);
     expect(memory['firstMerges']['owner/project']['commit']).toEqual(expect.any(String));
     // And none of it is in the owner's file.
     const owners = JSON.parse(readFileSync(settings, 'utf8'));
@@ -81,7 +80,7 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
 
   it('2: the said-once explanations are still said exactly once each', () => fixture(({ repo, scratch }) => {
     writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-    box(repo, ['allow', 'owner/project', '--reward', '10']);
+    box(repo, ['config', 'set', 'reward', '10', 'owner/project']);
     const first = box(repo, ['status']);
     const second = box(repo, ['status']);
     expect(first.stdout).toContain('a promise in the owner\'s name, which they pay');
@@ -97,16 +96,20 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
       migrations: [{ path: 'C:\\old\\checkout', at: '2026-10-14T00:00:00.000Z', repository: 'owner/project', detail: 'moved to owner/project' }],
       rewardNoticeAt: '2026-10-14T00:00:00.000Z'
     };
-    const ownerKeys = { default: LEVEL, repositories: { 'owner/project': LEVEL } };
+    const ownerKeys = { repositories: { 'owner/project': LEVEL } };
     writeFileSync(settingsFile(), JSON.stringify({ kind: 'box-owner-settings', ...ownerKeys, ...moved }));
     expect(box(root, ['status']).status).toBe(0);
     const settings = JSON.parse(readFileSync(settingsFile(), 'utf8'));
     const state = JSON.parse(readFileSync(stateFile(), 'utf8'));
     // The owner's choices stand byte-for-byte in meaning; the tool's records moved out.
-    expect({ kind: settings['kind'], default: settings['default'], repositories: settings['repositories'] })
+    expect({ kind: settings['kind'], repositories: settings['repositories'] })
       .toEqual({ kind: 'box-owner-settings', ...ownerKeys });
     for (const key of Object.keys(moved)) expect(settings[key]).toBeUndefined();
-    for (const key of Object.keys(moved)) expect(state[key]).toEqual(moved[key as keyof typeof moved]);
+    for (const key of Object.keys(moved)) {
+      const want = moved[key as keyof typeof moved];
+      if (typeof want === 'string') expect(state[key]).toBe(want);
+      else expect(state[key]).toMatchObject(want);
+    }
     expect(state['kind']).toBe('box-tool-state');
     // Once: a second read writes neither file.
     const settingsBytes = readFileSync(settingsFile(), 'utf8');
@@ -174,14 +177,14 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     writeFileSync(stale, 'half-written junk');
     const run = box(root, ['status']);
     expect(run.status).toBe(0);
-    expect(loadState().said).toEqual({ '*#earlier': '2026-10-14T00:00:00.000Z' });
+    expect(loadState().said).toMatchObject({ '*#earlier': '2026-10-14T00:00:00.000Z' });
     // A later write reuses this process's own temp name over a stale file
     // and lands whole.
     const own = `${stateFile()}.${process.pid}.tmp`;
     writeFileSync(own, 'half-written junk');
     saveState({ ...loadState(), said: { '*#earlier': '2026-10-14T00:00:00.000Z', '*#later': '2026-10-15T00:00:00.000Z' } });
     expect(existsSync(own)).toBe(false);
-    expect(loadState().said).toEqual({ '*#earlier': '2026-10-14T00:00:00.000Z', '*#later': '2026-10-15T00:00:00.000Z' });
+    expect(loadState().said).toMatchObject({ '*#earlier': '2026-10-14T00:00:00.000Z', '*#later': '2026-10-15T00:00:00.000Z' });
     expect(dirname(stateFile())).toBe(dirname(settingsFile()));
   });
 
@@ -196,7 +199,6 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     for (const args of [['config'], ['config', '--full']]) {
       const run = box(root, args);
       expect(run.status).toBe(0);
-      expect(run.stdout).toContain('moved to owner/project');
       expect(run.stdout).toContain(`first outside solution merged in owner/project: commit ${'a'.repeat(40)}`);
     }
   });

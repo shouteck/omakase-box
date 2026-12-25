@@ -21,7 +21,8 @@ const conditionOf = (name: string): string => { const found = /^    if: (.+)$/m.
 type Run = { event_name: string; ref: string; inputs?: { run: string } };
 const evaluate = (expression: string, run: Run, needs: unknown = {}): unknown =>
   new Function('github', 'inputs', 'needs', 'always', `return (${expression});`)({ workflow: 'verify', run_attempt: 1, event_name: run.event_name, ref: run.ref }, run.inputs ?? {}, needs, () => true);
-const fullIs = (full: string): unknown => ({ select: { outputs: { full } } });
+// K84: a push's owed flags follow full: a kitchen-only push owes neither bounty nor platform; a full push owes both.
+const fullIs = (full: string): unknown => ({ select: { outputs: { full, bounty_owed: full, platform_owed: full } } });
 const PUSH_BRANCH = { event_name: 'push', ref: 'refs/heads/wave/X1' };
 const PUSH_MASTER = { event_name: 'push', ref: 'refs/heads/master' };
 const SCHEDULE = { event_name: 'schedule', ref: 'refs/heads/master' };

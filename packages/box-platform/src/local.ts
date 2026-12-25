@@ -33,6 +33,12 @@ export function assetsFrom(directory: string): NonNullable<Env['ASSETS']> {
   };
 }
 
+// Test-only: one line per answer the board gives, with the method, the path (no query), the status, the time, and a thrown
+// error's name and message. Never headers, cookies or bodies. The page tests print these when a page wait times out (page-evidence.ts).
+export type BoardRequest = { method: string; path: string; status: number; ms: number; error?: { name: string; message: string } };
+let boardRequestListener: ((entry: BoardRequest) => void) | undefined;
+export function onBoardRequest(listener: ((entry: BoardRequest) => void) | undefined): void { boardRequestListener = listener; }
+
 export type LocalBoard = { url: string; standin: Standin; env: Env; refresh(): ReturnType<typeof refresh>; stop(): Promise<void> };
 
 export async function startLocal(options: { schema: string; out: string; port?: number; now?: () => number; seed?: (standin: Standin) => void; replayDir?: string;
@@ -61,18 +67,26 @@ export async function startLocal(options: { schema: string; out: string; port?: 
     ...(replay === undefined ? {} : { hintGapMs: 0 }) };
   // eslint-disable-next-line @typescript-eslint/no-misused-promises -- Node ignores the listener return; this handler sends the response and catches request failures.
   const server = createServer(async (request, response) => {
+    const started = performance.now();
+    const method = request.method ?? 'GET';
+    const path = (request.url ?? '/').split('?')[0] ?? '/';
+    let status = 500;
+    let thrown: BoardRequest['error'];
     try {
-      const method = request.method ?? 'GET';
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk as Buffer);
       const headers = new Headers(Object.entries(request.headers).flatMap(([name, value]) => typeof value === 'string' ? [[name, value] as [string, string]] : []));
       const answer = await handle(new Request(`http://${request.headers.host ?? 'localhost'}${request.url ?? '/'}`, { method, headers, ...(method === 'GET' || method === 'HEAD' ? {} : { body: Buffer.concat(chunks) }) }), env);
       // Object.fromEntries would keep only one of several set-cookie headers.
       const cookies = answer.headers.getSetCookie();
+      status = answer.status;
       response.writeHead(answer.status, { ...Object.fromEntries(answer.headers), ...(cookies.length > 0 ? { 'set-cookie': cookies } : {}) });
       response.end(Buffer.from(await answer.arrayBuffer()));
     } catch (error) {
+      thrown = error instanceof Error ? { name: error.name, message: error.message } : { name: 'Error', message: String(error) };
       response.writeHead(500, { 'content-type': 'text/plain' }).end(`The board failed: ${String(error)}`);
+    } finally {
+      boardRequestListener?.({ method, path, status, ms: Math.round(performance.now() - started), ...(thrown === undefined ? {} : { error: thrown }) });
     }
   });
   await new Promise<void>(done => server.listen(options.port ?? 0, '127.0.0.1', done));

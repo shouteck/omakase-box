@@ -10,7 +10,7 @@ const HELP_LINES = [
   ...(['create', 'help', 'describe', 'status', 'post', 'look', 'apply', 'close', 'discover', 'take', 'submit'] as const)
     .map((name, index) => `${index === 0 ? 'usage: ' : '       '}${BOUNTY_COMMANDS[name]!.usage}`),
   '       omakase-box setup [--remove] — put omakase-box on this machine and a skill where agents look',
-  '       omakase-box allow|deny|config — the owner\'s settings',
+  '       omakase-box config — the owner\'s settings',
   '       <id> may be left out when exactly one bounty can take the command'
 ];
 
