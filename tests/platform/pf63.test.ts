@@ -75,7 +75,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { await stripe.stop(); await paypal.stop(); await r.close(); });
 
-describe.each(['stripe', 'paypal'] as const)('PF63 through %s', provider => {
+describe.each(['stripe'] as const)('PF63 through %s', provider => {
   it('an unedited reward still pays on merge, once', async () => {
     await owned(provider, PROMISED);
     merge(); await read(); await settle();

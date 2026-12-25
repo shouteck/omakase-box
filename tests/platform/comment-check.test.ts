@@ -29,7 +29,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { vi.restoreAllMocks(); await stripe.stop(); await paypal.stop(); await r.close(); });
 
-describe.each(['stripe', 'paypal'] as const)('edited comments: %s', rail => {
+describe.each(['stripe'] as const)('edited comments: %s', rail => {
   const list = async (pending: boolean) => { id = (await listDirect(r.env, pending ? null : OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW, pending) as { id: string }).id; };
   const say = (body: string): Comment => {
     r.clock.at += MINUTE;

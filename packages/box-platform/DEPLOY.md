@@ -394,6 +394,8 @@ node node_modules/wrangler/bin/wrangler.js secret put PAYPAL_WEBHOOK_ID
 
 Proven only in PayPal's sandbox. A refund made on the solver's own account sent the app no event there, so the board re-reads each paid capture; a dispute on that account may reach the board only as a later reversal.
 
+PayPal never pays by itself, so the tables `paypal_vault`, `paypal_vault_setup` and `payment_preferences`, and the `merge_rail` column, are no longer used. The owner may empty them.
+
 ## Undoing it
 
 The last command ends wrangler's Cloudflare login on this machine, for any other project too.

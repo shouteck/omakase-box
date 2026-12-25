@@ -3,7 +3,6 @@ import { paySaved } from './charge.js';
 import { acceptSaved, unacceptSaved, wasHandled } from './accept.js';
 import { paymentLandingVersion } from './payments.js';
 import { getMeta, setMeta } from './store.js';
-import type { Rail } from './payment-rail.js';
 
 /** GitHub keeps a comment's author and created_at when someone else with write access edits it, so only an untouched comment is its author's word. */
 export const unedited = (comment: { created_at?: unknown; updated_at?: unknown }): boolean => typeof comment.updated_at === 'string' && comment.updated_at === comment.created_at;
@@ -71,7 +70,7 @@ export async function readPaymentComments(env: Env, github: GitHub, id: string, 
         if (outcome === 'retry') return false;
         continue;
       }
-      const match = new RegExp(`^omakase pay ${id} \\$${row.amount} to @([a-z\\d](?:[a-z\\d-]{0,37}[a-z\\d])?(?:\\[bot\\])?)(?: via (stripe|paypal))?$`, 'i').exec(body);
+      const match = new RegExp(`^omakase pay ${id} \\$${row.amount} to @([a-z\\d](?:[a-z\\d-]{0,37}[a-z\\d])?(?:\\[bot\\])?)(?: via stripe)?$`, 'i').exec(body);
       if (match === null) continue;
       if (!unedited(comment)) { if (Number.isSafeInteger(comment.id)) edited = comment.id as number; continue; }
       edited = null;
@@ -82,7 +81,7 @@ export async function readPaymentComments(env: Env, github: GitHub, id: string, 
         .bind(`payment_command/${id}/${comment.id as number}`, comment.created_at).first();
       if (command === null) continue;
       await noteEdited(env, id, 'pay', null);
-      await paySaved(env, id, row.poster_id, row.amount, match[1]!, match[2]?.toLowerCase() as Rail | undefined);
+      await paySaved(env, id, row.poster_id, row.amount, match[1]!);
       return false;
     }
     await noteEdited(env, id, 'pay', edited);

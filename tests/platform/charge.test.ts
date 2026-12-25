@@ -964,10 +964,6 @@ describe('what each due payment waits for, read in sets', () => {
     expect(needOf(pure({ held: { state: 'owner-must-authenticate', payment_method: 'pm_old', provider: null, at: NOW }, route, landed: one })).need).toBe('confirm');
     expect(needOf(pure({ landed: [...one, { number: 8, author: 'example-fern', author_id: 7002 }] as never })).need).toBe('choose');
   });
-  it('a declined PayPal payment says so: the PayPal method is the declined one', () => {
-    const paypal = { method: 'vault-1', useStripe: false, usePayPal: true } as never;
-    expect(needOf(pure({ held: { state: 'provider-refused', payment_method: 'vault-1', provider: 'paypal', at: NOW }, route: paypal, landed: one }))).toEqual({ need: 'declined', declined_by: 'paypal' });
-  });
   it('a payment that automatic payment does not cover is pay, never coming, whatever else is true', () => {
     expect(needOf(pure({ route, landed: one, covered: false })).need).toBe('pay');
     expect(needOf(pure({ route: null, landed: one, covered: true })).need).toBe('pay');

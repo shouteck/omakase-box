@@ -55,7 +55,7 @@ export const TOOLS = [
   {
     name: 'get_bounty',
     title: 'Read one bounty',
-    description: 'Read one bounty by id (bt- followed by 12 hex digits): the poster\'s task, how to answer, how_it_pays, solutions and history. pay_on_merge.rail_choice exposes the poster\'s choice and fallback; pay_on_merge.automatic_charge_off and reasons explain blocked automatic payment. owed_now gives the unpaid amount and payment options once a solution is accepted or merged. The poster accepts one solution with omakase accept <id> #<pull request> <commit>; merging counts as accepting it. This read-only tool never pays. At most 40 KB. Works for open and closed bounties.',
+    description: 'Read one bounty by id (bt- followed by 12 hex digits): the poster\'s task, how to answer, how_it_pays, solutions and history. pay_on_merge.automatic_charge_off and reasons explain blocked automatic payment. owed_now gives the unpaid amount and payment options once a solution is accepted or merged. The poster accepts one solution with omakase accept <id> #<pull request> <commit>; merging counts as accepting it. This read-only tool never pays. At most 40 KB. Works for open and closed bounties.',
     inputSchema: { type: 'object', properties: { id: { type: 'string', pattern: '^bt-[0-9a-f]{12}$' } }, required: ['id'], additionalProperties: false },
     annotations: ANNOTATIONS
   },

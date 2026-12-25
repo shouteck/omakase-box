@@ -312,27 +312,6 @@ describe('PF71: an accepted solution closed without merging stays owed', () => {
   });
 });
 
-describe('PF71: the accept path through PayPal', () => {
-  it('accept without a merge: charged once through PayPal, to the solver\'s payer', async () => {
-    const paypal = new PayPalStandin();
-    try {
-      env = { ...env, PAYPAL_CLIENT_ID: 'standin', PAYPAL_SECRET: 'standin', PAYPAL_API: await paypal.start() };
-      await env.DB.prepare('INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (?, 45, ?)').bind(OWNER_ID, NOW).run();
-      await env.DB.prepare(`INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) VALUES (?, 'VAULT1', 'Saved PayPal', 45)`).bind(OWNER_ID).run();
-      await env.DB.prepare('INSERT INTO paypal_accounts (github_id, payer_id, at) VALUES (?, ?, ?)').bind(SOLVER_ID, 'SOLVERPAYPAL1', NOW).run();
-      r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'public' });
-      r.standin.issues = [{ id: ID, repository: REPOSITORY, number: 1, title: 'Fix it', task: 'Fix it.', poster: OWNER, amount: 45, createdAt: at(-1), state: 'open', pulls: [pull(7, SHA_A)], comments: [] }];
-      r.clock.at = NOW + MINUTE;
-      await refreshUntilDone(r);
-      accept(7, SHA_A, 3);
-      await look(); await look();
-      expect(paypal.captures).toHaveLength(1);
-      expect(charged()).toHaveLength(0);
-      expect(await env.DB.prepare('SELECT state, provider FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ state: 'paid', provider: 'paypal' });
-    } finally { await paypal.stop(); }
-  });
-});
-
 const autoOff = () => env.DB.prepare('UPDATE automatic_payment SET on_at = NULL, maximum = NULL WHERE github_id = ?').bind(OWNER_ID).run();
 const pullOf = (number: number): StandinPull => board().pulls!.find(entry => entry.number === number)!;
 

@@ -75,7 +75,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { await stripe.stop(); await paypal.stop(); await r.close(); });
 
-describe.each(['stripe', 'paypal'] as const)('PF66 through %s: an automatic charge reads the owner\'s word first', rail => {
+describe.each(['stripe'] as const)('PF66 through %s: an automatic charge reads the owner\'s word first', rail => {
   it('with no recorded payment the reward is charged once', async () => {
     await saved(rail); await merged();
     await minute(); await later(6); await minute();

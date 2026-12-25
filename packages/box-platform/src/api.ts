@@ -2,7 +2,7 @@
 // filtered here on the server. No unfiltered record ever leaves this file.
 import { accountResponse } from './account.js';
 import { attemptOf } from './attempt.js';
-import { applyEvent, payingIds, payingRails, payOnMergeOf, mergePaymentFact } from './charge.js';
+import { applyEvent, payingIds, payOnMergeOf, mergePaymentFact } from './charge.js';
 import { owedNow } from './payment-agent.js';
 import { paymentSetupFacts } from './payment-setup.js';
 import { applyPayPalEvent, authorTakes } from './paypal-pay.js';
@@ -126,8 +126,7 @@ async function bounty(env: Env, id: string, now: number, origin: string): Promis
   const { row, pulls, history, accepted } = facts;
   const base = `https://github.com/${row.repository}`;
   const listed = row.source === 'listed';
-  const rails = (await payingRails(env, [row.id])).get(row.id) ?? [];
-  const paying = rails.length > 0;
+  const paying = (await payingIds(env, [row.id])).has(row.id);
   const settled = (await env.DB.prepare(`SELECT NOT (${UNSETTLED_WHERE.join(' AND ')}) AS settled FROM bounties b WHERE b.id = ?`).bind(row.id).first<{ settled: number }>())?.settled === 1;
   const state = stateOf(row.issue_state, pulls, accepted);
   const pending = row.approval === 'pending';
@@ -150,7 +149,7 @@ async function bounty(env: Env, id: string, now: number, origin: string): Promis
       repository: row.repository,
       language: row.language,
       languages: languagesOf(row.language, row.languages),
-      automatic_with: rails,
+      automatic_with: paying ? ['stripe'] : [],
       default_branch: row.default_branch,
       posted_at: row.created_at,
       approved_by: row.approved_by,

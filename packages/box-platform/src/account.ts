@@ -3,7 +3,7 @@
 import { isMaximum, MAXIMUM_WORDS, savedDefaults, setMaximum, setupOf, turnOff, turnOn } from './automatic.js';
 import { authenticationPage, closeStripePage, openPayPage, payOffer, readPayPage, rewardWords, setStripeReady } from './charge.js';
 import type { Env } from './github.js';
-import { finishOrder, openPayPalPage, paypalAction, paypalOffer, removeVault, vaultSaved, vaultSetup } from './paypal-pay.js';
+import { finishOrder, openPayPalPage, paypalAction, paypalOffer } from './paypal-pay.js';
 import { loginAddress, payerFrom, paypalOn, PayPalUnavailable } from './paypal.js';
 import { errorWords, redact, stripe, stripeOn, StripeUnavailable } from './stripe.js';
 import { checkMethod, isLink, MAX_METHODS, type Method, parseStored, publicOnly } from './methods.js';
@@ -16,7 +16,6 @@ import { LOGIN } from './refresh.js';
 import { REWARD_CHANGED, rewardFact } from './store.js';
 import { ownerOnlyAllowed, payeeOf, payeePull, roleOf, same } from './visibility.js';
 import { SETUP_KINDS } from './payment-setup.js';
-import { paymentRail, setRailInUse } from './payment-rail.js';
 
 const SESSION_COOKIE = '__Host-board_session';
 const STATE_COOKIE = '__Host-board_oauth_state';
@@ -141,7 +140,7 @@ async function finishSignIn(request: Request, env: Env, url: URL, now: number): 
   const token = randomToken();
   await db.prepare('INSERT INTO sessions (token_hash, github_id, login, expires_at) VALUES (?, ?, ?, ?)').bind(await hashOf(token), github_id, login, now + SESSION_DAYS * DAY_SECONDS * 1000).run();
   const setup = cookieOf(request, SETUP_COOKIE);
-  const next = setup !== null && /^\/setup\/(stripe-card|paypal-vault|stripe-payouts|paypal-payouts|payment-rail)\/(\?bounty=bt-[a-f\d]{12})?$/.test(setup) ? setup : '/me/';
+  const next = setup !== null && /^\/setup\/(stripe-card|stripe-payouts|paypal-payouts)\/(\?bounty=bt-[a-f\d]{12})?$/.test(setup) ? setup : '/me/';
   return redirect(next, [clearState, cookie(SETUP_COOKIE, '', 0), cookie(SESSION_COOKIE, token, SESSION_DAYS * DAY_SECONDS)]);
 }
 
@@ -459,13 +458,11 @@ const COUNTRY = /^[A-Z]{2}$/;
 
 /** What this person has set up, for their own page only. Never an id of Stripe's. */
 async function payOf(env: Env, viewer: Viewer) {
-  const vault = await env.DB.prepare('SELECT 1 FROM paypal_vault WHERE github_id = ?').bind(viewer.github_id).first();
   if (!stripeOn(env) && !paypalOn(env)) return { set_up: false };
   const solver = await env.DB.prepare('SELECT ready FROM stripe_accounts WHERE github_id = ?').bind(viewer.github_id).first<{ ready: number }>();
   const owner = await env.DB.prepare('SELECT payment_method, card_label FROM pay_settings WHERE github_id = ?').bind(viewer.github_id).first<{ payment_method: string | null; card_label: string | null }>();
   return {
-    ...(vault !== null ? { saved_paypal: true } : {}), ...(!stripeOn(env) ? { stripe_set_up: false } : {}), ...(paypalOn(env) ? { paypal_set_up: true } : {}),
-    rail_choice: await paymentRail(env, viewer.github_id),
+    ...(!stripeOn(env) ? { stripe_set_up: false } : {}), ...(paypalOn(env) ? { paypal_set_up: true } : {}),
     set_up: true, solver: { connected: solver !== null, ready: solver?.ready === 1 }, card: owner?.payment_method == null ? null : owner.card_label ?? 'a saved card',
     automatic: await automaticOf(env, viewer.github_id)
   };
@@ -554,7 +551,6 @@ async function finishCard(request: Request, env: Env, viewer: Viewer, now: numbe
   await env.DB.batch([
     ...(defaults.write ? setMaximum(env, viewer.github_id, defaults.maximum, now, defaults.turnOn) : []),
     env.DB.prepare('UPDATE pay_settings SET payment_method = ?, card_label = ? WHERE github_id = ?').bind(method.id, label, viewer.github_id),
-    ...(held.payment_method === null ? [setRailInUse(env, viewer.github_id, 'stripe')] : [])
   ]);
   return json(200, { pay: await payOf(env, viewer) });
 }
@@ -568,13 +564,12 @@ async function savePay(request: Request, env: Env, viewer: Viewer, now: number):
   const body = await readBody(request);
   if ('refused' in body) return body.refused;
   const { maximum, automatic, remove_card: removeCard } = (body.value ?? {}) as { maximum?: unknown; automatic?: unknown; remove_card?: unknown };
-  const vault = await env.DB.prepare('SELECT 1 FROM paypal_vault WHERE github_id = ?').bind(viewer.github_id).first();
   const owner = await env.DB.prepare('SELECT payment_method FROM pay_settings WHERE github_id = ?').bind(viewer.github_id).first<{ payment_method: string | null }>();
   if (removeCard === true) {
     if (owner?.payment_method != null) await stripe(env, 'POST', `/v1/payment_methods/${owner.payment_method}/detach`, {});
     await env.DB.batch([
       env.DB.prepare('UPDATE pay_settings SET payment_method = NULL, card_label = NULL WHERE github_id = ?').bind(viewer.github_id),
-      ...(vault === null && owner?.payment_method != null ? [turnOff(env, viewer.github_id)] : [])
+      ...(owner?.payment_method != null ? [turnOff(env, viewer.github_id)] : [])
     ]);
     return json(200, { pay: await payOf(env, viewer) });
   }
@@ -583,7 +578,7 @@ async function savePay(request: Request, env: Env, viewer: Viewer, now: number):
     return json(200, { pay: await payOf(env, viewer) });
   }
   if (automatic === true) {
-    if (owner?.payment_method == null && vault === null) return json(409, { error: 'Save a card or PayPal first. Nothing changed. Next: save a method on this page.' });
+    if (owner?.payment_method == null) return json(409, { error: 'Save a card first. Nothing changed. Next: save a card on this page.' });
     if (maximum === undefined) {
       if (!(await setupOf(env, viewer.github_id)).chosen) return json(400, { error: `${MAXIMUM_WORDS} Nothing changed. Next: send a maximum with automatic payment.` });
       await env.DB.batch(turnOn(env, viewer.github_id, now));
@@ -658,14 +653,8 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     const bounty = /^bt-[a-f\d]{12}$/.test(url.searchParams.get('bounty') ?? '') ? url.searchParams.get('bounty') : null;
     const carry = (response: Response) => { if (bounty !== null) response.headers.append('set-cookie', cookie(SETUP_RETURN_COOKIE, `/b/${bounty}/`, 3600)); return response; };
     if (viewer === null) return carry(redirect('/auth/github', [cookie(SETUP_COOKIE, `${path}${bounty === null ? '' : `?bounty=${bounty}`}`, 600)]));
-    if (setup[1] === 'payment-rail') return carry(redirect('/me/#pay'));
     if (setup[1] === 'paypal-payouts') return carry(paypalOn(env) ? startPayPal(env, url) : redirect('/me/?paypal=not-set-up#paypal'));
     try {
-      if (setup[1] === 'paypal-vault') {
-        if (!paypalOn(env)) return json(409, { error: 'PayPal is not available yet.' });
-        const started = await vaultSetup(env, viewer.github_id, url.origin, now);
-        return carry('url' in started ? redirect(started.url) : json(409, started));
-      }
       if (!stripeOn(env)) return json(409, NOT_SET_UP);
       if (setup[1] === 'stripe-card') {
         const started = await startCard(env, url, viewer);
@@ -690,40 +679,6 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     const made = await connectStripe(new Request(url, { method: 'POST', body: JSON.stringify({ country: form.get('country') }) }), env, url, viewer);
     const body = await made.json() as { url?: string };
     return typeof body.url === 'string' ? redirect(body.url) : json(made.status, body);
-  }
-  if (path === '/api/me/paypal/vault' || path === '/api/me/paypal/vault/saved' || path === '/api/me/paypal/vault/remove') {
-    if (method !== 'GET' && method !== 'POST') return json(405, { error: 'Use GET or POST.' });
-    if (method === 'POST') { const refusal = writeRefusal(request, url, true); if (refusal !== null) return refusal; }
-    const viewer = await viewerOf(request, env, now);
-    if (viewer === null) return json(401, SIGN_IN_FIRST);
-    if (method === 'GET') return json(200, { set_up: paypalOn(env), saved: await env.DB.prepare('SELECT label FROM paypal_vault WHERE github_id = ?').bind(viewer.github_id).first(), pay: await payOf(env, viewer) });
-    if (!paypalOn(env)) return json(409, { error: 'PayPal is not available yet.' });
-    try {
-      if (path.endsWith('/remove')) { await removeVault(env, viewer.github_id); return json(200, { removed: true, pay: await payOf(env, viewer) }); }
-      if (path.endsWith('/saved')) {
-        const body = await readBody(request); if ('refused' in body) return body.refused;
-        const input = (body.value ?? {}) as { setup_token?: unknown; maximum?: unknown };
-        if (input.maximum !== undefined && !isMaximum(input.maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing was saved.` });
-        const result = await vaultSaved(env, viewer.github_id, input.setup_token, input.maximum as number | undefined, now);
-        return json('error' in result ? 409 : 200, 'error' in result ? result : { ...result, pay: await payOf(env, viewer) });
-      }
-      const result = await vaultSetup(env, viewer.github_id, url.origin, now);
-      return json('error' in result ? 409 : 200, result);
-    } catch (error) {
-      if (error instanceof PayPalUnavailable) return json(503, { error: 'PayPal could not be reached. Next: try again.' });
-      throw error;
-    }
-  }
-  if (method === 'POST' && path === '/api/me/payment-rail') {
-    const refusal = writeRefusal(request, url, true); if (refusal !== null) return refusal;
-    const viewer = await viewerOf(request, env, now); if (viewer === null) return json(401, SIGN_IN_FIRST);
-    const body = await readBody(request); if ('refused' in body) return body.refused;
-    const input = (body.value ?? {}) as { rail?: unknown; fallback?: unknown };
-    if ((input.rail !== 'stripe' && input.rail !== 'paypal') || typeof input.fallback !== 'boolean') return json(400, { error: 'Choose stripe or paypal and explicitly enable or disable fallback. Nothing changed.' });
-    const saved = await paymentRail(env, viewer.github_id);
-    if (!saved.saved_rails.includes(input.rail)) return json(409, { error: 'Save the selected payment method first. Nothing changed.' });
-    await env.DB.prepare('INSERT INTO payment_preferences (github_id, rail, fallback) VALUES (?, ?, ?) ON CONFLICT (github_id) DO UPDATE SET rail = excluded.rail, fallback = excluded.fallback').bind(viewer.github_id, input.rail, input.fallback ? 1 : 0).run();
-    return json(200, { pay: await payOf(env, viewer), next: cookieOf(request, SETUP_RETURN_COOKIE) === null ? null : '/setup/finish/' });
   }
   if (method === 'GET' && path === '/auth/github') return await startSignIn(env, url);
   if (method === 'GET' && path === '/auth/github/callback') return finishSignIn(request, env, url, now);

@@ -167,7 +167,7 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
       acceptBounty(repo, id, 1, sha);
       // Every ChargeState has an answer here: the type makes a missing state a compile error.
       const refuses: Record<ChargeState, boolean> = {
-        looked: false, charging: true, 'choose-rail': false, 'not-counted': false, 'owner-decides': false, 'no-maximum': false,
+        looked: false, charging: true, 'not-counted': false, 'owner-decides': false, 'no-maximum': false,
         'refused-over-limit': false, 'solver-not-ready': false, 'solver-disconnected': false, declined: false, 'stripe-refused': false,
         'provider-refused': false, 'owner-must-authenticate': true, 'owner-paying': true, paid: true, refunded: true, disputed: true,
       };
