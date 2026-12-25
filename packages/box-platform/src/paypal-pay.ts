@@ -139,7 +139,7 @@ async function decidePayPal(env: Env, bounty: { amount: number; poster: string; 
 /** The poster's click. One bounty has one live order: an unfinished one is opened again, and clicks at once share one key. */
 export async function openPayPalPage(env: Env, id: string, origin: string, now: number, chosen?: string, reward?: unknown): Promise<{ url: string } | { paid: true } | { error: string }> {
   const bounty = await env.DB.prepare(`SELECT amount, poster, ${REWARD_CHANGED} AS changed FROM bounties b WHERE id = ?`).bind(id).first<{ amount: number; poster: string; changed: number | null }>();
-  if (bounty === null) return { error: 'This bounty is not on the board. Nothing was charged.' };
+  if (bounty === null) return { error: 'This bounty is not on Omakase Box. Nothing was charged.' };
   if (await finishOrder(env, id, now) === 'paid') return { paid: true };
   const { decision, row } = await decidePayPal(env, bounty, id, chosen, reward);
   if (decision.act === 'refuse') return { error: decision.words };

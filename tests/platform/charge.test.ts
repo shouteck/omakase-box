@@ -471,7 +471,7 @@ describe('named states', () => {
     expect(s.calls).toEqual([]);
     const refused = await post('/api/me/card', await signIn(OWNER_ID, OWNER));
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain('not set up');
+    expect(refused.body.error).toContain('not available yet');
   });
 });
 
@@ -784,10 +784,10 @@ describe('the owner\'s own click (PF13)', () => {
     const { token } = await ready();
     const { STRIPE_SECRET_KEY: _key, ...without } = env;
     env = without;
-    expect(await view(token)).toMatchObject({ can_pay: false, can_record: true, pay_note: expect.stringContaining('not set up') });
+    expect(await view(token)).toMatchObject({ can_pay: false, can_record: true, pay_note: expect.stringContaining('not available yet') });
     const refused = await pay(token);
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain('not set up');
+    expect(refused.body.error).toContain('not available yet');
     expect((await post(`/api/b/${ID}/paid`, token, { to: SOLVER })).status).toBe(200);
   });
   it('Stripe down on the click is a named answer', async () => {

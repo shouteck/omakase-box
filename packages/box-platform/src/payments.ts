@@ -99,7 +99,7 @@ export function paymentOf(input: BountyPayment) {
     const owners = input.pulls.find(pull => pull.head_on_default_at_sight === 1);
     if (owners !== undefined && input.pulls.every(pull => pull.head_on_default_at_sight === 1)) return { state: 'nothing-owed' as PaymentState, ...none, note: `GitHub records pull request #${owners.number} as merged; its head was already on the default branch when the board first read it, so it brought no new work. Nothing is owed.` };
     if (waiting === undefined) return { state: 'nothing-owed' as PaymentState, ...none, note: `Nothing is owed. When a solution is merged, its author is owed $${input.amount} by the owner, paid directly.` };
-    return { state: 'merged-not-on-default' as PaymentState, ...none, note: `GitHub records pull request #${waiting.number} as merged, and the board has not confirmed its head on the default branch. Nothing is owed yet.` };
+    return { state: 'merged-not-on-default' as PaymentState, ...none, note: `GitHub records pull request #${waiting.number} as merged, and Omakase Box has not confirmed its head on the default branch. Nothing is owed yet.` };
   }
   const payee = payeeOf(facts);
   const paidPull = payee === null ? undefined : landed.find(pull => same(pull.author, payee));

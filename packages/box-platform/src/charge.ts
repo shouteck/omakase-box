@@ -509,7 +509,7 @@ const payFacts = async (env: Env, id: string, chosen?: string, reward?: unknown)
 export async function payOffer(env: Env, id: string, githubId: number, chosen?: string): Promise<{ can_pay: boolean; pay_note: string | null }> {
   const found = await payFacts(env, id, chosen);
   if (found === null || found.poster_id !== githubId || found.facts.recorded || found.facts.landed.length === 0 || found.facts.amount <= 0) return { can_pay: false, pay_note: null };
-  if (!stripeOn(env)) return { can_pay: false, pay_note: 'Paying through Stripe is not set up on this board. The ways to pay on this page still work.' };
+  if (!stripeOn(env)) return { can_pay: false, pay_note: 'Paying through Stripe is not available yet. The ways to pay on this page still work.' };
   const decision = decidePay({ ...found.facts, reward: found.facts.amount }); // Offered on the promised amount; the click names the one it pays.
   return { can_pay: decision.act === 'open', pay_note: decision.act === 'refuse' && decision.shown ? decision.words : null };
 }
@@ -568,7 +568,7 @@ async function closeRecordedPages(env: Env, now: number): Promise<void> {
  */
 export async function openPayPage(env: Env, id: string, origin: string, now: number, chosen?: string, reward?: unknown): Promise<Opened> {
   const found = await payFacts(env, id, chosen, reward);
-  if (found === null) return { error: 'This bounty is not on the board. Nothing was charged.' };
+  if (found === null) return { error: 'This bounty is not on Omakase Box. Nothing was charged.' };
   const decision = decidePay(found.facts);
   if (decision.act === 'refuse') return { error: decision.words };
   const { pull, account, amount } = decision;
@@ -649,7 +649,7 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   const paypalSaved = paypalOn(env) && row.payment_token !== null;
   if (row.changed !== null) reasons.push(`${rewardWords(row.amount, row.changed)} Nothing is charged on merge while they differ: the poster pays the amount they choose from the bounty page, or edits the issue back to $${row.amount}.`);
   if (row.approval === 'pending') reasons.push('The import is pending approval.');
-  if (!stripeSaved && !paypalSaved) reasons.push('The poster has no saved payment method available on this board. A human can save Stripe or PayPal using the setup links.');
+  if (!stripeSaved && !paypalSaved) reasons.push('The poster has no saved payment method available on Omakase Box. A human can save Stripe or PayPal using the setup links.');
   // Automatic payment off is the same reason as no maximum: nothing is charged, whether or not a maximum was chosen.
   const unset = (row.maximum === null || row.automatic_on_at === null) && (stripeSaved || paypalSaved);
   if (unset) reasons.push(CHARGE_WORDS['no-maximum']);
@@ -674,7 +674,7 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   const provider = rails.selected_rail === 'stripe' && solver?.stripe_ready && stripeSaved ? 'Stripe' : rails.selected_rail === 'paypal' && solver?.paypal_connected && paypalSaved ? 'PayPal' : null;
   if (rails.selected_rail !== null && !rails.saved_rails.includes(rails.selected_rail)) reasons.push('The selected payment rail has no saved method. Use its setup link.');
   const selectedAvailable = rails.selected_rail !== null && rails.saved_rails.includes(rails.selected_rail) && (rails.selected_rail === 'stripe' ? stripeOn(env) : paypalOn(env));
-  if (rails.selected_rail !== null && !(rails.selected_rail === 'stripe' ? stripeOn(env) : paypalOn(env))) reasons.push('The selected payment provider is not set up on this board.');
+  if (rails.selected_rail !== null && !(rails.selected_rail === 'stripe' ? stripeOn(env) : paypalOn(env))) reasons.push('The selected payment provider is not available yet.');
   const refused = row.consent_at === null ? null : notAllowed(row.amount, row.maximum);
   if (refused !== null) reasons.push(CHARGE_WORDS[refused]);
   if (recorded) reasons.push('A payment is already recorded.');
@@ -699,7 +699,7 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
     const words = chargeWords(charge.state, row.charge_provider); if (words !== null) reasons.push(words);
   }
   return { configured: (await payingIds(env, [id])).has(id), will_pay: reasons.length === 0, automatic_charge_off: automaticChargeOff, provider, reasons,
-    ...(edited.size > 0 ? { edited_comments_ignored: { comments: [...edited.values()].map(Number), note: 'The board ignores an edited comment, because others with write access can edit it. If it is still needed, its author posts a new comment.' } } : {}), rail_choice: { ...rails, choice_url: links.payment_rail },
+    ...(edited.size > 0 ? { edited_comments_ignored: { comments: [...edited.values()].map(Number), note: 'Omakase Box ignores an edited comment, because others with write access can edit it. If it is still needed, its author posts a new comment.' } } : {}), rail_choice: { ...rails, choice_url: links.payment_rail },
     setup_urls: { stripe: links.stripe_card, paypal: links.paypal_vault }, solvers,
     fallback: 'The owner may choose a linked author and pay through Checkout or by hand.' };
 }

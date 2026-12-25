@@ -143,7 +143,7 @@ function Links({ me, setMe, open, setOpen }) {
 const PAYPAL_BACK = {
   'try-again': 'PayPal\'s sign-in did not finish. Nothing was connected. Next: try again.',
   refused: 'PayPal did not give Omakase Box an account ID. Nothing was connected. Next: try again, or list another way to be paid.',
-  'not-set-up': 'PayPal is not set up on this board. Nothing was connected.'
+  'not-set-up': 'PayPal is not available yet. Nothing was connected.'
 };
 
 /** The solver's PayPal line under "Straight to your account": the login is on PayPal's own page; "Connected" is the fact. Its messages go to the page's note. */
@@ -166,7 +166,7 @@ function PayPalRow({ paypal, setPayPal, onNote }) {
   return (
     <div className="ln" id="paypal">
       <span className="ic pp"><PayPalMark size={18} /></span>
-      <div><div className="b">PayPal</div><div className="soft sm">{paypal.set_up ? 'Your PayPal balance' : 'Not set up on this board yet.'}</div></div>
+      <div><div className="b">PayPal</div><div className="soft sm">{paypal.set_up ? 'Your PayPal balance' : 'Not available yet.'}</div></div>
       <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
         {!paypal.set_up ? null : paypal.connected ? <><span className="chip green"><svg className="i" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>Connected</span><MoreMenu name="PayPal" onDisconnect={disconnect} /></> : <a className="btn s" href="/auth/paypal"><span>Connect</span></a>}
       </span>
@@ -346,7 +346,7 @@ export default function MeView() {
     setMe({ signed_in: false });
   };
   if (failed) return <p className="max-w-prose">Omakase Box could not be reached. Next: reload this page.</p>;
-  if (me === null) return <p className="text-sm text-soft" aria-live="polite">Reading Omakase Box.</p>;
+  if (me === null) return <p className="text-sm text-soft" aria-live="polite">Loading</p>;
   if (!me.signed_in) {
     // design/you-out.html: the title, one line, one button.
     return (
