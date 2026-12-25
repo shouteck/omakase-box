@@ -179,6 +179,8 @@ describe('the workflow passes the quick decision on and names what a push skippe
     const refused = verdict({ ...OK, BOUNTY_ON: 'false', BOUNTY: 'skipped', SKIPPED: 'bounty' });
     expect(refused.status).not.toBe(0);
     expect(refused.stdout).toContain('refuses a skipped suite');
+    const kitchenOnly = { ...OK, FULL: 'false', BOUNTY_ON: 'false', PLATFORM_ON: 'false', BOUNTY: 'skipped', INSTALL: 'skipped', PLATFORM: 'skipped', SKIPPED: 'bounty, platform, install-node22', REASON: 'kitchen only' };
+    expect(verdict(kitchenOnly).status).toBe(0);
     const quick = verdict({ ...OK, KIND: 'quick', BOUNTY_ON: 'false', BOUNTY: 'skipped', SKIPPED: 'bounty', REASON: 'platform-only push' });
     expect(quick.status).toBe(0);
     expect(quick.stdout).toContain('Not owed by this push, so skipped: bounty');

@@ -658,8 +658,9 @@ jobs:
           # K84: a job the push owes must have succeeded; a job it does not owe must have been skipped. A skip is named
           # below and in the run summary, never reported as a pass. install-node22 is owed on every run that is not kitchen-only.
           want() { if [ "$1" = true ]; then echo success; else echo skipped; fi; }
-          # K84: the checks run (a push to master, or a full run) refuses any skipped suite: its status must mean both ran.
-          if [ "$KIND" = checks ] && { [ "$BOUNTY_ON" != true ] || [ "$PLATFORM_ON" != true ]; }; then
+          # K84: a checks run that is a full run, or a push to master with the suites owed (FULL=true), refuses any skipped suite:
+          # its status must mean both ran. A kitchen-only push (FULL=false) owes neither suite on purpose.
+          if [ "$KIND" = checks ] && [ "$FULL" = true ] && { [ "$BOUNTY_ON" != true ] || [ "$PLATFORM_ON" != true ]; }; then
             echo "The checks run refuses a skipped suite: bounty owed=$BOUNTY_ON, platform owed=$PLATFORM_ON."
             exit 1
           fi
