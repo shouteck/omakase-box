@@ -206,12 +206,12 @@ async function debtRows(env: Env, login: string, now: number, where: string, min
 
 /** PF31: payments recorded to this solver and not yet confirmed received: they stay on the solver's page until confirmed. */
 async function toConfirm(env: Env, login: string, now: number) {
-  const rows: { id: string; title: string; amount: number; from: string; at: string; by: string; number: number | null }[] = [];
+  const rows: { id: string; title: string; amount: number; from: string; at: string; by: string; not_arrived: boolean; number: number | null }[] = [];
   for (const input of await loadPayments(env.DB, `EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${OWED_TO_LOGIN} AND p.author = ? COLLATE NOCASE)`, login)) {
     const payment = paymentOf(input);
     if ((payment.state !== 'recorded' && payment.state !== 'says-not-received') || payment.recorded_paid === null || byProvider(payment.recorded_paid) || payment.owed === null || !same(payment.owed.to, login) || same(input.poster, login) || rows.length >= LIST_MAX) continue;
     if (await readBounty(env, input.id, now) === null) continue;
-    rows.push({ id: input.id, title: input.title, amount: payment.owed.amount, from: input.poster, at: payment.recorded_paid.at, by: payment.recorded_paid.by, number: landedOf(input).find(pull => same(pull.author, login))?.number ?? null });
+    rows.push({ id: input.id, title: input.title, amount: payment.owed.amount, from: input.poster, at: payment.recorded_paid.at, by: payment.recorded_paid.by, not_arrived: payment.state === 'says-not-received', number: landedOf(input).find(pull => same(pull.author, login))?.number ?? null });
   }
   return rows;
 }
@@ -317,7 +317,8 @@ async function solutionsOf(env: Env, viewer: Viewer, now: number) {
       if (payment.recorded_paid !== null) {
         if (!mine(payment.owed.to)) return { ...base, stage: 'closed', note: 'Another solution was paid.' };
         const provider = byProvider(payment.recorded_paid);
-        return { ...base, stage: 'paid', paid_by: paidBy(payment.recorded_paid.source, input?.charge?.origin), paid_at: payment.recorded_paid.at, needs_confirm: !provider && payment.solver_says?.word !== 'received' };
+        const notArrived = payment.state === 'says-not-received';
+        return { ...base, stage: 'paid', paid_by: paidBy(payment.recorded_paid.source, input?.charge?.origin), paid_at: payment.recorded_paid.at, not_arrived: notArrived, needs_confirm: !provider && payment.solver_says?.word !== 'received' && !notArrived };
       }
       if (owedToMe) return { ...base, stage: 'due', since: payment.owed.since, one_of: payment.owed.to === null };
       return { ...base, stage: 'closed', note: 'Another solution was merged.' };
@@ -736,6 +737,14 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     const viewer = await viewerOf(request, env, now);
     if (viewer === null) return redirect('/me/');
     return path === '/auth/paypal' ? startPayPal(env, url) : finishPayPal(request, env, url, viewer, now);
+  }
+  if (method === 'POST' && path === '/api/me/stripe/disconnect') {
+    const refusal = writeRefusal(request, url, true);
+    if (refusal !== null) return refusal;
+    const viewer = await viewerOf(request, env, now);
+    if (viewer === null) return json(401, SIGN_IN_FIRST);
+    await env.DB.prepare('DELETE FROM stripe_accounts WHERE github_id = ?').bind(viewer.github_id).run();
+    return json(200, { pay: await payOf(env, viewer) });
   }
   if (method === 'POST' && path === '/api/me/paypal/disconnect') {
     const refusal = writeRefusal(request, url, true);

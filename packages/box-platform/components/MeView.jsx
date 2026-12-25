@@ -5,12 +5,13 @@
 import { useEffect, useRef, useState } from 'react';
 import YourBounties from './YourBounties.jsx';
 import YourBanner from './YourBanner.jsx';
-import HowYouPay from './HowYouPay.jsx';
+import HowYouPay, { PayPalMark } from './HowYouPay.jsx';
 import Solutions from './Solutions.jsx';
+import SolverBanner from './SolverBanner.jsx';
 import { Avatar } from './icons.jsx';
 import Dialog from './Dialog.jsx';
 import { LABELS } from './Methods.jsx';
-import { StripeRow } from './StripeRow.jsx';
+import { MoreMenu, StripeRow } from './StripeRow.jsx';
 import { Badge, Button, Empty, fmtDate, Row, Rows } from './ui.jsx';
 
 const EXAMPLES = { paypal: 'https://paypal.me/you', stripe: 'https://buy.stripe.com/…', 'github-sponsors': 'https://github.com/sponsors/you', 'wise-email': 'you@example.com', wallet: 'Your address' };
@@ -105,7 +106,7 @@ const PAYPAL_BACK = {
   'not-set-up': 'PayPal is not set up on this board. Nothing was connected.'
 };
 
-/** PayPal under One click: the login is on PayPal's own page, and the row says "connected", which is the fact. */
+/** The solver's PayPal line under "Straight to your account": the login is on PayPal's own page; "Connected" is the fact. */
 function PayPalRow({ paypal, setPayPal }) {
   const [message, setMessage] = useState(null);
   useEffect(() => {
@@ -123,28 +124,17 @@ function PayPalRow({ paypal, setPayPal }) {
   };
   return (
     <>
-      <Row id="paypal" icon="P" tone="paypal" title="PayPal"
-        detail={!paypal.set_up ? 'Not set up on this board yet.' : 'The board keeps only your PayPal account ID. PayPal\'s fee comes out of the reward, and PayPal can reverse a disputed payment from your account.'}
-        actions={paypal.set_up ? (paypal.connected ? <><Badge tone="ok">Connected</Badge><Button onClick={disconnect}>Disconnect</Button></> : <><Badge>Not connected</Badge><a href="/auth/paypal" className="text-sm rounded-full px-3.5 py-1.5 bg-button font-medium" style={{ color: 'var(--color-button-ink)', textDecoration: 'none' }}>Connect</a></>) : null} />
-      {message ? <li className="list-none px-4 py-3 border-t border-line" role="status">{message}</li> : null}
+      <div className="ln" id="paypal">
+        <span className="ic pp"><PayPalMark /></span>
+        <div><div className="b">PayPal</div><div className="soft sm">{paypal.set_up ? 'Your PayPal balance' : 'Not set up on this board yet.'}</div></div>
+        <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          {!paypal.set_up ? null : paypal.connected ? <><span className="chip green">Connected</span><MoreMenu name="PayPal" onDisconnect={disconnect} /></> : <a className="btn s" href="/auth/paypal"><span>Connect</span></a>}
+        </span>
+      </div>
+      {message ? <p role="status" className="mt-3 max-w-prose">{message}</p> : null}
     </>
   );
 }
-
-const sum = rows => rows.reduce((total, row) => total + row.amount, 0);
-const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-
-function Figure({ label, rows, none, some }) {
-  return (
-    <div data-figure className="bg-surface rounded-3xl px-6 py-5 mt-7 flex flex-col sm:flex-row sm:justify-between sm:items-end gap-1">
-      <div><p className="text-sm text-soft">{label}</p><p className="text-2xl font-medium tracking-tight tabular-nums">${sum(rows)}</p></div>
-      <p className="text-sm text-soft">{rows.length === 0 ? none : count(rows.length, some[0], some[1])}</p>
-    </div>
-  );
-}
-
-const Heading = ({ children, note, id }) => <h2 id={id} className="text-lg font-medium tracking-tight mt-10 mb-3 scroll-mt-6">{children}{note ? <span className="ml-2 text-sm text-soft font-normal">{note}</span> : null}</h2>;
-const Way = ({ name, note, children }) => <div className="mt-5"><h3 className="font-medium mb-2">{name} <span className="text-sm text-soft font-normal">{note}</span></h3>{children}</div>;
 
 function Owner({ me, setMe }) {
   return (
@@ -211,23 +201,31 @@ function YourSolutions({ me, setMe }) {
 }
 
 function Solver({ me, setMe }) {
-  const ready = (me.pay.set_up && me.pay.solver?.ready) || (me.paypal.set_up && me.paypal.connected);
   return (
     <>
-      <Figure label="Owed to you" rows={me.owed_to_you} none="Nothing owed right now" some={['merged solution', 'merged solutions']} />
-      <h2 id="owed-to-you" className="text-lg font-medium tracking-tight mt-12 mb-5 scroll-mt-6">Your solutions</h2>
-      <YourSolutions me={me} setMe={setMe} />
-      <Heading id="methods" note="An owner pays by whichever you have.">How you get paid</Heading>
-      <Way name="By hand" note="Links you list"><Links me={me} setMe={setMe} /></Way>
-      <Way name="One click" note="An owner pays on the provider's page, or the poster comments omakase pay to charge a saved method, up to their maximum">
-        <Rows>
-          <StripeRow pay={me.pay} setPay={pay => setMe(current => ({ ...current, pay }))} />
-          <PayPalRow paypal={me.paypal} setPayPal={paypal => setMe(current => ({ ...current, paypal }))} />
-        </Rows>
-      </Way>
-      <Way name="On merge" note="The board charges the owner’s saved Stripe card or PayPal Vault method with consent, up to the owner’s maximum">
-        <Rows><Row icon="✓" tone="link" title={me.pay.set_up || me.paypal.set_up ? me.paypal.set_up ? 'Uses your Stripe or PayPal connection above' : 'Uses your Stripe connection above' : 'Not set up on this board yet'} detail={me.pay.set_up || me.paypal.set_up ? 'A usable payout account on the selected rail must be connected at merge time. Otherwise payment stays owed, not automatic. After connecting, post a new omakase pay issue comment, or pay outside and record it with omakase paid. One-click Checkout for posted bounties, including prepared imports, requires a verified landing first.' : null} actions={me.pay.set_up || me.paypal.set_up ? (ready ? <Badge tone="ok">Ready</Badge> : <Badge>{me.paypal.set_up ? 'Needs Stripe or PayPal' : 'Needs Stripe'}</Badge>) : null} /></Rows>
-      </Way>
+      <SolverBanner me={me} setMe={setMe} />
+      <section className="sec">
+        <h2 id="owed-to-you" className="scroll-mt-6"><span id="solutions">Your solutions</span> <span className="n">{(me.solutions?.list ?? []).length}</span></h2>
+        <YourSolutions me={me} setMe={setMe} />
+      </section>
+      <section id="methods" className="sec scroll-mt-6" style={{ marginTop: 56 }}>
+        <h2>How you get paid</h2>
+        <div className="gp">
+          <div className="pn">
+            <h3>Straight to your account</h3>
+            <p className="soft sm">For automatic and one-click payments. Their fee comes out of the reward.</p>
+            <div className="box">
+              <StripeRow pay={me.pay} setPay={pay => setMe(current => ({ ...current, pay }))} />
+              <PayPalRow paypal={me.paypal} setPayPal={paypal => setMe(current => ({ ...current, paypal }))} />
+            </div>
+          </div>
+          <div className="pn">
+            <h3>Other ways</h3>
+            <p className="soft sm">For payments by hand. You choose who sees each one.</p>
+            <Links me={me} setMe={setMe} />
+          </div>
+        </div>
+      </section>
     </>
   );
 }

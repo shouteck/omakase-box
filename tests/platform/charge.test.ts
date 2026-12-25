@@ -854,3 +854,17 @@ describe('what leaves the board', () => {
     expect(refused.status).toBe(409);
   });
 });
+
+describe('4d(i): the solver disconnects Stripe', () => {
+  it('the link is forgotten and the page reads not connected; another solver\'s link stays; signed out, nothing changes', async () => {
+    await solverReady(9999, 'example-rook');
+    await solverReady();
+    const token = await signIn(SOLVER_ID, SOLVER);
+    const answer = await post('/api/me/stripe/disconnect', token);
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    expect(answer.body.pay.solver).toEqual({ connected: false, ready: false });
+    expect(await env.DB.prepare('SELECT 1 FROM stripe_accounts WHERE github_id = ?').bind(SOLVER_ID).first()).toBeNull();
+    expect(await env.DB.prepare('SELECT 1 FROM stripe_accounts WHERE github_id = ?').bind(9999).first()).not.toBeNull();
+    expect((await post('/api/me/stripe/disconnect', null)).status).toBe(401);
+  });
+});
