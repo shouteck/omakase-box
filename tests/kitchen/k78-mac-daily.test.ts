@@ -98,12 +98,10 @@ describe('K78: triggers, permissions and what may write', () => {
     expect([...on.matchAll(/cron:/g)]).toHaveLength(1);
   });
 
-  it('no pull request trigger, no secret, and one write permission only: statuses on the status job (K82)', () => {
+  it('no pull request trigger, no secret, and no write permission anywhere in verify.yml', () => {
     expect(workflow).not.toMatch(/^\s*pull_request\w*:/m);
     expect(workflow).not.toContain('secrets.');
-    const writes = workflow.split('\n').filter(line => !line.trimStart().startsWith('#') && /: write\b/.test(line));
-    expect(writes).toEqual(['      statuses: write']);
-    expect(job('status')).toContain('    permissions:\n      statuses: write\n');
+    expect(workflow).not.toMatch(/: write\b/);
     expect(workflow).toMatch(/^permissions:\n  contents: read\n/m);
   });
 

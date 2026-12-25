@@ -1,8 +1,8 @@
 // reads: .github/workflows/verify.yml, .github/workflows/release.yml, scripts/verify.mjs
 // K82: one workflow, one last job. `verdict` is never skipped and takes its name from the kind of run: `checks` (a push to master,
 // or a full run: the merge's check), `quick` (a push to another branch), `mac` (a schedule or run=mac). Only `verdict` may carry
-// the name `checks`, so a quick or Mac run can never leave a check with that name on a commit. A full run also writes the commit
-// status `checks` through the `status` job, the only write in the file. The gate's refusal is reported, not enforced, on a quick run.
+// the name `checks`, so a quick or Mac run can never leave a check with that name on a commit. The gate's refusal is reported,
+// not enforced, on a quick run.
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -67,48 +67,6 @@ describe('K82: one last job, never skipped, named after the kind of run', () => 
     expect(systems(PUSH_BRANCH)).toEqual(['ubuntu-24.04']);
     expect(systems(PUSH_MASTER)).toEqual(['ubuntu-24.04', 'windows-2025']);
     expect(systems(FULL)).toEqual(['ubuntu-24.04', 'windows-2025']);
-  });
-});
-
-describe('K82: the commit status for a full run', () => {
-  it('runs on a full run only, after the verdict job, on its own, with statuses: write as its only permission', () => {
-    expect(job('status')).toContain('    needs: [verdict]\n');
-    expect(conditionOf('status')).toBe('always() && inputs.run == \'full\'');
-    expect(job('status')).toContain('    name: commit status\n');
-    expect(job('status')).toContain('    permissions:\n      statuses: write\n');
-    expect(job('status')).not.toContain('actions/checkout');
-    expect(job('status').match(/^      - name:/gm)).toHaveLength(1);
-  });
-
-  it('the other jobs have no write permission', () => {
-    for (const [id, text] of jobsText) if (id && id !== 'status') expect(text, `job ${id}`).not.toMatch(/^    permissions:/m);
-  });
-
-  // Host-only: the script is bash, as the verdict's is.
-  describe.skipIf(process.platform === 'win32')('run through its shell with a fake gh', () => {
-    const script = job('status').split('        run: |\n')[1]!.replace(/^ {10}/gm, '');
-    const fake = mkdtempSync(join(tmpdir(), 'k82-gh-'));
-    afterAll(() => rmSync(fake, { recursive: true, force: true }));
-    writeFileSync(join(fake, 'gh'), '#!/bin/bash\necho "$*" > "$FAKE_ARGS"\n');
-    chmodSync(join(fake, 'gh'), 0o755);
-    const run = (result: string) => {
-      const args = join(fake, `args-${result}`);
-      const out = spawnSync('bash', ['-eo', 'pipefail', '-c', script], {
-        encoding: 'utf8',
-        env: { ...process.env, PATH: `${fake}${delimiter}${dirname(process.execPath)}${delimiter}${process.env['PATH'] ?? ''}`, GITHUB_REPOSITORY: 'shouteck/omakase-box', GITHUB_SHA: 'b'.repeat(40), FAKE_ARGS: args, RESULT: result },
-      });
-      return { status: out.status, args: readFileSync(args, 'utf8').trim() };
-    };
-
-    it('writes success for a successful verdict, and failure for any other result', () => {
-      const ok = run('success');
-      expect(ok.status).toBe(0);
-      expect(ok.args).toContain(`api --method POST repos/shouteck/omakase-box/statuses/${'b'.repeat(40)} -f state=success -f context=checks`);
-      for (const result of ['failure', 'cancelled', 'skipped', '']) {
-        const bad = run(result);
-        expect(bad.args, result).toContain('-f state=failure -f context=checks');
-      }
-    });
   });
 });
 
