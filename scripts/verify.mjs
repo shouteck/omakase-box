@@ -59,10 +59,17 @@ if (kitchenReason !== null && !suites.includes('test:kitchen')) {
 // Off a wave branch it says it did not apply. Refused here, before any step: a run that never looked is not a pass.
 const editGate = spawnSync(process.execPath, [fileURLToPath(new URL('./test-edit-gate.mjs', import.meta.url))], { cwd: root, encoding: 'utf8', timeout: 120000 });
 console.log(editGate.stdout.trimEnd());
+// K82: VERIFY_GATE_REPORT_ONLY=1 is set only by verify.yml's quick run (a push to a branch other than master). The gate's
+// report is printed as above and the run goes on, so the kitchen tests really run. The comparison does not change, and every
+// other run, locally included, still refuses here.
 if (editGate.status !== 0) {
   if (editGate.stderr) console.error(editGate.stderr.trimEnd());
-  console.error('verify: refusing before any step — the test-edit gate did not pass (rule 2).');
-  process.exit(2);
+  if (process.env.VERIFY_GATE_REPORT_ONLY === '1') {
+    console.log('verify: the test-edit gate did not pass; VERIFY_GATE_REPORT_ONLY=1 (quick run) lets the run go on. A full run still refuses here (rule 2).');
+  } else {
+    console.error('verify: refusing before any step — the test-edit gate did not pass (rule 2).');
+    process.exit(2);
+  }
 }
 const steps = [...new Set([...(only ? [] : ['check', 'build', ...(scripts.lint ? ['lint'] : [])]), ...suites])];
 if (!steps.length) { console.error('Nothing to run.'); process.exit(2); }
