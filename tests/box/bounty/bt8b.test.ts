@@ -1,5 +1,6 @@
-import { checkInstructionFile } from '../../../packages/box-bounty/instructions.js';
-import { planBounty, setInstructions, turnOnInstructions } from './owner-settings.js';
+import { writeInstructions } from '../../../packages/box-bounty/settings.js';
+import { checkInstructionFile, checkInstructionMarkers } from '../../../packages/box-bounty/instructions.js';
+import { chooseInstructionFile, planBounty, setInstructions, turnOnInstructions } from './owner-settings.js';
 import { postToGitHub, statusGitHub } from './github-solver.js';
 import { linkSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -61,7 +62,7 @@ describe('instruction blocks', () => {
 
   it.each(['AGENTS.md', '.cursor/rules/plain.mdc', '.github/copilot-instructions.md', 'custom.txt'])('keeps a block in %s when @ text is not a documented import', name => {
     const repo = setup({ [name]: '@GEMINI.md\n', 'GEMINI.md': 'shared\n' });
-    if (name === 'custom.txt') checkInstructionFile(repo, name);
+    if (name === 'custom.txt') setInstructions(repo, true, name);
     const output = turnOnInstructions(repo);
     expect(block(repo, name)).toBeDefined();
     expect(output).not.toContain(`${name}: imports`);
@@ -76,7 +77,7 @@ describe('instruction blocks', () => {
       for (const example of ['`@AGENTS.md`\n', '```markdown\n@AGENTS.md\n```\n', '~~~\n@AGENTS.md\n~~~', '~~~\n@AGENTS.md', '    @AGENTS.md\n']) {
         const raw = example.replaceAll('\n', eol);
         write(repo, name, raw);
-        setInstructions(repo, true);
+        turnOnInstructions(repo);
         expect(block(repo, name)).toBeDefined();
         expect(bytes(repo, name).toString().replace(block(repo, name) ?? 'absent', '')).toBe(raw);
       }
@@ -87,7 +88,7 @@ describe('instruction blocks', () => {
     const repo = setup({ 'CLAUDE.md': 'Use @team\\ guide.txt here.\n', 'team guide.txt': 'shared\n' });
     setInstructions(repo, true, 'team guide.txt');
     const original = bytes(repo, 'CLAUDE.md');
-    setInstructions(repo, true);
+    turnOnInstructions(repo);
     expect(bytes(repo, 'CLAUDE.md')).toEqual(original);
     expect(block(repo, 'team guide.txt')).toBeDefined();
     write(repo, 'CLAUDE.md', `${original.toString()}${block(repo, 'team guide.txt') ?? ''}`);
@@ -108,13 +109,13 @@ describe('instruction blocks', () => {
 
   it('finds only existing files, notices a new file once and waits for config', () => {
     const repo = setup({ 'AGENTS.md': 'base\n' });
-    setInstructions(repo, true);
+    turnOnInstructions(repo);
     write(repo, 'GEMINI.md', 'new\n');
-    expect(statusGitHub(repo)).toContain('GEMINI.md');
-    expect(statusGitHub(repo)).toContain('omakase-box config set instructions true');
-    expect(statusGitHub(repo)).not.toContain('lacks the block');
+    const first = statusGitHub(repo); // the notice is said once: read it once
+    expect(first).toContain('GEMINI.md');
+    expect(first).toContain('lacks the block; add it with omakase-box setup');
     expect(bytes(repo, 'GEMINI.md').toString()).toBe('new\n');
-    setInstructions(repo, true);
+    turnOnInstructions(repo);
     expect(block(repo, 'GEMINI.md')).toBeDefined();
     expect(discoverInstructions(repo).map(file => file.path)).toHaveLength(2);
   });
@@ -122,12 +123,12 @@ describe('instruction blocks', () => {
   it('supports an arbitrary existing file but refuses outside, missing and linked choices unchanged', () => {
     const repo = setup({ 'team.txt': 'our instructions\n', 'AGENTS.md': 'base\n' });
     setInstructions(repo, true, 'team.txt');
-    setInstructions(repo, true);
+    turnOnInstructions(repo);
     expect(block(repo, 'team.txt')).toBeDefined();
     const settingsBefore = readFileSync(settingsFile());
     for (const path of ['../elsewhere.md', 'missing.md']) expect(() => checkInstructionFile(repo, path)).toThrow();
     write(repo, 'broken.txt', '<!-- box-bounty --\nbroken');
-    expect(() => checkInstructionFile(repo, 'broken.txt')).toThrow('instruction-markers-damaged');
+    expect(() => checkInstructionMarkers(join(repo, 'broken.txt'))).toThrow('instruction-markers-damaged');
     const target = join(runRoot('bt8b-link'), 'real');
     write(target, 'team.txt', 'outside\n');
     symlinkSync(target, join(repo, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
@@ -150,7 +151,7 @@ describe('instruction blocks', () => {
     writeFileSync(settingsFile(), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
     linkSync(settingsFile(), join(repo, 'owner-settings.json'));
     const before = readFileSync(settingsFile());
-    expect(() => turnOnInstructions(repo)).toThrow('instruction-settings-link');
+    expect(() => writeInstructions(repo, { enabled: true })).toThrow('instruction-settings-link');
     expect(readFileSync(settingsFile())).toEqual(before);
     expect(bytes(repo, 'owner-settings.json')).toEqual(before);
     expect(bytes(repo, 'AGENTS.md').toString()).toBe('owner instructions\n');
@@ -169,7 +170,7 @@ describe('instruction blocks', () => {
   it('keeps other blocks, front matter and mixed endings outside its block', () => {
     const raw = '---\r\nalwaysApply: true\n---\r\n<!-- other -->\nkeep\r<!-- /other -->\r\n';
     const repo = setup({ '.cursor/rules/tool.mdc': raw });
-    setInstructions(repo, true);
+    turnOnInstructions(repo);
     expect(bytes(repo, '.cursor/rules/tool.mdc').subarray(0, Buffer.byteLength(raw))).toEqual(Buffer.from(raw));
     const maintained = block(repo, '.cursor/rules/tool.mdc');
     expect(bytes(repo, '.cursor/rules/tool.mdc').toString().replace(maintained ?? 'absent', '')).toBe(raw);
@@ -178,7 +179,7 @@ describe('instruction blocks', () => {
   it('first installation adds no bytes outside the block to a file with no final newline', () => {
     const raw = 'owner\r\nother\nodd\rfinal';
     const repo = setup({ 'AGENTS.md': raw });
-    setInstructions(repo, true);
+    turnOnInstructions(repo);
     const maintained = block(repo, 'AGENTS.md');
     expect(maintained).toBeDefined();
     expect(bytes(repo, 'AGENTS.md').toString().replace(maintained ?? 'absent', '')).toBe(raw);
@@ -188,7 +189,7 @@ describe('instruction blocks', () => {
 it('finding a GitHub solution changes the block to new; only showing it clears new', () => fixture(({ repo, id, pr }) => {
   write(repo, 'AGENTS.md', 'base\n');
   write(repo, 'GEMINI.md', 'second\n');
-  setInstructions(repo, true);
+  turnOnInstructions(repo);
   postBounty(repo, id, 'github');
   pr('solver');
   refreshGitHubStatus(repo, loadRecord(repo, id));

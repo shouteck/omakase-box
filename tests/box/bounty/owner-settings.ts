@@ -51,7 +51,10 @@ export function addSafePath(folder: string, ...paths: string[]): void {
 export function setInstructions(folder: string, enabled: boolean, file?: string): void {
   const settings = readSettings();
   const instructions = (settings['instructions'] ?? {}) as Record<string, { enabled: boolean; file?: string }>;
-  writeOwnerSettings({ instructions: { ...instructions, [canonicalFolder(folder)]: { enabled, ...(file === undefined ? {} : { file }) } } });
+  const key = canonicalFolder(folder);
+  const kept = instructions[key]?.file;
+  const chosen = file ?? kept;
+  writeOwnerSettings({ instructions: { ...instructions, [key]: { enabled, ...(chosen === undefined ? {} : { file: chosen }) } } });
 }
 
 // BT110: a bounty states the reward it names (create --reward). Tests that do not care about the amount name $1 (create refuses $0),
@@ -77,5 +80,11 @@ export { planAsGiven };
 /** Turn the instruction block on for a folder the way the owner's setting does, then run the sync setup runs. */
 export function turnOnInstructions(folder: string): string {
   setInstructions(folder, true);
+  return syncInstructions(folder, true).join('\n');
+}
+
+/** Choose an instruction file the way the owner's setting does, then run the sync setup runs: a refusal from either is thrown. */
+export function chooseInstructionFile(folder: string, file: string): string {
+  setInstructions(folder, true, file);
   return syncInstructions(folder, true).join('\n');
 }
