@@ -261,6 +261,21 @@ describe('the pages', () => {
     await close();
   });
 
+  // 4b: a mark that fails says so in the design's words. (The Stripe and PayPal failure words are set in PayWindow.jsx; no fixture here shows their button yet.)
+  it('the pay window: a mark that fails says Couldn\'t mark it. Try again.', async () => {
+    board.standin.signInAs = { id: 7100, login: 'example-mara' };
+    const { page, close } = await fresh();
+    await visit(page, '/me/');
+    await page.click('[data-primary]');
+    await page.waitForSelector('[role=tablist]');
+    await visit(page, `/b/${STATE_IDS.owed}/`);
+    await page.route(`**/api/b/${STATE_IDS.owed}/paid`, route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'x' }) }));
+    await page.click('[data-pay]');
+    await page.locator('[data-pay-window] [data-window-action]', { hasText: "I've paid" }).first().click();
+    await expect.poll(() => page.locator('[data-pay-window] [role=alert]').innerText()).toBe("Couldn't mark it. Try again.");
+    await close();
+  });
+
   // Markdown (3c follow-up): GitHub's common forms read as they do there, and everything else stays text.
   it.each([
     ['a heading is one bold line of normal size', '# Title here\n\nBody.', async (page: Page) => {
@@ -340,8 +355,8 @@ describe('the pages', () => {
         dialog.getByRole('button', { name: "I've paid $45", exact: true }).click({ timeout: 2000 })
       ]);
       expect(recorded.status()).toBe(200);
-      await expect.poll(() => dialog.innerText()).toContain('Recorded: you paid example-quill $45');
-      await dialog.getByRole('button', { name: 'Done' }).click();
+      // Restated (4b): a mark closes the window; the page shows the marked state.
+      await expect.poll(() => page.locator('dialog[open]').count()).toBe(0);
       await page.getByRole('tab', { name: /^Paid/ }).click();
       await expect.poll(() => page.getByRole('link', { name: 'Duplicate rows after a retry' }).isVisible()).toBe(true);
     } finally {
@@ -446,8 +461,8 @@ describe('the pages', () => {
     const recorded = owner.page.waitForResponse(response => response.request().method() === 'POST' && response.url() === `${board.url}/api/b/${STATE_IDS.owed}/paid`);
     await owner.page.click('[data-pay-window] [data-window-action]:has-text("I\'ve paid $45")');
     expect((await recorded).status()).toBe(200);
-    await expect.poll(() => owner.page.locator('[data-pay-window]').innerText()).toContain('Recorded: you paid example-quill $45');
-    await owner.page.click('[data-pay-window] [aria-label=Close]');
+    // Restated (4b): a mark closes the window.
+    await expect.poll(() => owner.page.locator('[data-pay-window][open]').count()).toBe(0);
     await expect.poll(() => says(owner)).toContain('Marked as paid');
     expect(await says(owner)).toContain('Waiting for example-quill to confirm it arrived.');
 

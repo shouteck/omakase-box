@@ -58,6 +58,9 @@ export function windowState(view, chosen) {
   return { kind: 'pay', person: person ?? { login: payee, methods: [], next: null } };
 }
 
+// The words when a provider's window did not open (design: pay-error). Nothing was charged in either case.
+const providerError = path => (path === 'pay-paypal' ? "PayPal didn't open. Nothing was charged." : "Stripe didn't open. Nothing was charged.");
+
 export default function PayWindow({ id, open, onClose, onChange }) {
   const ref = useRef(null);
   const [view, setView] = useState(null);
@@ -83,9 +86,10 @@ export default function PayWindow({ id, open, onClose, onChange }) {
     try {
       const response = await fetch(`/api/b/${encodeURIComponent(id)}/paid`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to }) });
       const answer = await response.json();
-      if (response.ok) { setView(answer); onChange?.(answer); } else setError(answer.error);
+      // 4b: a mark closes the window; the page shows the marked state.
+      if (response.ok) { onChange?.(answer); close(); } else setError("Couldn't mark it. Try again.");
     } catch {
-      setError('The board could not be reached. Nothing was recorded. Next: try again.');
+      setError("Couldn't mark it. Try again.");
     } finally { setBusy(false); }
   };
   const toProvider = async (path, to, reward) => {
@@ -93,11 +97,11 @@ export default function PayWindow({ id, open, onClose, onChange }) {
     try {
       const response = await fetch(`/api/b/${encodeURIComponent(id)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to, reward }) });
       const body = await response.json();
-      if (!response.ok) setError(body.error);
+      if (!response.ok) setError(providerError(path));
       else if (body.url) window.location.href = body.url;
       else window.location.reload();
     } catch {
-      setError('The board could not be reached. Nothing was charged. Next: try again.');
+      setError(providerError(path));
     } finally { setBusy(false); }
   };
 
