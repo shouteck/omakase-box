@@ -1256,7 +1256,7 @@ describe('S5 rule 2: the record and the run\'s claim exclude each other, in both
       const statement = db.prepare(sql);
       if (!sql.includes('INSERT INTO paid_clicks')) return statement;
       return { bind: (...values: unknown[]) => {
-        const bound = statement.bind(...values);
+        const bound = statement.bind(...(values as never[]));
         return { run: async () => { await beforeWrite(); return bound.run(); }, first: async () => { await beforeWrite(); return bound.first(); } };
       } };
     } } } as unknown as Rig['env'];
@@ -1272,7 +1272,7 @@ describe('S5 rule 2: the record and the run\'s claim exclude each other, in both
     const account = await solverReady();
     await merged();
     const solver = await signIn(SOLVER_ID, SOLVER);
-    const answer = await receiptVia(between(() => settleCharges(env)), solver, 'received');
+    const answer = await receiptVia(between(async () => { await settleCharges(env); }), solver, 'received');
     expect(s.charged(account)).toHaveLength(1);
     expect(await solverRecord()).toBeNull();
     expect(answer.status).toBe(200);
