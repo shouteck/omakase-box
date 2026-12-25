@@ -479,7 +479,7 @@
 /* The bounty page (/b/<id>/): the design's crumb, heading, state chip and track, the two columns and the side card. */
 .om .chip.blue{background:var(--linkbg);color:var(--link)}
 .om .crumb{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--soft);margin-bottom:20px}
-.om .crumb a{color:var(--link)}
+.om .crumb a{color:var(--soft)}
 .om .btop .chip{margin-right:4px}
 .om .btop .meta{margin-top:12px;gap:4px 16px}
 .om .btop h1{font-size:40px;line-height:48px;font-weight:500;letter-spacing:-.03em;text-wrap:balance}
@@ -499,8 +499,14 @@
 .om .sec>h2 .n{color:var(--soft);font-weight:400;margin-left:2px}
 .om .task{padding:20px 24px 24px}
 .om .task .h{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--soft);padding-bottom:16px;margin-bottom:16px;border-bottom:1px solid var(--line)}
-.om .task .r{margin-left:auto;color:var(--link);display:flex;align-items:center;gap:6px}
-.om .task p{font-size:16px;line-height:26px;color:var(--ink)}
+.om .task .r{margin-left:auto;color:var(--soft);display:flex;align-items:center;gap:6px}
+.om .task p,.om .task-body p,.om .task-body li{font-size:16px;line-height:26px;color:var(--ink)}
+.om .task-body p+p,.om .task-body p+ul,.om .task-body p+ol,.om .task-body ul+p,.om .task-body ol+p,.om .task-body pre+p,.om .task-body p+pre{margin-top:12px}
+.om .task-body ul,.om .task-body ol{padding-left:22px;margin:0}
+.om .task-body code{font-family:var(--mono,ui-monospace,monospace);font-size:14px;background:var(--linkbg,#eef);border-radius:4px;padding:1px 4px}
+.om .task-body pre{overflow-x:auto;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line);border-radius:8px;padding:12px 14px;margin:12px 0}
+.om .task-body pre code{background:none;padding:0;font-size:14px;line-height:22px;white-space:pre}
+.om .task-body a{color:var(--link);text-decoration:underline}
 .om .kbd{font-family:'Geist Mono',monospace;font-size:14px;background:var(--surface);border-radius:6px;padding:2px 6px}
 .om .side{background:var(--surface);border-radius:24px;padding:20px}
 .om .side .amt{font-size:40px;line-height:48px;font-weight:500;letter-spacing:-.03em}

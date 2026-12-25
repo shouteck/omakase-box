@@ -349,6 +349,12 @@ async function offers(env: Env, id: string, viewer: Viewer, chosen?: string) {
 }
 
 /** The public payment facts, and every merged author's methods as this viewer may see them. */
+async function payeeReady(env: Env, githubId: number): Promise<boolean> {
+  const stripe = await env.DB.prepare('SELECT ready FROM stripe_accounts WHERE github_id = ?').bind(githubId).first<{ ready: number }>();
+  if (stripe?.ready === 1) return true;
+  return await env.DB.prepare('SELECT 1 FROM paypal_accounts WHERE github_id = ?').bind(githubId).first() !== null;
+}
+
 async function paymentView(env: Env, id: string, viewer: Viewer | null, now: number): Promise<Response> {
   if (viewer !== null) {
     // Stripe not answering leaves the page as it stands; the webhook still comes.
@@ -372,8 +378,10 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
     return { login: author, number, state, methods, next: methods.length === 0 && facts.record === null ? ask(author, number) : null, ...(own === null ? {} : { can_pay: own.can_pay, can_pay_paypal: own.can_pay_paypal }) };
   })) : [];
   const onMerge = input.charge?.origin === 'merge';
+  // Sent only to the solver themself: whether they can receive a payment now (Stripe ready, or PayPal connected).
+  const payee_ready = role === 'payee' && viewer !== null ? await payeeReady(env, viewer.github_id) : null;
   return json(200, {
-    viewer: login, role, payee, payees, on_merge: onMerge,
+    viewer: login, role, payee, payees, on_merge: onMerge, payee_ready,
     payment: paymentOf(input),
     recorded: facts.record === null ? null : { at: facts.record.at, amount: facts.record.amount },
     owner_only_hidden: role === 'owner' && payee !== null && !ownerOnlyAllowed(facts, viewer),

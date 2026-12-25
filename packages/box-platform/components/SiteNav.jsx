@@ -20,7 +20,7 @@ export default function SiteNav() {
       <div className="in">
         <a className="logo" href="/" aria-label="Omakase Box"><SiteMark /><span>Omakase Box</span></a>
         {LINKS.map(([href, label]) => {
-          const here = path === href || path === href.slice(0, -1);
+          const here = path === href || path === href.slice(0, -1) || (href === '/board/' && path.startsWith('/b/'));
           return (
             <a key={href} className={`l${here ? ' on' : ''}`} href={href} {...(here ? { 'aria-current': 'page' } : {})}>
               {label}
