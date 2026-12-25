@@ -4,13 +4,13 @@
 // needed to answer a bounty; it is how money between the two finds its way.
 import { useEffect, useRef, useState } from 'react';
 import YourBounties from './YourBounties.jsx';
-import YourBanner from './YourBanner.jsx';
+import PayCard from './PayCard.jsx';
 import YouOut, { SignInButton } from './YouOut.jsx';
 import HowYouPay, { PayPalMark, StripeMark } from './HowYouPay.jsx';
 import Solutions from './Solutions.jsx';
 import SolverBanner from './SolverBanner.jsx';
 import GotPaidWindow from './GotPaidWindow.jsx';
-import { Avatar, EthMark, SponsorMark, WiseMark } from './icons.jsx';
+import { Avatar, SponsorMark, WalletIcon, WiseMark } from './icons.jsx';
 import { DotsIcon, MoreMenu, StripeRow } from './StripeRow.jsx';
 
 // The ways a solver lists, as drawn in mockup.html: the kind's button, its field, its placeholder and its icon.
@@ -19,7 +19,7 @@ const KINDS = [
   { name: 'paypal', button: 'PayPal.me', field: 'PayPal.me link', placeholder: 'paypal.me/you', cls: 'pp', Mark: PayPalMark },
   { name: 'github-sponsors', button: 'GitHub Sponsors', field: 'GitHub Sponsors page', placeholder: 'github.com/sponsors/you', cls: 'spon', Mark: SponsorMark },
   { name: 'stripe', button: 'Stripe link', field: 'Stripe payment link', placeholder: 'buy.stripe.com/…', cls: 'stripe', Mark: StripeMark },
-  { name: 'wallet', button: 'Wallet', field: 'Wallet address', placeholder: '0x…', cls: 'eth', Mark: EthMark }
+  { name: 'wallet', button: 'Wallet', field: 'Wallet address', placeholder: '0x…', cls: 'eth', Mark: WalletIcon }
 ];
 const kindOf = name => KINDS.find(kind => kind.name === name);
 const DEFAULTS = { paypal: 'everyone', stripe: 'everyone', 'github-sponsors': 'everyone', 'wise-email': 'owner-only', wallet: 'owner-only' };
@@ -175,9 +175,11 @@ function PayPalRow({ paypal, setPayPal, onNote }) {
 }
 
 function Owner({ me, setMe }) {
+  // After a payment the page's own answer is read again, so the card and the bounties agree with the server.
+  const reload = () => fetch('/api/me').then(response => response.json()).then(answer => setMe(answer)).catch(() => {});
   return (
     <>
-      <YourBanner me={me} />
+      <PayCard me={me} onChanged={reload} />
       <section className="sec">
         <h2 id="you-owe" className="scroll-mt-6"><span id="bounties">Your bounties</span> {me.bounties.list.length > 0 ? <>{" "}<span className="n">{me.bounties.list.length}</span></> : null}</h2>
         <YourBounties bounties={me.bounties} />

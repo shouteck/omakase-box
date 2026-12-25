@@ -132,6 +132,10 @@ export const SponsorMark = ({ size = 16 }) => (
 export const EthMark = ({ size = 16 }) => (
   <FillIcon size={size}><path d="M11.944 17.97L4.58 13.62 11.943 24l7.37-10.38-7.372 4.35h.003zM12.056 0L4.69 12.223l7.365 4.354 7.365-4.35L12.056 0z"/></FillIcon>
 );
+// The neutral wallet of the drawing: where a wallet is named, this is the mark (not the Ethereum one).
+export const WalletIcon = ({ size = 16 }) => (
+  <Line size={size}><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" /></Line>
+);
 // Lucide: plus
 export const PlusIcon = ({ size = 18 }) => (
   <Line size={size}><path d="M5 12h14" /> <path d="M12 5v14" /></Line>

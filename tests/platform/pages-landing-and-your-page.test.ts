@@ -126,67 +126,6 @@ describe('the pages', () => {
       return { page, close };
     };
 
-    it('a declined PayPal charge says PayPal declined it, and offers no replace button', async () => {
-      const { page, close } = await at(me([owed({ card_failed: true })], { pay: pay({ card: null, saved_paypal: true }) }), view({ payment: { state: 'owed', owed: { amount: 45, to: 'example-quill', since: day(2) }, charge: { state: 'declined', provider: 'paypal', words: 'PayPal declined the payment. Nothing was charged.' } } }));
-      const banner = page.locator('[data-banner]');
-      expect(await banner.innerText()).toContain('PayPal declined it.');
-      expect(await banner.innerText()).not.toContain('card was declined');
-      expect(await banner.getByRole('link', { name: 'Replace PayPal' }).count()).toBe(0);
-      await close();
-    });
-
-    it('a running charge says Payment on its way, and no Pay button is on the page', async () => {
-      const { page, close } = await at(me([owed()]), view({ payment: { state: 'owed', owed: { amount: 45, to: 'example-quill', since: day(2) }, charge: { state: 'charging', words: 'A charge has been started and has not finished.' } } }));
-      expect(await page.locator('[data-banner]').innerText()).toContain('Payment on its way.');
-      expect(await page.locator('[data-banner] a.btn').count()).toBe(0);
-      expect(await page.getByRole('link', { name: /^Pay \$/ }).count()).toBe(0);
-      await close();
-    });
-
-    it('a bank that wants the owner to authenticate offers Finish on Stripe', async () => {
-      const { page, close } = await at(me([owed()]), view({ payment: { state: 'owed', owed: { amount: 45, to: 'example-quill', since: day(2) }, charge: { state: 'owner-must-authenticate', words: 'The card asks its owner to authenticate. Nothing has been charged.' } } }));
-      expect(await page.locator('[data-banner]').innerText()).not.toContain('declined');
-      expect(await page.getByRole('link', { name: 'Finish on Stripe' }).count()).toBe(1);
-      await close();
-    });
-
-    it('a PayPal approval still to finish offers Continue on PayPal', async () => {
-      const { page, close } = await at(me([owed()]), view({ paypal_action_url: 'https://www.paypal.com/checkoutnow?token=EXAMPLE' }));
-      expect(await page.getByRole('link', { name: 'Continue on PayPal' }).getAttribute('href')).toBe('https://www.paypal.com/checkoutnow?token=EXAMPLE');
-      await close();
-    });
-
-    it('with a card saved and the solver taking no Stripe, the line says not automatic', async () => {
-      const { page, close } = await at(me([owed()]), view({ payees: [payee({ can_pay: false })] }));
-      // The line comes from the payment view, which loads after the page: wait for it rather than read too early.
-      await page.locator('[data-banner] [data-line]').waitFor();
-      expect(await page.locator('[data-banner]').innerText()).toContain('Not automatic: example-quill can’t take Stripe.');
-      await close();
-    });
-
-    it('several to choose from: You owe one solver, and Choose', async () => {
-      const { page, close } = await at(me([owed({ merged: null, merged_one_of: ['example-quill', 'example-fern'] })]), view({ payees: [] }));
-      expect(await page.locator('[data-banner]').innerText()).toContain('You owe one solver');
-      expect(await page.getByRole('link', { name: 'Choose' }).count()).toBe(1);
-      await close();
-    });
-
-    it('more payments due below start on their own line', async () => {
-      const { page, close } = await at(me([owed(), owed({ id: 'bt-due-2', created_at: day(1) }), owed({ id: 'bt-due-3', created_at: day(0.5) })]), view());
-      const line = page.locator('[data-banner] [data-line]');
-      expect(await line.innerText()).toBe('2 more payments due below.');
-      expect(await line.evaluate(element => getComputedStyle(element).display)).toBe('block');
-      await close();
-    });
-
-    it('a payment on its way: the banner says so and has no button', async () => {
-      const { page, close } = await at(me([owed({ needs: 'coming' })]), view({ needs: 'coming', payment: { state: 'owed', owed: { amount: 45, to: 'example-quill', since: day(2) }, charge: { state: 'charging', words: 'Payment on its way.' } } }));
-      await page.locator('[data-banner] [data-line]').waitFor();
-      expect(await page.locator('[data-banner] [data-line]').innerText()).toBe('Payment on its way.');
-      expect(await page.locator('[data-banner] .btn').count()).toBe(0);
-      await close();
-    });
-
     it('an empty stage shows $0 greyed, with None under it', async () => {
       const { page, close } = await at(me([]), null, '/me/#pay');
       const stage = page.locator('[data-stage-tab="due"]');

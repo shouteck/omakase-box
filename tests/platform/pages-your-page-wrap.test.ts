@@ -43,11 +43,11 @@ describe('Your page at 360 pixels: a long unbroken title wraps, never under the 
   const overlaps = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
     a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
-  it('the owner\'s due banner: the title wraps inside its column, clear of the amount', async () => {
-    const { page, close } = await openWith({ ...base, you_owe: [{ id: 'bt-aaaaaaaaaaaa', title: LONG, amount: 45, since, to: 'example-quill', from: 'example-mara' }] });
-    await expect.poll(() => page.locator('[data-banner="due"]').count()).toBe(1);
-    const amount = await page.locator('[data-banner="due"] .a').boundingBox();
-    const title = await page.locator('[data-banner="due"] .soft.sm').first().boundingBox();
+  it('the owner\'s payment card: the title wraps inside its row, clear of the amount', async () => {
+    const { page, close } = await openWith({ ...base, you_owe: [{ id: 'bt-aaaaaaaaaaaa', title: LONG, amount: 45, since, to: 'example-quill', from: 'example-mara', ways: [] }] });
+    await expect.poll(() => page.locator('.pc .rw1').count()).toBe(1);
+    const amount = await page.locator('.pc .rw1 .p').boundingBox();
+    const title = await page.locator('.pc .rw1 .m .t').first().boundingBox();
     expect(amount).not.toBeNull(); expect(title).not.toBeNull();
     expect(overlaps(amount!, title!)).toBe(false);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(WIDTH);

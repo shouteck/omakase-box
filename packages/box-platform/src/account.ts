@@ -210,7 +210,7 @@ async function debtRows(env: Env, login: string, now: number, where: string, min
 }
 
 /** The way a payment is sent, for the poster's own page: `via` is Stripe when a charge is or was on Stripe; `ways` names how the solver can be paid, in three reads for all rows together. Names only: a method's value stays on the payment page (the rule that no method rides along on Your page). */
-async function withWays(env: Env, entries: readonly { row: DebtRow; input: BountyPayment; payment: ReturnType<typeof paymentOf> }[]): Promise<(DebtRow & { via: 'stripe' | null; ways: { way: string }[] })[]> {
+async function withWays(env: Env, entries: readonly { row: DebtRow; input: BountyPayment; payment: ReturnType<typeof paymentOf> }[]): Promise<(DebtRow & { via: 'stripe' | null; charge: 'coming' | 'declined' | 'confirm' | null; ways: { way: string }[] })[]> {
   const solverId = (entry: (typeof entries)[number]): number | null => entry.row.to === null ? null : entry.input.pulls.find(pull => same(pull.author, entry.row.to))?.author_id ?? null;
   const ids = [...new Set(entries.map(solverId).filter((id): id is number => id !== null))];
   const logins = [...new Set(entries.map(entry => entry.row.to).filter((to): to is string => to !== null))];
@@ -232,8 +232,11 @@ async function withWays(env: Env, entries: readonly { row: DebtRow; input: Bount
     const { row, payment } = entry;
     const charge = payment.charge;
     const via = charge !== null && charge.provider !== 'paypal' && ['charging', 'declined', 'stripe-refused', 'owner-must-authenticate'].includes(charge.state) ? 'stripe' as const : null;
+    // What the owner's page shows on the row: on its way, declined, or to be confirmed on the provider's page (names only).
+    const state = charge?.state ?? null;
+    const shown = state === 'charging' ? 'coming' as const : state === 'declined' ? 'declined' as const : state === 'owner-paying' || state === 'owner-must-authenticate' ? 'confirm' as const : null;
     // A payment on its way has no ways to offer; neither has an owner's choice that names nobody yet.
-    if (charge?.state === 'charging' || row.to === null) return { ...row, via, ways: [] };
+    if (charge?.state === 'charging' || row.to === null) return { ...row, via, charge: shown, ways: [] };
     const id = solverId(entry);
     const ways: { way: string }[] = [];
     if (id !== null && stripe.has(id)) ways.push({ way: 'stripe' });
@@ -243,7 +246,7 @@ async function withWays(env: Env, entries: readonly { row: DebtRow; input: Bount
     for (const method of methods.get(row.to.toLowerCase()) ?? []) {
       if (method.visibility === 'everyone' || (method.visibility === 'owner-only' && unrecorded)) ways.push({ way: method.kind });
     }
-    return { ...row, via, ways };
+    return { ...row, via, charge: shown, ways };
   });
 }
 
