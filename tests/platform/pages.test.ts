@@ -89,7 +89,7 @@ describe('the pages', () => {
       for (const path of pf40Pages) {
         await visit(page, path);
         const first = page.locator('nav[aria-label="Site"] a').first();
-        expect(await first.innerText(), path).toBe('omakase-box');
+        expect(await first.innerText(), path).toBe('Omakase Box');
         expect(await first.locator('svg').count(), path).toBe(1);
       }
     } finally { await close(); }
@@ -100,11 +100,10 @@ describe('the pages', () => {
     try {
       for (const path of pf40Pages) {
         await visit(page, path);
-        const action = page.locator('nav[aria-label="Site"] [data-nav-action]');
+        const action = page.locator('nav[aria-label="Site"] a[href="/start/"]');
         expect(await action.count(), path).toBe(1);
-        expect(await action.getAttribute('href')).toBe('/how/');
         expect(await action.innerText()).toBe('Get started');
-        expect(await action.getAttribute('data-primary')).toBeNull();
+        expect(await page.locator('nav[aria-label="Site"] [data-primary]').count(), path).toBe(0);
       }
     } finally { await close(); }
   });
@@ -114,7 +113,7 @@ describe('the pages', () => {
     try {
       await visit(page, '/');
       const nav = page.locator('nav[aria-label="Site"]');
-      for (const name of ['Board', 'How it works', 'For agents', 'Your page']) expect(await nav.getByRole('link', { name, exact: true }).isVisible(), name).toBe(true);
+      for (const name of ['Bounties', 'Get started', 'Your page']) expect(await nav.getByRole('link', { name, exact: true }).isVisible(), name).toBe(true);
       expect(await nav.getByRole('link', { name: 'GitHub', exact: true }).isVisible()).toBe(false);
     } finally { await close(); }
   });
@@ -1430,7 +1429,7 @@ describe('the pages', () => {
   it('the footer names who runs the board and reaches the terms, which say it holds no money', async () => {
     const { page, notFound, close } = await fresh();
     await visit(page, '/board/');
-    expect(await page.locator('footer').innerText()).toContain('Run by omakase-box');
+    expect(await page.locator('footer').innerText()).toContain('Free and open source.');
     await page.click('footer >> text=Terms');
     await page.waitForURL(/\/terms\//);
     const terms = await page.locator('main').innerText();
@@ -1498,7 +1497,7 @@ describe('the pages', () => {
     await page.keyboard.press('Tab');
     expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('Skip to content');
     await page.keyboard.press('Tab');
-    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('omakase-box');
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('Omakase Box');
     const outline = await page.evaluate(() => { const s = getComputedStyle(document.activeElement!); return [s.outlineStyle, s.outlineWidth]; });
     expect(outline).toEqual(['solid', '2px']);
     await close();
@@ -1521,7 +1520,7 @@ describe('the pages', () => {
       const { page, close } = await fresh({ width, dark });
       for (const [name, path] of [['front', '/'], ['board', '/board/'], ['bounty', `/b/${STATE_IDS.waiting}/`]] as const) {
         await visit(page, path);
-        await expect.poll(() => page.locator('main').innerText()).toMatch(/three ways|open bounties.|Payment details and terms/);
+        await expect.poll(() => page.locator('main').innerText()).toMatch(/three ways|open bounties.|Browse bounties|Payment details and terms/);
         const measured = await page.evaluate(() => {
           const sizes = new Set<string>(); const weights = new Set<string>(); const families = new Set<string>();
           for (const element of document.querySelectorAll('body *')) {
