@@ -719,7 +719,9 @@
 .om .pc .hd{padding:26px 28px 18px;display:flex;align-items:flex-end;gap:16px}
 .om .pc .hd .a{font-size:44px;line-height:50px;font-weight:500;letter-spacing:-.03em}
 .om .pc .hd>button{margin-left:auto}
-.om .pc .lnk{background:none;border:0;color:#c9d3e3;font:inherit;font-size:14px;cursor:pointer;padding:6px 0}
+.om .pc .lnk{background:none;border:0;color:#c9d3e3;font:inherit;font-size:14px;cursor:pointer;padding:6px 0;white-space:nowrap}
+.om .pc .hd{position:relative}
+.om .pc .narrow{display:none}
 .om .pc .tabs{display:flex;gap:8px;padding:0 28px 20px;flex-wrap:wrap}
 .om .pc .tab{display:inline-flex;align-items:center;gap:8px;border:1px solid #34425a;background:none;color:#dfe6f1;border-radius:99px;font:inherit;font-size:14px;line-height:20px;padding:5px 12px 5px 6px;cursor:pointer}
 .om .pc .tab:hover{border-color:#6b7c99}
@@ -765,7 +767,7 @@
 .om .pc .ov{position:absolute;inset:0;border-radius:24px;background:rgb(8 11 17/.55);padding:56px 16px 24px;z-index:5;display:flex;align-items:flex-start}
 .om .pc .pc-win{position:relative;background:#f7f6f2;color:#0b0f17;border-radius:22px;max-width:460px;width:100%;margin:0 auto;padding:26px 28px 28px;box-sizing:border-box}
 .om .pc .pc-win h3{margin:0 0 18px;font-size:24px;line-height:30px;font-weight:500;letter-spacing:-.02em}
-.om .pc .cl{position:absolute;right:16px;top:16px;width:36px;height:36px;border:0;border-radius:99px;background:none;color:inherit;font-size:24px;line-height:1;cursor:pointer;padding:0}
+.om .pc .cl{position:absolute;right:18px;top:16px;width:36px;height:36px;border:0;border-radius:99px;background:none;color:inherit;font-size:24px;line-height:1;cursor:pointer;padding:0;display:grid;place-items:center}
 .om .pc .ln{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid #e4e1d8}
 .om .pc .ln .m{flex:1;min-width:0}
 .om .pc .ks{display:inline-grid;place-items:center;width:26px;height:26px;color:#0b0f17;flex:none}
@@ -776,6 +778,10 @@
 .om .pc .hd{padding:20px 18px 14px}
 .om .pc .tabs{padding:0 18px 16px;gap:6px}
 .om .pc .tab .nm{display:none}
+.om .pc .wide{display:none}
+.om .pc .narrow{display:inline}
+.om .pc .lnk{position:absolute;right:18px;bottom:14px}
+.om .pc .cl{right:8px}
 .om .pc .nob{display:none}
 .om .pc .tab.on .nm{display:inline}
 .om .pc .rw1{padding:12px 18px;gap:12px}

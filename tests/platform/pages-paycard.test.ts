@@ -36,14 +36,15 @@ describe('Your page: the payment card', () => {
     const page: Page = await context.newPage();
     await page.route('**/api/me', route => route.fulfill({ json: me }));
     await page.route('**/api/ways', route => route.fulfill({ json: { by_hand: true, one_click: [], on_merge: false } }));
-    await page.route(/\/api\/b\/[^/]+\/payment$/, route => route.fulfill({ json: answer }));
+    const calls = { payment: 0 };
+    await page.route(/\/api\/b\/[^/]+\/payment$/, route => { calls.payment += 1; return route.fulfill({ json: answer }); });
     await page.route(/\/api\/b\/[^/]+\/pay-saved$/, async route => {
       sent.push({ body: route.request().postData() ?? '' });
       await route.fulfill({ status: 200, json: { state: 'paid', message: 'Paid.' } });
     });
     await page.goto(`${board.url}/me/`);
     await page.waitForFunction(() => !document.body.innerText.includes('Loading'));
-    return { page, close: () => context.close() };
+    return { page, close: () => context.close(), calls };
   };
 
   it('one solver: the header says You owe that solver, with the sum', async () => {
@@ -196,6 +197,40 @@ describe('Your page: the payment card', () => {
     await expect.poll(() => page.locator('.pc .tab').count()).toBe(1);
     expect(await page.locator('.pc .tab').first().innerText()).toContain('Other');
     expect(await page.locator('.pc .rw1 .p').innerText()).toBe('$45');
+    await close();
+  });
+
+  it('one solver who takes Wise and a wallet: each tab shows and copies its own address, and the address is asked for once', async () => {
+    const answer = { payees: [{ login: 'example-quill', methods: [{ kind: 'wise-email', value: 'quill@example.com' }, { kind: 'wallet', value: '0x3a9f4c2b8e1d7f0a9c3b5e6d4a2f1e0b71c4', chain: 'Base' }] }], payment: { charge: null } };
+    const { page, close, calls } = await openWith({ ...base, pay: { ...pay, card: null }, you_owe: [due('bt-aaaaaaaaaaaa', { ways: [{ way: 'wise-email' }, { way: 'wallet' }], via: null })] }, [], answer);
+    await page.evaluate(() => {
+      (window as unknown as { __copied: string[] }).__copied = [];
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: (t: string) => { (window as unknown as { __copied: string[] }).__copied.push(t); return Promise.resolve(); } }, configurable: true });
+    });
+    await expect.poll(() => page.locator('.pc .rw1 .t').first().innerText()).toBe('quill@example.com');
+    await page.getByRole('tab', { name: 'Wallet' }).click();
+    await expect.poll(() => page.locator('.pc .rw1 .t').first().innerText()).toBe('Base · 0x3a9f…71c4');
+    await page.getByRole('button', { name: 'Copy address for example-quill' }).click();
+    expect(await page.evaluate(() => (window as unknown as { __copied: string[] }).__copied)).toEqual(['0x3a9f4c2b8e1d7f0a9c3b5e6d4a2f1e0b71c4']);
+    await page.getByRole('tab', { name: 'Wise' }).click();
+    await expect.poll(() => page.locator('.pc .rw1 .t').first().innerText()).toBe('quill@example.com');
+    expect(calls.payment).toBe(1);
+    await close();
+  });
+
+  it('the last payment is paid: the card disappears, the rest of the page stays, and no error is thrown', async () => {
+    const sent: { body: string }[] = [];
+    const { page, close } = await openWith({ ...base, you_owe: [due('bt-aaaaaaaaaaaa')] }, sent);
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await expect.poll(() => page.locator('.pc .rw1 input[type="checkbox"]').count()).toBe(1);
+    await page.route('**/api/me', route => route.fulfill({ json: { ...base, you_owe: [] } }));
+    await page.locator('.pc .rw1 input[type="checkbox"]').check();
+    await page.locator('.pc .go').click();
+    await page.locator('.pc-win .yes').click();
+    await expect.poll(() => page.locator('.pc').count()).toBe(0);
+    expect(await page.getByText('Your bounties').first().isVisible()).toBe(true);
+    expect(errors).toEqual([]);
     await close();
   });
 });

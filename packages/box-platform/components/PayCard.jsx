@@ -48,7 +48,8 @@ export default function PayCard({ me, onChanged, onCard }) {
   const [ticked, setTicked] = useState(() => new Set());
   const [status, setStatus] = useState({});
   const [copied, setCopied] = useState({});
-  const [values, setValues] = useState({});
+  // Every payment method of a bounty's solver, once per bounty; null while it is read.
+  const [methods, setMethods] = useState({});
   const [win, setWin] = useState(false);
   const payButton = useRef(null);
   const tabButtons = useRef({});
@@ -56,7 +57,6 @@ export default function PayCard({ me, onChanged, onCard }) {
   useEffect(() => () => { cancelled.current = true; }, []);
 
   const live = due.filter(row => status[row.id]?.state !== 'paid');
-  if (live.length === 0) return null;
 
   const stripeOn = Boolean(me.pay?.card);
   const cardAddable = me.pay?.stripe_set_up !== false;
@@ -86,17 +86,16 @@ export default function PayCard({ me, onChanged, onCard }) {
     tabButtons.current[next.key]?.focus();
   };
 
-  // The by-hand address is read once per bounty, when its tab is first opened (the same answer as the pay page's).
+  // A bounty's methods are read once, when a by-hand tab first shows it (the same answer as the pay page's); each tab picks its own.
   useEffect(() => {
     if (!BY_HAND.has(current)) return;
     for (const row of inTab) {
-      if (values[row.id] !== undefined) continue;
-      setValues(v => ({ ...v, [row.id]: null }));
+      if (methods[row.id] !== undefined) continue;
+      setMethods(m => ({ ...m, [row.id]: null }));
       fetch(`/api/b/${encodeURIComponent(row.id)}/payment`).then(res => (res.ok ? res.json() : null)).then(answer => {
-        const methods = answer?.payees?.find(p => p.login === row.to)?.methods ?? [];
-        const found = methods.find(m => m.kind === KIND_OF[current]) ?? null;
-        setValues(v => ({ ...v, [row.id]: found }));
-      }).catch(() => setValues(v => ({ ...v, [row.id]: null })));
+        const list = answer?.payees?.find(p => p.login === row.to)?.methods ?? [];
+        setMethods(m => ({ ...m, [row.id]: list }));
+      }).catch(() => setMethods(m => ({ ...m, [row.id]: [] })));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current, live.length]);
@@ -128,14 +127,15 @@ export default function PayCard({ me, onChanged, onCard }) {
 
   const copy = (row, text) => {
     navigator.clipboard?.writeText(text).catch(() => {});
-    setCopied(c => ({ ...c, [row.id]: true }));
+    setCopied(c => ({ ...c, [`${row.id}:${current}`]: true }));
   };
 
   const heading = solvers === 1 ? `You owe ${live[0].to ?? 'one solver'}` : `You owe ${solvers} solvers · ${live.length} ${plural(live.length, 'payment', 'payments')}`;
 
   const rowView = row => {
     const id = row.id;
-    const found = values[id];
+    // The method of this tab's kind only: another way's address never shows here.
+    const found = (methods[id] ?? []).find(m => m.kind === KIND_OF[current]) ?? null;
     const second = row.to == null
       ? 'Choose who to pay'
       : current === 'other'
@@ -163,10 +163,11 @@ export default function PayCard({ me, onChanged, onCard }) {
       }
       const label = current === 'wise' ? 'Copy email' : 'Copy address';
       const text = found?.value ?? '';
+      const done = copied[`${id}:${current}`];
       return (
         <div className="rw1" key={id}>
           {cells}
-          <button type="button" className={`cp${copied[id] ? ' done' : ''}`} disabled={!text} onClick={() => copy(row, text)} aria-label={`${label} for ${row.to ?? row.title}`}>{copied[id] ? 'Copied' : label}</button>
+          <button type="button" className={`cp${done ? ' done' : ''}`} disabled={!text} onClick={() => copy(row, text)} aria-label={`${label} for ${row.to ?? row.title}`}>{done ? 'Copied' : <><span className="wide">{label}</span><span className="narrow">Copy</span></>}</button>
         </div>
       );
     }
@@ -232,6 +233,7 @@ export default function PayCard({ me, onChanged, onCard }) {
     );
   };
 
+  if (live.length === 0) return null; // Below every hook: a last payment that is paid must not change the hooks called.
   return (
     <section className="pc" aria-label="Payments due">
       <div className="hd">
