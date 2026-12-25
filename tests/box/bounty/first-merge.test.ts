@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { changeConfig, loadRecord, loadSettings, loadState, postBounty, renderConfig } from '../../../packages/box-bounty/index.js';
-import { fixture, postedFixture } from './github-fixture.js';
+import { fixture, postedFixture, prHead, commitFor } from './github-fixture.js';
 import { recordFirstMerge } from '../../../packages/box-bounty/settings.js';
 import { CLI_DIST, RECORDS_DIR_REL, boxFile, git, makeRepo, recordsDir, runRoot, write } from './support.js';
 
@@ -11,7 +11,7 @@ const cli = (root: string, ...args: string[]) => spawnSync(process.execPath, [CL
 
 it('direct apply records the receiving repository after its remote changes', () => postedFixture(({ repo, id }) => {
   git(repo, ['remote', 'set-url', 'origin', 'https://github.com/fork/project.git']);
-  const applied = cli(repo, 'apply', id, '1');
+  const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
   const commit = git(repo, ['rev-parse', 'HEAD']);
   expect(applied.status).toBe(0);
   expect(applied.stdout).toContain(`was merged into fork/project, commit ${commit}`);
@@ -47,7 +47,7 @@ it('an unavailable receiving identity does not refuse a landed merge or borrow i
   // BT104: origin is the choice with two GitHub remotes, so the checkout must have none for the address to be unknown.
   git(repo, ['remote', 'rename', 'origin', 'main']);
   git(repo, ['remote', 'add', 'other', 'https://github.com/fork/project.git']);
-  const applied = cli(repo, 'apply', id, '1');
+  const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
   const commit = git(repo, ['rev-parse', 'HEAD']);
   expect(applied.status).toBe(0);
   expect(applied.stdout).toContain(`was merged into this local repository, commit ${commit}`);
@@ -76,7 +76,7 @@ it.each([false, true])('a foreign or malformed local marker is preserved after a
   if (!readable) git(repo, ['remote', 'remove', 'origin']);
   const marker = boxFile(repo, 'FIRST_MERGE');
   writeFileSync(marker, 'foreign bytes\n');
-  const applied = cli(repo, 'apply', id, '1');
+  const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
   expect(applied.status).toBe(0);
   expect(applied.stdout).toContain(`commit ${git(repo, ['rev-parse', 'HEAD'])}`);
   expect(applied.stdout).toContain('first-merge-notice-malformed');

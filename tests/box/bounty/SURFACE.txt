@@ -485,6 +485,7 @@ held publish-held
 option accept --help switch
 option accept --json switch
 option accept --repo value
+option accept --reward value
 option accept -h switch
 option allow --help switch
 option allow --json switch
@@ -587,7 +588,7 @@ option unaccept --repo value
 option unaccept -h switch
 positionals accept 3
 positionals allow 1
-positionals apply 2
+positionals apply 3
 positionals close 1
 positionals config 4
 positionals create 0

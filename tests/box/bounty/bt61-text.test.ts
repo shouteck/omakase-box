@@ -6,7 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { sharedFixture } from './github-fixture.js';
+import { sharedFixture, prHead } from './github-fixture.js';
 import { CLI_DIST } from './support.js';
 
 const SNAPSHOT = fileURLToPath(new URL('./bt61-text.snapshot.json', import.meta.url));
@@ -55,7 +55,7 @@ describe('BT61: the text of every command is byte-identical to the snapshot', { 
     pr('solver-a');
     run(['status']);
     run(['look', id, '1']);
-    run(['apply', id, '1']);
+    run(['apply', id, '1', prHead(Number(1)) ?? '']);
     run(['status']);
     run(['close', id]); // already ended
     run(['hook']);

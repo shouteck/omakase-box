@@ -199,14 +199,14 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     refused: folderRefusal
   },
   apply: {
-    label: 'omakase-box apply', usage: 'omakase-box apply [<id>] [<n>] [--repo <path>]',
+    label: 'omakase-box apply', usage: 'omakase-box apply [<id>] [<n> <commit>] [--reward <whole dollars>] [--repo <path>]',
     blurb: 'merge a solution onto the current code — collects like look when <n> names a pull request → applied',
-    example: 'omakase-box apply bt-a1b2c3d4e5f6 2',
-    positionals: 2,
+    example: 'omakase-box apply bt-a1b2c3d4e5f6 62 3f2a9c1',
+    positionals: 3,
     values: { '--repo': REPO, '--reward': { ...AMOUNT, help: 'the reward the bounty states as read now; needed when another account may have edited it' } },
     refused: (flag) => folderRefusal(flag)
       ?? (/^--(yes|ok|approve|approved|allow|allowed|owner|force|confirm|answered|permit|accept|asked|skip-ask|no-ask|without-ask|i-asked)/.test(flag)
-        ? new BountyRefused('merge-approval-agent', `${flag} tries to mark a merge approved — an agent cannot approve a merge. Nothing changed; next: omakase-box apply <id> <n>`)
+        ? new BountyRefused('merge-approval-agent', `${flag} tries to mark a merge approved — an agent cannot approve a merge. Nothing changed; next: omakase-box apply <id> <n> <commit>`)
         : undefined)
   },
   close: {
@@ -220,11 +220,11 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     }
   },
   accept: {
-    label: 'omakase-box accept', usage: 'omakase-box accept <id> <n> <commit> [--repo <path>]',
+    label: 'omakase-box accept', usage: 'omakase-box accept <id> <n> <commit> [--reward <whole dollars>] [--repo <path>]',
     blurb: 'pay for a solution; merging is separate',
     example: 'omakase-box accept bt-a1b2c3d4e5f6 62 3f2a9c1',
     positionals: 3,
-    values: { '--repo': REPO }
+    values: { '--repo': REPO, '--reward': { ...AMOUNT, help: 'the reward the bounty states as read now; needed when another account may have edited it' } }
   },
   unaccept: {
     label: 'omakase-box unaccept', usage: 'omakase-box unaccept <id> [--repo <path>]',

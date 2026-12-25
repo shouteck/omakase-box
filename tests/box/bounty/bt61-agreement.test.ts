@@ -6,7 +6,7 @@
 // the document. `lines` itself is never an answer: a label mapped to it would make the test vacuous.
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { sharedFixture } from './github-fixture.js';
+import { sharedFixture, prHead } from './github-fixture.js';
 import { CLI_DIST, makeRepo } from './support.js';
 
 type Doc = Record<string, unknown>;
@@ -77,7 +77,7 @@ describe('every label a mutating command prints is a document fact or a named no
     check('post', repo, ['post', id, '--json']);
     pr('solver-a');
     box(repo, ['look', id, '1']);
-    check('apply', repo, ['apply', id, '1', '--json']);
+    check('apply', repo, ['apply', id, '1', prHead(Number(1)) ?? '', '--json']);
     check('close', repo, ['close', id, '--json']);
     expect(failures).toEqual([]);
   }));

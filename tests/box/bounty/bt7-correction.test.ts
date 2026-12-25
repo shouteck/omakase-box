@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { answerGitHub, finalizeBounty, loadRecord, lookBounty, planBounty, postBounty, quoteForeign, renderStatus } from '../../../packages/box-bounty/index.js';
-import { fixture } from './github-fixture.js';
+import { commitFor, fixture } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, readRecordRaw, runRoot, write } from './support.js';
 
@@ -50,7 +50,8 @@ it('an answer names look and apply; hidden characters are escaped in questions a
   expect(open).toMatch(/\n {6}Saved job context/);
 
   // The clash keeps master's named refusal; its one next step names look.
-  const apply = cli(context.repo, 'apply', '1');
+  // BT107: apply on a posted bounty names its pull request and commit.
+  const apply = cli(context.repo, 'apply', context.id, '1', commitFor(context.repo, context.id, 1) ?? '');
   expect(apply.status).toBe(0);
   expect(apply.stdout).toContain('conflict');
   expect(apply.stdout).toContain(`omakase-box look ${context.id} 1`);
@@ -79,7 +80,7 @@ it('asking which bounty lists each title, usage lists the commands of this wave,
   expect(which.stderr).toContain(`${second.id} "Mend the second thing"`);
   const usage = cli(repo, 'look', first.id);
   expect(usage.status).toBe(2);
-  for (const line of ['omakase-box status [<id>] [--full] [--comments]', 'omakase-box look [<id>] <n>', 'omakase-box apply [<id>] [<n>]', 'omakase-box close [<id>]']) expect(usage.stderr).toContain(line);
+  for (const line of ['omakase-box status [<id>] [--full] [--comments]', 'omakase-box look [<id>] <n>', 'omakase-box apply [<id>] [<n> <commit>]', 'omakase-box close [<id>]']) expect(usage.stderr).toContain(line);
   expect(usage.stderr).not.toContain('unlook');
   expect(quoteForeign('a‮b\u009bc​d\u007fe⁦f\u001bg')).toBe('"a\\u202eb\\u009bc\\u200bd\\u007fe\\u2066f\\u001bg"');
   expect(quoteForeign('plain "quoted" path/with spaces.txt')).toBe(JSON.stringify('plain "quoted" path/with spaces.txt'));
