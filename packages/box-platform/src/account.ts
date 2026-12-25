@@ -477,8 +477,7 @@ async function answerReceipt(request: Request, env: Env, id: string, viewer: Vie
   if (facts.record === null) {
     if (says !== 'received') return json(409, { error: 'No payment is recorded on this bounty. Nothing to answer. Next: nothing to do until the owner records one.' });
     if (facts.merged.length !== 1) return json(409, { error: 'More than one solution is owed, so the owner chooses who is paid. Nothing changed.' });
-    const held = await env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(id).first<{ state: string }>();
-    if (held?.state === 'charging') return json(409, { error: 'A payment is on its way. Nothing changed.' });
+    // An open, unused Stripe page is closed first; a page that was used, or paid, answers below.
     if (stripeOn(env)) {
       try {
         const page = await closeStripePage(env, id, now);
@@ -486,9 +485,19 @@ async function answerReceipt(request: Request, env: Env, id: string, viewer: Vie
         if (page === 'failed') return json(409, { error: 'A payment is on its way. Nothing changed.' });
       } catch (error) { if (!(error instanceof StripeUnavailable)) throw error; }
     }
-    await env.DB.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, ?, ?, ?, 0, ?)
-      ON CONFLICT (bounty_id) DO UPDATE SET by_login = excluded.by_login, to_login = excluded.to_login, amount = excluded.amount, withdrawn = 0, at = excluded.at`)
-      .bind(id, viewer.login, viewer.login, facts.amount, at).run();
+    // One statement, so the run's claim (which refuses when a record exists) and this record exclude each other: a charge that is
+    // running, paid, or waiting on its page stops the record in the same write, and the record stops a claim that comes later.
+    const onWay = `SELECT 1 FROM charges WHERE bounty_id = ? AND state IN ('charging', 'paid', 'refunded', 'disputed', 'owner-paying', 'owner-must-authenticate')`;
+    const written = await env.DB.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at)
+      SELECT ?, ?, ?, ?, 0, ? WHERE NOT EXISTS (${onWay})
+      ON CONFLICT (bounty_id) DO UPDATE SET by_login = excluded.by_login, to_login = excluded.to_login, amount = excluded.amount, withdrawn = 0, at = excluded.at
+        WHERE NOT EXISTS (${onWay})
+      RETURNING bounty_id`).bind(id, viewer.login, viewer.login, facts.amount, at, id, id).first();
+    if (written === null) {
+      const state = await env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(id).first<{ state: string }>();
+      if (state !== null && ['paid', 'refunded', 'disputed'].includes(state.state)) return paymentView(env, id, viewer, now);
+      return json(409, { error: 'A payment is on its way. Nothing changed.' });
+    }
     await env.DB.prepare('DELETE FROM receipts WHERE bounty_id = ?').bind(id).run();
     await env.DB.prepare('INSERT INTO receipts (bounty_id, payee, says, record_at, at) VALUES (?, ?, ?, ?, ?)').bind(id, viewer.login, 'received', at, at).run();
     return paymentView(env, id, viewer, now);

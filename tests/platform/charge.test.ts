@@ -1247,3 +1247,86 @@ describe('S5 rule 2: the solver says they got paid by hand', () => {
     expect((await receipt(solver, 'received')).status).toBe(403);
   });
 });
+
+describe('S5 rule 2: the record and the run\'s claim exclude each other, in both orders', () => {
+  /** The database as the receipt sees it: `beforeWrite` runs just before the record's one statement, as another request would. */
+  const between = (beforeWrite: () => Promise<void>): Rig['env'] => {
+    const db = env.DB;
+    return { ...env, DB: { prepare: (sql: string) => {
+      const statement = db.prepare(sql);
+      if (!sql.includes('INSERT INTO paid_clicks')) return statement;
+      return { bind: (...values: unknown[]) => {
+        const bound = statement.bind(...values);
+        return { run: async () => { await beforeWrite(); return bound.run(); }, first: async () => { await beforeWrite(); return bound.first(); } };
+      } };
+    } } } as unknown as Rig['env'];
+  };
+  const receiptVia = async (wrapped: Rig['env'], token: string, says: unknown) => {
+    const response = await handle(new Request(`${ORIGIN}/api/b/${ID}/receipt`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${token}` }, body: JSON.stringify({ says }) }), wrapped);
+    return { status: response.status, body: await response.json() as any };
+  };
+  const solverRecord = async () => env.DB.prepare('SELECT 1 AS yes FROM paid_clicks WHERE bounty_id = ? AND by_login = ? AND withdrawn = 0').bind(ID, SOLVER).first();
+
+  it('the run claims and pays between the solver\'s check and the record: one charge, no record', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    await merged();
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    const answer = await receiptVia(between(() => settleCharges(env)), solver, 'received');
+    expect(s.charged(account)).toHaveLength(1);
+    expect(await solverRecord()).toBeNull();
+    expect(answer.status).toBe(200);
+    expect(answer.body.payment.recorded_paid).toMatchObject({ source: 'stripe' });
+  });
+  it('the run is in flight between the solver\'s check and the record: the record is refused, nothing recorded', async () => {
+    await ownerOn();
+    await solverReady();
+    await merged();
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    const answer = await receiptVia(between(async () => { await env.DB.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'charging', ?) ON CONFLICT (bounty_id) DO UPDATE SET state = 'charging'`).bind(ID, NOW).run(); }), solver, 'received');
+    expect(answer.status).toBe(409);
+    expect(answer.body.error).toBe('A payment is on its way. Nothing changed.');
+    expect(await solverRecord()).toBeNull();
+  });
+  it('the record first, then the run: the run charges nothing', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    await merged();
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    expect((await receiptVia(env, solver, 'received')).status).toBe(200);
+    await settleCharges(env);
+    expect(s.charged(account)).toEqual([]);
+    expect(await solverRecord()).not.toBeNull();
+  });
+  it('an open PayPal order that the owner approves at that moment: at most one of capture and record', async () => {
+    await ownerOn();
+    await solverReady();
+    await merged();
+    await env.DB.prepare(`INSERT INTO charges (bounty_id, state, provider, payment_intent, at) VALUES (?, 'owner-paying', 'paypal', 'ORDER1', ?)`).bind(ID, NOW).run();
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    const answer = await receiptVia(between(async () => { await env.DB.prepare(`UPDATE charges SET state = 'paid', payment_intent = 'CAPTURE1' WHERE bounty_id = ? AND provider = 'paypal' AND state = 'owner-paying'`).bind(ID).run(); }), solver, 'received');
+    expect(await solverRecord()).toBeNull();
+    expect(answer.status).toBe(200);
+    expect(answer.body.payment.charge).toMatchObject({ state: 'paid' }); // the capture, and no record beside it
+  });
+  it('an open PayPal order not yet approved: the record is refused, and the order stays open', async () => {
+    await ownerOn();
+    await solverReady();
+    await merged();
+    await env.DB.prepare(`INSERT INTO charges (bounty_id, state, provider, payment_intent, at) VALUES (?, 'owner-paying', 'paypal', 'ORDER1', ?)`).bind(ID, NOW).run();
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    expect((await receiptVia(env, solver, 'received')).status).toBe(409);
+    expect(await solverRecord()).toBeNull();
+  });
+  it('take back: after it a bounty that automatic payment covers may be charged by the next run', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    await merged();
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    await receiptVia(env, solver, 'received');
+    expect((await receiptVia(env, solver, null)).status).toBe(200);
+    r.clock.at += 10 * MINUTE;
+    await settleCharges(env);
+    expect(s.charged(account)).toHaveLength(1);
+  });
+});
