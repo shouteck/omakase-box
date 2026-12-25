@@ -197,23 +197,6 @@ jobs:
           Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$dir"
           Add-Content -Path $env:GITHUB_ENV -Value "TMP=$dir"
 
-      # K84: Git's own housekeeping and file-system monitor are off for the test machines only; the settings reach Git by environment.
-      - name: Git settings for the test machines (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $pairs = @(
-            @('core.fsmonitor', 'false'),
-            @('gc.auto', '0'),
-            @('maintenance.auto', 'false'),
-            @('core.fscache', 'true')
-          )
-          Add-Content -Path $env:GITHUB_ENV -Value "GIT_CONFIG_COUNT=$($pairs.Count)"
-          for ($i = 0; $i -lt $pairs.Count; $i++) {
-            Add-Content -Path $env:GITHUB_ENV -Value "GIT_CONFIG_KEY_$i=$($pairs[$i][0])"
-            Add-Content -Path $env:GITHUB_ENV -Value "GIT_CONFIG_VALUE_$i=$($pairs[$i][1])"
-          }
-
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
@@ -328,23 +311,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$dir"
           Add-Content -Path $env:GITHUB_ENV -Value "TMP=$dir"
-
-      # K84: Git's own housekeeping and file-system monitor are off for the test machines only; the settings reach Git by environment.
-      - name: Git settings for the test machines (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $pairs = @(
-            @('core.fsmonitor', 'false'),
-            @('gc.auto', '0'),
-            @('maintenance.auto', 'false'),
-            @('core.fscache', 'true')
-          )
-          Add-Content -Path $env:GITHUB_ENV -Value "GIT_CONFIG_COUNT=$($pairs.Count)"
-          for ($i = 0; $i -lt $pairs.Count; $i++) {
-            Add-Content -Path $env:GITHUB_ENV -Value "GIT_CONFIG_KEY_$i=$($pairs[$i][0])"
-            Add-Content -Path $env:GITHUB_ENV -Value "GIT_CONFIG_VALUE_$i=$($pairs[$i][1])"
-          }
 
       - uses: actions/setup-node@v7
         with:
@@ -480,23 +446,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$dir"
           Add-Content -Path $env:GITHUB_ENV -Value "TMP=$dir"
-
-      # K84: Git's own housekeeping and file-system monitor are off for the test machines only; the settings reach Git by environment.
-      - name: Git settings for the test machines (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $pairs = @(
-            @('core.fsmonitor', 'false'),
-            @('gc.auto', '0'),
-            @('maintenance.auto', 'false'),
-            @('core.fscache', 'true')
-          )
-          Add-Content -Path $env:GITHUB_ENV -Value "GIT_CONFIG_COUNT=$($pairs.Count)"
-          for ($i = 0; $i -lt $pairs.Count; $i++) {
-            Add-Content -Path $env:GITHUB_ENV -Value "GIT_CONFIG_KEY_$i=$($pairs[$i][0])"
-            Add-Content -Path $env:GITHUB_ENV -Value "GIT_CONFIG_VALUE_$i=$($pairs[$i][1])"
-          }
 
       - uses: actions/setup-node@v7
         with:
