@@ -8,8 +8,6 @@
 //   bounty look [<id>] <n> [--full] [--repo <path>]
 //   bounty apply [<id>] [<n> <commit>] [--reward <whole dollars>] [--repo <path>]
 //   bounty close [<id>] [--reason "<text>"] [--repo <path>]
-//   bounty allow [owner/name|waiting-id] [--ask] [--reward <whole dollars>]
-//   bounty deny [owner/name]
 //   bounty config [set|add|remove <setting> <value>]
 // A bounty command works without <id> when exactly one bounty can take it.
 // Thin shell over packages/box-bounty: argument parsing and exit codes live

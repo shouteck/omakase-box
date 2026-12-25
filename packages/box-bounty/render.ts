@@ -236,7 +236,7 @@ export const nextStep = (record: BountyRecord): string => {
     case 'waiting': return 'held — see its scan finding';
     case 'posted': return record.github?.availablePullRequests?.length === 0
       ? `wait for a submitted solution — omakase-box status ${record.id} reads GitHub again`
-      : `omakase-box look ${record.id} <number> collects a pull request and shows its change; omakase-box apply ${record.id} <number> collects and merges`;
+      : `omakase-box look ${record.id} <number> collects a pull request and shows its change; omakase-box apply ${record.id} <number> <commit> collects and merges`;
     case 'taken': return 'a solution is being read against the snapshot it was made for — run omakase-box status again in a moment';
     case 'answered': {
       const conflicts = record.conflicts?.paths;

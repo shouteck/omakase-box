@@ -92,7 +92,7 @@
     "args": [
       "status"
     ],
-    "stdout": "usual reward: $10\nomakase-box status — 1 open bounty in <dir>\n  <id>  posted  \"Repair app\"  — open today; 1 solution(s) waiting\n        #1 by solver-a: \"app.txt\"; new; pay-to: none given\n      next: omakase-box look <id> <number> collects a pull request and shows its change; omakase-box apply <id> <number> collects and merges\n      Saved job context (<id>) — where the work stood when the bounty was created\n        branch: \"main\"\n        changed files: \"TASK.md\"\nended: none\n",
+    "stdout": "usual reward: $10\nomakase-box status — 1 open bounty in <dir>\n  <id>  posted  \"Repair app\"  — open today; 1 solution(s) waiting\n        #1 by solver-a: \"app.txt\"; new; pay-to: none given\n      next: omakase-box look <id> <number> collects a pull request and shows its change; omakase-box apply <id> <number> <commit> collects and merges\n      Saved job context (<id>) — where the work stood when the bounty was created\n        branch: \"main\"\n        changed files: \"TASK.md\"\nended: none\n",
     "stderr": "",
     "status": 0
   },

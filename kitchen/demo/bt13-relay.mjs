@@ -9,7 +9,6 @@
 //
 // Scenes (default: all):
 //   first-use      a post that waits — the first-use owner block
-//   allow-free     `allow` output — allowed, $0
 //   allow-reward   `config set reward 5` output
 //   merge-wait     ask mode: `apply` holds the merge — the owner block
 //   secret-scan    a publish-held post on a secret-shaped hit
@@ -141,11 +140,6 @@ const scenes = {
     console.log('\n# nothing is written — the first post waits for the owner');
     run(w.repo, ['post', id, '--to', 'github'], w.env);
   },
-  'allow-free': () => {
-    const w = world('allow-free');
-    draft(w);
-    run(w.repo, ['allow', 'owner/project'], w.env);
-  },
   'allow-reward': () => {
     const w = world('allow-reward');
     draft(w);
@@ -156,7 +150,6 @@ const scenes = {
     writeSettings(w, ASK);
     const id = draft(w);
     run(w.repo, ['post', id, '--to', 'github'], w.env);      // held — ask mode
-    run(w.repo, ['allow', id], w.env);                      // the owner's yes posts it
     const { n, head } = solverPr(w, id, 'fixes the bounty');
     run(w.repo, ['look', id, String(n)], w.env);
     console.log('\n# apply under "ask me each time" — the merge waits');
@@ -181,7 +174,6 @@ const scenes = {
     writeSettings(w, { 'owner/project': { ...REWARDED['owner/project'], bounty: 'ask' } });
     const id = draft(w);
     run(w.repo, ['post', id, '--to', 'github'], w.env);      // held — ask mode
-    run(w.repo, ['allow', id], w.env);                      // the owner's yes posts it
     // The solver also adds a file so the merge can keep only part of the
     // solution — the pay message must name what it left.
     const { n, head } = solverPr(w, id, `fixes the bounty\n\npay-to: ${TEST_LINK}`, { 'new-file.txt': 'the solver added this\n' });

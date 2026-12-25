@@ -2,10 +2,11 @@
 // already stands; an accept of another pull request refuses; every refusal changes nothing. `look` ends with the line that
 // says what merging means. Against the GitHub stand-in: the state is the poster's comment on the issue, read each time.
 import { spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { acceptText } from '../../../packages/box-bounty/accept.js';
-import { acceptBounty, applyBounty, changeConfig, loadRecord, postBounty, standingAccept } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, applyBounty, changeConfig, loadRecord, lookBounty, postBounty, standingAccept } from '../../../packages/box-bounty/index.js';
 import { fixture, refused, type GithubFixture } from './github-fixture.js';
 import { git, runRoot } from './support.js';
 
@@ -101,5 +102,46 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
     g.pr('other');
     const other = box(repo, ['look', id, '2']);
     expect(other.stdout.trimEnd().split('\n').at(-1)).toBe(`next: #1 is accepted; omakase-box unaccept ${id} withdraws it first`);
+  }), 120000);
+
+  it('apply 2 names pull request 2: solution 2 is the second version of pull request 1, so pull request 2 is merged and its accept names it', () => fixture(g => {
+    const { repo, id, bare, scratch, state, update } = g;
+    postBounty(repo, id, 'github');
+    g.pr('solver');
+    lookBounty(repo, id, 1);
+    // Pull request 1 gets a new commit and is collected again: that version is solution 2, and pull request 2 is still uncollected.
+    const moved = join(scratch, 'move-1');
+    git(repo, ['clone', '--quiet', bare, moved]);
+    git(moved, ['fetch', '--quiet', 'origin', 'refs/pull/1/head']);
+    git(moved, ['checkout', '--quiet', 'FETCH_HEAD']);
+    writeFileSync(join(moved, 'app.txt'), 'updated after review\n');
+    git(moved, ['-c', 'user.name=solver', '-c', 'user.email=solver@test.invalid', 'commit', '-qam', 'update solution']);
+    const movedHead = git(moved, ['rev-parse', 'HEAD']);
+    git(moved, ['push', '--quiet', 'origin', 'HEAD:refs/pull/1/head']);
+    update({ prs: state().prs.map(pr => pr.number === 1 ? { ...pr, head: { sha: movedHead } } : pr) });
+    // look shows the old collected version; apply collects the moved head as solution 2 and merges nothing.
+    refused(() => applyBounty(repo, id, 1, { commit: movedHead }), 'pull-request-moved');
+    expect(lookBounty(repo, id, 1).attempt).toMatchObject({ n: 2, commit: movedHead });
+    const second = g.pr('other', { 'second.txt': 'from solution two\n' });
+    const result = applyBounty(repo, id, 2, { commit: second });
+    expect(result.outcome).toBe('applied');
+    expect(readFileSync(join(repo, 'second.txt'), 'utf8')).toBe('from solution two\n');
+    expect(acceptCommentsOf(g)).toEqual([acceptText(id, 2, second)]);
+  }), 120000);
+
+  it('look with GitHub unreadable: the collected solution and its change print, the last line is the nothing-accepted line without the owed part, and exit is 0; --json asks GitHub for nothing', () => fixture(g => {
+    const { repo, id } = g;
+    postBounty(repo, id, 'github');
+    const sha = g.pr('solver');
+    lookBounty(repo, id, 1);
+    g.update({ fail: 'comments' });
+    const short = sha.slice(0, 7);
+    const shown = box(repo, ['look', id, '1']);
+    expect(shown.status).toBe(0);
+    expect(shown.stdout).toContain('fixed');
+    expect(shown.stdout.trimEnd().split('\n').at(-1)).toBe(`next: omakase-box accept ${id} 1 ${short} or omakase-box apply ${id} 1 ${short}`);
+    const document = box(repo, ['look', id, '1', '--json']);
+    expect(document.status).toBe(0);
+    expect(document.stdout).not.toContain('next: omakase-box accept');
   }), 120000);
 });

@@ -17,7 +17,7 @@ export function llmsText(origin: string): string {
 
 ### With the CLI
 
-- [Get started](${origin}/start/): install with one command: npx -y omakase-box setup. Bounties are posted with the tool only: omakase-box create, then omakase-box post <id> --preview, then omakase-box post <id>, then omakase-box status <id>; for a solution, omakase-box apply <id> <n> merges it, and omakase-box accept <id> <n> <commit> accepts it without merging (merging counts as accepting).
+- [Get started](${origin}/start/): install with one command: npx -y omakase-box setup. Bounties are posted with the tool only: omakase-box create, then omakase-box post <id> --preview, then omakase-box post <id>, then omakase-box status <id>; for a solution, omakase-box apply <id> <n> <commit> merges it, and omakase-box accept <id> <n> <commit> accepts it without merging (merging counts as accepting).
 - [Solving](${origin}/start/#solve): omakase-box discover, take <id> (opens a draft PR), submit <id> (marks it ready after you push), status <id>. omakase-box describe --solving says when a bounty is worth taking; omakase-box describe says when it is worth posting. No bounty is posted without a reward.
 - [Posting rules](${origin}/start/): for a new unmarked CLI-format post, open the issue from a repository OWNER or COLLABORATOR account. A MEMBER issue is listed only after the board confirms its box-bounty/<id> branch exists in that repository (one extra GitHub read on admission); when the read budget is spent, wait for a later refresh. Failed branch checks back off for one hour before retrying, including after a later push or issue edit.
 

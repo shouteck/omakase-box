@@ -5,7 +5,7 @@
 // repository.
 import { lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { mergeMeaningLine } from '../../box-bounty/index.js';
+import { mergeMeaningLine, type BountyRecord } from '../../box-bounty/index.js';
 import { acceptBounty, acceptDocument, unacceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, allowRemoved, renderConfig, changeConfig, renderSummary, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderDescribe, renderHelp, renderPreview, renderRules, renderStatus, renderHistory, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, setInstructionNoticeListener, renderOverview, showPath, statusDocument, lookDocument, configDocument, HOOK_GH_CALL_COUNT, HOOK_GH_CALL_LIMIT_MS, HOOK_GITHUB_BUDGET_MS, hookDisclosure, hookHost, hookOff, hookOn, hookStatus, limitGitHubCalls, runHook, readOnlyProcess } from '../../box-bounty/index.js';
 import { boardAddress, boardNotToldLine, flushBoardHints, readBoardFacts } from '../../box-bounty/index.js';
 import { waitBounty, renderWait } from '../../box-bounty/index.js';
@@ -178,7 +178,7 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
     // what replaced it — never a silent drop, never an alias that runs the
     // old operation. The refusal line above names what was typed.
     const removed: Record<string, string> = {
-      answer: 'collection is a step inside look and apply, not a command; next: omakase-box look <id> <number> collects a pull request and shows its change; omakase-box apply <id> <number> collects and merges',
+      answer: 'collection is a step inside look and apply, not a command; next: omakase-box look <id> <number> collects a pull request and shows its change; omakase-box apply <id> <number> <commit> collects and merges',
       questions: 'reading what other accounts wrote is part of status; next: omakase-box status <id> --comments',
       reply: 'the tool no longer writes comments for you; next: comment on the issue in your own words with your own gh, for example gh issue comment <number> --body "<your own words>"',
       undo: 'the tool no longer reverses merges; next: omakase-box status <id> gives the Git revert command for a merge the tool made; for other landings, inspect the commits first',
@@ -421,7 +421,7 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
       const attempt = attemptText !== undefined && /^\d+$/.test(attemptText) ? Number.parseInt(attemptText, 10) : undefined;
       if (id === undefined || extraIds.length > 0
         || (attemptText !== undefined && attempt === undefined)) {
-        usageError('omakase-box apply [id] [<n> [<commit>]] [--reward <whole dollars>] [--repo <path>]');
+        usageError('omakase-box apply [id] [<n> <commit>] [--reward <whole dollars>] [--repo <path>]');
       }
       const applyRoot = resolveRepoRoot(repoPath(parsed), 'apply');
       sayActingOn(applyRoot);
@@ -515,7 +515,8 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
       if (exporting && asJson) usageError('--export writes the change to a file and prints none of it, and --json prints it; drop one: omakase-box look <id> <n> --export, or omakase-box look <id> <n> --json');
       const result = lookBounty(root, id, n!, { full: parsed.switches.has('--full'), whole: exporting });
       // BT107: on a posted bounty the last line says what merging means, before anyone merges.
-      const mergeLine = result.record.github?.state === 'posted' ? mergeMeaningLine(root, result.record, result.attempt) : null;
+      // --json asks GitHub for nothing: the line is not in the document.
+      const mergeLine = asJson || result.record.github?.state !== 'posted' ? null : lookMergeLine(root, result.record, result.attempt);
       if (asJson) {
         printDocument(lookDocument(result));
       } else {
@@ -703,5 +704,16 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
     }
     console.error(`${subcommand ?? 'overview'} failed: ${oneLine(error instanceof Error ? error.message : String(error))}`);
     process.exit(1);
+  }
+}
+
+// BT107: when GitHub cannot be read, look still prints the solution and ends with the nothing-accepted line, without the owed part.
+function lookMergeLine(root: string, record: BountyRecord, attempt: { readonly n: number; readonly pullRequest?: number; readonly commit: string; readonly author?: string }): string {
+  try { return mergeMeaningLine(root, record, attempt); }
+  catch (error) {
+    if (!(error instanceof BountyRefused)) throw error;
+    const pr = attempt.pullRequest ?? attempt.n;
+    const short = attempt.commit.slice(0, 7);
+    return `next: omakase-box accept ${record.id} ${pr} ${short} or omakase-box apply ${record.id} ${pr} ${short}`;
   }
 }

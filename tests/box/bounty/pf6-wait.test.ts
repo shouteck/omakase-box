@@ -69,7 +69,7 @@ describe('PF6 bounded observation loop', () => {
     expect(result).toMatchObject({ outcome: 'solution', polls: 1, solutions: [solution], pollSeconds: 30, timeoutSeconds: 600 });
     const text = renderWait(result);
     expect(text).toContain('omakase-box look bt-test <number> collects a first version or shows the latest collected version');
-    expect(text).toContain('omakase-box apply bt-test <number> checks the head and collects a moved version without merging');
+    expect(text).toContain('omakase-box apply bt-test <number> <commit> checks the head and collects a moved version without merging');
     expect(text).toContain('apply can merge if the head is unchanged.');
   });
   it('ignores seen heads and returns an arrival on a later poll', async () => {

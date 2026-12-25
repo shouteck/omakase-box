@@ -206,7 +206,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     values: { '--repo': REPO, '--reward': { ...AMOUNT, help: 'the reward the bounty states as read now; needed when another account may have edited it' } },
     refused: (flag) => folderRefusal(flag)
       ?? (/^--(yes|ok|approve|approved|allow|allowed|owner|force|confirm|answered|permit|accept|asked|skip-ask|no-ask|without-ask|i-asked)/.test(flag)
-        ? new BountyRefused('merge-approval-agent', `${flag} tries to mark a merge approved — an agent cannot approve a merge. Nothing changed; next: omakase-box apply <id> <n>`)
+        ? new BountyRefused('merge-approval-agent', `${flag} tries to mark a merge approved — an agent cannot approve a merge. Nothing changed; next: omakase-box apply <id> <n> <commit>`)
         : undefined)
   },
   close: {

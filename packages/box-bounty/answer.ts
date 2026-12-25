@@ -199,7 +199,7 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
     }
   }
   // The reward another account may have edited is stated again before anything is collected or written: a refusal changes nothing (BT107).
-  requireStatedReward(record, opts?.reward, pending === undefined ? `omakase-box apply ${id}` : `omakase-box apply ${id} ${pending.n} ${opts?.commit ?? ''}`);
+  requireStatedReward(record, opts?.reward, pending === undefined ? (record.github?.state === 'posted' ? `omakase-box apply ${id} <n> <commit>` : `omakase-box apply ${id}`) : `omakase-box apply ${id} ${pending.n} ${opts?.commit ?? ''}`);
   let attemptN: number | undefined;
   if (typeof target === 'number') {
     attemptN = target;
@@ -212,19 +212,23 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
     const resolved = resolveAttempt(repoRoot, record, attemptN, 'apply');
     record = resolved.record;
     attempt = resolved.attempt;
+    // BT107: the merge takes exactly the solution the acceptance names. A different commit or pull request refuses before anything is written.
+    if (pending !== undefined && (attempt.commit !== pending.head || (typeof attempt.pullRequest === 'number' && attempt.pullRequest !== pending.n))) {
+      throw new BountyRefused('pull-request-moved', `#${pending.n} changed; nothing was merged; next: omakase-box look ${id} ${pending.n}`);
+    }
   } else {
     const attempts = attemptsOf(record);
     if (attempts.length === 0) {
       throw new BountyRefused('wrong-stage', record.github?.state === 'posted'
-        ? `bounty ${id} is ${record.stage} — nothing has been collected yet; next: omakase-box apply ${id} <n>`
+        ? `bounty ${id} is ${record.stage} — nothing has been collected yet; next: omakase-box apply ${id} <n> <commit>`
         : `bounty ${id} is ${record.stage} — apply merges a solution that has come back; nothing has arrived for this bounty yet; next: omakase-box status ${id}`);
     }
     const applicable = applicableAttempts(attempts);
     if (applicable.length === 0) {
-      throw new BountyRefused('no-applicable-attempt', `no recorded attempt on ${id} can be applied; next: name one anyway with omakase-box apply ${id} <n>, or end the bounty with omakase-box close ${id} --reason "<why>"`);
+      throw new BountyRefused('no-applicable-attempt', `no recorded attempt on ${id} can be applied; next: name one anyway with omakase-box apply ${id} ${record.github?.state === 'posted' ? '<n> <commit>' : '<n>'}, or end the bounty with omakase-box close ${id} --reason "<why>"`);
     }
     if (applicable.length > 1) {
-      throw new BountyRefused('apply-ambiguous', `attempts ${applicable.map(candidate => `#${candidate.n}`).join(', ')} could be applied; next: omakase-box apply ${id} <n>`);
+      throw new BountyRefused('apply-ambiguous', `attempts ${applicable.map(candidate => `#${candidate.n}`).join(', ')} could be applied; next: omakase-box apply ${id} ${record.github?.state === 'posted' ? '<n> <commit>' : '<n>'}`);
     }
     attempt = applicable[0]!;
   }
