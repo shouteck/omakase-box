@@ -54,7 +54,8 @@ const LEGEND = {
   owner_record: 'confirmed-payments: at least one solver confirmed receiving this owner\'s payment. confirmed-none-late: that, no payee says a recorded payment has not arrived, and nothing owed for more than 14 days; the 14 days is a filter value, not a deadline. no-history: no counted merge.',
   payment: 'In a detail: this bounty\'s facts. state says where it stands. owed is what the merge earned, and stays once recorded. recorded_paid is the owner\'s word, solver_says the solver\'s; the board does not decide between them.',
   source: 'github: read from GitHub\'s public API. project-record: an event the poster\'s tool pushed to refs/box-bounty-records/<id> in the repository on GitHub; only someone with push access can push it, so it is read as the owner\'s word. board: a click on the board by the signed-in person named in by.',
-  state: 'open | solutions-waiting (open, with open pull requests). Closed states appear only in a bounty\'s detail.',
+  state: 'open | solutions-waiting (open, with open pull requests). accepted: the owner chose a solution; the bounty is not open. Closed states appear only in a bounty\'s detail.',
+  accepted: 'In a detail: the solution the owner accepted, with its pull_request, commit, author and at; null when none. Accepting is not merging: its author is owed the full reward, merged or not.',
   approved_by: 'How posting was approved, as the poster\'s tool recorded it (source project-record: the owner\'s word), a fact and not a rating. null: the record does not say. owner-this-bounty: the owner said yes to this bounty before it was posted. owner-standing-rule: the owner set a standing permission once, and their tool posted this bounty under it.',
   answer: 'Branch from answer.branch at answer.base_commit; open a pull request against answer.pull_request_base. When answer.closes_issue is set (a bounty listed from the board on an existing issue), the pull request\'s description must say it, so GitHub links it to the issue.',
   way_in: 'Present only as listed: an existing issue approved for listing. Authorized pay on merge can pay one eligible verified landing; otherwise the owner chooses from linked pull requests, merged or not. Absent: the owner\'s tool posted the bounty as its own issue.',
@@ -241,7 +242,7 @@ function capTask(task: string, bytes = TASK_JSON_BYTES_MAX): string {
 export async function bountyDetail(env: Env, id: string, now: number, origin: string) {
   const read = await readBounty(env, id, now);
   if (read === null) return null;
-  const { row, pulls, history } = read;
+  const { row, pulls, history, accepted } = read;
   // PF44: an import its owner has not approved is not offered to agents: nothing is promised on it yet.
   if (row.approval === 'pending') return null;
   const task = capTask(row.task);
@@ -249,7 +250,7 @@ export async function bountyDetail(env: Env, id: string, now: number, origin: st
   const payment = paymentOf((await loadPayments(env.DB, 'b.id = ?', id))[0] ?? emptyPayment(row));
   const paying = (await payingIds(env, [id])).has(id);
   const here = waysOn(env);
-  const entry = entryOf(row, records.get(row.poster.toLowerCase())!, stateOf(row.issue_state, pulls), pulls.filter(pull => pull.state === 'open').length, pulls.length, origin, now, paying, here, (await weighOf(env, [row])).get(row.id));
+  const entry = entryOf(row, records.get(row.poster.toLowerCase())!, stateOf(row.issue_state, pulls, accepted), pulls.filter(pull => pull.state === 'open').length, pulls.length, origin, now, paying, here, (await weighOf(env, [row])).get(row.id));
   const branch = entry.answer.branch;
   const detail = {
     legend_url: `${origin}/bounties.json`,
@@ -285,6 +286,7 @@ export async function bountyDetail(env: Env, id: string, now: number, origin: st
       ...await authorTakes(env, id),
       solution_list: pulls.slice(0, SOLUTIONS_MAX).map(pull => ({ number: pull.number, author: pull.author, state: pull.state, opened_at: pull.opened_at, merged_at: pull.merged_at, checks: pull.state === 'open' ? checksFact(pull) : null, url: `${entry.repository.url}/pull/${pull.number}` })),
       history,
+      accepted: accepted === null ? null : { pull_request: accepted.pull_number, commit: accepted.commit_sha, author: accepted.author, at: accepted.accepted_at },
       judged: JUDGED,
       attempt: attemptOf(row)
     }
