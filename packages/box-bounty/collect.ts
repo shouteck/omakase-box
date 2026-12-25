@@ -1,4 +1,5 @@
 import { parseNameStatus,neverShipViolations,commitStatuses,EMPTY_TREE } from './publish-plan.js';
+import { acceptanceOf, shownAcceptance } from './accept.js';
 import { invalid,isObject,type GitHubPublication,remoteBranchSha,remoteGit,api,pages,number,redact,login,READABLE_LOGIN,namesGitHubCause } from './gh.js';
 import { NOTHING_RUN,quoteForeign,showPath } from './notice.js';
 import { BountyRefused } from './errors.js';
@@ -172,6 +173,9 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
     const fromPoster = comments.filter(comment => comment.fromPoster).length;
     publication.questions = { count: comments.length, latestAt: comments.map(comment => comment.at).sort().at(-1) ?? null, ...(unnamed > 0 ? { unnamed } : {}), ...(fromPoster > 0 ? { fromPoster } : {}) };
     publication.outside = { at: new Date().toISOString(), issueState: issue['state'], answers };
+    // BT105: a closed issue with an accepted solution is open bounty, not an ending; status shows the acceptance it reads.
+    const accepted = issue['state'] === 'closed' ? acceptanceOf(root, record.id, publication.repository, publication.issue.number, publication.account) : null;
+    if (accepted === null) shownAcceptance.delete(record.id); else shownAcceptance.set(record.id, accepted);
     publication.unavailableAt = null;
     publication.unavailableReason = null;
   } catch (error) {
