@@ -236,7 +236,6 @@ describe('a reward read from GitHub is the owner\'s to confirm', { timeout: 1800
   const setReward = (repo: string, amount: number) => { changeConfig(repo, 'set', 'reward', String(amount)); };
 
   // @guards M14 D4
-
   it('edited by an account GitHub does not name counts as another account', () => postedFixture(world => {
     changeIssue(world, issue => ({ body: withReward(issue.body, 25), editedBy: [null] }));
     const copy = freshClone(world);
@@ -391,8 +390,6 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
       expect(applied(world)).toBe(1);
     }, solver));
   }
-
-  // @guards M15
 
   // @guards M15
   it('a closed issue whose block another account edited, with no accept standing, is not counted: nothing is merged', () => postedFixture(world => {
@@ -650,7 +647,6 @@ describe('what another account can change', { timeout: 180000 }, () => {
   }, solver));
 
   // @guards M14
-
   it('the commit in the issue changed after the look: refused', () => postedFixture(world => {
     const copy = freshClone(world);
     copy.on(() => {

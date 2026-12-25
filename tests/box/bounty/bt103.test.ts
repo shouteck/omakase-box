@@ -1,4 +1,3 @@
-// @guards D4
 // BT103: the agent names the reward for one bounty (`create --reward`); the usual reward is the owner's, read at post time;
 // the tool's own limit on what open bounties promise is gone. Written before the change, each group failing on master.
 import { execFileSync } from 'node:child_process';
@@ -47,6 +46,7 @@ const refusalOf = (action: () => unknown): BountyRefused => {
 };
 
 describe('BT103: the reward a bounty states', () => {
+// @guards D4
   it('1. create --reward 25 with a usual reward of 10: the preview, the issue and status say 25; a bounty without the flag says 10', () => fixture(world => {
     setReward(world.repo, 10);
     const named = make(world, 'named', '25');

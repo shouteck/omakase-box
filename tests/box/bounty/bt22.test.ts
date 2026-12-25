@@ -1,4 +1,3 @@
-// @guards O1
 // BT22 — the owner's settings file holds only the owner's choices. The
 // tool's own bookkeeping (what it said once, notices shown, migration and
 // first-merge records, the retired shared reward, the per-checkout
@@ -40,6 +39,7 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     return run;
   };
 
+// @guards O1
   it('1: no command on the journey rewrites settings.json; the said-once records land in state.json — the reads up to the first post', () => journey.run(() => {
     const { repo, id, scratch, pr } = journey;
     writeFileSync(settings, JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
