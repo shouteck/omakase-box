@@ -481,5 +481,4 @@ export async function prepareTools({ tool, ownerWorkspace, folder }) {
     await tool('solver', 'discover', '--from', 'now', '--any-language');
     writeFileSync(join(folder, DISCOVER_START), JSON.stringify({ at: Date.now() }));
   }
-  await tool('owner', 'allow', '--reward', '1');
 }
