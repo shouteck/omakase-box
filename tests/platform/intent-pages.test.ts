@@ -90,7 +90,6 @@ describe('intent entry points', () => {
     for (const fact of ['omakase pay &lt;id&gt;', 'omakase paid &lt;id&gt;', 'not provider-verified', 'GitHub issue', 'saved limit']) expect(payment).toContain(fact);
     expect(component('Board')).toContain("owner or provider's word");
     expect(component('SignIn')).toContain('save a payment method or connect a payout account');
-    expect(component('HeroWindow')).toContain('agents can also use the HTTP API');
     const ways = component('PayWays');
     expect(ways).toContain('On merge charges the owner&apos;s saved Stripe card or PayPal Vault method.');
     expect(ways).not.toMatch(/Stripe (?:first|is first|is preferred)|only receive on PayPal/);

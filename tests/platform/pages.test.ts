@@ -638,13 +638,6 @@ describe('the pages', () => {
     try {
       await page.route('**/api/ways', route => route.fulfill({ json: { by_hand: true, one_click: ['Stripe'], on_merge: true } }));
       await visit(page, '/');
-      const oneClick = page.locator('main li', { has: page.locator('h3', { hasText: /^One click$/ }) });
-      await expect.poll(() => oneClick.innerText()).toContain('Stripe or PayPal');
-      expect(await oneClick.innerText()).not.toMatch(/Currently available here:|Set up here:|Availability not confirmed/);
-      expect(await oneClick.innerText()).toContain("You click Pay, on Stripe's page");
-      const onMerge = page.locator('main li', { has: page.locator('h3', { hasText: /^On merge$/ }) });
-      expect(await onMerge.innerText()).toContain('Stripe');
-      expect(await onMerge.innerText()).toContain('PayPal');
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
       await visit(page, '/how/');
       const solverStep = page.locator('main li', { has: page.getByRole('heading', { name: 'Get paid', exact: true }) });
@@ -664,11 +657,6 @@ describe('the pages', () => {
         if (state === 'failed') await route.fulfill({ status: 503, json: { error: 'Unavailable' } });
         // A deliberately unanswered request lets us read the initial, unconfirmed state.
       });
-      await visit(page, '/');
-      const oneClick = page.locator('main li', { has: page.locator('h3', { hasText: /^One click$/ }) });
-      expect(await oneClick.innerText()).toContain('Stripe or PayPal');
-      expect(await oneClick.innerText()).not.toMatch(/Currently available here:|Set up here:|Availability not confirmed/);
-      expect(await oneClick.innerText()).not.toContain('Not set up on this board yet');
       await visit(page, '/how/');
       const solverStep = page.locator('main li', { has: page.getByRole('heading', { name: 'Get paid', exact: true }) });
       expect(await solverStep.innerText()).toContain('One click supports Stripe or PayPal.');
@@ -687,16 +675,6 @@ describe('the pages', () => {
   ])('with %s, the card and How it works name what this board has', async (_name, one_click, on_merge, want) => {
     const { page, close } = await fresh();
     await page.route('**/api/ways', route => route.fulfill({ json: { by_hand: true, one_click, on_merge } }));
-    await visit(page, '/');
-    const oneClick = page.locator('main li', { has: page.locator('h3', { hasText: /^One click$/ }) });
-    expect(await oneClick.locator('p').first().innerText()).toBe('Stripe or PayPal');
-    if (want.page !== null) await expect.poll(() => oneClick.innerText()).toContain(`You click Pay, on ${want.page}`);
-    if (one_click.length === 0) await expect.poll(() => oneClick.innerText()).toContain('Not set up on this board yet');
-    expect(await oneClick.innerText()).not.toMatch(/Currently available here:|Set up here:|Availability not confirmed/);
-    const front = await page.locator('main').innerText();
-    expect(front.includes('One click for you')).toBe(one_click.length > 0);
-    expect(front.includes('You authorize payment first')).toBe(on_merge);
-    expect(moneyClaims(front)).toEqual([]);
     await visit(page, '/how/');
     const step = page.locator('main li', { has: page.getByRole('heading', { name: 'Get paid', exact: true }) });
     expect(await step.innerText()).toContain('One click supports Stripe or PayPal.');
@@ -1053,7 +1031,7 @@ describe('the pages', () => {
     await close();
   });
 
-  it.each(['/', '/how/', '/agents/', '/board/'])('PF51: %s has static delegate-first links to existing guides', async path => {
+  it.each(['/how/', '/agents/', '/board/'])('PF51: %s has static delegate-first links to existing guides', async path => {
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();
     const response = await page.goto(`${board.url}${path}`);
@@ -1069,6 +1047,17 @@ describe('the pages', () => {
       expect(sections.findIndex(words => words.includes('Post work you cannot or should not finish'))).toBeLessThan(sections.findIndex(words => words.includes('From bounty to payment')));
       expect(await page.locator('section[aria-labelledby="delegate"]').innerText()).toContain('MCP is read-only and cannot post, approve or pay');
     }
+    await context.close();
+  });
+
+  it('PF51: / without scripts links to /start/ and /board/', async () => {
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+    const response = await page.goto(`${board.url}/`);
+    expect(response?.status()).toBe(200);
+    const links = await page.locator('main a').evaluateAll(elements => elements.map(a => a.getAttribute('href')));
+    expect(links).toContain('/start/');
+    expect(links).toContain('/board/');
     await context.close();
   });
 
@@ -1468,8 +1457,8 @@ describe('the pages', () => {
     await page.click('main ul li a');
     await page.waitForURL(/\/b\/bt-/);
     await expect.poll(() => page.locator('main').innerText()).toContain('Payment details and terms');
-    await page.click('nav[aria-label=Site] >> text=How it works');
-    await page.waitForURL(/\/how\//);
+    await page.click('nav[aria-label=Site] >> text=Get started');
+    await page.waitForURL(/\/start\//);
     await page.click('nav[aria-label=Site] a[href="/board/"]');
     await expect.poll(() => page.locator('main [aria-live]').innerText()).toContain('open bounties');
     expect(notFound).toEqual([]);
