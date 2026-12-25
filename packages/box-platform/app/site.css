@@ -692,10 +692,10 @@
 .om .doc li{line-height:26px;text-wrap:pretty}
 @media(max-width:720px){.om .doc .pt{grid-template-columns:minmax(0,1fr);gap:28px;margin:32px 0 40px}.om .doc .pt>div{padding-top:20px}.om .doc section{grid-template-columns:minmax(0,1fr);gap:12px;padding:28px 0}}
 
-/* Your page on a phone: the name takes the room the switch leaves and is cut with an ellipsis on one line; the switch keeps its size. At 340px and below the switch goes on its own line under the name. */
+/* Your page on a phone: the name takes the room the switch leaves and is cut with an ellipsis on one line; the switch keeps its size. At 480px and below the switch goes on its own line under the name, as wide as the content, its two halves equal. */
 .om .top{flex-wrap:wrap;min-width:0}
 .om .top .id{flex:1 1 0;min-width:0}
 .om .top .id>div{min-width:0;flex:1 1 0}
 .om .top .id h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;text-wrap:nowrap}
 .om .top .sw{flex:none}
-@media(max-width:340px){.om .top .id{flex:1 1 100%}}
+@media(max-width:480px){.om .top .id{flex:1 1 100%}.om .top .sw{flex:1 1 100%;display:flex}.om .top .sw button{flex:1 1 0;justify-content:center}}
