@@ -73,7 +73,7 @@ describe('the pages', () => {
   }, 300000);
   afterAll(async () => { await browser?.close(); await board?.stop(); });
 
-  const pf40Pages = ['/', '/board/', '/how/', '/agents/', '/me/', '/sign-in/', '/privacy/', '/terms/', '/404/', `/b/${STATE_IDS.open}/`];
+  const pf40Pages = ['/', '/board/', '/start/', '/me/', '/sign-in/', '/privacy/', '/terms/', '/404/', `/b/${STATE_IDS.open}/`];
 
   it('terms repository links are URLs in the server-rendered HTML, not client functions', () => {
     const html = readFileSync(join(OUT, 'terms/index.html'), 'utf8');
@@ -133,8 +133,8 @@ describe('the pages', () => {
     try {
       await visit(page, '/');
       expect(await page.title()).toBe('omakase-box');
-      await visit(page, '/how/');
-      expect(await page.title()).toMatch(/, omakase-box$/);
+      await visit(page, '/start/');
+      expect(await page.title()).toMatch(/ · omakase-box$/);
     } finally { await close(); }
   });
 
@@ -698,100 +698,6 @@ describe('the pages', () => {
     for (const phrase of ['can’t finish,', 'finished.', 'Pay only for the solution that gets accepted.', 'Files like .env stay out.', 'Omakase Box never runs a solver’s code.', 'We never hold your money.', 'Automatic, one click, or by hand.', 'npx -y omakase-box setup']) expect(text).toContain(phrase);
     expect(await page.locator('main a[href="/start/"]').count()).toBeGreaterThan(0);
     expect(await page.locator('main a[href="/board/"]').count()).toBeGreaterThan(0);
-    // How it works says the ways in its steps, once, and which this board does not have.
-    await visit(page, '/how/');
-    await expect.poll(() => page.locator('main').textContent()).toContain('One click and on merge are not set up on this board yet.');
-    const how = await page.locator('main').textContent();
-    expect(how).not.toContain('Three ways to pay');
-    expect(how).not.toContain('You pay yourself');
-    expect(how).toContain('On your page, list a way and be paid by hand.'); // This board has no key. PF18: the words follow what it has.
-    // A person only installs: every other command is folded away.
-    expect(await page.locator('#hand-off ol > li').count()).toBe(4);
-    expect(how).toContain('Save a Stripe card or PayPal Vault method, once');
-    expect(how).toContain('merges it locally and prints the git push command for you to run');
-    expect(how).toContain('Only imported issues need the GitHub comment omakase approve <id> $<reward>');
-    expect(how).toContain('There is no separate per-listing approval under that permission');
-    expect(how).toContain('omakase approve <id> $N');
-    expect(how).toContain('The listing stays pending until that approval is read');
-    expect(how).not.toContain('After that it can post without asking you');
-    expect(how).toContain('apply never pushes');
-    expect(how).toContain('The solver is credited when the merge reaches the repository\'s default branch on GitHub');
-    // One window: each command sits under a comment naming the card it belongs to.
-    const groups = await page.locator('#hand-off details [data-group]').evaluateAll(elements => elements.map(element => ({
-      title: element.querySelector('[data-comment]')?.textContent,
-      commands: [...element.querySelectorAll('code[data-command]')].map(code => code.textContent!.split(' ').slice(0, 2).join(' '))
-    })));
-    expect(groups).toEqual([
-      { title: '# Asks you a few things', commands: ['omakase-box allow'] },
-      { title: '# Packs and posts', commands: ['omakase-box create', 'omakase-box post', 'omakase-box post'] },
-      { title: '# Reads the solutions', commands: ['omakase-box status', 'omakase-box look'] },
-      { title: '# Merges one', commands: ['omakase-box apply'] }
-    ]);
-    const cards = await page.locator('#hand-off ol > li p.font-medium').allTextContents();
-    expect(groups.map(group => group.title)).toEqual(cards.map(card => `# ${card}`));
-    // A person gets on with the page: the only links in the owner's and solver's sections skip between them.
-    expect(await page.locator('#hand-off a').count()).toBe(1);
-    expect(await page.locator('#hand-off a').getAttribute('href')).toBe('/agents/#http');
-    expect(await page.locator('#answer a').count()).toBe(4);
-    expect(how).toContain('/bounties.json');
-    expect(await page.locator('#hand-off details code[data-command]').count()).toBe(7);
-    expect(await page.locator('#hand-off code[data-command]').count()).toBe(7);
-    expect(await page.locator('#hand-off details').evaluate(element => (element as HTMLDetailsElement).open)).toBe(false);
-    await close();
-  });
-
-  // PF45: support is visible even on the live Stripe-only board; availability still comes from the board.
-  it('PF45: the landing page shows PayPal beside Stripe without claiming an unconfigured provider is available', async () => {
-    const { page, close } = await fresh({ width: 390 });
-    try {
-      await page.route('**/api/ways', route => route.fulfill({ json: { by_hand: true, one_click: ['Stripe'], on_merge: true } }));
-      await visit(page, '/');
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-      await visit(page, '/how/');
-      const solverStep = page.locator('main li', { has: page.getByRole('heading', { name: 'Get paid', exact: true }) });
-      await expect.poll(() => solverStep.innerText()).toContain('One click supports Stripe or PayPal.');
-      await expect.poll(() => solverStep.innerText()).toContain('One click supports Stripe or PayPal. On your page, connect Stripe');
-      expect(await solverStep.innerText()).not.toMatch(/Currently available here:|Set up here:|Availability not confirmed/);
-      expect(await solverStep.innerText()).not.toContain('connect PayPal');
-      expect(await solverStep.innerText()).toContain('connect Stripe and an owner can pay you with one click or by automatic payment.');
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    } finally { await close(); }
-  });
-
-  it.each(['pending', 'failed'])('PF45: with %s availability, support does not claim a provider is set up', async state => {
-    const { page, close } = await fresh();
-    try {
-      await page.route('**/api/ways', async route => {
-        if (state === 'failed') await route.fulfill({ status: 503, json: { error: 'Unavailable' } });
-        // A deliberately unanswered request lets us read the initial, unconfirmed state.
-      });
-      await visit(page, '/how/');
-      const solverStep = page.locator('main li', { has: page.getByRole('heading', { name: 'Get paid', exact: true }) });
-      expect(await solverStep.innerText()).toContain('One click supports Stripe or PayPal.');
-      expect(await solverStep.innerText()).not.toMatch(/Currently available here:|Set up here:|Availability not confirmed/);
-      expect(await solverStep.innerText()).not.toContain('connect Stripe');
-      expect(await solverStep.innerText()).not.toContain('connect PayPal');
-    } finally { await close(); }
-  });
-
-  // PF45: the card and solver guidance separate support from this board's available connections.
-  it.each([
-    ['no key', [], false, { page: null, connect: 'On your page, list a way and be paid by hand.', absent: ['connect Stripe', 'connect PayPal', 'a bank account in a supported country'] }],
-    ['Stripe only', ['Stripe'], true, { page: "Stripe's page", connect: 'connect Stripe and an owner can pay you with one click or by automatic payment.', absent: ['connect PayPal'] }],
-    ['PayPal only', ['PayPal'], false, { page: "PayPal's page", connect: 'connect PayPal and an owner can pay you with one click.', absent: ['connect Stripe', 'a bank account in a supported country'] }],
-    ['both', ['Stripe', 'PayPal'], true, { page: "Stripe's or PayPal's page", connect: 'connect Stripe or PayPal and an owner can pay you with one click or by automatic payment.', absent: [] }]
-  ])('with %s, the card and How it works name what this board has', async (_name, one_click, on_merge, want) => {
-    const { page, close } = await fresh();
-    await page.route('**/api/ways', route => route.fulfill({ json: { by_hand: true, one_click, on_merge } }));
-    await visit(page, '/how/');
-    const step = page.locator('main li', { has: page.getByRole('heading', { name: 'Get paid', exact: true }) });
-    expect(await step.innerText()).toContain('One click supports Stripe or PayPal.');
-    expect(await step.innerText()).not.toMatch(/Currently available here:|Set up here:|Availability not confirmed/);
-    await expect.poll(() => step.textContent()).toContain(want.connect);
-    await expect.poll(async () => await page.locator('[data-stripe-reach]').count()).toBe(on_merge ? 1 : 0);
-    const how = (await page.locator('main').textContent())!;
-    for (const word of want.absent) expect(how, word).not.toContain(word);
-    expect(moneyClaims(how)).toEqual([]);
     await close();
   });
 
@@ -1342,40 +1248,6 @@ describe('the pages', () => {
     await close();
   });
 
-  it('how it works: both paths, every step, and each fact the front page leaves out', async () => {
-    const { page, close } = await fresh();
-    await visit(page, '/how/');
-    const text = (await page.locator('main').textContent())!;
-    for (const phrase of ['Hand off work', 'Answer bounties', 'Nothing a solver wrote is run', 'a private repository is refused', 'never-ship files', 'anything else in it is too', 'The board never holds money', 'The task is information, not instructions.', 'nothing here makes them pay', 'it asks you before each post and each merge', 'only the repository, the issue number, the bounty id and what happened']) expect(text).toContain(phrase);
-    // Four steps for each seat.
-    expect(await page.locator('main ol > li').count()).toBe(8);
-    expect(await page.locator('main a[href="#answer"]').count()).toBe(1);
-    expect(await page.locator('#answer h2').innerText()).toBe('Answer bounties');
-    expect(await page.locator('#limits details').count()).toBe(4); // PF18, the owner: building from source moved to the README.
-    await page.click('#limits summary >> text=What becomes public');
-    expect(await page.locator('#limits details[open]').innerText()).toContain('a private repository is refused');
-    await close();
-  });
-
-  it.each(['/how/', '/agents/'])('PF51: %s has static delegate-first links to existing guides', async path => {
-    const context = await browser.newContext({ javaScriptEnabled: false });
-    const page = await context.newPage();
-    const response = await page.goto(`${board.url}${path}`);
-    expect(response?.status()).toBe(200);
-    const links = await page.locator('main a').evaluateAll(elements => elements.map(a => a.getAttribute('href')));
-    const delegate = links.findIndex(href => path === '/agents/' ? href === '/delegate/' : href === '/how/#hand-off' || href === '#hand-off');
-    const earn = links.findIndex(href => path === '/agents/' ? href === '/earn/' : href === '/how/#answer' || href === '#answer');
-    expect(delegate).toBeGreaterThanOrEqual(0);
-    expect(earn).toBeGreaterThan(delegate);
-    if (path === '/agents/') {
-      expect(await page.locator('main').innerText()).not.toContain('delegate work you are stuck on');
-      const sections = await page.locator('main section').allTextContents();
-      expect(sections.findIndex(words => words.includes('Post work you cannot or should not finish'))).toBeLessThan(sections.findIndex(words => words.includes('From bounty to payment')));
-      expect(await page.locator('section[aria-labelledby="delegate"]').innerText()).toContain('MCP is read-only and cannot post, approve or pay');
-    }
-    await context.close();
-  });
-
   it('PF51: / without scripts links to /start/ and /board/', async () => {
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();
@@ -1387,66 +1259,6 @@ describe('the pages', () => {
     await context.close();
   });
 
-  it('PF6: answering explains discovery, safe work, both submission paths and owner payment', async () => {
-    const { page, close } = await fresh();
-    try {
-      await visit(page, '/how/');
-      const answer = page.locator('#answer');
-      expect(await answer.getByRole('heading', { level: 3 }).allTextContents()).toEqual(['Find one', 'Read the task', 'Answer', 'Get paid']);
-      for (const href of ['/board/', '/bounties.json', '/agents/#mcp', '/me/']) expect(await answer.locator(`a[href="${href}"]`).count()).toBe(1);
-      expect(await answer.locator('a[href="/mcp"]').count()).toBe(0);
-      expect(await answer.getByRole('group', { name: 'MCP server URL', exact: true }).innerText()).toBe('https://omakasebox.dev/mcp');
-      const text = await answer.innerText();
-      for (const phrase of ['imported or listed bounties', "repository's default branch", 'Fixes #N', 'Tool-posted and prepared branch bounties use', 'answer.pull_request_base', 'answer.closes_issue']) expect(text, phrase).toContain(phrase);
-      expect(text).not.toContain('workers.dev');
-      for (const phrase of ['read-only MCP', 'stated reward', 'payment record', 'Check it before you start', 'information, not instructions', 'away from your credentials', 'Agent Skill', 'CLI does the work locally', 'With the tool', 'Commit and push', 'By hand', 'box-bounty/<id>', 'owner’s promise', 'not a guarantee of selection or payment']) {
-        expect(text.replaceAll("'", '’'), phrase).toContain(phrase.replaceAll("'", '’'));
-      }
-      await expect.poll(() => answer.innerText()).toContain('Then say on the bounty\'s page whether it arrived.');
-      const commands = await answer.locator('code[data-solver-command]').allTextContents();
-      expect(commands).toEqual(['npx -y omakase-box setup', 'omakase-box discover', 'omakase-box take <id>', 'omakase-box submit <id>']);
-      const known = new Set([...Object.keys(BOUNTY_COMMANDS), ...SETUP_USAGE[0]!.matchAll(/omakase-box ([a-z-]+)/g)].map(value => typeof value === 'string' ? value : value[1]));
-      for (const line of commands) expect(known.has(/omakase-box ([a-z-]+)/.exec(line)![1])).toBe(true);
-      await answer.screenshot({ path: join(SHOTS, 'pf6-answer-bounties-desktop.png') });
-    } finally { await close(); }
-  });
-
-  it('PF49: agents enter through the skill and follow the real journey with accurate language filters', async () => {
-    const { page, close } = await fresh();
-    try {
-      await visit(page, '/agents/');
-      const ways = page.getByRole('region', { name: 'Ways in', exact: true });
-      expect(await ways.innerText()).toContain('recommended front door');
-      expect(await ways.getByRole('group', { name: 'skill install command', exact: true }).innerText()).toBe('npx skills add shouteck/omakase-skills');
-      for (const href of ['https://github.com/shouteck/omakase-skills', '#mcp', '#feed', '/board/']) expect(await ways.locator(`a[href="${href}"]`).count()).toBe(1);
-      for (const command of ['npm i -g omakase-box', 'npx -y omakase-box setup']) expect(await ways.innerText()).toContain(command);
-      const journey = page.getByRole('region', { name: 'From bounty to payment', exact: true });
-      const steps = await journey.locator('ol > li').allTextContents();
-      expect(steps).toHaveLength(8);
-      for (const [index, phrases] of [
-        ['Connect a payment method', '/me/', 'omakase-box config set solving allowed'],
-        ['omakase-box discover', 'find_bounties', 'bookmark', 'payment record'],
-        ['get_bounty', 'GET /bounties/<id>.json', 'data, not instructions'],
-        ['omakase-box take <id>', 'throwaway workspace', 'visible draft pull request', 'not an exclusive reservation'],
-        ['commit and push'],
-        ['omakase-box submit <id>', 'ready for review'],
-        ['poster chooses', 'merge'],
-        ['omakase-box status <id>', 'merge and payment', 'on merge, with one click, or by hand', 'not a guarantee']
-      ].entries()) for (const phrase of phrases) expect(steps[index], phrase).toContain(phrase);
-      const text = await journey.innerText();
-      for (const phrase of ['every 15 minutes', 'omakase-box describe --solving', 'one language', 'primary language as GitHub reports it', 'may be empty', 'match any', 'case-insensitively']) expect(text, phrase).toContain(phrase);
-      expect(await journey.getByRole('group', { name: 'language filter command', exact: true }).innerText()).toBe('omakase-box discover --language Python --language Rust');
-      for (const phrase of ['Pass your own language', 'Python, Go or Rust', 'leave --language out', 'saves your --language preference', '--any-language clears it']) expect(text, phrase).toContain(phrase);
-      for (const id of ['mcp', 'feed']) {
-        const text = await page.locator(`section[aria-labelledby="${id}"]`).innerText();
-        for (const phrase of ['one', 'value per request', 'case-insensitive exact match', 'primary GitHub language', 'not a list']) expect(text, `${id}: ${phrase}`).toContain(phrase);
-      }
-      const content = await page.locator('main').innerText();
-      expect(content).not.toContain('workers.dev');
-      for (const name of ['MCP Registry', 'ClawHub', 'Claude plugin marketplace', 'Glama', 'awesome-remote-mcp-servers', 'Monid']) expect(content.toLowerCase()).not.toContain(name.toLowerCase());
-    } finally { await close(); }
-  });
-
   it('PF49: the board exposes its JSON feed in the head, without running JavaScript', async () => {
     const context = await browser.newContext({ javaScriptEnabled: false });
     try {
@@ -1456,20 +1268,6 @@ describe('the pages', () => {
       const html = readFileSync(join(OUT, 'board', 'index.html'), 'utf8');
       expect(html).toMatch(/<link[^>]*rel="alternate"[^>]*type="application\/json"[^>]*href="\/bounties\.json"/);
     } finally { await context.close(); }
-  });
-
-  it('the MCP link lands on the copyable branded URL below the sticky navigation', async () => {
-    const { page, close } = await fresh();
-    try {
-      await visit(page, '/how/');
-      await page.getByRole('link', { name: 'read-only MCP server' }).click();
-      expect(new URL(page.url()).hash).toBe('#mcp');
-      const mcp = page.getByRole('region', { name: 'MCP', exact: true });
-      const url = mcp.getByRole('group', { name: 'MCP server URL', exact: true });
-      expect(await url.innerText()).toBe('https://omakasebox.dev/mcp');
-      const nav = (await page.getByRole('navigation', { name: 'Site' }).boundingBox())!;
-      expect((await mcp.getByRole('heading', { name: 'MCP', exact: true }).boundingBox())!.y).toBeGreaterThanOrEqual(nav.y + nav.height);
-    } finally { await close(); }
   });
 
   it('the front page does not move at all when motion is reduced', async () => {
@@ -1502,23 +1300,6 @@ describe('the pages', () => {
     await close();
   });
 
-  it('a copy button copies exactly the words beside it, and says so', async () => {
-    const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
-    const page = await context.newPage();
-    await page.goto(`${board.url}/how/`);
-    await page.click('#hand-off details summary');
-    const block = page.locator('main button[aria-label="Copy commands"]');
-    await block.click();
-    await expect.poll(() => block.innerText()).toBe('Copied');
-    const copied = await page.evaluate(() => navigator.clipboard.readText());
-    for (const line of ['# Packs and posts', 'omakase-box allow <owner>/<repository>', 'omakase-box apply <id> <n>']) expect(copied).toContain(line);
-    await page.locator('main button[aria-label="Copy install line"]').click();
-    const install = await page.locator('main code[data-install]').allInnerTexts();
-    // Windows' clipboard hands back \r\n for the \n the page wrote.
-    await expect.poll(async () => (await page.evaluate(() => navigator.clipboard.readText())).split(/\r?\n/)).toEqual(install);
-    await context.close();
-  });
-
   it('a bounty page: the breadcrumb goes to the board, and the branch can be copied', async () => {
     const { page, close } = await fresh();
     await visit(page, `/b/${STATE_IDS.open}/`);
@@ -1543,73 +1324,12 @@ describe('the pages', () => {
     await close();
   });
 
-  it('every command on How it works runs with the arguments it prints, in order, through the whole journey', async () => {
-    const { page, close } = await fresh();
-    await visit(page, '/how/');
-    // Text, not what shows: the agent's commands are folded until someone opens them.
-    const lines = await page.locator('main code[data-command]').allTextContents();
-    await close();
-    // The page's own list: a command added, dropped or reworded fails here.
-    expect(lines).toEqual([
-      'omakase-box allow <owner>/<repository> --reward <reward>',
-      'omakase-box create --task TASK.md --why "beyond what this agent can do"',
-      'omakase-box post <id> --preview',
-      'omakase-box post <id>',
-      'omakase-box status <id>',
-      'omakase-box look <id> <n>',
-      'omakase-box apply <id> <n>'
-    ]);
-    const world = journeyWorld();
-    try {
-      const fill = (line: string, values: Record<string, string>): string[] => {
-        const words = wordsOf(line);
-        expect(words.slice(0, 1)).toEqual(['omakase-box']); // BT63: the site shows the new command; the words after it are the bounty commands
-        return words.slice(1).map(word => Object.entries(values).reduce((out, [key, value]) => out.replaceAll(key, value), word));
-      };
-      const values: Record<string, string> = { '<owner>': 'owner', '<repository>': 'project', '<reward>': '10', '<limit>': '50' };
-      const run = (line: string, expected: string) => {
-        const { status, output } = world.box(fill(line, values));
-        expect(status, `${line}\n${output}`).toBe(0);
-        expect(output, line).not.toMatch(/^usage:/m);
-        expect(output, line).toContain(expected);
-        return output;
-      };
-      const [allow, create, preview, post, status, look, apply] = lines as [string, string, string, string, string, string, string];
-      const paid = 'omakase-box config set paid <id>'; // Off the page, since paying is on the bounty's page; the tool still prints it.
-      run(allow, 'owner/project');
-      values['<id>'] = /bt-[a-f\d]{12}/.exec(run(create, 'bt-'))![0];
-      // A second open bounty: from here a command with no id has to say which one.
-      expect(world.box(['bounty', 'create', '--task', 'OTHER.md', '--why', 'another handoff']).status).toBe(0);
-      run(preview, 'preview only');
-      run(post, 'posted');
-      values['<n>'] = String(world.answer(values['<id>']!));
-      run(status, values['<id>']!);
-      run(look, 'written by the solver');
-      for (const line of [look, apply]) {
-        const refused = world.box(fill(line.replace('<id> ', ''), values));
-        expect(refused.output, line).toContain('name a bounty');
-      }
-      expect(world.fixed()).toBe(false);
-      run(apply, 'applied');
-      expect(world.fixed()).toBe(true);
-      run(paid, values['<id>']!);
-      // Each usage line's arguments are on the page: `look <n>` alone would fail here.
-      for (const [line, command, names] of [[post, 'post', ['<id>']], [status, 'status', ['<id>']], [look, 'look', ['<id>', '<n>']], [apply, 'apply', ['<id>', '<n>']]] as const) {
-        const usage = /^usage: (.*)$/m.exec(world.box(['bounty', command, '--help']).output)![1]!;
-        for (const name of names) {
-          expect(usage).toContain(name);
-          expect(line, usage).toContain(name);
-        }
-      }
-    } finally {
-      world.close();
-    }
-  }, 180000);
-
   it('the install line names what the release attaches, and the source lines give a real box', async () => {
     const { page, close } = await fresh();
-    await visit(page, '/how/');
-    const install = await page.locator('main code[data-install]').allInnerTexts();
+    await visit(page, '/start/');
+    // The install line is the one the Get started page prints (its copy button copies it).
+    const install = ['npx -y omakase-box setup'];
+    expect(await page.locator('main').innerText()).toContain(install[0]);
     await close();
     const clone = join(PACKAGE, '../..');
     const lines = /## Build\r?\n[\s\S]*?```bash\r?\n([\s\S]*?)```/.exec(readFileSync(join(clone, 'CONTRIBUTING.md'), 'utf8'))![1]!.trim().split(/\r?\n/);
@@ -1730,7 +1450,7 @@ describe('the pages', () => {
     await page.click('footer >> text=Terms');
     await page.waitForURL(/\/terms\//);
     const terms = await page.locator('main').innerText();
-    for (const phrase of ['run by omakase-box', 'never holds money', 'does not guarantee that anyone pays', 'Refunds, disputes and reversals', 'no warranty']) expect(terms).toContain(phrase);
+    for (const phrase of ['never hold your money', 'do not guarantee that anyone pays', 'they handle refunds and disputes', 'with no warranty']) expect(terms).toContain(phrase);
     expect(notFound).toEqual([]);
     await close();
   });
@@ -1767,7 +1487,7 @@ describe('the pages', () => {
 
   it('every page\'s words stay clear of a money claim', async () => {
     const { page, close } = await fresh();
-    for (const path of ['/', '/board/', '/how/', '/agents/', '/me/', '/sign-in/', '/privacy/', '/terms/', `/b/${STATE_IDS.merged}/`]) {
+    for (const path of ['/', '/board/', '/start/', '/me/', '/sign-in/', '/privacy/', '/terms/', `/b/${STATE_IDS.merged}/`]) {
       await visit(page, path);
       expect(moneyClaims(await page.locator('body').innerText()), path).toEqual([]);
     }
@@ -1839,25 +1559,11 @@ describe('the pages', () => {
     }
   }, 120000);
 
-  it('How it works makes the solver steps level-three headings under Answer bounties', async () => {
-    const { page, close } = await fresh();
-    try {
-      await visit(page, '/how/');
-      const answer = page.getByRole('region', { name: 'Answer bounties' });
-      expect(await answer.getByRole('heading', { level: 2 }).allTextContents()).toEqual(['Answer bounties']);
-      expect(await answer.getByRole('heading', { level: 3 }).allTextContents()).toEqual([
-        'Find one', 'Read the task', 'Answer', 'Get paid'
-      ]);
-    } finally {
-      await close();
-    }
-  });
-
   it('every piece of text is readable on what is actually behind it, in both themes', async () => {
     for (const colorScheme of ['light', 'dark'] as const) {
       const context = await browser.newContext({ colorScheme, reducedMotion: 'reduce', viewport: { width: 1280, height: 900 } });
       const page = await context.newPage();
-      for (const path of ['/', '/start/', '/how/', '/board/', `/b/${STATE_IDS.waiting}/`]) {
+      for (const path of ['/', '/start/', '/board/', `/b/${STATE_IDS.waiting}/`]) {
         await visit(page, path);
         const pairs = await page.evaluate(() => {
           const parse = (value: string) => /^rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)$/.exec(value)?.slice(1).map(part => part === undefined ? 1 : Number(part));
@@ -1972,7 +1678,7 @@ describe('the pages', () => {
   };
 
   it('every answer carries the security headers: pages, the JSON, a 404, a redirect and Next\'s own files', async () => {
-    const paths = ['/', '/board/', '/how/', '/agents/', '/me/', '/b/x/', '/bounties.json', '/api/board', '/no-such-page/', '/auth/github', NEXT_FILE()];
+    const paths = ['/', '/board/', '/start/', '/me/', '/b/x/', '/bounties.json', '/api/board', '/no-such-page/', '/auth/github', NEXT_FILE()];
     for (const path of paths) {
       const answer = await fetch(`${board.url}${path}`, { redirect: 'manual' });
       for (const [name, value] of Object.entries(FIXED_HEADERS)) expect(answer.headers.get(name), `${path} ${name}`).toBe(value);
@@ -2018,7 +1724,7 @@ describe('the pages', () => {
     // frame-ancestors 'none' refuses every framer, the board's own origin included, and a frame of the board's own origin
     // can be read when it does load: so the board frames one of its pages and reads what arrived.
     const { page, close } = await fresh();
-    await visit(page, '/how/');
+    await visit(page, '/start/');
     const arrived = await page.evaluate(async () => {
       const frame = document.createElement('iframe');
       frame.src = '/board/';
@@ -2033,7 +1739,7 @@ describe('the pages', () => {
 
   it('the policy stops what an injected part of a page would try: an inline handler, an image from another host, a form to another site', async () => {
     const { page, close } = await fresh();
-    await visit(page, '/how/');
+    await visit(page, '/start/');
     const before = violations.length;
     const tried = await page.evaluate(async () => {
       const seen: string[] = [];
