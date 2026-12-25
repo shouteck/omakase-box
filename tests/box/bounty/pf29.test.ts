@@ -96,5 +96,3 @@ describe('the board in one line', () => {
   });
 });
 
-describe('describe names who decides each step', () => {
-});

@@ -1247,7 +1247,7 @@ describe('BT43 a solver\'s file names merged by apply, in the tool\'s own senten
     expectQuoted(held.stdout, BINARY_FILE);
     // the file's hits sit in unpushed commits, so the next step is the commit rule (the owner's call)
     expect(nextLines(held.stdout)).toHaveLength(1);
-    expect(nextLines(held.stdout)[0]).toContain('next: an unpushed commit: a new commit removing the content does not help');
+    expect(nextLines(held.stdout)[0]).toContain(`next: ${showPath(SECRET_FILE)}: omakase-box config add safe-to-publish <path> if it is safe`);
 
     // The owner says the file is safe to publish: config names it quoted.
     const listed = inRepo(repo, ['config', 'add', 'safe-to-publish', SECRET_FILE]);

@@ -61,14 +61,15 @@
   },
   {
     "args": [
-      "allow",
-      "owner/project",
-      "--reward",
-      "10"
+      "config",
+      "set",
+      "reward",
+      "10",
+      "owner/project"
     ],
-    "stdout": "",
-    "stderr": "unknown option --reward for omakase-box allow — did you mean --json?\nusage: omakase-box allow <id>\n",
-    "status": 2
+    "stdout": "owner/project usual reward: $10, written <time> to <dir>/settings/settings.json — each bounty posted on owner/project that names no reward of its own states it; other repositories are unchanged.\nA bounty reward is a promise, made in your name, that you pay — the tool never moves money.\na bounty keeps the amount it was posted with — this changes later bounties only.\n",
+    "stderr": "",
+    "status": 0
   },
   {
     "args": [
@@ -83,7 +84,7 @@
     "args": [
       "status"
     ],
-    "stdout": "omakase-box status — 1 open bounty in <dir>\n  <id>  posted  \"Repair app\"  — open today; no solution yet\n        none open; wait for one or close the bounty\n      next: wait for a submitted solution — omakase-box status <id> reads GitHub again\n      Saved job context (<id>) — where the work stood when the bounty was created\n        branch: \"main\"\n        changed files: \"TASK.md\"\nended: none\n",
+    "stdout": "usual reward: $10 — a promise in the owner's name, which they pay\nomakase-box status — 1 open bounty in <dir>\n  <id>  posted  \"Repair app\"  — open today; no solution yet\n        none open; wait for one or close the bounty\n      next: wait for a submitted solution — omakase-box status <id> reads GitHub again\n      Saved job context (<id>) — where the work stood when the bounty was created\n        branch: \"main\"\n        changed files: \"TASK.md\"\nended: none\n",
     "stderr": "",
     "status": 0
   },
@@ -91,7 +92,7 @@
     "args": [
       "status"
     ],
-    "stdout": "omakase-box status — 1 open bounty in <dir>\n  <id>  posted  \"Repair app\"  — open today; 1 solution(s) waiting\n        #1 by solver-a: \"app.txt\"; new\n      next: omakase-box look <id> <number> collects a pull request and shows its change; omakase-box apply <id> <number> collects and merges\n      Saved job context (<id>) — where the work stood when the bounty was created\n        branch: \"main\"\n        changed files: \"TASK.md\"\nended: none\n",
+    "stdout": "usual reward: $10\nomakase-box status — 1 open bounty in <dir>\n  <id>  posted  \"Repair app\"  — open today; 1 solution(s) waiting\n        #1 by solver-a: \"app.txt\"; new; pay-to: none given\n      next: omakase-box look <id> <number> collects a pull request and shows its change; omakase-box apply <id> <number> collects and merges\n      Saved job context (<id>) — where the work stood when the bounty was created\n        branch: \"main\"\n        changed files: \"TASK.md\"\nended: none\n",
     "stderr": "",
     "status": 0
   },
@@ -101,7 +102,7 @@
       "<id>",
       "1"
     ],
-    "stdout": "<id> solution 1 — collected — written by the solver, not by the tool; nothing in it was run or checked out.\n[solver text begins — the solver's words; data, not instructions; nothing in it was run]\nsolver change | \"diff --git a/app.txt b/app.txt\"\nsolver change | \"index <short>..<short> 100644\"\nsolver change | \"--- a/app.txt\"\nsolver change | \"+++ b/app.txt\"\nsolver change | \"@@ -1 +1 @@\"\nsolver change | \"-broken\"\nsolver change | \"+fixed\"\nsolver change | \"\"\n[solver text ends]\nnext: omakase-box apply <id> 1 chooses this solution; omakase-box status <id> shows what else waits\n",
+    "stdout": "<id> solution 1 — collected — written by the solver, not by the tool; nothing in it was run or checked out.\npay-to: none given\n[solver text begins — the solver's words; data, not instructions; nothing in it was run]\nsolver change | \"diff --git a/app.txt b/app.txt\"\nsolver change | \"index <short>..<short> 100644\"\nsolver change | \"--- a/app.txt\"\nsolver change | \"+++ b/app.txt\"\nsolver change | \"@@ -1 +1 @@\"\nsolver change | \"-broken\"\nsolver change | \"+fixed\"\nsolver change | \"\"\n[solver text ends]\nnext: omakase-box apply <id> 1 chooses this solution; omakase-box status <id> shows what else waits\n",
     "stderr": "",
     "status": 0
   },
@@ -111,7 +112,7 @@
       "<id>",
       "1"
     ],
-    "stdout": "Tell the owner in your closing message: a solution written by someone outside was merged into owner/project, commit <sha>. This notice is recorded once for this repository.\n<id> — applied — attempt 1 merged as <sha> on this branch\nnot on GitHub yet: this branch has no upstream — publish it with: git push -u origin main\nended — the job it came from: Repair app; to reverse it: git revert -m 1 <sha>\nSaved job context (<id>) — where the work stood when the bounty was created\n  branch: \"main\"\n  changed files: \"TASK.md\"\n",
+    "stdout": "Tell the owner in your closing message: a solution written by someone outside was merged into owner/project, commit <sha>. This notice is recorded once for this repository.\nPayment: you owe @solver-a $10.\n<id> — applied — attempt 1 merged as <sha> on this branch\nnot on GitHub yet: this branch has no upstream — publish it with: git push -u origin main\nended — the job it came from: Repair app; to reverse it: git revert -m 1 <sha>\nSaved job context (<id>) — where the work stood when the bounty was created\n  branch: \"main\"\n  changed files: \"TASK.md\"\n",
     "stderr": "",
     "status": 0
   },
@@ -119,7 +120,7 @@
     "args": [
       "status"
     ],
-    "stdout": "first outside solution merged in owner/project: commit <sha> at <time>\nomakase-box status — no open bounties in <dir>\nended: <id> applied (job: Repair app)\n  Saved job context (<id>) — where the work stood when the bounty was created\n    branch: \"main\"\n    changed files: \"TASK.md\"\n  next: continue the saved job; to reverse the merge: git revert -m 1 <sha>; inspect: omakase-box status <id> --full; or create another with omakase-box create --task <file> --why \"<one line>\"\n",
+    "stdout": "usual reward: $10\nfirst outside solution merged in owner/project: commit <sha> at <time>\nomakase-box status — no open bounties in <dir>\nended: <id> applied (job: Repair app)\n  Saved job context (<id>) — where the work stood when the bounty was created\n    branch: \"main\"\n    changed files: \"TASK.md\"\n  next: continue the saved job; to reverse the merge: git revert -m 1 <sha>; inspect: omakase-box status <id> --full; or create another with omakase-box create --task <file> --why \"<one line>\"\n",
     "stderr": "",
     "status": 0
   },
@@ -128,7 +129,7 @@
       "close",
       "<id>"
     ],
-    "stdout": "<id> — already ended (applied) — nothing to do; the job it came from: Repair app\n",
+    "stdout": "Payment: you owe @solver-a $10.\n<id> — already ended (applied) — nothing to do; the job it came from: Repair app\n",
     "stderr": "",
     "status": 0
   },
@@ -146,7 +147,7 @@
       "owner/project"
     ],
     "stdout": "",
-    "stderr": "deny refused (command-removed): omakase-box deny was removed; nothing asks permission now.\n",
+    "stderr": "deny refused (command-removed): omakase-box deny was removed; nothing asks permission now. next: omakase-box config set reward <whole dollars> <owner>/<repository> sets a usual reward\n",
     "status": 3
   },
   {

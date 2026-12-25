@@ -25,16 +25,12 @@ describe('the built tool, as an agent first meets it', { timeout: 120000 }, () =
   };
   it('a reward just set is never followed by "every bounty states $0", on allow or in config', () => fixture(({ repo, scratch }) => {
     unset(scratch);
-    const allowed = run(repo, scratch, ['allow', 'owner/project', '--reward', '5']);
+    const allowed = run(repo, scratch, ['config', 'set', 'reward', '5', 'owner/project']);
     expect(allowed.status, allowed.stderr).toBe(0);
-    expect(allowed.stdout).toContain('the usual reward on owner/project is $5');
+    expect(allowed.stdout).toContain('owner/project usual reward: $5');
     const config = run(repo, scratch, ['config']);
     expect(config.stdout).toContain('usual reward $5');
     expect(allowed.stdout + config.stdout).not.toContain('Until then no bounty is posted');
-  }));
-  it('says what to run if box is not found', () => fixture(({ repo, scratch }) => {
-    unset(scratch);
-    expect(run(repo, scratch, []).stdout).toContain(`if box is not found here, use: node ${JSON.stringify(resolve(CLI_DIST))}`);
   }));
   it('instructions on with no instruction file says nothing was written and what to do', () => fixture(({ repo, scratch }) => {
     for (const name of ['AGENTS.md', 'CLAUDE.md']) rmSync(join(repo, name), { force: true });

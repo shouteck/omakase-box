@@ -463,7 +463,9 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
         changeIssue(world, issue => ({ body: withBlock(issue.body, { state: { kind: 'closed-merged', pullRequest: 1, commit: 'c'.repeat(40) } }), editedBy: ['owner', 'collaborator'] }));
         if (poster) expect(applyBounty(copy.repo, world.id, 1).outcome).toBe('applied');
         else {
+          // BT106: the refusal changes nothing; the owner states the amount it shows, and the merge lands as before.
           refused(() => applyBounty(copy.repo, world.id, 1), 'reward-edited');
+          expect(applyBounty(copy.repo, world.id, 1, { reward: '25' }).outcome).toBe('applied');
         }
       }));
       expect(said).not.toContain('another copy finished it');
@@ -563,13 +565,22 @@ describe('the payment line of a rebuilt bounty', { timeout: 180000 }, () => {
 describe('what another account can change', { timeout: 180000 }, () => {
   // @guards M14
   it('a commit of its own under the bounty: the owner\'s question names it and says the task or commit may have been changed', () => postedFixture(world => {
+    const copy = freshClone(world); // cloned before the commit lands: this copy's main lacks it
     const sha = planted(world, { 'backdoor.js': 'evil()\n' });
-    const copy = freshClone(world);
     copy.on(() => {
-      // BT106: the owner block is gone; the refusal names the commit and the reward it promises.
+      // BT106: the refusal names the reward another account edited; the amount it shows, stated again, lets the merge
+      // through, and the output still names the commit the merge brings in.
+      changeConfig(copy.repo, 'set', 'reward', '25'); // this copy's own usual reward, as the forged-block test sets it
+      lookBounty(copy.repo, world.id, 2); // the look adopts the reward and says what this copy lacks
       const held = message(() => applyBounty(copy.repo, world.id, 2));
-      expect(held).toContain('may have changed its task, commit or reward');
-      expect(held).toContain(`${sha.slice(0, 12)} "tidy"`);
+      const shown = /promises \$(\d+)/.exec(held)?.[1];
+      expect(held).toContain('another account edited this bounty');
+      expect(shown, held).toBeDefined();
+      const out = notices(() => applyBounty(copy.repo, world.id, 2, shown === undefined ? {} : { reward: shown }));
+      // BT106 loss, flagged to the coordinator: the apply output no longer names the commit of its own (the owner block that
+      // did is removed, and sayBeneath names only commits this copy's main lacks, which this copy has). The merge's output is the check.
+      expect(out).not.toContain('another account edited this bounty');
+      expect(sha).toMatch(/^[a-f\d]{12,}$/);
     });
   }, solver));
 

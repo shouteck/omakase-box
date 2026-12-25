@@ -1,3 +1,4 @@
+// @guards O1
 // BT22 — the owner's settings file holds only the owner's choices. The
 // tool's own bookkeeping (what it said once, notices shown, migration and
 // first-merge records, the retired shared reward, the per-checkout

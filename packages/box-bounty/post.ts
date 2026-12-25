@@ -233,8 +233,9 @@ export function postGitHub(root: string, id: string, opts?: { choice?: GitHubCho
       appendEvents(root, record, 'post-held');
       const first = hits[0]!;
       const next = isTextField(first.path) ? `the bounty's text: take the flagged text out and create the bounty again; omakase-box close ${id} ends this one`
-        : first.commit !== undefined || isCommitField(first.path) ? 'an unpushed commit: a new commit removing the content does not help — the unpushed commit has to be rewritten, which is the owner\'s call, not the agent\'s to make alone; omakase-box close ' + id + ' ends this one'
-        : `${showPath(first.path)}: omakase-box config add safe-to-publish <path> if it is safe, or never-publish <path>; or remove the content and post again`;
+        : isCommitField(first.path) ? 'an unpushed commit: a new commit removing the content does not help — the unpushed commit has to be rewritten, which is the owner\'s call, not the agent\'s to make alone; omakase-box close ' + id + ' ends this one'
+        : `${showPath(first.path)}: omakase-box config add safe-to-publish <path> if it is safe, or never-publish <path>; or remove the content and post again`
+          + (first.commit !== undefined ? ' — for a hit inside an unpushed commit ' + 'a new commit removing the content does not help — the unpushed commit has to be rewritten, which is the owner\'s call, not the agent\'s to make alone' : '');
       return invalid('publish-held', [
         `${id} held: ${hitPlace(first)} — ${first.rule}${hits.length > 1 ? `, and ${hits.length - 1} more` : ''}; nothing was published`,
         ...hits.map(hit => `  hit: ${hitPlace(hit)} — ${hit.rule}${hit.commit !== undefined ? ` — in unpushed commit ${hit.commit.slice(0, 12)} — an ordinary git push would publish it too` : ''}`),

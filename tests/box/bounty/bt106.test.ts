@@ -1,3 +1,4 @@
+// @guards P4
 // BT106 — the permission commands are gone. An old settings file is read and ignored, a usual reward is set on any
 // repository, and apply refuses a reward another account may have edited until the amount is stated again.
 import { execFileSync, spawnSync } from 'node:child_process';

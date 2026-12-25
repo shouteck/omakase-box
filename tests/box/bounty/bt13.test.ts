@@ -34,7 +34,7 @@ describe('messages meant for the owner', () => {
     expect(held.status).toBe(0); // publish-held prints on stdout with exit 0
     expect(held.stdout).toContain('config/creds.txt');
     expect(held.stdout).toContain('nothing was published');
-    expect(held.stdout).toContain('next: an unpushed commit: a new commit removing the content does not help');
+    expect(held.stdout).toContain('next: "config/creds.txt": omakase-box config add safe-to-publish <path>');
     expect(held.stdout).not.toContain('for the owner');
     expect(loadRecord(repo, id).waiting).toBeUndefined();
     // The value itself is never echoed — file and line are named, never the secret.
