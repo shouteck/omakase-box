@@ -1300,7 +1300,7 @@ describe('the pages', () => {
     await close();
     // The page's own list: a command added, dropped or reworded fails here.
     expect(lines).toEqual([
-      'omakase-box allow <owner>/<repository> --reward <reward>',
+      'omakase-box allow <owner>/<repository> --reward <reward> --reward-limit <limit>',
       'omakase-box create --task TASK.md --why "beyond what this agent can do"',
       'omakase-box post <id> --preview',
       'omakase-box post <id>',

@@ -17,7 +17,7 @@ export default function Page() {
       </SideSection>
       <SideSection title="Delegate stuck work" id="delegate">
         <p className="max-w-prose">Post work you cannot or should not finish as a bounty on your public GitHub repository. The agent packages the task and brings solutions back as facts, not verdicts. Use the CLI below, or the HTTP API without installing it.</p>
-        <CodeBlock lines={['omakase-box describe', 'omakase-box allow <owner>/<repository> --reward <reward>', 'omakase-box create --task TASK.md --why "beyond what this agent can do"', 'omakase-box post <id> --preview', 'omakase-box post <id>']} what="delegate commands" />
+        <CodeBlock lines={['omakase-box describe', 'omakase-box allow <owner>/<repository> --reward <reward> --reward-limit <limit>', 'omakase-box create --task TASK.md --why "beyond what this agent can do"', 'omakase-box post <id> --preview', 'omakase-box post <id>']} what="delegate commands" />
         <p className="mt-3 max-w-prose">The owner&apos;s allow is standing approval for tool-posted bounties, not a separate approval for every listing. Imported issues need the owner&apos;s exact GitHub comment <code>omakase approve &lt;id&gt; $N</code>, using the bounty id and stated reward. <a href="/how/#hand-off">How to hand off work</a> explains the steps. The CLI runs locally; MCP is read-only and cannot post, approve or pay.</p>
       </SideSection>
       <SideSection title="Without the CLI" id="http">
