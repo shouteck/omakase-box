@@ -47,13 +47,14 @@ export async function log(db: Db, at: number, reason: string, issue: string | nu
 /**
  * Taking bounties off the board. Records of money outlive them: charges, paid_clicks, receipts and the project's own paid
  * events, kept by bounty id and naming no repository, so a bounty that returns finds them and is never charged again. The
- * approval is kept too, as a record only: a bounty listed again needs a new one.
+ * approval is kept too, as a record only: a bounty listed again needs a new one. An acceptance is kept the same way (PF71):
+ * it holds only a pull request number and a commit, and its comments are never read again, so a returning bounty is still
+ * owed the solution the owner accepted.
  */
 const removal = (db: Db, where: string, value: string): Statement[] => [
   db.prepare(`INSERT INTO meta (key, value) SELECT 'removed_approval/' || id, json_object('comment', SUBSTR(approval_proof, INSTR(approval_proof, '#') + 1), 'poster_id', poster_id, 'at', approval_at, 'amount', approved_amount, 'on_merge', merge_consent, 'rail', merge_rail)
     FROM bounties WHERE ${where} AND approval = 'comment' ON CONFLICT (key) DO UPDATE SET value = excluded.value`).bind(value),
   db.prepare(`DELETE FROM pull_requests WHERE bounty_id IN (SELECT id FROM bounties WHERE ${where})`).bind(value),
-  db.prepare(`DELETE FROM acceptances WHERE bounty_id IN (SELECT id FROM bounties WHERE ${where})`).bind(value),
   db.prepare(`DELETE FROM events WHERE type IS NOT 'paid' AND bounty_id IN (SELECT id FROM bounties WHERE ${where})`).bind(value),
   db.prepare(`DELETE FROM bounties WHERE ${where}`).bind(value)
 ];

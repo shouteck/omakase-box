@@ -3,6 +3,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
+import { lookNow } from '../../packages/box-platform/src/refresh.js';
+import { removeBounty } from '../../packages/box-platform/src/store.js';
 import { type StandinIssue, type StandinPull } from '../../packages/box-platform/standin/standin.js';
 import { MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
 import { PayPalStandin } from './paypal-standin.js';
@@ -328,5 +330,100 @@ describe('PF71: the accept path through PayPal', () => {
       expect(charged()).toHaveLength(0);
       expect(await env.DB.prepare('SELECT state, provider FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ state: 'paid', provider: 'paypal' });
     } finally { await paypal.stop(); }
+  });
+});
+
+const autoOff = () => env.DB.prepare('UPDATE automatic_payment SET on_at = NULL, maximum = NULL WHERE github_id = ?').bind(OWNER_ID).run();
+const pullOf = (number: number): StandinPull => board().pulls!.find(entry => entry.number === number)!;
+
+describe('PF71: each accept and unaccept comment is handled once', () => {
+  it('accept A, unaccept, accept B, B closed unmerged: scanned again, B is still owed', async () => {
+    await open([pull(7, SHA_A), pull(8, SHA_B)]);
+    await autoOff();
+    accept(7, SHA_A, 3); unaccept(4); accept(8, SHA_B, 5);
+    await refreshNow();
+    closeUnmerged(8, false);
+    await refreshNow(); await refreshNow();
+    expect(await acceptance()).toEqual({ pull_number: 8 });
+  });
+
+  it('the accepted commit is gone from its pull request: scanned again, it is still owed', async () => {
+    await open([pull(7, SHA_A)]);
+    await autoOff();
+    accept(7, SHA_A, 3);
+    await refreshNow();
+    pullOf(7).commits = [SHA_OTHER];
+    await refreshNow(); await refreshNow();
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+  });
+
+  it('a refused accept, its pull request reopened, scanned again: nothing is accepted', async () => {
+    await open([pull(7, SHA_A, { state: 'closed', merged: false })]);
+    accept(7, SHA_A, 3);
+    await refreshNow();
+    pullOf(7).state = 'open';
+    await refreshNow(); await refreshNow(); await settleCharges(env);
+    expect(await acceptance()).toBeNull();
+    expect(charged()).toHaveLength(0);
+  });
+
+  it('an unaccept during a payment in flight that then fails: the acceptance stands', async () => {
+    await open([pull(7, SHA_A)]);
+    await autoOff();
+    accept(7, SHA_A, 3);
+    await refreshNow();
+    await env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, at) VALUES (?, 'charging', 7, ?, ?, 45, ?)`)
+      .bind(ID, SOLVER, accountId, r.clock.at).run();
+    unaccept(6);
+    await refreshNow();
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    await env.DB.prepare(`UPDATE charges SET state = 'declined' WHERE bounty_id = ?`).bind(ID).run();
+    await refreshNow(); await refreshNow(); await settleCharges(env);
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    expect(charged()).toHaveLength(0);
+  });
+
+  it('the bounty removed and listed again: the acceptance is still there', async () => {
+    await open([pull(7, SHA_A)]);
+    await autoOff();
+    accept(7, SHA_A, 3);
+    await refreshNow();
+    await removeBounty(env.DB, ID);
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    await refreshNow(); await refreshNow();
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM bounties WHERE id = ?').bind(ID).first()).toEqual({ n: 1 });
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+  });
+
+  it('a look after an accept comment records it at once; the next regular run charges once', async () => {
+    await open([pull(7, SHA_A)]);
+    accept(7, SHA_A, 3);
+    await lookNow(env, REPOSITORY, 1, ID, r.clock.at);
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    expect(charged()).toHaveLength(0);
+    await settleCharges(env);
+    expect(charged()).toHaveLength(1);
+  });
+
+  it('a look and the regular run together: one charge', async () => {
+    await open([pull(7, SHA_A)]);
+    accept(7, SHA_A, 3);
+    await lookNow(env, REPOSITORY, 1, ID, r.clock.at);
+    await Promise.all([lookNow(env, REPOSITORY, 1, ID, r.clock.at), settleCharges(env), settleCharges(env)]);
+    await refreshNow(); await settleCharges(env); await lookNow(env, REPOSITORY, 1, ID, r.clock.at); await settleCharges(env);
+    expect(charged()).toHaveLength(1);
+  });
+
+  it('a look never pays a pay command; the regular run pays it once, and a later look does not pay again', async () => {
+    await open([pull(7, SHA_A)]);
+    // The regular run reads comments with the rig's own environment, which needs the Stripe stand-in to pay.
+    Object.assign(r.env, { STRIPE_SECRET_KEY: env.STRIPE_SECRET_KEY, STRIPE_API: env.STRIPE_API, STRIPE_WEBHOOK_SECRET: env.STRIPE_WEBHOOK_SECRET });
+    say(`omakase pay ${ID} $45 to @${SOLVER}`, 3);
+    await lookNow(env, REPOSITORY, 1, ID, r.clock.at);
+    expect(charged()).toHaveLength(0);
+    await refreshNow();
+    expect(charged()).toHaveLength(1);
+    await lookNow(env, REPOSITORY, 1, ID, r.clock.at); await refreshNow(); await settleCharges(env);
+    expect(charged()).toHaveLength(1);
   });
 });
