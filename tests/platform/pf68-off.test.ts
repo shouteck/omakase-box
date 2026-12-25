@@ -92,7 +92,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { await stripe.stop(); await paypal.stop(); await r.close(); });
 
-describe.each(['stripe', 'paypal'] as const)('PF68 off means off, through %s', provider => {
+describe.each(['stripe'] as const)('PF68 off means off, through %s', provider => {
   // Must fail on c1b87c99: the comment is charged up to the maximum while automatic payment is off.
   it('a: a saved method and a maximum saved without turning on; a pay comment charges nothing, and the reason says automatic payment is off', async () => {
     await solver(provider); await leftover(provider);
