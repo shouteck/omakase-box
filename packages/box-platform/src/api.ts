@@ -233,8 +233,9 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (url.pathname === '/bounties.schema.json') return schemaResponse(request);
   if (url.pathname === '/llms.txt') return llmsResponse(request);
   if (url.pathname === '/sitemap.xml') return sitemapResponse();
-  if (url.pathname === '/post' || url.pathname === '/post/') return Response.redirect(new URL('/delegate/', url), 308);
-  if (url.pathname === '/docs' || url.pathname === '/docs/') return Response.redirect(new URL('/agents/', url), 308);
+  // The pages that were here are Get started now (the redirects are permanent; a fragment on the old address is kept by the browser).
+  if (['/post', '/post/', '/docs', '/docs/', '/how', '/how/', '/agents', '/agents/', '/delegate', '/delegate/'].includes(url.pathname)) return Response.redirect(new URL('/start/', url), 308);
+  if (url.pathname === '/earn' || url.pathname === '/earn/') return Response.redirect(new URL('/start/#solve', url), 308);
   if (url.pathname === '/numbers' || url.pathname === '/numbers/') return Response.redirect(new URL('/board/', url), 308);
   const former = formerPage(url);
   if (former !== null) return former;
