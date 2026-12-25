@@ -1963,6 +1963,29 @@ describe('PF41: the empty board says what will be here and how one gets here', (
     } finally { await close(); }
   });
 
+  it('HOME: the subline and both buttons are the topmost element at their own centres, at 1200 and 390 pixels', async () => {
+    for (const width of [1200, 390]) {
+      const { page, close } = await startContext({ width, reduce: true });
+      try {
+        await page.goto(`${board.url}/`, { waitUntil: 'networkidle' });
+        const hits = await page.evaluate(() => {
+          // The painting is pointer-events:none, which elementFromPoint skips; switch it on so the test sees what paints on top.
+          const painting = document.querySelector<HTMLElement>('.home .aur');
+          if (painting) painting.style.pointerEvents = 'auto';
+          const find = (label: string) => [...document.querySelectorAll<HTMLElement>('.home a, .home p')].find(el => el.textContent?.trim() === label || (label === 'subline' && el.matches('.hero .sub')));
+          return ['subline', 'Get started', 'Browse bounties'].map(label => {
+            const el = find(label);
+            if (!el) return `${label}: not found`;
+            const box = el.getBoundingClientRect();
+            const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            return top !== null && (el === top || el.contains(top)) ? 'ok' : `${label}: covered by ${top?.tagName.toLowerCase()}.${top?.className}`;
+          });
+        });
+        expect(hits, `${width} pixels`).toEqual(['ok', 'ok', 'ok']);
+      } finally { await close(); }
+    }
+  });
+
   it('START: no sideways scroll at 320 and 1200 pixels', async () => {
     for (const width of [320, 1200]) {
       const { page, close } = await startContext({ width });
