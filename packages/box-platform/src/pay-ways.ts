@@ -11,14 +11,14 @@ export type Step = { readonly you: boolean; readonly words: string };
 export const WAYS: readonly { readonly id: WayId; readonly name: string; readonly through: string; readonly yourPart: string; readonly steps: readonly Step[]; readonly whoSays: string }[] = [
   { id: 'by-hand', name: 'By hand', through: 'Wise, wallet or another way they list', yourPart: 'You pay yourself', steps: [{ you: true, words: 'You pay through a link they listed' }], whoSays: 'The owner' },
   { id: 'one-click', name: 'One click', through: 'A payment provider', yourPart: 'One click for you', steps: [{ you: true, words: 'You click Pay, on the provider\'s page' }], whoSays: 'The provider' },
-  { id: 'on-merge', name: 'On merge', through: 'Stripe or saved PayPal', yourPart: 'You authorize payment first', steps: [{ you: false, words: 'The provider charges the saved method you authorized' }], whoSays: 'The provider' }
+  { id: 'on-merge', name: 'On merge', through: 'Stripe', yourPart: 'You authorize payment first', steps: [{ you: false, words: 'The provider charges the saved method you authorized' }], whoSays: 'The provider' }
 ];
 
 /** Which ways this board's keys allow. By hand needs none. */
 export const waysSetUp = (keys: { readonly stripe: boolean; readonly paypal: boolean }): WaysSetUp => ({
   by_hand: true,
   one_click: [...(keys.stripe ? ['Stripe' as const] : []), ...(keys.paypal ? ['PayPal' as const] : [])],
-  on_merge: keys.stripe || keys.paypal
+  on_merge: keys.stripe
 });
 
 /** One way as a reader on this board should see it: its name, and whether it is set up here. */

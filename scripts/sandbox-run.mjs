@@ -38,23 +38,24 @@ export const PAYPAL_RETURN = `http://127.0.0.1:${BOARD_PORT}/auth/paypal/callbac
 
 /**
  * The words of the board's buttons, read from the built Your page (Chromium, the board on 127.0.0.1): the owner's tab "Owner" and
- * under "How you pay" the button "Add Stripe"; the solver's tab "Solver" and under "Straight to your account" the "Connect" buttons of the
+ * under "How you pay", under "Your card", the button "Add card"; the solver's tab "Solver" and under "Straight to your account" the "Connect" buttons of the
  * Stripe and PayPal rows. wave/S1 changes the page: change them here, then run.
  */
 export const PAGE_WORDS = {
   tabOwner: 'Owner',
   tabSolver: 'Solver',
-  addStripe: 'Add Stripe',
+  addCard: 'Add card',
   connect: 'Connect',
-  continueStripe: 'Continue on Stripe',
+  continueStripe: 'Continue to Stripe',
 };
 
 // The one-time manual steps, in plain words. The script checks each one in the local database (manualFactsOf) and prints only the
 // ones still missing for the runs asked for (missingSteps). Each step is done once; the database keeps it between runs. Saving the
-// first card also turns automatic payment on. Run 2 pays by hand on the bounty page, so it needs the solver's PayPal step only.
+// card does not turn automatic payment on: run 1 turns it on through the board's pay route. Automatic payment is Stripe only. Run 2
+// pays by hand on the bounty page, so it needs the solver's PayPal step only.
 export const MANUAL_FACTS = ['ownerCard', 'solverStripe', 'solverPayPal'];
 export const MANUAL_STEPS = [
-  `1. Owner, the card. In the owner window (the owner link), open the tab "${PAGE_WORDS.tabOwner}" and, under "How you pay", choose "${PAGE_WORDS.addStripe}". On Stripe's page, type the test card number 4242 4242 4242 4242, any date in the future, any three digits and any name, then continue. The board comes back and shows the card under "How you pay".`,
+  `1. Owner, the card. In the owner window (the owner link), open the tab "${PAGE_WORDS.tabOwner}" and, under "How you pay", under "Your card", choose "${PAGE_WORDS.addCard}". On Stripe's page, type the test card number 4242 4242 4242 4242, any date in the future, any three digits and any name, then continue. The board comes back and shows the card under "How you pay".`,
   `2. Solver, Stripe. Open the solver link in a private window of Google Chrome, not Safari (Safari refuses the sign-in cookie the link sets on 127.0.0.1). The page opens signed in. Choose the tab "${PAGE_WORDS.tabSolver}" at the top of "Your page". Under "Straight to your account", in the Stripe row, choose "${PAGE_WORDS.connect}", pick the bank's country in the Connect Stripe window, then "${PAGE_WORDS.continueStripe}" and fill in Stripe's test form. The board comes back and the Stripe row says "Connected".`,
   `3. Solver, PayPal (needed only for run 2). In the same solver window, under "Straight to your account", in the PayPal row, choose "${PAGE_WORDS.connect}", sign in to the PayPal sandbox with the seller account and approve. The board comes back and the PayPal row says "Connected".`,
 ];

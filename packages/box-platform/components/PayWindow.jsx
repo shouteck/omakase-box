@@ -98,18 +98,6 @@ export default function PayWindow({ id, open, onClose, onChange }) {
   }, [open, view, chosen]);
 
   const close = () => { setChosen(null); setPickedAmount(null); setShowHow(false); onClose(); };
-  const recordPaid = async (to, reward) => {
-    setBusy(true); setError(null);
-    try {
-      const body = reward === undefined ? { to } : { to, reward };
-      const response = await fetch(`/api/b/${encodeURIComponent(id)}/paid`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-      const answer = await response.json();
-      // A mark closes the window; the page shows the marked state.
-      if (response.ok) { onChange?.(answer); close(); } else setError("Couldn't mark it. Try again.");
-    } catch {
-      setError("Couldn't mark it. Try again.");
-    } finally { setBusy(false); }
-  };
   const toProvider = async (path, to, reward) => {
     setBusy(true); setError(null);
     try {
@@ -184,11 +172,8 @@ export default function PayWindow({ id, open, onClose, onChange }) {
       body = (
         <>
           {note}
-          <ol className="hand">
-            <li>
-              <div className="b">Send ${sendAmount} to {person.login}</div>
-              <div className="soft sm">Use any one of these.</div>
-              <div className="box" style={{ marginTop: 12, boxShadow: 'none' }}>
+          <p className="soft sm" style={{ margin: '4px 0 16px' }}>Send ${sendAmount} with any one of these.</p>
+          <div className="box" style={{ boxShadow: 'none' }}>
                 {person.methods.map((method, index) => (
                   <div key={index} className="ln" data-way>
                     <WayIcon kind={method.kind} />
@@ -200,14 +185,8 @@ export default function PayWindow({ id, open, onClose, onChange }) {
                     </span>
                   </div>
                 ))}
-              </div>
-            </li>
-            <li>
-              <div className="b">Once it is sent</div>
-              <div className="soft sm">Mark it here. {person.login} then confirms it arrived.</div>
-              <div style={{ marginTop: 12 }}><button type="button" className="btn w" disabled={busy} onClick={() => recordPaid(person.login, reward)}><span>Mark as paid</span></button></div>
-            </li>
-          </ol>
+          </div>
+          <p className="soft sm" style={{ marginTop: 16 }}>It shows as paid once {person.login} confirms.</p>
         </>
       );
     } else {
@@ -248,7 +227,6 @@ export default function PayWindow({ id, open, onClose, onChange }) {
               {person.url ? <a href={person.url} rel="noopener noreferrer" target="_blank" className="btn w" style={{ marginTop: 12 }}><span>Ask {person.login} on GitHub</span></a> : null}
             </>
           ) : null}
-          {!hasWays ? <button type="button" className="lk sm" disabled={busy} onClick={() => recordPaid(person.login, reward)} style={{ ...plain, display: 'block', width: '100%', textAlign: 'center', marginTop: 16, fontFamily: 'inherit' }}>Already paid? Mark as paid</button> : null}
         </>
       );
     }

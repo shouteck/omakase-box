@@ -43,14 +43,24 @@ export function sideState(view, b, amount, state) {
     return { kind: 'paid', label: payee ? 'Paid to you' : `Paid to ${to}`, sub: `${dayMonth(recorded.at)}, through ${RAIL[recorded.source]}.` };
   }
   if (says?.word === 'received') return { kind: 'confirmed', label: payee ? 'Paid to you' : `Paid to ${to}`, sub: payee ? 'You confirmed it arrived.' : `${says.by} confirmed it arrived.` };
-  if (says?.word === 'not-received') {
-    if (payee) return { kind: 'not-arrived-solver', label: 'Marked as paid', sub: "You said it hasn't arrived." };
-    return { kind: 'not-arrived', label: 'Marked as paid', sub: `${to} says it hasn't arrived.` };
-  }
-  if (payee) return { kind: 'marked-solver', label: 'Marked as paid', sub: 'Did it arrive?' };
-  if (owner) return { kind: 'marked-owner', label: 'Marked as paid', sub: `Waiting for ${to} to confirm it arrived.` };
-  return { kind: 'marked', label: 'Marked as paid', sub: `${to} hasn't confirmed it yet.` };
+  if (payee) return { kind: 'marked-solver', label: 'Paid by hand', sub: `Did $${amount} arrive?` };
+  if (owner) return { kind: 'marked-owner', label: 'Paid by hand', sub: `Waiting for ${to} to confirm it arrived.` };
+  return { kind: 'marked', label: 'Paid by hand', sub: `${to} hasn't confirmed it yet.` };
 }
 
-export const MARKED = ['marked', 'marked-owner', 'marked-solver', 'not-arrived', 'not-arrived-solver'];
+export const MARKED = ['marked', 'marked-owner', 'marked-solver'];
 export const DUE = ['owe', 'owe-several', 'owed', 'owed-several', 'owed-unpayable'];
+
+/**
+ * The chip's words and colour for a side state, the one place they are written: the bounty page's chip and the board's completed
+ * cards both read it. Null where a state has no chip (no reward; an open bounty on the board).
+ */
+export function chipFor(kind) {
+  if (kind === 'pending') return { text: 'Not approved yet', tone: '' };
+  if (kind === 'closed') return { text: 'Closed', tone: '' };
+  if (kind === 'paid' || kind === 'confirmed') return { text: 'Paid', tone: 'green' };
+  if (MARKED.includes(kind)) return { text: 'Paid by hand', tone: 'blue' };
+  if (DUE.includes(kind)) return { text: 'Payment due', tone: 'blue' };
+  if (kind === 'open') return { text: 'Open', tone: 'green' };
+  return null;
+}

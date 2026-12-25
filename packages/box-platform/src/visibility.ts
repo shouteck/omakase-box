@@ -1,9 +1,9 @@
 // Who may see a payee's owner-only methods, and on what. The rule lives here and
 // nowhere else (PLATFORM-UX section 5, with D-2026-10-22-k43-decisions): only the
-// poster of one bounty, on that bounty's page, while it owes this solver, or while
-// the payee says that bounty's recorded payment has not arrived.
+// poster of one bounty, on that bounty's page, while it owes this solver, and at no other time.
 export type PaidEvent = { at: string; amount: number | null; withdrawn: number | null; to?: string | null };
-export type Receipt = { says: 'received' | 'not-received'; record_at: string; at: string };
+export type Receipt = { says: 'received'; record_at: string; at: string };
+// A row from before S5 may still say otherwise: it is read as no answer (see currentReceipt).
 export type Role = 'owner' | 'payee' | 'other';
 /** Who is looking: the GitHub ID decides every role; the login is for showing a name (PF61). */
 export type Viewer = { github_id: number; login: string };
@@ -19,7 +19,7 @@ export function standingRecord(events: readonly PaidEvent[]): PaidEvent | null {
 
 /** An answer about an earlier record says nothing about this one. */
 export const currentReceipt = (record: PaidEvent | null, receipt: Receipt | null): Receipt | null =>
-  record !== null && receipt !== null && receipt.record_at === record.at ? receipt : null;
+  record !== null && receipt !== null && receipt.says === 'received' && receipt.record_at === record.at ? receipt : null;
 
 export type MergedAuthor = { number: number; author: string; author_id: number | null };
 export type PaymentFacts = {
@@ -54,5 +54,5 @@ export function roleOf(facts: PaymentFacts, viewer: Viewer | null): Role {
 
 export function ownerOnlyAllowed(facts: PaymentFacts, viewer: Viewer | null): boolean {
   if (payeePull(facts) === null || roleOf(facts, viewer) !== 'owner') return false;
-  return facts.record === null || currentReceipt(facts.record, facts.receipt)?.says === 'not-received';
+  return facts.record === null;
 }

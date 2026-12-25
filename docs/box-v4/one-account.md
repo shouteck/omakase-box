@@ -39,8 +39,8 @@ Have ready: a Stripe test secret key (starts `sk_test_`); a PayPal sandbox app's
 Where: Stripe dashboard, test mode, Developers, API keys, "Reveal test key". PayPal developer site, Apps and Credentials, Sandbox, the app.
 Accounts: PayPal developer site, Testing Tools, Sandbox, Accounts. Put the three keys in the data folder's keys.env (names are created empty).
 Command, from `/Users/mac/orca/workspaces/omakase-box/bt105` (branch wave/BT108): `node scripts/sandbox-run.mjs`
-Clicks, each once: owner window (the owner link), tab Owner, "Add Stripe" (test card 4242 4242 4242 4242);
-then a private Google Chrome window (the solver link), tab Solver, "Connect" in the Stripe row, "Continue on Stripe", the test form;
+Clicks, each once: owner window (the owner link), tab Owner, under "How you pay" and "Your card", "Add card" (test card 4242 4242 4242 4242);
+then a private Google Chrome window (the solver link), tab Solver, "Connect" in the Stripe row, "Continue to Stripe", the test form;
 "Connect" in the PayPal row (seller account), approve. Run 2 only needs the PayPal row: `--run 2` asks for that step alone.
 Run 2 ("PayPal, one click") then waits for the owner: the script prints the bounty page's address; on that page press "Pay with PayPal"
 and approve it with the sandbox Personal (buyer) account. The script waits up to 30 minutes for PayPal's payment.

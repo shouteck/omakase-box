@@ -211,10 +211,14 @@ async function merge(ctx, d, state) {
 
 const result = (number, expected, happened, pass) => ({ number, expected, happened, pass });
 
+const RUN_ONE_MAXIMUM = 5;
+
 /** Run 1: the owner's Stripe card, automatic payment on, accepted and merged. Expects one Stripe payment. */
 export async function runStripeAutomatic(ctx, state) {
   const d = await drive(ctx, state);
   await openAndSubmit(ctx, d, state, 'Sandbox run 1');
+  // Saving the card does not switch automatic payment on; the owner's pay route does, with a maximum (Stripe only).
+  if ((await ctx.automaticNow()).state !== 'on') await ctx.setAutomatic(true, RUN_ONE_MAXIMUM);
   await accept(ctx, d, state);
   await merge(ctx, d, state);
   const check = paymentCheck(await ctx.payments('stripe', state.bounty, state.started), 1);

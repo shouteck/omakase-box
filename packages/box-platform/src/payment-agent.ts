@@ -2,10 +2,9 @@ import { payeeFacts } from './charge.js';
 import type { Env } from './github.js';
 import { parseStored, publicOnly } from './methods.js';
 import { setupLinks } from './payment-setup.js';
-import { paymentRail, type Rail } from './payment-rail.js';
 
 export async function owedNow(env: Env, id: string, origin = '') {
-  const bounty = await env.DB.prepare('SELECT amount, repository, issue_number, poster_id, merge_rail FROM bounties WHERE id = ?').bind(id).first<{ amount: number; repository: string; issue_number: number; poster_id: number | null; merge_rail: Rail | null }>();
+  const bounty = await env.DB.prepare('SELECT amount, repository, issue_number, poster_id FROM bounties WHERE id = ?').bind(id).first<{ amount: number; repository: string; issue_number: number; poster_id: number | null }>();
   if (bounty === null || bounty.amount <= 0) return null;
   const { landed, recorded } = await payeeFacts(env, id);
   const settled = await env.DB.prepare(`SELECT 1 FROM charges WHERE bounty_id = ? AND state IN ('paid', 'refunded', 'disputed')`).bind(id).first();
@@ -16,12 +15,5 @@ export async function owedNow(env: Env, id: string, origin = '') {
     return { login, methods: publicOnly(all), methods_more: all.filter(method => method.visibility !== 'everyone').length };
   }));
   return { state: authors.length === 1 ? 'owed' : 'owner-decides', amount: bounty.amount, currency: 'USD', payees,
-    payout_setup_urls: { stripe: setupLinks(origin, id).stripe_payouts, paypal: setupLinks(origin, id).paypal_payouts },
-    rail_choice: { ...await paymentRail(env, bounty.poster_id, bounty.merge_rail), choice_url: setupLinks(origin, id).payment_rail },
-    record_payment: {
-      cli: `omakase-box config set paid ${id}`,
-      github_issue: `https://github.com/${bounty.repository}/issues/${bounty.issue_number}`,
-      comment: `omakase paid ${id} $${bounty.amount} to @<solver-login>`,
-      note: 'After paying, the poster GitHub account can comment the exact line with a linked solver login. This records the owner’s word, not provider verification. The CLI command applies to a bounty record in the poster repository. Owner-only methods remain private.'
-    } };
+    payout_setup_urls: { stripe: setupLinks(origin, id).stripe_payouts } };
 }
