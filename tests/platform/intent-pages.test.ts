@@ -102,14 +102,15 @@ describe('intent entry points', () => {
     // the public pages. The rules are tested where they now live: payment starts at merge time, by the solver's payout readiness
     // or the owner's own comment; the owner's pages never say Stripe is preferred; the default rail applies to automatic payments.
     for (const name of ['MeView', 'HowYouPay']) expect(component(name)).not.toMatch(/Stripe is preferred|Stripe pays rewards on merge/);
-    expect(component('MeView')).toContain('merge time');
-    expect(component('MeView')).toContain('omakase pay');
-    expect(component('MeView')).toContain('omakase paid');
+    expect(component('PayWays')).toContain('merge time');
+    // Restated (4d(ii)): the owner page no longer explains by-hand payment; the command copy is in PayWays and llms.ts.
+    expect(component('PayWays')).toContain('omakase pay');
     const agents = readFileSync(fileURLToPath(new URL('../../packages/box-platform/app/agents/page.jsx', import.meta.url)), 'utf8');
     expect(agents).toContain('prepared branch posts');
     expect(agents).toContain('omakase approve');
     expect(agents).toContain('merge time');
-    expect(component('HowYouPay')).toContain('This default applies to eligible automatic and agent-requested payments.');
+    // Restated (4d(ii)): the wallet no longer carries this sentence.
+    expect(component('HowYouPay')).not.toContain('This default applies to eligible automatic and agent-requested payments.');
   });
 
   it('lists exactly the public canonical pages in XML, including on an empty board', async () => {

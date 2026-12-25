@@ -50,7 +50,7 @@ it.each(['approval_token_id', 'setup_token', 'missing'])('PF52 PayPal Vault brow
       expect((await (await page.request.get(`${board.url}/api/me/paypal/vault`)).json()).saved).toBeNull();
     } else {
       // Restated (return flow): nothing is asked; the maximum in force is kept and automatic payment turns on.
-      await page.waitForURL(url => url.pathname === '/me/');
+      await page.waitForURL(url => url.pathname === '/me/' && url.hash === '#pay');
       expect((await (await page.request.get(`${board.url}/api/me/paypal/vault`)).json())).toMatchObject({ saved: { label: 'Saved PayPal' }, pay: { automatic: { state: 'on', maximum: 100000 } } });
     }
   } finally { await context.close(); await paypal.stop(); await board.stop(); }

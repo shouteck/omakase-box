@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { Avatar } from './icons.jsx';
 
-export default function SolverBanner({ me, setMe }) {
+export default function SolverBanner({ me, setMe, onAdd }) {
   const [message, setMessage] = useState(null);
   const arrive = (me.to_confirm ?? []).find(row => !row.not_arrived) ?? null;
   const owed = me.owed_to_you?.[0] ?? null;
@@ -45,12 +45,13 @@ export default function SolverBanner({ me, setMe }) {
   if (owed !== null && !canReceive) {
     return (
       <div className="act night" data-banner="connect">
+        <Avatar name={owed.from} className="av" />
         <div className="m">
           <div className="soft">{`${owed.from} owes you`}</div>
           <div className="a">${owed.amount}</div>
           <div className="soft sm">{owed.title}<span data-line style={{ display: 'block' }}>Add a way to get paid.</span></div>
         </div>
-        <div className="bs"><a className="btn" href="#methods"><span>Add a way</span></a></div>
+        <div className="bs"><button type="button" className="btn" onClick={onAdd}><span>Add a way</span></button></div>
       </div>
     );
   }

@@ -381,19 +381,21 @@ describe('the pages', () => {
     expect(await solver.page.locator('.id h1').innerText()).toBe('example-quill');
     // PF19: adding a way to be paid is a dialog on the solver's side.
     await solver.page.click('button[role=tab]:has-text("Solver")');
-    await solver.page.click('text=+ Add a way to be paid');
-    await solver.page.waitForSelector('dialog[open] input[name=kind]');
+    // Restated (4d(ii)): the kinds are buttons in the dialog; its address field is #way-value.
+    await solver.page.click('button.addb');
+    await solver.page.click('dialog[open] .kinds button:has-text("PayPal.me")');
+    await solver.page.waitForSelector('dialog[open] input#way-value');
     // A wrong shape is refused where it was typed, with its next step.
     await solver.page.fill('input[name=value]', 'https://evil.example/paypal');
     await solver.page.click('dialog button[type=submit]');
     await expect.poll(() => solver.page.locator('dialog [role=status]').innerText()).toBe('That is not a PayPal.me. Next: paste a link that starts with https://paypal.me/');
     await solver.page.fill('input[name=value]', 'https://paypal.me/examplequill');
     await solver.page.click('dialog button[type=submit]');
-    await expect.poll(() => solver.page.locator('main').innerText()).toContain('https://paypal.me/examplequill · Seen by: Everyone');
+    await expect.poll(() => solver.page.locator('main').innerText()).toMatch(/PayPal\.me\s+paypal\.me\/examplequill\s+Everyone/);
     // Choosing the email preselects "only an owner who owes me".
-    await solver.page.click('text=+ Add a way to be paid');
-    await solver.page.check('dialog[open] input[name=kind][value=wise-email]');
-    expect(await solver.page.isChecked('input[value=owner-only]')).toBe(true);
+    await solver.page.click('button.addb');
+    await solver.page.click('dialog[open] .kinds button:has-text("Wise")');
+    expect(await solver.page.getAttribute('dialog[open] .seg button:has-text("Who owes you")', 'aria-pressed')).toBe('true');
     await solver.page.fill('input[name=value]', secret);
     await solver.page.click('dialog button[type=submit]');
     await expect.poll(() => solver.page.locator('main').innerText()).toContain(secret);
@@ -947,21 +949,23 @@ describe('the pages', () => {
     });
 
     it.each([
-      ['connected', { connected: true, ready: true }, 'Connected', 'ok'],
-      ['checking', { connected: true, ready: false }, 'Stripe is checking your details', 'wait'],
-      ['not connected', { connected: false, ready: false }, 'Connect', 'off']
-    ])('a solver whose Stripe is %s: each status follows what the board says', async (_name, solver, badge, tone) => {
+      ['connected', { connected: true, ready: true }, 'Connected'],
+      ['checking', { connected: true, ready: false }, 'Not ready yet.'],
+      ['not connected', { connected: false, ready: false }, 'Connect']
+    ])('a solver whose Stripe is %s: each status follows what the board says', async (_name, solver, status) => {
       const { page, close } = await open({ ...base, login: 'example-quill', owed_to_you: [debt(STATE_IDS.owed, 'Pay me', 60, 'example-quill', 'example-mara')], solutions: { list: [{ id: STATE_IDS.owed, title: 'Pay me', repository: 'example-org/ledger', pull_number: 5, reward: 60, from: 'example-mara', stage: 'due', one_of: false }] }, methods: [{ kind: 'github-sponsors', value: 'https://github.com/sponsors/example-quill', visibility: 'everyone', link: true }], pay: pay({ solver }) });
       expect(await selected(page)).toContain('Solver');
       expect(await page.locator('.id h1').innerText()).toBe('example-quill');
       const stripe = page.locator('#stripe');
-      // Restated (4d(i)): the status is the line's chip, or its Connect button when nothing is connected; the On merge sentences are gone.
-      const chip = tone === 'ok' ? '.chip.green' : tone === 'wait' ? '.chip.amber' : null;
-      if (chip === null) expect(await stripe.getByRole('button', { name: 'Connect', exact: true }).count()).toBe(1);
-      else expect(await stripe.locator(chip).innerText()).toBe(badge);
+      // Restated (4d(ii)): connected is the green chip; not ready says so in the line with Continue on Stripe; nothing connected has Connect.
+      if (status === 'Connected') expect(await stripe.locator('.chip.green').innerText()).toBe('Connected');
+      else if (status === 'Not ready yet.') {
+        expect(await stripe.innerText()).toContain('Not ready yet.');
+        expect(await stripe.getByRole('button', { name: 'Continue on Stripe', exact: true }).count()).toBe(1);
+      } else expect(await stripe.getByRole('button', { name: 'Connect', exact: true }).count()).toBe(1);
       const text = await page.locator('main').innerText();
       expect(await page.locator('[data-solution-tab="due"]').innerText()).toMatch(/Owed to you\s+\$60/);
-      expect(text).toContain('https://github.com/sponsors/example-quill · Seen by: Everyone');
+      expect(text).toMatch(/GitHub Sponsors\s+github\.com\/sponsors\/example-quill\s+Everyone/);
       expect(text).not.toContain('You owe');
       expect(moneyClaims(text)).toEqual([]);
       await close();
@@ -1260,12 +1264,54 @@ describe('the pages', () => {
       await close();
     });
 
+    it('4d(ii): Other ways are drawn: the kind icon, the address without https://, who sees it; with none, only the Add a way button', async () => {
+      const { page, close } = await open({ ...base, login: 'example-mara', pay: pay(), paypal: { set_up: false, connected: false }, methods: [{ kind: 'github-sponsors', value: 'https://github.com/sponsors/example-mara', visibility: 'everyone', link: true }] }, '/me/#methods');
+      expect(await page.locator('#other-ways .ln').first().innerText()).toMatch(/GitHub Sponsors\s+github\.com\/sponsors\/example-mara\s+Everyone/);
+      expect(await page.locator('#other-ways').innerText()).not.toContain('No links yet');
+      expect(await page.locator('#other-ways button.addb').innerText()).toBe('Add a way');
+      await close();
+      const none = await open({ ...base, login: 'example-mara', pay: pay(), paypal: { set_up: false, connected: false }, methods: [] }, '/me/#methods');
+      expect(await none.page.locator('#other-ways').innerText()).not.toContain('No links yet');
+      expect(await none.page.locator('#other-ways .ln').count()).toBe(0);
+      await none.close();
+    });
+
+    it('4d(ii): one dialog adds or edits a way; editing shows its address and who sees it, and Remove sits under Save', async () => {
+      const { page, close } = await open({ ...base, login: 'example-mara', pay: pay(), paypal: { set_up: false, connected: false }, methods: [{ kind: 'wise-email', value: 'mara@example.com', visibility: 'owner-only', link: false }] }, '/me/#methods');
+      await page.locator('#other-ways button[aria-label="Edit Wise"]').click();
+      const dialog = page.locator('dialog[open]');
+      expect(await dialog.getByRole('heading', { name: 'Edit a way to be paid' }).count()).toBe(1);
+      expect(await dialog.locator('#way-value').inputValue()).toBe('mara@example.com');
+      expect(await dialog.locator('.seg button[aria-pressed="true"]').innerText()).toBe('Who owes you');
+      expect(await dialog.getByRole('button', { name: 'Remove', exact: true }).count()).toBe(1);
+      await page.keyboard.press('Escape');
+      await page.locator('#other-ways button.addb').click();
+      expect(await page.locator('dialog[open] h2').innerText()).toBe('Add a way to be paid');
+      expect(await page.locator('dialog[open] button[aria-pressed="true"]:has-text("Wise")').count()).toBe(1);
+      expect(await page.locator('dialog[open] button:has-text("Remove")').count()).toBe(0);
+      await close();
+    });
+
+    it('4d(ii): Connect asks the country in its own window; an empty solver page is one card with Browse bounties and no count', async () => {
+      const { page, close } = await open({ ...base, login: 'example-mara', pay: pay({ solver: { connected: false, ready: false } }), paypal: { set_up: false, connected: false }, methods: [] }, '/me/#methods');
+      await page.locator('#stripe').getByRole('button', { name: 'Connect', exact: true }).click();
+      const window = page.getByRole('dialog', { name: 'Connect Stripe' });
+      expect(await window.innerText()).toContain('Country of your bank account');
+      expect(await window.getByRole('button', { name: 'Continue to Stripe', exact: true }).count()).toBe(1);
+      expect(await window.getByRole('button', { name: 'Not in the list? Use another way.', exact: true }).count()).toBe(1);
+      await window.getByRole('button', { name: 'Close', exact: true }).click();
+      expect(await page.locator('[data-no-solutions]').innerText()).toMatch(/No solutions yet\s+Browse bounties/);
+      expect(await page.locator('[data-no-solutions]').innerText()).not.toContain('When you open');
+      expect(await page.locator('#owed-to-you .n').count()).toBe(0);
+      await close();
+    });
+
     it('the account menu holds sign-out; the add dialog opens and closes by keyboard; a phone holds it all', async () => {
       const me = { ...base, login: 'example-quill', pay: pay() };
       const { page, close } = await open(me);
       expect(await page.locator('.id').innerText()).toMatch(/Sign out/);
-      expect(await page.getByRole('button', { name: 'Sign out on all devices' }).count()).toBe(1);
-      await page.locator('button:has-text("+ Add a way to be paid")').focus();
+      expect(await page.getByRole('button', { name: 'All devices', exact: true }).count()).toBe(1);
+      await page.locator('button.addb').focus();
       await page.keyboard.press('Enter');
       await page.waitForSelector('dialog[open]');
       await page.keyboard.press('Escape');
@@ -1284,8 +1330,10 @@ describe('the pages', () => {
     await visit(page, '/me/');
     // The browser's own names: Node's say "Hong Kong SAR China".
     const names = await page.evaluate(codes => codes.map(code => new Intl.DisplayNames(['en'], { type: 'region' }).of(code)!), [...STRIPE_COUNTRIES]);
-    await page.locator('select[name=country]').waitFor();
-    const picker = await page.locator('select[name=country] option').allTextContents();
+    // Restated (4d(ii)): the country is asked in the Connect Stripe window.
+    await page.locator('#stripe').getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.locator('dialog[open] select[name=country]').waitFor();
+    const picker = await page.locator('dialog[open] select[name=country] option').allTextContents();
     expect(picker).toEqual(names);
     await close();
   });
@@ -1650,7 +1698,7 @@ describe('the pages', () => {
     // Something is owed to them, so the solver's side opens; the owner's side is one click away.
     await quill.page.click('[aria-label="Your role"] [role=tab]:has-text("Owner")');
     await quill.page.waitForSelector('[data-no-bounties]');
-    expect(await quill.page.locator('[data-no-bounties]').innerText()).toContain('No bounties yet.');
+    expect(await quill.page.locator('[data-no-bounties]').innerText()).toContain('No bounties yet');
     await quill.close();
   });
 

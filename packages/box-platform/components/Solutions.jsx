@@ -6,14 +6,19 @@ import { useState } from 'react';
 import { fmtDate } from './ui.jsx';
 import { Avatar } from './icons.jsx';
 
+const COIN = <><circle cx="12" cy="12" r="10" /><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8" /><path d="M12 18V6" /></>;
+const CLOCK = <><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></>;
+const CROSS = <><circle cx="12" cy="12" r="10" /><path d="m15 9-6 6M9 9l6 6" /></>;
+const CODE = <><path d="m16 18 6-6-6-6" /><path d="m8 6-6 6 6 6" /></>;
+const INBOX = <><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11" /></>;
 const STAGES = [
-  { key: 'progress', name: 'In progress', tone: '', icon: <><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></> },
-  { key: 'due', name: 'Owed to you', tone: 'blue', icon: <><circle cx="12" cy="12" r="10" /><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8" /><path d="M12 18V6" /></> },
+  { key: 'progress', name: 'In progress', tone: '', icon: CODE },
+  { key: 'due', name: 'Owed to you', tone: 'blue', icon: COIN },
   { key: 'paid', name: 'Paid', tone: 'green', icon: <path d="M20 6 9 17l-5-5" /> },
-  { key: 'closed', name: 'Not accepted', tone: '', icon: <><circle cx="12" cy="12" r="10" /><path d="m15 9-6 6M9 9l6 6" /></> }
+  { key: 'closed', name: 'Not accepted', tone: '', icon: CROSS }
 ];
 const SHOW = 20;
-const CHECKS = { failing: 'Checks failing', pending: 'Checks running' };
+const CHECKS = { failing: { text: 'Checks failing', icon: CROSS }, pending: { text: 'Checks running', icon: CLOCK } };
 
 const Svg = ({ size, children }) => <svg className="i" aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
 
@@ -23,13 +28,14 @@ const count = n => `${n} ${n === 1 ? 'solution' : 'solutions'}`;
 const rank = s => s.stage === 'paid' && s.needs_confirm ? 0 : s.stage === 'due' ? 1 : s.stage === 'progress' ? 2 : s.stage === 'paid' ? 3 : 4;
 
 function Chip({ s, onConfirm }) {
-  if (s.stage === 'due') return <span className="chip blue">{s.one_of ? 'Owner chooses' : `${s.from} owes you`}</span>;
-  if (s.stage === 'paid' && s.needs_confirm) return <button type="button" className="chip blue" data-confirm-row={s.id} onClick={() => onConfirm(s)}>Did it arrive?</button>;
-  if (s.stage === 'paid' && s.not_arrived) return <span className="chip amber">Not arrived</span>;
+  if (s.stage === 'due') return <span className="chip blue"><Svg size={14}>{COIN}</Svg>{s.one_of ? 'Owner chooses' : `${s.from} owes you`}</span>;
+  if (s.stage === 'paid' && s.needs_confirm) return <button type="button" className="chip blue" data-confirm-row={s.id} onClick={() => onConfirm(s)}><Svg size={14}>{COIN}</Svg>Did it arrive?</button>;
+  if (s.stage === 'paid' && s.not_arrived) return <span className="chip amber"><Svg size={14}>{CROSS}</Svg>Not arrived</span>;
   if (s.stage === 'paid') return <span className="chip green"><Svg size={14}>{STAGES[2].icon}</Svg>Paid</span>;
-  if (s.stage === 'closed') return <span className="chip">Not accepted</span>;
+  if (s.stage === 'closed') return <span className="chip"><Svg size={14}>{CROSS}</Svg>Not accepted</span>;
   if (s.draft) return <span className="chip">Draft</span>;
-  return <span className="chip">{CHECKS[s.checks] ?? 'Ready'}</span>;
+  const check = CHECKS[s.checks];
+  return check ? <span className="chip"><Svg size={14}>{check.icon}</Svg>{check.text}</span> : <span className="chip">Ready</span>;
 }
 
 /** The repository, then the pull request, or the one fact the board gives instead. */
@@ -53,10 +59,10 @@ export default function Solutions({ solutions, onConfirm }) {
   const [shown, setShown] = useState(SHOW);
   if (list.length === 0) {
     return (
-      <div data-no-solutions className="border-t border-line text-center py-14">
-        <p className="font-medium">No solutions yet</p>
-        <p className="text-sm text-soft max-w-[26rem] mx-auto mt-1">When you open a pull request on a bounty, it appears here and moves across the four stages.</p>
-        <p className="mt-4 text-sm"><a href="/board/">Browse bounties</a></p>
+      <div data-no-solutions className="box center" style={{ padding: '64px 24px', marginTop: 0 }}>
+        <div style={{ display: 'grid', placeItems: 'center' }}><span className="ic"><Svg size={18}>{INBOX}</Svg></span></div>
+        <div className="b" style={{ marginTop: 16 }}>No solutions yet</div>
+        <div style={{ marginTop: 20 }}><a className="btn s" href="/board/"><span>Browse bounties</span></a></div>
       </div>
     );
   }

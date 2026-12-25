@@ -5,33 +5,50 @@
 import { useEffect, useRef, useState } from 'react';
 import YourBounties from './YourBounties.jsx';
 import YourBanner from './YourBanner.jsx';
-import HowYouPay, { PayPalMark } from './HowYouPay.jsx';
+import HowYouPay, { PayPalMark, StripeMark } from './HowYouPay.jsx';
 import Solutions from './Solutions.jsx';
 import SolverBanner from './SolverBanner.jsx';
-import { Avatar } from './icons.jsx';
-import Dialog from './Dialog.jsx';
-import { LABELS } from './Methods.jsx';
-import { MoreMenu, StripeRow } from './StripeRow.jsx';
-import { Badge, Button, Empty, fmtDate, Row, Rows } from './ui.jsx';
+import { Avatar, EthMark, SponsorMark, WiseMark } from './icons.jsx';
+import { DotsIcon, MoreMenu, StripeRow } from './StripeRow.jsx';
+import { fmtDate } from './ui.jsx';
 
-const EXAMPLES = { paypal: 'https://paypal.me/you', stripe: 'https://buy.stripe.com/…', 'github-sponsors': 'https://github.com/sponsors/you', 'wise-email': 'you@example.com', wallet: 'Your address' };
+// The ways a solver lists, as drawn in mockup.html: the kind's button, its field, its placeholder and its icon.
+const KINDS = [
+  { name: 'wise-email', button: 'Wise', field: 'Wise email', placeholder: 'you@example.com', cls: 'wise', Mark: WiseMark },
+  { name: 'paypal', button: 'PayPal.me', field: 'PayPal.me link', placeholder: 'paypal.me/you', cls: 'pp', Mark: PayPalMark },
+  { name: 'github-sponsors', button: 'GitHub Sponsors', field: 'GitHub Sponsors page', placeholder: 'github.com/sponsors/you', cls: 'spon', Mark: SponsorMark },
+  { name: 'stripe', button: 'Stripe link', field: 'Stripe payment link', placeholder: 'buy.stripe.com/…', cls: 'stripe', Mark: StripeMark },
+  { name: 'wallet', button: 'Wallet', field: 'Wallet address', placeholder: '0x…', cls: 'eth', Mark: EthMark }
+];
+const kindOf = name => KINDS.find(kind => kind.name === name);
 const DEFAULTS = { paypal: 'everyone', stripe: 'everyone', 'github-sponsors': 'everyone', 'wise-email': 'owner-only', wallet: 'owner-only' };
-const CHOICES = { everyone: 'Everyone', 'owner-only': 'Only an owner who owes you' };
+const CHOICES = { everyone: 'Everyone', 'owner-only': 'Who owes you' };
+const shown = value => value.replace(/^https?:\/\//, '');
 const FIELD = 'block w-full border border-line bg-surface px-3 py-2 rounded-xl';
 const stored = ({ kind, value, chain, visibility }) => ({ kind, value, chain, visibility });
 const ROLE_KEY = 'board-role';
 // The address can name a section: an older link, or a page coming back from Stripe or PayPal.
 const OWNER_HASHES = ['#owner', '#pay', '#you-owe'];
-const SOLVER_HASHES = ['#solver', '#stripe', '#paypal', '#methods', '#owed-to-you'];
+const SOLVER_HASHES = ['#solver', '#stripe', '#paypal', '#methods', '#get-paid', '#owed-to-you'];
 
-/** The ways a solver lists, and adding one in a dialog: pick a kind, paste, choose who sees it. */
-function Links({ me, setMe }) {
-  const [open, setOpen] = useState(false);
-  const [kind, setKind] = useState(me.paypal.set_up ? 'stripe' : 'paypal');
-  const [visibility, setVisibility] = useState('everyone');
-  const [value, setValue] = useState('');
-  const [chain, setChain] = useState('');
+const Lock = () => <svg className="i" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>;
+const Eye = () => <svg className="i" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /><circle cx="12" cy="12" r="3" /></svg>;
+const Plus = () => <svg className="i" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14" /><path d="M12 5v14" /></svg>;
+
+/** The ways a solver lists (4d(ii), as drawn): a row per way with its icon, address and who sees it, a dots button to edit,
+ *  then the dashed "Add a way" button. One dialog adds or edits: kind, address, who sees it; editing adds Remove. */
+function Links({ me, setMe, open, setOpen }) {
+  const kinds = KINDS.filter(kind => kind.name !== 'paypal' || !me.paypal.set_up);
+  const blank = { index: null, kind: kinds[0]?.name ?? 'wise-email', value: '', chain: '', visibility: DEFAULTS[kinds[0]?.name ?? 'wise-email'] };
+  const [draft, setDraft] = useState(blank);
   const [message, setMessage] = useState(null);
+  const ref = useRef(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog === null) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
   const send = async (methods, done) => {
     try {
       const response = await fetch('/api/me/methods', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ methods }) });
@@ -43,59 +60,82 @@ function Links({ me, setMe }) {
     }
     return false;
   };
-  const add = async event => {
-    event.preventDefault();
-    const method = { kind, value: value.trim(), visibility, ...(kind === 'wallet' ? { chain: chain.trim() } : {}) };
-    if (await send([...me.methods.map(stored), method], 'Saved.')) { setValue(''); setChain(''); setOpen(false); }
+  const startNew = () => { setMessage(null); setDraft(blank); setOpen(true); };
+  const edit = index => {
+    const method = me.methods[index];
+    setMessage(null);
+    setDraft({ index, kind: method.kind, value: method.value, chain: method.chain ?? '', visibility: method.visibility });
+    setOpen(true);
   };
-  const choose = name => { setKind(name); setVisibility(DEFAULTS[name]); setValue(name === 'github-sponsors' ? me.sponsors_page : ''); setMessage(null); };
+  const choose = name => setDraft({ ...draft, kind: name, value: name === 'github-sponsors' && draft.index === null ? (me.sponsors_page ?? '') : '', chain: '', visibility: DEFAULTS[name] });
+  const save = async event => {
+    event.preventDefault();
+    const method = { kind: draft.kind, value: draft.value.trim(), visibility: draft.visibility, ...(draft.kind === 'wallet' ? { chain: draft.chain.trim() } : {}) };
+    const list = me.methods.map(stored);
+    const methods = draft.index === null ? [...list, method] : list.map((item, at) => (at === draft.index ? method : item));
+    if (await send(methods, 'Saved.')) setOpen(false);
+  };
+  const remove = async () => {
+    if (await send(me.methods.filter((_, at) => at !== draft.index).map(stored), 'Removed.')) setOpen(false);
+  };
+  const current = kindOf(draft.kind) ?? kinds[0];
   return (
     <>
-      {me.methods.length === 0
-        ? <Empty title="No links yet." why="An owner can pay you only by a way you list or connect." />
-        : (
-          <Rows>
-            {me.methods.map((method, i) => (
-              <Row key={i} icon="↗" title={method.chain ? `${LABELS[method.kind]} (${method.chain})` : LABELS[method.kind]}
-                detail={<>{method.link ? <a href={method.value} target="_blank" rel="nofollow noopener noreferrer" className="break-all">{method.value}</a> : <span className="break-all">{method.value}</span>} · Seen by: {CHOICES[method.visibility].replace(', on your profile', '')}</>}
-                actions={<Button onClick={() => send(me.methods.filter((_, at) => at !== i).map(stored), 'Removed.')}>Remove</Button>} />
-            ))}
-          </Rows>
-        )}
-      <div className="mt-3"><Button onClick={() => { setMessage(null); choose(kind); setOpen(true); }}>+ Add a way to be paid</Button></div>
-      {message && !open ? <p role="status" className="mt-3">{message}</p> : null}
-      <Dialog open={open} onClose={() => setOpen(false)} title="Add a way to be paid" onSubmit={add} submit="Add">
-        <fieldset>
-          <legend className="mb-2">Kind</legend>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {/* Once connecting works, a pasted PayPal.me is no longer offered. Links already saved stay until their owner removes them. */}
-            {Object.entries(LABELS).filter(([name]) => name !== 'paypal' || !me.paypal.set_up).map(([name, label]) => (
-              <label key={name} className={`flex items-center gap-2 border rounded-xl px-3 py-2.5 text-sm ${kind === name ? 'border-ink' : 'border-line'}`}>
-                <input type="radio" name="kind" value={name} checked={kind === name} onChange={() => choose(name)} /> {label}
-              </label>
+      {me.methods.length > 0 ? (
+        <div className="box">
+          {me.methods.map((method, i) => {
+            const kind = kindOf(method.kind) ?? { button: method.kind, cls: '', Mark: () => null };
+            return (
+              <div className="ln" key={i}>
+                <span className={`ic ${kind.cls}`}><kind.Mark size={18} /></span>
+                <div><div className="b">{kind.button}</div><div className="soft sm addr">{shown(method.value)}</div></div>
+                <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span className="soft xs eye">{method.visibility === 'everyone' ? <><Eye /><span>Everyone</span></> : <><Lock /><span>Who owes you</span></>}</span>
+                  <button type="button" className="soft" aria-label={`Edit ${kind.button}`} onClick={() => edit(i)} style={{ background: 'none', border: 0, cursor: 'pointer', color: 'var(--soft)', padding: 4 }}><DotsIcon /></button>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+      <button type="button" className="addb" onClick={startNew}><Plus />Add a way</button>
+      {message && !open ? <p role="status" className="soft sm" style={{ marginTop: 12 }}>{message}</p> : null}
+      <dialog ref={ref} onClose={() => setOpen(false)} aria-label={draft.index === null ? 'Add a way to be paid' : 'Edit a way to be paid'} className="dlgbox">
+        <form className="dlg" onSubmit={save}>
+          <div style={{ display: 'flex', alignItems: 'center' }}>
+            <h2 className="b" style={{ flex: 1 }}>{draft.index === null ? 'Add a way to be paid' : 'Edit a way to be paid'}</h2>
+            <button type="button" aria-label="Close" className="soft" onClick={() => setOpen(false)} style={{ background: 'none', border: 0, cursor: 'pointer' }}>✕</button>
+          </div>
+          <div className="kinds" role="group" aria-label="Kind">
+            {kinds.map(kind => (
+              <button key={kind.name} type="button" aria-pressed={draft.kind === kind.name} className={draft.kind === kind.name ? 'on' : ''} onClick={() => choose(kind.name)}>
+                <span className={`ic ${kind.cls}`}><kind.Mark size={16} /></span>{kind.button}
+              </button>
             ))}
           </div>
-        </fieldset>
-        <label className="flex flex-col gap-1">
-          <span>{kind === 'wallet' ? 'Address' : 'Paste it here'}</span>
-          <input name="value" className={FIELD} value={value} onChange={event => setValue(event.target.value)} placeholder={EXAMPLES[kind]} required autoComplete="off" />
-          {value !== '' && value === me.sponsors_page ? <span className="text-sm text-soft">From your GitHub. Check it exists before saving: <a href={value} target="_blank" rel="nofollow noopener noreferrer">open your Sponsors page</a>.</span> : null}
-        </label>
-        {kind === 'wallet' ? (
-          <label className="flex flex-col gap-1">
-            <span>Chain</span>
-            <input name="chain" className={FIELD} value={chain} onChange={event => setChain(event.target.value)} placeholder="Ethereum" required autoComplete="off" />
-          </label>
-        ) : null}
-        <fieldset className="flex flex-col gap-1">
-          <legend className="mb-1">Who sees it</legend>
-          {Object.entries(CHOICES).map(([name, label]) => (
-            <label key={name} className="flex gap-2 items-baseline"><input type="radio" name="visibility" value={name} checked={visibility === name} onChange={() => setVisibility(name)} /> {label}</label>
-          ))}
-        </fieldset>
-        <p className="text-sm text-soft">&quot;Only an owner who owes you&quot; shows it to one person: the poster of a bounty, on that bounty&apos;s page, while your merged solution is unpaid, or while you say a recorded payment has not arrived. Never on your profile, a feed or the MCP server.</p>
-        {message && open ? <p role="status">{message}</p> : null}
-      </Dialog>
+          <label htmlFor="way-value">{current?.field ?? 'Address'}</label>
+          <div className="srch">
+            <input id="way-value" name="value" value={draft.value} onChange={event => setDraft({ ...draft, value: event.target.value })} placeholder={current?.placeholder} required autoComplete="off" />
+          </div>
+          {draft.kind === 'github-sponsors' && draft.value !== '' && draft.value === me.sponsors_page ? <p className="soft sm" style={{ marginTop: -12 }}>From your GitHub. Check it exists before saving: <a href={draft.value} target="_blank" rel="nofollow noopener noreferrer">open your Sponsors page</a>.</p> : null}
+          {draft.kind === 'wallet' ? (
+            <>
+              <label htmlFor="way-chain">Network</label>
+              <div className="srch"><input id="way-chain" name="chain" value={draft.chain} onChange={event => setDraft({ ...draft, chain: event.target.value })} placeholder="Ethereum" required autoComplete="off" /></div>
+            </>
+          ) : null}
+          {message && open ? <p role="status" className="soft sm" style={{ marginTop: -12 }}>{message}</p> : null}
+          <label>Who sees it</label>
+          <div className="seg" role="group" aria-label="Who sees it">
+            {Object.entries(CHOICES).map(([name, label]) => (
+              <button key={name} type="button" aria-pressed={draft.visibility === name} className={draft.visibility === name ? 'on' : ''} onClick={() => setDraft({ ...draft, visibility: name })}>{label}</button>
+            ))}
+          </div>
+          <p className="soft sm">&quot;Who owes you&quot; shows it to one person: the poster of a bounty, on that bounty&apos;s page, while your merged solution is unpaid, or while you say a recorded payment has not arrived. Never on your profile, a feed or the MCP server.</p>
+          <button type="submit" className="btn w" style={{ marginTop: 16 }}><span>Save</span></button>
+          {draft.index === null ? null : <button type="button" onClick={remove} style={{ alignSelf: 'center', marginTop: 12, background: 'none', border: 0, cursor: 'pointer', color: 'var(--bad)', font: 'inherit' }}>Remove</button>}
+        </form>
+      </dialog>
     </>
   );
 }
@@ -106,33 +146,31 @@ const PAYPAL_BACK = {
   'not-set-up': 'PayPal is not set up on this board. Nothing was connected.'
 };
 
-/** The solver's PayPal line under "Straight to your account": the login is on PayPal's own page; "Connected" is the fact. */
-function PayPalRow({ paypal, setPayPal }) {
-  const [message, setMessage] = useState(null);
+/** The solver's PayPal line under "Straight to your account": the login is on PayPal's own page; "Connected" is the fact. Its messages go to the page's note. */
+function PayPalRow({ paypal, setPayPal, onNote }) {
   useEffect(() => {
     const back = new URLSearchParams(window.location.search).get('paypal');
-    if (back) { setMessage(PAYPAL_BACK[back] ?? null); window.history.replaceState(null, '', '/me/#paypal'); }
+    if (back) { onNote?.(PAYPAL_BACK[back] ?? null); window.history.replaceState(null, '', '/me/#paypal'); }
+  // Once, when PayPal sends the solver back.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const disconnect = async () => {
     try {
       const response = await fetch('/api/me/paypal/disconnect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
       const body = await response.json();
-      if (response.ok) { setPayPal(body.paypal); setMessage('Disconnected. An order an owner already opened to you can no longer be started again.'); } else setMessage(body.error);
+      if (response.ok) { setPayPal(body.paypal); onNote?.('Disconnected. An order an owner already opened to you can no longer be started again.'); } else onNote?.(body.error);
     } catch {
-      setMessage('The board could not be reached. Nothing changed. Next: try again.');
+      onNote?.('The board could not be reached. Nothing changed. Next: try again.');
     }
   };
   return (
-    <>
-      <div className="ln" id="paypal">
-        <span className="ic pp"><PayPalMark /></span>
-        <div><div className="b">PayPal</div><div className="soft sm">{paypal.set_up ? 'Your PayPal balance' : 'Not set up on this board yet.'}</div></div>
-        <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          {!paypal.set_up ? null : paypal.connected ? <><span className="chip green">Connected</span><MoreMenu name="PayPal" onDisconnect={disconnect} /></> : <a className="btn s" href="/auth/paypal"><span>Connect</span></a>}
-        </span>
-      </div>
-      {message ? <p role="status" className="mt-3 max-w-prose">{message}</p> : null}
-    </>
+    <div className="ln" id="paypal">
+      <span className="ic pp"><PayPalMark size={18} /></span>
+      <div><div className="b">PayPal</div><div className="soft sm">{paypal.set_up ? 'Your PayPal balance' : 'Not set up on this board yet.'}</div></div>
+      <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+        {!paypal.set_up ? null : paypal.connected ? <><span className="chip green"><svg className="i" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>Connected</span><MoreMenu name="PayPal" onDisconnect={disconnect} /></> : <a className="btn s" href="/auth/paypal"><span>Connect</span></a>}
+      </span>
+    </div>
   );
 }
 
@@ -141,7 +179,7 @@ function Owner({ me, setMe }) {
     <>
       <YourBanner me={me} />
       <section className="sec">
-        <h2 id="you-owe" className="scroll-mt-6"><span id="bounties">Your bounties</span> <span className="n">{me.bounties.list.length}</span></h2>
+        <h2 id="you-owe" className="scroll-mt-6"><span id="bounties">Your bounties</span> {me.bounties.list.length > 0 ? <>{" "}<span className="n">{me.bounties.list.length}</span></> : null}</h2>
         <YourBounties bounties={me.bounties} />
       </section>
       <section id="pay" className="sec scroll-mt-6" style={{ marginTop: 56 }}>
@@ -201,28 +239,32 @@ function YourSolutions({ me, setMe }) {
 }
 
 function Solver({ me, setMe }) {
+  const [adding, setAdding] = useState(false);
+  const [note, setNote] = useState(null);
+  const count = (me.solutions?.list ?? []).length;
   return (
     <>
-      <SolverBanner me={me} setMe={setMe} />
+      <SolverBanner me={me} setMe={setMe} onAdd={() => setAdding(true)} />
       <section className="sec">
-        <h2 id="owed-to-you" className="scroll-mt-6"><span id="solutions">Your solutions</span> <span className="n">{(me.solutions?.list ?? []).length}</span></h2>
+        <h2 id="owed-to-you" className="scroll-mt-6"><span id="solutions">Your solutions</span>{count > 0 ? <>{' '}<span className="n">{count}</span></> : null}</h2>
         <YourSolutions me={me} setMe={setMe} />
       </section>
       <section id="methods" className="sec scroll-mt-6" style={{ marginTop: 56 }}>
-        <h2>How you get paid</h2>
+        <h2 id="get-paid" className="scroll-mt-6">How you get paid</h2>
         <div className="gp">
           <div className="pn">
             <h3>Straight to your account</h3>
             <p className="soft sm">For automatic and one-click payments. Their fee comes out of the reward.</p>
             <div className="box">
-              <StripeRow pay={me.pay} setPay={pay => setMe(current => ({ ...current, pay }))} />
-              <PayPalRow paypal={me.paypal} setPayPal={paypal => setMe(current => ({ ...current, paypal }))} />
+              <StripeRow pay={me.pay} setPay={pay => setMe(current => ({ ...current, pay }))} onNote={setNote} />
+              <PayPalRow paypal={me.paypal} setPayPal={paypal => setMe(current => ({ ...current, paypal }))} onNote={setNote} />
             </div>
+            {note ? <p role="status" className="mt-3 max-w-prose">{note}</p> : null}
           </div>
-          <div className="pn">
+          <div className="pn" id="other-ways">
             <h3>Other ways</h3>
             <p className="soft sm">For payments by hand. You choose who sees each one.</p>
-            <Links me={me} setMe={setMe} />
+            <Links me={me} setMe={setMe} open={adding} setOpen={setAdding} />
           </div>
         </div>
       </section>
@@ -314,7 +356,7 @@ export default function MeView() {
           <Avatar name={me.login} className="av" />
           <div>
             <h1>{me.login}</h1>
-            <button type="button" className="linkbtn" onClick={() => signOut(false)}>Sign out</button>
+            <span className="signouts"><button type="button" className="linkbtn" onClick={() => signOut(false)}>Sign out</button><button type="button" className="linkbtn" data-sign-out-everywhere onClick={() => signOut(true)}>All devices</button></span>
           </div>
         </div>
         <RoleSwitch role={role} setRole={setRole} />
@@ -322,7 +364,6 @@ export default function MeView() {
       <div role="tabpanel" aria-label={role === 'owner' ? 'Owner' : 'Solver'}>
         {role === 'owner' ? <Owner me={me} setMe={setMe} /> : <Solver me={me} setMe={setMe} />}
       </div>
-      <p className="mt-12 text-center"><button type="button" className="linkbtn" data-sign-out-everywhere onClick={() => signOut(true)}>Sign out on all devices</button></p>
     </div>
   );
 }

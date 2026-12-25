@@ -642,7 +642,7 @@
 .om button.cc{font:inherit;text-align:left;border:0;cursor:pointer}
 .om .wal[data-saved=""]{padding-top:48px;padding-bottom:48px}
 @media(max-width:680px){.om .wal{padding:16px}.om .wal .ctl>div{gap:12px}.om .wal[data-saved=""]{padding-top:32px;padding-bottom:32px}}
-.om button.chip{border:0;font:inherit;cursor:pointer}
+.om button.chip{border:0;font-family:inherit;font-size:13px;line-height:20px;font-weight:500;cursor:pointer}
 /* 4d(i): How you get paid, as drawn in design/solver.html */
 .om .gp{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
 .om .gp .pn{background:var(--surface);border-radius:24px;padding:24px;min-width:0}
@@ -659,3 +659,15 @@
 .om .wal[data-saved=""] .fan{margin-top:29px}
 .om .wal[data-saved=""]{padding-bottom:81px}
 @media(max-width:680px){.om .wal[data-saved=""]{padding-bottom:32px}}
+.om .signouts{display:inline-flex;align-items:center;gap:16px}
+.om dialog.dlgbox{padding:0;border:0;background:transparent;margin:auto;width:calc(100% - 32px);max-width:480px;color:var(--ink)}
+.om dialog.dlgbox::backdrop{background:rgb(0 0 0/.5)}
+.om .dlg{background:var(--cardbg);border:1px solid var(--line);border-radius:24px;padding:24px;box-shadow:var(--sh)}
+.om .dlg label{display:block;font-size:14px;font-weight:500;margin-bottom:6px}
+.om .dlg .srch{margin-bottom:16px}
+.om .dlg .seg{display:flex;margin-bottom:20px}
+.om .dlg .seg button{flex:1;text-align:center;padding:0 8px}
+.om .kinds{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:20px 0}
+.om .kinds button{display:grid;justify-items:center;gap:8px;padding:12px 4px;border:1px solid var(--line);border-radius:14px;font-size:12px;line-height:16px;text-align:center;background:none;color:var(--ink);cursor:pointer}
+.om .kinds .on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+@media(max-width:680px){.om .kinds{grid-template-columns:repeat(3,minmax(0,1fr))}}
