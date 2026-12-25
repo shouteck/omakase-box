@@ -55,8 +55,9 @@ describe('submit', { timeout: 120000 }, () => {
     change(state, update, number, pr => ({ ...pr, files: [{ filename: 'app.txt' }], base: { ...pr.base, ref: 'main' } }));
     expect(() => submitTaken(id)).toThrow(expect.objectContaining({ reason: 'attempt-retargeted', message: expect.stringContaining(`now targets "main", not the bounty's branch box-bounty/${id} — someone changed it`) }));
     expect(attemptStatus(id)).toBe(`${id} pull request #${number} now targets "main", not the bounty's branch box-bounty/${id} — someone changed it`);
+    // Back on the bounty's branch, the same pull request is used: nothing new to push, so it says so.
     change(state, update, number, pr => ({ ...pr, base: { ...pr.base, ref: `box-bounty/${id}` } }));
-    expect(() => submitTaken(id)).toThrow(expect.objectContaining({ reason: 'attempt-retargeted' }));
+    expect(submitTaken(id).startsWith(`Already submitted: #${number} `)).toBe(true);
     expect(state().prs.find(pr => pr.number === number)).toMatchObject({ draft: false });
     expect(state().calls.some(call => call.join(' ').includes('mutation'))).toBe(false);
   }));

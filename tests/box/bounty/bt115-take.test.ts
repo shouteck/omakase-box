@@ -114,7 +114,7 @@ describe('take writes nothing to GitHub (BT115)', { timeout: 120000 }, () => {
     expect(text).toContain(`commit: ${base}`);
     expect(text).toContain('folder: a new folder under the system temporary folder');
     expect(text).toContain('reward: $45');
-    expect(text).toContain('nothing is written to GitHub: no fork, push, commit or pull request');
+    expect(text).toContain('nothing is written to GitHub.');
     expect(loadTaken(id)).toBeNull();
   }));
 

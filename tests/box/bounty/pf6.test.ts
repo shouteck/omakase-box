@@ -43,7 +43,7 @@ describe('PF6 launch copy contract', () => {
     expect(SKILL_TEXT).toContain('an unconfigured repository can enter poster setup');
     expect(SKILL_TEXT).toContain('Post only to your public GitHub repository. Using it is always your call.');
     expect(SKILL_TEXT).toContain('import a GitHub issue or prepare before pushing a bounty branch');
-    expect(SKILL_TEXT).toContain('Take with a draft PR; submit by marking it ready.');
+    expect(SKILL_TEXT).toContain('Take makes a folder; submit opens the pull request.');
     expect(SKILL_TEXT).toContain('GitHub issue comments approve, pay or record payment.');
     expect(commands(SKILL_TEXT).filter(command => !knownCommands.has(command))).toEqual([]);
     expect(SKILL_TEXT).not.toMatch(promises);

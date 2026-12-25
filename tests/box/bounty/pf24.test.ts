@@ -170,7 +170,7 @@ describe('discover', () => {
 
   it('the command: in help, with no permission step; discover needs only the board', () => {
     const help = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'help'], { encoding: 'utf8', env: process.env, timeout: 60000 });
-    expect(help.stdout).toContain('discover, take <id>, submit <id>  new bounties since your bookmark; take one: a throwaway workspace and a draft others see, ending with one line naming the tool (you may delete it); submit it');
+    expect(help.stdout).toContain('discover, take <id>, submit <id>  new bounties since your bookmark; take one: a folder on this computer with the bounty branch, nothing written to GitHub; submit pushes your commits and opens one pull request');
     expect(help.stdout).not.toContain('once the owner allows solving');
   });
 });

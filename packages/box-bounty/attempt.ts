@@ -374,7 +374,7 @@ export function attemptStatus(id: string, options: { readonly comments?: boolean
   const number = taken.pullRequest.number;
   const attempt = readAttempt(taken);
   const view = readBountyView(id);
-  const poster = view?.poster ?? null;
+  const poster = view?.poster ?? taken.poster ?? null;
   const solver = attempt.author;
   const who = poster === null ? 'the poster' : `@${poster}`;
   const mergedHere = attempt.state === 'merged' && attempt.base === taken.bountyBranch;

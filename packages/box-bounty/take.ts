@@ -19,6 +19,8 @@ export interface Taken {
   readonly target?: string; readonly branch?: string; readonly bountyBranch?: string; readonly baseCommit?: string;
   readonly workspace?: string; readonly pullRequest?: { readonly number: number; readonly url: string };
   readonly reward?: number;
+  /** The account that posted the bounty, as the board said when it was taken: `status` names it when the board cannot be read now. */
+  readonly poster?: string;
 }
 
 export const ID = /^bt-[a-f\d]{12}$/;
@@ -126,7 +128,7 @@ export function takeBounty(id: string, options: TakeOptions = {}): TakeResult {
   if (facts.closesIssue === null && base !== facts.baseCommit) throw new BountyRefused('bounty-branch-moved', `${facts.bountyBranch} is at ${base.slice(0, 12)} on GitHub, not the ${facts.baseCommit.slice(0, 12)} the board lists; nothing was taken and the folder at ${workspace} is left as it is; next: wait for the board to read the bounty again, then take it`);
   const branch = `box-solve/${id}`;
   git(workspace, ['switch', '--quiet', '-c', branch]);
-  const taken: Taken = { id, repository: facts.repository, stage: 'taken', at: new Date().toISOString(), branch, bountyBranch: facts.bountyBranch, baseCommit: base, workspace, reward: facts.reward };
+  const taken: Taken = { id, repository: facts.repository, stage: 'taken', at: new Date().toISOString(), branch, bountyBranch: facts.bountyBranch, baseCommit: base, workspace, reward: facts.reward, poster: facts.owner };
   saveTaken(taken);
   return { kind: 'taken', taken, lines: [
     `Taken: ${id}`,

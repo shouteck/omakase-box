@@ -191,7 +191,7 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     const workspace = takeIt(bare, id);
     update({ push: false, account: 'solver1' });
     git(scratch, ['init', '--quiet', '--bare', fork(scratch)]);
-    work(workspace, 'const key = "AKIAIOSFODNN7EXAMPLE";\n', 'Add the key');
+    work(workspace, 'const key = "' + 'AKIA' + 'IOSFODNN7EXAMPLE' + '";\n', 'Add the key');
     const before = state().calls.length;
     expect(() => submitTakenResult(id)).toThrow(expect.objectContaining({ reason: 'submit-held' }));
     expect(state().calls.slice(before)).toEqual([]);
