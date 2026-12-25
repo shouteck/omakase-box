@@ -97,42 +97,6 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
     b.on(() => expect(lookBounty(b.repo, world.id, 1).attempt.commit).toBe(world.waitingPr));
   }, { prAuthor: 'solver1' }));
 
-  // @guards D4
-  it('no permission here: the merge waits, close is refused, GitHub and the chain are untouched; the owner\'s one answer releases it', () => postedFixture(world => {
-    const before = tip(world.bare, world.id);
-    const b = machineB(world, 'nothing-written');
-    b.on(() => {
-      expect(lookBounty(b.repo, world.id, 1).collected).toBe(true);
-      expect(tip(world.bare, world.id)).toBe(before);
-      refused(() => applyBounty(b.repo, world.id, 1), 'merge-held');
-      expect(loadRecord(b.repo, world.id).stage).toBe('waiting');
-      refused(() => closeBounty(b.repo, world.id), 'owner-permission-needed');
-      expect(world.state().issues[0]!.state).toBe('open');
-      expect(world.state().prs[0]!.merged).not.toBe(true);
-      expect(git(b.repo, ['log', '--format=%H']).split('\n')).not.toContain(world.waitingPr);
-      allowBounty(b.repo, world.id);
-      expect(loadRecord(b.repo, world.id).stage).toBe('applied');
-    });
-    expect(world.state().prs[0]!.merged).toBe(true);
-  }, { prAuthor: 'solver1' }));
-
-  // @guards D4
-  it('denied here: the merge waits and close is refused, whatever the shared record says', () => postedFixture(world => {
-    const b = machineB(world, null);
-    b.on(() => {
-      refused(() => applyBounty(b.repo, world.id, 1), 'merge-held');
-      refused(() => closeBounty(b.repo, world.id), 'owner-permission-needed');
-    });
-    expect(world.state().issues[0]!.state).toBe('open');
-  }, { prAuthor: 'solver1' }));
-
-  // @guards D4
-  it('ask still holds on the second machine', () => postedFixture(world => {
-    const b = machineB(world, 'ask');
-    b.on(() => refused(() => applyBounty(b.repo, world.id, 1), 'merge-held'));
-    expect(world.state().prs[0]!.merged).not.toBe(true);
-  }, { prAuthor: 'solver1' }));
-
   for (const [label, change] of [
     ['another issue', { issue: { number: 99, url: 'https://github.com/owner/project/issues/99' } }],
     ['an issue in another repository', { issue: { number: 1, url: 'https://github.com/other/place/issues/1' } }],
@@ -202,17 +166,6 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
     });
   }, { prAuthor: 'solver1' }));
 
-  // @guards O1 D4
-  it('the allowedBy on a shared record grants nothing and is not kept', () => postedFixture(world => {
-    forgePosted(world, { allowedBy: { decision: 'allowed', level: 'project' } });
-    const b = machineB(world, 'nothing-written');
-    b.on(() => {
-      renderStatus(b.repo);
-      expect(loadRecord(b.repo, world.id).allowedBy).toBeUndefined();
-      refused(() => applyBounty(b.repo, world.id, 1), 'merge-held');
-    });
-  }, { prAuthor: 'solver1' }));
-
   it('the posting machine runs afterwards: it sees the bounty ended, and nothing is done twice', () => postedFixture(world => {
     const b = machineB(world);
     b.on(() => applyBounty(b.repo, world.id, 1));
@@ -243,7 +196,7 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
     expect(eventsOn(world.bare, world.id).filter(event => event['type'] === 'merged')).toHaveLength(1);
   }, { prAuthor: 'solver1' }));
 
-  it('close on a second machine with permission ends it on GitHub', () => postedFixture(world => {
+  it('close on a second machine ends it on GitHub', () => postedFixture(world => {
     const b = machineB(world);
     b.on(() => expect(closeBounty(b.repo, world.id, 'not wanted').outcome).toBe('rejected'));
     expect(world.state().issues[0]!.state).toBe('closed');

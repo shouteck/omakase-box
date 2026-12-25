@@ -12,7 +12,6 @@ import { SCAN_LIMIT_LINE, WITHHELD } from './wording.js';
 import type { ScanHit } from './scan.js';
 import { showPath } from './notice.js';
 import { canonicalForNew, writeNewRecord } from './record.js';
-import { readDecision, requireRepository } from './settings.js';
 import { namedReward, rewardAmountFor } from './money.js';
 import { readMany } from './read-many.js';
 import { createSnapshot } from './snapshot.js';
@@ -271,19 +270,6 @@ export function renderPreview(plan: BountyPlan): string {
   lines.push(plan.reward !== undefined
     ? `  reward: $${stated}, named for this bounty`
     : stated > 0 ? `  reward: $${stated}, the usual reward — read at posting` : '  reward: none set');
-  // The post's owner gate, stated at create (BT14): an agent that learns it
-  // here is not surprised when post waits.
-  let permission = 'not known yet — posting needs an already-public GitHub repository';
-  try {
-    const address = requireRepository(plan.repoRoot);
-    const decision = readDecision(plan.repoRoot).decision;
-    permission = decision === 'allowed'
-      ? 'allowed — a GitHub post goes out'
-      : decision === 'ask'
-        ? 'ask me each time — a GitHub post waits for the owner\'s answer'
-        : `none — a GitHub post waits for the owner's permission; omakase-box allow ${address} is their answer`;
-  } catch { /* an unlistable repository leaves permission unknown */ }
-  lines.push(`  posting permission: ${permission}`);
   lines.push(`  task: ${plan.task.file === 'standard input' ? plan.task.file : showPath(plan.task.file)}`);
   lines.push('  note: written by the tool from the changed files — kept locally');
   lines.push(plan.task.file === 'standard input' ? '  standard input creates no task file' : '  the task file stays where it is — the tool reads it and never commits or removes it');

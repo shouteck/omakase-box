@@ -104,7 +104,7 @@ describe('the bounty record', () => {
     expect(status).toContain(`${open.id}  drafted`);
     expect(status).toContain(`${second.id}  drafted`);
     expect(status).toContain(`omakase-box post ${open.id}`);
-    expect(status).toContain('owner: nothing written');
+    expect(status).not.toContain('the first post will wait for the owner'); // BT104: no wait for a first post
     expect(status).toContain(`ended: ${closed.id} withdrawn`);
   });
 
@@ -141,7 +141,6 @@ describe('the owner\'s written yes — the gate every post passes once', () => {
     writeRecord(repo, older);
     const { record } = postToGitHub(repo, id);
     expect(record.stage).toBe('posted');
-    expect(record.allowedBy?.decision).toBe('once');
     expect(readRecord(repo, id).events.map(event => event.stage)).toEqual(['drafted', 'confirmed', 'posted']);
   });
 
@@ -149,16 +148,6 @@ describe('the owner\'s written yes — the gate every post passes once', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     ownerSays(repo, 'allowed');
     expectRefusal(() => postToGitHub(repo, 'bt-000000000000'), 'unknown-bounty');
-  });
-});
-
-describe('post — gated first delivery to a local folder', () => {
-  // @guards P4 O1
-  it('holds the first post when the owner has not decided: owner-allow-needed', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    const { id } = created(repo);
-    const refusal = expectRefusal(() => postToGitHub(repo, id), 'owner-allow-needed');
-    expect(loadRecord(repo, id).stage).toBe('waiting');
   });
 });
 

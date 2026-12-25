@@ -258,13 +258,8 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
       if (plan.titleShortened) lines.push(`  title: ${plan.title} (shortened)`);
       const amount = rewardAmountFor(plan.repoRoot, plan);
       if (amount > 0) lines.push(`  states $${amount} when posted${plan.reward === undefined ? ' — the usual reward' : ', named for this bounty'}`);
-      let waitsForOwner: string | null = null;
-      try {
-        const address = requireRepository(plan.repoRoot);
-        const decision = readDecision(plan.repoRoot).decision;
-        if (decision !== 'allowed') waitsForOwner = String(decision);
-        if (decision !== 'allowed') lines.push(`  a GitHub post waits for the owner — ${decision === 'ask' ? 'they asked to be asked each time' : 'they have not allowed the tool'}; omakase-box allow ${address} is their answer`);
-      } catch { /* an unlistable repository leaves permission unsaid — post names it */ }
+      // BT104: posting asks no permission, so create never says it waits. The field stays in the document until step 3.
+      const waitsForOwner: string | null = null;
       if (full) {
         lines.push(`  record: ${result.recordPath}`);
         if (plan.task.file !== 'standard input') lines.push('  the task file stays where it is — the tool reads it and never commits or removes it');
@@ -678,7 +673,7 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
   } catch (error) {
     if (error instanceof BountyUsage) usageError(error.message, error.lines);
     if (error instanceof BountyRefused) {
-      const held = ['owner-allow-needed', 'owner-answer-needed', 'publish-held', 'merge-held'].includes(error.reason);
+      const held = ['publish-held', 'merge-held'].includes(error.reason);
       // BT61: under --json a refusal is one document on standard output (standard error stays empty) with the exit code it has
       // today: 0 for a held answer, 3 for a refusal.
       if (jsonRequested) {

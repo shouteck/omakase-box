@@ -957,15 +957,15 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     expect(usage.status).toBe(2);
     expect(rawGuarded(usage.stderr)).toEqual([]);
     expect(usage.stderr.split('\n')[0]).toBe('unexpected argument x\\u001b[2J\\u202e');
-    // repository-choice-needed is the tool's own list of the checkout's
-    // repositories, one per line, and is declared multi-line.
-    git(repo, ['remote', 'add', 'origin', 'https://github.com/bt43-fork/project.git']);
+    // repository-choice-needed: several GitHub remotes and none is origin (BT104). The refusal is one line
+    // that names the setting to add; it does not list the remotes.
+    git(repo, ['remote', 'add', 'fork', 'https://github.com/bt43-fork/project.git']);
     git(repo, ['remote', 'add', 'upstream', 'https://github.com/bt43-upstream/project.git']);
     const choice = inRepo(repo, ['allow']);
     expect(choice.status, choice.stderr).toBe(3);
     expect(choice.stderr).toContain('refused (repository-choice-needed)');
-    expect(choice.stderr.split('\n').filter(line => line.includes('bt43-fork/project') || line.includes('bt43-upstream/project')).length).toBeGreaterThanOrEqual(2);
-    expect(choice.stderr.split('\n').some(line => line.startsWith('next: the owner names one with omakase-box allow'))).toBe(true);
+    expect(choice.stderr.split('\n').filter(line => line.trim() !== '')).toHaveLength(1);
+    expect(choice.stderr).toContain('several GitHub repositories, and none is origin; next: git config omakase.remote <remote>');
   });
 
   // Host-only (K10): Git on Windows refuses a tree path holding a line break

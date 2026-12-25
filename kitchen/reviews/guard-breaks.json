@@ -185,42 +185,16 @@
    ]
   },
   {
-   "id": "owner-gate-always-allowed",
-   "guarantees": [
-    "P4",
-    "O1"
-   ],
-   "file": "packages/box-bounty/gate.ts",
-   "find": "if (read.decision === 'allowed') return { read };",
-   "replace": "if (read.decision === 'allowed' || Boolean(1)) return { read };",
-   "note": "every post passes the owner gate as if allowed",
-   "tests": [
-    "tests/box/bounty/bt11.test.ts",
-    "tests/box/bounty/bt13.test.ts",
-    "tests/box/bounty/bt14.test.ts",
-    "tests/box/bounty/bt16.test.ts",
-    "tests/box/bounty/bt23-review.test.ts",
-    "tests/box/bounty/bt52.test.ts",
-    "tests/box/bounty/bt61.test.ts",
-    "tests/box/bounty/bt8.test.ts",
-    "tests/box/bounty/bt8a.test.ts",
-    "tests/box/bounty/bt8c.test.ts",
-    "tests/box/bounty/record.test.ts"
-   ]
-  },
-  {
    "id": "merge-hold-disabled",
    "guarantees": [
     "D4"
    ],
    "file": "packages/box-bounty/answer.ts",
-   "find": "if ((mergeRead.decision === 'ask' || mergeRead.decision === 'off' || unpermitted || doubted) && opts?.answered !== true) {",
-   "replace": "if (Boolean(0) && (mergeRead.decision === 'ask' || mergeRead.decision === 'off' || unpermitted || doubted) && opts?.answered !== true) {",
-   "note": "a merge is no longer held for the owner under ask, off or no permission",
+   "find": "if (doubted && opts?.answered !== true) {",
+   "replace": "if (Boolean(0) && doubted && opts?.answered !== true) {",
+   "note": "a merge is no longer held for the owner because of a reward doubt, which is the one hold left",
    "tests": [
-    "tests/box/bounty/bt13.test.ts",
     "tests/box/bounty/bt18.test.ts",
-    "tests/box/bounty/bt52.test.ts",
     "tests/box/bounty/bt61.test.ts"
    ]
   },
@@ -291,8 +265,7 @@
    "note": "a repository's own decision is ignored: the default decides",
    "tests": [
     "tests/box/bounty/owner-decision-layers.test.ts",
-    "tests/box/bounty/bt8.test.ts",
-    "tests/box/bounty/bt16.test.ts"
+    "tests/box/bounty/bt8.test.ts"
    ]
   },
   {
@@ -307,8 +280,7 @@
    "note": "the all-projects default stops applying to a repository with no word of its own",
    "tests": [
     "tests/box/bounty/owner-decision-layers.test.ts",
-    "tests/box/bounty/bt8.test.ts",
-    "tests/box/bounty/bt16.test.ts"
+    "tests/box/bounty/bt8.test.ts"
    ]
   },
   {
@@ -323,8 +295,7 @@
    "note": "a denied repository falls through to the default",
    "tests": [
     "tests/box/bounty/owner-decision-layers.test.ts",
-    "tests/box/bounty/bt8.test.ts",
-    "tests/box/bounty/bt16.test.ts"
+    "tests/box/bounty/bt8.test.ts"
    ]
   },
   {
@@ -339,8 +310,7 @@
    "note": "a denial stops being marked denied",
    "tests": [
     "tests/box/bounty/owner-decision-layers.test.ts",
-    "tests/box/bounty/bt8.test.ts",
-    "tests/box/bounty/bt16.test.ts"
+    "tests/box/bounty/bt8.test.ts"
    ]
   },
   {
@@ -355,8 +325,7 @@
    "note": "a checkout with several unlisted remotes is no longer left undecided (a repository is listed elsewhere)",
    "tests": [
     "tests/box/bounty/owner-decision-layers.test.ts",
-    "tests/box/bounty/bt8.test.ts",
-    "tests/box/bounty/bt16.test.ts"
+    "tests/box/bounty/bt8.test.ts"
    ]
   },
   {
@@ -371,40 +340,7 @@
    "note": "with nothing written the owner is read as having allowed",
    "tests": [
     "tests/box/bounty/owner-decision-layers.test.ts",
-    "tests/box/bounty/bt8.test.ts",
-    "tests/box/bounty/bt16.test.ts"
-   ]
-  },
-  {
-   "id": "gate-refusal-names-swapped",
-   "guarantees": [
-    "P4",
-    "O1"
-   ],
-   "file": "packages/box-bounty/gate.ts",
-   "find": "read.decision === null ? 'owner-allow-needed' : 'owner-answer-needed',",
-   "replace": "read.decision === null ? 'owner-answer-needed' : 'owner-allow-needed',",
-   "note": "the two held-action refusals trade names (owner-allow-needed and owner-answer-needed)",
-   "tests": [
-    "tests/box/bounty/owner-decision-layers.test.ts",
-    "tests/box/bounty/bt8.test.ts",
-    "tests/box/bounty/bt16.test.ts"
-   ]
-  },
-  {
-   "id": "gate-wait-reasons-swapped",
-   "guarantees": [
-    "P4",
-    "O1"
-   ],
-   "file": "packages/box-bounty/gate.ts",
-   "find": "read.decision === 'ask' ? 'owner-ask' : read.decision === 'off' ? 'owner-off' : 'owner-allow'",
-   "replace": "read.decision === 'ask' ? 'owner-off' : read.decision === 'off' ? 'owner-ask' : 'owner-allow'",
-   "note": "a recorded wait for ask says off and the other way round",
-   "tests": [
-    "tests/box/bounty/owner-decision-layers.test.ts",
-    "tests/box/bounty/bt8.test.ts",
-    "tests/box/bounty/bt16.test.ts"
+    "tests/box/bounty/bt8.test.ts"
    ]
   },
   {
@@ -418,8 +354,7 @@
    "note": "the same, when nothing is listed and only the default speaks",
    "tests": [
     "tests/box/bounty/owner-decision-layers.test.ts",
-    "tests/box/bounty/bt8.test.ts",
-    "tests/box/bounty/bt16.test.ts"
+    "tests/box/bounty/bt8.test.ts"
    ]
   }
  ]

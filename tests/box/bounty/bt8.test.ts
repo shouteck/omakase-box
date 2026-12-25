@@ -44,28 +44,6 @@ describe('the owner\'s one decision — nothing written is never allowed', () =>
   });
 });
 
-describe('ask me each time — every post and every outside close waits', () => {
-  // @guards P4
-  it('each post waits on its own; the owner answers one bounty at a time', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    writeDecision(repo, 'project', 'ask');
-    const first = drafted(repo);
-    refused(() => postToGitHub(repo, first.id), 'owner-answer-needed');
-    expect(loadRecord(repo, first.id).waiting?.reason).toBe('owner-ask');
-    const output = allowGitHub(repo, first.id);
-    expect(output).toContain('answered once');
-    const record = loadRecord(repo, first.id);
-    expect(record.stage).toBe('posted');
-    expect(record.allowedBy?.decision).toBe('once');
-    // ask me EACH time: the next bounty waits on its own answer.
-    const second = drafted(repo, { });
-    refused(() => postToGitHub(repo, second.id), 'owner-answer-needed');
-    expect(loadRecord(repo, second.id).stage).toBe('waiting');
-  });
-
-
-});
-
 describe('the settings file is a boundary — malformed and unknown names refuse, never ignore', () => {
   it('malformed JSON and a wrong shape are named refusals before anything mutates', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
@@ -167,17 +145,11 @@ describe('the pre-publish scan — secret shapes hold the one bounty that carrie
   }));
 
   // @guards P5 P4 O1
-  it('an owner answer clears only what the recorded wait named — a permission answer still runs the scan', () => fixture(({ repo, id, scratch, state }) => {
-    // Nothing written: the post waits for the decision…
-    writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', projects: {} }));
+  it('a scan hold stands until the owner settles it in config — an allow cannot release it', () => fixture(({ repo, id, state }) => {
     write(repo, 'keys.txt', 'key = "AKIA' + 'IOSFODNN7EXAMPLE' + '"\n');
     git(repo, ['add', 'keys.txt']);
     git(repo, ['commit', '-qm', 'keys']);
-    refused(() => postBounty(repo, id, 'github'), 'owner-allow-needed');
-    expect(loadRecord(repo, id).waiting?.reason).toBe('owner-allow');
-    // …the owner answers that one bounty — and the scan they never saw still
-    // holds the post, now with its own named reason.
-    refused(() => allowGitHub(repo, id), 'publish-held');
+    refused(() => postBounty(repo, id, 'github'), 'publish-held');
     expect(loadRecord(repo, id).waiting?.reason).toBe('secrets');
     expect(state().issues).toHaveLength(0);
     // A second answer cannot settle the scan's hold either (BT8c) — the
@@ -196,25 +168,6 @@ describe('the pre-publish scan — secret shapes hold the one bounty that carrie
     expect(waiting?.reason).toBe('secrets');
     expect(waiting?.hits?.some(hit => hit.path === 'app.txt')).toBe(true);
     expect(state().issues).toHaveLength(0);
-  }));
-
-  it('a named untracked file holds only the bounty that names it', () => fixture(({ repo, id, scratch, state }) => {
-    write(repo, 'notes/hint.txt', 'a hint for the solver\n');
-    refused(
-      () => postBounty(repo, id, 'github', { choice: { withChanges: false, include: ['notes/hint.txt'] } }),
-      'publish-held'
-    );
-    expect(loadRecord(repo, id).waiting?.reason).toBe('untracked-file');
-    expect(state().issues).toHaveLength(0);
-    // …and nothing else is held up: a second bounty on the same repository
-    // that names nothing goes straight out.
-    const other = finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title: 'other', why: 'w', }));
-    postBounty(repo, other.id, 'github');
-    expect(state().issues).toHaveLength(1);
-    // The held one goes out on its own answer.
-    allowGitHub(repo, id);
-    expect(loadRecord(repo, id).stage).toBe('posted');
-    expect(state().issues).toHaveLength(2);
   }));
 
   it('ordinary code mentioning tokens and keys posts without asking', () => fixture(({ repo, id, state }) => {

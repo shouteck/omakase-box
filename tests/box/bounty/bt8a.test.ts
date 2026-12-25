@@ -104,7 +104,8 @@ describe('repository authority replaces path authority', () => {
     expect(readDecision(repo('fork/project')).decision).toBeNull();
     allowRepository(root, 'fork/project');
     const before = saved();
-    refused(() => readDecision(root), 'repository-several-allowed');
+    // BT104: origin is the choice with several GitHub remotes; the fork's yes is not read.
+    expect(readDecision(root).decision).toBe('allowed');
     expect(saved()).toBe(before);
     git(root, ['remote', 'remove', 'second']);
     git(root, ['remote', 'set-url', '--push', 'origin', 'https://github.com/other/project.git']);
@@ -272,49 +273,16 @@ describe('the three owner words through the built CLI', () => {
     denyRepository(root);
     expect(renderConfig(root)).toContain('this repository: owner/project; not allowed; denied at');
     expect(renderConfig(root, { full: true })).toContain('A dated deny removal keeps that repository not allowed even when all-projects is true or ask');
-    const { id } = draft(root);
-    refused(() => postToGitHub(root, id), 'owner-allow-needed');
-    expect(renderConfig(root)).toContain(`this one bounty only: omakase-box allow ${id}`);
   });
 });
 
-it('waiting exits 0, keeps the first time, and permission is read before any gh call', () => fixture(({ repo: root, id, scratch, state }) => {
-  writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', projects: {} }));
-  withoutGh(() => {
-    const first = cli(root, 'post', id, '--to', 'github');
-    expect(first.status).toBe(0);
-    expect(first.stderr).toBe('');
-    expect(first.stdout.split('\n')[0]).toContain('waiting for the owner');
-    expect(first.stdout).toContain('It is posted under your GitHub account');
-    expect(first.stdout).toContain('is merged into your code');
-    expect(first.stdout).toContain('this repository only');
-    const at = loadRecord(root, id).waiting?.at;
-    const again = cli(root, 'post', id, '--to', 'github');
-    expect(again.status).toBe(0);
-    expect(loadRecord(root, id).waiting?.at).toBe(at);
-    expect(state().calls).toEqual([]);
-  });
-}));
-
 it('closing a waiting bounty twice stays a named terminal outcome', () => {
   const root = repo(), { id } = draft(root);
-  expect(cli(root, 'post', id).status).toBe(0);
   expect(closeBounty(root, id).outcome).toBe('withdrawn');
   const again = cli(root, 'close', id);
   expect(again.status).toBe(0);
   expect(again.stdout).toContain('already ended');
   expect(again.stdout).toContain('the job it came from: repair');
-});
-
-// @guards P4 O1
-it('a previous one-bounty choice is visible on the next held post', () => {
-  const root = repo(), first = draft(root);
-  refused(() => postToGitHub(root, first.id), 'owner-allow-needed');
-  allowGitHub(root, first.id);
-  const second = draft(root);
-  try { postToGitHub(root, second.id); expect.unreachable('post must wait'); }
-  catch (error) { expect(error).toMatchObject({ reason: 'owner-allow-needed' }); expect(String(error)).toContain('previously chose this one bounty only'); }
-  expect(readDecision(root).decision).toBeNull();
 });
 
 it('GitHub account and API calls pin github.com despite a different GH_HOST', () => fixture(({ repo: root, id, state }) => {
@@ -327,21 +295,6 @@ it('GitHub account and API calls pin github.com despite a different GH_HOST', ()
   expect(calls.every(args => args[args.indexOf('--hostname') + 1] === 'github.com')).toBe(true);
 }));
 
-
-// @guards P4
-it('ask: allowing a waiting bounty posts directly and closes without another question', () => fixture(({ repo: root, id, state, bare }) => {
-  allowRepository(root, undefined, true);
-  refused(() => postBounty(root, id, 'github'), 'owner-answer-needed');
-  expect(allowGitHub(root, id)).toContain('answered once');
-  expect(state().issues).toHaveLength(1);
-  closeBounty(root, id, 'no solution');
-  expect(loadRecord(root, id).waiting).toBeUndefined();
-  expect(state().issues[0]?.state).toBe('closed');
-  expect(git(bare, ['branch', '--list', 'box-bounty/*'])).toBe('');
-  refused(() => allowGitHub(root, id), 'owner-answer-not-waiting');
-  expect(renderSummary(root)).toContain('bounties posted: 1');
-  expect(renderSummary(root, '2999-01-01')).toContain('bounties posted: 0');
-}));
 
 it('a stranger merge notice names the commit once per repository and status retains it', () => postedFixture(({ repo: root, id, waitingPr }) => {
   const first = cli(root, 'apply', id, '1');
