@@ -42,17 +42,23 @@ jobs:
         run: node scripts/suite.mjs box --suite bounty tests/box/bounty/bt12-install.test.ts tests/box/bounty/bt12-package.test.ts
 
       # K78: the Mac run (daily on master, or asked for by hand) must have passed on this exact commit before a release.
+      # K82: a successful scheduled or hand-started run is not enough by itself, since a full run is also a dispatch. The run
+      # must have a successful job on macos-15, which only a Mac run has.
       - name: A Mac run passed on this commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow verify.yml --commit "$GITHUB_SHA" --json event,conclusion) || { echo "gh run list failed"; exit 1; }
-          if printf '%s' "$runs" | node -e 'const runs = JSON.parse(require("fs").readFileSync(0, "utf8")); process.exit(runs.some(run => run.conclusion === "success" && (run.event === "schedule" || run.event === "workflow_dispatch")) ? 0 : 1)'; then
-            echo "A Mac run passed on $GITHUB_SHA"
-          else
-            echo "No passing Mac run on this commit. Run: gh workflow run verify.yml --ref master, then rerun this job."
-            exit 1
-          fi
+          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow verify.yml --commit "$GITHUB_SHA" --json databaseId,event,conclusion) || { echo "gh run list failed"; exit 1; }
+          ids=$(printf '%s' "$runs" | node -e 'const runs = JSON.parse(require("fs").readFileSync(0, "utf8")); for (const run of runs) if (run.conclusion === "success" && (run.event === "schedule" || run.event === "workflow_dispatch")) console.log(run.databaseId)') || { echo "could not read the runs"; exit 1; }
+          for id in $ids; do
+            jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100") || { echo "gh api failed for run $id"; exit 1; }
+            if printf '%s' "$jobs" | node -e 'const { jobs } = JSON.parse(require("fs").readFileSync(0, "utf8")); process.exit(jobs.some(job => job.conclusion === "success" && (job.labels ?? []).includes("macos-15")) ? 0 : 1)'; then
+              echo "A Mac run passed on $GITHUB_SHA: run $id"
+              exit 0
+            fi
+          done
+          echo "No passing Mac run on this commit. Run: gh workflow run verify.yml --ref master, then rerun this job."
+          exit 1
 
       - name: Create the release
         env:
