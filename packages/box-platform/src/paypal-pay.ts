@@ -8,7 +8,7 @@ import type { Env } from './github.js';
 import { issueOf, paypal, paypalOn } from './paypal.js';
 import { stripeOn } from './stripe.js';
 import { REWARD_CHANGED, setMeta } from './store.js';
-import { requireRailChoice } from './payment-rail.js';
+import { setRailInUse } from './payment-rail.js';
 
 export async function vaultSetup(env: Env, githubId: number, origin: string, now: number): Promise<{ url: string } | { error: string }> {
   const made = await paypal(env, 'POST', '/v3/vault/setup-tokens', { payment_source: { paypal: { usage_type: 'MERCHANT', customer_type: 'CONSUMER',
@@ -29,13 +29,14 @@ export async function vaultSaved(env: Env, githubId: number, setupId: unknown, m
   const made = await paypal(env, 'POST', '/v3/vault/payment-tokens', { payment_source: { token: { id: setupId, type: 'SETUP_TOKEN' } } }, `pf52/vault/${githubId}/${setupId}`);
   if (made.status >= 300 || typeof made.json['id'] !== 'string') return { error: 'PayPal did not confirm a saved payment method. Nothing was saved. Next: approve setup on PayPal and try again.' };
   // limit_per_bounty is NOT NULL from before PF59, so the maximum is written there too. Nothing reads it.
+  const hadVault = await env.DB.prepare('SELECT 1 FROM paypal_vault WHERE github_id = ?').bind(githubId).first() !== null;
   await env.DB.batch([
     ...(maximum === undefined ? [] : setMaximum(env, githubId, maximum, now, true)),
     env.DB.prepare(`INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) SELECT github_id, ?, 'Saved PayPal', maximum FROM automatic_payment WHERE github_id = ?
       ON CONFLICT (github_id) DO UPDATE SET payment_token = excluded.payment_token, limit_per_bounty = excluded.limit_per_bounty`).bind(made.json['id'], githubId),
-    env.DB.prepare('DELETE FROM paypal_vault_setup WHERE github_id = ?').bind(githubId)
+    env.DB.prepare('DELETE FROM paypal_vault_setup WHERE github_id = ?').bind(githubId),
+    ...(hadVault ? [] : [setRailInUse(env, githubId, 'paypal')])
   ]);
-  await requireRailChoice(env, githubId);
   return { saved: true };
 }
 

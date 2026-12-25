@@ -15,7 +15,7 @@ import { LOGIN } from './refresh.js';
 import { REWARD_CHANGED, rewardFact } from './store.js';
 import { ownerOnlyAllowed, payeeOf, payeePull, roleOf, same } from './visibility.js';
 import { SETUP_KINDS } from './payment-setup.js';
-import { paymentRail, requireRailChoice } from './payment-rail.js';
+import { paymentRail, setRailInUse } from './payment-rail.js';
 
 const SESSION_COOKIE = '__Host-board_session';
 const STATE_COOKIE = '__Host-board_oauth_state';
@@ -545,7 +545,7 @@ async function finishCard(request: Request, env: Env, viewer: Viewer, now: numbe
   if ('refused' in body) return body.refused;
   const { session, maximum } = (body.value ?? {}) as { session?: unknown; maximum?: unknown };
   if (typeof session !== 'string' || !/^cs_[A-Za-z\d_]{1,200}$/.test(session)) return json(400, { error: 'That is not a Stripe session. Nothing changed. Next: save the card again.' });
-  const held = await env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(viewer.github_id).first<{ customer_id: string }>();
+  const held = await env.DB.prepare('SELECT customer_id, payment_method FROM pay_settings WHERE github_id = ?').bind(viewer.github_id).first<{ customer_id: string; payment_method: string | null }>();
   // A first card is saved with its maximum. One that replaces a card keeps the setting the owner already made.
   if (maximum === undefined ? !await hasMaximum(env, viewer) : !isMaximum(maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing was saved.`, needs_maximum: true });
   const read = await stripe(env, 'GET', `/v1/checkout/sessions/${session}?expand[]=setup_intent.payment_method`);
@@ -554,11 +554,12 @@ async function finishCard(request: Request, env: Env, viewer: Viewer, now: numbe
   if (held === null || read.status !== 200 || read.json['customer'] !== held.customer_id || read.json['status'] !== 'complete' || typeof method?.id !== 'string') return json(409, { error: 'Stripe does not show a card saved by you in that session. Nothing changed. Next: save the card again.' });
   const { brand, last4 } = method.card ?? {};
   const label = typeof brand === 'string' && typeof last4 === 'string' && /^[a-z_ ]{1,20}$/.test(brand) && /^\d{4}$/.test(last4) ? `${brand} ending ${last4}` : null;
+  // A newly saved card becomes the method in use; replacing a card keeps the one in use.
   await env.DB.batch([
     ...(isMaximum(maximum) ? setMaximum(env, viewer.github_id, maximum, now, true) : []),
-    env.DB.prepare('UPDATE pay_settings SET payment_method = ?, card_label = ? WHERE github_id = ?').bind(method.id, label, viewer.github_id)
+    env.DB.prepare('UPDATE pay_settings SET payment_method = ?, card_label = ? WHERE github_id = ?').bind(method.id, label, viewer.github_id),
+    ...(held.payment_method === null ? [setRailInUse(env, viewer.github_id, 'stripe')] : [])
   ]);
-  await requireRailChoice(env, viewer.github_id);
   return json(200, { pay: await payOf(env, viewer) });
 }
 
@@ -649,7 +650,6 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     if (viewer === null) return redirect('/auth/github');
     if (path === '/setup/stripe-return/' && stripeOn(env)) await readReady(env, viewer);
     const target = cookieOf(request, SETUP_RETURN_COOKIE);
-    if ((await paymentRail(env, viewer.github_id)).needs_choice) return redirect('/me/?choose-rail=1#pay');
     return redirect(target !== null && /^\/b\/bt-[a-f\d]{12}\/$/.test(target) ? target : '/me/', [cookie(SETUP_RETURN_COOKIE, '', 0)]);
   }
   const setup = /^\/setup\/([^/]+)\/$/.exec(path);

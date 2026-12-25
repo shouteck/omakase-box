@@ -11,7 +11,7 @@ export function sideState(view, b, amount, state) {
   if (amount === 0) return { kind: 'none' };
   const p = view?.payment ?? null;
   if (view === null || p === null) return { kind: 'open', label: 'Reward', sub: 'Paid when a solution is accepted.' };
-  const accepted = b.accepted ?? (b.solutions.find(s => s.state === 'merged')?.number ?? null);
+  const accepted = b.accepted?.pull_request ?? (b.solutions.find(s => s.state === 'merged')?.number ?? null);
   const sentence = accepted === null ? 'The solution was accepted.' : `Solution #${accepted} was accepted.`;
   if (p.owed === null) {
     if (state === 'closed-none') return { kind: 'closed', label: 'Reward', sub: 'Closed. Nothing is owed.' };
