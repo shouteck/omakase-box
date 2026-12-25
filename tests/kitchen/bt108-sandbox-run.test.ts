@@ -1,3 +1,4 @@
+// reads: scripts/sandbox-run.mjs, scripts/sandbox-live.mjs, scripts/workspace.mjs, packages/box-platform/src/local.ts
 // BT108: the sandbox run's hard stops, its settings names, its data folder and its sessions, tested with the stand-ins only.
 // Nothing here calls GitHub, Stripe or PayPal: the script is run with no gh on its path, so any call it makes fails.
 import { spawnSync } from 'node:child_process';

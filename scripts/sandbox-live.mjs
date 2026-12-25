@@ -312,7 +312,11 @@ export function buildContext(o) {
     solverSubmit: async (id) => {
       const listed = await ctx.tool('solver', 'discover', '--json');
       const found = listed.bounties.find(entry => entry.id === id);
-      if (!found) throw new Error(`the solver did not discover the bounty ${id}; discover said: ${JSON.stringify({ began: listed.began, bounties: listed.bounties.map(entry => entry.id), skipped: listed.skipped, unreadable: listed.unreadable }).slice(0, 1500)}`);
+      if (!found) {
+        const said = `discover said: ${JSON.stringify({ began: listed.began, more: listed.more, bounties: listed.bounties.map(entry => entry.id), skipped: listed.skipped, unreadable: listed.unreadable }).slice(0, 1500)}`;
+        console.error(`the solver did not discover the bounty ${id}; ${said}`);
+        throw new Error(`the solver did not discover the bounty ${id}; ${said}`);
+      }
       const taken = await ctx.tool('solver', 'take', id, '--into', join(o.solverRoot, `attempt-${id}`), '--json');
       // Each fix differs from the last one, since earlier fixes are already on the default branch.
       writeFileSync(join(taken.workspace, 'app.txt'), `fixed for ${id}\n`);

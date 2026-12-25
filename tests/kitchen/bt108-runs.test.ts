@@ -1,3 +1,4 @@
+// reads: scripts/sandbox-runs.mjs, scripts/sandbox-run.mjs, scripts/sandbox-live.mjs, tests/kitchen/sandbox-harness.ts
 // BT108: the six sandbox runs against the stand-ins, in order, on one database as the script keeps it. Then the wrong-result checks
 // (each run prints fail and the exit code is non-zero), the restarts (a run stopped after each step continues and pays once), and the
 // journals (a card or solver rows left aside by a stopped run go back at the next start).

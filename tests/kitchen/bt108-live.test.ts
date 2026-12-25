@@ -1,3 +1,4 @@
+// reads: scripts/sandbox-live.mjs, scripts/sandbox-run.mjs, tests/kitchen/sandbox-harness.ts, tests/platform/
 // BT108: the live side, through the stand-ins with real HTTP and a real local git remote. Only the addresses differ from the live run.
 // Covers: the address guard (a refused host is refused before any call), the keys file, every page of the provider lists, the
 // cleanup of what a run opened (including what cannot close), and the live functions answering through the stand-ins.
