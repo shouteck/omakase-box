@@ -31,10 +31,6 @@ describe('the owner\'s two lists live in the owner\'s settings, never in the pro
   });
 });
 
-describe('list entries are validated — outside paths, links and never-ship-as-safe refuse', () => {
-  // @guards P2
-});
-
 describe('never publish keeps a listed path out of every bounty', () => {
   // @guards P2
   it('a first-published commit on a listed path is refused by the never-ship rule', () => fixture(({ repo, id }) => {
