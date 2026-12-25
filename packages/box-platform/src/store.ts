@@ -53,6 +53,7 @@ const removal = (db: Db, where: string, value: string): Statement[] => [
   db.prepare(`INSERT INTO meta (key, value) SELECT 'removed_approval/' || id, json_object('comment', SUBSTR(approval_proof, INSTR(approval_proof, '#') + 1), 'poster_id', poster_id, 'at', approval_at, 'amount', approved_amount, 'on_merge', merge_consent, 'rail', merge_rail)
     FROM bounties WHERE ${where} AND approval = 'comment' ON CONFLICT (key) DO UPDATE SET value = excluded.value`).bind(value),
   db.prepare(`DELETE FROM pull_requests WHERE bounty_id IN (SELECT id FROM bounties WHERE ${where})`).bind(value),
+  db.prepare(`DELETE FROM acceptances WHERE bounty_id IN (SELECT id FROM bounties WHERE ${where})`).bind(value),
   db.prepare(`DELETE FROM events WHERE type IS NOT 'paid' AND bounty_id IN (SELECT id FROM bounties WHERE ${where})`).bind(value),
   db.prepare(`DELETE FROM bounties WHERE ${where}`).bind(value)
 ];

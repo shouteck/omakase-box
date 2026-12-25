@@ -1,5 +1,6 @@
 import type { Env, GitHub } from './github.js';
 import { paySaved } from './charge.js';
+import { acceptSaved, unacceptSaved } from './accept.js';
 import { paymentLandingVersion } from './payments.js';
 import { getMeta, setMeta } from './store.js';
 import type { Rail } from './payment-rail.js';
@@ -54,7 +55,19 @@ export async function readPaymentComments(env: Env, github: GitHub, id: string, 
     for (const comment of read.json as { id?: unknown; body?: unknown; user?: { id?: unknown; login?: unknown }; created_at?: unknown; updated_at?: unknown }[]) {
       if (typeof comment.body !== 'string' || typeof comment.created_at !== 'string' || comment.user?.id !== row.poster_id || typeof comment.user.login !== 'string') continue;
       if (!Number.isFinite(Date.parse(comment.created_at)) || Date.parse(comment.created_at) < Date.parse(row.created_at) || (row.paid_at !== null && comment.created_at <= row.paid_at)) continue;
-      const match = new RegExp(`^omakase (pay|paid) ${id} \\$${row.amount} to @([a-z\\d](?:[a-z\\d-]{0,37}[a-z\\d])?(?:\\[bot\\])?)(?: via (stripe|paypal))?$`, 'i').exec(comment.body.trim());
+      const body = comment.body.trim();
+      const accept = new RegExp(`^omakase accept ${id} #(\\d+) ([a-f\\d]{40})$`, 'i').exec(body);
+      const unaccept = new RegExp(`^omakase unaccept ${id}$`, 'i').test(body);
+      if (accept !== null || unaccept) {
+        if (!unedited(comment)) { if (Number.isSafeInteger(comment.id)) edited = comment.id as number; continue; }
+        if (!Number.isSafeInteger(comment.id) || typeof comment.created_at !== 'string') continue;
+        edited = null;
+        if (accept === null) { await unacceptSaved(env, id); continue; }
+        const outcome = await acceptSaved(env, github, id, repository, { id: comment.id as number, created_at: comment.created_at }, Number(accept[1]), accept[2]!.toLowerCase());
+        if (outcome === 'retry') return false;
+        continue;
+      }
+      const match = new RegExp(`^omakase (pay|paid) ${id} \\$${row.amount} to @([a-z\\d](?:[a-z\\d-]{0,37}[a-z\\d])?(?:\\[bot\\])?)(?: via (stripe|paypal))?$`, 'i').exec(body);
       if (match === null) continue;
       if (match[1]!.toLowerCase() === 'paid' && match[3] !== undefined) continue;
       if (!unedited(comment)) { if (Number.isSafeInteger(comment.id)) edited = comment.id as number; continue; }
