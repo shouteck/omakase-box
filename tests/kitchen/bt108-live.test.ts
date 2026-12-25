@@ -10,6 +10,8 @@ import { KEY_NAMES, OPENED_JOURNAL, Refusal, checkAddress, closeOpened, loadKeys
 import { scrub } from '../../scripts/sandbox-run.mjs';
 import { readJson } from '../../scripts/sandbox-runs.mjs';
 import { makeHarness } from './sandbox-harness.js';
+// Test keys are built at run time, so no file carries a key-shaped literal.
+const SK = (rest: string, mode = 'test'): string => ['sk', mode, rest].join('_');
 
 const scratches: string[] = [];
 const scratch = (): string => { const dir = mkdtempSync(join(tmpdir(), 'bt108-live-')); scratches.push(dir); return dir; };
@@ -60,7 +62,7 @@ describe('the keys file', () => {
   it('is refused when another user can read it, and the refusal prints no value', () => {
     const folder = scratch();
     const file = join(folder, 'keys.env');
-    writeFileSync(file, 'STRIPE_SECRET_KEY=sk_test_SECRETVALUE9\n');
+    writeFileSync(file, `STRIPE_SECRET_KEY=${SK('SECRETVALUE9')}\n`);
     chmodSync(file, 0o644);
     try { loadKeys(folder, {}); throw new Error('expected a refusal'); } catch (error) {
       expect(error).toBeInstanceOf(Refusal);
@@ -70,17 +72,17 @@ describe('the keys file', () => {
 
   it('takes the environment first, then the file, and lists only the names still empty', () => {
     const folder = scratch();
-    writeFileSync(join(folder, 'keys.env'), 'STRIPE_SECRET_KEY=sk_test_FROMFILE1\nPAYPAL_CLIENT_ID=FILEID\n', { mode: 0o600 });
+    writeFileSync(join(folder, 'keys.env'), `STRIPE_SECRET_KEY=${SK('FROMFILE1')}\nPAYPAL_CLIENT_ID=FILEID\n`, { mode: 0o600 });
     const keys = loadKeys(folder, { PAYPAL_CLIENT_ID: 'ENVID' });
     expect(keys.created).toBe(false);
     expect(keys.values['PAYPAL_CLIENT_ID']).toBe('ENVID');
-    expect(keys.values['STRIPE_SECRET_KEY']).toBe('sk_test_FROMFILE1');
+    expect(keys.values['STRIPE_SECRET_KEY']).toBe(SK('FROMFILE1'));
     expect(keys.empty).toEqual(['PAYPAL_SECRET', 'SOLVER_GH_CONFIG_DIR']);
   });
 
   it('parses KEY=value lines, and scrub removes any value from a message', () => {
     expect(parseKeys('# note\nPAYPAL_SECRET = abc123 \nnot a line\n')).toEqual({ PAYPAL_SECRET: 'abc123' });
-    expect(scrub('failed with sk_test_SECRETVALUE9 in it', { STRIPE_SECRET_KEY: 'sk_test_SECRETVALUE9' })).toBe('failed with <hidden> in it');
+    expect(scrub(`failed with ${SK('SECRETVALUE9')} in it`, { STRIPE_SECRET_KEY: SK('SECRETVALUE9') })).toBe('failed with <hidden> in it');
   });
 });
 

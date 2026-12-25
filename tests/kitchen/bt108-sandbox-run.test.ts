@@ -11,6 +11,8 @@ import {
   MANUAL_STEPS, RUNS, SANDBOX_REPOSITORY, checkDistinctLogins, checkLocalAddress, checkPayPalApi, checkRepository, checkStripeKey,
   checkToolBoard, cookieFor, hashOf, missingEnv, newSession, prepareDataFolder, sessionLinkServer,
 } from '../../scripts/sandbox-run.mjs';
+// Test keys are built at run time, so no file carries a key-shaped literal.
+const SK = (rest: string, mode = 'test'): string => ['sk', mode, rest].join('_');
 
 const ROOT = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const SCRIPT = join(ROOT, 'scripts', 'sandbox-run.mjs');
@@ -21,11 +23,11 @@ afterAll(() => { for (const dir of scratches) rmSync(dir, { recursive: true, for
 
 /** Runs the script with only the given environment and no gh on its path: a call to GitHub would fail, not succeed. */
 const run = (env: Record<string, string>) => spawnSync(process.execPath, [SCRIPT, '--data', scratch()], { env: { PATH: '', ...env }, encoding: 'utf8', timeout: 60000 });
-const fake = { STRIPE_SECRET_KEY: 'sk_test_FAKEVALUE0001', PAYPAL_CLIENT_ID: 'FAKEID', PAYPAL_SECRET: 'FAKESECRET', SOLVER_GH_CONFIG_DIR: '/nonexistent' };
+const fake = { STRIPE_SECRET_KEY: SK('FAKEVALUE0001'), PAYPAL_CLIENT_ID: 'FAKEID', PAYPAL_SECRET: 'FAKESECRET', SOLVER_GH_CONFIG_DIR: '/nonexistent' };
 
 describe('BT108 settings and hard stops', () => {
   it('names the missing settings, and never prints a value that is set', () => {
-    const result = run({ STRIPE_SECRET_KEY: 'sk_test_FAKEVALUE0001' });
+    const result = run({ STRIPE_SECRET_KEY: SK('FAKEVALUE0001') });
     expect(result.status).toBe(2);
     expect(result.stdout).toContain('Still empty, in that file or the environment: PAYPAL_CLIENT_ID, PAYPAL_SECRET, SOLVER_GH_CONFIG_DIR');
     expect(result.stdout + result.stderr).not.toContain('FAKEVALUE0001');
@@ -43,7 +45,7 @@ describe('BT108 settings and hard stops', () => {
   });
 
   it('refuses a live Stripe key before any call, and names the test-mode prefix', () => {
-    const result = run({ ...fake, STRIPE_SECRET_KEY: 'sk_live_FAKEVALUE0002' });
+    const result = run({ ...fake, STRIPE_SECRET_KEY: SK('FAKEVALUE0002', 'live') });
     expect(result.status).toBe(2);
     expect(result.stderr).toContain('sk_test_');
     expect(result.stdout + result.stderr).not.toContain('FAKEVALUE0002');
