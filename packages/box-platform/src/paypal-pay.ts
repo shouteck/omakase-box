@@ -1,7 +1,7 @@
 // The owner's click through PayPal (PF13). PayPal's `payee` sends the money straight to the
 // account the merged author connected, and only the board's capture moves it: an order the
 // board has dropped can never be paid. The payee and amount are enforced here; PayPal would take any.
-import { setMaximum, turnOff } from './automatic.js';
+import { savedDefaults, setMaximum, turnOff } from './automatic.js';
 import { claimCharge, claimPage, closeStripePage, decidePay, payeeFacts, type Merged } from './charge.js';
 import type { ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
@@ -21,7 +21,7 @@ export async function vaultSetup(env: Env, githubId: number, origin: string, now
   return { url };
 }
 
-/** `maximum` absent: the owner replaces a saved PayPal and keeps the setting they already made. */
+/** `maximum` absent: the maximum in force; automatic payment turns on only for the first saved method (savedDefaults). */
 export async function vaultSaved(env: Env, githubId: number, setupId: unknown, maximum: number | undefined, now: number): Promise<{ saved: true } | { error: string }> {
   if (typeof setupId !== 'string') return { error: 'That is not a PayPal setup. Nothing was saved. Next: save PayPal again.' };
   const held = await env.DB.prepare('SELECT setup_id FROM paypal_vault_setup WHERE github_id = ? AND setup_id = ? AND expires_at > ?').bind(githubId, setupId, now).first();
@@ -30,8 +30,9 @@ export async function vaultSaved(env: Env, githubId: number, setupId: unknown, m
   if (made.status >= 300 || typeof made.json['id'] !== 'string') return { error: 'PayPal did not confirm a saved payment method. Nothing was saved. Next: approve setup on PayPal and try again.' };
   // limit_per_bounty is NOT NULL from before PF59, so the maximum is written there too. Nothing reads it.
   const hadVault = await env.DB.prepare('SELECT 1 FROM paypal_vault WHERE github_id = ?').bind(githubId).first() !== null;
+  const defaults = await savedDefaults(env, githubId, maximum);
   await env.DB.batch([
-    ...(maximum === undefined ? [] : setMaximum(env, githubId, maximum, now, true)),
+    ...(defaults.write ? setMaximum(env, githubId, defaults.maximum, now, defaults.turnOn) : []),
     env.DB.prepare(`INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) SELECT github_id, ?, 'Saved PayPal', maximum FROM automatic_payment WHERE github_id = ?
       ON CONFLICT (github_id) DO UPDATE SET payment_token = excluded.payment_token, limit_per_bounty = excluded.limit_per_bounty`).bind(made.json['id'], githubId),
     env.DB.prepare('DELETE FROM paypal_vault_setup WHERE github_id = ?').bind(githubId),

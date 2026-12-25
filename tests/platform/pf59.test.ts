@@ -171,12 +171,20 @@ describe.each(['stripe', 'paypal'] as const)('PF59 through %s: one saved method 
   });
 
   // Must fail: a method is never saved without its maximum.
-  it.each([undefined, 0, -1, 1.5, '25', 100001])('saving it with the maximum %s saves nothing and asks for one', async maximum => {
-    const answer = await save(provider, maximum as number | undefined);
-    expect(answer).toMatchObject({ status: 400, body: { needs_maximum: true } });
+  it.each([0, -1, 1.5, '25', 100001])('a maximum that is not whole dollars from 1 to 100000 saves nothing: %s', async maximum => {
+    const answer = await save(provider, maximum as number);
+    expect(answer).toMatchObject({ status: 400, body: { error: expect.stringContaining('Nothing was saved.') } });
+    expect(answer.body.needs_maximum).toBeUndefined();
     expect((await setup()).automatic).toMatchObject({ state: 'none', maximum: 100000 });
     expect(await setup()).toMatchObject({ card: null });
     expect((await setup()).saved_paypal).toBeUndefined();
+  });
+
+  // Restated (return flow): a first method saved with no maximum sent takes the maximum in force and turns automatic payment on.
+  it('saving it with no maximum saves it at the maximum in force, and turns automatic payment on', async () => {
+    expect((await save(provider)).status).toBe(200);
+    expect((await setup()).automatic).toEqual({ state: 'on', maximum: 100000 });
+    expect(provider === 'stripe' ? (await setup()).card : (await setup()).saved_paypal).toBeTruthy();
   });
 
   it('nothing merged before it was turned on is paid', async () => {
@@ -200,14 +208,14 @@ describe.each(['stripe', 'paypal'] as const)('PF59 through %s: one saved method 
     expect(taken()).toEqual([12]);
   });
 
-  it('removing the last saved method turns it off, and saving one again asks for the maximum', async () => {
+  it('removing the last saved method turns it off, and saving one again turns it on at the maximum kept', async () => {
     await solver(provider); await save(provider, 25);
     const removed = provider === 'stripe' ? await post('/api/me/pay', { remove_card: true }) : await post('/api/me/paypal/vault/remove', {});
     expect(removed.status).toBe(200);
     expect((await setup()).automatic).toMatchObject({ state: 'none' });
     await merged(10); await settle();
-    expect((await save(provider)).body.needs_maximum).toBe(true);
-    expect((await save(provider, 25)).status).toBe(200);
+    expect((await save(provider)).status).toBe(200);
+    expect((await setup()).automatic).toMatchObject({ state: 'on', maximum: 25 });
     await settle(); expect(taken()).toEqual([]);
   });
 
@@ -345,10 +353,37 @@ describe.each(['stripe', 'paypal'] as const)('PF59 through %s: a method saved wi
     expect(taken()).toEqual([15, 21]);
   });
 
-  it('replacing that method asks for the maximum, and turning off before one is set stays off', async () => {
+  it('replacing that method keeps automatic payment off, at the maximum in force, and turning off stays off', async () => {
     await leftover(provider, 50);
-    expect(await save(provider)).toMatchObject({ status: 400, body: { needs_maximum: true } });
+    expect((await save(provider)).status).toBe(200);
+    expect((await setup()).automatic).toEqual({ state: 'off', maximum: 100000 });
     expect((await post('/api/me/pay', { automatic: false })).body.pay.automatic).toEqual({ state: 'off', maximum: 100000 });
+  });
+});
+
+// Return flow, all four cases for each provider: no maximum is sent, so the maximum in force is used, and only a first method turns automatic payment on.
+describe.each(['stripe', 'paypal'] as const)('PF59 through %s: the maximum and automatic payment when no maximum is sent', provider => {
+  const other = provider === 'stripe' ? 'paypal' : 'stripe';
+  it('the first method with no maximum chosen takes the maximum in force, and automatic payment goes on', async () => {
+    expect((await save(provider)).status).toBe(200);
+    expect((await setup()).automatic).toEqual({ state: 'on', maximum: 100000 });
+  });
+  it('the first method takes the owner\'s own maximum, and automatic payment goes on', async () => {
+    expect((await post('/api/me/pay', { maximum: 30 })).status).toBe(200);
+    expect((await save(provider)).status).toBe(200);
+    expect((await setup()).automatic).toEqual({ state: 'on', maximum: 30 });
+  });
+  it('adding the second method while automatic payment is off keeps it off', async () => {
+    await save(provider, 25);
+    await post('/api/me/pay', { automatic: false });
+    expect((await save(other)).status).toBe(200);
+    expect((await setup()).automatic).toEqual({ state: 'off', maximum: 25 });
+  });
+  it('replacing the method while automatic payment is off keeps it off', async () => {
+    await save(provider, 25);
+    await post('/api/me/pay', { automatic: false });
+    expect((await save(provider)).status).toBe(200);
+    expect((await setup()).automatic).toEqual({ state: 'off', maximum: 25 });
   });
 });
 

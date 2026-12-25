@@ -637,5 +637,8 @@
 .om .fc2{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;padding:14px 14px 14px 16px;width:78%}.fc2 .h{white-space:nowrap;position:relative;z-index:1}
 .om .fc2.a{top:-9%}.om .fc2.b{bottom:-12%}
 .om .wal .stack{display:grid;align-items:stretch}
-.om .wal .mx input{width:6ch}
 @media(max-width:680px){.om .wal{grid-template-columns:minmax(0,1fr)}}
+/* 4c(iii) review: the wallet as drawn, with the card button, the nothing-saved spacing and the phone padding */
+.om button.cc{font:inherit;text-align:left;border:0;cursor:pointer}
+.om .wal[data-saved=""]{padding-top:48px;padding-bottom:48px}
+@media(max-width:680px){.om .wal{padding:16px}.om .wal .ctl>div{gap:12px}.om .wal[data-saved=""]{padding-top:32px;padding-bottom:32px}}

@@ -1,6 +1,6 @@
 // Everything that knows who is asking: sign-in, sessions, methods, and the one
 // answer that may carry an owner-only method. The feed and MCP never come here.
-import { isMaximum, MAXIMUM_WORDS, setMaximum, setupOf, turnOff, turnOn } from './automatic.js';
+import { isMaximum, MAXIMUM_WORDS, savedDefaults, setMaximum, setupOf, turnOff, turnOn } from './automatic.js';
 import { authenticationPage, closeStripePage, openPayPage, payOffer, readPayPage, rewardWords, setStripeReady } from './charge.js';
 import type { Env } from './github.js';
 import { finishOrder, openPayPalPage, paypalAction, paypalOffer, removeVault, vaultSaved, vaultSetup } from './paypal-pay.js';
@@ -542,12 +542,6 @@ async function automaticOf(env: Env, githubId: number): Promise<{ state: string;
   return { state, maximum };
 }
 
-/** Whether a saved method may be replaced without asking for the maximum again: a method is saved and the owner chose a maximum. */
-async function hasMaximum(env: Env, viewer: Viewer): Promise<boolean> {
-  const setup = await setupOf(env, viewer.github_id);
-  return setup.state !== 'none' && setup.chosen;
-}
-
 /** Back from Stripe's page. The session must be this person's own customer's: an address can carry anyone's session id. */
 async function finishCard(request: Request, env: Env, viewer: Viewer, now: number): Promise<Response> {
   const body = await readBody(request);
@@ -555,17 +549,17 @@ async function finishCard(request: Request, env: Env, viewer: Viewer, now: numbe
   const { session, maximum } = (body.value ?? {}) as { session?: unknown; maximum?: unknown };
   if (typeof session !== 'string' || !/^cs_[A-Za-z\d_]{1,200}$/.test(session)) return json(400, { error: 'That is not a Stripe session. Nothing changed. Next: save the card again.' });
   const held = await env.DB.prepare('SELECT customer_id, payment_method FROM pay_settings WHERE github_id = ?').bind(viewer.github_id).first<{ customer_id: string; payment_method: string | null }>();
-  // A first card is saved with its maximum. One that replaces a card keeps the setting the owner already made.
-  if (maximum === undefined ? !await hasMaximum(env, viewer) : !isMaximum(maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing was saved.`, needs_maximum: true });
+  if (maximum !== undefined && !isMaximum(maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing was saved.` });
   const read = await stripe(env, 'GET', `/v1/checkout/sessions/${session}?expand[]=setup_intent.payment_method`);
   const intent = read.json['setup_intent'] as { payment_method?: { id?: unknown; card?: { brand?: unknown; last4?: unknown } } } | null | undefined;
   const method = intent?.payment_method;
   if (held === null || read.status !== 200 || read.json['customer'] !== held.customer_id || read.json['status'] !== 'complete' || typeof method?.id !== 'string') return json(409, { error: 'Stripe does not show a card saved by you in that session. Nothing changed. Next: save the card again.' });
   const { brand, last4 } = method.card ?? {};
   const label = typeof brand === 'string' && typeof last4 === 'string' && /^[a-z_ ]{1,20}$/.test(brand) && /^\d{4}$/.test(last4) ? `${brand} ending ${last4}` : null;
-  // A newly saved card becomes the method in use; replacing a card keeps the one in use.
+  // A newly saved card becomes the method in use; replacing a card keeps the one in use. The maximum is the one in force unless sent.
+  const defaults = await savedDefaults(env, viewer.github_id, maximum as number | undefined);
   await env.DB.batch([
-    ...(isMaximum(maximum) ? setMaximum(env, viewer.github_id, maximum, now, true) : []),
+    ...(defaults.write ? setMaximum(env, viewer.github_id, defaults.maximum, now, defaults.turnOn) : []),
     env.DB.prepare('UPDATE pay_settings SET payment_method = ?, card_label = ? WHERE github_id = ?').bind(method.id, label, viewer.github_id),
     ...(held.payment_method === null ? [setRailInUse(env, viewer.github_id, 'stripe')] : [])
   ]);
@@ -712,9 +706,9 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
       if (path.endsWith('/saved')) {
         const body = await readBody(request); if ('refused' in body) return body.refused;
         const input = (body.value ?? {}) as { setup_token?: unknown; maximum?: unknown };
-        if (input.maximum === undefined ? !await hasMaximum(env, viewer) : !isMaximum(input.maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing was saved.`, needs_maximum: true });
+        if (input.maximum !== undefined && !isMaximum(input.maximum)) return json(400, { error: `${MAXIMUM_WORDS} Nothing was saved.` });
         const result = await vaultSaved(env, viewer.github_id, input.setup_token, input.maximum as number | undefined, now);
-        return json('error' in result ? 409 : 200, result);
+        return json('error' in result ? 409 : 200, 'error' in result ? result : { ...result, pay: await payOf(env, viewer) });
       }
       const result = await vaultSetup(env, viewer.github_id, url.origin, now);
       return json('error' in result ? 409 : 200, result);

@@ -986,28 +986,27 @@ describe('the pages', () => {
     it.each([
       ['a card', '/me/?card=cs_first#pay', '**/api/me/card/saved', { session: 'cs_first' }],
       ['PayPal', '/me/?vault=return&approval_token_id=SETUP1#pay', '**/api/me/paypal/vault/saved', { setup_token: 'SETUP1' }]
-    ] as const)('PF59: back from saving %s, the one maximum is asked for and turns automatic payment on', async (name, path, route, sentFirst) => {
+    ] as const)('PF59: back from saving %s, the page says Saving… and then the wallet, with automatic payment on at the maximum in force', async (name, path, route, sentFirst) => {
       const { page, close } = await fresh();
       let current: object = pay({ paypal_set_up: true });
       const sent: any[] = [];
+      let release = () => {};
+      const held = new Promise<void>(resolve => { release = resolve; });
       await page.route('**/api/me', r => r.fulfill({ json: { ...base, login: 'example-mara', pay: current } }));
-      await page.route(route, r => {
-        const body = r.request().postDataJSON(); sent.push(body);
-        if (body.maximum === undefined) return r.fulfill({ status: 400, json: { error: 'Set the most one bounty may be paid automatically.', needs_maximum: true } });
-        current = pay({ paypal_set_up: true, ...(name === 'PayPal' ? { saved_paypal: true } : { card: 'visa ending 3155' }), ...automatic('on', body.maximum) });
+      // Restated (return flow): nothing is asked on return; the board keeps the maximum in force and turns automatic payment on.
+      await page.route(route, async r => {
+        sent.push(r.request().postDataJSON());
+        await held;
+        current = pay({ paypal_set_up: true, ...(name === 'PayPal' ? { saved_paypal: true } : { card: 'visa ending 3155' }), ...automatic('on', 100000) });
         return r.fulfill({ json: { saved: true, pay: current } });
       });
-      await page.route('**/setup/finish/', r => r.fulfill({ status: 302, headers: { location: '/me/#pay' } }));
       await visit(page, path);
-      const box = page.locator('[data-automatic="last-step"]');
-      await expect.poll(() => box.innerText()).toContain('One thing left');
-      expect(await box.innerText()).toContain('Bounties above this are not listed.');
-      await page.screenshot({ path: join(SHOTS, `pf59-maximum-${name === 'PayPal' ? 'paypal' : 'card'}.png`), fullPage: true });
-      await box.getByLabel('Maximum per bounty').fill('50');
-      await box.getByRole('button', { name: 'Save and turn on', exact: true }).click();
-      await page.waitForSelector('[data-tog][aria-checked="true"]');
-      expect(sent).toEqual([sentFirst, { ...sentFirst, maximum: 50 }]);
-      expect(await page.locator('[data-max]').inputValue()).toBe('50');
+      await expect.poll(() => page.getByText('Saving…', { exact: true }).count()).toBe(1);
+      release();
+      await expect.poll(() => page.locator('[data-tog]').getAttribute('aria-checked')).toBe('true');
+      expect(sent).toEqual([sentFirst]);
+      expect(await page.getByText('One thing left', { exact: false }).count()).toBe(0);
+      expect(await page.locator('[data-max]').inputValue()).toBe('100000');
       await close();
     });
 
@@ -1041,13 +1040,58 @@ describe('the pages', () => {
       }
     });
 
-    it('PF59: a saved method with no maximum asks for it, and says nothing is paid until then', async () => {
-      const { page, close } = await open({ ...base, login: 'example-mara', pay: pay({ card: 'visa ending 3155', ...automatic('off') }) }, '/me/#pay');
+
+    it('PF59: a saved method that is off shows the maximum in force, and says you pay each time', async () => {
+      const { page, close } = await open({ ...base, login: 'example-mara', pay: pay({ card: 'visa ending 3155', ...automatic('off', 100000) }) }, '/me/#pay');
       const box = page.locator('[data-wallet][data-saved="1"]');
       expect(await box.locator('[data-tog]').getAttribute('aria-checked')).toBe('false');
-      expect(await box.innerText()).toContain('Maximum per bounty');
-      expect(await box.getByRole('switch', { name: 'Automatic payment' }).count()).toBe(1);
-      await page.screenshot({ path: join(SHOTS, 'pf59-no-maximum.png'), fullPage: true });
+      expect(await box.locator('[data-max]').inputValue()).toBe('100000');
+      expect(await box.innerText()).toContain('You pay each time.');
+      await page.screenshot({ path: join(SHOTS, 'pf59-off-saved.png'), fullPage: true });
+      await close();
+    });
+
+    it('How you pay: the maximum is never empty, types digits only, and Escape or an empty field puts the saved number back', async () => {
+      const { page, close } = await open({ ...base, login: 'example-mara', pay: pay({ card: 'visa ending 3155', ...automatic('on', 50) }) }, '/me/#pay');
+      const field = page.locator('[data-wallet] [data-max]');
+      await field.click();
+      expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('50');
+      await field.pressSequentially('0a7');
+      expect(await field.inputValue()).toBe('7');
+      await field.press('Escape');
+      expect(await field.inputValue()).toBe('50');
+      await field.fill('');
+      await field.blur();
+      expect(await field.inputValue()).toBe('50');
+      await close();
+    });
+
+    it('How you pay: a card shows its brand, a card with no label says only Saved with Stripe, and a provider with no keys is not shown', async () => {
+      const first = await open({ ...base, login: 'example-mara', pay: pay({ card: 'visa ending 4242', ...automatic('on', 50) }) }, '/me/#pay');
+      expect(await first.page.locator('[data-wallet]').innerText()).toContain('Visa, saved with Stripe');
+      expect(await first.page.locator('[data-wallet]').innerText()).toContain('•••• 4242');
+      await first.close();
+      const bare = await open({ ...base, login: 'example-mara', pay: pay({ card: 'a saved card', ...automatic('on', 50) }) }, '/me/#pay');
+      expect(await bare.page.locator('[data-wallet]').innerText()).toContain('Saved with Stripe');
+      expect(await bare.page.locator('[data-wallet]').innerText()).not.toContain(', saved with Stripe');
+      await bare.close();
+      const none = await open({ ...base, login: 'example-mara', pay: pay({ stripe_set_up: false, paypal_set_up: false, ...automatic('none', 100000) }) }, '/me/#pay');
+      const wallet = none.page.locator('[data-wallet]');
+      expect(await wallet.locator('[data-add]').count()).toBe(0);
+      expect(await wallet.getByRole('button', { name: /Add (Stripe|PayPal)/ }).count()).toBe(0);
+      expect(await wallet.innerText()).not.toContain('No backup');
+      await none.close();
+    });
+
+    it('How you pay: with both saved, the card behind is a button that makes it the one in use', async () => {
+      const both = { card: 'visa ending 3155', saved_paypal: true, ...automatic('on', 50) };
+      const { page, close } = await open({ ...base, login: 'example-mara', pay: pay({ ...both, rail_choice: { account_rail: 'stripe', fallback: true, saved_rails: ['stripe', 'paypal'] } }) }, '/me/#pay');
+      const sent: any[] = [];
+      await page.route('**/api/me/payment-rail', r => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { pay: pay({ ...both, rail_choice: { account_rail: 'paypal', fallback: true, saved_rails: ['stripe', 'paypal'] } }) } }); });
+      // The card behind peeks out above the front one: the click is on that strip, as a person makes it.
+      await page.getByRole('button', { name: 'Use PayPal', exact: true }).click({ position: { x: 60, y: 12 } });
+      await expect.poll(() => sent.length).toBe(1);
+      expect(sent[0]).toEqual({ rail: 'paypal', fallback: true });
       await close();
     });
 
