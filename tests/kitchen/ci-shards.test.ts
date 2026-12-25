@@ -24,7 +24,7 @@ it('CI keeps every OS in independent bounty, kitchen and platform jobs with comp
   const excluded = [...bounty.matchAll(/^          - \{ (.+) \}$/gm)].map(row => Object.fromEntries(row[1]!.split(', ').map(pair => pair.split(': '))) as Record<string, string>);
   expect(bounty).toContain(SYSTEMS);
   expect(bounty).not.toContain('include:');
-  for (const [os, count] of [['windows-2025', 4], ['macos-15', 2], ['ubuntu-24.04', 2]] as const) {
+  for (const [os, count] of [['windows-2025', 4], ['macos-15', 2], ['ubuntu-24.04', 4]] as const) {
     const rows = list('shards').flatMap(shards => list('shard').map(shard => ({ os, shards: String(shards), shard: String(shard) })))
       .filter(row => !excluded.some(rule => Object.entries(rule).every(([key, value]) => row[key as keyof typeof row] === value)));
     expect(rows.map(row => Number(row.shard))).toEqual(Array.from({ length: count }, (_, index) => index + 1));

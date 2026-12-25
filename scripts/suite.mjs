@@ -370,6 +370,38 @@ export function suiteKey(command) {
   return match ? match[1].trim() : null;
 }
 
+// K83: shards are filled by measured seconds. The longest file goes first onto the lightest shard; a file the table does not
+// name counts as the table's average. Keys are repository paths with forward slashes. Deterministic, so every file lands in
+// exactly one shard (tests/kitchen/k83-shards.test.ts).
+export function shardFiles(files, index, count, seconds) {
+  const known = files.filter(file => Object.hasOwn(seconds, file));
+  const average = known.length ? known.reduce((sum, file) => sum + seconds[file], 0) / known.length : 1;
+  const weight = file => (Object.hasOwn(seconds, file) ? seconds[file] : average);
+  const load = Array(count).fill(0);
+  const bucket = Array.from({ length: count }, () => []);
+  for (const file of [...files].sort((a, b) => weight(b) - weight(a) || (a < b ? -1 : a > b ? 1 : 0))) {
+    let least = 0;
+    for (let at = 1; at < count; at++) if (load[at] < load[least]) least = at;
+    bucket[least].push(file);
+    load[least] += weight(file);
+  }
+  return bucket[index - 1].sort();
+}
+
+export function shardSeconds() {
+  const path = join(root, 'scripts', 'shard-seconds.json');
+  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
+}
+
+// Every *.test.ts under a directory, as repository paths with forward slashes.
+export function testFilesUnder(directory) {
+  const walk = path => readdirSync(path).flatMap(name => {
+    const item = join(path, name);
+    return statSync(item).isDirectory() ? walk(item) : name.endsWith('.test.ts') ? [item] : [];
+  });
+  return walk(directory).map(file => relative(root, file).split(sep).join('/')).sort();
+}
+
 // --- the suite runner itself --------------------------------------------------
 
 async function main() {
@@ -422,7 +454,16 @@ async function main() {
     const built = await runNode(join(root, 'packages/box-platform/node_modules/next/dist/bin/next'), ['build'], { cwd: join(root, 'packages/box-platform'), env: { ...env, NEXT_TELEMETRY_DISABLED: '1' } });
     if (built !== 0) process.exit(built);
   }
-  process.exit(await runNode(vitest, ['run', `--maxWorkers=${suiteWorkers(suite, subgroup)}`, ...(shard ? ['--shard', shard] : []), ...(targets.length ? targets : [directory]), '--config', 'scripts/vitest.config.mjs'], { env: { ...env, PLAYWRIGHT_BROWSERS_PATH: join(root, '.runtime', 'browsers') } }));
+  // K83: a shard is a set of files filled by measured seconds (scripts/shard-seconds.json), not by vitest's file count. A shard
+  // that would hold no file is refused: an empty selection must never fall through to the whole directory.
+  let picked = targets;
+  if (shard) {
+    const [index, count] = shard.split('/').map(Number);
+    const pool = targets.length ? targets.map(file => relative(root, file).split(sep).join('/')) : testFilesUnder(directory);
+    picked = shardFiles(pool, index, count, shardSeconds()).map(file => join(root, file));
+    if (!picked.length) { console.error(`shard ${shard} holds no test file: refused, an empty shard must not run the whole suite`); process.exit(2); }
+  }
+  process.exit(await runNode(vitest, ['run', `--maxWorkers=${suiteWorkers(suite, subgroup)}`, ...(picked.length ? picked : [directory]), '--config', 'scripts/vitest.config.mjs'], { env: { ...env, PLAYWRIGHT_BROWSERS_PATH: join(root, '.runtime', 'browsers') } }));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await main();
