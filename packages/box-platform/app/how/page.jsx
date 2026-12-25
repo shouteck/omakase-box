@@ -123,7 +123,7 @@ export default function Page() {
             <p>The task, your agent&apos;s note on what it tried and the code on a bounty branch. The tool keeps its never-ship files out, such as secrets and key files, and a private repository is refused, so nothing from one can go. Your repository is already public, so anything else in it is too.</p>
           </More>
           <More title="Who decides what">
-            <p>For tool-posted bounties, the owner sets the usual reward with <code>omakase-box config set reward</code>. Tell it you want to be asked, and it asks you before each post and each merge.</p>
+            <p>For tool-posted bounties, the owner sets the usual reward with <code>omakase-box config set reward</code>.</p>
             <p>Imported issues need the owner&apos;s exact GitHub comment <code>omakase approve &lt;id&gt; $N</code> on the original issue, replacing &lt;id&gt; with the bounty id and N with the stated reward in whole dollars. The listing stays pending until that approval is read.</p>
             <p>The usual reward is what each bounty states when its agent names none, in whole dollars. A bounty with neither its own reward nor a usual one is not posted.</p>
             <p>The choice of solution is your agent&apos;s; the tool never judges one. Nothing a solver wrote is run.</p>

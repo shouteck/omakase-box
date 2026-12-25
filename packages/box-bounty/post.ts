@@ -95,7 +95,7 @@ function assertTextFits(record: BountyRecord): void {
 // The text a post publishes is scanned as it will be published (BT45): the
 // issue title, the rendered issue body (title and task inside it) and the
 // why, which the posted event carries onto the shared memory. Its hits join
-// the plan's — one hold, the same wait for the owner.
+// the plan's — one hold.
 function withTextHits(plan: GitHubPlan, record: BountyRecord, text: { title: string; body: string }): GitHubPlan {
   const hits = scanFields([['(issue title)', text.title], ['(issue body)', text.body], ['(why)', record.why ?? '']]);
   return hits.length === 0 ? plan : { ...plan, scan: { ...plan.scan, hits: [...hits, ...plan.scan.hits] } };
@@ -136,7 +136,7 @@ function renderPlanPreview(repository: string, record: BountyRecord, plan: GitHu
       ? `Pre-publish scan: ${plan.scan.suppressed} secret-shaped hit(s) sit on paths the owner listed safe to publish — not held; ${plan.scan.commitsScanned} first-published commit(s) read${plan.include.length > 0 ? ` plus ${plan.include.length} named file(s)` : ''}`
       : `Pre-publish scan: clean — ${plan.scan.commitsScanned} first-published commit(s) read${plan.include.length > 0 ? ` plus ${plan.include.length} named file(s)` : ''}, with the issue title, body and why`);
   } else {
-    lines.push(`Pre-publish scan: ${plan.scan.hits.length} secret-shaped hit(s) — a post would wait for the owner:`);
+    lines.push(`Pre-publish scan: ${plan.scan.hits.length} secret-shaped hit(s) — a post would be held and nothing published:`);
     for (const hit of plan.scan.hits) lines.push(`    ${hitPlace(hit)} — ${hit.rule}${hit.commit !== undefined ? ` — in unpushed commit ${hit.commit.slice(0, 12)}` : ''}`);
   }
   if (plan.scan.suppressed > 0 && plan.scan.hits.length > 0) lines.push(`  ${plan.scan.suppressed} hit(s) sit on paths the owner listed safe to publish — not held`);
@@ -237,7 +237,7 @@ export function postGitHub(root: string, id: string, opts?: { choice?: GitHubCho
         : `${showPath(first.path)}: omakase-box config add safe-to-publish <path> if it is safe, or never-publish <path>; or remove the content and post again`
           + (first.commit !== undefined ? ' — for a hit inside an unpushed commit ' + 'a new commit removing the content does not help — the unpushed commit has to be rewritten, which is the owner\'s call, not the agent\'s to make alone' : '');
       return invalid('publish-held', [
-        `${id} held: ${hitPlace(first)} — ${first.rule}${hits.length > 1 ? `, and ${hits.length - 1} more` : ''}; nothing was published`,
+        `${id} held: ${hits.length} secret-shaped hit(s); nothing was published`,
         ...hits.map(hit => `  hit: ${hitPlace(hit)} — ${hit.rule}${hit.commit !== undefined ? ` — in unpushed commit ${hit.commit.slice(0, 12)} — an ordinary git push would publish it too` : ''}`),
         ...(plan.scan.suppressed > 0 ? [`${plan.scan.suppressed} hit(s) on safe-listed paths are not held`] : []),
         ...(plan.scan.binary.length > 0 ? [`not scanned — Git treats them as binary: ${plan.scan.binary.map(showPath).join(', ')}`] : []),

@@ -76,7 +76,7 @@ export type { CloseOutcome } from './commands.js';
 export { renderConfig, changeConfig, renderSummary, allowRemoved } from './owner.js';
 export { actingOn, loadSettings, loadState, projectKey, readReward, repoReward, repositoryIdentity, writeMoney, requireRepository, rewardNoticeLine, saveState, settingsDir, settingsFile, stateFile, SETTINGS_ENV, STATE_FILE_NAME } from './settings.js';
 export type { OwnerSettings, SettingsLevel, ToolState } from './settings.js';
-export { chooseRepository, githubRemotes, repositoryAddress, repositoryChoiceLines } from './repository.js';
+export { chooseRepository, githubRemotes, repositoryAddress } from './repository.js';
 export type { RemoteCandidate, RepositoryChoice } from './repository.js';
 export { shownOfPlan } from './publish-plan.js';
 export { binaryPatchPaths, looksBinary, SECRET_RULES, scanPatch, scanText } from './scan.js';

@@ -40,15 +40,6 @@ function namedRemote(config: ConfigEntries): string | null {
   return name === '' ? null : name;
 }
 
-// The one line per candidate the choice-needed refusal and the owner wait
-// lines share: which repository, which remote names it, the command that
-// settles it — plus the once-written ask form (rule 6).
-export function repositoryChoiceLines(candidates: readonly RemoteCandidate[]): string[] {
-  return [
-    ...candidates.map(candidate => `  allow ${candidate.address} (remote ${candidate.remotes.join(', ')}): omakase-box allow ${candidate.address}`),
-  ];
-}
-
 // Rules 1 to 4's reading of the remotes, nothing else: every remote's url and
 // pushurl is inspected; an entry that is not a GitHub address takes no part
 // and never causes a refusal; one remote naming two different GitHub

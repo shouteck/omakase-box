@@ -426,8 +426,8 @@ export function lookDocument(result: LookResult): JsonObject {
 
 // ---- config ---------------------------------------------------------------
 
-// The settings the text config prints, as facts: the file, the all-projects
-// row, every repository entry with its history, this repository's read,
+// The settings the text config prints, as facts: the file, every repository's
+// usual reward, this repository's read,
 // the instruction settings and discovered files, the two publish lists,
 // and what waits on the owner.
 export function configDocument(repoRoot: string | null, notice: (line: string) => void): JsonObject {

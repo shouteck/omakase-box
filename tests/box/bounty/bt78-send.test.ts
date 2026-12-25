@@ -38,7 +38,8 @@ describe('a post', { timeout: 120_000 }, () => {
     const name = commit(repo, { [`notes/${TOKEN}.txt`]: 'n\n' });
     const held = refusal(() => postBounty(repo, id, 'github'));
     expect(held.reason).toBe('publish-held');
-    expect(held.message.split('\n')[0]).toBe(`${id} held: "config/app.json":2 — assigned-secret, and 2 more; nothing was published`);
+    expect(held.message.split('\n')[0]).toBe(`${id} held: 3 secret-shaped hit(s); nothing was published`);
+    expect(held.message).toContain('  hit: "config/app.json":2 — assigned-secret');
     expect(held.message).toContain(`hit: (commit message) line 3 — github-token — in unpushed commit ${message.slice(0, 12)}`);
     expect(held.message).toContain(`hit: (file name) — github-token — in unpushed commit ${name.slice(0, 12)}`);
     expect(held.message).toContain('the unpushed commit has to be rewritten');
@@ -47,7 +48,7 @@ describe('a post', { timeout: 120_000 }, () => {
 
     // The owner's word on the file releases the file; no list releases a message or a name.
     changePublishList(repo, 'safe-to-publish', 'add', 'config/app.json');
-    expect(refusal(() => postBounty(repo, id, 'github')).message.split('\n')[0]).toContain(`${id} held: (commit message) line 3 — github-token, and 1 more`);
+    expect(refusal(() => postBounty(repo, id, 'github')).message.split('\n')[0]).toContain(`${id} held: 2 secret-shaped hit(s); nothing was published`);
     expect(state().issues).toHaveLength(0);
     expect(branches(bare)).toBe('');
   }));

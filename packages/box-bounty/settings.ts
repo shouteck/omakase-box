@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { canonicalFolder, folderEntry, withFolderEntry } from './folder.js';
 import { BountyRefused } from './errors.js';
 import { gitOutcome } from './git.js';
-import { chooseRepository, repositoryAddress, repositoryChoiceLines } from './repository.js';
+import { chooseRepository, repositoryAddress } from './repository.js';
 import type { RemoteCandidate } from './repository.js';
 
 export const SETTINGS_FILE_NAME = 'settings.json';

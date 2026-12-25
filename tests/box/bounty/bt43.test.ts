@@ -1240,7 +1240,7 @@ describe('BT43 a solver\'s file names merged by apply, in the tool\'s own senten
     const held = inRepo(repo, ['post', later]);
     expect(held.status, held.stderr).toBe(0);
     const owner = outputLines(held.stdout);
-    expect(held.stdout).toContain(`held: ${showPath(SECRET_FILE)}:1 — aws-access-key-id, and 1 more; nothing was published`);
+    expect(held.stdout).toContain('secret-shaped hit(s); nothing was published');
     expect(owner.some(line => line.startsWith(`  hit: ${showPath(SECRET_FILE)}:1 — aws-access-key-id`)), held.stdout).toBe(true);
     expect(owner).toContain(`not scanned — Git treats them as binary: ${showPath(BINARY_FILE)}`);
     expectQuoted(held.stdout, SECRET_FILE);

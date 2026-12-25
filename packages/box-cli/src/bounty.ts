@@ -581,7 +581,7 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
       // `config set <name> <value>` is three words; four is allowed only for
       // `reward`'s repository target and for `paid`'s `no`.
       const withTarget = values[0] === 'set' && (values[1] === 'reward' || values[1] === 'paid');
-      if (subcommand === 'config' && values.length !== 0 && values.length !== 3 && !(values.length === 4 && withTarget)) throw new BountyRefused('authority-arguments', 'unexpected arguments. Nothing changed; next: omakase-box deny [owner/name], or omakase-box config [set|add|remove <setting> <value>]');
+      if (subcommand === 'config' && values.length !== 0 && values.length !== 3 && !(values.length === 4 && withTarget)) throw new BountyRefused('authority-arguments', 'unexpected arguments. Nothing changed; next: omakase-box config [set|add|remove <setting> <value>]');
       let root: string | null = null;
       try { root = resolveRepoRoot(repoPath(parsed), subcommand); }
       catch (error) { if (!(error instanceof BountyRefused) || error.reason !== 'not-a-repository' || parsed.values['--repo'] !== undefined) throw error; }
