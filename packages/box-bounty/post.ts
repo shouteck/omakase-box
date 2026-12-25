@@ -1,5 +1,5 @@
 import { bountyIssueTitle, ISSUE_BODY_MAX, ISSUE_TITLE_MAX, renderBountyIssue } from './issue.js';
-import { type GitHubPlan,PREVIEW_PUBLIC_NAMES,planGitHub,shownOfPlan } from './publish-plan.js';
+import { type GitHubPlan,PREVIEW_PUBLIC_NAMES,planGitHub } from './publish-plan.js';
 import { invalid,type GitHubChoice,digest,isObject,publicRepository,signedAccount,type GitHubPublication,publicationRef,remoteBranchSha } from './gh.js';
 import { reconcile } from './reconcile.js';
 import { owe } from './store.js';
@@ -8,7 +8,6 @@ import { join } from 'node:path';
 import { toolVersion } from './create.js';
 import { git } from './git.js';
 import { checkProjectClaims,shipRules } from './never-ship.js';
-import { sameShown,waitForOwner } from './gate.js';
 import { boardAddress } from './board.js';
 import { sharePosted } from './chain.js';
 import { loadRecord,appendEvents,recordScanFinding,retiredRoute,settleScanFindings,transitionTo } from './record.js';
@@ -96,7 +95,7 @@ function assertTextFits(record: BountyRecord): void {
 // The text a post publishes is scanned as it will be published (BT45): the
 // issue title, the rendered issue body (title and task inside it) and the
 // why, which the posted event carries onto the shared memory. Its hits join
-// the plan's — one hold, the same wait for the owner.
+// the plan's — one hold.
 function withTextHits(plan: GitHubPlan, record: BountyRecord, text: { title: string; body: string }): GitHubPlan {
   const hits = scanFields([['(issue title)', text.title], ['(issue body)', text.body], ['(why)', record.why ?? '']]);
   return hits.length === 0 ? plan : { ...plan, scan: { ...plan.scan, hits: [...hits, ...plan.scan.hits] } };
@@ -137,7 +136,7 @@ function renderPlanPreview(repository: string, record: BountyRecord, plan: GitHu
       ? `Pre-publish scan: ${plan.scan.suppressed} secret-shaped hit(s) sit on paths the owner listed safe to publish — not held; ${plan.scan.commitsScanned} first-published commit(s) read${plan.include.length > 0 ? ` plus ${plan.include.length} named file(s)` : ''}`
       : `Pre-publish scan: clean — ${plan.scan.commitsScanned} first-published commit(s) read${plan.include.length > 0 ? ` plus ${plan.include.length} named file(s)` : ''}, with the issue title, body and why`);
   } else {
-    lines.push(`Pre-publish scan: ${plan.scan.hits.length} secret-shaped hit(s) — a post would wait for the owner:`);
+    lines.push(`Pre-publish scan: ${plan.scan.hits.length} secret-shaped hit(s) — a post would be held and nothing published:`);
     for (const hit of plan.scan.hits) lines.push(`    ${hitPlace(hit)} — ${hit.rule}${hit.commit !== undefined ? ` — in unpushed commit ${hit.commit.slice(0, 12)}` : ''}`);
   }
   if (plan.scan.suppressed > 0 && plan.scan.hits.length > 0) lines.push(`  ${plan.scan.suppressed} hit(s) sit on paths the owner listed safe to publish — not held`);
@@ -200,7 +199,7 @@ export function previewGitHub(root: string, id: string, choice: GitHubChoice = {
   return approveGitHub(root, record, choice).preview;
 }
 
-export function postGitHub(root: string, id: string, opts?: { answered?: boolean; choice?: GitHubChoice }): { record: BountyRecord; destination: string } {
+export function postGitHub(root: string, id: string, opts?: { choice?: GitHubChoice }): { record: BountyRecord; destination: string } {
   const record = loadRecord(root, id);
   const resumable = record.github !== undefined && record.stage === 'posted';
   if (record.stage !== 'confirmed' && record.stage !== 'drafted' && record.stage !== 'waiting' && !resumable) {
@@ -224,66 +223,26 @@ export function postGitHub(root: string, id: string, opts?: { answered?: boolean
   if (record.github === undefined && record.githubApproval === undefined) {
     // No permission is asked: the pre-publish scan is the only hold on a post.
     const choice = opts?.choice ?? { withChanges: false, include: [] };
-    const priorWait = record.waiting;
-    // A scan hold is never answered away (BT8c): `allow <bounty>` on one is
-    // a named refusal — the owner settles it in `config` (safe to publish /
-    // never publish), or the flagged content is removed and the post rerun.
-    if (opts?.answered === true && priorWait?.reason === 'secrets') {
-      return invalid('allow-scan-held', `${id} waits on the pre-publish scan — an owner answer cannot release it; nothing was posted; next: the owner decides in omakase-box config — the path goes on safe to publish or never publish, or the flagged content is removed and the post run again${(priorWait.hits ?? []).some(hit => isTextField(hit.path)) ? `; a hit in the bounty's own text is removed by creating the bounty again (omakase-box close ${id} ends this one)` : ''}`);
-    }
     const plan = planGitHub(root, repository, record, shipRules(root), choice);
-    // An owner answer is bound to what the owner was shown would be
-    // published: the recorded wait keeps the plan it was made under, and a
-    // move since — base, commits published for the first time, work in
-    // progress, included files, what stays home — means the answer was for
-    // something else and does not carry over. A wait recorded with nothing
-    // shown (a remote that could not be read, or an older record) cannot
-    // bind — the post's own refusals still apply.
-    const shown = priorWait?.shown;
-    if (opts?.answered === true && priorWait?.to === 'github' && shown !== undefined && !sameShown(shown, shownOfPlan(plan))) {
-      return invalid('github-preview-stale', `what would be published changed since this post first waited — the owner's answer was for what they were shown and does not carry over; nothing was posted; next: run omakase-box post ${id} again so the wait records the new state for the owner`);
-    }
     const text = listingHistory(record, repository, plan, reward!.amount);
     const hits = withTextHits(plan, record, text).scan.hits;
     if (hits.length > 0) {
-      waitForOwner(root, record, { for: 'post', reason: 'secrets', at: new Date().toISOString(), to: 'github', choice, hits, shown: shownOfPlan(plan) });
+      // BT106: the pre-publish scan is the only hold on a post. The finding stays on the record (status shows it until it is
+      // settled); nothing waits for an owner's word, and the next step is the one this kind of hit needs.
       recordScanFinding(record, hits, 'post');
       appendEvents(root, record, 'post-held');
-      // A hit in the bounty's own text has no file for the owner's lists to
-      // settle (BT45): the agent takes it out and creates the bounty again.
-      // Nor has one in a commit's message or a file's name (BT78): the commit is changed, which is the owner's call.
-      const fileHits = hits.some(hit => !isTextField(hit.path) && !isCommitField(hit.path));
-      const commitHits = hits.some(hit => isCommitField(hit.path));
-      const textHits = hits.some(hit => isTextField(hit.path));
+      const first = hits[0]!;
+      const next = isTextField(first.path) ? `the bounty's text: take the flagged text out and create the bounty again; omakase-box close ${id} ends this one`
+        : isCommitField(first.path) ? 'an unpushed commit: a new commit removing the content does not help — the unpushed commit has to be rewritten, which is the owner\'s call, not the agent\'s to make alone; omakase-box close ' + id + ' ends this one'
+        : `${showPath(first.path)}: omakase-box config add safe-to-publish <path> if it is safe, or never-publish <path>; or remove the content and post again`
+          + (first.commit !== undefined ? ' — for a hit inside an unpushed commit ' + 'a new commit removing the content does not help — the unpushed commit has to be rewritten, which is the owner\'s call, not the agent\'s to make alone' : '');
       return invalid('publish-held', [
-        `${id} held: ${hitPlace(hits[0]!)} — ${hits[0]!.rule}${hits.length > 1 ? `, and ${hits.length - 1} more` : ''}; this bounty waits for the owner:`,
-        // The owner block first (BT13, F3): what was found, in which file,
-        // that nothing was published, and the choices — a question, not a
-        // command; no commits, no git words. The file is named quoted, as
-        // every path the tool prints (BT43 correction 5): after an apply it
-        // can be a name a solver chose, and these are words to pass on.
-        'for the owner — pass this on in these words:',
-        ...hits.map(hit => isTextField(hit.path)
-          ? `  Something in this bounty's own text looks like a password or key: ${hit.path.slice(1, -1)}, line ${hit.line}.`
-          : isCommitField(hit.path) ? `  Something in a change you have not published looks like a password or key: ${hit.path === FILE_NAME ? 'the name of a file' : `its description, line ${hit.line}`}.`
-          : `  Something in your project looks like a password or key: file ${showPath(hit.path)}, line ${hit.line}.`),
-        '  Nothing has been published.',
-        ...(fileHits ? ['  You can say the file is safe to publish, say it must never be published, or have it changed first — which do you want?'] : []),
-        ...(textHits ? ['  The bounty\'s text cannot be listed safe; the agent can take it out and create the bounty again, or stop.'] : []),
-        ...(commitHits ? ['  A change\'s description or a file\'s name cannot be listed safe; do you want the change rewritten without it, or the bounty stopped?'] : []),
-        ...(commitHits ? ['for you — no list settles a hit in a commit\'s message or a file\'s name, and a new commit does not remove it: the unpushed commit has to be rewritten, which is the owner\'s call, not the agent\'s to make alone.'] : []),
-        ...(textHits ? [`for you — the bounty's text is fixed at create: remove it from the title, why or task text and create the bounty again (omakase-box close ${id} ends this one); or stop — nothing was published.`] : []),
-        ...(!fileHits ? [] : [plan.scan.hits.some(hit => hit.commit !== undefined)
-          // A secret sitting inside an unpushed commit is not helped by a
-          // new commit removing the file's content — the commit carrying it
-          // would still publish (BT14). Changing that history is the
-          // owner's call, never the agent's to make alone.
-          ? 'for you — the owner\'s answer lands on the publish lists: omakase-box config add safe-to-publish <path> or add never-publish <path>. For a hit inside an unpushed commit a new commit removing the content does not help — the commit carrying it would still be published; changing that history is the owner\'s call, not the agent\'s to make alone. Or end it — nothing was published and the owner\'s files are untouched.'
-          : 'for you — the owner\'s answer lands on the publish lists: omakase-box config add safe-to-publish <path> or add never-publish <path>; or remove the flagged content and post again — that sends the bounty; or end it — nothing was published and the owner\'s files are untouched.']),
+        `${id} held: ${hits.length} secret-shaped hit(s); nothing was published`,
         ...hits.map(hit => `  hit: ${hitPlace(hit)} — ${hit.rule}${hit.commit !== undefined ? ` — in unpushed commit ${hit.commit.slice(0, 12)} — an ordinary git push would publish it too` : ''}`),
         ...(plan.scan.suppressed > 0 ? [`${plan.scan.suppressed} hit(s) on safe-listed paths are not held`] : []),
         ...(plan.scan.binary.length > 0 ? [`not scanned — Git treats them as binary: ${plan.scan.binary.map(showPath).join(', ')}`] : []),
-        SCAN_LIMIT_LINE, `next: pass the owner block on in its words; omakase-box status ${id} shows when the answer lands`
+        SCAN_LIMIT_LINE,
+        `next: ${next}`
       ].join('\n'));
     }
     const publication: GitHubPublication = {

@@ -194,10 +194,6 @@
    "surface",
    "exit-sites"
   ],
-  "packages/box-bounty/gate.ts": [
-   "surface",
-   "exit-sites"
-  ],
   "packages/box-bounty/gh-direct.ts": [
    "surface",
    "exit-sites"
@@ -267,10 +263,6 @@
    "exit-sites"
   ],
   "packages/box-bounty/outbound.ts": [
-   "surface",
-   "exit-sites"
-  ],
-  "packages/box-bounty/owner-text.ts": [
    "surface",
    "exit-sites"
   ],
@@ -411,7 +403,6 @@
   "packages/box-platform/src/pay-ways.ts": "not pinned",
   "packages/box-platform/src/payment-agent.ts": "not pinned",
   "packages/box-platform/src/payment-comment.ts": "not pinned",
-  "packages/box-platform/src/payment-rail.ts": "not pinned",
   "packages/box-platform/src/payment-setup.ts": "not pinned",
   "packages/box-platform/src/payments.ts": "not pinned",
   "packages/box-platform/src/paypal-pay.ts": "not pinned",

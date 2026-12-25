@@ -63,15 +63,10 @@ describe('status --json', () => {
     const drafted = document(box(repo, ['status', '--json']));
     expect(drafted['schema']).toBe('box-bounty/status@1');
     expect(drafted['repository']).toBe('owner/project');
-    expect(drafted['owner']).toEqual({
-      decision: 'allowed', denied: false,
-      // The all-projects "allowed" the fixture world was written with.
-      decisionAt: '2026-10-13T00:00:00.000Z', decisionLevel: 'default',
-      reward: 0
-    });
+    expect(drafted['owner']).toEqual({ reward: 0 });
     const draft = bountyOf(drafted, id);
     expect(draft['stage']).toBe('drafted');
-    expect(draft['waiting']).toBeNull();
+    expect(draft['waiting']).toBeUndefined(); // BT106: no owner decision waits
     expect(draft['github']).toBeNull();
     expect(draft['reward']).toBeNull();
     expect(draft['solutions']).toEqual([]);
@@ -96,14 +91,14 @@ describe('status --json', () => {
   it('reads the whole journey as one document that agrees with the text view — allowed, a pull request seen', () => journey.run(() => {
     // The owner allows with a reward, and the post goes out (BT104: it used to wait here). The reward's
     // said-once explanation is a stderr notice, never standard output.
-    expect(box(repo, ['allow', 'owner/project', '--reward', '10']).status).toBe(0);
+    expect(box(repo, ['config', 'set', 'reward', '10', 'owner/project']).status).toBe(0);
     expect(box(repo, ['post', id]).status).toBe(0);
     const saidRun = box(repo, ['status', '--json']);
     const said = document(saidRun);
     expect(saidRun.stderr).toContain("a promise in the owner's name, which they pay");
     const paid = bountyOf(said, id);
-    // The owner object carries the usual reward and the decision's own level and time.
-    expect(said['owner']).toEqual({ decision: 'allowed', denied: false, decisionAt: expect.any(String), decisionLevel: 'project', reward: 10 });
+    // The owner object carries the usual reward.
+    expect(said['owner']).toEqual({ reward: 10 });
     expect(paid['stage']).toBe('posted');
     expect(paid['reward']).toBe(10);
     let text = box(repo, ['status']).stdout;
@@ -274,40 +269,29 @@ describe('look --json', () => {
 describe('config --json', () => {
   it('prints the settings the text view shows, inside and outside a checkout', () => fixture(({ repo, scratch }) => {
     writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-    expect(box(repo, ['allow', 'owner/project', '--reward', '10']).status).toBe(0);
+    expect(box(repo, ['config', 'set', 'reward', '10', 'owner/project']).status).toBe(0);
     const doc = document(box(repo, ['config', '--json']));
     expect(doc['schema']).toBe('box-bounty/config@1');
     expect(String(doc['settingsFile'])).toContain('settings.json');
-    expect(doc['allProjects']).toBeNull();
-    const repositories = doc['repositories'] as Record<string, Record<string, unknown>>;
-    expect(repositories['owner/project']).toMatchObject({ decision: 'allowed', reward: 10 });
-    expect(repositories['owner/project']).not.toHaveProperty('rewardLimit');
-    expect(typeof repositories['owner/project']!['changedAt']).toBe('string');
     expect(doc['thisRepository']).toBe('owner/project');
-    expect(doc['decision']).toBe('allowed');
-    expect(doc['denied']).toBe(false);
     expect(doc['reward']).toBe(10);
     expect(doc).not.toHaveProperty('rewardLimit'); // BT103: the limit is gone from --json
     expect(doc).not.toHaveProperty('promised');
     expect(doc['instructions']).toMatchObject({ enabled: expect.any(Boolean), file: null });
     expect(doc['publishLists']).toEqual({ safeToPublish: [], neverPublish: [] });
-    expect(doc['waiting']).toEqual([]);
-    // The text view agrees: same repository, decision, reward and lists.
+    // The text view agrees: same repository, reward and lists.
     const text = box(repo, ['config']).stdout;
     expect(text).toContain('owner/project');
-    expect(text).toContain('allowed');
+    expect(text).toContain('usual reward here: $10');
     expect(text).toContain('never publish: none listed');
-    expect(text).toContain('repositories: 1 active');
 
     // Outside a checkout the settings still read — the repository facts are
     // null, not a refusal (the text view prints "no checkout selected").
     const outside = document(box(scratch, ['config', '--json']));
     expect(outside['thisRepository']).toBeNull();
-    expect(outside['decision']).toBeNull();
     expect(outside).not.toHaveProperty('promised');
     expect(outside['instructions']).toBeNull();
     expect(outside['publishLists']).toBeNull();
-    expect((outside['repositories'] as Record<string, unknown>)['owner/project']).toBeDefined();
   }));
 });
 

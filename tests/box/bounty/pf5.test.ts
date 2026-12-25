@@ -1,12 +1,13 @@
 // PF5 — the tool and the board, against a stand-in board that records every
 // request. The bite the brief names: a path added to the hint fails the first test.
 import childProcess, { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { setReward } from './support.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { allowRepository, answerGitHub, BOARD_DEFAULT, boardAddress, boardNotToldLine, boardTold, changeConfig, checkMergedSolutions, createBounty, flushBoardHints, hintOf, loadRecord, metaKeys, metaSet, outboxRows, owe, postBounty, readBoardFacts, renderConfig, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
+import { answerGitHub, BOARD_DEFAULT, boardAddress, boardNotToldLine, boardTold, changeConfig, checkMergedSolutions, createBounty, flushBoardHints, hintOf, loadRecord, metaKeys, metaSet, outboxRows, owe, postBounty, readBoardFacts, renderConfig, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
 import { fixture, postedFixture, sharedPostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, readRecord, rewriteRecordRaw, runRoot, write, writeRecord } from './support.js';
 
@@ -230,10 +231,10 @@ describe('pay on merge, as the board reports it', { timeout: 180000 }, () => {
     expect(renderConfig(repo)).toMatch(/pay on merge on owner\/project: not read \(it could not be reached\); see or turn it on at http:\/\/127\.0\.0\.1:9\/me\/#pay/);
   }));
 
-  it('allow names the step with its page, read from the board', () => fixture(({ repo, scratch }) => {
+  it('config names the step with its page, read from the board', () => fixture(({ repo, scratch }) => {
     rewarded(scratch, board);
     answer({ repository: 'owner/project', set_up: true, on_for: [] });
-    expect(allowRepository(repo, 'owner/project')).toMatch(/pay on merge on owner\/project: off for a saved card; .* See http/);
+    expect(renderConfig(repo)).toMatch(/pay on merge on owner\/project: off for a saved card; .* See http/);
   }));
 });
 

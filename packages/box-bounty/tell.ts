@@ -1,27 +1,17 @@
 import { attemptsOf, isOpenStage, listRecords } from './record.js';
-import { ownerStatusLine } from './owner-text.js';
 import { renderOpenLine } from './render.js';
 import { instructionBlock, solvingAllowed } from './instructions.js';
-import { readDecision, repoReward } from './settings.js';
+import { repoReward } from './settings.js';
 import { boardAddress, BOUNTY_FEED_PATH, readBoardNumbers } from './board.js';
 import { solvingLines, solvingOf } from './solving.js';
 import { DESCRIBE_LINES, describeModeLine, describeRewardLine, renderRulesBlock, SOLVING_LINES } from './wording.js';
-
-/** Who decides posting and merging on this repository, from the owner's settings; never guessed. */
-function postingMode(repoRoot: string | null): 'allowed' | 'ask' | 'off' | 'none' | 'no-repository' {
-  if (repoRoot === null) return 'no-repository';
-  try { return readDecision(repoRoot).decision ?? 'none'; } catch { return 'none'; }
-}
 
 export function renderDescribe(repoRoot: string | null): string {
   const { amount } = repoRoot === null ? { amount: 0 } : repoReward(repoRoot);
   // The reward sentence sits where the frozen text ended its thought — the
   // amount is generated from this repository's own entry, never hard-coded.
   const at = DESCRIBE_LINES.indexOf('available.');
-  const lines: string[] = [...DESCRIBE_LINES.slice(0, at + 1), describeRewardLine(amount), ...DESCRIBE_LINES.slice(at + 1), describeModeLine(postingMode(repoRoot), solvingOf().mode), ''];
-  // The standing explanation said once at allow and never repeated (BT17)
-  // stays readable here permanently — ahead of the repository-gated facts.
-  lines.push('the owner\'s answers live in the owner\'s own settings outside the repository — they stop accidents and record changes; they are not a lock against an agent that deliberately changes them.');
+  const lines: string[] = [...DESCRIBE_LINES.slice(0, at + 1), describeRewardLine(amount), ...DESCRIBE_LINES.slice(at + 1), describeModeLine(solvingOf().mode), ''];
   if (repoRoot === null) {
     lines.push('the facts for choosing need a repository: run inside a checkout or pass --repo <path>.');
     return lines.join('\n');
@@ -44,8 +34,6 @@ export function renderDescribe(repoRoot: string | null): string {
   if (posted.length === 0) lines.push('  expected wait: unknown; no bounty history yet.');
   else lines.push(`  expected wait: ${waits.length === 0 ? 'no solution wait recorded yet' : `${Math.min(...waits).toFixed(1)} to ${Math.max(...waits).toFixed(1)} hours from posting to the first solution recorded, across ${waits.length} bounty/bounties`}; ${merged.length} of ${ended.length} ended posted bounties had a solution merged. Past waits do not predict the next answer.`);
   lines.push('  how a solution is treated: each one arrives as a numbered attempt; the report states facts about the change and runs nothing. Choosing is yours.');
-  const owner = ownerStatusLine(repoRoot, true); // describe is the standing-explanation surface — the line always prints
-  if (owner !== null) lines.push(`  ${owner}`);
   lines.push(renderOpenLine(repoRoot));
   lines.push('', 'next: omakase-box create --task <file> --why "<one line>" or omakase-box help for the whole journey');
   return lines.join('\n');

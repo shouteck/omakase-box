@@ -84,7 +84,7 @@ describe('K76: ci-select answers from the changed paths', () => {
     const { stdout } = select(repo, before, after);
     expect(stdout).toContain('waves/BT80.md');
     expect(stdout).toContain('packages/box-bounty/answer.ts');
-    expect(stdout).toMatch(/^full=true \(.+\)$/m);
+    expect(stdout).toMatch(/^full=true bounty=(true|false) platform=(true|false) \(.+\)$/m); // K84: the quick flags join the line
   });
 });
 

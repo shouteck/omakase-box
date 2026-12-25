@@ -45,9 +45,12 @@ describe('BT40 every refusal names its next step', () => {
     // 80d1f51. Descend into every site's message argument: any plain string
     // literal carrying `${` is a missed template.
     const bad: string[] = [];
+    // Parsed once per file: every site in a file shares the same source.
+    const parsed = new Map<string, ts.SourceFile>();
     for (const site of collectSites()) {
       if (site.excepted) continue;
-      const sf = ts.createSourceFile(site.file, readFileSync(join(ROOT, site.file), 'utf8'), ts.ScriptTarget.Latest, true);
+      if (!parsed.has(site.file)) parsed.set(site.file, ts.createSourceFile(site.file, readFileSync(join(ROOT, site.file), 'utf8'), ts.ScriptTarget.Latest, true));
+      const sf = parsed.get(site.file)!;
       const visit = (node: ts.Node) => {
         if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && node.text.includes('${')) {
           const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
@@ -106,7 +109,6 @@ describe('BT40 every refusal names its next step', () => {
       { family: 'missing tool or sign-in', cwd: notARepo, args: ['create', '--task', join(repo, 'TASK.md'), '--why', 'x'], reason: 'not-a-repository' },
       { family: 'hard stop', cwd: repo, args: ['create', '--task', join(repo, 'secrets', 'TASK2.md'), '--why', 'x'], reason: 'never-ship-input' },
       { family: 'owner authority', cwd: repoTwoRemotes, args: ['post', draftTwo.id], reason: 'repository-choice-needed' },
-      { family: 'wrong state', cwd: repo, args: ['allow', draft.id], reason: 'owner-answer-not-waiting' },
       { family: 'retired or removed', cwd: repo, args: ['undo'], reason: 'command-removed' },
       { family: 'wrong or missing argument', cwd: repo, args: ['find'], reason: 'missing-query' },
     ];

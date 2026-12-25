@@ -174,11 +174,9 @@ describe('one install command on an empty machine', () => {
     expect(preview.status).toBe(0);
     expect(preview.stdout).toContain('preview only');
 
-    const held = box(['bounty', 'post', id!], repo);
-    expect(held.status, `${held.stdout}\n${held.stderr}`).toBe(0); // waits on the owner — the named refusal prints on stdout
-
-    const allowed = box(['bounty', 'allow', 'owner/project'], repo);
-    expect(allowed.status).toBe(0);
+    // BT106: no permission step — the owner sets the usual reward per repository ($0 is the testing journey's reward).
+    const set = box(['bounty', 'config', 'set', 'reward', '0', 'owner/project'], repo);
+    expect(set.status, `${set.stdout}\n${set.stderr}`).toBe(0);
 
     const posted = box(['bounty', 'post', id!], repo);
     expect(posted.status, `${posted.stdout}\n${posted.stderr}`).toBe(0);

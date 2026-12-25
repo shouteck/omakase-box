@@ -7,7 +7,7 @@ import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { answerGitHub, applyBounty, checkMergedSolutions, closeBounty, loadRecord, postBounty, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
-import { landedSinceCollected } from '../../../packages/box-bounty/close.js';
+import { landedSinceCollected, MARK_WAITS, setMarkPauseForTests } from '../../../packages/box-bounty/close.js';
 import { fixture, type GithubFixture } from './github-fixture.js';
 import { CLI_DIST, git, rewriteRecordRaw, write } from './support.js';
 
@@ -86,12 +86,18 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     expect(loadRecord(repo, id).stage).toBe('applied');
   }));
 
+  // The waits are read as values, not waited: the test pauses for nothing, and the shipped values are checked here.
+  it('the shipped mark waits are 1, 2, 3 and 4 seconds', () => {
+    expect(MARK_WAITS).toEqual([1, 2, 3, 4]);
+  });
+
   it('a mark a moment after the push, as on real GitHub, finishes in the same command', () => posted(world => {
     const { repo, bare, id, pr } = world;
     pr('solver1');
     answerGitHub(repo, id, 1);
     world.update({ markDelay: 1 });
-    applyBounty(repo, id, 1);
+    setMarkPauseForTests(() => {});
+    try { applyBounty(repo, id, 1); } finally { setMarkPauseForTests(null); }
     expect(pending(world)).toBeNull();
     expect(merged(world, 1)).toBe(true);
     expect(tipOf(bare, id)).toBeNull();
@@ -102,7 +108,8 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     const head = pr('solver1');
     answerGitHub(repo, id, 1);
     world.update({ markDelay: 5 }); // past the run's own wait: the first read and four more
-    applyBounty(repo, id, 1);
+    setMarkPauseForTests(() => {});
+    try { applyBounty(repo, id, 1); } finally { setMarkPauseForTests(null); }
     expect(pending(world)).toContain('bounty-branch-not-advanced: not-marked-merged');
     expect(tipOf(bare, id)).toBe(head);
     refuseUpdates(bare);

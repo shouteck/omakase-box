@@ -24,22 +24,6 @@ it('global help advertises only supported create options and retains post previe
   expect(lines.find(line => line.includes('omakase-box post '))).toContain('[--preview]');
 });
 
-it('an old folder post waiting for owner permission refuses before either saved file changes', () => {
-  const repo = makeRepo({ 'TASK.md': 'Legacy task.\n' });
-  const made = draft(repo);
-  const record = loadRecord(repo, made.id);
-  const folder = join(runRoot('BT15-waiting-folder'), 'old-delivery');
-  writeRecordRaw(repo, made.id, JSON.stringify({ ...record, stage: 'waiting', waiting: { for: 'post', reason: 'owner-allow', to: folder, at: record.createdAt } }));
-  ownerSays(repo, 'allowed');
-  const before = state(repo);
-  const result = cli(repo, ['allow', made.id]);
-  expect(result.status).toBe(3);
-  expect(result.stderr).toContain('(legacy-delivery-retired)');
-  expect(result.stderr).toContain(`omakase-box close ${made.id}`);
-  expect(state(repo)).toEqual(before);
-  expect(loadRecord(repo, made.id).waiting?.answered).toBeUndefined();
-});
-
 it('new scan settlements name GitHub publication while old folder settlement text still loads', () => {
   const repo = makeRepo({ 'TASK.md': 'Legacy task.\n' });
   const made = draft(repo);

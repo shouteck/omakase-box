@@ -15,6 +15,8 @@ import { seed120, seedStates, STATE_IDS } from '../../packages/box-platform/stan
 import { CLI, journeyWorld, wordsOf } from './commands.js';
 import { MINUTE, NOW, SCHEMA } from './support.js';
 import { BOUNTY_COMMANDS, SETUP_USAGE } from '../../packages/box-bounty/index.js';
+import { pageEvidence } from './page-evidence.js';
+const evidence = pageEvidence();
 
 const PACKAGE = fileURLToPath(new URL('../../packages/box-platform/', import.meta.url));
 const OUT = join(PACKAGE, 'out');
@@ -68,7 +70,7 @@ describe('the pages', () => {
       if ((await board.refresh()).state === 'done') break;
       await board.env.DB.prepare(`DELETE FROM meta WHERE key LIKE 'budget_%'`).run();
     }
-    browser = await chromium.launch();
+    browser = await evidence.launch(chromium);
     mkdirSync(SHOTS, { recursive: true });
   }, 300000);
   afterAll(async () => { await browser?.close(); await board?.stop(); });
@@ -121,9 +123,9 @@ describe('the pages', () => {
     await close();
     const clone = join(PACKAGE, '../..');
     const lines = /## Build\r?\n[\s\S]*?```bash\r?\n([\s\S]*?)```/.exec(readFileSync(join(clone, 'CONTRIBUTING.md'), 'utf8'))![1]!.trim().split(/\r?\n/);
-    // The page, the release job and the guide inside the package name one address.
+    // The page, the release job and the README inside the package name one address.
     expect(install).toEqual(['npx -y omakase-box setup']);
-    expect(readFileSync(join(clone, 'FIRST-FIVE-MINUTES.md'), 'utf8')).toContain(install[0]!);
+    expect(readFileSync(join(clone, 'README.md'), 'utf8')).toContain(install[0]!);
     expect(lines).toHaveLength(7);
     expect(lines[0]).toBe('git clone https://github.com/shouteck/omakase-box');
     expect(lines[1]).toBe('cd omakase-box');
@@ -543,7 +545,7 @@ describe('an empty board and a board that cannot read GitHub', () => {
   it('each names its next step', async () => {
     let clock = NOW;
     const board = await startLocal({ schema: SCHEMA, out: OUT, now: () => clock, seed: () => undefined });
-    const browser = await chromium.launch();
+    const browser = await evidence.launch(chromium);
     try {
       await board.refresh();
       const page = await browser.newPage();
@@ -578,7 +580,7 @@ describe('PF41: the empty board says what will be here and how one gets here', (
   beforeAll(async () => {
     board = await startLocal({ schema: SCHEMA, out: OUT, now: () => NOW, seed: () => undefined });
     await board.refresh();
-    browser = await chromium.launch();
+    browser = await evidence.launch(chromium);
     mkdirSync(SHOTS, { recursive: true });
   }, 120000);
   afterAll(async () => { await browser?.close(); await board?.stop(); });
@@ -622,7 +624,7 @@ describe('PF41: the empty board says what will be here and how one gets here', (
   it('fits a 390-pixel phone, light and dark, and at 1440', async () => {
     for (const [width, dark] of [[390, false], [390, true], [1440, false], [1440, true]] as const) {
       const { page, close } = await open({ width, dark });
-      await expect.poll(() => page.locator('main .empty').count()).toBe(1);
+      await expect.poll(() => page.locator('main .empty').count(), { timeout: 10_000 }).toBe(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await page.screenshot({ path: join(SHOTS, `pf41-board-empty-${width}-${dark ? 'dark' : 'light'}.png`), fullPage: true });
       await close();

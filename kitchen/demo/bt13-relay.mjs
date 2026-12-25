@@ -150,7 +150,7 @@ const scenes = {
   'allow-reward': () => {
     const w = world('allow-reward');
     draft(w);
-    run(w.repo, ['allow', 'owner/project', '--reward', '5'], w.env);
+    run(w.repo, ['config', 'set', 'reward', '5', 'owner/project'], w.env);
   },
   'allow-ask': () => {
     const w = world('allow-ask');

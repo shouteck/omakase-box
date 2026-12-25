@@ -60,11 +60,9 @@ sits one option away behind `--full`. Standing explanations are said once
 the first time they apply, recorded in the owner's settings so they are
 never repeated, and live permanently in `help` and `describe`.
 
-The owner has three commands. An agent can run them after the owner's decision:
+The owner's commands. Nothing asks permission; the usual reward is the owner's to set:
 
 ```
-node packages/box-cli/dist/cli.js bounty allow [owner/name|waiting-id] [--ask] [--reward <whole dollars>] [--repo <path>]
-node packages/box-cli/dist/cli.js bounty deny [owner/name] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty config [set|add|remove <setting> <value>] [--json] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty status --since <iso> [--repo <path>]
 ```
@@ -215,13 +213,12 @@ never-ship rules (`answer-never-ship`).
 Only the GitHub account that posted a bounty can finish it: signed in as another
 one, a rebuilt bounty is `unknown-bounty` or `github-bounty-not-yours`.
 
-The owner confirms, with `omakase-box allow <id>`, when an account other than the
-poster's may have changed the issue (its task, commit or reward); `apply` reads it again and waits
-even where merges are allowed, and the question names the commits beneath. A
+When another account may have changed the issue (its task, commit or reward), `apply` refuses
+`reward-edited` until the amount is stated again with `--reward`, and `look` names the commits beneath. A
 closed issue ends the bounty here only by the state in its format block, counted
 while no other account edited the issue, and a merge only when its commit is on
-this copy's current or main branch, above the posted commit. `apply` and `allow`
-merge nothing when the issue cannot be read or its ending cannot be confirmed
+this copy's current or main branch, above the posted commit. `apply`
+merges nothing when the issue cannot be read or its ending cannot be confirmed
 (`github-ending-unconfirmed`); `status` then says only that, and
 `close` ends the bounty on this computer only, writing nothing to GitHub. Before a
 retried command comments or asks for payment it reads the issue again, and does
@@ -278,11 +275,9 @@ later without breaking `@1`.
 
 **Forward compatibility.** Inside one schema version a document may gain keys, and an open field may gain values; a reader written for `@1` must ignore keys it does not know and must not treat an unknown value in an open field as an error. A key disappearing or being renamed, a type changing, a closed field gaining a value, any listed value disappearing, or a meaning changing is breaking and belongs in `@2`. The value-like fields are on record in `tests/box/bounty/SURFACE.txt` as `values <schema> <path> open|closed ...`; values are `|`-separated and percent-encoded where a character needs it. Every value-like field is open except `foreignFields[].source`, whose only values are `solver` and `other account`. The open fields are:
 
-- `box-bounty/allow@1`: `decision`, `kind`
 - `box-bounty/apply@1`: `outcome`, `stage`
 - `box-bounty/close@1`: `outcome`, `stage`
-- `box-bounty/config@1`: `allProjects`, `decision`, `decisionLevel`, `instructions.found[].refused`, `repositories{}.decision`, `repositories{}.history[].decision`, `solving.mode`, `waiting[].for`, `waiting[].reason`
-- `box-bounty/deny@1`: `kind`
+- `box-bounty/config@1`: `instructions.found[].refused`, `solving.mode`
 - `box-bounty/describe@1`: `mode`
 - `box-bounty/discover@1`: `began`, `solving.mode`
 - `box-bounty/find@1`: `matches[].stage`
@@ -293,7 +288,7 @@ later without breaking `@1`.
 - `box-bounty/refusal@1`: `refused`
 - `box-bounty/setup@1`: `action`
 - `box-bounty/status-wait@1`: `outcome`
-- `box-bounty/status@1`: `bounties[].allowedBy.decision`, `bounties[].allowedBy.level`, `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].events[].stage`, `bounties[].github.formatRead`, `bounties[].github.formatRepair`, `bounties[].github.kind`, `bounties[].github.lifecycle`, `bounties[].github.pay.unattributed`, `bounties[].github.pullRequests[].firstSight.local`, `bounties[].github.pullRequests[].firstSight.remote`, `bounties[].github.pullRequests[].payTo`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].landingChecks[].state`, `bounties[].mergeNow.result`, `bounties[].scanFindings[].where`, `bounties[].solutions[].outcome`, `bounties[].solutions[].payTo`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`, `owner.decision`, `owner.decisionLevel`
+- `box-bounty/status@1`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].events[].stage`, `bounties[].github.formatRead`, `bounties[].github.formatRepair`, `bounties[].github.kind`, `bounties[].github.lifecycle`, `bounties[].github.pay.unattributed`, `bounties[].github.pullRequests[].firstSight.local`, `bounties[].github.pullRequests[].firstSight.remote`, `bounties[].github.pullRequests[].payTo`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].landingChecks[].state`, `bounties[].mergeNow.result`, `bounties[].scanFindings[].where`, `bounties[].solutions[].outcome`, `bounties[].solutions[].payTo`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`, `owner.decision`, `owner.decisionLevel`
 - `box-bounty/submit@1`: `outcome`
 - `box-bounty/take-preview@1`: `approval`
 - `box-bounty/take@1`: `outcome`, `stage`
@@ -341,7 +336,6 @@ these go here and not to standard output) and `foreignFields` (as above):
 | `take` | `take@1` | `id`, `outcome`, `repository`, `stage`, `target`, `branch`, `bountyBranch`, `baseCommit`, `workspace`, `pullRequest {number, url}`, `reward`, `ownBounty` |
 | `take --preview` | `take-preview@1` | `id`, `taken: false`, `repository`, `target`, `fork`, `branch`, `bountyBranch`, `baseCommit`, `pullRequest {title, body, base, head, draft: true}`, `reward`, `ownBounty`, `approval` (`standing`, `one-use` or `needed`) |
 | `submit` | `submit@1` | `id`, `outcome` (`submitted` or `already-ready`), `pullRequest {number, url}`, `changedFiles`, `target`, `branch` |
-| `allow`, `deny` | `allow@1`, `deny@1` | `kind` (`repository` or `bounty`), `repository`, `id`, `decision`, `reward`, read from the settings the command left |
 | `describe`, `help`, `hook` | `describe@1`, `help@1`, `hook@1` | the text is the content: `mode` or `action` and `lines` |
 | `setup` | `setup@1` | `action` (`setup`, `remove` or `help`) and `lines` |
 
@@ -354,10 +348,9 @@ text appears only under a listed field. A test (`bt61-agreement.test.ts`) maps e
 
 
 `status --json` prints `{schema, repository, acting, owner, bounties}` —
-`owner` is this checkout's read (`{decision, denied, decisionAt,
-decisionLevel, reward}`) and each bounty carries
+`owner` is this checkout's read (`{reward}`, the usual reward) and each bounty carries
 `id, title, why, stage, createdAt, openedAt, lastActivityAt, baseCommit, reward, payment, job, resume,
-waiting, github, allowedBy, scanFindings, solutions, mergeNow, events,
+github, scanFindings, solutions, mergeNow, events,
 next, corrupt`. `payment` is `{owed, solver, paidAt}` on a merged bounty
 whose bound reward is above $0 — `owed` the amount still unpaid, `paidAt`
 the time the owner recorded payment or `null` — or `null` when nothing is
@@ -386,16 +379,9 @@ or `null` on a large change without `--full` (the text view's rule), and
 `fromOthers` is `{from, text}` — the pull request's own description — or
 `null` on attempts recorded before the description was kept.
 
-`config --json` prints `{schema, settingsFile, allProjects,
-allProjectsChangedAt, repositories, thisRepository, decision, denied,
-decisionAt, decisionLevel, reward, instructions,
-publishLists, waiting}` — outside a checkout the repository facts are
-`null` and the settings still read. `repositories` maps each `owner/name`
-to `{decision, addedAt, changedAt, reward, history}`; a
-`null` bounty on file reads back as `"denied"`. `instructions` is
-`{enabled, file, found}`; `publishLists` is `{safeToPublish,
-neverPublish}`;
-`waiting` lists each held action as `{id, for, reason, since, to, hits}`.
+`config --json` prints `{schema, settingsFile, thisRepository, reward, instructions, publishLists, records, board, solving}` —
+outside a checkout the repository facts are `null` and the settings still read. `instructions` is
+`{enabled, file, found}`; `publishLists` is `{safeToPublish, neverPublish}`.
 
 ## Look at a solution
 
@@ -857,182 +843,42 @@ with `close`; collection on those records refuses as
 projects are no longer used and may be deleted by hand. The tool leaves them
 alone.
 
-## The owner's one decision
+## The owner's settings
 
-Posting, merging and closing need no approval once the owner has allowed the
-tool — that is what the tool is for, and a separate approval for each would
-show a control the tool does not have: an agent with Git and `gh` could do
-any of it by itself. One decision remains, made once: *"my agents may use
-this tool."*
+Posting, merging and closing need no approval: the tool is for an agent to use
+without asking. The owner's settings are the usual reward of each repository,
+the publish lists, the instruction settings, and the solving switch. Nothing
+in them grants or refuses a post (O1, hard stop 3).
 
-The decision is kept in the owner's own settings folder on this machine,
-**outside every repository** — never committed, never cloned, out of reach
-of a solution, a pull request or a collaborator:
+The settings live in the owner's own folder on this machine, outside every
+repository:
 
 - Windows: `%APPDATA%\box\settings.json`
 - elsewhere: `$XDG_CONFIG_HOME/box/settings.json`, or `~/.config/box/settings.json`
 - tests and fixtures point `BOX_BOUNTY_SETTINGS_DIR` at a temporary folder.
 
-Two files live there. `settings.json` holds only the owner's choices — the
-decisions, rewards, publish lists, instruction settings and merge
-answers — and changes only when the owner changes them through `allow`,
-`deny`, `config` or an answer to a held action; a read command never
-rewrites it. `state.json` beside it is the tool's own memory — what it
-already said once, the notices it showed, each checkout's instruction marks,
-the migration and first-merge records — so a command that only reads can
-still mark something told
-without touching the owner's file; a state file the tool cannot read is
-reset with one line, never a refusal, because nothing the owner decided
-lives there. Both are written atomically (temp file then rename), so a
-crash mid-write leaves the previous whole file. An honest limit: the folder
-belongs to the owner's own account, so an agent running as that account can
-edit these files directly; the tool cannot prevent that, as Git cannot for
-its own config.
+`settings.json` holds only those choices and changes only through `config`.
+`state.json` beside it is the tool's own memory (what it already said once, the
+notices, the first-merge records); a read command never rewrites the owner's file.
+An honest limit: an agent running as the owner's account can edit these files
+directly; the tool cannot prevent that.
 
-A repository entry is keyed by its GitHub address, owner/name, with letter
-case and a trailing .git normalized. Every copy on this machine is covered.
-A fork, or another repository at the same folder path, is a different entry.
-All fetch and push addresses must name one GitHub repository. A Git URL
-rewrite that changes that destination refuses before permission or posting.
-Remote names can change without changing the repository's identity.
+A repository entry is keyed by its GitHub address, owner/name, with letter case
+and a trailing .git normalized. Every copy on this machine is covered. A fork is a
+different entry. All fetch and push addresses must name one GitHub repository; a
+Git URL rewrite that changes that destination refuses before posting.
 
-Several remotes. A checkout can carry more than one remote and still be
-allowed. Remotes that are not GitHub at all — a GitLab mirror, a company
-host, a plain path — are simply ignored: the tool never reads from them,
-never pushes to them, and they cannot block or fool the choice. When several
-remotes name different GitHub repositories, the owner's own list decides:
-the checkout chooses in this order: the only GitHub remote; else the remote named by
-`git config --local omakase.remote` (the tool only reads it); else `origin` when it is a
-GitHub remote. Otherwise `post` refuses `repository-choice-needed` with one line naming
-that setting. A posted bounty keeps the repository it was posted to. A remote whose fetch and push addresses name two
-different GitHub repositories still refuses `github-remote-mismatch`. A yes
-still covers exactly one repository, and every push goes only to the chosen
-repository's canonical `https://github.com/owner/name.git` — while it is
-chosen, `post`, `status`, `look`, `apply` and `close` open with
-`acting on owner/name (2 GitHub remotes; origin)`, or `(…; the remote git config omakase.remote names)`.
+Several remotes: non-GitHub remotes are ignored. When several remotes name
+different GitHub repositories, the checkout chooses in this order: the only GitHub
+remote; else the remote named by `git config --local omakase.remote` (the tool only
+reads it); else `origin` when it is a GitHub remote. Otherwise `post` refuses
+`repository-choice-needed` and names each candidate.
 
-The owner has three words:
+A reward another account may have edited is in doubt: `apply` refuses
+`reward-edited` until `--reward` states the amount it shows. The owner's
+usual reward is set with `config set reward <n> [owner/name]`; a bounty states
+its own reward with `create --reward`, and `post` refuses when neither is set.
 
-- `allow [owner/name]` adds a repository. Without a name it adds this
-  repository. The disclosure says bounties are public under the owner's
-  GitHub account, solutions the agent chooses are merged into the owner's
-  code, and this decision covers this repository only. `--ask` means be
-  asked each time before each post and before each merge — the tool's own
-  merge waits for the owner's answer, and `allow <waiting-bounty-id>`
-  releases it. `--reward <whole dollars>` sets this repository's usual reward
-  in the same breath; with none, its bounties state $0 — a bare re-allow keeps
-  what the entry already said.
-- `deny [owner/name]` removes the active entry — its usual reward goes
-  with it. Open bounties are untouched.
-  Its dated removal stays in the settings history and blocks the all-projects
-  default for that repository. Config shows 'not allowed; denied at' and the
-  exact command to re-allow it. Re-allow clears the exception.
-- Bare `config` prints what is in force — one line per repository: its
-  address, allowed or ask, and its usual reward — with the commands that change
-  them. Settings that are off and were never set are left out; the last
-  line names `config --full` for every setting, its history and the long
-  explanations. `config set all-projects true` allows all projects, except
-  dated deny exceptions. It is off by default. `false` turns that default
-  off; `ask` asks before each post and each merge in projects with no
-  entry. `config add repositories owner/name` and `config remove
-  repositories owner/name` are named refusals — `allow` adds a repository
-  and `deny` removes one, one verb per action.
-- `config set reward <whole dollars>` is the usual reward: the amount each new
-  bounty on that repository states when its agent names none — whole US
-  dollars, 0 unless the owner named one.
-  It applies to the repository the command runs in, or to one named after
-  the amount: `config set reward 10 owner/name`. Money is promised only for
-  a repository the owner named — an unlisted one is a named refusal, and the
-  all-projects extra never carries a reward. A posted bounty keeps the
-  amount it was posted with; a change while bounties are open says so, and
-  closing a bounty — merged or not — stops its amount counting. `status` and
-  bare `config` show this repository's usual reward. `allow --help` (beside `--reward`, which `help` points to) and the setup question carry a basis for
-  choosing the amount, never an amount: about what the owner would pay a
-  person for the time a capable solver needs to understand, change and test
-  the work. The first amount above 0 gets one
-  plain sentence: it is a promise, made in the owner's name, that the owner
-  pays by hand — the tool never moves money. A shared reward written
-  before rewards were per repository applied to nothing once BT11c landed — the
-  tool says once what it was, and every repository states $0 until the owner
-  sets its own. A limit written before BT103 is ignored and dropped on the next
-  write.
-- `config set paid <bounty-id>` records on the record that a merged bounty's
-  solver was paid; `... no` withdraws a mistaken record (history keeps both
-  events). Only a merged bounty whose bound reward is above $0 answers it —
-  anything else is `paid-nothing-owed`. It is the owner's word, recorded:
-  nothing is checked, moved or enforced, and nothing is posted to the issue.
-- `config set board <address>` is the open bounty board the tool tells and
-  reads (see "The board" above): `https://` and a host, or `http://` on this
-  machine, with no path, query or credentials. `config set board ""` turns
-  every call off. Bare `config` shows it once set; `config --full` always.
-
-The agent names money only for one bounty: `create --reward <whole dollars>`
-stores that reward on the draft, and with none the usual reward is read at
-posting. `post` takes no amount flag — each other money spelling is a named
-refusal (`reward-agent-set`) — and a project file claiming a reward is refused
-by name (`project-claims-reward`); the usual reward lives in the owner's
-settings only.
-
-Nothing written grants nothing. A repository entry overrides the default.
-Every change retains the previous value and its time. Legacy folder entries
-are moved once to the single readable GitHub address at that path. Unreadable
-or ambiguous paths are reported with a re-add command and grant nothing at
-that path, even under an old blanket default. If two old paths have conflicting
-decisions for the same address, that address stays not allowed until a new
-decision. Migration notices and the old decision history remain visible.
-
-Ask me each time covers posts and merges. Under `allowed` — and where
-nothing is written — the tool's own merge proceeds as it always has; an `ask`
-mode merge becomes a named waiting state the owner releases with
-`allow <waiting-bounty-id>`, bound to the solution, its commit and the branch
-tip, so a changed solution or a moved branch asks again. The owner answer to
-a held merge is recorded in the owner's settings file, outside the
-repository — a bounty record lives inside the checkout and could be edited
-there, so nothing on it marks a merge approved. A merge the agent
-lands with its own Git still closes the bounty in every mode; where the
-owner's decision asked to be asked, the closing output, `status` and the pay
-message state that the owner was not asked before that merge. Closing never
-waits. `allow <waiting-bounty-id>` completes the held action immediately —
-a post or a merge — and changes no repository permission. The first-use
-message offers, in order, allow this repository, be asked each time before
-each post and each merge, and this one bounty only. Bare config uses the
-same choices. All-projects is not offered at first use. A later post says if
-the owner previously chose one bounty only. An `ask` written before this
-rule existed keeps its meaning; the tool says once that it now covers merges.
-
-Waiting is a successful command outcome with exit status 0. No command waits
-for typed input, and retrying a held post keeps its first waiting time. The
-owner's permission is checked before any GitHub call; a first post still
-waits if gh is absent. Allowed posts still require public repository visibility
-and a signed-in GitHub account. A post under the all-projects setting says so.
-
-The first merge of a stranger's solution asks the agent to tell the owner in
-its closing message, naming the merge commit. It is a notice, never a question,
-recorded once per receiving repository and shown by status. The receiving
-repository's current GitHub address identifies that notice, even when the
-bounty was published elsewhere. Without a usable address, the notice is
-recorded locally in `.box/bounties/FIRST_MERGE` and names the local repository.
-A recorded local notice still counts if a GitHub address is later added.
-It grants no publication permission. `status --since <iso>`
-also prints the bounties posted, solutions merged and bounties closed since
-that time, plus what is waiting now. The seven old owner spellings are named
-refusals with their replacements, never aliases.
-
-**This is protection, not a lock.** The file sits where the owner's own
-programs can write it; an agent that sets out to edit a file it can reach —
-or to point `BOX_BOUNTY_SETTINGS_DIR` at a folder it made — could post the
-same things with its own Git anyway. What the file does is stop accidents
-and make every change visible with a time. It does not pretend to be a
-cryptographic boundary.
-
-A malformed settings file, or a name the tool does not know, is a named
-refusal (`settings-malformed`, `settings-unknown-name`) — refused, never
-ignored, on every command that reads it. A name that reaches for a hard stop
-(`settings-hard-stop`) is refused the same way: **the three hard stops —
-never-ship files, a private repository, the owner's standing rules — cannot
-be expressed as settings or switched off by one.** The state file is the
-tool's own, so its malformation is not a refusal: `the tool's own state at
-<path> was unreadable and was reset` is said once and the run goes on.
 
 ## The pre-publish scan
 
@@ -1081,40 +927,26 @@ all** — the preview and the post name such files as not
 scanned, which is a fact, never a hold; the owner's `never publish` list is
 how such a path is kept out.
 
-A hit makes **that one bounty** wait for the owner in a named waiting
-state, naming the file and line — and the commit when the content sits in
-one not yet pushed, since an ordinary push would publish it too — **never
-printing the value**. The hold is recorded on the record: what was flagged
-and what happened — and it stays in `status` (bare, `status <id>` and
-`--full`) after the bounty ends. The record claims only what was verified:
-a GitHub post ran the scan again, so it can say the flagged content changed
-or sits on `safe to publish`. A finding on a legacy delivery records that
+A hit holds **that one post**: nothing is published, and the hold names the file and
+line of every hit (and the commit when the content sits in one not yet pushed,
+since an ordinary push would publish it too), **never printing the value**. The
+hold is recorded on the record as a scan finding and stays in `status` (bare,
+`status <id>` and `--full`) until it is settled. The record claims only what was
+verified: a GitHub post ran the scan again, so it can say the flagged content
+changed or sits on `safe to publish`. A finding on a legacy delivery records that
 it was not re-checked. The agent's own moves are to remove the flagged content
-and post again — that sends the bounty — or to stop it; the hit message
-offers no owner command, because no owner answer can release a scan hold:
-`allow <id>` on one is a named refusal (`allow-scan-held`). The owner
-decides in `config` on two lists that live only in the owner's settings
+and post again, or to stop the bounty. No owner answer releases a scan hold; the
+owner decides in `config` on two lists that live only in the owner's settings
 outside the repository:
 
-- **`safe to publish`** — `config add safe-to-publish <path>` lists paths
-  the scan does not hold a bounty over, for known false alarms (a fixture
-  with a made-up key). A safe-listed path still cannot carry a never-ship
-  file — the rule keeps it out whatever the list says, and naming a
-  never-ship path safe is refused (`publish-list-never-ship`).
-- **`never publish`** — `config add never-publish <path>` is the owner's
-  own addition to the never-ship table: a listed path is kept out of every
-  bounty — snapshot, first-published commit, named file, returned solution.
-  It is kept for the repository's GitHub address (`neverPublish` in
-  `settings.json`), so it holds in every checkout of that repository on this
-  machine: a second clone in another folder, or a fresh clone after the first
-  is deleted. A fork is another address and does not inherit it; a checkout
-  whose remotes name several repositories reads the entries of each. A checkout
-  with no single GitHub address keeps the entry for its folder only, and
-  entries written before BT77 stay with their folder. `config` names where each
-  entry holds: `(every copy of owner/name)` or `(this folder only)`. `remove`
-  takes an entry out of the repository's list and this folder's.
-  `safe to publish` stays with the folder: it loosens the scan, so it never
-  spreads to another copy.
+- **`safe to publish`** — `config add safe-to-publish <path>` lists paths the scan
+  does not hold a post over, for known false alarms (a fixture with a made-up key).
+  A safe-listed path still cannot carry a never-ship file (`publish-list-never-ship`).
+- **`never publish`** — `config add never-publish <path>` is the owner's own addition
+  to the never-ship table. It is kept for the repository's GitHub address, so it holds
+  in every checkout of that repository on this machine. `config` names where each
+  entry holds, and `remove` takes it out. `safe to publish` stays with the folder:
+  it loosens the scan, so it never spreads to another copy.
 
 Entries are repository-relative paths validated before the write: a path
 resolving outside the repository or through a link is refused
@@ -1123,17 +955,8 @@ claims either list is refused by name and grants nothing
 (`project-claims-list`) — a solution must never widen what a bounty can
 carry. `config` shows both lists and the commands that change them.
 
-Waiting for the owner **cannot be enforced** — the owner may not act, and
-content reworked until the scan passes goes out. What the tool guarantees
-is that the owner is told every time, in `status` and `config`, and can
-read what was published. An owner's `allow <id>` remains how permission
-waits are answered — bound to what the owner was shown would be published:
-if the base, the commits published for the first time, the work in
-progress, the included files or what stays home changes afterwards, the
-answer does not carry over (`github-preview-stale`); the tool's own
-bookkeeping does not count as a change. An answer clears only what the
-recorded wait named: a post held for the decision alone still runs its
-scan. No setting switches the scan off — it is a protection of the owner's,
+The owner is told every time, in `status` and `config`, and can read what was published.
+An owner's answer does not release a scan hold. No setting switches the scan off — it is a protection of the owner's,
 like never-ship, not a judgement on the agent.
 
 `create` takes two required inputs and three optional ones:
@@ -1240,9 +1063,7 @@ run a command at fixed moments, the owner can switch on the hook:
 what the entries run, which files they read and write, what the context
 costs, what may follow (including that a recognised merged solution closes
 the bounty here and the next `close` or `apply` of it closes the GitHub issue
-with a comment — under `allowed` nobody is asked; under "ask me each time" a
-hand merge still closes and the closing output states the owner was not
-asked — while publication is allowed), what it never does
+with a comment), what it never does
 and how to stop it — and writes nothing until
 the same command is repeated with `--confirm`. `omakase-box hook` reports
 per-host state; `omakase-box hook off --host <name>` removes exactly the
@@ -1314,10 +1135,8 @@ before 15 October 2026 also carry the snapshot identifier
 
 ```
 drafted → posted → taken → answered → applied
-    ↘ waiting — an action held for the owner: the first post with nothing
-      written or "ask each time" written, a post held by the pre-publish
-      scan or a named untracked file, an outside close held under
-      "ask each time"
+    ↘ held — a post the pre-publish scan or a named untracked file holds (see status);
+      "ask each time" takes are the solving side and wait on their own yes
 (ended early: rejected, withdrawn;
  an applied merge is reversed with ordinary git — the record
  stays applied; older records carry `confirmed` and `undone`
