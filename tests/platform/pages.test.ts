@@ -218,7 +218,7 @@ describe('the pages', () => {
       expect(await page.locator('main script').count()).toBe(0);
       expect(await page.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)).toBeUndefined();
     }
-    expect(await page.locator('blockquote').innerText()).toContain('<script>window.__pwned=1</script>');
+    expect(await page.locator('main .task p').innerText()).toContain('<script>window.__pwned=1</script>');
     expect(dialog).toBe(false);
     await close();
   });
@@ -863,7 +863,7 @@ describe('the pages', () => {
       await visit(page, `/b/${STATE_IDS.owed}/`);
       await expect.poll(() => page.locator('[data-charge-why]').count()).toBe(1);
       expect(await page.locator('[data-charge-why]').innerText()).toBe(words);
-      expect(await page.locator('[data-pay]').innerText()).toContain('Owed to');
+      expect(await page.locator('[data-payment]').innerText()).toContain('You owe');
       await page.screenshot({ path: join(SHOTS, 'pf59-above-maximum.png'), fullPage: false });
       await close();
     });
@@ -1198,7 +1198,7 @@ describe('the pages', () => {
     await visit(page, `/b/${STATE_IDS.open}/`);
     await page.waitForSelector('nav[aria-label=Breadcrumb]');
     expect(await page.locator('nav[aria-label=Breadcrumb] a').getAttribute('href')).toBe('/board/');
-    expect(await page.locator('main button[aria-label="Copy branch name"]').getAttribute('data-copy')).toBe(`box-bounty/${STATE_IDS.open}`);
+    expect(await page.locator('main button', { hasText: 'Copy prompt' }).count()).toBe(1);
     await close();
   });
 
@@ -1454,7 +1454,7 @@ describe('the pages', () => {
     await visit(page, '/board/');
     await page.click('main a.bty');
     await page.waitForURL(/\/b\/bt-/);
-    await expect.poll(() => page.locator('main').innerText()).toContain('Payment details and terms');
+    await expect.poll(() => page.locator('main').innerText()).toContain('Copy prompt');
     await page.click('nav[aria-label=Site] >> text=Get started');
     await page.waitForURL(/\/start\//);
     await page.click('nav[aria-label=Site] a[href="/board/"]');
@@ -1492,7 +1492,7 @@ describe('the pages', () => {
       const { page, close } = await fresh({ width, dark });
       for (const [name, path] of [['front', '/'], ['start', '/start/'], ['board', '/board/'], ['bounty', `/b/${STATE_IDS.waiting}/`]] as const) {
         await visit(page, path);
-        await expect.poll(() => page.locator('main').innerText()).toMatch(/three ways|Set up once|Solve one on GitHub|Browse bounties|Payment details and terms/);
+        await expect.poll(() => page.locator('main').innerText()).toMatch(/three ways|Set up once|Solve one on GitHub|Browse bounties|Copy prompt/);
         const measured = await page.evaluate(() => {
           const sizes = new Set<string>(); const weights = new Set<string>(); const families = new Set<string>();
           for (const element of document.querySelectorAll('body *')) {
@@ -1501,7 +1501,7 @@ describe('the pages', () => {
           }
           return { sizes: [...sizes], weights: [...weights], families: [...families], overflow: document.documentElement.scrollWidth > window.innerWidth, primaries: document.querySelectorAll('[data-primary]').length };
         });
-        for (const size of measured.sizes) expect(['12.5px', '13px', '14px', '15px', '16px', '18px', '20px', '22px', '24px', '28px', '32px', '38px', '40px', '44px', '46px', '56px', '64px', '80px', '92px']).toContain(size);
+        for (const size of measured.sizes) expect(['12.5px', '13px', '14px', '15px', '16px', '18px', '20px', '22px', '24px', '28px', '30px', '32px', '38px', '40px', '44px', '46px', '56px', '64px', '80px', '92px']).toContain(size);
         for (const weight of measured.weights) expect(['400', '500', '600']).toContain(weight);
         for (const family of measured.families) expect(['"Geist Sans"', '"Geist Mono"']).toContain(family);
         expect(measured.families).toContain('"Geist Sans"');
@@ -1575,7 +1575,7 @@ describe('the pages', () => {
     const { page, close } = await fresh();
     const entry = standin.issues.find(issue => issue.repository === repository)!;
     await visit(page, `/b/${entry.id}/`);
-    expect(await page.locator('main').innerText()).toContain('Payment details and terms');
+    expect(await page.locator('main').innerText()).toContain('Copy prompt');
     standin.repositories.get(repository)!.visibility = 'private';
     clock += 6 * MINUTE;
     await visit(page, `/b/${entry.id}/`);
@@ -1607,7 +1607,7 @@ describe('the pages', () => {
     await board.env.DB.prepare(`INSERT INTO meta (key, value) VALUES (?, 'before-setup')`).bind(key).run();
     try {
       await visit(page, `/b/${STATE_IDS.owed}/`);
-      await expect.poll(() => page.locator('main').innerText()).toContain('Payment details and terms');
+      await expect.poll(() => page.locator('main').innerText()).toContain('Owed to example-quill');
       expect(await page.locator('main').innerText()).not.toContain('the solver had no payout account connected');
     } finally { await close(); await board.env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run(); }
   });

@@ -6,7 +6,7 @@ export const metadata = { title: 'Open bounties, omakase-box', alternates: { typ
 export default function Page() {
   return (
     <>
-      <Title sub="Solve one on GitHub. If yours is accepted, you get paid.">
+      <Title className="board-head" sub="Solve one on GitHub. If yours is accepted, you get paid.">
         Open bounties
       </Title>
       <Board />
