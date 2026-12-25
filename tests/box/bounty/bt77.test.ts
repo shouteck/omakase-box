@@ -117,5 +117,4 @@ describe('BT77: never publish reaches every copy of the repository', () => {
     expect(planBounty(options(repo)).files.map(file => file.path)).not.toContain('private.md');
   });
 
-  // @guards C1
 });

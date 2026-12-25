@@ -1,5 +1,4 @@
 import { createBounty, rewardNext } from './owner-settings.js';
-// @guards D4
 // BT103: the agent names the reward for one bounty (`create --reward`); the usual reward is the owner's, read at post time;
 // the tool's own limit on what open bounties promise is gone. Written before the change, each group failing on master.
 import { execFileSync } from 'node:child_process';
@@ -48,6 +47,7 @@ const refusalOf = (action: () => unknown): BountyRefused => {
 };
 
 describe('BT103: the reward a bounty states', () => {
+  // @guards D4
   it('3. bad amounts are refused by name and write no draft', () => fixture(world => {
     rewardNext(10);
     const before = draftIds(world);

@@ -1,5 +1,4 @@
 import { planBounty, rewardNext } from './owner-settings.js';
-// @guards P4
 // BT106 — the permission commands are gone. An old settings file is read and ignored, a usual reward is set on any
 // repository, and apply refuses a reward another account may have edited until the amount is stated again.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -23,6 +22,7 @@ const OLD_SETTINGS = {
 };
 
 describe('an old settings file is read and blocks nothing', () => {
+  // @guards P4
   it('reads without error, is not rewritten by reading, and create and post still work', () => fixture(({ repo, id }) => {
     writeFileSync(settingsFile(), JSON.stringify(OLD_SETTINGS));
     const before = readFileSync(settingsFile(), 'utf8');

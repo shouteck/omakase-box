@@ -233,10 +233,10 @@ async function main() {
   }
   cleanup.env = env;
 
-  await beat('the owner, once — before any agent acts', `sets this one repository's usual reward ($${REWARD})`);
+  await beat('the owner, once — before any agent acts', `names the reward on each bounty it creates ($${REWARD}); there is no usual-reward setting`);
   // The one decision the product asks of the owner, in one command. It is
   // written to the run's own settings folder — never the owner's real file.
-  run(scratch, process.execPath, [CLI, 'bounty', 'config', 'set', 'reward', String(REWARD), real ? REAL_REPO : STANDIN_REPO], env);
+  // BT110: config is removed; the reward is named by the bounty (create --reward), not by a setting.
 
   await beat('the posting agent', 'prepares a repository with a broken app');
   run(scratch, 'git', ['init', '-q', '-b', 'main', owner], {}, { screen: false });
@@ -261,7 +261,7 @@ async function main() {
 
   await beat('the posting agent', 'drafts the bounty privately — nothing has left the machine');
   writeFileSync(join(owner, 'TASK.md'), 'Repair the app: app.txt should read fixed.\n');
-  run(owner, process.execPath, [CLI, 'bounty', 'create', '--task', 'TASK.md', '--why', 'a solver can repair the app faster than the agent can'], env);
+  run(owner, process.execPath, [CLI, 'bounty', 'create', '--reward', String(REWARD), '--task', 'TASK.md', '--why', 'a solver can repair the app faster than the agent can'], env);
   const status = run(owner, process.execPath, [CLI, 'bounty', 'status'], env);
   const id = /bt-[a-f\d]{12}/.exec(status)?.[0];
   if (!id) { console.log('!! could not read the bounty id'); cleanupAndExit(1); }
