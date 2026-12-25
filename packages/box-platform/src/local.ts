@@ -35,7 +35,7 @@ export function assetsFrom(directory: string): NonNullable<Env['ASSETS']> {
 
 export type LocalBoard = { url: string; standin: Standin; env: Env; refresh(): ReturnType<typeof refresh>; stop(): Promise<void> };
 
-export async function startLocal(options: { schema: string; out: string; port?: number; now?: () => number; seed?: (standin: Standin) => void; replayDir?: string }): Promise<LocalBoard> {
+export async function startLocal(options: { schema: string; out: string; port?: number; now?: () => number; seed?: (standin: Standin) => void; replayDir?: string; env?: Partial<Env> }): Promise<LocalBoard> {
   const replay = options.replayDir === undefined ? undefined : replayReads(resolve(options.replayDir));
   const standin = new Standin(replay);
   const api = await standin.start();
@@ -44,7 +44,7 @@ export async function startLocal(options: { schema: string; out: string; port?: 
   const env: Env = { DB: db, GITHUB_API: api, GITHUB_WEB: api, GITHUB_OAUTH_CLIENT_ID: standin.oauthClientId, GITHUB_OAUTH_CLIENT_SECRET: standin.oauthClientSecret, ASSETS: assetsFrom(options.out), SAMPLE: true,
     // BT60: this board runs on invented data and is never deployed; its designed states include a bounty with no reward, so it keeps the testing allowance (the live board never has it: wrangler.toml, and a test).
     ALLOW_ZERO_FOR_TESTING: '1', DEFAULT_MAXIMUM_FOR_TESTING: '100000', ...(options.now ? { now: options.now } : {}),
-    ...(replay === undefined ? {} : { hintGapMs: 0 }) };
+    ...(replay === undefined ? {} : { hintGapMs: 0 }), ...(options.env ?? {}) };
   // eslint-disable-next-line @typescript-eslint/no-misused-promises -- Node ignores the listener return; this handler sends the response and catches request failures.
   const server = createServer(async (request, response) => {
     try {

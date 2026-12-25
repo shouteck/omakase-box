@@ -497,13 +497,22 @@ async function connectStripe(request: Request, env: Env, url: URL, viewer: Viewe
   return json(200, { url: link.json['url'] });
 }
 
-/** Back from Stripe's page: read whether Stripe now says the account can take charges. */
-async function readReady(env: Env, viewer: Viewer): Promise<void> {
+/**
+ * Back from Stripe's page: read whether Stripe now says the account can take charges. Returns `needs` from the same answer: true when
+ * charges are not on and Stripe still wants something (details not submitted, or something currently due); null when Stripe was not read.
+ */
+async function readReady(env: Env, viewer: Viewer): Promise<boolean | null> {
   const held = await env.DB.prepare('SELECT account_id FROM stripe_accounts WHERE github_id = ?').bind(viewer.github_id).first<{ account_id: string }>();
-  if (held === null) return;
+  if (held === null) return null;
   const observedAt = env.now?.() ?? Date.now();
-  const about = await stripe(env, 'GET', `/v1/accounts/${held.account_id}`);
-  if (about.status === 200) await setStripeReady(env, held.account_id, about.json['charges_enabled'] === true, env.now?.() ?? Date.now(), { at: observedAt });
+  let about;
+  try { about = await stripe(env, 'GET', `/v1/accounts/${held.account_id}`); } catch (error) { if (error instanceof StripeUnavailable) return null; throw error; }
+  if (about.status !== 200) return null;
+  const ready = about.json['charges_enabled'] === true;
+  await setStripeReady(env, held.account_id, ready, env.now?.() ?? Date.now(), { at: observedAt });
+  const requirements = about.json['requirements'] as { currently_due?: unknown } | undefined;
+  const due = Array.isArray(requirements?.currently_due) && requirements.currently_due.length > 0;
+  return !ready && (about.json['details_submitted'] !== true || due);
 }
 
 /** Saving a card happens on Stripe's page; the board only ever holds Stripe's id for it. */
@@ -594,7 +603,11 @@ async function payRoute(request: Request, env: Env, url: URL, viewer: Viewer, no
   try {
     switch (url.pathname) {
       case '/api/me/stripe/connect': return await connectStripe(request, env, url, viewer);
-      case '/api/me/stripe/read': await readReady(env, viewer); return json(200, { pay: await payOf(env, viewer) });
+      case '/api/me/stripe/read': {
+        const needs = await readReady(env, viewer);
+        const pay = await payOf(env, viewer);
+        return json(200, { pay: needs === null || !('solver' in pay) ? pay : { ...pay, solver: { ...pay.solver, needs } } });
+      }
       case '/api/me/card': return await startCard(env, url, viewer);
       case '/api/me/card/saved': return await finishCard(request, env, viewer, now);
       default: return await savePay(request, env, viewer, now);

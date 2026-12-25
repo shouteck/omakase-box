@@ -266,17 +266,23 @@ describe('the pages', () => {
 
     it.each([
       ['connected', { connected: true, ready: true }, 'Connected'],
-      ['checking', { connected: true, ready: false }, 'Not ready yet.'],
+      ['checking', { connected: true, ready: false }, 'Checking'],
+      ['needs more details', { connected: true, ready: false, needs: true }, 'Continue on Stripe'],
       ['not connected', { connected: false, ready: false }, 'Connect']
     ])('a solver whose Stripe is %s: each status follows what the board says', async (_name, solver, status) => {
       const { page, close } = await open({ ...base, login: 'example-quill', owed_to_you: [debt(STATE_IDS.owed, 'Pay me', 60, 'example-quill', 'example-mara')], solutions: { list: [{ id: STATE_IDS.owed, title: 'Pay me', repository: 'example-org/ledger', pull_number: 5, reward: 60, from: 'example-mara', stage: 'due', one_of: false }] }, methods: [{ kind: 'github-sponsors', value: 'https://github.com/sponsors/example-quill', visibility: 'everyone', link: true }], pay: pay({ solver }) });
       expect(await selected(page)).toContain('Solver');
       expect(await page.locator('.id h1').innerText()).toBe('example-quill');
       const stripe = page.locator('#stripe');
-      // Restated (4d(ii)): connected is the green chip; not ready says so in the line with Continue on Stripe; nothing connected has Connect.
+      // S7: connected is the green chip; while Stripe is checking the row says so and shows the neutral Checking chip, with no button;
+      // when Stripe needs something the line says so with Continue on Stripe; nothing connected has Connect.
       if (status === 'Connected') expect(await stripe.locator('.chip.green').innerText()).toBe('Connected');
-      else if (status === 'Not ready yet.') {
-        expect(await stripe.innerText()).toContain('Not ready yet.');
+      else if (status === 'Checking') {
+        expect(await stripe.innerText()).toContain('Stripe is checking your details.');
+        expect(await stripe.locator('.chip', { hasText: 'Checking' }).count()).toBe(1);
+        expect(await stripe.getByRole('button', { name: 'Continue on Stripe', exact: true }).count()).toBe(0);
+      } else if (status === 'Continue on Stripe') {
+        expect(await stripe.innerText()).toContain('Stripe needs a few more details.');
         expect(await stripe.getByRole('button', { name: 'Continue on Stripe', exact: true }).count()).toBe(1);
       } else expect(await stripe.getByRole('button', { name: 'Connect', exact: true }).count()).toBe(1);
       const text = await page.locator('main').innerText();

@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:http';
 export type Intent = { id: string; account: string; amount: number; status: string; metadata: Record<string, string>; application: string | null };
 
 export class StripeStandin {
-  accounts = new Map<string, { charges_enabled: boolean; revoked?: boolean }>();
+  accounts = new Map<string, { charges_enabled: boolean; revoked?: boolean; details_submitted?: boolean; requirements?: { currently_due: string[] } }>();
   intents: Intent[] = [];
   calls: string[] = [];
   /** What the next charge does. */
@@ -79,7 +79,7 @@ export class StripeStandin {
     if (match) {
       if (this.accountMissing && method === 'GET') return { status: 404, json: { error: { type: 'invalid_request_error', message: 'No such account.' } } };
       const found = this.accounts.get(match[1]!);
-      return found === undefined || found.revoked ? { status: 403, json: { error: { code: 'account_invalid', message: 'Application access may have been revoked.' } } } : { status: 200, json: { id: match[1], charges_enabled: found.charges_enabled } };
+      return found === undefined || found.revoked ? { status: 403, json: { error: { code: 'account_invalid', message: 'Application access may have been revoked.' } } } : { status: 200, json: { id: match[1], charges_enabled: found.charges_enabled, details_submitted: found.details_submitted, requirements: found.requirements } };
     }
     if (path === '/v1/payment_intents/search') {
       const bounty = /metadata\['bounty'\]:'([^']+)'/.exec(query.get('query') ?? '')?.[1];
