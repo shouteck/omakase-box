@@ -10,7 +10,7 @@
 // Exit 0: every run that was asked for passed. 1: a run failed or the script stopped in a run. 2: refused or stopped before any run.
 import { execFile, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as netServer } from 'node:net';
 import { createInterface } from 'node:readline';
@@ -235,13 +235,28 @@ export function isStale(output, sources) {
   return sources.some(source => newestIn(source) > at);
 }
 
-/** Runs one build command with no key in its environment; returns its exit code. Its output is not shown. */
+/** The first line of a build's output that names an error (else its first non-empty line), cut to 200 characters. Empty when there is none. */
+export function firstErrorLine(output) {
+  const lines = String(output).split(/\r?\n/).map(line => line.trim()).filter(line => line !== '');
+  const line = lines.find(text => /error/i.test(text)) ?? lines[0] ?? '';
+  return line.length > 200 ? `${line.slice(0, 197)}...` : line;
+}
+
+/**
+ * Runs one build command with no key in its environment. Returns its exit code and the first error line of its output (kept here
+ * for the refusal only; the full output is not printed).
+ */
 function runBuild(file, args, cwd) {
   const env = { ...process.env };
   for (const name of KEY_NAMES) delete env[name];
   const [command, commandArgs] = quiet(file, args);
-  return spawnSync(command, commandArgs, { cwd, env, stdio: ['ignore', 'ignore', 'ignore'] }).status ?? 1;
+  const run = spawnSync(command, commandArgs, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024 });
+  return { status: run.status ?? 1, line: firstErrorLine(`${run.stdout ?? ''}\n${run.stderr ?? ''}`) };
 }
+
+/** A build's answer: its exit code and, when it failed, the first error line. A bare number is an exit code with no line. */
+const answerOf = result => typeof result === 'number' ? { status: result, line: '' } : { status: result.status, line: result.line ?? '' };
+const withLine = (words, line) => line === '' ? words : `${words} First error line: ${line}`;
 
 /**
  * The build the board's pages and the tool need, with the repository's own commands: the tool (node scripts/workspace.mjs build) and
@@ -250,16 +265,22 @@ function runBuild(file, args, cwd) {
  */
 export function ensureBuilt(root, run = runBuild) {
   const platform = join(root, 'packages', 'box-platform');
+  // A linked node_modules points outside this checkout, and the website build refuses packages from outside it (Next.js): refused by name.
+  for (const dependencies of [join(root, 'node_modules'), join(platform, 'node_modules')]) {
+    if (existsSync(dependencies) && lstatSync(dependencies).isSymbolicLink()) throw new Refusal('node_modules is linked from another folder, and the website build refuses packages outside this checkout. Run: node scripts/pnpm.mjs install --frozen-lockfile; nothing was called');
+  }
   const next = join(platform, 'node_modules', 'next', 'dist', 'bin', 'next');
   if (!existsSync(next)) throw new Refusal('the website dependencies are not installed; run node scripts/pnpm.mjs install --frozen-lockfile once in this checkout, then run the script again; nothing was called');
   const built = [];
   const tool = join(root, 'packages', 'box-cli', 'dist', 'cli.js');
   if (isStale(tool, [join(root, 'packages', 'box-cli', 'src'), join(root, 'packages', 'box-bounty')])) {
-    if (run(process.execPath, [join(root, 'scripts', 'workspace.mjs'), 'build'], root) !== 0) throw new Refusal('the tool did not build (node scripts/workspace.mjs build); nothing was called');
+    const tool1 = answerOf(run(process.execPath, [join(root, 'scripts', 'workspace.mjs'), 'build'], root));
+    if (tool1.status !== 0) throw new Refusal(withLine('the tool did not build (node scripts/workspace.mjs build); nothing was called', tool1.line));
     built.push('the tool');
   }
   if (isStale(join(platform, 'out', 'index.html'), [platform])) {
-    if (run(process.execPath, [next, 'build'], platform) !== 0) throw new Refusal('the website did not build (next build in packages/box-platform); nothing was called');
+    const site = answerOf(run(process.execPath, [next, 'build'], platform));
+    if (site.status !== 0) throw new Refusal(withLine('the website did not build (next build in packages/box-platform); nothing was called', site.line));
     built.push('the website');
   }
   return built;

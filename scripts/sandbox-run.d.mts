@@ -38,4 +38,5 @@ export function checkPayPalLater(folder: string, options: { api: string; clientI
 export function childEnv(env: Record<string, any>, configDir: string | undefined, folder: string, settings?: string): Record<string, any>;
 export function newestIn(folder: string): number;
 export function isStale(output: string, sources: string[]): boolean;
-export function ensureBuilt(root: string, run?: (file: string, args: string[], cwd: string) => number): string[];
+export function ensureBuilt(root: string, run?: (file: string, args: string[], cwd: string) => number | { status: number; line?: string }): string[];
+export function firstErrorLine(output: string): string;
