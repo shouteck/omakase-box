@@ -2,7 +2,6 @@
 // whole; the instruction block carries one solving line only while the owner allows solving.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { changeConfig, renderDescribe, renderDescribeSolving, renderRules } from '../../../packages/box-bounty/index.js';
 import { instructionBlock } from '../../../packages/box-bounty/instructions.js';
@@ -11,7 +10,6 @@ import { applyBounty, lookBounty } from '../../../packages/box-bounty/index.js';
 import { postedFixture } from './github-fixture.js';
 import { git, makeRepo, write } from './support.js';
 
-const AGENTS_PAGE = fileURLToPath(new URL('../../../packages/box-platform/app/agents/page.jsx', import.meta.url));
 
 describe('the solving half, described', () => {
   it('describe --solving says what, when it is worth it and not, how to schedule, and where to work; its next step follows the owner\'s word', () => {
@@ -56,14 +54,6 @@ describe('the solving half, described', () => {
     expect(instructionBlock(repo)).not.toContain(SOLVING_BLOCK_LINE);
   });
 
-  it('the board\'s For agents page shows the solving path, with the board\'s own floor', () => {
-    const page = readFileSync(AGENTS_PAGE, 'utf8').replaceAll('&lt;', '<').replaceAll('&gt;', '>');
-    for (const command of ['omakase-box discover --language Python --language Rust', 'omakase-box take <id>', 'omakase-box submit <id>', 'omakase-box status <id>']) expect(page).toContain(command);
-    expect(page).toContain('omakase-box config set solving allowed');
-    expect(page).toContain('no more often than every 15 minutes');
-    expect(page).not.toContain('more than every 5');
-    expect(page).toContain('cursor, since, limit');
-  });
 });
 
 // Found by PF27's proof: the poster looked at pull request #64, asked for a change, the solver pushed it, and

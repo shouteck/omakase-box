@@ -1,10 +1,13 @@
-import { Title } from '../components/ui.jsx';
+import YouOut from '../components/YouOut.jsx';
+import { SearchIcon } from '../components/icons.jsx';
 
 export default function NotFound() {
   return (
-    <>
-      <Title>Nothing at this address</Title>
-      <p>Next: <a href="/board/">search the board</a>.</p>
-    </>
+    <YouOut
+      icon={<SearchIcon size={18} />}
+      title="Nothing here"
+      line="This page doesn't exist, or it moved."
+      action={<a className="btn" data-primary href="/board/"><span>Browse bounties</span></a>}
+    />
   );
 }

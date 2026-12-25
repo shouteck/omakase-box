@@ -76,7 +76,7 @@ export function drill() {
     });
     const seeded = join(scratch, 'seed.sql');
     writeFileSync(seeded, schema + `
-INSERT INTO repositories VALUES ('sample/repo', 'TypeScript', 'main', 1);
+INSERT INTO repositories (name, language, default_branch, read_at) VALUES ('sample/repo', 'TypeScript', 'main', 1);
 INSERT INTO bounties (id, repository, issue_number, title, task, poster, issue_state, amount, created_at, work_commit, seen_at)
 VALUES ('sample-bounty', 'sample/repo', 1, 'Sample bounty', 'Sample task', 'sample-owner', 'open', 500, '2026-01-01', 'sample-commit', 1);
 INSERT INTO pull_requests (bounty_id, number, author, state, opened_at) VALUES ('sample-bounty', 1, 'sample-solver', 'open', '2026-01-01');

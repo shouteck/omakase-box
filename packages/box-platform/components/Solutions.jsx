@@ -1,114 +1,98 @@
 'use client';
-// Your solutions (PF31c): every bounty this person answered, in the stage it is in, kept for good. The same list as the
-// owner's Your bounties (Bounties.jsx): the stages are figures that choose the list, every row has one shape (the bounty,
-// where it stands with the one fact that matters there, the amount). The accent marks what waits on someone: a payment
-// due, or a payment recorded by hand that waits on this person's confirmation, where the amount is the Confirm button.
-import { useRef, useState } from 'react';
-import { ago, Glyph } from './Bounties.jsx';
+// Your solutions (4d(i), as drawn in design/solver.html): four stages that filter the list (tap again shows all), with real
+// counts and sums. Each row says where it stands in one chip. A payment that waits on this person's answer reads "Did it
+// arrive?", and that chip opens the answer. Closed without a merge is at the end of "all" only. More than 20 rows: "Show more".
+import { useState } from 'react';
 import { fmtDate } from './ui.jsx';
+import { Avatar } from './icons.jsx';
 
+const COIN = <><circle cx="12" cy="12" r="10" /><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8" /><path d="M12 18V6" /></>;
+const CLOCK = <><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></>;
+const CROSS = <><circle cx="12" cy="12" r="10" /><path d="m15 9-6 6M9 9l6 6" /></>;
+const PENCIL = <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />;
+const TICK = <path d="M20 6 9 17l-5-5" />;
+const CODE = <><path d="m16 18 6-6-6-6" /><path d="m8 6-6 6 6 6" /></>;
+const INBOX = <><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11" /></>;
 const STAGES = [
-  { key: 'progress', name: 'In progress', why: 'Your pull request is open.', glyph: 'solutions' },
-  { key: 'due', name: 'Payment due', why: 'Merged, and waiting for the owner to pay.', glyph: 'due' },
-  { key: 'paid', name: 'Paid', why: 'Paid, or recorded paid by the owner.', glyph: 'paid' },
-  { key: 'closed', name: 'Not merged', why: 'Closed without your solution merged.', glyph: 'closed' }
+  { key: 'progress', name: 'In progress', tone: '', icon: CODE },
+  { key: 'due', name: 'Owed to you', tone: 'blue', icon: COIN },
+  { key: 'paid', name: 'Paid', tone: 'green', icon: <path d="M20 6 9 17l-5-5" /> },
+  { key: 'closed', name: 'Not accepted', tone: '', icon: CROSS }
 ];
-const NAMES = Object.fromEntries(STAGES.map(stage => [stage.key, stage.name]));
-const GLYPHS = Object.fromEntries(STAGES.map(stage => [stage.key, stage.glyph]));
-const PAGE = 20;
-const CHECKS = { passing: 'checks passing', failing: 'checks failing', pending: 'checks running', none: 'no checks', unread: 'checks not read' };
+const SHOW = 20;
+const CHECKS = { failing: { text: 'Checks failing', icon: CROSS }, pending: { text: 'Checks running', icon: CLOCK } };
 
-/** The one fact that matters at this stage. */
-function Detail({ s }) {
-  if (s.note) return s.note;
-  if (s.stage === 'progress') return [s.draft ? 'Draft' : 'Ready for review', CHECKS[s.checks]].filter(Boolean).join(' · ');
-  if (s.stage === 'due') return <>Merged · owed by <a href={`https://github.com/${s.from}`} rel="nofollow noopener" style={{ color: 'inherit' }}>{s.from}</a> since {fmtDate(s.since)}{s.one_of ? ' · the owner chooses whom to pay' : ''}</>;
-  if (s.stage === 'paid') return s.needs_confirm ? `Recorded paid by ${s.from}, by hand · not yet confirmed by you` : `${s.paid_by}${s.paid_at ? ` · ${fmtDate(s.paid_at)}` : ''}`;
-  return 'Closed without a merge';
+const Svg = ({ size, children }) => <svg className="i" aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
+
+const sum = rows => rows.reduce((total, row) => total + row.reward, 0);
+const count = n => `${n} ${n === 1 ? 'solution' : 'solutions'}`;
+/** The order of "all": what waits on this person first, then what is owed, open work, paid, and the rest at the end. */
+const rank = s => s.stage === 'paid' && s.needs_confirm ? 0 : s.stage === 'due' ? 1 : s.stage === 'progress' ? 2 : s.stage === 'paid' ? 3 : 4;
+
+function Chip({ s, onConfirm }) {
+  if (s.stage === 'due') return <span className="chip blue"><Svg size={14}>{COIN}</Svg>{s.one_of ? 'Owner chooses' : `${s.from} owes you`}</span>;
+  if (s.stage === 'paid' && s.needs_confirm) return <button type="button" className="chip blue" data-confirm-row={s.id} onClick={() => onConfirm(s)}><Svg size={14}>{COIN}</Svg>Did it arrive?</button>;
+  if (s.stage === 'paid' && s.not_arrived) return <span className="chip amber"><Svg size={14}>{CROSS}</Svg>Not arrived</span>;
+  if (s.stage === 'paid') return <span className="chip green"><Svg size={14}>{STAGES[2].icon}</Svg>Paid</span>;
+  if (s.stage === 'closed') return <span className="chip"><Svg size={14}>{CROSS}</Svg>Not accepted</span>;
+  if (s.draft) return <span className="chip"><Svg size={14}>{PENCIL}</Svg>Draft</span>;
+  const check = CHECKS[s.checks];
+  return check ? <span className="chip"><Svg size={14}>{check.icon}</Svg>{check.text}</span> : <span className="chip"><Svg size={14}>{TICK}</Svg>Ready</span>;
 }
 
-const waits = s => s.stage === 'due' || (s.stage === 'paid' && s.needs_confirm);
-const firstView = list => list.some(s => s.stage === 'due') ? 'due' : list.some(s => s.stage === 'paid' && s.needs_confirm) ? 'paid' : ['progress', 'paid', 'closed'].find(key => list.some(s => s.stage === key)) ?? 'all';
+/** The repository, then the pull request, or the one fact the board gives instead. */
+function Meta({ s }) {
+  return <><span>{s.repository}</span><span>{s.note ?? `Pull request #${s.pull_number}`}</span></>;
+}
 
-export default function Solutions({ solutions, onConfirm, now = Date.now() }) {
+function Row({ s, onConfirm }) {
+  return (
+    <div className="item" data-solution={s.id} data-stage={s.stage}>
+      <Avatar name={s.from} className="av l" />
+      <div className="m"><div className="b"><a href={`/b/${s.id}/`} style={{ color: 'inherit' }}>{s.title}</a></div><div className="meta"><Meta s={s} /></div></div>
+      <div className="end2"><Chip s={s} onConfirm={onConfirm} /><span className="price">${s.reward}</span></div>
+    </div>
+  );
+}
+
+export default function Solutions({ solutions, onConfirm }) {
   const list = solutions?.list ?? [];
-  const [view, setView] = useState(() => firstView(list));
-  const [page, setPage] = useState(0);
-  const tabs = useRef([]);
-  const choose = next => { setView(next); setPage(0); };
+  const [view, setView] = useState(null);
+  const [shown, setShown] = useState(SHOW);
   if (list.length === 0) {
     return (
-      <div data-no-solutions className="border-t border-line text-center py-14">
-        <p className="font-medium">No solutions yet</p>
-        <p className="text-sm text-soft max-w-[26rem] mx-auto mt-1">When you open a pull request on a bounty, it appears here and moves across the four stages.</p>
-        <p className="mt-4 text-sm"><a href="/board/">Open bounties</a></p>
+      <div data-no-solutions className="box center" style={{ padding: '64px 24px', marginTop: 0 }}>
+        <div style={{ display: 'grid', placeItems: 'center' }}><span className="ic"><Svg size={18}>{INBOX}</Svg></span></div>
+        <div className="b" style={{ marginTop: 16 }}>No solutions yet</div>
+        <div style={{ marginTop: 20 }}><a className="btn s" href="/board/"><span>Browse bounties</span></a></div>
       </div>
     );
   }
   const of = key => list.filter(s => s.stage === key);
-  const shown = view === 'all' ? list : of(view);
-  const pages = Math.max(1, Math.ceil(shown.length / PAGE));
-  const rows = shown.slice(page * PAGE, page * PAGE + PAGE);
-  const stage = STAGES.find(entry => entry.key === view);
-  const keys = event => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    const at = STAGES.findIndex(entry => entry.key === view);
-    const next = (Math.max(at, 0) + (event.key === 'ArrowRight' ? 1 : STAGES.length - 1)) % STAGES.length;
-    choose(STAGES[next].key);
-    tabs.current[next]?.focus();
-  };
-  const amount = s => s.needs_confirm
-    ? <button type="button" data-confirm-row={s.id} onClick={() => onConfirm(s)} className="rounded-full px-3.5 py-1.5 text-sm font-medium bg-button text-button-ink tabular-nums whitespace-nowrap">Confirm ${s.reward}</button>
-    : `$${s.reward}`;
+  const rows = (view === null ? list : of(view)).slice().sort((a, b) => rank(a) - rank(b));
+  const visible = rows.slice(0, shown);
+  const choose = key => { setView(view === key ? null : key); setShown(SHOW); };
   return (
     <>
-      <div role="tablist" aria-label="Stage" className="grid grid-cols-2 sm:grid-cols-4 gap-x-5 sm:gap-x-6 gap-y-1" onKeyDown={keys}>
-        {STAGES.map((entry, index) => {
-          const count = of(entry.key).length;
-          const on = view === entry.key;
+      <div className="stages" role="group" aria-label="Stages">
+        {STAGES.map(stage => {
+          const rowsOf = of(stage.key);
+          const total = sum(rowsOf);
+          const on = view === stage.key;
           return (
-            <button key={entry.key} ref={element => { tabs.current[index] = element; }} type="button" role="tab" aria-selected={on} tabIndex={on || view === 'all' && index === 0 ? 0 : -1} data-solution-tab={entry.key} onClick={() => choose(entry.key)}
-              className={`group relative text-left rounded-xl sm:rounded-none px-3 py-2.5 sm:px-0 sm:pt-3.5 sm:pb-1.5 sm:border-t border-line ${on ? 'bg-surface sm:bg-transparent' : ''}`}>
-              <span aria-hidden="true" className={`hidden sm:block absolute inset-x-0 -top-px h-0.5 ${on ? 'bg-ink' : 'group-hover:bg-soft'}`} />
-              <span className={`flex items-center gap-2 text-sm ${on ? 'text-ink font-medium' : 'text-soft'}`}>{entry.name}{of(entry.key).some(waits) ? <span data-waiting-dot title="Waiting" className="size-1.5 rounded-full" style={{ background: 'var(--color-accent)' }} /> : null}</span>
-              <span className="flex items-baseline gap-2.5 mt-1">
-                <span className={`text-xl sm:text-2xl font-medium tracking-tight tabular-nums ${count === 0 ? 'text-soft' : ''}`}>{count}</span>
-                {count > 0 ? <span className="text-sm text-soft tabular-nums">${of(entry.key).reduce((total, s) => total + s.reward, 0).toLocaleString('en-US')}</span> : null}
-              </span>
+            <button key={stage.key} type="button" className={`stage${on ? ' on' : ''}${total === 0 ? ' z' : ''}`} data-solution-tab={stage.key} aria-pressed={on} onClick={() => choose(stage.key)}>
+              <span className="t"><span className={`ic s ${stage.tone}`}><Svg size={16}>{stage.icon}</Svg></span>{stage.name}</span>
+              <span className="v">${total}</span>
+              <span className="c">{rowsOf.length === 0 ? 'None' : count(rowsOf.length)}</span>
             </button>
           );
         })}
       </div>
-      <div className="mt-10 flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2">
-        <div><p className="font-medium">{stage ? stage.name : 'All your solutions'}</p><p className="text-sm text-soft">{stage ? stage.why : 'Newest first.'}</p></div>
-        <div className="flex gap-4 text-sm"><button type="button" data-view="all" onClick={() => choose('all')} className={view === 'all' ? 'font-medium text-ink' : 'text-soft'}>All {list.length}</button></div>
+      <div className="box lst" data-list>
+        {visible.map(s => <Row key={s.id} s={s} onConfirm={onConfirm} />)}
+        {rows.length === 0 ? <p data-none className="item" style={{ justifyContent: 'center', color: 'var(--soft)' }}>None at this stage.</p> : null}
       </div>
-      {rows.length === 0
-        ? <p data-none className="mt-3 border-t border-line py-8 text-center text-sm text-soft">None at this stage.</p>
-        : (
-          <table aria-label={stage ? stage.name : 'Your solutions'} className="w-full mt-3 text-[0.9375rem] border-collapse">
-            <thead className="hidden sm:table-header-group"><tr className="text-sm text-soft text-left border-b border-line"><th scope="col" className="font-normal py-2.5 pr-3">Bounty</th><th scope="col" className="font-normal py-2.5 px-3">Stage</th><th scope="col" className="font-normal py-2.5 pl-3 text-left">Reward</th></tr></thead>
-            <tbody className="border-t border-line sm:border-t-0">{rows.map(s => (
-              <tr key={s.id} data-solution={s.id} data-stage={s.stage} className="block sm:table-row border-b border-line py-3.5 sm:py-0">
-                <td className="block sm:table-cell sm:py-4 sm:pr-3 align-middle">
-                  <a href={`/b/${s.id}/`} className="font-medium" style={{ color: 'var(--color-ink)' }}>{s.title}</a>
-                  <span className="flex justify-between gap-3 text-sm text-soft"><span title={s.created_at}>{s.repository} #{s.issue_number} · pull request #{s.pull_number} · {ago(s.created_at, now)}</span><span className="sm:hidden tabular-nums" style={{ color: 'var(--color-ink)' }}>{amount(s)}</span></span>
-                </td>
-                <td className="block sm:table-cell sm:py-4 sm:px-3 align-middle pt-2 sm:pt-4">
-                  <span className="inline-flex items-center gap-2 text-soft whitespace-nowrap"><Glyph stage={GLYPHS[s.stage]} />{NAMES[s.stage]}</span>
-                  <span data-detail className="block text-sm pl-6 text-soft"><Detail s={s} /></span>
-                </td>
-                <td className="hidden sm:table-cell sm:py-4 sm:pl-3 text-left tabular-nums align-middle">{amount(s)}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-        )}
-      {pages > 1 || solutions.more ? (
-        <div className="flex justify-between items-center pt-3.5 text-sm text-soft">
-          <span className="tabular-nums">{solutions.more ? `Your newest ${list.length} solutions. ` : ''}Showing {page * PAGE + 1}–{page * PAGE + rows.length} of {shown.length}</span>
-          {pages > 1 ? <span className="flex gap-4"><button type="button" disabled={page === 0} onClick={() => setPage(page - 1)} className="disabled:text-soft disabled:opacity-60">Previous</button><button type="button" disabled={page >= pages - 1} onClick={() => setPage(page + 1)} className="disabled:opacity-60">Next</button></span> : null}
-        </div>
-      ) : null}
+      {rows.length > shown ? <div style={{ textAlign: 'center', marginTop: 16 }}><button type="button" className="btn line s" onClick={() => setShown(shown + SHOW)}>Show more</button></div> : null}
     </>
   );
 }

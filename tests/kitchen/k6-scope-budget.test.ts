@@ -65,6 +65,7 @@ describe('suite.mjs file-scoped inner loop', () => {
     mkdirSync(scratch, { recursive: true });
     writeFileSync(join(scratch, 'k6-pass.test.ts'), "import { it, expect } from 'vitest';\nit('passes', () => expect(1).toBe(1));\n");
     writeFileSync(join(scratch, 'k6-fail.test.ts'), "import { it, expect } from 'vitest';\nit('fails', () => expect(1).toBe(2));\n");
+    mkdirSync(runsDir, { recursive: true });
     const before = readdirSync(runsDir).length;
     const pass = scoped(['tests/kitchen/k6-scoped-tmp/k6-pass.test.ts']);
     expect(pass.status, `${pass.stdout}${pass.stderr}`).toBe(0);

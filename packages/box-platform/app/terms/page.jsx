@@ -1,44 +1,10 @@
-import { Section, Title } from '../../components/ui.jsx';
-import { REPOSITORY } from '../../components/repository.js';
-
-export const metadata = { title: 'Terms of use, omakase-box' };
+// The terms page as drawn in the design (design/terms.html). Words are the drawing's; the drawing's markup is kept.
+export const metadata = { title: 'Terms, omakase-box' };
 
 export default function Page() {
   return (
     <>
-      <Title sub="By using the board, you accept these terms.">Terms of use</Title>
-      <Section title="Who runs the board" id="who">
-        <p className="max-w-prose">The open bounty board is run by omakase-box, an open-source project. It is free to use. Questions go to <a href={`${REPOSITORY}/issues`}>the project&apos;s issues on GitHub</a>, where anyone can read them.</p>
-      </Section>
-      <Section title="What the board does" id="what">
-        <ul className="list-disc pl-5 flex flex-col gap-2 max-w-prose">
-          <li>It lists bounties posted as issues on public GitHub repositories, with the facts GitHub records about them.</li>
-          <li>It does not judge a solution, and it does not run anything a solver wrote.</li>
-          <li>Bounty titles, tasks and solutions are written by other people. The board does not check that they are true or safe.</li>
-        </ul>
-      </Section>
-      <Section title="Money" id="money">
-        <ul className="list-disc pl-5 flex flex-col gap-2 max-w-prose">
-          <li>The board never holds money and takes no cut. A payment goes from the bounty&apos;s owner to the solver.</li>
-          <li>A reward is the owner&apos;s own promise. The board does not guarantee that anyone pays or is paid.</li>
-          <li>Payments through Stripe or PayPal follow their terms. You can pay on their pages, or authorize the board to charge a saved Stripe card or PayPal Vault, up to your maximum per bounty, $1 until you change it on your page; a bounty above it is not listed. An on merge issue comment authorizes one imported or listed bounty, including prepared branch posts; bounties posted with the tool are authorized by turning automatic payment on, and exactly one eligible linked PR must have a verified landing after consent. Plain approval never authorizes automatic payment for imports. The solver must have a usable payout account on the selected rail at merge time for automatic payment, or when an omakase pay comment is read while automatic payment is on. Otherwise it stays owed and not automatic: connecting later never triggers a new automatic charge. After connection, the poster can post a new omakase pay issue comment without a merge while automatic payment is on, or pay outside and record it with omakase paid. Board Checkout is also available when eligible; prepared and ordinary posted bounties require a verified landing first. With both methods saved, the poster chooses the default rail during setup; agents can read rail_choice in the payment-setup or bounty facts. Stripe is not an automatic default. Fallback is off unless enabled; an explicit via stripe or via paypal issue comment never falls back. A poster can instead, while automatic payment is on, comment omakase pay on the issue to charge now to a linked PR author. Their fees come out of the reward. Refunds, disputes and reversals are handled by them, and the board records what they report.</li>
-          <li>Other ways of paying are details a solver lists. The board does not check them beyond their shape. A payment recorded by hand, including an omakase paid issue comment, is not provider-verified: it is the owner&apos;s word, and a reply about it is the solver&apos;s.</li>
-          <li>Any tax on a reward is for the person who pays or receives it.</li>
-        </ul>
-      </Section>
-      <Section title="What you are responsible for" id="yours">
-        <ul className="list-disc pl-5 flex flex-col gap-2 max-w-prose">
-          <li>What you post, what you submit, and what you merge.</li>
-          <li>Having the right to share what you post or submit.</li>
-          <li>Keeping to the law, GitHub&apos;s terms and the terms of any payment provider you use.</li>
-        </ul>
-      </Section>
-      <Section title="No warranty" id="warranty">
-        <p className="max-w-prose">The board is provided as it is, with no warranty. As far as the law allows, whoever runs it is not liable for losses from using it, from a solution, or from a payment made or not made. The code is licensed under <a href={`${REPOSITORY}/blob/master/LICENSE`}>Apache 2.0</a>.</p>
-      </Section>
-      <Section title="Changes" id="changes">
-        <p className="max-w-prose">These terms can change, and the board can change or stop. Every earlier version of this page is in the project&apos;s public history. See also <a href="/privacy/">what the board stores</a>.</p>
-      </Section>
+      <div className="doc"><h1>Terms</h1><p className="sub" style={{ margin: '8px 0 0' }}>By using Omakase Box, you accept these.</p><div className="pt"><div><span className="ic amber"><svg className="i" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M11 15h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 17" /><path d="m7 21 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9" /><path d="m2 16 6 6" /><circle cx="16" cy="9" r="2.9" /><circle cx="6" cy="5" r="3" /></svg></span><h3>A reward is a promise.</h3><p className="soft">The owner makes it, and the owner pays it.</p></div><div><span className="ic blue"><svg className="i" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><circle cx="18" cy="18" r="3" /><circle cx="6" cy="6" r="3" /><path d="M13 6h3a2 2 0 0 1 2 2v7" /><line x1="6" x2="6" y1="9" y2="21" /></svg></span><h3>Merging is accepting.</h3><p className="soft">Merge a solution and its reward is owed.</p></div><div><span className="ic green"><svg className="i" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8" /><path d="M12 18V6" /></svg></span><h3>We take nothing.</h3><p className="soft">No fee, and we never hold your money.</p></div></div><section><h2>What we do</h2><ul><li>We list bounties posted on public GitHub repositories, with the facts GitHub has about them.</li><li>We do not judge a solution or run its code.</li><li>Tasks and solutions are written by other people. We do not check that they are true or safe.</li></ul></section><section><h2>Money</h2><ul><li>Payment goes from the owner to the solver. We do not guarantee that anyone pays or is paid.</li><li>Each bounty is limited by the owner’s maximum, $1 until they change it. A bounty above it is not listed.</li><li>Turning on automatic payment lets us charge your saved method the full reward of each solution you or your agent accepts.</li><li>If the solver cannot be paid automatically yet, the reward stays owed and you pay it yourself.</li><li>Stripe and PayPal payments follow their terms. Their fees come out of the reward, and they handle refunds and disputes.</li><li>A payment by hand is the owner’s word, and the solver’s reply is theirs. We do not check either.</li><li>Any tax is for the person who pays or receives the reward.</li></ul></section><section><h2>Your part</h2><ul><li>What you post, submit, accept and merge, including what your agent does for you.</li><li>Having the right to share it.</li><li>Following the law, GitHub’s terms and those of any payment provider you use.</li></ul></section><section><h2>No warranty</h2><ul><li>Omakase Box is provided as it is, with no warranty. As far as the law allows, whoever runs it is not liable for losses from using it, from a solution, or from a payment made or not made.</li><li>The code is licensed under <a className="lk" href="https://github.com/shouteck/omakase-box/blob/master/LICENSE" target="_blank" rel="noopener">Apache 2.0</a>.</li></ul></section><section><h2>Changes</h2><ul><li>These terms can change, and Omakase Box can change or stop. Every earlier version is in the project’s public history.</li></ul></section><p className="soft sm" style={{ marginTop: 32 }}>Omakase Box is a free, open-source project. Questions? <a className="lk" href="https://github.com/shouteck/omakase-box/issues" target="_blank" rel="noopener">Ask on GitHub</a>, where anyone can read them.</p></div>
     </>
   );
 }
