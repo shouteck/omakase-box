@@ -1,4 +1,4 @@
-// Everything that knows who is asking: sign-in, sessions, profiles, and the one
+// Everything that knows who is asking: sign-in, sessions, methods, and the one
 // answer that may carry an owner-only method. The feed and MCP never come here.
 import { isMaximum, MAXIMUM_WORDS, setMaximum, setupOf, turnOff, turnOn } from './automatic.js';
 import { authenticationPage, closeStripePage, openPayPage, payOffer, readPayPage, rewardWords, setStripeReady } from './charge.js';
@@ -7,8 +7,8 @@ import { finishOrder, openPayPalPage, paypalAction, paypalOffer, removeVault, va
 import { loginAddress, payerFrom, paypalOn, PayPalUnavailable } from './paypal.js';
 import { errorWords, redact, stripe, stripeOn, StripeUnavailable } from './stripe.js';
 import { checkMethod, isLink, MAX_METHODS, type Method, parseStored, publicOnly } from './methods.js';
-import { waysSetUp, STRIPE_COUNTRIES } from './pay-ways.js';
-import { type BountyPayment, emptyPayment, factsOf, landedOf, loadPayments, notCounted, notCountedOf, ownerRecord, paymentOf, solverRecord } from './payments.js';
+import { STRIPE_COUNTRIES } from './pay-ways.js';
+import { type BountyPayment, emptyPayment, factsOf, landedOf, loadPayments, paymentOf } from './payments.js';
 import { listIssue, removeListed } from './listing.js';
 import { FROM_LISTED, readBounty, stateOf } from './query.js';
 import { LOGIN } from './refresh.js';
@@ -186,40 +186,6 @@ async function saveMethods(request: Request, env: Env, viewer: Viewer): Promise<
       .bind(viewer.github_id, viewer.login, position, method.kind, method.value, method.chain, method.visibility).run();
   }
   return json(200, { login: viewer.login, methods: methods.map(shown) });
-}
-
-type ProfileRow = { id: string; title: string; amount: number; repository: string; merged_at?: string; number?: number; issue_state?: string };
-
-async function solverProfile(env: Env, login: string): Promise<Response> {
-  const merged = await env.DB.prepare(`SELECT b.id, b.title, b.amount, b.repository, p.merged_at, p.number FROM pull_requests p JOIN bounties b ON b.id = p.bounty_id
-    WHERE p.author = ? COLLATE NOCASE AND p.state = 'merged' ORDER BY p.merged_at DESC, b.id LIMIT ?`).bind(login, LIST_MAX).all<ProfileRow>();
-  const inputs = await loadPayments(env.DB, `EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'merged' AND p.author = ? COLLATE NOCASE)`, login);
-  const listed = merged.results.map(row => {
-    const input = inputs.find(entry => entry.id === row.id);
-    const mine = input === undefined ? undefined : landedOf(input).find(pull => same(pull.author, login));
-    const counted = input !== undefined && mine !== undefined && notCounted(mine, input.poster, input.poster_id) === null;
-    const payment = input === undefined ? null : paymentOf(input);
-    return { ...row, counted, payment_state: payment !== null && same(payment.owed?.to ?? null, login) ? payment.state : null };
-  });
-  const methods = await methodsOfLogin(env, login);
-  const open = publicOnly(methods);
-  // How many are held back, never what they are: the tool's owner message says where to see them.
-  return json(200, { login, record: solverRecord(login, inputs), methods: open.map(shown), methods_more: methods.length - open.length, merged: listed, ways_set_up: waysSetUp({ stripe: stripeOn(env), paypal: paypalOn(env) }), takes: await takesOf(env, login) });
-}
-
-/** Whether someone who has answered a bounty has connected an account: two facts, no account detail. Null: the board knows no pull request of theirs, so it cannot say. */
-async function takesOf(env: Env, login: string): Promise<{ stripe: boolean; paypal: boolean } | null> {
-  const row = await env.DB.prepare(`SELECT (SELECT ready FROM stripe_accounts s WHERE s.github_id = p.author_id) AS stripe, (SELECT 1 FROM paypal_accounts a WHERE a.github_id = p.author_id) AS paypal
-    FROM pull_requests p WHERE p.author = ? COLLATE NOCASE AND p.author_id IS NOT NULL LIMIT 1`).bind(login).first<{ stripe: number | null; paypal: number | null }>();
-  return row === null ? null : { stripe: row.stripe === 1, paypal: row.paypal === 1 };
-}
-
-async function ownerProfile(env: Env, login: string, now: number): Promise<Response> {
-  const bounties = await env.DB.prepare(`SELECT b.id, b.title, b.amount, b.repository, b.issue_state FROM bounties b WHERE b.poster = ? COLLATE NOCASE ORDER BY b.created_at DESC, b.id LIMIT ?`).bind(login, LIST_MAX).all<ProfileRow>();
-  const inputs = await loadPayments(env.DB, 'b.poster = ? COLLATE NOCASE', login);
-  const states = new Map(inputs.map(input => [input.id, paymentOf(input)]));
-  const listed = bounties.results.map(row => ({ ...row, payment_state: states.get(row.id)?.state ?? null, not_counted: (states.get(row.id)?.excluded_from_counts ?? null) !== null }));
-  return json(200, { login, record: ownerRecord(inputs, now), not_counted: notCountedOf(inputs), bounties: listed });
 }
 
 const OWING = new Set(['owed', 'owner-decides']);
@@ -661,10 +627,6 @@ const paypalOf = async (env: Env, viewer: Viewer) => paypalOn(env)
 
 const PAY_ROUTES = ['/api/me/stripe/connect', '/api/me/stripe/read', '/api/me/card', '/api/me/card/saved', '/api/me/pay'];
 
-const loginFrom = (text: string): string | null => {
-  try { const login = decodeURIComponent(text); return LOGIN.test(login) && login.length <= 60 ? login : null; } catch { return null; }
-};
-
 /** The routes that know who is asking, or null for every other address. */
 export async function accountResponse(request: Request, env: Env, url: URL, now: number): Promise<Response | null> {
   const { pathname: path } = url;
@@ -843,12 +805,6 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     if (refusal !== null) return refusal;
     const viewer = await viewerOf(request, env, now);
     return viewer === null ? json(401, SIGN_IN_FIRST) : saveMethods(request, env, viewer);
-  }
-  const person = /^\/api\/(solver|owner)\/([^/]+)$/.exec(path);
-  if (method === 'GET' && person !== null) {
-    const login = loginFrom(person[2]!);
-    if (login === null) return json(404, { error: 'That is not a GitHub login. Next: check the address.' });
-    return person[1] === 'solver' ? solverProfile(env, login) : ownerProfile(env, login, now);
   }
   const payment = /^\/api\/b\/(bt-[a-f\d]{12})\/(payment|receipt|paid|authenticate|pay|pay-paypal|remove)$/.exec(path);
   if (payment !== null) {

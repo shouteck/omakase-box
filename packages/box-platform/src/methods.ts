@@ -27,7 +27,7 @@ export function checkMethod(input: unknown): Method | { error: string } {
   const entry = typeof kind === 'string' ? kindOf(kind) : undefined;
   if (entry === undefined) return { error: `That kind is not offered. Next: one of ${Object.keys(KINDS).join(', ')}.` };
   if (typeof value !== 'string' || value.length > 254 || !entry.shape.test(value)) return { error: entry.refusal };
-  if (!VISIBILITIES.includes(visibility)) return { error: 'Say who sees it. Next: choose "Everyone, on my profile" or "Only an owner who owes me".' };
+  if (!VISIBILITIES.includes(visibility)) return { error: 'Say who sees it. Next: choose "Everyone" or "Only an owner who owes me".' };
   if (kind === 'wallet') {
     if (typeof chain !== 'string' || !CHAIN.test(chain)) return { error: 'A wallet needs its chain named. Next: type the chain, for example Ethereum.' };
     return { kind, value, chain, visibility: visibility as Visibility };

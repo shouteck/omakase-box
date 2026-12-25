@@ -73,7 +73,7 @@ describe('the pages', () => {
   }, 300000);
   afterAll(async () => { await browser?.close(); await board?.stop(); });
 
-  const pf40Pages = ['/', '/board/', '/how/', '/agents/', '/me/', '/sign-in/', '/privacy/', '/terms/', '/404/', '/solver/example-quill/', '/owner/example-mara/', `/b/${STATE_IDS.open}/`];
+  const pf40Pages = ['/', '/board/', '/how/', '/agents/', '/me/', '/sign-in/', '/privacy/', '/terms/', '/404/', `/b/${STATE_IDS.open}/`];
 
   it('terms repository links are URLs in the server-rendered HTML, not client functions', () => {
     const html = readFileSync(join(OUT, 'terms/index.html'), 'utf8');
@@ -312,9 +312,6 @@ describe('the pages', () => {
     await stranger.page.click('[data-payment-details] summary');
     await expect.poll(() => stranger.page.locator('main').innerText()).toContain('https://paypal.me/examplequill');
     expect(await stranger.page.locator('main').innerText()).not.toContain('Pay the author directly');
-    await visit(stranger.page, '/solver/example-quill/');
-    await expect.poll(() => stranger.page.locator('main').innerText()).toContain('https://paypal.me/examplequill');
-    expect(await stranger.page.locator('main').innerText()).toContain('Merged solutions');
     expect(await stranger.page.locator('main a[href="https://paypal.me/examplequill"]').getAttribute('rel')).toContain('nofollow');
     expect(bodies.join('\n')).not.toContain(secret);
     await stranger.close();
@@ -328,10 +325,8 @@ describe('the pages', () => {
     await owner.page.click('[data-payment-details] summary');
     await expect.poll(() => owner.page.locator('main').innerText()).toContain(secret);
     expect(await owner.page.locator('main').innerText()).toContain('Pay the author directly, by a method they listed.');
-    await visit(owner.page, '/owner/example-mara/');
-    await expect.poll(() => owner.page.locator('main').innerText()).toContain('Open bounties');
-    await visit(owner.page, '/solver/example-quill/');
-    await expect.poll(() => owner.page.locator('main').innerText()).toContain('https://paypal.me/examplequill');
+    // PF70: the owner's and solver's pages are gone; the owner-only method stays off another of their bounties.
+    await visit(owner.page, `/b/${STATE_IDS.open}/`);
     expect(await owner.page.locator('main').innerText()).not.toContain(secret);
     await owner.close();
 
@@ -343,7 +338,7 @@ describe('the pages', () => {
     await solver.close();
   });
 
-  it('an owner records a payment in the window, the payee confirms it: each word attributed, on the page and the profiles, to a stranger too', async () => {
+  it('an owner records a payment in the window, the payee confirms it: each word attributed, on the page, to a stranger too', async () => {
     const signedIn = async (id: number, login: string) => {
       board.standin.signInAs = { id, login };
       const person = await fresh();
@@ -393,8 +388,6 @@ describe('the pages', () => {
     await expect.poll(() => says(payee)).toContain('You confirmed it was received.');
     await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
     await expect.poll(() => says(stranger)).toContain('example-quill confirmed it was received.');
-    await visit(stranger.page, '/solver/example-quill/');
-    await expect.poll(() => says(stranger)).toContain('1 payment they confirmed received (their word)');
 
     await visit(owner.page, `/b/${STATE_IDS.owed}/`);
     await details(owner);
@@ -1022,12 +1015,13 @@ describe('the pages', () => {
       await close();
     });
 
-    it('the account menu holds the public profile and sign-out; the add dialog opens and closes by keyboard; a phone holds it all', async () => {
+    it('the account menu holds sign-out; the add dialog opens and closes by keyboard; a phone holds it all', async () => {
       const me = { ...base, login: 'example-quill', pay: pay() };
       const { page, close } = await open(me);
       expect(await page.locator('main').innerText()).not.toContain('Sign out');
       await page.click('[data-account] summary');
-      expect(await page.locator('[data-account] [role=menu]').innerText()).toMatch(/Your public profile as a solver[\s\S]*Sign out/);
+      expect(await page.locator('[data-account] [role=menu]').innerText()).toMatch(/Sign out/);
+      expect(await page.locator('[data-account] [role=menu]').innerText()).not.toContain('Your public profile');
       await page.keyboard.press('Escape');
       await page.locator('button:has-text("+ Add a way to be paid")').focus();
       await page.keyboard.press('Enter');
@@ -1367,7 +1361,7 @@ describe('the pages', () => {
     expect(await owner.page.locator(`tr[data-bounty="${STATE_IDS.waiting}"] td:last-child`).innerText()).toBe('$45');
     await owner.page.click('[data-stage-tab="due"]');
     // The title is the one way in to the bounty; the Pay button opens the payment window in place (PF31), not a link.
-    expect(await owed.locator('a').evaluateAll(links => links.map(link => link.getAttribute('href')))).toEqual([`/b/${STATE_IDS.owed}/`, '/solver/example-quill/']);
+    expect(await owed.locator('a').evaluateAll(links => links.map(link => link.getAttribute('href')))).toEqual([`/b/${STATE_IDS.owed}/`, 'https://github.com/example-quill']);
     const solver = await signedIn(7001, 'example-quill');
     expect(await solver.page.locator('[role=tablist][aria-label="Your role"] [role=tab][aria-selected=true]').innerText()).toContain('Solver');
     // PF31c: what is owed to the solver is a Payment due row of Your solutions, linking to the bounty, owed by its poster.
@@ -1391,7 +1385,7 @@ describe('the pages', () => {
     await page.click('[data-stage-tab="paid"]');
     expect(await shown()).toEqual(['paid Totals round the wrong way']);
     expect(await page.locator(`tr[data-bounty="${STATE_IDS.merged}"] [data-detail]`).innerText()).toBe('example-quill · Recorded by you');
-    expect(await page.locator(`tr[data-bounty="${STATE_IDS.merged}"] [data-detail] a`).getAttribute('href')).toBe('/solver/example-quill/');
+    expect(await page.locator(`tr[data-bounty="${STATE_IDS.merged}"] [data-detail] a`).getAttribute('href')).toBe('https://github.com/example-quill');
     // The arrow keys move along the stages, as a tab list does.
     await page.focus('[data-stage-tab="paid"]');
     await page.keyboard.press('ArrowLeft');
@@ -1476,7 +1470,7 @@ describe('the pages', () => {
 
   it('every page\'s words stay clear of a money claim', async () => {
     const { page, close } = await fresh();
-    for (const path of ['/', '/board/', '/how/', '/agents/', '/me/', '/sign-in/', '/privacy/', '/terms/', '/solver/example-quill/', '/owner/example-mara/', `/b/${STATE_IDS.merged}/`]) {
+    for (const path of ['/', '/board/', '/how/', '/agents/', '/me/', '/sign-in/', '/privacy/', '/terms/', `/b/${STATE_IDS.merged}/`]) {
       await visit(page, path);
       expect(moneyClaims(await page.locator('body').innerText()), path).toEqual([]);
     }

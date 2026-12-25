@@ -25,6 +25,15 @@ import { approvalLine } from './refresh.js';
 const PAGE_SIZE = 20;
 /** Addresses taken away with the board's statistics and RSS (owner, 24 December 2026): each answers 410 with the feed's address. */
 const REMOVED = new Set(['/rss.xml', '/numbers.json', '/numbers.schema.json']);
+/** GitHub's own login form: letters and digits, single hyphens inside, at most 39. */
+const GITHUB_LOGIN = /^[A-Za-z\d]+(?:-[A-Za-z\d]+)*$/;
+/** PF70 (coordinator, 24 December 2026): the track-record pages under /owner/ and /solver/ are withdrawn. A GitHub login goes to its GitHub page; anything else goes to the board. The target host never comes from the address. */
+function formerPage(url: URL): Response | null {
+  if (!/^\/(owner|solver)(\/|$)/.test(url.pathname)) return null;
+  const login = /^\/(?:owner|solver)\/([^/]+)\/?$/.exec(url.pathname)?.[1];
+  if (login !== undefined && login.length <= 39 && GITHUB_LOGIN.test(login)) return Response.redirect(`https://github.com/${login}`, 308);
+  return Response.redirect(new URL('/board/', url), 308);
+}
 const SOLUTIONS_MAX = 50;
 
 const NOT_ON_BOARD = 'This bounty is not on the board. The address may be mistyped, on a private repository (those are never listed), or posted in the last few minutes. Next: search the board.';
@@ -176,7 +185,9 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (url.pathname === '/post' || url.pathname === '/post/') return Response.redirect(new URL('/delegate/', url), 308);
   if (url.pathname === '/docs' || url.pathname === '/docs/') return Response.redirect(new URL('/agents/', url), 308);
   if (url.pathname === '/numbers' || url.pathname === '/numbers/') return Response.redirect(new URL('/board/', url), 308);
-  if (REMOVED.has(url.pathname)) return json(410, { error: 'Removed. Next: /bounties.json.' });
+  const former = formerPage(url);
+  if (former !== null) return former;
+  if (REMOVED.has(url.pathname) || /^\/api\/(solver|owner)\/[^/]+$/.test(url.pathname)) return json(410, { error: 'Removed. Next: /bounties.json.' });
   const file = /^\/bounties\/([^/]+)\.json$/.exec(url.pathname);
   if (file !== null) return detailResponse(request, env, decodeURIComponent(file[1]!), now);
   if (url.pathname === '/api/board') return board(env, url, now);
@@ -197,7 +208,5 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (env.ASSETS === undefined) return json(503, { error: 'The pages are not built. Next: node packages/box-platform/local.mjs.' });
   // Any /b/<something>/ gets the same shell, so the shell says nothing about whether it exists.
   if (/^\/b\/[^/]+\/?$/.test(url.pathname)) return env.ASSETS.fetch(new Request(new URL('/b/', url), request));
-  const profile = /^\/(solver|owner)\/[^/]+\/?$/.exec(url.pathname);
-  if (profile !== null) return env.ASSETS.fetch(new Request(new URL(`/${profile[1]}/`, url), request));
   return env.ASSETS.fetch(request);
 }

@@ -146,7 +146,8 @@ describe('a listed bounty on the board', () => {
     const me = await (await send(mara, '/api/me')).json() as any;
     expect(me.you_owe).toEqual([]);
     expect(me.bounties.list.find((b: any) => b.id === id)).toMatchObject({ stage: 'solutions', note: '#42 merged · no payment recorded · you choose whom to pay' });
-    expect((await (await send(null, `/api/owner/${MARA.login}`)).json() as any).record.owed_now).toBe(0);
+    // PF70: the owner's page is gone; the same record is on the bounty's public detail.
+    expect((await (await send(null, `/bounties/${id}.json`)).json() as any).bounty.owner.record.owed_now).toBe(0);
     // A record must name someone, and may name the one not merged.
     expect((await post(mara, `/api/b/${id}/paid`, {})).status).toBe(400);
     expect((await post(mara, `/api/b/${id}/paid`, { to: QUILL.login })).status).toBe(200);

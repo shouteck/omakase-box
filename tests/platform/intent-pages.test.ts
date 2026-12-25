@@ -88,7 +88,7 @@ describe('intent entry points', () => {
     for (const fact of ['draft pull requests', 'ready for review', 'PayPal Vault', 'on merge</code> issue comment', '/agents/#http']) expect(listing).toContain(fact);
     const payment = component('PayWindow');
     for (const fact of ['omakase pay &lt;id&gt;', 'omakase paid &lt;id&gt;', 'not provider-verified', 'GitHub issue', 'saved limit']) expect(payment).toContain(fact);
-    for (const name of ['Board', 'PersonView']) expect(component(name)).toContain("owner or provider's word");
+    expect(component('Board')).toContain("owner or provider's word");
     expect(component('SignIn')).toContain('save a payment method or connect a payout account');
     expect(component('HeroWindow')).toContain('agents can also use the HTTP API');
     const ways = component('PayWays');

@@ -180,13 +180,13 @@ export default function PaymentCard({ id, poster, amount, changed, state, issue,
           {view !== null && view.payees.length > 0 && view.role === 'owner' ? <p>{view.recorded ? 'For reference, the methods they listed.' : 'Pay the author directly, by a method they listed.'}</p> : null}
           {view?.payees.map(payee => (
             <div key={payee.login}>
-              <p className="mb-1 font-semibold"><a href={`/solver/${payee.login}/`}>{payee.login}</a></p>
+              <p className="mb-1 font-semibold"><a href={`https://github.com/${payee.login}`} rel="nofollow noopener">{payee.login}</a></p>
               <MethodList methods={payee.methods} empty={payee.next} />
             </div>
           ))}
           {view?.owner_only_hidden ? <Soft>A payment is recorded, so any method {view.payee} shows only to an owner who owes them is no longer shown.</Soft> : null}
           {view?.can_record ? <Soft>Recording a payment is the same as running <code>omakase-box config set paid {id}</code>. Recording moves no money.</Soft> : null}
-          {view?.can_withdraw ? <div className="flex flex-wrap gap-x-6 gap-y-2"><a href={`/owner/${poster}/`}>See what solvers see about you</a><Quiet onClick={() => post('paid', { withdraw: true })}>Withdraw this record</Quiet></div> : null}
+          {view?.can_withdraw ? <div className="flex flex-wrap gap-x-6 gap-y-2"><Quiet onClick={() => post('paid', { withdraw: true })}>Withdraw this record</Quiet></div> : null}
           {view?.can_remove ? (
             <div className="mt-1 pt-2.5 border-t border-line">
               <button type="button" data-remove onClick={() => setRemoving(true)} className="text-sm rounded-full px-3.5 py-1.5 border border-line bg-card">Remove from the board</button>

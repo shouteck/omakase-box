@@ -53,9 +53,6 @@ export const landedWhere = (alias = ''): string => {
 export const paymentLandingVersion = `SELECT json_group_array(json_array(number, head_sha, merged_at, on_default, landing_sha, landing_check))
   FROM (SELECT number, head_sha, merged_at, on_default, landing_sha, landing_check FROM pull_requests WHERE bounty_id = b.id AND state = 'merged' ORDER BY number)`;
 export const paymentCommentsCurrent = `EXISTS (SELECT 1 FROM meta WHERE key = 'payment_comments/' || b.id AND value = (${paymentLandingVersion}))`;
-/** Only real merges: what a solver's record counts, on either kind of bounty. */
-const mergedOf = (input: Pick<BountyPayment, 'pulls' | 'source'>): MergedPull[] => input.source === 'listed' ? input.pulls.filter(pull => pull.state === 'merged') : landedOf(input);
-
 export function factsOf(input: BountyPayment): PaymentFacts {
   const landed = landedOf(input);
   const record = standing(input, landed);
@@ -147,23 +144,6 @@ export function ownerRecord(inputs: readonly BountyPayment[], now: number): Owne
     says_not_received: inState('says-not-received').length,
     median_days_to_record_paid: median(recorded.map(payment => daysBetween(payment.owed!.since, Date.parse(payment.recorded_paid!.at))))
   };
-}
-
-export const notCountedOf = (inputs: readonly BountyPayment[]): NotCounted[] =>
-  inputs.map(paymentOf).flatMap(payment => payment.owed !== null && payment.excluded_from_counts !== null ? [payment.excluded_from_counts] : []);
-
-/** One solver's counts: merges GitHub records with their head on the default branch, and payments they confirmed. */
-export function solverRecord(login: string, inputs: readonly BountyPayment[]) {
-  let merged = 0;
-  let confirmed = 0;
-  for (const input of inputs) {
-    const mine = mergedOf(input).find(pull => same(pull.author, login));
-    if (mine === undefined || notCounted(mine, input.poster, input.poster_id) !== null) continue;
-    merged += 1;
-    const payment = paymentOf(input);
-    if (payment.state === 'confirmed' && same(payment.owed!.to, login)) confirmed += 1;
-  }
-  return { has_history: merged > 0, merged, confirmed_received: confirmed };
 }
 
 export const OWNER_RECORD_FILTERS: Record<string, (record: OwnerRecord) => boolean> = {

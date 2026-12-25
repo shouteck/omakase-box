@@ -15,7 +15,7 @@ import { Badge, Button, Empty, fmtDate, Primary, Row, Rows, Table, Title } from 
 
 const EXAMPLES = { paypal: 'https://paypal.me/you', stripe: 'https://buy.stripe.com/…', 'github-sponsors': 'https://github.com/sponsors/you', 'wise-email': 'you@example.com', wallet: 'Your address' };
 const DEFAULTS = { paypal: 'everyone', stripe: 'everyone', 'github-sponsors': 'everyone', 'wise-email': 'owner-only', wallet: 'owner-only' };
-const CHOICES = { everyone: 'Everyone, on your profile', 'owner-only': 'Only an owner who owes you' };
+const CHOICES = { everyone: 'Everyone', 'owner-only': 'Only an owner who owes you' };
 const FIELD = 'block w-full border border-line bg-surface px-3 py-2 rounded-xl';
 const stored = ({ kind, value, chain, visibility }) => ({ kind, value, chain, visibility });
 const ROLE_KEY = 'board-role';
@@ -237,7 +237,7 @@ const RoleTitle = ({ role, sub }) => (
   </header>
 );
 
-/** The account menu: your public profile and signing out, off the page's foot (Vercel's account menu).
+/** The account menu: signing out, off the page's foot (Vercel's account menu).
     PF61: "Sign out of all devices" (Netflix's words for it) ends every session of this GitHub account, a lost device's included. */
 function AccountMenu({ login, signOut }) {
   return (
@@ -248,8 +248,6 @@ function AccountMenu({ login, signOut }) {
       </summary>
       <div role="menu" className="absolute right-0 top-11 w-60 bg-card border border-line rounded-2xl p-1.5 z-10 shadow-[0_12px_32px_-12px_rgb(0_0_0/0.25)] text-sm">
         <p className="px-2.5 py-1.5 text-soft">Signed in with GitHub as {login}</p>
-        <a role="menuitem" href={`/solver/${login}/`} className="block px-2.5 py-1.5 rounded-lg" style={{ color: 'var(--color-ink)', textDecoration: 'none' }}>Your public profile as a solver</a>
-        <a role="menuitem" href={`/owner/${login}/`} className="block px-2.5 py-1.5 rounded-lg" style={{ color: 'var(--color-ink)', textDecoration: 'none' }}>Your public profile as an owner</a>
         <div className="h-px bg-line my-1.5 mx-1" />
         <button type="button" role="menuitem" onClick={() => signOut(false)} className="block w-full text-left px-2.5 py-1.5 rounded-lg">Sign out</button>
         <button type="button" role="menuitem" data-sign-out-everywhere onClick={() => signOut(true)} className="block w-full text-left px-2.5 py-1.5 rounded-lg">Sign out of all devices</button>

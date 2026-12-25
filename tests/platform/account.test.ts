@@ -1,4 +1,4 @@
-// Sign-in, profiles and who may see an owner-only method, through handle() against
+// Sign-in, the account and who may see an owner-only method, through handle() against
 // the stand-in's OAuth. Every owner-only value is a sentinel looked for everywhere.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
@@ -238,8 +238,10 @@ describe('writes', () => {
     expect(attempt.status).toBe(200);
     expect((await attempt.json() as any).login).toBe(THIRD.login);
     expect((await (await send(mine, '/api/me')).json() as any).methods.map((m: any) => m.value)).toEqual([PUBLIC_LINK, SECRET_EMAIL]);
-    expect((await (await send(null, `/api/solver/${THIRD.login}`)).json() as any).methods[0].value).toBe('https://paypal.me/thief');
-    expect((await (await send(null, `/api/solver/${PAYEE.login}`)).json() as any).methods.map((m: any) => m.value)).toEqual([PUBLIC_LINK]);
+    // PF70: the solver page is gone; a method is checked where it is still shown, on the feed and the payment view.
+    expect(await (await send(null, '/bounties.json')).text()).not.toContain('https://paypal.me/thief');
+    expect((await payment(null, STATE_IDS.owed)).payees ?? []).not.toContainEqual(expect.objectContaining({ login: THIRD.login }));
+    expect(await (await send(null, `/bounties/${STATE_IDS.owed}.json`)).text()).not.toContain(SECRET_EMAIL);
   });
 
   it('signed out, a write is refused', async () => {
@@ -321,7 +323,7 @@ describe('visibility, on the real routes', () => {
   const everyPublicAnswer = async (jar: Jar | null): Promise<string> => {
     const paths = ['/bounties.json', '/bounties.json?limit=25', '/bounties.schema.json', '/api/board',
       ...Object.values(STATE_IDS).flatMap(id => [`/api/b/${id}`, `/bounties/${id}.json`]),
-      `/api/solver/${PAYEE.login}`, `/api/owner/${OWNER.login}`, `/api/solver/${OWNER.login}`];
+    ];
     const texts = await Promise.all(paths.map(async path => (await send(jar, path)).text()));
     const mcp = async (name: string, args: object) => (await send(jar, '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).text();
     return [...texts, await mcp('find_bounties', { limit: 25 }), await mcp('get_bounty', { id: STATE_IDS.owed })].join('\n');
@@ -374,7 +376,8 @@ describe('visibility, on the real routes', () => {
     expect((await payment(owner)).role).toBe('owner');
     expect(await seesSecret(null)).toBe(false);
     expect(await seesSecret(await signIn(THIRD))).toBe(false);
-    expect((await (await send(owner, `/api/solver/${PAYEE.login}`)).text())).not.toContain(SECRET_EMAIL);
+    expect(await (await send(null, `/bounties/${STATE_IDS.owed}.json`)).text()).not.toContain(SECRET_EMAIL);
+    expect(await (await send(await signIn(THIRD), `/bounties/${STATE_IDS.owed}.json`)).text()).not.toContain(SECRET_EMAIL);
     expect(await seesSecret(owner, STATE_IDS.waiting)).toBe(false);
     expect(await seesSecret(owner, STATE_IDS.open)).toBe(false);
     // The solver sees their own, on their own page.
@@ -460,7 +463,6 @@ describe('a disputed payment, end to end', () => {
     expect(await seesSecret(null)).toBe(false);
     expect((await payment(stranger)).receipt.says).toBe('not-received'); // public since PF4; the methods are not
     expect(await seesSecret(owner, STATE_IDS.waiting)).toBe(false);
-    expect(await (await send(owner, `/api/solver/${PAYEE.login}`)).text()).not.toContain(SECRET_EMAIL);
     expect(await (await send(owner, `/bounties/${STATE_IDS.owed}.json`)).text()).not.toContain(SECRET_EMAIL);
 
     expect((await answer('received')).status).toBe(200);
@@ -500,31 +502,8 @@ describe('a disputed payment, end to end', () => {
   });
 });
 
-describe('profiles', () => {
-  it('a solver\'s page shows public methods and merged solutions; an owner\'s shows their bounties, none on a private repository', async () => {
-    await saveQuill(await signIn(PAYEE));
-    const solver = await (await send(null, `/api/solver/${PAYEE.login.toUpperCase()}`)).json() as any;
-    expect(solver.methods.map((m: any) => m.value)).toEqual([PUBLIC_LINK]);
-    expect(solver.merged.map((b: any) => b.id).sort()).toEqual([STATE_IDS.merged, STATE_IDS.owed].sort());
-    const owner = await (await send(null, `/api/owner/${OWNER.login}`)).json() as any;
-    expect(owner.bounties.map((b: any) => b.id)).toContain(STATE_IDS.open);
-    expect(JSON.stringify(owner)).not.toContain('PRIVATE SAMPLE');
-    expect(owner.bounties).toHaveLength(Object.keys(STATE_IDS).length - 1);
-  });
-
-  it('a person the board has never heard of: facts empty, not an error, and nothing fetched', async () => {
-    const before = r.standin.requests.length;
-    expect(await (await send(null, '/api/solver/example-nobody')).json()).toEqual({ login: 'example-nobody', record: { has_history: false, merged: 0, confirmed_received: 0 }, methods: [], methods_more: 0, merged: [], ways_set_up: { by_hand: true, one_click: [], on_merge: false }, takes: null });
-    expect(await (await send(null, '/api/owner/example-nobody')).json()).toEqual({ login: 'example-nobody', record: { has_history: false, merged: 0, recorded_paid: 0, confirmed_received: 0, from_solvers: 0, owed_now: 0, oldest_owed_days: 0, says_not_received: 0, median_days_to_record_paid: null }, not_counted: [], bounties: [] });
-    expect(r.standin.requests.length).toBe(before);
-  });
-
-  it('a malformed login is refused by name', async () => {
-    for (const bad of ['a%2Fb', '%3Cscript%3E', '-x', '%E0%A4%A']) expect((await send(null, `/api/solver/${bad}`)).status).toBe(404);
-    expect((await send(null, '/api/b/%E0%A4%A/payment')).status).toBe(404);
-  });
-
-  it('the feed tells a solver how to be paid, and points at the profile', async () => {
+describe('the feed', () => {
+  it('the feed tells a solver how to be paid', async () => {
     const detail = await (await send(null, `/bounties/${STATE_IDS.open}.json`)).json() as any;
     expect(detail.bounty.how_to_get_paid.join(' ')).toContain(`${ORIGIN}/me/`);
     // PF33 (owner, 10 November 2026): one plain line; the pull-request route is gone where a board is set.

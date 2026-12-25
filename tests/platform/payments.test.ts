@@ -2,7 +2,7 @@
 // routes against the stand-in, with disagreements and self-dealing seeded.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
-import { type BountyPayment, notCounted, ownerRecord, paymentOf, solverRecord } from '../../packages/box-platform/src/payments.js';
+import { type BountyPayment, notCounted, ownerRecord, paymentOf } from '../../packages/box-platform/src/payments.js';
 import { decidePay, payeeFacts } from '../../packages/box-platform/src/charge.js';
 import { type StandinIssue, type StandinPull } from '../../packages/box-platform/standin/standin.js';
 import { MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
@@ -97,7 +97,6 @@ describe('self-dealing', () => {
     const self = input({ pulls: [merged(over)], chain: [paid(at)], receipt: { ...says('received', at), payee: over.author ?? SOLVER } });
     expect(paymentOf(self).excluded_from_counts).not.toBeNull();
     expect(ownerRecord([self], NOW)).toMatchObject({ has_history: false, merged: 0, recorded_paid: 0, confirmed_received: 0, from_solvers: 0, owed_now: 0 });
-    expect(solverRecord(over.author ?? SOLVER, [self])).toEqual({ has_history: false, merged: 0, confirmed_received: 0 });
   });
 
   it('two merged: counted when one author has no association', () => {
@@ -124,8 +123,6 @@ describe('an owner\'s counts', () => {
       input({ id: 'bt-9', pulls: [merged({ on_default: 0 })] })                                                     // not landed: nowhere
     ];
     expect(ownerRecord(inputs, NOW)).toEqual({ has_history: true, merged: 6, recorded_paid: 4, confirmed_received: 2, from_solvers: 2, owed_now: 2, oldest_owed_days: 40, says_not_received: 1, median_days_to_record_paid: 3 });
-    expect(solverRecord(SOLVER, inputs)).toEqual({ has_history: true, merged: 6, confirmed_received: 1 });
-    expect(solverRecord('example-rook', inputs)).toEqual({ has_history: true, merged: 1, confirmed_received: 1 });
   });
 });
 
@@ -236,8 +233,8 @@ describe('on the real routes', () => {
   }
   const post = (jar: Jar | null, id: string, what: string, body: unknown, origin = ORIGIN) => send(jar, `/api/b/${id}/${what}`, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(body) });
   const facts = async (id: string) => (await (await send(null, `/bounties/${id}.json`)).json() as any).bounty.payment;
-  const owner = async (login: string) => (await send(null, `/api/owner/${login}`)).json() as Promise<any>;
-  const solver = async (login: string) => (await send(null, `/api/solver/${login}`)).json() as Promise<any>;
+  // PF70: the owner's record is read on a bounty's own detail, the one public answer that carries it.
+  const ownerOf = async (id: string) => (await (await send(null, `/bounties/${id}.json`)).json() as any).bounty.owner;
   const clicks = async () => (await r.env.DB.prepare('SELECT COUNT(*) AS n FROM paid_clicks').first<{ n: number }>())?.n;
   async function reread(): Promise<void> {
     r.clock.at += 15 * MINUTE;
@@ -284,13 +281,11 @@ describe('on the real routes', () => {
     reading.landed = false;
     await reread();
     expect(await facts(ID)).toMatchObject({ state: 'merged-not-on-default', owed: null, note: expect.stringContaining('Nothing is owed yet') });
-    expect((await solver(SOLVER)).record.merged).toBe(0);
     // The owner's own push.
     reading.landed = true;
     await r.env.DB.prepare('UPDATE pull_requests SET on_default = NULL WHERE bounty_id = ?').bind(ID).run();
     await reread();
     expect(await facts(ID)).toMatchObject({ state: 'owed', owed: { to: SOLVER, amount: 50 } });
-    expect((await solver(SOLVER)).record.merged).toBe(1);
   });
 
   it('BT67: an outsider\'s pull request on owner work already on the default branch owes nothing, and neither provider is handed a payee', async () => {
@@ -309,7 +304,6 @@ describe('on the real routes', () => {
     const payment = await facts(OWN);
     expect(payment.owed).toBeNull();
     expect(payment.state).not.toBe('owed');
-    expect((await solver('example-drift')).record.merged).toBe(0);
     // Stripe and PayPal are handed whoever these name: nobody.
     expect((await payeeFacts(r.env, OWN)).landed).toEqual([]);
     expect(decidePay({ amount: 50, poster: OWNER, state: null, ...(await payeeFacts(r.env, OWN)) })).toMatchObject({ act: 'refuse', words: expect.stringContaining('Nothing is owed') });
@@ -384,7 +378,7 @@ describe('on the real routes', () => {
     const answer = await post(jar, ID, 'paid', { amount: 1 });
     expect(answer.status).toBe(200);
     expect(await facts(ID)).toMatchObject({ state: 'recorded', recorded_paid: { by: OWNER, amount: 50, source: 'board', whose_word: 'the owner\'s' } });
-    expect((await owner(OWNER)).record).toMatchObject({ merged: 2, recorded_paid: 1, owed_now: 1 });
+    expect((await ownerOf(ID)).record).toMatchObject({ merged: 2, recorded_paid: 1, owed_now: 1 });
   });
 
   it('the same click twice changes nothing, so a solver\'s answer survives it', async () => {
@@ -402,12 +396,10 @@ describe('on the real routes', () => {
     const payee = await signIn(SOLVER);
     expect((await post(payee, ID, 'receipt', { says: 'received' })).status).toBe(200);
     expect((await facts(ID)).solver_says).toMatchObject({ by: SOLVER, word: 'received' });
-    expect((await owner(OWNER)).record).toMatchObject({ confirmed_received: 1, from_solvers: 1 });
-    expect((await solver(SOLVER)).record).toEqual({ has_history: true, merged: 1, confirmed_received: 1 });
+    expect((await ownerOf(ID)).record).toMatchObject({ confirmed_received: 1, from_solvers: 1 });
     expect((await post(payee, ID, 'receipt', { says: null })).status).toBe(200);
     expect((await facts(ID)).solver_says).toBeNull();
-    expect((await owner(OWNER)).record).toMatchObject({ confirmed_received: 0, from_solvers: 0 });
-    expect((await solver(SOLVER)).record.confirmed_received).toBe(0);
+    expect((await ownerOf(ID)).record).toMatchObject({ confirmed_received: 0, from_solvers: 0 });
   });
 
   it('a non-payee\'s answer changes nothing', async () => {
@@ -420,7 +412,7 @@ describe('on the real routes', () => {
     await post(await signIn(OWNER), ID, 'paid', {});
     await post(await signIn(SOLVER), ID, 'receipt', { says: 'not-received' });
     expect(await (await send(null, `/api/b/${ID}/payment`)).json()).toMatchObject({ receipt: { says: 'not-received' }, payment: { state: 'says-not-received' } });
-    expect((await owner(OWNER)).record.says_not_received).toBe(1);
+    expect((await ownerOf(ID)).record.says_not_received).toBe(1);
   });
 
   it('withdrawing the record: owed again, and the solver\'s answer goes with it', async () => {
@@ -464,14 +456,11 @@ describe('on the real routes', () => {
   it('self-dealing on the routes: facts shown, counted nowhere, named on the owner\'s page', async () => {
     await post(await signIn('example-wren'), SELF, 'paid', {});
     expect((await facts(SELF)).excluded_from_counts).toMatchObject({ solver: 'example-wren', because: 'the solver is the poster' });
-    const wren = await owner('example-wren');
-    expect(wren.record).toMatchObject({ has_history: false, merged: 0, recorded_paid: 0 });
-    expect(wren.not_counted).toHaveLength(1);
-    expect(wren.bounties[0]).toMatchObject({ id: SELF, payment_state: 'recorded', not_counted: true });
-    expect((await owner(OWNER)).bounties.find((row: any) => row.id === ID)).toMatchObject({ payment_state: 'owed', not_counted: false });
-    expect((await solver('example-wren')).record.merged).toBe(0);
-    expect((await owner('example-sol')).not_counted[0]).toMatchObject({ solver: 'example-fern', because: 'GitHub lists them as collaborator of the repository' });
-    expect((await solver('example-fern')).merged.find((row: any) => row.id === LATE).counted).toBe(false);
+    expect((await ownerOf(SELF)).record).toMatchObject({ has_history: false, merged: 0, recorded_paid: 0 });
+    expect(await facts(SELF)).toMatchObject({ state: 'recorded' });
+    expect(await facts(ID)).toMatchObject({ state: 'owed', excluded_from_counts: null });
+    expect((await facts(LATE)).excluded_from_counts).toMatchObject({ solver: 'example-fern', because: 'GitHub lists them as collaborator of the repository' });
+    expect((await facts(LATE)).excluded_from_counts).toMatchObject({ solver: 'example-fern' });
   });
 
   // @guards BD1
@@ -481,7 +470,7 @@ describe('on the real routes', () => {
     r.clock.at += 6 * MINUTE;
     expect((await send(null, `/bounties/${ID}.json`)).status).toBe(404);
     expect(await clicks()).toBe(1);
-    expect((await owner(OWNER)).record.has_history).toBe(false);
+    expect((await (await send(null, `/bounties.json?repository=${encodeURIComponent(repository)}`)).json() as any).bounties).toEqual([]);
   });
 
   describe('the feed, MCP and the board filter', () => {
@@ -544,7 +533,7 @@ describe('on the real routes', () => {
   it('words: nothing on any payment surface says funded, guaranteed or escrow as a claim', async () => {
     await post(await signIn(OWNER), ID, 'paid', {});
     await post(await signIn(SOLVER), ID, 'receipt', { says: 'not-received' });
-    const paths = [`/bounties/${ID}.json`, `/bounties/${TWO}.json`, `/api/b/${ID}/payment`, `/api/owner/${OWNER}`, `/api/solver/${SOLVER}`, '/bounties.json', '/api/board'];
+    const paths = [`/bounties/${ID}.json`, `/bounties/${TWO}.json`, `/api/b/${ID}/payment`, '/bounties.json', '/api/board'];
     for (const path of paths) {
       const text = await (await send(null, path)).text();
       for (const sentence of text.split(/(?<=[.!?])\s+|"/)) if (/\b(funded|guarantee[sd]?|escrow)\b/i.test(sentence)) expect(sentence).toMatch(/\b(never|not|no)\b/i);

@@ -54,7 +54,7 @@ function View({ data }) {
               ['Read from GitHub', data.read_at ? `${fmtDate(data.read_at)}, ${data.read_at.slice(11, 16)} UTC` : 'Not yet']
             ]} />}>
           <Facts stacked rows={[
-            ['Posted by', <a key="poster" href={`/owner/${b.poster}/`}>{b.poster}</a>],
+            ['Posted by', <a key="poster" href={`https://github.com/${b.poster}`} rel="nofollow noopener">{b.poster}</a>],
             ['Repository', <>{b.repository}{b.language ? ` · ${b.language}` : ''}</>],
             ['PR target branch', <code className="text-sm break-all">{listed ? b.default_branch : b.branch}</code>],
             ['Posted', fmtDate(b.posted_at)],
@@ -105,7 +105,7 @@ function View({ data }) {
           <Section title="Solutions" id="solutions">
             {b.solutions.length === 0 ? <p>No solution yet.</p> : (
               <ul className="border-b border-line">
-                {b.solutions.map(s => <li key={s.number} className="border-t border-line py-3"><a href={s.url} rel="nofollow noopener">Pull request #{s.number}</a> by <a href={`/solver/${s.author}/`}>{s.author}</a>: {s.state}</li>)}
+                {b.solutions.map(s => <li key={s.number} className="border-t border-line py-3"><a href={s.url} rel="nofollow noopener">Pull request #{s.number}</a> by <a href={`https://github.com/${s.author}`} rel="nofollow noopener">{s.author}</a>: {s.state}</li>)}
               </ul>
             )}
             <Soft className="mt-3">The board lists them; it does not judge or rank them.</Soft>
