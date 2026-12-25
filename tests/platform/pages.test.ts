@@ -1057,7 +1057,8 @@ describe('the pages', () => {
       await visit(page, `/b/${STATE_IDS.owed}/`);
       await page.locator('[data-pay]').click();
       const window = page.locator('[data-pay-window]');
-      await expect.poll(() => window.innerText()).toContain('PayPal needs the owner to finish this payment.');
+      // Restated (4b): the drawn window has the solver, the amount, the title and one dark button; no sentence.
+      await expect.poll(() => window.getByRole('link', { name: 'Continue on PayPal' }).count()).toBe(1);
       expect(await window.getByRole('link', { name: 'Continue on PayPal' }).getAttribute('href')).toBe(action);
       expect(await window.innerText()).not.toContain('Authenticate');
       await page.screenshot({ path: join(SHOTS, 'pf52-paypal-action.png'), fullPage: true });

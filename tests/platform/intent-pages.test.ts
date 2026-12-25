@@ -90,8 +90,10 @@ describe('intent entry points', () => {
     // Restated (4b, the drawings): the window says "Mark as paid"; the command words are the agent's text in llms.txt.
     expect(payment).toContain('Mark as paid');
     expect(readFileSync(fileURLToPath(new URL('../../packages/box-platform/src/llms.ts', import.meta.url)), 'utf8')).toContain('omakase paid <id>');
-    expect(component('PayWindow')).toContain('Your word, shown on this bounty');
-    expect(component('PayWindow')).toContain('confirmed it.');
+    // Restated (4b): a recorded payment closes the window, so the record's source words are on the page: "By hand" in the
+    // payment fact, and the solver's confirmation in the side card.
+    expect(component('PaymentPanel')).toContain("'By hand'");
+    expect(readFileSync(fileURLToPath(new URL('../../packages/box-platform/components/side-state.js', import.meta.url)), 'utf8')).toContain('confirmed it arrived.');
     expect(component('SignIn')).toContain('save a payment method or connect a payout account');
     const ways = component('PayWays');
     expect(ways).toContain('On merge charges the owner&apos;s saved Stripe card or PayPal Vault method.');
