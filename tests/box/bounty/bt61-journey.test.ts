@@ -59,7 +59,7 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     expect(text.stdout).not.toContain('"schema"');
   });
 
-  it('the preview, allow and post: facts a program reads instead of sentences', () => world.run(() => {
+  it('the preview, config set reward and post: facts a program reads instead of sentences', () => world.run(() => {
     const preview = doc(repo, ['post', id, '--preview', '--json']);
     expect(preview['schema']).toBe('box-bounty/post-preview@1');
     expect(preview['posted']).toBe(false);
@@ -70,9 +70,7 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     expect(Array.isArray(preview['pushed'])).toBe(true);
     expect((preview['lines'] as string[]).join('\n')).toContain('preview only — nothing was posted');
 
-    const allowed = doc(repo, ['allow', 'owner/project', '--reward', '10', '--json']);
-    expect(allowed['schema']).toBe('box-bounty/allow@1');
-    expect(allowed).toMatchObject({ kind: 'repository', repository: 'owner/project', decision: 'allowed', reward: 10 });
+    expect(box(repo, ['config', 'set', 'reward', '10', 'owner/project']).status).toBe(0);
 
     const posted = doc(repo, ['post', id, '--json']);
     expect(posted['schema']).toBe('box-bounty/post@1');
@@ -98,7 +96,7 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     expect(Array.isArray(applied['notices'])).toBe(true);
   }));
 
-  it('close, hook and deny: the ended bounty, the hook, and the owner\'s word removed', () => world.run(() => {
+  it('close and hook: the ended bounty and the hook', () => world.run(() => {
     const closed = doc(repo, ['close', id, '--json']);
     expect(closed['schema']).toBe('box-bounty/close@1');
     expect(closed).toMatchObject({ id, outcome: 'already-ended' });
@@ -107,10 +105,6 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     const hook = doc(repo, ['hook', '--json']);
     expect(hook['schema']).toBe('box-bounty/hook@1');
     expect(hook['action']).toBe('status');
-    const denied = doc(repo, ['deny', 'owner/project', '--json']);
-    expect(denied['schema']).toBe('box-bounty/deny@1');
-    expect(denied).toMatchObject({ kind: 'repository', repository: 'owner/project' });
-    expect(denied['decision']).toBeNull();
     writeFileSync(join(scratch, 'settings', 'unused.txt'), 'x');
   }));
 });

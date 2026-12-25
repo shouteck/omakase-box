@@ -203,10 +203,10 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     blurb: 'merge a solution onto the current code — collects like look when <n> names a pull request → applied',
     example: 'omakase-box apply bt-a1b2c3d4e5f6 2',
     positionals: 2,
-    values: { '--repo': REPO },
+    values: { '--repo': REPO, '--reward': { ...AMOUNT, help: 'the reward the bounty states as read now; needed when another account may have edited it' } },
     refused: (flag) => folderRefusal(flag)
       ?? (/^--(yes|ok|approve|approved|allow|allowed|owner|force|confirm|answered|permit|accept|asked|skip-ask|no-ask|without-ask|i-asked)/.test(flag)
-        ? new BountyRefused('merge-approval-agent', `${flag} tries to mark a merge approved — an agent cannot approve a merge. Nothing changed; next: the owner answers a waiting merge with omakase-box allow <id>`)
+        ? new BountyRefused('merge-approval-agent', `${flag} tries to mark a merge approved — an agent cannot approve a merge. Nothing changed; next: omakase-box apply <id> <n>`)
         : undefined)
   },
   close: {
@@ -234,24 +234,12 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     values: { '--repo': REPO }
   },
   allow: {
-    label: 'omakase-box allow', usage: 'omakase-box allow [owner/name|waiting-id] [--ask] [--reward <whole dollars>] [--repo <path>]',
-    blurb: 'the owner allows the tool — for this repository, or by default; answers a waiting bounty or merge',
-    example: 'omakase-box allow owner/project',
+    label: 'omakase-box allow', usage: 'omakase-box allow <id>',
+    blurb: 'approves one bounty waiting to be taken',
+    example: 'omakase-box allow bt-123',
     positionals: 1,
     authority: true,
-    values: {
-      '--reward': { ...AMOUNT, help: `the usual reward for this repository's bounties, in whole dollars; ${PRICING_LINE}` },
-      '--repo': REPO
-    },
-    switches: { '--ask': { help: 'the tool asks before each post and each merge' } }
-  },
-  deny: {
-    label: 'omakase-box deny', usage: 'omakase-box deny [owner/name] [--repo <path>]',
-    blurb: 'the owner refuses the tool for this repository',
-    example: 'omakase-box deny owner/project',
-    positionals: 1,
-    authority: true,
-    values: { '--repo': REPO }
+    values: {}
   },
   config: {
     label: 'omakase-box config', usage: 'omakase-box config [set|add|remove <setting> <value> [owner/name]] [--full] [--json] [--repo <path>]',

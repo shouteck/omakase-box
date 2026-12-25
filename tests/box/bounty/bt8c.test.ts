@@ -1,8 +1,8 @@
-import { postToGitHub, allowGitHub, statusGitHub } from './github-solver.js';
+import { postToGitHub, statusGitHub } from './github-solver.js';
 import { readFileSync, writeFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { changeConfig, changePublishList, closeBounty, finalizeBounty, loadRecord, allowBounty, planBounty, postBounty, previewGitHub, renderConfig, renderPreview, renderStatus, renderSummary, scanText } from '../../../packages/box-bounty/index.js';
+import { changeConfig, changePublishList, closeBounty, finalizeBounty, loadRecord, planBounty, postBounty, previewGitHub, renderConfig, renderPreview, renderStatus, renderSummary, scanText } from '../../../packages/box-bounty/index.js';
 import type { CreateOptions } from '../../../packages/box-bounty/index.js';
 import { git, makeRepo, ownerSays, runRoot, write } from './support.js';
 import { fixture, refused } from './github-fixture.js';
@@ -93,14 +93,13 @@ describe('never publish keeps a listed path out of every bounty', () => {
 
 describe('the scan hold — the owner decides in config, the agent cannot answer it away', () => {
   // @guards P5
-  it('allow <bounty> on a scan hold is a named refusal that changes nothing; safe-listing sends it', () => fixture(({ repo, id, state }) => {
+  it('safe-listing sends a scan hold on, and nothing else releases it', () => fixture(({ repo, id, state }) => {
     write(repo, 'keys.txt', 'token=' + 'Xk9Qm2Zv8Lp4Nr' + '7Ty1Wb6Jd0Fg\n'); // the bare NAME=value form
     git(repo, ['add', 'keys.txt']);
     git(repo, ['commit', '-qm', 'keys']);
     refused(() => postBounty(repo, id, 'github'), 'publish-held');
-    refused(() => allowGitHub(repo, id), 'allow-scan-held');
     // The hold still stands and nothing was published.
-    expect(loadRecord(repo, id).waiting?.reason).toBe('secrets');
+    expect(loadRecord(repo, id).scanFindings?.some(finding => finding.settled === null)).toBe(true);
     expect(state().issues).toHaveLength(0);
     changeConfig(repo, 'add', 'safe-to-publish', 'keys.txt');
     postBounty(repo, id, 'github');
@@ -140,9 +139,9 @@ describe('the scan hold — the owner decides in config, the agent cannot answer
     git(repo, ['add', 'keys.txt']);
     git(repo, ['commit', '-qm', 'keys']);
     refused(() => postBounty(repo, id, 'github'), 'publish-held');
-    const status = statusGitHub(repo);
+    const status = renderStatus(repo, { id });
     expect(status).toContain('keys.txt');
-    expect(status).toContain('omakase-box config');
+    expect(status).toContain('flagged — unsettled');
     expect(status).not.toContain('IOSFODNN');
   }));
 });

@@ -1,10 +1,10 @@
-import { allowGitHub, postToGitHub, collectPullRequest, applyGitHub, closeGitHub, statusGitHub } from './github-solver.js';
+import { postToGitHub, collectPullRequest, applyGitHub, closeGitHub, statusGitHub } from './github-solver.js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BountyRefused, changePublishList, closeBounty, finalizeBounty, loadRecord, allowBounty, planBounty, postBounty, readDecision, renderStatus, scanText, settingsFile, writeDecision } from '../../../packages/box-bounty/index.js';
+import { BountyRefused, changePublishList, closeBounty, finalizeBounty, loadRecord, loadSettings, planBounty, postBounty, renderStatus, scanText, settingsFile } from '../../../packages/box-bounty/index.js';
 import type { CreateOptions } from '../../../packages/box-bounty/index.js';
-import { git, makeRepo as makeBareRepo, ownerRead, runRoot, write } from './support.js';
+import { git, makeRepo as makeBareRepo, runRoot, write } from './support.js';
 import { fixture, refused } from './github-fixture.js';
 
 // BT8: the owner says yes once. The decision lives in the owner's own
@@ -34,15 +34,6 @@ const rawSettings = (text: string): void => {
 const levelJson = (bounty: string): string =>
   JSON.stringify({ kind: 'box-owner-settings', default: { bounty, at: '2026-10-13T00:00:00.000Z', changes: [] }, projects: {} }, null, 2) + '\n';
 
-describe('the owner\'s one decision — nothing written is never allowed', () => {
-
-  it('an owner answer on a bounty that is not waiting is a named refusal', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    const { id } = drafted(repo);
-    refused(() => allowGitHub(repo, id), 'owner-answer-not-waiting');
-    refused(() => allowGitHub(repo, 'bt-000000000000'), 'unknown-bounty');
-  });
-});
 
 describe('the settings file is a boundary — malformed and unknown names refuse, never ignore', () => {
   it('malformed JSON and a wrong shape are named refusals before anything mutates', () => {
@@ -50,27 +41,21 @@ describe('the settings file is a boundary — malformed and unknown names refuse
     const { id } = drafted(repo);
     rawSettings('this is not json{');
     refused(() => postToGitHub(repo, id), 'settings-malformed');
-    rawSettings('{"kind":"box-owner-settings","default":"allowed"}');
-    refused(() => readDecision(repo), 'settings-malformed');
   });
 
   it('a name the tool does not know is refused, not ignored', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
-    rawSettings(JSON.stringify({ kind: 'box-owner-settings', default: { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [], grantAllRepos: true }, projects: {} }));
-    refused(() => readDecision(repo), 'settings-unknown-name');
     rawSettings(JSON.stringify({ kind: 'box-owner-settings', approveEverything: true, projects: {} }));
-    refused(() => readDecision(repo), 'settings-unknown-name');
+    refused(() => loadSettings(), 'settings-unknown-name');
   });
 
   // @guards O3
   it.each(['neverShip', 'private', 'secret', 'scan', 'hard-stop', 'credential'])(
     'a setting reaching for a hard stop (%s) cannot be written or read', name => {
       const repo = makeRepo({ 'src/app.py': 'x\n' });
-      rawSettings(JSON.stringify({ kind: 'box-owner-settings', default: { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [], [name]: false }, projects: {} }));
-      refused(() => readDecision(repo), 'settings-hard-stop');
       // …and it grants nothing even shaped like a decision value.
       rawSettings(JSON.stringify({ kind: 'box-owner-settings', projects: {}, [name]: { bounty: 'allowed', at: 'x', changes: [] } }));
-      refused(() => readDecision(repo), 'settings-hard-stop');
+      refused(() => loadSettings(), 'settings-hard-stop');
     });
 });
 
@@ -129,14 +114,12 @@ describe('the pre-publish scan — secret shapes hold the one bounty that carrie
     expect(refusal.message).not.toContain('close');
     expect(refusal.message).toContain('config');
     const record = loadRecord(repo, id);
-    expect(record.stage).toBe('waiting');
-    expect(record.waiting?.reason).toBe('secrets');
-    expect(record.waiting?.hits?.[0]).toMatchObject({ path: 'config.txt', line: 1 });
+    expect(record.stage).toBe('drafted'); // a hold keeps the stage; the finding is the record
+    expect(record.scanFindings?.[0]?.hits[0]).toMatchObject({ path: 'config.txt', line: 1 });
     expect(state().issues).toHaveLength(0); // nothing was published
     // BT8c: an owner answer cannot release a scan hold — the owner marks the
     // path safe to publish in config, and the post goes out.
-    refused(() => allowGitHub(repo, id), 'allow-scan-held');
-    expect(loadRecord(repo, id).waiting?.reason).toBe('secrets');
+    expect(loadRecord(repo, id).scanFindings?.some(finding => finding.settled === null)).toBe(true);
     changePublishList(repo, 'safe-to-publish', 'add', 'config.txt');
     const { record: posted } = postBounty(repo, id, 'github');
     expect(posted.stage).toBe('posted');
@@ -150,11 +133,10 @@ describe('the pre-publish scan — secret shapes hold the one bounty that carrie
     git(repo, ['add', 'keys.txt']);
     git(repo, ['commit', '-qm', 'keys']);
     refused(() => postBounty(repo, id, 'github'), 'publish-held');
-    expect(loadRecord(repo, id).waiting?.reason).toBe('secrets');
+    expect(loadRecord(repo, id).scanFindings?.some(finding => finding.settled === null)).toBe(true);
     expect(state().issues).toHaveLength(0);
     // A second answer cannot settle the scan's hold either (BT8c) — the
     // owner decides it in config; safe-listing the path sends the bounty.
-    refused(() => allowGitHub(repo, id), 'allow-scan-held');
     changePublishList(repo, 'safe-to-publish', 'add', 'keys.txt');
     postBounty(repo, id, 'github');
     expect(state().issues).toHaveLength(1);
@@ -164,9 +146,8 @@ describe('the pre-publish scan — secret shapes hold the one bounty that carrie
   it('uncommitted secret bytes the agent chose to include hold the post the same way', () => fixture(({ repo, id, state }) => {
     write(repo, 'app.txt', 'fixed\nkey = "AKIA' + 'IOSFODNN7EXAMPLE' + '"\n');
     refused(() => postBounty(repo, id, 'github', { choice: { withChanges: true, include: [] } }), 'publish-held');
-    const waiting = loadRecord(repo, id).waiting;
-    expect(waiting?.reason).toBe('secrets');
-    expect(waiting?.hits?.some(hit => hit.path === 'app.txt')).toBe(true);
+    const findings = loadRecord(repo, id).scanFindings ?? [];
+    expect(findings.some(finding => finding.hits.some(hit => hit.path === 'app.txt'))).toBe(true);
     expect(state().issues).toHaveLength(0);
   }));
 

@@ -9,7 +9,7 @@ import { checkBounty,endingOf,endingUnknown,findBounty,mainHolds,notYours,opened
 import { emitMergeNotice,plainLine,showPath } from './notice.js';
 import { appendEvents,transitionTo } from './record.js';
 import type { BountyRecord,StageEvent } from './record.js';
-import { dropMergeAnswer,requireRepository } from './settings.js';
+import { requireRepository } from './settings.js';
 import { RESUME_STAYED } from './wording.js';
 
 const currentBranch = (root: string): string => {
@@ -143,11 +143,6 @@ function refreshTerms(root: string, record: BountyRecord, publication: GitHubPub
   record.github = { ...publication, body: found.issue.body };
   record.reward = { amount: found.reward };
   record.adopted = { at: record.adopted!.at, reward: { editedByOther: found.editedByOther } };
-  if (record.waiting?.for === 'merge') {
-    const { merge: _shown, ...waiting } = record.waiting;
-    record.waiting = waiting;
-  }
-  dropMergeAnswer(root, record.id);
   appendEvents(root, record, 'adopted');
 }
 

@@ -50,7 +50,7 @@ After their decision, run the command filled with their values, or give it to
 them to run. Placeholders below are not defaults:
 
 ```sh
-omakase-box allow <owner>/<repository> --reward <whole-dollars>
+omakase-box config set reward <whole-dollars> <owner>/<repository>
 ```
 
 The owner can add `--ask` to approve each post and merge. Write `TASK.md` with

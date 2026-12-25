@@ -48,7 +48,7 @@ describe('BT53: the README names only commands this build has', () => {
   });
 
   it('4. a reward is set before the first post, and an unasked status does not remind the owner of a payment', () => {
-    expect(README).toContain('omakase-box allow owner/project --reward <whole dollars>');
+    expect(README).toContain('omakase-box config set reward <whole dollars> owner/project');
     expect(README).not.toContain('keeps naming the payment owed');
     expect(README).toMatch(/`omakase-box status <id>`[^.]*(owed|paid)/);
   });

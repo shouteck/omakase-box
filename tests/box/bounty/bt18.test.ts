@@ -13,7 +13,7 @@ const cli = (cwd: string, args: string[], input?: string) =>
 const bounty = (cwd: string, args: string[], input?: string) => cli(cwd, ['bounty', ...args], input);
 
 // Every command the option table lists; '' is the bare `omakase-box` overview.
-const COMMANDS = ['', 'help', 'describe', 'create', 'status', 'post', 'look', 'apply', 'close', 'allow', 'deny', 'config', 'hook'];
+const COMMANDS = ['', 'help', 'describe', 'create', 'status', 'post', 'look', 'apply', 'close', 'config', 'hook'];
 const call = (dir: string, command: string, args: string[]) => bounty(dir, [...(command === '' ? [] : [command]), ...args]);
 
 describe('1. --help and -h on every command', () => {

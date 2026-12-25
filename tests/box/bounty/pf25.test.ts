@@ -1,13 +1,14 @@
 // PF25: `take` starts an attempt safely, and says so to everyone. Against the stand-in GitHub (a bare remote for the
 // repository, a second one for the solver's fork) and PF5's stand-in board for the bounty's public detail.
 import childProcess, { spawn, type ChildProcess } from 'node:child_process';
+import { allowRemoved } from '../../../packages/box-bounty/index.js';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { allowRepository, changeConfig, closeTaken, loadSettings, loadTaken, takeBounty } from '../../../packages/box-bounty/index.js';
+import { changeConfig, closeTaken, loadSettings, loadTaken, takeBounty } from '../../../packages/box-bounty/index.js';
 import { postedFixture } from './github-fixture.js';
 import { git, runRoot } from './support.js';
 
@@ -136,7 +137,7 @@ describe('take', { timeout: 120000 }, () => {
     expect(waiting.kind).toBe('waiting');
     expect(waiting.lines.join('\n')).toContain(`To allow this one bounty: omakase-box allow ${id}`);
     expect(ghCalls(state())).toEqual([]);
-    expect(allowRepository(null, id)).toContain('allowed once');
+    expect(allowRemoved(id)).toContain('allowed once');
     expect(loadSettings().solving?.approved).toEqual([id]);
     expect(takeBounty(id).kind).toBe('taken');
     expect(loadSettings().solving?.approved).toEqual([]);

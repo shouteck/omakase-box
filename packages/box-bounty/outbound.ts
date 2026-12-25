@@ -15,7 +15,11 @@ const refuse = (reason: string, message: string): never => { throw new DoorRefus
 // Text about to be published is scanned as it goes out; a hit names where, never the value.
 export function scanOutgoing(id: string, fields: readonly (readonly [string, string])[]): void {
   const hits = fields.flatMap(([label, text]) => scanText(label, text));
-  if (hits.length > 0) refuse('publish-held', `${id}: ${hits.length} secret-shaped hit(s) in what was about to go out — ${hits.map(hit => `${hitPlace(hit)} — ${hit.rule}`).join('; ')}; nothing of it was sent; next: pass this on to the owner; the local record stands`);
+  if (hits.length > 0) refuse('publish-held', [
+    `${id}: ${hits.length} secret-shaped hit(s) in what was about to go out; nothing of it was sent`,
+    ...hits.map(hit => `  hit: ${hitPlace(hit)} — ${hit.rule}`),
+    'next: remove the flagged text and try again; the local record stands'
+  ].join('\n'));
 }
 
 /** The door for an issue: the owner's word, the scan of its title and body, then BT69's never-ship sink over what the

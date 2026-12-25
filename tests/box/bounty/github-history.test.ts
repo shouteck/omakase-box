@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, closeBounty, loadRecord, lookBounty, allowBounty, postBounty, previewGitHub, renderStatus } from '../../../packages/box-bounty/index.js';
+import { applyBounty, closeBounty, loadRecord, lookBounty, postBounty, previewGitHub, renderStatus } from '../../../packages/box-bounty/index.js';
 import { approveGitHub } from '../../../packages/box-bounty/github.js';
 import { fingerprint, git, readRecordRaw, runRoot, write, writeRecord, writeRecordRaw } from './support.js';
 import { git as objectGit, gitWriteBlob } from '../../../packages/box-bounty/git.js';
