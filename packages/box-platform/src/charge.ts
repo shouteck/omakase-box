@@ -642,7 +642,7 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   // Automatic payment off is the same reason as no maximum: nothing is charged, whether or not a maximum was chosen.
   const unset = (row.maximum === null || row.automatic_on_at === null) && (stripeSaved || paypalSaved);
   if (unset) reasons.push(CHARGE_WORDS['no-maximum']);
-  if (commented ? row.on_merge_at === null || (row.consent_at === null && !unset) : row.consent_at === null && !unset) reasons.push(commented ? 'No pay-on-merge consent, or the poster turned automatic payment off: the poster can opt in with the exact on merge approval comment, including an already-approved direct listing. The poster\'s own automatic payment setup does not authorize imported bounties or agent-prepared branch posts without it.' : 'No consent to automatic payment: the poster turns it on once, on their page, by setting one maximum with a saved Stripe card or PayPal.');
+  if (commented ? row.on_merge_at === null || (row.consent_at === null && !unset) : row.consent_at === null && !unset) reasons.push(commented ? 'No automatic payment consent, or the poster turned automatic payment off: the poster can opt in with the exact on merge approval comment, including an already-approved direct listing. The poster\'s own automatic payment setup does not authorize imported bounties or agent-prepared branch posts without it.' : 'No consent to automatic payment: the poster turns it on once, on their page, by setting one maximum with a saved Stripe card or PayPal.');
   if (commented && (row.approval_at === null || row.amount !== row.approved_amount)) reasons.push('The approval time or approved reward is not verified.');
   if (commented && row.comments_current !== 1) reasons.push('Payment comments have not been read after the verified landing.');
   const { landed, recorded } = await payeeFacts(env, id, undefined, true);
@@ -650,7 +650,7 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   const baseChoice = await paymentRail(env, owner!.poster_id, owner!.merge_rail);
   const pulls = await env.DB.prepare(`SELECT p.author, MAX(COALESCE(s.ready, 0)) AS stripe, MAX(a.payer_id IS NOT NULL) AS paypal
     FROM pull_requests p LEFT JOIN stripe_accounts s ON s.github_id = p.author_id LEFT JOIN paypal_accounts a ON a.github_id = p.author_id
-    WHERE p.bounty_id = ? AND p.state IN ('open', 'merged') GROUP BY p.author ORDER BY p.author LIMIT 50`).bind(id).all<{ author: string; stripe: number; paypal: number }>();
+    WHERE p.bounty_id = ? AND (p.state IN ('open', 'merged') OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number)) GROUP BY p.author ORDER BY p.author LIMIT 50`).bind(id).all<{ author: string; stripe: number; paypal: number }>();
   const solvers = pulls.results.map(p => {
     const choice = chooseRail({ stripe: baseChoice.saved_rails.includes('stripe'), paypal: baseChoice.saved_rails.includes('paypal'), rail: baseChoice.account_rail, fallback: baseChoice.fallback, override: baseChoice.override }, { stripe: p.stripe === 1, paypal: p.paypal === 1 });
     const can_receive = choice.selected_rail === 'stripe' ? stripeSaved && p.stripe === 1 : choice.selected_rail === 'paypal' && paypalSaved && p.paypal === 1;
@@ -668,13 +668,13 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   const refused = row.consent_at === null ? null : notAllowed(row.amount, row.maximum);
   if (refused !== null) reasons.push(CHARGE_WORDS[refused]);
   if (recorded) reasons.push('A payment is already recorded.');
-  if (landed.length === 0) reasons.push('No eligible merged pull request with a verified default-branch landing after approval.');
-  if (landed.length > 1) reasons.push('More than one eligible solution landed; the owner decides.');
+  if (landed.length === 0) reasons.push('No solution is accepted or merged yet.');
+  if (landed.length > 1) reasons.push('More than one solution was merged and none was accepted.');
   const predates = (pull: Merged) => row.consent_at !== null && (commented ? Date.parse(pull.merged_at) <= Date.parse(row.consent_at) : Date.parse(pull.merged_at) < Date.parse(row.consent_at));
-  if (landed.length === 1 && predates(landed[0]!)) reasons.push('The merge predates pay-on-merge consent.');
+  if (landed.length === 1 && predates(landed[0]!)) reasons.push('It was accepted or merged before automatic payment was on.');
   const poster = await env.DB.prepare('SELECT poster, poster_id FROM bounties WHERE id = ?').bind(id).first<{ poster: string; poster_id: number | null }>();
   if (landed.length === 1 && notCounted(landed[0]!, poster!.poster, poster!.poster_id) !== null) reasons.push('The author is the poster or has repository access, or GitHub did not state their association.');
-  if (landed.length === 1 && selectedAvailable && provider === null) reasons.push('The solver is not ready to receive on an available pay-on-merge rail.');
+  if (landed.length === 1 && selectedAvailable && provider === null) reasons.push('The solver cannot receive through the saved payment method.');
   const edited = await getMetas(env.DB, [`edited_comment/approve/${id}`, `edited_comment/pay/${id}`]);
   const charge = await chargeOf(env, id);
   const off = await getMeta(env.DB, `merge_payment_off/${id}`);
@@ -684,7 +684,7 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   const notCovered = row.consent_at === null || refused !== null || (landed.length > 0 && landed.every(predates));
   const automaticChargeOff = terminal || preDeployment || notCovered;
   if (charge?.state !== 'solver-not-ready' && terminal) reasons.push(off === BEFORE_SETUP ? 'It was merged before the poster\'s automatic payment setting covered it, and a later setting never reaches back. The poster can pay it with one click or by hand.' : CHARGE_WORDS['solver-not-ready']);
-  if (preDeployment) reasons.push('Automatic charge on merge is off for pre-deployment merges. The poster can pay by one-click or record an outside payment.');
+  if (preDeployment) reasons.push('Automatic payment is off for pre-deployment merges. The poster can pay by one-click or record an outside payment.');
   if (charge !== null && charge.state !== 'owner-decides' && charge.state !== refused) {
     const words = chargeWords(charge.state, row.charge_provider); if (words !== null) reasons.push(words);
   }

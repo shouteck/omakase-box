@@ -66,7 +66,7 @@ export function factsOf(input: BountyPayment): PaymentFacts {
   const record = standing(input, landed);
   const paid = record === null ? undefined : input.pulls.find(pull => same(pull.author, record.to ?? null));
   if (paid !== undefined && !landed.includes(paid)) landed.push(paid);
-  return { amount: input.amount, poster: input.poster, poster_id: input.poster_id ?? null, merged: landed.map(({ number, author, author_id }) => ({ number, author, author_id: author_id ?? null })), record, receipt: currentReceipt(record, input.receipt), listed: input.source === 'listed' };
+  return { amount: input.amount, poster: input.poster, poster_id: input.poster_id ?? null, merged: landed.map(({ number, author, author_id }) => ({ number, author, author_id: author_id ?? null })), record, receipt: currentReceipt(record, input.receipt), listed: input.source === 'listed' && input.accepted == null };
 }
 
 export type NotCounted = { solver: string; because: string };
@@ -93,7 +93,7 @@ export function paymentOf(input: BountyPayment) {
   const charge = input.charge == null ? null : { state: input.charge.state, at: input.charge.at, origin: input.charge.origin ?? null, words: chargeWords(input.charge.state, input.charge.provider ?? null), whose_word: !providerAnswer ? 'the board\'s' as const : viaPayPal ? 'the board\'s, from PayPal\'s answer' as const : 'the board\'s, from Stripe\'s answer' as const };
   const none = { owed: null, recorded_paid: null, solver_says: null, excluded_from_counts: null, charge };
   if (input.amount === 0) return { state: 'no-reward' as PaymentState, ...none, note: 'No reward is stated, so nothing is owed.' };
-  if (input.source === 'listed' && facts.record === null) return { state: 'owner-chooses' as PaymentState, ...none, note: landed.length === 0 ? 'No linked pull request yet. The owner may choose whom to pay. Automatic payment requires one accepted or merged solution.' : 'Automatic payment can pay one accepted or merged solution. Otherwise the owner chooses from every linked pull request, merged or not.' };
+  if (input.source === 'listed' && facts.record === null && input.accepted == null) return { state: 'owner-chooses' as PaymentState, ...none, note: landed.length === 0 ? 'No linked pull request yet. The owner may choose whom to pay. Automatic payment requires one accepted or merged solution.' : 'Automatic payment can pay one accepted or merged solution. Otherwise the owner chooses from every linked pull request, merged or not.' };
   if (landed.length === 0) {
     const waiting = input.pulls[0];
     const owners = input.pulls.find(pull => pull.head_on_default_at_sight === 1);
@@ -103,7 +103,7 @@ export function paymentOf(input: BountyPayment) {
   }
   const payee = payeeOf(facts);
   const paidPull = payee === null ? undefined : landed.find(pull => same(pull.author, payee));
-  const since = input.source === 'listed' || (chargedPull !== undefined && chargedPull.state !== 'merged') ? (facts.record?.at ?? new Date(0).toISOString()) : (paidPull ?? landed.reduce((first, pull) => pull.merged_at < first.merged_at ? pull : first)).merged_at;
+  const since = input.source === 'listed' || (chargedPull !== undefined && chargedPull.state !== 'merged') ? (facts.record?.at ?? input.accepted?.at ?? new Date(0).toISOString()) : (paidPull ?? landed.reduce((first, pull) => pull.merged_at < first.merged_at ? pull : first)).merged_at;
   const fact = input.accepted != null && paidPull !== undefined ? `pull request #${paidPull.number} accepted`
     : (input.source === 'listed' || chargedPull !== undefined) && paidPull !== undefined ? `pull request #${paidPull.number} ${paidPull.state === 'merged' ? 'merged' : 'linked to the issue'}` : paidPull === undefined ? `pull requests ${shownOf(landed).map(pull => `#${pull.number}`).join(' and ')}${landed.length > AUTHORS_SHOWN ? ` and ${landed.length - AUTHORS_SHOWN} more` : ''} merged` : `pull request #${paidPull.number} merged`;
   const owed = { to: payee, ...(payee === null ? { to_one_of: shownOf(landed).map(pull => pull.author) } : {}), amount: input.amount, since, fact, source: 'github' as const };

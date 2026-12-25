@@ -1055,7 +1055,7 @@ describe('PF52: approved listed pay on merge', () => {
     await settleTwice(); expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
     if (mode === 'not-ready') expect(await state()).toMatchObject({ state: 'solver-not-ready' });
     if (mode === 'two') expect(await state()).toMatchObject({ state: 'owner-decides' });
-    if (mode === 'plain-off') expect((await fact()).pay_on_merge.reasons.join(' ')).toContain('No pay-on-merge consent');
+    if (mode === 'plain-off') expect((await fact()).pay_on_merge.reasons.join(' ')).toContain('No automatic payment consent');
     if (mode === 'over-limit') expect((await fact()).pay_on_merge.reasons.join(' ')).toContain('above the most the owner lets one bounty be paid automatically');
   });
   it('keeps PF53 pending posted imports out of settlement even with cached merged facts and a repository switch', async () => {

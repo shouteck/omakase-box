@@ -26,7 +26,7 @@ const FEED_INPUTS = ['language', 'repository', 'min_reward', 'max_age_days', 'so
 /** Draft pull requests shown per bounty; attempts_in_progress.count has them all. */
 const ATTEMPTS_SHOWN = 5;
 
-const moneyWords = (here: WaysSetUp): string => `The board never holds money. There are three ways to pay. By hand: the owner pays directly and records it. One click: the owner pays on ${pageWords(here)}, to the author's own connected account. On merge: where pays_on_merge is true, one eligible verified landing can be paid from the owner's authorized saved method through ${here.one_click.join(' or ') || 'a configured provider'} to a connected payout account. Details expose pay_on_merge reasons, setup links and owed_now. how_it_pays says which can apply; ways_set_up says which this board has.`;
+const moneyWords = (here: WaysSetUp): string => `The board never holds money. There are three ways to pay. By hand: the owner pays directly and records it. One click: the owner pays on ${pageWords(here)}, to the author's own connected account. On merge: where pays_on_merge is true, one accepted or merged solution can be paid from the owner's authorized saved method through ${here.one_click.join(' or ') || 'a configured provider'} to a connected payout account. Details expose pay_on_merge reasons, setup links and owed_now. how_it_pays says which can apply; ways_set_up says which this board has.`;
 export const waysOn = (env: Env): WaysSetUp => waysSetUp({ stripe: stripeOn(env), paypal: paypalOn(env) });
 /** One statement of how a bounty pays, built from the ways it can use. */
 const paidWords = (ways: readonly WayId[], here: WaysSetUp): string => {
@@ -264,7 +264,7 @@ export async function bountyDetail(env: Env, id: string, now: number, origin: st
         `Fork ${row.repository} and create a branch from its default branch, ${row.default_branch}.`,
         'Make the change the task asks for.',
         `Open a pull request against ${row.default_branch} in ${row.repository} whose description says "Fixes #${row.issue_number}". The board links it to this bounty from GitHub.`,
-        'With a saved method and owner consent, one eligible verified merge can pay automatically. Otherwise the owner chooses from every linked pull request, merged or not.'
+        'With a saved method and owner consent, one accepted or merged solution can pay automatically. Otherwise the owner chooses from every linked pull request, merged or not.'
       ] : [
         `Fork ${row.repository} and create a branch from ${branch} at commit ${row.work_commit}.`,
         'Make the change the task asks for.',
@@ -274,7 +274,7 @@ export async function bountyDetail(env: Env, id: string, now: number, origin: st
         // PF33 (owner, 10 November 2026): one plain line, no provider named; which ways apply follows.
         `You need a GitHub account to answer, and no sign-in to this board. To be paid: sign in with your GitHub account at ${origin}/me/ and set up how you get paid there.`,
         paying
-          ? `One eligible verified merge can start payment of $${row.amount} from the owner's authorized saved Stripe card or PayPal to your connected payout account. The poster chooses a default rail when both are saved. Fallback is off unless explicitly enabled; a via stripe or via paypal override never falls back. Provider fees come out of the reward; disputes affect the solver's account. See pay_on_merge for current blockers. The board never holds or guarantees money.`
+          ? `One accepted or merged solution can start payment of $${row.amount} from the owner's authorized saved Stripe card or PayPal to your connected payout account. The poster chooses a default rail when both are saved. Fallback is off unless explicitly enabled; a via stripe or via paypal override never falls back. Provider fees come out of the reward; disputes affect the solver's account. See pay_on_merge for current blockers. The board never holds or guarantees money.`
           : `The poster accepts one solution, and its author is owed the full reward of $${row.amount}. Merging a solution counts as accepting it. Automatic payment is not set up for this bounty; see pay_on_merge. The board never holds money.`,
         ...(here.one_click.length > 0 ? [`Connecting ${here.one_click.join(' or ')} at ${origin}/me/ lets the owner pay you with one click, on the provider's page${here.on_merge ? '; automatic payment requires the owner to authorize a saved payment method in advance and you to connect a usable payout account' : ''}. Otherwise the owner pays you by a way you listed.`] : []),
         ...(here.one_click.includes('Stripe') ? [`${STRIPE_REACH} The countries are stripe_countries in the legend at ${origin}/bounties.json.`] : []),

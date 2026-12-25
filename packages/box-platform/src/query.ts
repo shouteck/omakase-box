@@ -101,7 +101,7 @@ export function historyOf(b: Pick<BountyRow, 'created_at' | 'issue_state' | 'clo
     if (!events.some(event => event.type === 'solution' && event.pull_request === pull.number)) lines.push({ at: pull.opened_at, event: `solution: pull request #${pull.number}`, source: 'github' });
     if (pull.merged_at !== null) lines.push({ at: pull.merged_at, event: `merged: pull request #${pull.number}`, source: 'github' });
   }
-  if (b.issue_state === 'closed' && b.closed_at !== null && !has('closed') && !pulls.some(pull => pull.merged_at !== null)) lines.push({ at: b.closed_at, event: 'closed without a merge', source: 'github' });
+  if (b.issue_state === 'closed' && b.closed_at !== null && !has('closed') && !pulls.some(pull => pull.merged_at !== null) && accepted === null) lines.push({ at: b.closed_at, event: 'closed without a merge', source: 'github' });
   return lines.sort((x, y) => Date.parse(x.at) - Date.parse(y.at)).slice(-HISTORY_MAX);
 }
 
