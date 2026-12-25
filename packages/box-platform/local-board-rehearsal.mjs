@@ -80,16 +80,12 @@ git(poster, 'push', bare, 'main');
 
 const post = (...args) => box('owner', poster, ...args);
 const solve = (...args) => box('solver', solver, ...args);
-// The board address is the owner's settings file of each actor (config is removed).
-const writeSettings = (actor, patch) => {
-  mkdirSync(join(directory, `${actor}-settings`), { recursive: true });
-  writeFileSync(join(directory, `${actor}-settings`, 'settings.json'), `${JSON.stringify({ kind: 'box-owner-settings', repositories: {}, ...patch })}\n`);
-};
-writeSettings('solver', { board });
+solve('config', 'set', 'board', board);
 solve('discover', '--from', 'now', '--any-language');
 
-writeSettings('owner', { board });
-const { id } = post('create', '--reward', '10', '--title', 'Fix the demo app', '--task', 'TASK.md', '--why', 'Rehearse the local handoff', '--json');
+post('config', 'set', 'board', board);
+post('config', 'set', 'reward', '10');
+const { id } = post('create', '--title', 'Fix the demo app', '--task', 'TASK.md', '--why', 'Rehearse the local handoff', '--json');
 const pathname = `/bounties/${id}.json`;
 assert.equal((await request(pathname)).status, 404);
 const posted = post('post', id, '--json');
@@ -106,14 +102,13 @@ const found = solve('discover', '--json').bounties.find(entry => entry.id === id
 assert(found, 'The solver did not discover the posted bounty');
 const taken = solve('take', found.id, '--into', join(solver, 'attempt'), '--json');
 assert.equal(taken.outcome, 'taken');
-assert.equal(taken.ownBounty, false);
 writeFileSync(join(taken.workspace, 'app.txt'), 'fixed\n');
 git(taken.workspace, 'add', 'app.txt');
 git(taken.workspace, 'commit', '-m', 'Fix the demo app');
 git(taken.workspace, 'push', bare, taken.branch);
 const submitted = solve('submit', id, '--json');
 assert.equal(submitted.outcome, 'submitted');
-assert.equal(submitted.pullRequest.number, taken.pullRequest.number);
+assert(Number.isInteger(submitted.pullRequest.number));
 
 if (squash) {
   assert.match(post('status', id), /1 solution\(s\) waiting/);
@@ -135,7 +130,7 @@ if (squash) {
   git(poster, 'merge', '-q', '--ff-only', 'FETCH_HEAD');
   assert.match(post('status', id), new RegExp(`merged on main at ${landing.slice(0, 12)} — the bounty is closed`));
 } else {
-  post('apply', id, String(submitted.pullRequest.number), git(taken.workspace, 'rev-parse', 'HEAD'));
+  post('apply', id, String(submitted.pullRequest.number));
 }
 assert.equal(readFileSync(join(poster, 'app.txt'), 'utf8'), 'fixed\n');
 git(poster, 'push', bare, 'main');
@@ -145,12 +140,16 @@ const look = await request('/api/hint', {
 assert.equal(look.status, 202);
 assert.deepEqual(await look.json(), { looked: 'read' });
 const merged = (await detail()).bounty;
-assert(merged.solution_list.some(pr => pr.number === taken.pullRequest.number && pr.author === 'solver' && pr.state === 'merged'), 'The board did not see the solver PR merge');
+assert(merged.solution_list.some(pr => pr.number === submitted.pullRequest.number && pr.author === 'solver' && pr.state === 'merged'), 'The board did not see the solver PR merge');
 assert.equal(merged.payment.state, 'owed');
 assert.equal(merged.payment.owed.to, 'solver');
 const solverStatus = solve('status', id);
 assert.equal(solverStatus, `${id} accepted, @owner owes you $10`);
 assert.doesNotMatch(solverStatus, /file\(s\) changed/);
 
-// The rehearsal stops at the merged bounty that is owed: the paid step is a manual record the owner makes, not part of the handoff.
-console.log(`Owed on the local board (no money moved): ${board}${pathname}`);
+post('config', 'set', 'paid', id);
+const { bounty } = await detail();
+assert.equal(bounty.payment.state, 'recorded');
+assert.equal(bounty.payment.recorded_paid.amount, 10);
+assert.equal(solve('status', id), `${id} marked as paid; confirm it: ${board}/b/${id}/`);
+console.log(`Recorded paid on the local board (no money moved): ${board}${pathname}`);

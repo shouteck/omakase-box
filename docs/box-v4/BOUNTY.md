@@ -289,7 +289,6 @@ later without breaking `@1`.
 - `box-bounty/status-wait@1`: `outcome`
 - `box-bounty/status@1`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].events[].stage`, `bounties[].github.formatRead`, `bounties[].github.formatRepair`, `bounties[].github.kind`, `bounties[].github.lifecycle`, `bounties[].github.pay.unattributed`, `bounties[].github.pullRequests[].firstSight.local`, `bounties[].github.pullRequests[].firstSight.remote`, `bounties[].github.pullRequests[].payTo`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].landingChecks[].state`, `bounties[].mergeNow.result`, `bounties[].scanFindings[].where`, `bounties[].solutions[].outcome`, `bounties[].solutions[].payTo`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`, `owner.decision`, `owner.decisionLevel`
 - `box-bounty/submit@1`: `outcome`
-- `box-bounty/take-preview@1`: `approval`
 - `box-bounty/take@1`: `outcome`, `stage`
 
 `tests/box/bounty/SURFACE.txt` is the machine-readable record this contract is checked against. A compatible change updates it through `node scripts/surface.mjs --write`; the command refuses a breaking change unless the same change moves that document's schema to `@2`.
@@ -332,9 +331,9 @@ these go here and not to standard output) and `foreignFields` (as above):
 | `post` | `post@1` | `id`, `posted: true`, `destination`, `repository`, `branch`, `base`, `commit`, `issue {number, url}`, `reward`, `scanBinary`, `stage`, `next` |
 | `apply` | `apply@1` | `id`, `outcome` (`applied` or `conflicts`), `attempt`, `mergeCommit`, `stage`, `conflicts`, `clean`, `commitsTouchingConflicts`, `base`, `firstMergeNotice`, `pay`, `github {pending, closedNote}`, `notOnGitHub {upstream, ahead, publish}`, `resume`, `revert`, `job`, `next` |
 | `close` | `close@1` | `id`, `outcome` (`closed`, `already-ended` or `attempt-withdrawn`), `stage`, `reason`, `pay`, `github {pending, closedNote}`, `job` |
-| `take` | `take@1` | `id`, `outcome`, `repository`, `stage`, `target`, `branch`, `bountyBranch`, `baseCommit`, `workspace`, `pullRequest {number, url}`, `reward`, `ownBounty` |
-| `take --preview` | `take-preview@1` | `id`, `taken: false`, `repository`, `target`, `fork`, `branch`, `bountyBranch`, `baseCommit`, `pullRequest {title, body, base, head, draft: true}`, `reward`, `ownBounty`, `approval` (`standing`, `one-use` or `needed`) |
-| `submit` | `submit@1` | `id`, `outcome` (`submitted` or `already-ready`), `pullRequest {number, url}`, `changedFiles`, `target`, `branch` |
+| `take` | `take@1` | `id`, `outcome`, `repository`, `stage`, `branch`, `bountyBranch`, `baseCommit`, `workspace`, `reward` |
+| `take --preview` | `take-preview@1` | `id`, `taken: false`, `repository`, `bountyBranch`, `branch`, `baseCommit`, `workspace`, `reward` |
+| `submit` | `submit@1` | `id`, `outcome` (`submitted`, `updated` or `already-submitted`), `pullRequest {number, url}`, `changedFiles`, `target`, `branch` |
 | `describe`, `help`, `hook` | `describe@1`, `help@1`, `hook@1` | the text is the content: `mode` or `action` and `lines` |
 | `setup` | `setup@1` | `action` (`setup`, `remove` or `help`) and `lines` |
 
@@ -739,19 +738,13 @@ board call. The board can be anyone's server, so every answer is checked
 field by field before it is kept, and the board's address is never taken
 from an answer.
 
-The solver forks the repository (or pushes a branch inside it), works from the
-bounty branch and opens a pull request against it in the same repository.
-Before starting, run `omakase-box take <id> --preview` (optionally `--json`).
-It checks the same eligibility as `take`, reads the signed-in GitHub account,
-push permission and current branch head, and shows the exact draft title,
-body, base and head, target repository or fork to create, workspace, reward
-and owner approval status. Listed issues use their default branch. `--into`
-must name a folder that does not exist. Preview creates no fork, clone,
-workspace, branch, pull request or local record, consumes no approval, and
-does not flush pending board hints. A successful preview exits 0; ineligible
-bounties are refused with exit 3. Run again without `--preview` to take it.
-In ask-each-time mode it reports `omakase-box allow <id>` without writing a
-waiting record; the real `take` first records the request for that approval.
+The solver's take clones the bounty branch into a folder and makes the branch
+`box-solve/<id>` there; take writes nothing to GitHub. `take <id> --preview`
+shows the repository, bounty branch, base commit, folder and reward, and says
+that nothing is written to GitHub. It checks the same eligibility as `take` and
+creates nothing: no clone, branch or local record. A successful preview exits 0;
+ineligible bounties are refused with exit 3. Run again without `--preview` to
+take it.
 Collect from the project's record:
 
 ```
