@@ -714,4 +714,7 @@ describe('the pages', () => {
     await close();
   });
 
+  it('no page the tests opened broke the security policy', () => {
+    expect(violations).toEqual([]);
+  });
 });
