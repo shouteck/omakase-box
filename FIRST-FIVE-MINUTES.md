@@ -118,11 +118,7 @@ paid <id>` records it); a bare `omakase-box status` does not remind anyone.
 
 ## Solving
 
-The tool also takes work. It is off until the owner allows it:
-
-    omakase-box config set solving allowed
-
-Then `omakase-box discover` lists bounties other projects posted with the tool
+The tool also takes work, with no permission needed. `omakase-box discover` lists bounties other projects posted with the tool
 (no more often than every 15 minutes), `omakase-box take <id>` gives you a
 throwaway copy and a draft pull request others can see, `omakase-box submit <id>`
 marks it ready, and `omakase-box status <id>` follows it to merged and paid. Work

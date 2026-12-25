@@ -17,8 +17,8 @@ export function llmsText(origin: string): string {
 
 ### With the CLI
 
-- [Get started](${origin}/start/): install with npm i -g omakase-box, then npx -y omakase-box setup. Bounties are posted with the tool only: omakase-box create, then omakase-box post <id> --preview, then omakase-box post <id>, then omakase-box status <id> and omakase-box apply <id> <n> for a solution.
-- [Solving](${origin}/start/#solve): omakase-box discover, take <id> (opens a draft PR), submit <id> (marks it ready after you push), status <id>; the owner allows it once with omakase-box config set solving allowed. omakase-box describe --solving says when a bounty is worth taking; omakase-box describe says when it is worth posting. No bounty is posted without a reward.
+- [Get started](${origin}/start/): install with one command: npx -y omakase-box setup. Bounties are posted with the tool only: omakase-box create, then omakase-box post <id> --preview, then omakase-box post <id>, then omakase-box status <id>; for a solution, omakase-box apply <id> <n> merges it, and omakase-box accept <id> <n> <commit> accepts it without merging (merging counts as accepting).
+- [Solving](${origin}/start/#solve): omakase-box discover, take <id> (opens a draft PR), submit <id> (marks it ready after you push), status <id>. omakase-box describe --solving says when a bounty is worth taking; omakase-box describe says when it is worth posting. No bounty is posted without a reward.
 - [Posting rules](${origin}/start/): for a new unmarked CLI-format post, open the issue from a repository OWNER or COLLABORATOR account. A MEMBER issue is listed only after the board confirms its box-bounty/<id> branch exists in that repository (one extra GitHub read on admission); when the read budget is spent, wait for a later refresh. Failed branch checks back off for one hour before retrying, including after a later push or issue edit.
 
 ### Take and submit without the CLI
@@ -45,7 +45,7 @@ With both Stripe and PayPal saved, the method in use is the one saved last (new 
 
 An issue listed directly from the owner page is already approved but not authorized for automatic charging. Its numeric GitHub poster can opt in with the same exact on merge approval comment, optionally via stripe or via paypal. Another repository collaborator cannot grant that poster's consent; merges before the comment remain owner-initiated payments only.
 
-No board session is needed to leave these exact case-insensitive comments. The approving GitHub account is the poster for sessionless imports. The CLI shows owed_now in omakase-box status <id> --json and records manual payment with omakase-box config set paid <id>; neither starts a charge. Owner-only payout methods remain private.
+No board session is needed to leave these exact case-insensitive comments. The approving GitHub account is the poster for sessionless imports. The CLI shows owed_now in omakase-box status <id> --json and records a payment made by hand with the GitHub comment omakase paid <id> $<amount> to @<solver-login>; neither starts a charge. Owner-only payout methods remain private.
 
 ## Optional
 

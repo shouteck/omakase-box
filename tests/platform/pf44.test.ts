@@ -2,6 +2,7 @@
 // no sign-in to the board. Through handle() against the stand-in: the pending listing promises nothing and pays nothing,
 // who may approve, each comment that approves nothing, the comment kept as proof, and the importer removing a pending one.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { AGENT_PREPARE_MARKER } from '../../packages/box-bounty/issue.js';
 import { handle } from '../../packages/box-platform/src/api.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { listDirect, MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
@@ -123,5 +124,21 @@ describe('approval by a comment on the issue', () => {
     await run();
     expect(await row(id)).toMatchObject({ poster: PIKE.login, approval: 'pending', approval_proof: null });
     expect(await feedIds()).not.toContain(id);
+  });
+});
+
+// Moved from PF53 (its file is removed with the routes): a marked issue that nobody imported is refused by search and by a hint,
+// and an ordinary CLI post on the same repository is still listed.
+describe('a marked issue nobody imported', () => {
+  it('is not listed by search or a hint, while an ordinary CLI post on the same repository is', async () => {
+    r.standin.issues.push({ id: 'marked-72', repository: REPO, number: 72, title: 'Prepared branch', task: 'Fix order.', poster: PIKE.login, amount: 50, createdAt: new Date(NOW).toISOString(), rawBody: `${AGENT_PREPARE_MARKER}\nA prepared branch nobody has imported.`, comments: [], pulls: [] });
+    r.standin.issues.push({ id: 'bt-012345abcdef', repository: REPO, number: 73, title: 'Normal CLI bounty', task: 'Fix order.', poster: PIKE.login, amount: 50, createdAt: new Date(NOW).toISOString() });
+    await run();
+    expect(r.standin.requests.some(path => path.includes('/search/issues'))).toBe(true);
+    expect(await r.env.DB.prepare('SELECT id FROM bounties WHERE issue_number = 72').first()).toBeNull();
+    expect(await row('bt-012345abcdef')).toMatchObject({ approval: null });
+    const hint = await handle(new Request(`${ORIGIN}/api/hint`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ repository: REPO, issue: 72, bounty: 'bt-000000000072', event: 'posted' }) }), r.env);
+    expect(hint.status).toBe(202);
+    expect(await r.env.DB.prepare('SELECT id FROM bounties WHERE issue_number = 72').first()).toBeNull();
   });
 });

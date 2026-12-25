@@ -115,15 +115,15 @@ export default function BountyView() {
         const body = await response.json();
         setAnswer(response.ok ? { data: body } : { error: body.error });
       } catch {
-        setAnswer({ error: 'The board could not be reached. Next: reload this page.' });
+        setAnswer({ error: 'Omakase Box could not be reached. Next: reload this page.' });
       }
     })();
   }, []);
-  if (answer === null) return <p className="text-sm text-soft" aria-live="polite">Reading the board.</p>;
+  if (answer === null) return <p className="text-sm text-soft" aria-live="polite">Reading Omakase Box.</p>;
   if (answer.data) return <View data={answer.data} />;
   return (
     <div className="btop">
-      <h1>Not on the board</h1>
+      <h1>Not on Omakase Box</h1>
       <p className="soft">It may be closed, private or above its owner&apos;s maximum.</p>
       <div style={{ marginTop: 20 }}><a className="btn s" href="/board/"><span>Browse bounties</span></a></div>
     </div>

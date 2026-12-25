@@ -62,14 +62,14 @@ function RemoveWindow({ id, onClose }) {
       const body = await response.json();
       if (response.ok) window.location.href = '/me/#bounties'; else setError(body.error);
     } catch {
-      setError('The board could not be reached. Nothing changed. Next: try again.');
+      setError('Omakase Box could not be reached. Nothing changed. Next: try again.');
     }
   };
   return (
-    <dialog ref={ref} onClose={onClose} aria-label="Remove this bounty from the board?" data-remove-window className="m-0 sm:m-auto w-full max-w-none sm:max-w-[30rem] max-sm:h-full max-sm:max-h-none bg-card text-ink sm:rounded-2xl border border-line p-0 backdrop:bg-black/35">
-      <header className="flex justify-between items-center px-5 py-3.5 border-b border-line"><h2 className="font-medium">Remove this bounty from the board?</h2><button type="button" aria-label="Close" className="text-soft text-lg" onClick={onClose}>✕</button></header>
+    <dialog ref={ref} onClose={onClose} aria-label="Remove this bounty?" data-remove-window className="m-0 sm:m-auto w-full max-w-none sm:max-w-[30rem] max-sm:h-full max-sm:max-h-none bg-card text-ink sm:rounded-2xl border border-line p-0 backdrop:bg-black/35">
+      <header className="flex justify-between items-center px-5 py-3.5 border-b border-line"><h2 className="font-medium">Remove this bounty?</h2><button type="button" aria-label="Close" className="text-soft text-lg" onClick={onClose}>✕</button></header>
       <div className="px-5 py-5 flex flex-col gap-4">
-        <p className="text-sm text-soft">It leaves the board, the feed and agents&apos; searches. The GitHub issue and its pull requests are not touched; you can close the issue on GitHub yourself.</p>
+        <p className="text-sm text-soft">It leaves Omakase Box, the feed and agents&apos; searches. The GitHub issue and its pull requests are not touched; you can close the issue on GitHub yourself.</p>
         <button type="button" data-window-action onClick={remove} className="w-full rounded-full px-5 py-2.5 font-medium" style={{ background: 'var(--color-danger)', color: 'var(--color-danger-ink)' }}>Remove it</button>
         <button type="button" onClick={onClose} className="w-full rounded-full px-5 py-2.5 font-medium bg-card text-ink border border-line">Keep it</button>
         {error ? <p role="alert">{error}</p> : null}
@@ -85,7 +85,7 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
   const [removing, setRemoving] = useState(false);
   const load = () => fetch(`/api/b/${encodeURIComponent(id)}/payment`).then(async response => { if (response.ok) setView(await response.json()); });
   useEffect(() => {
-    load().catch(() => setError('The board could not be reached. Next: reload this page.'));
+    load().catch(() => setError('Omakase Box could not be reached. Next: reload this page.'));
     if (window.location.hash === '#pay') setPaying(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
@@ -99,7 +99,7 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
       const answer = await response.json();
       if (response.ok) setView(answer); else setError(answer.error);
     } catch {
-      setError('The board could not be reached. Nothing changed. Next: try again.');
+      setError('Omakase Box could not be reached. Nothing changed. Next: try again.');
     }
   };
   const toStripe = async path => {
@@ -111,7 +111,7 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
       else if (body.url) window.location.href = body.url;
       else window.location.reload();
     } catch {
-      setError('The board could not be reached. Nothing was charged. Next: try again.');
+      setError('Omakase Box could not be reached. Nothing was charged. Next: try again.');
     }
   };
   const openWindow = () => { setPaying(true); if (window.location.hash !== '#pay') window.history.replaceState(null, '', '#pay'); };
@@ -169,7 +169,7 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
         {b.pay_on_merge?.edited_comments_ignored && view?.role === 'owner' ? <p data-edited-ignored>An edited comment was ignored. Post a new one.</p> : null}
         {view?.can_remove ? (
           <p style={{ marginTop: 12 }}>
-            <button type="button" data-remove onClick={() => setRemoving(true)} className="text-sm underline">Remove from the board</button>
+            <button type="button" data-remove onClick={() => setRemoving(true)} className="text-sm underline">Remove this bounty</button>
           </p>
         ) : null}
       </div>

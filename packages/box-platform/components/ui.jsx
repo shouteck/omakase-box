@@ -130,7 +130,7 @@ export function Stale({ data }) {
   const at = fmtTime(data.read_at);
   return (
     <p role="status" className="mt-8 border-l-2 border-accent pl-4">
-      The board could not read GitHub after {at} UTC: {data.stale}. What you see is from {at} UTC. Nothing to do: the board tries again every 15 minutes.
+      Omakase Box could not read GitHub after {at} UTC: {data.stale}. What you see is from {at} UTC. Nothing to do: Omakase Box tries again every 15 minutes.
     </p>
   );
 }
