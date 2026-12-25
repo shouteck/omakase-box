@@ -117,27 +117,43 @@ describe('K82: the verdict passes only when every job its kind owes succeeded', 
   describe.skipIf(process.platform === 'win32')('run through its shell', () => {
     const script = job('verdict').split('        run: |\n')[1]!.replace(/^ {10}/gm, '');
     const verdict = (env: Record<string, string>) => spawnSync('bash', ['-eo', 'pipefail', '-c', script], { encoding: 'utf8', env: { ...process.env, ...env } });
-    const OK = { KIND: 'checks', FULL: 'true', SELECT_AUDIT: 'success success', KITCHEN: 'success', BOUNTY_INSTALL: 'success success', PLATFORM: 'success' };
+    // K84: bounty, install-node22 and platform each have an owed flag (*_ON, and FULL for install): the verdict expects success
+    // where a job is owed and a skip where it is not. A platform-only push owes no bounty job and names it.
+    const OK = { KIND: 'checks', FULL: 'true', BOUNTY_ON: 'true', PLATFORM_ON: 'true', SKIPPED: 'none', REASON: '', SELECT_AUDIT: 'success success', KITCHEN: 'success', BOUNTY: 'success', INSTALL: 'success', PLATFORM: 'success' };
 
     it('a master push or a full run passes when every job succeeded', () => {
       expect(verdict(OK).status).toBe(0);
     });
 
     it('a quick run passes when a wave-only branch skips the heavy jobs on purpose (full=false)', () => {
-      expect(verdict({ ...OK, KIND: 'quick', FULL: 'false', BOUNTY_INSTALL: 'skipped skipped', PLATFORM: 'skipped' }).status).toBe(0);
+      expect(verdict({ ...OK, KIND: 'quick', FULL: 'false', BOUNTY_ON: 'false', PLATFORM_ON: 'false', BOUNTY: 'skipped', INSTALL: 'skipped', PLATFORM: 'skipped' }).status).toBe(0);
     });
 
     it('fails for a failed or skipped job it owes, and for skipped heavy jobs when the run is full', () => {
       expect(verdict({ ...OK, SELECT_AUDIT: 'failure success' }).status).not.toBe(0);
       expect(verdict({ ...OK, KITCHEN: 'skipped' }).status).not.toBe(0);
-      expect(verdict({ ...OK, KIND: 'quick', BOUNTY_INSTALL: 'success failure' }).status).not.toBe(0);
-      expect(verdict({ ...OK, BOUNTY_INSTALL: 'skipped skipped', PLATFORM: 'skipped' }).status).not.toBe(0);
+      expect(verdict({ ...OK, KIND: 'quick', BOUNTY: 'failure' }).status).not.toBe(0);
+      expect(verdict({ ...OK, BOUNTY: 'skipped', PLATFORM: 'skipped' }).status).not.toBe(0);
+    });
+
+    it('K84: a platform-only push passes with bounty skipped, and fails when bounty ran for it or was skipped while owed', () => {
+      const platformOnly = { ...OK, KIND: 'quick', BOUNTY_ON: 'false', BOUNTY: 'skipped', SKIPPED: 'bounty', REASON: 'platform-only push' };
+      const passed = verdict(platformOnly);
+      expect(passed.status).toBe(0);
+      expect(passed.stdout).toContain('Not owed by this push, so skipped: bounty');
+      expect(verdict({ ...platformOnly, BOUNTY: 'success' }).status).not.toBe(0);
+      expect(verdict({ ...OK, BOUNTY: 'skipped' }).status).not.toBe(0);
+    });
+
+    it('K84: a tests/box-only push passes with platform skipped, and fails when platform is skipped while owed', () => {
+      expect(verdict({ ...OK, KIND: 'quick', PLATFORM_ON: 'false', PLATFORM: 'skipped', SKIPPED: 'platform' }).status).toBe(0);
+      expect(verdict({ ...OK, PLATFORM: 'skipped' }).status).not.toBe(0);
     });
 
     it('a Mac run passes when select, audit, bounty and install-node22 succeeded; kitchen and platform are not owed', () => {
-      const mac = { KIND: 'mac', FULL: 'true', SELECT_AUDIT: 'success success', BOUNTY_INSTALL: 'success success', KITCHEN: 'skipped', PLATFORM: 'skipped' };
+      const mac = { KIND: 'mac', FULL: 'true', SELECT_AUDIT: 'success success', BOUNTY: 'success', INSTALL: 'success', KITCHEN: 'skipped', PLATFORM: 'skipped' };
       expect(verdict(mac).status).toBe(0);
-      expect(verdict({ ...mac, BOUNTY_INSTALL: 'success skipped' }).status).not.toBe(0);
+      expect(verdict({ ...mac, INSTALL: 'skipped' }).status).not.toBe(0);
       expect(verdict({ ...mac, SELECT_AUDIT: 'success failure' }).status).not.toBe(0);
     });
   });
