@@ -49,8 +49,8 @@ describe('intent entry points', () => {
   it('PF62: frontend workflow copy names the payment record sources and the sign-in words', () => {
     const component = (name: string) => readFileSync(fileURLToPath(new URL(`../../packages/box-platform/components/${name}.jsx`, import.meta.url)), 'utf8');
     const payment = component('PayWindow');
-    // Restated (4b, the drawings): the window says "Mark as paid"; the command words are the agent's text in llms.txt.
-    expect(payment).toContain('Mark as paid');
+    // S5: the window has no mark; the command words are the agent's text in llms.txt.
+    expect(payment).not.toContain('Mark as paid');
     expect(readFileSync(fileURLToPath(new URL('../../packages/box-platform/src/llms.ts', import.meta.url)), 'utf8')).toContain('omakase paid <id>');
     // Restated (4b): a recorded payment closes the window, so the record's source words are on the page: "By hand" in the
     // payment fact, and the solver's confirmation in the side card.

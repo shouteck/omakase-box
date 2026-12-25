@@ -274,22 +274,6 @@ describe('the pages', () => {
   });
 
   // 4b: a mark that fails says so in the design's words. (The Stripe and PayPal failure words are set in PayWindow.jsx; no fixture here shows their button yet.)
-  it('the pay window: a mark that fails says Couldn\'t mark it. Try again.', async () => {
-    board.standin.signInAs = { id: 7100, login: 'example-mara' };
-    const { page, close } = await fresh();
-    await visit(page, '/me/');
-    await page.click('[data-primary]');
-    await page.waitForSelector('[role=tablist]');
-    await visit(page, `/b/${STATE_IDS.owed}/`);
-    await page.route(`**/api/b/${STATE_IDS.owed}/paid`, route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'x' }) }));
-    await page.click('[data-pay]');
-    // Restated (4b): with no way to pay yet, the design's words are "Already paid? Mark as paid"; the mark is the same request.
-    await page.locator('[data-pay-window] button', { hasText: /Mark as paid/ }).first().click();
-    await expect.poll(() => page.locator('[data-pay-window] [role=alert]').innerText()).toBe("Couldn't mark it. Try again.");
-    await close();
-  });
-
-  // Markdown (3c follow-up): GitHub's common forms read as they do there, and everything else stays text.
   it.each([
     ['a heading is one bold line of normal size', '# Title here\n\nBody.', async (page: Page) => {
       expect(await page.locator('main .task-body strong').allInnerTexts()).toContain('Title here');
@@ -350,7 +334,7 @@ describe('the pages', () => {
     await close();
   });
 
-  it('an owner can record an off-board payment from Your page when the solver has no listed or connected way to be paid', async () => {
+  it('an owner with no listed or connected way to be paid gets no mark: the window asks the solver on GitHub and records nothing', async () => {
     board.standin.signInAs = { id: 7100, login: 'example-mara' };
     const { page, close } = await fresh();
     try {
@@ -364,18 +348,12 @@ describe('the pages', () => {
       await expect.poll(() => dialog.getByRole('link', { name: /Ask .* on GitHub/ }).count()).toBe(1);
       expect(await dialog.locator('[data-way]').count()).toBe(0);
       expect(await dialog.getByRole('button', { name: /with (Stripe|PayPal)/ }).count()).toBe(0);
-
-      const [recorded] = await Promise.all([
-        page.waitForResponse(response => response.request().method() === 'POST' && response.url() === `${board.url}/api/b/${STATE_IDS.owed}/paid`),
-        dialog.getByRole('button', { name: /Mark as paid/ }).click({ timeout: 2000 })
-      ]);
-      expect(recorded.status()).toBe(200);
-      // Restated (4b): a mark closes the window; the page shows the marked state.
+      // The window has no mark: the solver's "I got paid" is the record. Closing records nothing.
+      expect(await dialog.getByRole('button', { name: /Mark as paid/ }).count()).toBe(0);
+      await dialog.locator('[aria-label=Close]').click();
       await expect.poll(() => page.locator('dialog[open]').count()).toBe(0);
-      await visit(page, '/me/');
-      await page.waitForSelector('[data-stage-tab="paid"]');
-      await page.locator('[data-stage-tab="paid"]').click();
-      await expect.poll(() => page.getByRole('link', { name: 'Duplicate rows after a retry' }).isVisible()).toBe(true);
+      const recorded = await board.env.DB.prepare('SELECT COUNT(*) AS n FROM paid_clicks WHERE bounty_id = ?').bind(STATE_IDS.owed).first<{ n: number }>();
+      expect(recorded!.n).toBe(0);
     } finally {
       await close();
       await board.env.DB.prepare('DELETE FROM paid_clicks WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
@@ -448,7 +426,7 @@ describe('the pages', () => {
     await solver.close();
   });
 
-  it('an owner records a payment in the window, the payee confirms it: each word attributed, on the page, to a stranger too', async () => {
+  it('an owner\'s window shows the amount to send by hand and records nothing; the payee says they got paid; each word attributed, on the page, to a stranger too', async () => {
     const signedIn = async (id: number, login: string) => {
       board.standin.signInAs = { id, login };
       const person = await fresh();
@@ -469,35 +447,29 @@ describe('the pages', () => {
     const payee = await signedIn(7001, 'example-quill');
     await expect.poll(() => says(payee)).toContain("You're owed");
     expect(await payee.page.locator('[data-pay]').count()).toBe(0);
+    expect(await payee.page.locator('[data-got-paid]').count()).toBe(1);
 
     const owner = await signedIn(7100, 'example-mara');
-    // Delay one successful write past expect.poll's 1 s budget: the test must wait for the POST, not race it.
-    await owner.page.route('**/paid', async route => {
-      const response = await route.fetch();
-      await new Promise(resolve => setTimeout(resolve, 1200));
-      await route.fulfill({ response });
-    }, { times: 1 });
     await owner.page.click('[data-pay]');
-    const recorded = owner.page.waitForResponse(response => response.request().method() === 'POST' && response.url() === `${board.url}/api/b/${STATE_IDS.owed}/paid`);
-    await owner.page.click('[data-pay-window] button:has-text("Mark as paid")');
-    expect((await recorded).status()).toBe(200);
-    // Restated (4b): a mark closes the window.
+    // S5: the owner's window shows what to send and by which way; it has no mark, and it says when the payment shows as paid.
+    await expect.poll(() => owner.page.locator('[data-pay-window]').innerText()).toContain('Send $45 with any one of these.');
+    expect(await owner.page.locator('[data-pay-window]').innerText()).toContain('It shows as paid once example-quill confirms.');
+    expect(await owner.page.locator('[data-pay-window] button', { hasText: /Mark as paid/ }).count()).toBe(0);
+    await owner.page.click('[data-pay-window] [aria-label=Close]');
     await expect.poll(() => owner.page.locator('[data-pay-window][open]').count()).toBe(0);
-    await expect.poll(() => says(owner)).toContain('Marked as paid');
-    expect(await says(owner)).toContain('Waiting for example-quill to confirm it arrived.');
+    await expect.poll(() => says(owner)).toContain('You owe example-quill');
+    expect(await says(owner)).not.toContain('Marked as paid');
 
     await visit(payee.page, `/b/${STATE_IDS.owed}/`);
-    await expect.poll(() => says(payee)).toContain('Did it arrive?');
-    expect(await says(payee)).not.toContain('You said it hasn\'t arrived.');
-    await payee.page.click('[data-confirm]');
+    await payee.page.click('[data-got-paid]');
+    const answer = payee.page.locator('[data-got-paid-window]');
+    await expect.poll(() => answer.innerText()).toContain('Did $45 arrive?');
+    expect(await answer.innerText()).toContain('From example-mara, for Duplicate rows after a retry.');
+    await answer.getByRole('button', { name: 'Yes, I got paid', exact: true }).click();
     await expect.poll(() => says(payee)).toContain('Paid to you');
+    expect(await says(payee)).toContain('You confirmed it arrived.');
     await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
     await expect.poll(() => says(stranger)).toContain('example-quill confirmed it arrived.');
-
-    await visit(owner.page, `/b/${STATE_IDS.owed}/`);
-    await owner.page.click('text=Undo');
-    await expect.poll(() => says(owner)).toContain('You owe example-quill');
-    expect(await says(owner)).not.toContain('confirmed it arrived.');
     for (const person of [stranger, payee, owner]) await person.close();
   });
 
@@ -519,9 +491,9 @@ describe('the pages', () => {
 
     // From Your page: the amount is the button; the window names whom and how much; closing records nothing.
     await visit(owner.page, `/b/${STATE_IDS.owed}/#pay`);
-    // Restated (4b): the drawing's hand view says what is sent to whom, and marks with "Mark as paid".
-    await expect.poll(() => owner.page.locator('[data-pay-window]').innerText()).toContain('Send $45 to example-quill');
-    expect(await owner.page.locator('[data-pay-window]').innerText()).toContain('Mark as paid');
+    // S5: the drawing's hand view says what is sent and by which way; it has no mark.
+    await expect.poll(() => owner.page.locator('[data-pay-window]').innerText()).toContain('Send $45 with any one of these.');
+    expect(await owner.page.locator('[data-pay-window]').innerText()).not.toContain('Mark as paid');
     // As approved: the way by its name, then its address short (no scheme) and opening outside; not the long method line.
     const byHand = await owner.page.locator('[data-pay-window] [data-way]').filter({ hasText: 'GitHub Sponsors' }).innerText();
     // Restated (4b): a link is opened with "Open" (was an arrow).
@@ -602,24 +574,25 @@ describe('the pages', () => {
   it('a payment recorded to a solver stays on their page until they confirm it; one answer only; Stripe says on merge or one click', async () => {
     const db = board.env.DB;
     await db.prepare('DELETE FROM receipts WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
-    await db.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, 'example-mara', 'example-quill', 45, 0, ?)
-      ON CONFLICT (bounty_id) DO UPDATE SET to_login = excluded.to_login, amount = 45, withdrawn = 0, at = excluded.at`).bind(STATE_IDS.owed, new Date(clock).toISOString()).run();
+    await db.prepare('DELETE FROM paid_clicks WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
     board.standin.signInAs = { id: 7001, login: 'example-quill' };
     const solver = await fresh();
     await visit(solver.page, '/me/');
     await solver.page.click('[data-primary]');
     await solver.page.waitForSelector('[role=tablist]');
-    // PF31c: the payment to confirm is a row of Your solutions, in Paid, whose amount is the Confirm button.
-    await expect.poll(() => solver.page.locator(`[data-solution="${STATE_IDS.owed}"]`).getAttribute('data-stage')).toBe('paid');
-    await solver.page.click(`[data-confirm-row="${STATE_IDS.owed}"]:visible`);
-    const window = await solver.page.locator('dialog[open]').innerText();
-    expect(window).toContain('Yes, I received $45');
-    expect(window).toContain('from example-mara · for pull request #68');
-    expect(await solver.page.locator('dialog[open] button').allInnerTexts()).toEqual(['✕', 'Yes, I received $45']);
-    expect(window).not.toMatch(/not arrived|not been received/);
-    await solver.page.click('dialog[open] button[type=submit]');
+    // S5: the payment owed to this solver is a row of Your solutions under Owed to you; its "I got paid" button opens the one window.
+    await expect.poll(() => solver.page.locator(`[data-solution="${STATE_IDS.owed}"]`).getAttribute('data-stage')).toBe('due');
+    await solver.page.click(`[data-got-paid="${STATE_IDS.owed}"]:visible`);
+    const answer = solver.page.locator('dialog[open]');
+    expect(await answer.innerText()).toContain('Did $45 arrive?');
+    expect(await answer.innerText()).toContain('From example-mara, for Duplicate rows after a retry.');
+    expect(await solver.page.locator('dialog[open] button').allInnerTexts()).toEqual(['✕', 'Yes, I got paid', 'Not yet']);
+    await solver.page.click('dialog[open] button:has-text("Yes, I got paid")');
     await expect.poll(async () => (await db.prepare('SELECT says FROM receipts WHERE bounty_id = ?').bind(STATE_IDS.owed).first<{ says: string }>())?.says).toBe('received');
-    await expect.poll(() => solver.page.locator(`[data-confirm-row="${STATE_IDS.owed}"]`).count()).toBe(0);
+    await expect.poll(() => solver.page.locator(`[data-solution="${STATE_IDS.owed}"]`).getAttribute('data-stage')).toBe('paid');
+    await expect.poll(() => solver.page.locator('dialog[open]').count()).toBe(0);
+    // One answer: the record is made once; a second "I got paid" finds no payment owed and no window.
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM paid_clicks WHERE bounty_id = ? AND withdrawn = 0').bind(STATE_IDS.owed).first<{ n: number }>().then(row => row!.n)).toBe(1);
     await solver.close();
 
     // Stripe's two cases: a charge from the owner's saved card is pay on merge; from Stripe's page, one click.

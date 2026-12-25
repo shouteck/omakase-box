@@ -397,7 +397,7 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
     owner_only_hidden: role === 'owner' && payee !== null && !ownerOnlyAllowed(facts, viewer),
     receipt: facts.receipt,
     // PF31b: only a payment the owner recorded by hand asks the solver; Stripe's or PayPal's word is the record itself.
-    can_answer: role === 'payee' && facts.record !== null && !byProvider(facts.record),
+    can_answer: role === 'payee' && (facts.record === null ? paymentOf(input).owed !== null : !byProvider(facts.record)),
     can_record: role === 'owner' && facts.amount > 0 && facts.merged.length > 0 && facts.record === null && !onWay,
     can_withdraw: role === 'owner' && facts.record !== null && !byProvider(facts.record),
     // PF32: Remove and Withdraw never both: a listed bounty with nothing merged and nothing paid.

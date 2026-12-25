@@ -24,7 +24,6 @@ const paidWith = paid => paid === null ? 'Paid by hand' : /^Stripe/.test(paid) ?
 
 function Chip({ b }) {
   if (b.stage === 'due') return <span className="chip blue"><Svg size={14}>{STAGES[2].icon}</Svg>Payment due</span>;
-  if (b.stage === 'paid' && b.not_arrived) return <span className="chip amber">Not arrived</span>;
   if (b.stage === 'paid') return <span className="chip green"><Svg size={14}>{STAGES[3].icon}</Svg>Paid</span>;
   if (b.stage === 'solutions') return <span className="chip amber"><Svg size={14}>{STAGES[1].icon}</Svg>{b.solutions} {b.solutions === 1 ? 'solution' : 'solutions'}</span>;
   if (b.stage === 'closed') return <span className="chip">Closed</span>;

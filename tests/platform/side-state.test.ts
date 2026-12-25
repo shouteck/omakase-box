@@ -27,10 +27,8 @@ describe('the side card reads one state from the answer', () => {
     ['paid by Stripe, solver', view('payee', {}, { recorded_paid: { source: 'stripe', at: AT } }), 'paid', { label: 'Paid to you', sub: '25 December, through Stripe.' }],
     ['confirmed, others', view('other', {}, { recorded_paid: { source: 'by-hand', at: AT }, solver_says: { word: 'received', by: 'solver-a' } }), 'confirmed', { label: 'Paid to solver-a', sub: 'solver-a confirmed it arrived.' }],
     ['marked by hand, owner', view('owner', {}, { recorded_paid: { source: 'by-hand', at: AT } }), 'marked-owner', { label: 'Marked as paid', sub: 'Waiting for solver-a to confirm it arrived.' }],
-    ['marked by hand, solver', view('payee', {}, { recorded_paid: { source: 'by-hand', at: AT } }), 'marked-solver', { label: 'Marked as paid', sub: 'Did it arrive?' }],
+    ['marked by hand, solver', view('payee', {}, { recorded_paid: { source: 'by-hand', at: AT } }), 'marked-solver', { label: 'Marked as paid', sub: 'Did $45 arrive?' }],
     ['marked by hand, others', view('other', {}, { recorded_paid: { source: 'by-hand', at: AT } }), 'marked', { label: 'Marked as paid', sub: "solver-a hasn't confirmed it yet." }],
-    ['solver says not arrived, others', view('other', {}, { recorded_paid: { source: 'by-hand', at: AT }, solver_says: { word: 'not-received', by: 'solver-a' } }), 'not-arrived', { label: 'Marked as paid', sub: "solver-a says it hasn't arrived." }],
-    ['solver says not arrived, solver', view('payee', {}, { recorded_paid: { source: 'by-hand', at: AT }, solver_says: { word: 'not-received', by: 'solver-a' } }), 'not-arrived-solver', { label: 'Marked as paid', sub: "You said it hasn't arrived." }],
     ['accepted but not merged, others', { ...view('other'), payees: [] }, 'owed', { label: 'Owed to solver-a', sub: 'Solution #5001 was accepted.' }, { accepted: { pull_request: 5001, commit: 'abc', author: 'poster-0', at: '2026-12-25T00:00:00.000Z' } }],
     ['closed, nothing accepted', view('other', {}, { owed: null, state: 'closed-none' }), 'closed', { label: 'Reward', sub: 'Closed. Nothing is owed.' }],
   ])('%s', (_name, answer, kind, words, extra: Record<string, unknown> = {}) => {

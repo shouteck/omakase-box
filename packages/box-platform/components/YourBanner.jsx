@@ -1,6 +1,5 @@
 'use client';
-// The banner at the top of the owner's Your page (4c(ii), as drawn in design/you*.html): the oldest payment due, or else a
-// solution the solver says did not arrive, or nothing. Its second line says what stops or changes the payment; the one
+// The banner at the top of the owner's Your page (4c(ii), as drawn in design/you*.html): the oldest payment due, or nothing. Its second line says what stops or changes the payment; the one
 // button is the next step. A charge that is running has no button, so nobody pays twice. The window opens on the bounty's
 // page (#pay), as before.
 import { useEffect, useState } from 'react';
@@ -36,27 +35,14 @@ export default function YourBanner({ me }) {
   const list = me.bounties.list;
   const due = list.filter(b => b.stage === 'due').sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
   const first = due[0] ?? null;
-  const arrived = list.find(b => b.stage === 'paid' && b.not_arrived) ?? null;
   const [view, setView] = useState(null);
   useEffect(() => {
     setView(null);
     if (first === null) return;
     fetch(`/api/b/${encodeURIComponent(first.id)}/payment`).then(response => response.ok ? response.json() : null).then(answer => setView(answer)).catch(() => setView(null));
   }, [first?.id]);
-  if (first === null && arrived === null) return null;
-  if (first === null) {
-    return (
-      <div className="act night" data-banner="not-arrived">
-        {arrived.merged ? <Avatar name={arrived.merged} className="av" /> : null}
-        <div className="m">
-          <div className="soft">{arrived.merged ? `${arrived.merged} says it hasn’t arrived` : 'A payment has not arrived'}</div>
-          <div className="a">${arrived.reward}</div>
-          <div className="soft sm">{arrived.title}</div>
-        </div>
-        <div className="bs"><Button href={`/b/${arrived.id}/`}>Open bounty</Button></div>
-      </div>
-    );
-  }
+  if (first === null) return null;
+
   const who = first.merged ?? null;
   const more = due.length > 1 ? `${due.length - 1} more ${due.length - 1 === 1 ? 'payment' : 'payments'} due below.` : null;
   const state = more === null ? stateOf(first, view, me.pay) : { text: more };

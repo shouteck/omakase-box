@@ -200,13 +200,6 @@ describe('the pages', () => {
       await close();
     });
 
-    it('a solver who says it has not arrived is Not arrived in yellow, not Paid', async () => {
-      const { page, close } = await at(me([{ id: 'bt-na', title: 'Stuck payment', repository: 'example-org/ledger', issue_number: 9, created_at: day(4), reward: 45, solutions: 1, stage: 'paid', merged: 'example-quill', paid_by: 'Recorded by you', not_arrived: true, note: 'The solver says it has not arrived.', card_failed: false }]), null);
-      const chip = page.locator('[data-bounty="bt-na"] .chip');
-      expect(await chip.innerText()).toBe('Not arrived');
-      expect(await chip.evaluate(element => element.classList.contains('amber'))).toBe(true);
-      await close();
-    });
   });
 
   describe('your page, by role', () => {
@@ -299,17 +292,24 @@ describe('the pages', () => {
     const arrivedRow = { id: STATE_IDS.merged, title: 'Import fails on a BOM', amount: 45, from: 'example-rook', at: yesterday, by: 'example-rook', not_arrived: false, number: 10 };
     const paidRow = { id: STATE_IDS.merged, title: 'Import fails on a BOM', repository: 'example-rook/importer', pull_number: 10, reward: 45, from: 'example-rook', stage: 'paid', needs_confirm: true, paid_by: 'by hand', paid_at: yesterday };
 
-    it('4d(i): "Yes, it arrived" clears the banner; "Not yet" is sent as not-received and the row reads Not arrived', async () => {
-      for (const [says, button] of [['received', 'Yes, it arrived'], ['not-received', 'Not yet']] as const) {
+    it('4d(i): "I got paid" opens one window: "Yes, I got paid" records it and the row reads Paid; "Not yet" only closes', async () => {
+      const owedRow = { id: STATE_IDS.merged, title: 'Import fails on a BOM', repository: 'example-rook/importer', pull_number: 10, reward: 45, from: 'example-rook', stage: 'due', one_of: false, paid_by: null, paid_at: null };
+      for (const [button, sends] of [['Not yet', false], ['Yes, I got paid', true]] as const) {
         const sent: any[] = [];
-        const { page, close } = await open({ ...base, login: 'example-mara', to_confirm: [arrivedRow], solutions: { list: [paidRow] }, pay: pay(), paypal: { set_up: false, connected: false } }, '/me/#methods');
+        const { page, close } = await open({ ...base, login: 'example-mara', solutions: { list: [owedRow] }, pay: pay(), paypal: { set_up: false, connected: false } }, '/me/#methods');
         await page.route(`**/api/b/${STATE_IDS.merged}/receipt`, route => { sent.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } }); });
-        const banner = page.locator('[data-banner="arrive"]');
-        expect(await banner.innerText()).toMatch(/example-rook says you were paid[\s\S]*\$45/);
-        await banner.getByRole('button', { name: button, exact: true }).click();
-        await expect.poll(() => page.locator('[data-banner="arrive"]').count()).toBe(0);
-        expect(sent).toEqual([{ says }]);
-        if (says === 'not-received') expect(await page.locator(`[data-solution="${STATE_IDS.merged}"] .chip`).innerText()).toBe('Not arrived');
+        await page.click(`[data-got-paid="${STATE_IDS.merged}"]`);
+        const dialog = page.getByRole('dialog', { name: 'Did $45 arrive?' });
+        await expect.poll(() => dialog.innerText()).toContain('From example-rook, for Import fails on a BOM.');
+        await dialog.getByRole('button', { name: button, exact: true }).click();
+        if (sends) {
+          await expect.poll(() => page.locator(`[data-solution="${STATE_IDS.merged}"]`).getAttribute('data-stage')).toBe('paid');
+          expect(sent).toEqual([{ says: 'received' }]);
+        } else {
+          await expect.poll(() => page.locator('dialog[open]').count()).toBe(0);
+          expect(sent).toEqual([]);
+          expect(await page.locator(`[data-got-paid="${STATE_IDS.merged}"]`).count()).toBe(1);
+        }
         await close();
       }
     });
