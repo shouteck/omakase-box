@@ -501,7 +501,8 @@ describe('the pages', () => {
     expect(await owner.page.locator('[data-pay-window]').innerText()).toContain("I've paid $45");
     // As approved: the way by its name, then its address short (no scheme) and opening outside; not the long method line.
     const byHand = await owner.page.locator('[data-pay-window] [data-way]').filter({ hasText: 'GitHub Sponsors' }).innerText();
-    expect(byHand).toMatch(/^GitHub Sponsors\s+github\.com\/sponsors\/example-quill ↗$/);
+    // Restated (4b): a link is opened with "Open" (was an arrow).
+    expect(byHand).toMatch(/^GitHub Sponsors\s+github\.com\/sponsors\/example-quill\s+Open$/);
     expect(await owner.page.locator('[data-pay-window]').innerText()).not.toContain('https://');
     await owner.page.click('[data-pay-window] [aria-label=Close]');
     expect(await recordedPaid()).toBe(0);
