@@ -24,7 +24,7 @@ import { version } from './version.js';
 // one table in box-bounty/args.ts drives both parsing and help — nothing
 // re-derives it.
 const HELP_LINES = [
-  ...(['create', 'help', 'describe', 'status', 'post', 'look', 'apply', 'close', 'discover', 'take', 'submit'] as const)
+  ...(['create', 'help', 'describe', 'status', 'post', 'look', 'apply', 'close', 'accept', 'unaccept', 'discover', 'take', 'submit'] as const)
     .map((name, index) => `${index === 0 ? 'usage: ' : '       '}${BOUNTY_COMMANDS[name]!.usage}`),
   '       omakase-box setup [--remove] — put omakase-box on this machine and a skill where agents look',
   '       omakase-box config — the owner\'s settings',

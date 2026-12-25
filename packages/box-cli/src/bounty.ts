@@ -5,7 +5,7 @@
 // repository.
 import { lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, allowRemoved, renderConfig, changeConfig, renderSummary, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderDescribe, renderHelp, renderPreview, renderRules, renderStatus, renderHistory, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, setInstructionNoticeListener, renderOverview, showPath, statusDocument, lookDocument, configDocument, HOOK_GH_CALL_COUNT, HOOK_GH_CALL_LIMIT_MS, HOOK_GITHUB_BUDGET_MS, hookDisclosure, hookHost, hookOff, hookOn, hookStatus, limitGitHubCalls, runHook, readOnlyProcess } from '../../box-bounty/index.js';
+import { acceptBounty, acceptDocument, unacceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, allowRemoved, renderConfig, changeConfig, renderSummary, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderDescribe, renderHelp, renderPreview, renderRules, renderStatus, renderHistory, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, setInstructionNoticeListener, renderOverview, showPath, statusDocument, lookDocument, configDocument, HOOK_GH_CALL_COUNT, HOOK_GH_CALL_LIMIT_MS, HOOK_GITHUB_BUDGET_MS, hookDisclosure, hookHost, hookOff, hookOn, hookStatus, limitGitHubCalls, runHook, readOnlyProcess } from '../../box-bounty/index.js';
 import { boardAddress, boardNotToldLine, flushBoardHints, readBoardFacts } from '../../box-bounty/index.js';
 import { waitBounty, renderWait } from '../../box-bounty/index.js';
 import type { ParsedOptions } from '../../box-bounty/index.js';
@@ -543,6 +543,25 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
         for (const line of solverBlock('solver', result.diff.split('\n'))) say(line);
         say(`next: omakase-box apply ${id} ${label} chooses this solution; omakase-box status ${id} shows what else waits`);
       }
+      }
+    } else if (subcommand === 'accept' || subcommand === 'unaccept') {
+      // BT105: accept names the one solution the owner pays for and closes the issue; unaccept withdraws it. The state is one
+      // comment on the issue; nothing is kept on this computer.
+      const parsed = parse(subcommand);
+      const [id, n, commit, ...extra] = parsed.positionals;
+      const acceptRoot = resolveRepoRoot(repoPath(parsed), subcommand);
+      if (subcommand === 'accept') {
+        if (id === undefined || n === undefined || commit === undefined || extra.length > 0) usageError('omakase-box accept <id> <n> <commit> [--repo <path>]');
+        sayActingOn(acceptRoot);
+        const result = acceptBounty(acceptRoot, id, Number(n), commit);
+        for (const line of result.lines) say(line);
+        if (jsonRequested) printDocument(acceptDocument('accept', { id, n: result.n, commit: result.commit, solver: result.solver, posted: result.posted, amount: result.amount ?? null }, result.lines, notices));
+      } else {
+        if (id === undefined || extra.length > 0 || n !== undefined) usageError('omakase-box unaccept <id> [--repo <path>]');
+        sayActingOn(acceptRoot);
+        const result = unacceptBounty(acceptRoot, id);
+        for (const line of result.lines) say(line);
+        if (jsonRequested) printDocument(acceptDocument('unaccept', { id, n: result.n }, result.lines, notices));
       }
     } else if (subcommand === 'close') {
       const parsed = parse('close');
