@@ -67,13 +67,13 @@ describe('/llms.txt', () => {
     expect(text).toMatch(/Before any public push[^\n]+POST https:\/\/board\.test\/api\/agents\/prepare/);
     expect(text).toMatch(/open a draft PR against answer\.pull_request_base[\s\S]+mark that same PR ready/);
     expect(text).toContain('GitHub issue comments read by the board, not terminal commands or MCP writes');
-    expect(text).toContain('omakase approve <id> $<amount> on merge authorizes payment for that one imported issue or prepared branch bounty');
-    expect(text).toContain('omakase pay <id> $<amount> to @<solver-login>');
+    expect(text).toContain('omakase approve <id> $<amount> on merge authorizes automatic payment for that one imported issue or prepared branch bounty');
+    expect(text).toContain('omakase accept <id> #<pull request> <commit> makes that solution the one owed the full reward');
     expect(text).toContain('omakase paid <id> $<amount> to @<solver-login>');
     expect(text).toContain('Plain approval lists it without authorizing automatic payment; bounties posted with the tool are covered once the poster saves a card or PayPal on /me/. Each owner has a maximum per bounty, $1 until they change it on their page; a bounty above it is not listed.');
-    expect(text).toContain('ready to receive when the board reads the comment');
-    expect(text).toContain('connecting later does not trigger a charge or retry the refused comment');
-    expect(text).toContain('post a fresh omakase pay comment');
+    expect(text).toContain('the poster pays from the bounty page');
+    expect(text).toContain('connecting later does not trigger a charge.');
+    expect(text).toContain('post a new comment rather than editing the old one');
     expect(text).toContain('the poster chooses the default during setup');
     expect(text).toContain('rail_choice.account_rail');
   });
