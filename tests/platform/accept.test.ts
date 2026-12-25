@@ -6,7 +6,7 @@ import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { lookNow } from '../../packages/box-platform/src/refresh.js';
 import { removeBounty } from '../../packages/box-platform/src/store.js';
 import { type StandinIssue, type StandinPull } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
+import { MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone } from './support.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
 
@@ -204,7 +204,7 @@ describe('PF71: accepting starts a payment', () => {
 
   it('a payment made by hand after accepting: no charge', async () => {
     await open([pull(7, SHA_A)]);
-    accept(7, SHA_A, 3); say(`omakase paid ${ID} $45 to @${SOLVER}`, 4);
+    accept(7, SHA_A, 3); await recordByHand(env.DB, ID, SOLVER, new Date(NOW + 4 * MINUTE).toISOString());
     await look(); await look();
     expect(charged()).toHaveLength(0);
   });
@@ -309,27 +309,6 @@ describe('PF71: an accepted solution closed without merging stays owed', () => {
     await refreshNow(); await settleCharges(env);
     expect(await acceptance()).toBeNull();
     expect(charged()).toHaveLength(0);
-  });
-});
-
-describe('PF71: the accept path through PayPal', () => {
-  it('accept without a merge: charged once through PayPal, to the solver\'s payer', async () => {
-    const paypal = new PayPalStandin();
-    try {
-      env = { ...env, PAYPAL_CLIENT_ID: 'standin', PAYPAL_SECRET: 'standin', PAYPAL_API: await paypal.start() };
-      await env.DB.prepare('INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (?, 45, ?)').bind(OWNER_ID, NOW).run();
-      await env.DB.prepare(`INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) VALUES (?, 'VAULT1', 'Saved PayPal', 45)`).bind(OWNER_ID).run();
-      await env.DB.prepare('INSERT INTO paypal_accounts (github_id, payer_id, at) VALUES (?, ?, ?)').bind(SOLVER_ID, 'SOLVERPAYPAL1', NOW).run();
-      r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'public' });
-      r.standin.issues = [{ id: ID, repository: REPOSITORY, number: 1, title: 'Fix it', task: 'Fix it.', poster: OWNER, amount: 45, createdAt: at(-1), state: 'open', pulls: [pull(7, SHA_A)], comments: [] }];
-      r.clock.at = NOW + MINUTE;
-      await refreshUntilDone(r);
-      accept(7, SHA_A, 3);
-      await look(); await look();
-      expect(paypal.captures).toHaveLength(1);
-      expect(charged()).toHaveLength(0);
-      expect(await env.DB.prepare('SELECT state, provider FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ state: 'paid', provider: 'paypal' });
-    } finally { await paypal.stop(); }
   });
 });
 

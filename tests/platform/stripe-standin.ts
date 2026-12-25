@@ -5,13 +5,21 @@ import { createServer, type Server } from 'node:http';
 export type Intent = { id: string; account: string; amount: number; status: string; metadata: Record<string, string>; application: string | null };
 
 export class StripeStandin {
-  accounts = new Map<string, { charges_enabled: boolean; revoked?: boolean }>();
+  accounts = new Map<string, { charges_enabled: boolean; revoked?: boolean; details_submitted?: boolean; requirements?: { currently_due: string[] } }>();
   intents: Intent[] = [];
   calls: string[] = [];
   /** What the next charge does. */
   card: 'ok' | 'declined' | 'authenticate' | 'refused' | 'busy' | 'limited' = 'ok';
   /** Words Stripe's error carries, for the redaction test. */
   errorText = 'Your card was declined.';
+  /** Our own key is refused: every call answers 401, as Stripe does for a wrong key. */
+  keyRefused = false;
+  /** The account is not there any more: a GET of it answers 404. */
+  accountMissing = false;
+  /** Our key lacks a permission: 403 with another code, or 403 with no body. */
+  forbidden: null | 'other' | 'empty' = null;
+  /** A card or customer of ours is missing: the clone and the payment answer 404, which says nothing about the solver. */
+  missingOnWrite = false;
   private keys = new Map<string, unknown>();
   private next = 1;
   private server: Server | null = null;
@@ -42,6 +50,10 @@ export class StripeStandin {
   }
 
   private answer(method: string, path: string, query: URLSearchParams, form: URLSearchParams, account: string | null): { status: number; json: unknown } {
+    if (this.keyRefused) return { status: 401, json: { error: { type: 'invalid_request_error', message: 'Invalid API Key provided.' } } };
+    if (this.forbidden === 'other') return { status: 403, json: { error: { type: 'invalid_request_error', code: 'permission_denied', message: 'The API key doesn\'t have permissions to perform the request.' } } };
+    if (this.forbidden === 'empty') return { status: 403, json: {} };
+    if (this.missingOnWrite && method === 'POST' && (path === '/v1/payment_methods' || path === '/v1/payment_intents')) return { status: 404, json: { error: { code: 'resource_missing', message: 'No such resource.' } } };
     const error = (status: number, code: string, extra: object = {}) => ({ status, json: { error: { code, message: this.errorText, ...extra } } });
     // As Stripe answered a new platform in PF18's proof.
     if (method === 'POST' && path === '/v1/accounts') return { status: 400, json: { error: { type: 'invalid_request_error', message: 'Stripe no longer recommends Accounts v1 for new Connect integrations.' } } };
@@ -65,8 +77,9 @@ export class StripeStandin {
     if (match) return { status: 200, json: { id: match[1], customer: this.sessionCustomer, status: 'complete', setup_intent: { payment_method: { id: 'pm_saved', card: { brand: 'visa', last4: '4242' } } } } };
     match = /^\/v1\/accounts\/(acct_\w+)$/.exec(path);
     if (match) {
+      if (this.accountMissing && method === 'GET') return { status: 404, json: { error: { type: 'invalid_request_error', message: 'No such account.' } } };
       const found = this.accounts.get(match[1]!);
-      return found === undefined || found.revoked ? { status: 403, json: { error: { code: 'account_invalid', message: 'Application access may have been revoked.' } } } : { status: 200, json: { id: match[1], charges_enabled: found.charges_enabled } };
+      return found === undefined || found.revoked ? { status: 403, json: { error: { code: 'account_invalid', message: 'Application access may have been revoked.' } } } : { status: 200, json: { id: match[1], charges_enabled: found.charges_enabled, details_submitted: found.details_submitted, requirements: found.requirements } };
     }
     if (path === '/v1/payment_intents/search') {
       const bounty = /metadata\['bounty'\]:'([^']+)'/.exec(query.get('query') ?? '')?.[1];

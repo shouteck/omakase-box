@@ -7,7 +7,7 @@ import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
+import { MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const OWNER = 'example-mara';
@@ -229,7 +229,7 @@ describe('the owner\'s click', () => {
   it('recorded by hand with an order open: the order is never captured', async () => {
     const owner = await ready();
     const order = orderOf((await pay(owner)).body.url);
-    await post(`/api/b/${ID}/paid`, owner, { to: SOLVER });
+    await recordByHand(env.DB, ID, SOLVER, new Date(NOW + 2 * MINUTE).toISOString());
     p.approve(order);
     r.clock.at += 2 * MINUTE;
     await settlePayPal(env);
@@ -245,7 +245,7 @@ describe('the owner\'s click', () => {
     expect(refused.body.error).toContain('does not accept this solver');
     expect(refused.body.error).not.toContain('words of PayPal');
   });
-  it('no key: the pages say not set up, nothing is called, and manual still works', async () => {
+  it('no key: the pages say not set up, and nothing is called', async () => {
     const owner = await signIn(OWNER_ID, OWNER);
     await merged();
     const { PAYPAL_CLIENT_ID: _id, PAYPAL_SECRET: _secret, ...without } = env;
@@ -259,7 +259,6 @@ describe('the owner\'s click', () => {
     expect(me.paypal).toEqual({ set_up: false, connected: false });
     expect((await handle(new Request(`${ORIGIN}/auth/paypal`, { headers: headers(owner) }), env)).headers.get('location')).toContain('not-set-up');
     expect(p.calls.length).toBe(calls);
-    expect((await post(`/api/b/${ID}/paid`, owner, { to: SOLVER })).status).toBe(200);
   });
   it('PayPal down is a named answer with no credential in it', async () => {
     const owner = await ready();

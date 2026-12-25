@@ -11,10 +11,7 @@ export const from = 'PF61: who-may-see was decided by login name';
 export const dirs = ['packages/box-platform/src'];
 
 /** `file#function: call text` → why it is a name match, not a permission. */
-export const ALLOWED = {
-  'packages/box-platform/src/account.ts#recordPaid: same(pull.author, sent.to as string)': 'matches the name the owner typed against this bounty\'s own merged authors; the role was decided by ID above',
-  'packages/box-platform/src/account.ts#recordPaid: same(payeeOf(facts), named)': 'compares two names from this bounty\'s own merged authors (the recorded payee and the one named again)'
-};
+export const ALLOWED = {};
 
 const DECIDES = /^(roleOf|.*Allowed|is[A-Z].*|may[A-Z].*|can[A-Z].*)$/;
 const LOGIN_SIDE = /(^|\.)login$/;
