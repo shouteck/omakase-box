@@ -31,9 +31,16 @@ The solver's sign-in on the local board is a session the script creates for the 
 - `tests/kitchen/bt108-sandbox-run.test.ts`: the board refuses any GitHub address but the relay's; the pretend solver check replaces the distinct-accounts check.
 - Removed tests: `forkExists` (the fork is not used any more) and `checkDistinctLogins` (there is no second account). Their behaviour is gone.
 
-## Owner's pre-start list (the only things the owner prepares)
+## For the owner: how to run it
 
-1. Stripe test secret key (`sk_test_`), from Stripe's test mode.
-2. PayPal sandbox client ID and secret, from the sandbox app kept from PF13.
-3. The PayPal return address in that app: `http://127.0.0.1:8790/auth/paypal/callback`.
-4. One PayPal sandbox buyer (personal) and one seller (business) account, kept from PF13.
+Have ready: a Stripe test secret key (starts `sk_test_`); a PayPal sandbox app's client ID and secret, with the return address
+`http://127.0.0.1:8790/auth/paypal/callback` in the app; one PayPal sandbox buyer (personal) and one seller (business) account.
+Where: Stripe dashboard, test mode, Developers, API keys, "Reveal test key". PayPal developer site, Apps and Credentials, Sandbox, the app.
+Accounts: PayPal developer site, Testing Tools, Sandbox, Accounts. Put the three keys in the data folder's keys.env (names are created empty).
+Command, from `/Users/mac/orca/workspaces/omakase-box/bt105` (branch wave/BT108): `node scripts/sandbox-run.mjs`
+Clicks, each once: owner window (the owner link), tab Owner, "Add Stripe" (test card 4242 4242 4242 4242), "Add PayPal" (buyer account);
+then a private Google Chrome window (the solver link), tab Solver, "Connect" in the Stripe row, "Continue on Stripe", the test form;
+"Connect" in the PayPal row (seller account), approve.
+Time: the four clicks take a few minutes. The six runs were about 9 minutes on the stand-ins; the live run has not been timed.
+Stop: Ctrl-C finishes the step in progress and stops. Run the same command again to go on from the same bounty.
+A run that fails is cleaned up: its items close and the next start makes a new bounty. Items that do not close stay in opened.json.

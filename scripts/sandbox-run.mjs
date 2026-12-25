@@ -36,22 +36,28 @@ export const RUNS = RUN_NAMES;
 export const BOARD_PORT = 8790;
 export const PAYPAL_RETURN = `http://127.0.0.1:${BOARD_PORT}/auth/paypal/callback`;
 
-/** The words of the board's buttons and the provider pages, in one place. wave/S1 changes the page: change them here, then run. */
+/**
+ * The words of the board's buttons, read from the built Your page (Chromium, the board on 127.0.0.1): the owner's tab "Owner" and
+ * under "How you pay" the buttons "Add Stripe" and "Add PayPal"; the solver's tab "Solver" and under "Straight to your account" the
+ * "Connect" buttons of the Stripe and PayPal rows. wave/S1 changes the page: change them here, then run.
+ */
 export const PAGE_WORDS = {
-  saveCard: 'Save a card',
-  savePayPal: 'Save PayPal',
-  connectStripe: 'Connect Stripe',
-  connectPayPal: 'Connect PayPal',
+  tabOwner: 'Owner',
+  tabSolver: 'Solver',
+  addStripe: 'Add Stripe',
+  addPayPal: 'Add PayPal',
+  connect: 'Connect',
+  continueStripe: 'Continue on Stripe',
 };
 
 // The one-time manual steps, in plain words. The script checks each one in the local database (manualFactsOf) and prints only the
-// ones still missing. Each step is done once; the database keeps it between runs.
+// ones still missing. Each step is done once; the database keeps it between runs. Saving the first card also turns automatic payment on.
 export const MANUAL_FACTS = ['ownerCard', 'ownerPayPal', 'solverStripe', 'solverPayPal'];
 export const MANUAL_STEPS = [
-  `1. Owner, the card. In the owner window (the owner link), choose "${PAGE_WORDS.saveCard}". On Stripe's page, type the test card number 4242 4242 4242 4242, any date in the future, any three digits and any name, then continue. The board comes back and shows a card as saved.`,
-  `2. Owner, PayPal. In the same owner window, choose "${PAGE_WORDS.savePayPal}". PayPal's sandbox page opens: sign in with the sandbox buyer account and approve. The board comes back and shows PayPal as saved.`,
-  `3. Solver, Stripe. Open the solver link in a second, private browser window, signed in to GitHub as the solver account. Choose "${PAGE_WORDS.connectStripe}" and fill in Stripe's test form. The board comes back and shows Stripe connected.`,
-  `4. Solver, PayPal. In the same solver window, choose "${PAGE_WORDS.connectPayPal}", sign in to the PayPal sandbox with the seller account and approve. The board comes back and shows PayPal connected.`,
+  `1. Owner, the card. In the owner window (the owner link), open the tab "${PAGE_WORDS.tabOwner}" and, under "How you pay", choose "${PAGE_WORDS.addStripe}". On Stripe's page, type the test card number 4242 4242 4242 4242, any date in the future, any three digits and any name, then continue. The board comes back and shows the card under "How you pay".`,
+  `2. Owner, PayPal. In the same owner window, under "How you pay", choose "${PAGE_WORDS.addPayPal}". PayPal's sandbox page opens: sign in with the sandbox buyer account and approve. The board comes back and shows "Saved with PayPal".`,
+  `3. Solver, Stripe. Open the solver link in a private window of Google Chrome, not Safari (Safari refuses the sign-in cookie the link sets on 127.0.0.1). The page opens signed in. Choose the tab "${PAGE_WORDS.tabSolver}" at the top of "Your page". Under "Straight to your account", in the Stripe row, choose "${PAGE_WORDS.connect}", pick the bank's country in the Connect Stripe window, then "${PAGE_WORDS.continueStripe}" and fill in Stripe's test form. The board comes back and the Stripe row says "Connected".`,
+  `4. Solver, PayPal. In the same solver window, under "Straight to your account", in the PayPal row, choose "${PAGE_WORDS.connect}", sign in to the PayPal sandbox with the seller account and approve. The board comes back and the PayPal row says "Connected".`,
 ];
 
 export function missingEnv(env) {
