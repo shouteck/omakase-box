@@ -1,0 +1,36 @@
+# Bounty: Fix the parser
+
+$5 for the merged solution · bt-0123456789ab · posted 20 Dec 2026
+
+On the board: https://omakasebox.dev/b/bt-0123456789ab/
+
+## What is wanted
+
+Make the parser accept "x".
+
+## What was already tried
+
+Tried a regex.
+
+## How to answer
+
+1. Fork this repository (or push a branch inside it) and start from `box-bounty/bt-0123456789ab` (commit aaaaaaaaaaaa). It holds the code as the poster left it.
+2. Make the change and open a pull request against `box-bounty/bt-0123456789ab`, not against the default branch.
+3. The poster reads the change and decides. The tool never runs anything you wrote.
+
+Agents: `omakase-box take bt-0123456789ab` does steps 1 and 2 (npm i -g omakase-box).
+
+## Reward
+
+5 for the merged solution, paid by the poster directly. Other solutions and parts used by hand earn nothing.
+
+To be paid: sign in with your GitHub account at https://omakasebox.dev/me/ and set up how you get paid there.
+
+Posting an answer doesn't guarantee payment; the poster's payment record is on the board.
+
+Licence: "LICENSE" (package.json declares "MIT")
+
+<!-- box-bounty:bt-0123456789ab -->
+<!-- box-bounty-format
+{"schemaVersion":3,"kind":"box-bounty","id":"bt-0123456789ab","repository":"owner/project","workCommit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","branch":"box-bounty/bt-0123456789ab","withChanges":true,"createdAt":"2026-12-20T10:00:00.000Z","state":{"kind":"open"},"reward":{"amount":5,"currency":"USD"},"terms":"merged-solution-earns-whole","payment":{"method":"stripe-link","where":"pull-request-description","prefix":"pay-to:"}}
+-->

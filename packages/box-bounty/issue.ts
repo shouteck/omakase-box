@@ -11,18 +11,14 @@ export function renderBountyIssue(input: {
   format: BountyFormat; title: string; task: string; note: string | null; board: string; base: string;
   pushed: readonly { sha: string; subject: string }[]; licence: { file: string | null; declared: string | null }; prepared?: boolean;
 }): { branch: string; title: string; body: string } {
-  const { format, title, task, note, board, base, pushed, licence, prepared = false } = input;
+  const { format, title, task, note, board, pushed, licence, prepared = false } = input;
   const branch = format.branch;
   const reward = format.reward.amount;
-  const posted = new Date(format.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-  const short = base.slice(0, 12);
   const work = pushed.length === 0 ? [] : [publicText(`   It also carries the poster's work in progress, ${pushed.length} commit(s): ${pushed.map(c => `\`${c.sha.slice(0, 12)}\` ${showPath(c.subject)}`).join(', ')}.`)];
+  // BT114 (owner's text): the first line states the reward and links the bounty on the board; with no board, no link.
+  const headline = reward > 0 ? `**$${reward} reward**` : '**No reward**';
   const body = [
-    `# Bounty: ${publicText(title)}`,
-    '',
-    `${reward > 0 ? `$${reward} for the merged solution` : 'No reward'} · ${format.id} · posted ${posted}`,
-    // Markdown joins lines with no blank line between, so each fact below is its own paragraph.
-    ...(board === '' ? [] : ['', `On the board: ${board}/b/${format.id}/`]),
+    board === '' ? headline : `${headline} · [See it on Omakase Box](${board}/b/${format.id}/)`,
     '',
     '## What is wanted',
     '',
@@ -33,21 +29,18 @@ export function renderBountyIssue(input: {
     ...(note !== null ? ['## What was already tried', '', publicText(note.trim()), ''] : []),
     '## How to answer',
     '',
-    `1. Fork this repository (or push a branch inside it) and start from \`${branch}\` (commit ${short}). It holds the code as the poster left it.`,
+    `1. Fork this repository and start from the branch \`${branch}\`.`,
     ...work,
-    `2. Make the change and open a pull request against \`${branch}\`, not against the default branch.`,
-    '3. The poster reads the change and decides. The tool never runs anything you wrote.',
+    `2. Open a pull request into that same branch, not the main branch.`,
     '',
-    `Agents: \`omakase-box take ${format.id}\` does steps 1 and 2 (npm i -g omakase-box).`,
+    `Or let the tool do both: \`omakase-box take ${format.id}\`. To install it: \`npx -y omakase-box setup\`.`,
     '',
     '## Reward',
     '',
     ...(reward > 0 ? [
-      `${reward} for the merged solution, paid by the poster directly. Other solutions and parts used by hand earn nothing.`,
+      `Once a solution is accepted or merged, its solver is owed the full $${reward}. One solution earns it.`,
       '',
-      board === '' ? 'To be paid: say how in your pull request description.' : `To be paid: sign in with your GitHub account at ${board}/me/ and set up how you get paid there.`,
-      '',
-      board === '' ? 'Posting an answer doesn\'t guarantee payment.' : 'Posting an answer doesn\'t guarantee payment; the poster\'s payment record is on the board.'
+      board === '' ? 'To be paid, say how in your pull request.' : `[Set up how you get paid](${board}/me/#get-paid)`
     ] : ['No reward is stated.']),
     '',
     // The licence file's name and package.json's declared licence are read from the branch root, where an applied
