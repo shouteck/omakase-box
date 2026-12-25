@@ -79,7 +79,6 @@ on:
       - '.gitignore'
       - 'CLAUDE.md'
       - 'CONTRIBUTING.md'
-      - 'FIRST-FIVE-MINUTES.md'
       - 'README.md'
       - 'docs/box-v4/BOUNTY-FORMAT.md'
       - 'docs/box-v4/LAUNCH.md'

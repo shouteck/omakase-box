@@ -6,7 +6,7 @@ const AREAS = {
   'tool source': ['packages/box-bounty', 'packages/box-cli/src', 'packages/box-cli/pack.mjs'],
   tests: ['tests'],
   site: ['packages/box-platform/app', 'packages/box-platform/components', 'packages/box-platform/src', 'packages/box-platform/standin'],
-  documents: ['FIRST-FIVE-MINUTES.md', 'README.md', 'AGENTS.md', 'docs/box-v4/BOUNTY.md', 'docs/box-v4/CONTRACTS.md', 'kitchen/demo']
+  documents: ['README.md', 'AGENTS.md', 'docs/box-v4/BOUNTY.md', 'docs/box-v4/CONTRACTS.md', 'kitchen/demo']
 };
 const PATTERNS = {
   'box bounty': /(?<![\w\[-])box bounty(?![\w-])/,

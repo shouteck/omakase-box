@@ -83,9 +83,15 @@ describe('the artifact is the bounty tool and nothing else', () => {
     expect(bundle()).not.toMatch(/import\(/);       // no lazy chunks to fetch
     expect(bundle()).not.toMatch(/\brequire\(/);    // nothing CommonJS left
   });
-  it('carries the licence files and the first-five-minutes page as README', () => {
+  it('carries the licence files and the README, with every relative address made absolute', () => {
     expect(files.get('package/LICENSE')!.toString('utf8')).toBe(readFileSync(join(ROOT, 'LICENSE'), 'utf8'));
-    expect(files.get('package/README.md')!.toString('utf8')).toBe(readFileSync(join(ROOT, 'FIRST-FIVE-MINUTES.md'), 'utf8'));
+    const packed = files.get('package/README.md')!.toString('utf8');
+    // Undo the two absolute bases the packer adds; what is left must be the repository's README byte for byte.
+    const relative = packed
+      .replaceAll('https://raw.githubusercontent.com/shouteck/omakase-box/master/', '')
+      .replaceAll('https://github.com/shouteck/omakase-box/blob/master/', '');
+    expect(relative).toBe(readFileSync(join(ROOT, 'README.md'), 'utf8'));
+    expect(packed).not.toMatch(/\b(?:src|srcset|href)="(?![a-z][a-z0-9+.-]*:)/i);
     expect(files.get('package/NOTICE')!.toString('utf8')).toContain('Copyright 2026 shouteck');
   });
 });
@@ -143,7 +149,7 @@ describe('what it needs is stated and checked', () => {
     expect(/node-version: '([\d.]+)'/.exec(job)?.[1]).toBe(NODE_MINIMUM);
     expect((manifest()['engines'] as { node: string })['node']).toBe(`>=${NODE_MINIMUM}`);
     const [major, minor] = NODE_MINIMUM.split('.');
-    expect(readFileSync(join(ROOT, 'FIRST-FIVE-MINUTES.md'), 'utf8')).toContain(`Node ${major}.${minor} or later`);
+    expect(readFileSync(join(ROOT, 'README.md'), 'utf8')).toContain(`Node ${major}.${minor} or later`);
     expect(readFileSync(join(ROOT, 'packages/box-cli/src/node-check.ts'), 'utf8')).toContain('Node ${NODE_MINIMUM} or later is required');
   });
   it('declares Node 22 as the floor, and no scanned feature needs newer', () => {

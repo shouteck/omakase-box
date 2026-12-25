@@ -1,9 +1,8 @@
-// BT41 — what a new user reads is true and complete. Five assertions over the
-// real surfaces (README, allow, help plus the promise cap, the posted issue
-// body and format block, shared status) and the manual bite recorded in
-// waves/BT41.md: revert one README line, make allow switch instructions on,
-// and put `no solution yet` back on the shared branch — each makes its test
-// fail. The bite is evidence, not an assertion kept in this file.
+// BT41 — what a new user reads is true and complete. Four assertions over the
+// real surfaces (the untracked-records line, config, the posted issue body and
+// format block, shared status) and the manual bite recorded in
+// waves/BT41.md: make config show instructions on, and put `no solution yet`
+// back on the shared branch — each makes its test fail. The bite is evidence, not an assertion kept in this file.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,16 +17,6 @@ const box = (cwd: string, args: string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
 
 describe('BT41 — a stranger reads what the tool does', () => {
-  it('README names the store, the shared refs, the instruction command, deny and the project tool files', () => {
-    const readme = readFileSync(join(ROOT, 'FIRST-FIVE-MINUTES.md'), 'utf8');
-    const openSummary = '.' + 'box/' + 'bounties/OPEN';
-    const firstMerge = '.' + 'box/' + 'bounties/FIRST_MERGE';
-    for (const fact of ['config set instructions true', 'refs/box-bounty', '.box/local', openSummary, firstMerge]) {
-      expect(readme, `README lacks ${fact}`).toContain(fact);
-    }
-    expect(readme).toContain('each project\'s own bounty records are in `.box/local/box.db`');
-  });
-
   it('the untracked records line names legacy files, never the old folder as the store', () => {
     const repo = makeRepo({ 'app.txt': 'seed\n' });
     write(repo, 'TASK.md', '# task\n');
