@@ -219,6 +219,20 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       '--repo': REPO
     }
   },
+  accept: {
+    label: 'omakase-box accept', usage: 'omakase-box accept <id> <n> <commit> [--repo <path>]',
+    blurb: 'pay for a solution; merging is separate',
+    example: 'omakase-box accept bt-a1b2c3d4e5f6 62 3f2a9c1',
+    positionals: 3,
+    values: { '--repo': REPO }
+  },
+  unaccept: {
+    label: 'omakase-box unaccept', usage: 'omakase-box unaccept <id> [--repo <path>]',
+    blurb: 'withdraw the accepted solution until payment starts',
+    example: 'omakase-box unaccept bt-a1b2c3d4e5f6',
+    positionals: 1,
+    values: { '--repo': REPO }
+  },
   allow: {
     label: 'omakase-box allow', usage: 'omakase-box allow <id>',
     blurb: 'approves one bounty waiting to be taken',
