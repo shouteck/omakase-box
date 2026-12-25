@@ -440,7 +440,8 @@ async function recordPaid(request: Request, env: Env, id: string, viewer: Viewer
   let recorded = facts.amount;
   if (sent.reward !== undefined) {
     const changed = await rewardFact(env.DB, id, facts.amount);
-    const allowed = changed === null ? [facts.amount] : [facts.amount, changed.issue];
+    // An issue with no reward, or a fraction of a dollar, names no payable amount.
+    const allowed = changed === null ? [facts.amount] : [facts.amount, changed.issue].filter(amount => Number.isInteger(amount) && amount > 0);
     if (typeof sent.reward !== 'number' || !allowed.includes(sent.reward)) return json(400, { error: `The amount must be ${allowed.map(amount => `$${amount}`).join(' or ')}. Nothing changed.` });
     recorded = sent.reward;
   }

@@ -272,3 +272,17 @@ describe('PF63: a hand record keeps the reward the owner chose', () => {
     expect(await recorded()).toEqual([]);
   });
 });
+
+// 4b: an issue with no reward, or a fraction of a dollar, is no amount the owner can record.
+describe('PF63: a changed reward of no dollars is no payable amount', () => {
+  it('an issue that says $0 is never recorded: only the posted amount is named', async () => {
+    merge(); await edit(EDITED);
+    await r.env.DB.prepare(`UPDATE meta SET value = ? WHERE key = ?`).bind('0', `reward_changed/${ID}`).run();
+    for (const reward of [0, EDITED]) {
+      const refused = await post(`/api/b/${ID}/paid`, { to: SOLVER.login, reward });
+      expect(refused.status, String(reward)).toBe(400);
+      expect(refused.body.error).toBe(`The amount must be $${PROMISED}. Nothing changed.`);
+    }
+    expect((await r.env.DB.prepare('SELECT amount FROM paid_clicks WHERE bounty_id = ?').bind(ID).all()).results).toEqual([]);
+  });
+});

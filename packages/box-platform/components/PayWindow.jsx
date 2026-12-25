@@ -18,6 +18,7 @@ const Stroke = ({ size = 16, children }) => <svg className="i" aria-hidden="true
 const HandIcon = () => <Stroke><path d="M11 15h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 17" /><path d="m7 21 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9" /><path d="m2 16 6 6" /><circle cx="16" cy="9" r="2.9" /><circle cx="6" cy="5" r="3" /></Stroke>;
 const BackIcon = () => <Stroke size={18}><path d="M19 12H5" /><path d="m12 19-7-7 7-7" /></Stroke>;
 const CloseIcon = () => <Stroke size={18}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></Stroke>;
+const CopyIcon = () => <Stroke><rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></Stroke>;
 const ExternalIcon = () => <Stroke><path d="M7 7h10v10" /><path d="M7 17 17 7" /></Stroke>;
 const ArrowIcon = () => <Stroke><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></Stroke>;
 const WalletIcon = () => <Stroke><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" /></Stroke>;
@@ -27,7 +28,10 @@ const HeartIcon = () => <svg className="i" aria-hidden="true" width="14" height=
 /** A way's name: its network for a wallet. */
 const wayName = method => (method.chain ? `${WAY[method.kind]} (${method.chain})` : WAY[method.kind]);
 /** The address short: no scheme, no www, no trailing slash, and GitHub's own host dropped. */
-const shortAddress = value => value.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '').replace(/^github\.com\//, '');
+const shortAddress = method => {
+  if (method.kind === 'wallet' && method.value.length > 14) return `${method.value.slice(0, 6)}...${method.value.slice(-4)}`;
+  return method.value.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '').replace(/^github\.com\//, '');
+};
 /** The first window names at most two ways: "Wise or GitHub Sponsors", or "Wise, GitHub Sponsors and more". */
 const namesOf = methods => {
   const names = methods.map(wayName);
@@ -147,8 +151,8 @@ export default function PayWindow({ id, open, onClose, onChange }) {
       <>
         <p className="soft sm" style={{ margin: '4px 0 16px' }}>{listed ? 'One is paid.' : `${WORDS[view.payees.length] ?? view.payees.length} solutions were merged. One is paid.`}</p>
         <div className="box" style={{ boxShadow: 'none' }} role="group" aria-label="Whom you are paying">
-          {view.payees.map(payee => (
-            <button key={payee.login} type="button" className="ln go" style={{ ...plain, width: '100%', textAlign: 'left', padding: '16px 20px', borderTop: '1px solid var(--line)' }} onClick={() => setChosen(payee.login)}>
+          {view.payees.map((payee, index) => (
+            <button key={payee.login} type="button" className="ln go" style={{ ...plain, width: '100%', textAlign: 'left', padding: '16px 20px', borderTop: index === 0 ? 0 : '1px solid var(--line)' }} onClick={() => setChosen(payee.login)}>
               <Avatar name={payee.login} />
               <div><div className="b">{payee.login}</div><div className="soft sm">Solution #{payee.number}, {payee.state === 'merged' ? 'merged' : payee.state === 'closed' ? 'closed' : 'open'}</div></div>
               <span className="r out"><ArrowIcon /></span>
@@ -186,11 +190,11 @@ export default function PayWindow({ id, open, onClose, onChange }) {
                 {person.methods.map((method, index) => (
                   <div key={index} className="ln" data-way>
                     <WayIcon kind={method.kind} />
-                    <div><div className="b">{wayName(method)}</div><div className="soft sm">{shortAddress(method.value)}</div></div>
-                    <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div><div className="b">{wayName(method)}</div><div className="soft sm" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{shortAddress(method)}</div></div>
+                    <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8, lineHeight: 1 }}>
                       {method.link
-                        ? <a className="btn s line" href={method.value} rel="nofollow noopener noreferrer" target="_blank"><ExternalIcon /><span>Open</span></a>
-                        : <CopyButton text={method.value} className="btn s line" label="Copy" />}
+                        ? <a className="btn s line" href={method.value} rel="nofollow noopener noreferrer" target="_blank"><span>Open</span><ExternalIcon /></a>
+                        : <CopyButton text={method.value} className="btn s line" label="Copy"><CopyIcon /></CopyButton>}
                     </span>
                   </div>
                 ))}
@@ -230,7 +234,7 @@ export default function PayWindow({ id, open, onClose, onChange }) {
               <div className="ln">
                 <span className="ic s"><HandIcon /></span>
                 <div><div className="b">Pay by hand</div><span className="soft" style={{ fontSize: 14 }}>{namesOf(person.methods)}</span></div>
-                <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8, lineHeight: 1 }}>
                   <button type="button" className="btn s line" onClick={() => setShowHow(true)}><span>Show how</span></button>
                 </span>
               </div>
