@@ -10,6 +10,8 @@ export class PayPalStandin {
   captures: string[] = [];
   /** A test switch: PayPal refuses every capture, so an approved order stays approved. */
   captureRefused = false;
+  /** The most a reporting page answers (tests lower it to force several pages). */
+  reportMaxPage = 500;
   vaultStatus = 'COMPLETED';
   vaultDeclined = false;
   setupApproved = true;
@@ -35,6 +37,8 @@ export class PayPalStandin {
     };
   }
 
+  /** The query string of the request being answered (the reporting list reads its page and page size). */
+  private lastQuery = '';
   private answer(method: string, path: string, body: string, request: string | null, authorization: string): { status: number; json: unknown } {
     if (path === '/v1/oauth2/token') {
       const form = new URLSearchParams(body);
@@ -90,8 +94,20 @@ export class PayPalStandin {
       const order = this.orders.find(entry => entry.id === match![1]);
       return order === undefined ? { status: 404, json: {} } : { status: 200, json: this.show(order) };
     }
+    // BT108: the reporting list of transactions, in pages (page, page_size, total_pages), one row per captured order.
+    if (method === 'GET' && path === '/v1/reporting/transactions') {
+      const query = new URL(`http://localhost${this.lastQuery}`).searchParams;
+      const rows = this.orders.filter(order => order.capture !== null).map(order => ({ transaction_info: { transaction_id: order.capture!.id, transaction_status: order.capture!.status === 'COMPLETED' ? 'S' : 'P', transaction_amount: { value: order.amount, currency_code: 'USD' }, custom_field: order.custom_id } }));
+      const size = Math.min(Number(query.get('page_size') ?? 500), this.reportMaxPage);
+      const page = Number(query.get('page') ?? 1);
+      return { status: 200, json: { transaction_details: rows.slice((page - 1) * size, page * size), page, total_pages: Math.max(1, Math.ceil(rows.length / size)) } };
+    }
+    // BT108: a capture as PayPal shows it: its state, the amount in USD and the bounty id (custom_id) of the order it was taken for.
     match = /^\/v2\/payments\/captures\/(\w+)$/.exec(path);
-    if (match) return { status: 200, json: { id: match[1], status: this.captureStatus.get(match[1]!) ?? 'COMPLETED' } };
+    if (match) {
+      const order = this.orders.find(entry => entry.capture?.id === match![1]);
+      return { status: 200, json: { id: match[1], status: this.captureStatus.get(match[1]!) ?? order?.capture?.status ?? 'COMPLETED', ...(order ? { custom_id: order.custom_id, amount: { value: order.amount, currency_code: 'USD' } } : {}) } };
+    }
     return { status: 404, json: { message: `no such route ${path}` } };
   }
 
@@ -101,6 +117,7 @@ export class PayPalStandin {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk as Buffer);
       this.calls.push(`${request.method} ${url.pathname}`);
+      this.lastQuery = `${url.pathname}${url.search}`;
       const key = request.headers['paypal-request-id'];
       const answer = this.answer(request.method ?? 'GET', url.pathname, Buffer.concat(chunks).toString(), typeof key === 'string' ? key : null, request.headers.authorization ?? '');
       response.writeHead(answer.status, { 'content-type': 'application/json' }).end(JSON.stringify(answer.json));
