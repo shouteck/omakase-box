@@ -122,7 +122,9 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
   // A listed bounty with candidates: the owner chooses; nothing is owed to anyone yet.
   const chooses = view !== null && view.role === 'owner' && view.payment.state === 'owner-chooses' && view.payees.length > 0 && amount > 0 && b.approval?.state !== 'pending';
   const side = sideState(view, b, amount, state);
-  const note = chargeNote(view);
+  // A payment on its way (the run will charge it, no one clicks): no Pay button, and the amount says so.
+  const coming = view?.needs === 'coming';
+  const note = coming ? null : chargeNote(view);
   const confirm = view?.can_answer && view.receipt?.says !== 'received' && view.payment.recorded_paid !== null && (side.kind === 'marked-solver' || side.kind === 'not-arrived-solver');
   // The prompt names this bounty's own address on the board. Its wording is approved by the owner.
   const copy = `Solve this bounty with Omakase Box: ${typeof window === 'undefined' ? '' : window.location.origin}/b/${b.id}/`;
@@ -137,7 +139,8 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
         {changed ? <p data-reward-changed className="soft sm" style={{ marginTop: 12 }}>The issue now says ${changed.issue}. {b.poster} decides which to pay.</p> : null}
         {note ? <p data-charge-why className="soft sm" style={{ marginTop: 12 }}>{note}</p> : null}
 
-        {owes || chooses ? (
+        {coming ? <p data-on-its-way className="soft sm" style={{ marginTop: 12 }}>{`$${amount} on its way`}</p> : null}
+        {(owes || chooses) && !coming ? (
           <button type="button" data-pay onClick={openWindow} className="btn w f">
             <span>{side.kind === 'owe' ? `Pay $${amount}` : 'Choose who to pay'}</span>
           </button>

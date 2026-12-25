@@ -224,17 +224,29 @@ describe('the pages', () => {
   });
 
   // The side card per role (3c): one page test each for a stranger, the owner and the solver, on the same owed bounty.
-  const owedCard = async (role: 'other' | 'owner' | 'payee', payeeReady: boolean) => {
+  const owedCard = async (role: 'other' | 'owner' | 'payee', payeeReady: boolean, extra: object = {}) => {
     const { page, close } = await fresh();
     const original = await (await fetch(`${board.url}/api/b/${STATE_IDS.owed}`)).json() as any;
     const payment = await (await fetch(`${board.url}/api/b/${STATE_IDS.owed}/payment`)).json() as any;
-    const answer = { ...payment, role, payee_ready: payeeReady, viewer: role === 'owner' ? 'example-mara' : role === 'payee' ? 'example-quill' : null, payment: { ...payment.payment, state: 'owed', owed: { to: 'example-quill', amount: 45, since: new Date(NOW).toISOString(), fact: 'pull request #68 merged', source: 'github' }, recorded_paid: null } };
+    const answer = { ...payment, ...extra, role, payee_ready: payeeReady, viewer: role === 'owner' ? 'example-mara' : role === 'payee' ? 'example-quill' : null, payment: { ...payment.payment, state: 'owed', owed: { to: 'example-quill', amount: 45, since: new Date(NOW).toISOString(), fact: 'pull request #68 merged', source: 'github' }, recorded_paid: null } };
     await page.route(`**/api/b/${STATE_IDS.owed}`, r => r.fulfill({ json: original }));
     await page.route(`**/api/b/${STATE_IDS.owed}/payment`, r => r.fulfill({ json: answer }));
     await visit(page, `/b/${STATE_IDS.owed}/`);
     await page.waitForSelector('[data-payment]');
     return { page, close, card: page.locator('[data-payment]') };
   };
+
+  it('the owner\'s side card while the payment is on its way: $45 on its way, no Pay, and #pay opens no window', async () => {
+    const { page, close, card } = await owedCard('owner', true, { needs: 'coming', declined_by: null, can_pay: false, can_pay_paypal: false });
+    await expect.poll(() => card.innerText()).toContain('$45 on its way');
+    expect(await page.locator('[data-pay]').count()).toBe(0);
+    await page.goto(`${board.url}/b/${STATE_IDS.owed}/#pay`);
+    await page.waitForSelector('[data-payment]');
+    await page.waitForSelector('[data-on-its-way]');
+    expect(await page.locator('dialog[open]').count()).toBe(0);
+    expect(await page.getByText('Mark as paid').count()).toBe(0);
+    await close();
+  });
 
   it('the side card, a stranger: Owed to the solver, and no action', async () => {
     const { page, close, card } = await owedCard('other', false);
@@ -806,6 +818,14 @@ describe('the pages', () => {
       const line = page.locator('[data-banner] [data-line]');
       expect(await line.innerText()).toBe('2 more payments due below.');
       expect(await line.evaluate(element => getComputedStyle(element).display)).toBe('block');
+      await close();
+    });
+
+    it('a payment on its way: the banner says so and has no button', async () => {
+      const { page, close } = await at(me([owed({ needs: 'coming' })]), view({ needs: 'coming', payment: { state: 'owed', owed: { amount: 45, to: 'example-quill', since: day(2) }, charge: { state: 'charging', words: 'Payment on its way.' } } }));
+      await page.locator('[data-banner] [data-line]').waitFor();
+      expect(await page.locator('[data-banner] [data-line]').innerText()).toBe('Payment on its way.');
+      expect(await page.locator('[data-banner] .btn').count()).toBe(0);
       await close();
     });
 
