@@ -89,7 +89,7 @@ export const BoxMark = () => (
 const FACE = { y: 18.5 };
 const FACES = ['fern', 'quill', 'rook', 'mara'];
 // A login always gets the same drawn face: the scene's four names keep theirs, and any other login is one of them by the sum of its character codes.
-export const Avatar = ({ name }) => {
+export const Avatar = ({ name, className = 'av' }) => {
   const drawn = FACES.includes(name) ? name : FACES[[...name].reduce((sum, c) => sum + c.charCodeAt(0), 0) % FACES.length];
   const art = {
     fern: <><rect width="40" height="40" fill="#d8efd9" /><path d="M4 42c1-9 8-12 16-12s15 3 16 12z" fill="#2e7d4f" /><circle cx="20" cy="19" r="12" fill="#fff" fillOpacity=".72" /><circle cx="13" cy="18" r="5" fill="none" stroke="#1c3d2a" strokeWidth="1.6" /><circle cx="27" cy="18" r="5" fill="none" stroke="#1c3d2a" strokeWidth="1.6" /><path d="M18 18h4" stroke="#1c3d2a" strokeWidth="1.6" /><circle cx="14.5" cy={FACE.y} r="1.7" fill="#1b1b18" /><circle cx="25.5" cy={FACE.y} r="1.7" fill="#1b1b18" /><path d="M16 27c2 2 6 2 8 0" fill="none" stroke="#1b1b18" strokeWidth="1.7" strokeLinecap="round" /></>,
@@ -97,7 +97,7 @@ export const Avatar = ({ name }) => {
     rook: <><rect width="40" height="40" fill="#e8dcff" /><path d="M4 42c1-9 8-12 16-12s15 3 16 12z" fill="#6a43b5" /><circle cx="20" cy="19" r="12" fill="#fff" fillOpacity=".72" /><path d="M8 12V5l5 3 7-5 7 5 5-3v7z" fill="#6a43b5" /><circle cx="14.5" cy={FACE.y} r="1.7" fill="#1b1b18" /><circle cx="25.5" cy={FACE.y} r="1.7" fill="#1b1b18" /><path d="M16 26c2 1.5 6 1.5 8 0" fill="none" stroke="#1b1b18" strokeWidth="1.7" strokeLinecap="round" /></>,
     mara: <><rect width="40" height="40" fill="#ffd9c2" /><path d="M4 42c1-9 8-12 16-12s15 3 16 12z" fill="#e4572e" /><circle cx="20" cy="19" r="12" fill="#fff" fillOpacity=".72" /><path d="M6 15c0-7 5-11 14-11s14 4 14 11c-4-3-8-5-14-5s-10 2-14 5z" fill="#3b2317" /><circle cx="14.5" cy={FACE.y} r="1.7" fill="#1b1b18" /><circle cx="25.5" cy={FACE.y} r="1.7" fill="#1b1b18" /><path d="M15 26c3 3 7 3 10 0" fill="none" stroke="#1b1b18" strokeWidth="1.7" strokeLinecap="round" /></>
   }[drawn];
-  return <svg className="av" viewBox="0 0 40 40" role="img" aria-label={name}>{art}</svg>;
+  return <svg className={className} viewBox="0 0 40 40" role="img" aria-label={name}>{art}</svg>;
 };
 
 // Round progress ring drawn around the solver's avatar in the scene.
