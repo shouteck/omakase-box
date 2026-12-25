@@ -123,9 +123,9 @@ describe('the pages', () => {
     await close();
     const clone = join(PACKAGE, '../..');
     const lines = /## Build\r?\n[\s\S]*?```bash\r?\n([\s\S]*?)```/.exec(readFileSync(join(clone, 'CONTRIBUTING.md'), 'utf8'))![1]!.trim().split(/\r?\n/);
-    // The page, the release job and the guide inside the package name one address.
+    // The page, the release job and the README inside the package name one address.
     expect(install).toEqual(['npx -y omakase-box setup']);
-    expect(readFileSync(join(clone, 'FIRST-FIVE-MINUTES.md'), 'utf8')).toContain(install[0]!);
+    expect(readFileSync(join(clone, 'README.md'), 'utf8')).toContain(install[0]!);
     expect(lines).toHaveLength(7);
     expect(lines[0]).toBe('git clone https://github.com/shouteck/omakase-box');
     expect(lines[1]).toBe('cd omakase-box');
