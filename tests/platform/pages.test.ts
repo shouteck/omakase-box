@@ -662,7 +662,7 @@ describe('the pages', () => {
       await expect.poll(() => solverStep.innerText()).toContain('One click supports Stripe or PayPal. On your page, connect Stripe');
       expect(await solverStep.innerText()).not.toMatch(/Currently available here:|Set up here:|Availability not confirmed/);
       expect(await solverStep.innerText()).not.toContain('connect PayPal');
-      expect(await solverStep.innerText()).toContain('connect Stripe and an owner can pay you with one click or on merge.');
+      expect(await solverStep.innerText()).toContain('connect Stripe and an owner can pay you with one click or by automatic payment.');
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     } finally { await close(); }
   });
@@ -691,9 +691,9 @@ describe('the pages', () => {
   // PF45: the card and solver guidance separate support from this board's available connections.
   it.each([
     ['no key', [], false, { page: null, connect: 'On your page, list a way and be paid by hand.', absent: ['connect Stripe', 'connect PayPal', 'a bank account in a supported country'] }],
-    ['Stripe only', ['Stripe'], true, { page: "Stripe's page", connect: 'connect Stripe and an owner can pay you with one click or on merge.', absent: ['connect PayPal'] }],
+    ['Stripe only', ['Stripe'], true, { page: "Stripe's page", connect: 'connect Stripe and an owner can pay you with one click or by automatic payment.', absent: ['connect PayPal'] }],
     ['PayPal only', ['PayPal'], false, { page: "PayPal's page", connect: 'connect PayPal and an owner can pay you with one click.', absent: ['connect Stripe', 'a bank account in a supported country'] }],
-    ['both', ['Stripe', 'PayPal'], true, { page: "Stripe's or PayPal's page", connect: 'connect Stripe or PayPal and an owner can pay you with one click or on merge.', absent: [] }]
+    ['both', ['Stripe', 'PayPal'], true, { page: "Stripe's or PayPal's page", connect: 'connect Stripe or PayPal and an owner can pay you with one click or by automatic payment.', absent: [] }]
   ])('with %s, the card and How it works name what this board has', async (_name, one_click, on_merge, want) => {
     const { page, close } = await fresh();
     await page.route('**/api/ways', route => route.fulfill({ json: { by_hand: true, one_click, on_merge } }));
@@ -1623,9 +1623,9 @@ describe('the pages', () => {
     try {
       await visit(page, `/b/${STATE_IDS.owed}/`);
       const stopped = page.locator('[data-automatic-charge-off]');
-      await expect.poll(() => stopped.innerText()).toContain('Automatic charge on merge is off for this bounty');
-      expect(await stopped.innerText()).toContain('solver had no payout account connected and ready by merge time');
-      expect(await stopped.innerText()).toContain('one-click (Checkout or a fresh omakase pay comment), or record an outside payment');
+      await expect.poll(() => stopped.innerText()).toContain('Automatic payment is off for this bounty');
+      expect(await stopped.innerText()).toContain('solver had no payout account connected and ready when the solution was accepted or merged');
+      expect(await stopped.innerText()).toContain('pay from the bounty page, or record an outside payment');
       expect(await stopped.getByRole('link', { name: 'Connect Stripe payouts' }).getAttribute('href')).toContain(`/setup/stripe-payouts/?bounty=${STATE_IDS.owed}`);
       expect(await stopped.getByRole('link', { name: 'Connect PayPal payouts' }).getAttribute('href')).toContain(`/setup/paypal-payouts/?bounty=${STATE_IDS.owed}`);
       await page.screenshot({ path: join(SHOTS, 'pf52-automatic-charge-off.png'), fullPage: true });

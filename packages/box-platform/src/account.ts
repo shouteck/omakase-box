@@ -207,7 +207,7 @@ async function debtRows(env: Env, login: string, now: number, where: string, min
 /** PF31: payments recorded to this solver and not yet confirmed received: they stay on the solver's page until confirmed. */
 async function toConfirm(env: Env, login: string, now: number) {
   const rows: { id: string; title: string; amount: number; from: string; at: string; by: string; number: number | null }[] = [];
-  for (const input of await loadPayments(env.DB, `EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'merged' AND p.author = ? COLLATE NOCASE)`, login)) {
+  for (const input of await loadPayments(env.DB, `EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${OWED_TO_LOGIN} AND p.author = ? COLLATE NOCASE)`, login)) {
     const payment = paymentOf(input);
     if ((payment.state !== 'recorded' && payment.state !== 'says-not-received') || payment.recorded_paid === null || byProvider(payment.recorded_paid) || payment.owed === null || !same(payment.owed.to, login) || same(input.poster, login) || rows.length >= LIST_MAX) continue;
     if (await readBounty(env, input.id, now) === null) continue;
@@ -216,6 +216,9 @@ async function toConfirm(env: Env, login: string, now: number) {
   return rows;
 }
 
+/** PF73: a solution its author is owed for: merged, or accepted by the owner (merged or not). */
+const OWED_TO_LOGIN = `(p.state = 'merged' OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number))`;
+
 const youOwe = (env: Env, login: string, now: number) => debtRows(env, login, now, 'b.poster = ? COLLATE NOCASE', (_input, payment) => !same(payment.owed!.to, login));
 
 async function debtsOf(env: Env, login: string, now: number) {
@@ -223,7 +226,7 @@ async function debtsOf(env: Env, login: string, now: number) {
   return {
     you_owe: await youOwe(env, login, now),
     to_confirm: await toConfirm(env, login, now),
-    owed_to_you: await lists(`EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'merged' AND p.author = ? COLLATE NOCASE)`, (input, payment) => !same(input.poster, login) && landedOf(input).some(pull => same(pull.author, login)) && (payment.owed!.to === null || same(payment.owed!.to, login)))
+    owed_to_you: await lists(`EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${OWED_TO_LOGIN} AND p.author = ? COLLATE NOCASE)`, (input, payment) => !same(input.poster, login) && landedOf(input).some(pull => same(pull.author, login)) && (payment.owed!.to === null || same(payment.owed!.to, login)))
   };
 }
 
@@ -254,13 +257,15 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
   }
   const rows = read.filter(row => !gone.has(row.repository.toLowerCase()));
   const pulls = (await env.DB.prepare('SELECT p.bounty_id, p.state FROM pull_requests p JOIN bounties b ON b.id = p.bounty_id WHERE b.poster_id = ?').bind(viewer.github_id).all<{ bounty_id: string; state: string }>()).results;
+  // PF73: an accepted bounty is `accepted` in its stage's facts, whatever its pull requests say.
+  const accepted = new Map((await env.DB.prepare('SELECT a.bounty_id, a.pull_number FROM acceptances a JOIN bounties b ON b.id = a.bounty_id WHERE b.poster_id = ?').bind(viewer.github_id).all<{ bounty_id: string; pull_number: number }>()).results.map(row => [row.bounty_id, { pull_number: row.pull_number }] as const));
   const inputs = new Map((await loadPayments(env.DB, 'b.poster_id = ?', viewer.github_id)).map(input => [input.id, input]));
   const setup = await setupOf(env, viewer.github_id);
   const list = rows.slice(0, OWN_MAX).map(row => {
     const base = { id: row.id, title: row.title, repository: row.repository, issue_number: row.issue_number, created_at: row.created_at, reward: row.amount, solutions: row.solutions };
     const input = inputs.get(row.id);
     if (input === undefined) {
-      const state = stateOf(row.issue_state, pulls.filter(pull => pull.bounty_id === row.id));
+      const state = stateOf(row.issue_state, pulls.filter(pull => pull.bounty_id === row.id), accepted.get(row.id) ?? null);
       return { ...base, stage: state === 'closed-none' ? 'closed' : state === 'solutions-waiting' ? 'solutions' : 'waiting' };
     }
     const payment = paymentOf(input);
