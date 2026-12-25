@@ -47,7 +47,7 @@ describe('BT60: no bounty is posted without a reward', () => {
   }));
 
   it('3. a reward of the minimum posts, and the issue states it', () => fixture(world => {
-    rewardNext(MINIMUM_REWARD_USD);
+    rewriteRecordRaw(world.repo, world.id, raw => { raw['reward'] = { amount: MINIMUM_REWARD_USD }; });
     postBounty(world.repo, world.id, 'github');
     const record = loadRecord(world.repo, world.id);
     expect(record.stage).toBe('posted');
@@ -57,13 +57,13 @@ describe('BT60: no bounty is posted without a reward', () => {
     expect(block.kind === 'present' ? block.value.reward.amount : null).toBe(MINIMUM_REWARD_USD);
   }));
 
-  it('4. a hand-edited settings file: -1 and 0.5 are refused as a malformed file, 0 refuses reward-required at post', () => fixture(world => {
+  it('4. a hand-edited record: -1 and 0.5 are refused as a corrupt record, 0 refuses reward-required at post', () => fixture(world => {
     for (const amount of [-1, 0.5]) {
-      writeReward(world, amount);
-      refused(() => postBounty(world.repo, world.id, 'github'), 'settings-malformed');
+      rewriteRecordRaw(world.repo, world.id, raw => { raw['reward'] = { amount }; });
+      refused(() => postBounty(world.repo, world.id, 'github'), 'record-corrupt');
       nothingReached(world);
     }
-    writeReward(world, 0);
+    rewriteRecordRaw(world.repo, world.id, raw => { raw['reward'] = { amount: 0 }; });
     refused(() => postBounty(world.repo, world.id, 'github'), 'reward-required');
     nothingReached(world);
   }));
