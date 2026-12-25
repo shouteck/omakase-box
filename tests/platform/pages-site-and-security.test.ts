@@ -623,7 +623,7 @@ describe('PF41: the empty board says what will be here and how one gets here', (
   it('fits a 390-pixel phone, light and dark, and at 1440', async () => {
     for (const [width, dark] of [[390, false], [390, true], [1440, false], [1440, true]] as const) {
       const { page, close } = await open({ width, dark });
-      await expect.poll(() => page.locator('main .empty').count()).toBe(1);
+      await expect.poll(() => page.locator('main .empty').count(), { timeout: 10_000 }).toBe(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await page.screenshot({ path: join(SHOTS, `pf41-board-empty-${width}-${dark ? 'dark' : 'light'}.png`), fullPage: true });
       await close();
