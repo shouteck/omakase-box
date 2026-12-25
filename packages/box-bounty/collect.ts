@@ -100,7 +100,10 @@ export function readOpenPullRequests(root: string, publication: Pick<GitHubPubli
   const facts: { entry: unknown; n: number; commit: string; author: string; payTo: PayToFact }[] = [];
   for (const entry of data) {
     if (!isObject(entry) || !isObject(entry['user'])) return invalid('github-response-invalid', 'GitHub returned an unreadable pull request; next: check gh and rerun the same command');
-    if (entry['draft'] === true || entry['state'] !== 'open') continue;
+    if (entry['draft'] === true) continue;
+    // A head the branch already reached by a push is still a request GitHub lists as merged: it is an answer, not a solution (merged-solutions skips it).
+    const pushed = isObject(entry['head']) && typeof entry['merge_commit_sha'] === 'string' && entry['merge_commit_sha'].toLowerCase() === String(entry['head']['sha']).toLowerCase();
+    if (entry['state'] !== 'open' && !pushed) continue;
     const n = number(entry['number']);
     if (!isObject(entry['head']) || typeof entry['head']['sha'] !== 'string' || !/^[a-f\d]{40}$/.test(entry['head']['sha'])) return invalid('github-response-invalid', 'GitHub returned an unreadable solution commit; next: check gh and rerun the same command');
     facts.push({ entry, n, commit: entry['head']['sha'], author: login(entry['user']['login']), payTo: parsePayTo(typeof entry['body'] === 'string' ? entry['body'] : '') });
