@@ -12,13 +12,15 @@ export type AcceptOutcome = 'done' | 'retry';
 const COMMITS_PER_PAGE = 100;
 const COMMIT_PAGES = 3; // A solution with more commits than this is refused, not guessed at.
 
-/** The marker that says a comment was handled. Written in the same batch as the decision it records. */
+const handledKey = (id: string, comment: number): string => `accept_command/${id}/${comment}`;
+
+/** The marker that says a comment was handled. Written in the same batch as the decision it records, after it. */
 export const handledMarker = (db: Db, id: string, comment: { id: number; created_at: string }): Statement =>
-  db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING').bind(`accept_command/${id}/${comment.id}`, comment.created_at);
+  db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING').bind(handledKey(id, comment.id), comment.created_at);
 
 /** Whether a comment was handled before. Read by the comment reader before it decides anything. */
 export async function wasHandled(db: Db, id: string, comment: number): Promise<boolean> {
-  return await db.prepare('SELECT 1 FROM meta WHERE key = ?').bind(`accept_command/${id}/${comment}`).first() !== null;
+  return await db.prepare('SELECT 1 FROM meta WHERE key = ?').bind(handledKey(id, comment)).first() !== null;
 }
 
 /** The commit must be on the pull request, as GitHub lists it now. Null: GitHub did not answer. */
@@ -51,9 +53,11 @@ export async function acceptSaved(env: Env, github: GitHub, id: string, reposito
   const onThePull = await onPull(github, repository, number, sha);
   if (onThePull === null) return 'retry';
   if (!onThePull) { await db.batch([marker]); return 'done'; }
+  // The marker check is part of the write: a second read of the same comment, racing this one, writes nothing.
   await db.batch([
-    db.prepare(`INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (bounty_id) DO NOTHING`)
-      .bind(id, number, sha, comment.id, comment.created_at),
+    db.prepare(`INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at)
+      SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key = ?) ON CONFLICT (bounty_id) DO NOTHING`)
+      .bind(id, number, sha, comment.id, comment.created_at, handledKey(id, comment.id)),
     marker
   ]);
   return 'done';
@@ -67,8 +71,9 @@ export async function acceptSaved(env: Env, github: GitHub, id: string, reposito
 export async function unacceptSaved(env: Env, id: string, comment: { id: number; created_at: string }): Promise<void> {
   const db = env.DB;
   await db.batch([
-    db.prepare(`DELETE FROM acceptances WHERE bounty_id = ? AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = ? AND (state IN ('paid', 'refunded', 'disputed', 'charging', 'owner-paying', 'owner-must-authenticate')))`)
-      .bind(id, id),
+    db.prepare(`DELETE FROM acceptances WHERE bounty_id = ? AND NOT EXISTS (SELECT 1 FROM meta WHERE key = ?)
+      AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = ? AND (state IN ('paid', 'refunded', 'disputed', 'charging', 'owner-paying', 'owner-must-authenticate')))`)
+      .bind(id, handledKey(id, comment.id), id),
     handledMarker(db, id, comment)
   ]);
 }

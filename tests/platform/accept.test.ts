@@ -427,3 +427,20 @@ describe('PF71: each accept and unaccept comment is handled once', () => {
     expect(charged()).toHaveLength(1);
   });
 });
+
+describe('PF71: a handled comment read again, racing a second read, writes nothing', () => {
+  it('accept A, unaccept (handled), accept B, the same unaccept read again: B stays', async () => {
+    await open([pull(7, SHA_A), pull(8, SHA_B)]);
+    await autoOff();
+    accept(7, SHA_A, 3); // comment 1 (the stand-in numbers comments by position)
+    unaccept(4); // comment 2
+    await refreshNow();
+    expect(await acceptance()).toBeNull();
+    accept(8, SHA_B, 5); // comment 3
+    await refreshNow();
+    expect(await acceptance()).toEqual({ pull_number: 8 });
+    const { unacceptSaved } = await import('../../packages/box-platform/src/accept.js');
+    await unacceptSaved(env, ID, { id: 2, created_at: at(4) });
+    expect(await acceptance()).toEqual({ pull_number: 8 });
+  });
+});
