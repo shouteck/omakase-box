@@ -74,7 +74,7 @@ describe('/llms.txt', () => {
     expect(text).toContain('the poster pays from the bounty page');
     expect(text).toContain('connecting later does not trigger a charge.');
     expect(text).toContain('post a new comment rather than editing the old one');
-    expect(text).toContain('the poster chooses the default during setup');
+    expect(text).toContain('the method in use is the one saved last');
     expect(text).toContain('rail_choice.account_rail');
   });
 });

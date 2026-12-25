@@ -658,6 +658,20 @@ describe('PF52: explicit saved payment rail choice', () => {
     expect(await state()).toMatchObject({ state: failure === 'limit' ? 'refused-over-limit' : 'declined' });
     expect(rail === 'stripe' ? paypal.orders : stripe.intents).toHaveLength(0);
   });
+  // 4a hosted fix: both saved, the solver connected to both, Stripe declines with fallback on: PayPal is never asked, now or on later runs.
+  it('with both saved and the solver connected to both, a declined Stripe is never sent to PayPal, also on the next runs', async () => {
+    await both(); await preference('stripe', true); await approve();
+    stripe.card = 'declined';
+    await settleTwice(); expectRail(null);
+    expect(await state()).toMatchObject({ state: 'declined' });
+    expect(paypal.orders).toHaveLength(0);
+    expect(paypal.captures).toHaveLength(0);
+    for (let run = 0; run < 2; run++) {
+      await settleTwice(); expectRail(null);
+      expect(await state()).toMatchObject({ state: 'declined' });
+      expect(paypal.orders).toHaveLength(0);
+    }
+  });
   // Restated (4a): with both saved, a %s that cannot take the money is paid by the other method at the merge.
   it.each(['stripe', 'paypal'] as const)('with both saved, a %s-unready merge is paid by the other method', async rail => {
     const other = rail === 'stripe' ? 'paypal' : 'stripe';

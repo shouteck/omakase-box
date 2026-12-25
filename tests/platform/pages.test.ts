@@ -487,7 +487,9 @@ describe('the pages', () => {
     const db = board.env.DB;
     await db.prepare('DELETE FROM paid_clicks WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
     await db.prepare('DELETE FROM receipts WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
-    await db.prepare("INSERT OR IGNORE INTO methods (github_id, login, position, kind, value, chain, visibility) VALUES (7001, 'example-quill', 9, 'github-sponsors', 'https://github.com/sponsors/example-quill', NULL, 'everyone')").run();
+    // The window shows at most two ways, in position order: this solver's only way is the Sponsors page, so it is the one shown.
+    await db.prepare('DELETE FROM methods WHERE github_id = 7001').run();
+    await db.prepare("INSERT INTO methods (github_id, login, position, kind, value, chain, visibility) VALUES (7001, 'example-quill', 0, 'github-sponsors', 'https://github.com/sponsors/example-quill', NULL, 'everyone')").run();
     board.standin.signInAs = { id: 7100, login: 'example-mara' };
     const owner = await fresh();
     await visit(owner.page, '/me/');
@@ -1572,11 +1574,11 @@ describe('the pages', () => {
   // Host-only (K50): on macOS the arrow key on a closed select opens its menu instead of changing the value, so the
   // change never reaches the address (the first hosted macOS run: this step, after the Tab and focus-ring steps had
   // passed, timed out at 30 s). Inferred from that timeout, not observed. Windows and Linux run it.
-  it.skipIf(process.platform === 'darwin')('keyboard: a select is reachable and the arrow key changes it', async () => {
+  it('keyboard: a sort button is reachable and Enter changes the sort', async () => {
     const { page, close } = await fresh();
     await visit(page, '/board/');
-    await page.focus('select[name=sort]');
-    await page.keyboard.press('ArrowDown');
+    await page.getByRole('group', { name: 'Sort' }).getByRole('button', { name: 'Highest reward' }).focus();
+    await page.keyboard.press('Enter');
     await page.waitForURL(/sort=reward/);
     await close();
   });
