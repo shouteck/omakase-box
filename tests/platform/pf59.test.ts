@@ -315,7 +315,7 @@ describe.each(['stripe', 'paypal'] as const)('PF59 through %s: a method saved wi
     expect(taken()).toEqual([]);
     const { reasons } = (await bounty(id)).pay_on_merge;
     expect(reasons.join(' ')).toContain(NONE);
-    expect(reasons.join(' '), 'the comment itself is there').not.toContain('No pay-on-merge consent');
+    expect(reasons.join(' '), 'the comment itself is there').not.toContain('No automatic payment consent');
     await post('/api/me/pay', { automatic: true, maximum: 50 }); await settle();
     expect(taken()).toEqual([]);
     expect(await stateOf(id)).not.toBe('paid');

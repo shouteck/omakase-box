@@ -26,13 +26,13 @@ const FEED_INPUTS = ['language', 'repository', 'min_reward', 'max_age_days', 'so
 /** Draft pull requests shown per bounty; attempts_in_progress.count has them all. */
 const ATTEMPTS_SHOWN = 5;
 
-const moneyWords = (here: WaysSetUp): string => `The board never holds money. There are three ways to pay. By hand: the owner pays directly and records it. One click: the owner pays on ${pageWords(here)}, to the author's own connected account. On merge: where pays_on_merge is true, one eligible verified landing can be paid from the owner's authorized saved method through ${here.one_click.join(' or ') || 'a configured provider'} to a connected payout account. Details expose pay_on_merge reasons, setup links and owed_now. how_it_pays says which can apply; ways_set_up says which this board has.`;
+const moneyWords = (here: WaysSetUp): string => `The board never holds money. There are three ways to pay. By hand: the owner pays directly and records it. One click: the owner pays on ${pageWords(here)}, to the author's own connected account. On merge: where pays_on_merge is true, one accepted or merged solution can be paid from the owner's authorized saved method through ${here.one_click.join(' or ') || 'a configured provider'} to a connected payout account. Details expose pay_on_merge reasons, setup links and owed_now. how_it_pays says which can apply; ways_set_up says which this board has.`;
 export const waysOn = (env: Env): WaysSetUp => waysSetUp({ stripe: stripeOn(env), paypal: paypalOn(env) });
 /** One statement of how a bounty pays, built from the ways it can use. */
 const paidWords = (ways: readonly WayId[], here: WaysSetUp): string => {
   if (ways.length === 0) return 'no reward is stated';
   const saved = here.one_click.includes('Stripe') ? `saved card${here.one_click.includes('PayPal') ? ' or PayPal' : ''}` : 'saved PayPal';
-  const parts = ['by hand, by the owner', ...(ways.includes('one-click') ? [`one click, by the owner, through ${here.one_click.join(' or ')}`] : []), ...(ways.includes('on-merge') ? [`on merge, from the owner's authorized ${saved} through ${here.one_click.join(' or ')} to a connected payout account`] : [])];
+  const parts = ['by hand, by the owner', ...(ways.includes('one-click') ? [`one click, by the owner, through ${here.one_click.join(' or ')}`] : []), ...(ways.includes('on-merge') ? [`by automatic payment, from the owner's authorized ${saved} through ${here.one_click.join(' or ')} to a connected payout account`] : [])];
   return parts.join('; ');
 };
 const ABOUT = `Open bounties on public GitHub repositories. Filters: language, repository, min_reward, max_age_days, solutions (none, some), owner_record (confirmed-payments, confirmed-none-late, no-history), approved_by (owner-this-bounty, owner-standing-rule), query, sort (newest, reward), cursor, since, limit (default ${LIMIT_DEFAULT}, max ${LIMIT_MAX}). New since a bookmark: pass since=start (everything) or since=now (only a bookmark), then the since_next each answer gives; each bounty arrives once, in the order the board listed it. Full bounty: links.detail. Schema: /bounties.schema.json. Checking more than every 15 minutes gains nothing; send If-None-Match.`;
@@ -44,7 +44,7 @@ const LEGEND = {
   ways_set_up: 'Which ways this board has. by_hand always; one_click lists the providers set up; on_merge is true when Stripe or PayPal is. What is absent is not set up on this board yet.',
   pays_on_merge: 'True when an authorized saved payment rail covers this bounty: listed approval must explicitly consent on merge within the poster\'s one maximum. Bounties posted with the tool need only the poster\'s automatic payment on and a reward at or below that maximum. See pay_on_merge for current blockers; this setting is not a promise of payment.',
   since: 'A bookmark for new bounties: since=start gives every open bounty from the first the board listed, since=now gives none and a bookmark at this moment, and since_next continues. Each bounty arrives once, in the order the board first listed it, which is not always the order it was posted. Not with cursor or sort. A bounty listed again after its repository went private and came back counts as new.',
-  'reward.issue_amount': 'Present only while the GitHub issue states another reward than reward.amount, the one the board first read. The edit changes nothing by itself: nothing is charged on merge while they differ, and the owner chooses which to pay.',
+  'reward.issue_amount': 'Present only while the GitHub issue states another reward than reward.amount, the one the board first read. The edit changes nothing by itself: nothing is paid automatically while they differ, and the owner chooses which to pay.',
   attempts_in_progress: 'Draft pull requests open against this bounty, from GitHub: count, and the first few with author, when opened and when last active on GitHub. A draft is how an agent says it has started; it reserves nothing. Facts, not a judgement of anyone.',
   'solutions.open_all_by_poster': 'True when there are open pull requests and every one is by the poster. Merges by the poster are not counted in the owner\'s record.',
   'owner.decisions': 'Over this owner\'s bounties that have had a pull request and then a merge or a close: count, and the median whole days from the first pull request to that merge or close. null when there are none. A fact about time, not a rating.',
@@ -54,10 +54,11 @@ const LEGEND = {
   owner_record: 'confirmed-payments: at least one solver confirmed receiving this owner\'s payment. confirmed-none-late: that, no payee says a recorded payment has not arrived, and nothing owed for more than 14 days; the 14 days is a filter value, not a deadline. no-history: no counted merge.',
   payment: 'In a detail: this bounty\'s facts. state says where it stands. owed is what the merge earned, and stays once recorded. recorded_paid is the owner\'s word, solver_says the solver\'s; the board does not decide between them.',
   source: 'github: read from GitHub\'s public API. project-record: an event the poster\'s tool pushed to refs/box-bounty-records/<id> in the repository on GitHub; only someone with push access can push it, so it is read as the owner\'s word. board: a click on the board by the signed-in person named in by.',
-  state: 'open | solutions-waiting (open, with open pull requests). Closed states appear only in a bounty\'s detail.',
+  state: 'open | solutions-waiting (open, with open pull requests). accepted: the owner chose a solution; the bounty is not open. Closed states appear only in a bounty\'s detail.',
+  accepted: 'In a detail: the solution the owner accepted, with its pull_request, commit, author and at; null when none. Accepting is not merging: its author is owed the full reward, merged or not.',
   approved_by: 'How posting was approved, as the poster\'s tool recorded it (source project-record: the owner\'s word), a fact and not a rating. null: the record does not say. owner-this-bounty: the owner said yes to this bounty before it was posted. owner-standing-rule: the owner set a standing permission once, and their tool posted this bounty under it.',
   answer: 'Branch from answer.branch at answer.base_commit; open a pull request against answer.pull_request_base. When answer.closes_issue is set (a bounty listed from the board on an existing issue), the pull request\'s description must say it, so GitHub links it to the issue.',
-  way_in: 'Present only as listed: an existing issue approved for listing. Authorized pay on merge can pay one eligible verified landing; otherwise the owner chooses from linked pull requests, merged or not. Absent: the owner\'s tool posted the bounty as its own issue.',
+  way_in: 'Present only as listed: an existing issue approved for listing. Automatic payment can pay one accepted or merged solution; otherwise the owner chooses from linked pull requests, merged or not. Absent: the owner\'s tool posted the bounty as its own issue.',
   count: 'How many open bounties match, across all pages.',
   stale: 'null: the last read of GitHub worked. Otherwise why it failed; the facts are from read_at, and the board retries every 15 minutes.'
 };
@@ -241,7 +242,7 @@ function capTask(task: string, bytes = TASK_JSON_BYTES_MAX): string {
 export async function bountyDetail(env: Env, id: string, now: number, origin: string) {
   const read = await readBounty(env, id, now);
   if (read === null) return null;
-  const { row, pulls, history } = read;
+  const { row, pulls, history, accepted } = read;
   // PF44: an import its owner has not approved is not offered to agents: nothing is promised on it yet.
   if (row.approval === 'pending') return null;
   const task = capTask(row.task);
@@ -249,7 +250,7 @@ export async function bountyDetail(env: Env, id: string, now: number, origin: st
   const payment = paymentOf((await loadPayments(env.DB, 'b.id = ?', id))[0] ?? emptyPayment(row));
   const paying = (await payingIds(env, [id])).has(id);
   const here = waysOn(env);
-  const entry = entryOf(row, records.get(row.poster.toLowerCase())!, stateOf(row.issue_state, pulls), pulls.filter(pull => pull.state === 'open').length, pulls.length, origin, now, paying, here, (await weighOf(env, [row])).get(row.id));
+  const entry = entryOf(row, records.get(row.poster.toLowerCase())!, stateOf(row.issue_state, pulls, accepted), pulls.filter(pull => pull.state === 'open').length, pulls.length, origin, now, paying, here, (await weighOf(env, [row])).get(row.id));
   const branch = entry.answer.branch;
   const detail = {
     legend_url: `${origin}/bounties.json`,
@@ -263,7 +264,7 @@ export async function bountyDetail(env: Env, id: string, now: number, origin: st
         `Fork ${row.repository} and create a branch from its default branch, ${row.default_branch}.`,
         'Make the change the task asks for.',
         `Open a pull request against ${row.default_branch} in ${row.repository} whose description says "Fixes #${row.issue_number}". The board links it to this bounty from GitHub.`,
-        'With a saved method and owner consent, one eligible verified merge can pay automatically. Otherwise the owner chooses from every linked pull request, merged or not.'
+        'With a saved method and owner consent, one accepted or merged solution can pay automatically. Otherwise the owner chooses from every linked pull request, merged or not.'
       ] : [
         `Fork ${row.repository} and create a branch from ${branch} at commit ${row.work_commit}.`,
         'Make the change the task asks for.',
@@ -273,9 +274,9 @@ export async function bountyDetail(env: Env, id: string, now: number, origin: st
         // PF33 (owner, 10 November 2026): one plain line, no provider named; which ways apply follows.
         `You need a GitHub account to answer, and no sign-in to this board. To be paid: sign in with your GitHub account at ${origin}/me/ and set up how you get paid there.`,
         paying
-          ? `One eligible verified merge can start payment of $${row.amount} from the owner's authorized saved Stripe card or PayPal to your connected payout account. The poster chooses a default rail when both are saved. Fallback is off unless explicitly enabled; a via stripe or via paypal override never falls back. Provider fees come out of the reward; disputes affect the solver's account. See pay_on_merge for current blockers. The board never holds or guarantees money.`
-          : `If your pull request is the one merged, the owner owes you $${row.amount} and pays you directly. Pay on merge is not configured for this bounty; see pay_on_merge for reasons and setup links. The board never holds or guarantees money.`,
-        ...(here.one_click.length > 0 ? [`Connecting ${here.one_click.join(' or ')} at ${origin}/me/ lets the owner pay you with one click, on the provider's page${here.on_merge ? '; pay on merge requires the owner to authorize a saved payment method in advance and you to connect a usable payout account' : ''}. Otherwise the owner pays you by a way you listed.`] : []),
+          ? `One accepted or merged solution can start payment of $${row.amount} from the owner's authorized saved Stripe card or PayPal to your connected payout account. The poster chooses a default rail when both are saved. Fallback is off unless explicitly enabled; a via stripe or via paypal override never falls back. Provider fees come out of the reward; disputes affect the solver's account. See pay_on_merge for current blockers. The board never holds or guarantees money.`
+          : `The poster accepts one solution, and its author is owed the full reward of $${row.amount}. Merging a solution counts as accepting it. Automatic payment is not set up for this bounty; see pay_on_merge. The board never holds money.`,
+        ...(here.one_click.length > 0 ? [`Connecting ${here.one_click.join(' or ')} at ${origin}/me/ lets the owner pay you with one click, on the provider's page${here.on_merge ? '; automatic payment requires the owner to authorize a saved payment method in advance and you to connect a usable payout account' : ''}. Otherwise the owner pays you by a way you listed.`] : []),
         ...(here.one_click.includes('Stripe') ? [`${STRIPE_REACH} The countries are stripe_countries in the legend at ${origin}/bounties.json.`] : []),
         `Once the owner records it paid, say on the bounty's page (${origin}/b/${row.id}/, signed in) whether it arrived. That is your word, and you can withdraw it.`
       ] : ['No reward is stated, so nothing is owed if your pull request is merged.'],
@@ -285,6 +286,7 @@ export async function bountyDetail(env: Env, id: string, now: number, origin: st
       ...await authorTakes(env, id),
       solution_list: pulls.slice(0, SOLUTIONS_MAX).map(pull => ({ number: pull.number, author: pull.author, state: pull.state, opened_at: pull.opened_at, merged_at: pull.merged_at, checks: pull.state === 'open' ? checksFact(pull) : null, url: `${entry.repository.url}/pull/${pull.number}` })),
       history,
+      accepted: accepted === null ? null : { pull_request: accepted.pull_number, commit: accepted.commit_sha, author: accepted.author, at: accepted.accepted_at },
       judged: JUDGED,
       attempt: attemptOf(row)
     }

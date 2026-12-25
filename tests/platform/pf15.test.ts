@@ -76,10 +76,10 @@ describe('what a machine reads', () => {
     expect(none).not.toMatch(/Connecting/);
     const paypal = (await read(`/bounties/${ID}.json`, KEYS.paypal)).bounty.how_to_get_paid.join(' ');
     expect(paypal).toContain('Connecting PayPal');
-    expect(paypal).toContain('pay on merge requires the owner to authorize a saved payment method');
+    expect(paypal).toContain('automatic payment requires the owner to authorize a saved payment method');
     const both = (await read(`/bounties/${ID}.json`, KEYS.both)).bounty.how_to_get_paid.join(' ');
     expect(both).toContain('Connecting Stripe or PayPal');
-    expect(both).toContain('pay on merge requires the owner to authorize a saved payment method in advance');
+    expect(both).toContain('automatic payment requires the owner to authorize a saved payment method in advance');
   });
 
   // PF18: a solver's agent learns who Stripe can pay before it does the work, on a board with Stripe, and nowhere else.
