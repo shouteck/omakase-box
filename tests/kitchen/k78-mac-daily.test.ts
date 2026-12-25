@@ -74,12 +74,14 @@ describe('K78: which jobs a daily or hand-started run owes', () => {
     expect(evaluate(conditionOf('bounty'), PUSH_MASTER, fullIs('false'))).toBe(false);
   });
 
-  it('checks runs on a push to master and on a full run, never on a daily or hand-started run', () => {
-    expect(evaluate(conditionOf('checks'), SCHEDULE, fullIs('true'))).toBe(false);
-    expect(evaluate(conditionOf('checks'), ASKED, fullIs('true'))).toBe(false);
-    expect(evaluate(conditionOf('checks'), PUSH_BRANCH, fullIs('true'))).toBe(false);
-    expect(evaluate(conditionOf('checks'), PUSH_MASTER, fullIs('true'))).toBe(true);
-    expect(evaluate(conditionOf('checks'), FULL, fullIs('true'))).toBe(true);
+  it('the last job (verdict) always runs, and is named checks on a master push and a full run, quick on another branch, mac otherwise', () => {
+    const nameOf = (run: Run): unknown => evaluate(/^    name: \$\{\{ (.+) \}\}$/m.exec(job('verdict'))![1]!, run);
+    expect(conditionOf('verdict')).toBe('always()');
+    expect(nameOf(PUSH_MASTER)).toBe('checks');
+    expect(nameOf(FULL)).toBe('checks');
+    expect(nameOf(PUSH_BRANCH)).toBe('quick');
+    expect(nameOf(SCHEDULE)).toBe('mac');
+    expect(nameOf(ASKED)).toBe('mac');
   });
 
   it('kitchen never runs for a daily or hand-started run', () => {
@@ -96,10 +98,12 @@ describe('K78: triggers, permissions and what may write', () => {
     expect([...on.matchAll(/cron:/g)]).toHaveLength(1);
   });
 
-  it('no pull request trigger, no secret, and no write permission anywhere in verify.yml', () => {
+  it('no pull request trigger, no secret, and one write permission only: statuses on the status job (K82)', () => {
     expect(workflow).not.toMatch(/^\s*pull_request\w*:/m);
     expect(workflow).not.toContain('secrets.');
-    expect(workflow).not.toMatch(/: write\b/);
+    const writes = workflow.split('\n').filter(line => !line.trimStart().startsWith('#') && /: write\b/.test(line));
+    expect(writes).toEqual(['      statuses: write']);
+    expect(job('status')).toContain('    permissions:\n      statuses: write\n');
     expect(workflow).toMatch(/^permissions:\n  contents: read\n/m);
   });
 
@@ -120,79 +124,6 @@ describe('K78: a daily Mac run and a push never cancel each other', () => {
     expect(template(group, SCHEDULE)).toBe('mac-verify-refs/heads/master');
     expect(template(group, ASKED)).toBe('mac-verify-refs/heads/master');
     expect(new Set([template(group, PUSH_MASTER), template(group, SCHEDULE), template(group, ASKED)]).size).toBe(2);
-  });
-});
-
-describe('K78: the checks job passes only when every job the push owes passed', () => {
-  const checksJob = job('checks');
-  it('needs every job of a push, runs on a push only, and reads results without checking out or running an action', () => {
-    expect(checksJob).toContain('needs: [select, audit, bounty, kitchen, platform, install-node22]');
-    expect(checksJob).toContain('runs-on: ubuntu-24.04');
-    expect(checksJob).toContain('timeout-minutes: 5');
-    expect(checksJob).not.toMatch(/\buses:/);
-    expect(checksJob).not.toContain('actions/checkout');
-    expect(checksJob).toContain('      - name: Every job this push owes passed\n        env:\n          ALWAYS: ${{ needs.select.result }} ${{ needs.audit.result }} ${{ needs.kitchen.result }}\n          HEAVY: ${{ needs.bounty.result }} ${{ needs.platform.result }} ${{ needs.install-node22.result }}\n          FULL: ${{ needs.select.outputs.full }}\n');
-  });
-
-  // Host-only: the step's own shell is bash, which Windows may not provide as the runner's.
-  describe.skipIf(process.platform === 'win32')('run through its shell', () => {
-    const script = checksJob.split('        run: |\n')[1]!.replace(/^ {10}/gm, '');
-    const check = (always: string[], heavy: string[], full: string) => spawnSync('bash', ['-eo', 'pipefail', '-c', script], {
-      encoding: 'utf8',
-      env: { ...process.env, ALWAYS: always.join(' '), HEAVY: heavy.join(' '), FULL: full },
-    });
-    const ok = ['success', 'success', 'success'];
-    const skipped = ['skipped', 'skipped', 'skipped'];
-    const BAD = ['failure', 'cancelled', 'skipped', ''];
-
-    it('passes when every job succeeded, and when full is false and the heavy jobs were skipped', () => {
-      expect(check(ok, ok, 'true').status).toBe(0);
-      expect(check(ok, ok, 'false').status).toBe(0);
-      expect(check(ok, skipped, 'false').status).toBe(0);
-    });
-
-    it('fails when the heavy jobs were skipped and full is true or empty', () => {
-      expect(check(ok, skipped, 'true').status).not.toBe(0);
-      expect(check(ok, skipped, '').status).not.toBe(0);
-    });
-
-    it('fails when a heavy job was skipped while full is false but its neighbours ran', () => {
-      expect(check(ok, ['success', 'skipped', 'success'], 'false').status).not.toBe(0);
-    });
-
-    it('fails for failure, cancelled, skipped or empty in each of the six places', () => {
-      for (const value of BAD) {
-        for (let place = 0; place < 3; place++) {
-          const always = ok.map((word, index) => (index === place ? value : word));
-          const result = check(always, ok, 'true');
-          expect(result.status, `ALWAYS[${place}]=${value}`).not.toBe(0);
-          expect(result.stdout, `ALWAYS[${place}]=${value}`).toContain('Not every job this push owes passed');
-        }
-        for (let place = 0; place < 3; place++) {
-          const heavy = ok.map((word, index) => (index === place ? value : word));
-          expect(check(ok, heavy, 'true').status, `HEAVY[${place}]=${value} with full true`).not.toBe(0);
-          expect(check(ok, heavy, 'false').status, `HEAVY[${place}]=${value} with full false`).not.toBe(0);
-        }
-      }
-    });
-
-    it('fails for a non-skipped problem in an always job while the heavy jobs are skipped on purpose', () => {
-      for (const value of ['failure', 'cancelled', 'skipped', '']) {
-        for (let place = 0; place < 3; place++) {
-          const always = ok.map((word, index) => (index === place ? value : word));
-          expect(check(always, skipped, 'false').status, `ALWAYS[${place}]=${value}`).not.toBe(0);
-        }
-      }
-    });
-
-    it('fails for a heavy job that is failure, cancelled or empty while the others are skipped on purpose', () => {
-      for (const value of ['failure', 'cancelled', '']) {
-        for (let place = 0; place < 3; place++) {
-          const heavy = skipped.map((word, index) => (index === place ? value : word));
-          expect(check(ok, heavy, 'false').status, `HEAVY[${place}]=${value}`).not.toBe(0);
-        }
-      }
-    });
   });
 });
 

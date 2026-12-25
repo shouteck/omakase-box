@@ -1,9 +1,9 @@
 # Hosted verify (K8; K50; K78; K82): frozen install + the kitchen's acceptance command on GitHub-hosted machines. Four kinds
-# of run, each with one last job, and only one of them can satisfy branch protection:
-#   push to master          Linux and Windows, every job; last job `checks` (the merge's check)
-#   push to wave/devin      Linux only, every job; last job `quick` (not a merge check; K82)
-#   dispatch run=full       Linux and Windows, every job; last job `checks` (the merge's check, for a branch)
-#   schedule, dispatch mac  macOS only, for the tool and its install (K78); last job `mac`
+# of run, one workflow, one last job `verdict` that is never skipped and takes its name from the kind of run:
+#   push to master          Linux and Windows, every job; verdict named `checks` (the merge's check)
+#   push to wave/devin      Linux only, every job; verdict named `quick` (not a merge check; K82)
+#   dispatch run=full       Linux and Windows, every job; verdict named `checks`, and the status `checks` (K82)
+#   schedule, dispatch mac  macOS only, for the tool and its install (K78); verdict named `mac`
 # Ask for a full run of a branch with:
 #   gh workflow run verify.yml --ref <branch> -f run=full
 # and for the Mac run with `gh workflow run verify.yml --ref <branch>` (run=mac is the default).
@@ -94,7 +94,8 @@ concurrency:
   group: ${{ github.event_name == 'push' && 'push' || inputs.run == 'full' && 'full' || 'mac' }}-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# No secrets are referenced or needed anywhere in this workflow, and no job writes anything.
+# No secret is referenced or needed. The one write is the commit status job's `statuses: write` (K82), granted to that job alone;
+# every other job has read access only.
 permissions:
   contents: read
 
@@ -581,21 +582,27 @@ jobs:
           node --version
           node scripts/suite.mjs box --suite bounty tests/box/bounty/bt12-install.test.ts tests/box/bounty/bt12-package.test.ts
 
-  # K78: the one job a merge requires. A push to master owes every job above, except that `full=false` (select) means the
-  # heavy jobs were skipped on purpose. Any other result, an empty one included, fails it. No checkout and no action: it
-  # reads the results of the needs, and nothing from the repository. K82: a full run owes the same, so a full run's
-  # `checks` is the merge's check for a branch; a quick run or a Mac run has no `checks` job, so it can never satisfy one.
-  checks:
+  # K82: the one last job of every run. It is never skipped (`if: always()`), so its check exists on every commit that
+  # was run. Its name is the kind of run: `checks` (a push to master, or a full run: the merge's check), `quick` (a push to
+  # any other branch), `mac` (a schedule or run=mac). It passes only when every job that kind owes succeeded. A push and a
+  # full run owe every job, and a heavy job may be skipped only when select printed full=false (K76); a Mac run owes select,
+  # audit, bounty and install-node22. No checkout and no action: it reads the results of the needs, and nothing from the
+  # repository.
+  verdict:
     needs: [select, audit, bounty, kitchen, platform, install-node22]
-    if: always() && (inputs.run == 'full' || github.event_name == 'push' && github.ref == 'refs/heads/master')
+    if: always()
+    name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && 'checks' || github.event_name == 'push' && 'quick' || inputs.run == 'full' && 'checks' || 'mac' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Every job this push owes passed
+      - name: Every job this kind of run owes passed
         env:
-          ALWAYS: ${{ needs.select.result }} ${{ needs.audit.result }} ${{ needs.kitchen.result }}
-          HEAVY: ${{ needs.bounty.result }} ${{ needs.platform.result }} ${{ needs.install-node22.result }}
+          KIND: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && 'checks' || github.event_name == 'push' && 'quick' || inputs.run == 'full' && 'checks' || 'mac' }}
           FULL: ${{ needs.select.outputs.full }}
+          SELECT_AUDIT: ${{ needs.select.result }} ${{ needs.audit.result }}
+          KITCHEN: ${{ needs.kitchen.result }}
+          BOUNTY_INSTALL: ${{ needs.bounty.result }} ${{ needs.install-node22.result }}
+          PLATFORM: ${{ needs.platform.result }}
         run: |
           # all_are WORDS WANTED COUNT: true only when there are exactly COUNT words and each is WANTED.
           all_are() {
@@ -603,70 +610,44 @@ jobs:
             for word in $1; do n=$((n + 1)); [ "$word" = "$2" ] || return 1; done
             [ "$n" = "$3" ]
           }
-          if all_are "$ALWAYS" success 3 && { all_are "$HEAVY" success 3 || { [ "$FULL" = false ] && all_are "$HEAVY" skipped 3; }; }; then
-            echo "Every job this push owes passed (full=$FULL)."
+          if [ "$KIND" = mac ]; then
+            if all_are "$SELECT_AUDIT" success 2 && all_are "$BOUNTY_INSTALL" success 2; then
+              echo "Every job this Mac run owes passed."
+              exit 0
+            fi
+            echo "Not every job this Mac run owes passed."
+            echo "select, audit: [$SELECT_AUDIT]"
+            echo "bounty, install-node22: [$BOUNTY_INSTALL]"
+            exit 1
+          fi
+          if all_are "$SELECT_AUDIT $KITCHEN" success 3 && { all_are "$BOUNTY_INSTALL $PLATFORM" success 3 || { [ "$FULL" = false ] && all_are "$BOUNTY_INSTALL $PLATFORM" skipped 3; }; }; then
+            echo "Every job this $KIND run owes passed (full=$FULL)."
             exit 0
           fi
-          echo "Not every job this push owes passed."
-          echo "select, audit, kitchen: [$ALWAYS]"
-          echo "bounty, platform, install-node22: [$HEAVY]"
+          echo "Not every job this $KIND run owes passed."
+          echo "select, audit, kitchen: [$SELECT_AUDIT $KITCHEN]"
+          echo "bounty, platform, install-node22: [$BOUNTY_INSTALL $PLATFORM]"
           echo "full: [$FULL]"
           exit 1
 
-  # K82: the last job of a quick run, a push to a branch other than master. Linux only, and it owes the same jobs as
-  # `checks` with the same rule. It is a signal for the author, not a merge check: branch protection requires `checks`.
-  quick:
-    needs: [select, audit, bounty, kitchen, platform, install-node22]
-    if: always() && github.event_name == 'push' && github.ref != 'refs/heads/master'
+  # K82: a full run's commit status `checks`, written with the run's own token. Branch protection can read a status as well
+  # as a check, and a run started by hand can be left out of a pull request's own list. It runs on a full run only, after the
+  # last job, and writes success only when that job passed, otherwise failure. This is the only write in this file:
+  # `statuses: write` is granted to this job alone. It checks out nothing and runs no other step.
+  status:
+    needs: [verdict]
+    if: always() && inputs.run == 'full'
+    name: commit status
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      statuses: write
     steps:
-      - name: Every job this push owes passed
+      - name: Write the checks status on this commit
         env:
-          ALWAYS: ${{ needs.select.result }} ${{ needs.audit.result }} ${{ needs.kitchen.result }}
-          HEAVY: ${{ needs.bounty.result }} ${{ needs.platform.result }} ${{ needs.install-node22.result }}
-          FULL: ${{ needs.select.outputs.full }}
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.verdict.result }}
         run: |
-          # all_are WORDS WANTED COUNT: true only when there are exactly COUNT words and each is WANTED.
-          all_are() {
-            local word n=0
-            for word in $1; do n=$((n + 1)); [ "$word" = "$2" ] || return 1; done
-            [ "$n" = "$3" ]
-          }
-          if all_are "$ALWAYS" success 3 && { all_are "$HEAVY" success 3 || { [ "$FULL" = false ] && all_are "$HEAVY" skipped 3; }; }; then
-            echo "Every job this push owes passed (quick, full=$FULL)."
-            exit 0
-          fi
-          echo "Not every job this push owes passed."
-          echo "select, audit, kitchen: [$ALWAYS]"
-          echo "bounty, platform, install-node22: [$HEAVY]"
-          echo "full: [$FULL]"
-          exit 1
-
-  # K82: the last job of a Mac run (a schedule, or a dispatch with run=mac; K78). macOS only: it owes the jobs that run there
-  # and passes only when they all succeeded. Its name is `mac`, so a Mac run can never satisfy branch protection.
-  mac:
-    needs: [select, audit, bounty, install-node22]
-    if: always() && github.event_name != 'push' && inputs.run != 'full'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Every job this Mac run owes passed
-        env:
-          ALWAYS: ${{ needs.select.result }} ${{ needs.audit.result }}
-          HEAVY: ${{ needs.bounty.result }} ${{ needs.install-node22.result }}
-        run: |
-          # all_are WORDS WANTED COUNT: true only when there are exactly COUNT words and each is WANTED.
-          all_are() {
-            local word n=0
-            for word in $1; do n=$((n + 1)); [ "$word" = "$2" ] || return 1; done
-            [ "$n" = "$3" ]
-          }
-          if all_are "$ALWAYS" success 2 && all_are "$HEAVY" success 2; then
-            echo "Every job this Mac run owes passed."
-            exit 0
-          fi
-          echo "Not every job this Mac run owes passed."
-          echo "select, audit: [$ALWAYS]"
-          echo "bounty, install-node22: [$HEAVY]"
-          exit 1
+          state=failure
+          if [ "$RESULT" = success ]; then state=success; fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" -f context=checks -f description="full run: $RESULT"
