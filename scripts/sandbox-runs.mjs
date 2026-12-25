@@ -205,7 +205,7 @@ async function accept(ctx, d, state) {
 }
 
 async function merge(ctx, d, state) {
-  await d.once('merged', async () => { await ctx.tool('owner', 'apply', state.bounty, String(state.pull), '--json'); await ctx.land(); });
+  await d.once('merged', async () => { await ctx.tool('owner', 'apply', state.bounty, String(state.pull), state.sha, '--json'); await ctx.land(); });
   await d.once('asked', () => ctx.hint(state.bounty, 'merged'));
 }
 
