@@ -166,13 +166,13 @@ it('refuses by name: unknown host, malformed settings, a junction out of the pro
   expect(existsSync(join(outside, 'settings.json'))).toBe(false);
 });
 
-it('the disclosure names the merge-close consequence only while publication is allowed', () => {
+it('the disclosure does not say nobody is asked, whatever the owner said (BT104: no permission step)', () => {
   const repo = makeRepo({ 'a.txt': 'a' });
   const without = hookDisclosure(resolveRepoRoot(repo), hookHost('devin'));
   expect(without).not.toContain('nobody is asked');
   ownerSays(repo, 'allowed');
   const withIt = hookDisclosure(resolveRepoRoot(repo), hookHost('devin'));
-  expect(withIt).toContain('nobody is asked');
+  expect(withIt).not.toContain('nobody is asked');
   expect(withIt).toContain('closed with a comment');
   ownerSays(repo, 'off');
   expect(hookDisclosure(resolveRepoRoot(repo), hookHost('devin'))).not.toContain('nobody is asked');
