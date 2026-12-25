@@ -9,8 +9,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { decide, decidePay, payeeFacts, settleCharges, type ChargeFacts } from '../../packages/box-platform/src/charge.js';
 import { redact } from '../../packages/box-platform/src/stripe.js';
+import { dueNeeds, needOf } from '../../packages/box-platform/src/needs.js';
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
+import { MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 
 const ORIGIN = 'https://board.test';
@@ -211,7 +212,7 @@ describe('nothing is charged', () => {
     }
     expect(await env.DB.prepare('SELECT maximum FROM automatic_payment WHERE github_id = ?').bind(OWNER_ID).first()).toEqual({ maximum: 45 });
   });
-  it('when the poster is the solver, or GitHub lists them with access', async () => {
+  it('when the poster is the solver', async () => {
     await ownerOn();
     await solverReady(OWNER_ID, OWNER);
     await merged(issue({ pulls: [{ number: 7, author: OWNER, state: 'closed', merged_at: after, created_at: after }] }));
@@ -219,13 +220,13 @@ describe('nothing is charged', () => {
     expect(await stateOf()).toBe('not-counted');
     expect(s.intents).toEqual([]);
   });
-  it('for a collaborator', async () => {
+  it('for a collaborator, the solver is paid like anyone else', async () => {
     await ownerOn();
     await solverReady();
     await merged(issue({ pulls: [{ number: 7, author: SOLVER, state: 'closed', merged_at: after, created_at: after, association: 'COLLABORATOR' }] }));
     await settle();
-    expect(await stateOf()).toBe('not-counted');
-    expect(s.intents).toEqual([]);
+    expect(await stateOf()).toBe('paid');
+    expect(s.intents).toHaveLength(1);
   });
   it('when two solutions landed: the owner decides', async () => {
     await ownerOn();
@@ -254,7 +255,7 @@ describe('nothing is charged', () => {
     const token = await ownerOn();
     await solverReady();
     await merged();
-    await post(`/api/b/${ID}/paid`, token, { to: SOLVER });
+    await recordByHand(env.DB, ID, SOLVER, new Date(NOW).toISOString());
     await settle();
     expect(s.intents).toEqual([]);
   });
@@ -471,7 +472,7 @@ describe('named states', () => {
     expect(s.calls).toEqual([]);
     const refused = await post('/api/me/card', await signIn(OWNER_ID, OWNER));
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain('not set up');
+    expect(refused.body.error).toContain('not available yet');
   });
 });
 
@@ -655,14 +656,12 @@ describe('the owner\'s own click (PF13)', () => {
     expect((await pay(token)).status).toBe(409);
     expect(s.sessions.size).toBe(0);
   });
-  it('a merge the rule does not count offers nothing', async () => {
+  it('a collaborator\'s merge is paid by the owner\'s one click like anyone else', async () => {
     const token = await signIn(OWNER_ID, OWNER);
     await solverReady();
     await merged(issue({ pulls: [{ number: 7, author: SOLVER, state: 'closed', merged_at: after, created_at: after, association: 'COLLABORATOR' }] }));
-    const refused = await pay(token);
-    expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain('GitHub lists them as collaborator');
-    expect(s.sessions.size).toBe(0);
+    const started = await pay(token);
+    expect(started.status).toBe(200);
   });
   it('two that landed offer nothing: the owner chooses by hand', async () => {
     const token = await signIn(OWNER_ID, OWNER);
@@ -769,6 +768,8 @@ describe('the owner\'s own click (PF13)', () => {
     expect((await view(token)).can_pay).toBe(true);
     expect((await pay(token)).status).toBe(200);
     await env.DB.prepare(`UPDATE charges SET state = 'refused-over-limit' WHERE bounty_id = ?`).bind(ID).run();
+    // Over the limit means the maximum is below the reward; with a maximum that covers it the run would charge, so it is on its way.
+    await env.DB.prepare('UPDATE automatic_payment SET maximum = 40').run();
     expect((await view(token)).can_pay).toBe(true);
     await env.DB.prepare(`UPDATE charges SET state = 'owner-must-authenticate' WHERE bounty_id = ?`).bind(ID).run();
     expect(await view(token)).toMatchObject({ can_pay: false, can_authenticate: true });
@@ -776,19 +777,20 @@ describe('the owner\'s own click (PF13)', () => {
   });
   it('a payment recorded by hand opens nothing', async () => {
     const { token } = await ready();
-    await post(`/api/b/${ID}/paid`, token, { to: SOLVER });
+    await recordByHand(env.DB, ID, SOLVER, new Date(NOW).toISOString());
     expect((await pay(token)).status).toBe(409);
     expect((await view(token)).can_pay).toBe(false);
   });
-  it('no key: says not set up, opens nothing, and the manual way still works', async () => {
+  it('no key: says not set up, opens nothing, and a payment recorded by hand still counts', async () => {
     const { token } = await ready();
     const { STRIPE_SECRET_KEY: _key, ...without } = env;
     env = without;
-    expect(await view(token)).toMatchObject({ can_pay: false, can_record: true, pay_note: expect.stringContaining('not set up') });
+    expect(await view(token)).toMatchObject({ can_pay: false, pay_note: expect.stringContaining('not available yet') });
     const refused = await pay(token);
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain('not set up');
-    expect((await post(`/api/b/${ID}/paid`, token, { to: SOLVER })).status).toBe(200);
+    expect(refused.body.error).toContain('not available yet');
+    await recordByHand(env.DB, ID, SOLVER, new Date(NOW).toISOString());
+    expect((await view(token)).payment).toMatchObject({ state: 'recorded' });
   });
   it('Stripe down on the click is a named answer', async () => {
     const { token } = await ready();
@@ -852,5 +854,474 @@ describe('what leaves the board', () => {
     s['answer'] = original;
     expect(JSON.stringify(refused.body)).not.toContain('abc123');
     expect(refused.status).toBe(409);
+  });
+});
+
+describe('4d(i): the solver disconnects Stripe', () => {
+  it('the link is forgotten and the page reads not connected; another solver\'s link stays; signed out, nothing changes', async () => {
+    await solverReady(9999, 'example-rook');
+    await solverReady();
+    const token = await signIn(SOLVER_ID, SOLVER);
+    const answer = await post('/api/me/stripe/disconnect', token);
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    expect(answer.body.pay.solver).toEqual({ connected: false, ready: false });
+    expect(await env.DB.prepare('SELECT 1 FROM stripe_accounts WHERE github_id = ?').bind(SOLVER_ID).first()).toBeNull();
+    expect(await env.DB.prepare('SELECT 1 FROM stripe_accounts WHERE github_id = ?').bind(9999).first()).not.toBeNull();
+    expect((await post('/api/me/stripe/disconnect', null)).status).toBe(401);
+  });
+});
+
+describe('a payment on its way: no Pay while the run will charge it', () => {
+  const pay = (token: string | null, body: unknown = {}) => post(`/api/b/${ID}/pay`, token, body);
+  const view = async (token: string | null) => (await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`, { headers: token === null ? {} : { cookie: `__Host-board_session=${token}` } }), env)).json() as Promise<any>;
+  const replaceCard = () => env.DB.prepare(`UPDATE pay_settings SET payment_method = 'pm_new' WHERE github_id = ?`).bind(OWNER_ID).run();
+
+  it('a solver who disconnected reads pay, even when the stripe row still says ready: the run cannot succeed until they connect', async () => {
+    const token = await ownerOn();
+    await solverReady();
+    await merged();
+    await env.DB.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'solver-disconnected', ?)`).bind(ID, NOW).run();
+    expect(await env.DB.prepare('SELECT ready FROM stripe_accounts WHERE github_id = ?').bind(SOLVER_ID).first<{ ready: number }>()).toMatchObject({ ready: 1 });
+    expect(await view(token)).toMatchObject({ needs: 'pay' });
+  });
+  it('a declined payment needs the owner; a replaced card makes it on its way, with no Pay button', async () => {
+    const token = await ownerOn();
+    await solverReady();
+    await merged();
+    s.card = 'declined';
+    await settle();
+    expect(await view(token)).toMatchObject({ needs: 'declined', declined_by: 'card', can_pay: true });
+    await replaceCard();
+    expect(await view(token)).toMatchObject({ needs: 'coming', declined_by: null, can_pay: false, can_pay_paypal: false });
+  });
+  it('a replaced card pays the declined payment by the next scheduled run, once, and no click is needed', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    await merged();
+    s.card = 'declined';
+    await settle();
+    s.card = 'ok';
+    await replaceCard();
+    r.clock.at += 10 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toHaveLength(1);
+    r.clock.at += 10 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toHaveLength(1);
+    expect(await stateOf()).toBe('paid');
+  });
+  it('the owner opens Stripe\'s page before the run, then the card is replaced: the run does not charge', async () => {
+    const token = await ownerOn();
+    const account = await solverReady();
+    await merged();
+    s.card = 'declined';
+    await settle();
+    expect((await pay(token)).status).toBe(200);
+    await replaceCard();
+    r.clock.at += 60 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+  it('a card replaced while a charge runs: the owner\'s click is refused until it finishes', async () => {
+    const token = await ownerOn();
+    await solverReady();
+    await merged();
+    s.card = 'declined';
+    await settle();
+    await replaceCard();
+    await env.DB.prepare(`UPDATE charges SET state = 'charging' WHERE bounty_id = ?`).bind(ID).run();
+    expect(await view(token)).toMatchObject({ needs: 'coming', can_pay: false });
+    const refused = await pay(token);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toContain('has not finished');
+  });
+  it('a declined payment marked paid by hand, then a card replaced: the run charges nothing', async () => {
+    const token = await ownerOn();
+    const account = await solverReady();
+    await merged();
+    s.card = 'declined';
+    await settle();
+    await recordByHand(env.DB, ID, SOLVER, new Date(NOW).toISOString());
+    await replaceCard();
+    r.clock.at += 60 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+});
+
+describe('what each due payment waits for, read in sets', () => {
+  const pure = (over: Record<string, unknown>) => ({ row: { id: ID, amount: 45, covered: 0 } as never, held: null, route: null, landed: [], solver: null, paypalSolver: null, now: NOW, covered: false, recorded: false, ...over });
+  const route = { method: 'pm_old', useStripe: true, usePayPal: false } as never;
+  const one = [{ number: 7, author: SOLVER, author_id: SOLVER_ID }] as never;
+
+  it('each answer has its own opposite: charging is coming, a declined card is declined, a declined card replaced is not', () => {
+    expect(needOf(pure({ held: { state: 'charging', payment_method: 'pm_old', provider: null, at: NOW }, route, landed: one })).need).toBe('coming');
+    expect(needOf(pure({ held: { state: 'declined', payment_method: 'pm_old', provider: null, at: NOW }, route, landed: one }))).toEqual({ need: 'declined', declined_by: 'card' });
+    expect(needOf(pure({ held: { state: 'declined', payment_method: 'pm_new', provider: null, at: NOW }, route, landed: one, covered: false })).need).toBe('pay');
+    expect(needOf(pure({ held: { state: 'owner-paying', payment_method: 'pm_old', provider: null, at: NOW }, route, landed: one })).need).toBe('confirm');
+    expect(needOf(pure({ held: { state: 'owner-must-authenticate', payment_method: 'pm_old', provider: null, at: NOW }, route, landed: one })).need).toBe('confirm');
+    expect(needOf(pure({ landed: [...one, { number: 8, author: 'example-fern', author_id: 7002 }] as never })).need).toBe('choose');
+  });
+  it('a payment that automatic payment does not cover is pay, never coming, whatever else is true', () => {
+    expect(needOf(pure({ route, landed: one, covered: false })).need).toBe('pay');
+    expect(needOf(pure({ route: null, landed: one, covered: true })).need).toBe('pay');
+  });
+  it('dueNeeds reads 200 due payments in at most four queries and writes nothing', async () => {
+    await ownerOn();
+    await solverReady();
+    await merged();
+    const cols = Object.keys((await env.DB.prepare('SELECT * FROM bounties WHERE id = ?').bind(ID).first<Record<string, unknown>>())!);
+    for (let n = 1; n < 200; n += 1) {
+      await env.DB.prepare(`INSERT INTO bounties (${cols.join(', ')}) SELECT ${cols.map(c => (c === 'id' ? '?' : c)).join(', ')} FROM bounties WHERE id = ?`).bind(`bt-clone-${n}`, ID).run();
+    }
+    const ids = (await env.DB.prepare('SELECT id FROM bounties').all<{ id: string }>()).results.map(row => row.id);
+    let queries = 0;
+    const counted = { prepare: (sql: string) => { queries += 1; return env.DB.prepare(sql); } } as never;
+    const needs = await dueNeeds({ ...env, DB: counted }, ids, NOW);
+    expect(needs.size).toBe(200);
+    expect(queries).toBeLessThanOrEqual(4);
+  });
+  it('GET me reads and writes nothing: every table is the same before and after', async () => {
+    const token = await ownerOn();
+    await solverReady();
+    await merged();
+    const tables = async () => {
+      const names = (await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all<{ name: string }>()).results.map(row => row.name);
+      const out: Record<string, string> = {};
+      for (const name of names) out[name] = JSON.stringify((await env.DB.prepare(`SELECT * FROM ${name}`).all()).results);
+      return out;
+    };
+    const before = await tables();
+    const response = await handle(new Request(`${ORIGIN}/api/me`, { headers: { cookie: `__Host-board_session=${token}` } }), env);
+    expect(response.status).toBe(200);
+    expect(await tables()).toEqual(before);
+  });
+});
+
+describe('Stripe\'s answers: 403 and 404 are the solver, 401 is our key, and money sent by hand is never also charged', () => {
+  const pay = (token: string | null, body: unknown = {}) => post(`/api/b/${ID}/pay`, token, body);
+  const setAutomatic = (token: string, body: object) => post('/api/me/pay', token, body);
+  const noMarkOff = async () => (await env.DB.prepare(`SELECT 1 AS yes FROM meta WHERE key = ?`).bind(`merge_payment_off/${ID}`).first()) === null;
+
+  it('401 on the account read is our key refused: nothing is named, nothing ends, and the next look charges', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    await merged();
+    s.keyRefused = true;
+    await settle();
+    expect(await stateOf()).not.toBe('solver-disconnected');
+    expect(await noMarkOff()).toBe(true);
+    s.keyRefused = false;
+    r.clock.at += 10 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toHaveLength(1);
+  });
+  it('401 on the owner\'s click is refused as unavailable, and names no disconnect', async () => {
+    const token = await ownerOn();
+    await solverReady();
+    await merged();
+    s.keyRefused = true;
+    const refused = await pay(token);
+    expect(refused.status).not.toBe(200);
+    expect(await stateOf()).not.toBe('solver-disconnected');
+    expect(await noMarkOff()).toBe(true);
+    s.keyRefused = false;
+  });
+  it('403 on the account read is the solver disconnected: automatic payment for the bounty ends, and a later connection is not charged', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    s.accounts.get(account)!.revoked = true;
+    await merged();
+    await settle();
+    expect(await stateOf()).toBe('solver-disconnected');
+    expect(await noMarkOff()).toBe(false);
+    s.accounts.get(account)!.revoked = false;
+    r.clock.at += 60 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+  it('404 on the account read is the same as 403', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    s.accountMissing = true;
+    await merged();
+    await settle();
+    expect(await stateOf()).toBe('solver-disconnected');
+    s.accountMissing = false;
+    r.clock.at += 60 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+  it('403 on the owner\'s click refuses with the disconnect words, and ends automatic payment for the bounty', async () => {
+    const token = await ownerOn();
+    const account = await solverReady();
+    s.accounts.get(account)!.revoked = true;
+    await merged();
+    const refused = await pay(token);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toContain('had disconnected');
+    expect(await noMarkOff()).toBe(false);
+  });
+
+  it('(a) automatic off, sent by hand, then automatic on: no charge', async () => {
+    const account = await solverReady();
+    await merged();
+    r.clock.at = NOW + 30 * MINUTE;
+    await settle();
+    await ownerOn();
+    r.clock.at += 10 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+  it('(b) the solver had only Wise, sent by hand, then connected Stripe: no charge', async () => {
+    const token = await ownerOn();
+    await merged();
+    await settle();
+    const account = await solverReady();
+    r.clock.at += 60 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+    expect(token).toBeTruthy();
+  });
+  it('(c) declined, automatic off, sent by hand, card replaced, automatic on: no charge', async () => {
+    const token = await ownerOn();
+    const account = await solverReady();
+    await merged();
+    s.card = 'declined';
+    await settle();
+    expect((await setAutomatic(token, { automatic: false })).status).toBe(200);
+    await env.DB.prepare(`UPDATE pay_settings SET payment_method = 'pm_new' WHERE github_id = ?`).bind(OWNER_ID).run();
+    expect((await setAutomatic(token, { automatic: true, maximum: 45 })).status).toBe(200);
+    s.card = 'ok';
+    r.clock.at += 10 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+  it('(d) above the maximum, solver without Stripe, sent by hand, maximum raised: no charge', async () => {
+    const token = await ownerOn(10);
+    const account = await solverReady(SOLVER_ID, SOLVER, false);
+    await merged();
+    await settle();
+    await env.DB.prepare('DELETE FROM stripe_accounts WHERE github_id = ?').bind(SOLVER_ID).run();
+    expect((await setAutomatic(token, { automatic: true, maximum: 100 })).status).toBe(200);
+    r.clock.at += 10 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+  it('(e) automatic on, solver disconnected, sent by hand, solver connects again: no charge', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    s.accounts.get(account)!.revoked = true;
+    await merged();
+    await settle();
+    expect(await stateOf()).toBe('solver-disconnected');
+    s.accounts.get(account)!.revoked = false;
+    await solverReady();
+    r.clock.at += 60 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+});
+
+describe('Stripe\'s 403 and 401 on the solver\'s account: only account_invalid ends a payment; any other answer about us leaves it as it was', () => {
+  const pay = (token: string | null, body: unknown = {}) => post(`/api/b/${ID}/pay`, token, body);
+  const noMarkOff = async () => (await env.DB.prepare(`SELECT 1 AS yes FROM meta WHERE key = ?`).bind(`merge_payment_off/${ID}`).first()) === null;
+
+  it.each(['other', 'empty'] as const)('403 %s on the run: nothing is named or ended; the next look charges once the key is right', async kind => {
+    await ownerOn();
+    const account = await solverReady();
+    await merged();
+    s.forbidden = kind;
+    await settle();
+    expect(await stateOf()).not.toBe('solver-disconnected');
+    expect(await noMarkOff()).toBe(true);
+    expect(s.charged(account)).toEqual([]);
+    s.forbidden = null;
+    r.clock.at += 10 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toHaveLength(1);
+  });
+  it.each(['other', 'empty'] as const)('403 %s on the owner\'s click: refused as unavailable, the state and the mark stay as they were', async kind => {
+    const token = await ownerOn();
+    const account = await solverReady();
+    await merged();
+    s.forbidden = kind;
+    const refused = await pay(token);
+    expect(refused.status).not.toBe(200);
+    expect(await stateOf()).not.toBe('solver-disconnected');
+    expect(await noMarkOff()).toBe(true);
+    expect(s.charged(account)).toEqual([]);
+    s.forbidden = null;
+  });
+  it('403 account_invalid on the owner\'s click ends the bounty; the run does not charge after a later connection', async () => {
+    const token = await ownerOn();
+    const account = await solverReady();
+    s.accounts.get(account)!.revoked = true;
+    await merged();
+    expect((await pay(token)).status).toBe(409);
+    expect(await noMarkOff()).toBe(false);
+    s.accounts.get(account)!.revoked = false;
+    r.clock.at += 60 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+  it('401 on the run and on the click: unavailable, nothing named, nothing charged', async () => {
+    const token = await ownerOn();
+    const account = await solverReady();
+    await merged();
+    s.keyRefused = true;
+    await settle();
+    expect(await noMarkOff()).toBe(true);
+    expect((await pay(token)).status).not.toBe(200);
+    expect(await stateOf()).not.toBe('solver-disconnected');
+    expect(s.charged(account)).toEqual([]);
+    s.keyRefused = false;
+  });
+});
+
+describe('a 404 on the clone or the payment is about our card or customer, never the solver', () => {
+  it('404 on the clone: stripe-refused, no mark, nothing charged; the same card is not tried again by the run', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    await merged();
+    s.missingOnWrite = true;
+    await settle();
+    expect(await stateOf()).toBe('stripe-refused');
+    expect(await env.DB.prepare('SELECT 1 AS yes FROM meta WHERE key = ?').bind(`merge_payment_off/${ID}`).first()).toBeNull();
+    expect(s.charged(account)).toEqual([]);
+    s.missingOnWrite = false;
+    r.clock.at += 10 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]); // The same card gives the same answer: a refusal is not retried by the run.
+  });
+});
+
+describe('S5 rule 2: the solver says they got paid by hand', () => {
+  const receipt = (token: string | null, says: unknown) => post(`/api/b/${ID}/receipt`, token, { says });
+  const view = async (token: string | null) => (await handle(new Request(`${ORIGIN}/api/b/${ID}/payment`, { headers: token === null ? {} : { cookie: `__Host-board_session=${token}` } }), env)).json() as Promise<any>;
+
+  it('the solver\'s "received" records the bounty paid by hand for its reward, and the run then charges nothing', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    await merged();
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    expect((await receipt(solver, 'received')).status).toBe(200);
+    expect(await view(solver)).toMatchObject({ payment: { recorded_paid: expect.objectContaining({ amount: 45 }) } });
+    r.clock.at += 60 * MINUTE;
+    await settle();
+    expect(s.charged(account)).toEqual([]);
+  });
+  it('while a charge is running the answer is refused, and nothing is recorded', async () => {
+    await ownerOn();
+    await solverReady();
+    await merged();
+    await env.DB.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'charging', ?)`).bind(ID, NOW).run();
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    const refused = await receipt(solver, 'received');
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toBe('A payment is on its way. Nothing changed.');
+    expect(await view(solver)).toMatchObject({ payment: { state: 'owed' } });
+  });
+  it('the solver can take the answer back while it is theirs, and the bounty is due again', async () => {
+    await ownerOn();
+    await solverReady();
+    await merged();
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    await receipt(solver, 'received');
+    expect((await receipt(solver, null)).status).toBe(200);
+    expect(await view(solver)).toMatchObject({ payment: { state: 'owed' } });
+  });
+  it('a stranger, and a solver when two are owed, cannot record it', async () => {
+    await ownerOn();
+    await solverReady();
+    const stranger = await signIn(9999, 'example-rook');
+    await merged(issue({ pulls: [{ number: 7, author: SOLVER, state: 'closed', merged: true, merged_at: after, created_at: new Date(NOW).toISOString() }, { number: 8, author: 'example-fern', state: 'closed', merged: true, merged_at: after, created_at: new Date(NOW).toISOString() }] } as Partial<StandinIssue>));
+    expect((await receipt(stranger, 'received')).status).toBe(403);
+    // With two solutions owed there is no single payee, so the solver is not the one owed: refused, the owner chooses.
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    expect((await receipt(solver, 'received')).status).toBe(403);
+  });
+});
+
+describe('S5 rule 2: the record and the run\'s claim exclude each other, in both orders', () => {
+  /** The database as the receipt sees it: `beforeWrite` runs just before the record's one statement, as another request would. */
+  const between = (beforeWrite: () => Promise<void>): Rig['env'] => {
+    const db = env.DB;
+    return { ...env, DB: { prepare: (sql: string) => {
+      const statement = db.prepare(sql);
+      if (!sql.includes('INSERT INTO paid_clicks')) return statement;
+      return { bind: (...values: unknown[]) => {
+        const bound = statement.bind(...(values as never[]));
+        return { run: async () => { await beforeWrite(); return bound.run(); }, first: async () => { await beforeWrite(); return bound.first(); } };
+      } };
+    } } } as unknown as Rig['env'];
+  };
+  const receiptVia = async (wrapped: Rig['env'], token: string, says: unknown) => {
+    const response = await handle(new Request(`${ORIGIN}/api/b/${ID}/receipt`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `__Host-board_session=${token}` }, body: JSON.stringify({ says }) }), wrapped);
+    return { status: response.status, body: await response.json() as any };
+  };
+  const solverRecord = async () => env.DB.prepare('SELECT 1 AS yes FROM paid_clicks WHERE bounty_id = ? AND by_login = ? AND withdrawn = 0').bind(ID, SOLVER).first();
+
+  it('the run claims and pays between the solver\'s check and the record: one charge, no record', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    await merged();
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    const answer = await receiptVia(between(async () => { await settleCharges(env); }), solver, 'received');
+    expect(s.charged(account)).toHaveLength(1);
+    expect(await solverRecord()).toBeNull();
+    expect(answer.status).toBe(200);
+    expect(answer.body.payment.recorded_paid).toMatchObject({ source: 'stripe' });
+  });
+  it('the run is in flight between the solver\'s check and the record: the record is refused, nothing recorded', async () => {
+    await ownerOn();
+    await solverReady();
+    await merged();
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    const answer = await receiptVia(between(async () => { await env.DB.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'charging', ?) ON CONFLICT (bounty_id) DO UPDATE SET state = 'charging'`).bind(ID, NOW).run(); }), solver, 'received');
+    expect(answer.status).toBe(409);
+    expect(answer.body.error).toBe('A payment is on its way. Nothing changed.');
+    expect(await solverRecord()).toBeNull();
+  });
+  it('the record first, then the run: the run charges nothing', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    await merged();
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    expect((await receiptVia(env, solver, 'received')).status).toBe(200);
+    await settleCharges(env);
+    expect(s.charged(account)).toEqual([]);
+    expect(await solverRecord()).not.toBeNull();
+  });
+  it('an open PayPal order that the owner approves at that moment: at most one of capture and record', async () => {
+    await ownerOn();
+    await solverReady();
+    await merged();
+    await env.DB.prepare(`INSERT INTO charges (bounty_id, state, provider, payment_intent, at) VALUES (?, 'owner-paying', 'paypal', 'ORDER1', ?)`).bind(ID, NOW).run();
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    const answer = await receiptVia(between(async () => { await env.DB.prepare(`UPDATE charges SET state = 'paid', payment_intent = 'CAPTURE1' WHERE bounty_id = ? AND provider = 'paypal' AND state = 'owner-paying'`).bind(ID).run(); }), solver, 'received');
+    expect(await solverRecord()).toBeNull();
+    expect(answer.status).toBe(200);
+    expect(answer.body.payment.charge).toMatchObject({ state: 'paid' }); // the capture, and no record beside it
+  });
+  it('an open PayPal order not yet approved: the record is refused, and the order stays open', async () => {
+    await ownerOn();
+    await solverReady();
+    await merged();
+    await env.DB.prepare(`INSERT INTO charges (bounty_id, state, provider, payment_intent, at) VALUES (?, 'owner-paying', 'paypal', 'ORDER1', ?)`).bind(ID, NOW).run();
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    expect((await receiptVia(env, solver, 'received')).status).toBe(409);
+    expect(await solverRecord()).toBeNull();
+  });
+  it('take back: after it a bounty that automatic payment covers may be charged by the next run', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    await merged();
+    const solver = await signIn(SOLVER_ID, SOLVER);
+    await receiptVia(env, solver, 'received');
+    expect((await receiptVia(env, solver, null)).status).toBe(200);
+    r.clock.at += 10 * MINUTE;
+    await settleCharges(env);
+    expect(s.charged(account)).toHaveLength(1);
   });
 });

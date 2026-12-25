@@ -100,7 +100,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Job.** For the agent (or owner): land the chosen solution as one ordinary merge commit on current code — or end the bounty — and let the tool close the loop outside, whatever way the merge happened.
 
-**Commands and options.** `omakase-box apply <id> [n]` (`bounty.ts:243`, `answer.ts:160` `applyBounty`), `omakase-box close <id> [--reason]` (`commands.ts:38` `closeBounty`), the outside-merge recognition (`merged.ts`), `close.ts` `syncGitHubDecision` (since BT101 stage 2, sent only by `reconcile.ts` for a `decision` outbox row).
+**Commands and options.** `omakase-box apply <id> [<n> <commit>]` (`bounty.ts`, `answer.ts` `applyBounty`; on a posted bounty the commit is required and checked by `accept.ts` `readSolution`, and the merge settles the acceptance unless an accept stands for another pull request, `checkApplyAcceptance`; `bt107.test.ts`), `omakase-box close <id> [--reason]` (`commands.ts:38` `closeBounty`), the outside-merge recognition (`merged.ts`), `close.ts` `syncGitHubDecision` (since BT101 stage 2, sent only by `reconcile.ts` for a `decision` outbox row).
 
 **Inputs and outputs.** Reads the record, attempts, owner decision, the worktree state, Git ancestry. Writes the merge commit, `applied`/`rejected`/`withdrawn` stage, `merged`/`closed` chain events (`shareMerged`, `shareClosed`), GitHub decision comment, issue close, branch removal (`close.ts`).
 
@@ -133,9 +133,9 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 **States.** adds a `paid` fact on `applied` (never a stage move); `withdrawn` paid marks.
 
 **Guarantees.**
-- PY1. The usual reward comes only from the owner's per-repository setting; the agent names a reward for one bounty only with `create --reward`, and no other money flag exists (`args.ts` `reward-agent-set`; `bt11.test.ts`, `bt103.test.ts`).
+- PY1. There is no usual reward (BT110). Each bounty names its own reward with `create --reward` and no other money flag exists (`args.ts` `reward-agent-set`; `bt103.test.ts`).
 - PY2. The bound amount at post is what the issue and the pay message state — a rewritten record cannot shrink it (`boundAmount` reads `record.github.body`; `bt11.test.ts:402,424`).
-- PY3. A post states the named reward of its draft, else the usual reward read at posting, and never less than the minimum; with neither it is refused by name and changes nothing (`money.ts` `rewardForPost`; `bt103.test.ts`).
+- PY3. A post states the named reward of its draft, and never less than the minimum; with none it is refused by name and changes nothing (`money.ts` `rewardForPost`; `bt103.test.ts`).
 - PY4. Only the merged solution earns the reward; a pay message names the solver whose PR merged (`bt11b-pass.test.ts:96,105`).
 - PY5. The tool never moves money: no transfer, no link opened — the pay-to line is parsed and reported only (`pay.ts`; `bt11b.test.ts:62,82`).
 - PY6. Payment facts stay off the shared chain except the amount (`sharePaid`; PLAN.md "payment stays private").
@@ -183,16 +183,16 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Commands and options.** `config [set <setting> <value> [owner/name]|--json]` (`bounty.ts`, `owner.ts`, `settings.ts`).
 
-**Inputs and outputs.** Writes only the settings file outside the checkout (`settings.ts` `settingsDir`, `BOX_BOUNTY_SETTINGS_DIR`): the usual reward per repository (`writeMoney`), publish lists, instruction settings and the solving switch. Nothing in it grants or refuses a post (O1).
+**Inputs and outputs.** Writes only the settings file outside the checkout (`settings.ts` `settingsDir`, `BOX_BOUNTY_SETTINGS_DIR`): publish lists and instruction settings. No reward is written there (BT110 removed the usual reward) and nothing in it grants or refuses a post (O1).
 
 **States.** Settings are not record states. A scan hold leaves the record `drafted` with a scan finding.
 
 **Guarantees.**
-- O1. The settings file holds only each repository's usual reward and its date; nothing in it grants or refuses a post — hard stop 3.
+- O1. The settings file holds no reward (BT110); old reward entries are read past. Nothing in it grants or refuses a post — hard stop 3.
 - O2. Owner answers live outside the repository — an edited record cannot mark anything approved (`bt13.test.ts:93`).
 - O3. Settings hold choices only — a hard-stop-shaped or unknown setting name is refused (`settings.ts:195` `settings-hard-stop`/`settings-unknown-name`).
 - O4. The settings file never sits inside the repository (`settings.ts:794` `settings-inside-repo`).
-- O5. Money is per repository: one repository's usual reward never reaches another; no repository's reward reaches another (`bt11.test.ts`).
+- O5. Money is per bounty: each bounty's named reward is its own and reaches no other bounty.
 - O6. An answered hold releases exactly the shown state — a moved branch or stale answer re-asks (`owner.ts:180` `merge-approval-stale`; `bt13.test.ts:62,80`).
 - O7. Once-only notices: each standing explanation is said once (`settings.ts` `said` map; `bt17.test.ts:108`).
 

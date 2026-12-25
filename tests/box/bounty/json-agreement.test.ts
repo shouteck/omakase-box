@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, expect, it, describe } from 'vitest';
-import { sharedFixture } from './github-fixture.js';
+import { sharedFixture, prHead, commitFor } from './github-fixture.js';
 import { CLI_DIST } from './support.js';
 import { watchFields } from './surface.js';
 
@@ -40,8 +40,8 @@ const labelsOf = (text: string): string[] => {
 const LABELS: Record<string, Record<string, string | null>> = {
   'status --full': {
     'owner': '/owner/decision',
-    'reward': '/owner/reward',
-    'usual reward': '/owner/reward',
+    // BT110: the usual reward is removed; a bounty's own reward is its record's (named on a draft, bound once posted).
+    'reward': '/bounties/0/reward',
     'next': '/bounties/0/next',
     'branch': '/bounties/0/resume/branch',
     'changed files': '/bounties/0/resume/changed',
@@ -113,6 +113,14 @@ describe('every label a --full text view prints is a document fact or a named no
       if (entry === undefined) failures.push(`${step}: ${command} prints label '${label}' the LABELS table does not list`);
       else if (entry !== null && !has(doc, entry)) failures.push(`${step}: ${command} label '${label}' maps to '${entry}' which is missing from the ${jsonArgs.join(' ')} document`);
     }
+    // The draft's reward: the text's amount is the JSON's amount when one is named, and "none named" is null.
+    if (command === 'status --full') {
+      const named = /^\s*reward: \$(\d+), named for this bounty$/m.exec(text.stdout);
+      const none = /^\s*reward: none named/m.test(text.stdout);
+      const json = (doc['bounties'] as Array<{ reward?: unknown }> | undefined)?.[0]?.reward;
+      if (named !== null && json !== Number(named[1])) failures.push(`${step}: status --full states $${named[1]} but status --json bounties[0].reward is ${JSON.stringify(json)}`);
+      if (none && json !== null) failures.push(`${step}: status --full says none named but status --json bounties[0].reward is ${JSON.stringify(json)}`);
+    }
   };
   const step = (name: string, look: boolean) => {
     check(name, 'status --full', ['status', '--full'], ['status', '--json']);
@@ -134,7 +142,7 @@ describe('every label a --full text view prints is a document fact or a named no
   it('the collected and applied views', () => world.run(() => {
   box(repo, ['look', id, '1']);
   step('answered', true);
-  box(repo, ['apply', id, '1']);
+  box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']);
   step('applied', true);
   expect(failures).toEqual([]);
   }));

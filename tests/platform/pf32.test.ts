@@ -6,7 +6,7 @@ import { handle } from '../../packages/box-platform/src/api.js';
 import { payingIds } from '../../packages/box-platform/src/charge.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, NOW, rig, type Rig, refreshUntilDone } from './support.js';
+import { listDirect, MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const REPO = 'example-mara/notes';
@@ -42,7 +42,6 @@ async function signIn(who: { id: number; login: string }): Promise<Jar> {
 }
 const plain = (number: number, repository: string, author: string, over: Partial<StandinIssue> = {}): StandinIssue =>
   ({ id: `plain-${number}`, repository, number, title: `Plain issue ${number}`, task: 'Make the export keep its order.', poster: author, amount: 0, createdAt: new Date(NOW).toISOString(), plain: true, pulls: [], ...over });
-const list = (jar: Jar, issue: string, reward: unknown = 50) => post(jar, '/api/list', { issue, reward });
 const issueOf = (number: number, repository = REPO) => `https://github.com/${repository}/issues/${number}`;
 
 beforeEach(async () => {
@@ -60,66 +59,10 @@ beforeEach(async () => {
 }, 120000);
 afterEach(async () => { await r.close(); });
 
-describe('who may list an issue', () => {
-  it('its author, and the owner of a personal repository; a maintainer of an organisation repository after one sign-in; anyone else is refused', async () => {
-    // The repository's owner (example-mara owns example-mara/notes) lists an issue someone else opened.
-    const mara = await signIn(MARA);
-    const owned = await list(mara, issueOf(12));
-    expect(owned.status).toBe(200);
-    // The issue's author lists their own issue on an organisation's repository.
-    const ownIssue = await list(mara, issueOf(15, ORG_REPO), 20);
-    expect(ownIssue.status).toBe(200);
-    // Someone who opened neither and owns nothing is asked to show their permission once; GitHub says no: refused.
-    const quill = await signIn(QUILL);
-    const asked = await list(quill, issueOf(14, ORG_REPO));
-    expect(asked.status).toBe(409);
-    expect((await asked.json() as any).needs_permission).toBe(true);
-    // A maintainer with write access, through the one-time sign-in: listed; the token is never stored.
-    const rook = await signIn(ROOK);
-    const next = (await (await list(rook, issueOf(14, ORG_REPO), 30)).json() as any).next as string;
-    const start = await send(rook, next);
-    const atGitHub = await fetch(start.headers.get('location')!, { redirect: 'manual' });
-    const back = new URL(atGitHub.headers.get('location')!);
-    const done = await send(rook, `${back.pathname}${back.search}`);
-    expect(done.headers.get('location')).toMatch(/^\/me\/\?listed=bt-[a-f\d]{12}#bounties$/);
-    const tables = (await r.env.DB.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all<{ name: string }>()).results;
-    const everything = JSON.stringify(await Promise.all(tables.map(t => r.env.DB.prepare(`SELECT * FROM ${t.name}`).all())));
-    for (const token of r.standin.tokensIssued) expect(everything).not.toContain(token);
-    // The same for quill through the sign-in: GitHub says they cannot write; nothing is listed.
-    r.standin.signInAs = QUILL;
-    const quillNext = (await (await list(quill, issueOf(14, ORG_REPO))).json() as any).next as string;
-    expect(quillNext).toBeUndefined(); // already listed by rook: refused before any permission check
-  });
-
-  it('refuses, saying why and that nothing was listed: not an address, no reward, closed, a pull request, missing, unlisted, already listed', async () => {
-    const mara = await signIn(MARA);
-    const refusals: [string, unknown, RegExp][] = [
-      ['https://example.com/x', 50, /not a GitHub issue's address/],
-      [issueOf(12), 0, /whole US dollars/],
-      [issueOf(13), 50, /is closed/],
-      [issueOf(99), 50, /no issue #99/],
-    ];
-    for (const [issue, reward, words] of refusals) {
-      const answer = await list(mara, issue, reward);
-      expect(answer.status).toBeGreaterThanOrEqual(400);
-      const error = (await answer.json() as any).error as string;
-      expect(error).toMatch(words);
-      expect(error).toContain('Nothing was listed.');
-    }
-    expect((await list(mara, issueOf(12))).status).toBe(200);
-    expect(((await (await list(mara, issueOf(12))).json()) as any).error).toMatch(/already a bounty on this board, bt-/);
-    const unlistedEnv = { ...env(), UNLISTED_REPOSITORIES: REPO };
-    const refused = await handle(new Request(`${ORIGIN}/api/list`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN, cookie: [...mara].map(([k, v]) => `${k}=${v}`).join('; ') }, body: JSON.stringify({ issue: issueOf(12), reward: 5 }) }), unlistedEnv);
-    expect(refused.status).toBe(409);
-    expect((await (await send(null, '/api/me')).json() as any).signed_in).toBe(false);
-    expect((await list(new Map(), issueOf(12))).status).toBe(401);
-  });
-});
-
 describe('a listed bounty on the board', () => {
   it('stays across refreshes with no block and no label, and reads the pull requests linked to its issue', async () => {
     const mara = await signIn(MARA);
-    const id = (await (await list(mara, issueOf(12))).json() as any).listed as string;
+    const id = (await listDirect(r.env, { github_id: MARA.id, login: MARA.login }, issueOf(12), 50, r.clock.at)).id;
     // Open and listed at once: in the feed agents read.
     expect((await (await send(null, '/bounties.json')).json() as any).bounties.map((b: any) => b.id)).toContain(id);
     const issue = r.standin.issues.find(entry => entry.number === 12 && entry.repository === REPO)!;
@@ -133,7 +76,7 @@ describe('a listed bounty on the board', () => {
 
   it('is never owed: a merge names nobody; the owner chooses from every linked pull request, merged or not, and one is paid', async () => {
     const mara = await signIn(MARA);
-    const id = (await (await list(mara, issueOf(12))).json() as any).listed as string;
+    const id = (await listDirect(r.env, { github_id: MARA.id, login: MARA.login }, issueOf(12), 50, r.clock.at)).id;
     const issue = r.standin.issues.find(entry => entry.number === 12 && entry.repository === REPO)!;
     issue.pulls = [{ number: 41, author: QUILL.login, state: 'open', created_at: new Date(NOW).toISOString() }, { number: 42, author: ROOK.login, state: 'closed', merged_at: new Date(NOW).toISOString(), created_at: new Date(NOW).toISOString() }];
     r.clock.at += 20 * MINUTE; await refreshUntilDone(r);
@@ -148,30 +91,27 @@ describe('a listed bounty on the board', () => {
     expect(me.bounties.list.find((b: any) => b.id === id)).toMatchObject({ stage: 'solutions', note: '#42 merged · no payment recorded · you choose whom to pay' });
     // PF70: the owner's page is gone; the same record is on the bounty's public detail.
     expect((await (await send(null, `/bounties/${id}.json`)).json() as any).bounty.owner.record.owed_now).toBe(0);
-    // A record must name someone, and may name the one not merged.
-    expect((await post(mara, `/api/b/${id}/paid`, {})).status).toBe(400);
-    expect((await post(mara, `/api/b/${id}/paid`, { to: QUILL.login })).status).toBe(200);
+    // The owner's record names one solver, and may name the one not merged.
+    await recordByHand(r.env.DB, id, QUILL.login, new Date(NOW).toISOString());
     view = await (await send(mara, `/api/b/${id}/payment`)).json() as any;
     expect(view.payee).toBe(QUILL.login);
     expect(view.payment.state).toBe('recorded');
     const solver = await (await send(await signIn(QUILL), '/api/me')).json() as any;
-    expect(solver.solutions.list.find((s: any) => s.id === id)).toMatchObject({ stage: 'paid', needs_confirm: true });
+    expect(solver.solutions.list.find((s: any) => s.id === id)).toMatchObject({ stage: 'paid' });
     const other = await (await send(await signIn(ROOK), '/api/me')).json() as any;
     expect(other.solutions.list.find((s: any) => s.id === id)).toMatchObject({ stage: 'closed', note: 'Another solution was paid.' });
-    // Remove and Withdraw never both: paid by hand means Withdraw, not Remove.
-    expect(view.can_withdraw).toBe(true);
+    // Remove and Withdraw never both: a recorded payment means no Remove.
     expect(view.can_remove).toBe(false);
   });
 
-  it('with one merged pull request still names nobody: no payee, nothing owed, and a record must name the person', async () => {
+  it('with one merged pull request still names nobody: no payee, nothing owed', async () => {
     const mara = await signIn(MARA);
-    const id = (await (await list(mara, issueOf(12))).json() as any).listed as string;
+    const id = (await listDirect(r.env, { github_id: MARA.id, login: MARA.login }, issueOf(12), 50, r.clock.at)).id;
     const issue = r.standin.issues.find(entry => entry.number === 12 && entry.repository === REPO)!;
     issue.pulls = [{ number: 42, author: ROOK.login, state: 'closed', merged_at: new Date(NOW).toISOString(), created_at: new Date(NOW).toISOString() }];
     r.clock.at += 20 * MINUTE; await refreshUntilDone(r);
     const view = await (await send(mara, `/api/b/${id}/payment`)).json() as any;
     expect(view).toMatchObject({ payee: null, payment: { state: 'owner-chooses', owed: null } });
-    expect((await post(mara, `/api/b/${id}/paid`, {})).status).toBe(400);
     const rook = await (await send(await signIn(ROOK), '/api/me')).json() as any;
     expect(rook.owed_to_you).toEqual([]);
     expect(rook.solutions.list.find((s: any) => s.id === id)).toMatchObject({ stage: 'progress', note: 'Merged · no payment recorded · the owner chooses whom to pay' });
@@ -179,7 +119,7 @@ describe('a listed bounty on the board', () => {
 
   it('can be removed by its lister before any merge or payment, and not after; a posted bounty never', async () => {
     const mara = await signIn(MARA);
-    const id = (await (await list(mara, issueOf(12))).json() as any).listed as string;
+    const id = (await listDirect(r.env, { github_id: MARA.id, login: MARA.login }, issueOf(12), 50, r.clock.at)).id;
     expect((await (await send(mara, `/api/b/${id}/payment`)).json() as any).can_remove).toBe(true);
     expect((await post(await signIn(QUILL), `/api/b/${id}/remove`, {})).status).toBe(403);
     const issue = r.standin.issues.find(entry => entry.number === 12 && entry.repository === REPO)!;
@@ -194,7 +134,7 @@ describe('a listed bounty on the board', () => {
 
   it('does not authorize listed pay on merge through an old repository switch', async () => {
     const mara = await signIn(MARA);
-    const id = (await (await list(mara, issueOf(12))).json() as any).listed as string;
+    const id = (await listDirect(r.env, { github_id: MARA.id, login: MARA.login }, issueOf(12), 50, r.clock.at)).id;
     await r.env.DB.prepare(`INSERT INTO pay_settings (github_id, customer_id, payment_method, card_label, limit_per_bounty) VALUES (?, 'cus_x', 'pm_x', 'Visa', 500)`).bind(MARA.id).run();
     await r.env.DB.prepare(`INSERT INTO pay_repositories (github_id, repository, on_at, limit_per_bounty) VALUES (?, ?, ?, NULL)`).bind(MARA.id, REPO, new Date(NOW - 86400000).toISOString()).run();
     const issue = r.standin.issues.find(entry => entry.number === 12 && entry.repository === REPO)!;

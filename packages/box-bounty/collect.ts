@@ -1,4 +1,5 @@
 import { parseNameStatus,neverShipViolations,commitStatuses,EMPTY_TREE } from './publish-plan.js';
+import { acceptanceOf, shownAcceptance } from './accept.js';
 import { invalid,isObject,type GitHubPublication,remoteBranchSha,remoteGit,api,pages,number,redact,login,READABLE_LOGIN,namesGitHubCause } from './gh.js';
 import { NOTHING_RUN,quoteForeign,showPath } from './notice.js';
 import { BountyRefused } from './errors.js';
@@ -133,7 +134,7 @@ export function listGitHubAnswers(root: string, id: string, record = loadRecord(
     const names = files.map(file => isObject(file) && typeof file['filename'] === 'string' ? redact(quoteForeign(file['filename'])) : invalid('github-response-invalid', 'GitHub returned unreadable changed files; next: check gh and rerun the same command'));
     const collected = record.attempts?.find(attempt => attempt.commit === commit);
     const flag = sight(n, commit);
-    const next = (flag.onBranch === true ? alreadyThereLine(record, id) : collected === undefined ? `collect: omakase-box look ${id} ${n} or omakase-box apply ${id} ${n}` : `collected as solution ${collected.n}; look: omakase-box look ${id} ${collected.n}`) + unattributedLine(flag);
+    const next = (flag.onBranch === true ? alreadyThereLine(record, id) : collected === undefined ? `collect: omakase-box look ${id} ${n} or omakase-box apply ${id} ${n} ${commit}` : `collected as solution ${collected.n}; look: omakase-box look ${id} ${collected.n}`) + unattributedLine(flag);
     // The `pay-to:` line is read only from the pull request description — a
     // comment or a changed file never carries it — and only the fact is kept.
     const payTo = parsePayTo(typeof entry['body'] === 'string' ? entry['body'] : '');
@@ -172,6 +173,9 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
     const fromPoster = comments.filter(comment => comment.fromPoster).length;
     publication.questions = { count: comments.length, latestAt: comments.map(comment => comment.at).sort().at(-1) ?? null, ...(unnamed > 0 ? { unnamed } : {}), ...(fromPoster > 0 ? { fromPoster } : {}) };
     publication.outside = { at: new Date().toISOString(), issueState: issue['state'], answers };
+    // BT105: a closed issue with an accepted solution is open bounty, not an ending; status shows the acceptance it reads.
+    const accepted = issue['state'] === 'closed' ? acceptanceOf(root, record.id, publication.repository, publication.issue.number, publication.account) : null;
+    if (accepted === null) shownAcceptance.delete(record.id); else shownAcceptance.set(record.id, accepted);
     publication.unavailableAt = null;
     publication.unavailableReason = null;
   } catch (error) {
@@ -292,7 +296,7 @@ function pullRequestFlags(change: { changed: readonly string[]; added: readonly 
   return flags;
 }
 
-function renderPullRequestReport(record: BountyRecord, n: number, at: string, author: string, commits: number, change: { changed: readonly string[]; added: readonly string[]; deleted: readonly string[] }, merge: DryMerge, counts: { added: number; removed: number; binary: number }, payTo: PayToFact = { state: 'none' }): string[] {
+function renderPullRequestReport(record: BountyRecord, n: number, headCommit: string, at: string, author: string, commits: number, change: { changed: readonly string[]; added: readonly string[]; deleted: readonly string[] }, merge: DryMerge, counts: { added: number; removed: number; binary: number }, payTo: PayToFact = { state: 'none' }): string[] {
   const lines: string[] = [];
   lines.push(`report — attempt ${n} for ${record.id}`);
   lines.push(`  from: GitHub account ${author} — arrived ${at}`);
@@ -309,7 +313,7 @@ function renderPullRequestReport(record: BountyRecord, n: number, at: string, au
   if (flags.length === 0) lines.push('  flags: none');
   else for (const flag of flags) lines.push(`  flag: ${flag}`);
   lines.push(`  ${NOTHING_RUN}`);
-  lines.push(`  next: omakase-box look ${record.id} ${n} to read the change; omakase-box apply ${record.id} ${n} to merge it; or omakase-box close ${record.id} --reason "<why>"`);
+  lines.push(`  next: omakase-box look ${record.id} ${n} to read the change; omakase-box apply ${record.id} ${n} ${headCommit} to merge it; or omakase-box close ${record.id} --reason "<why>"`);
   return lines;
 }
 
@@ -362,7 +366,10 @@ export function answerGitHub(root: string, id: string, pr: number, via?: 'look' 
 // give leaves the version collected, as before.
 export function resolveAttempt(root: string, record: BountyRecord, n: number, via: 'look' | 'apply'): { record: BountyRecord; attempt: Attempt; collected: boolean } {
   const versions = attemptsOf(record).filter(candidate => candidate.pullRequest === n);
-  const found = versions.at(-1) ?? attemptsOf(record).find(candidate => candidate.n === n);
+  // BT107: apply names a pull request on a posted bounty. An attempt with that number that belongs to another pull request is not it:
+  // the pull request is collected instead (a number that is not a pull request of this bounty still resolves as before).
+  const byNumber = attemptsOf(record).find(candidate => candidate.n === n && (via !== 'apply' || record.github?.state !== 'posted' || typeof candidate.pullRequest !== 'number' || candidate.pullRequest === n));
+  const found = versions.at(-1) ?? byNumber;
   if (via === 'apply' && found !== undefined && found.pullRequest === n && record.github?.state === 'posted' && isOpenStage(record.stage)) {
     let head: unknown;
     try { const data = api(root, `repos/${record.github.repository}/pulls/${n}`); head = isObject(data) && isObject(data['head']) ? data['head']['sha'] : undefined; }
@@ -479,7 +486,7 @@ function collectHistoryPullRequest(root: string, record: BountyRecord, publicati
   const at = new Date().toISOString();
   const merge = dryMergeOnto(root, commit);
   const counts = pullRequestCounts(root, publication.commit, commit);
-  const report = renderPullRequestReport(record, n, at, author, newCommits.length, change, merge, counts, payTo);
+  const report = renderPullRequestReport(record, n, commit, at, author, newCommits.length, change, merge, counts, payTo);
   const attempt: Attempt = {
     n,
     pullRequest: pr,

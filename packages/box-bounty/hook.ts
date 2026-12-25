@@ -117,12 +117,14 @@ function writeTold(repoRoot: string, state: ToldState): void {
 // built only from tool-generated facts (id, PR number, commit, count), never
 // outside text.
 function arrivalKeys(record: BountyRecord): { key: string; line: string }[] {
+  // BT105: a closed issue is an accepted solution or an ending; there is no next step to tell about it.
+  if (record.github?.outside?.issueState === 'closed') return [];
   const out: { key: string; line: string }[] = [];
   const seenCommits = new Set<string>();
   for (const attempt of attemptsOf(record)) {
     if (seenCommits.has(attempt.commit)) continue;
     seenCommits.add(attempt.commit);
-    out.push({ key: `solution:${record.id}:${attempt.commit}`, line: `a solution arrived for ${record.id} — read it: omakase-box look ${record.id} ${attempt.n}; merge it: omakase-box apply ${record.id} ${attempt.n}` });
+    out.push({ key: `solution:${record.id}:${attempt.commit}`, line: `a solution arrived for ${record.id} — read it: omakase-box look ${record.id} ${attempt.n}; merge it: omakase-box apply ${record.id} ${attempt.n} ${attempt.commit}` });
   }
   const pullRequests = [...record.github?.seenPullRequests ?? [], ...record.github?.availablePullRequests ?? []];
   const seenPrs = new Set<string>();
@@ -130,7 +132,7 @@ function arrivalKeys(record: BountyRecord): { key: string; line: string }[] {
     const key = `solution:${record.id}:pr${pr.n}:${pr.commit}`;
     if (seenCommits.has(pr.commit) || seenPrs.has(key)) continue;
     seenPrs.add(key);
-    out.push({ key, line: `a solution arrived for ${record.id} — collect pull request #${pr.n}: omakase-box look ${record.id} ${pr.n}; merge it: omakase-box apply ${record.id} ${pr.n}` });
+    out.push({ key, line: `a solution arrived for ${record.id} — collect pull request #${pr.n}: omakase-box look ${record.id} ${pr.n}; merge it: omakase-box apply ${record.id} ${pr.n} ${pr.commit}` });
   }
   return out;
 }

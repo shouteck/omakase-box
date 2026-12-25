@@ -21,6 +21,10 @@ export type StandinPull = {
   pullHead?: string;
   /** PF29: the head's sha, when a test moves it (a push). Absent: derived from the number. */
   head?: string;
+  /** PF71: the commits on the pull request, oldest first. Absent: the head alone. */
+  commits?: string[];
+  /** PF71: the status the commits list answers with. Absent: 200. */
+  commitsStatus?: number;
   /** PF29: what GitHub's checks say on the current head. Absent: none. Null: both reads answer 404. */
   checks?: { runs?: { status: string; conclusion: string | null }[]; statuses?: string[] } | null;
 };
@@ -41,6 +45,10 @@ export type StandinIssue = {
   comments?: { login: string; body: string; association: string; created_at: string; updated_at?: string }[];
 };
 export type StandinRepository = { language: string | null; visibility: 'public' | 'private'; default_branch?: string;
+  /** PF72: GitHub's byte counts by language; the one language when not given. */
+  languages?: Record<string, number>;
+  /** PF72: when set, the languages read answers this status instead (a test of a refused read). */
+  languagesStatus?: number;
   /** PF32: the repository's owner (a user by default, named by the repository) and who can write to it, by account id. */
   owner?: { login: string; type: 'User' | 'Organization' }; writers?: number[] };
 
@@ -56,6 +64,8 @@ export class Standin {
   repositories = new Map<string, StandinRepository>();
   issues: StandinIssue[] = [];
   requests: string[] = [];
+  /** Milliseconds each event read waits before it is answered (0: none). Tests use it to overlap two reads. */
+  eventDelayMs = 0;
   /** BT58: the `sha` of every read of a repository's commits, in order: which record name the board asked for. */
   commitRefs: string[] = [];
   /** Requests left before GitHub answers 403 with x-ratelimit-remaining: 0. */
@@ -130,7 +140,14 @@ export class Standin {
     }
     const replay = this.replay?.answer(path, query);
     if (replay !== undefined) return replay;
-    let match = /^\/repos\/([^/]+\/[^/]+)$/.exec(path);
+    let match = /^\/repos\/([^/]+\/[^/]+)\/languages$/.exec(path);
+    if (match) {
+      const repository = this.repositories.get(match[1]!);
+      if (!repository) return { status: 404 };
+      if (repository.languagesStatus !== undefined) return { status: repository.languagesStatus, json: {} };
+      return { status: 200, json: repository.languages ?? (repository.language ? { [repository.language]: 1 } : {}) };
+    }
+    match = /^\/repos\/([^/]+\/[^/]+)$/.exec(path);
     if (match) {
       const repository = this.repositories.get(match[1]!);
       if (!repository) return { status: 404 };
@@ -164,6 +181,15 @@ export class Standin {
     if (match) {
       const issue = this.issues.find(entry => entry.repository === match![1] && `box-bounty/${entry.id}` === query.get('base'));
       return { status: 200, json: (issue?.pulls ?? []).map(pull => ({ number: pull.number, state: pull.state, merged_at: pull.merged_at ?? null, created_at: pull.created_at, draft: pull.draft ?? false, updated_at: pull.updated_at ?? pull.created_at, user: { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', head: { sha: headOf(pull) }, title: 'A SOLVER WROTE THIS TITLE' })) };
+    }
+    match = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/commits$/.exec(path);
+    if (match) {
+      const pull = this.issues.find(entry => entry.repository === match![1] && entry.pulls?.some(pull => pull.number === Number(match![2])))?.pulls?.find(pull => pull.number === Number(match![2]));
+      if (!pull) return { status: 404 };
+      if (pull.commitsStatus !== undefined) return { status: pull.commitsStatus, json: null };
+      const size = Number(query.get('per_page') ?? 30);
+      const page = Number(query.get('page') ?? 1);
+      return { status: 200, json: (pull.commits ?? [headOf(pull)]).slice((page - 1) * size, page * size).map(sha => ({ sha })) };
     }
     match = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/.exec(path);
     if (match) {
@@ -248,6 +274,8 @@ export class Standin {
         }
         this.rateLimitAfter -= 1;
       }
+      // BT108: a test can hold each event read back, so two reads of one bounty overlap.
+      if (this.eventDelayMs > 0 && /\/contents\/event\.json$/.test(url.pathname)) await new Promise(done => setTimeout(done, this.eventDelayMs));
       const { status, json } = this.answer(url.pathname, url.searchParams, (request.headers.authorization ?? '').replace(/^Bearer /, ''));
       response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(json ?? { message: 'Not Found' }));
     });

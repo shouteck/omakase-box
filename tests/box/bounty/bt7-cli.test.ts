@@ -1,3 +1,4 @@
+import { prHead } from './github-fixture.js';
 import { planBounty } from './owner-settings.js';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -51,7 +52,7 @@ it('names and runs the whole CLI journey with omitted ids, preserving unrelated 
   const index = git(context.repo, ['ls-files', '--stage']);
   // The staged change stops the live merge, exactly as on master: a named
   // refusal, and the staged content and worktree are what they were.
-  const refused = cli(context.repo, 'apply', '1');
+  const refused = cli(context.repo, 'apply', '1', prHead(Number('1')) ?? '');
   expect(refused.status).toBe(3); expect(refused.stderr).toContain('apply-worktree-dirty');
   expect(git(context.repo, ['ls-files', '--stage'])).toBe(index);
   expect(readFileSync(join(context.repo, 'staged.txt'), 'utf8')).toBe('precious staged bytes\n');
@@ -59,12 +60,12 @@ it('names and runs the whole CLI journey with omitted ids, preserving unrelated 
 }));
 
 it('names and runs the whole CLI journey with omitted ids, preserving unrelated dirty and staged owner files — the clash, the land and the revert', () => journey.run(() => {
-  const apply = cli(context.repo, 'apply', '1');
+  const apply = cli(context.repo, 'apply', '1', prHead(Number('1')) ?? '');
   expect(apply.status).toBe(0); expect(apply.stdout).toContain('conflict'); expect(apply.stdout).toContain(`omakase-box look ${context.id} 1`);
   // Resolving a clash is the agent's own work: resolve the path, commit, apply again.
   write(context.repo, 'app.txt', 'fixed\n'); git(context.repo, ['add', 'app.txt']);
   git(context.repo, ['-c', 'user.name=owner', '-c', 'user.email=owner@example.invalid', 'commit', '-qm', 'resolved for the solution']);
-  const applied = cli(context.repo, 'apply', '1');
+  const applied = cli(context.repo, 'apply', '1', prHead(Number('1')) ?? '');
   expect(applied.status).toBe(0); expect(applied.stdout).toContain('applied'); expect(applied.stdout).toContain('Saved job context'); expect(applied.stdout).toContain('git revert -m 1');
   expect(readFileSync(join(context.repo, 'unrelated.txt'), 'utf8')).toBe('precious dirty bytes\n');
   expect(readFileSync(join(context.repo, 'staged.txt'), 'utf8')).toBe('precious staged bytes\n');

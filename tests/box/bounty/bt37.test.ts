@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { postedFixture } from './github-fixture.js';
+import { postedFixture, prHead, commitFor } from './github-fixture.js';
 import { boxFile, CLI_DIST, git, makeRepo, RECORDS_DIR_REL } from './support.js';
 import { bountyAge, waitingPullRequests } from '../../../packages/box-bounty/render.js';
 import type { BountyRecord } from '../../../packages/box-bounty/index.js';
@@ -52,7 +52,7 @@ describe('1. an applied merge says it is local and how it reaches GitHub', () =>
     git(repo, ['config', 'branch.main.remote', 'origin']);
     git(repo, ['config', 'branch.main.merge', 'refs/heads/main']);
     const remoteBefore = remoteSafeRefs(bare);
-    const run = box(repo, ['apply', id, '1']);
+    const run = box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']);
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('applied');
     const line = run.stdout.split('\n').find(l => PUBLISH_LINE.test(l));
@@ -62,7 +62,7 @@ describe('1. an applied merge says it is local and how it reaches GitHub', () =>
 
   it('with no upstream: `git push -u origin <branch>`; main and pull refs untouched', () => postedFixture(({ repo, id, bare }) => {
     const remoteBefore = remoteSafeRefs(bare);
-    const run = box(repo, ['apply', id, '1']);
+    const run = box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']);
     expect(run.status).toBe(0);
     const line = run.stdout.split('\n').find(l => PUBLISH_LINE.test(l));
     expect(line, `no publish line in:\n${run.stdout}`).toBe('not on GitHub yet: this branch has no upstream — publish it with: git push -u origin main');
@@ -72,7 +72,7 @@ describe('1. an applied merge says it is local and how it reaches GitHub', () =>
   it('detached HEAD: the local fact without a fabricated publish command', () => postedFixture(({ repo, id, bare }) => {
     git(repo, ['checkout', '-q', '--detach', 'HEAD']);
     const remoteBefore = remoteSafeRefs(bare);
-    const run = box(repo, ['apply', id, '1']);
+    const run = box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']);
     expect(run.status).toBe(0);
     const line = run.stdout.split('\n').find(l => PUBLISH_LINE.test(l));
     expect(line, `no publish line in:\n${run.stdout}`).toBe('not on GitHub yet: the merge is local to this checkout');

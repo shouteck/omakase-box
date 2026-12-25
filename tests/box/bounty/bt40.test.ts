@@ -24,7 +24,7 @@ const cli = (cwd: string, args: readonly string[]) =>
 // The dispatcher's real branches in packages/box-cli/src/bounty.ts — a `next:`
 // that names a `omakase-box <word>` outside this list sends the reader to a
 // command that does not exist.
-const COMMANDS = new Set(['allow', 'apply', 'close', 'config', 'create', 'deny', 'describe', 'discover', 'find', 'take', 'submit', 'help', 'hook', 'look', 'post', 'status']);
+const COMMANDS = new Set(['accept', 'allow', 'apply', 'close', 'config', 'create', 'deny', 'describe', 'discover', 'find', 'take', 'submit', 'help', 'hook', 'look', 'post', 'status', 'unaccept']); // BT105: accept and unaccept
 
 
 describe('BT40 every refusal names its next step', () => {
@@ -46,9 +46,12 @@ describe('BT40 every refusal names its next step', () => {
     // 80d1f51. Descend into every site's message argument: any plain string
     // literal carrying `${` is a missed template.
     const bad: string[] = [];
+    // Parsed once per file: every site in a file shares the same source.
+    const parsed = new Map<string, ts.SourceFile>();
     for (const site of collectSites()) {
       if (site.excepted) continue;
-      const sf = ts.createSourceFile(site.file, readFileSync(join(ROOT, site.file), 'utf8'), ts.ScriptTarget.Latest, true);
+      if (!parsed.has(site.file)) parsed.set(site.file, ts.createSourceFile(site.file, readFileSync(join(ROOT, site.file), 'utf8'), ts.ScriptTarget.Latest, true));
+      const sf = parsed.get(site.file)!;
       const visit = (node: ts.Node) => {
         if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && node.text.includes('${')) {
           const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));

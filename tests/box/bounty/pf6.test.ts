@@ -50,7 +50,7 @@ describe('PF6 launch copy contract', () => {
     expect(solve).toBeGreaterThan(post);
   });
   it('the launch plan and onboarding point to the branded MCP endpoint', () => {
-    for (const path of [documents[0]!, documents[2]!, 'FIRST-FIVE-MINUTES.md']) {
+    for (const path of [documents[0]!, documents[2]!]) {
       expect(read(path)).toContain('<https://omakasebox.dev/mcp>');
     }
   });

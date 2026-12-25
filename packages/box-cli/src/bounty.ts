@@ -5,7 +5,8 @@
 // repository.
 import { lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, renderSummary, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderDescribe, renderHelp, renderPreview, renderRules, renderStatus, renderHistory, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, setInstructionNoticeListener, renderOverview, showPath, statusDocument, lookDocument, HOOK_GH_CALL_COUNT, HOOK_GH_CALL_LIMIT_MS, HOOK_GITHUB_BUDGET_MS, hookDisclosure, hookHost, hookOff, hookOn, hookStatus, limitGitHubCalls, runHook, readOnlyProcess } from '../../box-bounty/index.js';
+import { mergeMeaningLine, type BountyRecord } from '../../box-bounty/index.js';
+import { unacceptBounty, acceptDocument, acceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, renderSummary, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderDescribe, renderHelp, renderPreview, renderRules, renderStatus, renderHistory, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, setInstructionNoticeListener, renderOverview, showPath, statusDocument, lookDocument, HOOK_GH_CALL_COUNT, HOOK_GH_CALL_LIMIT_MS, HOOK_GITHUB_BUDGET_MS, hookDisclosure, hookHost, hookOff, hookOn, hookStatus, limitGitHubCalls, runHook, readOnlyProcess } from '../../box-bounty/index.js';
 import { boardAddress, boardNotToldLine, flushBoardHints, readBoardFacts } from '../../box-bounty/index.js';
 import { waitBounty, renderWait } from '../../box-bounty/index.js';
 import type { ParsedOptions } from '../../box-bounty/index.js';
@@ -176,7 +177,7 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
     // what replaced it — never a silent drop, never an alias that runs the
     // old operation. The refusal line above names what was typed.
     const removed: Record<string, string> = {
-      answer: 'collection is a step inside look and apply, not a command; next: omakase-box look <id> <number> collects a pull request and shows its change; omakase-box apply <id> <number> collects and merges',
+      answer: 'collection is a step inside look and apply, not a command; next: omakase-box look <id> <number> collects a pull request and shows its change; omakase-box apply <id> <number> <commit> collects and merges',
       questions: 'reading what other accounts wrote is part of status; next: omakase-box status <id> --comments',
       reply: 'the tool no longer writes comments for you; next: comment on the issue in your own words with your own gh, for example gh issue comment <number> --body "<your own words>"',
       undo: 'the tool no longer reverses merges; next: omakase-box status <id> gives the Git revert command for a merge the tool made; for other landings, inspect the commits first',
@@ -260,7 +261,7 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
       for (const entry of plan.ruleRemovals) lines.push(`  never-ship removed (${entry.rule}): ${entry.removed}`);
       if (plan.titleShortened) lines.push(`  title: ${plan.title} (shortened)`);
       const amount = rewardAmountFor(plan);
-      if (amount > 0) lines.push(`  states $${amount} when posted${plan.reward === undefined ? ' — the usual reward' : ', named for this bounty'}`);
+      if (amount > 0) lines.push(`  states $${amount} when posted, named for this bounty`); // a draft with no reward named states none: rewardAmountFor reads the named one only
       // BT104: posting asks no permission, so create never says it waits. The field stays in the document until step 3.
       if (full) {
         lines.push(`  record: ${result.recordPath}`);
@@ -418,15 +419,15 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
       // to mark a merge as asked-for or approved is a named refusal that
       // changes nothing — kept in the option table's refused hook.
       const parsed = parse('apply');
-      const [id, attemptText, ...extraIds] = commandIds(parsed);
+      const [id, attemptText, commitText, ...extraIds] = commandIds(parsed);
       const attempt = attemptText !== undefined && /^\d+$/.test(attemptText) ? Number.parseInt(attemptText, 10) : undefined;
       if (id === undefined || extraIds.length > 0
         || (attemptText !== undefined && attempt === undefined)) {
-        usageError('omakase-box apply [id] [<n>] [--repo <path>]');
+        usageError('omakase-box apply [id] [<n> <commit>] [--reward <whole dollars>] [--repo <path>]');
       }
       const applyRoot = resolveRepoRoot(repoPath(parsed), 'apply');
       sayActingOn(applyRoot);
-      const result = applyBounty(applyRoot, id, attempt, { ...(parsed.values['--reward'] === undefined ? {} : { reward: parsed.values['--reward'] }) });
+      const result = applyBounty(applyRoot, id, attempt, { ...(parsed.values['--reward'] === undefined ? {} : { reward: parsed.values['--reward'] }), ...(commitText === undefined ? {} : { commit: commitText }) });
       const revert = appliedRevert(result.record);
       let notOnGitHub: { upstream: string | null; ahead: number | null; publish: string | null } | null = null;
       let nextLine: string | null = null;
@@ -515,6 +516,9 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
       // would carry the whole diff on standard output, so the two do not mix.
       if (exporting && asJson) usageError('--export writes the change to a file and prints none of it, and --json prints it; drop one: omakase-box look <id> <n> --export, or omakase-box look <id> <n> --json');
       const result = lookBounty(root, id, n!, { full: parsed.switches.has('--full'), whole: exporting });
+      // BT107: on a posted bounty the last line says what merging means, before anyone merges.
+      // --json asks GitHub for nothing: the line is not in the document.
+      const mergeLine = asJson || result.record.github?.state !== 'posted' ? null : lookMergeLine(root, result.record, result.attempt);
       if (asJson) {
         printDocument(lookDocument(result));
       } else {
@@ -533,18 +537,40 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
         say(`exported, not printed — the file holds ${SOLVER_WORDS}: ${written.diffPath}`);
         say(`  sha256 ${written.sha256}; ${written.fileCount} file(s), ${written.lines} line(s), ${written.bytes} byte(s); manifest ${written.manifestPath}`);
         say('advice only: read the file in a session that has no write access to this checkout, then choose and apply from your own session; the file holds the change\'s raw bytes, so open it as text, not with cat in a terminal');
-        say(`next: omakase-box apply ${id} ${label} chooses this solution; omakase-box status ${id} shows what else waits`);
+        say(mergeLine ?? `next: omakase-box apply ${id} ${label} chooses this solution; omakase-box status ${id} shows what else waits`);
       } else if (result.diff === null) {
         const tooLarge = result.tooLarge;
         if (tooLarge !== null) say(`${tooLarge.reason}: the change is ${tooLarge.bytes} bytes, over the ${tooLarge.limit} the tool prints; none of the diff is shown.`);
         say(`${tooLarge?.fileCount ?? result.files.length} file(s) changed:`);
         for (const line of solverBlock('solver', result.files)) say(line);
         if (tooLarge !== null && tooLarge.filesOmitted > 0) say(`${tooLarge.filesOmitted} more file name(s) are not listed; the list has the same limit.`);
-        say(`next: ${tooLarge?.next ?? `omakase-box look ${id} ${label} --full prints the whole change; omakase-box apply ${id} ${label} chooses this solution`}`);
+        if (mergeLine !== null) {
+          say(`next: ${tooLarge?.next ?? `omakase-box look ${id} ${label} --full prints the whole change`}`);
+          say(mergeLine);
+        } else say(`next: ${tooLarge?.next ?? `omakase-box look ${id} ${label} --full prints the whole change; omakase-box apply ${id} ${label} chooses this solution`}`);
       } else {
         for (const line of solverBlock('solver', result.diff.split('\n'))) say(line);
-        say(`next: omakase-box apply ${id} ${label} chooses this solution; omakase-box status ${id} shows what else waits`);
+        say(mergeLine ?? `next: omakase-box apply ${id} ${label} chooses this solution; omakase-box status ${id} shows what else waits`);
       }
+      }
+    } else if (subcommand === 'accept' || subcommand === 'unaccept') {
+      // BT105: accept names the one solution the owner pays for and closes the issue; unaccept withdraws it. The state is one
+      // comment on the issue; nothing is kept on this computer.
+      const parsed = parse(subcommand);
+      const [id, n, commit, ...extra] = parsed.positionals;
+      const acceptRoot = resolveRepoRoot(repoPath(parsed), subcommand);
+      if (subcommand === 'accept') {
+        if (id === undefined || n === undefined || commit === undefined || extra.length > 0) usageError('omakase-box accept <id> <n> <commit> [--repo <path>]');
+        sayActingOn(acceptRoot);
+        const result = acceptBounty(acceptRoot, id, Number(n), commit, { ...(parsed.values['--reward'] === undefined ? {} : { reward: parsed.values['--reward'] }) });
+        for (const line of result.lines) say(line);
+        if (jsonRequested) printDocument(acceptDocument('accept', { id, n: result.n, commit: result.commit, solver: result.solver, posted: result.posted, amount: result.amount ?? null }, result.lines, notices));
+      } else {
+        if (id === undefined || extra.length > 0 || n !== undefined) usageError('omakase-box unaccept <id> [--repo <path>]');
+        sayActingOn(acceptRoot);
+        const result = unacceptBounty(acceptRoot, id);
+        for (const line of result.lines) say(line);
+        if (jsonRequested) printDocument(acceptDocument('unaccept', { id, n: result.n }, result.lines, notices));
       }
     } else if (subcommand === 'close') {
       const parsed = parse('close');
@@ -655,5 +681,16 @@ export async function runBounty(rest: readonly string[], host: BountyHost): Prom
     }
     console.error(`${subcommand ?? 'overview'} failed: ${oneLine(error instanceof Error ? error.message : String(error))}`);
     process.exit(1);
+  }
+}
+
+// BT107: when GitHub cannot be read, look still prints the solution and ends with the nothing-accepted line, without the owed part.
+function lookMergeLine(root: string, record: BountyRecord, attempt: { readonly n: number; readonly pullRequest?: number; readonly commit: string; readonly author?: string }): string {
+  try { return mergeMeaningLine(root, record, attempt); }
+  catch (error) {
+    if (!(error instanceof BountyRefused)) throw error;
+    const pr = attempt.pullRequest ?? attempt.n;
+    const short = attempt.commit.slice(0, 7);
+    return `next: omakase-box accept ${record.id} ${pr} ${short} or omakase-box apply ${record.id} ${pr} ${short}`;
   }
 }

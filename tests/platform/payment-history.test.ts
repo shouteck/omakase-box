@@ -3,13 +3,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
-import { listIssue, removeListed } from '../../packages/box-platform/src/listing.js';
+import { removeListed } from '../../packages/box-platform/src/listing.js';
 import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { MINUTE, NOW, refreshUntilDone, rig, type Rig, listDirect } from './support.js';
 
 const REPO = 'owner/project';
 const POSTED = 'bt-aaaaaaaaaaaa';
@@ -42,7 +42,7 @@ afterEach(async () => { vi.restoreAllMocks(); await stripe.stop(); await paypal.
 const ticks = async (count: number) => { for (let turn = 0; turn < count; turn += 1) { r.clock.at += MINUTE; await refresh(r.env); await settleCharges(r.env); await settlePayPal(r.env); } };
 const held = async (id = POSTED) => await r.env.DB.prepare('SELECT 1 AS yes FROM bounties WHERE id = ?').bind(id).first() !== null;
 
-describe.each(['stripe', 'paypal'] as const)('payment history: %s', rail => {
+describe.each(['stripe'] as const)('payment history: %s', rail => {
   const count = () => (rail === 'stripe' ? stripe.charged() : paypal.captures).length;
   /** Every request id and stored payment the provider could refuse a repeat by is forgotten: only the board's own record is left. */
   const forget = () => { (stripe as unknown as { keys: Map<string, unknown> }).keys.clear(); (paypal as unknown as { byRequest: Map<string, unknown> }).byRequest.clear(); };
@@ -101,7 +101,7 @@ describe.each(['stripe', 'paypal'] as const)('payment history: %s', rail => {
 
   it('a listed bounty removed and listed again keeps its payment, and its old approval is a record only', async () => {
     await save(); Object.assign(issue, { id: 'plain-20', plain: true, amount: 0, comments: [] });
-    const list = async () => (await listIssue(r.env, OWNER, `https://github.com/${REPO}/issues/20`, 45, r.clock.at, undefined, true) as { id: string }).id;
+    const list = async () => (await listDirect(r.env, OWNER, `https://github.com/${REPO}/issues/20`, 45, r.clock.at, true) as { id: string }).id;
     const say = (body: string) => { r.clock.at += MINUTE; issue.comments!.push({ login: 'owner', association: 'OWNER', body, created_at: new Date(r.clock.at).toISOString() }); };
     r.clock.at = NOW + 20 * MINUTE; const id = await list();
     say(`omakase approve ${id} $45 on merge`); await ticks(40); say(`omakase pay ${id} $45 to @solver`); await ticks(60);

@@ -251,11 +251,43 @@ export async function readRepository(env: Env, github: GitHub, name: string, now
     return false;
   }
   const repository = answer.json as Record<string, unknown>;
+  const language = typeof repository['language'] === 'string' ? repository['language'] : null;
+  // PF72: the languages are read after the listing (readHeldLanguages), never here, so no read for them can take a listing's
+  // budget. A changed main language clears the held list, and the next run reads it again.
   await env.DB.prepare(`INSERT INTO repositories (name, language, default_branch, read_at) VALUES (?, ?, ?, ?)
-    ON CONFLICT (name) DO UPDATE SET language = excluded.language, default_branch = excluded.default_branch, read_at = excluded.read_at`)
-    .bind(name, typeof repository['language'] === 'string' ? repository['language'] : null, typeof repository['default_branch'] === 'string' ? repository['default_branch'] : 'main', now)
+    ON CONFLICT (name) DO UPDATE SET languages = CASE WHEN repositories.language IS excluded.language THEN repositories.languages ELSE NULL END,
+      language = excluded.language, default_branch = excluded.default_branch, read_at = excluded.read_at`)
+    .bind(name, language, typeof repository['default_branch'] === 'string' ? repository['default_branch'] : 'main', now)
     .run();
   return true;
+}
+
+/** PF72: how many repositories' languages one run reads. */
+const LANGUAGES_PER_RUN = 5;
+
+/** PF72: the languages of repositories that hold none, read after the listing and the details, a few per run. A read GitHub
+ *  refuses, or the budget spent, stops this step; what is held stays, and the next run goes on. */
+async function readHeldLanguages(db: Db, github: GitHub): Promise<void> {
+  const due = await db.prepare('SELECT name FROM repositories WHERE languages IS NULL ORDER BY read_at LIMIT ?').bind(LANGUAGES_PER_RUN).all<{ name: string }>();
+  for (const { name } of due.results) {
+    const languages = await readLanguages(github, name);
+    if (languages === undefined) return;
+    await db.prepare('UPDATE repositories SET languages = ? WHERE name = ?').bind(languages, name).run();
+  }
+}
+
+/** PF72: the names of a repository's languages, most bytes first, at most three, as a JSON list. Undefined when no answer came. */
+async function readLanguages(github: GitHub, name: string): Promise<string | undefined> {
+  try {
+    const answer = await github.get(`/repos/${name}/languages`);
+    if (answer.status !== 200 || !record(answer.json)) return undefined;
+    const ranked = Object.entries(answer.json).filter((entry): entry is [string, number] => typeof entry[1] === 'number' && entry[1] > 0)
+      .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    return JSON.stringify(ranked.slice(0, 3).map(([language]) => language));
+  } catch (error) {
+    if (error instanceof BudgetSpent || error instanceof GitHubUnavailable) return undefined;
+    throw error;
+  }
 }
 
 /** One repository GitHub gives no answer about is passed over; what is held of it stays. */
@@ -487,7 +519,7 @@ async function readEvents(env: Env, github: GitHub, id: string, repository: stri
       // A commit that holds no valid event stays recorded with no type, so it costs one read only.
       let event: ReturnType<typeof projectEvent> = null;
       try { event = content === null ? null : projectEvent(decode(content)); } catch { event = null; }
-      writes.push(db.prepare('INSERT INTO events (bounty_id, sha, at, type, pull_request, amount, withdrawn, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      writes.push(db.prepare('INSERT OR IGNORE INTO events (bounty_id, sha, at, type, pull_request, amount, withdrawn, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         .bind(id, sha, event?.at ?? null, event?.type ?? null, event?.pull_request ?? null, event?.amount ?? null, event?.withdrawn ?? null, event?.kind ?? null));
       if (event?.approved !== null && event?.approved !== undefined) writes.push(db.prepare('UPDATE bounties SET approved_by = ? WHERE id = ?').bind(event.approved, id));
     }
@@ -536,7 +568,7 @@ async function readApproval(env: Env, github: GitHub, id: string, repository: st
   const mark = (proof: string, at: string) => env.DB.prepare(`INSERT INTO meta (key, value) SELECT 'approval_unedited/' || id, approval_at FROM bounties WHERE id = ? AND approval_proof = ? AND approval_at = ?
     ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE value != excluded.value`).bind(id, proof, at);
   let edited: number | null | undefined;
-  let chosen: { proof: string; login: string; userId: number; at: string; consent: boolean; via: 'stripe' | 'paypal' | null } | null = null;
+  let chosen: { proof: string; login: string; userId: number; at: string; consent: boolean; via: 'stripe' | null } | null = null;
   for (const comment of comments) {
     if (!record(comment) || !record(comment['user']) || typeof comment['body'] !== 'string' || typeof comment['html_url'] !== 'string' || typeof comment['created_at'] !== 'string') continue;
     const stored = row.approval === 'comment' && comment['html_url'] === row.approval_proof && comment['created_at'] === row.approval_at;
@@ -544,9 +576,11 @@ async function readApproval(env: Env, github: GitHub, id: string, repository: st
     const login = comment['user']['login'];
     const userId = comment['user']['id'];
     const body = comment['body'].trim().toLowerCase();
-    const via: 'stripe' | 'paypal' | null = body === `${line} on merge via stripe` ? 'stripe' : body === `${line} on merge via paypal` ? 'paypal' : null;
+    const via: 'stripe' | null = body === `${line} on merge via stripe` ? 'stripe' : null;
     const onMerge = body === `${line} on merge` || via !== null;
-    if (typeof login !== 'string' || !LOGIN.test(login) || !Number.isSafeInteger(userId) || (body !== line && !onMerge)) continue;
+    // PayPal's own line lists the bounty as approved, and gives no automatic payment: it is read as the plain line.
+    const listedByPayPal = body === `${line} on merge via paypal`;
+    if (typeof login !== 'string' || !LOGIN.test(login) || !Number.isSafeInteger(userId) || (body !== line && !onMerge && !listedByPayPal)) continue;
     if (!Number.isFinite(Date.parse(comment['created_at']))) continue;
     if (Date.parse(comment['created_at']) < Date.parse(row.created_at)) continue;
     const at = comment['created_at'];
@@ -639,6 +673,9 @@ export async function lookNow(env: Env, repository: string, number: number, id: 
     if (held === null) await readPullRequests(env, github, id, listed.repository);
     await readEvents(env, github, id, listed.repository);
     await readOnDefault(env, github, id, listed.repository);
+    // PF71: a held bounty's payment comments are read last, so an accepting comment is recorded now. A look never pays: the
+    // regular run makes the payment (readPaymentComments with look set leaves a pay command for it).
+    if (held !== null) await readPaymentComments(env, github, id, listed.repository, number, false, true);
     await env.DB.prepare('UPDATE bounties SET details_read_at = ?, events_read_at = ? WHERE id = ?').bind(now, now, id).run();
     return 'read';
   } catch (error) {
@@ -782,6 +819,7 @@ export async function refresh(env: Env): Promise<RefreshResult> {
         throw error;
       }
     }
+    await readHeldLanguages(db, github);
     if (searched) await markRead(db, now);
     return { requests: github.used, state: 'done' };
   } catch (error) {

@@ -13,7 +13,7 @@ import { chmodSync, copyFileSync, linkSync, mkdirSync, writeFileSync } from 'nod
 import { delimiter, join } from 'node:path';
 import { expect, it } from 'vitest';
 import { answerGitHub, applyBounty, BountyRefused, checkMergedSolutions, listGitHubAnswers, loadRecord, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
-import { postedFixture } from './github-fixture.js';
+import { postedFixture, prHead, commitFor } from './github-fixture.js';
 import { CLI_DIST, git, runRoot, write } from './support.js';
 
 const noticedLines: string[] = [];
@@ -39,7 +39,7 @@ it('a clashing apply states the facts, changes nothing, and offers no resolving 
   answerGitHub(repo, id, 1);
   const head = git(repo, ['rev-parse', 'HEAD']);
   const pristine = git(repo, ['status', '--porcelain']);
-  const result = applyBounty(repo, id, 1);
+  const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
   expect(result.outcome).toBe('conflict');
   expect(result.conflicts).toEqual(['app.txt']);
   expect(result.clean).toEqual([]);
@@ -57,7 +57,7 @@ it('a solution the agent merges itself is recognised and closes the bounty exact
   git(repo, ['add', 'app.txt']);
   git(repo, ['-c', 'user.name=bt', '-c', 'user.email=bt@test.invalid', 'commit', '-qm', 'owner moved app']);
   answerGitHub(repo, id, 1);
-  expect(applyBounty(repo, id, 1).outcome).toBe('conflict');
+  expect(applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' }).outcome).toBe('conflict');
   // The agent merges the solution commit itself — its own Git, its own
   // settings. The tool keeps no merge state of its own.
   const merge = mergeSolution(repo, waitingPr);
@@ -86,7 +86,7 @@ it('a solution the agent merges itself is recognised and closes the bounty exact
   expect(noticedLines).toEqual([]);
   expect(record.events.filter(entry => entry.command === 'merged')).toHaveLength(1);
   // A later apply sees the same applied truth, never a second close.
-  expect(applyBounty(repo, id, 1).mergeCommit).toBe(merge);
+  expect(applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' }).mergeCommit).toBe(merge);
 }, { collected: false }));
 
 it('a merge on another branch closes nothing and is never mentioned', () => postedFixture(({ repo, id, waitingPr }) => {
@@ -160,7 +160,7 @@ it('apply names a pull request or attempt that does not exist', () => postedFixt
   answerGitHub(repo, id, 1);
   // A number no attempt and no pull request carries: apply treats it as a
   // pull request first — GitHub's miss is the named refusal, nothing written.
-  try { applyBounty(repo, id, 99); expect.unreachable('apply of attempt 99 should refuse'); }
+  try { applyBounty(repo, id, 99, { commit: commitFor(repo, id, Number(99)) ?? '' }); expect.unreachable('apply of attempt 99 should refuse'); }
   catch (error) {
     expect(error).toBeInstanceOf(BountyRefused);
     expect((error as BountyRefused).reason).toBe('github-pr-missing');

@@ -5,6 +5,7 @@ import { appendEvents, loadRecord } from '../../../packages/box-bounty/index.js'
 // in product code exists for this; it is a test helper only. Each helper merges into the file that is already there.
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { canonicalFolder } from '../../../packages/box-bounty/folder.js';
+import { refuseSafeEntry } from '../../../packages/box-bounty/never-ship.js';
 import { repositoryIdentity, settingsFile } from '../../../packages/box-bounty/settings.js';
 
 type Json = Record<string, unknown>;
@@ -49,11 +50,13 @@ export function addNeverPath(folder: string, ...paths: string[]): void {
 
 /** Let the pre-publish scan skip paths in one folder (the safe list, written as the tool wrote it before BT110). */
 export function addSafePath(folder: string, ...paths: string[]): void {
+  // BT110: the product's check runs first, as the removed config command ran it: a never-ship look-alike is refused by name.
+  const checked = paths.map(path => refuseSafeEntry(folder, path));
   const settings = readSettings();
   const publishing = (settings['publishing'] ?? {}) as Record<string, { never: string[]; safe: string[] }>;
   const key = canonicalFolder(folder);
   const entry = publishing[key] ?? { never: [], safe: [] };
-  writeOwnerSettings({ publishing: { ...publishing, [key]: { never: entry.never, safe: [...entry.safe, ...paths] } } });
+  writeOwnerSettings({ publishing: { ...publishing, [key]: { never: entry.never, safe: [...entry.safe, ...checked] } } });
 }
 
 /** The instruction block setting for one folder. */

@@ -10,10 +10,9 @@ export const COMMENTED = `(b.source = 'listed' OR b.approval IS NOT NULL OR b.me
 export const APPROVED_AT = `CASE WHEN ${COMMENTED} THEN b.approval_at ELSE b.created_at END`;
 export const DEPLOYED_AT = `(SELECT value FROM meta WHERE key = 'pf52_deployed_at')`;
 
-/** The owner's setup beside a bounty `b`: `auto` the one maximum and since when it is on, `s` the card, `v` PayPal. */
+/** The owner's setup beside a bounty `b`: `auto` the one maximum and since when it is on, `s` the saved card. */
 export const OWNER_SETUP = `LEFT JOIN automatic_payment auto ON auto.github_id = b.poster_id
-  LEFT JOIN pay_settings s ON s.github_id = b.poster_id
-  LEFT JOIN paypal_vault v ON v.github_id = b.poster_id`;
+  LEFT JOIN pay_settings s ON s.github_id = b.poster_id`;
 
 /** When the "on merge" comment that approves `b` was written, or NULL. */
 export const ON_MERGE_AT = `CASE WHEN b.merge_consent = 1 AND ${APPROVAL_UNEDITED} AND julianday(b.approval_at) >= julianday(${DEPLOYED_AT}) THEN b.approval_at END`;
@@ -43,9 +42,9 @@ export const defaultMaximum = (env: Env): number => env.DEFAULT_MAXIMUM_FOR_TEST
 
 /** none: no saved method. off: a method is saved and automatic payment is off. `maximum` is always a number; `chosen` says the owner set it. */
 export async function setupOf(env: Env, githubId: number): Promise<Setup> {
-  const row = await env.DB.prepare(`SELECT auto.maximum, auto.on_at, s.payment_method IS NOT NULL OR v.payment_token IS NOT NULL AS saved
+  const row = await env.DB.prepare(`SELECT auto.maximum, auto.on_at, s.payment_method IS NOT NULL AS saved
     FROM (SELECT ? AS github_id) o LEFT JOIN automatic_payment auto ON auto.github_id = o.github_id
-    LEFT JOIN pay_settings s ON s.github_id = o.github_id LEFT JOIN paypal_vault v ON v.github_id = o.github_id`)
+    LEFT JOIN pay_settings s ON s.github_id = o.github_id`)
     .bind(githubId).first<{ maximum: number | null; on_at: string | null; saved: number }>();
   const chosen = row?.maximum != null;
   const maximum = row?.maximum ?? defaultMaximum(env);
@@ -84,3 +83,14 @@ export const turnOn = (env: Env, githubId: number, now: number): Statement[] => 
 
 /** Off: nothing is paid automatically on any bounty. The method and the maximum stay saved. */
 export const turnOff = (env: Env, githubId: number): Statement => env.DB.prepare('UPDATE automatic_payment SET on_at = NULL WHERE github_id = ?').bind(githubId);
+
+/**
+ * A method is saved and the owner sent no maximum: it is the maximum in force (the owner's own, else defaultMaximum). Automatic
+ * payment turns on only for the first saved method; adding or replacing one keeps it as it was (owner decision, 25 December 2026).
+ * `write` says whether the maximum row is written at all.
+ */
+export async function savedDefaults(env: Env, githubId: number, maximum: number | undefined): Promise<{ maximum: number; turnOn: boolean; write: boolean }> {
+  const before = await setupOf(env, githubId);
+  const turnOn = before.state === 'none';
+  return { maximum: maximum ?? before.maximum, turnOn, write: turnOn || maximum !== undefined };
+}

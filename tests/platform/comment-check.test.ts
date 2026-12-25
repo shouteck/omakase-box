@@ -3,11 +3,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { payingIds, settleCharges } from '../../packages/box-platform/src/charge.js';
-import { listIssue } from '../../packages/box-platform/src/listing.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { MINUTE, NOW, recordByHand, refreshUntilDone, rig, type Rig, listDirect } from './support.js';
 
 const REPO = 'owner/project';
 const OWNER = { github_id: 8001, login: 'owner' };
@@ -30,8 +29,8 @@ beforeEach(async () => {
 });
 afterEach(async () => { vi.restoreAllMocks(); await stripe.stop(); await paypal.stop(); await r.close(); });
 
-describe.each(['stripe', 'paypal'] as const)('edited comments: %s', rail => {
-  const list = async (pending: boolean) => { id = (await listIssue(r.env, pending ? null : OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW, undefined, pending) as { id: string }).id; };
+describe.each(['stripe'] as const)('edited comments: %s', rail => {
+  const list = async (pending: boolean) => { id = (await listDirect(r.env, pending ? null : OWNER, `https://github.com/${REPO}/issues/12`, 45, NOW, pending) as { id: string }).id; };
   const say = (body: string): Comment => {
     r.clock.at += MINUTE;
     issue.comments!.push({ login: 'owner', association: 'OWNER', body, created_at: new Date(r.clock.at).toISOString() });
@@ -95,12 +94,6 @@ describe.each(['stripe', 'paypal'] as const)('edited comments: %s', rail => {
     expect(await charge()).toEqual({ state: 'paid', solver: 'solver' }); expect(count()).toBe(1);
   });
 
-  it('hide: a real paid record edited to someone else keeps the first payee', async () => {
-    await list(false); const comment = say(paid('solver')); await run();
-    edit(comment, paid('rival')); await run();
-    expect(await click()).toEqual({ to_login: 'solver' });
-  });
-
   it.each([true, false])('approve: chatter edited into consent never charges on merge (read before the edit: %s)', async readFirst => {
     await list(false); const comment = say('hm');
     if (readFirst) await run();
@@ -141,8 +134,8 @@ describe.each(['stripe', 'paypal'] as const)('edited comments: %s', rail => {
     expect(await charge()).toEqual({ state: 'paid', solver: 'solver' }); expect(count()).toBe(1);
   });
 
-  it('unedited comments still work: a paid record stops the charge', async () => {
-    await list(false); say(onMerge()); say(paid('solver')); await run();
+  it('unedited comments still work: a payment recorded by hand stops the charge', async () => {
+    await list(false); say(onMerge()); await recordByHand(r.env.DB, id, 'solver', new Date(r.clock.at).toISOString()); await run();
     merge(41); await run();
     expect(await click()).toEqual({ to_login: 'solver' }); expect(count()).toBe(0);
   });

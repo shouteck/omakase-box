@@ -1,3 +1,4 @@
+import { commitFor } from './github-fixture.js';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,7 +12,7 @@ const cli = (root: string, ...args: string[]) => spawnSync(process.execPath, [CL
 
 it('direct apply records the receiving repository after its remote changes', () => postedFixture(({ repo, id }) => {
   git(repo, ['remote', 'set-url', 'origin', 'https://github.com/fork/project.git']);
-  const applied = cli(repo, 'apply', id, '1');
+  const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
   const commit = git(repo, ['rev-parse', 'HEAD']);
   expect(applied.status).toBe(0);
   expect(applied.stdout).toContain(`was merged into fork/project, commit ${commit}`);
@@ -46,7 +47,7 @@ it('an unavailable receiving identity does not refuse a landed merge or borrow i
   // BT104: origin is the choice with two GitHub remotes, so the checkout must have none for the address to be unknown.
   git(repo, ['remote', 'rename', 'origin', 'main']);
   git(repo, ['remote', 'add', 'other', 'https://github.com/fork/project.git']);
-  const applied = cli(repo, 'apply', id, '1');
+  const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
   const commit = git(repo, ['rev-parse', 'HEAD']);
   expect(applied.status).toBe(0);
   expect(applied.stdout).toContain(`was merged into this local repository, commit ${commit}`);
@@ -75,7 +76,7 @@ it.each([false, true])('a foreign or malformed local marker is preserved after a
   if (!readable) git(repo, ['remote', 'remove', 'origin']);
   const marker = boxFile(repo, 'FIRST_MERGE');
   writeFileSync(marker, 'foreign bytes\n');
-  const applied = cli(repo, 'apply', id, '1');
+  const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
   expect(applied.status).toBe(0);
   expect(applied.stdout).toContain(`commit ${git(repo, ['rev-parse', 'HEAD'])}`);
   expect(applied.stdout).toContain('first-merge-notice-malformed');

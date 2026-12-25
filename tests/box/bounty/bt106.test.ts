@@ -1,5 +1,4 @@
 import { planBounty, rewardNext } from './owner-settings.js';
-// @guards P4
 // BT106 — the permission commands are gone. An old settings file is read and ignored, a usual reward is set on any
 // repository, and apply refuses a reward another account may have edited until the amount is stated again.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -8,7 +7,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyBounty, BountyRefused, finalizeBounty, loadRecord, loadSettings, postBounty, settingsFile } from '../../../packages/box-bounty/index.js';
 import { readFormat, renderFormat, type BountyFormat } from '../../../packages/box-bounty/format.js';
-import { fixture, postedFixture, type GhState, type GithubFixture } from './github-fixture.js';
+import { fixture, postedFixture, type GhState, type GithubFixture, prHead, commitFor } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, runRoot } from './support.js';
 
 const OLD_SETTINGS = {
@@ -23,6 +22,7 @@ const OLD_SETTINGS = {
 };
 
 describe('an old settings file is read and blocks nothing', () => {
+  // @guards P4
   it('reads without error, is not rewritten by reading, and create and post still work', () => fixture(({ repo, id }) => {
     writeFileSync(settingsFile(), JSON.stringify(OLD_SETTINGS));
     const before = readFileSync(settingsFile(), 'utf8');
@@ -69,11 +69,11 @@ describe('apply refuses a reward another account edited, before anything moves',
     changeIssue(world, issue => ({ body: withReward(issue.body, 25), editedBy: ['owner', 'collaborator'] }));
     const copy = freshClone(world);
     changeIssue(world, issue => ({ body: withReward(issue.body, 900) }));
-    const first = refusalOf(() => applyBounty(copy.repo, world.id, 1));
+    const first = refusalOf(() => applyBounty(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }));
     expect(first.reason).toBe('reward-edited');
     expect(first.message).toContain('another account edited this bounty; it now promises $900');
-    expect(first.message).toContain(`next: omakase-box apply ${world.id} --reward 900`);
-    const other = refusalOf(() => applyBounty(copy.repo, world.id, 1, { reward: '25' }));
+    expect(first.message).toContain(`next: omakase-box apply ${world.id} 1 ${commitFor(copy.repo, world.id, 1)} --reward 900`);
+    const other = refusalOf(() => applyBounty(copy.repo, world.id, 1, { reward: '25', commit: commitFor(copy.repo, world.id, 1) ?? '' }));
     expect(other.reason).toBe('reward-edited');
     expect(other.message).toContain('$900');
     expect(loadRecord(copy.repo, world.id).stage).not.toBe('applied');

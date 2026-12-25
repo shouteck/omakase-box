@@ -6,6 +6,7 @@
 // trusted for: the owner's permission (this machine's settings decide), a solution (each pull request is collected through
 // `answerGitHub`, with every check), and a reward another account may have touched (`editedByOther`: the owner confirms).
 
+import { acceptanceOf, acceptedMergeCommit } from './accept.js';
 import { BountyRefused } from './errors.js';
 import { readFormat } from './format.js';
 import { api,invalid,isObject,pages,remoteBranchSha,signedAccount } from './gh.js';
@@ -93,6 +94,14 @@ export function endingOf(root: string, id: string, repository: string, account: 
 }
 const time = (value: unknown): string | undefined => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : undefined;
 
+/** BT107: a standing accept whose pull request GitHub says is merged ends the bounty as accepted and merged, whatever the block says. */
+export function mergedAcceptEnding(root: string, id: string, repository: string, number: number, poster: string): Ending | null {
+  const standing = acceptanceOf(root, id, repository, number, poster);
+  if (standing === null) return null;
+  const merge = acceptedMergeCommit(root, repository, standing.n);
+  return merge === null ? null : { stage: 'applied', merge, pullRequest: standing.n };
+}
+
 /** Every check on one issue that says it is this bounty's; refuses by name, and never records. */
 export function checkBounty(root: string, id: string, issue: Issue): GitHubBounty {
   const refuse = (what: string): never => invalid('github-bounty-mismatch', `${id} was not picked up from GitHub: ${what}; nothing was recorded; next: read the issue on GitHub and ask the owner`);
@@ -109,8 +118,12 @@ export function checkBounty(root: string, id: string, issue: Issue): GitHubBount
   const url = `https://github.com/${repository}/issues/${number}`;
   if (repository.toLowerCase() !== requireRepository(root).toLowerCase() || issue['html_url'] !== url) return refuse(`issue ${number} names another repository than this copy's remote`);
   const edited = editedByOther(root, repository, number, account);
-  const open = issue['state'] === 'open';
-  const ending = open ? null : endingOf(root, id, repository, account, commit, issue, edited);
+  // BT105: a closed issue whose block names no ending is open bounty when the poster accepted a solution; otherwise it is unexplained.
+  const issueOpen = issue['state'] === 'open';
+  const acceptedEnd = issueOpen ? null : mergedAcceptEnding(root, id, repository, number, account);
+  const endingRead = issueOpen ? null : endingOf(root, id, repository, account, commit, issue, edited) ?? (acceptedEnd === null ? null : { ...acceptedEnd, at: time(issue['closed_at']) ?? new Date().toISOString() });
+  const open = issueOpen || (endingRead === null && acceptanceOf(root, id, repository, number, account) !== null);
+  const ending = open ? null : endingRead;
   if (!open && ending === null) return endingUnknown(id, url);
   if (open) {
     const tip = remoteBranchSha(root, repository, branch);

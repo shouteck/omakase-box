@@ -1,4 +1,3 @@
-// @guards O1
 // BT22 — the owner's settings file holds only the owner's choices. The
 // tool's own bookkeeping (what it said once, notices shown, migration and
 // first-merge records, the retired shared reward, the per-checkout
@@ -11,7 +10,7 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadState, saveState, settingsFile, stateFile } from '../../../packages/box-bounty/index.js';
-import { fixture, sharedFixture } from './github-fixture.js';
+import { fixture, sharedFixture, prHead } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, write } from './support.js';
 
 const box = (cwd: string, args: string[]) =>
@@ -40,6 +39,7 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     return run;
   };
 
+// @guards O1
   it('1: no command on the journey rewrites settings.json; the said-once records land in state.json — the reads up to the first post', () => journey.run(() => {
     const { repo, id, scratch, pr } = journey;
     writeFileSync(settings, JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
@@ -58,7 +58,7 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     reads(['status']);
     reads(['status', '--full']);
     reads(['look', id, '1']);
-    reads(['apply', id, '1']);
+    reads(['apply', id, '1', prHead(Number(1)) ?? '']);
     reads(['status']);
     reads(['describe']);
     reads(['status', '--json']);

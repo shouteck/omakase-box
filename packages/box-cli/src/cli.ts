@@ -6,10 +6,8 @@
 //   bounty status [<id>] [--full] [--comments] [--repo <path>]
 //   bounty post [<id>] [--with-changes] [--include <file>] [--preview] [--repo <path>]
 //   bounty look [<id>] <n> [--full] [--repo <path>]
-//   bounty apply [<id>] [<n>] [--repo <path>]
+//   bounty apply [<id>] [<n> <commit>] [--reward <whole dollars>] [--repo <path>]
 //   bounty close [<id>] [--reason "<text>"] [--repo <path>]
-//   bounty allow [owner/name|waiting-id] [--ask] [--reward <whole dollars>]
-//   bounty deny [owner/name]
 //   bounty config [set|add|remove <setting> <value>]
 // A bounty command works without <id> when exactly one bounty can take it.
 // Thin shell over packages/box-bounty: argument parsing and exit codes live
@@ -24,7 +22,7 @@ import { version } from './version.js';
 // one table in box-bounty/args.ts drives both parsing and help — nothing
 // re-derives it.
 const HELP_LINES = [
-  ...(['create', 'help', 'describe', 'status', 'post', 'look', 'apply', 'close', 'discover', 'take', 'submit'] as const)
+  ...(['create', 'help', 'describe', 'status', 'post', 'look', 'apply', 'close', 'accept', 'unaccept', 'discover', 'take', 'submit'] as const)
     .map((name, index) => `${index === 0 ? 'usage: ' : '       '}${BOUNTY_COMMANDS[name]!.usage}`),
   '       omakase-box setup [--remove] — put omakase-box on this machine and a skill where agents look',
   '       <id> may be left out when exactly one bounty can take the command'

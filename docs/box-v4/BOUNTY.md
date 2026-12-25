@@ -60,10 +60,9 @@ sits one option away behind `--full`. Standing explanations are said once
 the first time they apply, recorded in the owner's settings so they are
 never repeated, and live permanently in `help` and `describe`.
 
-The owner's commands. Nothing asks permission; the usual reward is the owner's to set:
+The owner's commands. Nothing asks permission; each bounty names its own reward with `create --reward` (BT110 removed `config`):
 
 ```
-node packages/box-cli/dist/cli.js bounty config [set|add|remove <setting> <value>] [--json] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty status --since <iso> [--repo <path>]
 ```
 
@@ -347,8 +346,7 @@ text appears only under a listed field. A test (`bt61-agreement.test.ts`) maps e
 (`next:`, `github:`, `scan hit:` ...) to a field the same document carries, and fails when one is missing.
 
 
-`status --json` prints `{schema, repository, acting, owner, bounties}` —
-`owner` is this checkout's read (`{reward}`, the usual reward) and each bounty carries
+`status --json` prints `{schema, repository, acting, bounties}` (BT110 removed `owner`) and each bounty carries
 `id, title, why, stage, createdAt, openedAt, lastActivityAt, baseCommit, reward, payment, job, resume,
 github, scanFindings, solutions, mergeNow, events,
 next, corrupt`. `payment` is `{owed, solver, paidAt}` on a merged bounty
@@ -839,9 +837,9 @@ alone.
 ## The owner's settings
 
 Posting, merging and closing need no approval: the tool is for an agent to use
-without asking. The owner's settings are the usual reward of each repository,
-the publish lists, the instruction settings, and the solving switch. Nothing
-in them grants or refuses a post (O1, hard stop 3).
+without asking. The owner's settings are the publish lists and the instruction
+settings; no reward is set there (BT110). Nothing in them grants or refuses a
+post (O1, hard stop 3).
 
 The settings live in the owner's own folder on this machine, outside every
 repository:
@@ -1175,7 +1173,7 @@ remove those durability refs.
   solver's diff inside a labelled block, marked as theirs. `--full` prints
   a large change; `--export` writes it to `.box/local/solutions/` and
   prints none of it.
-- `apply <id> [<n>]` collects when needed and merges the chosen solution.
+- `apply <id> [<n> <commit>]` collects when needed and merges the chosen solution. On a posted bounty the pull request number and its commit are required, checked as `accept` checks them; the merge is the acceptance unless an accept already stands.
   Several applicable attempts require a number, with `apply-ambiguous`
   naming the choice. Unknown numbers are `unknown-attempt`.
 - `close <id> [--reason "<text>"]` ends any open bounty. A supplied reason
@@ -1215,7 +1213,7 @@ Every answer lands at `answered` and **stops** — nothing is merged; `box
 bounty apply <id>` is the recorded decision, or `close <id> --reason "<why>"`
 ends the bounty with its reason. More answers are attempts 2, 3, … and `status` lists them all.
 When several attempts could apply, `apply` names them (`apply-ambiguous`) and
-`apply <id> <n>` picks one — any attempt may be named, whichever account it
+`apply <id> <n> <commit>` picks one on a posted bounty — any attempt may be named, whichever account it
 came from.
 
 **Applying is a real git merge, never a file write.** The change becomes a

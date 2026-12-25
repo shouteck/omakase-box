@@ -70,8 +70,8 @@ describe('suiteWorkers — the parallel decision itself', () => {
     expect(probe(`s.suiteWorkers('box', 'bounty')`)).toBeGreaterThan(1);
   });
 
-  it('other suites still run one worker at a time', () => {
+  it('other suites still run one worker at a time, and the kitchen suite three (K83 1d)', () => {
     expect(probe(`s.suiteWorkers('box', 'auth')`)).toBe(1);
-    expect(probe(`s.suiteWorkers('kitchen', undefined)`)).toBe(1);
+    expect(probe(`s.suiteWorkers('kitchen', undefined)`)).toBe(3);
   });
 });

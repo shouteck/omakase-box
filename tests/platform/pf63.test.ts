@@ -4,12 +4,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
-import { listIssue } from '../../packages/box-platform/src/listing.js';
 import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
+import { MINUTE, NOW, refreshUntilDone, rig, type Rig, listDirect } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const REPO = 'example-org/ledger';
@@ -76,7 +75,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { await stripe.stop(); await paypal.stop(); await r.close(); });
 
-describe.each(['stripe', 'paypal'] as const)('PF63 through %s', provider => {
+describe.each(['stripe'] as const)('PF63 through %s', provider => {
   it('an unedited reward still pays on merge, once', async () => {
     await owned(provider, PROMISED);
     merge(); await read(); await settle();
@@ -230,7 +229,7 @@ describe('PF63: what is said and kept', () => {
     // A listed bounty's id is public, so anyone who can edit its issue could write a block that names it.
     const plain: StandinIssue = { id: 'plain-2', repository: REPO, number: 2, plain: true, title: 'Plain', task: 'Plain.', poster: OWNER.login, amount: 0, createdAt: at(0) };
     r.standin.issues.push(plain);
-    const listed = await listIssue(r.env, OWNER, `https://github.com/${REPO}/issues/2`, PROMISED, r.clock.at) as { id: string };
+    const listed = await listDirect(r.env, OWNER, `https://github.com/${REPO}/issues/2`, PROMISED, r.clock.at) as { id: string };
     Object.assign(plain, { id: listed.id, plain: false, amount: EDITED });
     await read();
     const row = await r.env.DB.prepare('SELECT amount FROM bounties WHERE id = ?').bind(listed.id).first<{ amount: number }>();

@@ -162,7 +162,7 @@ node node_modules/wrangler/bin/wrangler.js d1 export open-bounty-board --remote 
 
 ### Scheduled encrypted copies (PF47)
 
-`.github/workflows/d1-backup.yml` runs daily at 03:23 UTC when the repository variable `D1_BACKUP_ENABLED` is exactly `true`, and on demand from Actions → **d1-backup** → **Run workflow** (the manual run bypasses the enable switch). Schedules run from the default branch; merely pushing a wave branch does not enable one. It exports `open-bounty-board`, suppresses Wrangler's output (including the download link), checks the dump has every board table, records each table's row count, and encrypts the SQL with **age** before uploading it to GitHub Actions artifacts, outside Cloudflare. Retention is **90 days**, not permanent storage. Watch for failed runs and expiring copies; a successful workflow is not proof that a private key is still available.
+`.github/workflows/d1-backup.yml` runs daily at 03:23 UTC when the repository variable `D1_BACKUP_ENABLED` is exactly `true`, and on demand from Actions → **d1-backup** → **Run workflow** (the manual run bypasses the enable switch). Schedules run from the default branch; merely pushing a wave branch does not enable one. It exports `open-bounty-board`, suppresses Wrangler's output (including the download link), checks the dump has every board table (one a migration not yet recorded on the board may be absent, PF75), records each table's row count, and encrypts the SQL with **age** before uploading it to GitHub Actions artifacts, outside Cloudflare. Retention is **90 days**, not permanent storage. Watch for failed runs and expiring copies; a successful workflow is not proof that a private key is still available.
 
 Owner setup, once:
 
@@ -340,7 +340,7 @@ Before deploying this code, and before the next daily backup reads the new code.
 node node_modules/wrangler/bin/wrangler.js d1 execute open-bounty-board --remote --file migrations/pf59.sql
 ```
 
-Then build and deploy as in step 4. Nobody is charged for anything new: the old repository switches and limits are read no more, and an owner with a saved method has bounties paid automatically only after they set the maximum on their page. The old tables and columns stay in the database.
+Then build and deploy as in step 4. Nobody is charged for anything new: the old repository switches and limits are read no more, and an owner with a saved card has bounties paid automatically only after they set the maximum on their page. The old tables and columns stay in the database.
 
 ## Pay on merge (optional)
 
@@ -393,6 +393,8 @@ node node_modules/wrangler/bin/wrangler.js secret put PAYPAL_WEBHOOK_ID
 ```
 
 Proven only in PayPal's sandbox. A refund made on the solver's own account sent the app no event there, so the board re-reads each paid capture; a dispute on that account may reach the board only as a later reversal.
+
+PayPal never pays by itself, so the tables `paypal_vault`, `paypal_vault_setup` and `payment_preferences`, and the `merge_rail` column, are no longer used. The owner may empty them.
 
 ## Undoing it
 

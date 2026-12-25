@@ -7,7 +7,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { closeBounty, loadRecord, renderStatus, statusDocument, findBounties, postBounty, answerGitHub, applyBounty, renderHelp, renderDescribe, setMergeNoticeListener, BountyRefused, syncChains, sharedRead, appendEvent, pushChain } from '../../../packages/box-bounty/index.js';
-import { sharedFixture, sharedPostedFixture, refused } from './github-fixture.js';
+import { sharedFixture, sharedPostedFixture, refused, commitFor } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
 import { git, readRecordRaw, runRoot, writeRecordRaw } from './support.js';
 
@@ -117,7 +117,7 @@ describe('BT32 shared bounty memory', { timeout: 180000 }, () => {
   it('collection and apply append solution and merged events; the merge commit carries the why', () => {
     { const world = sharedPostedFixture(); world.run(() => {
       answerGitHub(world.repo, world.id, 1);
-      const result = applyBounty(world.repo, world.id, 1);
+      const result = applyBounty(world.repo, world.id, 1, { commit: commitFor(world.repo, world.id, Number(1)) ?? '' });
       expect(result.outcome).toBe('applied');
       const events = eventsOf(world.repo, bareTip(world, world.id)!);
       const types = events.map(e => e['type']);

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -10,16 +10,33 @@ const here = dirname(fileURLToPath(import.meta.url));
 const quote = name => `"${name.replaceAll('"', '""')}"`;
 const refuse = name => { throw new Error(name); };
 
-export function manifest(sql, requiredTables = []) {
+// PF75: the schema gains a table when its migration file is written, and the owner applies the migration later. A table that a
+// migration file creates may therefore be missing from the board's dump while that migration is not recorded as applied in the
+// dump's own migrations table. Every other missing table refuses, and the refusal names it (names only, never rows). The
+// migrations table itself is always required.
+const TRACKER = 'migrations';
+export function tablesByMigration(folder) {
+  const owners = new Map();
+  for (const file of readdirSync(folder).filter(name => name.endsWith('.sql')).sort()) {
+    for (const match of readFileSync(join(folder, file), 'utf8').matchAll(/CREATE TABLE IF NOT EXISTS\s+(\w+)/g)) owners.set(match[1], file);
+  }
+  return owners;
+}
+
+export function manifest(sql, requiredTables = [], owners = new Map()) {
   if (typeof sql !== 'string' || !sql.trim()) refuse('backup-empty-dump');
   const db = new DatabaseSync(':memory:');
   try {
     db.exec(sql);
     const names = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(row => row.name);
-    if (!names.length || requiredTables.some(name => !names.includes(name))) refuse('backup-missing-tables');
+    if (!names.length) refuse('backup-missing-tables');
+    const recorded = new Set(names.includes(TRACKER) ? db.prepare(`SELECT name FROM ${quote(TRACKER)}`).all().map(row => row.name) : []);
+    const pending = name => name !== TRACKER && owners.has(name) && !recorded.has(owners.get(name));
+    const missing = requiredTables.filter(name => !names.includes(name) && !pending(name));
+    if (missing.length) throw new Error(`backup-missing-tables: ${missing.join(', ')}`);
     return { version: 1, tables: Object.fromEntries(names.map(name => [name, db.prepare(`SELECT COUNT(*) AS count FROM ${quote(name)}`).get().count])) };
   } catch (error) {
-    if (['backup-missing-tables'].includes(error.message)) throw error;
+    if (error.message.startsWith('backup-missing-tables')) throw error;
     refuse('backup-invalid-dump');
   } finally { db.close(); }
 }
@@ -59,7 +76,7 @@ export function drill() {
     });
     const seeded = join(scratch, 'seed.sql');
     writeFileSync(seeded, schema + `
-INSERT INTO repositories VALUES ('sample/repo', 'TypeScript', 'main', 1);
+INSERT INTO repositories (name, language, default_branch, read_at) VALUES ('sample/repo', 'TypeScript', 'main', 1);
 INSERT INTO bounties (id, repository, issue_number, title, task, poster, issue_state, amount, created_at, work_commit, seen_at)
 VALUES ('sample-bounty', 'sample/repo', 1, 'Sample bounty', 'Sample task', 'sample-owner', 'open', 500, '2026-01-01', 'sample-commit', 1);
 INSERT INTO pull_requests (bounty_id, number, author, state, opened_at) VALUES ('sample-bounty', 1, 'sample-solver', 'open', '2026-01-01');
@@ -103,7 +120,7 @@ function main(args) {
     const required = Object.keys(manifest(readFileSync(join(here, 'schema.sql'), 'utf8')).tables);
     let sql;
     try { sql = readFileSync(args[1], 'utf8'); } catch { refuse('backup-unreadable-dump'); }
-    console.log(JSON.stringify(manifest(sql, required), null, 2));
+    console.log(JSON.stringify(manifest(sql, required, tablesByMigration(join(here, 'migrations'))), null, 2));
     return;
   }
   if (args[0] === 'compare' && args.length === 3) {

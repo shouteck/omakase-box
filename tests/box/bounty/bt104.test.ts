@@ -4,7 +4,7 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyBounty, loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
-import { fixture, refused } from './github-fixture.js';
+import { fixture, refused, prHead, commitFor } from './github-fixture.js';
 import { write } from './support.js';
 
 // The fixture's owner settings folder is scratch/settings; no permission is written into it.
@@ -17,7 +17,7 @@ describe('BT104 — no permission step', () => {
     expect(loadRecord(repo, id).stage).toBe('posted');
     expect(state().issues).toHaveLength(1);
     pr('solver');
-    applyBounty(repo, id, 1);
+    applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
     expect(loadRecord(repo, id).stage).toBe('applied');
   }));
 

@@ -19,16 +19,6 @@ const box = (cwd: string, args: string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
 
 describe('BT41 — a stranger reads what the tool does', () => {
-  it('README names the store, the shared refs, the instruction command, deny and the project tool files', () => {
-    const readme = readFileSync(join(ROOT, 'FIRST-FIVE-MINUTES.md'), 'utf8');
-    const openSummary = '.' + 'box/' + 'bounties/OPEN';
-    const firstMerge = '.' + 'box/' + 'bounties/FIRST_MERGE';
-    for (const fact of ['config set instructions true', 'refs/box-bounty', '.box/local', openSummary, firstMerge]) {
-      expect(readme, `README lacks ${fact}`).toContain(fact);
-    }
-    expect(readme).toContain('each project\'s own bounty records are in `.box/local/box.db`');
-  });
-
   it('the untracked records line names legacy files, never the old folder as the store', () => {
     const repo = makeRepo({ 'app.txt': 'seed\n' });
     write(repo, 'TASK.md', '# task\n');

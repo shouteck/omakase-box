@@ -137,7 +137,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       '--title': { arg: '"<one line>"', help: 'the bounty title; derived from the task when omitted' },
       '--resume': { arg: '"<context>"', help: 'private context for unfinished work and the larger job' },
       '--part-of': { arg: '"<job or bounty-id>"', help: 'the job or parent bounty this bounty belongs to — kept on the record and matched by find' },
-      '--reward': { ...AMOUNT, help: 'the reward this bounty states, in whole dollars; without it the usual reward is stated' },
+      '--reward': { ...AMOUNT, help: 'the reward this bounty states, in whole dollars; post needs it' },
       '--repo': REPO
     },
     switches: { '--full': { help: 'print the draft preview' } },
@@ -199,14 +199,14 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     refused: folderRefusal
   },
   apply: {
-    label: 'omakase-box apply', usage: 'omakase-box apply [<id>] [<n>] [--repo <path>]',
+    label: 'omakase-box apply', usage: 'omakase-box apply [<id>] [<n> <commit>] [--reward <whole dollars>] [--repo <path>]',
     blurb: 'merge a solution onto the current code — collects like look when <n> names a pull request → applied',
-    example: 'omakase-box apply bt-a1b2c3d4e5f6 2',
-    positionals: 2,
+    example: 'omakase-box apply bt-a1b2c3d4e5f6 62 3f2a9c1',
+    positionals: 3,
     values: { '--repo': REPO, '--reward': { ...AMOUNT, help: 'the reward the bounty states as read now; needed when another account may have edited it' } },
     refused: (flag) => folderRefusal(flag)
       ?? (/^--(yes|ok|approve|approved|allow|allowed|owner|force|confirm|answered|permit|accept|asked|skip-ask|no-ask|without-ask|i-asked)/.test(flag)
-        ? new BountyRefused('merge-approval-agent', `${flag} tries to mark a merge approved — an agent cannot approve a merge. Nothing changed; next: omakase-box apply <id> <n>`)
+        ? new BountyRefused('merge-approval-agent', `${flag} tries to mark a merge approved — an agent cannot approve a merge. Nothing changed; next: omakase-box apply <id> <n> <commit>`)
         : undefined)
   },
   close: {
@@ -218,6 +218,20 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       '--reason': { arg: '"<text>"', help: 'the why, kept on the record' },
       '--repo': REPO
     }
+  },
+  accept: {
+    label: 'omakase-box accept', usage: 'omakase-box accept <id> <n> <commit> [--reward <whole dollars>] [--repo <path>]',
+    blurb: 'pay for a solution; merging is separate',
+    example: 'omakase-box accept bt-a1b2c3d4e5f6 62 3f2a9c1',
+    positionals: 3,
+    values: { '--repo': REPO, '--reward': { ...AMOUNT, help: 'the reward the bounty states as read now; needed when another account may have edited it' } }
+  },
+  unaccept: {
+    label: 'omakase-box unaccept', usage: 'omakase-box unaccept <id> [--repo <path>]',
+    blurb: 'withdraw the accepted solution until payment starts',
+    example: 'omakase-box unaccept bt-a1b2c3d4e5f6',
+    positionals: 1,
+    values: { '--repo': REPO }
   },
   find: {
     label: 'omakase-box find', usage: 'omakase-box find <query> [--json] [--repo <path>]',

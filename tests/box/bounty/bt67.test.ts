@@ -14,6 +14,7 @@ import { fixture, type GithubFixture } from './github-fixture.js';
 // A fixture whose bounty names $5 from the start: the reward these tests used to write into the settings file.
 const fixture5 = (run: Parameters<typeof fixture>[0], title?: string) => fixture(run, title, undefined, undefined, undefined, 5);
 import { git, rewriteRecordRaw, write } from './support.js';
+import { headOfPull } from './github-fixture.js';
 
 const STRIPE_LIVE = 'https://buy.stripe.com/9AQ00deadbeef0067';
 const noticed: string[] = [];
@@ -113,7 +114,7 @@ describe('first sight records both facts', () => {
     update({ fail: undefined });
     listGitHubAnswers(repo, id); // the head is not new any more: the unknown is not asked again
     expect(seenEntry(world, 1, solution)?.firstSight).toEqual({ local: 'new', remote: 'unknown' });
-    const result = applyBounty(repo, id, 1);
+    const result = applyBounty(repo, id, 1, { commit: headOfPull(world, 1) });
     expect(result.outcome).toBe('applied');
     namesNobody(world, 'remote-unknown', (result.payMessage ?? []).join('\n'));
   }));
@@ -126,7 +127,7 @@ describe('records without the evidence', () => {
     withLink(world);
     listGitHubAnswers(repo, id);
     dropEvidence(world);
-    const result = applyBounty(repo, id, 1);
+    const result = applyBounty(repo, id, 1, { commit: headOfPull(world, 1) });
     expect(result.outcome).toBe('applied');
     namesNobody(world, 'missing', (result.payMessage ?? []).join('\n'));
     // A close that stopped before the pay step leaves no pay outcome: the same rule decides, and nothing is owed.
@@ -139,7 +140,7 @@ describe('records without the evidence', () => {
     pr('stranger');
     withLink(world);
     listGitHubAnswers(repo, id);
-    expect(applyBounty(repo, id, 1).outcome).toBe('applied');
+    expect(applyBounty(repo, id, 1, { commit: headOfPull(world, 1) }).outcome).toBe('applied');
     // What an earlier tool left: the payee named, the evidence absent, the GitHub step not finished.
     dropEvidence(world);
     rewriteRecordRaw(repo, id, raw => {
@@ -164,7 +165,7 @@ describe('a genuine solver is still named, before and after', () => {
     const { repo, id, pr } = world;
     pr('solver1');
     withLink(world);
-    const result = applyBounty(repo, id, 1);
+    const result = applyBounty(repo, id, 1, { commit: headOfPull(world, 1) });
     expect(result.outcome).toBe('applied');
     named(world, (result.payMessage ?? []).join('\n'));
   }));

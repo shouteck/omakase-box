@@ -1,3 +1,4 @@
+import { prHead } from './github-fixture.js';
 import { planBounty, setInstructions, turnOnInstructions } from './owner-settings.js';
 // BT14 — agent-facing clarity: what an agent needs leads every surface,
 // every command it is told to run exists, and nothing it is told cannot
@@ -106,7 +107,7 @@ describe('the first merge and the payment', () => {
     writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' } } } }));
     postBounty(repo, id, 'github');
     pr('solver');
-    const applied = cli(repo, ['bounty', 'apply', id, '1']);
+    const applied = cli(repo, ['bounty', 'apply', id, '1', prHead(Number('1')) ?? '']);
     expect(applied.status).toBe(0);
     const lines = applied.stdout.split('\n');
     expect(lines.filter(line => line.includes('a solution written by someone outside was merged'))).toHaveLength(1);

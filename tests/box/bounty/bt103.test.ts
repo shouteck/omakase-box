@@ -1,5 +1,4 @@
 import { createBounty, rewardNext } from './owner-settings.js';
-// @guards D4
 // BT103: the agent names the reward for one bounty (`create --reward`); the usual reward is the owner's, read at post time;
 // the tool's own limit on what open bounties promise is gone. Written before the change, each group failing on master.
 import { execFileSync } from 'node:child_process';
@@ -11,6 +10,7 @@ import { applyBounty, BountyRefused, loadRecord, lookBounty, postBounty, preview
 import { readFormat, renderFormat, type BountyFormat } from '../../../packages/box-bounty/format.js';
 import { fixture, postedFixture, type GithubFixture } from './github-fixture.js';
 import { git, readRecordRaw, recordIds, runRoot } from './support.js';
+import { headOfPull } from './github-fixture.js';
 
 // The suite runs with the testing allowance on (support.ts); the minimum is what these tests are about, so it is off here.
 const ALLOW = 'BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING';
@@ -47,6 +47,7 @@ const refusalOf = (action: () => unknown): BountyRefused => {
 };
 
 describe('BT103: the reward a bounty states', () => {
+  // @guards D4
   it('3. bad amounts are refused by name and write no draft', () => fixture(world => {
     rewardNext(10);
     const before = draftIds(world);

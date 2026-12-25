@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import childProcess, { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
+import { attemptsOf, loadRecord } from '../../../packages/box-bounty/record.js';
 import { chmodSync, copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { expect, vi } from 'vitest';
@@ -81,6 +82,8 @@ export interface GhState {
   ghVersion?: string;
   malformed?: boolean;
   fail?: string | undefined;
+  /** With `fail`: the fault hits writes only; reads still answer (BT107). */
+  failWritesOnly?: boolean | undefined;
   ghFailure?: { on: string; stdout?: string; stderr?: string; exit?: number; times?: number } | undefined;
   rateLimitReset?: number;
   loseIssueResponse?: boolean;
@@ -100,7 +103,7 @@ export interface GhState {
   // Kept beside the comment, not on it: tests assert the stored comment as
   // exactly {body, user}. Seeded comments have no entry and show on every issue.
   commentIssue?: Record<string, number>;
-  prs: { number: number; user: { login: string }; base: { ref: string; repo: { full_name: string } }; head: { sha: string }; files: { filename: string }[]; body?: string; editedBy?: string; merged?: boolean; merged_at?: string; created_at?: string; draft?: boolean; state?: string; headRef?: string;
+  prs: { number: number; user: { login: string }; base: { ref: string; repo: { full_name: string } }; head: { sha: string }; files: { filename: string }[]; body?: string; editedBy?: string; merged?: boolean; merged_at?: string; lag?: number; stale?: { headRefOid: string; changedFiles: number }; created_at?: string; draft?: boolean; state?: string; headRef?: string;
     merge_commit_sha?: string;
     /** PF26: conversation comments and reviews (with their line comments), read only through the attempt's graphql. */
     notes?: { body: string; user: { login: string } | null; created_at?: string }[];
@@ -133,7 +136,8 @@ if (args[0] === 'auth') { if (!state.auth) fail(); save(); process.exit(0); }
 const endpoint = args[args.indexOf('--hostname') + 2];
 const input = args.includes('--input') ? JSON.parse(fs.readFileSync(args[args.indexOf('--input') + 1], 'utf8')) : null;
 if (state.failBodyUpdate && input && typeof input.body === 'string' && endpoint.includes('/issues/') && !endpoint.includes('/comments')) fail();
-if (state.fail && endpoint.includes(state.fail)) fail();
+const method = args.includes('--method') ? args[args.indexOf('--method') + 1] : 'GET';
+if (state.fail && endpoint.includes(state.fail) && (!state.failWritesOnly || method !== 'GET')) fail();
 // BT50: a scripted failure with gh's real shape; 'times' ends it after that many.
 if (state.ghFailure && endpoint.includes(state.ghFailure.on) && (state.ghFailure.times === undefined || state.ghFailure.times > 0)) {
   if (state.ghFailure.times !== undefined) state.ghFailure.times -= 1;
@@ -162,10 +166,11 @@ const onIssue = n => state.comments.filter((comment, index) => issueOf(comment, 
 // answers that only under pulls/<n>/files — so files stays in state and
 // never leaves in a response (K22: the stand-ins must agree key-for-key).
 const publicIssue = issue => { const { editedBy, ...rest } = issue; return rest; };
-const publicPr = pr => { const { files, headRef, notes, reviews, ...rest } = pr; return rest; };
+const publicPr = pr => { const { files, headRef, notes, reviews, lag, stale, ...rest } = pr; return rest; };
 // GitHub's rule (BT51): a pull request is marked merged when its head reaches
 // its base branch, by another pull request or directly, and the mark stays
 // after the branch is gone. markDelay holds the mark back for that many reads.
+const headOf = pr => { if (!pr.headRef || !process.env.BT8A_GIT_REMOTE) return pr.head.sha; const head = require('node:child_process').spawnSync('git', ['-C', process.env.BT8A_GIT_REMOTE, 'rev-parse', '--verify', '-q', 'refs/heads/' + pr.headRef], { encoding: 'utf8', windowsHide: true }); return head.status === 0 ? head.stdout.trim() : '0'.repeat(40); };
 const ancestorOnRemote = (sha, ref) => require('node:child_process').spawnSync('git', ['-C', process.env.BT8A_GIT_REMOTE, 'merge-base', '--is-ancestor', sha, ref], { windowsHide: true }).status === 0;
 const markMerged = pr => {
   if (pr.merged === true || !process.env.BT8A_GIT_REMOTE || !ancestorOnRemote(pr.head.sha, 'refs/heads/' + pr.base.ref)) return;
@@ -187,11 +192,15 @@ else if (endpoint === 'graphql' && input.query && input.query.includes('changedF
   const pr = state.prs.find(entry => entry.number === input.variables.number);
   if (!pr) fail();
   markMerged(pr);
+  const lagging = (pr.lag ?? 0) > 0 && pr.stale !== undefined;
+  if (lagging) { pr.lag -= 1; save(); }
   const notes = pr.notes ?? [];
   const reviews = pr.reviews ?? [];
   result = { data: { repository: { pullRequest: {
     id: 'PR_' + pr.number, isDraft: pr.draft === true, state: pr.merged ? 'MERGED' : pr.state === 'closed' ? 'CLOSED' : 'OPEN', merged: pr.merged === true, mergedAt: pr.merged_at ?? null,
-    baseRefName: pr.base.ref, headRefName: pr.headRef ?? '', author: pr.user, body: pr.body ?? '', changedFiles: pr.files.length,
+    // BT108: the head is the branch's tip on the remote; while pr.lag is above zero, the answer is pr.stale (the head and count before the
+    // push) and the lag counts down by one per read, as GitHub's summary lags a push.
+    baseRefName: pr.base.ref, headRefName: pr.headRef ?? '', headRefOid: lagging ? pr.stale.headRefOid : headOf(pr), author: pr.user, body: pr.body ?? '', changedFiles: lagging ? pr.stale.changedFiles : pr.files.length,
     comments: { totalCount: notes.length, nodes: notes.slice(-50).map(asNode) },
     reviews: { totalCount: reviews.length, nodes: reviews.slice(-50).map(review => ({ author: review.user ?? null, body: review.body ?? '', state: review.state ?? 'COMMENTED', submittedAt: review.created_at ?? '2026-01-01T00:00:00Z',
       comments: { totalCount: (review.lines ?? []).length, nodes: (review.lines ?? []).map(line => ({ ...asNode(line), path: line.path ?? 'app.txt' })) } })) }
@@ -665,6 +674,27 @@ export function sharedPostedFixture(options: PostedOptions = {}) {
   const settled = { prAuthor: options.prAuthor ?? 'owner', collected: options.collected ?? false, files: options.files ?? DEFAULT_FILES, reward: options.reward ?? 0 };
   const world = buildPostedMaster(settled);
   return { ...contextFor(world), waitingPr: world.prSha, run: <T>(action: () => T): T => withGhEnv(world, action) };
+}
+
+/** The commit `apply <id> <n> <commit>` names for pull request n: the solution look collected, else the head the stand-in holds. */
+export function commitFor(repo: string, id: string, n: number): string | undefined {
+  try {
+    const attempt = attemptsOf(loadRecord(repo, id)).find(candidate => candidate.n === n || candidate.pullRequest === n);
+    if (attempt !== undefined) return attempt.commit;
+  } catch { /* no record here: the stand-in answers */ }
+  return prHead(n);
+}
+
+/** The head a pull request holds on the stand-in now, read from the state file the fixture points the process at (BT6_GH_STATE). Undefined when no stand-in runs. */
+export function prHead(n: number): string | undefined {
+  const file = process.env['BT6_GH_STATE'];
+  if (file === undefined) return undefined;
+  return (JSON.parse(readFileSync(file, 'utf8')) as GhState).prs.find(pr => pr.number === n)?.head.sha;
+}
+
+/** The head a pull request holds on the stand-in now: the commit `apply <id> <n> <commit>` names. Undefined when there is no such pull request. */
+export function headOfPull(g: Pick<GithubFixture, 'state'>, n: number): string | undefined {
+  return g.state().prs.find(pr => pr.number === n)?.head.sha;
 }
 
 export function refused(action: () => unknown, reason: string) {

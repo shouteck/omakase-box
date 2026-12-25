@@ -163,7 +163,8 @@ describe('the repository of a checkout with several GitHub remotes: origin, or t
       let reason = '';
       try { postBounty(root, id, 'github'); expect.unreachable('expected a refusal'); }
       catch (error) { reason = (error as { reason: string }).reason; }
-      expect(reason).toMatch(/^github-(visibility-unreadable|private-repository)$/);
+      // master's gh.ts names the 404 as github-repository-missing; still a refusal with nothing posted.
+      expect(reason).toMatch(/^github-(visibility-unreadable|private-repository|repository-missing)$/);
     });
     expect(loadRecord(root, id).github?.repository).toBe('me/project');
     expect(world.state().issues).toHaveLength(issues);
