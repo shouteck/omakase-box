@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { ensureBuild } from './build.js';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,8 +23,7 @@ type Rail = 'stripe' | 'paypal';
 let browser: Browser;
 
 beforeAll(async () => {
-  const built = spawnSync(process.execPath, [join(PACKAGE, 'node_modules/next/dist/bin/next'), 'build'], { cwd: PACKAGE, encoding: 'utf8', env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1' } });
-  if (built.status !== 0) throw new Error(`next build failed:\n${built.stdout}\n${built.stderr}`);
+  ensureBuild();
   browser = await chromium.launch();
   mkdirSync(SHOTS, { recursive: true });
 }, 300000);
