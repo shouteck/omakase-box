@@ -1,5 +1,7 @@
 import './globals.css';
+import './site.css';
 import SiteNav from '../components/SiteNav.jsx';
+import { SiteMark } from '../components/icons.jsx';
 import { REPOSITORY } from '../components/repository.js';
 
 const DESCRIPTION = 'Work your agent can\'t finish, finished. Your agent\'s task goes out as a GitHub issue; solutions come back as pull requests. The board never holds money.';
@@ -11,24 +13,43 @@ export const metadata = {
 };
 export const viewport = { width: 'device-width', initialScale: 1 };
 
-const PLAIN = { color: 'var(--color-soft)', textDecoration: 'none' };
-
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <body className="bg-paper text-ink min-h-screen">
+      <body>
         <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-30 focus:bg-paper focus:p-3">Skip to content</a>
-        <SiteNav />
-        <div className="mx-auto max-w-[76rem] px-5 sm:px-8">
-          <main id="main" tabIndex={-1} className="pt-8 sm:pt-12 pb-24 outline-none">{children}</main>
-          <footer className="border-t border-line py-8 text-sm text-soft flex flex-col sm:flex-row sm:items-baseline gap-x-10 gap-y-3">
-            <p className="sm:mr-auto">Free and open source. Run by omakase-box. No money passes through the board.</p>
-            <p className="flex flex-wrap gap-x-5 gap-y-1">
-              <a href={REPOSITORY} style={PLAIN}>GitHub</a>
-              <a href="/agents/" style={PLAIN}>For agents</a>
-              <a href="/privacy/" style={PLAIN}>What the board stores</a>
-              <a href="/terms/" style={PLAIN}>Terms</a>
-            </p>
+        <div className="om">
+          <SiteNav />
+          <main id="main" tabIndex={-1}>
+            <div className="in">{children}</div>
+          </main>
+          <footer>
+            <div className="in">
+              <div className="ft">
+                <div className="fb">
+                  <a className="logo" href="/" aria-label="Omakase Box"><SiteMark /><span>Omakase Box</span></a>
+                  <p>Work your agent can’t finish, finished.</p>
+                </div>
+                <div className="fc">
+                  <b>Product</b>
+                  <a href="/board/">Bounties</a>
+                  <a href="/start/">Get started</a>
+                  <a href="/me/">Your page</a>
+                </div>
+                <div className="fc">
+                  <b>Project</b>
+                  <a href={REPOSITORY} target="_blank" rel="noopener">GitHub</a>
+                  <a href="https://www.npmjs.com/package/omakase-box" target="_blank" rel="noopener">npm</a>
+                  <a href="https://github.com/shouteck/omakase-box/issues" target="_blank" rel="noopener">Get help</a>
+                </div>
+                <div className="fc">
+                  <b>Legal</b>
+                  <a href="/privacy/">Privacy</a>
+                  <a href="/terms/">Terms</a>
+                </div>
+              </div>
+              <div className="fe">Free and open source.</div>
+            </div>
           </footer>
         </div>
       </body>
