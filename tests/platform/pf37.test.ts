@@ -22,7 +22,10 @@ afterAll(() => { for (const dir of temps) rmSync(dir, { recursive: true, force: 
 
 const files = () => readdirSync(MIGRATIONS).filter(name => name.endsWith('.sql')).sort();
 const recorded = (db: DatabaseSync) => (db.prepare('SELECT name FROM migrations ORDER BY name').all() as { name: string }[]).map(row => row.name);
-const shape = (db: DatabaseSync) => db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name").all();
+// The shape is each object's type, name and CREATE text, with all whitespace removed on both sides. A column added by ALTER
+// is appended at the end of the stored text, so a column that is last in schema.sql compares equal to the migrated database.
+const shape = (db: DatabaseSync) => (db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name").all() as { type: string; name: string; tbl_name: string; sql: string | null }[])
+  .map(object => ({ ...object, sql: object.sql === null ? null : object.sql.replace(/\s+/g, '') }));
 // The schema as it was before PF37: the live board's, with every older migration applied.
 const SCHEMA_BEFORE = (): string => {
   const shown = spawnSync('git', ['-c', `safe.directory=${ROOT.replaceAll('\\', '/').replace(/\/$/, '')}`, '-C', ROOT, 'show', '4b86686e:packages/box-platform/schema.sql'], { encoding: 'utf8' });

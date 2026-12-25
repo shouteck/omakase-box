@@ -5,7 +5,7 @@ export type WayId = 'by-hand' | 'one-click' | 'on-merge';
 export type Provider = 'Stripe' | 'PayPal';
 export type WaysSetUp = { readonly by_hand: true; readonly one_click: readonly Provider[]; readonly on_merge: boolean };
 
-export const NOT_SET_UP = 'not set up on this board yet';
+export const NOT_SET_UP = 'not available yet';
 
 export type Step = { readonly you: boolean; readonly words: string };
 export const WAYS: readonly { readonly id: WayId; readonly name: string; readonly through: string; readonly yourPart: string; readonly steps: readonly Step[]; readonly whoSays: string }[] = [

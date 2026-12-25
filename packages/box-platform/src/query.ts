@@ -10,6 +10,36 @@ const RENDER_RECHECK_MS = 5 * 60000;
 const HISTORY_MAX = 50;
 export const DAY = 86400000;
 
+/** PF72: the repository's languages as the board shows them: the held list, or the main language alone when none is held. */
+export function languagesOf(language: string | null, held: string | null | undefined): string[] {
+  if (held) {
+    try {
+      const names = JSON.parse(held) as unknown;
+      if (Array.isArray(names)) return names.filter((name): name is string => typeof name === 'string');
+    } catch { /* a held value that is not a list is treated as none */ }
+  }
+  return language ? [language] : [];
+}
+
+/** PF72: the first line of the task as plain text: markdown marks removed, at most 140 characters, cut at a word with "…".
+ *  Null when there is none, or when it is the title. */
+export function summaryOf(task: string, title: string): string | null {
+  const line = task.split('\n').map(part => part.trim()).find(part => /[\p{L}\p{N}]/u.test(part) && !part.startsWith('```'));
+  if (line === undefined) return null;
+  const text = line
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/<[^>]+>/g, '')
+    .replace(/^#{1,6}\s+/, '').replace(/^>\s*/, '').replace(/^[-*+]\s+/, '').replace(/^\d+[.)]\s+/, '')
+    .replace(/`([^`]*)`/g, '$1').replace(/\*\*|__|~~/g, '').replace(/(^|\s)[*_]+|[*_]+(?=\s|$)/g, '$1')
+    .replace(/\s+/g, ' ').trim();
+  if (text === '' || text === title.trim()) return null;
+  if ([...text].length <= 140) return text;
+  const cut = [...text].slice(0, 139).join('');
+  const at = cut.lastIndexOf(' ');
+  return (at > 0 ? cut.slice(0, at) : cut).replace(/[\s.,;:]+$/, '') + '…';
+}
+
 /** How old the facts are, and why, in the words the page shows. */
 export async function freshness(env: Env): Promise<{ read_at: string | null; stale: string | null; sample?: true }> {
   const at = await getMeta(env.DB, 'read_at');
@@ -75,7 +105,7 @@ export async function addOwnerRecord(db: Db, q: URLSearchParams, filter: Filter,
   filter.values.push(JSON.stringify(logins));
 }
 
-export type BountyRow = { id: string; changed?: number | null; repository: string; issue_number: number; title: string; task: string; poster: string; issue_state: string; closed_at: string | null; amount: number; created_at: string; work_commit: string; approved_by: string | null; language: string | null; default_branch: string; read_at: number; source?: string; issue_author?: string | null; listed_by?: string | null ; approval?: string | null; approval_proof?: string | null };
+export type BountyRow = { id: string; changed?: number | null; repository: string; issue_number: number; title: string; task: string; poster: string; issue_state: string; languages?: string | null; closed_at: string | null; amount: number; created_at: string; work_commit: string; approved_by: string | null; language: string | null; default_branch: string; read_at: number; source?: string; issue_author?: string | null; listed_by?: string | null ; approval?: string | null; approval_proof?: string | null };
 export type PullRow = { number: number; author: string; state: string; opened_at: string; merged_at: string | null; head_sha?: string | null; checks_state?: string | null; checks_sha?: string | null; checks_read_at?: number };
 /** PF29: what GitHub's checks said, for the current head only; null when this head is not read yet. */
 export const checksFact = (pull: Pick<PullRow, 'head_sha' | 'checks_state' | 'checks_sha' | 'checks_read_at'>): { state: string; head: string; read_at: string } | null =>
@@ -129,7 +159,7 @@ export async function acceptedFact(db: Db, id: string): Promise<AcceptedRow | nu
 /** One bounty, or null when the board may not say anything about it. */
 export async function readBounty(env: Env, id: string, now: number): Promise<BountyFacts | null> {
   if (!/^bt-[a-f\d]{12}$/.test(id)) return null;
-  const select = `SELECT b.*, ${REWARD_CHANGED} AS changed, r.language, r.default_branch, r.read_at FROM bounties b JOIN repositories r ON r.name = b.repository WHERE b.id = ?`;
+  const select = `SELECT b.*, ${REWARD_CHANGED} AS changed, r.language, r.languages, r.default_branch, r.read_at FROM bounties b JOIN repositories r ON r.name = b.repository WHERE b.id = ?`;
   const row = await env.DB.prepare(select).bind(id).first<BountyRow>();
   // PF9b: a repository the board never lists is not shown, even before the next run removes it.
   if (row === null || unlisted(env, row.repository)) return null;
