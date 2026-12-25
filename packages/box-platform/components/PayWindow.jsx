@@ -12,13 +12,15 @@ function WayRow({ method }) {
   return (
     <li data-way className="flex flex-col gap-0.5">
       <span>{name}</span>
+      {/* 4b: a link is opened with "Open", an address is copied with "Copy". */}
       {method.link
-        ? <a href={method.value} rel="nofollow noopener noreferrer" target="_blank" className="break-words" style={{ textDecoration: 'none' }}>{method.value.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, '')} ↗</a>
-        : <span className="break-all">{method.value}</span>}
+        ? <span className="flex items-center gap-3"><span className="break-all text-soft">{method.value.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, '')}</span><a href={method.value} rel="nofollow noopener noreferrer" target="_blank" className="ml-auto text-sm underline">Open</a></span>
+        : <span className="flex items-center gap-3"><span className="break-all text-soft">{method.value}</span><CopyButton text={method.value} label="Copy" className="ml-auto text-sm underline" /></span>}
     </li>
   );
 }
 import { fmtDate } from './ui.jsx';
+import CopyButton from './CopyButton.jsx';
 
 const Big = ({ amount, line }) => (
   <div className="text-center pt-1.5">
@@ -162,7 +164,9 @@ export default function PayWindow({ id, open, onClose, onChange }) {
         ) : null}
         {person.methods.length > 0 ? (
           <Way label={`By hand, ${person.methods.length === 1 ? 'a way' : 'ways'} ${person.login} listed`}>
-            <ul className="flex flex-col gap-3">{person.methods.map((method, i) => <WayRow key={i} method={method} />)}</ul>
+            {/* 4b: at most two ways in the first window, then "and more". */}
+            <ul className="flex flex-col gap-3">{person.methods.slice(0, 2).map((method, i) => <WayRow key={i} method={method} />)}</ul>
+            {person.methods.length > 2 ? <p className="text-sm text-soft">and more</p> : null}
             <p className="text-sm text-soft">You pay outside the board, then record it here or have your agent comment omakase paid &lt;id&gt; $&lt;amount&gt; to @&lt;solver&gt; on the GitHub issue. It is your word, not provider-verified.</p>
           </Way>
         ) : null}
