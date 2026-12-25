@@ -518,9 +518,9 @@ function contextFor(world: World): GithubFixture {
   const { repo, bare, scratch, id, stateFile, bin } = world;
   const state = (): GhState => JSON.parse(readFileSync(stateFile, 'utf8')) as GhState;
   // Replacing the comments drops the old index -> issue map with them.
-  // BT116: a pull request whose head moved is open again until the listing marks it merged from its new head (GitHub derives both).
+  // BT116: a pull request whose head moved loses the merge facts carried over from before, unless this change sets them.
   const update = (change: Partial<GhState>) => {
-    const prs = change.prs?.map(pr => { const before = state().prs.find(entry => entry.number === pr.number); return before !== undefined && before.head?.sha !== pr.head?.sha ? { ...pr, state: 'open', merged: false, merged_at: null, merge_commit_sha: undefined } : pr; });
+    const prs = change.prs?.map(pr => { const before = state().prs.find(entry => entry.number === pr.number); return before !== undefined && before.head?.sha !== pr.head?.sha ? { ...pr, ...(pr.state === before.state ? { state: 'open' } : {}), ...(pr.merged === before.merged ? { merged: false } : {}), ...(pr.merged_at === before.merged_at ? { merged_at: null } : {}), ...(pr.merge_commit_sha === before.merge_commit_sha ? { merge_commit_sha: undefined } : {}) } : pr; });
     writeFileSync(stateFile, JSON.stringify({ ...state(), ...(change.comments === undefined ? {} : { commentIssue: {} }), ...change, ...(prs === undefined ? {} : { prs }) }));
   };
   /** Register a pull request head already reachable on the remote. */
