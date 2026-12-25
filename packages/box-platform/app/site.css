@@ -642,3 +642,20 @@
 .om button.cc{font:inherit;text-align:left;border:0;cursor:pointer}
 .om .wal[data-saved=""]{padding-top:48px;padding-bottom:48px}
 @media(max-width:680px){.om .wal{padding:16px}.om .wal .ctl>div{gap:12px}.om .wal[data-saved=""]{padding-top:32px;padding-bottom:32px}}
+.om button.chip{border:0;font:inherit;cursor:pointer}
+/* 4d(i): How you get paid, as drawn in design/solver.html */
+.om .gp{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.om .gp .pn{background:var(--surface);border-radius:24px;padding:24px;min-width:0}
+.om .gp .pn>p{margin:2px 0 16px}
+.om .gp h3{font-size:20px;line-height:28px}
+.om .gp .ln{min-height:72px}
+.om .gp .ln .addr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.om .addb{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:56px;margin-top:12px;border:1.5px dashed color-mix(in srgb,var(--soft) 45%,transparent);border-radius:16px;font-weight:500;color:var(--soft);transition:.15s}
+.om .addb:hover{color:var(--ink);border-color:var(--ink)}
+@media(max-width:1000px){.om .gp{grid-template-columns:1fr}}
+@media(max-width:680px){.om .gp .pn{padding:16px}}
+/* 4c(iii) review: nothing saved keeps 48px above and below the cards at 1200 and 32px at 390; the fanned cards lean up by 29px */
+.om .wal[data-saved=""]{align-items:start}
+.om .wal[data-saved=""] .fan{margin-top:29px}
+.om .wal[data-saved=""]{padding-bottom:81px}
+@media(max-width:680px){.om .wal[data-saved=""]{padding-bottom:32px}}

@@ -947,22 +947,70 @@ describe('the pages', () => {
     });
 
     it.each([
-      ['connected', { connected: true, ready: true }, 'Connected', 'ok', 'Ready'],
-      ['checking', { connected: true, ready: false }, 'Stripe is checking your details', 'wait', 'Needs Stripe'],
-      ['not connected', { connected: false, ready: false }, 'Not connected', 'off', 'Needs Stripe']
-    ])('a solver whose Stripe is %s: each status follows what the board says', async (_name, solver, badge, tone, onMerge) => {
-      const { page, close } = await open({ ...base, login: 'example-quill', owed_to_you: [debt(STATE_IDS.owed, 'Pay me', 60, 'example-quill', 'example-mara')], methods: [{ kind: 'github-sponsors', value: 'https://github.com/sponsors/example-quill', visibility: 'everyone', link: true }], pay: pay({ solver }) });
+      ['connected', { connected: true, ready: true }, 'Connected', 'ok'],
+      ['checking', { connected: true, ready: false }, 'Stripe is checking your details', 'wait'],
+      ['not connected', { connected: false, ready: false }, 'Connect', 'off']
+    ])('a solver whose Stripe is %s: each status follows what the board says', async (_name, solver, badge, tone) => {
+      const { page, close } = await open({ ...base, login: 'example-quill', owed_to_you: [debt(STATE_IDS.owed, 'Pay me', 60, 'example-quill', 'example-mara')], solutions: { list: [{ id: STATE_IDS.owed, title: 'Pay me', repository: 'example-org/ledger', pull_number: 5, reward: 60, from: 'example-mara', stage: 'due', one_of: false }] }, methods: [{ kind: 'github-sponsors', value: 'https://github.com/sponsors/example-quill', visibility: 'everyone', link: true }], pay: pay({ solver }) });
       expect(await selected(page)).toContain('Solver');
       expect(await page.locator('.id h1').innerText()).toBe('example-quill');
       const stripe = page.locator('#stripe');
-      expect(await stripe.locator('[data-badge]').innerText()).toBe(badge);
-      expect(await stripe.locator('[data-badge]').getAttribute('data-badge')).toBe(tone);
+      // Restated (4d(i)): the status is the line's chip, or its Connect button when nothing is connected; the On merge sentences are gone.
+      const chip = tone === 'ok' ? '.chip.green' : tone === 'wait' ? '.chip.amber' : null;
+      if (chip === null) expect(await stripe.getByRole('button', { name: 'Connect', exact: true }).count()).toBe(1);
+      else expect(await stripe.locator(chip).innerText()).toBe(badge);
       const text = await page.locator('main').innerText();
-      expect(await page.locator('[data-figure]').innerText()).toMatch(/Owed to you\s+\$60/);
-      expect(text).toContain(onMerge);
+      expect(await page.locator('[data-solution-tab="due"]').innerText()).toMatch(/Owed to you\s+\$60/);
       expect(text).toContain('https://github.com/sponsors/example-quill · Seen by: Everyone');
       expect(text).not.toContain('You owe');
       expect(moneyClaims(text)).toEqual([]);
+      await close();
+    });
+
+    // 4d(i): the solver's banner, first that applies, and the Stripe disconnect window as drawn.
+    const yesterday = new Date(Date.now() - 86400000).toISOString();
+    const arrivedRow = { id: STATE_IDS.merged, title: 'Import fails on a BOM', amount: 45, from: 'example-rook', at: yesterday, by: 'example-rook', not_arrived: false, number: 10 };
+    const paidRow = { id: STATE_IDS.merged, title: 'Import fails on a BOM', repository: 'example-rook/importer', pull_number: 10, reward: 45, from: 'example-rook', stage: 'paid', needs_confirm: true, paid_by: 'by hand', paid_at: yesterday };
+
+    it('4d(i): "Yes, it arrived" clears the banner; "Not yet" is sent as not-received and the row reads Not arrived', async () => {
+      for (const [says, button] of [['received', 'Yes, it arrived'], ['not-received', 'Not yet']] as const) {
+        const sent: any[] = [];
+        const { page, close } = await open({ ...base, login: 'example-mara', to_confirm: [arrivedRow], solutions: { list: [paidRow] }, pay: pay(), paypal: { set_up: false, connected: false } }, '/me/#methods');
+        await page.route(`**/api/b/${STATE_IDS.merged}/receipt`, route => { sent.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } }); });
+        const banner = page.locator('[data-banner="arrive"]');
+        expect(await banner.innerText()).toMatch(/example-rook says you were paid[\s\S]*\$45/);
+        await banner.getByRole('button', { name: button, exact: true }).click();
+        await expect.poll(() => page.locator('[data-banner="arrive"]').count()).toBe(0);
+        expect(sent).toEqual([{ says }]);
+        if (says === 'not-received') expect(await page.locator(`[data-solution="${STATE_IDS.merged}"] .chip`).innerText()).toBe('Not arrived');
+        await close();
+      }
+    });
+
+    it('4d(i): a solver owed money with no way to receive it is told to add one; with a way listed, no banner', async () => {
+      const owed = debt(STATE_IDS.owed, 'Pay me', 20, 'example-mara', 'example-quill');
+      const { page, close } = await open({ ...base, login: 'example-mara', owed_to_you: [owed], pay: pay({ solver: { connected: false, ready: false } }), paypal: { set_up: false, connected: false }, methods: [] }, '/me/#methods');
+      expect(await page.locator('[data-banner="connect"]').innerText()).toMatch(/example-quill owes you[\s\S]*\$20[\s\S]*Add a way to get paid\./);
+      await close();
+      const listed = await open({ ...base, login: 'example-mara', owed_to_you: [owed], pay: pay({ solver: { connected: false, ready: false } }), paypal: { set_up: false, connected: false }, methods: [{ kind: 'github-sponsors', value: 'https://github.com/sponsors/example-mara', visibility: 'everyone', link: true }] }, '/me/#methods');
+      expect(await listed.page.locator('[data-banner="connect"]').count()).toBe(0);
+      await listed.close();
+    });
+
+    it('4d(i): disconnecting Stripe asks first, names what stops, and Keep changes nothing', async () => {
+      const sent: string[] = [];
+      const { page, close } = await open({ ...base, login: 'example-mara', pay: pay({ solver: { connected: true, ready: true } }), paypal: { set_up: false, connected: false } }, '/me/#methods');
+      await page.route('**/api/me/stripe/disconnect', route => { sent.push('disconnect'); return route.fulfill({ json: { pay: pay({ solver: { connected: false, ready: false } }) } }); });
+      await page.getByRole('button', { name: 'More for Stripe' }).click();
+      await page.locator('#stripe').getByRole('button', { name: 'Disconnect', exact: true }).click();
+      const window = page.getByRole('dialog', { name: 'Disconnect Stripe?' });
+      expect(await window.innerText()).toContain('Automatic payments can’t reach you there.');
+      await window.getByRole('button', { name: 'Keep', exact: true }).click();
+      expect(sent).toEqual([]);
+      await page.locator('#stripe').getByRole('button', { name: 'Disconnect', exact: true }).click();
+      await page.getByRole('dialog', { name: 'Disconnect Stripe?' }).getByRole('button', { name: 'Disconnect', exact: true }).click();
+      await expect.poll(() => page.locator('#stripe').getByRole('button', { name: 'Connect', exact: true }).count()).toBe(1);
+      expect(sent).toEqual(['disconnect']);
       await close();
     });
 
@@ -1132,8 +1180,8 @@ describe('the pages', () => {
       await expect.poll(() => page.locator('main').innerText()).toContain('Add a way to pay first.');
       expect(sent).toEqual(['remove']);
       await page.getByRole('tab', { name: /Solver/ }).click();
-      await expect.poll(() => page.locator('main').innerText()).toContain('Uses your Stripe or PayPal connection above');
-      expect(await page.locator('main').innerText()).toContain('Ready');
+      // Restated (4d(i)): the solver's PayPal line shows the connection; the On merge sentence is gone.
+      await expect.poll(() => page.locator('#paypal').innerText()).toContain('Connected');
       await page.screenshot({ path: join(SHOTS, 'pf52-paypal-solver.png'), fullPage: true });
       await close();
     });
@@ -1565,7 +1613,8 @@ describe('the pages', () => {
     // PF31c: what is owed to the solver is a Payment due row of Your solutions, linking to the bounty, owed by its poster.
     const owedRow = solver.page.locator(`[data-solution="${STATE_IDS.owed}"]`);
     expect(await owedRow.getAttribute('data-stage')).toBe('due');
-    expect(await owedRow.innerText()).toMatch(/Duplicate rows after a retry[\s\S]*Payment due[\s\S]*owed by example-mara since[\s\S]*\$45/);
+    // Restated (4d(i)): the chip names who owes, in place of the stage's "Payment due" and the "owed by … since" line.
+    expect(await owedRow.innerText()).toMatch(/Duplicate rows after a retry[\s\S]*example-mara owes you[\s\S]*\$45/);
     expect(await owedRow.locator(`a[href="/b/${STATE_IDS.owed}/"]`).count()).toBe(1);
     for (const person of [owner, solver]) await person.close();
   });

@@ -78,8 +78,8 @@ describe('the bounty page links a person to GitHub, not to a board page', () => 
     expect(component(name)).not.toMatch(/\/(owner|solver)\/\$\{/);
   });
 
-  // Restated (4c(iii)): the owner list no longer names a solver as a link, so Bounties is not checked here.
-  it.each(['BountyView', 'Solutions'])('%s links a person to github.com with nofollow', name => {
+  // Restated (4c(iii), 4d(i)): the owner list and the solver list no longer name a person as a link, so they are not checked here.
+  it.each(['BountyView'])('%s links a person to github.com with nofollow', name => {
     // Restated (3c): a bounty page links to its issue from the answer (b.links.issue), still nofollow.
     expect(component(name)).toMatch(/href=\{[^}]*(github\.com|links\.issue)[^}]*\}[^>]*rel="nofollow noopener"/);
   });
