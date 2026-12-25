@@ -15,6 +15,8 @@ const EXPECTED = [
   'git-push packages/box-bounty/take.ts takeBounty',
   // GitHub writes (a payload or a method, or a GraphQL mutation)
   'github-write packages/box-bounty/attempt.ts submitTakenResult',
+  'github-write packages/box-bounty/accept.ts postComment', // BT105: accept and unaccept post the decision comment
+  'github-write packages/box-bounty/accept.ts setIssueState', // BT105: accept closes, unaccept reopens (state only)
   'github-write packages/box-bounty/close.ts syncGitHubDecision',
   'github-write packages/box-bounty/close.ts syncGitHubDecision',
   'github-write packages/box-bounty/close.ts syncGitHubDecision',
@@ -31,7 +33,8 @@ const EXPECTED = [
   'graphql-read packages/box-bounty/close.ts closingPullRequest',
   'graphql-read packages/box-bounty/github-bounty.ts editedByOther',
   // The board's one send
-  'board-send packages/box-bounty/board.ts flushBoardHints'
+  'board-send packages/box-bounty/board.ts flushBoardHints',
+  'board-send packages/box-bounty/board.ts sendAcceptHint' // BT105: the accepted and unaccepted hints
 ].sort();
 
 describe('BT82: the exits', () => {

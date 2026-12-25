@@ -355,6 +355,8 @@ describe('BT43 the parser walk over the shipped source', () => {
   it('enumerates the renderer\'s callers — the look block, the comment block and the account names', () => {
     const where = found.callers.filter(caller => caller.file !== RENDERER_FILE).map(caller => `${caller.file} ${caller.text}`).sort();
     expect(where).toEqual([
+      // BT105: the accepted solver's line in accept (a login checked by login()) and in status's accepted line, by login shape.
+      'packages/box-bounty/accept.ts solverPayee',
       // PF26: a taken attempt's status quotes each comment inside its own block, and names accounts by login shape.
       'packages/box-bounty/attempt.ts solverAccount',
       'packages/box-bounty/attempt.ts solverBlock',
@@ -364,6 +366,7 @@ describe('BT43 the parser walk over the shipped source', () => {
       'packages/box-bounty/pay.ts solverPayee',
       'packages/box-bounty/render.ts solverAccount',
       'packages/box-bounty/render.ts solverBlock',
+      'packages/box-bounty/render.ts solverPayee',
       // PF24: discover quotes each poster's title inside its own block, and names the owner by login shape.
       'packages/box-bounty/solving.ts solverAccount',
       'packages/box-bounty/solving.ts solverLine',

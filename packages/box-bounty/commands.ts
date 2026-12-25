@@ -7,6 +7,7 @@
 // brief's lower-level-module rule, since moving them here would have closed
 // a github.ts <-> commands.ts import cycle.)
 
+import { acceptanceOf } from './accept.js';
 import { syncBeforeAction } from './adopt.js';
 import { BountyRefused } from './errors.js';
 import { boundAmount } from './format.js';
@@ -44,6 +45,13 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
   }
   const hereOnly = syncBeforeAction(repoRoot, id, 'close');
   const record = loadRecord(repoRoot, id);
+  if (isOpenStage(record.stage) && record.github?.state === 'posted' && record.github.issue != null) {
+    // Best effort: when GitHub cannot say whether a solution stands, close stands here as before and stays pending.
+    let accepted: ReturnType<typeof acceptanceOf> = null;
+    try { accepted = acceptanceOf(repoRoot, id, record.github.repository, record.github.issue.number, record.github.account); }
+    catch (error) { if (!(error instanceof BountyRefused)) throw error; }
+    if (accepted !== null) throw new BountyRefused('accepted', `${id} has an accepted solution (#${accepted.n}); nothing was closed; next: omakase-box unaccept ${id}`);
+  }
   if (!isOpenStage(record.stage)) {
     const settled = record.github === undefined ? record : sendDecision(repoRoot, id);
     const retryPay = payNotice(settled, boundAmount(settled));
