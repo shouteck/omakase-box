@@ -129,6 +129,7 @@
   }
  ],
  "files": {
+  "packages/box-bounty/accept.ts": "not pinned",
   "packages/box-bounty/adopt.ts": [
    "surface",
    "exit-sites"
@@ -386,6 +387,7 @@
   "packages/box-platform/src/agent-import.ts": "not pinned",
   "packages/box-platform/src/agent-input.ts": "not pinned",
   "packages/box-platform/src/agent-prepare.ts": "not pinned",
+  "packages/box-platform/src/accept.ts": "not pinned",
   "packages/box-platform/src/api.ts": "not pinned",
   "packages/box-platform/src/attempt.ts": "not pinned",
   "packages/box-platform/src/automatic.ts": "not pinned",

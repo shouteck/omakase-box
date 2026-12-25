@@ -36,7 +36,7 @@ export const connectWords = (here: WaysSetUp | null): string => {
   const names = here?.one_click ?? [];
   const byHand = names.length === 0 ? 'On your page, list a way and be paid by hand.' : 'Or list a way and be paid by hand.';
   if (names.length === 0) return byHand;
-  const onMerge = here?.on_merge !== true ? ' with one click' : ' with one click or on merge';
+  const onMerge = here?.on_merge !== true ? ' with one click' : ' with one click or by automatic payment';
   return `On your page, connect ${names.join(' or ')} and an owner can pay you${onMerge}. ${byHand}`;
 };
 
