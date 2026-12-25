@@ -9,7 +9,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { answerGitHub, applyBounty, changeConfig, paymentOf, postBounty, renderStatus, sharedRead, syncChains } from '../../../packages/box-bounty/index.js';
-import { sharedFixture } from './github-fixture.js';
+import { sharedFixture, prHead, commitFor } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, readRecordRaw, runRoot, writeRecordRaw } from './support.js';
 
 const box = (cwd: string, args: string[]) =>
@@ -183,7 +183,7 @@ describe('the shared part carries the paid fact — and nothing else of the owne
       postBounty(world.repo, world.id, 'github');
       world.pr('solver');
       answerGitHub(world.repo, world.id, 1);
-      const result = applyBounty(world.repo, world.id, 1);
+      const result = applyBounty(world.repo, world.id, 1, { commit: commitFor(world.repo, world.id, Number(1)) ?? '' });
       expect(result.outcome).toBe('applied');
       expect(renderStatus(world.repo, { id: world.id })).toContain('Payment: you owe @solver $5.');
 

@@ -5,7 +5,7 @@ import { acceptanceOf } from './accept.js';
 import { BountyRefused } from './errors.js';
 import { api,isObject,invalid,pages,publicationRef,remoteGit,signedAccount,type GitHubPublication } from './gh.js';
 import { git,gitOutcome } from './git.js';
-import { checkBounty,endingOf,endingUnknown,findBounty,mainHolds,notYours,openedBy,type Ending,type GitHubBounty,type Issue } from './github-bounty.js';
+import { checkBounty,endingOf,endingUnknown,findBounty,mainHolds,mergedAcceptEnding,notYours,openedBy,type Ending,type GitHubBounty,type Issue } from './github-bounty.js';
 import { emitMergeNotice,plainLine,showPath } from './notice.js';
 import { appendEvents,transitionTo } from './record.js';
 import type { BountyRecord,StageEvent } from './record.js';
@@ -165,7 +165,7 @@ export function settleFromGitHub(root: string, record: BountyRecord, before: Bef
     if (account !== publication.account) notYours(record.id, number, account);
     return refreshTerms(root, record, publication, issue);
   }
-  const ending = endingOf(root, record.id, publication.repository, publication.account, publication.commit, issue);
+  const ending = endingOf(root, record.id, publication.repository, publication.account, publication.commit, issue) ?? mergedAcceptEnding(root, record.id, publication.repository, number, publication.account);
   if (ending === null) {
     // BT105: an accepted solution closes the issue and leaves its block alone; the bounty is still open, so nothing ends here.
     if (before !== 'read' && acceptanceOf(root, record.id, publication.repository, number, publication.account) === null) endingUnknown(record.id, url);

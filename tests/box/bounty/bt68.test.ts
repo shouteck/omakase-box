@@ -5,6 +5,7 @@ import './support.js';
 import { answerGitHub, applyBounty, checkMergedSolutions, listGitHubAnswers, loadRecord, postBounty, renderStatus, statusDocument } from '../../../packages/box-bounty/index.js';
 import { fixture, type GithubFixture, type GhState } from './github-fixture.js';
 import { git, write } from './support.js';
+import { headOfPull } from './github-fixture.js';
 
 const head = (repo: string) => git(repo, ['rev-parse', 'HEAD']);
 const commit = (repo: string, message: string) => git(repo, ['-c', 'user.name=owner', '-c', 'user.email=owner@test.invalid', 'commit', '-qm', message]);
@@ -106,7 +107,7 @@ describe('BT68: GitHub-marked rewritten landings', () => {
   it.each(['apply', 'merge-commit', 'fast-forward'])('%s control', method => posted(world => {
     const original = world.pr('solver1');
     answerGitHub(world.repo, world.id, 1);
-    if (method === 'apply') applyBounty(world.repo, world.id, 1);
+    if (method === 'apply') applyBounty(world.repo, world.id, 1, { commit: headOfPull(world, 1) });
     else {
       git(world.repo, ['merge', ...(method === 'fast-forward' ? ['--ff-only'] : ['--no-ff', '-m', 'merge solution']), original]);
       checkMergedSolutions(world.repo);

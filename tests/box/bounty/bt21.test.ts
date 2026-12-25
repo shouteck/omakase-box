@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { applyBounty, changeConfig, checkMergedSolutions, closeBounty, hookHost, hookOn, loadRecord, renderConfig, renderStatus, resolveRepoRoot, setMergeNoticeListener, settingsFile } from '../../../packages/box-bounty/index.js';
 import { writeInstructions } from '../../../packages/box-bounty/settings.js';
-import { postedFixture, refused } from './github-fixture.js';
+import { postedFixture, refused, prHead, commitFor } from './github-fixture.js';
 import { RECORDS_DIR_REL, boxFile, git, makeRepo, recordsDir, runRoot, write } from './support.js';
 
 const noticed: string[] = [];
@@ -75,7 +75,7 @@ it('a clashing apply leaves the index usable — the agent merge reaches its con
   git(repo, ['add', 'app.txt']);
   git(repo, ['commit', '-qm', 'owner moved app']);
   const pristine = git(repo, ['status', '--porcelain']);
-  expect(applyBounty(repo, id, 1).outcome).toBe('conflict');
+  expect(applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' }).outcome).toBe('conflict');
   // The agent then tries the same merge with its own Git. The refusal K15
   // saw was "not uptodate"/"needs update" from a stale index; the normal
   // outcome is the merge's own conflict state.

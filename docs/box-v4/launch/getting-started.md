@@ -65,7 +65,7 @@ omakase-box post <id> --preview
 omakase-box post <id>
 omakase-box status <id> --wait
 omakase-box look <id> <pr-number>
-omakase-box apply <id> <attempt-number>
+omakase-box apply <id> <pr-number> <commit>
 ```
 
 Use the id returned by create, the PR number from status for look, and the

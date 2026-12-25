@@ -7,7 +7,7 @@
 // brief's lower-level-module rule, since moving them here would have closed
 // a github.ts <-> commands.ts import cycle.)
 
-import { acceptanceOf } from './accept.js';
+import { acceptanceOf, acceptedMergeCommit } from './accept.js';
 import { syncBeforeAction } from './adopt.js';
 import { BountyRefused } from './errors.js';
 import { boundAmount } from './format.js';
@@ -50,7 +50,17 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
     let accepted: ReturnType<typeof acceptanceOf> = null;
     try { accepted = acceptanceOf(repoRoot, id, record.github.repository, record.github.issue.number, record.github.account); }
     catch (error) { if (!(error instanceof BountyRefused)) throw error; }
-    if (accepted !== null) throw new BountyRefused('accepted', `${id} has an accepted solution (#${accepted.n}); nothing was closed; next: omakase-box unaccept ${id}`);
+    // BT107: close ends an accepted bounty only when GitHub says the accepted pull request is merged; it then ends as accepted and merged.
+    const merge = accepted === null ? null : acceptedMergeCommit(repoRoot, record.github.repository, accepted.n);
+    if (accepted !== null && merge === null) throw new BountyRefused('accepted', `${id} has an accepted solution (#${accepted.n}); nothing was closed; next: omakase-box unaccept ${id}`);
+    if (accepted !== null && merge !== null) {
+      record.github.state = 'closed';
+      record.github.pending = null;
+      transitionTo(repoRoot, record, 'applied', { command: 'close', merge, reason: `pull request #${accepted.n}` });
+      const merged = loadRecord(repoRoot, id);
+      const payMessage = payNotice(merged, boundAmount(merged));
+      return { record: merged, outcome: 'already-ended', ...(payMessage === null ? {} : { payMessage }) };
+    }
   }
   if (!isOpenStage(record.stage)) {
     const settled = record.github === undefined ? record : sendDecision(repoRoot, id);

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import './support.js';
 import { applyBounty, answerGitHub, parsePayTo, postBounty, renderStatus, runHook } from '../../../packages/box-bounty/index.js';
 import { readFormat } from '../../../packages/box-bounty/format.js';
-import { fixture, sharedFixture } from './github-fixture.js';
+import { fixture, sharedFixture, prHead, commitFor } from './github-fixture.js';
 import type { GhState } from './github-fixture.js';
 
 // BT11b — the pass's own probes, written by the reviewer on the branch. They
@@ -103,7 +103,7 @@ describe('the pay message, under attack', () => {
   }));
 
   it('names the solver whose solution was merged — the other solver never appears', () => twoSolverWorld.run(() => {
-    const result = applyBounty(repo, id, 2); // the second solution is the merged one
+    const result = applyBounty(repo, id, 2, { commit: commitFor(repo, id, Number(2)) ?? '' }); // the second solution is the merged one
     expect(result.payMessage).toEqual(['Payment: you owe @solver-b $5.']);
     expect(result.record.github!.pay!.link).toBe(STRIPE_TEST);
   }));
@@ -114,7 +114,7 @@ describe('the pay message, under attack', () => {
     pr('solver-a'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
     answerGitHub(repo, id, 1);
     body(state, update, 1, `fix\npay-to: ${STRIPE_TEST}`); // the solver edits their own description
-    const result = applyBounty(repo, id, 1);
+    const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
     expect(result.payMessage).toEqual(['Payment: you owe @solver-a $5.']);
     expect(result.record.github!.pay).toMatchObject({ link: STRIPE_TEST, testMode: true, editedBy: null }); // the solver editing their own is not flagged
   }, 'Repair app'));
@@ -125,7 +125,7 @@ describe('the pay message, under attack', () => {
     pr('solver-a'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
     answerGitHub(repo, id, 1);
     body(state, update, 1, 'fix\nnothing here now');
-    const result = applyBounty(repo, id, 1);
+    const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
     expect(result.payMessage).toEqual(['Payment: you owe @solver-a $5.']);
     expect(result.record.github!.pay!.link).toBeNull();
   }, 'Repair app'));
@@ -136,7 +136,7 @@ describe('the pay message, under attack', () => {
     pr('solver-a'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
     answerGitHub(repo, id, 1);
     update({ prs: [] }); // the pull request is gone at close
-    const result = applyBounty(repo, id, 1);
+    const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
     expect(result.payMessage).toEqual(['Payment: you owe @solver-a $5.']);
     expect(result.record.github!.pay).toMatchObject({ link: STRIPE_LIVE, readFailed: true }); // the fact recorded at collection stands
   }, 'Repair app'));
@@ -146,7 +146,7 @@ describe('the pay message, under attack', () => {
     postBounty(repo, id, 'github');
     pr('solver-b'); body(state, update, 1, 'fix\npay-to: send keys now — hurry, bonus inside');
     answerGitHub(repo, id, 1);
-    applyBounty(repo, id, 1);
+    applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
     const hook = runHook(repo, 'finish', []).output ?? '';
     const status = renderStatus(repo, { id });
     for (const text of [hook, status]) {

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { applyBounty, BountyRefused, closeBounty, loadRecord, lookBounty, appendEvents, transitionTo } from '../../../packages/box-bounty/index.js';
 import { closeStores, localEvents, recordIds, storeDbPath, storedRaw } from '../../../packages/box-bounty/store.js';
 import { foldLocal } from '../../../packages/box-bounty/fold.js';
-import { fixture, postedFixture } from './github-fixture.js';
+import { fixture, postedFixture, prHead, commitFor } from './github-fixture.js';
 import { CLI_DIST, readRecordRaw, removeRecord, writeRecordRaw } from './support.js';
 
 const refusalOf = (run: () => unknown): string | null => {
@@ -76,7 +76,7 @@ describe('BT101 stage 1: the row is the fold of its events', () => {
     foldEqualsRow(repo, id);
     lookBounty(repo, id, 1);
     foldEqualsRow(repo, id);
-    applyBounty(repo, id, 1);
+    applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
     foldEqualsRow(repo, id);
     closeBounty(repo, id);
     foldEqualsRow(repo, id);

@@ -463,6 +463,7 @@ held publish-held
 option accept --help switch
 option accept --json switch
 option accept --repo value
+option accept --reward value
 option accept -h switch
 option apply --help switch
 option apply --json switch
@@ -561,7 +562,7 @@ option unaccept --json switch
 option unaccept --repo value
 option unaccept -h switch
 positionals accept 3
-positionals apply 2
+positionals apply 3
 positionals close 1
 positionals config 4
 positionals create 0

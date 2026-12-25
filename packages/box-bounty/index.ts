@@ -32,6 +32,7 @@ export const postBounty = command(postBountyCommand);
 export const closeBounty = command(closeBountyCommand);
 export const acceptBounty = command(acceptBountyCommand);
 export const unacceptBounty = command(unacceptBountyCommand);
+export { mergeMeaningLine, standingAccept } from './accept.js';
 export const renderStatus = command(renderStatusCommand);
 export const renderHistory = command(renderHistoryCommand);
 export const lookBounty = command(lookBountyCommand);

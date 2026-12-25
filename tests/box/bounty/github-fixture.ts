@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import childProcess, { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
+import { attemptsOf, loadRecord } from '../../../packages/box-bounty/record.js';
 import { chmodSync, copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { expect, vi } from 'vitest';
@@ -80,6 +81,8 @@ export interface GhState {
   ghVersion?: string;
   malformed?: boolean;
   fail?: string | undefined;
+  /** With `fail`: the fault hits writes only; reads still answer (BT107). */
+  failWritesOnly?: boolean | undefined;
   ghFailure?: { on: string; stdout?: string; stderr?: string; exit?: number; times?: number } | undefined;
   rateLimitReset?: number;
   loseIssueResponse?: boolean;
@@ -136,7 +139,8 @@ if (args[0] === 'auth') { if (!state.auth) fail(); save(); process.exit(0); }
 const endpoint = args[args.indexOf('--hostname') + 2];
 const input = args.includes('--input') ? JSON.parse(fs.readFileSync(args[args.indexOf('--input') + 1], 'utf8')) : null;
 if (state.failBodyUpdate && input && typeof input.body === 'string' && endpoint.includes('/issues/') && !endpoint.includes('/comments')) fail();
-if (state.fail && endpoint.includes(state.fail)) fail();
+const method = args.includes('--method') ? args[args.indexOf('--method') + 1] : 'GET';
+if (state.fail && endpoint.includes(state.fail) && (!state.failWritesOnly || method !== 'GET')) fail();
 // BT50: a scripted failure with gh's real shape; 'times' ends it after that many.
 if (state.ghFailure && endpoint.includes(state.ghFailure.on) && (state.ghFailure.times === undefined || state.ghFailure.times > 0)) {
   if (state.ghFailure.times !== undefined) state.ghFailure.times -= 1;
@@ -671,6 +675,27 @@ export function sharedPostedFixture(options: PostedOptions = {}) {
   const settled = { prAuthor: options.prAuthor ?? 'owner', collected: options.collected ?? false, files: options.files ?? DEFAULT_FILES };
   const world = buildPostedMaster(settled);
   return { ...contextFor(world), waitingPr: world.prSha, run: <T>(action: () => T): T => withGhEnv(world, action) };
+}
+
+/** The commit `apply <id> <n> <commit>` names for pull request n: the solution look collected, else the head the stand-in holds. */
+export function commitFor(repo: string, id: string, n: number): string | undefined {
+  try {
+    const attempt = attemptsOf(loadRecord(repo, id)).find(candidate => candidate.n === n || candidate.pullRequest === n);
+    if (attempt !== undefined) return attempt.commit;
+  } catch { /* no record here: the stand-in answers */ }
+  return prHead(n);
+}
+
+/** The head a pull request holds on the stand-in now, read from the state file the fixture points the process at (BT6_GH_STATE). Undefined when no stand-in runs. */
+export function prHead(n: number): string | undefined {
+  const file = process.env['BT6_GH_STATE'];
+  if (file === undefined) return undefined;
+  return (JSON.parse(readFileSync(file, 'utf8')) as GhState).prs.find(pr => pr.number === n)?.head.sha;
+}
+
+/** The head a pull request holds on the stand-in now: the commit `apply <id> <n> <commit>` names. Undefined when there is no such pull request. */
+export function headOfPull(g: Pick<GithubFixture, 'state'>, n: number): string | undefined {
+  return g.state().prs.find(pr => pr.number === n)?.head.sha;
 }
 
 export function refused(action: () => unknown, reason: string) {

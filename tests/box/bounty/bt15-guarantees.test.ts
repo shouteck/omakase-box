@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { applyBounty, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
-import { fixture, postedFixture, refused } from './github-fixture.js';
+import { fixture, postedFixture, refused, prHead, commitFor } from './github-fixture.js';
 import { fingerprint, git, readRecordRaw, runRoot, write } from './support.js';
 
 // @guards P2
@@ -42,7 +42,7 @@ it('foreign attributes and executable source run no sentinel during collection o
   const looked = lookBounty(repo, id, 1);
   expect(looked.diff).toContain('fixed');
   expect(looked.attempt.report.join('\n')).toContain('nothing in the solution was run');
-  expect(applyBounty(repo, id, 1).outcome).toBe('applied');
+  expect(applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' }).outcome).toBe('applied');
   expect(existsSync(marker)).toBe(false);
   expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('fixed\n');
 }));

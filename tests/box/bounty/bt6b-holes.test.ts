@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { fingerprint, git, runRoot, write } from './support.js';
 import { cli, delivered, filteredRepo, filteredRepoUnder, loggingFilter, readLog, withLog } from './bt6b-shared.js';
 import { closeStores } from '../../../packages/box-bounty/index.js';
+import { prHead, commitFor } from './github-fixture.js';
 
 // BT6b pass holes — three ways the first refusal layer still let a solver's
 // program run, each proven live through the built CLI. `undo` is gone since
@@ -22,7 +23,7 @@ describe('pass holes — configured commands that still reached a solver program
     write(folder, 'repo/app.txt', 'fixed\n');
     expect(cli(repo, 'look', id, String(pullRequestFor(repo, id, folder))).status).toBe(0);
 
-    const applied = cli(repo, 'apply', id, '1');
+    const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
     expect(applied.status).toBe(0);
     expect(applied.stdout).toContain('applied');
     expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('fixed\n');
@@ -39,7 +40,7 @@ describe('pass holes — configured commands that still reached a solver program
     write(folder, 'repo/app.txt', 'fixed\n');
     expect(cli(repo, 'look', id, String(pullRequestFor(repo, id, folder))).status).toBe(0);
 
-    const applied = cli(repo, 'apply', id, '1');
+    const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
     expect(applied.status).toBe(0);
     // The alias really ran as the owner's command — outside the tree, the
     // whole chain placeable, so the merge behaves exactly as configured.
@@ -57,7 +58,7 @@ describe('pass holes — configured commands that still reached a solver program
     write(folder, 'repo/app.txt', 'fixed\n');
     expect(cli(repo, 'look', id, String(pullRequestFor(repo, id, folder))).status).toBe(0);
 
-    const applied = cli(repo, 'apply', id, '1');
+    const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
     expect(applied.status).toBe(0);
     expect(applied.stdout).toContain('applied');
     expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('fixed\n');

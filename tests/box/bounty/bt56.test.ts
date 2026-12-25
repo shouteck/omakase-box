@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { fixture, type GithubFixture } from './github-fixture.js';
 import { git, rewriteRecordRaw, runRoot, write } from './support.js';
+import { headOfPull } from './github-fixture.js';
 
 const STRIPE_LIVE = 'https://buy.stripe.com/9AQ00deadbeef0000';
 const noticed: string[] = [];
@@ -74,7 +75,7 @@ describe('the cases that must still close, before and after', () => {
   it('2. a clean apply closes as merged', () => posted(world => {
     const { repo, bare, id, pr } = world;
     pr('solver1');
-    expect(applyBounty(repo, id, 1).outcome).toBe('applied');
+    expect(applyBounty(repo, id, 1, { commit: headOfPull(world, 1) }).outcome).toBe('applied');
     expect(loadRecord(repo, id).stage).toBe('applied');
     expect(tipOf(bare, id)).toBeNull();
   }));

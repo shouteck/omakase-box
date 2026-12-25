@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { changeConfig, closeBounty, finalizeBounty, loadRecord, loadSettings, loadState, planBounty, postBounty, renderConfig, renderStatus, renderSummary, repositoryIdentity, settingsFile } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, git, makeRepo, readRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
-import { fixture, postedFixture, refused, withoutGh } from './github-fixture.js';
+import { fixture, postedFixture, refused, withoutGh, prHead, commitFor } from './github-fixture.js';
 
 function repo(address = 'owner/project'): string {
   const root = makeRepo({ 'app.txt': 'broken\n', 'TASK.md': 'repair it\n' });
@@ -84,14 +84,14 @@ it('GitHub account and API calls pin github.com despite a different GH_HOST', ()
 
 
 it('a stranger merge notice names the commit once per repository and status retains it', () => postedFixture(({ repo: root, id, waitingPr }) => {
-  const first = cli(root, 'apply', id, '1');
+  const first = cli(root, 'apply', id, '1', commitFor(root, id, Number(1)) ?? '');
   expect(first.status).toBe(0);
   expect(first.stdout).toContain('Tell the owner in your closing message');
   expect(first.stdout).toContain('a solution written by someone outside was merged');
   const merge = git(root, ['rev-parse', 'HEAD']);
   expect(first.stdout).toContain(merge);
   expect(git(root, ['merge-base', '--is-ancestor', waitingPr, 'HEAD'])).toBe('');
-  expect(cli(root, 'apply', id, '1').stdout).not.toContain('Tell the owner');
+  expect(cli(root, 'apply', id, '1', commitFor(root, id, Number(1)) ?? '').stdout).not.toContain('Tell the owner');
   expect(statusGitHub(root)).toContain(`first outside solution merged in owner/project: commit ${merge}`);
   expect(loadState().firstMerges['owner/project']?.commit).toBe(merge);
 }, { prAuthor: 'solver' }));

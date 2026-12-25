@@ -1182,7 +1182,7 @@ remove those durability refs.
   solver's diff inside a labelled block, marked as theirs. `--full` prints
   a large change; `--export` writes it to `.box/local/solutions/` and
   prints none of it.
-- `apply <id> [<n>]` collects when needed and merges the chosen solution.
+- `apply <id> [<n> <commit>]` collects when needed and merges the chosen solution. On a posted bounty the pull request number and its commit are required, checked as `accept` checks them; the merge is the acceptance unless an accept already stands.
   Several applicable attempts require a number, with `apply-ambiguous`
   naming the choice. Unknown numbers are `unknown-attempt`.
 - `close <id> [--reason "<text>"]` ends any open bounty. A supplied reason
@@ -1222,7 +1222,7 @@ Every answer lands at `answered` and **stops** — nothing is merged; `box
 bounty apply <id>` is the recorded decision, or `close <id> --reason "<why>"`
 ends the bounty with its reason. More answers are attempts 2, 3, … and `status` lists them all.
 When several attempts could apply, `apply` names them (`apply-ambiguous`) and
-`apply <id> <n>` picks one — any attempt may be named, whichever account it
+`apply <id> <n> <commit>` picks one on a posted bounty — any attempt may be named, whichever account it
 came from.
 
 **Applying is a real git merge, never a file write.** The change becomes a

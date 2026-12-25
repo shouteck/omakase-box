@@ -7,6 +7,7 @@ import { answerGitHub, applyBounty, closeBounty, lookBounty, postBounty } from '
 import { asOneCommand, git as safeGit, gitOutcome } from '../../../packages/box-bounty/git.js';
 import { fixture } from './github-fixture.js';
 import { git, makeRepo, runRoot, write } from './support.js';
+import { headOfPull } from './github-fixture.js';
 
 const quote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
 const CLI_DIST = fileURLToPath(new URL('../../../packages/box-cli/dist/cli.js', import.meta.url));
@@ -70,7 +71,7 @@ it('keeps reference hooks disabled through look, apply and close', () => fixture
   program(hooks, 'reference-transaction', marker, 0);
   git(context.repo, ['config', 'core.hooksPath', hooks]);
   lookBounty(context.repo, context.id, 1);
-  expect(applyBounty(context.repo, context.id, 1).outcome).toBe('applied');
+  expect(applyBounty(context.repo, context.id, 1, { commit: headOfPull(context, 1) }).outcome).toBe('applied');
   expect(existsSync(marker)).toBe(false);
   expect(closeBounty(context.repo, context.id).outcome).toBe('already-ended');
   expect(existsSync(marker)).toBe(false);
