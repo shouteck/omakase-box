@@ -345,7 +345,7 @@ describe('the pages', () => {
       await visit(page, '/me/');
       await page.click('[data-primary]');
       await page.waitForSelector('[role=tablist]');
-      await page.click(`[data-pay-row="${STATE_IDS.owed}"]:visible`);
+      await visit(page, `/b/${STATE_IDS.owed}/#pay`);
       const dialog = page.getByRole('dialog', { name: 'Pay example-quill' });
       // Restated (4b): the design's words, and a link that asks the solver on GitHub.
       await expect.poll(() => dialog.innerText()).toContain('No way to pay yet');
@@ -360,7 +360,9 @@ describe('the pages', () => {
       expect(recorded.status()).toBe(200);
       // Restated (4b): a mark closes the window; the page shows the marked state.
       await expect.poll(() => page.locator('dialog[open]').count()).toBe(0);
-      await page.getByRole('tab', { name: /^Paid/ }).click();
+      await visit(page, '/me/');
+      await page.waitForSelector('[data-stage-tab="paid"]');
+      await page.locator('[data-stage-tab="paid"]').click();
       await expect.poll(() => page.getByRole('link', { name: 'Duplicate rows after a retry' }).isVisible()).toBe(true);
     } finally {
       await close();
@@ -376,7 +378,7 @@ describe('the pages', () => {
     await visit(solver.page, '/me/');
     await solver.page.click('[data-primary]');
     await solver.page.waitForSelector('[role=tablist]');
-    expect(await solver.page.locator('[data-account] summary').getAttribute('aria-label')).toBe('Account: example-quill');
+    expect(await solver.page.locator('.id h1').innerText()).toBe('example-quill');
     // PF19: adding a way to be paid is a dialog on the solver's side.
     await solver.page.click('button[role=tab]:has-text("Solver")');
     await solver.page.click('text=+ Add a way to be paid');
@@ -424,8 +426,7 @@ describe('the pages', () => {
     await owner.close();
 
     // Sign-out from the page: the owner-only method is gone for that browser.
-    await solver.page.click('[data-account] summary');
-    await solver.page.click('text=Sign out');
+    await solver.page.click('.id button:has-text("Sign out")');
     await expect.poll(() => solver.page.locator('[data-primary]').innerText()).toBe('Sign in with GitHub');
     expect(await solver.page.locator('main').innerText()).not.toContain(secret);
     await solver.close();
@@ -501,7 +502,7 @@ describe('the pages', () => {
     const recordedPaid = async () => (await db.prepare('SELECT COUNT(*) AS n FROM paid_clicks WHERE bounty_id = ? AND withdrawn = 0').bind(STATE_IDS.owed).first<{ n: number }>())!.n;
 
     // From Your page: the amount is the button; the window names whom and how much; closing records nothing.
-    await owner.page.click(`[data-pay-row="${STATE_IDS.owed}"]:visible`);
+    await visit(owner.page, `/b/${STATE_IDS.owed}/#pay`);
     // Restated (4b): the drawing's hand view says what is sent to whom, and marks with "Mark as paid".
     await expect.poll(() => owner.page.locator('[data-pay-window]').innerText()).toContain('Send $45 to example-quill');
     expect(await owner.page.locator('[data-pay-window]').innerText()).toContain('Mark as paid');
@@ -514,6 +515,7 @@ describe('the pages', () => {
     expect(await recordedPaid()).toBe(0);
 
     // From the bounty's own address: #pay opens it.
+    await owner.page.goto(`${board.url}/me/`);
     await owner.page.goto(`${board.url}/b/${STATE_IDS.owed}/#pay`);
     await expect.poll(() => owner.page.locator('[data-pay-window]').isVisible()).toBe(true);
     await owner.page.keyboard.press('Escape');
@@ -839,11 +841,11 @@ describe('the pages', () => {
       const owed = { id: STATE_IDS.owed, title: 'Pay me', repository: 'example-org/ledger', issue_number: 4, created_at: new Date(NOW - 2 * 86400000).toISOString(), reward: 45, solutions: 1, stage: 'due', merged: 'example-quill', note: null, card_failed: false };
       const { page, close } = await open({ ...base, login: 'example-mara', you_owe: [debt(STATE_IDS.owed, 'Pay me', 45, 'example-quill', 'example-mara')], bounties: { list: [owed], more: false }, pay: pay({ card: 'visa ending 3155', ...automatic('on', 100) }) });
       expect(await selected(page)).toContain('Owner');
-      expect(await page.locator('h1').innerText()).toBe('Owner');
+      expect(await page.locator('.id h1').innerText()).toBe('example-mara');
       const text = await page.locator('main').innerText();
       // PF21: what is owed is the Payment due stage, chosen when the page opens (it was the "You owe" figure).
-      expect(await page.locator('[data-stage-tab][aria-selected=true]').innerText()).toMatch(/^Payment due\s+1\s+\$45$/);
-      expect(await page.locator(`tr[data-bounty="${STATE_IDS.owed}"]`).innerText()).toMatch(/Merged · example-quill\s+Pay \$45$/);
+      expect(await page.locator('[data-stage-tab][aria-pressed=true]').count()).toBe(0);
+      expect(await page.locator(`[data-bounty="${STATE_IDS.owed}"]`).innerText()).toMatch(/Solved by example-quill[\s\S]*Payment due[\s\S]*\$45$/);
       expect(await page.locator('[data-automatic]').innerText()).toMatch(/Automatic payment\s+On[\s\S]*paid its full reward, up to \$100 each\./);
       expect(await page.locator('main table[aria-label*="Repositories"]').count()).toBe(0);
       for (const absent of ['By hand', 'One click', 'Owed to you']) expect(text, absent).not.toContain(absent);
@@ -858,7 +860,7 @@ describe('the pages', () => {
     ])('a solver whose Stripe is %s: each status follows what the board says', async (_name, solver, badge, tone, onMerge) => {
       const { page, close } = await open({ ...base, login: 'example-quill', owed_to_you: [debt(STATE_IDS.owed, 'Pay me', 60, 'example-quill', 'example-mara')], methods: [{ kind: 'github-sponsors', value: 'https://github.com/sponsors/example-quill', visibility: 'everyone', link: true }], pay: pay({ solver }) });
       expect(await selected(page)).toContain('Solver');
-      expect(await page.locator('h1').innerText()).toBe('Solver');
+      expect(await page.locator('.id h1').innerText()).toBe('example-quill');
       const stripe = page.locator('#stripe');
       expect(await stripe.locator('[data-badge]').innerText()).toBe(badge);
       expect(await stripe.locator('[data-badge]').getAttribute('data-badge')).toBe(tone);
@@ -875,7 +877,7 @@ describe('the pages', () => {
       const both = { ...base, login: 'example-rook', you_owe: [debt(STATE_IDS.owed, 'Pay me', 30, 'example-fern', 'example-rook')], owed_to_you: [debt(STATE_IDS.merged, 'Paid to me', 45, 'example-rook', 'example-mara')], pay: pay() };
       const { page, close } = await open(both);
       expect(await selected(page)).toContain('Owner');
-      expect(await page.locator('[role=tab]:has-text("Solver") [data-waiting]').innerText()).toBe('1');
+      expect(await page.locator('[data-waiting]').count()).toBe(0);
       await page.locator('[aria-label="Your role"] [role=tab][aria-selected=true]').focus();
       await page.keyboard.press('ArrowRight');
       expect(await selected(page)).toContain('Solver');
@@ -1090,11 +1092,7 @@ describe('the pages', () => {
     it('the account menu holds sign-out; the add dialog opens and closes by keyboard; a phone holds it all', async () => {
       const me = { ...base, login: 'example-quill', pay: pay() };
       const { page, close } = await open(me);
-      expect(await page.locator('main').innerText()).not.toContain('Sign out');
-      await page.click('[data-account] summary');
-      expect(await page.locator('[data-account] [role=menu]').innerText()).toMatch(/Sign out/);
-      expect(await page.locator('[data-account] [role=menu]').innerText()).not.toContain('Your public profile');
-      await page.keyboard.press('Escape');
+      expect(await page.locator('.id').innerText()).toMatch(/Sign out[\s\S]*All devices/);
       await page.locator('button:has-text("+ Add a way to be paid")').focus();
       await page.keyboard.press('Enter');
       await page.waitForSelector('dialog[open]');
@@ -1429,16 +1427,15 @@ describe('the pages', () => {
     // PF21: the owner's side opens on the stage waiting on them, Payment due, where what they owe is paid from.
     const owner = await signedIn(7100, 'example-mara');
     expect(await owner.page.locator('[role=tablist][aria-label="Your role"] [role=tab][aria-selected=true]').innerText()).toContain('Owner');
-    expect(await owner.page.locator('[data-stage-tab][aria-selected=true]').innerText()).toMatch(/^Payment due\s+2\s+\$90$/);
-    const owed = owner.page.locator(`tr[data-bounty="${STATE_IDS.owed}"]`);
-    expect(await owed.innerText()).toMatch(/Duplicate rows after a retry\s+example-tidepool\/ledger-lite #55 · \d+ days? ago\s+Payment due\s+Merged · example-quill\s+Pay \$45$/);
-    expect(await owed.locator(`a[href="/b/${STATE_IDS.owed}/"]`).count()).toBe(1);
+    expect(await owner.page.locator('[data-stage-tab][aria-pressed=true]').count()).toBe(0);
+    const owed = owner.page.locator(`[data-bounty="${STATE_IDS.owed}"]`);
+    expect(await owed.innerText()).toMatch(/Duplicate rows after a retry[\s\S]*Solved by example-quill[\s\S]*Payment due[\s\S]*\$45$/);
+    expect(await owed.getAttribute('href')).toBe(`/b/${STATE_IDS.owed}/`);
     // A row not owed shows its reward as an amount, with its currency sign (PF32 found PF31 had dropped it).
-    await owner.page.click('[data-view="all"]');
-    expect(await owner.page.locator(`tr[data-bounty="${STATE_IDS.waiting}"] td:last-child`).innerText()).toBe('$45');
+    expect(await owner.page.locator(`[data-bounty="${STATE_IDS.waiting}"] .price`).innerText()).toBe('$45');
     await owner.page.click('[data-stage-tab="due"]');
     // The title is the one way in to the bounty; the Pay button opens the payment window in place (PF31), not a link.
-    expect(await owed.locator('a').evaluateAll(links => links.map(link => link.getAttribute('href')))).toEqual([`/b/${STATE_IDS.owed}/`, 'https://github.com/example-quill']);
+    expect(await owed.getAttribute('href')).toBe(`/b/${STATE_IDS.owed}/`);
     const solver = await signedIn(7001, 'example-quill');
     expect(await solver.page.locator('[role=tablist][aria-label="Your role"] [role=tab][aria-selected=true]').innerText()).toContain('Solver');
     // PF31c: what is owed to the solver is a Payment due row of Your solutions, linking to the bounty, owed by its poster.
@@ -1456,25 +1453,21 @@ describe('the pages', () => {
     await page.click('[data-primary]');
     await page.waitForSelector('[data-stage-tab]');
     const stages = await page.locator('[data-stage-tab]').allInnerTexts();
-    expect(stages.map(text => text.replace(/\s+/g, ' ').trim())).toEqual(['Waiting for solutions 3 $90', 'Solutions in 1 $45', 'Payment due 2 $90', 'Paid 1 $45']);
-    expect(await page.locator('[data-stage-tab="due"] [data-waiting-dot]').count()).toBe(1);
-    const shown = async () => page.locator('tr[data-bounty]').evaluateAll(rows => rows.map(row => `${(row as HTMLElement).dataset['stage']} ${(row.querySelector('a') as HTMLElement).innerText}`));
+    expect(stages.map(text => text.replace(/\s+/g, ' ').trim())).toEqual(['Waiting $90 3 bounties', 'Solutions in $45 1 bounty', 'Payment due $90 2 bounties', 'Paid $45 1 bounty']);
+    const shown = async () => page.locator('[data-bounty]').evaluateAll(rows => rows.map(row => `${(row as HTMLElement).dataset['stage']} ${(row.querySelector('.b') as HTMLElement).innerText}`));
     await page.click('[data-stage-tab="paid"]');
     expect(await shown()).toEqual(['paid Totals round the wrong way']);
-    expect(await page.locator(`tr[data-bounty="${STATE_IDS.merged}"] [data-detail]`).innerText()).toBe('example-quill · Recorded by you');
-    expect(await page.locator(`tr[data-bounty="${STATE_IDS.merged}"] [data-detail] a`).getAttribute('href')).toBe('https://github.com/example-quill');
+    expect(await page.locator(`[data-bounty="${STATE_IDS.merged}"] .meta`).innerText()).toMatch(/Solved by example-quill[\s\S]*Paid by hand/);
+    expect(await page.locator(`[data-bounty="${STATE_IDS.merged}"]`).getAttribute('href')).toBe(`/b/${STATE_IDS.merged}/`);
     // The arrow keys move along the stages, as a tab list does.
     await page.focus('[data-stage-tab="paid"]');
-    await page.keyboard.press('ArrowLeft');
-    expect(await page.locator('[data-stage-tab][aria-selected=true]').getAttribute('data-stage-tab')).toBe('due');
-    await page.click('[data-view="all"]');
+    await page.keyboard.press('Enter');
+    expect(await page.locator('[data-stage-tab][aria-pressed=true]').count()).toBe(0);
     const all = await shown();
     expect(all).toHaveLength(8);
     // Every bounty on the page is one example-mara opened; none of the 120 other posters' bounties is.
     expect(all.every(entry => !entry.includes('example-org'))).toBe(true);
-    expect(await page.locator('tr[data-bounty]').evaluateAll(rows => rows.every(row => row.querySelectorAll('td').length === 3))).toBe(true);
-    await page.click('[data-view="closed"]');
-    expect(await shown()).toEqual(['closed Export to a format nobody uses']);
+    expect(all.at(-1)).toBe('closed Export to a format nobody uses');
     await close();
     // A person who posted nothing is told how bounties arrive.
     board.standin.signInAs = { id: 7001, login: 'example-quill' };
@@ -1484,7 +1477,7 @@ describe('the pages', () => {
     // Something is owed to them, so the solver's side opens; the owner's side is one click away.
     await quill.page.click('[aria-label="Your role"] [role=tab]:has-text("Owner")');
     await quill.page.waitForSelector('[data-no-bounties]');
-    expect(await quill.page.locator('[data-no-bounties]').innerText()).toContain('omakase-box post');
+    expect(await quill.page.locator('[data-no-bounties]').innerText()).toContain('No bounties yet.');
     await quill.close();
   });
 

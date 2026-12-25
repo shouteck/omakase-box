@@ -3,15 +3,14 @@
 // and automatic payment. As a solver: what is owed to you, and the ways an owner can pay you. Nothing here is
 // needed to answer a bounty; it is how money between the two finds its way.
 import { useEffect, useRef, useState } from 'react';
-import Bounties from './Bounties.jsx';
+import YourBounties from './YourBounties.jsx';
 import Solutions from './Solutions.jsx';
-import ListIssue from './ListIssue.jsx';
+import { Avatar } from './icons.jsx';
 import Dialog from './Dialog.jsx';
 import { LABELS } from './Methods.jsx';
 import AutomaticPayment from './AutomaticPayment.jsx';
 import { StripeRow } from './StripeRow.jsx';
-import { StripeCountries } from './PayWays.jsx';
-import { Badge, Button, Empty, fmtDate, Primary, Row, Rows, Table, Title } from './ui.jsx';
+import { Badge, Button, Empty, fmtDate, Row, Rows } from './ui.jsx';
 
 const EXAMPLES = { paypal: 'https://paypal.me/you', stripe: 'https://buy.stripe.com/…', 'github-sponsors': 'https://github.com/sponsors/you', 'wise-email': 'you@example.com', wallet: 'Your address' };
 const DEFAULTS = { paypal: 'everyone', stripe: 'everyone', 'github-sponsors': 'everyone', 'wise-email': 'owner-only', wallet: 'owner-only' };
@@ -149,9 +148,10 @@ const Way = ({ name, note, children }) => <div className="mt-5"><h3 className="f
 function Owner({ me, setMe }) {
   return (
     <>
-      <RoleTitle role="Owner" sub="Bounties your agents posted, and paying for the work that lands." />
-      <h2 id="you-owe" className="text-lg font-medium tracking-tight mt-12 mb-5 scroll-mt-6 flex justify-between items-center gap-3"><span id="bounties">Your bounties</span><ListIssue /></h2>
-      <Bounties bounties={me.bounties} />
+      <section className="sec">
+        <h2 id="you-owe" className="scroll-mt-6"><span id="bounties">Your bounties</span> <span className="n">{me.bounties.list.length}</span></h2>
+        <YourBounties bounties={me.bounties} />
+      </section>
       <Heading id="pay" note="One saved card or PayPal and one maximum, for all your bounties.">Automatic payment</Heading>
       <AutomaticPayment pay={me.pay} setPay={pay => setMe(current => ({ ...current, pay }))} />
     </>
@@ -210,7 +210,6 @@ function Solver({ me, setMe }) {
   const ready = (me.pay.set_up && me.pay.solver?.ready) || (me.paypal.set_up && me.paypal.connected);
   return (
     <>
-      <RoleTitle role="Solver" sub="Bounties you solved, and getting paid for them." />
       <Figure label="Owed to you" rows={me.owed_to_you} none="Nothing owed right now" some={['merged solution', 'merged solutions']} />
       <h2 id="owed-to-you" className="text-lg font-medium tracking-tight mt-12 mb-5 scroll-mt-6">Your solutions</h2>
       <YourSolutions me={me} setMe={setMe} />
@@ -229,33 +228,6 @@ function Solver({ me, setMe }) {
   );
 }
 
-const RoleTitle = ({ role, sub }) => (
-  <header className="mt-8">
-    <p className="text-sm text-soft">Your page</p>
-    <h1 className="text-xl sm:text-2xl font-medium tracking-[-0.03em]">{role}</h1>
-    <p className="mt-1 text-soft">{sub}</p>
-  </header>
-);
-
-/** The account menu: signing out, off the page's foot (Vercel's account menu).
-    PF61: "Sign out of all devices" (Netflix's words for it) ends every session of this GitHub account, a lost device's included. */
-function AccountMenu({ login, signOut }) {
-  return (
-    <details data-account className="relative">
-      <summary aria-label={`Account: ${login}`} className="flex items-center gap-2 border border-line bg-card rounded-full py-1 pl-1 pr-1 sm:pr-3 text-sm before:hidden">
-        <span aria-hidden="true" className="size-[1.625rem] rounded-full" style={{ background: 'linear-gradient(135deg,#9dbfec,#1d4f91)' }} />
-        <span className="hidden sm:inline">{login} ▾</span>
-      </summary>
-      <div role="menu" className="absolute right-0 top-11 w-60 bg-card border border-line rounded-2xl p-1.5 z-10 shadow-[0_12px_32px_-12px_rgb(0_0_0/0.25)] text-sm">
-        <p className="px-2.5 py-1.5 text-soft">Signed in with GitHub as {login}</p>
-        <div className="h-px bg-line my-1.5 mx-1" />
-        <button type="button" role="menuitem" onClick={() => signOut(false)} className="block w-full text-left px-2.5 py-1.5 rounded-lg">Sign out</button>
-        <button type="button" role="menuitem" data-sign-out-everywhere onClick={() => signOut(true)} className="block w-full text-left px-2.5 py-1.5 rounded-lg">Sign out of all devices</button>
-      </div>
-    </details>
-  );
-}
-
 /** Address, waiting work, saved choice, then a poster-only account; otherwise Solver. */
 function firstRole(me) {
   if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('card')) return 'owner';
@@ -269,8 +241,10 @@ function firstRole(me) {
   return 'solver';
 }
 
-function RoleSwitch({ role, setRole, me }) {
-  const waiting = { owner: me.you_owe.length, solver: me.owed_to_you.length };
+const Icon = ({ size = 16, children }) => <svg className="i" aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
+
+/** The two roles as one switch (design/you.html: .sw). Arrow keys move between them. */
+function RoleSwitch({ role, setRole }) {
   const tabs = useRef([]);
   const keys = event => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
@@ -278,13 +252,13 @@ function RoleSwitch({ role, setRole, me }) {
     setRole(next);
     tabs.current[next === 'owner' ? 0 : 1]?.focus();
   };
+  const ICONS = { owner: <path d="M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z" />, solver: <><path d="m16 18 6-6-6-6" /><path d="m8 6-6 6 6 6" /></> };
   return (
-    <div role="tablist" aria-label="Your role" className="inline-flex bg-surface border border-line rounded-full p-1" onKeyDown={keys}>
+    <div role="tablist" aria-label="Your role" className="sw" onKeyDown={keys}>
       {['owner', 'solver'].map((name, index) => (
         <button key={name} ref={element => { tabs.current[index] = element; }} type="button" role="tab" aria-selected={role === name} tabIndex={role === name ? 0 : -1} onClick={() => setRole(name)}
-          className={`flex items-center gap-2 rounded-full px-4 py-1.5 font-medium ${role === name ? 'bg-card text-ink shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'text-soft'}`}>
-          {name === 'owner' ? 'Owner' : 'Solver'}
-          {role !== name && waiting[name] > 0 ? <span data-waiting className="min-w-5 h-5 px-1.5 rounded-full grid place-items-center text-sm" style={{ background: 'var(--color-accent)', color: 'var(--color-paper)' }}>{waiting[name]}</span> : null}
+          className={role === name ? 'on' : ''}>
+          <Icon>{ICONS[name]}</Icon>{name === 'owner' ? 'Owner' : 'Solver'}
         </button>
       ))}
     </div>
@@ -314,20 +288,37 @@ export default function MeView() {
   if (failed) return <p className="max-w-prose">The board could not be reached. Next: reload this page.</p>;
   if (me === null) return <p className="text-sm text-soft" aria-live="polite">Reading the board.</p>;
   if (!me.signed_in) {
+    // design/you-out.html: the title, one line, one button.
     return (
-      <>
-        <Title sub="Sign in with GitHub to see what you owe and are owed, and how you pay and get paid. You do not need this to answer a bounty.">Your page</Title>
-        <Primary href="/auth/github">Sign in with GitHub</Primary>
-        <p className="mt-6 text-sm text-soft"><a href="/privacy/">What the board stores</a></p>
-        <div className="mt-10 max-w-prose"><StripeCountries /></div>
-      </>
+      <div className="center" style={{ padding: '64px 0' }}>
+        <div style={{ display: 'grid', placeItems: 'center' }}>
+          <span className="ic"><Icon size={18}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></Icon></span>
+        </div>
+        <h1 style={{ marginTop: 20 }}>Your page</h1>
+        <p className="sub">Your bounties, your solutions, and how you pay and get paid.</p>
+        <div className="acts" style={{ marginTop: 24 }}>
+          <a className="btn" data-primary href="/auth/github">
+            <svg className="i" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
+            <span>Sign in with GitHub</span>
+          </a>
+        </div>
+      </div>
     );
   }
   return (
-    <div className="max-w-[65rem]">
-      <div className="flex justify-between items-center gap-4">
-        <RoleSwitch role={role} setRole={setRole} me={me} />
-        <AccountMenu login={me.login} signOut={signOut} />
+    <div>
+      <div className="top">
+        <div className="id">
+          <Avatar name={me.login} className="av" />
+          <div>
+            <h1>{me.login}</h1>
+            <div style={{ display: 'flex', gap: 14 }}>
+              <button type="button" className="soft" onClick={() => signOut(false)}>Sign out</button>
+              <button type="button" className="soft" data-sign-out-everywhere onClick={() => signOut(true)}>All devices</button>
+            </div>
+          </div>
+        </div>
+        <RoleSwitch role={role} setRole={setRole} />
       </div>
       <div role="tabpanel" aria-label={role === 'owner' ? 'Owner' : 'Solver'}>
         {role === 'owner' ? <Owner me={me} setMe={setMe} /> : <Solver me={me} setMe={setMe} />}
