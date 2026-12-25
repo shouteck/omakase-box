@@ -110,7 +110,7 @@ function draft(w) {
 const writeSettings = (w, repositories) =>
   writeFileSync(join(w.settings, 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories }, null, 2));
 const AT = '2026-10-14T00:00:00.000Z';
-const ASK = { 'owner/project': { bounty: 'ask', at: AT, changes: [] } };
+const ASK = { 'owner/project': { bounty: 'ask', at: AT, changes: [], reward: { amount: 5, at: AT } } };
 const ALLOWED = { 'owner/project': { bounty: 'allowed', at: AT, changes: [] } };
 const REWARDED = { 'owner/project': { bounty: 'allowed', at: AT, changes: [], reward: { amount: 5, at: AT } } };
 
