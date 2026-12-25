@@ -30,7 +30,7 @@ it('drives the post-refusal path: clashing apply, own merge, a later command clo
   const collect = cli(repo, process.env, 'look', id, '1');
   expect(collect.status, collect.stderr).toBe(0);
   const head = git(repo, ['rev-parse', 'HEAD']);
-  const conflict = cli(repo, process.env, 'apply', id, '1');
+  const conflict = cli(repo, process.env, 'apply', id, '1', prHead(Number(1)) ?? '');
   console.log('--- conflicted apply (exit ' + conflict.status + ') ---\n' + conflict.stdout + conflict.stderr);
   expect(conflict.status).toBe(0);
   expect(conflict.stdout).toContain('conflicts in: "app.txt"');

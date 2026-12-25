@@ -178,6 +178,8 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
   // acceptance unless an accept stands; an accept of another pull request refuses. Refusals come before anything is written.
   let pending: PendingAcceptance | undefined;
   if (record.github?.state === 'posted' && record.github.issue !== null) {
+    // An attempt collected from a returned folder names no pull request, so there is no pull request and commit to name.
+    let namesNoPullRequest = false;
     if (typeof target !== 'number') {
       // Without a number, the refusals `apply` has always made come first; a choice that would merge still needs its commit named.
       const attempts = attemptsOf(record);
@@ -185,9 +187,16 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
       const applicable = applicableAttempts(attempts);
       if (applicable.length === 0) throw new BountyRefused('no-applicable-attempt', `no recorded attempt on ${id} can be applied; next: name one with omakase-box apply ${id} <n> <commit>, or end the bounty with omakase-box close ${id} --reason "<why>"`);
       if (applicable.length > 1) throw new BountyRefused('apply-ambiguous', `attempts ${applicable.map(candidate => `#${candidate.n}`).join(', ')} could be applied; next: omakase-box apply ${id} <n> <commit>`);
+      namesNoPullRequest = applicable.length === 1 && typeof applicable[0]!.pullRequest !== 'number';
     }
-    if (typeof target !== 'number' || opts?.commit === undefined) throw new BountyRefused('commit-missing', `name the pull request and commit ${id} shows in look: omakase-box apply ${id} <n> <commit>; nothing was merged; next: omakase-box look ${id}`);
-    pending = checkApplyAcceptance(repoRoot, record, target, opts.commit);
+    if (!namesNoPullRequest) {
+      if (typeof target !== 'number' || opts?.commit === undefined) throw new BountyRefused('commit-missing', `name the pull request and commit ${id} shows in look: omakase-box apply ${id} <n> <commit>; nothing was merged; next: omakase-box look ${id}`);
+      // A pull request that moved since the commit look showed is collected by the attempt below, which refuses it with its own reason
+      // (nothing is merged). Any other commit named is refused here.
+      const shown = attemptsOf(record).some(attempt => attempt.pullRequest === target && attempt.commit.startsWith(opts.commit ?? ''));
+      try { pending = checkApplyAcceptance(repoRoot, record, target, opts.commit); }
+      catch (error) { if (!(error instanceof BountyRefused) || error.reason !== 'pull-request-moved' || !shown) throw error; }
+    }
   }
   // The reward another account may have edited is stated again before anything is collected or written: a refusal changes nothing (BT107).
   requireStatedReward(record, opts?.reward, pending === undefined ? `omakase-box apply ${id}` : `omakase-box apply ${id} ${pending.n} ${opts?.commit ?? ''}`);

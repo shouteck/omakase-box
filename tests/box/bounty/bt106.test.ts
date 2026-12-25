@@ -75,8 +75,8 @@ describe('apply refuses a reward another account edited, before anything moves',
     const first = refusalOf(() => applyBounty(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }));
     expect(first.reason).toBe('reward-edited');
     expect(first.message).toContain('another account edited this bounty; it now promises $900');
-    expect(first.message).toContain(`next: omakase-box apply ${world.id} --reward 900`);
-    const other = refusalOf(() => applyBounty(copy.repo, world.id, 1, { reward: '25' }));
+    expect(first.message).toContain(`next: omakase-box apply ${world.id} 1 ${commitFor(copy.repo, world.id, 1)} --reward 900`);
+    const other = refusalOf(() => applyBounty(copy.repo, world.id, 1, { reward: '25', commit: commitFor(copy.repo, world.id, 1) ?? '' }));
     expect(other.reason).toBe('reward-edited');
     expect(other.message).toContain('$900');
     expect(loadRecord(copy.repo, world.id).stage).not.toBe('applied');
