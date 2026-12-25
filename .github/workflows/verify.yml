@@ -99,6 +99,10 @@ concurrency:
 permissions:
   contents: read
 
+# K83: every vitest run writes its per-test and per-file times here; the test jobs upload the folder.
+env:
+  TIMINGS_DIR: .kitchen/timings
+
 jobs:
   # K76: which jobs this push owes. full=false when every changed path is read by the kitchen suite alone
   # (scripts/ci-select.mjs, the rule verify's local reuse uses); then bounty, platform and install-node22
@@ -245,6 +249,7 @@ jobs:
           name: bounty-runs-${{ matrix.shard }}-${{ matrix.os }}-${{ github.run_id }}
           path: |
             .kitchen/runs/
+            .kitchen/timings/
             ${{ runner.temp }}/bounty.log
           retention-days: 7
           if-no-files-found: ignore
@@ -361,6 +366,7 @@ jobs:
           name: kitchen-runs-${{ matrix.os }}-${{ github.run_id }}
           path: |
             .kitchen/runs/
+            .kitchen/timings/
             ${{ runner.temp }}/kitchen.log
           retention-days: 7
           if-no-files-found: ignore
@@ -477,6 +483,7 @@ jobs:
           name: platform-runs-${{ matrix.os }}-${{ github.run_id }}
           path: |
             .kitchen/runs/
+            .kitchen/timings/
             ${{ runner.temp }}/platform.log
           retention-days: 7
           if-no-files-found: ignore
