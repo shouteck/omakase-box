@@ -325,7 +325,6 @@ const NOT_FOREIGN: readonly { readonly file: string; readonly text: string; read
   { file: 'packages/box-bounty/take.ts', text: 'pullRequest.body', count: 1, why: 'the draft body composed by the tool from its fixed start text, validated issue closing line and credit, before anything is published' },
   { file: 'packages/box-bounty/git.ts', text: 'path', count: 1, why: 'gitBlobs builds `<commit>:<path>` object names for one cat-file batch read — a Git argument, never printed' },
   { file: 'packages/box-bounty/hook.ts', text: 'paths', count: 1, why: 'the told-once key for a conflict set, written to .box/hook-told.json — never printed; the line beside it prints only the count' },
-  { file: 'packages/box-bounty/owner-text.ts', text: 'waiting.to', count: 1, why: 'a held post\'s destination, which the agent named; PF5\'s board fact `to` gave the walk the field name `to`, but this one is no stranger\'s' }
 ];
 
 describe('BT43 the parser walk over the shipped source', () => {
@@ -359,7 +358,6 @@ describe('BT43 the parser walk over the shipped source', () => {
       'packages/box-bounty/attempt.ts solverAccount',
       'packages/box-bounty/attempt.ts solverBlock',
       'packages/box-bounty/attempt.ts solverPayee',
-      'packages/box-bounty/owner-text.ts solverAccount',
       'packages/box-bounty/owner.ts solverAccountOr',
       'packages/box-bounty/pay.ts solverPayee',
       'packages/box-bounty/render.ts solverAccount',
@@ -961,7 +959,7 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     // that names the setting to add; it does not list the remotes.
     git(repo, ['remote', 'add', 'fork', 'https://github.com/bt43-fork/project.git']);
     git(repo, ['remote', 'add', 'upstream', 'https://github.com/bt43-upstream/project.git']);
-    const choice = inRepo(repo, ['allow']);
+    const choice = inRepo(repo, ['config', 'set', 'reward', '10']);
     expect(choice.status, choice.stderr).toBe(3);
     expect(choice.stderr).toContain('refused (repository-choice-needed)');
     expect(choice.stderr.split('\n').filter(line => line.trim() !== '')).toHaveLength(1);
