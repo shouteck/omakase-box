@@ -11,6 +11,7 @@ import { applyBounty, BountyRefused, loadRecord, lookBounty, postBounty, preview
 import { readFormat, renderFormat, type BountyFormat } from '../../../packages/box-bounty/format.js';
 import { fixture, postedFixture, type GithubFixture } from './github-fixture.js';
 import { git, readRecordRaw, recordIds, runRoot } from './support.js';
+import { headOfPull } from './github-fixture.js';
 
 // The suite runs with the testing allowance on (support.ts); the minimum is what these tests are about, so it is off here.
 const ALLOW = 'BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING';

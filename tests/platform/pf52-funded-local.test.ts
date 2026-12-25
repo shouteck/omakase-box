@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { ensureBuild } from './build.js';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +9,9 @@ import worker from '../../packages/box-platform/src/worker.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { StripeStandin } from './stripe-standin.js';
 import { PayPalStandin } from './paypal-standin.js';
-import { MINUTE, NOW, SCHEMA } from './support.js';
+import { MINUTE, NOW, SCHEMA, listDirect } from './support.js';
+import { pageEvidence } from './page-evidence.js';
+const evidence = pageEvidence();
 
 const PACKAGE = fileURLToPath(new URL('../../packages/box-platform/', import.meta.url));
 const OUT = join(PACKAGE, 'out');
@@ -23,9 +25,8 @@ type Rail = 'stripe' | 'paypal';
 let browser: Browser;
 
 beforeAll(async () => {
-  const built = spawnSync(process.execPath, [join(PACKAGE, 'node_modules/next/dist/bin/next'), 'build'], { cwd: PACKAGE, encoding: 'utf8', env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1' } });
-  if (built.status !== 0) throw new Error(`next build failed:\n${built.stdout}\n${built.stderr}`);
-  browser = await chromium.launch();
+  ensureBuild();
+  browser = await evidence.launch(chromium);
   mkdirSync(SHOTS, { recursive: true });
 }, 300000);
 afterAll(async () => { await browser?.close(); });
@@ -45,20 +46,19 @@ it.each(['approval_token_id', 'setup_token', 'missing'])('PF52 PayPal Vault brow
     await page.goto(`${board.url}/me/${callback}`);
     await expect.poll(() => page.getByRole('tab', { name: 'Owner', exact: true }).getAttribute('aria-selected')).toBe('true');
     if (field === 'missing') {
-      await expect.poll(() => page.getByRole('button', { name: 'Save PayPal', exact: true }).isVisible()).toBe(true);
+      await expect.poll(() => page.getByRole('button', { name: 'Add PayPal', exact: true }).isVisible()).toBe(true);
       expect(await page.getByRole('button', { name: 'Save and turn on', exact: true }).count()).toBe(0);
       expect((await (await page.request.get(`${board.url}/api/me/paypal/vault`)).json()).saved).toBeNull();
     } else {
-      await page.getByLabel('Maximum per bounty', { exact: true }).fill('50');
-      await page.getByRole('button', { name: 'Save and turn on', exact: true }).click();
-      await page.waitForURL(`${board.url}/me/`);
-      expect((await (await page.request.get(`${board.url}/api/me/paypal/vault`)).json())).toMatchObject({ saved: { label: 'Saved PayPal' }, pay: { automatic: { state: 'on', maximum: 50 } } });
+      // Restated (return flow): nothing is asked; the maximum in force is kept and automatic payment turns on.
+      await page.waitForURL(url => url.pathname === '/me/' && url.hash === '#pay');
+      expect((await (await page.request.get(`${board.url}/api/me/paypal/vault`)).json())).toMatchObject({ saved: { label: 'Saved PayPal' }, pay: { automatic: { state: 'on', maximum: 100000 } } });
     }
   } finally { await context.close(); await paypal.stop(); await board.stop(); }
 });
 
 describe.each(['stripe', 'paypal'] as const)('PF52 funded local worker: %s', rail => {
-  it.each(['prepared-merge', 'listed-merge', 'agent-pay', 'manual-paid', 'not-ready'] as const)('%s', async mode => {
+  it.each(['listed-merge', 'agent-pay', 'manual-paid'] as const)('%s', async mode => {
     let clock = NOW;
     const board = await startLocal({ schema: SCHEMA, out: OUT, now: () => clock, seed: standin => {
       standin.repositories.set(REPO, { visibility: 'public', language: 'TypeScript' });
@@ -116,28 +116,12 @@ describe.each(['stripe', 'paypal'] as const)('PF52 funded local worker: %s', rai
         }
       };
       await save(rail);
-      if (mode === 'prepared-merge') {
-        await save(rail === 'stripe' ? 'paypal' : 'stripe');
-        expect((await json(owner, '/api/me')).pay.rail_choice.needs_choice).toBe(true);
-        board.standin.signInAs = OWNER;
-        await page.goto(`${board.url}/auth/github`); await page.waitForURL(`${board.url}/me/`);
-        await page.goto(`${board.url}/setup/finish/`);
-        await expect.poll(() => page.locator('#payment-rail').innerText()).toContain('Which one is the default for automatic payment?');
-        await page.screenshot({ path: join(SHOTS, `pf52-funded-default-${rail}-first.png`), fullPage: true });
-        await page.locator(`#payment-rail input[value="${rail}"]`).check();
-        await page.getByRole('button', { name: 'Save default payment rail' }).click();
-        await expect.poll(async () => (await json(owner, '/api/me')).pay.rail_choice.account_rail).toBe(rail);
-        expect((await json(owner, '/api/me')).pay.rail_choice.fallback).toBe(false);
-      }
       const anonymous: Jar = new Map();
       const listed = mode === 'listed-merge';
-      let prepared: any;
-      if (!listed) prepared = await json(anonymous, '/api/agents/prepare', { repository: REPO, commit: COMMIT, title: 'Funded local repair', task: 'Repair the parser', reward: 45, paths: ['src/fix.ts'] });
-      const issue: StandinIssue = { id: prepared?.id ?? 'plain-local', plain: listed, repository: REPO, number: 12, title: prepared?.issue.title ?? 'Funded listed repair', task: 'Repair the parser', poster: OWNER.login, amount: listed ? 0 : 45, createdAt: new Date(clock).toISOString(), state: 'open', ...(prepared ? { rawBody: prepared.issue.body } : {}), comments: [], pulls: [{ number: 41, author: SOLVER.login, state: 'open', created_at: new Date(clock + MINUTE).toISOString(), landed: false }] };
+      const issue: StandinIssue = { id: 'plain-local', plain: true, repository: REPO, number: 12, title: 'Funded listed repair', task: 'Repair the parser', poster: OWNER.login, amount: listed ? 0 : 45, createdAt: new Date(clock).toISOString(), state: 'open', comments: [], pulls: [{ number: 41, author: SOLVER.login, state: 'open', created_at: new Date(clock + MINUTE).toISOString(), landed: false }] };
       board.standin.issues.push(issue);
-      const imported = await json(anonymous, '/api/agents/import', { issue: `https://github.com/${REPO}/issues/12`, reward: 45 });
-      const id = imported.listed as string;
-      expect(imported.pending).toBe(true);
+      const imported = await listDirect(board.env, null, `https://github.com/${REPO}/issues/12`, 45, clock, true);
+      const id = imported.id;
       const charge = () => board.env.DB.prepare('SELECT state, provider, origin FROM charges WHERE bounty_id = ?').bind(id).first<{ state: string; provider: string | null; origin: string | null }>();
       const ticks = async (count: number) => { for (let n = 0; n < count; n++) { clock += MINUTE; await worker.scheduled({}, board.env); } };
       const until = async (read: () => Promise<boolean>, what: string) => {
@@ -169,19 +153,6 @@ describe.each(['stripe', 'paypal'] as const)('PF52 funded local worker: %s', rai
         clock += MINUTE;
         issue.comments!.push({ login: OWNER.login, association: 'OWNER', created_at: new Date(clock).toISOString(), body: `omakase ${verb} ${id} $45 to @solver` });
       };
-      if (mode === 'not-ready') {
-        await merge(); await until(async () => (await charge())?.state === 'solver-not-ready', 'terminal refusal');
-        expect((await json(anonymous, `/api/b/${id}`)).bounty.pay_on_merge.automatic_charge_off).toBe(true);
-        await connect(); await ticks(70);
-        expect((await charge())?.state).toBe('solver-not-ready');
-        expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
-        const owed = (await json(anonymous, `/api/b/${id}`)).bounty.owed_now;
-        expect(owed.pay_now.comment).toContain(`omakase pay ${id}`);
-        expect(owed.record_payment.comment).toContain(`omakase paid ${id}`);
-        await page.goto(`${board.url}/b/${id}/`);
-        await expect.poll(() => page.locator('[data-automatic-charge-off]').innerText()).toContain('Once connected, the poster can pay by one-click');
-        await page.screenshot({ path: join(SHOTS, `pf52-funded-${rail}-${mode}.png`), fullPage: true });
-      } else {
         await connect();
         if (mode === 'agent-pay' || mode === 'manual-paid') await command(mode === 'agent-pay' ? 'pay' : 'paid'); else await merge();
         const isPaid = async () => (await json(anonymous, `/api/b/${id}/payment`)).payment.recorded_paid !== null;
@@ -203,14 +174,14 @@ describe.each(['stripe', 'paypal'] as const)('PF52 funded local worker: %s', rai
         expect(machine.bounty.owed_now).toBeNull();
         const mcp = await json(anonymous, '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_bounty', arguments: { id } } });
         expect(mcp.result.structuredContent.bounty.owed_now).toBeNull();
-        expect(await (await send(anonymous, '/llms.txt')).text()).toContain('omakase pay');
-        const wording = manual ? 'Recorded paid by' : `Paid${mode === 'agent-pay' ? ' by agent command' : ' on merge'} through ${rail === 'stripe' ? 'Stripe' : 'PayPal'}`;
+        expect(await (await send(anonymous, '/llms.txt')).text()).toContain('omakase accept');
+        // Restated (3c answer 3): "on merge" and the branch line are gone; the card says the rail and date, or Marked as paid.
+        const wording = manual ? 'Marked as paid' : `through ${rail === 'stripe' ? 'Stripe' : 'PayPal'}.`;
         await page.goto(`${board.url}/b/${id}/`);
-        await expect.poll(() => page.locator('[data-standing]').innerText()).toContain(wording);
-        expect(await page.locator('aside').innerText()).toContain(listed ? 'main' : `box-bounty/${id}`);
+        await expect.poll(() => page.locator('[data-payment]').innerText()).toContain(wording);
+        expect(await page.locator('[data-payment]').innerText()).not.toContain('on merge');
         expect(await page.locator('#answer').count()).toBe(0);
         await page.screenshot({ path: join(SHOTS, `pf52-funded-${rail}-${mode}.png`), fullPage: true });
-      }
       console.log(`PASS PF52 funded local ${rail}/${mode}: HTTP setup/import/approval; two-read worker; provider counts; facts/feed/detail`);
     } finally { vi.restoreAllMocks(); await context.close(); await stripe.stop(); await paypal.stop(); await board.stop(); }
   }, 180000);

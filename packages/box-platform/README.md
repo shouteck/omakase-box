@@ -64,9 +64,9 @@ The feed and the tools answer from one builder, `src/feed.ts`. The list reads th
 
 The MCP server is written by hand (`src/mcp.ts`): the SDK's server brings a web framework to a Worker with 10 ms of CPU. The SDK's client is a development dependency, and the tests connect through it.
 
-### Monid and GitHub without the CLI
+### Bounties imported before this change
 
-Use `POST /api/agents/import` with the public issue URL and whole-dollar reward. For a packaged branch, use `POST /api/agents/prepare` before any public push, then push the exact commit to the returned branch, open the issue with the returned title/body, and import it. A GitHub owner or collaborator comments to approve the pending bounty. See `/llms.txt` for the request fields and what the pre-push and import checks do and do not cover.
+Bounties are posted with the tool only; the board has no route to import an issue or prepare a branch. A bounty imported before this change keeps its approval: a GitHub owner or collaborator comments the approval line the board gave for it. See `/llms.txt` for those comments.
 
 To take a bounty, branch from `answer.branch` at `answer.base_commit` and open a draft PR against `answer.pull_request_base`, using `answer.closes_issue` when supplied. Push the work and mark the same PR ready to submit. The CLI equivalents are `omakase-box take <id>` and `omakase-box submit <id>`; MCP only reads.
 

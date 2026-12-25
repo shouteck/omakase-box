@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { applicableAttempts, applyBounty, attemptsOf, BountyRefused, finalizeBounty, loadRecord, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
 import type { BountyRecord } from '../../../packages/box-bounty/index.js';
 import { git, makeRepo, recordFilePath, rewriteRecordRaw } from './support.js';
-import { withoutGh } from './github-fixture.js';
+import { withoutGh, prHead, commitFor } from './github-fixture.js';
 
 // The pass's own probes for BT23's security lens, written at review time:
 // the same old shapes bt23.test.ts crafts but different words
@@ -63,7 +63,7 @@ describe('pass probes — old shapes live', () => {
     // An explicit number still names a set-aside attempt — HEAD merging into
     // HEAD lands clean and ends the record applied.
     withoutGh(() => {
-      const applied = applyBounty(repo, made.id, 2);
+      const applied = applyBounty(repo, made.id, 2, { commit: commitFor(repo, made.id, Number(2)) ?? '' });
       expect(applied.outcome).toBe('applied');
       expect(applied.attempt).toBe(2);
     });

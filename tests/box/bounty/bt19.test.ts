@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { fixture, postedFixture, sharedFixture } from './github-fixture.js';
+import { fixture, postedFixture, sharedFixture, prHead, commitFor } from './github-fixture.js';
 import { CLI_DIST, git, readRecordRaw, writeRecordRaw } from './support.js';
 
 const box = (cwd: string, args: string[]) =>
@@ -168,7 +168,7 @@ describe('status --json', () => {
     // Applied: the bounty ends; the pay record and the fresh issue-format
     // comparison are facts, and the ended record names the job to return
     // to — the same "continue the saved job" the text prints.
-    expect(box(repo, ['apply', id, '1']).status).toBe(0);
+    expect(box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']).status).toBe(0);
     const ended = bountyOf(document(box(repo, ['status', '--json'])), id);
     expect(ended['stage']).toBe('applied');
     expect(ended['next']).toContain('continue the saved job');

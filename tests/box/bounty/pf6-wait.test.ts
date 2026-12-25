@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as bounty from '../../../packages/box-bounty/index.js';
-import { postedFixture, sharedPostedFixture } from './github-fixture.js';
+import { postedFixture, sharedPostedFixture, prHead, commitFor } from './github-fixture.js';
 import { CLI_DIST, git, readRecord, runRoot, write, writeRecord } from './support.js';
 import { watchFields } from './surface.js';
 import { renderWait, waitForSolutions } from '../../../packages/box-bounty/wait.js';
@@ -69,7 +69,7 @@ describe('PF6 bounded observation loop', () => {
     expect(result).toMatchObject({ outcome: 'solution', polls: 1, solutions: [solution], pollSeconds: 30, timeoutSeconds: 600 });
     const text = renderWait(result);
     expect(text).toContain('omakase-box look bt-test <number> collects a first version or shows the latest collected version');
-    expect(text).toContain('omakase-box apply bt-test <number> checks the head and collects a moved version without merging');
+    expect(text).toContain('omakase-box apply bt-test <number> <commit> checks the head and collects a moved version without merging');
     expect(text).toContain('apply can merge if the head is unchanged.');
   });
   it('ignores seen heads and returns an arrival on a later poll', async () => {
@@ -136,7 +136,7 @@ describe('PF6 moved-head next step', () => {
     bounty.renderStatus(repo, { id });
     expect(bounty.lookBounty(repo, id, 1).attempt.commit).toBe(first.attempt.commit);
     const before = git(repo, ['rev-parse', 'HEAD']);
-    expect(() => bounty.applyBounty(repo, id, 1)).toThrow(expect.objectContaining({ reason: 'pull-request-moved' }));
+    expect(() => bounty.applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' })).toThrow(expect.objectContaining({ reason: 'pull-request-moved' }));
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(before);
     expect(bounty.lookBounty(repo, id, 1).attempt.commit).toBe(second);
   }));

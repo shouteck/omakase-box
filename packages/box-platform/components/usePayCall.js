@@ -13,7 +13,7 @@ export function usePayCall(setPay) {
       if (answer.pay) setPay(answer.pay);
       return answer;
     } catch {
-      setMessage('The board could not be reached. Nothing changed. Next: try again.');
+      setMessage('Omakase Box could not be reached. Nothing changed. Next: try again.');
       return null;
     }
   };

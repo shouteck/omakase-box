@@ -15,6 +15,7 @@ import { fixture, type GithubFixture } from './github-fixture.js';
 // A fixture whose bounty names $5 from the start: the reward these tests used to write into the settings file.
 const fixture5 = (run: Parameters<typeof fixture>[0], title?: string) => fixture(run, title, undefined, undefined, undefined, 5);
 import { git, rewriteRecordRaw, runRoot, write } from './support.js';
+import { headOfPull } from './github-fixture.js';
 
 const STRIPE_LIVE = 'https://buy.stripe.com/9AQ00deadbeef0000';
 const noticed: string[] = [];
@@ -70,7 +71,7 @@ describe('the cases that must still close, before and after', () => {
   it('2. a clean apply closes as merged', () => posted(world => {
     const { repo, bare, id, pr } = world;
     pr('solver1');
-    expect(applyBounty(repo, id, 1).outcome).toBe('applied');
+    expect(applyBounty(repo, id, 1, { commit: headOfPull(world, 1) }).outcome).toBe('applied');
     expect(loadRecord(repo, id).stage).toBe('applied');
     expect(tipOf(bare, id)).toBeNull();
   }));

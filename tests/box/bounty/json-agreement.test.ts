@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, expect, it, describe } from 'vitest';
-import { sharedFixture } from './github-fixture.js';
+import { sharedFixture, prHead, commitFor } from './github-fixture.js';
 import { CLI_DIST } from './support.js';
 import { watchFields } from './surface.js';
 
@@ -134,7 +134,7 @@ describe('every label a --full text view prints is a document fact or a named no
   it('the collected and applied views', () => world.run(() => {
   box(repo, ['look', id, '1']);
   step('answered', true);
-  box(repo, ['apply', id, '1']);
+  box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']);
   step('applied', true);
   expect(failures).toEqual([]);
   }));

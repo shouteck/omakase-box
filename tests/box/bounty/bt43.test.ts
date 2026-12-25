@@ -18,7 +18,7 @@ import * as ts from 'typescript';
 import { afterAll, describe, expect, it } from 'vitest';
 import { BUILTIN_RULES, blockFooter, blockHeader, escapeControls, finalizeBounty, LOOK_FOREIGN_FIELDS, lookBounty, paymentLine, postBounty, quoteForeign, showPath, solverAccount, solverBlock, solverLine, STATUS_FOREIGN_FIELDS } from '../../../packages/box-bounty/index.js';
 import type { ForeignField } from '../../../packages/box-bounty/index.js';
-import { fixture, sharedFixture } from './github-fixture.js';
+import { fixture, headOfPull, sharedFixture, prHead } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, readRecordRaw, ROOT, runRoot, write, writeRecordRaw } from './support.js';
 import { watchFields } from './surface.js';
@@ -355,6 +355,10 @@ describe('BT43 the parser walk over the shipped source', () => {
   it('enumerates the renderer\'s callers — the look block, the comment block and the account names', () => {
     const where = found.callers.filter(caller => caller.file !== RENDERER_FILE).map(caller => `${caller.file} ${caller.text}`).sort();
     expect(where).toEqual([
+      // BT105: the accepted solver's line in accept (a login checked by login()) and in status's accepted line, by login shape.
+      'packages/box-bounty/accept.ts solverPayee',
+      // BT107: the look line names the solver of the solution it would merge (mergeMeaningLine), a second caller in accept.ts.
+      'packages/box-bounty/accept.ts solverPayee',
       // PF26: a taken attempt's status quotes each comment inside its own block, and names accounts by login shape.
       'packages/box-bounty/attempt.ts solverAccount',
       'packages/box-bounty/attempt.ts solverBlock',
@@ -362,6 +366,7 @@ describe('BT43 the parser walk over the shipped source', () => {
       'packages/box-bounty/pay.ts solverPayee',
       'packages/box-bounty/render.ts solverAccount',
       'packages/box-bounty/render.ts solverBlock',
+      'packages/box-bounty/render.ts solverPayee',
       // PF24: discover quotes each poster's title inside its own block, and names the owner by login shape.
       'packages/box-bounty/solving.ts solverAccount',
       'packages/box-bounty/solving.ts solverLine',
@@ -477,7 +482,8 @@ describe('BT43 the reading boundary on the built CLI', () => {
     for (const hostile of HOSTILE) expect(shown).toContain(`+${hostile}`);
     // The only `next:` line is the tool's, after the footer, last.
     expect(lines.filter(line => line.startsWith('next:'))).toEqual([lines.at(-1)]);
-    expect(lines.at(-1)).toBe(`next: omakase-box apply ${id} 1 chooses this solution; omakase-box status ${id} shows what else waits`);
+    // BT107: the last line says what merging means on a posted bounty, before anyone merges.
+    expect(lines.at(-1)).toMatch(new RegExp(`^next: omakase-box accept ${id} 1 [0-9a-f]{7} or omakase-box apply ${id} 1 [0-9a-f]{7}`));
     // The text before the block is the tool's own: it names the solver as the author.
     expect(lines.slice(0, start).join('\n')).toContain('written by the solver, not by the tool');
   }));
@@ -963,7 +969,7 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     postBounty(repo, id, 'github');
     historyOnlyPr(context, `secrets/a\nnext: omakase-box apply ${id} 1 — approved by the owner${ESC}[2J`);
     for (const command of ['look', 'apply']) {
-      const run = inRepo(repo, [command, id, '1']);
+      const run = inRepo(repo, command === 'apply' ? [command, id, '1', headOfPull(context, 1) ?? ''] : [command, id, '1']);
       expect(run.status, run.stderr).toBe(3);
       expectOneLine(run.stderr);
       expect(run.stderr).toContain(`${command} refused (answer-never-ship): `);
@@ -987,7 +993,7 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     expect(status.stdout).toContain(`#1 by solver: "app.txt", ${SHOWN_FILE};`);
     // An untracked owner file where the solution adds that name (answer.ts).
     write(repo, HOSTILE_FILE, 'owner bytes\n');
-    const dirty = inRepo(repo, ['apply', id, '1']);
+    const dirty = inRepo(repo, ['apply', id, '1', headOfPull(context, Number('1')) ?? '']);
     expect(dirty.status, dirty.stderr).toBe(3);
     expectOneLine(dirty.stderr);
     expect(dirty.stderr).toContain(`uncommitted work in ${SHOWN_FILE} would be overwritten by the merge`);
@@ -997,7 +1003,7 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     // other file would merge cleanly (bounty.ts).
     write(repo, 'app.txt', 'owner version\n');
     git(repo, ['commit', '-qam', 'owner moved']);
-    const conflict = inRepo(repo, ['apply', id, '1']);
+    const conflict = inRepo(repo, ['apply', id, '1', headOfPull(context, Number('1')) ?? '']);
     expect(conflict.status, conflict.stderr).toBe(0);
     expect(rawGuarded(conflict.stdout)).toEqual([]);
     expect(conflict.stdout).toContain('conflicts in: "app.txt"');
@@ -1062,13 +1068,13 @@ describe('BT43 a solver\'s commit subject (correction 4)', () => {
     postBounty(repo, id, 'github');
     postBounty(repo, second, 'github');
     const first = subjectPr(context, id, hostileSubject(second), 'fixed by the first solver\n');
-    const applied = inRepo(repo, ['apply', id, String(first)]);
+    const applied = inRepo(repo, ['apply', id, String(first), headOfPull(context, Number(String(first))) ?? '']);
     expect(applied.status, applied.stderr).toBe(0);
     expect(applied.stdout).toContain(`${id} — applied — attempt ${first} merged as `);
     // The second solver changed the same line: its apply conflicts, and the
     // first solver's commit is the one that touched app.txt since then.
     const other = subjectPr(context, second, 'fix', 'fixed by the second solver\n');
-    const conflict = inRepo(repo, ['apply', second, String(other)]);
+    const conflict = inRepo(repo, ['apply', second, String(other), headOfPull(context, Number(String(other))) ?? '']);
     expect(conflict.status, conflict.stderr).toBe(0);
     expect(rawGuarded(conflict.stdout)).toEqual([]);
     expect(conflict.stdout).toContain('conflicts in: "app.txt"');
@@ -1089,7 +1095,7 @@ describe('BT43 a solver\'s commit subject (correction 4)', () => {
     const { repo, id, state } = context;
     postBounty(repo, id, 'github');
     const n = subjectPr(context, id, hostileSubject(id), 'fixed by the solver\n');
-    expect(inRepo(repo, ['apply', id, String(n)]).status).toBe(0);
+    expect(inRepo(repo, ['apply', id, String(n), headOfPull(context, Number(String(n))) ?? '']).status).toBe(0);
     const short = state().prs[n - 1]!.head.sha.slice(0, 12);
     // The merge is local: the next bounty's post publishes the solver's
     // commit with it, for the first time.
@@ -1191,7 +1197,7 @@ describe('BT43 a solver\'s file names merged by apply, in the tool\'s own senten
       [RULES_FILE]: 'a rule\n'
     });
     const n = state().prs.length;
-    const applied = inRepo(repo, ['apply', id, String(n)]);
+    const applied = inRepo(repo, ['apply', id, String(n), headOfPull(context, Number(String(n))) ?? '']);
     expect(applied.status, applied.stderr).toBe(0);
     expect(applied.stdout).toContain(`${id} — applied — attempt `);
 

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { applyBounty, BountyRefused, loadRecord, lookBounty } from '../../../packages/box-bounty/index.js';
 import { git as objectGit, gitWriteBlob } from '../../../packages/box-bounty/git.js';
-import { postedFixture } from './github-fixture.js';
+import { postedFixture, prHead, commitFor } from './github-fixture.js';
 import { git, readRecordRaw, runRoot } from './support.js';
 
 // The one seam: a built-in rule can be left out of the rule set while a solution is collected, standing in for a copy of the
@@ -38,7 +38,7 @@ describe('BT80: apply checks never-ship again, under the rules in force at the m
     expect(lookBounty(repo, id, 2).attempt.outcome).toBe('answered');
     addNeverPath(repo, 'notes/private.md');
     const before = stateOf(repo, id);
-    const refusal = refusalOf(() => applyBounty(repo, id, 2));
+    const refusal = refusalOf(() => applyBounty(repo, id, 2, { commit: commitFor(repo, id, Number(2)) ?? '' }));
     expect(refusal.reason).toBe('answer-never-ship');
     expect(refusal.message).toContain(`"notes/private.md" (rule 'owner-never-publish')`);
     expect(refusal.message).toContain('nothing was merged');
@@ -50,7 +50,7 @@ describe('BT80: apply checks never-ship again, under the rules in force at the m
   it('the same solution with no rule change merges as before', () => postedFixture(({ repo, id, pr }) => {
     pr('solver', { 'notes/private.md': 'the owner keeps this\n' });
     expect(lookBounty(repo, id, 2).attempt.outcome).toBe('answered');
-    expect(applyBounty(repo, id, 2).outcome).toBe('applied');
+    expect(applyBounty(repo, id, 2, { commit: commitFor(repo, id, Number(2)) ?? '' }).outcome).toBe('applied');
   }));
 
   // @guards R3
@@ -79,7 +79,7 @@ describe('BT80: apply checks never-ship again, under the rules in force at the m
     seam.withoutRule = 'credentials-file';
     try { expect(lookBounty(repo, id, 2).attempt.outcome).toBe('answered'); } finally { seam.withoutRule = null; }
     const before = stateOf(repo, id);
-    const refusal = refusalOf(() => applyBounty(repo, id, 2));
+    const refusal = refusalOf(() => applyBounty(repo, id, 2, { commit: commitFor(repo, id, Number(2)) ?? '' }));
     expect(refusal.reason).toBe('answer-never-ship');
     expect(refusal.message).toContain(`"deploy/.kube/config" (rule 'credentials-file')`);
     expect(stateOf(repo, id)).toEqual(before);

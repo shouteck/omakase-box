@@ -5,7 +5,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync, linkSync, copyFileSy
 import { delimiter, join } from 'node:path';
 import { expect, it } from 'vitest';
 import { answerGitHub, checkMergedSolutions, loadRecord, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
-import { postedFixture } from './github-fixture.js';
+import { postedFixture, prHead } from './github-fixture.js';
 import { CLI_DIST, boxFile, git, readRecordRaw, rewriteRecordRaw, runRoot, write } from './support.js';
 
 const noticedLines: string[] = [];
@@ -30,7 +30,7 @@ it('drives the post-refusal path: clashing apply, own merge, a later command clo
   const collect = cli(repo, process.env, 'look', id, '1');
   expect(collect.status, collect.stderr).toBe(0);
   const head = git(repo, ['rev-parse', 'HEAD']);
-  const conflict = cli(repo, process.env, 'apply', id, '1');
+  const conflict = cli(repo, process.env, 'apply', id, '1', prHead(Number(1)) ?? '');
   console.log('--- conflicted apply (exit ' + conflict.status + ') ---\n' + conflict.stdout + conflict.stderr);
   expect(conflict.status).toBe(0);
   expect(conflict.stdout).toContain('conflicts in: "app.txt"');
@@ -142,7 +142,7 @@ it('commands refuse git-missing before writing anything', () => postedFixture(({
   const bin = runRoot('bt7b-review-nogit');
   mkdirSync(bin, { recursive: true });
   const env = { ...process.env, PATH: bin };
-  for (const args of [['status'], ['look', id, '1'], ['apply', id, '1']]) {
+  for (const args of [['status'], ['look', id, '1'], ['apply', id, '1', prHead(Number(1)) ?? '']]) {
     const recBefore = readRecordRaw(repo, id);
     const openBefore = readFileSync(openPath(repo));
     const run = cli(repo, env, ...args);
