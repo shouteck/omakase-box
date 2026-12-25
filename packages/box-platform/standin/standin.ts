@@ -41,6 +41,10 @@ export type StandinIssue = {
   comments?: { login: string; body: string; association: string; created_at: string; updated_at?: string }[];
 };
 export type StandinRepository = { language: string | null; visibility: 'public' | 'private'; default_branch?: string;
+  /** PF72: GitHub's byte counts by language; the one language when not given. */
+  languages?: Record<string, number>;
+  /** PF72: when set, the languages read answers this status instead (a test of a refused read). */
+  languagesStatus?: number;
   /** PF32: the repository's owner (a user by default, named by the repository) and who can write to it, by account id. */
   owner?: { login: string; type: 'User' | 'Organization' }; writers?: number[] };
 
@@ -130,7 +134,14 @@ export class Standin {
     }
     const replay = this.replay?.answer(path, query);
     if (replay !== undefined) return replay;
-    let match = /^\/repos\/([^/]+\/[^/]+)$/.exec(path);
+    let match = /^\/repos\/([^/]+\/[^/]+)\/languages$/.exec(path);
+    if (match) {
+      const repository = this.repositories.get(match[1]!);
+      if (!repository) return { status: 404 };
+      if (repository.languagesStatus !== undefined) return { status: repository.languagesStatus, json: {} };
+      return { status: 200, json: repository.languages ?? (repository.language ? { [repository.language]: 1 } : {}) };
+    }
+    match = /^\/repos\/([^/]+\/[^/]+)$/.exec(path);
     if (match) {
       const repository = this.repositories.get(match[1]!);
       if (!repository) return { status: 404 };
