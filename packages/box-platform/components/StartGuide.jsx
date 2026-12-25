@@ -779,6 +779,7 @@ export default function StartGuide() {
 <summary>What if my agent merges a solution?<PlusIcon size={18} />
 </summary>
 <p className="soft">That accepts it, so the reward is owed.</p>
+<p className="soft">Merging a solution means you owe the reward, whoever on your team merges it.</p>
 </details>
 </div>
 </section>

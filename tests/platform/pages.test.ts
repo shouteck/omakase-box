@@ -1717,8 +1717,9 @@ describe('the pages', () => {
     await expect.poll(() => page.locator('main [role=alert]').innerText()).toContain('Next: sign in again.');
     await visit(page, '/privacy/');
     const privacy = await page.locator('main').innerText();
-    expect(privacy).toContain('It never asks for your email address');
-    for (const stored of ['your Stripe account ID', 'customer and card IDs', 'the provider\'s payment IDs', 'your PayPal account ID']) expect(privacy).toContain(stored);
+    // Restated (privacy as drawn): no analytics, and the stored facts in the drawing's words.
+    expect(privacy).toContain('No analytics and no ads');
+    for (const stored of ['your account ID', 'We keep Stripe’s IDs', 'the provider’s IDs']) expect(privacy).toContain(stored);
     await close();
   });
 
