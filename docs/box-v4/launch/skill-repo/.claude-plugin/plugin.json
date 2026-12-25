@@ -1,7 +1,7 @@
 {
   "name": "omakase-box",
   "version": "0.4.4",
-  "description": "Omakase Agent Skill: hand off work or find paid work to solve. Humans approve listings and payments.",
+  "description": "Hand off coding work your agent can't finish, or solve bounties and get paid.",
   "author": {
     "name": "shouteck"
   },

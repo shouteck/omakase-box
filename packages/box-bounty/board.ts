@@ -247,8 +247,7 @@ export function payOnMergeLines(repositories: readonly string[]): string[] {
   const page = `${board}/me/#pay`;
   const shown = repositories.slice(0, PAY_ON_MERGE_SHOWN);
   const cannot = 'this tool cannot change it';
-  // The board's answer here reads saved Stripe cards alone (payOnMergeOf), so "no" is never the whole answer.
-  const paypal = 'a saved PayPal is not reported here';
+  // Automatic payment is Stripe only (BT111): the board's answer reads saved Stripe cards alone (payOnMergeOf).
   const replies = held ? shown.map((): Reply => ({ failed: 'not read in this command' })) : boardCalls(shown.map(repository => ({ path: `/api/pay-on-merge?repository=${encodeURIComponent(repository)}` })));
   return shown.map((repository, index) => {
     const reply = replies[index]!;
@@ -256,10 +255,10 @@ export function payOnMergeLines(repositories: readonly string[]): string[] {
     if (answer === null || answer['repository'] !== repository || typeof answer['set_up'] !== 'boolean' || !Array.isArray(answer['on_for'])) {
       return `pay on merge on ${repository}: not read (${'failed' in reply ? reply.failed : reply.status !== 200 ? `the board answered ${reply.status}` : 'its answer was unreadable'}); see or turn it on at ${page}; ${cannot}`;
     }
-    if (answer['set_up'] === false) return `pay on merge on ${repository}: no saved card; ${paypal}. See ${page}`;
+    if (answer['set_up'] === false) return `pay on merge on ${repository}: no saved card. See ${page}`;
     const on = (answer['on_for'] as unknown[]).filter((login): login is string => typeof login === 'string' && LOGIN.test(login));
     return on.length === 0
-      ? `pay on merge on ${repository}: off for a saved card; ${paypal}. See ${page}`
+      ? `pay on merge on ${repository}: off for a saved card. See ${page}`
       : `pay on merge on ${repository}: on for ${on.join(', ')}. See ${page}`;
   });
 }

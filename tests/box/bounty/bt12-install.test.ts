@@ -148,7 +148,7 @@ describe('one install command on an empty machine', () => {
       ? spawnSync('cmd.exe', ['/d', '/s', '/c', 'npx', '-y', '--package', tarball, 'omakase-box', 'setup'], { cwd: root, encoding: 'utf8', env: setupEnv })
       : spawnSync('npx', ['-y', '--package', tarball, 'omakase-box', 'setup'], { cwd: root, encoding: 'utf8', env: setupEnv });
     expect(setup.status, `${setup.stdout}\n${setup.stderr}`).toBe(0);
-    expect(setup.stdout).toContain('box: installed on this machine.');
+    expect(setup.stdout).toContain('omakase-box: installed'); // BT111: setup's first line
     expect(existsSync(join(away, '.claude', 'skills', 'omakase-box', 'SKILL.md'))).toBe(true);
     const bin = process.platform === 'win32' ? join(installed, 'omakase-box.cmd') : join(installed, 'bin', 'omakase-box');
     expect(existsSync(bin), bin).toBe(true);
