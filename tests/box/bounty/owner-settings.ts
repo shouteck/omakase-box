@@ -1,5 +1,7 @@
 // BT110: the owner's settings are written by tests directly, in the file the tool reads, because `config` is gone. Nothing
 import { syncInstructions } from '../../../packages/box-bounty/instructions.js';
+import { sharePaid } from '../../../packages/box-bounty/chain.js';
+import { appendEvents, loadRecord } from '../../../packages/box-bounty/index.js';
 // in product code exists for this; it is a test helper only. Each helper merges into the file that is already there.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { canonicalFolder } from '../../../packages/box-bounty/folder.js';
@@ -87,4 +89,12 @@ export function turnOnInstructions(folder: string): string {
 export function chooseInstructionFile(folder: string, file: string): string {
   setInstructions(folder, true, file);
   return syncInstructions(folder, true).join('\n');
+}
+
+/** Record the owner's word that a merged bounty was paid (or withdrawn), the three steps the removed `config set paid` took. */
+export function recordPaidFact(repo: string, id: string, amount: number, withdraw = false): void {
+  const record = loadRecord(repo, id);
+  record.events.push({ stage: 'paid', at: new Date().toISOString(), amount, by: 'owner', ...(withdraw ? { withdrawn: true } : {}) });
+  appendEvents(repo, record, 'paid-recorded');
+  sharePaid(repo, record, amount, withdraw);
 }

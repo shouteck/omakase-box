@@ -4,14 +4,14 @@
 // withdraws a mistaken record, status/status --json/the `omakase-box`
 // overview show owed or paid, and the fact travels the shared memory —
 // never the issue (payment stays private between owner and solver).
-import { sharePaid } from '../../../packages/box-bounty/chain.js';
+import { recordPaidFact } from './owner-settings.js';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { answerGitHub, applyBounty, loadRecord, paymentOf, postBounty, renderStatus, sharedRead, syncChains } from '../../../packages/box-bounty/index.js';
 import { sharedFixture } from './github-fixture.js';
-import { CLI_DIST, git, makeRepo, readRecordRaw, runRoot, writeRecordRaw } from './support.js';
+import { CLI_DIST, git, makeRepo, readRecordRaw, rewriteRecordRaw, runRoot, writeRecordRaw } from './support.js';
 
 const box = (cwd: string, args: string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: { ...process.env }, timeout: 60000 });
@@ -70,8 +70,8 @@ describe('a merged bounty with a reward reads owed until the owner records paid'
     const repo = makeRepo({ 'app.txt': 'seed\n' });
     const rid = applied(repo, 49);
     const before = JSON.parse(box(repo, ['status', rid, '--json']).stdout);
-    expect(before.bounties.find((b: any) => b.id === rid).owed_now).toMatchObject({ amount: 5, way: 'owner', currency: 'USD', solver: 'solver', payment_link: LINK, record_payment: `omakase-box config set paid ${rid}` });
-    expect(box(repo, ['config', 'set', 'paid', rid]).status).toBe(0);
+    expect(before.bounties.find((b: any) => b.id === rid).owed_now).toMatchObject({ amount: 5, way: 'owner', currency: 'USD', solver: 'solver', payment_link: LINK, record_payment: null });
+    recordPaidFact(repo, rid, 5);
     const after = JSON.parse(box(repo, ['status', rid, '--json']).stdout);
     expect(after.bounties.find((b: any) => b.id === rid).owed_now).toBeNull();
   });
@@ -87,57 +87,6 @@ describe('a merged bounty with a reward reads owed until the owner records paid'
     expect(box(repo, ['status']).stdout).not.toContain('Payment:');
   });
 
-  it('config set paid records the owner\'s word — amount from the bound reward, by owner — and status then says nothing of payment', () => {
-    const repo = makeRepo({ 'app.txt': 'seed\n' });
-    const rid = applied(repo, 2);
-    const run = box(repo, ['config', 'set', 'paid', rid]);
-    expect(run.status).toBe(0);
-    expect(run.stdout).toContain('paid $5 to solver');
-    const paid = paidEvents(repo, rid);
-    expect(paid).toHaveLength(1);
-    expect(paid[0]).toMatchObject({ stage: 'paid', amount: 5, by: 'owner' });
-    expect(paid[0]!['withdrawn']).toBeUndefined();
-    // The record's stage did not move — the fact ends nothing.
-    expect((JSON.parse(readRecordRaw(repo, rid)) as { stage: string }).stage).toBe('applied');
-    const status = box(repo, ['status', rid]);
-    expect(status.stdout).not.toContain('Payment:');
-    expect(box(repo, []).stdout).not.toContain('payment(s) owed');
-    // A second record on an already-paid bounty refuses by name.
-    const again = box(repo, ['config', 'set', 'paid', rid]);
-    expect(again.status).toBe(3);
-    expect(again.stderr + again.stdout).toContain('paid-already-recorded');
-  });
-
-  it('config set paid <id> no withdraws the record — a second event marks it, history keeps both, owed again', () => {
-    const repo = makeRepo({ 'app.txt': 'seed\n' });
-    const rid = applied(repo, 3);
-    expect(box(repo, ['config', 'set', 'paid', rid]).status).toBe(0);
-    const withdraw = box(repo, ['config', 'set', 'paid', rid, 'no']);
-    expect(withdraw.status).toBe(0);
-    const paid = paidEvents(repo, rid);
-    expect(paid).toHaveLength(2);
-    expect(paid[1]).toMatchObject({ stage: 'paid', amount: 5, by: 'owner', withdrawn: true });
-    expect(box(repo, ['status', rid]).stdout).toContain('Payment: you owe @solver $5.');
-    expect(box(repo, []).stdout).not.toMatch(/owed/);
-  });
-
-  it('a $0 reward or a bounty never merged refuses paid-nothing-owed and changes nothing; `no` on nothing recorded refuses too', () => {
-    const repo = makeRepo({ 'app.txt': 'seed\n' });
-    const zero = applied(repo, 4, { reward: 0 });
-    const open = openPosted(repo, 5);
-    const before = [zero, open].map(rid => readRecordRaw(repo, rid));
-    for (const rid of [zero, open]) {
-      const run = box(repo, ['config', 'set', 'paid', rid]);
-      expect(run.status).toBe(3);
-      expect(run.stderr + run.stdout).toContain('paid-nothing-owed');
-    }
-    expect([zero, open].map(rid => readRecordRaw(repo, rid))).toEqual(before);
-    const rid = applied(repo, 6);
-    const run = box(repo, ['config', 'set', 'paid', rid, 'no']);
-    expect(run.status).toBe(3);
-    expect(run.stderr + run.stdout).toContain('paid-not-recorded');
-  });
-
   it('status --json carries the payment object as specified', () => {
     const repo = makeRepo({ 'app.txt': 'seed\n' });
     const rid = applied(repo, 7);
@@ -146,7 +95,7 @@ describe('a merged bounty with a reward reads owed until the owner records paid'
     const owed = before.bounties.find(entry => entry.id === rid)!;
     expect(owed.payment).toEqual({ owed: 5, solver: 'solver', paidAt: null });
     expect(before.bounties.find(entry => entry.id === id(8))!.payment).toBeNull();
-    expect(box(repo, ['config', 'set', 'paid', rid]).status).toBe(0);
+    recordPaidFact(repo, rid, 5);
     const after = JSON.parse(box(repo, ['status', '--json']).stdout) as { bounties: { id: string; payment: { owed: number; paidAt: string | null } | null }[] };
     const paid = after.bounties.find(entry => entry.id === rid)!.payment!;
     expect(paid.owed).toBe(0);
@@ -178,9 +127,11 @@ describe('the shared part carries the paid fact — and nothing else of the owne
         default: { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [] },
         projects: {},
         repositories: {
-          'owner/project': { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' } }
+          'owner/project': { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [] }
         }
       }, null, 2) + '\n');
+      // The bounty states $5 on its own record (BT110: no usual reward is set in the settings file).
+      rewriteRecordRaw(world.repo, world.id, raw => { raw['reward'] = { amount: 5 }; });
       postBounty(world.repo, world.id, 'github');
       world.pr('solver');
       answerGitHub(world.repo, world.id, 1);
@@ -190,7 +141,7 @@ describe('the shared part carries the paid fact — and nothing else of the owne
 
       const callsBefore = world.state().calls.length;
       const commentsBefore = world.state().comments.length;
-      sharePaid(world.repo, loadRecord(world.repo, world.id), 5, false);
+      recordPaidFact(world.repo, world.id, 5);
       // The command made no GitHub call — nothing about payment is posted.
       expect(world.state().calls.length).toBe(callsBefore);
       expect(world.state().comments.length).toBe(commentsBefore);
@@ -214,7 +165,7 @@ describe('the shared part carries the paid fact — and nothing else of the owne
       expect(renderStatus(other, { id: world.id })).not.toContain('Payment:');
 
       // And the withdrawal travels the same way: owed again on both.
-      sharePaid(world.repo, loadRecord(world.repo, world.id), 5, true);
+      recordPaidFact(world.repo, world.id, 5, true);
       syncChains(other, true);
       const withdrawn = sharedRead(other, world.id);
       expect(withdrawn?.events.some(event => event.stage === 'paid' && event.withdrawn === true)).toBe(true);
