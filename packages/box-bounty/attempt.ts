@@ -178,27 +178,33 @@ function remoteHead(root: string, target: string, branch: string): string | null
 
 /** The pull request this account already opened from the solver branch: open (draft or not) is used; a closed one is refused, never reopened. */
 interface OpenPull { readonly number: number; readonly url: string; readonly nodeId: string; readonly draft: boolean }
-function openPullFrom(root: string, id: string, repository: string, target: string, branch: string): OpenPull | null {
+function openPullFrom(root: string, id: string, repository: string, target: string, branch: string, bountyBranch: string): OpenPull | null {
   const owner = target.split('/')[0]!;
   const listed = missingOr(() => readOnlyApi(root, `repos/${repository}/pulls?state=all&per_page=50&head=${encodeURIComponent(`${owner}:${branch}`)}`));
   const pulls = (Array.isArray(listed) ? listed : []).filter((pr): pr is Record<string, unknown> => isObject(pr) && isObject(pr['head']) && pr['head']['ref'] === branch);
   const open = pulls.find(pr => pr['state'] === 'open');
-  if (open !== undefined && typeof open['number'] === 'number' && typeof open['html_url'] === 'string' && typeof open['node_id'] === 'string') {
-    return { number: open['number'], url: open['html_url'], nodeId: open['node_id'], draft: open['draft'] === true };
+  if (open !== undefined && typeof open['number'] === 'number' && typeof open['html_url'] === 'string') {
+    const base = isObject(open['base']) ? open['base']['ref'] : undefined;
+    // Someone who moved the pull request to another base is named, and nothing is written: the same refusal the older submit gave.
+    if (base !== bountyBranch) throw new BountyRefused('attempt-retargeted', `pull request #${open['number']} now targets ${JSON.stringify(String(base).slice(0, 100))}, not the bounty's branch ${bountyBranch} — someone changed it; nothing changed; next: set its base back to ${bountyBranch} at ${open['html_url']}, then submit again`);
+    return { number: open['number'], url: open['html_url'], nodeId: typeof open['node_id'] === 'string' ? open['node_id'] : '', draft: open['draft'] === true };
   }
   if (pulls.length > 0) throw new BountyRefused('pull-request-closed', `pull request #${String(pulls[0]!['number'])} from ${branch} is closed, so nothing was opened; nothing changed; next: reopen it on GitHub, or omakase-box close ${id}`);
   return null;
 }
 
+/** An https origin, or this machine's loopback for a local board; nothing with a path, query, newline or Markdown. */
+const PLAIN_ORIGIN = /^(?:https:\/\/[a-z0-9.-]+|http:\/\/(?:127\.0\.0\.1|localhost))(?::\d{1,5})?$/;
 /** The pull request's words (BT115, owner's text). The bounty's title is another account's text: one line, the board's escape, 256 characters at most. */
-export function pullRequestText(id: string, facts: Facts, login: string): { readonly title: string; readonly body: string } {
+export function pullRequestText(id: string, facts: Facts, login: string, board: string): { readonly title: string; readonly body: string } {
   const oneLine = (text: string): string => publicText(text.replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim());
   const title = [...`Solution: ${oneLine(facts.title)}`].slice(0, 256).join('');
   const issue = `#${String(facts.issueNumber)}`;
-  const link = `[See the bounty on Omakase Box](${boardAddress()}/b/${id}/)`;
+  // The board address comes from this machine's settings: only a plain origin is written. Anything else leaves the link out.
+  const link = PLAIN_ORIGIN.test(board) ? [`[See the bounty on Omakase Box](${board}/b/${id}/)`] : [];
   const paragraphs = facts.reward > 0
-    ? [`For the **$${facts.reward}** bounty in ${issue}.`, `Merging or accepting this means @${login} is owed the $${facts.reward}.`, link]
-    : [`For the bounty in ${issue}.`, link];
+    ? [`For the **$${facts.reward}** bounty in ${issue}.`, `Merging or accepting this means @${login} is owed the $${facts.reward}.`, ...link]
+    : [`For the bounty in ${issue}.`, ...link];
   return { title, body: [...paragraphs, ...(facts.closesIssue === null ? [] : [facts.closesIssue])].join('\n\n') };
 }
 
@@ -219,7 +225,7 @@ export function submitTakenResult(id: string): SubmitResult {
   if (!facts.open) throw new BountyRefused('bounty-not-open', `${id} is no longer open on the board; nothing changed; next: omakase-box status ${id}`);
   if (facts.issueNumber === null) throw new BountyRefused('board-unread', `the board's answer for ${id} names no issue number, so the pull request cannot say which bounty it answers; nothing changed; next: the owner checks the bounty on the board, then submit again`);
   const login = signedAccount(workspace);
-  const text = pullRequestText(id, facts, login);
+  const text = pullRequestText(id, facts, login, boardAddress());
   scanOutgoing(id, [['(pull request title)', text.title], ['(pull request description)', text.body]]);
   // 4. Push access to the repository, or the solver's fork (the existing one, or a new one).
   const info = readOnlyApi(workspace, `repos/${facts.repository}`);
@@ -243,7 +249,7 @@ export function submitTakenResult(id: string): SubmitResult {
     pushed = true;
   }
   // 6. One pull request from the branch into the bounty branch, ready for review.
-  const existing = openPullFrom(workspace, id, facts.repository, target, branch);
+  const existing = openPullFrom(workspace, id, facts.repository, target, branch, facts.bountyBranch);
   const pr = existing ?? openPullRequest(workspace, id, facts, target, branch, text);
   if (existing?.draft === true) markReady(workspace, id, existing);
   const outcome: SubmitResult['outcome'] = taken.stage !== 'submitted' ? 'submitted' : pushed ? 'updated' : 'already-submitted';
@@ -286,15 +292,16 @@ function openPullRequest(workspace: string, id: string, facts: Facts, target: st
     try { opened = api(workspace, `repos/${facts.repository}/pulls`, payload); }
     catch (error) {
       if (!(error instanceof BountyRefused)) throw error;
-      const found = openPullFrom(workspace, id, facts.repository, target, branch);
+      const found = openPullFrom(workspace, id, facts.repository, target, branch, facts.bountyBranch);
       if (found !== null) return found;
       continue;
     }
     const number = isObject(opened) ? opened['number'] : undefined;
     const url = isObject(opened) ? opened['html_url'] : undefined;
     const nodeId = isObject(opened) ? opened['node_id'] : undefined;
-    if (typeof number === 'number' && Number.isSafeInteger(number) && number > 0 && typeof url === 'string' && url.startsWith('https://github.com/') && typeof nodeId === 'string') {
-      return { number, url, nodeId, draft: false };
+    // A new pull request is ready for review, so its node id is only needed for a draft (markReady); an answer without it is read anyway.
+    if (typeof number === 'number' && Number.isSafeInteger(number) && number > 0 && typeof url === 'string' && url.startsWith('https://github.com/')) {
+      return { number, url, nodeId: typeof nodeId === 'string' ? nodeId : '', draft: false };
     }
     return invalid('github-response-invalid', `GitHub did not answer with the pull request; the branch ${branch} is on ${target}; next: omakase-box submit ${id} again`);
   }
