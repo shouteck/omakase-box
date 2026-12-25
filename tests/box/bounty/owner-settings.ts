@@ -3,7 +3,7 @@ import { syncInstructions } from '../../../packages/box-bounty/instructions.js';
 // in product code exists for this; it is a test helper only. Each helper merges into the file that is already there.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { canonicalFolder } from '../../../packages/box-bounty/folder.js';
-import { settingsFile } from '../../../packages/box-bounty/settings.js';
+import { repositoryIdentity, settingsFile } from '../../../packages/box-bounty/settings.js';
 
 type Json = Record<string, unknown>;
 
@@ -22,8 +22,15 @@ export function setBoardAddress(address: string): void {
   writeOwnerSettings({ board: address });
 }
 
-/** Keep paths out of every bounty of one folder (the never list, written as the tool wrote it before BT110). */
+/** Keep paths out of every copy of the checkout's repository when it has a GitHub address, else of its folder (the never list, written as the tool wrote it before BT110). */
 export function addNeverPath(folder: string, ...paths: string[]): void {
+  const address = repositoryIdentity(folder);
+  if (address !== null) {
+    const settings = readSettings();
+    const byAddress = (settings['neverPublish'] ?? {}) as Record<string, string[]>;
+    writeOwnerSettings({ neverPublish: { ...byAddress, [address]: [...(byAddress[address] ?? []), ...paths] } });
+    return;
+  }
   const settings = readSettings();
   const publishing = (settings['publishing'] ?? {}) as Record<string, { never: string[]; safe: string[] }>;
   const key = canonicalFolder(folder);
