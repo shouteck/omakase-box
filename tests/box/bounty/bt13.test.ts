@@ -235,7 +235,7 @@ describe('messages meant for the owner', () => {
   }));
 
   it('a partial merge names the files the merge left as they were, and the close says what is owed', () => fixture(({ repo, id, scratch, pr, update, state }) => {
-    worldSettings(scratch, { repositories: { 'owner/project': { ...ASK, bounty: 'allowed', reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' }, rewardLimit: { amount: 20, at: '2026-10-13T00:00:00.000Z' } } } });
+    worldSettings(scratch, { repositories: { 'owner/project': { ...ASK, bounty: 'allowed', reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' } } } });
     postBounty(repo, id, 'github');
     const prSha = pr('solver', { 'new-file.txt': 'the solver added this\n' });
     update({ prs: state().prs.map(one => ({ ...one, body: 'pay-to: https://buy.stripe.com/test_28E7sLbHrbu70eC5C5afS00' })) });

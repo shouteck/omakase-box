@@ -70,9 +70,9 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     expect(Array.isArray(preview['pushed'])).toBe(true);
     expect((preview['lines'] as string[]).join('\n')).toContain('preview only — nothing was posted');
 
-    const allowed = doc(repo, ['allow', 'owner/project', '--reward', '10', '--reward-limit', '30', '--json']);
+    const allowed = doc(repo, ['allow', 'owner/project', '--reward', '10', '--json']);
     expect(allowed['schema']).toBe('box-bounty/allow@1');
-    expect(allowed).toMatchObject({ kind: 'repository', repository: 'owner/project', decision: 'allowed', reward: 10, rewardLimit: 30 });
+    expect(allowed).toMatchObject({ kind: 'repository', repository: 'owner/project', decision: 'allowed', reward: 10 });
 
     const posted = doc(repo, ['post', id, '--json']);
     expect(posted['schema']).toBe('box-bounty/post@1');

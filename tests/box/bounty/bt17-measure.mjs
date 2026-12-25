@@ -72,7 +72,7 @@ try {
   box(collect, ['bounty', 'create', '--task', 'TASK2.md', '--why', 'another handoff']);
   const ids = [...box(collect, ['bounty', 'status']).stdout.matchAll(/bt-[a-f\d]{12}/g)].map(m => m[0]);
   const id2 = ids.find(v => v !== id);
-  measure('allow', box(root, ['bounty', 'allow', 'owner/project', '--reward', '10', '--reward-limit', '30']));
+  measure('allow', box(root, ['bounty', 'allow', 'owner/project', '--reward', '10']));
   const posted = box(collect, ['bounty', 'post', id, '--to', 'github']);
   if (posted.status !== 0) throw new Error(`post failed: ${posted.stdout}${posted.stderr}`);
   measure('post', posted);

@@ -264,10 +264,11 @@ export interface BountyRecord {
   /** sha256 of the exact bounty.json bytes `create` wrote: the answer's manifest
       must come back byte-identical, which is what binds it to this bounty. */
   readonly manifestSha256?: string;
-  /** The reward bound at posting (BT11a): the whole-dollar amount in force
-      the moment the bounty went out. A bounty keeps it for life — later
-      changes to the owner's setting are for later bounties. Absent on
-      records posted before BT11a, which read as $0. */
+  /** The reward this bounty states, in whole dollars (BT11a, BT103). Named
+      on the draft by `create --reward`, or bound at posting from the usual
+      reward in force then. A bounty keeps it for life — later changes to a
+      usual reward are for later bounties. Absent on a draft that names none
+      and on records posted before BT11a, which read as $0. */
   reward?: { readonly amount: number };
   stage: BountyStage; // the latest event's stage, denormalized for a one-glance read
   /** Absolute path of the bounty folder `create` wrote. The record lives on the
@@ -328,10 +329,11 @@ export interface BountyRecord {
   /** Set when this record was rebuilt from a shared record and GitHub on a
       machine that did not post it (BT52). It grants nothing: permission is
       this machine's owner settings, read at each action. `reward` (BT102) is
-      what was true of the reward when it was read from GitHub: whether an
-      account other than the poster's may have edited the issue, and this
-      machine's own setting then. Absent on records adopted before BT102. */
-  adopted?: { readonly at: string; readonly reward?: { readonly editedByOther: boolean; readonly setting: number } };
+      whether an account other than the poster's may have edited the issue
+      when it was read from GitHub. A `setting` field a record written before
+      BT103 may carry is read past and never written. Absent on records
+      adopted before BT102. */
+  adopted?: { readonly at: string; readonly reward?: { readonly editedByOther: boolean } };
 }
 
 export interface ListedBounty {
@@ -348,6 +350,8 @@ export interface RecordSeed {
   readonly title: string;
   readonly why?: string;
   readonly partOf?: string;
+  /** The reward the draft names (BT103); absent when it names none. */
+  readonly reward?: { readonly amount: number };
   readonly content: { readonly task: { readonly file: string; readonly text: string }; readonly note: { readonly file: string; readonly text: string } | null; readonly tool: string };
   readonly createdAt: string;
   readonly scanFindings?: ScanFinding[];
@@ -472,7 +476,7 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
   const safeBranch = (branch: string) => branch === '(detached HEAD)' || printable.test(branch) && !branch.includes('..');
   if (!/^bt-[a-f\d]{12}$/.test(record.id)) return null;
   if (record.adopted !== undefined && (!object(record.adopted) || typeof record.adopted.at !== 'string' || !stamp.test(record.adopted.at))) return null;
-  if (record.adopted?.reward !== undefined && (!object(record.adopted.reward) || typeof record.adopted.reward.editedByOther !== 'boolean' || !Number.isSafeInteger(record.adopted.reward.setting))) return null;
+  if (record.adopted?.reward !== undefined && (!object(record.adopted.reward) || typeof record.adopted.reward.editedByOther !== 'boolean')) return null;
   if (typeof record.createdAt !== 'string' || !stamp.test(record.createdAt)) return null;
   // partOf is one printable line of tool-written text (BT28) — anything else
   // is not a record this tool wrote.
@@ -519,14 +523,12 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
     if (attempt.description !== undefined && typeof attempt.description !== 'string') return null;
   }
   if (record.reward !== undefined && (!object(record.reward) || typeof record.reward.amount !== 'number' || !Number.isSafeInteger(record.reward.amount) || record.reward.amount < 0 || Object.keys(record.reward).some(key => key !== 'amount'))) return null;
-  // `reward` is bound only at posting — in the same write as the GitHub
-  // publication, or with a folder post's `posted` transition. On a record
-  // still short of posting it can only have been edited in, and a pre-wave
-  // approval predates rewards entirely: it states $0 whatever this field
-  // says. A record carrying either shape is not one the tool wrote — it
-  // reads corrupt rather than lend a forged amount to a public render or to
-  // the promised count (BT11a fix round).
-  if (record.reward !== undefined && (record.githubApproval !== undefined || record.github === undefined && (record.stage === 'drafted' || record.stage === 'confirmed' || record.stage === 'waiting'))) return null;
+  // A draft may name its reward (`create --reward`, BT103); a bound reward
+  // comes with the GitHub publication. A pre-wave approval predates rewards
+  // entirely: it states $0 whatever this field says, so a record carrying
+  // both is not one the tool wrote — it reads corrupt rather than lend a
+  // forged amount to a public render (BT11a fix round).
+  if (record.reward !== undefined && record.githubApproval !== undefined) return null;
   if (record.answer !== undefined && record.answer !== null && (typeof record.answer !== 'object' || typeof record.answer.commit !== 'string' || !sha.test(record.answer.commit) || !strings(record.answer.changed) || !strings(record.answer.added) || !strings(record.answer.deleted))) return null;
   if (record.conflicts !== undefined && record.conflicts !== null && (typeof record.conflicts !== 'object' || !strings(record.conflicts.paths) || typeof record.conflicts.at !== 'string' || !stamp.test(record.conflicts.at))) return null;
   // A record written before `attempts` carries one `answer` block — it becomes
@@ -632,6 +634,7 @@ export function writeNewRecord(repoRoot: string, seed: RecordSeed): { record: Bo
     noteSource: seed.noteSource ?? 'legacy',
     ...(seed.why !== undefined ? { why: seed.why } : {}),
     ...(seed.partOf !== undefined ? { partOf: seed.partOf } : {}),
+    ...(seed.reward !== undefined ? { reward: seed.reward } : {}),
     stage: 'drafted',
     content: seed.content,
     createdAt: seed.createdAt,

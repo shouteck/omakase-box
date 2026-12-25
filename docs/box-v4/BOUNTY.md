@@ -63,7 +63,7 @@ never repeated, and live permanently in `help` and `describe`.
 The owner has three commands. An agent can run them after the owner's decision:
 
 ```
-node packages/box-cli/dist/cli.js bounty allow [owner/name|waiting-id] [--ask] [--reward <whole dollars> --reward-limit <whole dollars>] [--repo <path>]
+node packages/box-cli/dist/cli.js bounty allow [owner/name|waiting-id] [--ask] [--reward <whole dollars>] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty deny [owner/name] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty config [set|add|remove <setting> <value>] [--json] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty status --since <iso> [--repo <path>]
@@ -217,8 +217,7 @@ Only the GitHub account that posted a bounty can finish it: signed in as another
 one, a rebuilt bounty is `unknown-bounty` or `github-bounty-not-yours`.
 
 The owner confirms, with `omakase-box allow <id>`, when an account other than the
-poster's may have changed the issue (its task, commit or reward), or when the
-reward differs from this machine's setting; `apply` reads both again and waits
+poster's may have changed the issue (its task, commit or reward); `apply` reads it again and waits
 even where merges are allowed, and the question names the commits beneath. A
 closed issue ends the bounty here only by the state in its format block, counted
 while no other account edited the issue, and a merge only when its commit is on
@@ -343,7 +342,7 @@ these go here and not to standard output) and `foreignFields` (as above):
 | `take` | `take@1` | `id`, `outcome`, `repository`, `stage`, `target`, `branch`, `bountyBranch`, `baseCommit`, `workspace`, `pullRequest {number, url}`, `reward`, `ownBounty` |
 | `take --preview` | `take-preview@1` | `id`, `taken: false`, `repository`, `target`, `fork`, `branch`, `bountyBranch`, `baseCommit`, `pullRequest {title, body, base, head, draft: true}`, `reward`, `ownBounty`, `approval` (`standing`, `one-use` or `needed`) |
 | `submit` | `submit@1` | `id`, `outcome` (`submitted` or `already-ready`), `pullRequest {number, url}`, `changedFiles`, `target`, `branch` |
-| `allow`, `deny` | `allow@1`, `deny@1` | `kind` (`repository` or `bounty`), `repository`, `id`, `decision`, `reward`, `rewardLimit`, read from the settings the command left |
+| `allow`, `deny` | `allow@1`, `deny@1` | `kind` (`repository` or `bounty`), `repository`, `id`, `decision`, `reward`, read from the settings the command left |
 | `describe`, `help`, `hook` | `describe@1`, `help@1`, `hook@1` | the text is the content: `mode` or `action` and `lines` |
 | `setup` | `setup@1` | `action` (`setup`, `remove` or `help`) and `lines` |
 
@@ -357,7 +356,7 @@ text appears only under a listed field. A test (`bt61-agreement.test.ts`) maps e
 
 `status --json` prints `{schema, repository, acting, owner, bounties}` —
 `owner` is this checkout's read (`{decision, denied, decisionAt,
-decisionLevel, reward, rewardLimit, promised}`) and each bounty carries
+decisionLevel, reward}`) and each bounty carries
 `id, title, why, stage, createdAt, openedAt, lastActivityAt, baseCommit, reward, payment, job, resume,
 waiting, github, allowedBy, scanFindings, solutions, mergeNow, events,
 next, corrupt`. `payment` is `{owed, solver, paidAt}` on a merged bounty
@@ -390,13 +389,13 @@ or `null` on a large change without `--full` (the text view's rule), and
 
 `config --json` prints `{schema, settingsFile, allProjects,
 allProjectsChangedAt, repositories, thisRepository, decision, denied,
-decisionAt, decisionLevel, reward, rewardLimit, promised, instructions,
+decisionAt, decisionLevel, reward, instructions,
 publishLists, waiting}` — outside a checkout the repository facts are
 `null` and the settings still read. `repositories` maps each `owner/name`
-to `{decision, addedAt, changedAt, reward, rewardLimit, history}`; a
+to `{decision, addedAt, changedAt, reward, history}`; a
 `null` bounty on file reads back as `"denied"`. `instructions` is
 `{enabled, file, found}`; `publishLists` is `{safeToPublish,
-neverPublish}`; `promised` is this checkout's open-bounty total;
+neverPublish}`;
 `waiting` lists each held action as `{id, for, reason, since, to, hits}`.
 
 ## Look at a solution
@@ -876,7 +875,7 @@ of a solution, a pull request or a collaborator:
 - tests and fixtures point `BOX_BOUNTY_SETTINGS_DIR` at a temporary folder.
 
 Two files live there. `settings.json` holds only the owner's choices — the
-decisions, rewards, limits, publish lists, instruction settings and merge
+decisions, rewards, publish lists, instruction settings and merge
 answers — and changes only when the owner changes them through `allow`,
 `deny`, `config` or an answer to a held action; a read command never
 rewrites it. `state.json` beside it is the tool's own memory — what it
@@ -923,18 +922,16 @@ The owner has three words:
   code, and this decision covers this repository only. `--ask` means be
   asked each time before each post and before each merge — the tool's own
   merge waits for the owner's answer, and `allow <waiting-bounty-id>`
-  releases it. `--reward <whole dollars>` and
-  `--reward-limit <whole dollars>` set this repository's own reward and
-  limit in the same breath; with neither, its bounties state $0 — a bare
-  re-allow keeps what the entry already said.
-- `deny [owner/name]` removes the active entry — its reward and limit go
+  releases it. `--reward <whole dollars>` sets this repository's usual reward
+  in the same breath; with none, its bounties state $0 — a bare re-allow keeps
+  what the entry already said.
+- `deny [owner/name]` removes the active entry — its usual reward goes
   with it. Open bounties are untouched.
   Its dated removal stays in the settings history and blocks the all-projects
   default for that repository. Config shows 'not allowed; denied at' and the
   exact command to re-allow it. Re-allow clears the exception.
 - Bare `config` prints what is in force — one line per repository: its
-  address, allowed or ask, its reward, its limit, and what its open
-  bounties promise now and what is left — with the commands that change
+  address, allowed or ask, and its usual reward — with the commands that change
   them. Settings that are off and were never set are left out; the last
   line names `config --full` for every setting, its history and the long
   explanations. `config set all-projects true` allows all projects, except
@@ -943,28 +940,25 @@ The owner has three words:
   entry. `config add repositories owner/name` and `config remove
   repositories owner/name` are named refusals — `allow` adds a repository
   and `deny` removes one, one verb per action.
-- `config set reward <whole dollars>` is the amount each new bounty on that
-  repository states — whole US dollars, 0 unless the owner named one.
-  `config set reward-limit <whole dollars>` is the most that may be promised
-  across that repository's open bounties; a reward above $0 cannot be set
-  without a limit at or above it, and a limit cannot sit below the reward.
-  Both apply to the repository the command runs in, or to one named after
+- `config set reward <whole dollars>` is the usual reward: the amount each new
+  bounty on that repository states when its agent names none — whole US
+  dollars, 0 unless the owner named one.
+  It applies to the repository the command runs in, or to one named after
   the amount: `config set reward 10 owner/name`. Money is promised only for
   a repository the owner named — an unlisted one is a named refusal, and the
   all-projects extra never carries a reward. A posted bounty keeps the
   amount it was posted with; a change while bounties are open says so, and
   closing a bounty — merged or not — stops its amount counting. `status` and
-  bare `config` show this repository's reward, its limit, what its open
-  bounties promise and what is left. `allow --help` (beside `--reward`, which `help` points to) and the setup question carry a basis for
+  bare `config` show this repository's usual reward. `allow --help` (beside `--reward`, which `help` points to) and the setup question carry a basis for
   choosing the amount, never an amount: about what the owner would pay a
   person for the time a capable solver needs to understand, change and test
-  the work, with the limit that reward times how many bounties may be open at
-  once. The first amount above 0 gets one
+  the work. The first amount above 0 gets one
   plain sentence: it is a promise, made in the owner's name, that the owner
-  pays by hand — the tool never moves money. A reward and limit written
-  before rewards were per repository applied to nothing once this wave
-  landed — the tool says once what they were, and every repository states
-  $0 until the owner sets its own.
+  pays by hand — the tool never moves money. A shared reward written
+  before rewards were per repository applied to nothing once BT11c landed — the
+  tool says once what it was, and every repository states $0 until the owner
+  sets its own. A limit written before BT103 is ignored and dropped on the next
+  write.
 - `config set paid <bounty-id>` records on the record that a merged bounty's
   solver was paid; `... no` withdraws a mistaken record (history keeps both
   events). Only a merged bounty whose bound reward is above $0 answers it —
@@ -975,15 +969,12 @@ The owner has three words:
   machine, with no path, query or credentials. `config set board ""` turns
   every call off. Bare `config` shows it once set; `config --full` always.
 
-The agent is asked nothing about money. `create` and `post` take no amount
-flag — each money spelling is a named refusal (`reward-agent-set`) — and a
-project file claiming a reward or a limit is refused by name
-(`project-claims-reward`); both live in the owner's settings only. A post
-that would pass the limit refuses by name (`promise-limit-exceeded`) with
-both numbers and changes nothing. The check is atomic with the record write
-that binds the reward — posts running at the same time take a short lock, so
-two concurrent posts cannot both pass; a post that finds the lock busy
-refuses with `promise-limit-busy` and can be run again.
+The agent names money only for one bounty: `create --reward <whole dollars>`
+stores that reward on the draft, and with none the usual reward is read at
+posting. `post` takes no amount flag — each other money spelling is a named
+refusal (`reward-agent-set`) — and a project file claiming a reward is refused
+by name (`project-claims-reward`); the usual reward lives in the owner's
+settings only.
 
 Nothing written grants nothing. A repository entry overrides the default.
 Every change retains the previous value and its time. Legacy folder entries

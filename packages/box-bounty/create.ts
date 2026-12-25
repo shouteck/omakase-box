@@ -12,7 +12,8 @@ import { SCAN_LIMIT_LINE, WITHHELD } from './wording.js';
 import type { ScanHit } from './scan.js';
 import { showPath } from './notice.js';
 import { canonicalForNew, writeNewRecord } from './record.js';
-import { readDecision, repoReward, requireRepository } from './settings.js';
+import { readDecision, requireRepository } from './settings.js';
+import { namedReward, rewardAmountFor } from './money.js';
 import { readMany } from './read-many.js';
 import { createSnapshot } from './snapshot.js';
 import type { SnapshotFile, SnapshotRemoval } from './snapshot.js';
@@ -38,6 +39,8 @@ export interface CreateOptions {
       `find` (BT28). */
   readonly partOf?: string;
   readonly taskPath: string;
+  /** `--reward "<whole dollars>"`: the reward this bounty states, as typed (BT103). Absent: the usual reward, read at posting. */
+  readonly reward?: string;
 }
 
 export type PlanFile = SnapshotFile;
@@ -54,6 +57,8 @@ export interface BountyPlan {
   readonly why: string;
   /** The job or bounty this bounty belongs to — record only (BT28). */
   readonly partOf?: string;
+  /** The reward this bounty names (BT103), stored on the draft; absent when it names none. */
+  readonly reward?: { readonly amount: number };
   readonly task: { readonly file: string; readonly text: string };
   readonly snapshot: { readonly commit: string; readonly tree: string; readonly baseCommit: string | null };
   /** Canonical paths that exist as blobs in the snapshot tree — their emitted
@@ -148,6 +153,8 @@ export function planBounty(options: CreateOptions): BountyPlan {
   if (options.partOf !== undefined && partOf === '') {
     throw new BountyRefused('missing-part-of', 'a blank --part-of names no job or bounty; next: pass --part-of "<job or bounty-id>" or leave it out');
   }
+  // A reward typed as a bad amount is refused before anything is read or written (BT103).
+  const reward = options.reward === undefined ? undefined : namedReward(options.reward);
   const repoRoot = resolveRepoRoot(options.repoPath, 'create');
   const rules = [...shipRules(repoRoot)];
   const task = options.taskPath === '-'
@@ -217,6 +224,7 @@ export function planBounty(options: CreateOptions): BountyPlan {
     titleShortened: derived.shortened,
     why,
     ...(partOf !== undefined ? { partOf } : {}),
+    ...(reward !== undefined ? { reward: { amount: reward } } : {}),
     task,
     snapshot: { commit: snapshot.commit, tree: snapshot.tree, baseCommit: snapshot.baseCommit },
     snapshotBlobs: snapshot.blobs,
@@ -258,7 +266,11 @@ export function renderPreview(plan: BountyPlan): string {
   const flagged = (label: string): boolean => plan.scan.hits.some(hit => hit.path === label);
   lines.push(flagged('(title)') ? `  title: ${WITHHELD}` : `  title: ${plan.title}${plan.titleShortened ? ` (shortened — a leading # and anything past the first sentence or ${TITLE_LIMIT} characters are dropped)` : ''}`);
   lines.push(flagged('(why)') ? `  why: ${WITHHELD}` : `  why: ${plan.why} (record only — never shipped)`);
-  lines.push(`  reward: $${repoReward(plan.repoRoot).amount} in force now for this repository — a posted bounty states the amount in force at posting`);
+  // What a post states: the reward named here, else the usual one (BT103) — the same rule `post` applies.
+  const stated = rewardAmountFor(plan.repoRoot, plan);
+  lines.push(plan.reward !== undefined
+    ? `  reward: $${stated}, named for this bounty`
+    : stated > 0 ? `  reward: $${stated}, the usual reward — read at posting` : '  reward: none set');
   // The post's owner gate, stated at create (BT14): an agent that learns it
   // here is not surprised when post waits.
   let permission = 'not known yet — posting needs an already-public GitHub repository';
@@ -412,6 +424,7 @@ export function finalizeBounty(plan: BountyPlan): BountyResult {
   const written = writeNewRecord(plan.repoRoot, {
     id, title: plan.title, why: plan.why, createdAt,
     ...(plan.partOf !== undefined ? { partOf: plan.partOf } : {}),
+    ...(plan.reward !== undefined ? { reward: plan.reward } : {}),
     resume: plan.resume,
     content: { task: plan.task, note, tool: toolVersion() },
     noteSource: 'generated',

@@ -133,7 +133,7 @@ describe('10. the existing named refusals keep their reason names and exit codes
     [['create', '--task', 'TASK.md', '--why', 'x', '--setup'], 'checks-removed'],
     [['create', '--task', 'TASK.md', '--why', 'x', '--check'], 'checks-removed'],
     [['create', '--task', 'TASK.md', '--why', 'x', '--guard'], 'checks-removed'],
-    [['create', '--task', 'TASK.md', '--why', 'x', '--reward', '5'], 'reward-agent-set'],
+    [['create', '--task', 'TASK.md', '--why', 'x', '--amount', '5'], 'reward-agent-set'],
     [['create', '--task', 'TASK.md', '--why', 'x', '--note', 'n'], 'create-option-retired'],
     [['create', '--task', 'TASK.md', '--why', 'x', '--job', 'j'], 'create-option-retired'],
     [['create', '--task', 'TASK.md', '--why', 'x', '--out', 'dir'], 'folder-delivery-retired'],

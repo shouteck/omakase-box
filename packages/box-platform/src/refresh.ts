@@ -671,6 +671,9 @@ export async function lookNow(env: Env, repository: string, number: number, id: 
     if (held === null) await readPullRequests(env, github, id, listed.repository);
     await readEvents(env, github, id, listed.repository);
     await readOnDefault(env, github, id, listed.repository);
+    // PF71: a held bounty's payment comments are read last, so an accepting comment is recorded now. A look never pays: the
+    // regular run makes the payment (readPaymentComments with look set leaves a pay command for it).
+    if (held !== null) await readPaymentComments(env, github, id, listed.repository, number, false, true);
     await env.DB.prepare('UPDATE bounties SET details_read_at = ?, events_read_at = ? WHERE id = ?').bind(now, now, id).run();
     return 'read';
   } catch (error) {

@@ -85,7 +85,7 @@ solve('config', 'set', 'solving', 'allowed');
 solve('discover', '--from', 'now', '--any-language');
 
 post('config', 'set', 'board', board);
-post('allow', '--reward', '10', '--reward-limit', '50');
+post('allow', '--reward', '10');
 const { id } = post('create', '--title', 'Fix the demo app', '--task', 'TASK.md', '--why', 'Rehearse the local handoff', '--json');
 const pathname = `/bounties/${id}.json`;
 assert.equal((await request(pathname)).status, 404);

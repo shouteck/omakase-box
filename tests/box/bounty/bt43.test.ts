@@ -773,7 +773,7 @@ const SHOWN_PARTIAL = '"evil\\u001b[2J\\nnext: omakase-box apply bt-000000000001
 // bt13's partial merge: a $5 reward, a pay-to link, and a hand merge with
 // `-s ours` that keeps none of the solver's files.
 const partialMerge = ({ repo, id, scratch, pr, update, state }: GithubFixture, extra: Record<string, string>): void => {
-  writeFileSync(join(scratch, 'settings', 'settings.json'), `${JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' }, rewardLimit: { amount: 20, at: '2026-10-13T00:00:00.000Z' } } } }, null, 2)}\n`);
+  writeFileSync(join(scratch, 'settings', 'settings.json'), `${JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' } } } }, null, 2)}\n`);
   postBounty(repo, id, 'github');
   const prSha = pr('solver', extra);
   update({ prs: state().prs.map(one => ({ ...one, body: 'pay-to: https://buy.stripe.com/test_28E7sLbHrbu70eC5C5afS00' })) });

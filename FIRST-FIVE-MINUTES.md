@@ -94,16 +94,15 @@ one (at least $1, in whole dollars; the owner names the amount, never the tool
 or the agent). If either is missing, `post` says so and prints the line to put
 to the owner — for a repository they own the answer is:
 
-    omakase-box allow owner/project --reward <whole dollars> --reward-limit <whole dollars>
+    omakase-box allow owner/project --reward <whole dollars>
 
-The reward is what each bounty states, a promise in the owner's name; the limit
-is the most that may be promised across the repository's open bounties at once.
+The reward is what each bounty states, a promise in the owner's name; the usual
+reward is what a bounty states when its agent names none.
 To choose the reward, price the work: about what you would pay a person for
 the time a capable solver needs to understand, change and test it. Only the
 solution you merge is paid, so a solver weighs the reward against that time and
 the other attempts, and one below what the work is worth may draw none. A new
-amount applies to bounties posted after it; open bounties keep theirs. The limit
-is the reward times how many bounties you want open at once.
+amount applies to bounties posted after it; open bounties keep theirs.
 
 Then `omakase-box post <id>` posts the issue and pushes the branch. Solutions
 arrive as pull requests: `omakase-box status` lists them, `omakase-box look <id>

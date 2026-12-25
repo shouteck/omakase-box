@@ -48,7 +48,7 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     const held = reads(['post', id, '--to', 'github']);
     expect(held.stdout).toContain('waiting for the owner');
     // The owner's answer is the one command allowed to write the file.
-    expect(box(repo, ['allow', 'owner/project', '--reward', '10', '--reward-limit', '30']).status).toBe(0);
+    expect(box(repo, ['allow', 'owner/project', '--reward', '10']).status).toBe(0);
     pr('solver');
     // `omakase-box` — the overview. The reward's said-once explanation belongs
     // to the first read that renders the reward line, and it lands in state.json.
@@ -81,12 +81,12 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
 
   it('2: the said-once explanations are still said exactly once each', () => fixture(({ repo, scratch }) => {
     writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-    box(repo, ['allow', 'owner/project', '--reward', '10', '--reward-limit', '30']);
+    box(repo, ['allow', 'owner/project', '--reward', '10']);
     const first = box(repo, ['status']);
     const second = box(repo, ['status']);
     expect(first.stdout).toContain('a promise in the owner\'s name, which they pay');
     expect(second.stdout).not.toContain('a promise in the owner\'s name');
-    expect(second.stdout).toContain('states $10');
+    expect(second.stdout).toContain('usual reward: $10');
   }));
 
   it('3: an old settings file hands its bookkeeping to state.json once, then neither file changes', () => {

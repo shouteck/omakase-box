@@ -10,7 +10,7 @@
 // Scenes (default: all):
 //   first-use      a post that waits — the first-use owner block
 //   allow-free     `allow` output — allowed, $0
-//   allow-reward   `allow --reward 5 --reward-limit 20` output
+//   allow-reward   `allow --reward 5` output
 //   allow-ask      `allow --ask` output — asked before posts and merges
 //   merge-wait     ask mode: `apply` holds the merge — the owner block
 //   secret-scan    a publish-held post on a secret-shaped hit
@@ -114,7 +114,7 @@ const writeSettings = (w, repositories) =>
 const AT = '2026-10-14T00:00:00.000Z';
 const ASK = { 'owner/project': { bounty: 'ask', at: AT, changes: [] } };
 const ALLOWED = { 'owner/project': { bounty: 'allowed', at: AT, changes: [] } };
-const REWARDED = { 'owner/project': { bounty: 'allowed', at: AT, changes: [], reward: { amount: 5, at: AT }, rewardLimit: { amount: 20, at: AT } } };
+const REWARDED = { 'owner/project': { bounty: 'allowed', at: AT, changes: [], reward: { amount: 5, at: AT } } };
 
 // A solver's pull request on the stand-in: clone, fix, push branch and
 // refs/pull/<n>/head, register the PR — exactly what the replay does.
@@ -150,7 +150,7 @@ const scenes = {
   'allow-reward': () => {
     const w = world('allow-reward');
     draft(w);
-    run(w.repo, ['allow', 'owner/project', '--reward', '5', '--reward-limit', '20'], w.env);
+    run(w.repo, ['allow', 'owner/project', '--reward', '5'], w.env);
   },
   'allow-ask': () => {
     const w = world('allow-ask');

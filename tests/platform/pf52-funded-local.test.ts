@@ -176,10 +176,10 @@ describe.each(['stripe', 'paypal'] as const)('PF52 funded local worker: %s', rai
         expect((await charge())?.state).toBe('solver-not-ready');
         expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
         const owed = (await json(anonymous, `/api/b/${id}`)).bounty.owed_now;
-        expect(owed.pay_now.comment).toContain(`omakase pay ${id}`);
+        expect(owed).not.toHaveProperty('pay_now');
         expect(owed.record_payment.comment).toContain(`omakase paid ${id}`);
         await page.goto(`${board.url}/b/${id}/`);
-        await expect.poll(() => page.locator('[data-automatic-charge-off]').innerText()).toContain('Once connected, the poster can pay by one-click');
+        await expect.poll(() => page.locator('[data-automatic-charge-off]').innerText()).toContain('Once connected, the poster can pay from the bounty page');
         await page.screenshot({ path: join(SHOTS, `pf52-funded-${rail}-${mode}.png`), fullPage: true });
       } else {
         await connect();
@@ -203,7 +203,7 @@ describe.each(['stripe', 'paypal'] as const)('PF52 funded local worker: %s', rai
         expect(machine.bounty.owed_now).toBeNull();
         const mcp = await json(anonymous, '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_bounty', arguments: { id } } });
         expect(mcp.result.structuredContent.bounty.owed_now).toBeNull();
-        expect(await (await send(anonymous, '/llms.txt')).text()).toContain('omakase pay');
+        expect(await (await send(anonymous, '/llms.txt')).text()).toContain('omakase accept');
         const wording = manual ? 'Recorded paid by' : `Paid${mode === 'agent-pay' ? ' by agent command' : ' on merge'} through ${rail === 'stripe' ? 'Stripe' : 'PayPal'}`;
         await page.goto(`${board.url}/b/${id}/`);
         await expect.poll(() => page.locator('[data-standing]').innerText()).toContain(wording);

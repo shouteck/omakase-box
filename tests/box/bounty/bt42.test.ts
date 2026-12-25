@@ -46,7 +46,7 @@ describe('BT42 — the instruction block states the decision facts in constant w
       const repo = makeRepo({ 'AGENTS.md': '# rules\n' });
       git(repo, ['remote', 'add', 'origin', `https://github.com/owner/${name}.git`]);
       if (allow) {
-        const allowed = box(repo, ['allow', `owner/${name}`, '--reward', '25', '--reward-limit', '25']);
+        const allowed = box(repo, ['allow', `owner/${name}`, '--reward', '25']);
         expect(allowed.status, allowed.stderr).toBe(0);
       }
       const on = box(repo, ['config', 'set', 'instructions', 'true']);
