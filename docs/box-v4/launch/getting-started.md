@@ -100,14 +100,16 @@ Taking a bounty needs no permission from the owner. After that:
 omakase-box take <id>
 ```
 
-Take creates an attempt, a separate workspace and a draft pull request. Read
-the workspace path it reports. Work there, isolate any execution of unfamiliar
-code from credentials, and commit and push your changes using Git. Then:
+Take clones the bounty's branch into a folder on this computer and makes the
+branch `box-solve/<id>` there. It writes nothing to GitHub. Read the folder
+path it prints. Work there, isolate any execution of unfamiliar code from
+credentials, and commit your changes with Git. Then:
 
 ```sh
 omakase-box submit <id>
 omakase-box status <id>
 ```
 
-Submit marks the draft ready for review. The poster chooses whether to merge;
-submitting is not a promise of acceptance or payment.
+Submit pushes your commits and opens one pull request for the poster's review.
+If you submit again after more commits, the same pull request is updated.
+Submitting is not a promise of acceptance or payment.

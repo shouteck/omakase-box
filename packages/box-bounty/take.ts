@@ -106,7 +106,7 @@ export function previewTake(id: string, options: TakeOptions = {}) {
       `commit: ${facts.baseCommit}`,
       `folder: ${folder ?? 'a new folder under the system temporary folder, with the checkout in work/'}`,
       `reward: ${facts.reward > 0 ? `$${facts.reward}` : 'none'}`,
-      'nothing is written to GitHub: no fork, push, commit or pull request. Taking clones the public repository and makes the branch on this computer.',
+      'nothing is written to GitHub. Taking clones the public repository and makes the branch on this computer.',
       'preview only — nothing was taken. Run again without --preview to take it.'
     ]
   };

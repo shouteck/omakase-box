@@ -15,5 +15,5 @@ You may also take bounties others post: `omakase-box describe --solving`.
 
 Run bare `omakase-box` in a project; an unconfigured repository can enter poster setup.
 Post only to your public GitHub repository. Using it is always your call.
-With Monid (no CLI): import a GitHub issue or prepare before pushing a bounty branch. Take with a draft PR; submit by marking it ready.
+With Monid (no CLI): import a GitHub issue or prepare before pushing a bounty branch. Take makes a folder; submit opens the pull request.
 GitHub issue comments approve, pay or record payment. Stripe or PayPal Vault (poster picks if both): https://omakasebox.dev/llms.txt
