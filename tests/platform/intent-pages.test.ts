@@ -66,11 +66,13 @@ describe('intent entry points', () => {
     expect(how).toContain('The CLI only shows what is owed and records a payment');
     expect(how).toContain('on the GitHub issue');
     const privacy = await (await ask('/privacy/')).text();
-    expect(privacy).toContain('vault token id and a label keyed by GitHub id');
-    expect(privacy).toContain('per-bounty limit');
+    // Restated (privacy as drawn): the PayPal line keeps its ID and a label; the maximum is the one in force.
+    expect(privacy).toContain('We keep its ID and a label');
+    expect(privacy).toContain('Your maximum');
     const terms = await (await ask('/terms/')).text();
-    expect(terms).toContain('not provider-verified');
-    expect(terms).toContain('saved Stripe card or PayPal Vault');
+    // Restated (terms as drawn): payments follow their providers' terms; automatic payment charges the saved method.
+    expect(terms).toContain('Stripe and PayPal payments follow their terms');
+    expect(terms).toContain('charge your saved method');
     for (const path of ['/agents/', '/how/', '/earn/']) {
       const html = await (await ask(path)).text();
       expect(html).not.toMatch(/Stripe (?:first|is first|is preferred)|only receive on PayPal/);
