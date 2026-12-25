@@ -658,7 +658,9 @@ export function sharedFixture(title = 'Repair app', files: Record<string, string
 // The posted-world variant for a split journey that starts posted.
 export function sharedPostedFixture(options: PostedOptions = {}) {
   const settled = { prAuthor: options.prAuthor ?? 'owner', collected: options.collected ?? false, files: options.files ?? DEFAULT_FILES };
-  const world = postedMaster(settled);
+  // K85: a journey's steps change their world, so they get their own copy of the shared master, never the master itself.
+  const master = postedMaster(settled);
+  const world = cloneWorld(master, runRoot('shared-posted-scratch'), join(runRoot('shared-posted-repo'), 'repo'));
   return { ...contextFor(world), waitingPr: world.prSha, run: <T>(action: () => T): T => withGhEnv(world, action) };
 }
 

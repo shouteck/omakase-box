@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, fingerprint, write } from './support.js';
 import { postedFixture, postedMasterFor } from './github-fixture.js';
@@ -16,8 +16,9 @@ function filesUnder(dir: string): string[] {
   return out;
 }
 
+// Windows links the launcher to node (a hard link has no path in it), so only POSIX has bin/gh with a path.
 const EXPECTED_FILES = [
-  'bt6a-N/bin/gh',
+  ...(process.platform === 'win32' ? [] : ['bt6a-N/bin/gh']),
   'bt6a-N/solver-N/.git/config',
   'bt6a-N/solver-N/.git/logs/HEAD',
   'bt6a-N/solver-N/.git/logs/refs/heads/box-bounty/bt-ID',
@@ -47,15 +48,15 @@ describe('the shared posted master', () => {
     // are the same in every clone and name folders that are not deleted while the run lasts.
     const master = postedMasterFor();
     const folder = dirname(master.scratch);
-    const roots = [master.scratch, master.repo, master.bin, master.settings];
+    // The folder's own name (build and hash) is in every spelling of its path, so it is what a file is searched for by.
+    const needle = basename(folder);
     const hits = new Set<string>();
     for (const file of filesUnder(folder)) {
       if (file.endsWith('complete.json')) continue;
-      const text = readFileSync(file, 'utf8');
-      if (roots.some(root => text.includes(root) || text.includes(root.replaceAll('\\', '/')))) hits.add(relative(folder, file).replaceAll('\\', '/'));
+      if (readFileSync(file, 'utf8').includes(needle)) hits.add(relative(folder, file).replaceAll('\\', '/'));
     }
-    const normal = [...hits].map(path => path.replace(/-\d+/g, '-N').replace(/bin\/gh(\.exe)?$/, 'bin/gh').replace(/bt-[0-9a-f]+/g, 'bt-ID')).sort();
-    expect([...new Set(normal)]).toEqual(EXPECTED_FILES);
+    const normal = [...hits].map(path => path.replace(/bt-[0-9a-f]+/g, 'bt-ID').replace(/-\d+(?=\/)/g, '-N').replace(/bin\/gh(\.exe)?$/, 'bin/gh')).sort();
+    expect([...new Set(normal)].sort()).toEqual([...EXPECTED_FILES].sort());
   });
 
   it('a failed build fails the test that needs it with the build error, and a half-built folder is never read', () => {
