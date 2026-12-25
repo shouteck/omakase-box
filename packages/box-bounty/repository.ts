@@ -1,5 +1,5 @@
 import { BountyRefused } from './errors.js';
-import { commandConfig, gitOutcome } from './git.js';
+import { commandConfig } from './git.js';
 
 type ConfigEntries = ReturnType<typeof commandConfig>;
 
@@ -31,11 +31,12 @@ export type RepositoryChoice =
   | { readonly kind: 'unlisted'; readonly candidates: readonly RemoteCandidate[]; readonly named: string | null };
 
 // The remote git's own setting names for this checkout's bounties (BT104): read locally, never written by the tool. Null
-// when it is unset. Only a checkout with several GitHub repositories reads it.
-function namedRemote(root: string): string | null {
-  const out = gitOutcome(root, ['config', '--local', '--get', 'omakase.remote']);
-  if (out.status !== 0) return null;
-  const name = out.stdout.trim();
+// when it is unset. It comes from the configuration read the commands already make (commandConfig), and only the
+// checkout's own .git/config counts, so a global or command-line value never chooses. Only a checkout with several
+// GitHub repositories asks for it.
+function namedRemote(config: ConfigEntries): string | null {
+  const entry = config.filter(item => item.key === 'omakase.remote' && /^file:(.*\/)?\.git\/config$/.test(item.origin)).at(-1);
+  const name = entry?.value.trim() ?? '';
   return name === '' ? null : name;
 }
 
@@ -100,7 +101,7 @@ export function chooseRepository(root: string): RepositoryChoice | null {
   let via: 'only' | 'setting' | 'origin' = 'only';
   if (candidates.length === 1) chosen = candidates[0]!;
   else {
-    const named = namedRemote(root);
+    const named = namedRemote(config);
     if (named !== null) {
       const hit = candidates.find(candidate => candidate.remotes.includes(named));
       if (hit === undefined) return { kind: 'unlisted', candidates, named };

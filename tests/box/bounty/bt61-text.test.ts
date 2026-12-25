@@ -48,8 +48,7 @@ describe('BT61: the text of every command is byte-identical to the snapshot', { 
     run(['find', 'repair']);
     run([id, '--help']);
     run(['post', id, '--preview']);
-    writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-    run(['post', id]); // held: the owner has not allowed it (exit 0)
+    // BT104: no owner word is asked; the usual reward is set first so the post states $10 as before.
     run(['allow', 'owner/project', '--reward', '10']);
     run(['post', id]);
     run(['status']);
