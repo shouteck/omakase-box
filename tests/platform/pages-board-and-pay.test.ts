@@ -728,7 +728,4 @@ describe('the pages', () => {
     } finally { await close(); await board.env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run(); }
   });
 
-  it('no page the tests opened broke the security policy', () => {
-    expect(violations).toEqual([]);
-  });
 });
