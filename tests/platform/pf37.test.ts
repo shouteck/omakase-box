@@ -22,7 +22,12 @@ afterAll(() => { for (const dir of temps) rmSync(dir, { recursive: true, force: 
 
 const files = () => readdirSync(MIGRATIONS).filter(name => name.endsWith('.sql')).sort();
 const recorded = (db: DatabaseSync) => (db.prepare('SELECT name FROM migrations ORDER BY name').all() as { name: string }[]).map(row => row.name);
-const shape = (db: DatabaseSync) => db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name").all();
+// Restated (languages, 4b hosted fix): the shape is each object's name and its columns in order, as SQLite reads them.
+// A column added by ALTER keeps its place at the end, so the text of the CREATE can differ while the shape is the same.
+const shape = (db: DatabaseSync) => {
+  const objects = db.prepare("SELECT type, name, tbl_name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name").all() as { type: string; name: string; tbl_name: string }[];
+  return objects.map(object => ({ ...object, columns: object.type === 'table' ? db.prepare(`PRAGMA table_info("${object.name}")`).all() : null }));
+};
 // The schema as it was before PF37: the live board's, with every older migration applied.
 const SCHEMA_BEFORE = (): string => {
   const shown = spawnSync('git', ['-c', `safe.directory=${ROOT.replaceAll('\\', '/').replace(/\/$/, '')}`, '-C', ROOT, 'show', '4b86686e:packages/box-platform/schema.sql'], { encoding: 'utf8' });

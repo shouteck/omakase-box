@@ -3,9 +3,9 @@
 CREATE TABLE IF NOT EXISTS repositories (
   name TEXT PRIMARY KEY COLLATE NOCASE,
   language TEXT,
-  languages TEXT,
   default_branch TEXT NOT NULL,
-  read_at INTEGER NOT NULL
+  read_at INTEGER NOT NULL,
+  languages TEXT
 );
 CREATE TABLE IF NOT EXISTS bounties (
   id TEXT PRIMARY KEY,

@@ -88,14 +88,15 @@ describe('intent entry points', () => {
     for (const fact of ['draft pull requests', 'ready for review', 'PayPal Vault', 'on merge</code> issue comment', '/agents/#http']) expect(listing).toContain(fact);
     const payment = component('PayWindow');
     for (const fact of ['omakase pay &lt;id&gt;', 'omakase paid &lt;id&gt;', 'not provider-verified', 'GitHub issue', 'saved limit']) expect(payment).toContain(fact);
-    expect(component('Board')).toContain("owner or provider's word");
+    expect(component('PayWindow')).toContain('Your word, shown on this bounty');
+    expect(component('PayWindow')).toContain('confirmed it.');
     expect(component('SignIn')).toContain('save a payment method or connect a payout account');
     const ways = component('PayWays');
     expect(ways).toContain('On merge charges the owner&apos;s saved Stripe card or PayPal Vault method.');
     expect(ways).not.toMatch(/Stripe (?:first|is first|is preferred)|only receive on PayPal/);
-    for (const name of ['MeView', 'AutomaticPayment', 'BountyView']) {
+    for (const name of ['MeView', 'AutomaticPayment', 'PayWindow']) {
       const copy = component(name);
-      if (name !== 'MeView') expect(copy).toMatch(/prepared branch post|Prepared imports/); // On that page it is said by AutomaticPayment, inside it.
+      if (name === 'AutomaticPayment') expect(copy).toMatch(/prepared branch post|Prepared imports/); // The bounty page no longer carries these words; the pay window and Your page do.
       expect(copy).toContain('merge time');
       expect(copy).toContain('omakase pay');
       expect(copy).toContain('omakase paid');
@@ -103,9 +104,9 @@ describe('intent entry points', () => {
     }
     expect(component('AutomaticPayment')).toContain('are paid automatically only when their own “omakase approve … on merge” comment says so');
     expect(component('PaymentRail')).toContain('Which one is the default for automatic payment?');
-    expect(component('PaymentPanel')).toContain('If the solver was not ready on the selected rail at merge time');
-    expect(component('PaymentPanel')).toContain('choosing it can still enable an eligible automatic payment');
-    expect(component('BountyView')).toContain('bounties posted with the tool are covered by the owner&apos;s one setup');
+    expect(component('PayWays')).toContain('payout readiness at merge time');
+    expect(component('PayWays')).toContain('Otherwise it stays owed, never charged automatically later');
+    expect(component('PaymentRail')).toContain('This default applies to eligible automatic and agent-requested payments.');
   });
 
   it('lists exactly the public canonical pages in XML, including on an empty board', async () => {
