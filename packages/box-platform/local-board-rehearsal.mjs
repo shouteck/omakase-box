@@ -151,5 +151,5 @@ post('config', 'set', 'paid', id);
 const { bounty } = await detail();
 assert.equal(bounty.payment.state, 'recorded');
 assert.equal(bounty.payment.recorded_paid.amount, 10);
-assert.match(solve('status', id), /Payment: \$10 recorded as paid to you\. /);
+assert.equal(solve('status', id), `${id} marked as paid; confirm it: ${board}/b/${id}/`);
 console.log(`Recorded paid on the local board (no money moved): ${board}${pathname}`);
