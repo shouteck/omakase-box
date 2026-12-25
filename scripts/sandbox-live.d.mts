@@ -27,3 +27,4 @@ export function gitHelperEnv(): Record<string, string>;
 export function forkExists(api: string, login: string, token: string): Promise<boolean>;
 export function quiet(file: string, args: string[]): [string, string[]];
 export function childRun(file: string, args: string[], options?: Record<string, any>): Promise<{ status: number; stdout: string; stderr: string }>;
+export function setClearsLimits(on: boolean): void;

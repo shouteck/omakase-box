@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import * as runs from '../../scripts/sandbox-runs.mjs';
+import { setClearsLimits } from '../../scripts/sandbox-live.mjs';
 import { MANUAL_STEPS, missingSteps } from '../../scripts/sandbox-run.mjs';
 import { makeHarness } from './sandbox-harness.js';
 
@@ -168,3 +169,37 @@ it('a run that did not pass is closed first, then its record is removed, so the 
     rmSync(folder, { recursive: true, force: true });
   }
 });
+
+/** The board's hint count is full for this minute, and its search timer has just run, so the only way a new bounty is listed is a hint. */
+const fillHints = async () => {
+  const db = harness.board.env.DB;
+  await db.prepare("INSERT INTO meta (key, value) VALUES ('hint_minute', ?), ('hint_count', '30'), ('search_tried_at', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+    .bind(String(Math.floor(Date.now() / 60000)), String(Date.now())).run();
+};
+
+it('with the hint count full for the minute, a run still lists the bounty and pays once', async () => {
+  await fillHints();
+  const result = await RUN(5)(ctx, fresh(5));
+  expect({ pass: result.pass, happened: result.happened }).toEqual({ pass: true, happened: expect.stringContaining('1 succeeded payment(s)') });
+}, 1800000);
+
+it('without the limits cleared, the same full count means the bounty is not listed, and the run stops naming discover', async () => {
+  setClearsLimits(false);
+  try {
+    await fillHints();
+    await expect(RUN(5)(ctx, fresh(5))).rejects.toThrow(/did not discover the bounty .*"began":"bookmark","more":false,"bounties":\[\]/);
+  } finally {
+    setClearsLimits(true);
+  }
+}, 1800000);
+
+it('a hint the board refuses stops the run and names the status and the board\'s answer', async () => {
+  const id = runs.readState(ctx.folder, 5)!.bounty;
+  setClearsLimits(false);
+  try {
+    await fillHints();
+    await expect(ctx.hint(id, 'merged')).rejects.toThrow(/refused the merged hint for .* with status 429: .*Too many hints this minute/);
+  } finally {
+    setClearsLimits(true);
+  }
+}, 600000);

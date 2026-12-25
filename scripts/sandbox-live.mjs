@@ -273,16 +273,27 @@ export async function forkExists(api, login, token) {
  * (PayPal's reporting list, every page; --check-paypal only), land, refresh, and the card and
  * connection rows the script itself may change.
  */
+// The local board's per-minute hint count and its per-bounty gap are cleared before each owner call and each hint, so a run
+// is never refused for the count of the runs before it. A test turns this off (setClearsLimits(false)) to see the refusal.
+let clearsLimits = true;
+export function setClearsLimits(on) { clearsLimits = on === true; }
+
 export function buildContext(o) {
   const record = (item) => recordOpened(o.folder, item);
   const posted = new Map();
   const gitRun = (cwd, env, ...args) => execFileSyncGit(cwd, env, args);
+  const clearLimits = async () => {
+    if (!clearsLimits) return;
+    await o.board.db.prepare("DELETE FROM meta WHERE key LIKE 'budget_%' OR key IN ('hint_minute', 'hint_count')").run();
+    await o.board.db.prepare('DELETE FROM hints').run();
+  };
   const ctx = {
     folder: o.folder,
     stopAfter: undefined,
     now: o.now,
     tool: async (actor, ...args) => {
       const cwd = actor === 'owner' ? o.ownerWorkspace : o.solverWorkspace;
+      if (actor === 'owner') await clearLimits();
       const result = await childRun(process.execPath, [o.cli, ...args], { cwd, env: o.env(actor) });
       if (result.status !== 0) {
         let refused = '';
@@ -305,8 +316,12 @@ export function buildContext(o) {
       return { status: response.status, json };
     },
     hint: async (id, event) => {
+      await clearLimits();
       const post = posted.get(id);
       const response = await fetch(`${o.board.url}/api/hint`, { method: 'POST', headers: { connection: 'close' }, body: JSON.stringify({ repository: post.repository, issue: post.issue.number, bounty: id, event }) });
+      const text = await response.text();
+      // hint.ts answers 202 when it took the hint; anything else is a refusal the run must not go past.
+      if (response.status !== 202) throw new Error(`the board refused the ${event} hint for ${id} with status ${response.status}: ${text.slice(0, 300)}`);
       return response.status;
     },
     solverSubmit: async (id) => {
