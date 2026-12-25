@@ -60,81 +60,9 @@ describe('K67 level 1: what the owner said, and the decision the tool reads', ()
     }
   }
 
-  // BT16 rule 6: an all-projects default never chooses between remotes. A checkout with several GitHub remotes, none of them on
-  // the owner's list, stays undecided; the owner's own listing of one of them decides, and another repository's listing does not.
-  describe('a checkout with two GitHub remotes', () => {
-    const two = (): string => {
-      const repo = remoteRepo();
-      git(repo, ['remote', 'add', 'upstream', 'https://github.com/other/project.git']);
-      return repo;
-    };
-
-    // @guards O1
-    it('the all-projects default alone leaves it undecided', () => {
-      const repo = two();
-      rmSync(settingsFile(), { force: true });
-      writeDecision(repo, 'default', 'allowed');
-      expect(readDecision(repo)).toMatchObject({ decision: null, level: null });
-    });
-
-    // @guards O1
-    it('another repository being listed does not decide it either, default allowed or not', () => {
-      const repo = two();
-      rmSync(settingsFile(), { force: true });
-      writeDecision(repo, 'default', 'allowed');
-      writeRepository('someone/else', 'allowed');
-      expect(readDecision(repo)).toMatchObject({ decision: null, level: null });
-    });
-
-    // @guards O1
-    it('listing one of its remotes decides it, at the project level', () => {
-      const repo = two();
-      rmSync(settingsFile(), { force: true });
-      writeDecision(repo, 'default', 'off');
-      writeRepository('other/project', 'ask');
-      expect(readDecision(repo)).toMatchObject({ decision: 'ask', level: 'project' });
-    });
-  });
-
   // @guards O1
   it('nothing written is never read as allowed, with no settings file at all', () => {
     rmSync(settingsFile(), { force: true });
     expect(readDecision(repo)).toMatchObject({ decision: null, level: null });
-  });
-});
-
-describe('K67 level 2: the gate, once, up the ladder of what the owner could have said', () => {
-  // @guards P4 O1
-  it('nothing, then ask, then off: each is refused by name, records its own wait, and nothing is posted', () => {
-    const repo = remoteRepo();
-    write(repo, 'TASK.md', 'the task\n');
-    const { id } = finalizeBounty(planBounty({ repoPath: repo, why: 'a reason', title: 'a task', taskPath: join(repo, 'TASK.md') }));
-
-    rmSync(settingsFile(), { force: true });
-    refused(() => postToGitHub(repo, id), 'owner-allow-needed');
-    expect(loadRecord(repo, id)).toMatchObject({ stage: 'waiting', waiting: { reason: 'owner-allow' } });
-    expect(statusGitHub(repo)).toContain('waiting for the owner');
-
-    writeDecision(repo, 'project', 'ask');
-    refused(() => postToGitHub(repo, id), 'owner-answer-needed');
-    expect(loadRecord(repo, id)).toMatchObject({ stage: 'waiting', waiting: { reason: 'owner-ask' } });
-
-    writeDecision(repo, 'project', 'off');
-    refused(() => postToGitHub(repo, id), 'owner-answer-needed');
-    expect(loadRecord(repo, id)).toMatchObject({ stage: 'waiting', waiting: { reason: 'owner-off' } });
-
-    // a denied repository is not asked either: the default cannot speak for it (a repository is denied from allowed or ask, not from off)
-    writeDecision(repo, 'project', 'allowed');
-    writeRepository('owner/project', null);
-    writeDecision(repo, 'default', 'allowed');
-    refused(() => postToGitHub(repo, id), 'owner-allow-needed');
-
-    // and the top of the ladder: a project allowed stands over a default ask, posts without asking, and records which answer allowed it
-    writeDecision(repo, 'default', 'ask');
-    writeDecision(repo, 'project', 'allowed');
-    const { record } = postToGitHub(repo, id);
-    expect(record.stage).toBe('posted');
-    expect(record.allowedBy).toMatchObject({ decision: 'allowed', level: 'project' });
-    expect(record.waiting).toBeUndefined();
   });
 });

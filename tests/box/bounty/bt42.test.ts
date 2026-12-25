@@ -29,10 +29,10 @@ const interior = (text: string): string => {
 };
 
 describe('BT42 — the instruction block states the decision facts in constant words', () => {
-  it('every state says free, public and `omakase-box config`, and nothing that reads as a price', () => {
+  it('every state says free and public, and nothing that reads as a price', () => {
     for (const state of STATES) {
       const block = renderRulesBlock(state);
-      for (const fact of ['free', 'public', '`omakase-box config`']) expect(block, `${state} block lacks ${fact}`).toContain(fact);
+      for (const fact of ['free', 'public']) expect(block, `${state} block lacks ${fact}`).toContain(fact);
       for (const price of ['cost', 'fee', 'price', 'paid']) expect(block.toLowerCase(), `${state} block reads as a price (${price})`).not.toContain(price);
     }
   });

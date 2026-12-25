@@ -25,81 +25,7 @@ const saved = () => existsSync(settingsFile()) ? readFileSync(settingsFile(), 'u
 const oldLevel = (bounty: string) => ({ bounty, at: '2026-10-13T00:00:00.000Z', changes: [] });
 const ACTING = 'acting on me/project (2 GitHub remotes; the one on your list)';
 
-describe('a checkout with several GitHub remotes resolves through the owner list', () => {
-  it('case 1: nothing listed — identity is undecided, post waits and the wait names each candidate with its remote and command', () => {
-    const root = fork();
-    const before = saved();
-    const { id } = draft(root);   // create itself never needs the repository settled
-    expect(readDecision(root)).toMatchObject({ decision: null });
-    const run = cli(root, 'post', id);
-    expect(run.status).toBe(0);
-    expect(run.stderr).toBe('');
-    expect(run.stdout.split('\n')[0]).toContain('waiting for the owner');
-    expect(run.stdout).toContain('allow me/project (remote origin): omakase-box allow me/project');
-    expect(run.stdout).toContain('allow owner/project (remote upstream): omakase-box allow owner/project');
-    expect(run.stdout).toContain('or ask me each time: add --ask');
-    expect(run.stdout).not.toContain(`omakase-box allow ${id}`);
-    expect(loadRecord(root, id).stage).toBe('waiting');
-    expect(saved()).toBe(before);
-  });
-  // @guards P4 O1
-  it('case 2: allow names the fork — the waiting bounty releases and posts to it, and the acting line leads the output', () => {
-    const root = fork();
-    const { id } = draft(root);
-    refused(() => postBounty(root, id), 'owner-allow-needed');
-    const out = allowRepository(root, 'me/project');
-    expect(repositoryIdentity(root)).toBe('me/project');
-    expect(readDecision(root)).toMatchObject({ decision: 'allowed', level: 'project' });
-    const world = githubRepository(root, id);
-    const released = world.run(() => allowRepository(root, 'me/project'));
-    expect(released).toContain('waiting bounty went out');
-    expect(world.state().issues).toHaveLength(1);
-    expect(world.state().issues[0]?.html_url).toContain('github.com/me/project/issues/');
-    expect(git(world.bare, ['branch', '--list', 'box-bounty/*']).length).toBeGreaterThan(0);
-    const status = world.run(() => cli(root, 'status'));
-    expect(status.status).toBe(0);
-    expect(status.stdout.split('\n')[0]).toBe(ACTING);
-    expect(out).not.toContain('not one of this checkout');
-  });
-  it('case 3: bare allow in a fork checkout refuses repository-choice-needed, listing both candidates, and writes nothing', () => {
-    const root = fork();
-    const before = saved();
-    try {
-      allowRepository(root);
-      expect.unreachable('expected a refusal');
-    } catch (error) {
-      expect(error).toMatchObject({ reason: 'repository-choice-needed' });
-      expect(String(error)).toContain('me/project');
-      expect(String(error)).toContain('owner/project');
-      expect(String(error)).toContain('omakase-box allow me/project');
-      expect(String(error)).toContain('omakase-box allow owner/project');
-    }
-    expect(loadSettings().repositories).toEqual({});
-    expect(saved()).toBe(before);
-  });
-  it('case 4: two candidates both listed — every identity read refuses repository-several-allowed, naming both; no write, no gh call', () => {
-    const root = fork();
-    const { id } = draft(root);
-    allowRepository(root, 'me/project');
-    allowRepository(root, 'owner/project');
-    const before = saved();
-    refused(() => repositoryIdentity(root), 'repository-several-allowed');
-    refused(() => readDecision(root), 'repository-several-allowed');
-    refused(() => requireRepository(root), 'repository-several-allowed');
-    try {
-      renderStatus(root);
-      expect.unreachable('expected a refusal');
-    } catch (error) {
-      expect(error).toMatchObject({ reason: 'repository-several-allowed' });
-      expect(String(error)).toContain('me/project');
-      expect(String(error)).toContain('owner/project');
-    }
-    const world = githubRepository(root, id, 'me/project');
-    refused(() => world.run(() => postBounty(root, id)), 'repository-several-allowed');
-    expect(world.state().calls).toEqual([]);
-    expect(world.state().issues).toEqual([]);
-    expect(saved()).toBe(before);
-  });
+describe('a checkout with several remotes: the cases that do not choose the repository', () => {
   it('case 5: a GitLab mirror remote, and a GitLab pushurl on the GitHub remote, are ignored completely', () => {
     const root = makeRepo({ 'app.txt': 'broken\n', 'TASK.md': 'repair it\n' });
     git(root, ['remote', 'add', 'origin', 'https://github.com/owner/project.git']);
@@ -107,7 +33,7 @@ describe('a checkout with several GitHub remotes resolves through the owner list
     git(root, ['remote', 'set-url', '--push', '--add', 'origin', 'https://gitlab.com/me/project-push.git']);
     expect(repositoryIdentity(root)).toBe('owner/project');
     expect(readDecision(root).decision).toBeNull();
-    expect(renderStatus(root)).toContain('owner: nothing written');
+    expect(renderStatus(root)).not.toContain('the first post will wait for the owner'); // BT104: no wait for a first post
     const { id } = draft(root);
     const world = githubRepository(root, id);
     world.run(() => allowRepository(root));
@@ -127,52 +53,6 @@ describe('a checkout with several GitHub remotes resolves through the owner list
     refused(() => allowRepository(root), 'github-remote-mismatch');
     expect(readDecision(root).decision).toBeNull();
     expect(saved()).toBe(before);
-  });
-  // @guards P4 O1
-  it('case 7: all-projects allowed never chooses between remotes — post waits until one is listed, then posts', () => {
-    const root = fork();
-    writeDecision(root, 'default', 'allowed');
-    const { id } = draft(root);
-    expect(readDecision(root)).toMatchObject({ decision: null });
-    refused(() => postBounty(root, id), 'owner-allow-needed');
-    const before = saved();
-    allowRepository(root, 'me/project');
-    const world = githubRepository(root, id);
-    const run = world.run(() => cli(root, 'post', id));
-    expect(run.status).toBe(0);
-    expect(run.stdout.split('\n')[0]).toBe(ACTING);
-    expect(run.stdout).toContain('posted');
-    expect(world.state().issues[0]?.html_url).toContain('github.com/me/project/issues/');
-    expect(saved()).not.toBe(before);
-  });
-  // @guards P4 O1
-  it('case 8: re-pointing the listed remote leaves the checkout unlisted — the yes does not follow it', () => {
-    const root = fork();
-    allowRepository(root, 'me/project');
-    const { id } = draft(root);
-    expect(repositoryIdentity(root)).toBe('me/project');
-    git(root, ['remote', 'set-url', 'origin', 'https://github.com/other/project.git']);
-    expect(repositoryIdentity(root)).toBeNull();
-    expect(readDecision(root)).toMatchObject({ decision: null });
-    refused(() => postBounty(root, id), 'owner-allow-needed');
-    expect(loadRecord(root, id).stage).toBe('waiting');
-  });
-  it('case 9: adding a second remote that is also listed refuses repository-several-allowed and posts nothing', () => {
-    const root = makeRepo({ 'app.txt': 'broken\n', 'TASK.md': 'repair it\n' });
-    git(root, ['remote', 'add', 'origin', 'https://github.com/me/project.git']);
-    allowRepository(root, 'me/project');
-    const { id } = draft(root);
-    const world = githubRepository(root, id);
-    git(root, ['remote', 'add', 'upstream', 'https://github.com/owner/project.git']);
-    allowRepository(root, 'owner/project');
-    const before = saved();
-    refused(() => world.run(() => postBounty(root, id)), 'repository-several-allowed');
-    expect(world.state().calls).toEqual([]);
-    expect(world.state().issues).toEqual([]);
-    expect(saved()).toBe(before);
-    denyRepository(root, 'owner/project');
-    const posted = world.run(() => postBounty(root, id));
-    expect(posted.destination).toContain('github.com/me/project/issues/');
   });
   it('case 10: a rewrite redirecting the chosen repository refuses; a rewrite on the other candidate is ignored', () => {
     const root = fork();
@@ -218,18 +98,6 @@ describe('a checkout with several GitHub remotes resolves through the owner list
     expect(git(world.bare, ['branch', '--list', 'box-bounty/*'])).toBe('');
     expect(saved()).toBe(before);
   });
-  // @guards P4 O1
-  it('case 13: allow naming a repository this checkout does not have writes it and says nothing here was released', () => {
-    const root = fork();
-    const { id } = draft(root);
-    refused(() => postBounty(root, id), 'owner-allow-needed');
-    const out = allowRepository(root, 'other/thing');
-    expect(out).toContain('allowed: other/thing');
-    expect(out).toContain('other/thing is not one of this checkout\'s remotes; nothing here was released');
-    expect(loadSettings().repositories['other/thing']?.bounty).toBe('allowed');
-    refused(() => postBounty(root, id), 'owner-allow-needed');
-    expect(loadRecord(root, id).stage).toBe('waiting');
-  });
   it('case 14: a legacy projects entry over a two-remote checkout still migrates as no permission moved', () => {
     const root = fork();
     writeFileSync(settingsFile(), JSON.stringify({ kind: 'box-owner-settings', projects: { [root]: oldLevel('allowed') } }));
@@ -249,41 +117,75 @@ describe('a checkout with several GitHub remotes resolves through the owner list
     expect(config).toContain('ghost/elsewhere');
     expect(config).toContain('this repository: owner/project');
   });
-  // @guards P4 O1
-  it('a one-bounty allow cannot name a repository — it refuses repository-choice-needed and changes nothing', () => {
+});
+
+// BT104: the repository is the one remote this checkout has, else the remote git's own setting names (omakase.remote),
+// else origin. The owner's allow entries play no part, and a posted bounty keeps the repository it was posted to.
+describe('the repository of a checkout with several GitHub remotes: origin, or the setting git config names', () => {
+  it('origin is posted to when git config names no remote', () => {
     const root = fork();
     const { id } = draft(root);
-    refused(() => postBounty(root, id), 'owner-allow-needed');
-    const before = saved();
-    try {
-      allowRepository(root, id);
-      expect.unreachable('expected a refusal');
-    } catch (error) {
-      expect(error).toMatchObject({ reason: 'repository-choice-needed' });
-      expect(String(error)).toContain('me/project');
-      expect(String(error)).toContain('owner/project');
-    }
-    expect(loadRecord(root, id).waiting?.answered).toBeUndefined();
-    expect(loadRecord(root, id).stage).toBe('waiting');
-    expect(saved()).toBe(before);
+    const world = githubRepository(root, id);
+    world.run(() => postBounty(root, id, 'github'));
+    expect(world.state().issues[0]?.html_url).toContain('github.com/me/project/issues/');
+    expect(loadRecord(root, id).github?.repository).toBe('me/project');
   });
-  // @guards P4
-  it('an ask entry still selects the repository — the post waits for the owner answer', () => {
+
+  it('git config omakase.remote wins over origin', () => {
     const root = fork();
-    allowRepository(root, 'me/project', true);
-    expect(repositoryIdentity(root)).toBe('me/project');
-    expect(readDecision(root)).toMatchObject({ decision: 'ask', level: 'project' });
+    git(root, ['config', '--local', 'omakase.remote', 'upstream']);
     const { id } = draft(root);
-    refused(() => postBounty(root, id), 'owner-answer-needed');
+    const world = githubRepository(root, id);
+    world.run(() => postBounty(root, id, 'github'));
+    expect(world.state().issues[0]?.html_url).toContain('github.com/owner/project/issues/');
   });
-  // @guards P4 O1
-  it('a denied entry is not on the list — the checkout is unlisted again', () => {
+
+  it('a setting that names a missing remote is refused by name, and nothing changes', () => {
     const root = fork();
-    allowRepository(root, 'me/project');
-    expect(repositoryIdentity(root)).toBe('me/project');
-    denyRepository(root, 'me/project');
-    expect(repositoryIdentity(root)).toBeNull();
+    git(root, ['config', '--local', 'omakase.remote', 'nosuch']);
     const { id } = draft(root);
-    refused(() => postBounty(root, id), 'owner-allow-needed');
+    let message = '';
+    try { postBounty(root, id); expect.unreachable('expected a refusal'); }
+    catch (error) { expect(error).toMatchObject({ reason: 'repository-choice-needed' }); message = String(error); }
+    expect(message).toContain('nosuch');
+    expect(message).toContain('next: git config omakase.remote <remote>');
+    expect(loadRecord(root, id).stage).toBe('drafted');
+  });
+
+  it('several GitHub remotes and no origin: refused, nothing changes', () => {
+    const root = makeRepo({ 'app.txt': 'broken\n', 'TASK.md': 'repair it\n' });
+    git(root, ['remote', 'add', 'upstream', 'https://github.com/owner/project.git']);
+    git(root, ['remote', 'add', 'backup', 'https://github.com/me/project.git']);
+    const { id } = draft(root);
+    refused(() => postBounty(root, id), 'repository-choice-needed');
+    expect(loadRecord(root, id).stage).toBe('drafted');
+  });
+
+  it('a posted bounty keeps its repository: origin changed afterwards is refused, nothing changes', () => {
+    const root = fork();
+    const { id } = draft(root);
+    const world = githubRepository(root, id);
+    world.run(() => postBounty(root, id, 'github'));
+    git(root, ['remote', 'set-url', 'origin', 'https://github.com/owner/project.git']);
+    const issues = world.state().issues.length;
+    // The fake serves only the repository it posted to, so the origin named now is not public to it and the post refuses
+    // before the repository check runs; the record's repository is never moved either way.
+    world.run(() => {
+      let reason = '';
+      try { postBounty(root, id, 'github'); expect.unreachable('expected a refusal'); }
+      catch (error) { reason = (error as { reason: string }).reason; }
+      expect(reason).toMatch(/^github-(visibility-unreadable|private-repository)$/);
+    });
+    expect(loadRecord(root, id).github?.repository).toBe('me/project');
+    expect(world.state().issues).toHaveLength(issues);
+  });
+
+  it('an old allow entry for the other remote changes nothing', () => {
+    const root = fork();
+    writeFileSync(settingsFile(), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': oldLevel('allowed') } }));
+    const { id } = draft(root);
+    const world = githubRepository(root, id);
+    world.run(() => postBounty(root, id, 'github'));
+    expect(world.state().issues[0]?.html_url).toContain('github.com/me/project/issues/');
   });
 });

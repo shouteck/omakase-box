@@ -302,16 +302,6 @@ describe('BT11a — the public side and the words around it', () => {
     expect(text).not.toMatch(/\blimit\b/);
   });
 
-  it('the first-use message carries the reward fact as a fourth fact', () => {
-    const repo = makeRepo({ 'TASK.md': 'task\n' });
-    const { id } = draft(repo);
-    const run = cli(repo, ['bounty', 'post', id]);
-    expect(run.status).toBe(0); // a held post prints the owner lines and exits 0
-    expect(run.stdout).toContain('waiting for the owner');
-    expect(run.stdout).toContain('Each bounty states what it pays — the reward its agent names, or none, and a bounty naming none is not posted.');
-    expect(run.stdout).toContain('allow this repository: omakase-box allow');
-  });
-
   it('an owner whose settings predate the wave is told once that each repository can set a usual reward', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');

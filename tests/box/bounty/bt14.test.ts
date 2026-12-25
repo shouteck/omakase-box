@@ -20,18 +20,14 @@ describe('an instruction-file edit names the file and says it is not committed',
   });
 });
 
-describe('create explains placement, the title rule and the owner gate', () => {
-  it('the preview states where the inputs live, the shortened-title rule and the permission that gates a post', () => {
+describe('create explains placement', () => {
+  it('the preview states where the inputs live', () => {
     const repo = makeRepo({ 'TASK.md': 'Fix the sum.\n' });
     git(repo, ['remote', 'add', 'origin', 'https://github.com/owner/notallowed.git']);
     const plan = planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'stuck', });
     const preview = renderPreview(plan);
     expect(preview).toContain('the task file stays where it is');
     expect(preview).toContain('never commits or removes it');
-    expect(preview).toContain('posting permission: none — a GitHub post waits for the owner\'s permission; omakase-box allow owner/notallowed is their answer');
-    // An allowed repository states the post goes out instead.
-    allowRepository(repo, 'owner/notallowed');
-    expect(renderPreview(plan)).toContain('posting permission: allowed — a GitHub post goes out');
   });
 });
 
@@ -54,20 +50,6 @@ describe('the title rule — a leading #, the first sentence, a stated length', 
   });
 });
 
-describe('a held post says it waits for the owner and names their command', () => {
-  // @guards P4 O1
-  it('an unallowed post names the wait and the answer the owner gives', () => fixture(({ repo, id, scratch }) => {
-    writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-    try { postBounty(repo, id, 'github'); expect.unreachable('expected a refusal'); }
-    catch (error) {
-      expect((error as { reason: string }).reason).toBe('owner-allow-needed');
-      const message = String((error as Error).message);
-      expect(message).toContain('waiting for the owner');
-      expect(message).toContain('waits for');
-      expect(message).toContain('omakase-box allow');
-    }
-  }));
-});
 
 describe('compact status leads with what waits', () => {
   it('waiting solutions and pay facts come first; the collected count is dropped; format lives under --full', () => postedFixture(({ repo, id }) => {

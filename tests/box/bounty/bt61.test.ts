@@ -6,8 +6,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { finalizeBounty, planBounty } from '../../../packages/box-bounty/index.js';
 import { sharedFixture } from './github-fixture.js';
-import { CLI_DIST, makeRepo, runRoot } from './support.js';
+import { CLI_DIST, git, makeRepo, runRoot, write } from './support.js';
 import { watchFields } from './surface.js';
 
 // BT62: the fields of the refusal documents this file prints (one per command) are checked against the surface record.
@@ -104,17 +105,21 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
   });
 
   // @guards D4 P4 O1
-  it('a refusal that exits 0 today (the owner has not allowed it) is the same document with exitCode 0', () => {
+  it('a held post that exits 0 today (the secret scan holds it) is the same document with exitCode 0', () => {
     const world = sharedFixture();
     world.run(() => {
-      writeFileSync(join(world.scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-      const ran = box(world.repo, ['post', world.id, '--json']);
+      // A secret in a new commit is held by the scan (BT104: no owner permission is asked any more).
+      write(world.repo, 'config/creds.txt', 'api_key = "AKIA' + 'IOSFODNN7EXAMPLE' + '"\n');
+      git(world.repo, ['add', 'config/creds.txt']);
+      git(world.repo, ['commit', '-qm', 'add config']);
+      const { id } = finalizeBounty(planBounty({ repoPath: world.repo, why: 'a reason', title: 'a task', taskPath: join(world.repo, 'TASK.md') }));
+      const ran = box(world.repo, ['post', id, '--json']);
       expect(ran.status, ran.stdout + ran.stderr).toBe(0);
       expect(ran.stderr).toBe('');
       const doc = one(ran.stdout);
       expect(doc['schema']).toBe('box-bounty/refusal@1');
       expect(doc['exitCode']).toBe(0);
-      expect(['owner-allow-needed', 'owner-answer-needed', 'publish-held', 'merge-held']).toContain(doc['refused']);
+      expect(doc['refused']).toBe('publish-held');
     });
   });
 
