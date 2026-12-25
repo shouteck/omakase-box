@@ -41,6 +41,8 @@ describe('K83: shards partition the bounty files exactly', () => {
   it('the measured table names only test files that exist, so a renamed or deleted file cannot skew a shard silently', () => {
     const stale = Object.keys(seconds).filter(file => !existsSync(`${root}${file}`));
     expect(stale).toEqual([]);
+    const windows = JSON.parse(readFileSync(`${root}scripts/shard-seconds-windows.json`, 'utf8')) as Record<string, number>;
+    expect(Object.keys(windows).filter(file => !existsSync(`${root}${file}`))).toEqual([]);
     expect(Object.keys(seconds).every(file => file.startsWith('tests/box/bounty/') || file.startsWith('tests/platform/'))).toBe(true);
   });
 

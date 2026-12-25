@@ -389,7 +389,8 @@ export function shardFiles(files, index, count, seconds) {
 }
 
 export function shardSeconds() {
-  const path = join(root, 'scripts', 'shard-seconds.json');
+  // K83: Windows is slower per file, so it has its own measured table; every job of one OS reads the same one.
+  const path = join(root, 'scripts', process.platform === 'win32' ? 'shard-seconds-windows.json' : 'shard-seconds.json');
   return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
 }
 

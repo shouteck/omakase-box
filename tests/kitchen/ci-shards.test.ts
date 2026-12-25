@@ -32,8 +32,8 @@ it('CI keeps every OS in independent bounty, kitchen and platform jobs with comp
   const bounty = workflow.slice(workflow.indexOf('  bounty:'), workflow.indexOf('  kitchen:'));
   expect(bounty).toContain(SYSTEMS);
   expect(bounty).not.toContain('include:');
-  // K83: Linux five shards, Windows four, macOS two. Each OS gets exactly its count, numbered 1..count, every row of the count.
-  for (const { os, count, shards, shard } of expand(bounty, { 'windows-2025': 4, 'macos-15': 2, 'ubuntu-24.04': 5 })) {
+  // K83: Linux five shards, Windows six, macOS two. Each OS gets exactly its count, numbered 1..count, every row of the count.
+  for (const { os, count, shards, shard } of expand(bounty, { 'windows-2025': 6, 'macos-15': 2, 'ubuntu-24.04': 5 })) {
     expect(shard, os).toEqual(Array.from({ length: count }, (_, index) => index + 1));
     expect(shards, os).toEqual(Array(count).fill(count));
   }
