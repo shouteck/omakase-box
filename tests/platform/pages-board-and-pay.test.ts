@@ -310,7 +310,7 @@ describe('the pages', () => {
     // Restated to the design's words (3c): the side card's small line and under-line, and the solutions' rows.
     ['open', STATE_IDS.open, ['Reward', 'Paid when a solution is accepted.', 'Copy prompt', 'Paste it into your coding agent to solve this.'], 1],
     ['solutions waiting', STATE_IDS.waiting, ['Reward', 'Paid when a solution is accepted.', '#61', 'by example-fern', '#62', 'by example-quill'], 1],
-    ['merged', STATE_IDS.merged, ['Marked as paid', 'example-quill hasn\'t confirmed it yet.', '#63', '#64', 'by example-quill'], 0],
+    ['merged', STATE_IDS.merged, ['Paid by hand', 'example-quill hasn\'t confirmed it yet.', '#63', '#64', 'by example-quill'], 0],
     ['more than one merged', STATE_IDS.moreThanOne, ['Owed to one solver', 'example-mara chooses between #65 and #66.'], 0],
     ['closed without a merge', STATE_IDS.closed, ['Reward', 'Closed. Nothing is owed.'], 0],
     ['no reward', STATE_IDS.noReward, ['No reward'], 1]
@@ -458,7 +458,7 @@ describe('the pages', () => {
     await owner.page.click('[data-pay-window] [aria-label=Close]');
     await expect.poll(() => owner.page.locator('[data-pay-window][open]').count()).toBe(0);
     await expect.poll(() => says(owner)).toContain('You owe example-quill');
-    expect(await says(owner)).not.toContain('Marked as paid');
+    expect(await says(owner)).not.toContain('Paid by hand');
 
     await visit(payee.page, `/b/${STATE_IDS.owed}/`);
     await payee.page.click('[data-got-paid]');
@@ -632,8 +632,8 @@ describe('the pages', () => {
       expect(await stranger.page.locator(`a[href*="${STATE_IDS.owed}"]`).count()).toBe(0);
       await stranger.page.screenshot({ path: join(SHOTS, 'pf52-recorded-open-feed.png'), fullPage: true });
       await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
-      // Restated (3c): a payment recorded by hand is "Marked as paid" until the solver confirms it, never "Paid".
-      await expect.poll(() => stranger.page.locator('[data-payment]').innerText()).toContain('Marked as paid');
+      // Restated (3c): a payment recorded by hand is "Paid by hand" until the solver confirms it, never "Paid".
+      await expect.poll(() => stranger.page.locator('[data-payment]').innerText()).toContain('Paid by hand');
       expect(await stranger.page.locator('[data-payment]').innerText()).toContain('example-quill hasn\'t confirmed it yet.');
       expect(await stranger.page.locator('[data-payment]').innerText()).not.toMatch(/Paid to/);
       await stranger.page.screenshot({ path: join(SHOTS, 'pf52-recorded-open-detail.png'), fullPage: true });

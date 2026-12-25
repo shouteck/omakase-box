@@ -54,6 +54,7 @@ export function decide(facts: ChargeFacts, now: number): Decision {
   if (facts.landed.length > 1) return { act: 'settle', state: 'owner-decides', pull: null };
   const pull = facts.landed[0]!;
   if (facts.commented ? Date.parse(pull.merged_at) <= Date.parse(facts.on_at) : Date.parse(pull.merged_at) < Date.parse(facts.on_at)) return { act: 'nothing' }; // Turning it on never charges an old merge.
+  if (row?.state === 'not-counted') return { act: 'nothing' }; // Settled under the former association rule: owed, never charged by itself (owner, 26 December 2026).
   if (notCounted(pull, facts.poster, facts.poster_id) !== null) return { act: 'settle', state: 'not-counted', pull };
   const refused = notAllowed(facts.amount, card.limit);
   if (refused !== null) return { act: 'settle', state: refused, pull };
@@ -659,8 +660,8 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   const predates = (pull: Merged) => row.consent_at !== null && (commented ? Date.parse(pull.merged_at) <= Date.parse(row.consent_at) : Date.parse(pull.merged_at) < Date.parse(row.consent_at));
   if (landed.length === 1 && predates(landed[0]!)) reasons.push('It was accepted or merged before automatic payment was on.');
   const poster = await env.DB.prepare('SELECT poster, poster_id FROM bounties WHERE id = ?').bind(id).first<{ poster: string; poster_id: number | null }>();
-  if (landed.length === 1 && notCounted(landed[0]!, poster!.poster, poster!.poster_id) !== null) reasons.push('The author is the poster or has repository access, or GitHub did not state their association.');
-  if (landed.length === 1 && saved && provider === null) reasons.push('The solver cannot receive through the saved payment method.');
+  if (landed.length === 1 && notCounted(landed[0]!, poster!.poster, poster!.poster_id) !== null) reasons.push('The author is the poster.');
+  if (landed.length === 1 && saved && provider === null) reasons.push('The solver cannot receive through the saved card.');
   const edited = await getMetas(env.DB, [`edited_comment/approve/${id}`, `edited_comment/pay/${id}`]);
   const charge = await chargeOf(env, id);
   const off = await getMeta(env.DB, `merge_payment_off/${id}`);

@@ -71,9 +71,15 @@ export function factsOf(input: BountyPayment): PaymentFacts {
 
 export type NotCounted = { solver: string; because: string };
 
-/** The self-dealing rule, for one merged pull request. An association GitHub did not state errs towards not counting. */
-export function notCounted(pull: Pick<MergedPull, 'author' | 'author_id' | 'association'>, poster: string, posterId?: number | null): NotCounted | null {
+/** The one case never paid: the solver is the poster, because nobody pays themselves. Matched by GitHub id first, then by name. Any association, or none, is paid like anyone else (owner, 26 December 2026). */
+export function notCounted(pull: Pick<MergedPull, 'author' | 'author_id'>, poster: string, posterId?: number | null): NotCounted | null {
   if ((posterId != null && pull.author_id === posterId) || same(pull.author, poster)) return { solver: pull.author, because: 'the solver is the poster' };
+  return null;
+}
+/** The owner's record rule, unchanged: a merge by the poster, or by someone GitHub lists as owner, member or collaborator, or whose relation is not stated, is counted nowhere. Not a payment rule. */
+export function notCountedOnRecord(pull: Pick<MergedPull, 'author' | 'author_id' | 'association'>, poster: string, posterId?: number | null): NotCounted | null {
+  const own = notCounted(pull, poster, posterId);
+  if (own !== null) return own;
   if (pull.association === null) return { solver: pull.author, because: 'GitHub did not say how they relate to the repository' };
   return LISTED_WITH_ACCESS.includes(pull.association) ? { solver: pull.author, because: `GitHub lists them as ${pull.association.toLowerCase()} of the repository` } : null;
 }
@@ -90,7 +96,8 @@ export function paymentOf(input: BountyPayment) {
   if (chargedPull !== undefined && !landed.includes(chargedPull)) landed.push(chargedPull);
   const viaPayPal = input.charge?.provider === 'paypal';
   const providerAnswer = input.charge != null && ['paid', 'refunded', 'disputed', 'declined', 'stripe-refused', 'provider-refused', 'owner-must-authenticate', 'owner-paying', 'solver-disconnected'].includes(input.charge.state);
-  const charge = input.charge == null ? null : { state: input.charge.state, at: input.charge.at, origin: input.charge.origin ?? null, provider: input.charge.provider ?? null, words: chargeWords(input.charge.state, input.charge.provider ?? null), whose_word: !providerAnswer ? 'the board\'s' as const : viaPayPal ? 'the board\'s, from PayPal\'s answer' as const : 'the board\'s, from Stripe\'s answer' as const };
+  // A row settled as not counted under the former association rule is owed, not a charge: it is never charged by itself.
+  const charge = input.charge == null || input.charge.state === 'not-counted' ? null : { state: input.charge.state, at: input.charge.at, origin: input.charge.origin ?? null, provider: input.charge.provider ?? null, words: chargeWords(input.charge.state, input.charge.provider ?? null), whose_word: !providerAnswer ? 'the board\'s' as const : viaPayPal ? 'the board\'s, from PayPal\'s answer' as const : 'the board\'s, from Stripe\'s answer' as const };
   const none = { owed: null, recorded_paid: null, solver_says: null, excluded_from_counts: null, charge };
   if (input.amount === 0) return { state: 'no-reward' as PaymentState, ...none, note: 'No reward is stated, so nothing is owed.' };
   if (input.source === 'listed' && facts.record === null && input.accepted == null) return { state: 'owner-chooses' as PaymentState, ...none, note: landed.length === 0 ? 'No linked pull request yet. The owner may choose whom to pay. Automatic payment requires one accepted or merged solution.' : 'Automatic payment can pay one accepted or merged solution. Otherwise the owner chooses from every linked pull request, merged or not.' };
@@ -107,7 +114,7 @@ export function paymentOf(input: BountyPayment) {
   const fact = input.accepted != null && paidPull !== undefined ? `pull request #${paidPull.number} accepted`
     : (input.source === 'listed' || chargedPull !== undefined) && paidPull !== undefined ? `pull request #${paidPull.number} ${paidPull.state === 'merged' ? 'merged' : 'linked to the issue'}` : paidPull === undefined ? `pull requests ${shownOf(landed).map(pull => `#${pull.number}`).join(' and ')}${landed.length > AUTHORS_SHOWN ? ` and ${landed.length - AUTHORS_SHOWN} more` : ''} merged` : `pull request #${paidPull.number} merged`;
   const owed = { to: payee, ...(payee === null ? { to_one_of: shownOf(landed).map(pull => pull.author) } : {}), amount: input.amount, since, fact, source: 'github' as const };
-  const reasons = (paidPull === undefined ? landed : [paidPull]).map(pull => notCounted(pull, input.poster, input.poster_id));
+  const reasons = (paidPull === undefined ? landed : [paidPull]).map(pull => notCountedOnRecord(pull, input.poster, input.poster_id));
   const excluded = reasons.every(reason => reason !== null) ? reasons[0]! : null;
   const record = facts.record as Paid | null;
   const receipt = facts.receipt as (Receipt & { payee: string }) | null;

@@ -4,7 +4,7 @@ export type ChargeState = 'looked' | 'charging' | 'not-counted' | 'owner-decides
 
 export const CHARGE_WORDS: Record<Exclude<ChargeState, 'looked'>, string> = {
   charging: 'A charge has been started and has not finished.',
-  'not-counted': 'Automatic payment does not run here: the solver is the poster, or GitHub lists them as having access to the repository.',
+  'not-counted': 'Automatic payment does not run here: the solver is the poster.',
   'owner-decides': 'More than one solution landed, so pay on merge did not choose. Nothing was charged.',
   'no-maximum': 'Automatic payment is off. Nothing was charged. The owner can pay the full reward with one click or by hand.',
   'refused-over-limit': 'The reward is above the most the owner lets one bounty be paid automatically. Nothing was charged. The reward stays the same: the owner can pay all of it with one click or by hand.',

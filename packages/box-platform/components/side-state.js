@@ -43,9 +43,9 @@ export function sideState(view, b, amount, state) {
     return { kind: 'paid', label: payee ? 'Paid to you' : `Paid to ${to}`, sub: `${dayMonth(recorded.at)}, through ${RAIL[recorded.source]}.` };
   }
   if (says?.word === 'received') return { kind: 'confirmed', label: payee ? 'Paid to you' : `Paid to ${to}`, sub: payee ? 'You confirmed it arrived.' : `${says.by} confirmed it arrived.` };
-  if (payee) return { kind: 'marked-solver', label: 'Marked as paid', sub: `Did $${amount} arrive?` };
-  if (owner) return { kind: 'marked-owner', label: 'Marked as paid', sub: `Waiting for ${to} to confirm it arrived.` };
-  return { kind: 'marked', label: 'Marked as paid', sub: `${to} hasn't confirmed it yet.` };
+  if (payee) return { kind: 'marked-solver', label: 'Paid by hand', sub: `Did $${amount} arrive?` };
+  if (owner) return { kind: 'marked-owner', label: 'Paid by hand', sub: `Waiting for ${to} to confirm it arrived.` };
+  return { kind: 'marked', label: 'Paid by hand', sub: `${to} hasn't confirmed it yet.` };
 }
 
 export const MARKED = ['marked', 'marked-owner', 'marked-solver'];

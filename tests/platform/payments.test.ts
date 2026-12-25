@@ -2,7 +2,7 @@
 // routes against the stand-in, with disagreements and self-dealing seeded.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
-import { type BountyPayment, notCounted, ownerRecord, paymentOf } from '../../packages/box-platform/src/payments.js';
+import { type BountyPayment, notCounted, notCountedOnRecord, ownerRecord, paymentOf } from '../../packages/box-platform/src/payments.js';
 import { decidePay, payeeFacts } from '../../packages/box-platform/src/charge.js';
 import { type StandinIssue, type StandinPull } from '../../packages/box-platform/standin/standin.js';
 import { MINUTE, NOW, rig, type Rig, refreshUntilDone, recordByHand } from './support.js';
@@ -83,7 +83,12 @@ describe('self-dealing', () => {
     ['a first timer', SOLVER, 'FIRST_TIME_CONTRIBUTOR', false],
     ['no association', SOLVER, 'NONE', false]
   ])('%s', (_name, author, association, excluded) => {
-    expect(notCounted({ author, association }, OWNER) !== null).toBe(excluded);
+    expect(notCountedOnRecord({ author, association }, OWNER) !== null).toBe(excluded);
+  });
+
+  // The owner, 26 December 2026: only the poster is never paid. Any association, or none, is paid like anyone else.
+  it.each([['the poster', OWNER, null, true], ['listed as owner', SOLVER, 'OWNER', false], ['listed as member', SOLVER, 'MEMBER', false], ['listed as collaborator', SOLVER, 'COLLABORATOR', false], ['GitHub did not say', SOLVER, null, false], ['a contributor', SOLVER, 'CONTRIBUTOR', false]])('payment: %s', (_name, author, association, excluded) => {
+    expect(notCounted({ author, association: association as string | null, author_id: null } as never, OWNER) !== null).toBe(excluded);
   });
 
   it.each<[string, { author?: string; association?: string }]>([['the poster', { author: OWNER }], ['listed as a collaborator', { association: 'COLLABORATOR' }]])('%s: shown on the bounty, counted nowhere', (_name, over) => {

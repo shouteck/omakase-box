@@ -340,7 +340,7 @@ Before deploying this code, and before the next daily backup reads the new code.
 node node_modules/wrangler/bin/wrangler.js d1 execute open-bounty-board --remote --file migrations/pf59.sql
 ```
 
-Then build and deploy as in step 4. Nobody is charged for anything new: the old repository switches and limits are read no more, and an owner with a saved method has bounties paid automatically only after they set the maximum on their page. The old tables and columns stay in the database.
+Then build and deploy as in step 4. Nobody is charged for anything new: the old repository switches and limits are read no more, and an owner with a saved card has bounties paid automatically only after they set the maximum on their page. The old tables and columns stay in the database.
 
 ## Pay on merge (optional)
 

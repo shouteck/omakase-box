@@ -212,7 +212,7 @@ describe('nothing is charged', () => {
     }
     expect(await env.DB.prepare('SELECT maximum FROM automatic_payment WHERE github_id = ?').bind(OWNER_ID).first()).toEqual({ maximum: 45 });
   });
-  it('when the poster is the solver, or GitHub lists them with access', async () => {
+  it('when the poster is the solver', async () => {
     await ownerOn();
     await solverReady(OWNER_ID, OWNER);
     await merged(issue({ pulls: [{ number: 7, author: OWNER, state: 'closed', merged_at: after, created_at: after }] }));
@@ -220,13 +220,13 @@ describe('nothing is charged', () => {
     expect(await stateOf()).toBe('not-counted');
     expect(s.intents).toEqual([]);
   });
-  it('for a collaborator', async () => {
+  it('for a collaborator, the solver is paid like anyone else', async () => {
     await ownerOn();
     await solverReady();
     await merged(issue({ pulls: [{ number: 7, author: SOLVER, state: 'closed', merged_at: after, created_at: after, association: 'COLLABORATOR' }] }));
     await settle();
-    expect(await stateOf()).toBe('not-counted');
-    expect(s.intents).toEqual([]);
+    expect(await stateOf()).toBe('paid');
+    expect(s.intents).toHaveLength(1);
   });
   it('when two solutions landed: the owner decides', async () => {
     await ownerOn();
@@ -656,14 +656,12 @@ describe('the owner\'s own click (PF13)', () => {
     expect((await pay(token)).status).toBe(409);
     expect(s.sessions.size).toBe(0);
   });
-  it('a merge the rule does not count offers nothing', async () => {
+  it('a collaborator\'s merge is paid by the owner\'s one click like anyone else', async () => {
     const token = await signIn(OWNER_ID, OWNER);
     await solverReady();
     await merged(issue({ pulls: [{ number: 7, author: SOLVER, state: 'closed', merged_at: after, created_at: after, association: 'COLLABORATOR' }] }));
-    const refused = await pay(token);
-    expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain('GitHub lists them as collaborator');
-    expect(s.sessions.size).toBe(0);
+    const started = await pay(token);
+    expect(started.status).toBe(200);
   });
   it('two that landed offer nothing: the owner chooses by hand', async () => {
     const token = await signIn(OWNER_ID, OWNER);

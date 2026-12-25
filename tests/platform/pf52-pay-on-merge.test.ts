@@ -634,13 +634,12 @@ describe('PF52: approved listed pay on merge', () => {
     expect(bounty.pay_on_merge).toMatchObject({ configured: false, will_pay: false });
     expect(bounty.pay_on_merge.reasons.join(' ')).toContain('automatic payment setup does not authorize imported bounties');
   });
-  it.each(['pending', 'before-approval', 'plain-off', 'switch-after', 'two', 'not-landed', 'self', 'access', 'not-ready', 'recorded', 'over-limit', 'changed-reward'])( 'does not charge: %s', async mode => {
+  it.each(['pending', 'before-approval', 'plain-off', 'switch-after', 'two', 'not-landed', 'self', 'not-ready', 'recorded', 'over-limit', 'changed-reward'])( 'does not charge: %s', async mode => {
     await card(mode === 'over-limit' ? 40 : 50); await connectedStripe(mode !== 'not-ready');
     if (mode === 'before-approval') issue.pulls![0]!.merged_at = at(0);
     if (mode === 'two') { r.standin.accountIds.set('second', 7002); issue.pulls!.push({ ...issue.pulls![0]!, number: 42, author: 'second' }); }
     if (mode === 'not-landed') issue.pulls![0]!.landed = false;
     if (mode === 'self') issue.pulls![0]!.author = OWNER.login;
-    if (mode === 'access') issue.pulls![0]!.association = 'COLLABORATOR';
     if (mode === 'switch-after') await switched(6);
     if (mode === 'recorded') await r.env.DB.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, 'owner', 'solver', 45, 0, ?)`).bind(id, at(6)).run();
     if (mode === 'pending') { r.clock.at += 20 * MINUTE; await refreshUntilDone(r); }
@@ -755,7 +754,7 @@ describe('PF52: agent pay comments', () => {
     expect(await (await get(`/api/b/${id}/payment`, await session(7001, SOLVER))).json()).toMatchObject({ payee: SOLVER, role: 'payee' });
     expect(await (await get(`/api/b/${id}/payment`, await session(7002, 'other'))).json()).toMatchObject({ payee: SOLVER, role: 'other' });
   });
-  it.each(['wrong-author', 'unlinked', 'self', 'renamed-self', 'access', 'over-limit', 'not-ready', 'recorded', 'in-flight', 'wrong-amount', 'extra-prose'])(
+  it.each(['wrong-author', 'unlinked', 'self', 'renamed-self', 'over-limit', 'not-ready', 'recorded', 'in-flight', 'wrong-amount', 'extra-prose'])(
     'does not charge: %s', async mode => {
       await open();
       if (mode === 'self') await r.env.DB.prepare('UPDATE pull_requests SET author = ?, author_id = ? WHERE bounty_id = ?').bind(OWNER.login, OWNER.github_id, id).run();
@@ -763,18 +762,38 @@ describe('PF52: agent pay comments', () => {
         await r.env.DB.prepare('UPDATE pull_requests SET author_id = ? WHERE bounty_id = ?').bind(OWNER.github_id, id).run();
         await r.env.DB.prepare('UPDATE stripe_accounts SET github_id = ?').bind(OWNER.github_id).run();
       }
-      if (mode === 'access') await r.env.DB.prepare(`UPDATE pull_requests SET association = 'COLLABORATOR' WHERE bounty_id = ?`).bind(id).run();
       if (mode === 'over-limit') await r.env.DB.prepare('UPDATE automatic_payment SET maximum = 40').run();
       if (mode === 'not-ready') await r.env.DB.prepare('UPDATE stripe_accounts SET ready = 0').run();
       if (mode === 'recorded') await r.env.DB.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, 'owner', 'solver', 45, 0, ?)`).bind(id, at(20)).run();
       if (mode === 'in-flight') await r.env.DB.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'charging', ?)`).bind(id, NOW).run();
       await command(`omakase pay ${id} $${mode === 'wrong-amount' ? 46 : 45} to @${mode === 'self' ? OWNER.login : mode === 'unlinked' ? 'stranger' : SOLVER}${mode === 'extra-prose' ? ' please' : ''}`, mode === 'wrong-author' ? 'stranger' : OWNER.login);
       expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
-      if (mode === 'self' || mode === 'renamed-self' || mode === 'access') expect(await state()).toMatchObject({ state: 'not-counted' });
+      if (mode === 'self' || mode === 'renamed-self') expect(await state()).toMatchObject({ state: 'not-counted' });
       if (mode === 'over-limit') expect(await state()).toMatchObject({ state: 'refused-over-limit' });
       if (mode === 'not-ready') expect(await state()).toMatchObject({ state: 'solver-not-ready' });
     }
   );
+  // The owner's rule (26 December 2026): only the poster is never paid. Any other association is paid like anyone else.
+  it.each(['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR', 'unknown'] as const)('an accepted solver whose association is %s is paid by Stripe once', async association => {
+    await open();
+    await r.env.DB.prepare('UPDATE pull_requests SET association = ? WHERE bounty_id = ?').bind(association === 'unknown' ? null : association, id).run();
+    await command();
+    await read(); r.clock.at += 20 * MINUTE; await refreshUntilDone(r); await settleTwice();
+    expect(await state()).toMatchObject({ state: 'paid', provider: null });
+    expect(stripe.charged()).toHaveLength(1);
+  });
+  // An old row settled as not counted under the former association rule is never charged by itself: it is owed.
+  it('an old not-counted row for a non-poster is never charged by itself, and it is owed', async () => {
+    await card(); await connectedStripe(); await approve(' on merge');
+    await r.env.DB.prepare("UPDATE pull_requests SET association = 'COLLABORATOR' WHERE bounty_id = ?").bind(id).run();
+    await r.env.DB.prepare("INSERT INTO charges (bounty_id, state, pull_number, solver, amount, at) SELECT ?, 'not-counted', number, author, 45, ? FROM pull_requests WHERE bounty_id = ? LIMIT 1").bind(id, NOW, id).run();
+    await settleTwice();
+    expect(stripe.charged()).toHaveLength(0);
+    expect(await state()).toMatchObject({ state: 'not-counted' });
+    // Still the owner's to pay (a listed bounty with no acceptance reads owner-chooses): no charge row, no automatic state.
+    expect(await payment()).toMatchObject({ charge: null });
+    expect(['owed', 'owner-chooses']).toContain((await payment()).state);
+  });
   it('ignores a pending import command, including after a later approval', async () => {
     await card(); await connectedStripe();
     await command(); expect((await fact()).approval.state).toBe('pending'); expect(stripe.charged()).toHaveLength(0);

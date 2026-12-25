@@ -10,13 +10,13 @@ import { Avatar, AutoPayIcon, CopyIcon, DollarIcon, GitHubMark, PersonIcon } fro
 import { Quiet } from './ui.jsx';
 import { sideState, MARKED, DUE } from './side-state.js';
 
-/** The chip at the top of the page and its tone: Open green, Payment due blue, Marked as paid blue, Paid green, Closed and Not approved yet plain. */
+/** The chip at the top of the page and its tone: Open green, Payment due blue, Paid by hand blue, Paid green, Closed and Not approved yet plain. */
 export function chipOf(view, b, state) {
   const { kind } = sideState(view, b, b.amount, state);
   if (kind === 'pending') return ['Not approved yet', ''];
   if (kind === 'closed') return ['Closed', ''];
   if (kind === 'paid' || kind === 'confirmed') return ['Paid', 'green'];
-  if (MARKED.includes(kind)) return ['Marked as paid', 'blue'];
+  if (MARKED.includes(kind)) return ['Paid by hand', 'blue'];
   if (DUE.includes(kind)) return ['Payment due', 'blue'];
   return ['Open', 'green'];
 }
