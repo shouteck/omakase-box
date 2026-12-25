@@ -113,6 +113,12 @@ jobs:
     timeout-minutes: 5
     outputs:
       full: ${{ steps.select.outputs.full }}
+      # K84: the quick run's skips for a push (scripts/quick-select.mjs). A full run and a Mac run have both true. `skipped`
+      # names what this push does not owe; the verdict job checks each skip is a skip and names it.
+      bounty_owed: ${{ steps.select.outputs.bounty_owed }}
+      platform_owed: ${{ steps.select.outputs.platform_owed }}
+      skipped: ${{ steps.select.outputs.skipped }}
+      reason: ${{ steps.select.outputs.reason }}
       # K82: the systems this run uses. A push to master and a full run: Linux and Windows. A push to any other branch
       # (quick): Linux alone. K78: a daily or asked-for Mac run: macOS alone.
       systems: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/master' || inputs.run == 'full') && '["ubuntu-24.04","windows-2025"]' || (github.event_name == 'push' && '["ubuntu-24.04"]') || '["macos-15"]' }}
@@ -143,7 +149,7 @@ jobs:
 
   bounty:
     needs: select
-    if: needs.select.outputs.full != 'false'
+    if: needs.select.outputs.bounty_owed == 'true'
     # K50: named images and independent results on every OS; no failure cancels another.
     name: bounty (${{ matrix.os }} shard ${{ matrix.shard }}/${{ matrix.shards }})
     strategy:
@@ -405,7 +411,7 @@ jobs:
   platform:
     needs: select
     # K78: pushes only, as kitchen. K82: a full run too.
-    if: (github.event_name == 'push' || inputs.run == 'full') && needs.select.outputs.full != 'false'
+    if: (github.event_name == 'push' || inputs.run == 'full') && needs.select.outputs.platform_owed == 'true'
     # K50: named images and independent results on every OS; no failure cancels another.
     # K83: Linux runs three shards and Windows two, each on its own machine, filled by measured seconds (scripts/shard-seconds.json).
     name: platform (${{ matrix.os }} shard ${{ matrix.shard }}/${{ matrix.shards }})
@@ -623,10 +629,15 @@ jobs:
         env:
           KIND: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && 'checks' || github.event_name == 'push' && 'quick' || inputs.run == 'full' && 'checks' || 'mac' }}
           FULL: ${{ needs.select.outputs.full }}
+          BOUNTY_ON: ${{ needs.select.outputs.bounty_owed }}
+          PLATFORM_ON: ${{ needs.select.outputs.platform_owed }}
+          SKIPPED: ${{ needs.select.outputs.skipped }}
+          REASON: ${{ needs.select.outputs.reason }}
           SELECT_AUDIT: ${{ needs.select.result }} ${{ needs.audit.result }}
           KITCHEN: ${{ needs.kitchen.result }}
-          BOUNTY_INSTALL: ${{ needs.bounty.result }} ${{ needs.install-node22.result }}
+          BOUNTY: ${{ needs.bounty.result }}
           PLATFORM: ${{ needs.platform.result }}
+          INSTALL: ${{ needs.install-node22.result }}
         run: |
           # all_are WORDS WANTED COUNT: true only when there are exactly COUNT words and each is WANTED.
           all_are() {
@@ -635,23 +646,39 @@ jobs:
             [ "$n" = "$3" ]
           }
           if [ "$KIND" = mac ]; then
-            if all_are "$SELECT_AUDIT" success 2 && all_are "$BOUNTY_INSTALL" success 2; then
+            if all_are "$SELECT_AUDIT" success 2 && all_are "$BOUNTY $INSTALL" success 2; then
               echo "Every job this Mac run owes passed."
               exit 0
             fi
             echo "Not every job this Mac run owes passed."
             echo "select, audit: [$SELECT_AUDIT]"
-            echo "bounty, install-node22: [$BOUNTY_INSTALL]"
+            echo "bounty, install-node22: [$BOUNTY $INSTALL]"
             exit 1
           fi
-          if all_are "$SELECT_AUDIT $KITCHEN" success 3 && { all_are "$BOUNTY_INSTALL $PLATFORM" success 3 || { [ "$FULL" = false ] && all_are "$BOUNTY_INSTALL $PLATFORM" skipped 3; }; }; then
-            echo "Every job this $KIND run owes passed (full=$FULL)."
+          # K84: a job the push owes must have succeeded; a job it does not owe must have been skipped. A skip is named
+          # below and in the run summary, never reported as a pass. install-node22 is owed on every run that is not kitchen-only.
+          want() { if [ "$1" = true ]; then echo success; else echo skipped; fi; }
+          owed_ok=true
+          expect() {
+            if [ "$2" != "$3" ]; then echo "$1: $2 (expected $3)"; owed_ok=false; fi
+          }
+          expect bounty "$BOUNTY" "$(want "$BOUNTY_ON")"
+          expect platform "$PLATFORM" "$(want "$PLATFORM_ON")"
+          expect install-node22 "$INSTALL" "$(want "$FULL")"
+          if all_are "$SELECT_AUDIT $KITCHEN" success 3 && [ "$owed_ok" = true ]; then
+            echo "Every job this $KIND run owes passed (full=$FULL, bounty=$BOUNTY_ON, platform=$PLATFORM_ON)."
+            if [ -n "$SKIPPED" ] && [ "$SKIPPED" != none ]; then
+              echo "Not owed by this push, so skipped: $SKIPPED. $REASON"
+            fi
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              echo "- Skipped, not owed by this push: ${SKIPPED:-none}. $REASON" >> "$GITHUB_STEP_SUMMARY"
+            fi
             exit 0
           fi
           echo "Not every job this $KIND run owes passed."
           echo "select, audit, kitchen: [$SELECT_AUDIT $KITCHEN]"
-          echo "bounty, platform, install-node22: [$BOUNTY_INSTALL $PLATFORM]"
-          echo "full: [$FULL]"
+          echo "bounty: [$BOUNTY] platform: [$PLATFORM] install-node22: [$INSTALL]"
+          echo "owed: bounty=$BOUNTY_ON platform=$PLATFORM_ON full=$FULL"
           exit 1
 
   # K82: a full run's commit status `checks`, written with the run's own token. Branch protection can read a status as well
