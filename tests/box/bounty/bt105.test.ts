@@ -206,7 +206,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
       const reasons = ['closed', 'closed-none'].map(state => {
         let reason = '';
         withBoard(scratch, board.url, detail(state), () => {
-          /* BT110: config removed; the reward is named by the bounty (create --reward) */
           try { takeBounty(id); } catch (error) { reason = String((error as { reason?: string }).reason); }
         });
         return reason;
@@ -299,7 +298,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     board ??= await startBoard();
     fixture(g => {
       const { repo, id, scratch } = g;
-      /* BT110: config removed; the reward is named by the bounty (create --reward) */
       postBounty(repo, id, 'github');
       const sha = g.pr('solver');
       withBoard(scratch, board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, owner: { login: 'owner' }, accepted: { pull_request: 1 }, payment: { state: 'owed', owed: { to: 'solver', amount: 5 } }, pays_on_merge: true, pay_on_merge: { automatic_charge_off: false, solvers: [{ login: 'solver', can_receive: true }] } } } } }, () => {
@@ -307,15 +305,14 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
         expect(result.lines[0]).toBe('Accepted: #1 by @solver.');
         expect(result.lines[1]).toMatch(/^Payment: \$\d+ to @solver, automatic\.$/);
       });
-    }, undefined, undefined, undefined, undefined, 5);
+    }, 'Repair app', undefined, undefined, undefined, 5);
   }, 60000);
   it('with a reward and no website, accept prints the first line only: no payment line is guessed', () => fixture(g => {
     const { repo, id } = g;
-    /* BT110: config removed; the reward is named by the bounty (create --reward) */
     postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     expect(acceptBounty(repo, id, 1, sha).lines).toEqual(['Accepted: #1 by @solver.']);
-  }), 60000);
+  }, 'Repair app', undefined, undefined, undefined, 5), 60000);
 
   it('accept and unaccept print one JSON document each with --json, and a refusal is one document too', () => fixture(g => {
     const { repo, id } = g;

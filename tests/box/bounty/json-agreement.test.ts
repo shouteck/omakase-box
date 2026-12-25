@@ -11,7 +11,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, expect, it, describe } from 'vitest';
 import { sharedFixture, prHead, commitFor } from './github-fixture.js';
-import { CLI_DIST } from './support.js';
+import { CLI_DIST, rewriteRecordRaw } from './support.js';
 import { watchFields } from './surface.js';
 
 // BT62: the fields of the status, config and look documents this file prints are checked against the surface record.
@@ -146,4 +146,22 @@ describe('every label a --full text view prints is a document fact or a named no
   step('applied', true);
   expect(failures).toEqual([]);
   }));
+});
+
+// A draft that names no reward: the text says so, and the JSON carries null for the same fact.
+// Posting needs a named reward, so this case is checked on the draft alone.
+describe('a draft that names no reward', () => {
+  it('status --full says none named and status --json bounties[0].reward is null', () => {
+    const world = sharedFixture('Repair app', undefined, 10);
+    rewriteRecordRaw(world.repo, world.id, raw => { delete raw['reward']; });
+    world.run(() => {
+      const text = box(world.repo, ['status', '--full']);
+      expect(text.status, `status --full: ${text.stderr}`).toBe(0);
+      expect(text.stdout).toMatch(/^\s*reward: none named/m);
+      const run = box(world.repo, ['status', '--json']);
+      expect(run.status, `status --json: ${run.stderr}`).toBe(0);
+      const doc = fields.see(JSON.parse(run.stdout) as Record<string, unknown>);
+      expect((doc['bounties'] as Array<{ reward?: unknown }>)[0]?.reward).toBeNull();
+    });
+  });
 });

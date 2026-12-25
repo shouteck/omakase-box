@@ -12,9 +12,7 @@ const EXPECTED = [
   'git-push packages/box-bounty/close.ts advanceBountyBranch',
   'git-push packages/box-bounty/close.ts syncGitHubDecision',
   'git-push packages/box-bounty/reconcile.ts sendIssue',
-  'git-push packages/box-bounty/take.ts takeBounty',
   // GitHub writes (a payload or a method, or a GraphQL mutation)
-  'github-write packages/box-bounty/attempt.ts submitTakenResult',
   'github-write packages/box-bounty/accept.ts postComment', // BT105: accept and unaccept post the decision comment
   'github-write packages/box-bounty/accept.ts setIssueState', // BT105: accept closes, unaccept reopens (state only)
   'github-write packages/box-bounty/close.ts syncGitHubDecision',
@@ -25,8 +23,10 @@ const EXPECTED = [
   'github-write packages/box-bounty/gh.ts ensureLabel',
   'github-write packages/box-bounty/reconcile.ts sendIssue',
   'github-write packages/box-bounty/take.ts closeTaken',
-  'github-write packages/box-bounty/take.ts forkOf',
-  'github-write packages/box-bounty/take.ts openDraft', // master's take.ts sends the draft-PR write from openDraft (same exit, new function name)
+  'github-write packages/box-bounty/attempt.ts forkOf', // BT115: submit makes the solver's fork when it cannot push
+  'github-write packages/box-bounty/attempt.ts markReady', // BT115: a draft from the older tool becomes ready
+  'github-write packages/box-bounty/attempt.ts openPullRequest', // BT115: submit opens the one pull request
+  'git-push packages/box-bounty/attempt.ts pushBranch', // BT115: submit pushes the solver's branch, never forced
   // GraphQL queries: they pass a payload but only read; listed so the set-aside is visible
   'graphql-read packages/box-bounty/attempt.ts readAttempt',
   'graphql-read packages/box-bounty/close.ts closingIssue',

@@ -1,13 +1,13 @@
-import { setBoardAddress } from './owner-settings.js';
 // BT61: take and submit answer --json with one document. The setup is BT57's: the stand-in GitHub, and a stand-in board for the
 // bounty's public detail; the commands run through the built tool, as a program would run them.
+import { setBoardAddress } from './owner-settings.js';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-
-import { postedFixture, type GhState } from './github-fixture.js';
+import {  } from '../../../packages/box-bounty/index.js';
+import { postedFixture } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
 import { watchFields } from './surface.js';
 
@@ -42,39 +42,40 @@ const one = (cwd: string, args: string[], exit = 0): Doc => {
 };
 
 describe('BT61: the solver\'s half answers --json', { timeout: 300000 }, () => {
-  it('take and submit: one document each, with the pull request as a number and an address', () => postedFixture(({ bare, id, state, update, repo }) => {
+  it('take and submit: one document each, with the pull request as a number and an address', () => postedFixture(({ bare, id, repo }) => {
     setBoardAddress(board);
     route(`/bounties/${id}.json`, { bounty: {
-      id, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' },
+      id, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, links: { issue: 'https://github.com/owner/project/issues/61' },
       answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) }, solutions: { total: 1 }, payment: { state: 'nothing-owed' }, solution_list: []
     } });
     route('/api/solver/solver', { login: 'solver', methods: [], methods_more: 0, ways_set_up: { one_click: ['Stripe', 'PayPal'], on_merge: true }, takes: { stripe: false, paypal: false } });
 
+    // BT115: take writes nothing to GitHub; its preview says so and writes nothing either.
+    const preview = one(repo, ['take', id, '--preview', '--json']);
+    expect(preview).toMatchObject({ schema: 'box-bounty/take-preview@1', id, taken: false, repository: 'owner/project' });
+    expect(preview).not.toHaveProperty('pullRequest');
+
     const taken = one(repo, ['take', id, '--json']);
     expect(taken['schema']).toBe('box-bounty/take@1');
     expect(taken).toMatchObject({ id, outcome: 'taken', repository: 'owner/project', stage: 'taken' });
-    const pullRequest = taken['pullRequest'] as { number: number; url: string };
-    expect(Number.isInteger(pullRequest.number)).toBe(true);
-    expect(pullRequest.url).toContain('/pull/');
+    expect(taken).not.toHaveProperty('pullRequest');
     expect(String(taken['baseCommit'])).toMatch(/^[0-9a-f]{40}$/);
     expect(String(taken['branch'])).toContain(id);
     expect(typeof taken['workspace']).toBe('string');
-    expect((taken['lines'] as string[]).join('\n')).toContain('taken');
 
-    // the solver pushes a file to the taken branch; the stand-in's pull request then changes one (submit reads the pushed branch)
-    type Pr = GhState['prs'][number];
+    // the solver commits a file in the folder; submit pushes it and opens the one pull request
     const workspace = String(taken['workspace']);
-    writeFileSync(join(workspace, 'app.txt'), `fixed for ${id}\n`);
+    writeFileSync(join(workspace, 'app.txt'), 'fixed\n');
     git(workspace, ['add', 'app.txt']);
-    git(workspace, ['commit', '-q', '-m', 'Fix the demo app']);
-    git(workspace, ['push', '-q', 'origin', `HEAD:refs/heads/${String(taken['branch'])}`]);
-    update({ prs: state().prs.map((entry: Pr) => entry.number === pullRequest.number ? { ...entry, files: [{ filename: 'app.txt' }] } : entry) });
+    git(workspace, ['commit', '-q', '-m', 'Fix app.txt']);
     const submitted = one(repo, ['submit', id, '--json']);
     expect(submitted['schema']).toBe('box-bounty/submit@1');
     expect(submitted).toMatchObject({ id, outcome: 'submitted', changedFiles: 1 });
-    expect((submitted['pullRequest'] as { number: number }).number).toBe(pullRequest.number);
+    const pullRequest = submitted['pullRequest'] as { number: number; url: string };
+    expect(Number.isInteger(pullRequest.number)).toBe(true);
+    expect(pullRequest.url).toContain('/pull/');
 
     const again = one(repo, ['submit', id, '--json']);
-    expect(again).toMatchObject({ schema: 'box-bounty/submit@1', outcome: 'already-ready' });
+    expect(again).toMatchObject({ schema: 'box-bounty/submit@1', outcome: 'already-submitted' });
   }));
 });

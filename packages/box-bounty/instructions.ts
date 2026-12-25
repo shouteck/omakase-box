@@ -334,7 +334,7 @@ export function instructionNotices(repoRoot: string, includeMissing = true): str
   const lines: string[] = [];
   let retired = noted.retired;
   if (existsSync(join(repoRoot, '.box', 'limits.json')) && retired !== true) {
-    lines.push('.box/limits.json is no longer read and can be deleted. If you used rulesFile, re-set maintenance with omakase-box setup and any custom file with omakase-box setup. allowedDestinations and reminders are dropped; cost and expectedAnswer now come from facts.');
+    lines.push('.box/limits.json is no longer read and can be deleted.');
     retired = true;
   }
   const files = discoverInstructions(repoRoot);

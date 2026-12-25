@@ -42,7 +42,7 @@ describe('BT41 — a stranger reads what the tool does', () => {
       expect(body).not.toContain('## What was already tried');
       expect(body).not.toContain('Nobody is known to be watching');
       expect(body).not.toMatch(/by box-bounty@/);
-      expect(body).toMatch(/^No reward · bt-[a-f\d]{12} · posted \d{1,2} [A-Z][a-z]{2} \d{4}$/m);
+      expect(body).toMatch(/^\*\*No reward\*\*$/m);
 
       // The exact bytes master's formatFor produced for this record: a fresh
       // $0 post is schemaVersion 2, open, no pushed work (BT11a/BT11b rules

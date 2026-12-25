@@ -267,6 +267,16 @@ const NETWORK_MARKER = /could not resolve host|no such host|dial tcp|connection 
 // and prints none of them: they can carry credentials and stranger text, so
 // every message below is the tool's own and the only value taken from the
 // failure is a parsed time. An unrecognised failure stays github-command-failed.
+/** The words of a validation answer: each error's code, field and message, and the top message; nothing else of the body is shown. */
+function validationWords(body: string): string {
+  try {
+    const data: unknown = JSON.parse(body);
+    if (!isObject(data)) return '';
+    const errors = Array.isArray(data['errors']) ? data['errors'].filter(isObject).map(error => [error['code'], error['field'], error['message']].filter(part => typeof part === 'string' && part !== '').join(' ')) : [];
+    const words = [typeof data['message'] === 'string' ? data['message'] : '', ...errors].filter(text => text !== '').join('; ');
+    return words.slice(0, 300);
+  } catch { return ''; }
+}
 export function classifyGitHubFailure(result: { readonly error?: Error | undefined; readonly status: number | null; readonly stdout?: string | null; readonly stderr?: string | null }, readLimitEnd: () => number | null = () => null, now = Date.now()): BountyRefused {
   if (result.error !== undefined) return new BountyRefused('github-unreachable', 'GitHub could not be reached or did not answer in time; next: check the connection, then rerun the same command');
   const stderr = result.stderr ?? '';
@@ -283,6 +293,11 @@ export function classifyGitHubFailure(result: { readonly error?: Error | undefin
   if (code === 403) return new BountyRefused('github-permission-denied', 'GitHub says this account may not do this here; next: sign in with gh auth login to an account that can, or ask the owner, then rerun the same command');
   if (code === 404) return new BountyRefused('github-repository-missing', 'GitHub says this does not exist, or this account cannot see it; next: check the remote with git remote -v and the account with gh auth status, then rerun the same command');
   if (code >= 500 && code <= 599) return new BountyRefused('github-unavailable', 'GitHub answered with a server error; next: rerun the same command later');
+  if (code === 422) {
+    // GitHub's own words for a refused request (the reason, the field), so a caller can tell "not there yet" from a refusal.
+    const words = validationWords(response.body);
+    return new BountyRefused('github-rejected', `GitHub refused the request${words === '' ? '' : `: ${words}`}; next: read the reason, fix it, then rerun the same command`);
+  }
   if (NETWORK_MARKER.test(stderr)) return new BountyRefused('github-unreachable', 'GitHub could not be reached or did not answer in time; next: check the connection, then rerun the same command');
   return new BountyRefused('github-command-failed', 'GitHub CLI could not complete the requested operation; next: check gh sign-in and access, then rerun the same command');
 }

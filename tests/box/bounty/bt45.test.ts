@@ -77,7 +77,8 @@ describe('the task text is scanned at create and at post', () => {
     expect(previewGitHub(repo, title.id)).not.toContain(TOKEN);
     const message = heldMessage(repo, title.id);
     expect(message).toContain('hit: (issue title) line 1 — github-token');
-    expect(message).toMatch(/hit: \(issue body\) line \d+ — github-token/);
+    // BT114: the issue body no longer repeats the title (its "# Bounty:" line is gone), so the title is the only place the hit is.
+    expect(message).not.toMatch(/hit: \(issue body\)/);
     expect(message).not.toContain(TOKEN);
     expect(state().issues).toHaveLength(0);
   }));

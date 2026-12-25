@@ -3,10 +3,14 @@ import { syncInstructions } from '../../../packages/box-bounty/instructions.js';
 import { sharePaid } from '../../../packages/box-bounty/chain.js';
 import { appendEvents, loadRecord } from '../../../packages/box-bounty/index.js';
 // in product code exists for this; it is a test helper only. Each helper merges into the file that is already there.
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { neverEntriesOf, neverListed, loadOwnerList } from '../../../packages/box-bounty/never-ship.js';
+import { BUILTIN_RULES, type NeverShipRule } from '../../../packages/box-bounty/never-ship-paths.js';
+import { BountyRefused } from '../../../packages/box-bounty/errors.js';
 import { canonicalFolder } from '../../../packages/box-bounty/folder.js';
-import { refuseSafeEntry } from '../../../packages/box-bounty/never-ship.js';
-import { repositoryIdentity, settingsFile } from '../../../packages/box-bounty/settings.js';
+import { showPath } from '../../../packages/box-bounty/notice.js';
+import { basename as pathBasename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { loadSettings, repositoryIdentity, settingsFile } from '../../../packages/box-bounty/settings.js';
 
 type Json = Record<string, unknown>;
 
@@ -107,4 +111,57 @@ export function recordPaidFact(repo: string, id: string, amount: number, withdra
   record.events.push({ stage: 'paid', at: new Date().toISOString(), amount, by: 'owner', ...(withdraw ? { withdrawn: true } : {}) });
   appendEvents(repo, record, 'paid-recorded');
   sharePaid(repo, record, amount, withdraw);
+}
+
+// BT111: moved from never-ship.ts. Only tests write a safe entry now; no product code answers publish-list-never-ship.
+const toPosix = (path: string): string => path.split('\\').join('/');
+
+// Where a safe-list or never-list entry lands: resolve the spelling against the
+// repository, realpath the nearest existing ancestor and re-append the
+// missing tail, then take the offset — the canonical repo-relative spelling
+/** The safe list cannot carry what the never-ship table keeps out. Every write of a safe entry calls this first (BT110: the
+    config command that did is removed; the owner-settings writer is the one place a safe entry is written). Judged against the
+    built-ins, .boxignore and the never list; the refusal names the rule and changes nothing. Returns the entry as written. */
+export function refuseSafeEntry(repoRoot: string, named: string): string {
+  const offset = publishEntryPath(repoRoot, 'safe-to-publish', named);
+  const listed = showPath(offset);
+  const ownerList = loadOwnerList(repoRoot);
+  const rules: NeverShipRule[] = [...BUILTIN_RULES, ...(ownerList === null ? [] : [ownerList.rule])];
+  const existing = neverEntriesOf(loadSettings(), repoRoot).map(entry => entry.path);
+  if (existing.length > 0) rules.push({ name: 'owner-never-publish', match: path => neverListed(existing, path) });
+  const rule = rules.find(candidate => candidate.match(offset.toLowerCase()));
+  if (rule !== undefined) throw new BountyRefused('publish-list-never-ship', `safe to publish ${listed} names a path the never-ship rule '${rule.name}' keeps out — the safe list cannot carry a never-ship path; nothing changed; next: remove ${listed} from the safe list — never-ship paths cannot be listed`);
+  return offset;
+}
+
+// the scans and the rule table speak. A link at any existing component of
+// the spelled path is refused by name; so is a path that lands outside.
+function publishEntryPath(repoRoot: string, which: string, named: string): string {
+  const root = canonicalFolder(repoRoot);
+  const absolute = resolve(root, named);
+  // The typed path is quoted wherever it is named (BT43 correction 5): it is
+  // often a name a scan hold showed, which after an apply can be a solver's.
+  const shown = showPath(named);
+  let ancestor = absolute;
+  const tail: string[] = [];
+  while (!existsSync(ancestor)) {
+    const parent = dirname(ancestor);
+    if (parent === ancestor) throw new BountyRefused('publish-list-outside', `${which} ${shown} cannot be resolved; nothing changed; next: fix or remove the ${shown} entry in ${which}`);
+    tail.unshift(pathBasename(ancestor));
+    ancestor = parent;
+  }
+  const canon = join(canonicalFolder(ancestor), ...tail);
+  const offset = toPosix(relative(root, canon));
+  if (offset === '' || offset === '..' || offset.startsWith('../') || isAbsolute(offset)) {
+    throw new BountyRefused('publish-list-outside', `${which} ${shown} resolves to ${showPath(canon)}${offset === '' ? '' : ', outside the repository'} — a listed path names a path inside the repository; nothing changed; next: remove ${shown} from ${which} or name a path inside the repository`);
+  }
+  let current = root;
+  for (const part of relative(root, absolute).split(sep)) {
+    if (part === '' || part === '.' || part === '..') continue;
+    current = join(current, part);
+    const stat = lstatSync(current, { throwIfNoEntry: false });
+    if (stat === undefined) break;
+    if (stat.isSymbolicLink()) throw new BountyRefused('publish-list-link', `${which} ${shown} resolves through a link — a listed path must be a real path inside the repository; nothing changed; next: replace ${shown} in ${which} with a real path inside the repository`);
+  }
+  return offset;
 }

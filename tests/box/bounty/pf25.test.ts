@@ -1,6 +1,6 @@
-import { setBoardAddress } from './owner-settings.js';
 // PF25: `take` starts an attempt safely, and says so to everyone. Against the stand-in GitHub (a bare remote for the
 // repository, a second one for the solver's fork) and PF5's stand-in board for the bounty's public detail.
+import { setBoardAddress } from './owner-settings.js';
 import childProcess, { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { closeTaken, loadTaken, takeBounty } from '../../../packages/box-bounty/index.js';
+import { closeTaken, loadTaken, submitTaken, takeBounty } from '../../../packages/box-bounty/index.js';
 import { postedFixture } from './github-fixture.js';
 import { git, runRoot } from './support.js';
 
@@ -30,55 +30,13 @@ beforeEach(() => { writeFileSync(join(folder, 'requests.jsonl'), ''); routes({})
 /** The board lists the posted bounty as it stands on the bare remote. */
 const listed = (bare: string, id: string, over: Record<string, unknown> = {}) => {
   const base = git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]);
-  routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, answer: { branch: `box-bounty/${id}`, base_commit: base }, ...over } } } });
+  routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, title: 'Fix the parser', issue_number: 61, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, answer: { branch: `box-bounty/${id}`, base_commit: base }, ...over } } } });
   return base;
 };
 const useBoard = () => setBoardAddress(board);
 const ghCalls = (state: { calls: string[][] }) => state.calls.filter(call => call[0] === 'api').map(call => call.slice(call.indexOf('--hostname') + 2).join(' '));
 
 describe('take', { timeout: 120000 }, () => {
-  it('on a repository the solver can push to: no fork; an empty start commit on the bounty branch, pushed; a draft opened at once', () => postedFixture(({ bare, id, state, repo }) => {
-    useBoard();
-    const base = listed(bare, id);
-    const result = takeBounty(id);
-    expect(result.kind).toBe('taken');
-    if (result.kind !== 'taken') return;
-    const calls = ghCalls(state());
-    expect(calls.some(call => call.includes('/forks'))).toBe(false);
-    // The branch on GitHub: one empty commit on the bounty's base, by the solver's GitHub login.
-    const pushed = git(bare, ['rev-parse', `refs/heads/box-solve/${id}`]);
-    expect(git(bare, ['rev-parse', `${pushed}^`])).toBe(base);
-    expect(git(bare, ['diff', '--stat', base, pushed])).toBe('');
-    expect(git(bare, ['log', '-1', '--format=%an <%ae>', pushed])).toBe('owner <owner@users.noreply.github.com>');
-    const draft = state().prs.at(-1)!;
-    expect(draft).toMatchObject({ draft: true, title: `Attempt on bounty ${id}`, base: { ref: `box-bounty/${id}` } });
-    // The workspace: a new folder outside the owner's repository, on the bounty branch, holding none of the owner's settings.
-    const workspace = result.taken.workspace!;
-    expect(workspace.startsWith(tmpdir())).toBe(true);
-    expect(workspace.startsWith(repo)).toBe(false);
-    expect(git(workspace, ['rev-parse', 'HEAD'])).toBe(pushed);
-    expect(readdirSync(workspace).some(name => /settings|state|discover/.test(name))).toBe(false);
-    expect(loadTaken(id)).toMatchObject({ stage: 'taken', target: 'owner/project', pullRequest: { number: draft.number } });
-    expect(result.lines.join('\n')).toContain('This is a stranger\'s code. Work only in this folder, with no credentials in reach.');
-    // The account taking it posted it: said, since such a merge is not counted.
-    expect(result.lines.join('\n')).toContain('was posted by owner, the account taking it');
-  }));
-
-  it('on a repository the solver cannot push to: the fork gets the branch, never the poster\'s repository', () => postedFixture(({ bare, id, update, state, scratch }) => {
-    useBoard();
-    listed(bare, id);
-    update({ push: false, account: 'solver1' });
-    git(scratch, ['init', '--quiet', '--bare', join(scratch, 'fork.git')]);
-    const result = takeBounty(id);
-    expect(ghCalls(state()).some(call => call.startsWith('repos/owner/project/forks'))).toBe(true);
-    expect(git(join(scratch, 'fork.git'), ['for-each-ref', '--format=%(refname)'])).toBe(`refs/heads/box-solve/${id}`);
-    // The poster's repository holds no branch of the solver's.
-    expect(git(bare, ['for-each-ref', '--format=%(refname)', 'refs/heads/box-solve/'])).toBe('');
-    expect(state().prs.at(-1)).toMatchObject({ draft: true, base: { ref: `box-bounty/${id}` } });
-    expect(result.kind === 'taken' && result.taken.target).toBe('solver1/project');
-    expect(result.lines.join('\n')).not.toContain('the account taking it');
-  }));
-
   it('runs nothing from the repository: a filter the bounty branch asks for never runs on the clone, and only git and gh are started', () => postedFixture(({ bare, id, scratch }) => {
     useBoard();
     // The bounty branch asks for a filter; this machine's own Git configuration defines one that would leave a mark.
@@ -116,14 +74,18 @@ describe('take', { timeout: 120000 }, () => {
     expect(started.filter(program => !/(?:^|[\\/])(?:git|gh|node|cmd)(?:\.exe)?$/i.test(program))).toEqual([]);
   }));
 
-  it('close on a taken bounty closes the draft and withdraws the attempt; taking it again is refused while it stands', () => postedFixture(({ bare, id, state }) => {
+  it('close after submit closes the pull request and withdraws the attempt; taking it again is refused while the folder stands', () => postedFixture(({ bare, id, state }) => {
     useBoard();
     listed(bare, id);
     const result = takeBounty(id);
     if (result.kind !== 'taken') throw new Error('not taken');
     expect(() => takeBounty(id)).toThrow(expect.objectContaining({ reason: 'already-taken' }));
-    expect(closeTaken(id)).toContain(`draft #${result.taken.pullRequest!.number} closed. The branch box-solve/${id} on owner/project`);
-    expect(state().prs.find(pr => pr.number === result.taken.pullRequest!.number)).toMatchObject({ state: 'closed' });
+    writeFileSync(join(result.taken.workspace!, 'app.txt'), 'fixed\n');
+    git(result.taken.workspace!, ['commit', '-qam', 'Fix app.txt']);
+    const submitted = submitTaken(id);
+    const number = Number(/#(\d+)/.exec(submitted)![1]);
+    expect(closeTaken(id)).toContain(`pull request #${number} closed. The branch box-solve/${id}-owner on owner/project`);
+    expect(state().prs.find(pr => pr.number === number)).toMatchObject({ state: 'closed' });
     expect(loadTaken(id)?.stage).toBe('withdrawn');
     expect(closeTaken(id)).toContain('already withdrawn');
   }));

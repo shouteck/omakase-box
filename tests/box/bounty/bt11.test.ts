@@ -40,7 +40,7 @@ describe('BT11c — an old settings file blocks nothing', () => {
     const { id } = draft(repo, undefined, '7');
     postToGitHub(repo, id);
     expect(loadRecord(repo, id).reward).toEqual({ amount: 7 });
-    expect(loadRecord(repo, id).github!.body).toContain('$7 for the merged solution');
+    expect(loadRecord(repo, id).github!.body).toContain('**$7 reward**');
     expect(JSON.parse(readFileSync(settingsFile(), 'utf8'))).toEqual(legacy); // read, never rewritten
   });
 
@@ -53,7 +53,7 @@ describe('BT11c — an old settings file blocks nothing', () => {
     const second = draft(repo, 'two', '3');
     postToGitHub(repo, second.id);
     expect(loadRecord(repo, first.id).reward).toEqual({ amount: 12 });
-    expect(loadRecord(repo, first.id).github!.body).toContain('$12 for the merged solution');
+    expect(loadRecord(repo, first.id).github!.body).toContain('**$12 reward**');
     expect(loadRecord(repo, second.id).reward).toEqual({ amount: 3 });
   });
 
@@ -74,8 +74,8 @@ describe('BT11a — posting binds the reward the bounty names', () => {
     const { id } = finalizeBounty(planAsGiven({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'stuck', reward: '25' }));
     postBounty(repo, id, 'github');
     const body = state().issues[0]!.body;
-    expect(body).toContain('$25 for the merged solution');
-    expect(body).toContain('paid by the poster directly'); expect(body).toContain("Posting an answer doesn't guarantee payment.");
+    expect(body).toContain('**$25 reward**');
+    expect(body).toContain('its solver is owed the full $25.'); expect(body).toContain('One solution earns it.');
     const read = readFormat(body);
     if (read.kind !== 'present') throw new Error('format missing');
     // v2 since PF15: a new rewarded post's block no longer names one way to ask for payment.
@@ -146,7 +146,7 @@ describe('BT11a fix round — the record file is never a render source', () => {
     const body = state().issues[0]!.body;
     // Listing text and block state the one bound amount — the forged field
     // reached neither.
-    expect(body).toContain('$50 for the merged solution');
+    expect(body).toContain('**$50 reward**');
     expect(body).not.toContain('99999');
     const read = readFormat(body);
     if (read.kind !== 'present') throw new Error('format missing');
