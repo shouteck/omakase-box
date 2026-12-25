@@ -117,6 +117,8 @@ function writeTold(repoRoot: string, state: ToldState): void {
 // built only from tool-generated facts (id, PR number, commit, count), never
 // outside text.
 function arrivalKeys(record: BountyRecord): { key: string; line: string }[] {
+  // BT105: a closed issue is an accepted solution or an ending; there is no next step to tell about it.
+  if (record.github?.outside?.issueState === 'closed') return [];
   const out: { key: string; line: string }[] = [];
   const seenCommits = new Set<string>();
   for (const attempt of attemptsOf(record)) {

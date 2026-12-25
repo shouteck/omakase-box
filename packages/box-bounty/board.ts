@@ -178,6 +178,20 @@ export function queueBoardHint(root: string, record: BountyRecord, event: HintEv
   } catch { /* the board is never a reason a command fails */ }
 }
 
+/**
+ * BT105: tells the board an accept or unaccept at once, sent straight from the command: no outbox row and no record event.
+ * The allow-list above names the bounty, its repository and issue only. A failed send says nothing; the board reads the
+ * comment itself within about fifteen minutes.
+ */
+// The website's hint allow-list has no accept kinds: accept sends `closed` (the issue closed), unaccept sends `posted` (it is open again).
+export function sendAcceptHint(repository: string, issue: number, bounty: string, event: 'closed' | 'posted'): void {
+  if (!boardOn()) return;
+  try {
+    const hint = hintOf(repository, issue, bounty, event);
+    if (hint !== null) boardCalls([{ path: '/api/hint', body: JSON.stringify(hint) }]);
+  } catch { /* the board is never a reason a command fails */ }
+}
+
 export interface BoardTold { readonly pending: number; readonly reason: string | null }
 
 const pendingHints = (root: string) => pendingOutbox(root, { kind: 'board' });
