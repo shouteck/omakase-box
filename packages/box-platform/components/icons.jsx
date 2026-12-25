@@ -98,4 +98,4 @@ export const Avatar = ({ name }) => {
 };
 
 // Round progress ring drawn around the solver's avatar in the scene.
-export const Ring = () => <svg className="ring" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" pathLength="100" /></svg>;
+export const Ring = () => <svg className="om-ring" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" pathLength="100" /></svg>;

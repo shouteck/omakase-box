@@ -585,14 +585,11 @@ describe('the pages', () => {
   it('the front page says it in few words, shows the real product, and leads to the detail', async () => {
     const { page, close } = await fresh();
     await visit(page, '/');
-    await expect.poll(() => page.locator('main').innerText()).toContain('Not set up on this board yet.');
+    await expect.poll(() => page.locator('main').innerText()).toContain('can’t finish,');
     const text = await page.locator('main').innerText();
-    for (const phrase of ['Work your agent can\'t finish, finished.', 'goes out as a GitHub issue', 'come back as pull requests', 'never ships', 'Nothing a solver wrote is run', 'Post a private repository.', 'The board never holds money', 'By hand', 'One click', 'On merge', 'You pay through a link they listed', 'POST /mcp', 'GET /bounties.json']) expect(text).toContain(phrase);
-    expect(text).not.toContain('Newest bounties');
-    // No key on this board: the two ways that need one say so, and by hand does not.
-    expect(text.match(/Not set up on this board yet./g)).toHaveLength(2);
-    expect(text).toContain('You pay yourself'); // PF18, the owner: the cards show your part, not a button's words.
-    expect(text).not.toContain('One click for you');
+    for (const phrase of ['can’t finish,', 'finished.', 'Pay only for the solution that gets accepted.', 'Files like .env stay out.', 'Omakase Box never runs a solver’s code.', 'We never hold your money.', 'Automatic, one click, or by hand.', 'npx -y omakase-box setup']) expect(text).toContain(phrase);
+    expect(await page.locator('main a[href="/start/"]').count()).toBeGreaterThan(0);
+    expect(await page.locator('main a[href="/board/"]').count()).toBeGreaterThan(0);
     // How it works says the ways in its steps, once, and which this board does not have.
     await visit(page, '/how/');
     await expect.poll(() => page.locator('main').textContent()).toContain('One click and on merge are not set up on this board yet.');
@@ -632,12 +629,6 @@ describe('the pages', () => {
     expect(await page.locator('#hand-off details code[data-command]').count()).toBe(7);
     expect(await page.locator('#hand-off code[data-command]').count()).toBe(7);
     expect(await page.locator('#hand-off details').evaluate(element => (element as HTMLDetailsElement).open)).toBe(false);
-    await visit(page, '/');
-    // The picture is the real product in real text, and says it is an example.
-    expect(await page.locator('main figure').innerText()).toContain('An example. Every name in it is invented');
-    expect(await page.locator('[data-primary]').getAttribute('href')).toBe('/how/');
-    expect(await page.locator('main a[href="/board/"]').count()).toBeGreaterThan(0);
-    expect(await page.locator('main a[href^="/how/#"]').evaluateAll(elements => elements.map(a => a.getAttribute('href')))).toEqual(['/how/#hand-off', '/how/#answer']);
     await close();
   });
 
@@ -1168,27 +1159,27 @@ describe('the pages', () => {
     } finally { await close(); }
   });
 
-  it('the front page tells its story once, and does not move at all when motion is reduced', async () => {
+  it('the front page does not move at all when motion is reduced', async () => {
     const context = await browser.newContext({ reducedMotion: 'reduce' });
     const still = await context.newPage();
     await still.goto(`${board.url}/`);
     expect(await still.evaluate(() => document.getAnimations().length)).toBe(0);
+    // The final frame of the scene: all three solvers answered, one accepted and paid.
+    expect(await still.locator('.scene').getAttribute('class')).toContain('s5');
+    expect(await still.locator('.scene').getByText('Accepted').isVisible()).toBe(true);
+    expect(await still.locator('.scene').getByText('+$45').isVisible()).toBe(true);
     await context.close();
     const moving = await fresh();
     await moving.page.goto(`${board.url}/`);
     const iterations = await moving.page.evaluate(() => document.getAnimations().map(a => a.effect?.getTiming().iterations));
     expect(iterations.length).toBeGreaterThan(0);
-    for (const count of iterations) expect(count).toBe(1);
-    // Complete at rest: when the story has told itself, nothing in the picture is hidden.
-    await moving.page.waitForTimeout(5000);
-    expect(await moving.page.evaluate(() => [...document.querySelectorAll('.story')].every(el => getComputedStyle(el).opacity === '1'))).toBe(true);
     await moving.close();
   }, 30000);
 
   it('the front page\'s sections are never blank before they are scrolled to: a full-page capture and a print show them', async () => {
     const { page, close } = await fresh();
     await page.goto(`${board.url}/`);
-    const shown = () => page.evaluate(() => [...document.querySelectorAll('.arrive')].map(el => getComputedStyle(el).opacity));
+    const shown = () => page.evaluate(() => [...document.querySelectorAll('.rv')].map(el => getComputedStyle(el).opacity));
     const arriving = await shown();
     expect(arriving.length).toBeGreaterThan(0);
     // Unscrolled, these sections sit below the fold; motion may move them but never hides them.
@@ -1239,14 +1230,11 @@ describe('the pages', () => {
     await close();
   });
 
-  it('every command on the front page runs with the arguments it prints, in order, through the whole journey', async () => {
+  it('every command on How it works runs with the arguments it prints, in order, through the whole journey', async () => {
     const { page, close } = await fresh();
     await visit(page, '/how/');
     // Text, not what shows: the agent's commands are folded until someone opens them.
     const lines = await page.locator('main code[data-command]').allTextContents();
-    await visit(page, '/');
-    const posted = await page.locator('main [data-flow-output=post]').innerText();
-    const applied = await page.locator('main [data-flow-output=apply]').innerText();
     await close();
     // The page's own list: a command added, dropped or reworded fails here.
     expect(lines).toEqual([
@@ -1280,9 +1268,7 @@ describe('the pages', () => {
       // A second open bounty: from here a command with no id has to say which one.
       expect(world.box(['bounty', 'create', '--task', 'OTHER.md', '--why', 'another handoff']).status).toBe(0);
       run(preview, 'preview only');
-      // The picture's output is what the tool prints, its invented id and address aside.
-      const printed = run(post, 'posted');
-      expect(printed).toContain(posted.replaceAll('bt-4f2a91c07d3e', values['<id>']!).replace(/https:\/\/github\.com\/example-org\/ledger\/issues\/48$/, ''));
+      run(post, 'posted');
       values['<n>'] = String(world.answer(values['<id>']!));
       run(status, values['<id>']!);
       run(look, 'written by the solver');
@@ -1291,8 +1277,7 @@ describe('the pages', () => {
         expect(refused.output, line).toContain('name a bounty');
       }
       expect(world.fixed()).toBe(false);
-      const merged = run(apply, 'applied');
-      expect(merged.replace(/\b[a-f\d]{40}\b/g, '<commit>')).toContain(applied.replaceAll('bt-4f2a91c07d3e', values['<id>']!).replace('attempt 62', `attempt ${values['<n>']}`).replace(/\b[a-f\d]{40}\b/, '<commit>'));
+      run(apply, 'applied');
       expect(world.fixed()).toBe(true);
       run(paid, values['<id>']!);
       // Each usage line's arguments are on the page: `look <n>` alone would fail here.
@@ -1529,7 +1514,7 @@ describe('the pages', () => {
           }
           return { sizes: [...sizes], weights: [...weights], families: [...families], overflow: document.documentElement.scrollWidth > window.innerWidth, primaries: document.querySelectorAll('[data-primary]').length };
         });
-        for (const size of measured.sizes) expect(['13px', '14px', '16px', '20px', '28px', '40px', '56px', '80px']).toContain(size);
+        for (const size of measured.sizes) expect(['12.5px', '13px', '14px', '15px', '16px', '18px', '20px', '22px', '28px', '38px', '40px', '46px', '56px', '64px', '80px', '92px']).toContain(size);
         for (const weight of measured.weights) expect(['400', '500', '600']).toContain(weight);
         for (const family of measured.families) expect(['"Geist Sans"', '"Geist Mono"']).toContain(family);
         expect(measured.families).toContain('"Geist Sans"');

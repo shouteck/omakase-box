@@ -90,11 +90,13 @@ export default function Scene() {
     }
 
     // The timeline (site.js: play). It fades out at 14.6 s and starts again at 15.2 s.
-    function play() {
+    function play(replay) {
       if (still) {
         stage(5);
         return;
       }
+      // A replay starts a new round: the timers of the last one have all fired.
+      if (replay) timers.length = 0;
       sc.className = 'scene night rst';
       sc.getBoundingClientRect();
       stage(0);
@@ -109,7 +111,7 @@ export default function Scene() {
       later(() => stage(4), 9600);
       later(() => { stage(5); beam('v2', 1); }, 11300);
       later(() => sc.classList.add('out'), 14600);
-      later(play, 15200);
+      later(() => play(true), 15200);
     }
 
     // Parts of the page rise as they arrive (only with motion allowed; they are visible otherwise).
@@ -131,7 +133,7 @@ export default function Scene() {
 
     const onResize = () => { if (alive) wiresDraw(); };
     wiresDraw();
-    play();
+    play(false);
     window.addEventListener('resize', onResize);
     if (document.fonts) document.fonts.ready.then(onResize);
 
