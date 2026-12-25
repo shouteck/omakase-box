@@ -82,7 +82,7 @@ export function StripeRow({ pay, setPay, onNote }) {
       <div className="ln" id="stripe">
         <span className="ic stripe"><StripeMark size={18} /></span>
         <div><div className="b">Stripe</div><div className="soft sm">{connected && !ready ? 'Not ready yet.' : 'Your bank account'}</div></div>
-        <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+        <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
           {ready ? <><span className="chip green"><svg className="i" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>Connected</span><MoreMenu name="Stripe" onDisconnect={disconnect} /></> : null}
           {!ready && connected ? <button type="button" className="btn s" onClick={() => leave('/api/me/stripe/connect', { country })}><span>Continue on Stripe</span></button> : null}
           {!ready && !connected ? <button type="button" className="btn s" onClick={() => setConnecting(true)}><span>Connect</span></button> : null}

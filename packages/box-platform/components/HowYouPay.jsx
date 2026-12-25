@@ -161,8 +161,8 @@ export default function HowYouPay({ pay, setPay }) {
           )}
           {saved === 'none' && (cardAdd || paypalAdd) ? (
             <div className="fan">
-              {cardAdd ? <button type="button" className="fc2 a" onClick={cardAdd}><span className="h"><StripeMark />Add Stripe<em><PlusIcon /></em></span></button> : null}
-              {paypalAdd ? <button type="button" className="fc2 b" onClick={paypalAdd}><span className="h"><PayPalMark />Add PayPal<em><PlusIcon /></em></span></button> : null}
+              {cardAdd ? <button type="button" className="fc2 a" onClick={cardAdd}><span className="h"><StripeMark />Add Stripe<em><PlusIcon /></em></span><span className="big3"><StripeMark size={128} /></span></button> : null}
+              {paypalAdd ? <button type="button" className="fc2 b" onClick={paypalAdd}><span className="h"><PayPalMark />Add PayPal<em><PlusIcon /></em></span><span className="big3"><PayPalMark size={128} /></span></button> : null}
             </div>
           ) : null}
           {pay.card ? (front !== '1' && saved === 'both' ? behind('stripe', stripeFace, 'Use Stripe') : (
