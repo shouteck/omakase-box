@@ -455,7 +455,8 @@ export function loadSettings(): OwnerSettings {
   // BT109: an old `solving` entry is read past and ignored: taking bounties needs no permission, so nothing reads it.
   const settings: OwnerSettings = { ...(parsed['board'] === undefined ? {} : { board: parsed['board'] as string }), repositories, ...(rawInstructions === undefined ? {} : { instructions }), ...(rawPublishing === undefined ? {} : { publishing }), ...(rawNeverPublish === undefined ? {} : { neverPublish }) };
   const carried = STATE_KEYS.some(key => parsed[key] !== undefined) || Object.keys(movedInstructionNotes).length > 0;
-  if (carried || retiring) { saveState(mergeState(loadState(), moved)); persist(settings); }
+  // BT110: an old settings file is read, never rewritten or deleted; what it moves goes to the tool's own state file.
+  if (carried || retiring) saveState(mergeState(loadState(), moved));
   return settings;
 }
 
