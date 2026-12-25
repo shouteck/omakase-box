@@ -147,37 +147,6 @@ describe('the scan hold — the owner decides in config, the agent cannot answer
   }));
 });
 
-describe('an owner answer is bound to what the owner was shown would be published', () => {
-  // @guards P4
-  it('under ask-me-each-time an unchanged state posts; a change afterwards refuses the answer', () => fixture(({ repo, id, scratch, state }) => {
-    writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': { bounty: 'ask', at: '2026-10-13T00:00:00.000Z', changes: [] } }, projects: {} }));
-    refused(() => postBounty(repo, id, 'github'), 'owner-answer-needed');
-    expect(loadRecord(repo, id).waiting?.reason).toBe('owner-ask');
-    expect(loadRecord(repo, id).waiting?.shown).toBeDefined();
-    // The state moved after the owner was shown: the answer does not carry.
-    write(repo, 'app.txt', 'changed\n');
-    git(repo, ['add', 'app.txt']);
-    git(repo, ['commit', '-qm', 'moved']);
-    refused(() => allowGitHub(repo, id), 'github-preview-stale');
-    expect(loadRecord(repo, id).stage).toBe('waiting');
-    // Posting again re-records the wait under the new state; the owner's
-    // answer on that goes out.
-    refused(() => postBounty(repo, id, 'github'), 'owner-answer-needed');
-    allowGitHub(repo, id);
-    expect(loadRecord(repo, id).stage).toBe('posted');
-    expect(state().issues).toHaveLength(1);
-  }));
-
-  it('an untracked-file hold answers fine while nothing moved', () => fixture(({ repo, id, state }) => {
-    write(repo, 'notes/hint.txt', 'a hint\n');
-    refused(() => postBounty(repo, id, 'github', { choice: { withChanges: false, include: ['notes/hint.txt'] } }), 'publish-held');
-    expect(loadRecord(repo, id).waiting?.shown).toBeDefined();
-    allowGitHub(repo, id);
-    expect(loadRecord(repo, id).stage).toBe('posted');
-    expect(state().issues).toHaveLength(1);
-  }));
-});
-
 describe('binary files are named as not scanned — a fact, never a hold', () => {
   it('a binary first-published file is named on the post and preview, and does not hold', () => fixture(({ repo, id, state }) => {
     // Bytes Git calls binary even carrying a secret-shaped tail: the scan has

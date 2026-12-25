@@ -21,9 +21,10 @@ interface Budget { readonly lines: number; readonly characters: number }
 const BUDGETS: Record<string, Budget> = {
   'create':            { lines: 6,  characters: 700 },
   'status (drafted)':  { lines: 14, characters: 1000 },
-  'post (held)':       { lines: 20, characters: 1500 },
+  'post':              { lines: 20, characters: 1500 },
   'allow':             { lines: 18, characters: 2200 },
-  'bounty (overview)': { lines: 22, characters: 2000 },
+  // BT104: the journey no longer writes an owner setting, so the overview prints the not-set-up block (2,269 characters measured).
+  'bounty (overview)': { lines: 22, characters: 2300 },
   'status (posted)':   { lines: 24, characters: 2200 },
   'status --comments': { lines: 18, characters: 1800 },
   'look':              { lines: 16, characters: 1200 },
@@ -41,7 +42,8 @@ const BUDGETS: Record<string, Budget> = {
   // clause — measured 2,085 characters on the standard journey (+85).
   // PF27: one line points to the solving half (describe --solving), so a posting
   // agent pays one line for it — measured 2,186 characters (+101), 29 lines.
-  'describe':          { lines: 29, characters: 2190 },
+  // BT104: with no owner setting the describe reward line is the no-reward sentence; measured 2,368 characters.
+  'describe':          { lines: 29, characters: 2400 },
   'describe --rules':  { lines: 10, characters: 600 },
 };
 
@@ -63,23 +65,16 @@ describe('every normal output on the journey stays inside its budget', () => {
   const journey = sharedFixture();
   const { repo, id, scratch, pr } = journey;
 
-  it('the posting and collecting journey, command by command — the draft, the held post and the owner answer', () => journey.run(() => {
-    // Nothing allowed yet: draft, read the wait, then the owner answers and
-    // `allow` releases the held post — the posting journey in one world.
+  it('the posting and collecting journey, command by command — the draft and the post', () => journey.run(() => {
+    // Draft, then post: no owner word is asked (BT104) — the posting journey in one world.
     writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
     const created = budget('create', box(repo, ['create', '--task', 'TASK.md', '--why', 'beyond this agent']));
     // The contract: the first line says what happened and names the bounty.
     expect(visible(created)[0]).toMatch(/^bt-[a-f\d]{12} — drafted/);
     expect(created).toContain('next: omakase-box post');
     budget('status (drafted)', box(repo, ['status']));
-    const held = budget('post (held)', box(repo, ['post', id]));
-    // The owner's block still relays every fact (BT13): permission, scope,
-    // merge, money and the question.
-    expect(held).toContain('for the owner');
-    expect(held).toContain('Do you allow this?');
-    const allowed = budget('allow', box(repo, ['allow', 'owner/project']));
-    expect(allowed).toContain('allowed: owner/project');
-    expect(allowed).toContain('the waiting bounty went out');
+    const posted = budget('post', box(repo, ['post', id]));
+    expect(posted).toContain('posted');
   }));
 
   it('the posting and collecting journey, command by command — the pull request, look and apply', () => journey.run(() => {
@@ -105,6 +100,8 @@ describe('every normal output on the journey stays inside its budget', () => {
     expect(id2, `second create named no bounty: ${second.stdout}${second.stderr}`).toBeDefined();
     budget('close', box(repo, ['close', id2!, '--reason', 'no longer needed']));
     budget('config', box(repo, ['config']));
+    // deny needs a listed repository, so the owner's list is written first (the allow the journey no longer needs to post).
+    budget('allow', box(repo, ['allow', 'owner/project']));
     budget('deny', box(repo, ['deny', 'owner/project']));
     budget('help', box(repo, ['help']));
     budget('describe', box(repo, ['describe']));

@@ -200,18 +200,11 @@ it('empty standard input is missing-task and writes no new draft or bookmark', (
   expect(state(repo)).toEqual(before);
 });
 
-it('standard input reaches the same issue formatter and owner permission gate', () => fixture(({ repo, state: remote }) => {
+it('standard input reaches the same issue formatter', () => fixture(({ repo, state: remote }) => {
   const task = 'Repair the input flow.\nI tried the <guest> route twice.\n';
   const created = cli(repo, ['create', '--task', '-', '--why', 'need another view'], task);
   expect(created.status, created.stderr).toBe(0);
   const id = /(bt-[a-f0-9]{12}) — drafted/.exec(created.stdout)![1]!;
-  ownerSays(repo, 'ask');
-  const held = cli(repo, ['post', id]);
-  expect(held.status, held.stderr).toBe(0);
-  expect(held.stdout).toContain('waiting for the owner');
-  expect(loadRecord(repo, id).waiting?.reason).toBe('owner-ask');
-  expect(remote().issues).toEqual([]);
-  ownerSays(repo, 'allowed');
   const posted = cli(repo, ['post', id]);
   expect(posted.status, posted.stderr).toBe(0);
   expect(remote().issues[0]!.body).toContain('Repair the input flow.\nI tried the &lt;guest> route twice.');

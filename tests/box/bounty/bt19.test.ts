@@ -58,7 +58,7 @@ describe('status --json', () => {
   const { repo, id, scratch, pr, state, update } = journey;
   let look: Record<string, unknown>;
 
-  it('reads the whole journey as one document that agrees with the text view — drafted and held', () => journey.run(() => {
+  it('reads the whole journey as one document that agrees with the text view — drafted', () => journey.run(() => {
     // Drafted: everything about the outside is null, never missing.
     const drafted = document(box(repo, ['status', '--json']));
     expect(drafted['schema']).toBe('box-bounty/status@1');
@@ -90,21 +90,14 @@ describe('status --json', () => {
     expect(text).toContain('branch: "main"');
     expect(text).toContain('changed files: "TASK.md"');
 
-    // Nothing written by the owner yet: the post waits, and the wait is a
-    // fact on the record.
     writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-    expect(box(repo, ['post', id]).status).toBe(0);
-    const held = bountyOf(document(box(repo, ['status', '--json'])), id);
-    expect(held['stage']).toBe('waiting');
-    expect(held['waiting']['for']).toBe('post');
-    expect(held['waiting']['reason']).toBe('owner-allow');
-    expect(typeof held['waiting']['since']).toBe('string');
   }));
 
   it('reads the whole journey as one document that agrees with the text view — allowed, a pull request seen', () => journey.run(() => {
-    // The owner allows with a reward; the held post goes out. The reward's
+    // The owner allows with a reward, and the post goes out (BT104: it used to wait here). The reward's
     // said-once explanation is a stderr notice, never standard output.
     expect(box(repo, ['allow', 'owner/project', '--reward', '10']).status).toBe(0);
+    expect(box(repo, ['post', id]).status).toBe(0);
     const saidRun = box(repo, ['status', '--json']);
     const said = document(saidRun);
     expect(saidRun.stderr).toContain("a promise in the owner's name, which they pay");

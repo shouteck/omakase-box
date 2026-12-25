@@ -69,7 +69,7 @@ describe('pass probes — old shapes live', () => {
   });
 
   // @guards P4 O1
-  it('a verified stage and a singular answer convert — then the record really applies, and a drafted old-worded record still hits the owner gate at post', () => {
+  it('a verified stage and a singular answer convert — then the record really applies, and a drafted old-worded record still cannot post without a GitHub address', () => {
     const repo = makeRepo({ 'TASK.md': 'x\n' });
     const made = created(repo);
     const head = git(repo, ['rev-parse', 'HEAD']);
@@ -90,12 +90,12 @@ describe('pass probes — old shapes live', () => {
       expect(applied.outcome).toBe('applied');
       expect(applied.attempt).toBe(1);
     });
-    // A drafted record carrying old words still cannot post without the
-    // owner — the same gate as before the wave refuses, nothing goes out.
+    // A drafted record carrying old words still cannot post without a GitHub
+    // address — this repository has none, so nothing goes out (BT104: no owner gate).
     const made2 = created(repo);
     rewrite(repo, made2.id, raw => { raw['replies'] = [{ at: '2026-10-01T00:00:00.000Z', issue: 1 }]; raw['level'] = 'reviewed'; });
-    withoutGh(() => refused(() => postBounty(repo, made2.id), 'owner-allow-needed'));
-    expect(loadRecord(repo, made2.id).stage).toBe('waiting');
+    withoutGh(() => refused(() => postBounty(repo, made2.id), 'repository-address-required'));
+    expect(loadRecord(repo, made2.id).stage).toBe('drafted');
   });
 
   it('a stage of expired fails to load as an unknown stage — nothing converts it', () => {

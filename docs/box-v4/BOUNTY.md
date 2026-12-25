@@ -191,9 +191,8 @@ from the chain's `posted` event once GitHub's own issue agrees with it — numbe
 marker, author, and the format block's commit and branch. Then every command
 works as on the posting machine, with the same refusals, scans and merge checks.
 Solutions are collected from pull requests again; the chain's word on them is not
-used. Permission comes from this machine's owner settings and a shared record
-grants none: with nothing written, or denied, `apply` waits for the owner, `close`
-refuses `owner-permission-needed`, and nothing is written to GitHub or the chain.
+used. The tool asks no permission: `apply` and `close` run on the record and on GitHub's
+own facts, and the secret scan and the exact-commit checks still hold.
 `--resume` notes stay on the posting machine, and the output says so.
 
 Refusals: `shared-record-mismatch` (the record names another issue, commit,
@@ -322,7 +321,7 @@ character of any command's output changes (a snapshot test pins it). Exit codes 
 (`<command> refused (<name>)`), `"usage"` for a usage error (exit 2) or `"failed"` for an unexpected failure (exit 1).
 `message` and `next` are split mechanically at the last `; next: ` every refusal carries (BT40), so a program reads the
 next step as a field; `next` is `null` when there is none. `usage` holds a usage error's usage lines and is `null` otherwise.
-The four answers that exit 0 today (`owner-allow-needed`, `owner-answer-needed`, `publish-held`, `merge-held`) are the same
+The answers that exit 0 today (`publish-held`, `merge-held`) are the same
 document with `exitCode` 0. Whether `--json` was asked for is read from the raw arguments, before parsing, so a usage
 error is a document as well. A name or path a stranger chose reaches `message` as a JSON string and holds exactly the
 characters it had. `json-not-supported` is retired: the three combinations that used it (`status --since --json`,
@@ -902,17 +901,15 @@ allowed. Remotes that are not GitHub at all — a GitLab mirror, a company
 host, a plain path — are simply ignored: the tool never reads from them,
 never pushes to them, and they cannot block or fool the choice. When several
 remotes name different GitHub repositories, the owner's own list decides:
-the checkout is whichever listed repository its remotes name. If none of
-them is listed the checkout is undecided — posting waits and names each
-candidate with the exact `omakase-box allow owner/name` that settles it, and
-the all-projects setting never picks one itself. If more than one is
-listed, the checkout refuses `repository-several-allowed` until all but one
-come off the list. A remote whose fetch and push addresses name two
+the checkout chooses in this order: the only GitHub remote; else the remote named by
+`git config --local omakase.remote` (the tool only reads it); else `origin` when it is a
+GitHub remote. Otherwise `post` refuses `repository-choice-needed` with one line naming
+that setting. A posted bounty keeps the repository it was posted to. A remote whose fetch and push addresses name two
 different GitHub repositories still refuses `github-remote-mismatch`. A yes
 still covers exactly one repository, and every push goes only to the chosen
 repository's canonical `https://github.com/owner/name.git` — while it is
 chosen, `post`, `status`, `look`, `apply` and `close` open with
-`acting on owner/name (2 GitHub remotes; the one on your list)`.
+`acting on owner/name (2 GitHub remotes; origin)`, or `(…; the remote git config omakase.remote names)`.
 
 The owner has three words:
 

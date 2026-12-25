@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { allowRepository, createBounty } from '../../../packages/box-bounty/index.js';
+import { createBounty } from '../../../packages/box-bounty/index.js';
 import { sharedPostedFixture } from './github-fixture.js';
 import { collectSites, ROOT } from './refusal-sites.js';
 import { CLI_DIST, git, makeRepo, runRoot } from './support.js';
@@ -95,19 +95,17 @@ describe('BT40 every refusal names its next step', () => {
     const repo = makeRepo({ 'TASK.md': 'Fix the sum.\n', 'secrets/TASK2.md': 'hidden\n' });
     const draft = createBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'stuck' });
     const notARepo = runRoot('bt40-norepo');
-    // Family: needs the owner's authority — two allowed remotes cannot be told apart.
+    // Family: two GitHub remotes and none is origin, so the checkout cannot choose (BT104).
     const repoTwoRemotes = makeRepo({ 'TASK.md': 'Fix the sum.\n' });
-    git(repoTwoRemotes, ['remote', 'add', 'origin', 'git@github.com:a/one.git']);
+    git(repoTwoRemotes, ['remote', 'add', 'fork', 'git@github.com:a/one.git']);
     git(repoTwoRemotes, ['remote', 'add', 'upstream', 'git@github.com:b/two.git']);
-    allowRepository(repoTwoRemotes, 'a/one');
-    allowRepository(repoTwoRemotes, 'b/two');
     const draftTwo = createBounty({ repoPath: repoTwoRemotes, taskPath: join(repoTwoRemotes, 'TASK.md'), why: 'stuck' });
     const cases: readonly { family: string; cwd: string; args: readonly string[]; reason: string }[] = [
       // Each of the eight families in the brief, with the reason asserted by name.
       { family: 'files and settings', cwd: repo, args: ['config', 'set', 'no-such-setting', '1'], reason: 'settings-unknown-name' },
       { family: 'missing tool or sign-in', cwd: notARepo, args: ['create', '--task', join(repo, 'TASK.md'), '--why', 'x'], reason: 'not-a-repository' },
       { family: 'hard stop', cwd: repo, args: ['create', '--task', join(repo, 'secrets', 'TASK2.md'), '--why', 'x'], reason: 'never-ship-input' },
-      { family: 'owner authority', cwd: repoTwoRemotes, args: ['post', draftTwo.id], reason: 'repository-several-allowed' },
+      { family: 'owner authority', cwd: repoTwoRemotes, args: ['post', draftTwo.id], reason: 'repository-choice-needed' },
       { family: 'wrong state', cwd: repo, args: ['allow', draft.id], reason: 'owner-answer-not-waiting' },
       { family: 'retired or removed', cwd: repo, args: ['undo'], reason: 'command-removed' },
       { family: 'wrong or missing argument', cwd: repo, args: ['find'], reason: 'missing-query' },

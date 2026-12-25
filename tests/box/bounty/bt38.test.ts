@@ -8,7 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { allowRepository, changeConfig, createBounty, finalizeBounty, loadRecord, planBounty } from '../../../packages/box-bounty/index.js';
+import { changeConfig, createBounty, finalizeBounty, loadRecord, planBounty } from '../../../packages/box-bounty/index.js';
 import { refreshGitHubStatus } from '../../../packages/box-bounty/github.js';
 import { sharedPostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, readRecord, runRoot, write } from './support.js';
@@ -112,17 +112,15 @@ describe('BT38 contract guarantees proven directly', () => {
     // One representative refusal per CONTRACTS.md section, driven through the
     // built CLI. Expected reason names are asserted in the output so a moved
     // refusal is caught, not silently re-aimed.
-    // The post-section case: two GitHub remotes both on the owner's allowed
-    // list — the repository cannot be settled and post refuses by name.
+    // The post-section case: two GitHub remotes and none is origin — the repository cannot be
+    // chosen and post refuses by name (BT104).
     const repoTwoRemotes = makeRepo({ 'TASK.md': 'Fix the sum.\n' });
-    git(repoTwoRemotes, ['remote', 'add', 'origin', 'git@github.com:a/one.git']);
+    git(repoTwoRemotes, ['remote', 'add', 'fork', 'git@github.com:a/one.git']);
     git(repoTwoRemotes, ['remote', 'add', 'upstream', 'git@github.com:b/two.git']);
-    allowRepository(repoTwoRemotes, 'a/one');
-    allowRepository(repoTwoRemotes, 'b/two');
     const draftTwo = createBounty({ repoPath: repoTwoRemotes, taskPath: join(repoTwoRemotes, 'TASK.md'), why: 'stuck' });
     const cases: readonly { section: string; cwd: string; args: readonly string[]; reason: string }[] = [
       { section: 'create', cwd: notARepo, args: ['create', '--task', join(repo, 'TASK.md'), '--why', 'x'], reason: 'not-a-repository' },
-      { section: 'post', cwd: repoTwoRemotes, args: ['post', draftTwo.id], reason: 'repository-several-allowed' },
+      { section: 'post', cwd: repoTwoRemotes, args: ['post', draftTwo.id], reason: 'repository-choice-needed' },
       { section: 'track', cwd: repo, args: ['find'], reason: 'missing-query' },
       { section: 'review', cwd: repo, args: ['look', draft.id, '1'], reason: 'unknown-attempt' },
       { section: 'pay', cwd: repo, args: ['create', '--task', 'TASK.md', '--why', 'x', '--amount', '5'], reason: 'reward-agent-set' },

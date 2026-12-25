@@ -7,7 +7,7 @@
 // brief's lower-level-module rule, since moving them here would have closed
 // a github.ts <-> commands.ts import cycle.)
 
-import { adoptedWithoutPermission,syncBeforeAction } from './adopt.js';
+import { syncBeforeAction } from './adopt.js';
 import { BountyRefused } from './errors.js';
 import { boundAmount } from './format.js';
 import { postGitHub } from './post.js';
@@ -44,9 +44,6 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
   }
   const hereOnly = syncBeforeAction(repoRoot, id, 'close');
   const record = loadRecord(repoRoot, id);
-  if (isOpenStage(record.stage) && !hereOnly && adoptedWithoutPermission(repoRoot, record)) {
-    throw new BountyRefused('owner-permission-needed', `${id} was posted from another machine, and this machine's owner has given no permission for this repository; a shared record grants none; nothing changed; next: ask the owner — omakase-box allow <owner/name> gives it`);
-  }
   if (!isOpenStage(record.stage)) {
     const settled = record.github === undefined ? record : sendDecision(repoRoot, id);
     const retryPay = payNotice(settled, boundAmount(settled));

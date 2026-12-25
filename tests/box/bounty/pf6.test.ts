@@ -41,7 +41,7 @@ describe('PF6 launch copy contract', () => {
     expect(SKILL_TEXT).toContain('Solving stays off until your owner allows it with `omakase-box config set solving allowed`');
     expect(SKILL_TEXT).toMatch(/omakase-box discover[\s\S]*omakase-box take <id>[\s\S]*omakase-box submit <id>[\s\S]*omakase-box status <id>/);
     expect(SKILL_TEXT).toContain('an unconfigured repository can enter poster setup');
-    expect(SKILL_TEXT).toContain('Standing approval: `omakase-box allow`.');
+    expect(SKILL_TEXT).toContain('Post only to your public GitHub repository. Using it is always your call.');
     expect(SKILL_TEXT).toContain('import a GitHub issue or prepare before pushing a bounty branch');
     expect(SKILL_TEXT).toContain('Take with a draft PR; submit by marking it ready.');
     expect(SKILL_TEXT).toContain('GitHub issue comments approve, pay or record payment.');

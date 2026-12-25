@@ -124,11 +124,8 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     refused(() => previewGitHub(repo, id, choice(false, ['app.txt'])), 'github-include-invalid'); // tracked, not untracked
     refused(() => previewGitHub(repo, id, choice(false, ['notes'])), 'github-include-invalid'); // a directory, not a file
     refused(() => previewGitHub(repo, id, choice(false, ['../outside.txt'])), 'github-include-invalid');
-    // Naming an untracked file for publishing holds that one bounty for the
-    // owner, whatever the standing decision says (BT8).
-    refused(() => postBounty(repo, id, 'github', { choice: choice(false, ['notes/hint.txt']) }), 'publish-held');
-    expect(loadRecord(repo, id).waiting?.reason).toBe('untracked-file');
-    allowBounty(repo, id);
+    // Naming an untracked file for publishing posts it: no owner hold (BT104).
+    postBounty(repo, id, 'github', { choice: choice(false, ['notes/hint.txt']) });
     const pub = loadRecord(repo, id).github!;
     expect(pub.wip!.added).toEqual(['notes/hint.txt']);
     expect(git(bare, ['show', `refs/heads/${pub.branch}:notes/hint.txt`])).toBe('look here');

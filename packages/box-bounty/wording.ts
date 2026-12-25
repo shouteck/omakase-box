@@ -35,9 +35,7 @@ export const DESCRIBE_LINES: readonly string[] = [
   'it either (it needs a machine, access or data you cannot share) — a bounty',
   'has a cost and an answer takes time.',
   '',
-  'using it is always your call — create a draft any time; posting needs the',
-  'owner to have allowed the tool once — a post that finds none waits and',
-  'prints what to ask them. omakase-box help shows the journey.'
+  'using it is always your call — create a draft any time. omakase-box help shows the journey.'
 ];
 
 // The solving half (PF27), in the same voice: what / worth it / not worth it / how. `describe` carries one
@@ -93,7 +91,7 @@ export const SKILL_TEXT = [
   '`omakase-box discover` → `omakase-box take <id>` → `omakase-box submit <id>` → `omakase-box status <id>`.',
   '',
   'Run bare `omakase-box` in a project; an unconfigured repository can enter poster setup.',
-  'Post only to your public GitHub repository. The owner decides once. The CLI says what to ask them. Using it is always your call. Standing approval: `omakase-box allow`.',
+  'Post only to your public GitHub repository. Using it is always your call.',
   'With Monid (no CLI): import a GitHub issue or prepare before pushing a bounty branch. Take with a draft PR; submit by marking it ready.',
   'GitHub issue comments approve, pay or record payment. Stripe or PayPal Vault (poster picks if both): https://omakasebox.dev/llms.txt',
   ''
@@ -143,8 +141,7 @@ export const INSTALL_PACKAGE = 'omakase-box';
 export const RULES_LINES: readonly string[] = [
   'omakase-box can hand a task you cannot or should not do to an outside solver',
   'and bring solutions back as facts. Posting is free apart from a bounty reward, and goes only to this',
-  'repository\'s public GitHub, as an issue; the owner\'s standing permission',
-  'applies (`omakase-box config` shows it). `omakase-box describe` says when it',
+  'repository\'s public GitHub, as an issue. `omakase-box describe` says when it',
   'is worth it. Using it is your call. Install: npm i -g omakase-box'
   // No install line yet (BT12 correction): `npx <name> bounty help` returns
   // here when the owner publishes the package name (Part B). An unpublished
