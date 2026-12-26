@@ -61,7 +61,7 @@ function Links({ me, setMe, open, setOpen }) {
       if (response.ok) { setMe({ ...me, methods: body.methods }); setMessage(done); return true; }
       setMessage(body.error);
     } catch {
-      setMessage('Omakase Box could not be reached. Nothing was saved. Next: try again.');
+      setMessage('No answer. Reload the page to see if it was saved.');
     }
     return false;
   };
@@ -164,7 +164,7 @@ function PayPalRow({ paypal, setPayPal, onNote }) {
       const body = await response.json();
       if (response.ok) { setPayPal(body.paypal); onNote?.('Disconnected. An order an owner already opened to you can no longer be started again.'); } else onNote?.(body.error);
     } catch {
-      onNote?.('Omakase Box could not be reached. Nothing changed. Next: try again.');
+      onNote?.('No answer. Reload the page to see if it changed.');
     }
   };
   return (

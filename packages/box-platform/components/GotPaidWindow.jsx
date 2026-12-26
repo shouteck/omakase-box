@@ -7,7 +7,7 @@ import { timedFetch } from './timedFetch.js';
 import { Avatar } from './icons.jsx';
 
 const sum = rows => rows.reduce((total, row) => total + row.amount, 0);
-const UNREACHABLE = 'Omakase Box could not be reached. Nothing changed. Next: try again.';
+const UNREACHABLE = 'No answer. Try again.';
 
 /** One line per poster: the bounty's title when there is one bounty, otherwise "N bounties", and their sum. */
 export function linesOf(rows) {

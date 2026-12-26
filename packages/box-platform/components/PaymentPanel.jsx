@@ -58,7 +58,7 @@ function RemoveWindow({ id, onClose }) {
       const body = await response.json();
       if (response.ok) window.location.href = '/me/#bounties'; else setError(body.error);
     } catch {
-      setError('Omakase Box could not be reached. Nothing changed. Next: try again.');
+      setError('No answer. Reload the page to see if it changed.');
     }
   };
   return (
@@ -113,7 +113,7 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
       const answer = await response.json();
       if (response.ok) setView(answer); else setError(answer.error);
     } catch {
-      setError('Omakase Box could not be reached. Nothing changed. Next: try again.');
+      setError('No answer. Reload the page to see if it changed.');
     }
   };
   const toStripe = async path => {

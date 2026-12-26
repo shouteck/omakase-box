@@ -14,7 +14,7 @@ export function usePayCall(setPay) {
       if (answer.pay) setPay(answer.pay);
       return answer;
     } catch {
-      setMessage('Omakase Box could not be reached. Nothing changed. Next: try again.');
+      setMessage('No answer. Reload the page to see if it changed.');
       return null;
     }
   };

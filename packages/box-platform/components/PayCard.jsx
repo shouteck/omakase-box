@@ -4,7 +4,9 @@
 // and wallets are paid on their own page or by hand.
 import { useEffect, useRef, useState } from 'react';
 import { timedFetch } from './timedFetch.js';
-const NO_ANSWER_ROW = 'The board did not answer. Nothing was charged. Next: try again.';
+const NO_ANSWER_ROW = 'No answer. Reload the page to see if it was paid.';
+/** The server's own words without its next step. */
+const upToNext = text => (typeof text === 'string' ? text.split(' Next:')[0] : null);
 import { Avatar, StripeMark } from './icons.jsx';
 import { labelOf } from './HowYouPay.jsx';
 import { addressOf, ByHandAction, CardTile, PayTabs, TABS } from './pay-parts.jsx';
@@ -84,7 +86,8 @@ export default function PayCard({ me, onChanged, onCard }) {
       try {
         const res = await timedFetch(`/api/b/${encodeURIComponent(row.id)}/pay-saved`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ amount: row.amount }) });
         const body = await res.json();
-        answer = body.state ? body : { state: 'refused', message: NO_ANSWER_ROW };
+        // An answer without a state is the server's own refusal: its error is shown; without one, no answer.
+        answer = body.state ? body : { state: 'refused', message: upToNext(body.error) ?? NO_ANSWER_ROW };
       } catch {
         answer = { state: 'refused', message: NO_ANSWER_ROW };
       }

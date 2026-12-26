@@ -75,7 +75,7 @@ export default function HowYouPay({ pay, setPay, onCard }) {
         setError(answer.error);
       }
     } catch {
-      setError('Omakase Box could not be reached. Nothing was saved. Next: try again.');
+      setError('No answer. Reload the page to see if it was saved.');
     }
     setBack(null);
   };

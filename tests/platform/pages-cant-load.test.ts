@@ -21,7 +21,7 @@ const CHANGE_WAIT = 30_001;
 const ID = STATE_IDS.owed;
 const never = (_route: Route) => undefined; // the request is held and never answered
 const down = (status: number) => (route: Route) => route.fulfill({ status, json: { error: 'Stopped by the test. Next: nothing.' } });
-const UNREACHED = 'Omakase Box could not be reached. Nothing changed. Next: try again.';
+const UNREACHED = 'No answer. Try again.';
 const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
 const pay = { set_up: false, solver: { connected: false, ready: false } };
 const base = { signed_in: true, login: 'example-sam', sponsors_page: 'https://github.com/sponsors/example-sam', methods: [], paypal: { set_up: false, connected: false }, pay, you_owe: [], owed_to_you: [], to_confirm: [], bounties: { list: [], more: false }, solutions: { list: [], more: false } };
@@ -287,6 +287,29 @@ describe('when a page cannot load', () => {
     await close();
   });
 
+  it('your page, owner: an answer without a state shows the server\'s own words up to "Next:"; an answer that is not JSON says no answer', async () => {
+    const { page, close } = await fresh();
+    const due = (id: string, title: string) => ({ id, title, amount: 45, since: ago(2), to: 'example-quill', from: 'example-mara', ways: [{ way: 'stripe' }], via: 'stripe', charge: null });
+    const me = { ...base, login: 'example-mara', pay: { set_up: true, solver: { connected: false, ready: false }, card: CARD.label, saved_paypal: false, automatic: { state: 'on', maximum: 100 } }, you_owe: [due('bt-aaaaaaaaaaaa', 'Fix one'), due('bt-bbbbbbbbbbbb', 'Fix two')] };
+    await page.route('**/api/me', route => route.fulfill({ json: me }));
+    await page.route('**/api/ways', route => route.fulfill({ json: { by_hand: true, one_click: [], on_merge: false } }));
+    await page.route(/\/api\/b\/[^/]+\/pay-saved$/, route => {
+      const id = route.request().url().split('/api/b/')[1]!.split('/')[0]!;
+      if (id === 'bt-aaaaaaaaaaaa') return route.fulfill({ status: 409, json: { error: 'This card cannot pay this bounty. Next: ask the owner.' } });
+      return route.fulfill({ status: 500, contentType: 'text/plain', body: 'upstream exploded' });
+    });
+    await page.goto(`${board.url}/me/`);
+    await page.waitForFunction(() => !document.body.innerText.includes('Loading'));
+    await page.locator('.pc .rw1 input[type="checkbox"]').nth(0).check();
+    await page.locator('.pc .rw1 input[type="checkbox"]').nth(1).check();
+    await page.locator('.pc .go').click();
+    await page.locator('dialog[open]').locator('.yes').click();
+    await expect.poll(() => text(page, '.pc')).toContain('This card cannot pay this bounty.');
+    await expect.poll(() => text(page, '.pc')).toContain('No answer. Reload the page to see if it was paid.');
+    expect(await text(page, '.pc')).not.toContain('Next:');
+    await close();
+  });
+
   it('your page, owner: a payment that never answers stops its row after 30 seconds; the next row is sent once, and each row is asked once', async () => {
     const { page, close } = await fresh();
     const due = (id: string, title: string) => ({ id, title, amount: 45, since: ago(2), to: 'example-quill', from: 'example-mara', ways: [{ way: 'stripe' }], via: 'stripe', charge: null });
@@ -310,7 +333,7 @@ describe('when a page cannot load', () => {
     await page.clock.runFor(CHANGE_WAIT);
     await expect.poll(() => asked['bt-bbbbbbbbbbbb'] ?? 0).toBe(1);
     expect(asked).toEqual({ 'bt-aaaaaaaaaaaa': 1, 'bt-bbbbbbbbbbbb': 1 });
-    await expect.poll(() => text(page, '.pc')).toContain('The board did not answer. Nothing was charged. Next: try again.');
+    await expect.poll(() => text(page, '.pc')).toContain('No answer. Reload the page to see if it was paid.');
     await close();
   });
 });

@@ -7,7 +7,7 @@ import { Avatar } from './icons.jsx';
 import { labelOf } from './HowYouPay.jsx';
 import { addressOf, ByHandAction, CardTile, PayTabs, TABS } from './pay-parts.jsx';
 
-const UNREACHED = 'Omakase Box could not be reached. Nothing changed.';
+const UNREACHED = 'No answer. Reload the page and try again.';
 const NO_ANSWER = 'No answer. Reload the page to see if it was paid.';
 const PANEL = 'pw-rows';
 // The words when a provider's page did not open. Nothing was charged in either case.
