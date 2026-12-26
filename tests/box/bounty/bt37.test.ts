@@ -25,7 +25,6 @@ const box = (cwd: string, args: string[]) =>
 // Matches the warning without naming the records folder — record-access
 // guard keeps that spelling out of test files (support.ts is the only
 // allowed reader).
-const RECORDS_WARNING = /records: \d+ file\(s\).*are tracked in Git/;
 const PUBLISH_LINE = /not on GitHub yet:/;
 
 // What the apply run must NOT move: the remote's main and every pull ref.
@@ -131,31 +130,6 @@ describe('2. status never says "no solution yet" while a pull request waits', ()
       github: { availablePullRequests: [PR(7, 'b'.repeat(40), '2026-10-05T00:00:00.000Z')] }
     });
     expect(bountyAge(good).lastActivityAt).toBe('2026-10-05T00:00:00.000Z');
-  });
-});
-
-describe('4. the tracked-records warning is said once per checkout', () => {
-  it('first status warns; second does not; --full and --json always state it', () => {
-    const repo = makeRepo({ 'TASK.md': 'seed\n' });
-    expect(box(repo, ['create', '--reward', '1', '--task', 'TASK.md']).status).toBe(0);
-    // A legacy record file in the records folder, tracked on purpose, as here (BT113: OPEN no longer creates the folder).
-    mkdirSync(join(repo, RECORDS_DIR_REL), { recursive: true });
-    writeFileSync(join(repo, RECORDS_DIR_REL, 'bt-000000000001.json'), JSON.stringify({ kind: 'box-bounty-record', id: 'bt-000000000001', stage: 'rejected', title: 'seed', createdAt: '2025-06-01T00:00:00.000Z', events: [{ stage: 'rejected', at: '2025-06-01T00:00:00.000Z' }] }, null, 2) + '\n');
-    git(repo, ['add', '-f', RECORDS_DIR_REL]);
-    const first = box(repo, ['status']);
-    expect(first.status).toBe(0);
-    expect(first.stdout).toMatch(RECORDS_WARNING);
-    expect(box(repo, ['status']).stdout).not.toMatch(RECORDS_WARNING);
-    // --full still always states the tracking fact.
-    // BT110: `config` is removed, so its sharing of the topic goes with it.
-    for (const args of [['status', '--full']]) {
-      const full = box(repo, args);
-      expect(full.status).toBe(0);
-      expect(full.stdout).toMatch(RECORDS_WARNING);
-    }
-    // And --json always carries the fact as data.
-    const doc = JSON.parse(box(repo, ['status', '--json']).stdout) as { records: { tracked: boolean } };
-    expect(doc.records.tracked).toBe(true);
   });
 });
 

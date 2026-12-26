@@ -145,6 +145,7 @@ describe('the pay message, under attack', () => {
       expect(text).not.toContain('hurry');
       expect(text).not.toContain('bonus');
     }
-    expect(status).toContain('Payment: you owe @solver-b $5.');
+    // BT118: status reads the ended bounty from GitHub, which does not say whether it was paid.
+    expect(status).toContain('Payment: $5 to @solver-b, not known whether paid.');
   }, 'Repair app'));
 });
