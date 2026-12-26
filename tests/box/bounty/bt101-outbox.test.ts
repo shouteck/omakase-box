@@ -5,7 +5,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { appendEvent, closeBounty, loadRecord, postBounty, renderHistory } from '../../../packages/box-bounty/index.js';
+import { appendEvent, closeBounty, loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
 import { closeStores, localEvents, metaGet, outboxRows, storeDbPath } from '../../../packages/box-bounty/store.js';
 import { reconcile } from '../../../packages/box-bounty/reconcile.js';
 import { fixture, postedFixture, refused } from './github-fixture.js';
@@ -83,13 +83,5 @@ describe('BT101 stage 2: chain pushes are outbox rows', () => {
     closeBounty(repo, id);
     expect(git(bare, ['rev-parse', `refs/box-bounty-records/${id}`])).not.toBe('');
     expect(row(repo, `chain:${id}`)?.state).toBe('done');
-  }));
-});
-
-describe('BT101 stage 2: history names what was owed and sent', () => {
-  it('status --history lists the owed and sent issue by its key, with no value', () => postedFixture(({ repo, id }) => {
-    const history = renderHistory(repo, id);
-    expect(history).toMatch(new RegExp(`owed\\s+issue:${id}`));
-    expect(history).toMatch(new RegExp(`sent\\s+issue:${id}`));
   }));
 });

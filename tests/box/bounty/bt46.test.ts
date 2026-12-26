@@ -142,7 +142,7 @@ describe('BT46 the shape of the work at scale', () => {
       syncBuiltinESMExports();
       process.on('exit', () => fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify({ starts, reads })));
     `);
-    const run = spawnSync(process.execPath, ['--import', `file:///${preload.replaceAll('\\', '/')}`, CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', 'TASK.md', '--why', 'shape'], { cwd: repo, encoding: 'utf8', env: process.env });
+    const run = spawnSync(process.execPath, ['--import', `file:///${preload.replaceAll('\\', '/')}`, CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', 'TASK.md'], { cwd: repo, encoding: 'utf8', env: process.env });
     expect(run.status, run.stderr).toBe(0);
     return { out: run.stdout + run.stderr, ...(JSON.parse(spawnSync(process.execPath, ['-e', `process.stdout.write(require('fs').readFileSync(${JSON.stringify(log)},'utf8'))`], { encoding: 'utf8' }).stdout) as { starts: string[]; reads: number }) };
   };
@@ -215,7 +215,7 @@ describe('BT46 the scan through the worker', () => {
     write(repo, 'TASK.md', 'Task.\n');
     git(repo, ['add', '-A']);
     git(repo, ['-c', 'user.name=t', '-c', 'user.email=t@test.invalid', 'commit', '-qm', 'base']);
-    const run = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', 'TASK.md', '--why', 'scan'], { cwd: repo, encoding: 'utf8', env: process.env });
+    const run = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', 'TASK.md'], { cwd: repo, encoding: 'utf8', env: process.env });
     expect(run.status, run.stderr).toBe(0);
     const out = run.stdout + run.stderr;
     const first = out.indexOf('f0003.txt');

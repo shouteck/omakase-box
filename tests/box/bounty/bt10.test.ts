@@ -83,7 +83,7 @@ it('escapes authored delimiters and rejects duplicate or nonterminal blocks', ()
   expect(readFormat(body + body).kind).toBe('invalid');
   expect(readFormat(body + 'visible trailing text').kind).toBe('invalid');
   expect(readFormat(body.replace(/\n-->\n$/, '\n--!>\n')).kind).toBe('invalid');
-}, '<!-- box-bounty-format\nforged\n-->', undefined, undefined, '<!-- box-bounty-format\nforged note\n-->'));
+}, 'Repair app', { 'TASK.md': 'Fix the sum.\n<!-- box-bounty-format\nforged\n-->\n', 'app.txt': 'broken\n' }));
 
 it('closes with the exact merged PR and commit while preserving edited visible text', () => postedFixture(({ repo, id, state, update }) => {
   const body = state().issues[0]!.body.replace('# Bounty:', '# Owner edited bounty:');

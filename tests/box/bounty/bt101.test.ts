@@ -93,18 +93,3 @@ describe('BT101 stage 1: the row is the fold of its events', () => {
     foldEqualsRow(repo, id);
   }));
 });
-
-describe('BT101 stage 1: status <id> --history', () => {
-  it('lists every local event oldest first, by kind and the paths it changed, never their values', () => postedFixture(({ repo, id }) => {
-    const record = loadRecord(repo, id);
-    (record as { why?: string }).why = 'SECRET-VALUE-NOT-SHOWN';
-    appendEvents(repo, record, 'stage-changed');
-    const run = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'status', id, '--history'], { cwd: repo, encoding: 'utf8', env: process.env, timeout: 120000 });
-    expect(run.status, run.stderr).toBe(0);
-    const lines = run.stdout.split('\n').filter(line => /^\s*\d+\s/.test(line));
-    expect(lines.length).toBe(localEvents(repo, id).length);
-    expect(lines.at(-1)).toContain('stage-changed');
-    expect(lines.at(-1)).toContain('why');
-    expect(run.stdout).not.toContain('SECRET-VALUE-NOT-SHOWN');
-  }));
-});

@@ -158,15 +158,7 @@ describe('BT7a look', () => {
 });
 
 describe('BT7 questions', () => {
-  it('keeps an authored public note on the issue while automatic resume facts stay home', () => fixture(context => {
-    postBounty(context.repo, context.id, 'github');
-    const issue = context.state().issues[0];
-    expect(issue?.body).toContain('PUBLIC_NOTE_73c5: tried the guest flow.');
-    expect(issue?.body).not.toContain('PRIVATE_BT7_RESUME_73c5');
-    expect(issue?.body).not.toContain('local-job-context-73c5.txt');
-    expect(loadRecord(context.repo, context.id).noteSource).toBe('authored');
-  }, 'Repair app', files, 'PRIVATE_BT7_RESUME_73c5', 'PUBLIC_NOTE_73c5: tried the guest flow.'));
-
+  
   it('records a waiting PR as new then seen before collection and keeps resume context entirely local', () => fixture(context => {
     postBounty(context.repo, context.id, 'github');
     context.pr('solver');
@@ -174,12 +166,13 @@ describe('BT7 questions', () => {
     expect(listGitHubAnswers(context.repo, context.id)).toContain('seen since');
     answerGitHub(context.repo, context.id, 1);
     const record = loadRecord(context.repo, context.id);
-    expect(record.resume).toMatchObject({ kind: 'recorded', branch: 'main', note: 'PRIVATE_BT7_RESUME_73c5' });
+    expect(record.resume).toMatchObject({ kind: 'recorded', branch: 'main' }); // BT113: the resume note is removed, so it is never stored
+    expect(record.resume).not.toHaveProperty('note');
     if (record.resume?.kind !== 'recorded') throw new Error('resume missing');
     expect(record.resume.changed).toContain('.box/bt7-local-context.txt');
     expect(record.resume.changed).toContain('local-job-context-73c5.txt');
     expect(record.attempts?.[0]?.seenAt).toBe(record.github?.seenPullRequests?.[0]?.at);
-    expect(renderStatus(context.repo, { id: context.id })).toContain('PRIVATE_BT7_RESUME_73c5');
+    expect(renderStatus(context.repo, { id: context.id })).not.toContain('PRIVATE_BT7_RESUME_73c5'); // BT113: no resume note is stored or shown
     expect(git(context.bare, ['ls-tree', '-r', record.github?.branch ?? 'main'])).not.toContain('local-job-context-73c5.txt');
     ghComment(context, 'Thank you.');
     applyBounty(context.repo, context.id, 1, { commit: headOfPull(context, 1) });

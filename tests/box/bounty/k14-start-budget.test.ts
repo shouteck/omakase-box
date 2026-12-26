@@ -75,11 +75,6 @@ function tally(dir: string): Starts {
 // and the gh counts are lowered by the `gh version` probe the tool no longer repeats in every process (it is remembered per gh program).
 const BUDGET: Record<string, { git: number; gh: number }> = {
   'help': { git: 0, gh: 0 },
-  // BT16: +1 Git each on describe and the status legs — readDecision's
-  // all-projects branch must read the remotes once to tell a one-candidate
-  // checkout from a several-unlisted one (rule 6; CTO ruling 15 October).
-  'describe': { git: 3, gh: 0 },
-  'describe-rules': { git: 2, gh: 0 },
   // BT14: the preview's `posting permission:` line reads the repository's
   // GitHub address once — one `git remote` start the fact costs.
   // BT20: a draft never contacts GitHub — the create-time publication plan
@@ -122,10 +117,6 @@ const BUDGET: Record<string, { git: number; gh: number }> = {
   'close-ended': { git: 5, gh: 3 }, // BT104: +1, the acting-on line's read of the remote setting, as close-draft.
   'close-reason': { git: 4, gh: 0 }, // BT104: +1, the acting-on line's read of the remote setting, as close-draft.
   'status-end': { git: 3, gh: 0 }, // BT32: +6 — same refresh + import as status-posted
-  // BT32: `hook start` is a fetching surface — the shared-memory refresh
-  // pays one `fetch +refs/box-bounty-records/*` plus the batched ref listings and
-  // adoption work, on top of resolving the checkout. No record writes.
-  'hook-start': { git: 2, gh: 0 }
 };
 
 it('the spy counts a start in the tool and none inside the gh stand-in', () => {
@@ -172,9 +163,7 @@ it('every bounty command stays within its Git and gh start budget', () => fixtur
   // A second drafted bounty gives close its own target; every later call
   // carries an explicit id so nothing is ambiguous.
   run('help', 'help');
-  run('describe', 'describe');
-  run('describe-rules', 'describe', '--rules');
-  run('create', 'create', '--reward', '1', '--task', 'TASK.md', '--why', 'second', '--title', 'Second');
+  run('create', 'create', '--reward', '1', '--task', 'TASK.md', '--title', 'Second');
   const second = recordIds(repo).find(name => name.startsWith('bt-') && name !== id)!;
   run('status-drafted', 'status');
   run('close-draft', 'close', second);
@@ -197,14 +186,11 @@ it('every bounty command stays within its Git and gh start budget', () => fixtur
 
   // Close-with-reason retains its local draft transition; there is no
   // retired delivery/collection leg to measure.
-  const thirdCreate = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', 'TASK.md', '--why', 'third', '--title', 'Third'], { cwd: repo, encoding: 'utf8', env });
+  const thirdCreate = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', 'TASK.md', '--title', 'Third'], { cwd: repo, encoding: 'utf8', env });
   expect(thirdCreate.status).toBe(0);
   const third = /bt-[a-f0-9]{12}/.exec(thirdCreate.stdout)![0];
   run('close-reason', 'close', third, '--reason', 'not landing');
   run('status-end', 'status');
-  // The hook's session-start slot is a reading surface too: it refreshes
-  // shared memory, then finds every bounty ended — nothing to say, exit 0.
-  run('hook-start', 'hook', 'start');
 
   const overs: string[] = [];
   console.log('K14 measured starts: ' + JSON.stringify(runs.map(({ label, git, gh }) => ({ label, git, gh }))));

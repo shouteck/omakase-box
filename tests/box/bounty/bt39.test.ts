@@ -57,7 +57,7 @@ describe('the snapshot tree is the working state, index cache or not', () => {
       write(r, 'c.txt', 'untracked\n');
     });
     write(repo, 'TASK.md', 'Ship the worktree.\n');
-    const options: CreateOptions = { repoPath: repo, why: 'test', taskPath: join(repo, 'TASK.md') };
+    const options: CreateOptions = { repoPath: repo, taskPath: join(repo, 'TASK.md') };
     const plan = finalizeBounty(planBounty(options));
     expect(gitBlob(repo, plan.plan.snapshot.commit, 'a.txt')!.toString('utf8')).toBe('worktree version\n');
     expect(plan.plan.files.map(file => file.path)).toContain('c.txt');
@@ -73,7 +73,7 @@ describe('the snapshot tree is the working state, index cache or not', () => {
       write(r, 'b.txt', 'edited under skip-worktree\n');
     });
     write(repo, 'TASK.md', 'Ship the worktree.\n');
-    const options: CreateOptions = { repoPath: repo, why: 'test', taskPath: join(repo, 'TASK.md') };
+    const options: CreateOptions = { repoPath: repo, taskPath: join(repo, 'TASK.md') };
     const plan = finalizeBounty(planBounty(options));
     expect(gitBlob(repo, plan.plan.snapshot.commit, 'a.txt')!.toString('utf8')).toBe('edited under assume-unchanged\n');
     expect(gitBlob(repo, plan.plan.snapshot.commit, 'b.txt')!.toString('utf8')).toBe('edited under skip-worktree\n');
@@ -95,7 +95,7 @@ describe('canonicalisation runs native realpath — the refusals and dedup still
       git(r, ['add', 'linked/leak.txt']);
       git(r, ['commit', '-qm', 'track the junction spelling']);
     });
-    const options: CreateOptions = { repoPath: repo, why: 'test', taskPath: join(repo, 'TASK.md') };
+    const options: CreateOptions = { repoPath: repo, taskPath: join(repo, 'TASK.md') };
     try {
       planBounty(options);
       expect.unreachable('the escape should be refused');
@@ -112,7 +112,7 @@ describe('canonicalisation runs native realpath — the refusals and dedup still
       // on-disk name's case changes. Git's tree keeps the committed spelling.
       renameSync(join(r, 'MiXeD.TxT'), join(r, 'mixed.txt'));
     });
-    const options: CreateOptions = { repoPath: repo, why: 'test', taskPath: join(repo, 'TASK.md') };
+    const options: CreateOptions = { repoPath: repo, taskPath: join(repo, 'TASK.md') };
     const plan = planBounty(options);
     // The spelling create has always printed and shipped is the tree's; the
     // fast canonicalisation must not leak the disk's different case.
@@ -131,7 +131,7 @@ describe('canonicalisation runs native realpath — the refusals and dedup still
       git(r, ['commit', '-qm', 'commit the binary']);
       renameSync(join(r, 'low.bin'), join(r, 'LOW.BIN'));
     });
-    const options: CreateOptions = { repoPath: repo, why: 'test', taskPath: join(repo, 'TASK.md') };
+    const options: CreateOptions = { repoPath: repo, taskPath: join(repo, 'TASK.md') };
     const plan = planBounty(options);
     expect(plan.files.map(file => file.path)).toContain('low.bin');
     expect(plan.scan.binary).toContain('low.bin');

@@ -37,11 +37,6 @@ const BUDGETS: Record<string, Budget> = {
   'help':              { lines: 33, characters: 4550 },
   // BT37: the not-worth-it list gained the "a solver could not do it either"
   // clause — measured 2,085 characters on the standard journey (+85).
-  // PF27: one line points to the solving half (describe --solving), so a posting
-  // agent pays one line for it — measured 2,186 characters (+101), 29 lines.
-  // BT104: with no owner setting the describe reward line is the no-reward sentence; measured 2,368 characters.
-  'describe':          { lines: 29, characters: 2400 },
-  'describe --rules':  { lines: 10, characters: 600 },
 };
 
 function budget(label: string, run: ReturnType<typeof box>): string {
@@ -65,7 +60,7 @@ describe('every normal output on the journey stays inside its budget', () => {
   it('the posting and collecting journey, command by command — the draft and the post', () => journey.run(() => {
     // Draft, then post: no owner word is asked (BT104) — the posting journey in one world.
     writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-    const created = budget('create', box(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'beyond this agent']));
+    const created = budget('create', box(repo, ['create', '--reward', '1', '--task', 'TASK.md']));
     // The contract: the first line says what happened and names the bounty.
     expect(visible(created)[0]).toMatch(/^bt-[a-f\d]{12} — drafted/);
     expect(created).toContain('next: omakase-box post');
@@ -92,12 +87,10 @@ describe('every normal output on the journey stays inside its budget', () => {
   it('the posting and collecting journey, command by command — the second draft, close and the reference commands', () => journey.run(() => {
     // The second draft ends with a reason — `close` stays at two lines.
     write(repo, 'TASK2.md', 'Something else.\n');
-    const second = box(repo, ['create', '--reward', '1', '--task', 'TASK2.md', '--why', 'a second handoff']);
+    const second = box(repo, ['create', '--reward', '1', '--task', 'TASK2.md']);
     const id2 = /bt-[a-f\d]{12}/.exec(second.stdout)?.[0];
     expect(id2, `second create named no bounty: ${second.stdout}${second.stderr}`).toBeDefined();
     budget('close', box(repo, ['close', id2!, '--reason', 'no longer needed']));
     budget('help', box(repo, ['help']));
-    budget('describe', box(repo, ['describe']));
-    budget('describe --rules', box(repo, ['describe', '--rules']));
   }));
 });

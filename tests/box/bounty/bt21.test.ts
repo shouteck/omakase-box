@@ -1,5 +1,3 @@
-import { checkInstructionFile } from '../../../packages/box-bounty/instructions.js';
-import { setInstructions, turnOnInstructions } from './owner-settings.js';
 // BT21 — the edges hold. A bounty the agent merged itself still closes up on
 // GitHub whatever the owner's standing answer is, and says so once; an
 // instruction file can never be pointed at Git's or the tool's own files; a
@@ -10,8 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { applyBounty, checkMergedSolutions, closeBounty, hookHost, hookOn, loadRecord, renderStatus, resolveRepoRoot, setMergeNoticeListener, settingsFile } from '../../../packages/box-bounty/index.js';
-import { writeInstructions } from '../../../packages/box-bounty/settings.js';
+import { applyBounty, checkMergedSolutions, closeBounty, loadRecord, renderStatus, resolveRepoRoot, setMergeNoticeListener, settingsFile } from '../../../packages/box-bounty/index.js';
 import { postedFixture, refused, prHead, commitFor } from './github-fixture.js';
 import { RECORDS_DIR_REL, boxFile, git, makeRepo, recordsDir, runRoot, write } from './support.js';
 
@@ -38,36 +35,7 @@ it('under allowed an agent-merged solution closes up on GitHub — quietly', () 
   expect(unasked()).toEqual([]);
 }, { collected: true }));
 
-it('instruction-file aimed at .git or .box is refused by name — bytes and settings untouched', () => {
-  const repo = makeRepo({ 'a.txt': 'a\n' });
-  mkdirSync(recordsDir(repo), { recursive: true });
-  writeFileSync(boxFile(repo, 'x.json'), '{}');
-  const gitConfig = readFileSync(join(repo, '.git', 'config'));
-  const boxed = readFileSync(boxFile(repo, 'x.json'));
-  for (const named of ['.git/config', `${RECORDS_DIR_REL}/x.json`, '.GIT/config']) {
-    refused(() => checkInstructionFile(repo, named), 'instruction-file-tool-owned');
-  }
-  // A link spelling into .git reads the same refusal — judged on where it
-  // lands, not on how it was spelled.
-  symlinkSync(join(repo, '.git'), join(repo, 'guides'), 'junction');
-  refused(() => checkInstructionFile(repo, 'guides/config'), 'instruction-file-tool-owned');
-  expect(readFileSync(join(repo, '.git', 'config'))).toEqual(gitConfig);
-  expect(readFileSync(boxFile(repo, 'x.json'))).toEqual(boxed);
-  expect(existsSync(settingsFile())).toBe(false);
-});
 
-it('a saved instruction-file inside .git is refused at sync, named in config, and Git keeps working', () => {
-  const repo = makeRepo({ 'a.txt': 'a\n' });
-  const gitConfig = readFileSync(join(repo, '.git', 'config'));
-  // As if an older tool had saved the choice straight into the owner's
-  // settings — the sync is where a stored bad value is caught now.
-  writeInstructions(repo, { enabled: true, file: '.git/config' });
-  const out = turnOnInstructions(repo);
-  expect(out).toContain('.git/config');
-  expect(out).toContain('instruction-file-tool-owned');
-  expect(readFileSync(join(repo, '.git', 'config'))).toEqual(gitConfig);
-  expect(() => git(repo, ['status', '--porcelain'])).not.toThrow();
-});
 
 it('a clashing apply leaves the index usable — the agent merge reaches its conflict', () => postedFixture(({ repo, id, waitingPr }) => {
   write(repo, 'app.txt', 'owner moved on\n');
@@ -88,25 +56,3 @@ it('a clashing apply leaves the index usable — the agent merge reaches its con
   expect(git(repo, ['status', '--porcelain'])).toBe(pristine);
 }, { collected: true }));
 
-it('the shared path walk keeps each caller own reason names', () => {
-  const repo = makeRepo({ 'a.txt': 'a\n', 'guide.md': 'guide\n' });
-  mkdirSync(join(repo, 'sub'), { recursive: true });
-  const outside = runRoot('bt21-outside');
-  mkdirSync(outside, { recursive: true });
-  writeFileSync(join(outside, 'note.md'), 'outside\n');
-  // Instruction-file caller: a `..` escape and the project root itself are
-  // outside-repo; a link mid-path is the link refusal — all its own names.
-  refused(() => checkInstructionFile(repo, '../outside.md'), 'instruction-file-outside-repo');
-  refused(() => checkInstructionFile(repo, '.'), 'instruction-file-outside-repo');
-  symlinkSync(outside, join(repo, 'linked'), 'junction');
-  refused(() => checkInstructionFile(repo, 'linked/note.md'), 'instruction-file-link');
-  // A `..` spelling that stays inside but lands on .git reads tool-owned.
-  refused(() => checkInstructionFile(repo, 'sub/../.git/config'), 'instruction-file-tool-owned');
-  // Hook caller on the same shapes: a junctioned settings directory and a
-  // leaf link escape; a file where a directory belongs is blocked.
-  symlinkSync(outside, join(repo, '.claude'), 'junction');
-  refused(() => hookOn(resolveRepoRoot(repo), hookHost('claude')), 'hook-settings-escape');
-  expect(existsSync(join(outside, 'settings.json'))).toBe(false);
-  writeFileSync(join(repo, '.devin'), 'not a directory');
-  refused(() => hookOn(resolveRepoRoot(repo), hookHost('devin')), 'hook-settings-blocked');
-});

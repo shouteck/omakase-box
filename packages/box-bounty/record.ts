@@ -36,18 +36,12 @@ import type { PayToFact } from './pay.js';
 // A bare import of this module alone throws rather than silently skipping a
 // trigger: the package's surface is index.ts, which loads both.
 let recordReadScan: ((repoRoot: string) => void) | undefined;
-let openSurfacesSync: ((repoRoot: string) => void) | undefined;
 export function setRecordReadScan(scan: (repoRoot: string) => void): void { recordReadScan = scan; }
-export function setOpenSurfacesSync(sync: (repoRoot: string) => void): void { openSurfacesSync = sync; }
 let sharedAdopter: ((repoRoot: string, id: string) => BountyRecord | null) | undefined;
 export function setSharedAdopter(adopter: (repoRoot: string, id: string) => BountyRecord | null): void { sharedAdopter = adopter; }
 const noticeMergedSolutions = (repoRoot: string): void => {
   if (recordReadScan === undefined) throw new Error('box-bounty wiring: reading a record runs the merged-solution scan — merged.js registers it at load; import the package index');
   recordReadScan(repoRoot);
-};
-const syncOpenSurfaces = (repoRoot: string): void => {
-  if (openSurfacesSync === undefined) throw new Error('box-bounty wiring: writing a record syncs the open surfaces — render.js registers it at load; import the package index');
-  openSurfacesSync(repoRoot);
 };
 
 // The store validates record bytes through this module's own asRecord and
@@ -243,23 +237,14 @@ export interface AnswerSpec {
 }
 
 export interface BountyRecord {
-  noteSource?: 'authored' | 'generated' | 'legacy';
   resume?: ResumeContext;
   readonly schemaVersion: 1;
   readonly kind: 'box-bounty-record';
   readonly id: string; // bt-<12 hex>, the same id bounty.json carries
   readonly title: string;
-  /** One line of why the work was handed off, from `create --why` — required
-      since BT3b and kept only here (never shipped), so the reasons for
-      handing off can be learned from use. Absent on older records. */
+  /** Written by older versions only (why, job, partOf, the note): read and never printed. */
   readonly why?: string;
-  /** The job file `create --job` recorded before BT15 retired the flag:
-      nothing writes it, but an ended record that carries it still names it —
-      the ended line falls back to the title when there is none. */
   readonly job?: { readonly file: string; readonly text: string } | null;
-  /** The job or bounty this bounty belongs to (BT28): `create --part-of`
-      writes it; it is one line of tool-printable text, never a verdict, and
-      status and `find` read it where the retired `job` field was read. */
   readonly partOf?: string;
   /** sha256 of the exact bounty.json bytes `create` wrote: the answer's manifest
       must come back byte-identical, which is what binds it to this bounty. */
@@ -342,12 +327,9 @@ export interface ListedBounty {
 }
 
 export interface RecordSeed {
-  readonly noteSource?: 'authored' | 'generated';
   readonly resume?: ResumeContext;
   readonly id: string;
   readonly title: string;
-  readonly why?: string;
-  readonly partOf?: string;
   /** The reward the draft names (BT103); absent when it names none. */
   readonly reward?: { readonly amount: number };
   readonly content: { readonly task: { readonly file: string; readonly text: string }; readonly note: { readonly file: string; readonly text: string } | null; readonly tool: string };
@@ -357,7 +339,9 @@ export interface RecordSeed {
 
 export type ResumeContext = { readonly kind: 'not-recorded' } | {
   readonly kind: 'recorded'; readonly branch: string; readonly commit: string;
-  readonly changed: readonly string[]; readonly note: string | null;
+  readonly changed: readonly string[];
+  /** Older records only: the note was dropped (BT113) and is read and never printed. */
+  readonly note?: string | null;
 };
 export const refName = (id: string): string => `refs/box-bounty/${id}`;
 export const attemptRefName = (id: string, n: number): string => `refs/box-bounty/${id}-answer-${n}`;
@@ -436,7 +420,6 @@ export function trackedRecordFiles(repoRoot: string): string[] {
     name of what happened (fold.ts `INTENTS`), and the row is its fold. */
 export const appendEvents = (repoRoot: string, record: BountyRecord, intent: Intent): void => {
   writeStored(repoRoot, record, intent);
-  syncOpenSurfaces(repoRoot);
 };
 
 const asRecord = (parsed: unknown): BountyRecord | null => {
@@ -451,19 +434,19 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
   if (record === null || typeof record !== 'object') return null;
   if (record.kind !== 'box-bounty-record' || typeof record.id !== 'string') return null;
   if (typeof record.stage !== 'string' || !Array.isArray(record.events) || record.folder !== undefined && typeof record.folder !== 'string') return null;
-  if (record.noteSource !== undefined && record.noteSource !== 'authored' && record.noteSource !== 'generated' && record.noteSource !== 'legacy') return null;
   if (record.scanFindings !== undefined && !Array.isArray(record.scanFindings)) return null;
   const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object';
   const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(entry => typeof entry === 'string');
-  if (record.resume !== undefined && (!object(record.resume) || record.resume.kind !== 'not-recorded' && (record.resume.kind !== 'recorded' || typeof record.resume.branch !== 'string' || typeof record.resume.commit !== 'string' || !strings(record.resume.changed) || record.resume.note !== null && typeof record.resume.note !== 'string'))) return null;
+  if (record.resume !== undefined && (!object(record.resume) || record.resume.kind !== 'not-recorded' && (record.resume.kind !== 'recorded' || typeof record.resume.branch !== 'string' || typeof record.resume.commit !== 'string' || !strings(record.resume.changed)))) return null;
   if (record.content !== undefined) {
     const text = (value: unknown): boolean => object(value) && typeof value['file'] === 'string' && typeof value['text'] === 'string';
     if (!object(record.content) || !text(record.content.task) || record.content.note !== null && !text(record.content.note) || typeof record.content.tool !== 'string') return null;
   }
   record.resume ??= { kind: 'not-recorded' };
-  record.noteSource ??= 'legacy';
+  // BT113: the note a record kept before this wave is read past: the resume keeps only what the tool needs to reach the work.
+  if (record.resume.kind === 'recorded') record.resume = { kind: 'recorded', branch: record.resume.branch, commit: record.resume.commit, changed: record.resume.changed };
   // Every field the tool prints back out of a record — the open-bounties
-  // line, status headers, the hook's context envelope, merge-recognition
+  // line, status headers, merge-recognition
   // notices — is a fixed-shape fact the tool itself wrote. A record file can
   // arrive through a merged solution or a tampered checkout, so these shapes
   // are checked on read: a file that fails them is not a record this tool
@@ -629,9 +612,6 @@ export function writeNewRecord(repoRoot: string, seed: RecordSeed): { record: Bo
     id: seed.id,
     title: seed.title,
     resume: seed.resume ?? { kind: 'not-recorded' },
-    noteSource: seed.noteSource ?? 'legacy',
-    ...(seed.why !== undefined ? { why: seed.why } : {}),
-    ...(seed.partOf !== undefined ? { partOf: seed.partOf } : {}),
     ...(seed.reward !== undefined ? { reward: seed.reward } : {}),
     stage: 'drafted',
     content: seed.content,
@@ -644,7 +624,6 @@ export function writeNewRecord(repoRoot: string, seed: RecordSeed): { record: Bo
   // record line and for callers that name it — the bytes live in box.db.
   const path = recordPath(repoRoot, seed.id);
   writeStored(repoRoot, record, 'created');
-  syncOpenSurfaces(repoRoot);
   return { record, path };
 }
 
@@ -655,7 +634,7 @@ export function listRecords(repoRoot: string): ListedBounty[] {
   return allRecords(repoRoot);
 }
 
-// `find` reads through the store's index, not this listing — but a record
+// the store's index, not this listing, answers a search — but a record
 // read is still the moment an outside merge gets recognised. This is the
 // scan alone, for readers that never touch listRecords.
 export function noticeMergedOnce(repoRoot: string): void {
@@ -663,7 +642,7 @@ export function noticeMergedOnce(repoRoot: string): void {
 }
 
 // The narrow reads BT31 added: callers that only ever wanted the open
-// bounties — the open-bounties line, the hook's summary, the promised
+// bounties — the open-bounties line, the promised
 // totals, the merged-solution scan — no longer read every ended record to
 // get them. Each still runs the merged-solution scan first, as listRecords
 // always did.

@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // Box CLI:
-//   bounty create --task <file|-> --why "<one line>" [--title "<one line>"] [--repo <path>]
+//   bounty create --task <file|-> [--title "<one line>"] [--reward <dollars>] [--repo <path>]
 //   bounty help
-//   bounty describe [--rules] [--repo <path>]
 //   bounty status [<id>] [--full] [--comments] [--repo <path>]
 //   bounty post [<id>] [--with-changes] [--include <file>] [--preview] [--repo <path>]
 //   bounty look [<id>] <n> [--full] [--repo <path>]

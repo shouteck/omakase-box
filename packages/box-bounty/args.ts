@@ -90,7 +90,7 @@ const AMOUNT: OptionRule = { arg: '<whole dollars>', missing: 'a whole dollar am
 // --setup, --check and --guard — are not accepted at all: each is a NAMED
 // refusal (`checks-removed`), so an agent reusing an old command line gets a
 // reason that says checks were removed, never a silent drop.
-const RETIRED_FLAGS: Readonly<Record<string, string>> = { '--note': 'put what you tried in the task file', '--job': 'put the unfinished work and the larger job in --resume', '--preview': 'create a private draft; post --preview shows what would become public' };
+const RETIRED_FLAGS: Readonly<Record<string, string>> = { '--note': 'put what you tried in the task file', '--job': 'put the unfinished work in the task file', '--preview': 'create a private draft; post --preview shows what would become public' };
 const REMOVED_FLAGS = new Set(['--setup', '--check', '--guard']);
 // Money is named in one place only (BT11a, BT103): `create --reward` states the reward of the bounty it makes; post takes no
 // amount, and every other spelling an agent might try is a named refusal, not a silent drop.
@@ -100,6 +100,10 @@ const amountRefusal = (flag: string, command: string): BountyRefused | undefined
     ? new BountyRefused('reward-agent-set', `${flag} names money; ${command} takes no amount; next: omakase-box create --reward <whole dollars>`)
     : undefined;
 const DISCOVER_RETIRED = new Set(['--language', '--any-language', '--min-reward', '--from']);
+// BT113: the tool keeps no memory for agents: why, a part-of link and a resume note are not taken.
+const CREATE_REMOVED = new Set(['--why', '--resume', '--part-of']);
+// BT113: status no longer keeps or shows history, and find and describe are gone.
+const STATUS_REMOVED = new Set(['--history', '--since']);
 const folderRefusal = (flag: string): BountyRefused | undefined =>
   flag === '--from'
     ? new BountyRefused('folder-delivery-retired', 'folder solutions were retired; next: collect a pull request with omakase-box look <id> <number> or omakase-box apply <id> <number>. Nothing changed')
@@ -119,53 +123,42 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     example: 'omakase-box help',
     positionals: 0
   },
-  describe: {
-    label: 'omakase-box describe', usage: 'omakase-box describe [--rules] [--solving] [--repo <path>]',
-    blurb: 'what the tool does, when it is worth using and when not, plus the facts to choose',
-    example: 'omakase-box describe',
-    positionals: 0,
-    values: { '--repo': REPO },
-    switches: { '--rules': { help: "print the block for a project's rules file" }, '--solving': { help: 'the solving half: when taking a bounty is worth it, and how' } }
-  },
   create: {
-    label: 'omakase-box create', usage: 'omakase-box create --task <file|-> --why "<one line>" [--title "<one line>"] [--resume "<context>"] [--reward <whole dollars>] [--repo <path>]',
+    label: 'omakase-box create', usage: 'omakase-box create --task <file|-> [--title "<one line>"] [--reward <whole dollars>] [--repo <path>]',
     blurb: 'save the task and the code it needs, as a draft',
-    example: 'omakase-box create --task TASK.md --why "beyond what this agent can do"',
+    example: 'omakase-box create --task TASK.md --reward 25',
     positionals: 0,
     values: {
       '--task': { arg: '<file|->', help: 'the task file written for the solver; "-" reads standard input' },
-      '--why': { arg: '"<one line>"', help: 'one line on why the work is handed off' },
       '--title': { arg: '"<one line>"', help: 'the bounty title; derived from the task when omitted' },
-      '--resume': { arg: '"<context>"', help: 'private context for unfinished work and the larger job' },
-      '--part-of': { arg: '"<job or bounty-id>"', help: 'the job or parent bounty this bounty belongs to — kept on the record and matched by find' },
       '--reward': { ...AMOUNT, help: 'the reward this bounty states, in whole dollars; post needs it' },
       '--repo': REPO
     },
     switches: { '--full': { help: 'print the draft preview' } },
     refused: (flag) => {
       if (RETIRED_FLAGS[flag] !== undefined) return new BountyRefused('create-option-retired', `${flag} was retired. Nothing changed; next: ${RETIRED_FLAGS[flag]}`);
+      if (CREATE_REMOVED.has(flag)) return new BountyRefused('create-option-removed', `${flag} was removed: put what the solver needs in the task file; next: omakase-box create --task <file> --reward <dollars>`);
       if (flag === '--out') return new BountyRefused('folder-delivery-retired', 'create writes a local record only; next: post to GitHub with omakase-box post <id>. A private repository cannot be handed off with this tool');
-      if (REMOVED_FLAGS.has(flag)) return new BountyRefused('checks-removed', `${flag} names a check — checks were removed on 11 October 2026. A bounty carries no command and the tool runs nothing a solver wrote; next: omakase-box create --task <file> --why "<one line>"`);
+      if (REMOVED_FLAGS.has(flag)) return new BountyRefused('checks-removed', `${flag} names a check — checks were removed on 11 October 2026. A bounty carries no command and the tool runs nothing a solver wrote; next: omakase-box create --task <file> --reward <dollars>`);
       return amountRefusal(flag, 'create');
     }
   },
   status: {
-    label: 'omakase-box status', usage: 'omakase-box status [<id>] [--full] [--comments] [--history] [--since <iso>] [--wait [--timeout <seconds>]] [--json] [--repo <path>]',
+    label: 'omakase-box status', usage: 'omakase-box status [<id>] [--full] [--comments] [--wait [--timeout <seconds>]] [--json] [--repo <path>]',
     blurb: 'your bounties, their solutions and the next step',
     example: 'omakase-box status bt-a1b2c3d4e5f6 --comments',
     positionals: 1,
     values: {
-      '--since': { arg: '<iso>', help: 'also print the summary of what changed since that time' },
       '--timeout': { arg: '<seconds>', help: 'with --wait only: integer seconds, 1..3600 (default 600)' },
       '--repo': REPO
     },
     switches: {
-      '--full': { help: 'add history and the full reports' },
+      '--full': { help: 'add the full reports' },
       '--comments': { help: 'print comments written by others, marked as theirs' },
-      '--history': { help: 'with an id: every local change to the bounty, oldest first, by what changed, never the values' },
       '--wait': { help: 'with an id: wait read-only for an unseen solution, polling every 30 seconds, bounded by --timeout' },
       '--json': { help: 'print one JSON document (schema box-bounty/status@1, or box-bounty/status-wait@1 with --wait) instead of text' }
-    }
+    },
+    refused: flag => STATUS_REMOVED.has(flag) ? new BountyRefused('status-option-removed', `${flag} was removed; next: omakase-box status <id>`) : undefined
   },
   post: {
     label: 'omakase-box post', usage: 'omakase-box post [<id>] [--with-changes] [--include <file>] [--preview] [--repo <path>]',
@@ -216,7 +209,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     example: 'omakase-box close bt-a1b2c3d4e5f6 --reason "solved it myself"',
     positionals: 1,
     values: {
-      '--reason': { arg: '"<text>"', help: 'the why, kept on the record' },
+      '--reason': { arg: '"<text>"', help: 'why it ends; shown publicly in the closing comment' },
       '--repo': REPO
     }
   },
@@ -233,16 +226,6 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     example: 'omakase-box unaccept bt-a1b2c3d4e5f6',
     positionals: 1,
     values: { '--repo': REPO }
-  },
-  find: {
-    label: 'omakase-box find', usage: 'omakase-box find <query> [--json] [--repo <path>]',
-    blurb: 'search every record\'s id, title, why, part-of and task text — open matches first, bounded',
-    example: 'omakase-box find parser',
-    positionals: 24,
-    values: { '--repo': REPO },
-    switches: {
-      '--json': { help: 'print one JSON document (schema box-bounty/find@1) instead of text' }
-    }
   },
   // The solver's half (PF24); BT112: every open bounty, each time, and nothing is saved. The four options of the old filter are
   // named refusals, so an agent reusing one gets the one-line reason.
@@ -269,25 +252,11 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     blurb: 'push your commits and open one pull request',
     example: 'omakase-box submit bt-a1b2c3d4e5f6',
     positionals: 1
-  },
-  hook: {
-    label: 'omakase-box hook', usage: 'omakase-box hook | omakase-box hook on|off --host <name> | omakase-box hook start|pause|finish [--explain] [--repo <path>]',
-    blurb: 'owner-opt-in awareness at session moments: on|off per host; start|pause|finish is what a host entry runs',
-    example: 'omakase-box hook on --host devin',
-    positionals: 1,
-    values: {
-      '--host': { arg: '<name>', help: 'the host the hook is for' },
-      '--repo': REPO
-    },
-    switches: {
-      '--explain': { help: 'print what the hook would report instead of the host envelope' },
-      '--confirm': { help: 'the second run that actually switches the hook on' }
-    }
   }
 };
 
 // BT61: every command takes --json and prints one document (box-bounty/<command>@1); the bare overview has none. A command
-// whose entry already lists it (status, look, config, find, discover: BT19) keeps its own entry.
+// whose entry already lists it (status, look, discover: BT19) keeps its own entry.
 export const BOUNTY_COMMANDS: Readonly<Record<string, CommandSpec>> = Object.fromEntries(Object.entries(BASE_COMMANDS).map(([name, spec]) =>
   name === 'overview' || spec.switches?.['--json'] !== undefined ? [name, spec] : [name, {
     ...spec, // the usage string is left as it was: the entry points print it in the top-level listing (BT61: text is byte-identical)
@@ -435,11 +404,8 @@ export function parseOptions(command: string, argv: readonly string[]): ParsedOp
 export interface CreateArgs {
   /** --help or -h was given: the caller prints commandHelp('create') and exits 0. */
   readonly help?: true;
-  readonly why?: string;
   readonly title?: string;
   readonly task?: string;
-  readonly resume?: string;
-  readonly partOf?: string;
   /** `--reward <whole dollars>`: the reward this bounty states, as typed (BT103). */
   readonly reward?: string;
   readonly repo?: string;
@@ -452,11 +418,8 @@ export function parseCreateArgs(argv: readonly string[]): CreateArgs {
   const parsed = parseOptions('create', argv);
   if (parsed.help) return { help: true };
   return {
-    ...(parsed.values['--why'] !== undefined ? { why: parsed.values['--why'] } : {}),
     ...(parsed.values['--title'] !== undefined ? { title: parsed.values['--title'] } : {}),
     ...(parsed.values['--task'] !== undefined ? { task: parsed.values['--task'] } : {}),
-    ...(parsed.values['--resume'] !== undefined ? { resume: parsed.values['--resume'] } : {}),
-    ...(parsed.values['--part-of'] !== undefined ? { partOf: parsed.values['--part-of'] } : {}),
     ...(parsed.values['--reward'] !== undefined ? { reward: parsed.values['--reward'] } : {}),
     ...(parsed.values['--repo'] !== undefined ? { repo: parsed.values['--repo'] } : {}),
     ...(parsed.switches.has('--full') ? { full: true } : {})

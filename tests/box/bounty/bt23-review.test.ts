@@ -13,7 +13,7 @@ import { withoutGh, prHead, commitFor } from './github-fixture.js';
 // apply, a real post gate on a record carrying old words, and `expired` read
 // as the unknown stage it is.
 
-const created = (repo: string) => finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'a reason' }));
+const created = (repo: string) => finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md') }));
 
 // Rewrite a created record on disk in an older shape — the way the record
 // files actually sit. `rewrite` then reads it through the load

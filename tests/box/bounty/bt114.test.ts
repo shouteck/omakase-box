@@ -15,14 +15,14 @@ describe('BT114: the bounty issue text', () => {
   it('the first line states the reward and links the bounty; the sections keep their names', () => {
     const body = renderBountyIssue(input).body;
     expect(body.split('\n')[0]).toBe('**$5 reward** · [See it on Omakase Box](https://omakasebox.dev/b/bt-0123456789ab/)');
-    for (const heading of ['## What is wanted', '## What was already tried', '## How to answer', '## Reward']) expect(body).toContain(`\n${heading}\n`);
+    for (const heading of ['## What is wanted', '## How to answer', '## Reward']) expect(body).toContain(`\n${heading}\n`);
     expect(body).toContain('1. Fork this repository and start from the branch `box-bounty/bt-0123456789ab`.\n2. Open a pull request into that same branch, not the main branch.\n');
     expect(body).toContain('Or let the tool do both: `omakase-box take bt-0123456789ab`. To install it: `npx -y omakase-box setup`.');
     expect(body).toContain('Once a solution is accepted or merged, its solver is owed the full $5. One solution earns it.\n\n[Set up how you get paid](https://omakasebox.dev/me/#get-paid)');
   });
 
   it('with no reward: the first line says so and the Reward section says nothing is stated', () => {
-    const body = renderBountyIssue({ ...input, format: { ...format, reward: { amount: 0, currency: 'USD' } }, board: '', note: null }).body;
+    const body = renderBountyIssue({ ...input, format: { ...format, reward: { amount: 0, currency: 'USD' } }, board: '' }).body;
     expect(body.split('\n')[0]).toBe('**No reward**');
     expect(body).toContain('## Reward\n\nNo reward is stated.\n');
     expect(body).not.toContain('What was already tried');

@@ -73,8 +73,8 @@ it('asking which bounty lists each title, usage lists the commands of this wave,
   const repo = makeRepo({ 'app.txt': 'x\n' });
   write(repo, 'TASK.md', 'the task\n');
   const out = runRoot('bt7-two');
-  const first = finalizeBounty(planBounty({ repoPath: repo, why: 'a reason', title: 'Mend the first thing', taskPath: join(repo, 'TASK.md'), }));
-  const second = finalizeBounty(planBounty({ repoPath: repo, why: 'a reason', title: 'Mend the second thing', taskPath: join(repo, 'TASK.md'), }));
+  const first = finalizeBounty(planBounty({ repoPath: repo, title: 'Mend the first thing', taskPath: join(repo, 'TASK.md'), }));
+  const second = finalizeBounty(planBounty({ repoPath: repo, title: 'Mend the second thing', taskPath: join(repo, 'TASK.md'), }));
   const which = cli(repo, 'look', '1');
   expect(which.status).toBe(3);
   expect(which.stderr).toContain('bounty-ambiguous');

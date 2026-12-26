@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { canonicalFolder, folderEntry, withFolderEntry } from './folder.js';
+import { canonicalFolder, folderEntry } from './folder.js';
 import { BountyRefused } from './errors.js';
 import { gitOutcome } from './git.js';
 import { chooseRepository, repositoryAddress } from './repository.js';
@@ -32,27 +32,11 @@ export interface SettingsLevel {
 }
 interface Migration { readonly path: string; readonly at: string; readonly repository: string | null; readonly detail: string }
 interface MergeNotice { readonly commit: string; readonly at: string }
-export interface InstructionSettings {
-  readonly enabled: boolean;
-  readonly file?: string;
-}
-/** The tool's own per-checkout instruction marks (BT22 correction): which
-    "this file lacks the block" notices were already shown — kept as each
-    file path's hash — and whether the retired `.box/limits.json` fact was
-    said once. These are the tool's memory, never the owner's choice, so
-    they live in state.json beside `said`; `enabled` and `file` stay in the
-    owner's file. Keyed by the repository's real folder path — the same key
-    the owner's `instructions` map uses. */
-export interface InstructionNotes {
-  readonly notices: readonly string[];
-  readonly retired?: boolean;
-}
 /** The owner's choices — the whole content of settings.json (BT22). Nothing
     here is written by the tool for itself: every field is an answer the
     owner gave or a list the owner set. */
 export interface OwnerSettings {
   readonly repositories: Readonly<Record<string, SettingsLevel>>;
-  readonly instructions?: Readonly<Record<string, InstructionSettings>>;
   /** The board's address (PF5). Empty: every call to it is off. Absent: the default. */
   readonly board?: string;
   /** The owner's two publish lists (BT8c), keyed by the repository's real
@@ -101,11 +85,6 @@ export interface ToolState {
   readonly firstMerges: Readonly<Record<string, MergeNotice>>;
   /** What the one-time legacy `projects` migration did to each old path. */
   readonly migrations: readonly Migration[];
-  /** Per-checkout instruction marks — the "file lacks the block" hashes and
-      the `.box/limits.json` retirement mark the tool shows once ever. Same
-      key shape as the owner's `instructions` map, which keeps only the
-      owner's own `enabled`/`file` fields. */
-  readonly instructionNotes: Readonly<Record<string, InstructionNotes>>;
   /** Per-checkout shared-memory state (BT32), keyed by the repository's
       real folder path: when the chain fetch last ran, and the last failure
       (kept so "not refreshed" is said once per spell, not per command). */
@@ -205,7 +184,7 @@ function persist(settings: OwnerSettings): void {
   writeAtomic(settingsFile(), `${JSON.stringify({ kind: 'box-owner-settings', ...settings }, null, 2)}\n`);
 }
 export const saveSettings = persist;
-/** The same atomic write, for the tool's other files in the settings folder (PF24's discover bookmark). */
+/** The same atomic write, for the tool's other files in the settings folder. */
 export const writeToolFile = writeAtomic;
 
 /** The write path for the tool's own file — any command may land here; the
@@ -243,16 +222,6 @@ function movedState(parsed: Record<string, unknown>, refuse: (detail: string) =>
       firstMerges[address] = { commit: entry['commit'], at: entry['at'] };
     }
   }
-  const instructionNotes: Record<string, InstructionNotes> = {};
-  const rawNotes = parsed['instructionNotes'];
-  if (rawNotes !== undefined) {
-    if (!isObject(rawNotes)) return refuse('instructionNotes must hold an object keyed by repository folder');
-    for (const [key, entry] of Object.entries(rawNotes)) {
-      if (!isAbsolute(key) || !isObject(entry) || !Array.isArray(entry['notices']) || entry['notices'].some(item => typeof item !== 'string') || !(entry['retired'] === undefined || typeof entry['retired'] === 'boolean')) return refuse('an instruction notes entry is unreadable');
-      for (const name of Object.keys(entry)) if (!['notices', 'retired'].includes(name)) unknownName(name);
-      instructionNotes[key] = { notices: entry['notices'], ...(entry['retired'] === undefined ? {} : { retired: entry['retired'] }) };
-    }
-  }
   let retiredReward: ToolState['retiredReward'];
   const rawRetired = parsed['retiredReward'];
   if (rawRetired !== undefined) {
@@ -287,7 +256,6 @@ function movedState(parsed: Record<string, unknown>, refuse: (detail: string) =>
     ...(typeof parsed['rewardNoticeAt'] === 'string' ? { rewardNoticeAt: parsed['rewardNoticeAt'] } : {}),
     firstMerges,
     migrations,
-    instructionNotes,
     ...(Object.keys(chains).length > 0 ? { chains } : {})
   };
 }
@@ -308,7 +276,6 @@ function mergeState(state: ToolState, moved: ToolState): ToolState {
     firstMerges: { ...moved.firstMerges, ...state.firstMerges },
     // BT110: the old file is read on every command and never rewritten, so the same moved entries come back each time; one copy only.
     migrations: [...moved.migrations.filter(entry => !state.migrations.some(known => JSON.stringify(known) === JSON.stringify(entry))), ...state.migrations],
-    instructionNotes: { ...moved.instructionNotes, ...state.instructionNotes },
     ...(moved.chains !== undefined || state.chains !== undefined ? { chains: { ...moved.chains, ...state.chains } } : {})
   };
 }
@@ -323,7 +290,7 @@ function mergeState(state: ToolState, moved: ToolState): ToolState {
 class StateUnreadable { constructor(readonly detail: string) {} }
 export function loadState(): ToolState {
   const path = stateFile();
-  if (!existsSync(path)) return { firstMerges: {}, migrations: [], instructionNotes: {} };
+  if (!existsSync(path)) return { firstMerges: {}, migrations: [] };
   const unreadable = (detail: string): never => { throw new StateUnreadable(detail); };
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
@@ -334,7 +301,7 @@ export function loadState(): ToolState {
   } catch (error) {
     if (!(error instanceof SyntaxError || error instanceof StateUnreadable)) throw error;
     console.error(`the tool's own state at ${path} was unreadable and was reset`);
-    const empty: ToolState = { firstMerges: {}, migrations: [], instructionNotes: {} };
+    const empty: ToolState = { firstMerges: {}, migrations: [] };
     try { saveState(empty); } catch { /* the reset could not be written — the next read tries again */ }
     return empty;
   }
@@ -384,26 +351,6 @@ export function loadSettings(): OwnerSettings {
       repositories[address] = level(value, `repositories[${JSON.stringify(key)}]`);
     }
   }
-  const instructions: Record<string, InstructionSettings> = {};
-  // `notices`/`retired` inside an instruction entry were the tool's own
-  // once-only marks written into the owner's file before the state split —
-  // still accepted so the first load can move them out; never written back.
-  const movedInstructionNotes: Record<string, InstructionNotes> = {};
-  const rawInstructions = parsed['instructions'];
-  if (rawInstructions !== undefined) {
-    if (!isObject(rawInstructions)) return bad('instructions must hold an object keyed by repository folder');
-    for (const [key, value] of Object.entries(rawInstructions)) {
-      if (!isAbsolute(key) || !isObject(value) || typeof value['enabled'] !== 'boolean' || !(value['file'] === undefined || typeof value['file'] === 'string')
-        || !(value['notices'] === undefined || (Array.isArray(value['notices']) && !value['notices'].some(entry => typeof entry !== 'string')))
-        || !(value['retired'] === undefined || typeof value['retired'] === 'boolean')) return bad('an instruction maintenance choice is unreadable');
-      for (const name of Object.keys(value)) if (!['enabled', 'file', 'notices', 'retired'].includes(name)) unknownSetting(name);
-      instructions[key] = { enabled: value['enabled'], ...(value['file'] === undefined ? {} : { file: value['file'] }) };
-      if (value['notices'] !== undefined || value['retired'] !== undefined) {
-        const notes = value['notices'] === undefined ? [] : value['notices'] as readonly string[];
-        movedInstructionNotes[key] = { notices: notes, ...(value['retired'] === undefined ? {} : { retired: value['retired'] as boolean }) };
-      }
-    }
-  }
   const publishing: Record<string, { readonly never: readonly string[]; readonly safe: readonly string[] }> = {};
   const rawPublishing = parsed['publishing'];
   if (rawPublishing !== undefined) {
@@ -436,7 +383,6 @@ export function loadSettings(): OwnerSettings {
   // fold happens once; afterwards this file changes only on the owner's own
   // commands.
   let moved = movedState(parsed, bad, unknownSetting);
-  if (Object.keys(movedInstructionNotes).length > 0) moved = { ...moved, instructionNotes: { ...moved.instructionNotes, ...movedInstructionNotes } };
   // A retired shared reward is kept so the once-only fact can say what it
   // was, but it is applied to no repository ever again. The shared reward a
   // pre-BT11c file carried applies to nothing: the owner never chose it per
@@ -454,8 +400,8 @@ export function loadSettings(): OwnerSettings {
     };
   }
   // BT109: an old `solving` entry is read past and ignored: taking bounties needs no permission, so nothing reads it.
-  const settings: OwnerSettings = { ...(parsed['board'] === undefined ? {} : { board: parsed['board'] as string }), repositories, ...(rawInstructions === undefined ? {} : { instructions }), ...(rawPublishing === undefined ? {} : { publishing }), ...(rawNeverPublish === undefined ? {} : { neverPublish }) };
-  const carried = STATE_KEYS.some(key => parsed[key] !== undefined) || Object.keys(movedInstructionNotes).length > 0;
+  const settings: OwnerSettings = { ...(parsed['board'] === undefined ? {} : { board: parsed['board'] as string }), repositories, ...(rawPublishing === undefined ? {} : { publishing }), ...(rawNeverPublish === undefined ? {} : { neverPublish }) };
+  const carried = STATE_KEYS.some(key => parsed[key] !== undefined);
   // BT110: an old settings file is read, never rewritten or deleted; what it moves goes to the tool's own state file.
   if (carried || retiring) saveState(mergeState(loadState(), moved));
   return settings;
@@ -506,49 +452,6 @@ export function saidOnce(repoRoot: string | null, topic: string): boolean {
   return true;
 }
 
-export function readInstructions(repoRoot: string): InstructionSettings {
-  return folderEntry(loadSettings().instructions, repoRoot) ?? { enabled: false };
-}
-export function checkInstructionSettingsWrite(repoRoot: string): void {
-  const root = canonicalFolder(repoRoot);
-  let ancestor = resolve(settingsDir());
-  const tail: string[] = [];
-  while (!existsSync(ancestor)) {
-    const parent = dirname(ancestor);
-    if (parent === ancestor) break;
-    tail.unshift(basename(ancestor));
-    ancestor = parent;
-  }
-  const folder = resolve(canonicalFolder(ancestor), ...tail);
-  const relativeFolder = folder.toLowerCase().replaceAll('\\', '/');
-  const rootKey = root.toLowerCase().replaceAll('\\', '/');
-  if (relativeFolder === rootKey || relativeFolder.startsWith(`${rootKey}/`)) throw new BountyRefused('settings-inside-repo', 'instruction maintenance settings must live outside the repository; nothing changed; next: name a settings file outside the repository');
-  const stat = lstatSync(settingsFile(), { throwIfNoEntry: false });
-  if (stat !== undefined && (stat.isSymbolicLink() || stat.nlink > 1)) throw new BountyRefused('instruction-settings-link', 'instruction-settings-link: instruction configuration cannot write a linked settings file; nothing changed; next: name a settings file that is not a link');
-  if (stat !== undefined && !stat.isFile()) throw new BountyRefused('instruction-settings-not-file', 'instruction-settings-not-file; nothing changed; next: name an ordinary settings file');
-}
-export function writeInstructions(repoRoot: string, choice: InstructionSettings): void {
-  checkInstructionSettingsWrite(repoRoot);
-  const settings = loadSettings();
-  persist({ ...settings, instructions: withFolderEntry(settings.instructions, repoRoot, choice) });
-}
-
-/** The tool's instruction marks for one checkout — the "file lacks the
-    block" hashes and the retired-`.box/limits.json` mark — read from
-    state.json. The settings load runs first so an old file's per-instruction
-    `notices`/`retired` are already folded into state before this read. */
-export function readInstructionNotes(repoRoot: string): InstructionNotes {
-  loadSettings(); // move-out first, as in saidAlready
-  return folderEntry(loadState().instructionNotes, repoRoot) ?? { notices: [] };
-}
-
-/** The write path for those marks — the state writer alone, so a read
-    command's once-only marks never touch the owner's file. */
-export function writeInstructionNotes(repoRoot: string, notes: InstructionNotes): void {
-  loadSettings(); // move-out first, so a pending old file's marks are kept
-  const state = loadState();
-  saveState({ ...state, instructionNotes: withFolderEntry(state.instructionNotes, repoRoot, notes) });
-}
 interface LocalMergeNotice extends MergeNotice { readonly repository: string }
 const localMergeFile = (repoRoot: string): string => join(repoRoot, '.box', 'bounties', 'FIRST_MERGE');
 function checkLocalMergePath(repoRoot: string): void {

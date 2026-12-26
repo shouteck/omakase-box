@@ -17,7 +17,7 @@ import { git, makeRepo, ownerSays, readRecord, runRoot, write, writeRecord, writ
 
 function options(repo: string, extra: Partial<CreateOptions> = {}): CreateOptions {
   write(repo, 'TASK.md', 'the task\n');
-  return { repoPath: repo, why: 'a reason', title: 'a task', taskPath: join(repo, 'TASK.md'), ...extra };
+  return { repoPath: repo, title: 'a task', taskPath: join(repo, 'TASK.md'), ...extra };
 }
 
 function posted(repo: string, extra: Partial<CreateOptions> = {}): { id: string; delivered: string } {

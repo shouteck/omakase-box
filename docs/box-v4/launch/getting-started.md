@@ -50,17 +50,17 @@ After their decision, run the command filled with their values, or give it to
 them to run. Placeholders below are not defaults:
 
 ```sh
-omakase-box create --reward <whole-dollars> --task TASK.md --why "<one line>"
+omakase-box create --task TASK.md --reward <whole-dollars>
 ```
 
 The owner can add `--ask` to approve each post and merge. Write `TASK.md` with
 the problem, useful context and what a solution would change; leave private
-data out. The `--why` note and any `--part-of` reference are published in the
-shared bounty event chain pushed to the public repository's Git ref when
-posting. Keep private explanations and internal queue references out of both.
+data out. The task file is published: in the GitHub issue, and in the shared
+bounty event chain pushed to the public repository's Git ref when posting.
+Keep private explanations and internal queue references out of it.
 
 ```sh
-omakase-box create --task TASK.md --why "beyond this agent's available knowledge"
+omakase-box create --task TASK.md --reward <whole-dollars>
 omakase-box post <id> --preview
 omakase-box post <id>
 omakase-box status <id> --wait
@@ -91,7 +91,6 @@ CLI installed, discovery also has a local entry:
 
 ```sh
 omakase-box discover
-omakase-box describe --solving
 ```
 
 Taking a bounty needs no permission from the owner. After that:

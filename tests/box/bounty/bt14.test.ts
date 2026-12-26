@@ -1,5 +1,5 @@
 import { prHead } from './github-fixture.js';
-import { planBounty, setInstructions, turnOnInstructions } from './owner-settings.js';
+import { planBounty } from './owner-settings.js';
 // BT14 — agent-facing clarity: what an agent needs leads every surface,
 // every command it is told to run exists, and nothing it is told cannot
 // work.
@@ -17,20 +17,12 @@ import { CLI_DIST, git, makeRepo, runRoot, write } from './support.js';
 
 const cli = (root: string, args: string[]) => spawnSync(process.execPath, [CLI_DIST, ...args], { cwd: root, encoding: 'utf8', env: process.env, timeout: 60000 });
 
-describe('an instruction-file edit names the file and says it is not committed', () => {
-  it('the sync line names the file and the uncommitted fact', () => {
-    const repo = makeRepo({ 'TASK.md': 'Fix the sum.\n', 'AGENTS.md': 'owner words\n' });
-    const out = turnOnInstructions(repo);
-    expect(out).toContain('"AGENTS.md": block updated');
-    expect(out).toContain('not committed');
-  });
-});
 
 describe('create explains placement', () => {
   it('the preview states where the inputs live', () => {
     const repo = makeRepo({ 'TASK.md': 'Fix the sum.\n' });
     git(repo, ['remote', 'add', 'origin', 'https://github.com/owner/notallowed.git']);
-    const plan = planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'stuck', });
+    const plan = planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), });
     const preview = renderPreview(plan);
     expect(preview).toContain('the task file stays where it is');
     expect(preview).toContain('never commits or removes it');
@@ -48,10 +40,10 @@ describe('the title rule — a leading #, the first sentence, a stated length', 
   });
   it('the preview states the rule when the title was shortened, and stays quiet otherwise', () => {
     const repo = makeRepo({ 'TASK.md': '# Repair the app\n' });
-    const shortened = planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'w', });
+    const shortened = planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), });
     expect(shortened.title).toBe('Repair the app');
     expect(renderPreview(shortened)).toContain(`past the first sentence or ${TITLE_LIMIT} characters are dropped`);
-    const clean = planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'w', title: 'Repair the app', });
+    const clean = planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title: 'Repair the app', });
     expect(renderPreview(clean)).not.toContain('are dropped');
   });
 });
@@ -120,7 +112,7 @@ describe('omakase-box --help exits 0 and lists omakase-box first', () => {
     const run = cli('.', ['--help']);
     expect(run.status).toBe(0);
     expect(run.stdout.startsWith('omakase-box: hand off coding work')).toBe(true);
-    expect(run.stdout.indexOf('create --task <file> --why')).toBeGreaterThan(-1);
+    expect(run.stdout.indexOf('create --task <file> --reward <dollars>')).toBeGreaterThan(-1);
     // K29: the older-platform commands' help lines are gone with the commands
     // themselves — the ordering assertion they anchored is replaced by their
     // absence, which is the same "bounty is the product" pin post-removal.

@@ -27,7 +27,7 @@ const NO_ALIAS = 'this filesystem hands back no 8.3 short names — the two-spel
 
 const options = (repo: string): CreateOptions => {
   write(repo, 'TASK.md', 'the task\n');
-  return { repoPath: repo, why: 'a reason', title: 'a task', taskPath: join(repo, 'TASK.md') };
+  return { repoPath: repo, title: 'a task', taskPath: join(repo, 'TASK.md') };
 };
 const ships = (repo: string, prefix: string): boolean => planBounty(options(repo)).files.some(file => file.path.startsWith(prefix));
 const publishingKeys = (): string[] => Object.keys((JSON.parse(readFileSync(settingsFile(), 'utf8')) as { publishing?: Record<string, unknown> }).publishing ?? {});
@@ -114,7 +114,7 @@ describe.skipIf(process.platform !== 'win32')('a never-publish entry holds howev
     });
     const short = shortOf(repo);
     if (short === null || noAlias) return context.skip(NO_ALIAS);
-    const plan = finalizeBounty(planBounty({ repoPath: short, why: 'w', taskPath: join(short, 'TASK.md') }));
+    const plan = finalizeBounty(planBounty({ repoPath: short, taskPath: join(short, 'TASK.md') }));
     expect(plan.plan.files.map(entry => entry.path)).toContain('realdir/f.py');
   });
 });

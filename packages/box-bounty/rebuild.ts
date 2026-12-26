@@ -11,7 +11,6 @@ import { appendEvents,transitionTo } from './record.js';
 import { newWorkOf } from './first-sight.js';
 import type { BountyRecord,StageEvent } from './record.js';
 import { requireRepository } from './settings.js';
-import { RESUME_STAYED } from './wording.js';
 
 const currentBranch = (root: string): string => {
   const name = gitOutcome(root, ['rev-parse', '--abbrev-ref', 'HEAD']).stdout.trim();
@@ -72,19 +71,15 @@ export function saveBounty(root: string, found: GitHubBounty, shared?: BountyRec
     pending: null
   };
   const now = new Date().toISOString();
-  const partOf = shared?.partOf;
   const record: BountyRecord = {
     schemaVersion: 1,
     kind: 'box-bounty-record',
     id,
     title: plainLine(shared?.title ?? found.title),
-    ...(shared?.why !== undefined ? { why: plainLine(shared.why) } : {}),
-    ...(partOf !== undefined && partOf.trim() !== '' && !/[\r\n]/.test(partOf) ? { partOf } : {}),
-    noteSource: 'legacy',
     stage: ending?.stage ?? 'posted',
     ...(shared?.content !== undefined ? { content: shared.content } : {}),
     createdAt: found.createdAt,
-    resume: { kind: 'recorded', branch: currentBranch(root), commit: base ?? commit, changed: [], note: null },
+    resume: { kind: 'recorded', branch: currentBranch(root), commit: base ?? commit, changed: [] },
     reward: { amount: found.reward },
     events: [
       { stage: 'posted', at: shared?.events.find(event => event.stage === 'posted')?.at ?? found.postedAt, destination: issue.url },
@@ -99,7 +94,7 @@ export function saveBounty(root: string, found: GitHubBounty, shared?: BountyRec
     emitMergeNotice(`${id} — ended on another copy; its ending was read from its issue on GitHub`);
     return record;
   }
-  emitMergeNotice(`${id} — posted from another machine; picked up here from its issue. ${RESUME_STAYED}`);
+  emitMergeNotice(`${id} — posted from another machine; picked up here from its issue.`);
   sayBeneath(root, record);
   return record;
 }

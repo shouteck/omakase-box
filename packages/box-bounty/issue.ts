@@ -8,10 +8,10 @@ export const hasPrepareMarker = (body: string): boolean => body.includes('<!-- b
 export const bountyIssueTitle = (id: string, title: string): string => `[box bounty ${id}] ${publicText(title)}`;
 
 export function renderBountyIssue(input: {
-  format: BountyFormat; title: string; task: string; note: string | null; board: string; base: string;
+  format: BountyFormat; title: string; task: string; board: string; base: string;
   pushed: readonly { sha: string; subject: string }[]; licence: { file: string | null; declared: string | null }; prepared?: boolean;
 }): { branch: string; title: string; body: string } {
-  const { format, title, task, note, board, pushed, licence, prepared = false } = input;
+  const { format, title, task, board, pushed, licence, prepared = false } = input;
   const branch = format.branch;
   const reward = format.reward.amount;
   const work = pushed.length === 0 ? [] : [publicText(`   It also carries the poster's work in progress, ${pushed.length} commit(s): ${pushed.map(c => `\`${c.sha.slice(0, 12)}\` ${showPath(c.subject)}`).join(', ')}.`)];
@@ -24,9 +24,6 @@ export function renderBountyIssue(input: {
     '',
     publicText(task.trim()),
     '',
-    // The issue and the create preview agree on the note (BT14, F4): a generated note stays local, so the section is
-    // there only when the poster wrote one.
-    ...(note !== null ? ['## What was already tried', '', publicText(note.trim()), ''] : []),
     '## How to answer',
     '',
     `1. Fork this repository and start from the branch \`${branch}\`.`,

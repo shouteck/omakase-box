@@ -69,7 +69,7 @@ export const readLog = (logFile: string): string[] =>
 export function delivered(repo: string): { id: string; folder: string } {
   write(repo, 'TASK.md', 'the task\n');
   const out = join(runRoot('bt6b-out'), 'bounty');
-  const created = cli(repo, 'create', '--reward', '1', '--task', join(repo, 'TASK.md'), '--why', 'a reason');
+  const created = cli(repo, 'create', '--reward', '1', '--task', join(repo, 'TASK.md'));
   expect(created.status).toBe(0);
   const id = /bt-[a-f0-9]{12}/.exec(created.stdout)![0];
   ownerSays(repo, 'allowed');

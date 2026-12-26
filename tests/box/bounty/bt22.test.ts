@@ -60,7 +60,6 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     reads(['look', id, '1']);
     reads(['apply', id, '1', prHead(Number(1)) ?? '']);
     reads(['status']);
-    reads(['describe']);
     reads(['status', '--json']);
     // What the tool remembered for itself is all in state.json.
     const memory = JSON.parse(readFileSync(state, 'utf8'));
@@ -145,10 +144,10 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     expect(again.stderr).toContain('was unreadable and was reset');
   });
 
-  it('5: a malformed settings.json still refuses settings-malformed', () => {
+  it('5: a malformed settings.json still refuses settings-malformed on a write', () => {
     const root = repo();
     writeFileSync(settingsFile(), '{unreadable');
-    const run = box(root, ['status']);
+    const run = box(root, ['create', '--reward', '1', '--task', 'TASK.md']);
     expect(run.status).toBe(3);
     expect(run.stderr).toContain('settings-malformed');
   });
@@ -174,64 +173,4 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     expect(dirname(stateFile())).toBe(dirname(settingsFile()));
   });
 
-  it('8: a read under the instruction-notice conditions marks state.json and never touches settings.json', () => {
-    const root = repo();
-    // The two firing conditions the pass caught still reaching persist: a
-    // retired `.box/limits.json` in the checkout and a discovered instruction
-    // file without the block.
-    write(root, 'AGENTS.md', 'agent guide\n');
-    write(root, '.box/limits.json', '{"allowedDestinations":["github"]}\n');
-    writeFileSync(settingsFile(), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': LEVEL } }));
-    const before = readFileSync(settingsFile(), 'utf8');
-    const once = (args: string[]) => {
-      const run = box(root, args);
-      expect(run.status, `${args.join(' ')} exited ${run.status}: ${run.stderr}`).toBe(0);
-      expect(readFileSync(settingsFile(), 'utf8'), `${args.join(' ')} rewrote the owner's settings`).toBe(before);
-      return run;
-    };
-    const first = once(['status']);
-    expect(first.stdout).toContain('.box/limits.json is no longer read');
-    expect(first.stdout).toContain('"AGENTS.md" lacks the block');
-    once(['status', '--json']);
-    once(['status', '--full']);
-    // The marks landed in the tool's own file, under the checkout's real path.
-    const notes = JSON.parse(readFileSync(stateFile(), 'utf8'))['instructionNotes'][realpathSync.native(root)]; // K50: the tool keys a folder by its native spelling (BT64); the JavaScript spelling differs under an 8.3 temp folder, as on GitHub's Windows runner
-    expect(notes['retired']).toBe(true);
-    expect(notes['notices']).toContain(createHash('sha256').update('AGENTS.md').digest('hex'));
-    // Said once, honoured: a repeat says neither line and writes neither file.
-    const stateBytes = readFileSync(stateFile(), 'utf8');
-    const second = once(['status']);
-    expect(second.stdout).not.toContain('.box/limits.json is no longer read');
-    expect(second.stdout).not.toContain('lacks the block');
-    expect(readFileSync(stateFile(), 'utf8')).toBe(stateBytes);
-    once(['status', '--full']);
-  });
-
-  it('9: an old instruction entry hands its notices and retired marks to state.json once', () => {
-    const root = repo();
-    write(root, 'AGENTS.md', 'agent guide\n');
-    const key = realpathSync(root);
-    writeFileSync(settingsFile(), JSON.stringify({
-      kind: 'box-owner-settings',
-      repositories: { 'owner/project': LEVEL },
-      instructions: { [key]: { enabled: true, file: 'AGENTS.md', notices: ['oldhash'], retired: true } }
-    }));
-    expect(box(root, ['status']).status).toBe(0);
-    const settings = JSON.parse(readFileSync(settingsFile(), 'utf8'));
-    const state = JSON.parse(readFileSync(stateFile(), 'utf8'));
-    // The owner's fields stand; the tool's marks moved out.
-    // BT110: an old settings file is read, never rewritten: the planted entry stays as it was.
-    expect(settings['instructions'][key]).toEqual({ enabled: true, file: 'AGENTS.md', notices: ['oldhash'], retired: true });
-    // K50: the planted key is the old tool's spelling (JavaScript realpath); the tool re-keys the moved marks under the
-    // folder's native spelling when it writes them (BT64), and the two differ only under an 8.3 temp folder.
-    const native = realpathSync.native(root);
-    expect(state['instructionNotes'][native]['notices']).toContain('oldhash');
-    expect(state['instructionNotes'][native]['retired']).toBe(true);
-    // Once: a second read writes neither file.
-    const settingsBytes = readFileSync(settingsFile(), 'utf8');
-    const stateBytes = readFileSync(stateFile(), 'utf8');
-    expect(box(root, ['status']).status).toBe(0);
-    expect(readFileSync(settingsFile(), 'utf8')).toBe(settingsBytes);
-    expect(readFileSync(stateFile(), 'utf8')).toBe(stateBytes);
-  });
 });

@@ -84,7 +84,6 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
       expect(git(b.repo, ['merge-base', '--is-ancestor', world.waitingPr, 'HEAD'])).toBe('');
       expect(loadRecord(b.repo, world.id).github!.pending).toBeNull();
       const ended = renderStatus(b.repo);
-      expect(ended).toContain('the saved job stayed on the machine that posted it');
       expect(ended).not.toContain('continue the saved job');
     });
     expect(world.state().prs[0]!.merged).toBe(true);
@@ -203,17 +202,12 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
     expect(eventsOn(world.bare, world.id).at(-1)).toMatchObject({ type: 'closed', kind: 'rejected' });
   }, { prAuthor: 'solver1' }));
 
-  it('a --resume note never enters the chain; the second machine says it stayed behind', () => fixture(world => {
-    rewriteRecordRaw(world.repo, world.id, record => { record['resume'] = { kind: 'recorded', branch: 'main', commit: 'a'.repeat(40), changed: [], note: 'PRIVATE-NOTE-TEXT' }; });
-    postBounty(world.repo, world.id, 'github');
-    expect(JSON.stringify(eventsOn(world.bare, world.id))).not.toContain('PRIVATE-NOTE-TEXT');
-    const b = machineB(world);
-    b.on(() => {
-      const status = renderStatus(b.repo);
-      expect(status).toContain('Any --resume note stayed on the machine that posted it');
-      expect(status).not.toContain('PRIVATE-NOTE-TEXT');
-      const doc = statusDocument(b.repo, {}, () => {});
-      expect(JSON.stringify(doc)).toContain('"noteStayedOnPostingMachine":true');
-    });
-  }));
 });
+
+// BT113: a legacy resume note on an old record never reaches the chain or the issue; --resume is removed.
+it('a legacy resume note never enters the chain or the issue', () => fixture(world => {
+  rewriteRecordRaw(world.repo, world.id, record => { record['resume'] = { kind: 'recorded', branch: 'main', commit: 'a'.repeat(40), changed: [], note: 'PRIVATE-NOTE-TEXT' }; });
+  postBounty(world.repo, world.id, 'github');
+  expect(JSON.stringify(eventsOn(world.bare, world.id))).not.toContain('PRIVATE-NOTE-TEXT');
+  expect(JSON.stringify(world.state().issues)).not.toContain('PRIVATE-NOTE-TEXT');
+}));

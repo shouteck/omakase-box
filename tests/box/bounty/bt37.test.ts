@@ -11,7 +11,7 @@
 //     changed — bytes
 //     and mtime stand, and a CRLF-smudged file under autocrlf is not a change.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { postedFixture, prHead, commitFor } from './github-fixture.js';
@@ -195,21 +195,14 @@ describe('2. status never says "no solution yet" while a pull request waits', ()
   });
 });
 
-describe('3. describe names the case a solver cannot help either', () => {
-  it('the not-worth-it list carries the new clause', () => {
-    const repo = makeRepo({ 'app.txt': 'seed\n' });
-    const run = box(repo, ['describe']);
-    expect(run.status).toBe(0);
-    expect(run.stdout).toContain('a solver could not do');
-    expect(run.stdout).toContain('it needs a machine, access or data you cannot share');
-  });
-});
-
 describe('4. the tracked-records warning is said once per checkout', () => {
   it('first status warns; second does not; --full and --json always state it', () => {
     const repo = makeRepo({ 'TASK.md': 'seed\n' });
-    expect(box(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x']).status).toBe(0);
-    git(repo, ['add', '-f', RECORDS_DIR_REL]); // records tracked on purpose, as here
+    expect(box(repo, ['create', '--reward', '1', '--task', 'TASK.md']).status).toBe(0);
+    // A legacy record file in the records folder, tracked on purpose, as here (BT113: OPEN no longer creates the folder).
+    mkdirSync(join(repo, RECORDS_DIR_REL), { recursive: true });
+    writeFileSync(join(repo, RECORDS_DIR_REL, 'bt-000000000001.json'), JSON.stringify({ kind: 'box-bounty-record', id: 'bt-000000000001', stage: 'rejected', title: 'seed', createdAt: '2025-06-01T00:00:00.000Z', events: [{ stage: 'rejected', at: '2025-06-01T00:00:00.000Z' }] }, null, 2) + '\n');
+    git(repo, ['add', '-f', RECORDS_DIR_REL]);
     const first = box(repo, ['status']);
     expect(first.status).toBe(0);
     expect(first.stdout).toMatch(RECORDS_WARNING);
@@ -227,39 +220,3 @@ describe('4. the tracked-records warning is said once per checkout', () => {
   });
 });
 
-describe('5. OPEN is rewritten only when it changes', () => {
-  // A posted bounty with a waiting pull request: every `status` persists the
-  // record again (seen-pull-request bookkeeping), so each run reaches the
-  // OPEN write while its content stands unchanged — the phantom-dirty case
-  // real use hit under autocrlf.
-  it('two consecutive status runs leave OPEN byte-identical, mtime included', () => postedFixture(({ repo }) => {
-    // The first two runs are real changes: the refresh lands, then the
-    // pull requests are marked seen — OPEN's own line reflects both. Only
-    // the settled third run is the no-change case.
-    expect(box(repo, ['status']).status).toBe(0);
-    expect(box(repo, ['status']).status).toBe(0);
-    const openPath = boxFile(repo, 'OPEN');
-    const before = { bytes: readFileSync(openPath), mtime: statSync(openPath).mtimeMs };
-    expect(box(repo, ['status']).status).toBe(0);
-    expect(readFileSync(openPath).equals(before.bytes)).toBe(true);
-    expect(statSync(openPath).mtimeMs).toBe(before.mtime);
-  }));
-
-  it('a CRLF-smudged OPEN under autocrlf is not a change — still no rewrite', () => postedFixture(({ repo }) => {
-    git(repo, ['config', 'core.autocrlf', 'true']);
-    // Let the content settle first, as above.
-    expect(box(repo, ['status']).status).toBe(0);
-    expect(box(repo, ['status']).status).toBe(0);
-    const openPath = boxFile(repo, 'OPEN');
-    // What the file looks like after an autocrlf checkout wrote it back.
-    writeFileSync(openPath, readFileSync(openPath, 'utf8').replaceAll('\n', '\r\n'));
-    const before = { bytes: readFileSync(openPath), mtime: statSync(openPath).mtimeMs };
-    expect(box(repo, ['status']).status).toBe(0);
-    expect(readFileSync(openPath).equals(before.bytes)).toBe(true);
-    expect(statSync(openPath).mtimeMs).toBe(before.mtime);
-    // A real change still lands: close the bounty and OPEN rewrites.
-    const closed = box(repo, ['close', '--reason', 'done']);
-    expect(closed.status).toBe(0);
-    expect(readFileSync(openPath, 'utf8').replaceAll('\r\n', '\n')).toBe('open bounties: none\n');
-  }));
-});

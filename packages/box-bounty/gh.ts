@@ -140,24 +140,14 @@ function checkReadDeadline(deadline: number): void {
 
 function gh(root: string, args: readonly string[], readOnly = false, deadline = Infinity): string {
   checkReadDeadline(deadline);
-  // The run-level budget a bounded caller (the hook) sets: a call count so
-  // endless pagination cannot loop forever, and a deadline so a run of hung
-  // calls stays inside its bound. Ordinary commands leave both unbounded.
-  if (ghCallBudget <= 0 || Date.now() >= ghDeadline) return invalid('github-call-budget', 'the GitHub budget for this run is spent — the run stays inside its bound and the next one can ask again; next: rerun the command — a new run gets a fresh budget');
-  ghCallBudget -= 1;
   const { kind, call } = installedTransport === null ? chooseCall(root, readOnly) : { kind: 'test' as const, call: installedTransport };
   checkReadDeadline(deadline);
-  // The probe itself can burn a whole call's cap — check the run deadline
-  // again before the real call so the worst case is the deadline plus one
-  // in-flight call.
-  if (Date.now() >= ghDeadline) return invalid('github-call-budget', 'the GitHub budget for this run is spent — the run stays inside its bound and the next one can ask again; next: rerun the command — a new run gets a fresh budget');
   const result = call(root, args);
   if (result.error !== undefined || result.status !== 0) {
     const failure = classifyGitHubFailure(result, () => {
       // GET /rate_limit is free, asked at most once per failure, and still a
-      // call: it spends the run's budget and never outlives its deadline.
-      if (ghCallBudget <= 0 || Date.now() >= ghDeadline || Date.now() >= deadline) return null;
-      ghCallBudget -= 1;
+      // call: it never outlives the read's deadline.
+      if (Date.now() >= deadline) return null;
       const limits = call(root, ['api', '--hostname', 'github.com', 'rate_limit']);
       if (limits.error !== undefined || limits.status !== 0) return null;
       try {
@@ -309,31 +299,19 @@ export const namesGitHubCause = (error: unknown): error is BountyRefused => erro
   && ['github-rate-limited', 'github-not-signed-in', 'github-permission-denied', 'github-unavailable', 'github-unreachable'].includes(error.reason);
 
 // One retry, about a second later, for a read that met a server error or the
-// network; never for a write, where a retry can duplicate. It spends the run's
-// budget and is skipped when the budget or the deadline cannot pay for it.
+// network; never for a write, where a retry can duplicate.
 const RETRY_WAIT_MS = 1000;
 function readGitHub(root: string, args: readonly string[]): string {
   try { return gh(root, args); }
   catch (error) {
     if (!(error instanceof BountyRefused) || error.reason !== 'github-unavailable' && error.reason !== 'github-unreachable') throw error;
-    if (ghCallBudget <= 0 || Date.now() + RETRY_WAIT_MS >= ghDeadline) throw error;
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RETRY_WAIT_MS);
     return gh(root, args);
   }
 }
 
-// The per-call limit every gh spawn runs under. Commands pay 60 seconds;
-// the hook tightens it for the length of its run (it must never stall a
-// session) — one process runs one command, so the module-level value is the
-// command's own.
-let ghCallLimit = 60000;
-let ghCallBudget = Infinity;
-let ghDeadline = Infinity;
-export function limitGitHubCalls(ms: number, calls = Infinity, deadline = Infinity): void {
-  ghCallLimit = ms;
-  ghCallBudget = calls;
-  ghDeadline = deadline;
-}
+// The per-call limit every gh spawn runs under: 60 seconds.
+const ghCallLimit = 60000;
 
 function launch(program: ReturnType<typeof resolveProgram>, root: string, args: readonly string[]) {
   if (program.kind === 'command-file') {

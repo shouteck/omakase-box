@@ -26,8 +26,7 @@ A failed current read reports unavailable and labels any cached comparison.
 `post <id> --preview` shows the exact issue and
 publication plan before an owner has allowed posting and grants no authority.
 
-A bounty is the task, what was tried, the one line of why, and the code —
-nothing else. **Nothing a solver wrote is ever run by the tool:** checks were
+A bounty is the task and the code — nothing else. **Nothing a solver wrote is ever run by the tool:** checks were
 removed on 11 October 2026, so `create` accepts no command flags at all —
 `--setup`, `--check` and `--guard` are each a named refusal (`checks-removed`)
 — and collecting, reporting and applying an answer runs no script,
@@ -36,18 +35,15 @@ from any account can be listed, read and merged; choosing is always the
 agent's or the owner's.
 
 ```
-node packages/box-cli/dist/cli.js bounty create --task <file|-> --why "<one line>" \
-    [--title "<text>"] [--resume "<context>"] [--part-of "<job or bounty-id>"] [--full] [--repo <path>]
+omakase-box create --task TASK.md --reward <dollars> [--title "<text>"] [--full] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty [--repo <path>]
 node packages/box-cli/dist/cli.js bounty help
-node packages/box-cli/dist/cli.js bounty describe [--rules] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty status [id] [--full] [--comments] [--json] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty status <id> --wait [--timeout <seconds>] [--json] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty post <id> [--with-changes] [--include <file>] [--preview] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty look [id] <n> [--full] [--export] [--json] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty apply [id] [<n>] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty close [id] [--reason "<text>"] [--repo <path>]
-node packages/box-cli/dist/cli.js bounty find <query> [--json] [--repo <path>]
 ```
 
 Every command's normal output follows the same shape (BT17): one line
@@ -58,13 +54,9 @@ real choices on that same line). Everything else — hashes, timestamps,
 record paths, format observations, cached readings, reports and history —
 sits one option away behind `--full`. Standing explanations are said once
 the first time they apply, recorded in the owner's settings so they are
-never repeated, and live permanently in `help` and `describe`.
+never repeated, and live permanently in `help`.
 
 The owner's commands. Nothing asks permission; each bounty names its own reward with `create --reward` (BT110 removed `config`):
-
-```
-node packages/box-cli/dist/cli.js bounty status --since <iso> [--repo <path>]
-```
 
 The commands folded away — `answer`, `questions`, `reply`, `undo`,
 `reject`, `withdraw`, `remind` (BT7c) and `confirm` (BT8) — each refuse by
@@ -72,12 +64,6 @@ name (`command-removed`) and say what took their place; none survives as a
 hidden alias.
 
 ## Wait for a solution
-
-`omakase-box status <id> --history` lists every local change to the bounty, oldest
-first: when, of what kind, and which fields it touched, never their values (a
-value can hold a stranger's text or a secret the scan held). The record is the
-fold of this log (BT101); a stale copy of a record changes only the fields it
-changed, and one field changed by two commands at once refuses `record-changed`.
 
 `omakase-box status <id> --wait [--timeout <seconds>] [--json] [--repo <path>]`
 observes a posted bounty without changing it. It returns on an open pull request
@@ -99,7 +85,7 @@ An unreadable upstream stops immediately with a named refusal (exit 3), never
 a retry or a successful empty result. Drafts refuse `wait-not-posted`, ended
 bounties `wait-bounty-ended`; taken bounties use `taken-status-options`.
 Unknown ids use `unknown-bounty`. `--wait` requires an id and cannot be combined
-with `--full`, `--comments` or `--since`. `--timeout` needs `--wait`; invalid
+with `--full` or `--comments`. `--timeout` needs `--wait`; invalid
 combinations or timeout values are usage errors (exit 2).
 
 With `--json`, exactly one `box-bounty/status-wait@1` document is printed:
@@ -145,7 +131,7 @@ Checking a version costs one `git version` or `gh --version` per command,
 only in commands that would run that program anyway; presence checks are
 PATH lookups, never a spawned probe.
 
-Run inside a Git checkout (or pass `--repo`) — `help` and `describe` work
+Run inside a Git checkout (or pass `--repo`) — `help` works
 anywhere; `help` prints the whole journey on one screen. `create` writes the bounty's record and Git bookmark. Nothing leaves the
 machine until `post` publishes the GitHub issue and branch. Every outcome is a
 named state: refusals print
@@ -157,14 +143,14 @@ Every command reads options the same way: `--help` (or `-h`) prints that
 command's own usage on standard output and exits 0, `--name=value` is the
 same as `--name value`, and an option the command does not take is a usage
 error naming it — nothing is silently ignored. `status`, `look`
-and `find` take `--json` — one complete document, described below; since BT61 so does every
+and `discover` take `--json` — one complete document, described below; since BT61 so does every
 other command (the bare overview excepted), and a refusal is a document too. `omakase-box --version`
 and `omakase-box --version` print the tool's version.
 
 With one open bounty, omit its identifier: `bounty look 1`, `bounty apply 1`,
 or `bounty status --comments`. With several, the refusal names them
 so you can choose. `status <id>` shows what needs doing first. `--full` adds
-the history and reports. A listing marks a solution as new the first time the
+the reports. A listing marks a solution as new the first time the
 tool shows it, then as seen since that time. Seen means only that it was shown.
 
 Every open bounty also shows its age: `open N days; last solution N days ago`
@@ -190,7 +176,6 @@ works as on the posting machine, with the same refusals, scans and merge checks.
 Solutions are collected from pull requests again; the chain's word on them is not
 used. The tool asks no permission: `apply` and `close` run on the record and on GitHub's
 own facts, and the secret scan and the exact-commit checks still hold.
-`--resume` notes stay on the posting machine, and the output says so.
 
 Refusals: `shared-record-mismatch` (the record names another issue, commit,
 branch, repository or author), `shared-record-disputed` (the record says ended,
@@ -236,12 +221,7 @@ leaves a named `pending`, and the chain joins both by its merge event.
 The compact `status`/`omakase-box` views stay bounded as the record count
 grows: past five ended bounties only the five most recent are joined on the
 `ended` line with the rest one `status --full` away, and past ten open
-bounties the hook's start line and the `.box/bounties/OPEN` index name the
-first ten plus the count of the rest. `find <query>` recalls a bounty by
-purpose — a case-insensitive match over each readable record's id, title,
-why, part-of and task text, open matches first, bounded at twenty lines.
-`--part-of` records which job or parent bounty a new bounty belongs to and
-shows it on the record's status line. A `records:` line in `status --full`
+bounties, `status` names the first ten plus the count of the rest. A `records:` line in `status --full`
 says whether `.box/bounties/` is tracked in Git, and the
 first `status` in a checkout warns when it is (the `--json`
 documents always carry the fact) — committed records
@@ -250,7 +230,7 @@ public remote the repository pushes to.
 
 ## Reading as JSON
 
-Every command takes `--json` (`status`, `look` and `find` since BT19, the rest since BT61):
+Every command takes `--json` (`status` and `look` since BT19, the rest since BT61):
 one JSON object on standard
 output — a newline after it and nothing else — printed instead of the text
 view, built from the same facts, never by parsing the text. `"schema"` is
@@ -276,11 +256,7 @@ later without breaking `@1`.
 
 - `box-bounty/apply@1`: `outcome`, `stage`
 - `box-bounty/close@1`: `outcome`, `stage`
-- `box-bounty/config@1`: `instructions.found[].refused`, `solving.mode`
-- `box-bounty/describe@1`: `mode`
 - `box-bounty/discover@1`: `began`, `solving.mode`
-- `box-bounty/find@1`: `matches[].stage`
-- `box-bounty/hook@1`: `action`
 - `box-bounty/look-export@1`: `source`
 - `box-bounty/look@1`: `files[].change`, `payTo`, `tooLarge.reason`
 - `box-bounty/post@1`: `stage`
@@ -297,9 +273,7 @@ What the text view prints as lines — an acting-on notice, a merge
 recognised, a said-once explanation — goes to standard error under
 `--json` for those four, unchanged; standard output carries the document alone. A refusal
 is one document, `box-bounty/refusal@1` (below), with the exit code it always had. `--full` adds
-nothing to a document — it already carries the full facts; `status
---since` is a text report the document does not carry, so the combination
-is a usage error. `status --comments --json` fills each bounty's `fromOthers`
+nothing to a document — it already carries the full facts; `status --comments --json` fills each bounty's `fromOthers`
 with the issue's comments as `{from, at, text}`; without it `fromOthers`
 is `null`.
 
@@ -317,8 +291,7 @@ next step as a field; `next` is `null` when there is none. `usage` holds a usage
 The answers that exit 0 today (`publish-held`, `merge-held`) are the same
 document with `exitCode` 0. Whether `--json` was asked for is read from the raw arguments, before parsing, so a usage
 error is a document as well. A name or path a stranger chose reaches `message` as a JSON string and holds exactly the
-characters it had. `json-not-supported` is retired: the two combinations that used it (`status --since --json` and
-`look --export --json`) are usage errors that name the option to drop.
+characters it had. `json-not-supported` is retired: `look --export --json` is a usage error that names the option to drop.
 
 **The success documents**, each `box-bounty/<command>@1`, each ending `lines` (the tool's own printed text, as data),
 `notices` (what the text view prints on the side: an acting-on line, a merge recognised, a said-once notice; under `--json`
@@ -334,7 +307,7 @@ these go here and not to standard output) and `foreignFields` (as above):
 | `take` | `take@1` | `id`, `outcome`, `repository`, `stage`, `branch`, `bountyBranch`, `baseCommit`, `workspace`, `reward` |
 | `take --preview` | `take-preview@1` | `id`, `taken: false`, `repository`, `bountyBranch`, `branch`, `baseCommit`, `workspace`, `reward` |
 | `submit` | `submit@1` | `id`, `outcome` (`submitted`, `updated` or `already-submitted`), `pullRequest {number, url}`, `changedFiles`, `target`, `branch` |
-| `describe`, `help`, `hook` | `describe@1`, `help@1`, `hook@1` | the text is the content: `mode` or `action` and `lines` |
+| `help` | `help@1` | the text is the content: `lines` |
 | `setup` | `setup@1` | `action` (`setup`, `remove` or `help`) and `lines` |
 
 `foreignFields` lists, per document, the fields that can hold text a stranger chose: a solution's file names and commit
@@ -343,7 +316,6 @@ are `apply`'s `conflicts`, `clean` and `pay`, and every `lines` that quotes them
 quote, a newline, a control character, a bidi override and a forged-schema fragment into each such field and checks that the
 text appears only under a listed field. A test (`bt61-agreement.test.ts`) maps every labelled line a mutating command prints
 (`next:`, `github:`, `scan hit:` ...) to a field the same document carries, and fails when one is missing.
-
 
 `status --json` prints `{schema, repository, acting, bounties}` (BT110 removed `owner`) and each bounty carries
 `id, title, why, stage, createdAt, openedAt, lastActivityAt, baseCommit, reward, payment, job, resume,
@@ -375,7 +347,6 @@ is `{path, change}` pairs in Git's name order, `diff` is the unified diff
 or `null` on a large change without `--full` (the text view's rule), and
 `fromOthers` is `{from, text}` — the pull request's own description — or
 `null` on attempts recorded before the description was kept.
-
 
 ## Look at a solution
 
@@ -412,7 +383,7 @@ the tool's names it — the files a merge left as they were and a conflict
 list included — and `status --full`'s `history:` lines print each stored event
 as JSON with the same characters escaped. Beneath those renderers sits one
 output guard: everything the bounty command writes to standard output or
-standard error, the hook's context text included, passes through the same
+standard error passes through the same
 character escapes at the stream, so no raw control (a tab and a carriage
 return right before a line feed aside, which the owner's own text keeps; a
 lone carriage return is escaped), bidirectional override or zero-width character
@@ -454,12 +425,12 @@ limit:
    solution, the owner's tree and history hold the names, subjects and
    contents the solver wrote, and the tool cannot tell whose a name is. That
    covers the scan's hits and its not-scanned list (create, `status`,
-   `status --since`, `post --preview`, the held post's owner block, a
+   `post --preview`, the held post's owner block, a
    completed post), the work-in-progress and `--include` lists, the publish
-   lists and instruction files the owner's settings name, the licence line of the issue
+   lists the owner's settings name, the licence line of the issue
    body (the licence file's name and the licence package.json declares), and
    the refusals that name a path. A path the tool builds itself (under
-   `.box/`, a hook's settings file, the owner settings file) and the
+   `.box/`, the owner settings file) and the
    repository's own location print as they are.
 
 The limit: quoting marks where a stranger's words begin and end; it does not
@@ -558,15 +529,6 @@ by another account, not by the tool — the issue is bound to this bounty before
 from it. Answering is your own `gh`: `gh issue comment <number> --body
 "<your own words>"` — the tool no longer writes comments for you. Choosing
 whether and what to answer is yours.
-
-## Return to the job
-
-Create saves the branch, last commit and changed-file names in the project
-record. Optional `--resume "<context>"` saves what the agent was doing and
-the larger work waiting on the bounty, without a tool-defined length limit. This text and
-`--why` are private; neither appears in an issue or comment. Status and apply
-show the saved context. Older records with job files still show that context.
-Put what was tried in the task, where the solver can read it.
 
 ## Post and collect on GitHub
 
@@ -711,7 +673,7 @@ things and needs no account or credential for any of them:
   hint cannot change what the board shows. The hint is owed in the local
   store's outbox (`board:<id>`) and sent at the end of a command that changes
   something, rebuilt then from the bounty's record; a read (`status`, `look`,
-  `find`, `describe`, `help`, the hook, a
+  `help`, a
   `--preview`) sends the board nothing. A hint that does not arrive stays
   owed and goes with the next such command, at most ten a command, one per
   bounty (a look reads the whole bounty); `status` says `the board has not
@@ -733,8 +695,7 @@ things and needs no account or credential for any of them:
 
 Each call is one child process with an empty environment, a 2.5 second
 deadline per batch, no redirects and answers cut at 64 KB. A read sends
-only a bounty id or a login in the address. The awareness hook makes no
-board call. The board can be anyone's server, so every answer is checked
+only a bounty id or a login in the address. The board can be anyone's server, so every answer is checked
 field by field before it is kept, and the board's address is never taken
 from an answer.
 
@@ -805,11 +766,10 @@ request makes nobody owed.
 and remove the bounty branch; a branch whose tip is a merge the default branch
 does not have is kept, with one line saying so. A merge the next command recognises on the
 bounty's branch ends the bounty here, naming the solution and the commit; a
-read (`look`, `status`, `find`, the hook) sends nothing, so the comment, the
+read (`look`, `status`) sends nothing, so the comment, the
 closed issue, the removed branch and the payment line come with the next
 `close` or `apply` of that bounty, which names each send it makes for an
-earlier command (`sent decision:<id>: …`). What is owed is listed by
-`status <id> --history`. If the branch carried work published only there —
+earlier command (`sent decision:<id>: …`). What is owed is listed by `status <id>`. If the branch carried work published only there —
 the poster's unpushed commits or the work-in-progress commit — the issue names
 those commits before the branch is removed, so nothing the agent published is
 lost by surprise; the local work was never touched. If an outside step fails, the local decision stands and the record
@@ -841,8 +801,7 @@ alone.
 ## The owner's settings
 
 Posting, merging and closing need no approval: the tool is for an agent to use
-without asking. The owner's settings are the publish lists and the instruction
-settings; no reward is set there (BT110). Nothing in them grants or refuses a
+without asking. The owner's settings are the publish lists; no reward is set there (BT110). Nothing in them grants or refuses a
 post (O1, hard stop 3).
 
 The settings live in the owner's own folder on this machine, outside every
@@ -872,7 +831,6 @@ reads it); else `origin` when it is a GitHub remote. Otherwise `post` refuses
 A reward another account may have edited is in doubt: `apply` refuses
 `reward-edited` until `--reward` states the amount it shows. A bounty
 states its own reward with `create --reward`, and `post` refuses one that states none.
-
 
 ## The pre-publish scan
 
@@ -956,145 +914,14 @@ like never-ship, not a judgement on the agent.
   that file. `--task -` reads the same text from standard input and creates no
   task file. An empty file or empty standard input is `missing-task`; an
   input file under a never-ship path is `never-ship-input`.
-- `--why "<one line>"` is required and private. Without it the refusal is
-  `missing-why`.
 - Optional `--title "<text>"` follows the same shortening rule as the task's
   first sentence: remove a leading Markdown heading marker, stop at the first
   sentence and keep at most 80 characters before the ellipsis.
-- Optional `--resume "<context>"` saves private context for the unfinished
-  work and the larger job, without a tool-defined length limit.
 - `--repo <path>` selects the checkout, as it does for other commands.
 
 `create --note`, `--job` and `--preview` refuse as `create-option-retired`
 without writing anything and name their replacement. None is an alias.
 `post --preview` shows the publication plan.
-
-
-## Telling the agent
-
-`omakase-box` prints the cold-session overview: open work, solutions needing
-attention and the next command. A solution already shown but not decided
-includes its age. `describe` explains what the tool does and when it is worth
-using, then generates cost and wait facts from the project records each time.
-GitHub posting is public and free, and every bounty states the owner's reward — $0 by default.
-With no past posted bounty it says there is no history yet. Otherwise it
-reports waits from the recorded posting time to the first recorded solution
-observation and how many ended posted bounties had
-a solution merged. Past waits do not predict the next answer.
-
-### Existing instruction files
-
-`omakase-box status` names the instruction files found now. The known list,
-confirmed against official documentation on 13 October 2026, is:
-
-| Host | Files | Loading condition |
-| --- | --- | --- |
-| [Codex](https://developers.openai.com/codex/guides/agents-md) | `AGENTS.md`, `AGENTS.override.md` | The override takes precedence in a directory. |
-| [Claude Code](https://code.claude.com/docs/en/memory) | `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md` | Project instructions loaded at startup. |
-| [Cursor](https://cursor.com/docs/rules) | Existing `.mdc` files under `.cursor/rules` | Only `alwaysApply: true` guarantees every chat; other rules are conditional. |
-| [Gemini CLI](https://geminicli.com/docs/cli/gemini-md/) | `GEMINI.md` | Default workspace context filename. |
-| [GitHub Copilot](https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions) | `.github/copilot-instructions.md` | Repository instructions for supported enabled features. |
-
-Discovery checks these project-root files and existing rule files on every
-invocation. It stores no discovered file list. Nested or differently named
-instruction files can be selected explicitly. The owner enables maintenance
-once for this checkout with:
-
-```text
-omakase-box setup
-```
-
-This adds one identical block to each existing file found. It creates no
-instruction file and changes no original bytes outside its marked block.
-Front matter, other tools' blocks and line endings outside the block stay as
-they were. A damaged block, a link or an unsafe path is a named refusal for
-that file; other safe files still update. The registry declares which files
-support documented `@relative/path` imports. In those files, inline references
-outside Markdown code spans and code blocks keep the block in the imported
-file once. Ordinary references in files without import support do not suppress
-their block. Imports are resolved relative to the importing file.
-The importer names that fact in status output. Cyclic imports are refused.
-
-For any other host or custom filename, choose an existing file inside the
-checkout — never one inside `.git/` or `.box/`, which belong to Git and to
-this tool and are refused as `instruction-file-tool-owned` — then enable
-maintenance:
-
-```text
-omakase-box setup
-```
-
-The maintenance choice and optional custom file live in the owner's
-`settings.json` outside the repository. They grant no publication permission.
-Existing blocks stay until you delete them. A newly appearing instruction file gets a once-only notice from
-`status`, with the command to add the block; nothing adds it automatically.
-Private notice acknowledgements store hashes, not a discovery list.
-
-The block says the tool exists and points to `omakase-box describe`. With
-nothing open it has no activity line. With open work it says exactly
-`a bounty is open; \x60box bounty\x60 shows more.` With a new solution it says
-`a bounty has a new solution; \x60box bounty\x60 shows more.` New means no agent
-in this project has been shown it. Once shown, the first wording returns.
-No count, identifier, title, account, branch, stage or foreign text enters
-the block. Its canonical bytes use LF in every file.
-
-These lines are only as fresh as the last time the tool looked at GitHub.
-Nothing runs in the background. The detailed local listing in
-`.box/bounties/OPEN` remains separate from the instruction block.
-`describe --rules` prints the current fixed block as a template.
-
-### Awareness at fixed moments — the hook
-
-An agent that forgets to run `status` still misses arrivals. On hosts that
-run a command at fixed moments, the owner can switch on the hook:
-`omakase-box hook on --host <devin|claude>` prints a complete disclosure —
-what the entries run, which files they read and write, what the context
-costs, what may follow (including that a recognised merged solution closes
-the bounty here and the next `close` or `apply` of it closes the GitHub issue
-with a comment), what it never does
-and how to stop it — and writes nothing until
-the same command is repeated with `--confirm`. `omakase-box hook` reports
-per-host state; `omakase-box hook off --host <name>` removes exactly the
-entries it wrote and restores the settings file byte for byte.
-
-The entries the hook installs call one shared command, `omakase-box hook
-start|pause|finish`, at the host's start, next-prompt and finishing slots:
-
-- **start** shows the open-bounty state on one line — ids, stages, counts —
-  and nothing when no bounty is open;
-- **pause** and **finish** announce what arrived during the session, once
-  each — a new solution, and at finish a merge conflict still waiting;
-- every other moment the command prints nothing at all.
-
-The agent's context only ever carries tool-generated facts — never a title,
-account name, branch name or issue body a stranger chose. What was already
-announced is kept in `.box/bounties/`'s sibling `.box/hook-told.json`, so an
-event is announced once across sessions, and `.box/hook-on.json` records
-what `hook on` created so `hook off` restores the file exactly. GitHub is
-asked at most once every five minutes while an open bounty is posted
-there, each call capped at eight seconds, and one run's calls bounded to
-eight calls inside twenty seconds — a GitHub that paginates or hangs
-cannot hold a session — and the host entry itself times out — a hook
-never blocks a session, waits for input or exits non-zero.
-Reading records recognises a merged solution as any record read does, so
-under the standing rules the hook can close a GitHub bounty with a comment
-— the disclosure says what that means under the decision in force before
-anything is written.
-
-Host support is limited to the hosts whose hook format was verified against
-installed documentation on this machine: Devin CLI (`.devin/hooks.v1.json`)
-and the Claude Code settings format (`.claude/settings.json`). A session
-actually firing these entries was not live-proven on this machine — the
-wiring is written to the documented format, nothing more.
-
-### Retired project limits
-
-`.box/limits.json` is no longer read, rewritten or deleted, even if malformed.
-The tool reports its presence once and says it can be deleted. If you used
-`rulesFile`, re-enable maintenance and re-select any custom file using the
-commands above. `allowedDestinations` and `reminders` are dropped; `cost` and
-`expectedAnswer` now come from facts. Everything the owner configures lives
-in the owner's settings outside the repository.
 
 ## The record — the bounty outlives the agent
 
@@ -1111,8 +938,6 @@ shared path. A later worktree's old store joins by bounty: an absent bounty is
 copied with its events, outbox rows and own chain provenance; a bounty present
 in both is not merged. The tool keeps the shared store's copy, renames the other
 file `box.db.moved-<date>` and leaves it readable.
-`find` is one plain case-insensitive substring search over a lower-cased text
-column, the same on every Node; SQLite's FTS5 is not used.
 Records written before that wave sat at `.box/bounties/<id>.json`; those
 files are still imported and honoured. The record holds the id, title, the
 public task and generated note facts, and the stage
@@ -1159,8 +984,7 @@ promise about the current code.
 
 `status` lists open bounties first and names the next step. Ended ones are
 compact lines. The public task is held directly in the record; old note and
-job files remain readable. Private `--resume` context and the required
-`--why` line never enter an issue.
+job files remain readable. Private context from old records never enters an issue.
 
 Each collected pull request is pinned under
 `refs/box-bounty/<id>-answer-<n>`. Bounties drafted before 15 October 2026
@@ -1184,7 +1008,6 @@ remove those durability refs.
   records `rejected`; otherwise it records `withdrawn`. An empty reason
   refuses as `missing-reason`. Repeating close reports the ended state and
   retries any owed GitHub cleanup.
-- `hook` is the owner's opt-in awareness hook, described above.
 
 ## The answer comes back
 
@@ -1241,31 +1064,6 @@ the bounty — `git revert -m 1 <merge>` reverses it as a new commit whenever
 you like, under your own Git settings. The tool has no `undo` command; a
 revert is history you own, not a bounty transition, so the record stays
 `applied` and the bounty stays ended.
-
-## The note writes itself
-
-`create` composes a private note from evidence it
-gathers itself: the files the working state already changed
-relative to `snapshot.baseCommit` — named when they are part of the shipped
-set, a moved submodule is labelled `submodule changed`, and a file the working
-state deleted is named when no never-ship rule would have kept it out; a path
-a rule covers is never named inside the bounty. Live paths are judged on the
-canonical path — the one shipping was decided on — never the diff's spelling,
-and renames are unfolded so a rename's source is still classified. A deletion
-is judged by the base tree's own spellings instead: what the owner committed,
-never what now occupies the path — a link planted where the file was cannot
-rename the loss after its target, and a base file that ships only as a link's
-view of another tracked path is named as gone — whether the link leaves the
-diff silent (same bytes) or turns the deletion into a modification (different
-bytes), and a rule-covered canonical never suppresses a rule-free base
-spelling's change.
-When every differing path is one that does not ship, the note says the state
-differs only outside the shipped set — never that the tree matches the last
-commit when it does not.
-The composed note is marked `tool-written` in the record and says so in
-its first line. Gathering never crashes `create`: a repository with nothing
-to report gets a plain note saying so. Older authored public notes remain
-readable.
 
 ## The publication preview
 
@@ -1388,5 +1186,5 @@ text, never authority. An **ordinary clone never downloads them**: the refs
 live outside branches and tags, so `git clone`, the working tree and
 `git grep` see nothing; only the tool's explicit fetch brings them down, and
 only to be folded into the local store as shared rows — a bounty another
-machine posted shows in `status` and `find`, but acting on it is refused by
+machine posted shows in `status`, but acting on it is refused by
 name: it belongs to the machine that posted it.

@@ -28,7 +28,7 @@ it('a tool command that fails names the tool\'s reason, and its next words, cut 
   const folder = join(dir, 'run');
   const harness = await makeHarness(folder);
   try {
-    const message = await harness.ctx.tool('owner', 'create', '--title', 'No task', '--task', 'NOT-THERE.md', '--why', 'No task', '--reward', '1', '--json').then(() => '', (error: Error) => error.message);
+    const message = await harness.ctx.tool('owner', 'create', '--title', 'No task', '--task', 'NOT-THERE.md', '--reward', '1', '--json').then(() => '', (error: Error) => error.message);
     expect(message).toMatch(/^omakase-box create \(owner\) exited 3: missing-task/);
     expect(message.length).toBeLessThanOrEqual('omakase-box create (owner) exited 3: '.length + 300);
   } finally {

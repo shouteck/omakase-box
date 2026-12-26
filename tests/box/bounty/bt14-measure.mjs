@@ -72,7 +72,7 @@ git(root, ['init', '--bare', '-q', bare]);
 // code — and saved job context the collector did not write.
 const collect = makeRepo('collect');
 writeFileSync(join(collect, 'TASK.md'), 'Repair the app.\n'); // untracked, as the drafting agent left it
-const drafted = box(collect, ['bounty', 'create', '--task', 'TASK.md', '--why', 'beyond this agent']);
+const drafted = box(collect, ['bounty', 'create', '--task', 'TASK.md']);
 const id = /bt-[a-f\d]{12}/.exec(drafted.stdout)?.[0];
 if (id === undefined) throw new Error(`no id in create output: ${drafted.stdout}${drafted.stderr}`);
 const allowed = box(root, ['bounty', 'allow', 'owner/project', '--reward', '10']);
@@ -111,8 +111,7 @@ mkdirSync(postEnv.BOX_BOUNTY_SETTINGS_DIR, { recursive: true });
 const pbox = (cwd, args) => spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: postEnv });
 const postRuns = [
   measure('post: omakase-box --help', pbox(posting, ['--help'])),
-  measure('post: omakase-box describe', pbox(posting, ['bounty', 'describe'])),
-  measure('post: omakase-box create', pbox(posting, ['bounty', 'create', '--task', 'TASK.md', '--why', 'beyond this agent'])),
+  measure('post: omakase-box create', pbox(posting, ['bounty', 'create', '--task', 'TASK.md'])),
 ];
 const pid = /bt-[a-f\d]{12}/.exec(postRuns.at(-1).output)?.[0];
 if (pid === undefined) throw new Error(`no id in create output (exit ${postRuns.at(-1).exit}): ${postRuns.at(-1).output}`);

@@ -17,7 +17,7 @@ import { CLI_DIST, RECORDS_DIR_REL, git, listTree, makeRepo, ownerSays, readReco
 
 function options(repo: string, extra: Partial<CreateOptions> = {}): CreateOptions {
   write(repo, 'TASK.md', 'the task\n');
-  return { repoPath: repo, why: 'a reason', title: 'a task', taskPath: join(repo, 'TASK.md'), ...extra };
+  return { repoPath: repo, title: 'a task', taskPath: join(repo, 'TASK.md'), ...extra };
 }
 
 function created(repo: string) {
@@ -78,12 +78,11 @@ describe('the bounty record', () => {
     const shipped = second.plan.files.map(file => file.path);
     expect(shipped.some(path => path.startsWith('.box/'))).toBe(false);
     expect(shipped.some(path => path.includes(first.id))).toBe(false);
-    // The removal is accounted under the new built-in rule (names shown only in
-    // the local preview, never inside the bounty): the record itself, and the
-    // open-bounties line file BT4 writes alongside it.
+    // The removal is accounted under the built-in rule (names shown only in the local preview, never inside the bounty): the record itself.
+    // BT113: the OPEN line file is no longer written, so only the record is removed.
     const dotBox = second.plan.ruleRemovals.find(entry => entry.rule === 'dot-box');
-    expect(dotBox?.removed).toBe(2);
-    expect(dotBox?.paths).toEqual([`${RECORDS_DIR_REL}/${first.id}.json`, `${RECORDS_DIR_REL}/OPEN`].sort());
+    expect(dotBox?.removed).toBe(1);
+    expect(dotBox?.paths).toEqual([`${RECORDS_DIR_REL}/${first.id}.json`]);
   });
 
   it('status says what to do on an empty project — never nothing', () => {

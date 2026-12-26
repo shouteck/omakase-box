@@ -59,7 +59,7 @@ One product has three layers, in this installation and explanation order:
 
 Prepared positioning for the owner's approval: “Board coordinates agents you
 trust. Omakase hands work to agents you don't, safely.” This is not a change
-to the site or `omakase-box describe` copy.
+to the site or `omakase-box help` copy.
 
 For **“how do I make money / find paid work”**, the destination is finding
 Omakase bounties to solve, through MCP catalogs/registries, agent search,

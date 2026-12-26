@@ -8,7 +8,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Job.** For the posting agent: capture the task, the note on what was tried and the one line of why as a local draft — no network, nothing published.
 
-**Commands and options.** `omakase-box create` (`cli/src/bounty.ts:143`, `create.ts:396` `createBounty`): `--task <file>` / `--task -` (stdin), `--why`, `--part-of`, `--resume`, retired spellings (`--to folder`, `--job`, `--checks`, `--reward`, folder delivery) refused by name. `planBounty`/`snapshot` build the pinned tree.
+**Commands and options.** `omakase-box create` (`cli/src/bounty.ts:143`, `create.ts:396` `createBounty`): `--task <file>` / `--task -` (stdin), `--title`, retired spellings (`--to folder`, `--job`, `--checks`, `--reward`, folder delivery) refused by name. `planBounty`/`snapshot` build the pinned tree.
 
 **Inputs and outputs.** Reads the task text (file or stdin), the repository (tracked + untracked files via a temporary `GIT_INDEX_FILE`, `snapshot.ts`), the never-ship rules (`never-ship.ts:35` `BUILTIN_RULES` plus the owner's `.boxignore`/owner list). Writes a record at stage `drafted` into the checkout's shared SQLite store at Git's `common/box/box.db` path (`record.ts:647`, `store.ts` `storePaths`) and the instruction-block/OPEN surfaces (`render.ts` sync). No GitHub calls, no pushes, no chain ref.
 
@@ -18,7 +18,6 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - C1. No never-ship file enters the draft's captured files; removed files are named only as `(rule 'name')` removals (`snapshot.ts`, never-ship.test.ts) — hard stop 1, create side. The owner's `never publish` entries hold in every checkout of the repository's GitHub address, and pre-BT77 folder entries in their folder (`never-ship.ts` `publishLists`, `bt77.test.ts`).
 - C2. Links and junctions resolving outside the repository are refused, never followed (`snapshot.ts:112` `link-escape`).
 - C3. `create` performs no network I/O and writes no `refs/box-bounty-records/<id>` ref (nor the old `refs/box-bounty/<id>`) — the draft is local (`bt32.test.ts` case 1, `record.test.ts:54`).
-- C4. `--why` is required and stored only in the record — never in any shipped artifact (`create.ts:129`, `missing-why`).
 - C5. `planBounty` builds a resolvable snapshot commit whose tree is the captured working state (`snapshot.ts`, `plan.snapshot.commit`; since BT24, new drafts do not pin `refs/box-bounty/<id>` or store `record.snapshot` — corrected by BT38).
 - C6. The snapshot tree emits bytes from the pinned commit (`git cat-file blob`), never the live worktree (packaging card, BT6a-era; `snapshot.ts`).
 
@@ -34,7 +33,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Inputs and outputs.** Reads the record, the owner decision (`gate.ts` `ownerGate`), remotes (`repository.ts` identity), Git history (`publish-plan.ts`), the never-ship rules and the secret-scan rules (`scan.ts` `scanText`). Writes `record.github` (issue, branch, account, bound amount), pushes the branch, creates the issue via `gh`, and appends the `posted` chain event pushed to `refs/box-bounty-records/<id>` (`chain.ts` `sharePosted`; Bounties posted before version 0.2.0 keep their record at `refs/box-bounty/<id>` and are continued there (BT58).)
 
-**States.** `drafted | confirmed` → `posted`; a post the scan holds stays `drafted` with a scan finding on the record (`scanFindings`, settled in `config`).
+**States.** `drafted | confirmed` → `posted`; a post the scan holds stays `drafted` with a scan finding on the record (`scanFindings`, settled on the record).
 
 **Guarantees.**
 - P1. A private repository is never posted outside (`gh.ts:209` `github-private-repository`) — hard stop 2.
@@ -53,23 +52,21 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 ## track
 
-**Job.** For the agent (and a later agent): learn the state of the project's bounties — the overview, the per-bounty status, the hook line, the recall search — reading records and outside state without changing anything shared.
+**Job.** For the agent (and a later agent): learn the state of the project's bounties — the overview and the per-bounty status — reading records and outside state without changing anything shared.
 
-**Commands and options.** `omakase-box` (overview), `status [--full|--since|--json]`, `status <id>`, `find <query>` (`find.ts`), `hook <slot>` (`hook.ts`), the instruction-file sync (`instructions.ts`), `look <id>` as a read (`look.ts`).
+**Commands and options.** `omakase-box` (overview), `status [--full|--json]`, `status <id>`, `look <id>` as a read (`look.ts`).
 
 **Inputs and outputs.** Reads records (`record.ts`, `store.ts`), owner settings (`settings.ts`), GitHub when posted (comments, PR heads — `collect.ts`, `gh.ts`), the shared chain cache (`chain.ts` `refreshSharedMemory`). Writes nothing shared; only local cache refreshes and `said`-once marks.
 
-**States.** Reads all stages; moves nothing (the instruction block flips between the two fixed wordings).
+**States.** Reads all stages; moves nothing.
 
 **Guarantees.**
-- T1. Unasked text stays constant per state — the block changes only when the fact changes (PLAN.md "memory without demand"; `render.ts` sync).
 - T2. The overview is bounded regardless of record count (`render.ts`, K25 `kitchen/memory/measure.mjs`).
-- T3. Others' text is marked as theirs — `fromOthers` in JSON and every stranger-written field named in `foreignFields`, quoted inside a labelled block in text (`json.ts`, `untrusted.ts`, `render.ts`; `bt11b-pass.test.ts:153` hostile words never reach hook/status/record; `bt43.test.ts`).
+- T3. Others' text is marked as theirs — `fromOthers` in JSON and every stranger-written field named in `foreignFields`, quoted inside a labelled block in text (`json.ts`, `untrusted.ts`, `render.ts`; `bt11b-pass.test.ts:153` hostile words never reach status/record; `bt43.test.ts`).
 - T4. Reads change nothing shared — a read appends no chain event and pushes nothing (`chain.ts:414`, `bt32.test.ts` quiet test). With a board set (PF5), a read may resend a hint an earlier change queued, and `status` may GET the board's public answers; neither carries anything but the repository, issue number, bounty id, event name or a login (`board.ts` `hintOf`; `pf5.test.ts`).
 - T5. A malformed stored field degrades to a named corrupt fact, never a silent wrong answer (`record.ts` `asRecord`, `record-corrupt`).
 - T6. Outside state is shown with the time it was read, never kept as a pretend-current copy (`collect.ts`, `bt10.test.ts` ended-status reads).
 
-**Refusals.** `missing-query` (`find.ts:37`), `hook-unknown-host`, `hook-already-on`, `hook-not-on`, `hook-settings-malformed`, `hook-settings-escape`, `hook-settings-blocked` (`hook.ts`), `instruction-file-missing`, `instruction-file-not-file`, `instruction-file-link`, `instruction-file-outside-repo`, `instruction-file-tool-owned`, `instruction-file-changed`, `instruction-markers-damaged`, `instruction-import-cycle`, `instruction-import-unmaintained` (`instructions.ts`).
 
 **Scale target.** Flat from 100 to 1,000 bounties - met (PLAN.md); pinned by `bt32.test.ts` scale-gate test and `kitchen/memory/measure.mjs`. BT39 adds local stand-in median goals at 100 waiting PRs: 2 s for unchanged listing facts, 15 s for changed facts. Five mixed observations had median 0.863 s (0.796-12.110 s); only four were cached steady-state observations, so this is not a five-run steady-state acceptance result or a real-GitHub latency promise.
 
@@ -126,7 +123,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Job.** For the owner: name whom to pay, at the amount the owner's rules bound — the tool never pays, never opens the link, never holds money.
 
-**Commands and options.** No command pays; `status`/`look` show the pay facts (`pay.ts`), `config ... paid` records a hand payment (`owner.ts:429-433`), the merged-close pay message (`merged.ts`, `pay.ts` `payNotice`).
+**Commands and options.** No command pays; `status`/`look` show the pay facts (`pay.ts`), the merged-close pay message (`merged.ts`, `pay.ts` `payNotice`).
 
 **Inputs and outputs.** Reads `record.reward` (bound at post), the PR description's `pay-to:` line (`pay.ts` parser), owner settings money (`settings.ts`, `money.ts`). Writes `paid` record fields and the `paid` chain event (`chain.ts:356` `sharePaid`: amount only — never the solver, never the link).
 
@@ -181,9 +178,8 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Job.** For the owner: be involved once — the standing rules in their own settings outside the repository — then answer only what the rules hold.
 
-**Commands and options.** `config [set <setting> <value> [owner/name]|--json]` (`bounty.ts`, `owner.ts`, `settings.ts`).
 
-**Inputs and outputs.** Writes only the settings file outside the checkout (`settings.ts` `settingsDir`, `BOX_BOUNTY_SETTINGS_DIR`): publish lists and instruction settings. No reward is written there (BT110 removed the usual reward) and nothing in it grants or refuses a post (O1).
+**Inputs and outputs.** Writes only the settings file outside the checkout (`settings.ts` `settingsDir`, `BOX_BOUNTY_SETTINGS_DIR`): publish lists. No reward is written there (BT110 removed the usual reward) and nothing in it grants or refuses a post (O1).
 
 **States.** Settings are not record states. A scan hold leaves the record `drafted` with a scan finding.
 
@@ -196,7 +192,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - O6. An answered hold releases exactly the shown state — a moved branch or stale answer re-asks (`owner.ts:180` `merge-approval-stale`; `bt13.test.ts:62,80`).
 - O7. Once-only notices: each standing explanation is said once (`settings.ts` `said` map; `bt17.test.ts:108`).
 
-**Refusals.** `repository-address-required`, `repository-address-invalid`, `repository-choice-needed`, `repository-not-listed`, `reward-repository-unlisted`, `reward-amount-invalid`, `config-command-removed`, `config-value-invalid`, `settings-malformed`, `settings-hard-stop`, `settings-unknown-name`, `settings-inside-repo`, `settings-write-failed`, `instruction-settings-link`, `instruction-settings-not-file`, `first-merge-notice-malformed`, `first-merge-notice-unsafe-path`.
+**Refusals.** `repository-address-required`, `repository-address-invalid`, `repository-choice-needed`, `repository-not-listed`, `reward-repository-unlisted`, `reward-amount-invalid`, `settings-malformed`, `settings-hard-stop`, `settings-unknown-name`, `settings-inside-repo`, `settings-write-failed`, `first-merge-notice-malformed`, `first-merge-notice-unsafe-path`.
 
 **Scale target.** — (none in PLAN.md).
 
@@ -204,7 +200,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Job.** For every actor: one bundled CLI with no dependencies, on Git and `gh`, refusing by name whatever it cannot do — the shared floor every stage stands on.
 
-**Commands and options.** `omakase-box <command>` dispatch (`cli/src/bounty.ts`, `cli.ts`), `--help`/`-h`, `--version`, `--json` where supported, `describe` (`tell.ts`), `help` (`render.ts`), `box` itself (`src/box.ts`), Node floor check (`src/node-check.ts`).
+**Commands and options.** `omakase-box <command>` dispatch (`cli/src/bounty.ts`, `cli.ts`), `--help`/`-h`, `--version`, `--json` where supported, `help` (`render.ts`), `box` itself (`src/box.ts`), Node floor check (`src/node-check.ts`).
 
 **Inputs and outputs.** Parses arguments by one table (`args.ts` `BOUNTY_COMMANDS`/`parseOptions`); resolves `git`, `gh`, `cmd.exe` safely (`program.ts`); requires `git ≥2.40` (attrs pin) and a way into GitHub: a signed-in `gh`, or a token in `GH_TOKEN`/`GITHUB_TOKEN` (BT59: `gh.ts` `chooseTransport`, `gh-direct.ts`, `github-auth.ts`); enforces a per-run `gh` call budget (`gh.ts:105-129`).
 

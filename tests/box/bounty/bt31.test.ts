@@ -19,7 +19,7 @@ const legacyFile = recordFilePath;
 
 const options = (repo: string, title: string, extra: Partial<CreateOptions> = {}): CreateOptions => {
   write(repo, 'TASK.md', 'the task\n');
-  return { repoPath: repo, why: 'a reason', title, taskPath: join(repo, 'TASK.md'), ...extra };
+  return { repoPath: repo, title, taskPath: join(repo, 'TASK.md'), ...extra };
 };
 const created = (repo: string, title = 'a task', extra: Partial<CreateOptions> = {}) =>
   finalizeBounty(planBounty(options(repo, title, extra)));
@@ -80,7 +80,7 @@ describe('BT31 — the record store', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     write(repo, 'TASK.md', 'the task\n');
     const runs = [0, 1].map(i => spawn(process.execPath,
-      [CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', join(repo, 'TASK.md'), '--why', `concurrent ${i}`, '--title', `concurrent-${i}`],
+      [CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', join(repo, 'TASK.md'), '--title', `concurrent-${i}`],
       { cwd: repo, env: process.env }));
     return Promise.all(runs.map(child => new Promise<void>((resolvePromise, rejectPromise) => {
       child.on('close', code => code === 0 ? resolvePromise() : rejectPromise(new Error(`exit ${code}`)));
@@ -127,20 +127,9 @@ describe('BT31 — the record store', () => {
     });
   });
 
-  it('find matches words in why and task through the store search', () => {
+  it('help and create --help never create .box/local', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
-    write(repo, 'BATCH.md', 'rewrite the telemetry batching window\n');
-    created(repo, 'batching work', { why: 'the parser doubles latency under load', taskPath: join(repo, 'BATCH.md') });
-    const found = cli(repo, ['find', 'parser']);
-    expect(found.status, found.stderr).toBe(0);
-    expect(found.stdout).toContain('matched: why');
-    const foundTask = cli(repo, ['find', 'batching']);
-    expect(foundTask.stdout).toContain('matched: title, task');
-  });
-
-  it('help and describe never create .box/local', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    for (const args of [['help'], ['describe']]) {
+    for (const args of [['help'], ['create', '--help']]) {
       const ran = cli(repo, args);
       expect(ran.status, ran.stderr).toBe(0);
     }
@@ -155,4 +144,12 @@ describe('BT31 — the record store', () => {
     expect(record.stage).toBe('rejected');
     expect(recordIds(repo)).toEqual([result.id]);
   });
+});
+
+// BT113: restored for help, which still exists; describe is removed.
+it('help never creates .box/local', () => {
+  const repo = makeRepo({ 'src/app.py': 'x\n' });
+  const ran = cli(repo, ['help']);
+  expect(ran.status, ran.stderr).toBe(0);
+  expect(existsSync(localDir(repo))).toBe(false);
 });

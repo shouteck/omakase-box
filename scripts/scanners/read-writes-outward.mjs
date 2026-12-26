@@ -1,5 +1,5 @@
-// K75 scanner, from the 23–24 November 2026 walkthrough (BT100): a read that writes outward. `look`, `status`, `find`,
-// `describe` and `discover` are read commands; whatever they reach should send nothing off the machine. Listed: each
+// K75 scanner, from the 23–24 November 2026 walkthrough (BT100): a read that writes outward. `look`, `status` and `discover`
+// are read commands; whatever they reach should send nothing off the machine. Listed: each
 // function that sends (a Git push, a GitHub write through `api(root, endpoint, payload)`, the board's POST through
 // `boardCalls` with a body, or a raw `fetch`) and is reachable by name from a read command's branch in the CLI. The graph
 // is by function name across packages/box-bounty and packages/box-cli/src, so it over-reaches where two functions share a
@@ -18,7 +18,8 @@ export const switchesIn = 'BT101';
 export const ALLOWED = {};
 export const failing = findings => findings.filter(finding => finding.allowed === null);
 export const dirs = ['packages/box-bounty', 'packages/box-cli/src'];
-export const READ_COMMANDS = ['look', 'status', 'find', 'describe', 'discover'];
+// BT113: find and describe are removed; the read commands left are the ones the CLI still names.
+export const READ_COMMANDS = ['look', 'status', 'discover'];
 export const CLI = 'packages/box-cli/src/bounty.ts';
 
 // BT101 stage 3: `if (!inRead()) <send>` runs only outside a read. The CLI marks each read command's process read

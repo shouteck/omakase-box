@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { boundAmount, loadRecord, postBounty, previewGitHub, renderDescribe, renderHelp, renderOverview, renderStatus } from '../../../packages/box-bounty/index.js';
+import { boundAmount, loadRecord, postBounty, previewGitHub, renderHelp, renderOverview, renderStatus } from '../../../packages/box-bounty/index.js';
 import { MINIMUM_REWARD_USD, readFormat } from '../../../packages/box-bounty/format.js';
 import { fixture, refused, type GithubFixture } from './github-fixture.js';
 import { git, makeRepo, readRecordRaw, rewriteRecordRaw } from './support.js';

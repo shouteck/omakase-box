@@ -25,15 +25,14 @@ const WRITE_DIR = process.env['BT62_WRITE'];
 export const OWNERS: Readonly<Record<string, string>> = {
   'box-bounty/status-wait@1': 'pf6-wait',
   'box-bounty/status@1': 'json-agreement', 'box-bounty/look@1': 'json-agreement',
-  'box-bounty/describe@1': 'bt61-journey', 'box-bounty/help@1': 'bt61-journey', 'box-bounty/create@1': 'bt61-journey',
+  'box-bounty/help@1': 'bt61-journey', 'box-bounty/create@1': 'bt61-journey',
   'box-bounty/post@1': 'bt61-journey', 'box-bounty/post-preview@1': 'bt61-journey', 'box-bounty/apply@1': 'bt61-journey',
-  'box-bounty/close@1': 'bt61-journey', 'box-bounty/hook@1': 'bt61-journey',
+  'box-bounty/close@1': 'bt61-journey',
   'box-bounty/setup@1': 'bt61-journey',
   'box-bounty/refusal@1': 'bt61',
   'box-bounty/take@1': 'bt61-solver', 'box-bounty/submit@1': 'bt61-solver',
   'box-bounty/take-preview@1': 'bt61-solver',
   'box-bounty/discover@1': 'pf24',
-  'box-bounty/find@1': 'bt28',
   'box-bounty/look-export@1': 'bt43'
 };
 
@@ -331,7 +330,6 @@ export const VALUE_FIELDS: readonly ValueField[] = [
   { schema: 'box-bounty/apply@1', path: 'outcome', openness: 'open', source: typeSource('packages/box-bounty/answer.ts', 'ApplyResult', 'outcome') },
   { schema: 'box-bounty/close@1', path: 'stage', openness: 'open', source: bountyStage },
   { schema: 'box-bounty/close@1', path: 'outcome', openness: 'open', source: unionSource(typeSource('packages/box-bounty/commands.ts', 'CloseOutcome', 'outcome'), objectPropertySource('packages/box-bounty/json.ts', 'closeAttemptDocument', 'outcome')) },
-  { schema: 'box-bounty/find@1', path: 'matches[].stage', openness: 'open', source: bountyStage },
   { schema: 'box-bounty/status-wait@1', path: 'outcome', openness: 'open', source: typeSource('packages/box-bounty/wait.ts', 'WaitResult', 'outcome') },
   { schema: 'box-bounty/take@1', path: 'stage', openness: 'open', source: typeSource('packages/box-bounty/take.ts', 'TakenStage') },
   { schema: 'box-bounty/take@1', path: 'outcome', openness: 'open', source: typeSource('packages/box-bounty/take.ts', 'TakeResult', 'kind') },
@@ -340,8 +338,6 @@ export const VALUE_FIELDS: readonly ValueField[] = [
   { schema: 'box-bounty/look@1', path: 'files[].change', openness: 'open', source: returnSource('packages/box-bounty/json.ts', 'changeOf') },
   { schema: 'box-bounty/look@1', path: 'payTo', openness: 'open', source: typeSource('packages/box-bounty/pay.ts', 'PayToFact', 'state') },
   { schema: 'box-bounty/look-export@1', path: 'source', openness: 'open', source: objectPropertySource('packages/box-bounty/look.ts', 'exportLook', 'source') },
-  { schema: 'box-bounty/describe@1', path: 'mode', openness: 'open', source: callObjectPropertySource('packages/box-cli/src/bounty.ts', 'showText', 'describe', 'mode') },
-  { schema: 'box-bounty/hook@1', path: 'action', openness: 'open', source: callObjectPropertySource('packages/box-cli/src/bounty.ts', 'showText', 'hook', 'action') },
   { schema: 'box-bounty/setup@1', path: 'action', openness: 'open', source: parameterTypeSource('packages/box-bounty/setup.ts', 'answer', 'action') }
 ];
 

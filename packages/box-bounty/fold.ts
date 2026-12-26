@@ -68,7 +68,7 @@ export const INTENTS = [
 export type Intent = (typeof INTENTS)[number];
 const WHOLE = new Set(['created', 'imported', 'replaced']);
 const PATCHES = new Set<string>(['patched', ...INTENTS.filter(intent => !WHOLE.has(intent) && intent !== 'dropped')]);
-/** Does this event kind carry a patch (the paths `status <id> --history` names)? */
+/** Does this event kind carry a patch? */
 export const carriesPatch = (kind: string): boolean => PATCHES.has(kind);
 
 /** The record a bounty's events describe, or null before the first document. */

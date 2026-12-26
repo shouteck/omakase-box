@@ -66,10 +66,10 @@ try {
   // requests (one pays, one clashes), a second draft for `close` to end.
   const collect = makeRepo('collect');
   writeFileSync(join(collect, 'TASK.md'), 'Repair the app.\n');
-  measure('create (collect)', box(collect, ['bounty', 'create', '--task', 'TASK.md', '--why', 'beyond this agent']));
+  measure('create (collect)', box(collect, ['bounty', 'create', '--task', 'TASK.md']));
   const id = /bt-[a-f\d]{12}/.exec(box(collect, ['bounty', 'status']).stdout)?.[0];
   writeFileSync(join(collect, 'TASK2.md'), 'Something else.\n');
-  box(collect, ['bounty', 'create', '--task', 'TASK2.md', '--why', 'another handoff']);
+  box(collect, ['bounty', 'create', '--task', 'TASK2.md']);
   const ids = [...box(collect, ['bounty', 'status']).stdout.matchAll(/bt-[a-f\d]{12}/g)].map(m => m[0]);
   const id2 = ids.find(v => v !== id);
   measure('allow', box(root, ['bounty', 'allow', 'owner/project', '--reward', '10']));
@@ -104,7 +104,6 @@ try {
   measure('apply (conflict)', box(collect, ['bounty', 'apply', id, prB]));
   measure('apply (merged)', box(collect, ['bounty', 'apply', id, prA]));
   measure('status (ended)', box(collect, ['bounty', 'status']));
-  measure('status --since', box(collect, ['bounty', 'status', '--since', '2000-01-01T00:00:00Z']));
   measure('close (drafted, reason)', box(collect, ['bounty', 'close', id2, '--reason', 'no longer needed']));
   measure('config', box(root, ['bounty', 'config']));
   measure('config --full (detail)', box(root, ['bounty', 'config', '--full']));
@@ -118,9 +117,7 @@ try {
   const postEnv = { ...env, BOX_BOUNTY_SETTINGS_DIR: postSettings };
   measure('omakase-box --help', box(posting, ['--help'], postEnv));
   measure('bounty help', box(posting, ['bounty', 'help'], postEnv));
-  measure('bounty describe', box(posting, ['bounty', 'describe'], postEnv));
-  measure('bounty describe --rules', box(posting, ['bounty', 'describe', '--rules'], postEnv));
-  measure('create', box(posting, ['bounty', 'create', '--task', 'TASK.md', '--why', 'beyond this agent'], postEnv));
+  measure('create', box(posting, ['bounty', 'create', '--task', 'TASK.md'], postEnv));
   const pid = /bt-[a-f\d]{12}/.exec(box(posting, ['bounty', 'status'], postEnv).stdout)?.[0];
   measure('status (drafted, unaallowed)', box(posting, ['bounty', 'status'], postEnv));
   measure('post --preview (detail)', box(posting, ['bounty', 'post', pid, '--preview'], postEnv));

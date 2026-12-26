@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import './support.js';
-import { applyBounty, answerGitHub, checkMergedSolutions, closeBounty, loadRecord, lookBounty, parsePayTo, payToLine, postBounty, renderStatus, runHook, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
+import { applyBounty, answerGitHub, checkMergedSolutions, closeBounty, loadRecord, lookBounty, parsePayTo, payToLine, postBounty, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
 import { git, readRecordRaw, writeRecordRaw } from './support.js';
 import { fixture, postedFixture } from './github-fixture.js';
 // A fixture whose bounty names $5 from the start: the reward these tests used to write into the settings file.
@@ -157,10 +157,8 @@ it('applying a solution with a recognised link tells the owner whom to pay, twic
   expect(closing).toContain('Applied as commit');
   expect(closing).not.toContain(STRIPE_LIVE);
   expect(closing).not.toContain('pay');
-  // status says the same line, and the finish hook says it once.
+  // status says the same line, once.
   expect(renderStatus(repo, { id })).toContain(`  ${result.payMessage![0]}\n`);
-  expect(runHook(repo, 'finish', []).output!).toContain(result.payMessage![0]);
-  expect(runHook(repo, 'finish', []).output ?? '').not.toContain('Payment:');
 }, 'Repair app'));
 
 it('a merge the tool itself notices carries the same message', () => fixture5(({ repo, id, scratch, state, update, pr }) => {

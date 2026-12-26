@@ -42,10 +42,8 @@ describe('BT61: the text of every command is byte-identical to the snapshot', { 
   };
 
   it('the journey, command by command', () => world.run(() => {
-    run(['describe']);
     run(['help']);
     run(['status']);
-    run(['find', 'repair']);
     run([id, '--help']);
     run(['post', id, '--preview']);
     run(['post', id]);
@@ -56,7 +54,6 @@ describe('BT61: the text of every command is byte-identical to the snapshot', { 
     run(['apply', id, '1', prHead(Number(1)) ?? '']);
     run(['status']);
     run(['close', id]); // already ended
-    run(['hook']);
     run(['deny', 'owner/project']);
     // a refusal and a usage error, so standard error and the exit codes are frozen too
     run(['look', 'bt-000000000000', '1']);

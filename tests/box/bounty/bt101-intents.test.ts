@@ -41,9 +41,9 @@ describe('BT101 stage 4: intent events', () => {
     const folded = foldLocal([
       { seq: 1, at: 'a', kind: 'created', json: JSON.stringify(doc) },
       { seq: 2, at: 'b', kind: 'patched', json: JSON.stringify({ set: [[['github', 'state'], 'posted']], unset: [], events: [{ stage: 'posted' }] }) },
-      { seq: 3, at: 'c', kind: 'replaced', json: JSON.stringify({ ...doc, stage: 'posted', why: 'w' }) },
+      { seq: 3, at: 'c', kind: 'replaced', json: JSON.stringify({ ...doc, stage: 'posted' }) },
       { seq: 4, at: 'd', kind: 'patched', json: JSON.stringify({ set: [[['stage'], 'applied']], unset: [], events: [] }) }
     ]);
-    expect(folded).toEqual({ ...doc, stage: 'applied', why: 'w' });
+    expect(folded).toEqual({ ...doc, stage: 'applied' });
   });
 });

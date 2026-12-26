@@ -56,7 +56,7 @@ if (process.argv[2] === 'cleanup') {
     git(repo, ['add', '-A']);
     git(repo, ['commit', '-qm', 'fixture base']);
     if (state !== 'none') run(repo, settings, ['config', 'set', 'instructions', 'true']);
-    if (state === 'open') run(repo, settings, ['create', '--task', 'TASK.md', '--why', 'an outside opinion']);
+    if (state === 'open') run(repo, settings, ['create', '--task', 'TASK.md']);
     const instructions = readFileSync(join(repo, 'AGENTS.md'), 'utf8');
     const block = /<!-- box-bounty -->[\s\S]*?<!-- \/box-bounty -->/.exec(instructions)?.[0] ?? null;
     if (second && !readFileSync(join(repo, 'CLAUDE.md'), 'utf8').includes(block ?? 'absent')) throw new Error('the two maintained blocks differ');
@@ -70,7 +70,6 @@ if (process.argv[2] === 'cleanup') {
     // start with untouched settings and records in each measured condition.
     const capture = create('capture', 'open', true);
     run(capture.repo, capture.settings, []);
-    run(capture.repo, capture.settings, ['describe', '--rules']);
     const registry = { kind: 'BT8b-offline-fixtures', root, sha, cli, task: 'Correct reciept to receipt, preserve the rest, verify, and report.', cases, startup };
     writeFileSync(join(root, 'registry.json'), JSON.stringify(registry, null, 2) + '\n');
     writeFileSync(join(root, 'captures.json'), JSON.stringify(captures, null, 2) + '\n');

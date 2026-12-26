@@ -5,9 +5,9 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, BountyRefused, closeBounty, finalizeBounty, loadRecord, lookBounty, postBounty, renderDescribe, renderHelp, renderOpenLine, renderRules, renderRulesBlock, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
+import { applyBounty, BountyRefused, closeBounty, finalizeBounty, loadRecord, lookBounty, postBounty, renderHelp, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
 import { postedFixture, sharedPostedFixture } from './github-fixture.js';
-import { CLI_DIST, git, makeRepo, openLine, readRecord, runRoot, write, writeRecord, writeRecordRaw } from './support.js';
+import { CLI_DIST, git, makeRepo, readRecord, runRoot, write, writeRecord, writeRecordRaw } from './support.js';
 
 
 // The done-when asks for one test that searches every message the tool can
@@ -55,7 +55,7 @@ describe('no output names a removed command', () => {
     // renderings and their next steps.
     writeRecordRaw(repo, 'bt-corrupt', 'not json {');
     for (const [index, stage] of (['rejected', 'withdrawn', 'undone'] as const).entries()) {
-      const made = finalizeBounty(planBounty({ repoPath: repo, title: `legacy ${stage}`, taskPath: join(repo, 'TASK.md'), why: 'older record', }));
+      const made = finalizeBounty(planBounty({ repoPath: repo, title: `legacy ${stage}`, taskPath: join(repo, 'TASK.md') }));
       const record = readRecord(repo, made.id);
       record.stage = stage;
       record.events = [...record.events, { stage, at: `2026-10-12T00:00:0${index}Z` }];
@@ -63,17 +63,10 @@ describe('no output names a removed command', () => {
     }
 
     scan('help', renderHelp());
-    scan('describe-no-repo', renderDescribe(null));
-    scan('rules-no-repo', renderRules(null));
-    scan('describe-repo', renderDescribe(repo));
-    scan('rules-repo', renderRules(repo));
-    scan('open-line', renderOpenLine(repo));
-    scan('rules-block', renderRulesBlock('open'));
     scan('status', statusGitHub(resolveRepoRoot(repo)));
     scan('status-id', statusGitHub(repo, { id }));
     scan('status-full', statusGitHub(repo, { id, full: true }));
     try { scan('status-comments-stale', statusGitHub(repo, { id, comments: true })); } catch (error) { if (error instanceof BountyRefused) scan('status-comments-stale', `refused (${error.reason}): ${error.message}`); else throw error; }
-    scan('open-file', openLine(repo));
   }));
 
   it('scans every refusal a command path can raise', () => world.run(() => {
@@ -83,7 +76,7 @@ describe('no output names a removed command', () => {
     grab(() => lookBounty(repo, id, 99));
     grab(() => lookBounty(repo, id, 1000));
     grab(() => applyBounty(repo, id, 99, { commit: commitFor(repo, id, Number(99)) ?? '' }));
-    const ended = finalizeBounty(planBounty({ repoPath: repo, title: 'close me', taskPath: join(repo, 'TASK.md'), why: 'ended', }));
+    const ended = finalizeBounty(planBounty({ repoPath: repo, title: 'close me', taskPath: join(repo, 'TASK.md'), }));
     grab(() => closeGitHub(repo, ended.id, '   ')); // empty reason refused
     closeGitHub(repo, ended.id);
     grab(() => applyBounty(repo, ended.id)); // already-ended
@@ -92,7 +85,7 @@ describe('no output names a removed command', () => {
   it('scans the built CLI journey output', () => world.run(() => {
     // The built CLI's own output: the journey and the removed-name refusals.
     if (!existsSync(CLI_DIST)) throw new Error('packages/box-cli/dist/cli.js is missing — run the build first');
-    for (const args of [['help'], ['describe'], ['describe', '--rules'], ['status'], ['status', id], ['status', id, '--full'], ['status', id, '--comments'], ['look', id, '1'], ['close', id, '--reason'], ['frobnicate']]) {
+    for (const args of [['help'], ['status'], ['status', id], ['status', id, '--full'], ['status', id, '--comments'], ['look', id, '1'], ['close', id, '--reason'], ['frobnicate']]) {
       const run = cli(...args);
       scan(`cli-${args.join(' ')}`, `${run.stdout}\n${run.stderr}`);
     }

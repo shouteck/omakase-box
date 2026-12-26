@@ -60,7 +60,7 @@ it('create ships the bytes the owner\'s clean filter stores — for a committed 
   expect(git(repo, ['cat-file', 'blob', 'HEAD:secret.dat'])).toBe('ENC:committed plaintext');
   write(repo, 'TASK.md', 'the task\n');
   const before = fingerprint(repo);
-  const committed = finalizeBounty(planBounty({ repoPath: repo, why: 'a reason', title: 'filtered', taskPath: join(repo, 'TASK.md'), }));
+  const committed = finalizeBounty(planBounty({ repoPath: repo, title: 'filtered', taskPath: join(repo, 'TASK.md'), }));
   expect(gitBlob(repo, committed.plan.snapshot.commit, ['secret.dat'].join('/'))!.toString('utf8')).toBe('ENC:committed plaintext\n');
   expect(fingerprint(repo)).toEqual(before);
 
@@ -68,7 +68,7 @@ it('create ships the bytes the owner\'s clean filter stores — for a committed 
   ahead(join(repo, 'secret.dat'));
   const edited = fingerprint(repo);
   filter.clear();
-  const uncommitted = finalizeBounty(planBounty({ repoPath: repo, why: 'a reason', title: 'filtered again', taskPath: join(repo, 'TASK.md'), }));
+  const uncommitted = finalizeBounty(planBounty({ repoPath: repo, title: 'filtered again', taskPath: join(repo, 'TASK.md'), }));
   expect(gitBlob(repo, uncommitted.plan.snapshot.commit, ['secret.dat'].join('/'))!.toString('utf8')).toBe('ENC:edited plaintext\n');
   expect(filter.ranIn(repo).some(line => line.startsWith('clean '))).toBe(true);
   expect(readFileSync(join(repo, 'secret.dat'), 'utf8')).toBe('edited plaintext\n');

@@ -23,7 +23,7 @@ const refusalOf = (run: () => unknown): string => {
 
 function options(repo: string, extra: Partial<CreateOptions> = {}): CreateOptions {
   write(repo, 'TASK.md', 'the task\n');
-  return { repoPath: repo, why: 'a reason', title: 'a task', taskPath: join(repo, 'TASK.md'), ...extra };
+  return { repoPath: repo, title: 'a task', taskPath: join(repo, 'TASK.md'), ...extra };
 }
 
 // create → post, the whole outbound half — the owner already allowed the
@@ -107,7 +107,7 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     expect(git(repo, ['log', '-1', '--format=%s'])).toContain(`bounty ${id}`);
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('fixed\n');
     expect(refGone(repo, id)).toBe(true);
-    expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id} applied (job: a task)`);
+    expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id} applied "a task"`);
   });
 
   it('an answer that does not fix the task is still a numbered attempt — the report states facts, never a verdict', () => {
@@ -179,6 +179,7 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     // `git add -A` here would track the records and hide the untracked-dir
     // porcelain entry from the boundary the bug lived in.
     write(repo, 'src/app.py', 'moved on\n');
+    write(repo, '.box/owner-note.txt', 'untracked, directly under .box/ (BT113: the store is ignored)\n');
     git(repo, ['add', 'src/app.py']);
     git(repo, ['-c', 'user.name=bt3', '-c', 'user.email=bt3@test.invalid', 'commit', '-qm', 'moved on']);
     expect(git(repo, ['status', '--porcelain'])).toContain('.box/');
@@ -264,7 +265,7 @@ describe('collection — an answered bounty waits on a decision', () => {
       expect(record.stage).toBe('rejected');
       expect(record.events.at(-1)!.reason).toBe('not what was asked for');
       expect(refGone(repo, id)).toBe(true);
-      expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id} rejected (job: a task)`);
+      expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id} rejected "a task"`);
     });
   });
 });

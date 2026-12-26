@@ -338,7 +338,7 @@ function share(root: string, record: BountyRecord, scanned: Record<string, strin
 }
 
 // `posted` — at a successful post. `task` is the text as published. The
-// --resume note is private context and stays on this machine (BT52); events
+// a resume note on an old record is private context and stays on this machine (BT52); events
 // written before that may carry it as `followup`, which still imports.
 export function sharePosted(root: string, record: BountyRecord, task: string): PushResult | 'held' {
   const publication = record.github;
@@ -346,8 +346,6 @@ export function sharePosted(root: string, record: BountyRecord, task: string): P
   const event: ChainEvent = {
     v: 1, type: 'posted', at: new Date().toISOString(), actor: actorOf(record),
     id: record.id, title: record.title, task,
-    ...(record.why !== undefined ? { why: record.why } : {}),
-    ...(record.partOf !== undefined ? { partOf: record.partOf } : {}),
     base: publication.base ?? publication.commit,
     branch: publication.branch,
     issue: { number: publication.issue.number, url: publication.issue.url },
@@ -358,7 +356,7 @@ export function sharePosted(root: string, record: BountyRecord, task: string): P
     ...(record.reward !== undefined ? { reward: { amount: record.reward.amount, currency: 'USD' } } : {})
   };
   queueBoardHint(root, record, 'posted');
-  return share(root, record, { title: record.title, task, why: record.why, partOf: record.partOf }, event);
+  return share(root, record, { title: record.title, task }, event);
 }
 
 // `solution` — when a pull request is collected (look, apply, status refresh).
@@ -483,7 +481,7 @@ function fetchAndImport(root: string, force: boolean): { url?: string; view?: Ch
 }
 
 // The only commands allowed to touch the remote for memory (brief, reading):
-// `omakase-box`, `status`, `find`, `status --json` and `hook start` call this
+// `omakase-box`, `status`, `status --json` and `look` call this
 // before they read records. Every other command works the imported cache.
 // A failure never blocks the read — the cache answers and says so once.
 // BT101 stage 3: inside a read it fetches and imports and never pushes.
@@ -845,14 +843,11 @@ function foldEvents(id: string, events: readonly ChainEvent[]): SharedRow | null
     kind: 'box-bounty-record',
     id,
     title,
-    ...(typeof posted['why'] === 'string' ? { why: posted['why'] } : {}),
-    ...(typeof posted['partOf'] === 'string' ? { partOf: posted['partOf'] } : {}),
-    noteSource: 'legacy',
     stage,
     content: { task: { file: '(shared)', text: task }, note: null, tool: toolVersion() },
     createdAt,
     resume: followup !== null
-      ? { kind: 'recorded', branch: '(shared)', commit: typeof posted['base'] === 'string' ? posted['base'] : '', changed: [], note: followup }
+      ? { kind: 'recorded', branch: '(shared)', commit: typeof posted['base'] === 'string' ? posted['base'] : '', changed: [] }
       : { kind: 'not-recorded' },
     events: history,
     attempts,
@@ -877,11 +872,9 @@ function foldEvents(id: string, events: readonly ChainEvent[]): SharedRow | null
     ...(isObject(posted['allowedBy']) ? { allowedBy: { decision: posted['allowedBy']['decision'], level: posted['allowedBy']['level'], decisionAt: null, usedAt: createdAt } } : {}),
     shared: true
   };
-  const searchText = [id, title, posted['why'] ?? '', posted['partOf'] ?? '', task, followup ?? ''].join('\n').toLowerCase();
   return {
     id, stage, open: endedAt === null,
     createdAt, updatedAt: lastAt, endedAt,
-    record,
-    searchText
+    record
   };
 }

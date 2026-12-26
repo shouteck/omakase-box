@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { closeBounty, finalizeBounty, loadRecord, loadSettings, loadState, postBounty, renderStatus, renderSummary, repositoryIdentity, settingsFile } from '../../../packages/box-bounty/index.js';
+import { closeBounty, finalizeBounty, loadRecord, loadSettings, loadState, postBounty, renderStatus, repositoryIdentity, settingsFile } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, git, makeRepo, readRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
 import { fixture, postedFixture, refused, withoutGh, prHead, commitFor } from './github-fixture.js';
 
@@ -14,7 +14,7 @@ function repo(address = 'owner/project'): string {
   return root;
 }
 function draft(root: string) {
-  return finalizeBounty(planBounty({ repoPath: root, taskPath: join(root, 'TASK.md'), why: 'another pair of eyes', title: 'repair', }));
+  return finalizeBounty(planBounty({ repoPath: root, taskPath: join(root, 'TASK.md'), title: 'repair', }));
 }
 const cli = (root: string, ...args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd: root, encoding: 'utf8', env: process.env, timeout: 30000 });
 const saved = () => existsSync(settingsFile()) ? readFileSync(settingsFile(), 'utf8') : null;
@@ -57,7 +57,7 @@ it('closing a waiting bounty twice stays a named terminal outcome', () => {
   const again = cli(root, 'close', id);
   expect(again.status).toBe(0);
   expect(again.stdout).toContain('already ended');
-  expect(again.stdout).toContain('the job it came from: repair');
+  expect(again.stdout).toContain('already ended'); // BT113: the job label is removed; the ended line states the fact
 });
 
 it('GitHub account and API calls pin github.com despite a different GH_HOST', () => fixture(({ repo: root, id, state }) => {

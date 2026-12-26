@@ -18,7 +18,7 @@ const REMOTE = 'git@github.com:owner/project.git';
 
 function options(repo: string): CreateOptions {
   write(repo, 'TASK.md', 'the task\n');
-  return { repoPath: repo, why: 'a reason', title: 'a task', taskPath: join(repo, 'TASK.md') };
+  return { repoPath: repo, title: 'a task', taskPath: join(repo, 'TASK.md') };
 }
 
 // A second checkout of the same repository in another folder, with the same GitHub address.

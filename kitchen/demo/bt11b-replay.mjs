@@ -261,7 +261,7 @@ async function main() {
 
   await beat('the posting agent', 'drafts the bounty privately — nothing has left the machine');
   writeFileSync(join(owner, 'TASK.md'), 'Repair the app: app.txt should read fixed.\n');
-  run(owner, process.execPath, [CLI, 'bounty', 'create', '--reward', String(REWARD), '--task', 'TASK.md', '--why', 'a solver can repair the app faster than the agent can'], env);
+  run(owner, process.execPath, [CLI, 'bounty', 'create', '--reward', String(REWARD), '--task', 'TASK.md'], env);
   const status = run(owner, process.execPath, [CLI, 'bounty', 'status'], env);
   const id = /bt-[a-f\d]{12}/.exec(status)?.[0];
   if (!id) { console.log('!! could not read the bounty id'); cleanupAndExit(1); }
@@ -328,9 +328,8 @@ async function main() {
   cleanup.bountyOpen = false;
   await page(`${issueUrl} — now closed, with the merged-solution comment (payment never appears there)`);
 
-  await beat('the tool, unprompted', 'keeps the pay record; the hook repeats the owner message once when the agent’s work ends');
+  await beat('the tool, unprompted', 'keeps the pay record; status says what is owed and who to pay');
   run(owner, process.execPath, [CLI, 'bounty', 'status'], env);
-  run(owner, process.execPath, [CLI, 'bounty', 'hook', 'finish', '--explain'], env);
 
   console.log('\n=== end — cleaning up what this run opened');
   cleanupAndExit(0);

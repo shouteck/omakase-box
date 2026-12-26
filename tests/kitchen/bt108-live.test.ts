@@ -176,7 +176,7 @@ describe('the provider lists read every page', () => {
     expect(me.json).toMatchObject({ signed_in: true, login: 'owner' });
     expect((await harness.ctx.tool('solver', 'discover', '--json')).bounties).toBeDefined();
     await harness.ctx.refresh();
-    const created = await harness.ctx.tool('owner', 'create', '--title', 'Live check', '--task', 'TASK.md', '--why', 'Live check', '--reward', '1', '--json');
+    const created = await harness.ctx.tool('owner', 'create', '--title', 'Live check', '--task', 'TASK.md', '--reward', '1', '--json');
     await harness.ctx.tool('owner', 'post', created.id, '--json');
     expect(await harness.ctx.hint(created.id, 'posted')).toBe(202);
   }, 300000);

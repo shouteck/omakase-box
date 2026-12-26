@@ -1,4 +1,3 @@
-import { turnOnInstructions } from './owner-settings.js';
 // BT63 — the command is `omakase-box`. Box (the storage company) owns the command `box`, and npm refuses to
 // install a package that names it beside @box/cli (the wave file's "Stopped at step 1"), so the old name is
 // gone: no `box` in the manifest and no notice. What is pinned here: nothing the tool prints names the old
@@ -9,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { BOUNTY_COMMANDS, closeBounty, postBounty, RULES_LINES, renderStatus, SKILL_TEXT } from '../../../packages/box-bounty/index.js';
+import { BOUNTY_COMMANDS, closeBounty, postBounty, renderStatus, SKILL_TEXT } from '../../../packages/box-bounty/index.js';
 import { fixture } from './github-fixture.js';
 import { CLI_DIST, makeRepo, runRoot } from './support.js';
 
@@ -25,13 +24,7 @@ const offending = (label: string, text: string): string[] => text.split('\n').fi
 
 describe('1. nothing the tool prints names the old command', () => {
   const NAMES = Object.keys(BOUNTY_COMMANDS);
-  it('the command table, the skill, the setup lines and the instruction block', () => {
-    const found: string[] = [];
-    for (const [name, spec] of Object.entries(BOUNTY_COMMANDS)) found.push(...offending(`table ${name}`, [spec.label, spec.usage, spec.blurb, spec.example].join('\n')));
-    found.push(...offending('skill', SKILL_TEXT), ...offending('block', RULES_LINES.join('\n')));
-    expect(found).toEqual([]);
-  });
-  it('every command through the new entry: its help, and one refusal in a folder that is no repository', () => {
+    it('every command through the new entry: its help, and one refusal in a folder that is no repository', () => {
     const dir = runRoot('bt63-printed');
     const found: string[] = [];
     for (const name of ['', ...NAMES]) {
@@ -114,19 +107,6 @@ describe('6, 7. setup replaces an old skill and removes either; a file that is n
   });
 });
 
-describe('8. an instruction block written under the old words is rewritten in place, once', () => {
-  it('the markers stay, the interior says the new command, and nothing outside moves', () => {
-    const repo = makeRepo({ 'TASK.md': 'Fix the sum.\n', 'AGENTS.md': 'first\n' });
-    writeFileSync(join(repo, 'AGENTS.md'), 'before\n<!-- box-bounty -->\nRun `box bounty` in the project.\n<!-- /box-bounty -->\nafter\n');
-    expect(turnOnInstructions(repo)).toContain('AGENTS.md');
-    const text = readFileSync(join(repo, 'AGENTS.md'), 'utf8');
-    expect(text.startsWith('before\n<!-- box-bounty -->\n')).toBe(true);
-    expect(text.endsWith('<!-- /box-bounty -->\nafter\n')).toBe(true);
-    expect(text.match(/<!-- box-bounty -->/g)).toHaveLength(1);
-    expect(text).not.toMatch(OLD_COMMAND);
-    expect(text).toContain('omakase-box');
-  });
-});
 
 describe('9. the posted issue: what stays, what says the new command, and a bounty posted by 0.1.3', () => {
   it('keeps the title prefix and the label, names the new command in its steps, and still reads and closes a body 0.1.3 wrote', () => fixture(({ repo, id, state, update }) => {
@@ -147,4 +127,12 @@ describe('9. the posted issue: what stays, what says the new command, and a boun
     closeBounty(repo, id);
     expect(state().issues[0]!.state).toBe('closed');
   }));
+});
+
+// BT113: the command table and the skill remain; the instruction block is removed.
+it('the command table and the skill say nothing outside the rules', () => {
+  const found: string[] = [];
+  for (const [name, spec] of Object.entries(BOUNTY_COMMANDS)) found.push(...offending(`table ${name}`, [spec.label, spec.usage, spec.blurb, spec.example].join('\n')));
+  found.push(...offending('skill', SKILL_TEXT));
+  expect(found).toEqual([]);
 });

@@ -20,23 +20,6 @@ function arrived(context: GithubFixture): void {
 
 const files = { 'app.txt': 'broken\n', 'untouched.txt': 'owner bytes\n' };
 
-it('a record written before this wave loads and says the job context was not recorded', () => {
-  const repo = makeRepo({ 'app.txt': 'x\n' });
-  write(repo, 'TASK.md', 'the task\n');
-  const made = finalizeBounty(planBounty({ repoPath: repo, why: 'a reason', title: 'a task', taskPath: join(repo, 'TASK.md'), resumeNote: 'CURRENT_NOTE_73c5' }));
-  // A record of this wave shows what was saved and never claims otherwise.
-  const current = renderStatus(repo, { id: made.id });
-  expect(current).toContain('CURRENT_NOTE_73c5');
-  expect(current).not.toContain('not recorded');
-  const older = JSON.parse(readRecordRaw(repo, made.id)) as Record<string, unknown>;
-  for (const key of ['resume', 'noteSource']) delete older[key];
-  writeRecordRaw(repo, made.id, JSON.stringify(older));
-  const loaded = loadRecord(repo, made.id);
-  expect(loaded.resume).toEqual({ kind: 'not-recorded' });
-  const status = renderStatus(repo, { id: made.id });
-  expect(status).toContain('not recorded');
-  expect(status).not.toContain('CURRENT_NOTE_73c5');
-});
 
 it('a clashing apply aborts the merge, keeps the worktree and index byte-identical, and names look', () => fixture(context => {
   arrived(context);
@@ -74,3 +57,16 @@ it('refuses to read comments on an existing issue that is not this bounty\'s, an
   refused(() => renderStatus(context.repo, { id: context.id, comments: true }), 'github-issue-mismatch');
   expect(context.state().comments).toHaveLength(before);
 }, 'Repair app', files));
+
+it('a record written before BT113 loads: its why, job, part-of and resume note are ignored and never printed', () => {
+  const repo = makeRepo({ 'app.txt': 'x\n' });
+  write(repo, 'TASK.md', 'the task\n');
+  const made = finalizeBounty(planBounty({ repoPath: repo, title: 'a task', taskPath: join(repo, 'TASK.md') }));
+  const older = JSON.parse(readRecordRaw(repo, made.id)) as Record<string, unknown>;
+  Object.assign(older, { job: { file: 'OLD_JOB_41c2.md' }, partOf: 'OLD_PART_41c2', noteSource: 'legacy' });
+  older['resume'] = { kind: 'recorded', branch: 'box-bounty/' + made.id, commit: 'a'.repeat(40), changed: [], note: 'OLD_NOTE_41c2' };
+  writeRecordRaw(repo, made.id, JSON.stringify(older));
+  const status = renderStatus(repo, { id: made.id });
+  for (const word of ['OLD_WHY_41c2', 'OLD_JOB_41c2', 'OLD_PART_41c2', 'OLD_NOTE_41c2']) expect(status).not.toContain(word);
+  expect(loadRecord(repo, made.id).id).toBe(made.id);
+});

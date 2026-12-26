@@ -1,5 +1,4 @@
 // BT110: the owner's settings are written by tests directly, in the file the tool reads, because `config` is gone. Nothing
-import { syncInstructions } from '../../../packages/box-bounty/instructions.js';
 import { sharePaid } from '../../../packages/box-bounty/chain.js';
 import { appendEvents, loadRecord } from '../../../packages/box-bounty/index.js';
 // in product code exists for this; it is a test helper only. Each helper merges into the file that is already there.
@@ -64,14 +63,6 @@ export function addSafePath(folder: string, ...paths: string[]): void {
 }
 
 /** The instruction block setting for one folder. */
-export function setInstructions(folder: string, enabled: boolean, file?: string): void {
-  const settings = readSettings();
-  const instructions = (settings['instructions'] ?? {}) as Record<string, { enabled: boolean; file?: string }>;
-  const key = canonicalFolder(folder);
-  const kept = instructions[key]?.file;
-  const chosen = file ?? kept;
-  writeOwnerSettings({ instructions: { ...instructions, [key]: { enabled, ...(chosen === undefined ? {} : { file: chosen }) } } });
-}
 
 // BT110: a bounty states the reward it names (create --reward). Tests that do not care about the amount name $1 (create refuses $0),
 // which is what the usual reward used to give them. Tests about an amount pass their own reward.
@@ -92,18 +83,6 @@ export function createBounty(options: Parameters<typeof createAsGiven>[0]): Retu
 }
 /** The product's planBounty, for tests about the refusal of a missing reward. */
 export { planAsGiven };
-
-/** Turn the instruction block on for a folder the way the owner's setting does, then run the sync setup runs. */
-export function turnOnInstructions(folder: string): string {
-  setInstructions(folder, true);
-  return syncInstructions(folder, true).join('\n');
-}
-
-/** Choose an instruction file the way the owner's setting does, then run the sync setup runs: a refusal from either is thrown. */
-export function chooseInstructionFile(folder: string, file: string): string {
-  setInstructions(folder, true, file);
-  return syncInstructions(folder, true).join('\n');
-}
 
 /** Record the owner's word that a merged bounty was paid (or withdrawn), the three steps the removed `config set paid` took. */
 export function recordPaidFact(repo: string, id: string, amount: number, withdraw = false): void {

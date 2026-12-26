@@ -23,7 +23,7 @@ const ruleFor = (path: string): string | undefined => BUILTIN_RULES.find(rule =>
 function ship(files: Record<string, string>) {
   const repo = makeRepo({ 'src/app.py': 'x\n', ...files });
   write(repo, 'TASK.md', 'the task\n');
-  const plan = planBounty({ repoPath: repo, why: 'a reason', title: 'a task', taskPath: join(repo, 'TASK.md') });
+  const plan = planBounty({ repoPath: repo, title: 'a task', taskPath: join(repo, 'TASK.md') });
   return { shipped: finalizeBounty(plan).plan.files.map(file => file.path), plan };
 }
 
@@ -61,7 +61,7 @@ describe('a look-alike path is refused as the plain spelling is', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     write(repo, `.${CYR_E}nv`, 'fake\n');
     try {
-      planBounty({ repoPath: repo, why: 'a reason', title: 'a task', taskPath: join(repo, `.${CYR_E}nv`) });
+      planBounty({ repoPath: repo, title: 'a task', taskPath: join(repo, `.${CYR_E}nv`) });
       expect.unreachable('expected a refusal');
     } catch (error) {
       expect(error).toBeInstanceOf(BountyRefused);

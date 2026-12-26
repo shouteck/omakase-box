@@ -26,16 +26,12 @@ const READ_FRESH_MS = 300000; // The board itself says polling faster gains noth
 const HINT_ERROR = 'board_hint_error';
 const readKey = (id: string): string => `board_read:${id}`;
 
-// Calls are off inside a hook: its time budget is stated (HOOK_GITHUB_BUDGET_MS).
-let held = false;
-export function holdBoardCalls(): void { held = true; }
-
 export function boardAddress(): string {
   // Settings kept elsewhere mean a test or a trial: the live board is only ever named, not assumed.
   const fallback = process.env['BOX_BOARD_DEFAULT'] ?? (process.env['BOX_BOUNTY_SETTINGS_DIR'] === undefined ? BOARD_DEFAULT : '');
   try { return loadSettings().board ?? fallback; } catch { return ''; }
 }
-const boardOn = (): boolean => !held && boardAddress() !== '';
+const boardOn = (): boolean => boardAddress() !== '';
 
 // ---- the one way out -------------------------------------------------------
 
@@ -245,7 +241,7 @@ const pagePath = (id: string): string => `/b/${id}/`;
 export function readPaying(id: string, solver: string | null): Paying | undefined {
   const board = boardAddress();
   if (solver === null || !LOGIN.test(solver) || board === '') return undefined;
-  const reply = held ? undefined : boardCalls([{ path: `/bounties/${id}.json` }])[0];
+  const reply = boardCalls([{ path: `/bounties/${id}.json` }])[0];
   return checkedPaying(reply === undefined ? null : jsonOf(reply), id, solver, board);
 }
 
@@ -262,7 +258,7 @@ export function payOnMergeLines(repositories: readonly string[]): string[] {
   const shown = repositories.slice(0, PAY_ON_MERGE_SHOWN);
   const cannot = 'this tool cannot change it';
   // Automatic payment is Stripe only (BT111): the board's answer reads saved Stripe cards alone (payOnMergeOf).
-  const replies = held ? shown.map((): Reply => ({ failed: 'not read in this command' })) : boardCalls(shown.map(repository => ({ path: `/api/pay-on-merge?repository=${encodeURIComponent(repository)}` })));
+  const replies = boardCalls(shown.map(repository => ({ path: `/api/pay-on-merge?repository=${encodeURIComponent(repository)}` })));
   return shown.map((repository, index) => {
     const reply = replies[index]!;
     const answer = jsonOf(reply);
