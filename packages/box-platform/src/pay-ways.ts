@@ -24,21 +24,8 @@ export const waysSetUp = (keys: { readonly stripe: boolean; readonly paypal: boo
 /** One way as a reader on this board should see it: its name, and whether it is set up here. */
 export const isSetUp = (id: WayId, here: WaysSetUp): boolean => id === 'by-hand' || (id === 'one-click' ? here.one_click.length > 0 : here.on_merge);
 
-/** A way's "through" line on this board. Until the board has answered, or with no key, it names no provider. */
-export const throughHere = (way: { readonly id: WayId; readonly through: string }, here: WaysSetUp | null): string =>
-  (way.id === 'one-click' || way.id === 'on-merge') && here !== null && here.one_click.length > 0 ? here.one_click.join(' or ') : way.through;
-
 /** Whose page one click opens, on this board. */
 export const pageWords = (here: WaysSetUp): string => here.one_click.length === 0 ? 'a provider\'s page' : `${here.one_click.map(name => `${name}'s`).join(' or ')} page`;
-
-/** What a solver does on their page, on this board. */
-export const connectWords = (here: WaysSetUp | null): string => {
-  const names = here?.one_click ?? [];
-  const byHand = names.length === 0 ? 'On your page, list a way and be paid by hand.' : 'Or list a way and be paid by hand.';
-  if (names.length === 0) return byHand;
-  const onMerge = here?.on_merge !== true ? ' with one click' : ' with one click or by automatic payment';
-  return `On your page, connect ${names.join(' or ')} and an owner can pay you${onMerge}. ${byHand}`;
-};
 
 /**
  * Where a solver's Stripe account can be: K46's refusals and PF18's run, an account and a charge in each.

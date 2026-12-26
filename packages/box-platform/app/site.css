@@ -54,12 +54,11 @@
 .om .ic.ink{background:var(--ink);color:var(--paper)}
 .om .av{width:24px;height:24px;border-radius:50%;flex:none;display:inline-block}
 .om .av{border-radius:50%;background:none!important;overflow:hidden}
-.om .pj{flex:none;display:block}
 .om .chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px 0 8px;border-radius:12px;font-size:13px;font-weight:500;background:var(--surface);color:var(--soft);white-space:nowrap}
 .om .chip.green{background:var(--okbg);color:var(--ok)}
 .om .chip.amber{background:var(--waitbg);color:var(--wait)}
 .om .night{background:#0b0f17;color:var(--ink);--cardbg:#161c27;--surface:#1f2734;--line:#2a3443;--soft:#9aa6b8;--paper:#0b0f17}
-.om .scan .ok,.om .scan .ln .r{color:var(--ok)}
+.om .scan .ln .r{color:var(--ok)}
 .om .scan .env{background:var(--waitbg)}
 .om .big{font-size:64px;line-height:68px}
 .om .bento{display:grid;grid-template-columns:repeat(6,1fr);gap:16px;margin-top:56px}
@@ -526,7 +525,6 @@
 .om .task-body pre{overflow-x:auto;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line);border-radius:8px;padding:12px 14px;margin:12px 0}
 .om .task-body pre code{background:none;padding:0;font-size:14px;line-height:22px;white-space:pre}
 .om .task-body a{color:var(--link);text-decoration:underline}
-.om .kbd{font-family:'Geist Mono',monospace;font-size:14px;background:var(--surface);border-radius:6px;padding:2px 6px}
 .om .side{background:var(--surface);border-radius:24px;padding:24px}
 .om .side .amt{font-size:40px;line-height:48px;font-weight:500;letter-spacing:-.03em}
 .om .side .btn{margin-top:8px}
@@ -550,11 +548,9 @@
 .om .side .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
 
 /* 4b: the payment window, as drawn in design/pay*.html with states.css (the drawing's own rules, scoped to .om). */
-.om .shade{padding:48px 24px;display:grid;place-items:center}
 .om .pay{width:100%;max-width:432px;padding:24px;border-radius:20px}
 .om .pay .btn+.btn{margin-top:8px}
 .om .win.pay{padding:18px}
-@media(max-width:480px){.om .wash.shade:has(.pay){padding:12px}}
 .om button.btn{border:0;font-family:inherit;font-size:inherit;cursor:pointer}
 .om .btn:disabled{opacity:.6;cursor:default}
 .om .hand{list-style:none;padding:0;margin:24px 0 0;counter-reset:h;display:grid;gap:28px;grid-template-columns:minmax(0,1fr)}
@@ -607,12 +603,11 @@
 
 /* 4c(iii): How you pay, as drawn in design/you.html (the drawing's own rules, copied as they are). */
 .tog{width:44px;height:26px;border-radius:13px;background:var(--ok);position:relative;display:inline-block}.om.dark .tog,.tog{background:#2f8f52}.tog::after{content:'';position:absolute;right:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff}
-.av{border-radius:50%;background:none!important}.pj{flex:none;display:block}.stack{display:inline-flex}.stack .av{width:22px;height:22px;box-shadow:0 0 0 2px var(--cardbg)}.stack .av+.av{margin-left:-7px}.bt{display:flex;align-items:center;gap:16px}
+.av{border-radius:50%;background:none!important}.stack{display:inline-flex}.stack .av{width:22px;height:22px;box-shadow:0 0 0 2px var(--cardbg)}.stack .av+.av{margin-left:-7px}
 .seg{display:inline-flex;background:var(--surface);border-radius:14px;padding:4px;flex:none}.om .seg button{height:40px;padding:0 14px;border-radius:11px;font-size:14px;font-weight:500;color:var(--soft);white-space:nowrap}.om .seg button.on{background:var(--cardbg);color:var(--ink);box-shadow:0 1px 3px rgb(0 0 0/.14)}
 .wal{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:32px;align-items:center;padding:32px;border-radius:24px;background:var(--surface)}.cc{aspect-ratio:1.586;border-radius:20px;padding:22px;color:#fff;background:radial-gradient(120% 120% at 100% 0,#4a78c9,transparent 60%),linear-gradient(135deg,#1c2f55,#0d1626);display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 24px 48px -20px rgb(13 22 38/.6);transition:transform .4s cubic-bezier(.2,.8,.2,1);position:relative;overflow:hidden}.cc:hover{transform:rotate(-2deg) translateY(-4px)}.cc::after{content:'';position:absolute;inset:0;background:linear-gradient(105deg,transparent 40%,rgb(255 255 255/.16) 50%,transparent 60%);transform:translateX(-100%);animation:shine 6s 1s infinite}@keyframes shine{30%,100%{transform:translateX(100%)}}.cc .t{display:flex;justify-content:space-between;align-items:flex-start}.cc .chipx{width:38px;height:28px;border-radius:7px;background:linear-gradient(135deg,#e9d9a6,#b59a55)}.cc .n{font:400 18px/24px 'Geist Mono',monospace;letter-spacing:.06em}
-.wal .ctl{display:grid;min-width:0}.ctl>div{display:flex;align-items:center;gap:16px;padding:20px 0;min-height:88px}.ctl>div+div{border-top:1px solid var(--line)}.ctl .m{flex:1;min-width:0}.ctl .ic{background:var(--cardbg)}.om .tog{flex:none;transition:.2s;background:#2f8f52}.om .tog.off{background:var(--line)}.tog::after{transition:.2s}.tog.off::after{right:21px}.stp{display:flex;align-items:center;gap:4px;background:var(--cardbg);border:1px solid var(--line);border-radius:24px;padding:4px;flex:none}.om .stp button{width:36px;height:36px;border-radius:50%;display:grid;place-items:center}.om .stp button:hover{background:var(--surface)}.stp b{min-width:56px;text-align:center;font-size:20px;font-weight:500}.under{display:flex;gap:8px;margin-top:14px}
+.wal .ctl{display:grid;min-width:0}.ctl>div{display:flex;align-items:center;gap:16px;padding:20px 0;min-height:88px}.ctl>div+div{border-top:1px solid var(--line)}.ctl .m{flex:1;min-width:0}.ctl .ic{background:var(--cardbg)}.om .tog{flex:none;transition:.2s;background:#2f8f52}.om .tog.off{background:var(--line)}.tog::after{transition:.2s}.tog.off::after{right:21px}.under{display:flex;gap:8px;margin-top:14px}
 @media(max-width:1000px){.wal{grid-template-columns:240px minmax(0,1fr);gap:24px;padding:24px}.gp{grid-template-columns:1fr}.cc{padding:18px;border-radius:16px}.act .a{font-size:34px;line-height:40px}}
-.cc .on2,.cc.ppal .on1{display:none}.cc.ppal .on2{display:inline}.cc.ppal{background:radial-gradient(120% 120% at 100% 0,#2a8fe0,transparent 60%),linear-gradient(135deg,#003087,#001c50)}
 @media(max-width:680px){.scene:not(.s1) .ag{left:36%;top:44%}}
 .cc .t>span:not(.chipx){margin-left:auto}
 .mx{display:flex;align-items:center;gap:8px;flex:none}.mx label{display:flex;align-items:center;gap:2px;height:44px;padding:0 16px;border:1px solid var(--line);border-radius:14px;background:var(--cardbg);font-size:18px;font-weight:500;cursor:text}.mx label:hover{border-color:var(--soft)}.mx label:focus-within{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}.mx label span{color:var(--soft)}
@@ -662,7 +657,6 @@
 .om .wal[data-saved=""] .fan{margin-top:29px}
 .om .wal[data-saved=""]{padding-bottom:81px}
 @media(max-width:680px){.om .wal[data-saved=""]{padding-bottom:32px}}
-.om .signouts{display:inline-flex;align-items:center;gap:16px}
 .om dialog.dlgbox{padding:0;border:0;background:transparent;margin:auto;width:calc(100% - 32px);max-width:480px;color:var(--ink)}
 .om dialog.dlgbox::backdrop{background:rgb(0 0 0/.5)}
 .om .dlg{background:var(--cardbg);border:1px solid var(--line);border-radius:24px;padding:24px;box-shadow:var(--sh)}
