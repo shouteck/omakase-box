@@ -73,7 +73,7 @@ describe('report-mode scanners run over the real code', () => {
       gitDefences.scan([], root)
     ];
     const first = twice();
-    expect(first[1].length).toBeGreaterThan(0); // BT96's work list is not empty today
+    // BT113: find and describe are removed, so the read-side list is empty today; the order check below still holds.
     expect(JSON.stringify(twice())).toBe(JSON.stringify(first));
   });
 });

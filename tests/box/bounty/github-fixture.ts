@@ -419,7 +419,9 @@ function makeWorld(title: string, files: Record<string, string>, resumeNote?: st
   // The repository is already public: what is on the remote now is what a
   // bounty can point solvers at. The bare remote stands in for github.com.
   git(repo, ['push', bare, 'main']);
-  if (existing === undefined) write(repo, 'TASK.md', 'Repair the app.\n');
+  // A caller's own TASK.md is kept as committed: overwriting it after the commit
+  // left the index stale (update-index --refresh fails in cloneWorld).
+  if (existing === undefined && files['TASK.md'] === undefined) write(repo, 'TASK.md', 'Repair the app.\n');
   if (resumeNote !== undefined) {
     write(repo, '.box/bt7-local-context.txt', resumeNote);
     write(repo, 'local-job-context-73c5.txt', 'unfinished local work\n');

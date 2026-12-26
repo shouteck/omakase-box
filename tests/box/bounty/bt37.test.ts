@@ -199,7 +199,7 @@ describe('4. the tracked-records warning is said once per checkout', () => {
   it('first status warns; second does not; --full and --json always state it', () => {
     const repo = makeRepo({ 'TASK.md': 'seed\n' });
     expect(box(repo, ['create', '--reward', '1', '--task', 'TASK.md']).status).toBe(0);
-    // A legacy record file under .box/bounties, tracked on purpose, as here (OPEN no longer writes that folder).
+    // A legacy record file in the records folder, tracked on purpose, as here (BT113: OPEN no longer creates the folder).
     mkdirSync(join(repo, RECORDS_DIR_REL), { recursive: true });
     writeFileSync(join(repo, RECORDS_DIR_REL, 'bt-000000000001.json'), JSON.stringify({ kind: 'box-bounty-record', id: 'bt-000000000001', stage: 'rejected', title: 'seed', createdAt: '2025-06-01T00:00:00.000Z', events: [{ stage: 'rejected', at: '2025-06-01T00:00:00.000Z' }] }, null, 2) + '\n');
     git(repo, ['add', '-f', RECORDS_DIR_REL]);

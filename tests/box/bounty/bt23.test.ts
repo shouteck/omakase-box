@@ -94,8 +94,22 @@ describe('the repository’s own old records', () => {
     // recorded `job` stays — bt15's old-record case prints it — so this
     // bounty still names job.txt.)
     const expected: Record<string, [string, string][]> = {
-      'bt-e197a6998847': [['{"stage":"verified"', '{"stage":"answered"']],
+      'bt-e197a6998847': [
+        ['{"stage":"verified"', '{"stage":"answered"'],
+        ['(job: # Fix the dangling rendering of an empty `allowedDestinations` list)', '"# Fix the dangling rendering of an empty `allowedDestinations` list"'],
+      ],
+      // BT113: the ended line names the title where it named the job.
+      'bt-22f3b1723a38': [[' applied — scan finding recorded (job: job.txt)', ' applied — scan finding recorded "Correct the stale off-machine verification backlog entry for milestone BT"']],
+      'bt-26bb9883d6b2': [['(job: Clarify the unresolved BT9 real-host hook evidence in BACKLOG)', '"Clarify the unresolved BT9 real-host hook evidence in BACKLOG"']],
+      'bt-4ad668353616': [['(job: Quote solver-supplied paths in the fact report)', '"Quote solver-supplied paths in the fact report"']],
+      'bt-6b7b1d15d8f0': [['(job: Explain how to bootstrap a cold copy of this repository)', '"Explain how to bootstrap a cold copy of this repository"']],
     };
+    // BT113 declared differences that every record shares: `--resume` and
+    // its saved note are removed, and the create hint names --reward, not --why.
+    const bt113Display = (text: string): string => text
+      .replace(/next: continue the saved job; /g, 'next: ')
+      .replace(/ --why "<one line>"/g, ' --reward <dollars>')
+      .replace(/^    note: .*\n/gm, '');
     // BT43 correction 5's declared display difference: a scan finding names
     // its path quoted, as every path the tool prints does. Only that span of
     // a `scan finding` line changes; every other byte stays pinned.
@@ -104,7 +118,7 @@ describe('the repository’s own old records', () => {
     for (const [id, text] of blocks) {
       const stored = baseline[id];
       expect(stored, `baseline block for ${id}`).toBeDefined();
-      let want = quotedFinding(stored!);
+      let want = bt113Display(quotedFinding(stored!));
       for (const [was, now] of expected[id] ?? []) {
         expect(want, `baseline for ${id} still holds "${was}"`).toContain(was);
         want = want.split(was).join(now);
@@ -139,7 +153,7 @@ describe('the conversion table, row by row', () => {
     // the ended line still names it over the title.
     expect(record.job?.file).toBe('JOB.md');
     closeBounty(repo, made.id, 'done');
-    expect(renderStatus(repo, { id: made.id })).toContain('(job: JOB.md)');
+    expect(renderStatus(repo, { id: made.id })).toMatch(new RegExp(`${made.id} [a-z]+ "`)); // BT113: the ended line names the title, not the job
     // A write-back carries today's shape — nothing the tool writes names the
     // dropped fields again.
     const written = readRecordRaw(repo, made.id);

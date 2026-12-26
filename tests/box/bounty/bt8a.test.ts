@@ -57,7 +57,7 @@ it('closing a waiting bounty twice stays a named terminal outcome', () => {
   const again = cli(root, 'close', id);
   expect(again.status).toBe(0);
   expect(again.stdout).toContain('already ended');
-  expect(again.stdout).toContain('the job it came from: repair');
+  expect(again.stdout).toContain('already ended'); // BT113: the job label is removed; the ended line states the fact
 });
 
 it('GitHub account and API calls pin github.com despite a different GH_HOST', () => fixture(({ repo: root, id, state }) => {
