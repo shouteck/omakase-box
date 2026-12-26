@@ -6,7 +6,7 @@ import type { ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
 import { issueOf, paypal, paypalOn } from './paypal.js';
 import { stripeOn } from './stripe.js';
-import { REWARD_CHANGED } from './store.js';
+import { isGone, REWARD_CHANGED } from './store.js';
 
 type Row = { state: string; provider: string | null; account_id: string | null; amount: number | null; payment_intent: string | null; at: number };
 type Order = Record<string, unknown>;
@@ -106,7 +106,7 @@ export async function openPayPalPage(env: Env, id: string, origin: string, now: 
   if (stripePage === 'failed') return { error: 'Stripe\'s page for this bounty is still open and could not be closed. Nothing was charged. Next: try again.' };
   const claimed = await claimPage(env, id, row, pull, account, amount, 'paypal', held, now);
   if (claimed === null) return { error: 'A charge has been started and has not finished. Nothing more was charged. Next: reload this page in a few minutes.' };
-  const page = `${origin}/b/${id}/`;
+  const page = `${origin}${await isGone(env.DB, id) ? '/me/' : `/b/${id}/`}`;
   const order = await paypal(env, 'POST', '/v2/checkout/orders', {
     intent: 'CAPTURE',
     purchase_units: [{ custom_id: id, description: `Bounty ${id}`, amount: { currency_code: 'USD', value: usd(amount) }, payee: { merchant_id: account } }],

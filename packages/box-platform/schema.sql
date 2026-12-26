@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS bounties (
   listed_by TEXT,
   -- The issue's own author, whose words the task is (the lister may be someone who can write to the repository).
   issue_author TEXT
-, approval TEXT, approval_proof TEXT, approval_at TEXT, approved_amount INTEGER, merge_consent INTEGER NOT NULL DEFAULT 0, merge_rail TEXT CHECK (merge_rail IN ('stripe', 'paypal')));
+, approval TEXT, approval_proof TEXT, approval_at TEXT, approved_amount INTEGER, merge_consent INTEGER NOT NULL DEFAULT 0, merge_rail TEXT CHECK (merge_rail IN ('stripe', 'paypal')), gone_at TEXT);
 -- PF44 (written as the live board's ALTER TABLE leaves it, so both schemas read the same): approval NULL, approved when it
 -- came in (posted, or listed by someone with authority). 'pending': imported by anyone and not yet approved: hidden from the
 -- open list, nothing promised, nothing paid. 'comment': approved by the comment whose address is approval_proof, written on
@@ -237,4 +237,6 @@ INSERT OR IGNORE INTO migrations (name, applied_at, note) VALUES
   ('pf59.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf71.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf72.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
-  ('pf73.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');
+  ('pf73.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
+  ('pf74-gone.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
+  ('pf74.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');

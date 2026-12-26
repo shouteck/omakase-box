@@ -3,10 +3,11 @@
 // recorded as received (the same request as before), one after another. Closing is the cross, Escape or a click outside;
 // the window is a modal dialog, centred over the page, and focus returns to what opened it.
 import { useEffect, useRef, useState } from 'react';
+import { timedFetch } from './timedFetch.js';
 import { Avatar } from './icons.jsx';
 
 const sum = rows => rows.reduce((total, row) => total + row.amount, 0);
-const UNREACHABLE = 'Omakase Box could not be reached. Nothing changed. Next: try again.';
+const UNREACHABLE = 'No answer. Try again.';
 
 /** One line per poster: the bounty's title when there is one bounty, otherwise "N bounties", and their sum. */
 export function linesOf(rows) {
@@ -34,7 +35,7 @@ export default function GotPaidWindow({ rows, onClose, onPaid, onRefused }) {
     for (const row of rows) {
       let answer = null;
       try {
-        const response = await fetch(`/api/b/${encodeURIComponent(row.id)}/receipt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ says: 'received' }) });
+        const response = await timedFetch(`/api/b/${encodeURIComponent(row.id)}/receipt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ says: 'received' }) });
         const body = await response.json().catch(() => ({}));
         answer = response.ok ? { ok: true, body } : { ok: false, message: body.error ?? UNREACHABLE };
       } catch {

@@ -1,5 +1,6 @@
 'use client';
 import { usePathname } from 'next/navigation';
+import { timedFetch } from './timedFetch.js';
 import { useEffect, useState } from 'react';
 import { SiteMark } from './icons.jsx';
 
@@ -11,7 +12,7 @@ export default function SiteNav() {
   const [due, setDue] = useState(0);
   // A fact for whoever is signed in and owes something. It waits here; nobody is sent anything.
   useEffect(() => {
-    fetch('/api/me/due').then(async response => {
+    timedFetch('/api/me/due').then(async response => {
       if (response.ok) setDue((await response.json()).due);
     }).catch(() => undefined);
   }, []);
