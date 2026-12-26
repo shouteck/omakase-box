@@ -5,7 +5,7 @@ import { emitMergeNotice, showPath } from './notice.js';
 import { checkSolutionHistory } from './collect.js';
 import { branchChangeExplained, mergedSolutions, mergedWords, type PushedSight } from './merged-solutions.js';
 import { acceptanceOf, acceptedMergeCommit, settleAcceptance } from './accept.js';
-import { queueBoardHint, readPaying } from './board.js';
+import { readPaying } from './board.js';
 import { BountyRefused } from './errors.js';
 import { editedByOther,readEnding,type Ending } from './github-bounty.js';
 import { git,gitOutcome } from './git.js';
@@ -76,7 +76,6 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
           publication.pending = null;
           recordAcceptedPayee(root, record, accepted);
           transitionTo(root, record, 'applied', { command: 'close', merge, reason: `pull request #${accepted.n}` });
-          queueBoardHint(root, record, 'merged');
           appendEvents(root, record, 'decision-sent');
           return;
         }

@@ -7,7 +7,7 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { asWholeRun, mergeMeaningLine, type BountyRecord } from '../../box-bounty/index.js';
 import { unacceptBounty, acceptDocument, acceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderHelp, renderPreview, renderStatus, renderHistory, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, renderOverview, showPath, statusDocument, lookDocument, readOnlyProcess } from '../../box-bounty/index.js';
-import { boardAddress, boardNotToldLine, flushBoardHints, readBoardFacts } from '../../box-bounty/index.js';
+import { readBoardFacts } from '../../box-bounty/index.js';
 import { waitBounty, renderWait } from '../../box-bounty/index.js';
 import type { ParsedOptions } from '../../box-bounty/index.js';
 import { appliedRevert, applyDocument, closeAttemptDocument, closeDocument, createDocument, postDocument, postPreviewDocument, previewGitHub, previewGitHubFacts, refusalDocument, submitDocument, submitTakenResult, takeDocument, textDocument, UNKNOWN_ROLLBACK } from '../../box-bounty/index.js';
@@ -115,22 +115,9 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
   // noticed, printed the moment it happens.
   setMergeNoticeListener(aside);
   // BT101 stage 3: a read only observes. What a read notices (a hand merge, a collected solution) is owed, and the next
-  // mutating command for that bounty sends it; inside a read, reconcile sends nothing. Stage 4: the board hint too, so
-  // every command that only shows something is a read: `help`, `config` with no change, and a `--preview`.
+  // mutating command for that bounty sends it; inside a read, reconcile sends nothing. So every command that only shows something is a read: `help`, `config` with no change, and a `--preview`.
   const showsOnly = subcommand === 'help' || bountyArgs.includes('--preview');
   if (subcommand === undefined || ['look', 'status', 'discover'].includes(subcommand) || showsOnly) readOnlyProcess();
-  // PF5: whatever this command changed, or an earlier one left unsent, goes to
-  // the board as the process ends, on every exit path.
-  if (!(subcommand === 'take' && bountyArgs.includes('--preview')) && subcommand !== 'hook' && !(subcommand === 'status' && bountyArgs.some(arg => arg === '--wait' || arg === '--timeout' || arg.startsWith('--timeout=')))) {
-    const named = bountyArgs.indexOf('--repo');
-    process.once('exit', () => {
-      if (boardAddress() === '') return;
-      let root: string;
-      try { root = resolveRepoRoot(bountyArgs[named + 1] !== undefined && named >= 0 ? bountyArgs[named + 1]! : process.cwd(), subcommand ?? 'status'); } catch { return; }
-      const notTold = boardNotToldLine(flushBoardHints(root));
-      if (notTold !== null && ['post', 'apply', 'close'].includes(subcommand ?? '') && !jsonRequested) console.error(notTold);
-    });
-  }
   // BT18: every command reads its options through the one parser driven by
   // the table in box-bounty/args.ts — an option is understood or refused by
   // name; --help/-h anywhere answers with that command's usage, exit 0.

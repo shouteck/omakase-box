@@ -308,7 +308,7 @@ function joinLegacyStore(repoRoot: string, sourcePath: string, paths: StorePaths
       for (const id of ids) {
         const present = target.prepare('SELECT 1 AS y FROM records WHERE id=?').get(id) !== undefined;
         if (present) {
-          const kinds = (source.prepare("SELECT DISTINCT kind FROM outbox WHERE bounty_id=? AND state='pending' AND kind IN ('board', 'issue', 'decision') ORDER BY kind").all(id) as unknown as { kind: string }[]).map(row => row.kind);
+          const kinds = (source.prepare("SELECT DISTINCT kind FROM outbox WHERE bounty_id=? AND state='pending' AND kind IN ('issue', 'decision') ORDER BY kind").all(id) as unknown as { kind: string }[]).map(row => row.kind);
           conflicts.push({ id, kinds });
           continue;
         }
@@ -337,7 +337,7 @@ function joinLegacyStore(repoRoot: string, sourcePath: string, paths: StorePaths
   const moved = movedName(paths);
   renameSync(sourcePath, moved);
   for (const conflict of conflicts.splice(0)) {
-    const owed = conflict.kinds.length === 0 ? '' : `; owed there: ${conflict.kinds.map((kind: string) => kind === 'board' ? 'a board hint' : kind === 'issue' ? 'an issue' : 'a decision comment').join(', ')}`;
+    const owed = conflict.kinds.length === 0 ? '' : `; owed there: ${conflict.kinds.map((kind: string) => kind === 'issue' ? 'an issue' : 'a decision comment').join(', ')}`;
     emitMergeNotice(`${conflict.id} has a different local history in ${repoRoot}; kept the shared store's; the other is in ${moved}, which nothing reads${owed}`);
   }
 }
@@ -509,17 +509,6 @@ function setUp(db: DatabaseSync, journal: 'wal' | 'delete' = 'wal'): void {
       `);
       // BT101: a record from before the log starts it with one `created` event holding the row exactly; safe to repeat.
       db.exec("INSERT INTO events(bounty_id, seq, at, kind, json) SELECT r.id, 1, r.updated_at, 'created', r.json FROM records r WHERE NOT EXISTS (SELECT 1 FROM events e WHERE e.bounty_id = r.id)");
-      // BT101 stage 4: a board hint an older store still queued (`board_hint:<id>:<event>`) becomes an owed board row,
-      // one per bounty as the board reads the whole bounty on one look; the keys go in the same transaction.
-      for (const queued of db.prepare("SELECT key FROM meta WHERE key GLOB 'board_hint:*' ORDER BY key").all() as unknown as { key: string }[]) {
-        const [id, event] = queued.key.slice('board_hint:'.length).split(':');
-        if (id !== undefined && /^bt-[a-f\d]{12}$/.test(id) && event !== undefined) {
-          const seq = (db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM events WHERE bounty_id=?').get(id) as { n: number }).n;
-          db.prepare("INSERT INTO events(bounty_id, seq, at, kind, json) VALUES(?, ?, ?, 'owed', ?)").run(id, seq, new Date().toISOString(), JSON.stringify({ key: `board:${id}`, kind: 'board', event }));
-          db.prepare(OWE_ROW).run(`board:${id}`, id, seq, 'board');
-        }
-        db.prepare('DELETE FROM meta WHERE key=?').run(queued.key);
-      }
       dropFts(db);
       db.exec("DELETE FROM meta WHERE key='fts_stale'");
       db.exec(`PRAGMA user_version=${SCHEMA_VERSION}`);
@@ -1195,10 +1184,10 @@ export function storedIds(repoRoot: string): string[] {
 // the issue's state and the branch's removal). A row is only a queue: what it
 // may send stands on its `owed` event, and what it sends is rebuilt from the folded record at send time (reconcile.ts).
 
-export type OutboxKind = 'issue' | 'decision' | 'board';
+export type OutboxKind = 'issue' | 'decision';
 export interface OutboxRow { readonly key: string; readonly bountyId: string; readonly eventSeq: number; readonly kind: string; readonly state: string; readonly result: string | null; readonly doneAt: string | null }
 /** What an owed event says: its row's key and kind, and the owe-time facts the door weighs (a grant). */
-export interface Owed { readonly key: string; readonly kind: OutboxKind; readonly authorised?: true; /** A board hint's event. */ readonly event?: string; /** When it was owed, from the event's own column. */ readonly at?: string }
+export interface Owed { readonly key: string; readonly kind: OutboxKind; readonly authorised?: true; /** When it was owed, from the event's own column. */ readonly at?: string }
 
 function inTransaction<T>(repoRoot: string, run: (entry: StoreEntry) => T): T {
   return withDb(repoRoot, true, entry => {

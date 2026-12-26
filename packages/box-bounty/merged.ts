@@ -29,7 +29,6 @@ import { payNotice,rewardDoubts } from './pay.js';
 import { emitMergeNotice as emit,showPath } from './notice.js';
 import { recordFirstMerge } from './settings.js';
 import { boundAmount } from './format.js';
-import { queueBoardHint } from './board.js';
 import { payComesWithClosingLine } from './wording.js';
 
 // One line per recognised merge or un-checkable record, printed by whichever
@@ -322,7 +321,6 @@ function closeOne(repoRoot: string, record: BountyRecord, branch: string, candid
     if (inRead()) owe(repoRoot, record.id, 'decision');
     if (!inRead()) record = sendDecision(repoRoot, record.id);
   }
-  queueBoardHint(repoRoot, record, 'merged');
   emit(`${record.id} — ${label} is merged on ${branch} at ${merge.slice(0, 12)} — the bounty is closed (recorded applied)`);
   if (unasked) emit(`${record.id} — fact: the reward was in doubt when this merge landed`);
   if (partial.length > 0) emit(`${record.id} — fact: of the files the solution changed, the merge left these as they were: ${partial.map(showPath).join(', ')}`);

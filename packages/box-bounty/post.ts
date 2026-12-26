@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { toolVersion } from './create.js';
 import { git } from './git.js';
 import { checkProjectClaims,shipRules } from './never-ship.js';
-import { boardAddress, queueBoardHint } from './board.js';
+import { boardAddress, tellBoard } from './board.js';
 import { loadRecord,appendEvents,recordScanFinding,retiredRoute,settleScanFindings,transitionTo } from './record.js';
 import { assertMinimumReward, rewardAmountFor, rewardForPost } from './money.js';
 import type { BountyRecord } from './record.js';
@@ -348,6 +348,6 @@ export function postGitHub(root: string, id: string, opts?: { choice?: GitHubCho
   settleScanFindings(root, posted, 'went-out');
   if (posted.stage !== 'posted') transitionTo(root, posted, 'posted', { destination: publication.issue.url });
   else appendEvents(root, posted, 'issue-recorded');
-  queueBoardHint(root, posted, 'posted');
+  tellBoard(posted, 'posted');
   return { record: posted, destination: publication.issue.url };
 }

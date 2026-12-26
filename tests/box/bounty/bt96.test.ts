@@ -9,7 +9,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
-import { boardTold, closeStores, listOpen, metaGet, metaSet, outboxRows, owe, setMergeNoticeListener, storeDbPath } from '../../../packages/box-bounty/index.js';
+import { closeStores, listOpen, metaGet, metaSet, outboxRows, owe, setMergeNoticeListener, storeDbPath } from '../../../packages/box-bounty/index.js';
 import type { BountyRecord } from '../../../packages/box-bounty/index.js';
 import { git, makeRepo, recordFilePath, runRoot, write } from './support.js';
 import { readStoredSnapshot } from '../../../packages/box-bounty/store.js';
@@ -377,7 +377,6 @@ describe('BT96 a later worktree joins by bounty', () => {
     const output = joined.lines.join('\n');
     expect(output).toContain(`${both} has a different local history in ${side}; kept the shared store's; the other is in `);
     expect(output).toContain('which nothing reads');
-    expect(output).toContain('a board hint');
     expect(output).toContain('an issue');
     expect(output).toContain('a decision comment');
     const db = new DatabaseSync(sharedDb(main), { readOnly: true });
@@ -453,7 +452,6 @@ describe('BT96 the outbox reads only what is owed', () => {
       expect((settledDb.prepare('SELECT state FROM outbox WHERE bounty_id=? ORDER BY state').all(id) as { state: string }[]).map(row => row.state)).toEqual(['done', 'refused']);
     } finally { settledDb.close(); }
     expect(outboxRows(repo, id).map(row => row.state).sort()).toEqual(['done', 'refused']);
-    expect(boardTold(repo).pending).toBe(0);
     const key = owe(repo, id, 'issue', {});
     expect(key).toBe(`issue:${id}`);
     expect(outboxRows(repo, id).some(row => row.key === `issue:${id}` && row.state === 'pending')).toBe(true);

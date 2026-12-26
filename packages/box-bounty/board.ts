@@ -10,20 +10,18 @@ import { checkedPaying, payingShape, paymentLine, paymentOf, rewardDoubts, unsur
 import { boundAmount } from './format.js';
 import { isOpenStage, listRecords, type BountyRecord } from './record.js';
 import { loadSettings } from './settings.js';
-import { metaGet, metaKeys, metaSet, outboxRows, owe, owedBehind, pendingOutbox, readStored, settleOwed } from './store.js';
-import { inRead, quoteForeign } from './notice.js';
+import { metaGet, metaKeys, metaSet, readStored } from './store.js';
+import { quoteForeign } from './notice.js';
 
 /** The public deployment's address. Settings choose another or none; no test run may reach it (boardAddress). */
 export const BOARD_DEFAULT = 'https://omakasebox.dev';
 
 const DEADLINE_MS = 2500;
 const ANSWER_BYTES_MAX = 65536;
-const HINTS_PER_COMMAND = 10;
 const READS_PER_COMMAND = 5;
 const ENDED_SHOWN = 5;
 const READ_FRESH_MS = 300000; // The board itself says polling faster gains nothing.
 
-const HINT_ERROR = 'board_hint_error';
 const readKey = (id: string): string => `board_read:${id}`;
 
 export function boardAddress(): string {
@@ -161,26 +159,10 @@ export function hintOf(repository: unknown, issue: unknown, bounty: unknown, eve
   return { repository, issue, bounty, event: event as HintEvent };
 }
 
-// Called where a bounty changes on GitHub. BT101 stage 4 (D-2026-11-25-board-hint-behind-the-door): the hint is
-// an outbox row, `board:<id>`, owed with the event it tells; a repeat re-arms the one row, so one look per bounty stays
-// enough. Only a command that changes things sends it, at its end: a read sends nothing.
-export function queueBoardHint(root: string, record: BountyRecord, event: HintEvent): void {
-  if (boardAddress() === '') return;
-  try {
-    const hint = hintOf(record.github?.repository, record.github?.issue?.number, record.id, event);
-    if (hint === null) return;
-    owe(root, hint.bounty, 'board', { event: hint.event });
-    metaSet(root, readKey(hint.bounty), null); // what was read before this change is out of date
-  } catch { /* the board is never a reason a command fails */ }
-}
-
-/**
- * BT105: tells the board an accept or unaccept at once, sent straight from the command: no outbox row and no record event.
- * The allow-list above names the bounty, its repository and issue only. A failed send says nothing; the board reads the
- * comment itself within about fifteen minutes.
- */
-// The website's hint allow-list has no accept kinds: accept sends `closed` (the issue closed), unaccept sends `posted` (it is open again).
-export function sendAcceptHint(repository: string, issue: number, bounty: string, event: 'closed' | 'posted'): void {
+// Sent once, at the end of a command that changed the bounty, from what the command holds: nothing is kept and nothing is
+// sent again. A failed send says nothing; the website reads GitHub itself within about fifteen minutes. It has no accept
+// kinds: accept sends `closed` (the issue closed), unaccept sends `posted` (it is open again).
+export function sendHint(repository: unknown, issue: unknown, bounty: string, event: HintEvent): void {
   if (!boardOn()) return;
   try {
     const hint = hintOf(repository, issue, bounty, event);
@@ -188,49 +170,7 @@ export function sendAcceptHint(repository: string, issue: number, bounty: string
   } catch { /* the board is never a reason a command fails */ }
 }
 
-export interface BoardTold { readonly pending: number; readonly reason: string | null }
-
-const pendingHints = (root: string) => pendingOutbox(root, { kind: 'board' });
-
-export function boardTold(root: string): BoardTold {
-  try {
-    const pending = boardAddress() === '' ? 0 : pendingHints(root).length;
-    return { pending, reason: pending === 0 ? null : metaGet(root, HINT_ERROR) ?? 'it has not been tried yet' };
-  } catch { return { pending: 0, reason: null }; }
-}
-
-// Sends what is owed, from a command that changes things; inside a read it sends nothing. Each hint is rebuilt at send
-// time from the record as folded now and the event its owed event names, through hintOf's allow-list, never from text on
-// the row. What the board took, or refused as unreadable, is settled; everything else stays for the next command.
-export function flushBoardHints(root: string): BoardTold {
-  if (!boardOn() || inRead()) return boardTold(root);
-  try {
-    const rows = pendingHints(root).slice(0, HINTS_PER_COMMAND);
-    if (rows.length === 0) return boardTold(root);
-    const sendable = rows.flatMap(row => {
-      const owed = owedBehind(root, row);
-      const record = owed === null ? null : readStored(root, row.bountyId).record;
-      const hint = record === null ? null : hintOf(record.github?.repository, record.github?.issue?.number, row.bountyId, owed?.event);
-      if (hint === null) { settleOwed(root, row, 'refused', { reason: 'not-a-hint', detail: `${row.key}: no hint can be made from what stands behind it; nothing was sent` }); return []; }
-      return [{ row, hint }];
-    });
-    if (sendable.length === 0) return boardTold(root);
-    const replies = boardCalls(sendable.map(({ hint }) => ({ path: '/api/hint', body: JSON.stringify(hint) })));
-    let reason: string | null = null;
-    sendable.forEach(({ row }, index) => {
-      const reply = replies[index]!;
-      if ('failed' in reply) reason = reason ?? reply.failed;
-      else if (reply.status === 429) reason = reason ?? 'it asked the tool to wait';
-      else if (reply.status >= 500) reason = reason ?? `it answered ${reply.status}`;
-      else settleOwed(root, row, reply.status < 300 ? 'sent' : 'refused', { ...(reply.status < 300 ? {} : { reason: 'board-refused' }), detail: `the board answered ${reply.status}` });
-    });
-    metaSet(root, HINT_ERROR, reason);
-  } catch { /* the board is never a reason a command fails */ }
-  return boardTold(root);
-}
-
-export const boardNotToldLine = (told: BoardTold): string | null =>
-  told.pending === 0 ? null : `the board has not been told yet: ${told.reason}; next: any later command sends it again`;
+export const tellBoard = (record: BountyRecord, event: HintEvent): void => sendHint(record.github?.repository, record.github?.issue?.number, record.id, event);
 
 // ---- what the board says about a person ------------------------------------
 
@@ -355,11 +295,14 @@ export function readBountyFact(id: string): { readonly fact: BoardFact; readonly
   };
 }
 
-function storedFact(root: string, id: string): BoardFact | null {
+// What was read before the record's last change is out of date.
+function storedFact(root: string, id: string, record: BountyRecord | null = readStored(root, id).record): BoardFact | null {
   try {
     const value: unknown = JSON.parse(metaGet(root, readKey(id)) ?? 'null');
     // A kept copy is read like an answer: one whose way of paying fails its shape, or from before it, reads as not read.
-    return isObject(value) && typeof value['kind'] === 'string' && (value['kind'] !== 'listed' || payingShape(value['paying'])) ? value as unknown as BoardFact : null;
+    if (!isObject(value) || typeof value['kind'] !== 'string' || (value['kind'] === 'listed' && !payingShape(value['paying']))) return null;
+    const changed = record?.events.at(-1)?.at;
+    return changed !== undefined && typeof value['at'] === 'string' && value['at'] < changed ? null : value as unknown as BoardFact;
   } catch { return null; }
 }
 

@@ -238,8 +238,6 @@ field box-bounty/status-wait@1 timeoutSeconds number
 field box-bounty/status@1 acting null
 field box-bounty/status@1 board object
 field box-bounty/status@1 board.address null
-field box-bounty/status@1 board.notTold number
-field box-bounty/status@1 board.reason null
 field box-bounty/status@1 bounties array
 field box-bounty/status@1 bounties[] object
 field box-bounty/status@1 bounties[].baseCommit string

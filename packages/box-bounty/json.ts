@@ -27,7 +27,7 @@ import { publishLists } from './never-ship.js';
 import { rebuildOpen } from './rebuild.js';
 import { BountyRefused } from './errors.js';
 import { applicableAttempts,attemptsOf,baseCommitOf,isOpenStage,listRecords,loadRecord,appendEvents,trackedRecordFiles } from './record.js';
-import { boardAddress,boardFact,boardTold,payingOf } from './board.js';
+import { boardAddress,boardFact,payingOf } from './board.js';
 import { endedElsewhere,paymentOf,unsureOf } from './pay.js';
 import { appliedRevert,bountyAge,endedNextStep,nextStep,notNext,validAt } from './render.js';
 import { APPLY_FOREIGN_FIELDS,CLOSE_FOREIGN_FIELDS,CREATE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,POST_PREVIEW_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS } from './untrusted.js';
@@ -340,7 +340,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
     // tracked in Git, and how many files — the warning's trigger.
     records: { tracked: trackedFiles > 0, trackedFiles },
     // PF5: the board's address, and what it has not been told yet and why.
-    board: { address: boardAddress() === '' ? null : boardAddress(), notTold: boardTold(repoRoot).pending, reason: boardTold(repoRoot).reason },
+    board: { address: boardAddress() === '' ? null : boardAddress() },
     bounties,
     // BT43, additive: which fields hold a stranger's words, and whose.
     foreignFields: STATUS_FOREIGN_FIELDS

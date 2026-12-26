@@ -11,7 +11,7 @@ import { newWorkOf } from './first-sight.js';
 import { acceptanceOf, acceptedMergeCommit, mergedOf, settleAcceptance } from './accept.js';
 import { mergedWords } from './merged-solutions.js';
 import { readBeforeAction } from './rebuild.js';
-import { queueBoardHint } from './board.js';
+import { tellBoard } from './board.js';
 import { BountyRefused } from './errors.js';
 import { boundAmount } from './format.js';
 import { postGitHub } from './post.js';
@@ -75,12 +75,15 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
       recordAcceptedPayee(repoRoot, record, accepted);
       transitionTo(repoRoot, record, 'applied', { command: 'close', merge, reason: `pull request #${accepted.n}` });
       const merged = loadRecord(repoRoot, id);
+      tellBoard(merged, 'merged');
       const payMessage = payNotice(merged, boundAmount(merged));
       return { record: merged, outcome: 'already-ended', ...(posted ? { accepted: { n: accepted.n, solver: accepted.solver } } : {}), ...(payMessage === null ? {} : { payMessage }) };
     }
   }
   if (!isOpenStage(record.stage)) {
+    const owing = record.github !== undefined && (record.github.pending !== null || record.github.state !== 'closed');
     const settled = record.github === undefined ? record : sendDecision(repoRoot, id);
+    if (owing) tellBoard(settled, settled.stage === 'applied' ? 'merged' : 'closed');
     const retryPay = payNotice(settled, boundAmount(settled));
     return { record: settled, outcome: 'already-ended', ...(retryPay === null ? {} : { payMessage: retryPay }) };
   }
@@ -97,7 +100,7 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
     return { record, outcome };
   }
   const ended = record.github === undefined ? record : sendDecision(repoRoot, id);
-  if (ended.stage !== 'applied') queueBoardHint(repoRoot, ended, 'closed');
+  tellBoard(ended, ended.stage === 'applied' ? 'merged' : 'closed');
   const payMessage = payNotice(ended, boundAmount(ended));
   // BT116/E: the decision step found a merged solution and ended the bounty as accepted instead.
   if (ended.stage === 'applied') {

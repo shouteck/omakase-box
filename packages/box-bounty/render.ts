@@ -17,7 +17,7 @@ import { dryMergeOnto,GIT_LEAST } from './git.js';
 import { GH_LEAST } from './gh.js';
 import { issueComments,refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
 import { rewardAmountFor } from './money.js';
-import { boardAddress,boardLine,boardNotToldLine,boardTold,payLine } from './board.js';
+import { boardAddress,boardLine,payLine } from './board.js';
 import { NO_PAYEE,payToLine } from './pay.js';
 import { applicableAttempts,attemptsOf,endedCount,endedRecords,isOpenStage,listRecords,loadRecord,openRecords,appendEvents,recordDir,retiredRoute,trackedRecordFiles } from './record.js';
 import { carriesPatch } from './fold.js';
@@ -508,8 +508,6 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     // The title is the only human name left on the line once the job label is gone.
     return `${record.id} ${record.stage}${unasked}${finding} "${record.title}"`;
   };
-  const notTold = boardNotToldLine(boardTold(repoRoot));
-  if (notTold !== null) lines.push(notTold);
   if (endedTotal === 0) lines.push('ended: none');
   // Past the limit the compact view joins only the most recently ended —
   // `status --full` (and `status <id>`) keeps the whole list (BT28).

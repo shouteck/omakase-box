@@ -2,7 +2,7 @@
 // a separate step. The state is not kept on this computer: it is the poster's own comment on the issue, read each time.
 // The first valid accept after the latest unaccept stands, which is the rule the website keeps, so both read the same.
 import { BountyRefused } from './errors.js';
-import { boardAddress, readBountyDetail, sendAcceptHint } from './board.js';
+import { boardAddress, readBountyDetail, sendHint } from './board.js';
 import { boundAmount } from './format.js';
 import { api, isObject, login, pagesOnce, signedAccount } from './gh.js';
 import { checkedPaying, paymentLine, requireStatedReward } from './pay.js';
@@ -165,7 +165,7 @@ export interface PendingAcceptance { readonly repository: string; readonly numbe
 
 /**
  * Settles the acceptance: posts the comment when none stands (a standing one for the same pull request is never posted
- * again), then closes the issue and sends the board hint. Running again finishes a stop halfway. Returns whether it posted.
+ * again), then closes the issue. Running again finishes a stop halfway. Returns whether it posted.
  */
 export function recordAcceptance(root: string, id: string, pending: PendingAcceptance): boolean {
   let posted = false;
@@ -174,7 +174,6 @@ export function recordAcceptance(root: string, id: string, pending: PendingAccep
     posted = true;
   }
   setIssueState(root, pending.repository, pending.number, 'closed');
-  sendAcceptHint(pending.repository, pending.number, id, 'closed');
   return posted;
 }
 
@@ -248,6 +247,7 @@ export function acceptBounty(root: string, id: string, n: number, commit: string
     if (merged.length > 0 && !merged.some(solution => solution.n === n)) throw mergedElsewhere(id, merged);
   }
   const posted = recordAcceptance(root, id, { repository, number, poster, n, head, standing });
+  sendHint(repository, number, id, 'closed');
   const amount = boundAmount(record);
   const payment = paymentLineFor(id, n, solver, amount);
   const lines = [`Accepted: #${n} by ${solverPayee(solver)}.`, ...(payment === null ? [] : [payment])];
@@ -284,7 +284,7 @@ export function unacceptBounty(root: string, id: string): UnacceptResult {
     const last = decisions.at(-1);
     if (last?.kind === 'unaccept' && issueOf(root, repository, number)['state'] === 'closed') {
       setIssueState(root, repository, number, 'open');
-      sendAcceptHint(repository, number, id, 'posted');
+      sendHint(repository, number, id, 'posted');
       return { lines: [`Withdrawn${lastAccept === undefined ? '' : `: #${lastAccept.n}`}. The bounty is open again.`], n: lastAccept?.n ?? null };
     }
     throw new BountyRefused('not-accepted', `${id} has no accepted solution; nothing was sent; next: omakase-box status ${id}`);
@@ -297,9 +297,10 @@ export function unacceptBounty(root: string, id: string): UnacceptResult {
   const kept = merged.length === 1 ? merged[0]! : undefined;
   if (kept === undefined) {
     setIssueState(root, repository, number, 'open');
-    sendAcceptHint(repository, number, id, 'posted');
+    sendHint(repository, number, id, 'posted');
     return { lines: [`Withdrawn: #${standing!.n}. The bounty is open again.`], n: standing!.n };
   }
+  sendHint(repository, number, id, 'closed');
   return { lines: [`Withdrawn: #${standing!.n}. #${kept.n} is merged, so the bounty stays accepted for it.`], n: standing!.n };
 }
 

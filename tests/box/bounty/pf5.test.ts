@@ -8,11 +8,9 @@ import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { answerGitHub, BOARD_DEFAULT, boardAddress, boardNotToldLine, boardTold, checkMergedSolutions, flushBoardHints, hintOf, loadRecord, metaKeys, metaSet, outboxRows, owe, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, answerGitHub, applyBounty, BOARD_DEFAULT, boardAddress, checkMergedSolutions, closeBounty, hintOf, loadRecord, lookBounty, metaSet, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener, unacceptBounty } from '../../../packages/box-bounty/index.js';
 import { fixture, postedFixture, sharedPostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, readRecord, rewriteRecordRaw, runRoot, write, writeRecord } from './support.js';
-
-const boardRows = (repo: string): string[] => outboxRows(repo).filter(row => row.kind === 'board' && row.state === 'pending').map(row => row.key);
 
 const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
 const CLOSED_PORT = 'http://127.0.0.1:9'; // the discard port: nothing answers here
@@ -64,8 +62,6 @@ describe('the hint', { timeout: 180000 }, () => {
   it('is exactly repository, issue, bounty and event; nothing else leaves the machine', () => fixture(({ repo, id, scratch }) => {
     rewarded(scratch, board, repo, id);
     const posted = postBounty(repo, id, 'github');
-    expect(boardRows(repo)).toEqual([`board:${id}`]);
-    expect(flushBoardHints(repo).pending).toBe(0);
     const sent = requests();
     expect(sent.map(request => [request.method, request.path])).toEqual([['POST', '/api/hint']]);
     const issue = loadRecord(repo, id).github!.issue!.number;
@@ -76,25 +72,29 @@ describe('the hint', { timeout: 180000 }, () => {
     expect(Object.keys(sent[0]!.headers).filter(name => /auth|cookie|token/i.test(name))).toEqual([]);
   }));
 
-  // BT101 stage 4: the hint is an outbox row, rebuilt at send time from the folded record; text on the owed event is
-  // never sent, and a row nothing hintable stands behind is dropped.
-  it('an owed hint with anything added still sends only the four fields; one with no posted record is dropped', () => postedFixture(({ repo, id, scratch }) => {
+  it('each command that changes something sends at most one hint; a read sends none', () => fixture(({ repo, id, scratch, pr, state }) => {
     rewarded(scratch, board, repo, id);
-    owe(repo, id, 'board', { event: 'closed', path: 'src/secret.ts', task: 'the task text', repository: '../../secrets' } as never);
-    owe(repo, 'bt-0123456789ab', 'board', { event: 'posted' });
-    flushBoardHints(repo);
-    const issue = loadRecord(repo, id).github!.issue!.number;
-    expect(requests().map(request => JSON.parse(request.body))).toEqual([{ repository: 'owner/project', issue, bounty: id, event: 'closed' }]);
-    expect(boardRows(repo)).toEqual([]);
+    routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'nothing-owed' }) } });
+    const hints = (action: () => unknown): string[] => {
+      writeFileSync(join(folder, 'requests.jsonl'), '');
+      action();
+      return requests().filter(request => request.method === 'POST').map(request => (JSON.parse(request.body) as { event: string }).event);
+    };
+    expect(hints(() => postBounty(repo, id, 'github'))).toEqual(['posted']);
+    pr('solver1');
+    const commit = state().prs[0]!.head.sha;
+    expect(hints(() => lookBounty(repo, id, 1))).toEqual([]);
+    expect(hints(() => renderStatus(repo, { id }))).toEqual([]);
+    expect(hints(() => acceptBounty(repo, id, 1, commit))).toEqual(['closed']);
+    expect(hints(() => unacceptBounty(repo, id))).toEqual(['posted']);
+    expect(hints(() => applyBounty(repo, id, 1, { commit }))).toEqual(['merged']);
+    expect(hints(() => closeBounty(repo, id))).toEqual([]);
   }));
 
-  it('a merge and a close in one command are one hint: the board reads the whole bounty on one look', () => postedFixture(({ repo, id, scratch }) => {
+  it('close sends one hint', () => postedFixture(({ repo, id, scratch }) => {
     rewarded(scratch, board, repo, id);
-    for (const event of ['merged', 'closed']) owe(repo, id, 'board', { event });
-    // The real board refuses a second look within a minute; a second hint would stay queued.
-    expect(flushBoardHints(repo)).toEqual({ pending: 0, reason: null });
-    expect(requests().length).toBe(1);
-    expect(boardRows(repo)).toEqual([]);
+    closeBounty(repo, id, 'not wanted');
+    expect(requests().filter(request => request.method === 'POST').map(request => (JSON.parse(request.body) as { event: string }).event)).toEqual(['closed']);
   }));
 
   it.each([
@@ -109,32 +109,24 @@ describe('the hint', { timeout: 180000 }, () => {
 });
 
 describe('the board unreachable or off', { timeout: 180000 }, () => {
-  it('post works as today; the hint waits, status names it, and the next command sends it', () => fixture(({ repo, id, scratch }) => {
-    rewarded(scratch, CLOSED_PORT, repo, id);
-    expect(postBounty(repo, id, 'github').record.stage).toBe('posted');
-    const told = flushBoardHints(repo);
-    expect(told).toEqual({ pending: 1, reason: 'it could not be reached' });
-    const line = 'the board has not been told yet: it could not be reached; next: any later command sends it again';
-    expect(boardNotToldLine(told)).toBe(line);
-    expect(renderStatus(repo)).toContain(line);
-    rewarded(scratch, board, repo, id);
-    expect(flushBoardHints(repo).pending).toBe(0);
-    expect(requests().length).toBe(1);
-    expect(renderStatus(repo)).not.toContain('has not been told');
-  }));
-
-  it('a 429 or a 500 keeps the hint; a 400 does not come back', () => fixture(({ repo, id, scratch }) => {
-    rewarded(scratch, board, repo, id);
-    postBounty(repo, id, 'github');
-    routes({ '/api/hint': { status: 429, body: {} } });
-    expect(flushBoardHints(repo)).toEqual({ pending: 1, reason: 'it asked the tool to wait' });
+  it('a failed hint changes neither the output nor the exit code', () => {
+    const run = (address: string) => {
+      let said: { status: number | null; out: string } | undefined;
+      postedFixture(({ repo, id, scratch }) => {
+        rewarded(scratch, address, repo, id);
+        const close = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'close', id], { cwd: repo, encoding: 'utf8', env: process.env, timeout: 60000 });
+        said = { status: close.status, out: close.stdout + close.stderr };
+      });
+      return said!;
+    };
+    const told = run(board);
+    expect(told.status, told.out).toBe(0);
+    expect(run(CLOSED_PORT)).toEqual(told);
     routes({ '/api/hint': { status: 503, body: {} } });
-    expect(flushBoardHints(repo)).toEqual({ pending: 1, reason: 'it answered 503' });
-    routes({ '/api/hint': { status: 400, body: {} } });
-    expect(flushBoardHints(repo).pending).toBe(0);
-  }));
+    expect(run(board)).toEqual(told);
+  });
 
-  it('an empty address: no request, nothing queued, no process started, no line', () => fixture(({ repo, id, scratch, pr }) => {
+  it('an empty address: no request, no process started, no line', () => fixture(({ repo, id, scratch, pr }) => {
     rewarded(scratch, '', repo, id);
     const real = childProcess.spawnSync;
     let started = 0;
@@ -145,19 +137,16 @@ describe('the board unreachable or off', { timeout: 180000 }, () => {
     syncBuiltinESMExports();
     try {
       postBounty(repo, id, 'github');
-      flushBoardHints(repo);
       readBoardFacts(repo);
       const closing = merged(repo, id, pr);
       expect(closing).not.toContain('board');
       expect(renderStatus(repo)).not.toContain('board:');
-      flushBoardHints(repo);
       expect(started).toBe(0);
     } finally {
       childProcess.spawnSync = real;
       syncBuiltinESMExports();
     }
     expect(requests()).toEqual([]);
-    expect(boardRows(repo)).toEqual([]);
     expect(loadRecord(repo, id).github!.pay!.paying).toBeUndefined();
   }));
 
@@ -319,14 +308,13 @@ describe('status', { timeout: 180000 }, () => {
     // in one command; reaching them by creating and posting five bounties through the real flow (about 25 s) said nothing more.
     const posted = readRecord(repo, id);
     for (let n = 0; n < 5; n += 1) writeRecord(repo, { ...posted, id: `bt-${String(n + 1).padStart(12, '0')}` });
-    flushBoardHints(repo);
     writeFileSync(join(folder, 'requests.jsonl'), '');
     readBoardFacts(repo);
     expect(requests().filter(request => request.path.startsWith('/bounties/')).length).toBe(5);
     expect(renderStatus(repo)).toContain('board: not read yet; next: omakase-box status ');
   }));
 
-  it('--json carries the same facts and the hint state, on stdout alone', () => {
+  it('--json carries the same facts, on stdout alone', () => {
     const world = sharedPostedFixture({ collected: true });
     world.run(() => {
       rewarded(world.scratch, board);
@@ -334,38 +322,10 @@ describe('status', { timeout: 180000 }, () => {
       const run = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'status', '--json'], { cwd: world.repo, encoding: 'utf8', env: process.env, timeout: 60000 });
       expect(run.status).toBe(0);
       const document = JSON.parse(run.stdout);
-      expect(document.board).toEqual({ address: board, notTold: 0, reason: null });
+      expect(document.board).toEqual({ address: board });
       expect(document.bounties[0].board).toMatchObject({ kind: 'listed', solutions: 2, page: `${board}/b/${world.id}/` });
     });
   });
-});
-
-describe('the CLI, end to end, with the board on', () => {
-  const readCommands = (id: string, draftId: string): readonly string[][] => [
-    [], ['status'], ['status', '--full'], ['status', '--json'], ['status', '--comments'], ['status', id],
-    ['status', '--since', '2020-01-01T00:00:00.000Z'], ['find', 'repair'], ['describe'], ['describe', '--rules'], ['help'],
-    ['hook'], ['hook', 'start'], ['look', id, '1'], ['post', draftId, '--preview']
-  ];
-  const cli = (cwd: string, args: readonly string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
-
-  
-  it('a hook sends nothing: its time budget is stated', { timeout: 120000 }, () => {
-    const world = sharedPostedFixture({ collected: true });
-    world.run(() => {
-      rewarded(world.scratch, board);
-      owe(world.repo, world.id, 'board', { event: 'posted' });
-      expect(cli(world.repo, ['hook', 'start']).status).toBe(0);
-      expect(requests()).toEqual([]);
-    });
-  });
-
-  it('a failed send after a post says so, and the hint waits', { timeout: 120000 }, () => fixture(({ repo, id, scratch }) => {
-    rewarded(scratch, CLOSED_PORT, repo, id);
-    const post = cli(repo, ['post', id]);
-    expect(post.status).toBe(0);
-    expect(post.stderr).toContain('the board has not been told yet: it could not be reached; next: any later command sends it again');
-    expect(boardTold(repo).pending).toBe(1);
-  }));
 });
 
 describe('the CLI, end to end, with the board on', () => {
@@ -376,12 +336,11 @@ describe('the CLI, end to end, with the board on', () => {
   ];
   const cli = (cwd: string, args: readonly string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
 
-  it('T1 and T4 hold: reads leave the chains alone, and send only identifiers', { timeout: 300000 }, () => {
+  it('T1 and T4 hold: reads write no ref, and send only identifiers', { timeout: 300000 }, () => {
     const world = sharedPostedFixture({ collected: true });
     world.run(() => {
       rewarded(world.scratch, board);
       const draft = createBounty({ repoPath: world.repo, taskPath: join(world.repo, 'TASK.md'), title: 'Second task' });
-      owe(world.repo, world.id, 'board', { event: 'posted' });
       // discover reads the feed once; an empty feed answers it.
       routes({ '/bounties.json?since=start&limit=10': { status: 200, body: { board: 'Open bounty board', since_next: 'B1', next_cursor: null, count: 0, bounties: [] } } });
       const remoteRefs = () => execFileSync('git', ['-c', `safe.directory=${world.bare}`, 'ls-remote', world.bare, 'refs/box-bounty-records/*'], { encoding: 'utf8' });
@@ -392,7 +351,7 @@ describe('the CLI, end to end, with the board on', () => {
         const result = cli(world.repo, args);
         expect(result.status, `omakase-box ${args.join(' ')} exited ${result.status}: ${result.stderr}`).toBe(0);
       }
-      expect(localRefs(), 'a read moved a chain').toBe(local);
+      expect(localRefs(), 'a read moved a ref').toBe(local);
       expect(remoteRefs(), 'a read pushed').toBe(remote);
       for (const request of requests()) {
         // BT101 stage 4 (D-2026-11-25-board-hint-behind-the-door): a read sends the board nothing; it only reads.
@@ -401,8 +360,7 @@ describe('the CLI, end to end, with the board on', () => {
         expect(request.method, `a read sent the board ${request.path}`).not.toBe('POST');
         expect(request.path).toMatch(/^\/(bounties\.json\?since=[\w-]+&limit=\d+|bounties\/bt-[a-f\d]{12}\.json|api\/solver\/[\w-]+|api\/pay-on-merge\?repository=[\w.-]+%2F[\w.-]+)$/);
       }
-      expect(outboxRows(world.repo, world.id).filter(row => row.kind === 'board' && row.state === 'pending')).toHaveLength(1);
-      // The next command that changes something sends it, identifiers only.
+      // A command that changes something sends one hint, identifiers only.
       const close = cli(world.repo, ['close', world.id]);
       expect(close.status, close.stderr).toBe(0);
       const posts = requests().filter(request => request.method === 'POST');
@@ -415,7 +373,6 @@ describe('the CLI, end to end, with the board on', () => {
     const world = sharedPostedFixture({ collected: true });
     world.run(() => {
       rewarded(world.scratch, board);
-      owe(world.repo, world.id, 'board', { event: 'posted' });
       for (const phase of ['start', 'pause', 'finish']) {
         const result = cli(world.repo, ['hook', phase]);
         expect(result.status, `hook ${phase}`).toBe(0);

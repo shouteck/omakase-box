@@ -12,7 +12,7 @@ import { sendDecision } from './reconcile.js';
 import { recordFirstMerge } from './settings.js';
 import { boundAmount } from './format.js';
 import { readBeforeAction, sayBeneath } from './rebuild.js';
-import { queueBoardHint } from './board.js';
+import { tellBoard } from './board.js';
 import { payNotice,requireStatedReward } from './pay.js';
 import { checkApplyAcceptance, recordAcceptance, retryAcceptance } from './accept.js';
 import type { PendingAcceptance } from './accept.js';
@@ -165,8 +165,10 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
   requireCurrentDelivery(record);
   if (record.stage === 'applied' && record.github !== undefined) {
     // BT107: an acceptance that could not reach GitHub when the merge landed is posted by the rerun, which merges nothing.
+    const owing = record.github.pending !== null || record.github.state !== 'closed';
     if (typeof target === 'number' && opts?.commit !== undefined) retryAcceptance(repoRoot, record, target, opts.commit);
     record = sendDecision(repoRoot, id);
+    if (owing) tellBoard(record, 'merged');
     const applied = record.events.filter(entry => entry.stage === 'applied');
     const event = applied.findLast(entry => entry.command !== 'shared') ?? applied.at(-1);
     const retryPay = payNotice(record, boundAmount(record));
@@ -329,8 +331,8 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
       }
     }
     if (record.github !== undefined) {
-      queueBoardHint(repoRoot, record, 'merged');
       record = sendDecision(repoRoot, id, { authorised: true });
+      tellBoard(record, 'merged');
     }
     const notice = attempt.author !== undefined && attempt.author === record.github?.account ? null : recordFirstMerge(repoRoot, mergeCommit);
     const payMessage = payNotice(record, boundAmount(record));
