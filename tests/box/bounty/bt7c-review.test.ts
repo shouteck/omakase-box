@@ -64,9 +64,10 @@ describe('no output names a removed command', () => {
 
     scan('help', renderHelp());
     scan('status', statusGitHub(resolveRepoRoot(repo)));
-    scan('status-id', statusGitHub(repo, { id }));
-    scan('status-full', statusGitHub(repo, { id, full: true }));
-    try { scan('status-comments-stale', statusGitHub(repo, { id, comments: true })); } catch (error) { if (error instanceof BountyRefused) scan('status-comments-stale', `refused (${error.reason}): ${error.message}`); else throw error; }
+    // A posted bounty is read from GitHub, so with GitHub unreadable asking about it refuses by reason.
+    for (const [name, options] of [['status-id', { id }], ['status-full', { id, full: true }], ['status-comments-stale', { id, comments: true }]] as const) {
+      try { scan(name, statusGitHub(repo, options)); } catch (error) { if (error instanceof BountyRefused) scan(name, `refused (${error.reason}): ${error.message}`); else throw error; }
+    }
   }));
 
   it('scans every refusal a command path can raise', () => world.run(() => {

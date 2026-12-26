@@ -46,10 +46,10 @@ it('an answer names look and apply; hidden characters are escaped in questions a
 
   lookBounty(context.repo, context.id, 1);
   ownerCommits(context, 'app.txt', 'owner version\n');
-  // One next step per bounty, and the saved job context sits inside the bounty's lines.
+  // One next step per bounty; one read from GitHub has no saved job context.
   const open = renderStatus(context.repo);
   expect(nexts(open)).toBe(1);
-  expect(open).toMatch(/\n {6}Saved job context/);
+  expect(open).not.toContain('Saved job context');
 
   // The clash keeps master's named refusal; its one next step names look.
   // BT107: apply on a posted bounty names its pull request and commit.
