@@ -8,6 +8,8 @@ export class PayPalStandin {
   orders: Order[] = [];
   calls: string[] = [];
   captures: string[] = [];
+  /** A test switch: PayPal refuses every capture, so an approved order stays approved. */
+  captureRefused = false;
   /** The most a reporting page answers (tests lower it to force several pages). */
   reportMaxPage = 500;
   vaultStatus = 'COMPLETED';
@@ -81,6 +83,7 @@ export class PayPalStandin {
       const order = this.orders.find(entry => entry.id === match![1]);
       if (order?.status === 'COMPLETED') return { status: 422, json: { details: [{ issue: 'ORDER_ALREADY_CAPTURED' }] } };
       if (order?.status !== 'APPROVED') return { status: 422, json: { details: [{ issue: 'ORDER_NOT_APPROVED' }] } };
+      if (this.captureRefused) return { status: 422, json: { details: [{ issue: 'INSTRUMENT_DECLINED' }], message: 'provider prose must not escape' } };
       order.status = 'COMPLETED';
       order.capture = { id: `CAPTURE${this.next++}`, status: 'COMPLETED' };
       this.captures.push(order.id);

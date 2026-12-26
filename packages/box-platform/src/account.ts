@@ -2,6 +2,7 @@
 // answer that may carry an owner-only method. The feed and MCP never come here.
 import { isMaximum, MAXIMUM_WORDS, savedDefaults, setMaximum, setupOf, turnOff, turnOn } from './automatic.js';
 import { authenticationPage, closeStripePage, openPayPage, payOffer, readPayPage, rewardWords, setStripeReady } from './charge.js';
+import { payFromSavedCard } from './saved-card.js';
 import type { Env } from './github.js';
 import { finishOrder, openPayPalPage, paypalAction, paypalOffer } from './paypal-pay.js';
 import { loginAddress, payerFrom, paypalOn, PayPalUnavailable } from './paypal.js';
@@ -190,23 +191,70 @@ const OWING = new Set(['owed', 'owner-decides']);
 const byProvider = (record: unknown): boolean => ['stripe', 'paypal'].includes((record as { source?: string } | null)?.source ?? '');
 
 /** What the signed-in person owes and is owed, by the same facts as each bounty's page. Whom, how much, since when; never a method. Read at render, so a repository gone private leaves. */
-async function debtRows(env: Env, login: string, now: number, where: string, mine: (input: BountyPayment, payment: ReturnType<typeof paymentOf>) => boolean) {
-  const rows: { id: string; title: string; amount: number; since: string; to: string | null; from: string; to_one_of?: readonly string[] }[] = [];
+type DebtRow = { id: string; title: string; amount: number; since: string; to: string | null; from: string; to_one_of?: readonly string[] };
+
+async function debtEntries(env: Env, login: string, now: number, where: string, mine: (input: BountyPayment, payment: ReturnType<typeof paymentOf>) => boolean) {
+  const entries: { row: DebtRow; input: BountyPayment; payment: ReturnType<typeof paymentOf> }[] = [];
   for (const input of await loadPayments(env.DB, where, login)) {
     const payment = paymentOf(input);
-    if (!OWING.has(payment.state) || payment.owed === null || !mine(input, payment) || rows.length >= LIST_MAX) continue;
+    if (!OWING.has(payment.state) || payment.owed === null || !mine(input, payment) || entries.length >= LIST_MAX) continue;
     if (await readBounty(env, input.id, now) === null) continue;
     const { to, amount, since } = payment.owed;
-    rows.push({ id: input.id, title: input.title, amount, since, to, from: input.poster, ...('to_one_of' in payment.owed ? { to_one_of: payment.owed.to_one_of } : {}) });
+    entries.push({ row: { id: input.id, title: input.title, amount, since, to, from: input.poster, ...('to_one_of' in payment.owed ? { to_one_of: payment.owed.to_one_of } : {}) }, input, payment });
   }
-  return rows;
+  return entries;
+}
+
+async function debtRows(env: Env, login: string, now: number, where: string, mine: (input: BountyPayment, payment: ReturnType<typeof paymentOf>) => boolean): Promise<DebtRow[]> {
+  return (await debtEntries(env, login, now, where, mine)).map(entry => entry.row);
+}
+
+/** The way a payment is sent, for the poster's own page: `via` is Stripe when a charge is or was on Stripe; `ways` names how the solver can be paid, in three reads for all rows together. Names only: a method's value stays on the payment page (the rule that no method rides along on Your page). */
+async function withWays(env: Env, entries: readonly { row: DebtRow; input: BountyPayment; payment: ReturnType<typeof paymentOf> }[]): Promise<(DebtRow & { via: 'stripe' | null; charge: 'coming' | 'declined' | 'confirm' | null; ways: { way: string }[] })[]> {
+  const solverId = (entry: (typeof entries)[number]): number | null => entry.row.to === null ? null : entry.input.pulls.find(pull => same(pull.author, entry.row.to))?.author_id ?? null;
+  const ids = [...new Set(entries.map(solverId).filter((id): id is number => id !== null))];
+  const logins = [...new Set(entries.map(entry => entry.row.to).filter((to): to is string => to !== null))];
+  const marks = (list: readonly unknown[]) => list.map(() => '?').join(', ');
+  const stripe = new Set<number>();
+  const paypal = new Set<number>();
+  const methods = new Map<string, { kind: string; value: string; visibility: string }[]>();
+  if (ids.length > 0) {
+    for (const row of (await env.DB.prepare(`SELECT github_id FROM stripe_accounts WHERE ready = 1 AND github_id IN (${marks(ids)})`).bind(...ids).all<{ github_id: number }>()).results) stripe.add(row.github_id);
+    for (const row of (await env.DB.prepare(`SELECT github_id FROM paypal_accounts WHERE github_id IN (${marks(ids)})`).bind(...ids).all<{ github_id: number }>()).results) paypal.add(row.github_id);
+  }
+  if (logins.length > 0) {
+    for (const row of (await env.DB.prepare(`SELECT login, kind, value, visibility FROM methods WHERE login COLLATE NOCASE IN (${marks(logins)}) ORDER BY position`).bind(...logins).all<{ login: string; kind: string; value: string; visibility: string }>()).results) {
+      const key = row.login.toLowerCase();
+      methods.set(key, [...(methods.get(key) ?? []), row]);
+    }
+  }
+  return entries.map(entry => {
+    const { row, payment } = entry;
+    const charge = payment.charge;
+    const via = charge !== null && charge.provider !== 'paypal' && ['charging', 'declined', 'stripe-refused', 'owner-must-authenticate'].includes(charge.state) ? 'stripe' as const : null;
+    // What the owner's page shows on the row: on its way, declined, or to be confirmed on the provider's page (names only).
+    const state = charge?.state ?? null;
+    const shown = state === 'charging' ? 'coming' as const : state === 'declined' ? 'declined' as const : state === 'owner-paying' || state === 'owner-must-authenticate' ? 'confirm' as const : null;
+    // A payment on its way has no ways to offer; neither has an owner's choice that names nobody yet.
+    if (charge?.state === 'charging' || row.to === null) return { ...row, via, charge: shown, ways: [] };
+    const id = solverId(entry);
+    const ways: { way: string }[] = [];
+    if (id !== null && stripe.has(id)) ways.push({ way: 'stripe' });
+    if (id !== null && paypal.has(id)) ways.push({ way: 'paypal' });
+    // A method's kind: public ones always; owner-only ones only while no payment is recorded.
+    const unrecorded = payment.recorded_paid === null;
+    for (const method of methods.get(row.to.toLowerCase()) ?? []) {
+      if (method.visibility === 'everyone' || (method.visibility === 'owner-only' && unrecorded)) ways.push({ way: method.kind });
+    }
+    return { ...row, via, charge: shown, ways };
+  });
 }
 
 
 /** PF73: a solution its author is owed for: merged, or accepted by the owner (merged or not). */
 const OWED_TO_LOGIN = `(p.state = 'merged' OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number))`;
 
-const youOwe = (env: Env, login: string, now: number) => debtRows(env, login, now, 'b.poster = ? COLLATE NOCASE', (_input, payment) => !same(payment.owed!.to, login));
+const youOwe = async (env: Env, login: string, now: number) => withWays(env, await debtEntries(env, login, now, 'b.poster = ? COLLATE NOCASE', (_input, payment) => !same(payment.owed!.to, login)));
 
 async function debtsOf(env: Env, login: string, now: number) {
   const lists = (where: string, mine: (input: BountyPayment, payment: ReturnType<typeof paymentOf>) => boolean) => debtRows(env, login, now, where, mine);
@@ -730,7 +778,7 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     const viewer = await viewerOf(request, env, now);
     return viewer === null ? json(401, SIGN_IN_FIRST) : saveMethods(request, env, viewer);
   }
-  const payment = /^\/api\/b\/(bt-[a-f\d]{12})\/(payment|receipt|authenticate|pay|pay-paypal|remove)$/.exec(path);
+  const payment = /^\/api\/b\/(bt-[a-f\d]{12})\/(payment|receipt|authenticate|pay|pay-paypal|pay-saved|remove)$/.exec(path);
   if (payment !== null) {
     const id = payment[1]!;
     if (method === 'POST' && payment[2] !== 'remove' && await env.DB.prepare(`SELECT 1 AS yes FROM bounties WHERE id = ? AND approval = 'pending'`).bind(id).first() !== null) {
@@ -743,6 +791,27 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
       if (viewer === null) return json(401, SIGN_IN_FIRST);
       const removed = await removeListed(env, viewer, id);
       return 'removed' in removed ? json(200, removed) : json(removed.status, { error: removed.error });
+    }
+    if (method === 'POST' && payment[2] === 'pay-saved') {
+      // The owner's click on the saved card. Stripe only; the automatic payment's settings do not apply to it.
+      const refusal = writeRefusal(request, url, true);
+      if (refusal !== null) return refusal;
+      const viewer = await viewerOf(request, env, now);
+      if (viewer === null) return json(401, SIGN_IN_FIRST);
+      const input = await paymentInput(env, id, now);
+      if (input === null) return json(404, NOT_ON_BOARD);
+      if (roleOf(factsOf(input), viewer) !== 'owner' || !await isPoster(env, id, viewer)) return json(403, { error: 'Only the poster of this bounty can pay from this page. Nothing changed.' });
+      const body = await readBody(request);
+      if ('refused' in body) return body.refused;
+      const amount = (body.value ?? {}) as { amount?: unknown };
+      if (typeof amount.amount !== 'number' || !Number.isInteger(amount.amount) || amount.amount <= 0) return json(400, { error: 'Send the amount as a whole number of dollars. Nothing was charged.' });
+      try {
+        const answer = await payFromSavedCard(env, id, viewer.github_id, amount.amount, now);
+        return json(answer.state === 'refused' ? 409 : 200, { state: answer.state, message: answer.message });
+      } catch (error) {
+        if (error instanceof StripeUnavailable) return json(503, { error: `${redact(error.message)}. Nothing was charged. Next: try again.` });
+        throw error;
+      }
     }
     if (method === 'POST' && (payment[2] === 'authenticate' || payment[2] === 'pay' || payment[2] === 'pay-paypal')) {
       const refusal = writeRefusal(request, url, true);

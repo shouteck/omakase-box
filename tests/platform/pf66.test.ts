@@ -140,7 +140,7 @@ describe('PF66: recording a hand payment closes Stripe\'s open page', () => {
     }) as typeof r.env.DB.prepare;
     const opened = await click('pay');
     expect(opened.status).toBe(409);
-    expect(opened.body.error).toContain('already recorded');
+    expect(opened.body.error).toContain('already paid by hand');
     expect(openPages()).toEqual([]);
   });
   it('an “omakase pay” comment written while a page is open waits; it is not used up', async () => {

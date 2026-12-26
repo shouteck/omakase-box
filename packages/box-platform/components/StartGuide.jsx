@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import CopyButton from './CopyButton.jsx';
 import {
   Avatar, BotIcon, ClaudeMark, CheckIcon, CircleCheckIcon, CircleDotIcon, CodeIcon, CopyIcon, CursorMark,
-  DollarIcon, EthMark, ExternalIcon, GeminiMark, GitHubMark, GitMark, MessageIcon, NodeMark, PayPalMark, PlusIcon,
+  DollarIcon, ExternalIcon, GeminiMark, GitHubMark, GitMark, MessageIcon, NodeMark, PayPalMark, PlusIcon, WalletIcon,
   PullRequestIcon, SearchIcon, SendIcon, SponsorMark, StripeMark, TerminalIcon, WiseMark,
 } from './icons.jsx';
 
@@ -421,7 +421,7 @@ export default function StartGuide() {
 <StripeMark size={16} />
 </span>
 <span className="ic s eth">
-<EthMark size={16} />
+<WalletIcon size={16} />
 </span>
 </div>
 <div className="side" style={{background: 'none', padding: '12px 0 0'}}>
@@ -643,7 +643,7 @@ export default function StartGuide() {
 <StripeMark size={16} />
 </span>
 <span className="ic s eth">
-<EthMark size={16} />
+<WalletIcon size={16} />
 </span>
 </div>
 <div className="side" style={{background: 'none', padding: '12px 0 0'}}>

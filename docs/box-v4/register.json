@@ -409,6 +409,7 @@
   "packages/box-platform/src/paypal.ts": "not pinned",
   "packages/box-platform/src/query.ts": "not pinned",
   "packages/box-platform/src/refresh.ts": "not pinned",
+  "packages/box-platform/src/saved-card.ts": "not pinned",
   "packages/box-platform/src/security-headers.ts": "not pinned",
   "packages/box-platform/src/sitemap.ts": "not pinned",
   "packages/box-platform/src/store.ts": "not pinned",

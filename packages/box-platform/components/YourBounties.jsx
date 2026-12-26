@@ -76,7 +76,7 @@ export default function YourBounties({ bounties, now = Date.now() }) {
       </div>
       {list.length === 0
         ? (
-          <div data-no-bounties className="box center" style={{ padding: "64px 24px", marginTop: 0 }}>
+          <div data-no-bounties className="box center" style={{ padding: "64px 24px", marginTop: 12 }}>
             <div style={{ display: "grid", placeItems: "center" }}><span className="ic"><Svg size={18}>{INBOX}</Svg></span></div>
             <div className="b" style={{ marginTop: 16 }}>No bounties yet</div>
             <div style={{ marginTop: 20 }}><a className="btn s" href="/start/"><span>Post a bounty</span></a></div>

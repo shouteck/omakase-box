@@ -53,10 +53,27 @@ export async function finishOrder(env: Env, id: string, now: number): Promise<'p
   if (done !== null) { await recordCapture(env, id, done, now); return 'paid'; }
   if (read.json['status'] !== 'APPROVED') return 'open';
   if (await env.DB.prepare('SELECT 1 AS yes FROM bounties WHERE id = ?').bind(id).first() === null) return 'open'; // Off the board: nothing new is taken.
+  // The saved card's click replaces this row only with the same time, so moving the time here means one of the two wins, never both.
+  const claimed = await env.DB.prepare(`UPDATE charges SET at = at + 1 WHERE bounty_id = ? AND state = 'owner-paying' AND provider = 'paypal' AND payment_intent = ? RETURNING bounty_id`).bind(id, row.payment_intent).first();
+  if (claimed === null) return 'open';
   const captured = await paypal(env, 'POST', `/v2/checkout/orders/${row.payment_intent}/capture`, {}, `pf13/${id}/capture/${row.payment_intent}`);
   const capture = completedCapture(captured.json);
   if (capture !== null) { await recordCapture(env, id, capture, now); return 'paid'; }
   return 'open';
+}
+
+/**
+ * The owner's saved-card click over an open PayPal order. An approved order is captured first (then the answer is paid).
+ * The row may be replaced only when PayPal says the order is still open for the payer; any other status, or no answer, is coming.
+ */
+export async function releaseOrder(env: Env, id: string, held: { payment_intent: string; account_id: string | null; amount: number | null }, now: number): Promise<'paid' | 'free' | 'coming'> {
+  if (await finishOrder(env, id, now) === 'paid') return 'paid';
+  const read = await paypal(env, 'GET', `/v2/checkout/orders/${held.payment_intent}`);
+  // PayPal no longer has an order nobody approved, or the order is voided: it can never be captured, so the card may go.
+  if (read.status === 404) return 'free';
+  if (read.status !== 200 || !isOurs(read.json, id, held)) return 'coming';
+  const status = read.json['status'];
+  return status === 'CREATED' || status === 'PAYER_ACTION_REQUIRED' || status === 'VOIDED' ? 'free' : 'coming';
 }
 
 /** The payee rule, with the account tied to the merged author's GitHub id. Never read from anything a solver wrote. */
