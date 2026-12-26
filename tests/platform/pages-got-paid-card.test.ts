@@ -130,6 +130,16 @@ describe('the solver card on Your page', () => {
     expect(await dialog.locator('.ln').count()).toBe(2);
     expect(await dialog.locator('.ln .t').allInnerTexts()).toEqual(['2 bounties', 'CSV import']);
     expect(await dialog.locator('.ln .p').allInnerTexts()).toEqual(['$45', '$40']);
+    // The second line is the page's own soft colour, on white and on the dark card alike (not the card's pale one).
+    const soft = await page.evaluate(() => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--color-soft)';
+      document.querySelector('.om')!.appendChild(probe);
+      const colour = getComputedStyle(probe).color;
+      probe.remove();
+      return colour;
+    });
+    expect(await dialog.locator('.ln .t').first().evaluate(node => getComputedStyle(node).color)).toBe(soft);
     await dialog.getByRole('button', { name: 'Yes, I got paid' }).click();
     await expect.poll(() => page.locator('dialog[open]').count()).toBe(0);
     expect(sent.sort()).toEqual(['bt-aaaaaaaaaaaa', 'bt-bbbbbbbbbbbb', 'bt-cccccccccccc']);

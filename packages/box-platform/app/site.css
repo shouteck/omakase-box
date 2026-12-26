@@ -764,15 +764,6 @@
 .om .pc .mc .x{display:block;opacity:.8;font-size:12px}
 .om .pc .go{margin-left:auto;border:0;border-radius:99px;background:#f3f2ee;color:#0b0f17;font:inherit;font-weight:500;font-size:17px;text-align:center;padding:14px 26px;cursor:pointer}
 .om .pc .go:disabled{opacity:.35;cursor:default}
-.om .pc .pc-win{position:relative;background:#f7f6f2;color:#0b0f17;border-radius:22px;max-width:460px;width:100%;margin:0 auto;padding:26px 28px 28px;box-sizing:border-box}
-.om .pc .pc-win h3{margin:0 0 18px;font-size:24px;line-height:30px;font-weight:500;letter-spacing:-.02em}
-.om .pc .cl{position:absolute;right:18px;top:16px;width:36px;height:36px;border:0;border-radius:99px;background:none;color:inherit;font-size:24px;line-height:1;cursor:pointer;padding:0;display:grid;place-items:center}
-.om .pc .ln{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid #e4e1d8}
-.om .pc .ln .m{flex:1;min-width:0}
-.om .pc .ks{display:inline-grid;place-items:center;width:26px;height:26px;color:#0b0f17;flex:none}
-.om .pc .ln .p{font-weight:500}
-.om .pc .yes{display:block;width:100%;text-align:center;border:0;border-radius:99px;background:#0b0f17;color:#fff;font:inherit;font-weight:500;font-size:17px;padding:14px;margin-top:18px;cursor:pointer}
-.om .pc .ln+.yes{margin-top:18px}
 @media(max-width:560px){
 .om .pc .hd{padding:20px 18px 14px}
 .om .pc .tabs{padding:0 18px 16px;gap:6px}
@@ -780,7 +771,6 @@
 .om .pc .wide{display:none}
 .om .pc .narrow{display:inline}
 .om .pc .lnk{position:absolute;right:18px;bottom:14px}
-.om .pc .cl{right:8px}
 .om .pc .nob{display:none}
 .om .pc .tab.on .nm{display:inline}
 .om .pc .rw1{padding:12px 18px;gap:12px}
@@ -788,16 +778,24 @@
 .om .pc .ft{padding:16px 18px 20px}
 .om .pc .mc{flex:none}
 .om .pc .go{width:100%;margin:4px 0 0}
-.om .pc .pc-win{padding:22px 18px 22px}
 }
-.om .pc .rw1 .av,.om .pc .pc-win .av{display:inline-block}
-/* The payment and the solver's answer are modal dialogs centred over the dimmed page (not an overlay inside the card). */
-.om .pc dialog.pc-dialog{border:0;padding:0;margin:auto;background:transparent;color:var(--ink);width:calc(100% - 24px);max-width:460px}
-.om .pc dialog.pc-dialog::backdrop{background:rgb(8 11 17/.55)}
-.om .pc .pc-win{background:var(--cardbg);color:var(--ink)}
-.om .pc .pc-win .ln .n{font-weight:500}
-.om .pc .pc-win .ln .t{color:var(--soft);font-size:14px;line-height:20px;white-space:normal;overflow:visible;text-overflow:clip}
-.om .pc .pc-win .ln .p{font-weight:500}
-.om .pc .pc-win .ks{color:var(--ink)}
-.om .pc .pc-win .yes{background:var(--ink);color:var(--paper)}
-.om .pc .pc-win .cl:disabled{opacity:.4;cursor:default}
+.om .pc .rw1 .av{display:inline-block}
+/* The "I got paid" window (Your page and the bounty page) and the owner's Pay window: one set of styles for both, no card around them. */
+.om dialog.pc-dialog{border:0;padding:0;margin:auto;background:transparent;color:var(--ink);width:calc(100% - 24px);max-width:460px}
+.om dialog.pc-dialog::backdrop{background:rgb(8 11 17/.55)}
+.om dialog.pc-dialog .pc-win{position:relative;background:var(--cardbg);color:var(--ink);border-radius:22px;max-width:460px;width:100%;margin:0 auto;padding:26px 28px 28px;box-sizing:border-box}
+.om dialog.pc-dialog h3{margin:0 0 18px;font-size:24px;line-height:30px;font-weight:500;letter-spacing:-.02em}
+.om dialog.pc-dialog .cl{position:absolute;right:18px;top:16px;width:36px;height:36px;border:0;border-radius:99px;background:none;color:inherit;font-size:24px;line-height:1;cursor:pointer;padding:0;display:grid;place-items:center}
+.om dialog.pc-dialog .cl:disabled{opacity:.4;cursor:default}
+.om dialog.pc-dialog .ln{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.om dialog.pc-dialog .ln .m{flex:1;min-width:0}
+.om dialog.pc-dialog .ln .n{font-weight:500}
+.om dialog.pc-dialog .ln .t{color:var(--color-soft);font-size:14px;line-height:20px;white-space:normal;overflow:visible;text-overflow:clip}
+.om dialog.pc-dialog .ln .p{font-weight:500}
+.om dialog.pc-dialog .ks{display:inline-grid;place-items:center;width:26px;height:26px;color:var(--ink);flex:none}
+.om dialog.pc-dialog .av{display:inline-block;width:36px;height:36px;flex:none}
+.om dialog.pc-dialog .yes{display:block;width:100%;box-sizing:border-box;text-align:center;border:0;border-radius:99px;background:var(--ink);color:var(--paper);font:inherit;font-weight:500;font-size:17px;padding:14px;margin-top:18px;cursor:pointer}
+@media(max-width:560px){
+.om dialog.pc-dialog .pc-win{padding:22px 18px 22px}
+.om dialog.pc-dialog .cl{right:8px}
+}

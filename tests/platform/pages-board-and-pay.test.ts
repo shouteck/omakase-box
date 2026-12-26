@@ -471,6 +471,18 @@ describe('the pages', () => {
     await expect.poll(() => answer.innerText()).toContain('Did $45 arrive?');
     expect(await answer.innerText()).toContain('example-mara');
     expect(await answer.innerText()).toContain('Duplicate rows after a retry');
+    // On the bounty page there is no card around the window: the window still has its own box, centred, with a full-width button.
+    const box = await answer.locator('.pc-win').evaluate(node => {
+      const style = getComputedStyle(node);
+      const rect = node.getBoundingClientRect();
+      const yes = node.querySelector('.yes')!.getBoundingClientRect();
+      const inner = rect.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      return { background: style.backgroundColor, centreX: rect.left + rect.width / 2, centreY: rect.top + rect.height / 2, yesWidth: yes.width, inner, width: innerWidth, height: innerHeight };
+    });
+    expect(box.background).not.toBe('rgba(0, 0, 0, 0)');
+    expect(Math.abs(box.centreX - box.width / 2)).toBeLessThanOrEqual(2);
+    expect(Math.abs(box.centreY - box.height / 2)).toBeLessThanOrEqual(2);
+    expect(Math.abs(box.yesWidth - box.inner)).toBeLessThanOrEqual(1);
     await answer.getByRole('button', { name: 'Yes, I got paid', exact: true }).click();
     await expect.poll(() => says(payee)).toContain('Paid to you');
     expect(await says(payee)).toContain('You confirmed it arrived.');
