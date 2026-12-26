@@ -42,14 +42,14 @@ function Chip({ s }) {
 
 /** The repository, then the pull request, or the one fact the board gives instead. */
 function Meta({ s }) {
-  return <><span>{s.repository}</span><span>{s.note ?? `Pull request #${s.pull_number}`}</span></>;
+  return <>{s.gone ? null : <span>{s.repository}</span>}<span>{s.note ?? `Pull request #${s.pull_number}`}</span></>;
 }
 
 function Row({ s }) {
   return (
     <div className="item" data-solution={s.id} data-stage={s.stage}>
       <Avatar name={s.from} className="av l" />
-      <div className="m"><div className="b"><a href={`/b/${s.id}/`} style={{ color: 'inherit' }}>{s.title}</a></div><div className="meta"><Meta s={s} /></div></div>
+      <div className="m"><div className="b">{s.gone ? s.title : <a href={`/b/${s.id}/`} style={{ color: 'inherit' }}>{s.title}</a>}</div><div className="meta"><Meta s={s} /></div></div>
       <div className="end2"><Chip s={s} /><span className="price">${s.reward}</span></div>
     </div>
   );

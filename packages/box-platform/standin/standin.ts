@@ -66,6 +66,13 @@ export function bodyOf(issue: StandinIssue): string {
   return [`# Bounty: ${issue.title}`, '', '## What is wanted', '', issue.task, '', '## What was already tried', '', 'No public note was supplied.', '', `<!-- box-bounty:${issue.id} -->`, '', renderFormat(value)].join('\n');
 }
 
+/** GitHub's paging: `per_page` (30 unless asked, at most 100) and `page`. */
+const pageOf = <T>(query: URLSearchParams, items: readonly T[]): readonly T[] => {
+  const size = Math.min(Number(query.get('per_page') ?? 30), 100);
+  const page = Number(query.get('page') ?? 1);
+  return items.slice((page - 1) * size, page * size);
+};
+
 export class Standin {
   repositories = new Map<string, StandinRepository>();
   issues: StandinIssue[] = [];
@@ -77,6 +84,10 @@ export class Standin {
   /** Requests left before GitHub answers 403 with x-ratelimit-remaining: 0. */
   rateLimitAfter: number | null = null;
   resetAt = 0;
+  /** PF74: the status an event's content is answered with instead of the content. */
+  contentStatus: number | null = null;
+  /** PF74: this page of a list of pull requests or of a timeline is answered 404. */
+  failPage: number | null = null;
   /** Who the next person signing in at the stand-in is; a test changes it. */
   signInAs: { id: number; login: string } = { id: 7001, login: 'example-quill' };
   accountIds = new Map<string, number>([['example-quill', 7001]]);
@@ -171,7 +182,8 @@ export class Standin {
     if (match) {
       const issue = this.issues.find(entry => entry.repository === match![1] && entry.number === Number(match![2]));
       if (!issue) return { status: 404 };
-      return { status: 200, json: (issue.pulls ?? []).map(pull => ({ event: 'cross-referenced', source: { type: 'issue', issue: { number: pull.number, state: pull.state, draft: pull.draft ?? false, created_at: pull.created_at, updated_at: pull.updated_at ?? pull.created_at, repository_url: `https://api.github.com/repos/${issue.repository}`, user: { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', pull_request: { merged_at: pull.merged_at ?? null }, title: 'A SOLVER WROTE THIS TITLE' } } })) };
+      if (Number(query.get('page') ?? 1) === this.failPage) return { status: 404 };
+      return { status: 200, json: pageOf(query, issue.pulls ?? []).map(pull => ({ event: 'cross-referenced', source: { type: 'issue', issue: { number: pull.number, state: pull.state, draft: pull.draft ?? false, created_at: pull.created_at, updated_at: pull.updated_at ?? pull.created_at, repository_url: `https://api.github.com/repos/${issue.repository}`, user: { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', pull_request: { merged_at: pull.merged_at ?? null }, title: 'A SOLVER WROTE THIS TITLE' } } })) };
     }
     match = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/.exec(path);
     if (match) {
@@ -186,7 +198,8 @@ export class Standin {
     match = /^\/repos\/([^/]+\/[^/]+)\/pulls$/.exec(path);
     if (match) {
       const issue = this.issues.find(entry => entry.repository === match![1] && `box-bounty/${entry.id}` === query.get('base'));
-      return { status: 200, json: (issue?.pulls ?? []).map(pull => ({ number: pull.number, state: pull.state, merged_at: pull.merged_at ?? null, created_at: pull.created_at, draft: pull.draft ?? false, updated_at: pull.updated_at ?? pull.created_at, user: { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', head: { sha: headOf(pull) }, merge_commit_sha: mergeCommitOf(pull), title: 'A SOLVER WROTE THIS TITLE' })) };
+      if (Number(query.get('page') ?? 1) === this.failPage) return { status: 404 };
+      return { status: 200, json: pageOf(query, issue?.pulls ?? []).map(pull => ({ number: pull.number, state: pull.state, merged_at: pull.merged_at ?? null, created_at: pull.created_at, draft: pull.draft ?? false, updated_at: pull.updated_at ?? pull.created_at, user: { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', head: { sha: headOf(pull) }, merge_commit_sha: mergeCommitOf(pull), title: 'A SOLVER WROTE THIS TITLE' })) };
     }
     match = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/commits$/.exec(path);
     if (match) {
@@ -239,6 +252,7 @@ export class Standin {
     if (match) {
       const sha = query.get('ref');
       for (const issue of this.issues) for (const [index, event] of (issue.events ?? []).entries()) {
+        if (issue.repository === match[1] && this.eventSha(issue, index) === sha && this.contentStatus !== null) return { status: this.contentStatus, json: null };
         if (issue.repository === match[1] && this.eventSha(issue, index) === sha) return { status: 200, json: { content: Buffer.from(JSON.stringify(event)).toString('base64') } };
       }
       return { status: 404 };
