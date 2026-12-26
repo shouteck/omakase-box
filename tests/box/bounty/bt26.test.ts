@@ -50,9 +50,10 @@ describe('a value is taken before help', () => {
   it('close --reason -h records -h as the reason', () => {
     const repo = makeRepo({ 'TASK.md': 'Repair the app.\n', 'app.txt': 'broken\n' });
     const created = finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title: 'Repair app' }));
-    const run = bounty(repo, ['close', created.id, '--reason', '-h']);
+    const run = bounty(repo, ['close', created.id, '--reason', '-h', '--json']);
     expect(run.status, run.stderr).toBe(0);
-    expect(loadRecord(repo, created.id).events.at(-1)).toMatchObject({ stage: 'rejected', reason: '-h' });
+    // BT118: a closed draft is not kept, so the reason is read from the command's own answer.
+    expect(JSON.parse(run.stdout)).toMatchObject({ stage: 'rejected', reason: '-h' });
   });
   it('close -h and close --reason x -h still print help', () => {
     const dir = runRoot('bt26-help');

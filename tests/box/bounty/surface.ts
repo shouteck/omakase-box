@@ -304,7 +304,7 @@ const bountyStage = typeSource('packages/box-bounty/record.ts', 'BountyStage');
 
 /** The contract's open/closed table. Open is the default; `source` is closed because solver/other account is a fact of who wrote the text. */
 export const VALUE_FIELDS: readonly ValueField[] = [
-  ...['apply', 'close', 'create', 'discover', 'look', 'post-preview', 'status', 'submit', 'take', 'take-preview'].map(schema => foreign(`box-bounty/${schema}@${['apply', 'look', 'status'].includes(schema) ? 2 : 1}`)),
+  ...['apply', 'close', 'create', 'discover', 'look', 'post-preview', 'status', 'submit', 'take', 'take-preview'].map(schema => foreign(`box-bounty/${schema}@${schema === 'apply' ? 3 : ['look', 'status'].includes(schema) ? 2 : 1}`)),
   { schema: 'box-bounty/status@2', path: 'bounties[].stage', openness: 'open', source: bountyStage },
   { schema: 'box-bounty/status@2', path: 'bounties[].events[].stage', openness: 'open', source: typeSource('packages/box-bounty/record.ts', 'StageEvent', 'stage') },
   { schema: 'box-bounty/status@2', path: 'bounties[].github.pullRequests[].payTo', openness: 'open', source: typeSource('packages/box-bounty/pay.ts', 'PayToFact', 'state') },

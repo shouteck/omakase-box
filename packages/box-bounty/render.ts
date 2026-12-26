@@ -203,7 +203,9 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   }
   const open = listed.filter(entry => entry.record !== null && isOpenStage(entry.record.stage));
   readBoardFacts(repoRoot, options.id);
-  const ended = listed.filter(entry => entry.record !== null && !isOpenStage(entry.record.stage));
+  // Newest first: the compact list names the five that ended last.
+  const endedAt = (entry: ListedBounty): string => entry.record!.events.at(-1)?.at ?? '';
+  const ended = listed.filter(entry => entry.record !== null && !isOpenStage(entry.record.stage)).sort((a, b) => endedAt(b).localeCompare(endedAt(a)));
   const corrupt = listed.filter(entry => entry.record === null);
   const lines: string[] = [...account?.lines ?? []];
   for (const entry of listed) {
@@ -322,7 +324,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   for (const [id, line] of paying) lines.push(`  ${id} ${line}`);
   // The job to go back to stays on show after a bounty ends: for the bounty that
   // was asked for by id, or else for the one that ended last.
-  const lastEnded = [...ended].sort((a, b) => (a.record!.events.at(-1)?.at ?? '').localeCompare(b.record!.events.at(-1)?.at ?? '')).at(-1)?.record ?? null;
+  const lastEnded = ended[0]?.record ?? null;
   for (const entry of ended) {
     if (entry.record === null) continue;
     const detailed = options.id !== undefined || entry.record === lastEnded;
