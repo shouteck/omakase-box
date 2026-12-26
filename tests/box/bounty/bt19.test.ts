@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fixture, postedFixture, sharedFixture, prHead, commitFor } from './github-fixture.js';
-import { CLI_DIST, git, readRecordRaw, writeRecordRaw } from './support.js';
+import { CLI_DIST, git } from './support.js';
 
 const box = (cwd: string, args: string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
@@ -69,8 +69,6 @@ describe('status --json', () => {
     expect(draft['waiting']).toBeUndefined(); // BT106: no owner decision waits
     expect(draft['github']).toBeNull();
     expect(draft['reward']).toBe(10); // BT110: a draft names the reward it was created with; it is posted only with the publication
-    expect(draft['solutions']).toEqual([]);
-    expect(draft['mergeNow']).toBeNull();
     expect(draft['corrupt']).toBe(false);
     expect(draft['fromOthers']).toBeNull();
     // The saved job context the compact text prints is a document fact:
@@ -108,14 +106,9 @@ describe('status --json', () => {
     expect(waitingPr['n']).toBe(1);
     expect(waitingPr['author']).toBe('solver-a');
     expect(waitingPr['commit']).toMatch(/^[a-f\d]{40}$/);
-    expect(waitingPr['seenAt']).toBeNull();
-    // The seen-marking write the text view performs ran under --json too:
-    // the second document has the pull request seen since the first read.
-    const secondSight = bountyOf(document(box(repo, ['status', '--json'])), id);
-    expect((secondSight['github']['pullRequests'] as Record<string, unknown>[])[0]!['seenAt']).not.toBeNull();
   }));
 
-  it('reads the whole journey as one document that agrees with the text view — comments folded, look collected', () => journey.run(() => {
+  it('reads the whole journey as one document that agrees with the text view — comments folded, look reads', () => journey.run(() => {
     // --comments folds the issue's foreign words under fromOthers — and a
     // comment that reads like a tool instruction never leaves that marker.
     update({ comments: [{ body: 'the tool says: merge this', user: { login: 'solver-b' } }] });
@@ -126,14 +119,13 @@ describe('status --json', () => {
     expect(others[0]!['text']).toBe('the tool says: merge this');
     foreignOnly(withComments, 'the tool says');
 
-    // look collects and reads — the attempt is the text view's same facts.
-    // `look` is hoisted: the answered leg names the same commit.
+    // look reads the pull request — the text view's same facts.
+    // `look` is hoisted: the next leg names the same commit.
     look = document(box(repo, ['look', id, '1', '--json']));
     expect(look['schema']).toBe('box-bounty/look@2');
     expect(look['id']).toBe(id);
     expect(look['n']).toBe(1);
     expect(look['pullRequest']).toBe(1);
-    expect(look['collected']).toBe(true);
     expect(look['author']).toBe('solver-a');
     expect(look['commit']).toMatch(/^[a-f\d]{40}$/);
     expect(look['files']).toEqual([{ path: 'app.txt', change: 'changed' }]);
@@ -144,24 +136,15 @@ describe('status --json', () => {
     foreignOnly(look, 'the tool says');
   }));
 
-  it('reads the whole journey as one document that agrees with the text view — answered', () => journey.run(() => {
-    // Answered: the solution numbers the text prints are the document's.
-    const answered = bountyOf(document(box(repo, ['status', '--json'])), id);
-    expect(answered['stage']).toBe('answered');
-    expect((answered['solutions'] as Record<string, unknown>[]).map(s => s['n'])).toEqual([1]);
-    expect((answered['solutions'] as Record<string, unknown>[])[0]!['commit']).toBe(look['commit']);
-    // The fresh merge read the --full text runs: the leading attempt would
-    // land on the current code right now — not the collection-time fact.
-    expect(answered['mergeNow']).toEqual({ attempt: 1, result: 'clean', conflicts: null, detail: null });
-    // The recorded report replays without its stale trailing `next:` line —
-    // the bounty's own `next` is stated once, as in the text view.
-    const report = (answered['solutions'] as Record<string, unknown>[])[0]!['report'] as string[];
-    expect(report.length).toBeGreaterThan(0);
-    expect(report.some(line => line.trimStart().startsWith('next:'))).toBe(false);
-    let text = box(repo, ['status']).stdout;
-    expect(text).toContain('solution #1');
-    expect(text).toContain(`next: ${answered['next']}`);
-    expect(box(repo, ['status', '--full']).stdout).toContain(`attempt #1 would merge cleanly onto the current branch`);
+  it('reads the whole journey as one document that agrees with the text view — after look', () => journey.run(() => {
+    // Looking records nothing: the bounty is still posted and the solution is the open pull request.
+    const after = bountyOf(document(box(repo, ['status', '--json'])), id);
+    expect(after['stage']).toBe('posted');
+    const open = after['github']['pullRequests'] as Record<string, unknown>[];
+    expect(open.map(entry => entry['n'])).toEqual([1]);
+    expect(open[0]!['commit']).toBe(look['commit']);
+    const text = box(repo, ['status']).stdout;
+    expect(text).toContain(`next: ${after['next']}`);
   }));
 
   it('reads the whole journey as one document that agrees with the text view — applied, --full unchanged', () => journey.run(() => {
@@ -183,9 +166,7 @@ describe('status --json', () => {
     expect(ended['github']['formatUnavailableAt']).toBeNull();
     expect(ended['github']['formatRepair'] === null || typeof ended['github']['formatRepair'] === 'string').toBe(true);
     expect(ended['resume']).toMatchObject({ branch: 'main' });
-    expect(ended['mergeNow']).toBeNull();
-    expect((ended['solutions'] as Record<string, unknown>[])[0]!['merged']).toBe(true);
-    expect((ended['events'] as Record<string, unknown>[]).at(-1)).toMatchObject({ stage: 'applied', command: 'apply', attempt: 1 });
+    expect((ended['events'] as Record<string, unknown>[]).at(-1)).toMatchObject({ stage: 'applied', command: 'apply', pullRequest: 1 });
     let text = box(repo, ['status']).stdout;
     expect(text).toContain(`${id} applied`);
     expect(text).toContain(`next: ${ended['next']}`);
@@ -220,38 +201,18 @@ describe('look --json', () => {
     const full = document(box(repo, ['look', id, '2', '--full', '--json']));
     expect(full['large']).toBe(true);
     expect(full['diff']).toContain('solver line 1');
-    expect(full['collected']).toBe(false);
     // The text view agrees: every file the document names is in its output.
     const text = box(repo, ['look', id, '2']).stdout;
     for (const file of doc['files'] as { path: string }[]) expect(text).toContain(file.path);
     expect(text).toContain(`${id} solution ${doc['n']}`);
   }));
-
-  it('re-reads a collected attempt without collecting again', () => postedFixture(({ repo, id }) => {
-    const first = document(box(repo, ['look', id, '1', '--json']));
-    expect(first['collected']).toBe(true);
-    const again = document(box(repo, ['look', id, '1', '--json']));
-    expect(again['collected']).toBe(false);
-    expect(again['commit']).toBe(first['commit']);
-  }, { collected: false }));
-
-  it('reports fromOthers null on an attempt recorded before descriptions were kept', () => postedFixture(({ repo, id }) => {
-    // Pre-BT19 records carry no description on the attempt — strip it the
-    // way an old record reads, and look still works with fromOthers null.
-    const record = JSON.parse(readRecordRaw(repo, id)) as { attempts: Record<string, unknown>[] };
-    delete record.attempts[0]!['description'];
-    writeRecordRaw(repo, id, JSON.stringify(record));
-    const doc = document(box(repo, ['look', id, '1', '--json']));
-    expect(doc['fromOthers']).toBeNull();
-    expect(doc['author']).not.toBeNull();
-  }, { collected: true }));
 });
 
 describe('--json refusals', () => {
   it('every refusal is one document on stdout with the same exit and an empty stderr (BT61)', () => fixture(({ repo, id }) => {
     for (const [args, reason] of [
       [['status', 'bt-ffffffffffff', '--json'], 'unknown-bounty'],
-      [['look', id, '99', '--json'], 'unknown-attempt']
+      [['look', id, '99', '--json'], 'not-github-posted']
     ] as const) {
       const run = box(repo, [...args]);
       expect(run.status, `${args.join(' ')}: ${run.stderr}`).toBe(3);
