@@ -440,6 +440,13 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
   const onMerge = input.charge?.origin === 'merge';
   // Sent only to the solver themself: whether they can receive a payment now (Stripe ready, or PayPal connected).
   const payee_ready = role === 'payee' && viewer !== null ? await payeeReady(env, viewer.github_id) : null;
+  const offered = role === 'owner' && !onWay ? await offers(env, id, viewer!) : { can_pay: false, can_pay_paypal: false, pay_note: null };
+  // S12: the poster's own saved card, as the pay window draws it. Words and yes/no only: no Stripe id leaves the server.
+  let card: { label: string | null; saved: boolean; declined: boolean } | null = null;
+  if (offered.can_pay && payee !== null && facts.record === null && await isPoster(env, id, viewer!)) {
+    const held = await env.DB.prepare('SELECT customer_id, payment_method, card_label FROM pay_settings WHERE github_id = ?').bind(viewer!.github_id).first<{ customer_id: string | null; payment_method: string | null; card_label: string | null }>();
+    card = { label: held?.card_label ?? null, saved: held?.customer_id != null && held.payment_method != null, declined: needs?.declined_by === 'card' };
+  }
   return json(200, {
     viewer: login, role, title: input.title, payee, payees, on_merge: onMerge, payee_ready,
     payment: paymentOf(input),
@@ -456,7 +463,7 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
     can_authenticate: role === 'owner' && input.charge?.provider !== 'paypal' && input.charge?.state === 'owner-must-authenticate' && facts.record === null && !onWay,
     paypal_action_url: role === 'owner' && !onWay ? await paypalAction(env, id) : null,
     needs: needs?.need ?? null, declined_by: needs?.declined_by ?? null,
-    ...(role === 'owner' && !onWay ? await offers(env, id, viewer!) : { can_pay: false, can_pay_paypal: false, pay_note: null })
+    ...offered, card
   });
 }
 
@@ -582,7 +589,7 @@ async function readReady(env: Env, viewer: Viewer): Promise<boolean | null> {
 }
 
 /** Saving a card happens on Stripe's page; the board only ever holds Stripe's id for it. */
-async function startCard(env: Env, url: URL, viewer: Viewer): Promise<Response> {
+async function startCard(env: Env, url: URL, viewer: Viewer, bounty: string | null = null): Promise<Response> {
   let held = await env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(viewer.github_id).first<{ customer_id: string }>();
   if (held === null) {
     const made = await stripe(env, 'POST', '/v1/customers', { 'metadata[github_id]': String(viewer.github_id) }, { idempotency: `pf11/customer/${viewer.github_id}` });
@@ -590,9 +597,27 @@ async function startCard(env: Env, url: URL, viewer: Viewer): Promise<Response> 
     held = { customer_id: made.json['id'] };
     await env.DB.prepare('INSERT INTO pay_settings (github_id, customer_id) VALUES (?, ?)').bind(viewer.github_id, held.customer_id).run();
   }
-  const session = await stripe(env, 'POST', '/v1/checkout/sessions', { mode: 'setup', customer: held.customer_id, 'allowed_payment_method_types[0]': 'card', success_url: `${url.origin}/me/?card={CHECKOUT_SESSION_ID}`, cancel_url: `${url.origin}/me/` });
+  const [back, hash] = bounty === null ? ['/me/', ''] : [`/b/${bounty}/`, '#pay'];
+  const session = await stripe(env, 'POST', '/v1/checkout/sessions', { mode: 'setup', customer: held.customer_id, 'allowed_payment_method_types[0]': 'card', success_url: `${url.origin}${back}?card={CHECKOUT_SESSION_ID}${hash}`, cancel_url: `${url.origin}${back}${hash}` });
   if (session.status !== 200 || typeof session.json['url'] !== 'string') return json(409, { error: `${errorWords(session)} Nothing changed. Next: try again.` });
   return json(200, { url: session.json['url'] });
+}
+
+/**
+ * Where Stripe's card page sends the owner back: Your page, or the bounty whose pay window asked. The request names a
+ * bounty, never an address: no body, or `{ bounty: "bt-<12 hex>" }`, and nothing else.
+ */
+async function cardReturn(request: Request): Promise<{ bounty: string | null } | { refused: Response }> {
+  const refused = { refused: json(400, { error: 'That is not a bounty here. Nothing changed. Next: use the page.' }) };
+  const text = await request.text();
+  if (text === '') return { bounty: null };
+  if (new TextEncoder().encode(text).length > BODY_BYTES_MAX) return refused;
+  let value: unknown;
+  try { value = JSON.parse(text); } catch { return refused; }
+  if (typeof value !== 'object' || value === null || Array.isArray(value) || Object.keys(value).some(key => key !== 'bounty')) return refused;
+  if (!Object.hasOwn(value, 'bounty')) return { bounty: null };
+  const { bounty } = value as { bounty?: unknown };
+  return typeof bounty === 'string' && /^bt-[a-f\d]{12}$/.test(bounty) ? { bounty } : refused;
 }
 
 /** The page's automatic payment: its state and the maximum, which is the default until the owner chooses one. */
@@ -672,7 +697,10 @@ async function payRoute(request: Request, env: Env, url: URL, viewer: Viewer, no
         const pay = await payOf(env, viewer);
         return json(200, { pay: needs === null || !('solver' in pay) ? pay : { ...pay, solver: { ...pay.solver, needs } } });
       }
-      case '/api/me/card': return await startCard(env, url, viewer);
+      case '/api/me/card': {
+        const from = await cardReturn(request);
+        return 'refused' in from ? from.refused : await startCard(env, url, viewer, from.bounty);
+      }
       case '/api/me/card/saved': return await finishCard(request, env, viewer, now);
       default: return await savePay(request, env, viewer, now);
     }

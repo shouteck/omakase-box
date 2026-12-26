@@ -556,9 +556,6 @@
 .om .win.pay{padding:18px}
 @media(max-width:480px){.om .wash.shade:has(.pay){padding:12px}}
 .om .pay .av{width:40px;height:40px}
-.om .pnote{background:var(--waitbg);color:var(--wait);border-radius:12px;padding:10px 14px;font-size:14px;margin-bottom:12px}
-.om .seg.wide{display:flex;margin-bottom:16px}
-.om .seg.wide button{flex:1;text-align:center}
 .om button.btn{border:0;font-family:inherit;font-size:inherit;cursor:pointer}
 .om .btn:disabled{opacity:.6;cursor:default}
 .om .hand{list-style:none;padding:0;margin:24px 0 0;counter-reset:h;display:grid;gap:28px;grid-template-columns:minmax(0,1fr)}
@@ -799,3 +796,30 @@
 .om dialog.pc-dialog .pc-win{padding:22px 18px 22px}
 .om dialog.pc-dialog .cl{right:8px}
 }
+/* S12: the pay window on the bounty page (drawing pay-window-card-8.html): the payment card for one bounty, in a modal
+   dialog. These rules stand over .om .pc at every width. */
+.om dialog.pc-dialog.pw{max-width:480px}
+.om dialog.pw .pc{margin:0;outline:none}
+.om dialog.pw .pc[data-empty]{min-height:377px}
+.om dialog.pw .pc[data-empty] .rows{border-top:0;padding-top:64px}
+.om dialog.pw .pc .cl{right:14px;top:14px;color:#9aa6b8;z-index:1}
+.om dialog.pw .pc .hd{padding:24px 24px 18px;min-height:56px}
+.om dialog.pw .pc .tabs{padding:0 24px 20px;gap:8px}
+.om dialog.pw .pc .tab{padding:5px 6px}
+.om dialog.pw .pc .tab .nm{display:none}
+.om dialog.pw .pc .tab.on{padding-right:14px}
+.om dialog.pw .pc .tab.on .nm{display:inline}
+.om dialog.pw .pc .tab.txt{padding:5px 14px;line-height:26px}
+.om dialog.pw .pc .tab:disabled{cursor:default}
+.om dialog.pw .pc .chg{display:flex;flex-direction:column;gap:10px;padding:0 24px 20px}
+.om dialog.pw .pc .chg>div{display:flex;gap:8px;flex-wrap:wrap}
+.om dialog.pw .pc .rw1{padding:16px 24px;min-height:76px;gap:14px}
+.om dialog.pw .pc .rw1 .av{width:36px;height:36px;border-radius:50%}
+.om dialog.pw .pc .rw1 .cp{min-width:0}
+.om dialog.pw .pc .cp:disabled{opacity:.5;cursor:default}
+.om dialog.pw .pc .rw1 input:disabled{opacity:.5;cursor:default}
+.om dialog.pw .pc .t.say{white-space:normal;overflow:visible}
+.om dialog.pw .pc .ft{padding:18px 24px 22px;min-height:120px;flex-wrap:nowrap}
+.om dialog.pw .pc .mc{flex:none}
+.om dialog.pw .pc .go{width:auto;margin:0 0 0 auto;padding:14px 30px}
+.om dialog.pw .pc button:focus-visible,.om dialog.pw .pc a:focus-visible,.om dialog.pw .pc input:focus-visible{outline:2px solid #9dbfec;outline-offset:2px}
