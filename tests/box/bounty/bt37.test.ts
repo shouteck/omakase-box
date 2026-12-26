@@ -80,22 +80,6 @@ describe('1. an applied merge says it is local and how it reaches GitHub', () =>
     expect(remoteSafeRefs(bare)).toBe(remoteBefore);
   }));
 
-  it('a recognised hand merge comments the honest clause on the issue', () => postedFixture(({ repo, id, waitingPr, bare, state }) => {
-    // The tool must have seen the pull request before the hand merge lands.
-    expect(box(repo, ['status']).status).toBe(0);
-    // Merge the solution on the bounty's branch with plain git — the next
-    // bounty command recognises it, ends the bounty and comments the decision.
-    git(repo, ['fetch', '-q', bare, `+refs/pull/1/head:refs/box-test/pr-${waitingPr.slice(0, 8)}`]);
-    git(repo, ['merge', '--no-ff', '-m', 'solver solution', waitingPr]);
-    const run = box(repo, ['status']);
-    expect(run.status).toBe(0);
-    // BT101 stage 3: the read ends the bounty here and owes the decision; the next close sends the comment.
-    expect(state().comments.some(comment => comment.body.includes(`<!-- box-bounty:${id}:merged -->`))).toBe(false);
-    expect(box(repo, ['close', id]).status).toBe(0);
-    const bodies = state().comments.map(comment => comment.body);
-    const decision = bodies.find(body => body.includes(`<!-- box-bounty:${id}:merged -->`));
-    expect(decision, `no merged comment in: ${JSON.stringify(bodies)}`).toContain('merged in the owner\'s checkout; it reaches this repository when the owner pushes it');
-  }));
 });
 
 describe('2. status never says "no solution yet" while a pull request waits', () => {

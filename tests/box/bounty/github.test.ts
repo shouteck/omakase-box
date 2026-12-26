@@ -278,7 +278,7 @@ describe('GitHub bounty destination, entirely offline', () => {
     refused(() => lookBounty(repo, id, 999), 'github-pr-missing');
     pr('owner', { [leakCanary + '.txt']: 'data' });
     expect(listGitHubAnswers(repo, id)).not.toContain('ghp_');
-    update({ fail: '/comments' });
+    update({ fail: '/comments', failWritesOnly: true });
     closeBounty(repo, id, 'not wanted');
     expect(JSON.stringify(loadRecord(repo, id))).not.toContain('ghp_');
     expect(renderStatus(repo)).not.toContain('ghp_');

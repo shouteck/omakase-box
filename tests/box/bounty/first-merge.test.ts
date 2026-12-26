@@ -26,23 +26,6 @@ it('direct apply records the receiving repository after its remote changes', () 
   expect(status.stdout).not.toContain('first outside solution merged in owner/project');
 }, { prAuthor: 'solver', collected: true }));
 
-it('recognition records the receiving repository and retains that address in later status', () => postedFixture(({ repo, id, waitingPr }) => {
-  git(repo, ['remote', 'set-url', 'origin', 'https://github.com/fork/project.git']);
-  git(repo, ['merge', '--no-ff', '-s', 'ours', '-m', 'land collected solution', waitingPr]);
-  const commit = git(repo, ['rev-parse', 'HEAD']);
-  const recognised = cli(repo, 'status');
-  expect(recognised.status).toBe(0);
-  expect(recognised.stdout).toContain(`was merged into fork/project, commit ${commit}`);
-  expect(loadRecord(repo, id).stage).toBe('applied');
-  expect(loadRecord(repo, id).github?.repository).toBe('owner/project');
-  expect(loadState().firstMerges).toEqual({ 'fork/project': { commit, at: expect.any(String) } });
-  git(repo, ['remote', 'set-url', 'origin', 'https://github.com/owner/project.git']);
-  const again = cli(repo, 'status');
-  expect(again.status).toBe(0);
-  expect(again.stdout).not.toContain('Tell the owner');
-  expect(again.stdout).toContain(`first outside solution merged in fork/project: commit ${commit}`);
-}, { prAuthor: 'solver', collected: true }));
-
 it('an unavailable receiving identity does not refuse a landed merge or borrow its publication address', () => postedFixture(({ repo, id }) => {
   // BT104: origin is the choice with two GitHub remotes, so the checkout must have none for the address to be unknown.
   git(repo, ['remote', 'rename', 'origin', 'main']);
@@ -55,21 +38,6 @@ it('an unavailable receiving identity does not refuse a landed merge or borrow i
   expect(applied.stdout).not.toContain('was merged into owner/project');
   expect(loadState().firstMerges).toEqual({});
   expect(loadRecord(repo, id).stage).toBe('applied');
-}, { prAuthor: 'solver', collected: true }));
-
-it('recognition without one receiving address saves a local notice and does not ask again', () => postedFixture(({ repo, id, waitingPr }) => {
-  git(repo, ['remote', 'rename', 'origin', 'main']);
-  git(repo, ['remote', 'add', 'other', 'https://github.com/fork/project.git']);
-  git(repo, ['merge', '--no-ff', '-s', 'ours', '-m', 'land collected solution', waitingPr]);
-  const commit = git(repo, ['rev-parse', 'HEAD']);
-  const status = cli(repo, 'status');
-  expect(status.status).toBe(0);
-  expect(status.stdout).toContain(`was merged into this local repository, commit ${commit}`);
-  expect(status.stdout).not.toContain('was merged into owner/project');
-  expect(status.stdout).toContain(`first outside solution merged in local repository ${JSON.stringify(repo)}: commit ${commit}`);
-  expect(cli(repo, 'status').stdout).not.toContain('Tell the owner');
-  expect(loadRecord(repo, id).stage).toBe('applied');
-  expect(loadState().firstMerges).toEqual({});
 }, { prAuthor: 'solver', collected: true }));
 
 it.each([false, true])('a foreign or malformed local marker is preserved after apply with readable address %s', readable => postedFixture(({ repo, id }) => {

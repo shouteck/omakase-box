@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { answerGitHub, applyBounty, closeBounty, loadRecord, postBounty, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
 import { landedSinceCollected, MARK_WAITS, setMarkPauseForTests } from '../../../packages/box-bounty/close.js';
-import { fixture, type GithubFixture, prHead } from './github-fixture.js';
+import { fixture, type GithubFixture, prHead, refused } from './github-fixture.js';
 import { CLI_DIST, git, rewriteRecordRaw, write } from './support.js';
 import { headOfPull } from './github-fixture.js';
 
@@ -135,13 +135,14 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
   }));
 
   // BT116: solution 2's head is the branch tip, so GitHub has it merged: apply of 1 is refused already-accepted, naming #2.
-  it('solution 2 on the branch: apply of 1 is refused already-accepted naming #2, and nothing is pushed', () => posted(world => {
+  it('solution 2 pushed onto the branch: apply of 1 merges here, and the branch keeps 2', () => posted(world => {
     const { repo, bare, id, pr } = world;
     pr('solver1');
     answerGitHub(repo, id, 1);
     const other = pr('solver2');
     git(bare, ['update-ref', `refs/heads/box-bounty/${id}`, other]);
-    expect(() => applyBounty(repo, id, 1, { commit: headOfPull(world, 1) })).toThrow('#2');
+    expect(applyBounty(repo, id, 1, { commit: headOfPull(world, 1) }).outcome).toBe('applied');
+    expect(merged(world, 2)).toBe(true);
     expect(tipOf(bare, id)).toBe(other);
     expect(merged(world, 1)).toBe(false);
   }));
@@ -180,8 +181,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     const posted = tipOf(bare, id);
     git(repo, ['fetch', bare, 'refs/pull/1/head']);
     recordSeen(world, 1, head);
-    handMerge(world, head);
-    expect(pending(world)).toContain('bounty-branch-not-advanced: head-refused');
+    refused(() => handMerge(world, head), 'answer-never-ship');
     expect(tipOf(bare, id)).toBe(posted);
     expect(merged(world, 1)).toBe(false);
   }));

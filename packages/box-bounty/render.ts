@@ -155,7 +155,7 @@ const ageClause = (record: BountyRecord): string => {
   const { openedAt, lastActivityAt } = bountyAge(record);
   const open = openedAt === null ? 'age unavailable' : daysSince(openedAt, now) === 0 ? 'open today' : `open ${dayWord(daysSince(openedAt, now))}`;
   const last = attemptsOf(record).length === 0
-      ? (waitingPullRequests(record).length === 0 ? (shownAcceptance.has(record.id) ? 'one solution accepted' : 'no solution yet') : `${waitingPullRequests(record).length} solution(s) waiting`)
+      ? (waitingPullRequests(record).length === 0 ? (shownAcceptance.has(record.id) ? 'one solution accepted' : notAccepted(record.id).length > 0 ? `${notAccepted(record.id).length} solution(s) waiting` : 'no solution yet') : `${waitingPullRequests(record).length} solution(s) waiting`)
       : lastActivityAt === null ? 'last activity time unavailable'
       : daysSince(lastActivityAt, now) === 0 ? 'last solution today'
       : `last solution ${dayWord(daysSince(lastActivityAt, now))} ago`;
@@ -400,7 +400,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
         for (const line of record.github.outside.answers.split('\n')) {
           if (!options.full && (line.startsWith('GitHub answers for ') || line.includes('collected as solution'))) continue;
           // BT112: with a solution accepted, nothing is open to wait for: the line is not said.
-          if (shownAcceptance.has(record.id) && line.trim() === 'none open; wait for one or close the bounty') continue;
+          if ((shownAcceptance.has(record.id) || notAccepted(record.id).length > 0) && line.trim() === 'none open; wait for one or close the bounty') continue;
           lines.push(`      ${options.full ? line : noCommands(line)}`);
         }
       }

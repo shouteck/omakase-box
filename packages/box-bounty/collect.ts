@@ -110,11 +110,12 @@ export function listGitHubAnswers(root: string, id: string, record = loadRecord(
 // A solution merged by hand into this copy's own branch is unknown to GitHub. Local Git says which open heads are there; a
 // commit missing here is simply not in main. A head the posted commit already contains is the bounty's own history.
 function openInMain(root: string, publication: GitHubPublication): { n: number; commit: string }[] {
-  const holds = (older: string, newer: string): boolean => gitOutcome(root, ['merge-base', '--is-ancestor', older, newer]).status === 0;
-  const branches = ['HEAD', ...mainBranch(root, publication.repository)?.refs ?? []];
-  return (publication.availablePullRequests ?? [])
-    .filter(pr => pr.author?.toLowerCase() !== publication.account.toLowerCase() && !holds(pr.commit, publication.commit) && branches.some(ref => holds(pr.commit, ref)))
-    .map(pr => ({ n: pr.n, commit: pr.commit }));
+  const open = (publication.availablePullRequests ?? []).filter(pr => pr.author?.toLowerCase() !== publication.account.toLowerCase());
+  if (open.length === 0) return [];
+  // One read: every commit in this copy's current or main branch that the posted commit does not contain.
+  const refs = ['HEAD', ...mainBranch(root, publication.repository)?.refs ?? []];
+  const beyond = new Set(gitOutcome(root, ['rev-list', ...refs, `^${publication.commit}`]).stdout.split('\n'));
+  return open.filter(pr => beyond.has(pr.commit.toLowerCase())).map(pr => ({ n: pr.n, commit: pr.commit }));
 }
 
 export function refreshGitHubStatus(root: string, record: BountyRecord): void {

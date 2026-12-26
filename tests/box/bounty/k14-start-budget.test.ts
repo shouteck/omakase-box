@@ -95,8 +95,8 @@ const BUDGET: Record<string, { git: number; gh: number }> = {
   'post-github': { git: 28, gh: 7 },
   // BT32: +6 — refresh (fetch + for-each-ref) plus adopting/importing the
   // returned chain tips for the posted bounty.
-  'status-posted': { git: 5, gh: 6 }, // BT67: +2 — a new pull request head is compared with GitHub's default branch once, at first sight (the repository read and the compare)
-  'status-comments': { git: 5, gh: 6 },
+  'status-posted': { git: 10, gh: 6 }, // BT117: status asks local Git whether an open solution is already in this copy's main branch
+  'status-comments': { git: 10, gh: 6 },
   // BT32: +9 — `look` is a fetching surface; collecting the answer also
   // appends the `solution` chain event and pushes it.
   'look-pr': { git: 25, gh: 3 }, // BT117: the posting copy reads GitHub too; BT107: +1 gh — the look's last next line reads the poster's accept comments for a posted bounty

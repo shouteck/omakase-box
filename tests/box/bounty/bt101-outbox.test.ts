@@ -32,7 +32,7 @@ describe('BT101 stage 2: a retry converges', () => {
   }));
 
   it('a failed decision comment, then a rerun of close: one comment per marker, the row done', () => postedFixture(({ repo, id, state, update }) => {
-    update({ fail: '/comments' });
+    update({ fail: '/comments', failWritesOnly: true });
     closeBounty(repo, id);
     expect(row(repo, `decision:${id}`)?.state).toBe('pending');
     update({ fail: undefined });

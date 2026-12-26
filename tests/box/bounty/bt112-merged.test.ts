@@ -48,7 +48,7 @@ describe('BT112: status of a merged solution', { timeout: 60000 }, () => {
     markMerged(g, 1, landOn(g, sha));
     const before = status(repo, id);
     expect(before.status).toBe(0);
-    expect(before.stdout).toContain('accepted: #1 by @solver\n');
+    expect(before.stdout).toContain('accepted: #1 by @solver, merged on GitHub\n');
     expect(before.stdout).toContain(`next: omakase-box close ${id}\n`);
     expect(before.stdout).not.toContain('none open; wait for one or close the bounty');
     expect(before.stdout).not.toContain('once it is merged on GitHub');
