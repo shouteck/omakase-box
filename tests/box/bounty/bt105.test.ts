@@ -4,7 +4,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, onTestFinished } from 'vitest';
 import { acceptBounty, applyBounty, closeBounty, loadRecord, postBounty, renderStatus, unacceptBounty } from '../../../packages/box-bounty/index.js';
 import { acceptText, standingOf, unacceptText } from '../../../packages/box-bounty/accept.js';
 import { sendHint } from '../../../packages/box-bounty/board.js';
@@ -13,6 +13,7 @@ import { CHARGE_WORDS, type ChargeState } from '../../../packages/box-platform/s
 import { git } from './support.js';
 import { fixture, refused, type GithubFixture } from './github-fixture.js';
 import { runRoot } from './support.js';
+import { scratchHome } from './scratch-home.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..', '..');
 const BOARD_STANDIN = join(ROOT, 'tests', 'box', 'bounty', 'board-standin.cjs');
@@ -195,12 +196,14 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
 
   it('take on an accepted bounty refuses as for a closed one, and asks GitHub nothing', async () => {
     board ??= await startBoard();
+    // BT117: a take's folder would be under the home folder; this test only refuses, and points the home at a scratch folder anyway.
+    onTestFinished(scratchHome('bt105-take'));
     fixture(g => {
       const { repo, id, scratch, bare } = g;
       postBounty(repo, id, 'github');
       acceptBounty(repo, id, 1, g.pr('solver'));
       const base = git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]);
-      const detail = (state: string) => ({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, state, reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, answer: { branch: `box-bounty/${id}`, base_commit: base } } } } });
+      const detail = (state: string) => ({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, poster_says: { title: 'Fix the parser' }, state, reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, answer: { branch: `box-bounty/${id}`, base_commit: base } } } } });
       const pulls = g.state().prs.length;
       // The website shows the bounty closed once the accept hint has been sent; a bounty closed with no solution shows the same state.
       const reasons = ['closed', 'closed-none'].map(state => {

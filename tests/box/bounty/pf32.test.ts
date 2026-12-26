@@ -10,6 +10,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { submitTaken, takeBounty } from '../../../packages/box-bounty/index.js';
 import { postedFixture } from './github-fixture.js';
 import { git, runRoot } from './support.js';
+import { scratchHomePerTest } from './scratch-home.js';
+scratchHomePerTest('pf32');
 
 const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
 let folder: string;
@@ -27,13 +29,15 @@ afterAll(() => { server.kill(); });
 beforeEach(() => { writeFileSync(join(folder, 'requests.jsonl'), ''); routes({}); });
 
 describe('take on a listed bounty', { timeout: 120000 }, () => {
-  it('take clones the default branch into a folder and writes nothing; submit opens the pull request against it, closing the issue', () => postedFixture(({ bare, id, state }) => {
+  it('take clones the default branch into a folder and writes nothing; submit opens the pull request against it, closing the issue', () => postedFixture(({ bare, id, state, update }) => {
     setBoardAddress(board);
+    // The listed issue is open on GitHub (BT117: submit reads it before it pushes).
+    update({ issues: [...state().issues, { number: 7, html_url: 'https://github.com/owner/project/issues/7', title: 'Fix the parser', body: 'The parser rejects x.', state: 'open', user: { login: 'owner' } }] });
     
     // The fixture's repository has one branch; it stands for the default branch the board names.
     const main = `box-bounty/${id}`;
     const head = git(bare, ['rev-parse', `refs/heads/${main}`]);
-    routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, state: 'open', way_in: 'listed', reward: { amount: 45 }, pays_on_merge: false, owner: { login: 'owner' }, repository: { name: 'owner/project' }, links: { issue: 'https://github.com/owner/project/issues/7' }, answer: { branch: main, base_commit: 'c'.repeat(40), pull_request_base: main, closes_issue: 'Fixes #7' } } } } });
+    routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, poster_says: { title: 'Fix the parser' }, state: 'open', way_in: 'listed', reward: { amount: 45 }, pays_on_merge: false, owner: { login: 'owner' }, repository: { name: 'owner/project' }, links: { issue: 'https://github.com/owner/project/issues/7' }, answer: { branch: main, base_commit: 'c'.repeat(40), pull_request_base: main, closes_issue: 'Fixes #7' } } } } });
     const before = state().prs.length;
     const result = takeBounty(id);
     expect(result.kind).toBe('taken');

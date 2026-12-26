@@ -11,6 +11,8 @@ import { finalizeBounty } from '../../../packages/box-bounty/index.js';
 import { sharedFixture } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, runRoot, write } from './support.js';
 import { watchFields } from './surface.js';
+import { scratchHomePerTest } from './scratch-home.js';
+scratchHomePerTest('bt61');
 
 // BT62: the fields of the refusal documents this file prints (one per command) are checked against the surface record.
 const fields = watchFields('bt61');

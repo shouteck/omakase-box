@@ -11,6 +11,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { closeTaken, loadTaken, submitTaken, takeBounty } from '../../../packages/box-bounty/index.js';
 import { postedFixture } from './github-fixture.js';
 import { git, runRoot } from './support.js';
+import { scratchHomePerTest } from './scratch-home.js';
+scratchHomePerTest('pf25');
 
 const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
 let folder: string;
@@ -30,7 +32,7 @@ beforeEach(() => { writeFileSync(join(folder, 'requests.jsonl'), ''); routes({})
 /** The board lists the posted bounty as it stands on the bare remote. */
 const listed = (bare: string, id: string, over: Record<string, unknown> = {}) => {
   const base = git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]);
-  routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, title: 'Fix the parser', issue_number: 61, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, answer: { branch: `box-bounty/${id}`, base_commit: base }, ...over } } } });
+  routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, poster_says: { title: 'Fix the parser' }, issue_number: 1, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, answer: { branch: `box-bounty/${id}`, base_commit: base }, ...over } } } });
   return base;
 };
 const useBoard = () => setBoardAddress(board);

@@ -1,7 +1,7 @@
 // A stand-in board for PF5, in its own process because the tool's calls block
 // the test's. Answers from routes.json (a test rewrites it at will) and appends
 // every request it receives to requests.jsonl.
-const { appendFileSync, readFileSync } = require('node:fs');
+const { appendFileSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs');
 const { createServer } = require('node:http');
 const { join } = require('node:path');
 
@@ -15,6 +15,11 @@ const server = createServer((request, response) => {
     let routes = {};
     try { routes = JSON.parse(readFileSync(join(folder, 'routes.json'), 'utf8')); } catch { routes = {}; }
     const route = routes[request.url] ?? (request.url === '/api/hint' ? { status: 202, body: { looked: 'read' } } : { status: 404, body: { error: 'no' } });
+    // A route may make a folder and a file before it answers: a test uses it to make the checkout folder between the board read and the take's mkdir.
+    if (route.makes) {
+      mkdirSync(route.makes.folder, { recursive: true });
+      writeFileSync(join(route.makes.folder, route.makes.file), route.makes.text);
+    }
     response.writeHead(route.status, { 'content-type': 'application/json', ...(route.headers ?? {}) });
     response.end(typeof route.body === 'string' ? route.body : JSON.stringify(route.body));
   });
