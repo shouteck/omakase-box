@@ -45,6 +45,6 @@ export function renderDescribeSolving(): string {
     board === '' ? `board: turned off in ${settingsFile()}` : `bounty feed: ${board}${BOUNTY_FEED_PATH} — public JSON, no sign-in; omakase-box discover reads this feed`,
     ...(board === '' ? [] : [readBoardNumbers() ?? '']),
     '',
-    'next: omakase-box discover --language <a language you work in>, then omakase-box take <id>'
+    'next: omakase-box discover, then omakase-box take <id>'
   ].join('\n');
 }

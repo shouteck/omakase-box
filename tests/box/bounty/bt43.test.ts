@@ -366,8 +366,7 @@ describe('BT43 the parser walk over the shipped source', () => {
       'packages/box-bounty/render.ts solverAccount',
       'packages/box-bounty/render.ts solverBlock',
       'packages/box-bounty/render.ts solverPayee',
-      // PF24: discover quotes each poster's title inside its own block, and names the owner by login shape.
-      'packages/box-bounty/solving.ts solverAccount',
+      // BT112: discover quotes each poster's title on one line behind its prefix (solverLine); it names no owner.
       'packages/box-bounty/solving.ts solverLine',
       'packages/box-cli/src/bounty.ts solverBlock',
       'packages/box-cli/src/bounty.ts solverBlock'
@@ -909,7 +908,7 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     expect(run.stdout.split('\n').filter(line => line === PLANTED_SHOWN)).toHaveLength(2);
     expect(run.stderr).toBe(`${PLANTED_SHOWN}\n`);
     // The command still answers after the planted lines.
-    expect(run.stdout.indexOf('the journey (what each command does')).toBeGreaterThan(run.stdout.indexOf(PLANTED_SHOWN));
+    expect(run.stdout.indexOf('Post a bounty')).toBeGreaterThan(run.stdout.indexOf(PLANTED_SHOWN));
   });
 
   it('a hook envelope whose context carries a planted raw value: additionalContext decodes escaped, and --explain prints it escaped', () => {

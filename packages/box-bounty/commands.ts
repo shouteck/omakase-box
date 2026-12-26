@@ -15,6 +15,7 @@ import { BountyRefused } from './errors.js';
 import { boundAmount } from './format.js';
 import { postGitHub } from './post.js';
 import { sendDecision } from './reconcile.js';
+import { recordAcceptedPayee } from './close.js';
 import { emitMergeNotice } from './notice.js';
 import { payNotice } from './pay.js';
 import { dropDurabilityRefs,isOpenStage,loadRecord,settleScanFindings,transitionTo } from './record.js';
@@ -71,6 +72,7 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
       const posted = settleAcceptance(repoRoot, record, accepted);
       record.github.state = 'closed';
       record.github.pending = null;
+      recordAcceptedPayee(repoRoot, record, accepted);
       transitionTo(repoRoot, record, 'applied', { command: 'close', merge, reason: `pull request #${accepted.n}` });
       const merged = loadRecord(repoRoot, id);
       const payMessage = payNotice(merged, boundAmount(merged));

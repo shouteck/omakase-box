@@ -119,7 +119,8 @@ describe('omakase-box --help exits 0 and lists omakase-box first', () => {
   it('--help on stdout, bounty commands only, exit 0', () => {
     const run = cli('.', ['--help']);
     expect(run.status).toBe(0);
-    expect(run.stdout.indexOf('omakase-box create')).toBeGreaterThan(-1);
+    expect(run.stdout.startsWith('omakase-box: hand off coding work')).toBe(true);
+    expect(run.stdout.indexOf('create --task <file> --why')).toBeGreaterThan(-1);
     // K29: the older-platform commands' help lines are gone with the commands
     // themselves — the ordering assertion they anchored is replaced by their
     // absence, which is the same "bounty is the product" pin post-removal.

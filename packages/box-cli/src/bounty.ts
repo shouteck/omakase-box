@@ -217,7 +217,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
     } else if (subcommand === 'help') {
       // Works outside a checkout too — it reads no repository.
       parse('help');
-      showText('help', `${renderHelp()}\n\n${OPTIONS_NOTE}`);
+      showText('help', renderHelp());
     } else if (subcommand === 'describe') {
       // Works outside a checkout too — without a repository it prints the
       // description and says the live facts need one.
@@ -277,28 +277,16 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       say(lines.join('\n'));
       if (jsonRequested) printDocument(createDocument(result, { record: result.recordPath, reward: amount, next: nextLine.slice('next: '.length) }, out.join('\n').split('\n'), notices));
     } else if (subcommand === 'discover') {
-      // The solver's half (PF24): no checkout needed; the owner's word and the agent's bookmark live outside every repository.
-      const parsed = parse('discover');
-      const minReward = parsed.values['--min-reward'];
-      if (minReward !== undefined && !/^\d+$/.test(minReward)) throw new BountyRefused('reward-amount-invalid', `--min-reward "${minReward}" is not a whole dollar amount at or above 0; nothing was read or changed; next: pass a whole dollar amount`);
-      const from = parsed.values['--from'];
-      if (from !== undefined && from !== 'start' && from !== 'now') throw new BountyRefused('discover-from-invalid', '--from takes start or now; nothing was read or changed; next: omakase-box discover --from start, or --from now');
-      const languages = parsed.repeated['--language'];
+      // The solver's half (PF24), BT112: every open bounty, each time; no checkout needed, nothing saved.
+      parse('discover');
       if (jsonRequested) {
         // discover's document predates the notices field (BT19): its side lines stay on standard error, as status's do.
         setInstructionNoticeListener(line => console.error(line));
         setMergeNoticeListener(line => console.error(line));
       }
-      const result = discover({
-        ...(languages === undefined ? {} : { languages: [...languages] }),
-        ...(parsed.switches.has('--any-language') ? { anyLanguage: true } : {}),
-        ...(minReward === undefined ? {} : { minReward: Number(minReward) }),
-        ...(from === undefined ? {} : { from })
-      });
-      // Shown first, then saved: a failure in between repeats these bounties next time, never skips them.
-      if (parsed.switches.has('--json')) printDocument(discoverDocument(result));
+      const result = discover();
+      if (jsonRequested) printDocument(discoverDocument(result));
       else say(renderDiscover(result).join('\n'));
-      result.save();
     } else if (subcommand === 'take') {
       // The solver's half (PF25): no checkout needed; the workspace is a new folder outside every repository.
       const parsed = parse('take');

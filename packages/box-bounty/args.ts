@@ -99,6 +99,7 @@ const amountRefusal = (flag: string, command: string): BountyRefused | undefined
   AMOUNT_FLAGS.has(flag) && !(command === 'create' && flag === '--reward')
     ? new BountyRefused('reward-agent-set', `${flag} names money; ${command} takes no amount; next: omakase-box create --reward <whole dollars>`)
     : undefined;
+const DISCOVER_RETIRED = new Set(['--language', '--any-language', '--min-reward', '--from']);
 const folderRefusal = (flag: string): BountyRefused | undefined =>
   flag === '--from'
     ? new BountyRefused('folder-delivery-retired', 'folder solutions were retired; next: collect a pull request with omakase-box look <id> <number> or omakase-box apply <id> <number>. Nothing changed')
@@ -128,7 +129,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   },
   create: {
     label: 'omakase-box create', usage: 'omakase-box create --task <file|-> --why "<one line>" [--title "<one line>"] [--resume "<context>"] [--reward <whole dollars>] [--repo <path>]',
-    blurb: 'save the task and private context and snapshot the working state → drafted',
+    blurb: 'save the task and the code it needs, as a draft',
     example: 'omakase-box create --task TASK.md --why "beyond what this agent can do"',
     positionals: 0,
     values: {
@@ -150,7 +151,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   },
   status: {
     label: 'omakase-box status', usage: 'omakase-box status [<id>] [--full] [--comments] [--history] [--since <iso>] [--wait [--timeout <seconds>]] [--json] [--repo <path>]',
-    blurb: 'every open bounty, the pull requests waiting, the attempts and the next step',
+    blurb: 'your bounties, their solutions and the next step',
     example: 'omakase-box status bt-a1b2c3d4e5f6 --comments',
     positionals: 1,
     values: {
@@ -168,7 +169,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   },
   post: {
     label: 'omakase-box post', usage: 'omakase-box post [<id>] [--with-changes] [--include <file>] [--preview] [--repo <path>]',
-    blurb: 'publishes the GitHub issue and branch → posted — or waits on the owner',
+    blurb: 'publish the bounty on GitHub: an issue and a branch',
     example: 'omakase-box post bt-a1b2c3d4e5f6 --preview',
     positionals: 1,
     values: {
@@ -187,7 +188,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   },
   look: {
     label: 'omakase-box look', usage: 'omakase-box look [<id>] <n> [--full] [--export] [--json] [--repo <path>]',
-    blurb: 'collect pull request <n> (or show solution <n> already collected) — its change, written by the solver and marked as theirs',
+    blurb: 'read a solution; nothing in it is run',
     example: 'omakase-box look bt-a1b2c3d4e5f6 2',
     positionals: 2,
     values: { '--repo': REPO },
@@ -200,7 +201,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   },
   apply: {
     label: 'omakase-box apply', usage: 'omakase-box apply [<id>] [<n> <commit>] [--reward <whole dollars>] [--repo <path>]',
-    blurb: 'merge a solution onto the current code — collects like look when <n> names a pull request → applied',
+    blurb: 'merge a solution into your code; this also accepts it',
     example: 'omakase-box apply bt-a1b2c3d4e5f6 62 3f2a9c1',
     positionals: 3,
     values: { '--repo': REPO, '--reward': { ...AMOUNT, help: 'the reward the bounty states as read now; needed when another account may have edited it' } },
@@ -211,7 +212,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   },
   close: {
     label: 'omakase-box close', usage: 'omakase-box close [<id>] [--reason "<text>"] [--repo <path>]',
-    blurb: 'end a bounty with nothing merged → rejected with --reason, withdrawn without',
+    blurb: 'end a bounty without a solution',
     example: 'omakase-box close bt-a1b2c3d4e5f6 --reason "solved it myself"',
     positionals: 1,
     values: {
@@ -221,7 +222,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   },
   accept: {
     label: 'omakase-box accept', usage: 'omakase-box accept <id> <n> <commit> [--reward <whole dollars>] [--repo <path>]',
-    blurb: 'pay for a solution; merging is separate',
+    blurb: 'accept a solution, which starts the payment; merging is separate',
     example: 'omakase-box accept bt-a1b2c3d4e5f6 62 3f2a9c1',
     positionals: 3,
     values: { '--repo': REPO, '--reward': { ...AMOUNT, help: 'the reward the bounty states as read now; needed when another account may have edited it' } }
@@ -243,25 +244,21 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       '--json': { help: 'print one JSON document (schema box-bounty/find@1) instead of text' }
     }
   },
-  // The solver's half (PF24). Monid's verb for finding, so agents know it.
+  // The solver's half (PF24); BT112: every open bounty, each time, and nothing is saved. The four options of the old filter are
+  // named refusals, so an agent reusing one gets the one-line reason.
   discover: {
-    label: 'omakase-box discover', usage: 'omakase-box discover [--language <name>]... [--any-language] [--min-reward <whole dollars>] [--from <start|now>] [--json]',
-    blurb: 'new bounties since your own bookmark that pass your filter — each once, with the facts to judge it',
-    example: 'omakase-box discover --language TypeScript --min-reward 40',
+    label: 'omakase-box discover', usage: 'omakase-box discover [--json]',
+    blurb: 'list every open bounty',
+    example: 'omakase-box discover',
     positionals: 0,
-    values: {
-      '--language': { arg: '<name>', missing: 'a language name', repeatable: true, help: 'a language you take, as GitHub names it; once per language; saved for next time' },
-      '--min-reward': { arg: '<whole dollars>', missing: 'a whole dollar amount', help: 'your own minimum; saved for next time' },
-      '--from': { arg: '<start|now>', missing: 'start or now', help: 'begin again: from every open bounty, or only from now' }
-    },
     switches: {
-      '--any-language': { help: 'forget the saved languages' },
       '--json': { help: 'print one JSON document (schema box-bounty/discover@1) instead of text' }
-    }
+    },
+    refused: flag => DISCOVER_RETIRED.has(flag) ? new BountyRefused('discover-option-retired', 'discover lists every open bounty now; next: omakase-box discover') : undefined
   },
   take: {
     label: 'omakase-box take', usage: 'omakase-box take <id> [--preview] [--into <new folder>]',
-    blurb: 'start an attempt: a folder on this computer with the bounty branch checked out; nothing is written to GitHub → taken',
+    blurb: 'get a copy of the code in a new folder; nothing is written to GitHub',
     example: 'omakase-box take bt-a1b2c3d4e5f6',
     positionals: 1,
     switches: { '--preview': { help: 'show the repository, branch, commit, folder and reward; nothing is written to GitHub or to this computer' } },
@@ -269,7 +266,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   },
   submit: {
     label: 'omakase-box submit', usage: 'omakase-box submit <id>',
-    blurb: 'push your commits and open one pull request for the poster\'s review → submitted',
+    blurb: 'push your commits and open one pull request',
     example: 'omakase-box submit bt-a1b2c3d4e5f6',
     positionals: 1
   },

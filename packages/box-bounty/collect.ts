@@ -1,5 +1,5 @@
 import { parseNameStatus,neverShipViolations,commitStatuses,EMPTY_TREE } from './publish-plan.js';
-import { acceptanceOf, mergedOf, shownAcceptance, shownMerged } from './accept.js';
+import { acceptanceOf, mergedOf, shownAcceptance, shownLanded, shownMerged } from './accept.js';
 import { invalid,isObject,type GitHubPublication,remoteBranchSha,remoteGit,api,pages,pagesOnce,number,redact,login,READABLE_LOGIN,namesGitHubCause } from './gh.js';
 import { NOTHING_RUN,quoteForeign,showPath } from './notice.js';
 import { BountyRefused } from './errors.js';
@@ -149,6 +149,7 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
   if (publication?.state !== 'posted' || publication.issue === null) return;
   shownAcceptance.delete(record.id);
   shownMerged.delete(record.id);
+  shownLanded.delete(record.id);
   try {
     const issue = api(root, `repos/${publication.repository}/issues/${publication.issue.number}`);
     if (!isObject(issue) || issue['state'] !== 'open' && issue['state'] !== 'closed') return invalid('github-response-invalid', 'GitHub returned an unreadable issue state; next: check gh and rerun the same command');
@@ -176,6 +177,8 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
     const accepted = issue['state'] === 'closed' || merged.length > 0 ? acceptanceOf(root, record.id, publication.repository, publication.issue.number, publication.account, publication.branch, publication.commit, newWorkOf(root, record)) : null;
     if (accepted === null) shownAcceptance.delete(record.id); else shownAcceptance.set(record.id, accepted);
     if (merged.length > 1) shownMerged.set(record.id, merged); else shownMerged.delete(record.id);
+    // BT112: an accepted solution GitHub already shows merged: status offers close, not accept or merge.
+    if (accepted !== null && merged.some(solution => solution.n === accepted.n)) shownLanded.add(record.id); else shownLanded.delete(record.id);
     publication.unavailableAt = null;
     publication.unavailableReason = null;
   } catch (error) {

@@ -4,7 +4,7 @@
 // it reads records — none of it is read BY the record store. Moved out of
 // record.ts unchanged (BT25).
 
-import { shownAcceptance, shownMerged } from './accept.js';
+import { shownAcceptance, shownLanded, shownMerged } from './accept.js';
 import { solverPayee } from './untrusted.js';
 import { existsSync,mkdirSync,readFileSync,writeFileSync } from 'node:fs';
 import { BountyRefused } from './errors.js';
@@ -235,7 +235,7 @@ export const nextStep = (record: BountyRecord): string => {
     case 'confirmed': return `deliver it — omakase-box post ${record.id} (preview first with --preview)`;
     case 'waiting': return 'held — see its scan finding';
     case 'posted': return record.github?.availablePullRequests?.length === 0 && shownAcceptance.has(record.id)
-      ? `#${shownAcceptance.get(record.id)!.n} is accepted — omakase-box look ${record.id} ${shownAcceptance.get(record.id)!.n} shows it; omakase-box close ${record.id} ends the bounty once it is merged on GitHub`
+      ? shownLanded.has(record.id) ? `omakase-box close ${record.id}` : `#${shownAcceptance.get(record.id)!.n} is accepted — omakase-box look ${record.id} ${shownAcceptance.get(record.id)!.n} shows it; omakase-box close ${record.id} ends the bounty once it is merged on GitHub`
       : record.github?.availablePullRequests?.length === 0
       ? `wait for a submitted solution — omakase-box status ${record.id} reads GitHub again`
       : `omakase-box look ${record.id} <number> collects a pull request and shows its change; omakase-box apply ${record.id} <number> <commit> collects and merges`;
@@ -475,6 +475,8 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
         const noCommands = (line: string): string => line.replace(/; (?:collect|look): (?:box bounty|omakase-box) [^;]+/g, '');
         for (const line of record.github.outside.answers.split('\n')) {
           if (!options.full && (line.startsWith('GitHub answers for ') || line.includes('collected as solution'))) continue;
+          // BT112: with a solution accepted, nothing is open to wait for: the line is not said.
+          if (shownAcceptance.has(record.id) && line.trim() === 'none open; wait for one or close the bounty') continue;
           lines.push(`      ${options.full ? line : noCommands(line)}`);
         }
       }
@@ -629,45 +631,31 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
 // ends a bounty, and the minimum create needs. It reads no repository, so it
 // works outside a checkout too. Keep it in step with BOUNTY.md.
 export function renderHelp(): string {
-  return [
-    'omakase-box — hand off work you cannot or should not do: packaged safely, remembered in the project, returned as facts.',
-    'GitHub posting is free and public, only to this project\'s already-public repository.',
-    'nothing asks permission; a bounty states the reward it names with create --reward <n>. post <id> --preview shows exactly what becomes public — the commit already there, unpushed commits, and only the uncommitted work you ask for (--with-changes, --include <file>). status reads the pull requests waiting; look <id> <n> collects one and shows its change, read from fetched objects — nothing is checked out, nothing is left behind. Every bounty states the reward the owner set for its repository; with none set, nothing is posted.',
-    '',
-    'the journey (what each command does → the stage it leaves):',
-    '  create    save the task and private context and snapshot the working state → drafted',
-    '  post      publishes the GitHub issue and branch → posted — or waits on the owner',
-    '  status    every open bounty, the pull requests waiting, the attempts and the next step; --comments prints comments written by others, marked as theirs',
-    '  look [id] <n>  collect pull request n (or show solution n already collected) — its change, written by the solver and marked as theirs; --full prints a large change; --export writes it to a file and prints none',
-    '  apply [id] [<n> <commit>]  merge a solution onto the current code — on a posted bounty name the pull request and its commit, as accept does; the merge is the acceptance unless an accept stands — the recorded decision → applied',
-    '  close [id]  end a bounty with nothing merged; --reason "<why>" stays on the record → rejected, without it → withdrawn',
-    '  find <words>  every record whose id, title, why, part-of or task text matches — open first, bounded',
-    '  hook      owner-opt-in awareness at session moments: on --host <name> prints the full disclosure and changes nothing until run again with the flag it names; off removes it; start|pause|finish is the command a host entry runs',
-    '  describe  what the tool does, when it is worth using and when not, plus the facts to choose — --rules prints the block for a project\'s rules file',
-    '  help      this screen',
-    '  discover, take <id>, submit <id>  new bounties since your bookmark; take one: a folder on this computer with the bounty branch, nothing written to GitHub; submit pushes your commits and opens one pull request',
-    '',
-    '  create --task <file|-> --why "<one line>" [--title "<text>"] [--resume "<context>"] [--part-of "<name>"] [--repo <path>]',
-    '  The task is a file describing what needs doing, written for the solver; code is included automatically. "-" reads standard input.',
-    '  Put what you tried in the task. --resume saves private context for unfinished work and the larger job. With one open bounty, commands accept no id.',
-    '  status [id] shows the next action (ended bounties use the cached GitHub observation); --full reads it fresh and adds history and reports.',
-    '  status and look take --json: one complete document on standard output, nothing else.',
-    '',
-    'nothing a solver wrote is ever run — checks were removed on 11 October 2026: a solution arrives as a',
-    'numbered attempt, the report states facts about the change, and apply/close is always your call.',
-    '',
-    'a bounty is not posted without a reward: the one it names with create --reward <whole dollars> (at least $1, whole dollars). Setting BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING=1 posts without one — for testing the tool; such a bounty is never listed.',
-    boardAddress() === '' ? 'three ways to pay a reward: by hand, one click, on merge.' : `three ways to pay a reward: by hand, one click, on merge. See ${boardAddress()}/how/`,
-    '',
-    'what ends a bounty: apply, or close — or a solution merged onto the bounty\'s branch with your own',
-    'Git, which the next bounty command recognises. For a merge the tool made, status gives the Git',
-    'revert command. For other landings, inspect the commits before choosing what to revert.',
-    'A solution that does not land stays a numbered attempt, and the bounty stays open.',
-    '',
-    `needs: git ${GIT_LEAST} or later; GitHub bounties also need GitHub CLI gh ${GH_LEAST} or later, signed in, or a GitHub token in GH_TOKEN.`,
-    'run inside a git checkout or pass --repo <path>; every refusal names itself and exits 3, usage errors exit 2.',
-    'the record lives in .box/local/box.db inside the repository — it outlives the session that made it.'
-  ].join('\n');
+  return `omakase-box: hand off coding work for a reward, or solve bounties and get paid
+
+Post a bounty
+  create --task <file> --why "<one line>" --reward <dollars>   save the task
+  post <id> --preview          show what becomes public
+  post <id>                    publish it on GitHub
+  status [<id>]                see your bounties and their solutions
+  look <id> <n>                read a solution
+  accept <id> <n> <commit>     accept it, which starts the payment
+  unaccept <id>                undo that, until payment starts
+  apply <id> <n> <commit>      merge it, which also accepts it
+  close <id>                   end the bounty without a solution
+
+Solve a bounty
+  discover                     list open bounties
+  take <id>                    get a copy of the code
+  submit <id>                  send your commits as a pull request
+  status <id>                  follow it until it is paid
+
+More
+  <command> --help             every option of a command
+  setup [--remove]             add or remove the tool's skill
+  https://omakasebox.dev/start/
+
+Needs git ${GIT_LEAST} and GitHub CLI ${GH_LEAST}, signed in (or GH_TOKEN).`;
 }
 
 export function renderOpenLine(repoRoot: string): string {

@@ -343,7 +343,7 @@ export function buildContext(o) {
       const listed = await ctx.tool('solver', 'discover', '--json');
       const found = listed.bounties.find(entry => entry.id === id);
       if (!found) {
-        const said = `discover said: ${JSON.stringify({ began: listed.began, more: listed.more, bounties: listed.bounties.map(entry => entry.id), skipped: listed.skipped, unreadable: listed.unreadable }).slice(0, 1500)}`;
+        const said = `discover said: ${JSON.stringify({ bounties: listed.bounties.map(entry => entry.id), unreadable: listed.unreadable }).slice(0, 1500)}`;
         console.error(`the solver did not discover the bounty ${id}; ${said}`);
         throw new Error(`the solver did not discover the bounty ${id}; ${said}`);
       }
@@ -440,7 +440,7 @@ function execFileSyncGit(cwd, env, args) {
 /** The task text the runs give `create --task TASK.md`. Written into the owner's clone and excluded from git: nothing is committed to the sandbox repository. */
 export const TASK_TEXT = 'Change app.txt so it says fixed.\n';
 const TASK_FILE = 'TASK.md';
-/** Written once, when the discover start is set: a restarted run keeps the same start, so it still finds the bounty it posted. */
+/** Kept so a fresh start removes an old marker; BT112: discover lists every open bounty each time, so no start is set. */
 export const DISCOVER_START = 'discover-start.json';
 
 /** The values in a text, removed. Short values are not secrets and are left alone. */
@@ -476,8 +476,4 @@ export function excludeFromGit(workspace, pattern) {
 export async function prepareTools({ tool, ownerWorkspace, folder }) {
   writeFileSync(join(ownerWorkspace, TASK_FILE), TASK_TEXT);
   excludeFromGit(ownerWorkspace, `/${TASK_FILE}`);
-  if (!existsSync(join(folder, DISCOVER_START))) {
-    await tool('solver', 'discover', '--from', 'now', '--any-language');
-    writeFileSync(join(folder, DISCOVER_START), JSON.stringify({ at: Date.now() }));
-  }
 }
