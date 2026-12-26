@@ -357,7 +357,9 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     // Someone moves the remote branch — collection must stop, not compare
     // against whatever it points at now.
     const pub = loadRecord(repo, id).github!;
-    git(bare, ['update-ref', `refs/heads/${pub.branch}`, prSha]);
+    // BT116: a commit that is no pull request's head; a head pushed there would be a merged solution.
+    const stray = git(bare, ['-c', 'user.name=other', '-c', 'user.email=other@test.invalid', 'commit-tree', '-m', 'stray', '-p', `refs/heads/${pub.branch}`, `${prSha}^{tree}`]);
+    git(bare, ['update-ref', `refs/heads/${pub.branch}`, stray]);
     refused(() => lookBounty(repo, id, 2), 'github-branch-changed');
     // Closing too: the branch is not this tool's to remove, so the local
     // decision stands and the record names why the outside work is pending.

@@ -539,6 +539,8 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
     git(first.repo, ['push', '-q', world.bare, `${squash}:refs/heads/main`]);
     git(slow.repo, ['pull', '-q', '--ff-only', world.bare, 'main']);
     const github = () => JSON.stringify([world.state().issues, world.state().comments, world.state().prs, git(world.bare, ['for-each-ref', 'refs/heads/'])]);
+    // BT116: the moment GitHub has not marked the accepted pull request merged yet: unmerged, and held back from every read.
+    world.update({ markDelay: 1000, prs: world.state().prs.map(pr => pr.number === 1 ? (({ merged_at: _at, merge_commit_sha: _sha, ...rest }) => ({ ...rest, merged: false, state: 'open' }))(pr) : pr) });
     const notMerged = slow.cli('close', world.id);
     expect(notMerged.status).not.toBe(0);
     expect(notMerged.stdout + notMerged.stderr).toContain('has an accepted solution (#1)');

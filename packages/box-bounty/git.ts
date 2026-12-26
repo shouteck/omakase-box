@@ -129,13 +129,41 @@ let pinsByRepo: Map<string, readonly ConfigEntry[]> | null = null;
 export function readGitPinsOncePerProcess(): void { pinsByRepo ??= new Map(); }
 let commandPins: Map<string, readonly ConfigEntry[]> | null = null;
 let commandDepth = 0;
+// BT116: one command reads each shared GitHub address once. The memo lives in one command and is dropped on any write.
+let commandReads: Map<string, unknown> | null = null;
+export function readOnce<T>(key: string, read: () => T): T {
+  if (commandReads === null) return read();
+  if (commandReads.has(key)) return commandReads.get(key) as T;
+  const fresh = read();
+  commandReads.set(key, fresh);
+  return fresh;
+}
+
+// With `naming`, only the reads whose address holds that text are dropped.
+export function forgetReads(naming?: string): void {
+  for (const key of commandReads?.keys() ?? []) if (naming === undefined || key.includes(naming)) commandReads!.delete(key);
+}
+
+// BT116: one whole command-line run (its reads after the command's own work included) shares one read memo.
+export async function asWholeRun<T>(run: () => Promise<T>): Promise<T> {
+  commandDepth += 1;
+  commandPins ??= new Map();
+  commandReads ??= new Map();
+  try { return await run(); }
+  finally {
+    commandDepth -= 1;
+    if (commandDepth === 0) { commandPins = null; commandReads = null; }
+  }
+}
+
 export function asOneCommand<T>(run: () => T): T {
   commandDepth += 1;
   commandPins ??= new Map();
+  commandReads ??= new Map();
   try { return run(); }
   finally {
     commandDepth -= 1;
-    if (commandDepth === 0) commandPins = null;
+    if (commandDepth === 0) { commandPins = null; commandReads = null; }
   }
 }
 

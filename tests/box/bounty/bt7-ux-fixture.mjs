@@ -88,7 +88,7 @@ const resource=endpoint.split('?')[0];
 // A pull request object never carries its changed-files list — real GitHub
 // answers that only under pulls/<n>/files — so files stays in state and
 // never leaves in a response (K22: the stand-ins must agree key-for-key).
-const publicPr=pr=>{const{files,...rest}=pr;return rest;};
+const publicPr=pr=>{const{files,...rest}=pr;return{state:'open',...rest};};
 let result;
 if(endpoint==='user') result={login:'owner'};
 else if(endpoint==='repos/owner/project') result={full_name:'owner/project',private:false,visibility:'public',permissions:{push:true},default_branch:'main',html_url:'https://github.com/owner/project'};

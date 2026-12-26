@@ -7,7 +7,7 @@ import { resolveProgram } from './program.js';
 import { BountyRefused } from './errors.js';
 import { directRequest } from './gh-direct.js';
 import { recordSignIn, signedInWith, tokenFromEnvironment, useTokenForGit } from './github-auth.js';
-import { gitOutcome } from './git.js';
+import { forgetReads, gitOutcome, readOnce } from './git.js';
 import { requireRepository } from './settings.js';
 import { metaGet,metaSet,storeDbPath } from './store.js';
 import { type FirstSight,type PayOutcome,type PayToFact } from './pay.js';
@@ -350,6 +350,12 @@ function launch(program: ReturnType<typeof resolveProgram>, root: string, args: 
 }
 
 export function api(root: string, endpoint: string, payload?: object, method?: string): unknown {
+  // A write makes stale only what it can change: a comment, the comments of that issue; a pull request, the listing.
+  if (payload !== undefined) {
+    const written = endpoint.split('?')[0]!;
+    if (written.endsWith('/comments')) forgetReads(written);
+    else if (written.includes('/pulls')) forgetReads('/pulls?');
+  }
   const work = mkdtempSync(join(tmpdir(), 'box-bt6-gh-'));
   try {
     const args = ['api', '--hostname', 'github.com', endpoint, '--include'];
@@ -370,6 +376,12 @@ export function readOnlyApi(root: string, endpoint: string, deadline?: number): 
   const body = splitResponse(gh(root, ['api', '--hostname', 'github.com', endpoint, '--include'], true, deadline)).body;
   try { return JSON.parse(body); }
   catch { return invalid('github-response-invalid', 'GitHub returned unreadable data; nothing changed; next: run the wait again'); }
+}
+
+// BT116: a read made once per command (git.ts readOnce), until the command writes what it reads.
+export const apiOnce = (root: string, endpoint: string): unknown => readOnce(`${root}\n${endpoint}`, () => api(root, endpoint));
+export function pagesOnce(root: string, endpoint: string, options: GitHubReadOptions = {}): unknown[] {
+  return readOnce(`${root}\n${endpoint}`, () => pages(root, endpoint, options));
 }
 
 export function pages(root: string, endpoint: string, options: GitHubReadOptions = {}): unknown[] {

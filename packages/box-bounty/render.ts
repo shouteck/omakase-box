@@ -4,7 +4,7 @@
 // it reads records — none of it is read BY the record store. Moved out of
 // record.ts unchanged (BT25).
 
-import { shownAcceptance } from './accept.js';
+import { shownAcceptance, shownMerged } from './accept.js';
 import { solverPayee } from './untrusted.js';
 import { existsSync,mkdirSync,readFileSync,writeFileSync } from 'node:fs';
 import { BountyRefused } from './errors.js';
@@ -169,7 +169,7 @@ const ageClause = (record: BountyRecord): string => {
   const last = record.shared === true && attemptsOf(record).length === 0
     ? 'solution arrival not refreshed on this machine'
     : attemptsOf(record).length === 0
-      ? (waitingPullRequests(record).length === 0 ? 'no solution yet' : `${waitingPullRequests(record).length} solution(s) waiting`)
+      ? (waitingPullRequests(record).length === 0 ? (shownAcceptance.has(record.id) ? 'one solution accepted' : 'no solution yet') : `${waitingPullRequests(record).length} solution(s) waiting`)
       : lastActivityAt === null ? 'last activity time unavailable'
       : daysSince(lastActivityAt, now) === 0 ? 'last solution today'
       : `last solution ${dayWord(daysSince(lastActivityAt, now))} ago`;
@@ -234,7 +234,9 @@ export const nextStep = (record: BountyRecord): string => {
     case 'drafted':
     case 'confirmed': return `deliver it — omakase-box post ${record.id} (preview first with --preview)`;
     case 'waiting': return 'held — see its scan finding';
-    case 'posted': return record.github?.availablePullRequests?.length === 0
+    case 'posted': return record.github?.availablePullRequests?.length === 0 && shownAcceptance.has(record.id)
+      ? `#${shownAcceptance.get(record.id)!.n} is accepted — omakase-box look ${record.id} ${shownAcceptance.get(record.id)!.n} shows it; omakase-box close ${record.id} ends the bounty once it is merged on GitHub`
+      : record.github?.availablePullRequests?.length === 0
       ? `wait for a submitted solution — omakase-box status ${record.id} reads GitHub again`
       : `omakase-box look ${record.id} <number> collects a pull request and shows its change; omakase-box apply ${record.id} <number> <commit> collects and merges`;
     case 'taken': return 'a solution is being read against the snapshot it was made for — run omakase-box status again in a moment';
@@ -459,8 +461,11 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
       // command beside it. `0 collected` beside waiting pull requests read
       // as "nothing waiting" — the count now only prints when there is one.
       if (!options.full && record.github?.pending !== null && record.github?.pending !== undefined) lines.push(`      github: ${record.github.pending}`);
-      const accepted = record.github?.outside?.issueState === 'closed' ? shownAcceptance.get(record.id) : undefined;
+      // BT116: a merged solution is accepted whatever the issue says, so the acceptance is shown from what collect read.
+      const accepted = shownAcceptance.get(record.id);
       if (accepted !== undefined) lines.push(`      accepted: #${accepted.n} by ${solverPayee(accepted.solver)}`);
+      const unchosen = accepted === undefined ? (shownMerged.get(record.id) ?? []) : [];
+      if (unchosen.length > 1) lines.push(`      merged, not accepted: ${unchosen.map(solution => `#${solution.n}`).join(', ')}; next: omakase-box accept ${record.id} <number> <commit>`);
       if (record.github?.outside !== undefined) {
         if (options.full) lines.push(`      outside state recorded ${record.github.outside.at}: issue ${record.github.outside.issueState}`);
         // The recorded listing embeds a collect/look command per pull
