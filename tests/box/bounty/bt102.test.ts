@@ -292,8 +292,8 @@ describe('a bounty that already ended', { timeout: 180000 }, () => {
       expect(record.events.at(-1)).toMatchObject({ command: 'shared', merge });
       closeBounty(copy.repo, world.id);
       const status = renderStatus(copy.repo, { id: world.id });
-      // This copy never listed the pull request, so it cannot name whom it is from.
-      expect(status).toContain('Payment: $25 to the solver, not known whether paid.');
+      // Whom it is from is read from the pull request the ending names.
+      expect(status).toContain('Payment: $25 to @solver1, not known whether paid.');
       expect(status).not.toContain('you owe');
       expect(git(copy.repo, ['rev-parse', 'HEAD'])).toBe(merge);
     });
