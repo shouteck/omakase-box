@@ -147,6 +147,10 @@
    "surface",
    "exit-sites"
   ],
+  "packages/box-bounty/bounty-file.ts": [
+   "surface",
+   "exit-sites"
+  ],
   "packages/box-bounty/close.ts": [
    "surface",
    "exit-sites"
