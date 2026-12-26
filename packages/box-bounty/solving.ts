@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { boardAddress, BOUNTY_FEED_PATH, readBoardNumbers, readFeedPage } from './board.js';
 import { BountyRefused } from './errors.js';
 import { repositoryAddress } from './repository.js';
-import { settingsDir, writeToolFile } from './settings.js';
+import { settingsDir, settingsFile, writeToolFile } from './settings.js';
 import { blockFooter, blockHeader, solverAccount, solverLine } from './untrusted.js';
 import { quoteForeign } from './notice.js';
 
@@ -110,7 +110,7 @@ function entryOf(raw: unknown): DiscoveredBounty | null {
 
 export function discover(options: DiscoverOptions): DiscoverResult {
   const board = boardAddress();
-  if (board === '') throw new BountyRefused('board-off', 'the board is off in the owner\'s settings, so there is nothing to discover from; nothing was read; next: the owner names it with the board address is in the owner settings file');
+  if (board === '') throw new BountyRefused('board-off', `the board is turned off in ${settingsFile()}; nothing was read; next: remove the "board" line there`);
   for (const language of options.languages ?? []) if (!LANGUAGE.test(language)) throw new BountyRefused('language-invalid', `--language ${quoteForeign(language)} is not a language name; nothing was read or changed; next: a name GitHub uses, such as TypeScript`);
   const saved = loadDiscovered();
   const known = saved.value !== null && saved.value.board === board ? saved.value : null;
@@ -158,7 +158,7 @@ export function renderDiscover(result: DiscoverResult): string[] {
     const decided = b.decisions.medianDays === null ? 'no decision yet' : `decides in a median ${plural(b.decisions.medianDays, 'day', 'days')} (${b.decisions.count} decided)`;
     lines.push('');
     const checked = (['failing', 'pending', 'passing', 'none'] as const).filter(state => b.checks[state] > 0).map(state => `${b.checks[state]} ${state === 'none' ? 'with no checks' : state}`);
-    lines.push(`${b.id} — $${b.reward}, pays on merge: ${b.paysOnMerge ? "yes (the reward is within the owner's approved limit, with a saved card or PayPal)" : 'no'} · attempts in progress: ${b.attempts}${checked.length === 0 ? '' : ` (GitHub's checks: ${checked.join(', ')})`} · open pull requests: ${b.solutionsOpen}${b.openAllByPoster ? ' (all by the poster)' : ''} · posted ${plural(b.ageDays, 'day', 'days')} ago`);
+    lines.push(`${b.id} — $${b.reward}, pays on merge: ${b.paysOnMerge ? "yes (the reward is within the owner's approved limit, with a saved card)" : 'no'} · attempts in progress: ${b.attempts}${checked.length === 0 ? '' : ` (GitHub's checks: ${checked.join(', ')})`} · open pull requests: ${b.solutionsOpen}${b.openAllByPoster ? ' (all by the poster)' : ''} · posted ${plural(b.ageDays, 'day', 'days')} ago`);
     lines.push(`  owner ${solverAccount(b.owner)}: ${b.record.merged} accepted, ${b.record.recordedPaid} recorded paid, ${b.record.confirmedReceived} confirmed received, ${b.record.owedNow} owed now; ${decided}${b.pullRequests === null ? '' : `; others' pull requests: ${b.pullRequests.merged} merged, ${b.pullRequests.closed} closed without a merge, ${b.pullRequests.open} open`}`);
     lines.push(`  ${b.repository}${b.language === null ? '' : ` (${b.language})`} · answer from ${b.branch} at ${b.baseCommit.slice(0, 12)} · ${b.page}`);
     lines.push(`  ${blockHeader('other account')}`, `  ${solverLine(b.title, 'other account')}`, `  ${blockFooter('other account')}`);

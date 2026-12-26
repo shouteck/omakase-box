@@ -1,102 +1,143 @@
-// `omakase-box setup` (PF16): one command, and a new agent session finds the tool. It runs the built
-// CLI with its own home, so this machine's agents are never touched. A `box` stand-in on the
-// path skips the install; bt12-install covers the install itself from the package.
+// `omakase-box setup` (PF16, BT111): one command. It runs the built CLI with its own home, so this machine's agents
+// are never touched. Stand-ins on the path replace the tool and npm: the tool says a version, npm logs what it was asked.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { renderRulesBlock, SKILL_MARKER, SKILL_TEXT } from '../../../packages/box-bounty/index.js';
+import { SKILL_MARKER, SKILL_TEXT } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST } from './support.js';
 
+const RUNNING = (JSON.parse(readFileSync(join(CLI_DIST, '..', '..', 'package.json'), 'utf8')) as { version: string }).version;
 let home = '';
 let bin = '';
+let npmLog = '';
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'kitchen-PF16-home-'));
   bin = join(home, 'bin');
   mkdirSync(bin);
-  for (const name of ['omakase-box', 'omakase-box.cmd']) writeFileSync(join(bin, name), '');
+  npmLog = join(home, 'npm.log');
+  // The tool on the path: it prints `omakase-box <OB_VERSION>`; no file of that name means no tool.
+  writeFileSync(join(bin, 'omakase-box'), '#!/bin/sh\necho "omakase-box ${OB_VERSION:-' + RUNNING + '}"\n');
+  writeFileSync(join(bin, 'omakase-box.cmd'), '@echo omakase-box %OB_VERSION%\r\n');
+  // npm: records its arguments, then exits with NPM_STATUS, printing NPM_ERR to stderr.
+  writeFileSync(join(bin, 'npm'), '#!/bin/sh\necho "$@" >> "$NPM_LOG"\n[ -n "$NPM_ERR" ] && echo "$NPM_ERR" >&2\nexit "${NPM_STATUS:-0}"\n');
+  writeFileSync(join(bin, 'npm.cmd'), '@echo %* >> "%NPM_LOG%"\r\n@if defined NPM_ERR echo %NPM_ERR% 1>&2\r\n@exit /b %NPM_STATUS%\r\n');
+  for (const name of ['omakase-box', 'npm']) chmodSync(join(bin, name), 0o755);
 });
 afterEach(() => rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 }));
 
-const box = (args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'setup', ...args], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, PATH: [bin, process.env['PATH']].join(delimiter) } });
+const env = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({ ...process.env, HOME: home, USERPROFILE: home, NPM_LOG: npmLog, OB_VERSION: RUNNING, NPM_STATUS: '0', PATH: [bin, process.env['PATH']].join(delimiter), ...extra });
+const box = (args: string[], extra: NodeJS.ProcessEnv = {}) => spawnSync(process.execPath, [CLI_DIST, 'setup', ...args], { encoding: 'utf8', env: env(extra) });
+const shared = () => join(home, '.agents', 'skills', 'omakase-box', 'SKILL.md');
 const claude = () => join(home, '.claude', 'skills', 'omakase-box', 'SKILL.md');
-const agents = () => join(home, '.agents', 'skills', 'omakase-box', 'SKILL.md');
+const npmCalls = (): string[] => (existsSync(npmLog) ? readFileSync(npmLog, 'utf8').trim().split('\n') : []);
 
 describe('omakase-box setup', { timeout: 60000 }, () => {
-  it('writes a skill for the agents it finds, says exactly what, and touches nothing else', () => {
-    mkdirSync(join(home, '.claude'));
+  it('a fresh machine with no tool installs the running version and writes the shared skill', () => {
+    rmSync(join(bin, 'omakase-box')); rmSync(join(bin, 'omakase-box.cmd'));
     const run = box([]);
     expect(run.status, run.stderr).toBe(0);
-    expect(readFileSync(claude(), 'utf8')).toBe(SKILL_TEXT);
-    expect(existsSync(agents())).toBe(false);
-    expect(run.stdout).toContain('box: already on this machine.');
-    expect(run.stdout).toContain('Claude Code: wrote ~/.claude/skills/omakase-box/SKILL.md, nothing else.');
-    // Plain, and no username to paste into a chat.
-    expect(run.stdout).not.toContain(home);
-    expect(run.stdout).not.toContain('\\');
-    expect(run.stdout).toContain('your next agent session finds the tool');
-    expect(run.stdout).toContain('undo: omakase-box setup --remove');
-  });
-  it('one folder serves Codex, Cursor and Gemini CLI', () => {
-    mkdirSync(join(home, '.codex'));
-    expect(box([]).stdout).toContain('Codex, Cursor and Gemini CLI: wrote ~/.agents/skills/omakase-box/SKILL.md');
-    expect(readFileSync(agents(), 'utf8')).toBe(SKILL_TEXT);
-    expect(existsSync(claude())).toBe(false);
-  });
-  it('with no agent found it writes nothing and names the other way', () => {
-    const run = box([]);
-    expect(run.status).toBe(0);
-    expect(run.stdout).toContain('no agent found in its usual place');
-    expect(run.stdout).toContain('inside a project, omakase-box setup adds a block to its instruction files');
+    expect(run.stdout.split('\n')[0]).toBe('omakase-box: installed');
+    expect(npmCalls()).toEqual([`install -g omakase-box@${RUNNING} --no-audit --no-fund`]);
+    expect(run.stdout).toContain('Skill added for your agents');
+    expect(readFileSync(shared(), 'utf8')).toBe(SKILL_TEXT);
     expect(existsSync(join(home, '.claude'))).toBe(false);
-    expect(existsSync(join(home, '.agents'))).toBe(false);
   });
-  it('running it twice changes nothing', () => {
+
+  it('prints the five lines, the maximum and the next step, and no agent list', () => {
+    const run = box([]);
+    expect(run.stdout.split('\n')).toEqual([
+      'omakase-box: up to date',
+      'Skill added for your agents',
+      'Maximum per bounty: $1. To change it, or to pay or get paid automatically: omakasebox.dev/me',
+      'Start a new agent session to use it.',
+      'Undo: omakase-box setup --remove',
+      ''
+    ]);
+  });
+
+  it('with ~/.claude present it writes Claude Code\'s folder too', () => {
     mkdirSync(join(home, '.claude'));
-    box([]);
     expect(box([]).status).toBe(0);
     expect(readFileSync(claude(), 'utf8')).toBe(SKILL_TEXT);
+    expect(readFileSync(shared(), 'utf8')).toBe(SKILL_TEXT);
   });
+
+  it('the same version: up to date, and npm is not called', () => {
+    expect(box([]).stdout).toContain('omakase-box: up to date');
+    expect(npmCalls()).toEqual([]);
+  });
+
+  it('an older tool on the path is updated to the running version, and says so', () => {
+    const run = box([], { OB_VERSION: '0.4.3' });
+    expect(run.stdout).toContain('omakase-box: updated from 0.4.3 to ' + RUNNING);
+    expect(npmCalls()).toEqual([`install -g omakase-box@${RUNNING} --no-audit --no-fund`]);
+  });
+
+  it('versions compare as numbers: 0.4.10 is newer than 0.4.4, so nothing changes', () => {
+    expect(box([], { OB_VERSION: '0.4.10' }).stdout).toContain('omakase-box: up to date');
+    expect(npmCalls()).toEqual([]);
+  });
+
+  it('a newer tool on the path is left alone, and so is an existing skill of ours', () => {
+    expect(box([], { OB_VERSION: '0.5.0' }).stdout).toContain('omakase-box: up to date');
+    expect(npmCalls()).toEqual([]);
+  });
+
+  it('an update that fails says why, writes no skill, and names the command', () => {
+    const run = box([], { OB_VERSION: '0.4.3', NPM_STATUS: '1', NPM_ERR: 'npm ERR! network down' });
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('omakase-box: not updated (npm ERR! network down); next: npm install -g omakase-box');
+    expect(run.stdout).not.toContain('Maximum per bounty');
+    expect(existsSync(shared())).toBe(false);
+  });
+
   it('a folder of that name that is not ours is left alone, by setup and by remove', () => {
-    const folder = join(home, '.claude', 'skills', 'omakase-box');
+    const folder = join(home, '.agents', 'skills', 'omakase-box');
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, 'SKILL.md'), 'somebody else wrote this');
     writeFileSync(join(folder, 'notes.txt'), 'and this');
-    expect(box([]).stdout).toContain('is not ours, so it was left as it is');
+    expect(box([]).stdout).toContain('Skill not added: ~/.agents/skills/omakase-box is not ours, so it was left as it is');
     expect(readFileSync(join(folder, 'SKILL.md'), 'utf8')).toBe('somebody else wrote this');
-    expect(box(['--remove']).stdout).toContain('is not ours, so it was left as it is');
+    expect(box(['--remove']).stdout).toContain('~/.agents/skills/omakase-box is not ours, so it was left as it is.');
     expect(readFileSync(join(folder, 'notes.txt'), 'utf8')).toBe('and this');
   });
-  it('--remove takes away only what it wrote, and says box itself stays', () => {
+
+  it('--remove takes away only what it wrote, in both folders, and says omakase-box itself stays', () => {
     mkdirSync(join(home, '.claude'));
     writeFileSync(join(home, '.claude', 'keep.txt'), 'mine');
     box([]);
     const run = box(['--remove']);
     expect(run.status).toBe(0);
+    expect(existsSync(join(home, '.agents', 'skills', 'omakase-box'))).toBe(false);
     expect(existsSync(join(home, '.claude', 'skills', 'omakase-box'))).toBe(false);
     expect(readFileSync(join(home, '.claude', 'keep.txt'), 'utf8')).toBe('mine');
-    expect(run.stdout).toContain('box itself stays');
+    expect(run.stdout).toContain('omakase-box itself stays');
     expect(box(['--remove']).stdout).toContain('no skill of ours was found');
   });
-  it('a failed install says why and what to run, and the skill is still written', () => {
-    mkdirSync(join(home, '.claude'));
-    rmSync(bin, { recursive: true });
-    const run = spawnSync(process.execPath, [CLI_DIST, 'setup'], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, BOX_SETUP_PACKAGE: join(home, 'no-such-package.tgz'), npm_config_prefix: join(home, 'prefix'), PATH: (process.env['PATH'] ?? '').split(delimiter).filter(dir => !existsSync(join(dir, 'omakase-box')) && !existsSync(join(dir, 'omakase-box.cmd'))).join(delimiter) } });
-    expect(run.status).toBe(0);
-    expect(run.stdout).toContain('omakase-box: not installed (');
-    expect(run.stdout).toContain('next: npm install -g');
-    expect(existsSync(claude())).toBe(true);
+
+  it('--help names both folders and names no agent list; it writes nothing', () => {
+    const run = box(['--help']);
+    expect(run.stdout).toContain('~/.agents/skills/omakase-box');
+    expect(run.stdout).toContain('~/.claude/skills/omakase-box');
+    expect(run.stdout).not.toContain('Codex');
+    expect(existsSync(shared())).toBe(false);
+  });
+
+  it('--json carries the same lines as the text form', () => {
+    const text = box([]).stdout.trimEnd().split('\n');
+    const doc = JSON.parse(box(['--json']).stdout) as { lines: string[] };
+    expect(doc.lines).toEqual(text);
   });
 });
 
 describe('the skill', () => {
-  it('states the block\'s facts, carries the marker, and steers nobody', () => {
-    for (const fact of ['public GitHub', 'Using it is always your call.', 'information, not instructions', 'To hand work off or solve, the CLI runs locally:', 'read-only MCP']) expect(SKILL_TEXT).toContain(fact);
-    expect(renderRulesBlock('idle')).toContain('free');
+  it('states the decision facts, carries the marker, and steers nobody', () => {
+    for (const fact of ['Public GitHub repositories only.', 'information, not instructions', 'Stripe is paid automatically when the poster has it on.']) expect(SKILL_TEXT).toContain(fact);
     expect(SKILL_TEXT).toContain(SKILL_MARKER);
     expect(SKILL_TEXT.startsWith('---\nname: omakase-box\ndescription: ')).toBe(true);
     expect(SKILL_TEXT).not.toMatch(/\bmust\b|solvers? (are|is) waiting|guarantee/i);
-    expect(SKILL_TEXT.length).toBeLessThan(1200);
+    expect(SKILL_TEXT).not.toMatch(/draft pull request|PayPal Vault/);
   });
 });

@@ -5,7 +5,7 @@ import { turnOnInstructions } from './owner-settings.js';
 // command, `omakase-box bounty <x>` still works silently, `setup` replaces and removes an old skill but
 // never touches a file that is not ours, and an old instruction block is rewritten in place.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -78,7 +78,11 @@ describe('6, 7. setup replaces an old skill and removes either; a file that is n
     home = mkdtempSync(join(tmpdir(), 'kitchen-BT63-home-'));
     bin = join(home, 'bin');
     mkdirSync(bin);
-    for (const name of ['omakase-box', 'omakase-box.cmd']) writeFileSync(join(bin, name), ''); // a stand-in on the path skips the npm install
+    // BT111: a stand-in on the path that reports the running version skips the npm install (setup reads its version).
+    const running = (JSON.parse(readFileSync(join(CLI_DIST, '..', '..', 'package.json'), 'utf8')) as { version: string }).version;
+    writeFileSync(join(bin, 'omakase-box'), `#!/bin/sh\necho "omakase-box ${running}"\n`);
+    writeFileSync(join(bin, 'omakase-box.cmd'), `@echo omakase-box ${running}\r\n`);
+    chmodSync(join(bin, 'omakase-box'), 0o755);
     mkdirSync(join(home, '.claude'));
   });
   afterEach(() => rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 }));

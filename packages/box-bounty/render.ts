@@ -651,7 +651,7 @@ export function renderHelp(): string {
     '  The task is a file describing what needs doing, written for the solver; code is included automatically. "-" reads standard input.',
     '  Put what you tried in the task. --resume saves private context for unfinished work and the larger job. With one open bounty, commands accept no id.',
     '  status [id] shows the next action (ended bounties use the cached GitHub observation); --full reads it fresh and adds history and reports.',
-    '  status, look and config take --json: one complete document on standard output, nothing else.',
+    '  status and look take --json: one complete document on standard output, nothing else.',
     '',
     'nothing a solver wrote is ever run — checks were removed on 11 October 2026: a solution arrives as a',
     'numbered attempt, the report states facts about the change, and apply/close is always your call.',

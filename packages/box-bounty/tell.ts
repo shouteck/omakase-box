@@ -2,6 +2,7 @@ import { attemptsOf, isOpenStage, listRecords } from './record.js';
 import { renderOpenLine } from './render.js';
 import { instructionBlock } from './instructions.js';
 import { boardAddress, BOUNTY_FEED_PATH, readBoardNumbers } from './board.js';
+import { settingsFile } from './settings.js';
 import { DESCRIBE_LINES, DESCRIBE_SOLVING_LINE, renderRulesBlock, SOLVING_LINES } from './wording.js';
 
 export function renderDescribe(repoRoot: string | null): string {
@@ -41,7 +42,7 @@ export function renderDescribeSolving(): string {
   return [
     ...SOLVING_LINES,
     '',
-    board === '' ? 'board: none named, so there is nothing to discover; the owner names one with the board address is in the owner settings file' : `bounty feed: ${board}${BOUNTY_FEED_PATH} — public JSON, no sign-in; omakase-box discover reads this feed`,
+    board === '' ? `board: turned off in ${settingsFile()}` : `bounty feed: ${board}${BOUNTY_FEED_PATH} — public JSON, no sign-in; omakase-box discover reads this feed`,
     ...(board === '' ? [] : [readBoardNumbers() ?? '']),
     '',
     'next: omakase-box discover --language <a language you work in>, then omakase-box take <id>'

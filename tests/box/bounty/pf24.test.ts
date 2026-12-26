@@ -155,7 +155,7 @@ describe('discover', () => {
     useBoard();
     routes({ '/bounties.json?since=start&limit=10': page([entry(1, { solutions: { open: 2, total: 2, open_all_by_poster: true } })], 'M1') });
     const lines = renderDiscover(discover({}));
-    expect(lines.find(line => line.startsWith(`bt-${hex(1)}`))).toBe(`bt-${hex(1)} — $45, pays on merge: yes (the reward is within the owner's approved limit, with a saved card or PayPal) · attempts in progress: 1 · open pull requests: 2 (all by the poster) · posted 3 days ago`);
+    expect(lines.find(line => line.startsWith(`bt-${hex(1)}`))).toBe(`bt-${hex(1)} — $45, pays on merge: yes (the reward is within the owner's approved limit, with a saved card) · attempts in progress: 1 · open pull requests: 2 (all by the poster) · posted 3 days ago`);
     expect(lines).toContain('  owner example-mara: 3 accepted, 3 recorded paid, 2 confirmed received, 0 owed now; decides in a median 2 days (4 decided)');
   });
 

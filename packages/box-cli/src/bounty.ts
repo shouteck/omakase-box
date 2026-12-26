@@ -126,7 +126,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       let root: string;
       try { root = resolveRepoRoot(bountyArgs[named + 1] !== undefined && named >= 0 ? bountyArgs[named + 1]! : process.cwd(), subcommand ?? 'status'); } catch { return; }
       const notTold = boardNotToldLine(flushBoardHints(root));
-      if (notTold !== null && ['post', 'apply', 'close'].includes(subcommand ?? '') && !(jsonRequested && subcommand !== 'config')) console.error(notTold);
+      if (notTold !== null && ['post', 'apply', 'close'].includes(subcommand ?? '') && !jsonRequested) console.error(notTold);
     });
   }
   // BT18: every command reads its options through the one parser driven by
