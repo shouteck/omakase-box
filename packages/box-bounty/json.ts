@@ -325,7 +325,7 @@ export function refusalDocument(command: string, refused: string, message: strin
 // these: a solution's pull request text is `look --json`'s `fromOthers`, and these documents hold only the tool's own words.
 
 const commandDocument = (command: string, facts: JsonObject, lines: readonly string[], notices: readonly string[], foreign: readonly ForeignField[] = []): JsonObject =>
-  ({ schema: `box-bounty/${command}@${command === 'apply' ? 3 : 1}`, ...facts, lines: [...lines], notices: [...notices], foreignFields: [...foreign] });
+  ({ schema: `box-bounty/${command}@${command === 'apply' ? 2 : 1}`, ...facts, lines: [...lines], notices: [...notices], foreignFields: [...foreign] });
 
 interface ScanHitLike { readonly path: string; readonly line: number; readonly rule: string; readonly commit?: string }
 
