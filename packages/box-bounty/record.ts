@@ -1,28 +1,15 @@
-// The bounty record: one row per bounty in the checkout's SQLite store at
-// `.box/local/box.db` (BT31), so any later agent — in a later session, on
-// any host — can see where each bounty is in its journey and what to do
-// next. Records written before BT31 sat one JSON file per bounty at
-// `.box/bounties/<id>.json`; the store still imports those bytes on every
-// read, so old checkouts and planted fixtures keep working unchanged.
+// The bounty record: what a command knows of one bounty. It is read from GitHub, or, while its work is unfinished, from
+// its one file under Git's common folder (keep.ts).
 //
-// The record is a state machine over the journey's stages, not scattered
-// booleans: `stage` is the current state and `events` appends one entry per
-// transition, so history is never rewritten. This wave's commands only ever
-// reach `posted`/`withdrawn`, but the stage set is the whole journey's so BT3
-// extends the same record rather than redesigning it.
-//
-// Durability: each collected answer's commit is pinned under
-// `refs/box-bounty/<id>-answer-<n>` while the bounty is open; every end stage
-// drops the refs. Records written before BT24 also pinned the create-time
-// snapshot commit at `refs/box-bounty/<id>` — drafts made now keep neither
-// the ref nor the `snapshot` field, and removing that name is a no-op delete.
+// The record is a state machine over the journey's stages, not scattered booleans: `stage` is the current state and
+// `events` appends one entry per transition.
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename,dirname,join,resolve } from 'node:path';
 import { canonicalPath } from './folder.js';
 import { BountyRefused } from './errors.js';
-import { allRecords,listOpen,listEndedRecent,countEnded,readStored,writeStored,setStoreCodec } from './store.js';
-import type { Intent } from './fold.js';
+import { allRecords,readStored,writeStored,setStoreCodec } from './keep.js';
+import { bountyFolder, unreadable } from './bounty-file.js';
 import { gitOutcome,gitRefsWrite } from './git.js';
 import { publishListed,publishLists } from './never-ship.js';
 import { payOutcomeShape,payToFactShape } from './pay.js';
@@ -324,10 +311,9 @@ export function trackedRecordFiles(repoRoot: string): string[] {
   return listed.stdout.split('\0').filter(entry => entry !== '');
 }
 
-/** BT101 stage 4: the one way a command changes a record. The change is appended to the bounty's log as `intent`, the
-    name of what happened (fold.ts `INTENTS`), and the row is its fold. */
-export const appendEvents = (repoRoot: string, record: BountyRecord, intent: Intent): void => {
-  writeStored(repoRoot, record, intent);
+/** The one way a command saves a record: keep.ts writes or removes its file. */
+export const appendEvents = (repoRoot: string, record: BountyRecord): void => {
+  writeStored(repoRoot, record);
 };
 
 const asRecord = (parsed: unknown): BountyRecord | null => {
@@ -456,7 +442,7 @@ export function loadRecord(repoRoot: string, id: string): BountyRecord {
     throw new BountyRefused('unknown-bounty', `no bounty ${id} — this project has no record for it; next: omakase-box status lists the bounties this project knows`);
   }
   if (stored.record === null) {
-    throw new BountyRefused('record-corrupt', `${recordPath(repoRoot, id)} is not a readable bounty record; next: open it by hand, or remove it and run omakase-box status again`);
+    throw unreadable(stored.path ?? `${id}.json`);
   }
   return stored.record;
 }
@@ -479,11 +465,8 @@ export function writeNewRecord(repoRoot: string, seed: RecordSeed): { record: Bo
     ...(seed.scanFindings !== undefined && seed.scanFindings.length > 0 ? { scanFindings: seed.scanFindings } : {}),
     events: [{ stage: 'drafted', at: seed.createdAt }]
   };
-  // The record lands in the checkout's store; the returned path keeps the
-  // record's logical spelling (`.box/bounties/<id>.json`) for `--full`'s
-  // record line and for callers that name it — the bytes live in box.db.
-  const path = recordPath(repoRoot, seed.id);
-  writeStored(repoRoot, record, 'created');
+  writeStored(repoRoot, record);
+  const path = join(bountyFolder(repoRoot), `${seed.id}.json`);
   return { record, path };
 }
 
@@ -491,32 +474,15 @@ export function listRecords(repoRoot: string): ListedBounty[] {
   return allRecords(repoRoot);
 }
 
-// The narrow reads BT31 added: callers that only wanted the open bounties no longer read every ended record to get them.
 export function openRecords(repoRoot: string): BountyRecord[] {
-  return listOpen(repoRoot);
+  return listRecords(repoRoot).flatMap(entry => entry.record !== null && isOpenStage(entry.record.stage) ? [entry.record] : []);
 }
 
-export function endedRecords(repoRoot: string, limit?: number): BountyRecord[] {
-  return listEndedRecent(repoRoot, limit);
+/** The ended bounties this process holds or keeps a file of, the latest first. */
+export function endedRecords(repoRoot: string): BountyRecord[] {
+  return listRecords(repoRoot).flatMap(entry => entry.record !== null && !isOpenStage(entry.record.stage) ? [entry.record] : [])
+    .sort((a, b) => (b.events.at(-1)?.at ?? '').localeCompare(a.events.at(-1)?.at ?? ''));
 }
-
-export function endedCount(repoRoot: string): number {
-  return countEnded(repoRoot);
-}
-
-
-
-// A stage change's intent, by the stage and the command that drove it.
-const intentOfStage = (stage: BountyStage, command: string | undefined): Intent =>
-  command === 'merged' ? 'merge-observed'
-    : command === 'shared' ? 'adopted'
-    : stage === 'applied' ? 'applied'
-    : stage === 'rejected' || stage === 'withdrawn' ? 'closed'
-    : stage === 'undone' ? 'undone'
-    : stage === 'posted' ? 'posted'
-    : stage === 'waiting' ? 'held'
-    : stage === 'taken' || stage === 'answered' ? 'solution-collected'
-    : 'stage-changed';
 
 // Appends one stage event and persists — history is appended, never rewritten.
 // `reason` records why a `rejected` transition happened (and, on older records,
@@ -539,7 +505,7 @@ export const transitionTo = (repoRoot: string, record: BountyRecord, stage: Boun
   });
   record.stage = stage;
   if (stage !== 'waiting') delete record.waiting; // a landed action is no longer held
-  appendEvents(repoRoot, record, intentOfStage(stage, extra?.command));
+  appendEvents(repoRoot, record);
 };
 
 const toPosix = (path: string): string => path.split('\\').join('/');

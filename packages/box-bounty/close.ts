@@ -1,4 +1,4 @@
-import { invalid,isObject,signedAccount,type GitHubPublication,publicationRef,remoteBranchSha,remoteGit,recoverIssue,api,apiOnce,login,pullAuthor } from './gh.js';
+import { invalid,isObject,signedAccount,type GitHubPublication,remoteBranchSha,remoteGit,recoverIssue,api,apiOnce,login,pullAuthor } from './gh.js';
 import { DoorRefused, scanOutgoing } from './outbound.js';
 import { emitMergeNotice, showPath } from './notice.js';
 import { checkSolutionHistory } from './collect.js';
@@ -7,7 +7,7 @@ import { acceptanceOf, acceptedMergeCommit, settleAcceptance } from './accept.js
 import { readPaying } from './board.js';
 import { BountyRefused } from './errors.js';
 import { editedByOther,readEnding,type Ending } from './github-bounty.js';
-import { git,gitOutcome } from './git.js';
+import { gitOutcome } from './git.js';
 import { appendEvents,isOpenStage,transitionTo } from './record.js';
 import type { BountyRecord,MergedPull } from './record.js';
 
@@ -51,7 +51,7 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
     if (signedAccount(root) !== publication.account) return invalid('github-account-changed', 'the account that started this post must finish outside work; next: sign in with gh auth login');
     if (publication.issue === null) {
       publication.issue = recoverIssue(root, publication);
-      appendEvents(root, record, 'issue-recorded');
+      appendEvents(root, record);
     }
     if (publication.issue !== null) {
       const endpoint = `repos/${publication.repository}/issues/${publication.issue.number}`;
@@ -64,7 +64,6 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
         publication.state = 'closed';
         publication.pending = null;
         delete publication.pay;
-        git(root, ['update-ref', '-d', publicationRef(record.id)]);
         const payee = other.pullRequest === null ? null : pullAuthor(root, publication.repository, other.pullRequest);
         transitionTo(root, record, 'applied', { command: 'shared', merge: other.merge, ...(other.pullRequest === null ? {} : { reason: `pull request #${other.pullRequest}` }), ...(payee === null ? {} : { payee }) });
         emitMergeNotice(`${record.id} — another copy finished it on GitHub (merged as ${other.merge.slice(0, 12)}); no comment and no payment request from here`);
@@ -81,12 +80,11 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
           const merge = merged.find(solution => solution.n === accepted.n)?.mergeCommit ?? acceptedMergeCommit(root, publication.repository, accepted.n);
           if (merge === null) throw new BountyRefused('accepted', `${record.id} has an accepted solution (#${accepted.n}); nothing was written; next: omakase-box unaccept ${record.id}`);
           settleAcceptance(root, record, accepted);
-          git(root, ['update-ref', '-d', publicationRef(record.id)]);
           publication.state = 'closed';
           publication.pending = null;
           recordAcceptedPayee(root, record, accepted);
           transitionTo(root, record, 'applied', { command: 'close', merge, reason: `pull request #${accepted.n}` });
-          appendEvents(root, record, 'decision-sent');
+          appendEvents(root, record);
           return;
         }
       }
@@ -178,7 +176,7 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
           ? 'next: ask the owner — this head will not be moved onto the bounty branch, so GitHub will not mark this pull request merged; whether to credit it and when to remove the branch are the owner\'s call'
           : `next: omakase-box close ${record.id} retries this`;
         publication.pending = `github-decision-pending (bounty-branch-not-advanced: ${advanced.notAdvanced}): local merged stands; ${publication.branch} stays as it is; ${next}`;
-        appendEvents(root, record, 'decision-pending');
+        appendEvents(root, record);
         return;
       }
       if (advanced.deleted) { changed = true; branchGone = true; }
@@ -188,7 +186,6 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
       else if (removeBountyBranch(root, publication, tip)) { changed = true; branchGone = true; }
     }
     if (branchGone) noteBranchRemoval?.();
-    git(root, ['update-ref', '-d', publicationRef(record.id)]);
     publication.state = 'closed';
     // The note prints on close's and apply's output, each subject quoted as
     // in the comment above (BT43 correction 4).
@@ -204,9 +201,9 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
     // recorded decision with today's vocabulary.
     const local = ({ undo: 'revert', reject: 'close', withdraw: 'close' } as Record<string, string>)[event.command ?? ''] ?? event.command;
     publication.pending = `github-decision-pending${detail}: local ${local} stands; retry omakase-box close ${record.id} to comment, close the issue and remove ${publication.branch}`;
-    if (error instanceof DoorRefused) { appendEvents(root, record, 'decision-refused'); throw error; }
+    if (error instanceof DoorRefused) { appendEvents(root, record); throw error; }
   }
-  appendEvents(root, record, publication.state === 'closed' && publication.pending === null ? 'decision-sent' : 'decision-pending');
+  appendEvents(root, record);
 }
 
 // The merge another copy finished this bounty with: only a closed issue whose block, never edited by another account, names

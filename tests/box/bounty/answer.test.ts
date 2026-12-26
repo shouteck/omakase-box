@@ -77,7 +77,7 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     const result = collectPullRequest(repo, id, dir);
     const record = readRecord(repo, id);
     // Reading a solution changes nothing kept.
-    expect(record.events.map(event => event.stage)).toEqual(['drafted', 'posted']); // look records nothing
+    expect(record.events.map(event => event.stage)).toEqual(['posted']); // look records nothing
     expect(record.stage).toBe('posted');
     // Nothing was applied: HEAD and the worktree are untouched.
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(headBefore);
@@ -90,7 +90,7 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     expect(applied.outcome).toBe('applied');
     const after = readRecord(repo, id);
     expect(after.stage).toBe('applied');
-    expect(after.events.map(event => event.stage)).toEqual(['drafted', 'posted', 'applied']);
+    expect(after.events.map(event => event.stage)).toEqual(['posted', 'applied']);
     // The decision is recorded: which command ended it, on which attempt.
     const appliedEvent = after.events.at(-1)!;
     expect(appliedEvent.command).toBe('apply');
@@ -104,7 +104,7 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     expect(git(repo, ['log', '-1', '--format=%s'])).toContain(`bounty ${id}`);
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('fixed\n');
     expect(refGone(repo, id)).toBe(true);
-    expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id} applied "a task"`);
+    expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id} closed "a task"`);
   });
 
   it('an answer that does not fix the task is still a numbered attempt — the report states facts, never a verdict', () => {
@@ -116,7 +116,7 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     const result = collectPullRequest(repo, id, dir);
     const record = readRecord(repo, id);
     expect(record.stage).toBe('posted');
-    expect(record.events.map(event => event.stage)).toEqual(['drafted', 'posted']); // look records nothing
+    expect(record.events.map(event => event.stage)).toEqual(['posted']); // look records nothing
     expect(result.solution.report.join('\n')).toContain('nothing in the solution was run');
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(headBefore); // nothing was applied
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('x\n');
@@ -217,7 +217,7 @@ describe('collection — an answered bounty waits on a decision', () => {
     const result = collectPullRequest(repo, id, dir);
     const record = readRecord(repo, id);
     expect(record.stage).toBe('posted');
-    expect(record.events.map(event => event.stage)).toEqual(['drafted', 'posted']); // look records nothing
+    expect(record.events.map(event => event.stage)).toEqual(['posted']); // look records nothing
     expect(result.solution.added).toEqual(['notes.md']);
     // No check-only stage ever exists: nothing claims a run that did not happen.
     expect(record.events.some(event => (event.stage as string) === 'verified')).toBe(false);
@@ -254,7 +254,7 @@ describe('collection — an answered bounty waits on a decision', () => {
       expect(record.stage).toBe('rejected');
       expect(record.events.at(-1)!.reason).toBe('not what was asked for');
       expect(refGone(repo, id)).toBe(true);
-      expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id} rejected "a task"`);
+      expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id} closed "a task"`);
     });
   });
 });

@@ -18,13 +18,10 @@ import { GIT_LEAST } from './git.js';
 import { GH_LEAST } from './gh.js';
 import { issueComments,refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
 import { rewardAmountFor } from './money.js';
-import { boardAddress,boardLine,payLine } from './board.js';
+import { boardAddress,boardLine,closedPayLines,payLine,readBoardFacts } from './board.js';
 import { NO_PAYEE } from './pay.js';
-import { endedCount,endedRecords,isOpenStage,listRecords,loadRecord,openRecords,appendEvents,recordDir,retiredRoute,trackedRecordFiles } from './record.js';
-import { carriesPatch } from './fold.js';
-import { corruptFiles,endedContaining,localEvents } from './store.js';
-import { rebuildOpen } from './rebuild.js';
-import { loadState, localFirstMergeLine, saidOnce } from './settings.js';
+import { isOpenStage,listRecords,loadRecord,appendEvents,retiredRoute } from './record.js';
+import { readAccountBounties,type ClosedBounty } from './rebuild.js';
 import type { BountyRecord,ListedBounty,StageEvent } from './record.js';
 
 // The saved job context, under the bounty it belongs to: `indent` places it
@@ -193,86 +190,21 @@ const scanFindingLines = (record: BountyRecord, indent: string): string[] => {
 
 
 // Cold-read surface for a fresh agent: every open bounty with id, stage, its
-// attempts (passing first), the top attempt's fact report, a fresh merge read
-// of the current code, and the next step; ended bounties one compact line; an
-// empty project says so and says what to do. `--comments` prints the issue's
-// comments marked as written by others. Never prints nothing.
-// BT101: what changed in the owner's name, from the local log alone. Each change by kind and the paths it touched; never a
-// value, since a value can hold a stranger's text or a secret the scan held.
-export function renderHistory(repoRoot: string, id: string): string {
-  loadRecord(repoRoot, id); // an unknown id refuses by name, as status <id> does
-  const what = (kind: string, json: string): string => {
-    if (carriesPatch(kind)) {
-      const patch = JSON.parse(json) as { set: [string[], unknown][]; unset: string[][]; events: { stage?: string }[] };
-      const paths = [...patch.set.map(([path]) => path.join('.')), ...patch.unset.map(path => `${path.join('.')} (removed)`)];
-      const stages = patch.events.map(event => event.stage).filter(Boolean).map(stage => `stage → ${stage}`);
-      return [...paths, ...stages].join(', ') || 'no change';
-    }
-    // BT101 stage 2: what was owed outside and how it ended, by the row's key (the tool's own `kind:id`) and, for a
-    // refusal, the reason's name — never the detail, which can quote GitHub's answer.
-    if (kind === 'owed' || kind === 'sent' || kind === 'refused') {
-      const said = JSON.parse(json) as { key?: unknown; reason?: unknown };
-      const key = typeof said.key === 'string' && /^[a-z]+:bt-[a-f\d]{12}$/.test(said.key) ? said.key : '(unnamed row)';
-      return kind === 'refused' && typeof said.reason === 'string' && /^[a-z-]+$/.test(said.reason) ? `${key} (${said.reason})` : key;
-    }
-    return kind === 'dropped' ? 'the record was removed' : 'the whole record';
-  };
-  return [
-    `${id}: every local change, oldest first; values are not shown`,
-    ...localEvents(repoRoot, id).map(event => `  ${String(event.seq).padStart(3)}  ${event.at}  ${event.kind.padEnd(8)}  ${what(event.kind, event.json)}`)
-  ].join('\n');
-}
-
+// waiting solutions and the next step; closed ones one line; an empty project says
+// so and says what to do. `--comments` prints the issue's comments marked as
+// written by others. Never prints nothing.
 export function renderStatus(repoRoot: string, options: { readonly id?: string; readonly full?: boolean; readonly comments?: boolean } = {}): string {
-  // BT52: an open bounty another copy posted becomes a local record here,
-  // so the refresh below sees its pull requests; one that will not bind says so.
-  const notPickedUp = options.id === undefined ? rebuildOpen(repoRoot) : [];
-  const single = options.id === undefined ? undefined : loadRecord(repoRoot, options.id);
-  // BT31: the compact overview never parses every record — it asks the
-  // store for the open ones, the five most recently ended (the cap this
-  // view ever joins), any ended record still carrying `pending` work, any
-  // ended record a first-merge notice names, and the corrupt files' names.
-  // `status --full` and `status <id>` keep the complete listing.
-  const bounded = options.id === undefined && options.full !== true;
-  const merges = Object.entries(loadState().firstMerges);
-  const asEntry = (record: BountyRecord | null, file?: string): ListedBounty => ({ record, file: file ?? `${record!.id}.json` });
-  let listed: ListedBounty[];
-  let recent: ListedBounty[] = [];
-  let endedShown: ListedBounty[] = [];
-  let endedTotal: number;
-  if (bounded) {
-    const seen = new Set<string>();
-    const keep = (records: readonly BountyRecord[]): ListedBounty[] => records.flatMap(record => seen.has(record.id) ? [] : (seen.add(record.id), [asEntry(record)]));
-    const opens = keep(openRecords(repoRoot));
-    recent = keep(endedRecords(repoRoot, ENDED_OVERVIEW_LIMIT));
-    endedShown = [...recent, ...keep(endedContaining(repoRoot, '"pending": "')), ...keep(merges.flatMap(([, notice]) => endedContaining(repoRoot, notice.commit)))];
-    listed = [...opens, ...endedShown, ...corruptFiles(repoRoot).map(file => asEntry(null, file))];
-    endedTotal = endedCount(repoRoot);
-  } else if (single !== undefined) {
-    listed = [asEntry(single)];
-    const allEnded = listed.filter(entry => entry.record !== null && !isOpenStage(entry.record.stage));
-    recent = allEnded;
-    endedShown = allEnded;
-    endedTotal = allEnded.length;
-  } else {
-    listed = listRecords(repoRoot);
-    const allEnded = listed.filter(entry => entry.record !== null && !isOpenStage(entry.record.stage));
-    recent = allEnded;
-    endedShown = allEnded;
-    endedTotal = allEnded.length;
-  }
+  const account = options.id === undefined ? readAccountBounties(repoRoot) : undefined;
+  const listed: ListedBounty[] = options.id === undefined ? listRecords(repoRoot) : [{ record: loadRecord(repoRoot, options.id), file: `${options.id}.json` }];
   for (const entry of listed) {
     if (entry.record !== null && isOpenStage(entry.record.stage)) refreshGitHubStatus(repoRoot, entry.record);
     else if (entry.record !== null && options.full) refreshGitHubFormat(repoRoot, entry.record);
   }
   const open = listed.filter(entry => entry.record !== null && isOpenStage(entry.record.stage));
-  // A bounty the refresh found ended on another machine moves to the ended side.
-  for (const entry of listed) {
-    if (entry.record !== null && !isOpenStage(entry.record.stage) && !endedShown.includes(entry)) { endedShown.push(entry); endedTotal += 1; }
-  }
-  const ended = endedShown;
+  readBoardFacts(repoRoot, options.id);
+  const ended = listed.filter(entry => entry.record !== null && !isOpenStage(entry.record.stage));
   const corrupt = listed.filter(entry => entry.record === null);
-  const lines: string[] = [...notPickedUp];
+  const lines: string[] = [...account?.lines ?? []];
   for (const entry of listed) {
     const record = entry.record;
     if (record?.github === undefined) continue;
@@ -285,35 +217,13 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
       if (publication.formatRepair !== undefined) lines.push(`${record.id} GitHub format update: ${publication.formatRepair}`);
     }
   }
-  // The standing state lines: each prints only when it has something that
-  // needs attention — a flat "allowed" and a $0 reward are silent in the
-  // compact view and both print in the full one (BT17).
-  const localMerge = localFirstMergeLine(repoRoot);
-  if (localMerge !== null) lines.push(localMerge);
-  // Whether the records are committed is a fact needing attention (BT28):
-  // tracked records on a repository that posts to GitHub publish owner-only
-  // context, so tracking warns on every form; untracked is the quiet norm
-  // and prints only under --full. trackedRecordFiles answers untracked
-  // without starting a Git process.
-  if (options.id === undefined) {
-    const tracked = trackedRecordFiles(repoRoot);
-    // Said once per checkout (BT37, the BT17 said-once mechanism, one topic
-    // shared with `config`): on every status it cried wolf where records are
-    // tracked on purpose. --full still always states the fact, and
-    // --json's records field always carries it.
-    if (tracked.length > 0) {
-      if (options.full === true || saidOnce(repoRoot, 'records-tracked')) lines.push(`records: ${tracked.length} file(s) in .box/bounties/ are tracked in Git — bounty records hold owner-only context (saved job, local path, scan findings) that pushing to a public remote publishes; untrack with git rm --cached -r .box/bounties`);
-    }
-    else if (options.full === true) lines.push('legacy record files: none in .box/bounties/ are tracked in Git (local to this checkout)');
-  }
-  for (const [address, notice] of Object.entries(loadState().firstMerges)) {
-    if (listed.some(entry => entry.record?.events.some(event => event.stage === 'applied' && event.merge === notice.commit))) {
-      lines.push(`first outside solution merged in ${address}: commit ${notice.commit} at ${notice.at}`);
-    }
-  }
+  const read = account?.read !== false;
+  // A held record that has ended is not named again from the listing.
+  const closed: readonly ClosedBounty[] = (account?.closed ?? []).filter(entry => !ended.some(held => held.record!.id === entry.id));
+  const endedTotal = ended.length + closed.length;
   if (open.length === 0) {
-    lines.push(`omakase-box status — no open bounties in ${repoRoot}`);
-    if (options.id === undefined && endedTotal === 0) lines.push('next: create one with omakase-box create --task <file> --reward <dollars>');
+    lines.push(read ? `omakase-box status — no open bounties in ${repoRoot}` : `omakase-box status — no drafts or unfinished bounties on this computer in ${repoRoot}`);
+    if (options.id === undefined && endedTotal === 0 && read) lines.push('next: create one with omakase-box create --task <file> --reward <dollars>');
   } else {
     lines.push(`omakase-box status — ${open.length} open ${open.length === 1 ? 'bounty' : 'bounties'} in ${repoRoot}`);
     for (const entry of open) {
@@ -399,13 +309,15 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     // The title is the only human name left on the line once the job label is gone.
     return `${record.id} ${record.stage}${finding} "${record.title}"`;
   };
-  if (endedTotal === 0) lines.push('ended: none');
-  // Past the limit the compact view joins only the most recently ended —
-  // `status --full` (and `status <id>`) keeps the whole list (BT28).
-  else if (!options.full && options.id === undefined && endedTotal > ENDED_OVERVIEW_LIMIT) {
-    lines.push(`ended (${endedTotal} total, ${ENDED_OVERVIEW_LIMIT} most recent): ${recent.map(endedItem).join(', ')}; all ${endedTotal}: omakase-box status --full`);
-  }
-  else lines.push(`ended: ${[...ended].sort((a, b) => (a.record!.createdAt).localeCompare(b.record!.createdAt) || a.record!.id.localeCompare(b.record!.id)).map(endedItem).join(', ')}`);
+  const closedItem = (entry: ClosedBounty): string => `${entry.id} closed "${entry.title}"`;
+  const items = [...ended.map(endedItem), ...closed.map(closedItem)];
+  const shown = options.full ? items : items.slice(0, ENDED_OVERVIEW_LIMIT);
+  if (endedTotal === 0) { if (read) lines.push('ended: none'); }
+  // Past the limit the compact view names only the most recently closed — `status --full` keeps the whole list.
+  else if (shown.length < endedTotal) lines.push(`ended (${endedTotal} total, ${ENDED_OVERVIEW_LIMIT} most recent): ${shown.join(', ')}; all ${endedTotal}: omakase-box status --full`);
+  else lines.push(`ended: ${shown.join(', ')}`);
+  const paying = closedPayLines(closed.slice(0, ENDED_OVERVIEW_LIMIT).map(entry => entry.id));
+  for (const [id, line] of paying) lines.push(`  ${id} ${line}`);
   // The job to go back to stays on show after a bounty ends: for the bounty that
   // was asked for by id, or else for the one that ended last.
   const lastEnded = [...ended].sort((a, b) => (a.record!.events.at(-1)?.at ?? '').localeCompare(b.record!.events.at(-1)?.at ?? '')).at(-1)?.record ?? null;
@@ -416,6 +328,10 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     // never reminded of an owner's payment (PF15).
     const owed = !asked ? null : entry.record.github?.pay?.unattributed !== undefined ? NO_PAYEE : payLine(repoRoot, entry.record);
     if (owed !== null) lines.push(options.id !== undefined ? `  ${owed}` : `  ${entry.record.id} ${owed}`);
+    const merged = options.id === undefined ? undefined : entry.record.events.findLast(event => event.stage === 'applied')?.merge;
+    if (merged !== undefined && entry.record.github !== undefined) lines.push(`  applied as ${merged}${entry.record.github.notHere === true ? ', not in this copy' : ''}`);
+    // The website's word on a debt this copy cannot confirm from Git.
+    if (entry.record.github?.notHere === true && asked) { const line = closedPayLines([entry.record.id]).get(entry.record.id); if (line !== undefined) lines.push(`  ${line}`); }
     if (detailed) {
       lines.push(renderResume(entry.record, '  ', options.full === true));
       // The finding stays visible after the bounty ends — the owner learns a
@@ -431,6 +347,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     }
     if (entry.record?.github?.pending !== null && entry.record?.github?.pending !== undefined) lines.push(`  ${entry.record.id}: ${entry.record.github.pending}`);
   }
+  if (open.length === 0 && ended.length === 0 && endedTotal > 0 && read) lines.push('next: create one with omakase-box create --task <file> --reward <dollars>');
   for (const entry of corrupt) lines.push(`  ! ${entry.file} — not a readable record`);
   return lines.join('\n');
 }

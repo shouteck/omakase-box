@@ -10,7 +10,7 @@ import { acceptanceOf } from './accept.js';
 import { BountyRefused } from './errors.js';
 import { readFormat } from './format.js';
 import { api,invalid,isObject,pages,remoteBranchSha,signedAccount,apiOnce } from './gh.js';
-import { gitOutcome } from './git.js';
+import { atCommandStart, gitOutcome } from './git.js';
 import { bountyIssueTitle } from './issue.js';
 import { githubRemotes } from './repository.js';
 import { requireRepository } from './settings.js';
@@ -33,7 +33,9 @@ export interface GitHubBounty {
   /** An account other than the poster's edited the issue, or may have. */
   readonly editedByOther: boolean;
   readonly issue: { readonly number: number; readonly url: string; readonly title: string; readonly body: string };
-  readonly ending: Ending & { readonly at: string } | null;
+  /** Null while it is open, or closed with nothing that counts as an ending (`unknown`). */
+  readonly ending: Ending & { readonly at: string; readonly notHere?: true } | null;
+  readonly unknown?: true;
 }
 
 const isAncestor = (root: string, older: string, newer: string): boolean =>
@@ -53,13 +55,44 @@ export function mainBranch(root: string, repository: string): { readonly name: s
 /** What `rev-list` leaves out to walk only what main lacks; a copy with no main branch compares with its current one. */
 export const mainHolds = (root: string, repository: string): readonly string[] => ['--not', ...mainBranch(root, repository)?.refs ?? ['HEAD']];
 
+const EDITS = 'userContentEdits(first:100){nodes{editor{login}} pageInfo{hasNextPage}}';
+const unreadHistory = (): BountyRefused => new BountyRefused('github-response-invalid', 'GitHub returned an unreadable issue history; nothing was recorded; next: check gh and rerun the same command');
+
+/** Issues `status` asked about in one query. A query GitHub did not answer, or an issue it left out, is a failed read. */
+const asked = new Map<string, unknown>();
+atCommandStart(() => asked.clear());
+const issueKey = (root: string, repository: string, number: number): string => `${root}\n${repository}\n${number}`;
+
+export const forgetEdits = (root: string, repository: string, number: number): void => { asked.delete(issueKey(root, repository, number)); };
+
+export function askEdits(root: string, repository: string, numbers: readonly number[]): void {
+  const [owner, name] = repository.split('/');
+  for (let from = 0; from < numbers.length; from += 100) {
+    const chunk = numbers.slice(from, from + 100);
+    let found: unknown = null;
+    let failure = unreadHistory();
+    try {
+      const data = api(root, 'graphql', { query: `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${chunk.map(number => `i${number}:issue(number:${number}){${EDITS}}`).join(' ')}}}`, variables: { owner, name } });
+      found = isObject(data) && isObject(data['data']) ? data['data']['repository'] : null;
+    } catch (error) {
+      if (!(error instanceof BountyRefused)) throw error;
+      failure = error;
+    }
+    for (const number of chunk) asked.set(issueKey(root, repository, number), isObject(found) && isObject(found[`i${number}`]) ? found[`i${number}`] : failure);
+  }
+}
+
 // An editor GitHub does not name, or more edits than one read returns, counts as another account.
 export function editedByOther(root: string, repository: string, number: number, account: string): boolean {
   const [owner, name] = repository.split('/');
-  const data = api(root, 'graphql', { query: 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){userContentEdits(first:100){nodes{editor{login}} pageInfo{hasNextPage}}}}}', variables: { owner, name, number } });
-  const repo = isObject(data) && isObject(data['data']) ? data['data']['repository'] : null;
-  const issue = isObject(repo) ? repo['issue'] : null;
-  if (!isObject(issue)) return invalid('github-response-invalid', 'GitHub returned an unreadable issue history; nothing was recorded; next: check gh and rerun the same command');
+  let issue = asked.get(issueKey(root, repository, number));
+  if (issue instanceof BountyRefused) throw issue;
+  if (issue === undefined) {
+    const data = api(root, 'graphql', { query: `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){${EDITS}}}}`, variables: { owner, name, number } });
+    const repo = isObject(data) && isObject(data['data']) ? data['data']['repository'] : null;
+    issue = isObject(repo) ? repo['issue'] : null;
+  }
+  if (!isObject(issue)) throw unreadHistory();
   const edits = issue['userContentEdits'];
   return !isObject(edits) || !Array.isArray(edits['nodes']) || !isObject(edits['pageInfo']) || edits['pageInfo']['hasNextPage'] !== false
     || edits['nodes'].some(edit => !isObject(edit) || !isObject(edit['editor']) || edit['editor']['login'] !== account);
@@ -77,14 +110,15 @@ export function readEnding(body: string, edited: boolean): Ending | null {
   return state?.kind === 'closed-merged' ? { stage: 'applied', merge: state.commit, pullRequest: state.pullRequest } : state?.kind === 'closed-none' ? { stage: 'withdrawn' } : null;
 }
 
-// A merge an ending names counts when it is on this copy's current or main branch, above the posted commit, or when GitHub
+// A merge an ending names counts when it is on a local branch here or on main, above the posted commit, or when GitHub
 // itself says the named pull request into the bounty's branch was merged as that commit.
 function confirmMerge(root: string, id: string, repository: string, posted: string, ending: Ending): void {
   if (ending.stage !== 'applied') return;
   const { merge, pullRequest } = ending;
-  const branches = ['HEAD', ...mainBranch(root, repository)?.refs ?? []];
-  if (merge !== posted && (isAncestor(root, posted, merge) && branches.some(ref => isAncestor(root, merge, ref)) || mergedOnGitHub(root, id, repository, pullRequest, merge))) return;
-  invalid('github-ending-unconfirmed', `${id} was merged on another copy as ${merge}, which is not on this copy's current or main branch: not pulled here, or squashed; nothing was merged; next: git pull if it was not pulled`);
+  const held = (): boolean => gitOutcome(root, ['for-each-ref', '--count=1', '--contains', merge, 'refs/heads/']).stdout.trim() !== ''
+    || ['HEAD', ...mainBranch(root, repository)?.refs ?? []].some(ref => isAncestor(root, merge, ref));
+  if (merge !== posted && (isAncestor(root, posted, merge) && held() || mergedOnGitHub(root, id, repository, pullRequest, merge))) return;
+  invalid('github-ending-unconfirmed', `${id} was merged on another copy as ${merge}, which is not on any branch of this copy: not pulled here, or squashed; nothing was merged; next: git pull if it was not pulled`);
 }
 
 function mergedOnGitHub(root: string, id: string, repository: string, pullRequest: number | null, merge: string): boolean {
@@ -100,8 +134,10 @@ export function endingOf(root: string, id: string, repository: string, account: 
   const ending = readEnding(String(issue['body']), edited ?? editedByOther(root, repository, Number(issue['number']), account));
   if (ending === null) return null;
   confirmMerge(root, id, repository, posted, ending);
-  return { ...ending, at: time(issue['closed_at']) ?? new Date().toISOString() };
+  return { ...ending, at: closedAt(issue) };
 }
+// GitHub always gives a closed issue its time; without one the ending is dated as the issue, never as this read.
+const closedAt = (issue: Issue): string => time(issue['closed_at']) ?? time(issue['created_at']) ?? new Date(0).toISOString();
 const time = (value: unknown): string | undefined => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : undefined;
 
 /** Every check on one issue that says it is this bounty's; refuses by name, and never records. */
@@ -120,16 +156,24 @@ export function checkBounty(root: string, id: string, issue: Issue): GitHubBount
   const url = `https://github.com/${repository}/issues/${number}`;
   if (repository.toLowerCase() !== requireRepository(root).toLowerCase() || issue['html_url'] !== url) return refuse(`issue ${number} names another repository than this copy's remote`);
   const edited = editedByOther(root, repository, number, account);
-  // BT105: a closed issue whose block names no ending is open bounty when the poster accepted a solution; otherwise it is unexplained.
+  // BT105: a closed issue whose block names no ending is open bounty when the poster accepted a solution.
+  // A read never refuses for how a closed bounty ended: a command about to write reads it again and confirms.
   const issueOpen = issue['state'] === 'open';
-  const endingRead = issueOpen ? null : endingOf(root, id, repository, account, commit, issue, edited);
-  const open = issueOpen || (endingRead === null && acceptanceOf(root, id, repository, number, account, branch, commit) !== null);
-  const ending = open ? null : endingRead;
-  if (!open && ending === null) return endingUnknown(id, url);
-  if (open) {
+  let ending: GitHubBounty['ending'] = null;
+  if (!issueOpen) {
+    try { ending = endingOf(root, id, repository, account, commit, issue, edited); }
+    catch (error) {
+      if (!(error instanceof BountyRefused) || error.reason !== 'github-ending-unconfirmed') throw error;
+      ending = { ...readEnding(body, edited)!, at: closedAt(issue), notHere: true };
+    }
+  }
+  const accepted = !issueOpen && ending === null && acceptanceOf(root, id, repository, number, account, branch, commit) !== null;
+  const unknown = !issueOpen && ending === null && !accepted;
+  if (issueOpen || accepted) {
     const tip = remoteBranchSha(root, repository, branch);
-    // BT116: a tip GitHub explains by a merge of a solution into this branch is not a change.
-    if (tip !== commit && !branchChangeExplained(root, repository, branch, account, commit, tip)) return invalid('github-branch-changed', `${branch} on GitHub is ${tip ?? 'gone'}, not the ${commit} its issue names; nothing was recorded; next: ask the owner`);
+    // BT116: a tip GitHub explains by a merge of a solution into this branch is not a change. An accepted bounty's branch
+    // may be gone once merged; a merge then runs every check against the accepted commit.
+    if (tip !== commit && !(accepted && tip === null) && !branchChangeExplained(root, repository, branch, account, commit, tip)) return invalid('github-branch-changed', `${branch} on GitHub is ${tip ?? 'gone'}, not the ${commit} its issue names; nothing was recorded; next: ask the owner`);
   }
   const prefix = bountyIssueTitle(id, '');
   const issueTitle = typeof issue['title'] === 'string' ? issue['title'] : id;
@@ -143,7 +187,8 @@ export function checkBounty(root: string, id: string, issue: Issue): GitHubBount
     reward: format.value.reward.amount,
     editedByOther: edited,
     issue: { number, url, title: issueTitle, body },
-    ending
+    ending,
+    ...(unknown ? { unknown: true as const } : {})
   };
 }
 

@@ -199,7 +199,7 @@ export function retryAcceptance(root: string, record: BountyRecord, n: number, c
   if (standing !== null) return;
   recordAcceptance(root, record.id, { repository: publication.repository, number: publication.issue.number, poster: publication.account, n, head, standing });
   publication.pending = null;
-  appendEvents(root, record, 'decision-sent');
+  appendEvents(root, record);
 }
 
 /**

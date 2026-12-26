@@ -254,7 +254,7 @@ export function paymentOf(record: BountyRecord): PaymentState | null {
   const amount = boundAmount(record);
   if (amount === undefined || amount <= 0 || record.stage !== 'applied') return null;
   // BT67: a merge that names no payee owes nobody.
-  if (record.github?.pay?.unattributed !== undefined) return null;
+  if (record.github?.pay?.unattributed !== undefined || record.github?.notHere === true) return null;
   const applied = record.events.filter(event => event.stage === 'applied').at(-1);
   // BT102: the ending read from GitHub names the pull request, and its author when that could be read.
   if (endedElsewhere(record)) return { amount, solver: applied?.payee ?? null, link: 'unknown', paidAt: null };

@@ -12,7 +12,7 @@ import type { BountyRecord,MergedPull } from './record.js';
 import { boundAmount,formatFact,formatFor } from './format.js';
 import { parsePayTo,payToLine,type PayToFact } from './pay.js';
 import { mainHolds,mainBranch } from './github-bounty.js';
-import { settleFromGitHub } from './rebuild.js';
+import { settleFromGitHub, listedIssue } from './rebuild.js';
 import type { GitHubReadOptions } from './gh.js';
 
 // Whether GitHub's default branch has the commit; a read that fails answers no.
@@ -66,7 +66,7 @@ export function listGitHubAnswers(root: string, id: string, record = loadRecord(
   }
   if (facts.length === 0) lines.push('  none open; wait for one or close the bounty');
   record.github.availablePullRequests = facts.map(({ n, commit, at, author, payTo }) => ({ n, commit, at, author, payTo }));
-  appendEvents(root, record, 'answers-seen');
+  appendEvents(root, record);
   return lines.join('\n');
 }
 
@@ -89,7 +89,7 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
   shownLanded.delete(record.id);
   shownInMain.delete(record.id);
   try {
-    const issue = api(root, `repos/${publication.repository}/issues/${publication.issue.number}`);
+    const issue = listedIssue(root, publication.repository, publication.issue.number) ?? api(root, `repos/${publication.repository}/issues/${publication.issue.number}`);
     if (!isObject(issue) || issue['state'] !== 'open' && issue['state'] !== 'closed') return invalid('github-response-invalid', 'GitHub returned an unreadable issue state; next: check gh and rerun the same command');
     // A closed issue on an open record: it may have ended on another copy (BT52).
     if (issue['state'] === 'closed') {
@@ -124,7 +124,7 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
     // apart from one it can (BT14, F6).
     publication.unavailableReason = error instanceof BountyRefused ? error.reason : 'github-status-unavailable';
   }
-  appendEvents(root, record, 'github-refreshed');
+  appendEvents(root, record);
 }
 
 // `author` is null when GitHub returned an account name the tool will not
@@ -141,7 +141,7 @@ export function refreshGitHubFormat(root: string, record: BountyRecord): void {
   if (publication === undefined || publication.issue === null) return;
   try { observeIssueFormat(record, publication, api(root, `repos/${publication.repository}/issues/${publication.issue.number}`)); }
   catch { publication.formatUnavailableAt = new Date().toISOString(); }
-  appendEvents(root, record, 'format-observed');
+  appendEvents(root, record);
 }
 
 // `fromPoster`: written under the account that posted the bounty, which may be

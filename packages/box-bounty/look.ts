@@ -118,6 +118,9 @@ export function exportLook(root: string, result: LookResult): LookExport {
     if (stat === undefined) mkdirSync(dir);
     else if (stat.isSymbolicLink() || !stat.isDirectory()) throw blocked(SOLUTIONS_DIR.slice(0, index + 1).join('/'), 'directory');
   }
+  // Exports never enter the tree.
+  const ignore = join(root, '.box', 'local', '.gitignore');
+  if (lstatSync(ignore, { throwIfNoEntry: false }) === undefined) writeFileSync(ignore, '*\n', { flag: 'wx' });
   const base = `${result.record.id}-${result.solution.n}`;
   const bytes = Buffer.from(result.diff, 'utf8');
   const sha256 = createHash('sha256').update(bytes).digest('hex');

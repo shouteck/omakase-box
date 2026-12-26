@@ -1,8 +1,7 @@
 import { bountyIssueTitle, ISSUE_BODY_MAX, ISSUE_TITLE_MAX, renderBountyIssue } from './issue.js';
 import { type GitHubPlan,PREVIEW_PUBLIC_NAMES,planGitHub } from './publish-plan.js';
 import { invalid,type GitHubChoice,digest,isObject,publicRepository,signedAccount,type GitHubPublication,publicationRef,remoteBranchSha } from './gh.js';
-import { reconcile } from './reconcile.js';
-import { owe } from './store.js';
+import { sendIssue } from './reconcile.js';
 import { lstatSync,readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { toolVersion } from './create.js';
@@ -229,7 +228,7 @@ export function postGitHub(root: string, id: string, opts?: { choice?: GitHubCho
       // BT106: the pre-publish scan is the only hold on a post. The finding stays on the record (status shows it until it is
       // settled); nothing waits for an owner's word, and the next step is the one this kind of hit needs.
       recordScanFinding(record, hits, 'post');
-      appendEvents(root, record, 'post-held');
+      appendEvents(root, record);
       const first = hits[0]!;
       const next = isTextField(first.path) ? `the bounty's text: take the flagged text out and create the bounty again; omakase-box close ${id} ends this one`
         : isCommitField(first.path) ? 'an unpushed commit: a new commit removing the content does not help — the unpushed commit has to be rewritten, which is the owner\'s call, not the agent\'s to make alone; omakase-box close ' + id + ' ends this one'
@@ -268,7 +267,7 @@ export function postGitHub(root: string, id: string, opts?: { choice?: GitHubCho
     record.reward = { amount: reward!.amount };
     record.github = publication;
     git(root, ['update-ref', publicationRef(id), publication.commit]);
-    appendEvents(root, record, 'post-planned');
+    appendEvents(root, record);
   }
   if (record.github === undefined) {
     const approval = record.githubApproval!;
@@ -328,7 +327,7 @@ export function postGitHub(root: string, id: string, opts?: { choice?: GitHubCho
     }
     record.github = publication;
     git(root, ['update-ref', publicationRef(id), publication.commit]);
-    appendEvents(root, record, 'post-planned');
+    appendEvents(root, record);
   }
   const branchTip = remoteBranchSha(root, repository, record.github.branch);
   if (branchTip !== null && branchTip !== record.github.commit) {
@@ -337,17 +336,15 @@ export function postGitHub(root: string, id: string, opts?: { choice?: GitHubCho
   // A publication frozen by an older version may never have been measured.
   assertTitleFits(id, record.github.title);
   assertBodyFits(id, characters(record.github.body), 0);
-  // BT101: the branch push and the issue are owed, then sent by reconcile through the door, which runs the owner's
-  // word, the scan and BT69's never-ship sink at send time. A refusal or an incomplete send is this command's to name.
-  const key = owe(root, id, 'issue');
-  const sent = reconcile(root, id).find(entry => entry.key === key);
-  if (sent?.error !== undefined) throw sent.error;
+  // BT101: the branch push and the issue go out through the door, which runs the owner's word, the scan and BT69's
+  // never-ship sink at send time. A refusal or an incomplete send is this command's to name.
+  sendIssue(root, id);
   const posted = loadRecord(root, id);
   const publication = posted.github!;
   if (publication.issue === null) return invalid('github-post-incomplete', `post-incomplete: ${publication.state}; issue not recorded; next: retry omakase-box post ${id} or remove it with omakase-box close ${id}`);
   settleScanFindings(root, posted, 'went-out');
   if (posted.stage !== 'posted') transitionTo(root, posted, 'posted', { destination: publication.issue.url });
-  else appendEvents(root, posted, 'issue-recorded');
+  else appendEvents(root, posted);
   tellBoard(posted, 'posted');
   return { record: posted, destination: publication.issue.url };
 }

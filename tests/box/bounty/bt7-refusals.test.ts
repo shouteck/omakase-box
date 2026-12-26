@@ -51,7 +51,7 @@ it('refuses to read comments on an existing issue that is not this bounty\'s, an
   const record = loadRecord(context.repo, context.id);
   if (record.github === undefined) throw new Error('publication missing');
   record.github = { ...record.github, issue: { number: 2, url: stranger.html_url } };
-  appendEvents(context.repo, record, 'stage-changed');
+  appendEvents(context.repo, record);
   const before = context.state().comments.length;
   refused(() => renderStatus(context.repo, { id: context.id, comments: true }), 'github-issue-mismatch');
   expect(context.state().comments).toHaveLength(before);

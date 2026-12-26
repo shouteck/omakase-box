@@ -5,8 +5,8 @@ import { readOpenPullRequests } from './collect.js';
 import { acceptanceOf } from './accept.js';
 import { isObject,readOnlyApi } from './gh.js';
 import { forgetReads } from './git.js';
-import { isOpenStage } from './record.js';
-import { readStoredSnapshot } from './store.js';
+import { isOpenStage,loadRecord } from './record.js';
+
 
 export interface WaitSolution { readonly pullRequest: number; readonly commit: string; readonly url: string; readonly author: string }
 export interface WaitOptions {
@@ -74,8 +74,7 @@ const sleep = (ms: number, signal: AbortSignal): Promise<void> => new Promise(re
 /** A bounty that is accepted or ended has nothing to wait for; otherwise every open solution of another account counts,
     so one that is already open is returned at once. */
 export async function waitBounty(root: string, id: string, timeoutSeconds: number, signal: AbortSignal): Promise<WaitResult> {
-  const record = readStoredSnapshot(root, id);
-  if (record === null) throw new BountyRefused('unknown-bounty', `no bounty ${id} — this project has no record for it; nothing changed; next: omakase-box status`);
+  const record = loadRecord(root, id);
   const testMs = process.env['BOX_BOUNTY_WAIT_POLL_MS_FOR_TESTS'];
   const pollSeconds = testMs !== undefined && /^\d+$/.test(testMs) && Number(testMs) >= 1 && Number(testMs) < 30000 ? Number(testMs) / 1000 : 30;
   const at = new Date().toISOString();

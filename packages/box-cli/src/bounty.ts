@@ -6,13 +6,12 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { asWholeRun, mergeMeaningLine, type BountyRecord } from '../../box-bounty/index.js';
-import { unacceptBounty, acceptDocument, acceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderHelp, renderPreview, renderStatus, renderHistory, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, renderOverview, showPath, statusDocument, lookDocument, readOnlyProcess } from '../../box-bounty/index.js';
-import { readBoardFacts } from '../../box-bounty/index.js';
+import { unacceptBounty, acceptDocument, acceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderHelp, renderPreview, renderStatus, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, renderOverview, showPath, statusDocument, lookDocument, readOnlyProcess } from '../../box-bounty/index.js';
 import { waitBounty, renderWait } from '../../box-bounty/index.js';
 import type { ParsedOptions } from '../../box-bounty/index.js';
 import { appliedRevert, applyDocument, closeAttemptDocument, closeDocument, createDocument, postDocument, postPreviewDocument, previewGitHub, previewGitHubFacts, refusalDocument, submitDocument, submitTakenResult, takeDocument, textDocument, UNKNOWN_ROLLBACK } from '../../box-bounty/index.js';
 import { attemptStatus, closeTaken, discover, discoverDocument, loadTaken, renderDiscover, submitTaken, takeBounty, takenOverview } from '../../box-bounty/index.js';
-import { rebuildOpen, escapeControls, exportLook, lookBounty, solverBlock, SOLVER_WORDS, renderResume, openRecords, endedContaining, readGitPinsOncePerProcess, boundAmount, payToLine, gitOutcome } from '../../box-bounty/index.js';
+import { rebuildOpen, escapeControls, exportLook, lookBounty, solverBlock, SOLVER_WORDS, renderResume, openRecords, endedRecords, readGitPinsOncePerProcess, boundAmount, payToLine, gitOutcome } from '../../box-bounty/index.js';
 import { previewTake, takePreviewDocument } from '../../box-bounty/index.js';
 
 // Does .git/config name this remote — read as bytes, so the apply output
@@ -136,11 +135,10 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
     if (positional[0]?.startsWith('bt-')) return positional;
     const root = resolveRepoRoot(repoPath(parsed), subcommand);
     // The bounties this command can act on: the open ones, plus for `close`
-    // an ended one whose outside work is still owed — close retries it. The
-    // store answers both without reading every record (BT31).
+    // an ended one whose outside work is still owed — close retries it.
     const listed = () => [
       ...openRecords(root),
-      ...(subcommand === 'close' ? endedContaining(root, '"pending": "') : [])
+      ...(subcommand === 'close' ? endedRecords(root).filter(record => record.github?.pending !== null && record.github?.pending !== undefined) : [])
     ];
     // BT102: GitHub is asked for bounties posted from another copy before this one chooses or says there is none.
     for (const line of rebuildOpen(root)) console.error(line);
@@ -308,7 +306,6 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
         } finally { process.removeListener('SIGINT', cancel); process.removeListener('SIGTERM', cancel); }
         return;
       }
-      readBoardFacts(root, id);
       if (parsed.switches.has('--json')) {
         // BT19: one document on standard output and nothing else. Everything
         // the text view prints — the acting-on line, the once-only notices,

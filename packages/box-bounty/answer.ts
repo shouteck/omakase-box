@@ -149,7 +149,7 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
     // BT107: an acceptance that could not reach GitHub when the merge landed is posted by the rerun, which merges nothing.
     const owing = record.github.pending !== null || record.github.state !== 'closed';
     if (typeof target === 'number' && opts?.commit !== undefined) retryAcceptance(repoRoot, record, target, opts.commit);
-    record = sendDecision(repoRoot, id);
+    record = sendDecision(repoRoot, id, { owedEarlier: true });
     if (owing) tellBoard(record, 'merged');
     const applied = record.events.filter(entry => entry.stage === 'applied');
     const event = applied.findLast(entry => entry.command !== 'shared') ?? applied.at(-1);
@@ -262,10 +262,10 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
       catch (error) {
         if (!(error instanceof BountyRefused)) throw error;
         record.github!.pending = `github-decision-pending (acceptance: ${error.reason}): local apply stands; retry omakase-box apply ${id} ${pending.n} ${pending.head}`;
-        appendEvents(repoRoot, record, 'decision-pending');
+        appendEvents(repoRoot, record);
       }
     }
-    record = sendDecision(repoRoot, id, { authorised: true });
+    record = sendDecision(repoRoot, id);
     tellBoard(record, 'merged');
     const notice = attempt.author === record.github?.account ? null : recordFirstMerge(repoRoot, mergeCommit);
     const payMessage = payUnsaid.has(record.id) ? null : payNotice(record, boundAmount(record));

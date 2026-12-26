@@ -1,4 +1,5 @@
 import { asOneCommand } from './git.js';
+import { forgetRecord, locked } from './keep.js';
 export { asWholeRun } from './git.js';
 export { waitBounty, waitForSolutions, renderWait } from './wait.js';
 import { applyBounty as applyBountyCommand } from './answer.js';
@@ -7,7 +8,7 @@ import { previewGitHub as previewGitHubCommand,previewGitHubFacts as previewGitH
 import { createBounty as createBountyCommand,finalizeBounty as finalizeBountyCommand,planBounty as planBountyCommand } from './create.js';
 import { closeBounty as closeBountyCommand,postBounty as postBountyCommand } from './commands.js';
 import { acceptBounty as acceptBountyCommand, unacceptBounty as unacceptBountyCommand } from './accept.js';
-import { renderHistory as renderHistoryCommand, renderStatus as renderStatusCommand } from './render.js';
+import { renderStatus as renderStatusCommand } from './render.js';
 import { lookBounty as lookBountyCommand } from './look.js';
 import { statusDocument as statusDocumentCommand } from './json.js';
 
@@ -15,26 +16,27 @@ import { statusDocument as statusDocumentCommand } from './json.js';
 // configured filters and merge drivers are read once per repository path for
 // its length and forgotten when it returns (see asOneCommand in git.ts).
 const command = <A extends unknown[], R>(run: (...args: A) => R) => (...args: A): R => asOneCommand(() => run(...args));
+// A command that changes a bounty holds its lock: a second one on the same bounty refuses at once.
+const holding = <A extends [string, string, ...unknown[]], R>(run: (...args: A) => R) => (...args: A): R => locked(args[0], args[1], () => run(...args));
 // Collection is not a command of its own: `look` and `apply` reach it through
 // returned folder), running every refusal it had before anything is written.
 // The collection primitives are library internals, not commands: `look` and
 // `apply` run them through their target, and tests and the GitHub fixture use
 // them to stand a solver's answer where the real network would.
 export const checkedSolution = command(checkedSolutionCommand);
-export const applyBounty = command(applyBountyCommand);
+export const applyBounty = command(holding(applyBountyCommand));
 export const listGitHubAnswers = command(listGitHubAnswersCommand);
 export const previewGitHub = command(previewGitHubCommand);
 export const previewGitHubFacts = command(previewGitHubFactsCommand);
 export const createBounty = command(createBountyCommand);
 export const finalizeBounty = command(finalizeBountyCommand);
 export const planBounty = command(planBountyCommand);
-export const postBounty = command(postBountyCommand);
-export const closeBounty = command(closeBountyCommand);
-export const acceptBounty = command(acceptBountyCommand);
-export const unacceptBounty = command(unacceptBountyCommand);
+export const postBounty = command(holding(postBountyCommand));
+export const closeBounty = command(holding(closeBountyCommand));
+export const acceptBounty = command(holding(acceptBountyCommand));
+export const unacceptBounty = command(holding(unacceptBountyCommand));
 export { mergeMeaningLine, standingAccept } from './accept.js';
 export const renderStatus = command(renderStatusCommand);
-export const renderHistory = command(renderHistoryCommand);
 export const lookBounty = command(lookBountyCommand);
 // The --json documents (BT19): same reads the text views make, so the same
 // pin-window treatment. `lookDocument` is a pure map of the LookResult —
@@ -64,8 +66,10 @@ export type { ResolvedProgram } from './program.js';
 export { NOTHING_RUN } from './notice.js';
 export { BUILTIN_RULES, loadOwnerList, neverPublishEntries, OWNER_LIST_FILE, publishListed, publishLists, shipRules } from './never-ship.js';
 export type { NeverShipRule, PublishLists } from './never-ship.js';
-export { canonicalForNew, endedCount, endedRecords, isOpenStage, listRecords, loadRecord, openRecords, appendEvents, recordDir, recordPath, refName, requireCurrentDelivery, retiredRoute, trackedRecordFiles, transitionTo, writeNewRecord } from './record.js';
-export { anyJsonContaining, closeStores, countCorrupt, corruptFiles, dropStored, endedContaining, forgetFileSha, listEndedRecent, listOpen, recordExists, recordIds, readStored, seedStored, storeDbPath, storedIds, storedRaw } from './store.js';
+export { canonicalForNew, endedRecords, isOpenStage, listRecords, loadRecord, openRecords, appendEvents, recordDir, recordPath, refName, requireCurrentDelivery, retiredRoute, transitionTo, writeNewRecord } from './record.js';
+export { dropStored, forgetRecords as closeStores, recordExists, recordIds, readStored, storedRaw } from './keep.js';
+export { forgetRecord };
+export { bountyFolder } from './bounty-file.js';
 export { assertMinimumReward, rewardAmountFor, rewardForPost } from './money.js';
 export { appliedRevert, ENDED_OVERVIEW_LIMIT, renderHelp, renderResume, renderOverview, UNKNOWN_ROLLBACK } from './render.js';
 export { boundAmount } from './format.js';
@@ -98,6 +102,6 @@ export { parsePayTo, paymentOf, payToLine, paymentLine, payNotice } from './pay.
 export type { PaymentState, PayOutcome, PayToFact } from './pay.js';
 export { GIT_LEAST } from './git.js';
 export { GH_LEAST } from './gh.js';
-export { metaGet, metaKeys, metaSet, owe, outboxRows, pendingOutbox } from './store.js';
+export { metaGet, metaSet } from './board.js';
 // BT101 stage 3: a read only observes.
 export { asRead, readOnlyProcess } from './reconcile.js';

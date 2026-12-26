@@ -193,7 +193,7 @@ describe('BT7 questions', () => {
     const record = loadRecord(context.repo, context.id);
     if (record.github === undefined) throw new Error('publication missing');
     record.github = { ...record.github, issue: { number: 999, url: 'https://github.com/owner/project/issues/999' } };
-    appendEvents(context.repo, record, 'stage-changed');
+    appendEvents(context.repo, record);
     expect(refusalOf(() => renderStatus(context.repo, { id: context.id, comments: true }))).toBe('github-issue-mismatch');
   }, { files, prAuthor: 'outside-solver', collected: true }));
   it('a comment from an account whose name cannot be read is still counted and shown, with the name left out', () => postedFixture(context => {

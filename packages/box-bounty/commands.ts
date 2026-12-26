@@ -82,7 +82,7 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
   }
   if (!isOpenStage(record.stage)) {
     const owing = record.github !== undefined && (record.github.pending !== null || record.github.state !== 'closed');
-    const settled = record.github === undefined ? record : sendDecision(repoRoot, id);
+    const settled = record.github === undefined ? record : sendDecision(repoRoot, id, { owedEarlier: true });
     if (owing) tellBoard(settled, settled.stage === 'applied' ? 'merged' : 'closed');
     const retryPay = payNotice(settled, boundAmount(settled));
     return { record: settled, outcome: 'already-ended', ...(retryPay === null ? {} : { payMessage: retryPay }) };
@@ -95,7 +95,7 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
   }
   transitionTo(repoRoot, record, outcome, { ...(text !== '' ? { reason: text } : {}), command: hereOnly ? 'shared' : 'close' });
   if (hereOnly) {
-    emitMergeNotice(`${id} — ended on this computer only; nothing was written to GitHub`);
+    emitMergeNotice(`${id} — closed on GitHub, and this copy cannot confirm how it ended; nothing was written`);
     return { record, outcome };
   }
   const ended = record.github === undefined ? record : sendDecision(repoRoot, id);

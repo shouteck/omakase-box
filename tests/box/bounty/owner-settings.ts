@@ -87,7 +87,7 @@ export { planAsGiven };
 export function recordPaidFact(repo: string, id: string, amount: number, withdraw = false): void {
   const record = loadRecord(repo, id);
   record.events.push({ stage: 'paid', at: new Date().toISOString(), amount, by: 'owner', ...(withdraw ? { withdrawn: true } : {}) });
-  appendEvents(repo, record, 'paid-recorded');
+  appendEvents(repo, record);
 }
 
 // BT111: moved from never-ship.ts. Only tests write a safe entry now; no product code answers publish-list-never-ship.

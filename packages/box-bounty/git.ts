@@ -139,6 +139,11 @@ export function readOnce<T>(key: string, read: () => T): T {
   return fresh;
 }
 
+// Said when an outermost command starts: what an earlier command of this process read is out of date.
+const starts: (() => void)[] = [];
+export function atCommandStart(forget: () => void): void { starts.push(forget); }
+const entering = (): void => { if (commandDepth === 0) for (const forget of starts) forget(); };
+
 // With `naming`, only the reads whose address holds that text are dropped.
 export function forgetReads(naming?: string): void {
   for (const key of commandReads?.keys() ?? []) if (naming === undefined || key.includes(naming)) commandReads!.delete(key);
@@ -146,6 +151,7 @@ export function forgetReads(naming?: string): void {
 
 // BT116: one whole command-line run (its reads after the command's own work included) shares one read memo.
 export async function asWholeRun<T>(run: () => Promise<T>): Promise<T> {
+  entering();
   commandDepth += 1;
   commandPins ??= new Map();
   commandReads ??= new Map();
@@ -157,6 +163,7 @@ export async function asWholeRun<T>(run: () => Promise<T>): Promise<T> {
 }
 
 export function asOneCommand<T>(run: () => T): T {
+  entering();
   commandDepth += 1;
   commandPins ??= new Map();
   commandReads ??= new Map();

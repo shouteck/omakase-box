@@ -194,7 +194,6 @@ describe('PF6 built status --wait', () => {
     world.run(() => {
       const path = join(settings, 'settings.json');
       writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), board: boardBase }));
-      for (const key of bounty.metaKeys(world.repo, 'gh_probe:')) bounty.metaSet(world.repo, key, null);
       bounty.closeStores();
     });
     configure();

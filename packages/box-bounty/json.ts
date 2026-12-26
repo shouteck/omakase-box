@@ -17,23 +17,24 @@
 // recognised, an acting-on line — goes to the `notice` callback instead,
 // so the document stays the only thing on standard output.
 
+import { basename } from 'node:path';
 import { boundAmount } from './format.js';
 import type { GitHubPublication } from './gh.js';
 import { issueComments,refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
 import type { LookResult } from './look.js';
 import type { previewTake } from './take.js';
 import { publishLists } from './never-ship.js';
-import { rebuildOpen } from './rebuild.js';
+import { readAccountBounties } from './rebuild.js';
 import { BountyRefused } from './errors.js';
-import { baseCommitOf,isOpenStage,listRecords,loadRecord,appendEvents,trackedRecordFiles } from './record.js';
-import { boardAddress,boardFact,payingOf } from './board.js';
+import { baseCommitOf,isOpenStage,listRecords,loadRecord,appendEvents } from './record.js';
+import { boardAddress,boardFact,closedPayLines,payingOf,readBoardFacts } from './board.js';
 import { endedElsewhere,paymentOf,unsureOf } from './pay.js';
 import { notAccepted } from './accept.js';
 import { appliedRevert,bountyAge,endedNextStep,nextStep,validAt } from './render.js';
 import { APPLY_FOREIGN_FIELDS,CLOSE_FOREIGN_FIELDS,CREATE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,POST_PREVIEW_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS } from './untrusted.js';
 import type { ForeignField } from './untrusted.js';
 import type { BountyRecord,ScanFinding,StageEvent } from './record.js';
-import { actingOn, loadSettings, loadState, localFirstMergeLine, repositoryIdentity, saidOnce, settingsFile } from './settings.js';
+import { actingOn, loadSettings, repositoryIdentity, saidOnce, settingsFile } from './settings.js';
 
 type JsonObject = Record<string, unknown>;
 
@@ -188,7 +189,7 @@ const bountyEntry = (repoRoot: string, record: BountyRecord, next: string | null
 // A file whose JSON no longer reads as a record: status names it rather than
 // dropping it — the full key set stays, every fact null, `corrupt` says why.
 const corruptEntry = (file: string): JsonObject => ({
-  id: file.replace(/\.json$/, ''),
+  id: basename(file, '.json'),
   title: null,
   stage: null,
   createdAt: null,
@@ -213,12 +214,11 @@ export interface StatusDocumentOptions {
   readonly comments?: boolean;
 }
 
-// Reads exactly what `renderStatus` reads: the owner decision first (its
-// refusal must land before any refresh, as in the text path), the records —
-// which runs the merged-solution scan — the GitHub refresh per open record,
-// as the text view does.
+// Reads exactly what `renderStatus` reads: the files, the account's listing, the
+// GitHub refresh per open record.
 export function statusDocument(repoRoot: string, options: StatusDocumentOptions, notice: (line: string) => void): JsonObject {
-  if (options.id === undefined) rebuildOpen(repoRoot).forEach(notice);
+  const account = options.id === undefined ? readAccountBounties(repoRoot) : undefined;
+  account?.lines.forEach(notice);
   const listed = options.id === undefined ? listRecords(repoRoot) : [{ record: loadRecord(repoRoot, options.id), file: `${options.id}.json` }];
   for (const entry of listed) {
     if (entry.record !== null && isOpenStage(entry.record.stage)) refreshGitHubStatus(repoRoot, entry.record);
@@ -226,6 +226,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
     // issue-format comparison is refreshed here exactly as --full does.
     else if (entry.record !== null) refreshGitHubFormat(repoRoot, entry.record);
   }
+  readBoardFacts(repoRoot, options.id);
   const open = listed.filter(entry => entry.record !== null && isOpenStage(entry.record.stage));
   const ended = listed.filter(entry => entry.record !== null && !isOpenStage(entry.record.stage));
   const corrupt = listed.filter(entry => entry.record === null);
@@ -257,29 +258,19 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   }
   for (const entry of corrupt) bounties.push(corruptEntry(entry.file));
 
-  // The notices the text view interleaves, emitted here to stderr: the
-  // reward read's said-once line and each recognised-merge fact — same wording, same once-only semantics.
-  for (const [address, firstMerge] of Object.entries(loadState().firstMerges)) {
-    if (listed.some(entry => entry.record?.events.some(event => event.stage === 'applied' && event.merge === firstMerge.commit))) {
-      notice(`first outside solution merged in ${address}: commit ${firstMerge.commit} at ${firstMerge.at}`);
-    }
-  }
-  const localMerge = localFirstMergeLine(repoRoot);
-  if (localMerge !== null) notice(localMerge);
-
   let repository: string | null = null;
   try { repository = repositoryIdentity(repoRoot); } catch { /* an unreadable remote set is null, not a refusal — the decision above already read what it could */ }
-  const trackedFiles = trackedRecordFiles(repoRoot).length;
+  const closed = (account?.closed ?? []).filter(entry => !ended.some(held => held.record!.id === entry.id));
+  const paying = closedPayLines(closed.slice(0, 5).map(entry => entry.id));
   return {
     schema: 'box-bounty/status@2',
     repository,
     acting: actingOn(repoRoot),
-    // The `records:` line as a fact (BT28): whether `.box/bounties/` is
-    // tracked in Git, and how many files — the warning's trigger.
-    records: { tracked: trackedFiles > 0, trackedFiles },
     // PF5: the board's address, and what it has not been told yet and why.
     board: { address: boardAddress() === '' ? null : boardAddress() },
     bounties,
+    // Closed bounties named from the listing alone; `payment` is the website's line while money is owed.
+    closed: closed.map(entry => ({ id: entry.id, title: entry.title, closedAt: entry.closedAt, issue: entry.issue, payment: paying.get(entry.id) ?? null })),
     // BT43, additive: which fields hold a stranger's words, and whose.
     foreignFields: STATUS_FOREIGN_FIELDS
   };

@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'n
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyBounty, closeBounty, finalizeBounty, listGitHubAnswers, loadRecord, lookBounty, postBounty, previewGitHub, renderHelp, renderStatus } from '../../../packages/box-bounty/index.js';
-import { CLI_DIST, fingerprint, git, readRecordRaw, runRoot, write } from './support.js';
+import { CLI_DIST, fingerprint, git, readRecordRaw, recordFilePath, runRoot, write } from './support.js';
 import { resolveProgram } from '../../../packages/box-bounty/program.js';
 import { git as objectGit, gitWriteBlob } from '../../../packages/box-bounty/git.js';
 import { fixture, headOfPull, leakCanary, postedFixture, refused, withoutGh } from './github-fixture.js';
@@ -220,10 +220,9 @@ describe('GitHub bounty destination, entirely offline', () => {
     git(repo, ['push', bare, `${sha}:refs/pull/1/head`]);
     update({ prs: [{ number: 1, user: { login: 'owner' }, base: { ref: publication.branch, repo: { full_name: publication.repository } }, head: { sha }, files: [{ filename: 'evil-link' }] }] });
     const before = fingerprint(repo);
-    const record = readRecordRaw(repo, id);
     refused(() => lookBounty(repo, id, 1), 'answer-unsafe-path');
     expect(fingerprint(repo)).toEqual(before);
-    expect(readRecordRaw(repo, id)).toEqual(record);
+    expect(existsSync(recordFilePath(repo, id))).toBe(false);
   }));
 
   it('keeps titles and hostile pull-request text out of shell command arguments', () => fixture(({ repo, id, state, update, pr }) => {
@@ -236,7 +235,7 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(JSON.stringify(loadRecord(repo, id))).not.toContain('ghp_');
   }, 'Repair app $(echo title)&'));
 
-  it('refreshes outside state from the record alone and retains dated facts when GitHub is unavailable', () => fixture(({ repo, id, pr, update }) => {
+  it('reads outside state each time, and says when GitHub was not read', () => fixture(({ repo, id, pr, update }) => {
     postBounty(repo, id, 'github');
     expect(renderStatus(repo)).toContain('none open');
     pr();
@@ -246,15 +245,11 @@ describe('GitHub bounty destination, entirely offline', () => {
     // BT17: the per-request collect commands are said once — the bounty's one
     // `next:` names the command shape and the listing names the request.
     expect(refreshed).toContain(`omakase-box look ${id} <number>`);
-    const observedAt = loadRecord(repo, id).github!.outside!.at;
     update({ fail: '/issues' });
     const stale = renderStatus(repo);
-    // A failed refresh names its reason (BT14) and offers the retry that
-    // could read a different answer.
-    expect(stale).toContain('github-command-failed');
-    expect(stale).toContain('retry omakase-box status');
-    expect(stale).toContain(observedAt);
-    expect(stale).toContain('#1 by owner');
+    // A failed read names its reason (BT14); nothing read earlier is kept to show in its place.
+    expect(stale).toContain('GitHub was not read (github-command-failed); next: omakase-box status asks again');
+    expect(stale).not.toContain('#1 by owner');
   }));
 
   // @guards R3
@@ -267,10 +262,9 @@ describe('GitHub bounty destination, entirely offline', () => {
     // waits beside it, uncollected.
     pr(label === 'hostile author' ? leakCanary : 'owner', extra, base);
     const before = fingerprint(repo);
-    const record = readRecordRaw(repo, id);
     refused(() => lookBounty(repo, id, 2), reason);
     expect(fingerprint(repo)).toEqual(before);
-    expect(readRecordRaw(repo, id)).toEqual(record);
+    expect(existsSync(recordFilePath(repo, id))).toBe(false);
   }));
 
   it('refuses a missing PR and leaks no credential from gh errors or fields', () => postedFixture(({ repo, id, state, update, pr }) => {
