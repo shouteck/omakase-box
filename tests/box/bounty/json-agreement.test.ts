@@ -122,8 +122,9 @@ describe('every label a --full text view prints is a document fact or a named no
       if (none && json !== null) failures.push(`${step}: status --full says none named but status --json bounties[0].reward is ${JSON.stringify(json)}`);
     }
   };
-  const step = (name: string, look: boolean) => {
-    check(name, 'status --full', ['status', '--full'], ['status', '--json']);
+  // BT118: an ended bounty is only listed by the overview; its detail is what status <id> prints.
+  const step = (name: string, look: boolean, asked: string[] = []) => {
+    check(name, 'status --full', ['status', ...asked, '--full'], ['status', ...asked, '--json']);
     if (look) check(name, 'look --full', ['look', id, '1', '--full'], ['look', id, '1', '--json']);
   };
   it('the drafted view, the held post and the waiting view', () => world.run(() => {
@@ -143,7 +144,7 @@ describe('every label a --full text view prints is a document fact or a named no
   box(repo, ['look', id, '1']);
   step('answered', true);
   box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']);
-  step('applied', false);
+  step('applied', false, [id]);
   expect(failures).toEqual([]);
   }));
 });
