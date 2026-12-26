@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BountyRefused, BountyUsage, parseCreateArgs } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, makeRepo, recordExists, runRoot, write } from './support.js';
+import { scratchHomePerTest } from './scratch-home.js';
+scratchHomePerTest('cli');
 
 // The command line: how a person or agent actually drives it, and the arg shapes
 // it must take without a shell.

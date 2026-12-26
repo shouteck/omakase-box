@@ -151,8 +151,8 @@ export const nextStep = (record: BountyRecord): string => {
 export const UNKNOWN_ROLLBACK = 'rollback range unknown; inspect the landed commits before choosing what to revert';
 
 export function appliedRevert(record: BountyRecord): string | null {
-  const applied = record.events.findLast(event => event.stage === 'applied' && event.command !== 'shared');
-  return record.stage === 'applied' && applied?.command === 'apply' && applied.merge !== undefined
+  const applied = record.events.findLast(event => event.stage === 'applied' && (event.command !== 'shared' || record.github?.ownMerge === true));
+  return record.stage === 'applied' && (applied?.command === 'apply' || record.github?.ownMerge === true) && applied?.merge !== undefined
     ? `git revert -m 1 ${applied.merge}`
     : null;
 }

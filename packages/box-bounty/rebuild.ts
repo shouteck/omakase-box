@@ -55,6 +55,11 @@ function fetchPostedCommit(root: string, repository: string, branch: string, com
   }
 }
 
+function isApplyMerge(root: string, id: string, merge: string): boolean {
+  const [parents = '', subject = ''] = gitOutcome(root, ['log', '-1', '--format=%P%n%s', merge]).stdout.split('\n');
+  return parents.split(' ').length > 1 && subject.startsWith(`box bounty ${id}:`);
+}
+
 /** A bounty read from GitHub as an ordinary record of this process. */
 export function saveBounty(root: string, found: GitHubBounty): BountyRecord {
   const { id, repository, account, branch, commit, issue, ending, unknown } = found;
@@ -73,6 +78,7 @@ export function saveBounty(root: string, found: GitHubBounty): BountyRecord {
     issue: { number: issue.number, url: issue.url },
     pending: null,
     ...(ending?.notHere === true ? { notHere: true as const } : {}),
+    ...(ending?.stage === 'applied' && ending.notHere !== true && isApplyMerge(root, id, ending.merge) ? { ownMerge: true as const } : {}),
     ...(unknown === true ? { unavailableAt: now, unavailableReason: 'github-ending-unconfirmed' } : {})
   };
   const record: BountyRecord = {

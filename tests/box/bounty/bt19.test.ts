@@ -11,6 +11,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fixture, postedFixture, sharedFixture, prHead, commitFor } from './github-fixture.js';
 import { CLI_DIST, git } from './support.js';
+import { scratchHomePerTest } from './scratch-home.js';
+scratchHomePerTest('bt19');
 
 const box = (cwd: string, args: string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
@@ -152,11 +154,14 @@ describe('status --json', () => {
     // comparison are facts, and the ended record names the job to return
     // to — the same "continue the saved job" the text prints.
     expect(box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']).status).toBe(0);
-    const ended = bountyOf(document(box(repo, ['status', '--json'])), id);
+    // BT118: without an id a closed bounty is named from the listing; its facts are read by id.
+    expect((document(box(repo, ['status', '--json']))['closed'] as { id: string }[]).map(entry => entry.id)).toContain(id);
+    const ended = bountyOf(document(box(repo, ['status', id, '--json'])), id);
     expect(ended['stage']).toBe('applied');
     expect(ended['next']).toContain('to reverse the merge');
     expect(ended['next']).toContain('git revert -m 1');
-    expect(ended['github']['pay']).toMatchObject({ pr: 1, solver: 'solver-a' });
+    // The pay outcome is not kept: whom to pay is read from the pull request the ending names.
+    expect(ended['github']['pay']).toBeNull();
     expect(ended['github']).toHaveProperty('formatRead');
     expect(ended['github']).toHaveProperty('formatReadAt');
     expect(ended['github']).toHaveProperty('formatUnavailableAt');
@@ -166,8 +171,9 @@ describe('status --json', () => {
     expect(ended['github']['formatUnavailableAt']).toBeNull();
     expect(ended['github']['formatRepair'] === null || typeof ended['github']['formatRepair'] === 'string').toBe(true);
     expect(ended['resume']).toMatchObject({ branch: 'main' });
-    expect((ended['events'] as Record<string, unknown>[]).at(-1)).toMatchObject({ stage: 'applied', command: 'apply', pullRequest: 1 });
-    let text = box(repo, ['status']).stdout;
+    expect((ended['events'] as Record<string, unknown>[]).at(-1)).toMatchObject({ stage: 'applied', command: 'shared', reason: 'pull request #1' });
+    expect(box(repo, ['status']).stdout).toContain(`${id} closed "`);
+    const text = box(repo, ['status', id]).stdout;
     expect(text).toContain(`${id} applied`);
     expect(text).toContain(`next: ${ended['next']}`);
     // --full prints the format comparison the document refreshed on the
@@ -175,7 +181,7 @@ describe('status --json', () => {
     expect(box(repo, ['status', id, '--full']).stdout).toContain(`GitHub format block: ${ended['github']['formatRead']}`);
 
     // --full under --json adds nothing: the same key set, the same facts.
-    const full = bountyOf(document(box(repo, ['status', '--full', '--json'])), id);
+    const full = bountyOf(document(box(repo, ['status', id, '--full', '--json'])), id);
     expect(Object.keys(full).sort()).toEqual(Object.keys(ended).sort());
     expect(full['stage']).toBe(ended['stage']);
   }));

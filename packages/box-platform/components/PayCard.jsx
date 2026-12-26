@@ -3,6 +3,10 @@
 // are the approved drawing (pay-several-pick-8.html). Only a Stripe card can be saved; PayPal, Wise, GitHub Sponsors
 // and wallets are paid on their own page or by hand.
 import { useEffect, useRef, useState } from 'react';
+import { timedFetch } from './timedFetch.js';
+const NO_ANSWER_ROW = 'No answer. Reload the page to see if it was paid.';
+/** The server's own words without its next step. */
+const upToNext = text => (typeof text === 'string' ? text.split(' Next:')[0] : null);
 import { Avatar, StripeMark } from './icons.jsx';
 import { labelOf } from './HowYouPay.jsx';
 import { addressOf, ByHandAction, CardTile, PayTabs, TABS } from './pay-parts.jsx';
@@ -60,7 +64,7 @@ export default function PayCard({ me, onChanged, onCard }) {
     for (const row of inTab) {
       if (methods[row.id] !== undefined) continue;
       setMethods(m => ({ ...m, [row.id]: null }));
-      fetch(`/api/b/${encodeURIComponent(row.id)}/payment`).then(res => (res.ok ? res.json() : null)).then(answer => {
+      timedFetch(`/api/b/${encodeURIComponent(row.id)}/payment`).then(res => (res.ok ? res.json() : null)).then(answer => {
         const list = answer?.payees?.find(p => p.login === row.to)?.methods ?? [];
         setMethods(m => ({ ...m, [row.id]: list }));
       }).catch(() => setMethods(m => ({ ...m, [row.id]: [] })));
@@ -77,12 +81,15 @@ export default function PayCard({ me, onChanged, onCard }) {
     for (const row of rows) {
       if (cancelled.current) break;
       setStatus(s => ({ ...s, [row.id]: { state: 'sent' } }));
+      // One request per row. No answer (a time limit, a network error, or a reply without a state) is shown on that row.
       let answer;
       try {
-        const res = await fetch(`/api/b/${encodeURIComponent(row.id)}/pay-saved`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ amount: row.amount }) });
-        answer = await res.json();
+        const res = await timedFetch(`/api/b/${encodeURIComponent(row.id)}/pay-saved`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ amount: row.amount }) });
+        const body = await res.json();
+        // An answer without a state is the server's own refusal: its error is shown; without one, no answer.
+        answer = body.state ? body : { state: 'refused', message: upToNext(body.error) ?? NO_ANSWER_ROW };
       } catch {
-        answer = { state: 'refused', message: 'The board did not answer. Nothing was charged. Next: try again.' };
+        answer = { state: 'refused', message: NO_ANSWER_ROW };
       }
       if (cancelled.current) break;
       const next = answer.state === 'paid' ? { state: 'paid' } : answer.state === 'coming' ? { state: 'sent' } : { state: answer.state, message: answer.message };
@@ -100,11 +107,30 @@ export default function PayCard({ me, onChanged, onCard }) {
 
   const heading = solvers === 1 ? `You owe ${live[0].to ?? 'one solver'}` : `You owe ${solvers} solvers · ${live.length} ${plural(live.length, 'payment', 'payments')}`;
 
+  // A bounty no longer on GitHub has no page: the step its page would open is asked for from here.
+  const open = async (row, path) => {
+    let answer;
+    try {
+      const res = await timedFetch(`/api/b/${encodeURIComponent(row.id)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      answer = await res.json();
+    } catch {
+      answer = { error: 'No answer. Reload the page and try again.' };
+    }
+    if (answer.url) window.location.assign(answer.url);
+    else if (answer.paid) onChanged?.();
+    else setStatus(s => ({ ...s, [row.id]: { state: 'refused', message: answer.error } }));
+  };
+  const step = (row, label, path) => (row.gone
+    ? <button type="button" className="cp" onClick={() => open(row, path)}>{label}</button>
+    : <a className="cp" href={`/b/${encodeURIComponent(row.id)}/#pay`}>{label}</a>);
+
   const rowView = row => {
     const id = row.id;
     // The method of this tab's kind only: another way's address never shows here.
     const found = (methods[id] ?? []).find(m => m.kind === KIND_OF[current]) ?? null;
-    const second = row.to == null
+    const second = row.gone
+      ? (row.to == null ? `#${row.gone}` : `#${row.gone} by @${row.to}`)
+      : row.to == null
       ? 'Choose who to pay'
       : current === 'other'
         ? 'No way to be paid yet'
@@ -115,14 +141,14 @@ export default function PayCard({ me, onChanged, onCard }) {
     const cells = (
       <>
         {avatar}
-        <div className="m"><div className="n">{row.to ?? row.title}</div><div className="t">{second}</div>{status[id]?.message ? <div className="t" role="status">{status[id].message}</div> : null}</div>
+        <div className="m"><div className={row.gone ? 'n whole' : 'n'}>{row.gone ? row.title : row.to ?? row.title}</div><div className={row.gone ? 't whole' : 't'}>{second}</div>{status[id]?.message ? <div className="t" role="status">{status[id].message}</div> : null}</div>
         {onWay(row) ? <span className="way">On its way</span> : null}
         <span className="p">${row.amount}</span>
       </>
     );
     const spacer = boxed ? <span className="nob" aria-hidden="true" /> : null;
     if (onWay(row)) return <div className="rw1" key={id}>{spacer}{cells}</div>;
-    if (row.charge === 'confirm') return <div className="rw1" key={id}>{spacer}{cells}<a className="cp" href={`/b/${encodeURIComponent(id)}/#pay`}>Finish ↗</a></div>;
+    if (row.charge === 'confirm') return <div className="rw1" key={id}>{spacer}{cells}{step(row, 'Finish ↗', 'authenticate')}</div>;
     if (BY_HAND.has(current)) {
       return (
         <div className="rw1" key={id}>
@@ -131,15 +157,15 @@ export default function PayCard({ me, onChanged, onCard }) {
         </div>
       );
     }
-    if (current === 'other') return <div className="rw1" key={id}>{cells}<a className="cp" href={`/b/${encodeURIComponent(id)}/`}>Open</a></div>;
-    if (!boxed) return <div className="rw1" key={id}>{cells}<a className="cp" href={`/b/${encodeURIComponent(id)}/#pay`}>Pay ↗</a></div>;
+    if (current === 'other') return <div className="rw1" key={id}>{cells}{row.gone ? null : <a className="cp" href={`/b/${encodeURIComponent(id)}/`}>Open</a>}</div>;
+    if (!boxed) return <div className="rw1" key={id}>{cells}{step(row, 'Pay ↗', current === 'paypal' ? 'pay-paypal' : 'pay')}</div>;
     if (!pickable.includes(row)) return <div className="rw1" key={id}>{spacer}{cells}</div>;
     const isOn = ticked.has(id);
     return (
       <label className="rw1" key={id}>
         <input type="checkbox" checked={isOn} onChange={() => toggle(id)} aria-label={`Pay ${row.to ?? row.title} $${row.amount}, ${row.title}`} />
         {cells}
-        {isOn ? null : <a className="cp" href={`/b/${encodeURIComponent(id)}/#pay`}>Pay ↗</a>}
+        {isOn ? null : step(row, 'Pay ↗', 'pay')}
       </label>
     );
   };

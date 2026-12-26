@@ -69,7 +69,7 @@ export default function GotPaidCard({ list, onPaid }) {
           const cells = (
             <>
               <Avatar name={row.from} className="av" />
-              <div className="m"><div className="n">{row.from}</div><div className="t">{row.title}</div>{refused[row.id] ? <div className="t" role="alert">{refused[row.id]}</div> : null}</div>
+              <div className="m"><div className={row.gone ? 'n whole' : 'n'}>{row.gone ? row.title : row.from}</div><div className={row.gone ? 't whole' : 't'}>{row.gone ? `from @${row.from}` : row.title}</div>{refused[row.id] ? <div className="t" role="alert">{refused[row.id]}</div> : null}</div>
               {row.automatic ? <span className="way">Automatic</span> : null}
               <span className="p">${row.reward}</span>
             </>

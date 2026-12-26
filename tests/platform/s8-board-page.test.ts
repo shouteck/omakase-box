@@ -243,7 +243,7 @@ describe('the Bounties page: Open and Completed', () => {
       await expect.poll(() => page.locator('main').innerText()).toContain('No bounty matches. Try fewer filters.');
       await page.route('**/api/board*', route => route.abort());
       await page.goto(`${board.url}/board/?show=completed&query=x`);
-      await expect.poll(() => page.locator('main').innerText()).toContain("Can't load bounties. Reload the page.");
+      await expect.poll(() => page.locator('main').innerText()).toContain('Couldn’t load bounties');
     } finally { await close(); }
   });
 

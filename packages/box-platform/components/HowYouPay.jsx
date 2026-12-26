@@ -3,6 +3,7 @@
 // and the maximum per bounty. Automatic payment is Stripe only; PayPal is never automatic, so it has no card here.
 // data-saved on the wallet is "" none or "1" card.
 import { useEffect, useRef, useState } from 'react';
+import { timedFetch } from './timedFetch.js';
 import { usePayCall } from './usePayCall.js';
 
 const FIELD = /^\d+$/;
@@ -65,7 +66,7 @@ export default function HowYouPay({ pay, setPay, onCard }) {
   const finish = async returned => {
     setError(null);
     try {
-      const response = await fetch(returned.path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(returned.body) });
+      const response = await timedFetch(returned.path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(returned.body) });
       const answer = await response.json();
       if (response.ok) {
         if (answer.pay) setPay(answer.pay);
@@ -74,7 +75,7 @@ export default function HowYouPay({ pay, setPay, onCard }) {
         setError(answer.error);
       }
     } catch {
-      setError('Omakase Box could not be reached. Nothing was saved. Next: try again.');
+      setError('No answer. Reload the page to see if it was saved.');
     }
     setBack(null);
   };

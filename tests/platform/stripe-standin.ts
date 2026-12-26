@@ -28,7 +28,9 @@ export class StripeStandin {
   forbidden: null | 'other' | 'empty' = null;
   /** A card or customer of ours is missing: the clone and the payment answer 404, which says nothing about the solver. */
   missingOnWrite = false;
-  private keys = new Map<string, unknown>();
+  /** A read of one payment intent answers this status instead. */
+  intentReadStatus: number | null = null;
+  private keys = new Map<string, { sentWith: string; answer: unknown }>();
   private next = 1;
   private server: Server | null = null;
   url = '';
@@ -108,6 +110,12 @@ export class StripeStandin {
       const size = Math.min(Number(query.get('limit') ?? 100), this.maxPage);
       return { status: 200, json: { object: 'list', data: listed.slice(start, start + size), has_more: start + size < listed.length } };
     }
+    match = /^\/v1\/payment_intents\/(?!search$)([\w-]+)$/.exec(path);
+    if (method === 'GET' && match) {
+      if (this.intentReadStatus !== null) return { status: this.intentReadStatus, json: { error: { type: 'invalid_request_error', message: this.errorText } } };
+      const found = this.intents.find(intent => intent.id === match![1] && intent.account === account);
+      return found === undefined ? { status: 404, json: { error: { code: 'resource_missing', message: 'No such payment_intent.' } } } : { status: 200, json: found };
+    }
     if (path === '/v1/payment_intents/search') {
       // BT108: every intent for the bounty on the connected account, in pages as Stripe lists them (has_more, next_page).
       const bounty = /metadata\['bounty'\]:'([^']+)'/.exec(query.get('query') ?? '')?.[1];
@@ -171,9 +179,13 @@ export class StripeStandin {
       this.sent.push({ method: request.method ?? 'GET', path: url.pathname, version, form: new URLSearchParams(body) });
       // As Stripe answers: a call that does not name its version, and a Checkout Session that still asks for payment_method_types, are refused.
       const refused = this.refusalOf(version, new URLSearchParams(body));
-      const stored = typeof key === 'string' ? this.keys.get(key) : undefined;
+      // As Stripe does: the same key with different parameters is refused, never answered with the first call's answer.
+      const sentWith = `${request.method} ${url.pathname} ${account ?? ''} ${body}`;
+      const first = typeof key === 'string' ? this.keys.get(key) : undefined;
+      const reused = first !== undefined && first.sentWith !== sentWith;
+      const stored = reused ? { status: 400, json: { error: { type: 'idempotency_error', message: 'Keys for idempotent requests can only be used with the same parameters they were first used with.' } } } : first?.answer;
       const answer = (refused ?? stored ?? (url.pathname === '/v2/core/accounts' ? this.accountV2(body, request.headers['stripe-version']) : this.answer(request.method ?? 'GET', url.pathname, url.searchParams, new URLSearchParams(body), account))) as { status: number; json: unknown };
-      if (typeof key === 'string' && refused === null && answer.status !== 409 && answer.status !== 429) this.keys.set(key, answer);
+      if (typeof key === 'string' && refused === null && !reused && answer.status !== 409 && answer.status !== 429) this.keys.set(key, { sentWith, answer });
       response.writeHead(answer.status, { 'content-type': 'application/json' }).end(JSON.stringify(answer.json));
     });
     await new Promise<void>(done => this.server!.listen(0, '127.0.0.1', done));

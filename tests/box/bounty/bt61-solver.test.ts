@@ -10,6 +10,8 @@ import {  } from '../../../packages/box-bounty/index.js';
 import { postedFixture } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
 import { watchFields } from './surface.js';
+import { scratchHomePerTest } from './scratch-home.js';
+scratchHomePerTest('bt61-solver');
 
 // BT62: the fields of the take and submit documents this file prints are checked against the surface record.
 const fields = watchFields('bt61-solver');
@@ -45,7 +47,7 @@ describe('BT61: the solver\'s half answers --json', { timeout: 300000 }, () => {
   it('take and submit: one document each, with the pull request as a number and an address', () => postedFixture(({ bare, id, repo }) => {
     setBoardAddress(board);
     route(`/bounties/${id}.json`, { bounty: {
-      id, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, links: { issue: 'https://github.com/owner/project/issues/61' },
+      id, poster_says: { title: 'Fix the parser' }, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, links: { issue: 'https://github.com/owner/project/issues/1' },
       answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) }, solutions: { total: 1 }, payment: { state: 'nothing-owed' }, solution_list: []
     } });
     route('/api/solver/solver', { login: 'solver', methods: [], methods_more: 0, ways_set_up: { one_click: ['Stripe', 'PayPal'], on_merge: true }, takes: { stripe: false, paypal: false } });

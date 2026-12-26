@@ -47,6 +47,7 @@
 .om .big span{color:var(--soft)}
 .om .blk{margin-top:128px}
 .om .box{background:var(--cardbg);border:1px solid var(--line);border-radius:16px;box-shadow:var(--sh1)}
+.om .box.empty{padding:64px 24px;text-align:center;display:grid;justify-items:center;align-content:center}
 .om .ln{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:48px;min-width:0}
 .om .ln+.ln{border-top:1px solid var(--line)}
 .om .ln>div{min-width:0}
@@ -735,6 +736,8 @@
 .om .pc .n{font-weight:500}
 .om .pc .t{color:var(--soft);font-size:14px;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
 .om .pc .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* A bounty no longer on GitHub has no page: its two lines are all there is to read, so they wrap. */
+.om .pc .n.whole,.om .pc .t.whole{white-space:normal;overflow-wrap:anywhere}
 .om .pc .nob{width:22px;flex:none;display:inline-block}
 .om .pc .rw1 .p{font-weight:500;min-width:36px;text-align:right}
 .om .pc .way{color:var(--soft);font-size:14px;white-space:nowrap}

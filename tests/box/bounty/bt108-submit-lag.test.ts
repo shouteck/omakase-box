@@ -12,6 +12,8 @@ import { submitTakenResult, takeBounty } from '../../../packages/box-bounty/inde
 import { SUBMIT_WAITS, setSubmitPauseForTests } from '../../../packages/box-bounty/attempt.js';
 import { postedFixture, type GhState } from './github-fixture.js';
 import { git, runRoot } from './support.js';
+import { scratchHomePerTest } from './scratch-home.js';
+scratchHomePerTest('bt108');
 
 const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
 let folder: string;
@@ -31,8 +33,8 @@ afterEach(() => setSubmitPauseForTests(null));
 function takeIt(bare: string, id: string): string {
   const base = git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]);
   writeFileSync(join(folder, 'routes.json'), JSON.stringify({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: {
-    id, title: 'Fix the parser', state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' },
-    issue_number: 61, answer: { branch: `box-bounty/${id}`, base_commit: base }
+    id, poster_says: { title: 'Fix the parser' }, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' },
+    issue_number: 1, answer: { branch: `box-bounty/${id}`, base_commit: base }
   } } } }));
   setBoardAddress(board);
   const result = takeBounty(id);

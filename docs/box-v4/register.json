@@ -356,7 +356,6 @@
    "exit-sites"
   ],
   "packages/box-platform/src/account.ts": "not pinned",
-  "packages/box-platform/src/agent-input.ts": "not pinned",
   "packages/box-platform/src/accept.ts": "not pinned",
   "packages/box-platform/src/api.ts": "not pinned",
   "packages/box-platform/src/attempt.ts": "not pinned",

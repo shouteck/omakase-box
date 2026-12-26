@@ -139,7 +139,7 @@ describe.each(['stripe'] as const)('PF52 migrated pre-PF52 data: %s scheduled wo
     expect(await r.env.DB.prepare("SELECT COUNT(*) AS n FROM charges WHERE state = 'paid'").first()).toEqual({ n: scenario.postDeployMerge ? 1 : 0 });
     if (scenario.source === 'posted' && scenario.approval === null && !scenario.postDeployMerge) expect(await mergePaymentFact(r.env, ID, 'http://localhost')).toMatchObject({ will_pay: false, automatic_charge_off: true, reasons: expect.arrayContaining([expect.stringContaining('pre-deployment merges')]) });
     if (scenario.refused) expect(await r.env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ state: 'solver-not-ready' });
-    if (scenario.inFlight) expect(await r.env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ state: 'charging' });
+    if (scenario.inFlight) expect(await r.env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ state: 'looked' });
   });
 });
 

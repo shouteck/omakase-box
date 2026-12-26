@@ -9,6 +9,7 @@ import CopyButton from './CopyButton.jsx';
 import { Avatar, AutoPayIcon, CopyIcon, DollarIcon, GitHubMark, PersonIcon } from './icons.jsx';
 import { Quiet } from './ui.jsx';
 import { sideState, chipFor } from './side-state.js';
+import { timedFetch } from './timedFetch.js';
 
 /** The chip at the top of the page and its tone, from the shared words (side-state.js): anything without a chip reads Open. */
 export function chipOf(view, b, state) {
@@ -53,11 +54,11 @@ function RemoveWindow({ id, onClose }) {
   const remove = async () => {
     setError(null);
     try {
-      const response = await fetch(`/api/b/${encodeURIComponent(id)}/remove`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      const response = await timedFetch(`/api/b/${encodeURIComponent(id)}/remove`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
       const body = await response.json();
       if (response.ok) window.location.href = '/me/#bounties'; else setError(body.error);
     } catch {
-      setError('Omakase Box could not be reached. Nothing changed. Next: try again.');
+      setError('No answer. Reload the page to see if it changed.');
     }
   };
   return (
@@ -79,29 +80,46 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
   const [paying, setPaying] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [answering, setAnswering] = useState(false);
-  const load = () => fetch(`/api/b/${encodeURIComponent(id)}/payment`).then(async response => { if (response.ok) setView(await response.json()); });
+  // The payment status: 'pending' (not read yet), 'failed' (no answer, or a time limit), or 'read'.
+  const [status, setStatus] = useState('pending');
+  const [trying, setTrying] = useState(false);
+  const load = async () => {
+    try {
+      const response = await timedFetch(`/api/b/${encodeURIComponent(id)}/payment`);
+      if (!response.ok) throw new Error('no answer');
+      const answer = await response.json();
+      setView(answer);
+      setStatus('read');
+    } catch {
+      // A read that fails after a good one keeps what was shown.
+      setStatus(current => (current === 'read' ? current : 'failed'));
+    } finally {
+      setTrying(false);
+    }
+  };
+  const retry = () => { setTrying(true); load(); };
   useEffect(() => {
-    load().catch(() => setError('Omakase Box could not be reached. Next: reload this page.'));
+    load();
     if (window.location.hash === '#pay') setPaying(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
-  // The page's track, chip and solutions read the same answer.
-  useEffect(() => { onView?.(view); }, [view, onView]);
+  // The page's track, chip and solutions read the same answer, and say whether it was read.
+  useEffect(() => { onView?.(view, status); }, [view, status, onView]);
 
   const post = async (path, body) => {
     setError(null);
     try {
-      const response = await fetch(`/api/b/${encodeURIComponent(id)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const response = await timedFetch(`/api/b/${encodeURIComponent(id)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       const answer = await response.json();
       if (response.ok) setView(answer); else setError(answer.error);
     } catch {
-      setError('Omakase Box could not be reached. Nothing changed. Next: try again.');
+      setError('No answer. Reload the page to see if it changed.');
     }
   };
   const toStripe = async path => {
     setError(null);
     try {
-      const response = await fetch(`/api/b/${encodeURIComponent(id)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      const response = await timedFetch(`/api/b/${encodeURIComponent(id)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
       const body = await response.json();
       if (!response.ok) setError(body.error);
       else if (body.url) window.location.href = body.url;
@@ -128,6 +146,27 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
   // The prompt names this bounty's own address on the board. Its wording is approved by the owner.
   const copy = `Solve this bounty with Omakase Box: ${typeof window === 'undefined' ? '' : window.location.origin}/b/${b.id}/`;
   const approval = b.approval?.approve_with;
+
+  // Not read yet, or no answer: the amount, the GitHub link and who posted it. Nothing about paying is shown until the status is read.
+  if (view === null) {
+    return (
+      <aside className="side" aria-label="Summary">
+        <div data-payment data-status={status}>
+          {amount > 0 ? <div className="amt" data-standing>${amount}</div> : <div className="text-base font-medium" data-standing>No reward</div>}
+          {status === 'failed' ? (
+            <>
+              <div className="soft sm" data-say>{trying ? 'Loading…' : 'Couldn’t load the status'}</div>
+              <button type="button" data-side className="btn w f" disabled={trying} onClick={retry}><span>Try again</span></button>
+            </>
+          ) : null}
+        </div>
+        <a href={issue} rel="nofollow noopener" data-issue className="btn line w" style={{ marginTop: 12 }}><GitHubMark size={16} /><span>View on GitHub</span></a>
+        <div className="facts">
+          <div><PersonIcon /><span className="soft">Posted by</span><b><Avatar name={b.poster} />{b.poster}</b></div>
+        </div>
+      </aside>
+    );
+  }
 
   return (
     <aside className="side" aria-label="Summary">

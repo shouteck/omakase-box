@@ -10,6 +10,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeTaken, loadTaken, previewTake, takeBounty } from '../../../packages/box-bounty/index.js';
 import { postedFixture } from './github-fixture.js';
 import { git, runRoot } from './support.js';
+import { scratchHomePerTest } from './scratch-home.js';
+scratchHomePerTest('bt115-take');
 
 const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
 let folder: string;
@@ -27,7 +29,7 @@ afterAll(() => { server.kill(); });
 /** The board lists the posted bounty as it stands on the bare remote; the take reads the board for it. */
 function listed(bare: string, id: string, over: Record<string, unknown> = {}): string {
   const base = git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]);
-  const bounty = { id, title: 'Fix the parser', state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' },
+  const bounty = { id, poster_says: { title: 'Fix the parser' }, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' },
     answer: { branch: `box-bounty/${id}`, base_commit: base }, ...over };
   writeFileSync(join(folder, 'routes.json'), JSON.stringify({ [`/bounties/${id}.json`]: { status: 200, body: { bounty } } }));
   setBoardAddress(board);
@@ -113,7 +115,7 @@ describe('take writes nothing to GitHub (BT115)', { timeout: 120000 }, () => {
     expect(text).toContain('repository: owner/project');
     expect(text).toContain(`branch: box-solve/${id}`);
     expect(text).toContain(`commit: ${base}`);
-    expect(text).toContain('folder: a new folder under the system temporary folder');
+    expect(text).toContain(`folder: ${join(process.env['HOME']!, 'omakase-box', id)}`);
     expect(text).toContain('reward: $45');
     expect(text).toContain('nothing is written to GitHub.');
     expect(loadTaken(id)).toBeNull();
