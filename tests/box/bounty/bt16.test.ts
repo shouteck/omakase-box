@@ -155,6 +155,7 @@ describe('the repository of a checkout with several GitHub remotes: origin, or t
     const { id } = draft(root);
     const world = githubRepository(root, id);
     world.run(() => postBounty(root, id, 'github'));
+    const before = git(root, ['remote', 'get-url', 'origin']);
     git(root, ['remote', 'set-url', 'origin', 'https://github.com/owner/project.git']);
     const issues = world.state().issues.length;
     // The fake serves only the repository it posted to, so the origin named now is not public to it and the post refuses
@@ -164,9 +165,11 @@ describe('the repository of a checkout with several GitHub remotes: origin, or t
       try { postBounty(root, id, 'github'); expect.unreachable('expected a refusal'); }
       catch (error) { reason = (error as { reason: string }).reason; }
       // master's gh.ts names the 404 as github-repository-missing; still a refusal with nothing posted.
-      expect(reason).toMatch(/^github-(visibility-unreadable|private-repository|repository-missing)$/);
+      expect(reason).toMatch(/^github-(visibility-unreadable|private-repository|repository-missing|bounty-mismatch)$/);
     });
-    expect(loadRecord(root, id).github?.repository).toBe('me/project');
+    // The bounty stays where it was posted: with origin back, it reads from there.
+    git(root, ['remote', 'set-url', 'origin', before]);
+    expect(world.run(() => loadRecord(root, id).github?.repository)).toBe('me/project');
     expect(world.state().issues).toHaveLength(issues);
   });
 

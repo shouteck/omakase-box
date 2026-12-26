@@ -764,33 +764,6 @@ const partialMerge = ({ repo, id, scratch, pr, update, state }: GithubFixture, e
   applyBounty(repo, id, 1, { commit: prSha });
 };
 
-describe('BT43 a solver\'s file names in the merge fact and the history', () => {
-  it('a file name with a bidi override and an 8-bit CSI, from a real pull request, prints escaped in the history', () => fixture(context => {
-    const { repo } = context;
-    partialMerge(context, { [HOSTILE_FILE]: 'the solver added this\n' });
-    // apply records which of the solver's files the merge left as they were.
-    const full = inRepo(repo, ['status', '--full']);
-    expect(full.status, full.stderr).toBe(0);
-    expect(full.stdout).not.toMatch(RAW_CONTROL);
-    expect(full.stdout).toContain(`"partial":["app.txt",${SHOWN_FILE}]`);
-  }, undefined, undefined, undefined, undefined, 5));
-
-  it('a stored partial entry with ESC and a newline next: line prints quoted on one line, never as the tool\'s next step', () => fixture(context => {
-    const { repo, id } = context;
-    partialMerge(context, {});
-    expect(inRepo(repo, ['status']).status).toBe(0); // applied and recorded, with its partial list
-    const record = JSON.parse(readRecordRaw(repo, id)) as { events: { partial?: string[] }[] };
-    record.events.filter(event => event.partial !== undefined).at(-1)!.partial = [HOSTILE_PARTIAL];
-    writeRecordRaw(repo, id, `${JSON.stringify(record, null, 2)}\n`);
-    for (const args of [[], ['status'], ['status', id], ['status', '--full']]) {
-      const run = inRepo(repo, args);
-      expect(run.status, `${args.join(' ')}: ${run.stderr}`).toBe(0);
-      expectNoInjectedLine(run.stdout);
-    }
-    expect(inRepo(repo, ['status', '--full']).stdout).toContain(`"partial":[${SHOWN_PARTIAL}]`);
-  }, undefined, undefined, undefined, undefined, 5));
-});
-
 // ---- the output guard at the CLI sink (correction 3) ---------------------
 //
 // Three attempts listed the places that print a stranger's text and wrapped

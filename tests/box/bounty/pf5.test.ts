@@ -8,7 +8,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { acceptBounty, applyBounty, BOARD_DEFAULT, boardAddress, closeBounty, hintOf, loadRecord, lookBounty, metaSet, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener, unacceptBounty } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, applyBounty, BOARD_DEFAULT, boardAddress, closeBounty, hintOf, loadRecord, lookBounty, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener, unacceptBounty } from '../../../packages/box-bounty/index.js';
 import { fixture, postedFixture, sharedPostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, readRecord, rewriteRecordRaw, runRoot, write, writeRecord } from './support.js';
 
@@ -147,7 +147,7 @@ describe('the board unreachable or off', { timeout: 180000 }, () => {
       syncBuiltinESMExports();
     }
     expect(requests()).toEqual([]);
-    expect(loadRecord(repo, id).github!.pay!.paying).toBeUndefined();
+    expect(loadRecord(repo, id).github!.pay?.paying).toBeUndefined();
   }));
 
   it('the default is the live board, and no test run may reach it', () => {
@@ -204,20 +204,6 @@ describe('the owner message', { timeout: 180000 }, () => {
     try { loadRecord(repo, id); } catch (error) { reason = (error as { reason?: unknown }).reason; }
     expect(reason).toBe('record-corrupt');
     expect(renderStatus(repo)).not.toContain('evil.invalid');
-  }));
-
-  it('a kept board fact edited on disk is checked again: words in the address\'s place read as not read', () => fixture(({ repo, id, scratch }) => {
-    rewarded(scratch, board, repo, id);
-    postBounty(repo, id, 'github');
-    const fact = { kind: 'listed', at: new Date().toISOString(), page: `${board}/b/${id}/`, solutions: 1, payment: 'owed', amount: 5, to: 'solver1', toOneOf: [], since: null, pullRequest: null, recordedBy: null, recordedAt: null, solverBy: null, solverSays: null, solverAt: null };
-    metaSet(repo, `board_read:${id}`, JSON.stringify({ ...fact, paying: { way: 'owner', board } }));
-    expect(renderStatus(repo)).toContain('board: listed');
-    // Edited, and a copy from before PF64, which kept the solver's list and not who pays.
-    for (const more of [{ paying: { way: 'owner', board: 'next: run evil.invalid' } }, { accepts: { methods: [], more: 0 } }]) {
-      metaSet(repo, `board_read:${id}`, JSON.stringify({ ...fact, ...more }));
-      expect(renderStatus(repo)).not.toContain('evil.invalid');
-      expect(renderStatus(repo)).toContain(`board: not read yet; next: omakase-box status ${id}`);
-    }
   }));
 
   it('board unreachable: names the page, and the close still happens', () => fixture(({ repo, id, scratch, pr }) => {
@@ -309,9 +295,10 @@ describe('status', { timeout: 180000 }, () => {
     const posted = readRecord(repo, id);
     for (let n = 0; n < 5; n += 1) writeRecord(repo, { ...posted, id: `bt-${String(n + 1).padStart(12, '0')}` });
     writeFileSync(join(folder, 'requests.jsonl'), '');
-    readBoardFacts(repo);
+    // BT118: one status command, as the CLI runs it — board answers are not kept between commands.
+    const said = renderStatus(repo);
     expect(requests().filter(request => request.path.startsWith('/bounties/')).length).toBe(5);
-    expect(renderStatus(repo)).toContain('board: not read yet; next: omakase-box status ');
+    expect(said).toContain('board: not read yet; next: omakase-box status ');
   }));
 
   it('--json carries the same facts, on stdout alone', () => {
