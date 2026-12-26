@@ -36,7 +36,8 @@ function unfinished(record: BountyRecord): boolean {
   const publication = record.github;
   const open = wired().isOpen(record.stage);
   if (publication === undefined) return open;
-  if (publication.pending !== null) return true;
+  // A block that could not be rewritten is GitHub work still to do: `close` run again writes it.
+  if (publication.pending !== null || publication.formatRepair === 'update-failed') return true;
   return open ? publication.state !== 'posted' || record.stage === 'drafted' : publication.state !== 'closed';
 }
 

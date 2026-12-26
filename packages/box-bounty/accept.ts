@@ -1,6 +1,7 @@
 // BT105: `accept` and `unaccept`. Accepting names the one solution the owner pays for and closes the issue; merging is
 // a separate step. The state is not kept on this computer: it is the poster's own comment on the issue, read each time.
 // The first valid accept after the latest unaccept stands, which is the rule the website keeps, so both read the same.
+import { requireBlock } from './rebuild.js';
 import { BountyRefused } from './errors.js';
 import { boardAddress, readBountyDetail, sendHint } from './board.js';
 import { boundAmount } from './format.js';
@@ -229,6 +230,7 @@ function mergedElsewhere(id: string, merged: readonly MergedSolution[]): BountyR
 
 export function acceptBounty(root: string, id: string, n: number, commit: string, options: { readonly reward?: string } = {}): AcceptResult {
   const { record, repository, number, poster, branch } = postedRecord(root, id);
+  requireBlock(id, record.github);
   if (signedAccount(root) !== poster) throw new BountyRefused('accept-not-yours', `${id} was posted by ${poster}; nothing was sent; next: sign in as ${poster}`);
   const { head, solver } = readSolution(root, id, record, repository, n, commit);
   requireStatedReward(record, options.reward, `omakase-box accept ${id} ${n} ${commit}`);

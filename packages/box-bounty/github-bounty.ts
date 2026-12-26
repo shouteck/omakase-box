@@ -27,9 +27,12 @@ export interface GitHubBounty {
   readonly branch: string;
   readonly commit: string;
   readonly withChanges: boolean;
+  /** The issue's format block cannot be read: closing and unaccepting work from the issue's marker and branch; nothing is merged. */
+  readonly noBlock?: true;
   readonly createdAt: string;
   readonly postedAt: string;
-  readonly reward: number;
+  /** Null when no block states it. */
+  readonly reward: number | null;
   /** An account other than the poster's edited the issue, or may have. */
   readonly editedByOther: boolean;
   readonly issue: { readonly number: number; readonly url: string; readonly title: string; readonly body: string };
@@ -149,10 +152,12 @@ export function checkBounty(root: string, id: string, issue: Issue): GitHubBount
   const account = signedAccount(root);
   if (issue['user']['login'] !== account) return notYours(id, number, account);
   const format = readFormat(body);
-  if (format.kind !== 'present') return refuse(`issue ${number} carries no readable format block`);
-  const { repository, branch, workCommit: commit } = format.value;
-  if (format.value.id !== id) return refuse(`issue ${number} names another bounty`);
-  if (branch !== `box-bounty/${id}`) return refuse(`issue ${number} names another branch`);
+  if (format.kind !== 'present' && !body.includes(`<!-- box-bounty:${id} -->`)) return refuse(`issue ${number} carries no readable format block`);
+  if (format.kind === 'present' && format.value.id !== id) return refuse(`issue ${number} names another bounty`);
+  if (format.kind === 'present' && format.value.branch !== `box-bounty/${id}`) return refuse(`issue ${number} names another branch`);
+  const repository = format.kind === 'present' ? format.value.repository : requireRepository(root);
+  const branch = `box-bounty/${id}`;
+  const commit = format.kind === 'present' ? format.value.workCommit : remoteBranchSha(root, repository, branch) ?? refuse(`issue ${number} carries no readable format block and ${branch} is gone`);
   const url = `https://github.com/${repository}/issues/${number}`;
   if (repository.toLowerCase() !== requireRepository(root).toLowerCase() || issue['html_url'] !== url) return refuse(`issue ${number} names another repository than this copy's remote`);
   const edited = editedByOther(root, repository, number, account);
@@ -181,10 +186,9 @@ export function checkBounty(root: string, id: string, issue: Issue): GitHubBount
     id,
     title: (issueTitle.startsWith(prefix) ? issueTitle.slice(prefix.length) : issueTitle).replaceAll('&lt;', '<'),
     repository, account, branch, commit,
-    withChanges: format.value.withChanges,
-    createdAt: format.value.createdAt,
-    postedAt: time(issue['created_at']) ?? format.value.createdAt,
-    reward: format.value.reward.amount,
+    ...(format.kind === 'present' ? { withChanges: format.value.withChanges, createdAt: format.value.createdAt, reward: format.value.reward.amount }
+      : { withChanges: false, createdAt: time(issue['created_at']) ?? new Date(0).toISOString(), reward: null, noBlock: true as const }),
+    postedAt: time(issue['created_at']) ?? (format.kind === 'present' ? format.value.createdAt : new Date(0).toISOString()),
     editedByOther: edited,
     issue: { number, url, title: issueTitle, body },
     ending,

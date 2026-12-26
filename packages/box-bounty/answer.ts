@@ -11,7 +11,7 @@ import { checkedSolution } from './collect.js';
 import { sendDecision } from './reconcile.js';
 import { recordFirstMerge } from './settings.js';
 import { boundAmount } from './format.js';
-import { readBeforeAction, sayBeneath } from './rebuild.js';
+import { readBeforeAction, requireBlock, sayBeneath } from './rebuild.js';
 import { tellBoard } from './board.js';
 import { payNotice, payUnsaid,requireStatedReward } from './pay.js';
 import { checkApplyAcceptance, recordAcceptance, retryAcceptance } from './accept.js';
@@ -145,6 +145,7 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
   readBeforeAction(repoRoot, id, 'merge');
   let record = loadRecord(repoRoot, id);
   requireCurrentDelivery(record);
+  if (isOpenStage(record.stage)) requireBlock(id, record.github);
   if (record.stage === 'applied' && record.github !== undefined) {
     // BT107: an acceptance that could not reach GitHub when the merge landed is posted by the rerun, which merges nothing.
     const owing = record.github.pending !== null || record.github.state !== 'closed';

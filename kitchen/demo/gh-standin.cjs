@@ -69,6 +69,17 @@ if (endpoint === 'graphql') {
     }
     emit({ data: { repository: { pullRequest: { body: pr.body ?? '', userContentEdits: { nodes: pr.editedBy ? [{ editor: { login: pr.editedBy } }] : [] } } } } });
   }
+  // BT118: who edited an issue's text, for one issue or for many under their own aliases.
+  if ((input.query || '').includes('userContentEdits')) {
+    const aliased = [...input.query.matchAll(/(i\d+):issue\(number:(\d+)\)/g)];
+    const repository = {};
+    for (const [, alias, number] of aliased.length > 0 ? aliased : [[null, 'issue', input.variables.number]]) {
+      const found = state.issues.find(issue => issue.number === Number(number));
+      if (!found) fail();
+      repository[alias] = { userContentEdits: { nodes: (found.editedBy ?? []).map(login => ({ editor: { login } })), pageInfo: { hasNextPage: false } } };
+    }
+    emit({ data: { repository } });
+  }
   const issue = state.issues.find(issue => issue.number === input.variables.number);
   if (!issue) fail();
   const offset = input.variables.after ? Number(input.variables.after) : 0;

@@ -78,6 +78,7 @@ export function saveBounty(root: string, found: GitHubBounty): BountyRecord {
     issue: { number: issue.number, url: issue.url },
     pending: null,
     ...(ending?.notHere === true ? { notHere: true as const } : {}),
+    ...(found.noBlock === true ? { noBlock: true as const } : {}),
     ...(ending?.stage === 'applied' && ending.notHere !== true && isApplyMerge(root, id, ending.merge) ? { ownMerge: true as const } : {}),
     ...(unknown === true ? { unavailableAt: now, unavailableReason: 'github-ending-unconfirmed' } : {})
   };
@@ -89,7 +90,7 @@ export function saveBounty(root: string, found: GitHubBounty): BountyRecord {
     stage: ending?.stage ?? 'posted',
     createdAt: found.createdAt,
     resume: { kind: 'recorded', branch: currentBranch(root), commit, changed: [] },
-    reward: { amount: found.reward },
+    ...(found.reward === null ? {} : { reward: { amount: found.reward } }),
     events: [
       { stage: 'posted', at: found.postedAt, destination: issue.url },
       ...(ending === null ? [] : [{ stage: ending.stage, at: ending.at, command: 'shared', ...ending.notHere === true ? { ...(ending.stage === 'applied' ? { merge: ending.merge } : {}) } : endingEvent(root, repository, ending) }])
@@ -181,6 +182,11 @@ export function readAccountBounties(root: string): AccountBounties {
 /** Before a command chooses a bounty: the open ones on GitHub are read, and what would not read is said. */
 export const rebuildOpen = (root: string): string[] => [...readAccountBounties(root).lines];
 
+/** A merge or an acceptance needs the terms the block states. */
+export function requireBlock(id: string, publication: GitHubPublication | undefined): void {
+  if (publication?.noBlock === true) invalid('github-bounty-mismatch', `the issue of ${id} carries no readable format block; nothing was merged or accepted; next: read the issue on GitHub, or end the bounty with omakase-box close ${id}`);
+}
+
 // The reward, the text and who edited it, as they are now (BT102). An approval given for what they were is dropped. The
 // usual reward on this machine is not a term of a bounty (BT103): only a changed issue body is read again.
 function refreshTerms(root: string, record: BountyRecord, publication: GitHubPublication, issue: Issue): void {
@@ -193,6 +199,7 @@ function refreshTerms(root: string, record: BountyRecord, publication: GitHubPub
   }
   const found = checkBounty(root, record.id, issue);
   if (found.commit !== publication.commit) invalid('github-branch-changed', `the issue of ${record.id} now names commit ${found.commit}, not the ${publication.commit} read before; nothing was merged; next: ask the owner`);
+  if (found.reward === null) return requireBlock(record.id, { ...publication, noBlock: true });
   record.github = { ...publication, body: found.issue.body };
   record.reward = { amount: found.reward };
   if (record.adopted === undefined) record.github.editedByOther = found.editedByOther;

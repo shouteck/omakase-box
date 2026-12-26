@@ -66,6 +66,8 @@ export interface GitHubPublication {
   unavailableReason?: string | null;
   /** Read from a poster's block: the merge it names is not one this copy or GitHub confirms. */
   notHere?: true;
+  /** The issue's format block cannot be read, so nothing is merged or accepted. */
+  noBlock?: true;
   /** The ending's merge is here and is the one `apply` writes for this bounty, so it can be reversed by name. */
   ownMerge?: true;
   formatRead?: 'absent' | 'invalid' | 'matches-record' | 'differs-from-record';

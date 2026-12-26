@@ -229,7 +229,8 @@ ${closed.stderr}`).toBe(0);
     const remove = npm(['uninstall', '-g', '--prefix', prefix, 'omakase-box']);
     expect(remove.status).toBe(0);
     expect(existsSync(join(prefix, 'node_modules', 'omakase-box'))).toBe(false);
-    expect(recordIds(repo).length).toBeGreaterThan(0);
+    // Both bounties are finished, so this computer keeps nothing of them.
+    expect(recordIds(repo)).toEqual([]);
     expect(existsSync(join(env['BOX_BOUNTY_SETTINGS_DIR']!, 'settings.json'))).toBe(true);
   }, 280000);
 });
