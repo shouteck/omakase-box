@@ -145,3 +145,11 @@ describe('BT31 — the record store', () => {
     expect(recordIds(repo)).toEqual([result.id]);
   });
 });
+
+// BT113: restored for help, which still exists; describe is removed.
+it('help never creates .box/local', () => {
+  const repo = makeRepo({ 'src/app.py': 'x\n' });
+  const ran = cli(repo, ['help']);
+  expect(ran.status, ran.stderr).toBe(0);
+  expect(existsSync(localDir(repo))).toBe(false);
+});

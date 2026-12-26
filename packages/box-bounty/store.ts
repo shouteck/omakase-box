@@ -69,7 +69,7 @@ if (flagged[FILTERED] !== true) {
 }
 
 // node:sqlite emits its warning the moment the module evaluates, so it must
-// load after the filter above — and lazily, so `help` and `describe` on a
+// load after the filter above — and lazily, so `help` on a
 // store-free checkout never pay for it. A static import cannot do either
 // (bundlers hoist it ahead of the filter), hence createRequire (the
 // "dynamic import after listener" the packaging station card allows).
@@ -443,7 +443,7 @@ const FTS_SHADOWS = ['records_fts_data', 'records_fts_idx', 'records_fts_content
 // Versions 1 (BT31) and 2 (BT31-ci round 1) kept an FTS5 table, records_fts,
 // beside the records. Whether a Node's SQLite has FTS5 depends on how it was
 // built (Node 22.13.0's lacks it), and FTS5's whole-word matching disagreed
-// with find's substring rule, so version 3 searches search_text alone and
+// with the old substring rule, so version 3 searches search_text alone and
 // drops the table. Where FTS5 exists a plain DROP removes it with its shadow
 // tables; where it does not, DROP fails with "no such module", so the shadow
 // tables (ordinary tables to such a build) are dropped and the virtual
@@ -568,7 +568,7 @@ const legacyFilesWait = (repoRoot: string): boolean => {
 // One open connection per checkout, cached with its prepared statements
 // and compat-scan state. Per-operation open+close cost ~10 ms apiece
 // (four pragmas, a compat scan and a marker write on every read) — a
-// long-lived host (the test runner, a hook host, an embedding agent)
+// long-lived host (the test runner, an embedding agent)
 // holds the entry until closeStores releases it, which the test helpers
 // call before any folder removal so Windows never keeps an open WAL
 // handle. The cache validates the database file still sits where it was
@@ -1048,7 +1048,7 @@ export function countEnded(repoRoot: string): number {
     : (stmt(entry, 'SELECT COUNT(*) AS n FROM records WHERE open=0').get() as { n: number }).n);
 }
 
-// Compat files that failed validation — the count status and the hook name
+// Compat files that failed validation — the count status and the file name
 // without materialising entries.
 export function countCorrupt(repoRoot: string): number {
   return withDb(repoRoot, false, entry => entry === undefined ? 0

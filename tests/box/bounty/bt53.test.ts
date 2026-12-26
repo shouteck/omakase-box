@@ -58,3 +58,11 @@ describe('BT53: the README names only commands this build has', () => {
     for (const way of ['automatic', 'one click', 'by hand']) expect(README.toLowerCase(), way).toContain(way);
   });
 });
+
+// BT113: help, the bare run and the README remain; describe is removed.
+it('3. nothing says nobody is known to be watching: help, a bare run and the README', () => {
+  const repo = makeRepo({ 'TASK.md': 'task\n' });
+  for (const [name, text] of Object.entries({ help: renderHelp(), bare: renderOverview(repo), readme: README })) {
+    expect(text.toLowerCase(), name).not.toContain('watching');
+  }
+});

@@ -1,4 +1,4 @@
-export { GH_LEAST, limitGitHubCalls } from './gh.js';
+export { GH_LEAST } from './gh.js';
 export type { GitHubPublication, GitHubChoice } from './gh.js';
 export { shownOfPlan, planGitHub } from './publish-plan.js';
 export type { GitHubPlan } from './publish-plan.js';

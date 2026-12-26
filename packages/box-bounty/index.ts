@@ -87,7 +87,7 @@ export type { Snapshot, SnapshotFile, SnapshotRemoval } from './snapshot.js';
 export { adoptOpenShared } from './adopt.js';
 export { checkMergedSolutions, noticeMergedSolutions } from './merged.js';
 export { setMergeNoticeListener } from './notice.js';
-export { BOARD_DEFAULT, boardAddress, boardFact, boardLine, boardNotToldLine, boardTold, payLine, flushBoardHints, hintOf, holdBoardCalls, queueBoardHint, readBoardFacts, readBountyFact, readPaying } from './board.js';
+export { BOARD_DEFAULT, boardAddress, boardFact, boardLine, boardNotToldLine, boardTold, payLine, flushBoardHints, hintOf, queueBoardHint, readBoardFacts, readBountyFact, readPaying } from './board.js';
 export type { BoardFact, BoardTold, Hint, HintEvent } from './board.js';
 export { runSetup, runSetupCommand, runSetupRemove, SETUP_USAGE } from './setup.js';
 export { discover, DISCOVER_PAGE, discoverDocument, renderDiscover } from './solving.js';
@@ -99,7 +99,6 @@ export { parsePayTo, paymentOf, payToLine, paymentLine, payNotice } from './pay.
 export type { PaymentState, PayOutcome, PayToFact } from './pay.js';
 export { GIT_LEAST } from './git.js';
 export { GH_LEAST } from './gh.js';
-export { limitGitHubCalls } from './gh.js';
 export { CHAIN_NS, CHAIN_REMOTE_NS, chainRef, syncChains, observeChains, refreshSharedMemory, sharePosted, noteSolution, shareMerged, noteMerged, shareClosed, sharePaid, appendEvent, pushChain } from './chain.js';
 export type { PushResult } from './chain.js';
 export { sharedOpen, sharedEnded, sharedRead, metaGet, metaSet, metaKeys, owe, outboxRows, pendingOutbox } from './store.js';

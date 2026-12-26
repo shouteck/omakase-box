@@ -38,6 +38,14 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     expect(Array.isArray(help['notices'])).toBe(true);
   }));
 
+  // BT113: help still exists; describe is removed, so only its help half is kept.
+  it('help --json has its schema, its lines and its notices', () => world.run(() => {
+    const help = doc(repo, ['help', '--json']);
+    expect(help['schema']).toBe('box-bounty/help@1');
+    expect((help['lines'] as string[]).length).toBeGreaterThan(10);
+    expect(Array.isArray(help['notices'])).toBe(true);
+  }));
+
   it('create: the id, the drafted facts and the next step', () => {
     const plain = makeRepo({ 'TASK.md': 'Fix the thing.\n' });
     const created = doc(plain, ['create', '--reward', '1', '--task', 'TASK.md', '--json']);

@@ -11,8 +11,7 @@ export function setMergeNoticeListener(next: ((line: string) => void) | null): v
 }
 export const emitMergeNotice = (line: string): void => { mergeNoticeListener?.(line); };
 
-// BT101 stage 3: a read only observes. Inside asRead (and for the whole process of a CLI read: look, status, find, the
-// hook) whatever a read notices is owed, not sent: every send is behind `if (!inRead())`, a guard K75's
+// BT101 stage 3: a read only observes. Inside asRead (and for the whole process of a CLI read: look, status) whatever a read notices is owed, not sent: every send is behind `if (!inRead())`, a guard K75's
 // read-writes-outward scanner models, and reconcile does nothing.
 let reading = 0;
 export function asRead<T>(run: () => T): T {

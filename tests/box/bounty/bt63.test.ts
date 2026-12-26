@@ -128,3 +128,11 @@ describe('9. the posted issue: what stays, what says the new command, and a boun
     expect(state().issues[0]!.state).toBe('closed');
   }));
 });
+
+// BT113: the command table and the skill remain; the instruction block is removed.
+it('the command table and the skill say nothing outside the rules', () => {
+  const found: string[] = [];
+  for (const [name, spec] of Object.entries(BOUNTY_COMMANDS)) found.push(...offending(`table ${name}`, [spec.label, spec.usage, spec.blurb, spec.example].join('\n')));
+  found.push(...offending('skill', SKILL_TEXT));
+  expect(found).toEqual([]);
+});

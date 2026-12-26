@@ -373,3 +373,15 @@ describe('BT32 shared bounty memory', { timeout: 180000 }, () => {
     }); }
   });
 });
+
+// BT113: restored for create and help, which still exist; describe is removed.
+it('create and help never fetch and never push', () => {
+  { const world = sharedPostedFixture(); world.run(() => {
+    const trace = traceGit('bt32-quiet', () => {
+      createBounty({ repoPath: world.repo, taskPath: join(world.repo, 'TASK.md'), title: 'Another task' });
+      renderHelp();
+    });
+    expect(gitCalls(trace, 'fetch')).toBe(0);
+    expect(gitCalls(trace, 'push')).toBe(0);
+  }); }
+});

@@ -157,3 +157,15 @@ it('11. omakase-box --version and omakase-box --version print the package versio
     expect(run.stdout.trim()).toBe(`omakase-box ${pkg.version}`);
   }
 });
+
+// BT113: the equals form of create's flags, with --reward in place of the removed --why.
+it('3. create --task=TASK.md --reward=1 is the same as the spaced form', () => {
+  const repoA = makeRepo({ 'TASK.md': 'Repair the app.\n', 'app.txt': 'owner bytes\n' });
+  const repoB = makeRepo({ 'TASK.md': 'Repair the app.\n', 'app.txt': 'owner bytes\n' });
+  const spaced = bounty(repoA, ['create', '--reward', '1', '--task', 'TASK.md']);
+  const equals = bounty(repoB, ['create', '--task=TASK.md', '--reward=1']);
+  expect(spaced.status, spaced.stderr).toBe(0);
+  expect(equals.status, equals.stderr).toBe(0);
+  const norm = (text: string) => text.replace(/bt-[a-f0-9]{12}/g, 'bt-<id>').split(repoA).join('<repo>').split(repoB).join('<repo>');
+  expect(norm(equals.stdout)).toBe(norm(spaced.stdout));
+});

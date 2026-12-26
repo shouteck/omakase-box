@@ -34,7 +34,7 @@ To get paid, connect Stripe or PayPal, or list another way, at ${origin}/me/. Th
 3. omakase-box look <id> <n>: read a solution
 4. omakase-box accept <id> <n> <commit>: accept it, which starts the payment
 
-Merging a solution also accepts it, whoever merges it. The poster then owes the reward. It is paid automatically with a card saved at ${origin}/me/, or by one click or by hand on the bounty's page. The poster's maximum per bounty is $1 until they change it there; a bounty above it is not listed.
+Merging a solution also accepts it, whoever merges it. The poster then owes the reward. It is paid automatically if the poster turned that on at ${origin}/me/, otherwise the poster pays on the bounty's page. The poster's maximum per bounty is $1 until they change it there; a bounty above it is not listed.
 
 ## More
 

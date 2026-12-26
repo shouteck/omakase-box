@@ -338,7 +338,7 @@ function share(root: string, record: BountyRecord, scanned: Record<string, strin
 }
 
 // `posted` — at a successful post. `task` is the text as published. The
-// --resume note is private context and stays on this machine (BT52); events
+// a resume note on an old record is private context and stays on this machine (BT52); events
 // written before that may carry it as `followup`, which still imports.
 export function sharePosted(root: string, record: BountyRecord, task: string): PushResult | 'held' {
   const publication = record.github;
@@ -481,7 +481,7 @@ function fetchAndImport(root: string, force: boolean): { url?: string; view?: Ch
 }
 
 // The only commands allowed to touch the remote for memory (brief, reading):
-// `omakase-box`, `status`, `find`, `status --json` and `hook start` call this
+// `omakase-box`, `status`, `status --json` and `look` call this
 // before they read records. Every other command works the imported cache.
 // A failure never blocks the read — the cache answers and says so once.
 // BT101 stage 3: inside a read it fetches and imports and never pushes.

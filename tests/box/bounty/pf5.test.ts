@@ -368,3 +368,61 @@ describe('the CLI, end to end, with the board on', () => {
     expect(boardTold(repo).pending).toBe(1);
   }));
 });
+
+describe('the CLI, end to end, with the board on', () => {
+  // BT113: the reads that remain. find, describe, hook and --since are removed; `hook start|pause|finish` is covered below.
+  const readCommands = (id: string, draftId: string): readonly string[][] => [
+    [], ['status'], ['status', '--full'], ['status', '--json'], ['status', '--comments'], ['status', id],
+    ['look', id, '1'], ['help'], ['discover'], ['post', draftId, '--preview']
+  ];
+  const cli = (cwd: string, args: readonly string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
+
+  it('T1 and T4 hold: reads leave the chains alone, and send only identifiers', { timeout: 300000 }, () => {
+    const world = sharedPostedFixture({ collected: true });
+    world.run(() => {
+      rewarded(world.scratch, board);
+      const draft = createBounty({ repoPath: world.repo, taskPath: join(world.repo, 'TASK.md'), title: 'Second task' });
+      owe(world.repo, world.id, 'board', { event: 'posted' });
+      // discover reads the feed once; an empty feed answers it.
+      routes({ '/bounties.json?since=start&limit=10': { status: 200, body: { board: 'Open bounty board', since_next: 'B1', next_cursor: null, count: 0, bounties: [] } } });
+      const remoteRefs = () => execFileSync('git', ['-c', `safe.directory=${world.bare}`, 'ls-remote', world.bare, 'refs/box-bounty-records/*'], { encoding: 'utf8' });
+      const localRefs = () => git(world.repo, ['for-each-ref', 'refs/box-bounty', 'refs/box-bounty-records', '--format=%(refname) %(objectname)']);
+      const remote = remoteRefs();
+      const local = localRefs();
+      for (const args of readCommands(world.id, draft.id)) {
+        const result = cli(world.repo, args);
+        expect(result.status, `omakase-box ${args.join(' ')} exited ${result.status}: ${result.stderr}`).toBe(0);
+      }
+      expect(localRefs(), 'a read moved a chain').toBe(local);
+      expect(remoteRefs(), 'a read pushed').toBe(remote);
+      for (const request of requests()) {
+        // BT101 stage 4 (D-2026-11-25-board-hint-behind-the-door): a read sends the board nothing; it only reads.
+        // PF20 adds one read: pay on merge's state for a repository, by its name alone, as its issue already shows it.
+        // discover reads the feed with its own query string.
+        expect(request.method, `a read sent the board ${request.path}`).not.toBe('POST');
+        expect(request.path).toMatch(/^\/(bounties\.json\?since=[\w-]+&limit=\d+|bounties\/bt-[a-f\d]{12}\.json|api\/solver\/[\w-]+|api\/pay-on-merge\?repository=[\w.-]+%2F[\w.-]+)$/);
+      }
+      expect(outboxRows(world.repo, world.id).filter(row => row.kind === 'board' && row.state === 'pending')).toHaveLength(1);
+      // The next command that changes something sends it, identifiers only.
+      const close = cli(world.repo, ['close', world.id]);
+      expect(close.status, close.stderr).toBe(0);
+      const posts = requests().filter(request => request.method === 'POST');
+      expect(posts).toHaveLength(1);
+      expect(Object.keys(JSON.parse(posts[0]!.body)).sort()).toEqual(['bounty', 'event', 'issue', 'repository']);
+    });
+  });
+
+  it('hook start, pause and finish send nothing, print nothing and exit 0', { timeout: 120000 }, () => {
+    const world = sharedPostedFixture({ collected: true });
+    world.run(() => {
+      rewarded(world.scratch, board);
+      owe(world.repo, world.id, 'board', { event: 'posted' });
+      for (const phase of ['start', 'pause', 'finish']) {
+        const result = cli(world.repo, ['hook', phase]);
+        expect(result.status, `hook ${phase}`).toBe(0);
+        expect(result.stdout + result.stderr, `hook ${phase} printed`).toBe('');
+      }
+      expect(requests()).toEqual([]);
+    });
+  });
+});

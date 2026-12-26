@@ -446,7 +446,7 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
   // BT113: the note a record kept before this wave is read past: the resume keeps only what the tool needs to reach the work.
   if (record.resume.kind === 'recorded') record.resume = { kind: 'recorded', branch: record.resume.branch, commit: record.resume.commit, changed: record.resume.changed };
   // Every field the tool prints back out of a record — the open-bounties
-  // line, status headers, the hook's context envelope, merge-recognition
+  // line, status headers, merge-recognition
   // notices — is a fixed-shape fact the tool itself wrote. A record file can
   // arrive through a merged solution or a tampered checkout, so these shapes
   // are checked on read: a file that fails them is not a record this tool
@@ -634,7 +634,7 @@ export function listRecords(repoRoot: string): ListedBounty[] {
   return allRecords(repoRoot);
 }
 
-// `find` reads through the store's index, not this listing — but a record
+// the store's index, not this listing, answers a search — but a record
 // read is still the moment an outside merge gets recognised. This is the
 // scan alone, for readers that never touch listRecords.
 export function noticeMergedOnce(repoRoot: string): void {
@@ -642,7 +642,7 @@ export function noticeMergedOnce(repoRoot: string): void {
 }
 
 // The narrow reads BT31 added: callers that only ever wanted the open
-// bounties — the open-bounties line, the hook's summary, the promised
+// bounties — the open-bounties line, the promised
 // totals, the merged-solution scan — no longer read every ended record to
 // get them. Each still runs the merged-solution scan first, as listRecords
 // always did.

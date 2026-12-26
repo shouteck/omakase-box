@@ -256,7 +256,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
 };
 
 // BT61: every command takes --json and prints one document (box-bounty/<command>@1); the bare overview has none. A command
-// whose entry already lists it (status, look, config, find, discover: BT19) keeps its own entry.
+// whose entry already lists it (status, look, discover: BT19) keeps its own entry.
 export const BOUNTY_COMMANDS: Readonly<Record<string, CommandSpec>> = Object.fromEntries(Object.entries(BASE_COMMANDS).map(([name, spec]) =>
   name === 'overview' || spec.switches?.['--json'] !== undefined ? [name, spec] : [name, {
     ...spec, // the usage string is left as it was: the entry points print it in the top-level listing (BT61: text is byte-identical)

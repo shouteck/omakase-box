@@ -93,9 +93,9 @@ function assertTextFits(record: BountyRecord): void {
 }
 
 // The text a post publishes is scanned as it will be published (BT45): the
-// issue title, the rendered issue body (title and task inside it) and the
-// why, which the posted event carries onto the shared memory. Its hits join
-// the plan's — one hold.
+// issue title and the rendered issue body (title and task inside it). A legacy
+// why on an old record is scanned too, so a stored value is never published;
+// the posted event no longer carries it (BT113). Its hits join the plan's — one hold.
 function withTextHits(plan: GitHubPlan, record: BountyRecord, text: { title: string; body: string }): GitHubPlan {
   const hits = scanFields([['(issue title)', text.title], ['(issue body)', text.body], ['(why)', record.why ?? '']]);
   return hits.length === 0 ? plan : { ...plan, scan: { ...plan.scan, hits: [...hits, ...plan.scan.hits] } };
@@ -134,7 +134,7 @@ function renderPlanPreview(repository: string, record: BountyRecord, plan: GitHu
     // safe-listed hit says so in its own words instead (BT13, F4).
     lines.push(plan.scan.suppressed > 0
       ? `Pre-publish scan: ${plan.scan.suppressed} secret-shaped hit(s) sit on paths the owner listed safe to publish — not held; ${plan.scan.commitsScanned} first-published commit(s) read${plan.include.length > 0 ? ` plus ${plan.include.length} named file(s)` : ''}`
-      : `Pre-publish scan: clean — ${plan.scan.commitsScanned} first-published commit(s) read${plan.include.length > 0 ? ` plus ${plan.include.length} named file(s)` : ''}, with the issue title, body and why`);
+      : `Pre-publish scan: clean — ${plan.scan.commitsScanned} first-published commit(s) read${plan.include.length > 0 ? ` plus ${plan.include.length} named file(s)` : ''}, with the issue title and body`);
   } else {
     lines.push(`Pre-publish scan: ${plan.scan.hits.length} secret-shaped hit(s) — a post would be held and nothing published:`);
     for (const hit of plan.scan.hits) lines.push(`    ${hitPlace(hit)} — ${hit.rule}${hit.commit !== undefined ? ` — in unpushed commit ${hit.commit.slice(0, 12)}` : ''}`);

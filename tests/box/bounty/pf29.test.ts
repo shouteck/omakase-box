@@ -1,7 +1,6 @@
 import { setBoardAddress } from './owner-settings.js';
 // PF29, BT112: the CLI says what the board now states. `discover` keeps each bounty's merge odds and what GitHub's checks
-// say on its attempts in its JSON facts; its text is the short layout (discover.test: pf24). `describe --solving` states
-// the board's numbers in one line.
+// say on its attempts in its JSON facts; its text is the short layout (discover.test: pf24).
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -64,8 +63,13 @@ describe('discover keeps the new facts in each bounty', () => {
   });
 });
 
-describe('the board in one line', () => {
-  const numbers = { board: 'Open bounty board', bounties: { listed: 9, open: 4, open_with_reward: 3, base: 'x' }, rewards: { stated_on_open_bounties_usd: 120, pays_on_merge: { bounties: 2, usd: 90 }, no_attempt_yet: { bounties: 1, usd: 30 }, base: 'x' }, payments: { merged_with_reward: 5, recorded_paid: 4, owed_now: { bounties: 1, usd: 25 }, base: 'x' }, last_30_days: { posted: 6, merged: 2, base: 'x' } };
+describe('the board feed, as discover reads it', () => {
+  it('a board that does not answer is said to, never shown as zeros; an empty board says no open bounties', () => {
+    setBoardAddress(board);
+    routes({ '/bounties.json?since=start&limit=10': listing([]) });
+    expect(renderDiscover(discover())).toEqual(['No open bounties.']);
+  });
+
   
   
   it.each([

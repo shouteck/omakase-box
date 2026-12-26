@@ -3,7 +3,7 @@
 // the path planted in every failure must reach no output.
 import { describe, expect, it } from 'vitest';
 import { BountyRefused, loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
-import { api, classifyGitHubFailure, limitGitHubCalls, pages, splitResponse } from '../../../packages/box-bounty/gh.js';
+import { api, classifyGitHubFailure, pages, splitResponse } from '../../../packages/box-bounty/gh.js';
 import { fixture, leakCanary } from './github-fixture.js';
 
 const FAKE_PATH = 'C:/Users/somebody/.config/gh/hosts.yml';
@@ -110,18 +110,6 @@ describe('BT50 through a stand-in gh', () => {
     update({ issues: [issue], ghFailure: { on: 'issues/7', ...DOWN, times: 1 } });
     expect(api(repo, `repos/${state().repository}/issues/7`)).toMatchObject({ number: 7 });
     expect(onEndpoint(state().calls, `repos/${state().repository}/issues/7`)).toBe(2);
-  }));
-
-  it('the retry spends the run\'s budget and never extends it', () => fixture(({ repo, update, state }) => {
-    update({ ghFailure: { on: 'repos/x/down', ...DOWN } });
-    limitGitHubCalls(60000, 2);
-    try {
-      // One call for the version probe at most, one for the read: nothing left to retry on.
-      const refusal = refusalOf(() => api(repo, 'repos/x/down'));
-      expect(['github-unavailable', 'github-call-budget']).toContain(refusal.reason);
-      expect(onEndpoint(state().calls, 'repos/x/down')).toBeLessThanOrEqual(2);
-      expect(refusalOf(() => api(repo, 'repos/x/down')).reason).toBe('github-call-budget');
-    } finally { limitGitHubCalls(60000); }
   }));
 
   it('a rate limit mid-pagination stops with one refusal, not a partial list', () => fixture(({ repo, update }) => {

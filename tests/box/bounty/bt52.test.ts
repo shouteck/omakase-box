@@ -203,3 +203,11 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
   }, { prAuthor: 'solver1' }));
 
 });
+
+// BT113: a legacy resume note on an old record never reaches the chain or the issue; --resume is removed.
+it('a legacy resume note never enters the chain or the issue', () => fixture(world => {
+  rewriteRecordRaw(world.repo, world.id, record => { record['resume'] = { kind: 'recorded', branch: 'main', commit: 'a'.repeat(40), changed: [], note: 'PRIVATE-NOTE-TEXT' }; });
+  postBounty(world.repo, world.id, 'github');
+  expect(JSON.stringify(eventsOn(world.bare, world.id))).not.toContain('PRIVATE-NOTE-TEXT');
+  expect(JSON.stringify(world.state().issues)).not.toContain('PRIVATE-NOTE-TEXT');
+}));

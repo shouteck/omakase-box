@@ -6,7 +6,7 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { asWholeRun, mergeMeaningLine, type BountyRecord } from '../../box-bounty/index.js';
-import { unacceptBounty, acceptDocument, acceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderHelp, renderPreview, renderStatus, renderHistory, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, renderOverview, showPath, statusDocument, lookDocument, limitGitHubCalls, readOnlyProcess } from '../../box-bounty/index.js';
+import { unacceptBounty, acceptDocument, acceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderHelp, renderPreview, renderStatus, renderHistory, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, renderOverview, showPath, statusDocument, lookDocument, readOnlyProcess } from '../../box-bounty/index.js';
 import { boardAddress, boardNotToldLine, flushBoardHints, readBoardFacts } from '../../box-bounty/index.js';
 import { waitBounty, renderWait } from '../../box-bounty/index.js';
 import type { ParsedOptions } from '../../box-bounty/index.js';
@@ -98,7 +98,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
     return host.usage(message, lines);
   };
   // BT61: under --json the lines a text view prints on the side go into the document's `notices`, never to standard output;
-  // the four commands that had a document before (status, look, config, find) and discover set their own (standard error).
+  // the four commands that had a document before (status, look) and discover set their own (standard error).
   const notices: string[] = [];
   const aside = (line: string): void => { if (jsonRequested) notices.push(line); else console.log(line); };
   // The command's own lines, collected as they are printed, so a document carries the text as data (and the text is unchanged).
@@ -120,7 +120,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
   const showsOnly = subcommand === 'help' || bountyArgs.includes('--preview');
   if (subcommand === undefined || ['look', 'status', 'discover'].includes(subcommand) || showsOnly) readOnlyProcess();
   // PF5: whatever this command changed, or an earlier one left unsent, goes to
-  // the board as the process ends, on every exit path. A hook has a time budget.
+  // the board as the process ends, on every exit path.
   if (!(subcommand === 'take' && bountyArgs.includes('--preview')) && subcommand !== 'hook' && !(subcommand === 'status' && bountyArgs.some(arg => arg === '--wait' || arg === '--timeout' || arg.startsWith('--timeout=')))) {
     const named = bountyArgs.indexOf('--repo');
     process.once('exit', () => {
@@ -369,7 +369,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
     } else if (subcommand === 'apply') {
       // Approval is the owner's, never the agent's (BT13): a flag that tries
       // to mark a merge as asked-for or approved is a named refusal that
-      // changes nothing — kept in the option table's refused hook.
+      // changes nothing — kept in the option table as a refused name.
       const parsed = parse('apply');
       const [id, attemptText, commitText, ...extraIds] = commandIds(parsed);
       const attempt = attemptText !== undefined && /^\d+$/.test(attemptText) ? Number.parseInt(attemptText, 10) : undefined;
