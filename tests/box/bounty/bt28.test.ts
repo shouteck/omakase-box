@@ -1,16 +1,7 @@
-// BT28 — bounded agent memory. Five additions that keep what an agent
-// sees constant at any N: the ended-overview cap, the hook-start/OPEN
-// cap, the part-of relation field, the tracked-records notice, and
-// purpose search (find). Every test names its behaviour and pins the
-// small-N-preservation guarantee where the wave demands it.
+// BT28 — bounded agent memory: the ended-overview cap, the tracked-records notice and the overview size.
 import { spawnSync } from 'node:child_process';
-import { afterAll, describe, expect, it } from 'vitest';
-import { CLI_DIST, RECORDS_DIR_REL, git, makeRepo, openLine, readRecord, readRecordRaw, recordIds, rewriteRecordRaw, write, writeRecord, writeRecordRaw } from './support.js';
-import { watchFields } from './surface.js';
-
-// BT62: the fields of the find document this file prints are checked against the surface record.
-const fields = watchFields('bt28');
-afterAll(fields.check);
+import { describe, expect, it } from 'vitest';
+import { CLI_DIST, RECORDS_DIR_REL, git, makeRepo, write, writeRecordRaw } from './support.js';
 
 const box = (cwd: string, args: string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
@@ -37,7 +28,7 @@ const taskContent = (text: string) => ({ task: { file: 'TASK.md', text }, note: 
 
 const create = (repo: string, extra: string[] = []) => {
   write(repo, 'TASK.md', '# task\n');
-  return box(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'because', ...extra]);
+  return box(repo, ['create', '--reward', '1', '--task', 'TASK.md', ...extra]);
 };
 
 describe('1. the ended overview caps at five, newest first', () => {
@@ -70,79 +61,6 @@ describe('1. the ended overview caps at five, newest first', () => {
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('ended:');
     expect(run.stdout).not.toContain('most recent');
-  });
-});
-
-describe('2. hook start and OPEN cap at ten open records', () => {
-  it('hook start --explain summarizes ten and counts the rest', () => {
-    const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    for (let i = 1; i <= 12; i++) seed(repo, i, 'drafted');
-    const run = box(repo, ['hook', 'start', '--explain']);
-    expect(run.status).toBe(0);
-    expect(run.stdout).toContain('12 open bounties');
-    expect(run.stdout).toContain('and 2 more');
-    expect(run.stdout).toContain('see: omakase-box status');
-    expect(run.stdout).not.toContain('seed 12');
-  });
-
-  it('a record write rewrites OPEN with the same cap', () => {
-    const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    for (let i = 1; i <= 11; i++) seed(repo, i, 'drafted');
-    const run = create(repo);
-    expect(run.status).toBe(0);
-    const open = openLine(repo);
-    expect(open).toContain('and 2 more (see: omakase-box status)');
-    expect(open).not.toContain('seed 11');
-  });
-
-  it('ten open records keeps the old line byte-identical', () => {
-    const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    for (let i = 1; i <= 9; i++) seed(repo, i, 'drafted');
-    const run = create(repo);
-    expect(run.status).toBe(0);
-    const open = openLine(repo);
-    expect(open).not.toContain('more (see: omakase-box status)');
-    expect(open).toContain('seed 9');
-  });
-});
-
-describe('3. --part-of records the bounty relation', () => {
-  it('create --part-of stores it and status shows it', () => {
-    const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    const run = create(repo, ['--part-of', 'parser-epic']);
-    expect(run.status).toBe(0);
-    const record = readRecord(repo, recordIds(repo)[0]!);
-    expect(record.partOf).toBe('parser-epic');
-    const status = box(repo, ['status']);
-    expect(status.stdout).toContain('(part of: parser-epic)');
-    const statusJson = JSON.parse(box(repo, ['status', '--json']).stdout);
-    expect(statusJson.bounties[0].job).toBe('parser-epic');
-  });
-
-  it('a blank --part-of is a refusal, never a stored record', () => {
-    const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    const run = create(repo, ['--part-of', '']);
-    expect(run.status).toBe(3);
-    expect(run.stderr + run.stdout).toContain('missing-part-of');
-    expect(recordIds(repo)).toEqual([]);
-  });
-
-  it('a tampered partOf fails the record boundary', () => {
-    const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    const run = create(repo, ['--part-of', 'epic']);
-    expect(run.status).toBe(0);
-    const rid = recordIds(repo)[0]!;
-    rewriteRecordRaw(repo, rid, raw => { raw['partOf'] = 'first line\nsecond line'; });
-    const status = box(repo, ['status']);
-    expect(status.stdout).toContain('not a readable record');
-  });
-
-  it('--job stays retired', () => {
-    const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    write(repo, 'TASK.md', '# task\n');
-    const run = box(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--job', 'a/b.md']);
-    expect(run.status).toBe(3);
-    expect(run.stderr + run.stdout).toContain('create-option-retired');
   });
 });
 
@@ -182,71 +100,6 @@ describe('4. the tracked-records notice', () => {
   });
 });
 
-describe('5. find searches purpose across readable records', () => {
-  it('finds open records first, then ended newest-first, naming matched fields', () => {
-    const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    seed(repo, 1, 'rejected', { why: 'hunt the parser bug', title: 'ended old' });
-    seed(repo, 2, 'rejected', { content: taskContent('fix the parser crash'), title: 'ended new' });
-    seed(repo, 3, 'drafted', { partOf: 'parser-epic', title: 'open record' });
-    const run = box(repo, ['find', 'parser']);
-    expect(run.status).toBe(0);
-    const lines = run.stdout.split('\n');
-    const first = lines.findIndex(l => l.trimStart().startsWith('bt-'));
-    expect(lines[first]).toContain('open record');
-    expect(lines[first]).toContain('matched: part-of');
-    expect(lines[first + 1]).toContain('ended new');
-    expect(lines[first + 1]).toContain('matched: task');
-    expect(lines[first + 2]).toContain('ended old');
-    expect(lines[first + 2]).toContain('matched: why');
-    expect(run.stdout).toContain('3 matches');
-    expect(run.stdout).toContain('next:');
-  });
-
-  it('a missing or blank query refuses with missing-query', () => {
-    const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    for (const args of [['find'], ['find', '   ']]) {
-      const run = box(repo, args);
-      expect(run.status).toBe(3);
-      expect(run.stderr + run.stdout).toContain('missing-query');
-    }
-  });
-
-  it('find --json returns the box-bounty/find@1 document', () => {
-    const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    seed(repo, 1, 'drafted', { why: 'parser work', title: 'hit' });
-    const run = box(repo, ['find', 'parser', '--json']);
-    expect(run.status).toBe(0);
-    const doc = fields.see(JSON.parse(run.stdout));
-    expect(doc.schema).toBe('box-bounty/find@1');
-    expect(doc.query).toBe('parser');
-    expect(doc.total).toBe(1);
-    expect(doc.matches[0].id).toBe('bt-000000000001');
-    expect(doc.matches[0].matched).toEqual(['why']);
-  });
-
-  it('no match says so instead of listing nothing unexplained', () => {
-    const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    seed(repo, 1, 'drafted');
-    const run = box(repo, ['find', 'nonexistent']);
-    expect(run.status).toBe(0);
-    expect(run.stdout).toContain('no bounty record matches');
-  });
-
-  it('the list caps at twenty matches and reports the true total', () => {
-    const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    for (let i = 1; i <= 25; i++) seed(repo, i, 'drafted', { why: 'parser work' });
-    const run = box(repo, ['find', 'parser']);
-    expect(run.status).toBe(0);
-    expect(run.stdout).toContain('25 matches, the first 20');
-    expect(run.stdout).toContain('5 more match(es)');
-    expect(run.stdout.split('\n').filter(l => l.trimStart().startsWith('bt-')).length).toBe(20);
-  });
-});
-
-// BT29 — posted records stay bounded too. Mix C in kitchen/memory/measure.mjs
-// measured compact status at ~100,000 characters for 995 ended posted records:
-// one `compact status uses the cached last observation` line per ended record.
-// The line is deleted; the fact is said once in help.
 describe('6. ended posted records keep the overview under the bar', () => {
   const sha = (n: number) => n.toString(16).padStart(8, '0').repeat(5).slice(0, 40);
   // The github block `post` writes for a history post, plus one collected

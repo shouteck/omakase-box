@@ -37,7 +37,7 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
     { command: 'close', cwd: () => repo, args: ['close', '--json'], exit: 3 },
     { command: 'status', cwd: () => repo, args: ['status', 'bt-000000000000', '--json'], exit: 3 },
     { command: 'find', cwd: () => outside, args: ['find', 'x', '--json'], exit: 3 },
-    { command: 'create', cwd: () => repo, args: ['create', '--reward', '1', '--task', 'missing.md', '--why', 'x', '--json'], exit: 3 },
+    { command: 'create', cwd: () => repo, args: ['create', '--reward', '1', '--task', 'missing.md', '--json'], exit: 3 },
     { command: 'take', cwd: () => repo, args: ['take', 'bt-000000000000', '--json'], exit: 3 },
     { command: 'submit', cwd: () => repo, args: ['submit', 'bt-000000000000', '--json'], exit: 3 },
     { command: 'discover', cwd: () => repo, args: ['discover', '--from', 'sideways', '--json'], exit: 3 },
@@ -72,7 +72,7 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
   });
 
   it('3. a usage error under --json is the same document, refused "usage", exit 2, with the usage lines', () => {
-    for (const args of [['status', '--nope', '--json'], ['describe', '--nope', '--json'], ['take', '--json'], ['submit', '--json']]) {
+    for (const args of [['status', '--nope', '--json'], ['create', '--nope', '--json'], ['take', '--json'], ['submit', '--json']]) {
       const ran = box(repo, args);
       expect(ran.status, `${args.join(' ')}: ${ran.stdout}${ran.stderr}`).toBe(2);
       expect(ran.stderr).toBe('');
@@ -90,7 +90,7 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
       const doc = one(ran.stdout);
       expect(doc['refused'], args.join(' ')).not.toBe('json-not-supported');
     }
-    const create = box(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--json']);
+    const create = box(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--json']);
     expect(create.stdout + create.stderr).not.toContain('json-not-supported');
   });
 
@@ -112,7 +112,7 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
       write(world.repo, 'config/creds.txt', 'api_key = "AKIA' + 'IOSFODNN7EXAMPLE' + '"\n');
       git(world.repo, ['add', 'config/creds.txt']);
       git(world.repo, ['commit', '-qm', 'add config']);
-      const { id } = finalizeBounty(planBounty({ repoPath: world.repo, why: 'a reason', title: 'a task', taskPath: join(world.repo, 'TASK.md') }));
+      const { id } = finalizeBounty(planBounty({ repoPath: world.repo, title: 'a task', taskPath: join(world.repo, 'TASK.md') }));
       const ran = box(world.repo, ['post', id, '--json']);
       expect(ran.status, ran.stdout + ran.stderr).toBe(0);
       expect(ran.stderr).toBe('');
@@ -125,7 +125,7 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
 
   it('every command table entry takes --json, except the bare overview', () => {
     const scratch = runRoot('bt61-help');
-    for (const command of ['help', 'describe', 'create', 'post', 'apply', 'close', 'take', 'submit', 'hook', 'find', 'status', 'look', 'discover']) {
+    for (const command of ['help', 'create', 'post', 'apply', 'close', 'take', 'submit', 'status', 'look', 'discover']) {
       const ran = spawnSync(process.execPath, [CLI_DIST, 'bounty', command, '--help'], { cwd: scratch, encoding: 'utf8', env: process.env });
       expect(ran.status, command).toBe(0);
       expect(ran.stdout.split('--json').length - 1, `${command} --help names --json once`).toBeGreaterThanOrEqual(1);

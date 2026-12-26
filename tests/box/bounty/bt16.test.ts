@@ -20,7 +20,7 @@ function fork(): string {
   return root;
 }
 function draft(root: string) {
-  return finalizeBounty(planBounty({ repoPath: root, taskPath: join(root, 'TASK.md'), why: 'another pair of eyes', title: 'repair' }));
+  return finalizeBounty(planBounty({ repoPath: root, taskPath: join(root, 'TASK.md'), title: 'repair' }));
 }
 const cli = (root: string, ...args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd: root, encoding: 'utf8', env: process.env, timeout: 30000 });
 const saved = () => existsSync(settingsFile()) ? readFileSync(settingsFile(), 'utf8') : null;

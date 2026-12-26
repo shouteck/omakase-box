@@ -1,5 +1,4 @@
 import { commitFor } from './github-fixture.js';
-import { checkInstructionFile } from '../../../packages/box-bounty/instructions.js';
 import { planBounty } from './owner-settings.js';
 // BT26 — the run's leftovers closed: every .git/.box segment anywhere in an
 // instruction-file path is tool-owned (not the first segment only); one
@@ -18,32 +17,6 @@ import { CLI_DIST, git, makeRepo, readRecordRaw, rewriteRecordRaw, runRoot, writ
 const bounty = (cwd: string, args: string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
 
-it('an instruction file under any .git or .box segment is refused by name — bytes and settings untouched', () => {
-  const repo = makeRepo({ 'a.txt': 'a\n' });
-  // A nested checkout's own Git folder and a tool folder nested deep: each
-  // holds bytes a synced block would corrupt exactly as the root's would.
-  mkdirSync(join(repo, 'sub', '.git'), { recursive: true });
-  writeFileSync(join(repo, 'sub', '.git', 'config'), '[core]\n\tbare = false\n');
-  mkdirSync(join(repo, 'a', 'b', '.box'), { recursive: true });
-  writeFileSync(join(repo, 'a', 'b', '.box', 'x.json'), '{}\n');
-  const gitConfig = readFileSync(join(repo, 'sub', '.git', 'config'));
-  const boxFile = readFileSync(join(repo, 'a', 'b', '.box', 'x.json'));
-  for (const named of ['sub/.git/config', 'sub/.GIT/config', 'a/b/.box/x.json']) {
-    refused(() => checkInstructionFile(repo, named), 'instruction-file-tool-owned');
-  }
-  // A link inside the project landing in sub/.git reads the same refusal —
-  // judged on where it lands, not on how it was spelled.
-  symlinkSync(join(repo, 'sub', '.git'), join(repo, 'linked'), 'junction');
-  refused(() => checkInstructionFile(repo, 'linked/config'), 'instruction-file-tool-owned');
-  expect(readFileSync(join(repo, 'sub', '.git', 'config'))).toEqual(gitConfig);
-  expect(readFileSync(join(repo, 'a', 'b', '.box', 'x.json'))).toEqual(boxFile);
-  expect(existsSync(settingsFile())).toBe(false);
-  // Only exact segment names count: .github and git.md stay ordinary files.
-  write(repo, 'docs/.github/x.md', 'x\n');
-  write(repo, 'notes/git.md', 'x\n');
-  expect(() => checkInstructionFile(repo, 'docs/.github/x.md')).not.toThrow();
-  expect(() => checkInstructionFile(repo, 'notes/git.md')).not.toThrow();
-});
 
 // The pass found the boundary still writable through a Windows 8.3
 // short-name alias: `sub/GIT~1/config` reached `sub/.git/config` because
@@ -52,34 +25,6 @@ it('an instruction file under any .git or .box segment is refused by name — by
 // the same way. The alias is discovered (`for %~sI` reports the volume's
 // own short spelling — `dir /x` showed GIT~1/BOX~1 on this host), never
 // assumed; a filesystem with 8.3 disabled has no alias class to test.
-it('an 8.3 short-name alias for a .git or .box segment is still tool-owned', (context) => {
-  const repo = makeRepo({ 'a.txt': 'a\n' });
-  mkdirSync(join(repo, 'sub', '.git'), { recursive: true });
-  writeFileSync(join(repo, 'sub', '.git', 'config'), '[core]\n\tbare = false\n');
-  mkdirSync(join(repo, 'a', 'b', '.box'), { recursive: true });
-  writeFileSync(join(repo, 'a', 'b', '.box', 'x.json'), '{}\n');
-  const aliasOf = (target: string): string | null => {
-    // `for %~sI` echoes the volume's short spelling; the set stays unquoted —
-    // a space in the temp path would misparse and read as "no alias" below.
-    const run = spawnSync('cmd.exe', ['/d', '/c', `for %I in (${target}) do @echo %~sI`], { encoding: 'utf8' });
-    const short = run.status === 0 ? basename(run.stdout.trim()) : '';
-    return short !== '' && short !== basename(target) && existsSync(join(dirname(target), short)) ? short : null;
-  };
-  const gitAlias = aliasOf(join(repo, 'sub', '.git'));
-  const boxAlias = aliasOf(join(repo, 'a', 'b', '.box'));
-  if (gitAlias === null && boxAlias === null) context.skip('this filesystem hands back no 8.3 short names — the alias class does not exist here');
-  const gitConfig = readFileSync(join(repo, 'sub', '.git', 'config'));
-  const boxFile = readFileSync(join(repo, 'a', 'b', '.box', 'x.json'));
-  const named: string[] = [];
-  if (gitAlias !== null) named.push(`sub/${gitAlias}/config`, `sub/${gitAlias}`);
-  if (boxAlias !== null) named.push(`a/b/${boxAlias}/x.json`, `a/b/${boxAlias}`);
-  for (const path of named) {
-    refused(() => checkInstructionFile(repo, path), 'instruction-file-tool-owned');
-  }
-  expect(readFileSync(join(repo, 'sub', '.git', 'config'))).toEqual(gitConfig);
-  expect(readFileSync(join(repo, 'a', 'b', '.box', 'x.json'))).toEqual(boxFile);
-  expect(existsSync(settingsFile())).toBe(false);
-});
 
 it('a record with no commits diffs its attempts against the empty tree — never (no commits yet)', () => {
   const repo = join(runRoot('bt26-nocommits'), 'repo');
@@ -88,7 +33,7 @@ it('a record with no commits diffs its attempts against the empty tree — never
   git(repo, ['config', 'core.autocrlf', 'false']);
   write(repo, 'TASK.md', 'Repair the app.\n');
   write(repo, 'app.txt', 'broken\n');
-  const created = finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title: 'Repair app', why: 'stuck' }));
+  const created = finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title: 'Repair app' }));
   // The premise: a repository with no commits records the display sentinel.
   expect((JSON.parse(readRecordRaw(repo, created.id)) as { resume: { commit: string } }).resume.commit).toBe('(no commits yet)');
   // The solver's work lands as the repository's first commit, hand-recorded.
@@ -129,7 +74,7 @@ it('an apply merge message has no snapshot: line, for a new record and for one c
 describe('a value is taken before help', () => {
   it('close --reason -h records -h as the reason', () => {
     const repo = makeRepo({ 'TASK.md': 'Repair the app.\n', 'app.txt': 'broken\n' });
-    const created = finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title: 'Repair app', why: 'stuck' }));
+    const created = finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title: 'Repair app' }));
     const run = bounty(repo, ['close', created.id, '--reason', '-h']);
     expect(run.status, run.stderr).toBe(0);
     expect(loadRecord(repo, created.id).events.at(-1)).toMatchObject({ stage: 'rejected', reason: '-h' });
@@ -142,22 +87,10 @@ describe('a value is taken before help', () => {
       expect(run.stdout.startsWith('usage: omakase-box close')).toBe(true);
     }
   });
-  it('status --since --help takes --help as the value — which --since refuses as not a time', () => {
-    const repo = makeRepo({ 'a.txt': 'a\n' });
-    const run = bounty(repo, ['status', '--since', '--help']);
-    expect(run.status, run.stderr).toBe(3);
-    expect(run.stderr).toContain('summary-time-invalid');
-    expect(run.stderr).toContain('is not a readable time');
-    // The status view itself already printed; the summary never ran.
-    expect(run.stdout).not.toContain('what was done since');
-  });
   it('the parser reads the same: value position swallows -h and --help', () => {
     expect(parseOptions('close', ['--reason', '-h']).values['--reason']).toBe('-h');
     expect(parseOptions('close', ['--reason', '--help']).values['--reason']).toBe('--help');
-    expect(parseOptions('status', ['--since', '--help']).values['--since']).toBe('--help');
     expect(parseOptions('close', ['-h']).help).toBe(true);
     expect(parseOptions('close', ['--reason', 'x', '-h']).help).toBe(true);
-    // A word naming an option the command lists is still no value.
-    expect(() => parseOptions('status', ['--since', '--full'])).toThrow('--since needs a value');
   });
 });

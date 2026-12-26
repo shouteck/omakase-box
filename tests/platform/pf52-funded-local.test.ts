@@ -138,7 +138,9 @@ describe.each(['stripe'] as const)('PF52 funded local worker: %s', rail => {
         expect(machine.bounty.owed_now).toBeNull();
         const mcp = await json(anonymous, '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_bounty', arguments: { id } } });
         expect(mcp.result.structuredContent.bounty.owed_now).toBeNull();
-        expect(await (await send(anonymous, '/llms.txt')).text()).toContain('omakase accept');
+        // The accept form is made by the poster-setup answer (payment-setup.ts), not by the llms page.
+        const setup = await json(anonymous, '/mcp', { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'get_poster_payment_setup', arguments: { bounty: id } } });
+        expect(JSON.stringify(setup)).toContain('omakase accept');
         // Restated (3c answer 3): "on merge" and the branch line are gone; the card says the rail and date, or Marked as paid.
         const wording = `through ${rail === 'stripe' ? 'Stripe' : 'PayPal'}.`;
         await page.goto(`${board.url}/b/${id}/`);

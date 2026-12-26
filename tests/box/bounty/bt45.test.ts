@@ -17,7 +17,7 @@ const TOKEN = joined('gh', 'p_', 'Ab3dEf6hIj9kLm2nOp5q');
 
 function draft(repo: string, task: string, extra: Partial<CreateOptions> = {}) {
   write(repo, 'TASK45.md', task);
-  return finalizeBounty(planBounty({ repoPath: repo, why: 'a reason', title: 'a task', taskPath: join(repo, 'TASK45.md'), ...extra }));
+  return finalizeBounty(planBounty({ repoPath: repo, title: 'a task', taskPath: join(repo, 'TASK45.md'), ...extra }));
 }
 
 // The held post's message, or a failure when the post went out.
@@ -36,7 +36,7 @@ describe('the task text is scanned at create and at post', () => {
     expect(created.plan.scan.hits).toContainEqual({ path: '(task text)', line: 2, rule: 'github-token' });
     const summary = renderPreview(created.plan);
     expect(summary).toContain('(task text) line 2 — github-token');
-    expect(summary).toContain('next: remove it from the title, why or task text and create the bounty again');
+    expect(summary).toContain('next: remove it from the title or task text and create the bounty again');
     expect(summary).not.toContain(TOKEN);
     expect(loadRecord(repo, created.id).scanFindings?.[0]).toMatchObject({ where: 'create', settled: null });
 
@@ -63,12 +63,13 @@ describe('the task text is scanned at create and at post', () => {
     expect(message).not.toContain(TOKEN);
   }));
 
-  it('a --why hit and a --title hit behave the same way, each named by its field', () => fixture(({ repo, state }) => {
-    const why = draft(repo, 'Fix the login.\n', { why: `the key ${TOKEN} stopped working` });
-    expect(why.plan.scan.hits).toEqual([{ path: '(why)', line: 1, rule: 'github-token' }]);
-    expect(renderPreview(why.plan)).not.toContain(TOKEN);
-    expect(previewGitHub(repo, why.id)).not.toContain(TOKEN);
-    expect(heldMessage(repo, why.id)).toContain('hit: (why) line 1 — github-token');
+  
+  it('a task-text hit and a --title hit behave the same way, each named by its field', () => fixture(({ repo, state }) => {
+    const task = draft(repo, `Fix the login.\nthe key ${TOKEN} stopped working\n`);
+    expect(task.plan.scan.hits).toContainEqual({ path: '(task text)', line: 2, rule: 'github-token' });
+    expect(renderPreview(task.plan)).not.toContain(TOKEN);
+    expect(previewGitHub(repo, task.id)).not.toContain(TOKEN);
+    expect(heldMessage(repo, task.id)).toMatch(/hit: \((task text|issue body)\) line \d+ — github-token/);
 
     const title = draft(repo, 'Fix the login.\n', { title: `rotate ${TOKEN}` });
     expect(title.plan.scan.hits).toEqual([{ path: '(title)', line: 1, rule: 'github-token' }]);
@@ -95,7 +96,7 @@ describe('the scan states its limits in one line', () => {
   it('post --preview says it exactly once, and so does create', () => fixture(({ repo, id }) => {
     expect(SCAN_LIMIT_LINE).toBe('the scan reads text for the shapes listed in BOUNTY.md; binary files, base64, split lines and names that do not look like secrets are not covered.');
     expect(previewGitHub(repo, id).split(SCAN_LIMIT_LINE)).toHaveLength(2);
-    const plan = planBounty({ repoPath: makeRepo({ 'a.txt': 'x\n' }), why: 'a reason', title: 'a task', taskPath: join(repo, 'TASK.md') });
+    const plan = planBounty({ repoPath: makeRepo({ 'a.txt': 'x\n' }), title: 'a task', taskPath: join(repo, 'TASK.md') });
     expect(renderPreview(plan).split(SCAN_LIMIT_LINE)).toHaveLength(2);
   }));
 });

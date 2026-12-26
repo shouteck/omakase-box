@@ -10,9 +10,9 @@ import { CLI_DIST, makeRepo, recordExists, runRoot, write } from './support.js';
 
 describe('bounty create argument parsing', () => {
   it('parses the documented form', () => {
-    const parsed = parseCreateArgs(['--why', 'stuck', '--title', 'fix me', '--task', 'TASK.md', '--resume', 'unfinished work', '--repo', '.']);
+    const parsed = parseCreateArgs(['--title', 'fix me', '--task', 'TASK.md', '--repo', '.']);
     expect(parsed).toEqual({
-      why: 'stuck', title: 'fix me', task: 'TASK.md', resume: 'unfinished work',
+      title: 'fix me', task: 'TASK.md',
       repo: '.'
     });
   });
@@ -22,7 +22,7 @@ describe('bounty create argument parsing', () => {
   // line gets the reason, never a silent drop.
   it.each(['--check', '--setup', '--guard'])('the removed %s flag is a named checks-removed refusal', flag => {
     try {
-      parseCreateArgs(['--why', 'w', '--task', 'T.md', flag, '--', 'npm', 'test']);
+      parseCreateArgs(['--task', 'T.md', flag, '--', 'npm', 'test']);
       expect.unreachable('expected a refusal');
     } catch (error) {
       expect(error).toBeInstanceOf(BountyRefused);
@@ -56,7 +56,7 @@ describe('omakase-box create (built cli)', () => {
     if (!built) throw new Error('packages/box-cli/dist/cli.js is missing — run the build first');
     const repo = makeRepo({ 'src/x.py': 'x\n', 'TASK.md': 'task\n' });
     const out = join(runRoot('out'), 'bounty');
-    const run = cli(repo, ['bounty', 'create', '--reward', '1', '--why', 'w', '--title', 't', '--task', 'TASK.md']);
+    const run = cli(repo, ['bounty', 'create', '--reward', '1', '--title', 't', '--task', 'TASK.md']);
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('— drafted in '); // BT17: <id> — drafted in <repository>
     expect(run.stdout).toMatch(/bt-[a-f0-9]{12}/);
@@ -69,7 +69,7 @@ describe('omakase-box create (built cli)', () => {
     if (!built) throw new Error('packages/box-cli/dist/cli.js is missing — run the build first');
     const repo = makeRepo({ 'src/x.py': 'x\n', 'TASK.md': 'task\n' });
     const out = join(runRoot('out'), 'bounty');
-    const run = cli(repo, ['bounty', 'create', '--why', 'w', '--title', 't', '--task', 'TASK.md', '--check', '--', 'python', 'check.py']);
+    const run = cli(repo, ['bounty', 'create', '--title', 't', '--task', 'TASK.md', '--check', '--', 'python', 'check.py']);
     expect(run.status).toBe(3);
     expect(run.stderr).toContain('checks-removed');
     expect(run.stderr).toContain('removed');
@@ -80,29 +80,30 @@ describe('omakase-box create (built cli)', () => {
     if (!built) throw new Error('packages/box-cli/dist/cli.js is missing — run the build first');
     const dir = runRoot('plain');
     write(dir, 'TASK.md', 'task\n');
-    const run = cli(dir, ['bounty', 'create', '--reward', '1', '--why', 'w', '--title', 't', '--task', 'TASK.md']);
+    const run = cli(dir, ['bounty', 'create', '--reward', '1', '--title', 't', '--task', 'TASK.md']);
     expect(run.status).toBe(3);
     expect(run.stderr).toContain('not-a-repository');
     expect(run.stderr).toContain('omakase-box create'); // names the command actually run
   });
 
-  it('refuses create without --why by name, not with a usage wall', () => {
+  it('refuses --why by name, nothing changed, and names the command to run', () => {
     if (!built) throw new Error('packages/box-cli/dist/cli.js is missing — run the build first');
     const repo = makeRepo({ 'src/x.py': 'x\n', 'TASK.md': 'task\n' });
-    const run = cli(repo, ['bounty', 'create', '--reward', '1', '--task', 'TASK.md']);
+    const run = cli(repo, ['bounty', 'create', '--why', 'x', '--reward', '1', '--task', 'TASK.md']);
     expect(run.status).toBe(3);
-    expect(run.stderr).toContain('missing-why');
+    expect(run.stderr).toContain('--why was removed');
+    expect(run.stderr).toContain('next: omakase-box create --task <file> --reward <dollars>');
   });
 
-  it('creates with the minimum command — task and why only', () => {
+  it('creates with the minimum command — task and reward only', () => {
     if (!built) throw new Error('packages/box-cli/dist/cli.js is missing — run the build first');
     const repo = makeRepo({ 'src/x.py': 'x\n', 'TASK.md': 'Fix the thing.\n' });
-    const run = cli(repo, ['bounty', 'create', '--reward', '1', '--task', 'TASK.md', '--why', 'stuck']);
+    const run = cli(repo, ['bounty', 'create', '--reward', '1', '--task', 'TASK.md']);
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('— drafted in ');
     // The derived title is detail now — the compact surface prints it only
     // when it was shortened; --full carries the whole draft preview (BT17).
-    const full = cli(repo, ['bounty', 'create', '--reward', '1', '--task', 'TASK.md', '--why', 'stuck', '--full']);
+    const full = cli(repo, ['bounty', 'create', '--reward', '1', '--task', 'TASK.md', '--full']);
     expect(full.status).toBe(0);
     expect(full.stdout).toContain('title: Fix the thing.');
     // The default place to write: bounties/<slug> next to the repository root.

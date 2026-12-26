@@ -31,13 +31,7 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
   const world = sharedFixture(undefined, undefined, 10);
   const { repo, id, scratch, pr } = world;
 
-  it('describe, help and the solving half: the text is the content, as lines', () => world.run(() => {
-    const described = doc(repo, ['describe', '--json']);
-    expect(described['schema']).toBe('box-bounty/describe@1');
-    expect(described['mode']).toBe('description');
-    expect((described['lines'] as string[]).join('\n')).toContain('omakase-box');
-    expect(doc(repo, ['describe', '--rules', '--json'])['mode']).toBe('rules');
-    expect(doc(repo, ['describe', '--solving', '--json'])['mode']).toBe('solving');
+  it('help: the text is the content, as lines', () => world.run(() => {
     const help = doc(repo, ['help', '--json']);
     expect(help['schema']).toBe('box-bounty/help@1');
     expect((help['lines'] as string[]).length).toBeGreaterThan(10);
@@ -46,7 +40,7 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
 
   it('create: the id, the drafted facts and the next step', () => {
     const plain = makeRepo({ 'TASK.md': 'Fix the thing.\n' });
-    const created = doc(plain, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'a test of the document', '--json']);
+    const created = doc(plain, ['create', '--reward', '1', '--task', 'TASK.md', '--json']);
     expect(created['schema']).toBe('box-bounty/create@1');
     expect(created['id']).toMatch(/^bt-[a-f\d]{12}$/);
     expect(typeof created['record']).toBe('string');
@@ -55,7 +49,7 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     expect(keys(created)[0]).toBe('schema');
     expect((created['lines'] as string[])[0]).toContain('drafted in');
     // the same command without --json prints the lines the document carries
-    const text = box(plain, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'again']);
+    const text = box(plain, ['create', '--reward', '1', '--task', 'TASK.md']);
     expect(text.stdout).toContain('drafted in');
     expect(text.stdout).not.toContain('"schema"');
   });
@@ -91,19 +85,15 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     expect(applied['conflicts']).toBeNull();
     expect(applied).toHaveProperty('notOnGitHub');
     expect(applied).toHaveProperty('github');
-    expect(typeof applied['job']).toBe('string');
     expect(Array.isArray(applied['notices'])).toBe(true);
   }));
 
-  it('close and hook: the ended bounty and the hook', () => world.run(() => {
+  it('close: the ended bounty', () => world.run(() => {
     const closed = doc(repo, ['close', id, '--json']);
     expect(closed['schema']).toBe('box-bounty/close@1');
     expect(closed).toMatchObject({ id, outcome: 'already-ended' });
     expect(closed['stage']).toBe('applied');
     expect(closed['reason']).toBeNull();
-    const hook = doc(repo, ['hook', '--json']);
-    expect(hook['schema']).toBe('box-bounty/hook@1');
-    expect(hook['action']).toBe('status');
     writeFileSync(join(scratch, 'settings', 'unused.txt'), 'x');
   }));
 });

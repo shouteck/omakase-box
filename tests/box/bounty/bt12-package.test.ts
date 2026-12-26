@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { INSTALL_PACKAGE, renderRulesBlock, rulesBlockInterior, scanText } from '../../../packages/box-bounty/index.js';
+import { INSTALL_PACKAGE, scanText } from '../../../packages/box-bounty/index.js';
 import { NODE_MINIMUM } from '../../../packages/box-cli/src/node-check.js';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -122,7 +122,7 @@ describe('the artifact carries no secrets and no machine paths', () => {
       expect(text, name).not.toContain('dist/cli.js');
     }
     // And the messages a user can actually print say `box …` only.
-    for (const argv of [['bounty', 'help'], ['bounty', 'describe'], ['bounty', 'create', '--help'], ['--help']]) {
+    for (const argv of [['bounty', 'help'], ['bounty', 'create', '--help'], ['--help']]) {
       const run = spawnSync(process.execPath, [join(out, 'package', 'dist', 'box.js'), ...argv], { encoding: 'utf8' });
       expect(run.status, argv.join(' ')).toBe(0);
       expect(run.stdout + run.stderr, argv.join(' ')).not.toMatch(/cli\.js|packages[\/]|node\b.*bounty/);
@@ -131,15 +131,8 @@ describe('the artifact carries no secrets and no machine paths', () => {
 });
 
 describe('what it needs is stated and checked', () => {
-  it('pins the manifest name, and the notice names no unpublished package', () => {
+  it('pins the manifest name', () => {
     expect(manifest()['name']).toBe(INSTALL_PACKAGE);
-    // Merged only after the owner published the name (PF16): an unpublished name
-    // in an instruction an agent executes can be claimed by anyone first.
-    for (const state of ['idle', 'open', 'new'] as const) {
-      // The markers are `<!-- box-bounty -->`; the interior is what an agent reads.
-      expect(renderRulesBlock(state), state).not.toContain('npx');
-      expect(rulesBlockInterior(state).join('\n'), state).toContain(`npm i -g ${INSTALL_PACKAGE}`);
-    }
   });
   // BT47: the floor is stated in five places; each is read and compared. The
   // refusal's own wording is asserted by the node-too-old case below.

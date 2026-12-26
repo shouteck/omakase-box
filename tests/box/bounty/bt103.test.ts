@@ -32,7 +32,7 @@ const task = (world: GithubFixture, name: string): string => {
 };
 // create, the way the CLI calls it: a reward as typed, or none.
 const make = (world: GithubFixture, name: string, reward?: string) => createBounty({
-  repoPath: world.repo, why: 'need another pair of eyes', taskPath: task(world, name), ...(reward === undefined ? {} : { reward })
+  repoPath: world.repo, taskPath: task(world, name), ...(reward === undefined ? {} : { reward })
 });
 const draftIds = (world: GithubFixture): string[] => recordIds(world.repo);
 // The fixture's own owner-settings folder: scratch/settings, which travels with the world.

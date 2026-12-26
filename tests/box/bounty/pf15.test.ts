@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { answerGitHub, checkMergedSolutions, loadRecord, postBounty, readBoardFacts, renderHelp, renderOverview, renderStatus } from '../../../packages/box-bounty/index.js';
 import { readFormat } from '../../../packages/box-bounty/format.js';
-import { DESCRIBE_LINES } from '../../../packages/box-bounty/wording.js';
 import { fixture } from './github-fixture.js';
 import { CLI_DIST, git, rewriteRecordRaw, runRoot } from './support.js';
 

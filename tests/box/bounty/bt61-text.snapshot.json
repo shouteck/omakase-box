@@ -1,17 +1,9 @@
 [
   {
     "args": [
-      "describe"
-    ],
-    "stdout": "omakase-box hands a piece of work to an outside solver: the task and what you\ntried, in a GitHub issue on the repository's real history. The project\nkeeps the record; solutions\ncome back as facts you judge, and nothing a solver wrote is ever run.\nGitHub posting is public and free, only to this project's already-public\nrepository — the preview says exactly what becomes public that was not.\n\nworth it when: attempts keep failing, the task needs access or knowledge you\nlack, it is cheaper or faster solved elsewhere, or a second opinion counts.\nnot worth it when: you can plainly do the work, or a solver could not do\nit either (it needs a machine, access or data you cannot share) — a bounty\nhas a cost and an answer takes time.\n\nusing it is always your call — create a draft any time. omakase-box help shows the journey.\ntaking others' bounties: omakase-box describe --solving.\n\nthe facts for choosing, from this project's records:\n  cost: GitHub posting is public and free; a bounty states the reward it names with create --reward, and the owner pays it; posting an answer does not guarantee it. A draft is free; preparing and judging solutions takes your time.\n  expected wait: unknown; no bounty history yet.\n  how a solution is treated: each one arrives as a numbered attempt; the report states facts about the change and runs nothing. Choosing is yours.\nopen bounties: <id> \"Repair app\" (drafted)\n\nnext: omakase-box create --task <file> --why \"<one line>\" or omakase-box help for the whole journey\n",
-    "stderr": "",
-    "status": 0
-  },
-  {
-    "args": [
       "help"
     ],
-    "stdout": "omakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n  create --task <file> --why \"<one line>\" --reward <dollars>   save the task\n  post <id> --preview          show what becomes public\n  post <id>                    publish it on GitHub\n  status [<id>]                see your bounties and their solutions\n  look <id> <n>                read a solution\n  accept <id> <n> <commit>     accept it, which starts the payment\n  unaccept <id>                undo that, until payment starts\n  apply <id> <n> <commit>      merge it, which also accepts it\n  close <id>                   end the bounty without a solution\n\nSolve a bounty\n  discover                     list open bounties\n  take <id>                    get a copy of the code\n  submit <id>                  send your commits as a pull request\n  status <id>                  follow it until it is paid\n\nMore\n  <command> --help             every option of a command\n  setup [--remove]             add or remove the tool's skill\n  https://omakasebox.dev/start/\n\nNeeds git 2.40 and GitHub CLI 2.0, signed in (or GH_TOKEN).\n",
+    "stdout": "omakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n  create --task <file> --reward <dollars>   save the task\n  post <id> --preview          show what becomes public\n  post <id>                    publish it on GitHub\n  status [<id>]                see your bounties and their solutions\n  look <id> <n>                read a solution\n  accept <id> <n> <commit>     accept it, which starts the payment\n  unaccept <id>                undo that, until payment starts\n  apply <id> <n> <commit>      merge it, which also accepts it\n  close <id>                   end the bounty without a solution\n\nSolve a bounty\n  discover                     list open bounties\n  take <id>                    get a copy of the code\n  submit <id>                  send your commits as a pull request\n  status <id>                  follow it until it is paid\n\nMore\n  <command> --help             every option of a command\n  setup [--remove]             add or remove the tool's skill\n  https://omakasebox.dev/start/\n\nNeeds git 2.40 and GitHub CLI 2.0, signed in (or GH_TOKEN).\n",
     "stderr": "",
     "status": 0
   },
@@ -25,20 +17,11 @@
   },
   {
     "args": [
-      "find",
-      "repair"
-    ],
-    "stdout": "find \"repair\" — 1 match:\n  <id>  drafted  \"Repair app\" (matched: title, task)\nnext: omakase-box status <id> reads one record; omakase-box status lists all\n",
-    "stderr": "",
-    "status": 0
-  },
-  {
-    "args": [
       "<id>",
       "--help"
     ],
     "stdout": "",
-    "stderr": "omakase-box <id> is not a bounty command — run omakase-box help for the journey\nomakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n  create --task <file> --why \"<one line>\" --reward <dollars>   save the task\n  post <id> --preview          show what becomes public\n  post <id>                    publish it on GitHub\n  status [<id>]                see your bounties and their solutions\n  look <id> <n>                read a solution\n  accept <id> <n> <commit>     accept it, which starts the payment\n  unaccept <id>                undo that, until payment starts\n  apply <id> <n> <commit>      merge it, which also accepts it\n  close <id>                   end the bounty without a solution\n\nSolve a bounty\n  discover                     list open bounties\n  take <id>                    get a copy of the code\n  submit <id>                  send your commits as a pull request\n  status <id>                  follow it until it is paid\n\nMore\n  <command> --help             every option of a command\n  setup [--remove]             add or remove the tool's skill\n  https://omakasebox.dev/start/\n\nNeeds git 2.40 and GitHub CLI 2.0, signed in (or GH_TOKEN).\n",
+    "stderr": "omakase-box <id> is not a bounty command — run omakase-box help for the journey\nomakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n  create --task <file> --reward <dollars>   save the task\n  post <id> --preview          show what becomes public\n  post <id>                    publish it on GitHub\n  status [<id>]                see your bounties and their solutions\n  look <id> <n>                read a solution\n  accept <id> <n> <commit>     accept it, which starts the payment\n  unaccept <id>                undo that, until payment starts\n  apply <id> <n> <commit>      merge it, which also accepts it\n  close <id>                   end the bounty without a solution\n\nSolve a bounty\n  discover                     list open bounties\n  take <id>                    get a copy of the code\n  submit <id>                  send your commits as a pull request\n  status <id>                  follow it until it is paid\n\nMore\n  <command> --help             every option of a command\n  setup [--remove]             add or remove the tool's skill\n  https://omakasebox.dev/start/\n\nNeeds git 2.40 and GitHub CLI 2.0, signed in (or GH_TOKEN).\n",
     "status": 2
   },
   {
@@ -93,7 +76,7 @@
       "1",
       "<sha>"
     ],
-    "stdout": "Tell the owner in your closing message: a solution written by someone outside was merged into owner/project, commit <sha>. This notice is recorded once for this repository.\nPayment: you owe @solver-a $10.\n<id> — applied — attempt 1 merged as <sha> on this branch\nnot on GitHub yet: this branch has no upstream — publish it with: git push -u origin main\nended — the job it came from: Repair app; to reverse it: git revert -m 1 <sha>\nSaved job context (<id>) — where the work stood when the bounty was created\n  branch: \"main\"\n  changed files: \"TASK.md\"\n",
+    "stdout": "Tell the owner in your closing message: a solution written by someone outside was merged into owner/project, commit <sha>. This notice is recorded once for this repository.\nPayment: you owe @solver-a $10.\n<id> — applied — attempt 1 merged as <sha> on this branch\nnot on GitHub yet: this branch has no upstream — publish it with: git push -u origin main\nended — to reverse it: git revert -m 1 <sha>\nSaved job context (<id>) — where the work stood when the bounty was created\n  branch: \"main\"\n  changed files: \"TASK.md\"\n",
     "stderr": "",
     "status": 0
   },
@@ -101,7 +84,7 @@
     "args": [
       "status"
     ],
-    "stdout": "first outside solution merged in owner/project: commit <sha> at <time>\nomakase-box status — no open bounties in <dir>\nended: <id> applied (job: Repair app)\n  Saved job context (<id>) — where the work stood when the bounty was created\n    branch: \"main\"\n    changed files: \"TASK.md\"\n  next: continue the saved job; to reverse the merge: git revert -m 1 <sha>; inspect: omakase-box status <id> --full; or create another with omakase-box create --task <file> --why \"<one line>\"\n",
+    "stdout": "first outside solution merged in owner/project: commit <sha> at <time>\nomakase-box status — no open bounties in <dir>\nended: <id> applied \"Repair app\"\n  Saved job context (<id>) — where the work stood when the bounty was created\n    branch: \"main\"\n    changed files: \"TASK.md\"\n  next: to reverse the merge: git revert -m 1 <sha>; inspect: omakase-box status <id> --full; or create another with omakase-box create --task <file> --reward <dollars>\n",
     "stderr": "",
     "status": 0
   },
@@ -110,15 +93,7 @@
       "close",
       "<id>"
     ],
-    "stdout": "Payment: you owe @solver-a $10.\n<id> — already ended (applied) — nothing to do; the job it came from: Repair app\n",
-    "stderr": "",
-    "status": 0
-  },
-  {
-    "args": [
-      "hook"
-    ],
-    "stdout": "devin: off — .devin/hooks.v1.json does not exist\nclaude: off — .claude/settings.json does not exist\nswitch on: omakase-box hook on --host <devin|claude> — prints the disclosure first and changes nothing until --confirm\n",
+    "stdout": "Payment: you owe @solver-a $10.\n<id> — already ended (applied) — nothing to do\n",
     "stderr": "",
     "status": 0
   },
@@ -155,7 +130,7 @@
       "--nope"
     ],
     "stdout": "",
-    "stderr": "unknown option --nope for omakase-box status — did you mean --repo?\nusage: omakase-box status [<id>] [--full] [--comments] [--history] [--since <iso>] [--wait [--timeout <seconds>]] [--json] [--repo <path>]\n",
+    "stderr": "unknown option --nope for omakase-box status — did you mean --repo?\nusage: omakase-box status [<id>] [--full] [--comments] [--wait [--timeout <seconds>]] [--json] [--repo <path>]\n",
     "status": 2
   }
 ]

@@ -425,7 +425,7 @@ function makeWorld(title: string, files: Record<string, string>, resumeNote?: st
     write(repo, 'local-job-context-73c5.txt', 'unfinished local work\n');
   }
   if (publicNote !== undefined) write(repo, 'PUBLIC_NOTE.md', publicNote);
-  const created = existing === undefined ? finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title, why: 'need another pair of eyes', ...(resumeNote === undefined ? {} : { resumeNote }),  })) : { id: existing.id, };
+  const created = existing === undefined ? finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title, ...(resumeNote === undefined ? {} : { resumeNote }),  })) : { id: existing.id, };
   // The fixture's bounty names the reward its test asks for (default $0: every default bounty is a $0 bounty, as at BT109; create refuses $0 and the test lever allows it).
   if (existing === undefined) rewriteRecordRaw(repo, created.id, raw => { raw['reward'] = { amount: reward }; });
   if (publicNote !== undefined) {

@@ -23,7 +23,7 @@ const refusalOf = (run: () => unknown): string => {
 
 function options(repo: string, extra: Partial<CreateOptions> = {}): CreateOptions {
   write(repo, 'TASK.md', 'the task\n');
-  return { repoPath: repo, why: 'a reason', title: 'a task', taskPath: join(repo, 'TASK.md'), ...extra };
+  return { repoPath: repo, title: 'a task', taskPath: join(repo, 'TASK.md'), ...extra };
 }
 
 // create → post, the whole outbound half — the owner already allowed the

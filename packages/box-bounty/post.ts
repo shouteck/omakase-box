@@ -71,7 +71,7 @@ function listingHistory(record: BountyRecord, repository: string, plan: GitHubPl
   const branch = `box-bounty/${record.id}`;
   const issue = renderBountyIssue({
     format: formatFor(record, { repository, branch, commit: plan.tip, pushed: plan.pushed }, reward),
-    title: record.title, task: content.task.text, note: record.noteSource === 'generated' ? null : content.note?.text ?? null,
+    title: record.title, task: content.task.text,
     board: boardAddress(), base: plan.base, pushed: plan.pushed, licence: plan.licence
   });
   assertTitleFits(record.id, issue.title);
@@ -89,7 +89,7 @@ function assertTextFits(record: BountyRecord): void {
   assertTitleFits(record.id, issueTitle(record));
   const content = bountyContent(record);
   const task = characters(content.task.text.trim());
-  assertBodyFits(record.id, task + (record.noteSource === 'generated' || content.note === null ? 0 : characters(content.note.text.trim())), task);
+  assertBodyFits(record.id, task, task);
 }
 
 // The text a post publishes is scanned as it will be published (BT45): the

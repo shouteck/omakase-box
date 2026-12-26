@@ -22,7 +22,7 @@ describe('BT41 — a stranger reads what the tool does', () => {
   it('the untracked records line names legacy files, never the old folder as the store', () => {
     const repo = makeRepo({ 'app.txt': 'seed\n' });
     write(repo, 'TASK.md', '# task\n');
-    finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'a seeded draft' }));
+    finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md') }));
     const oldFolder = '.' + 'box/' + 'bounties/';
     const line = `legacy record files: none in ${oldFolder} are tracked in Git (local to this checkout)`;
     for (const args of [['status', '--full']]) {
@@ -78,7 +78,7 @@ describe('BT41 — a stranger reads what the tool does', () => {
       createdAt: at, updatedAt: at, endedAt: null,
       record: {
         schemaVersion: 1, kind: 'box-bounty-record', id,
-        title: 'shared seed', noteSource: 'legacy', stage: 'posted',
+        title: 'shared seed', stage: 'posted',
         content: { task: { file: '(shared)', text: 'task text' }, note: null, tool: 'box-bounty@0.1.0' },
         createdAt: at,
         resume: { kind: 'not-recorded' },
@@ -91,7 +91,6 @@ describe('BT41 — a stranger reads what the tool does', () => {
         },
         shared: true
       } as SharedRow['record'],
-      searchText: `${id}\nshared seed`
     }]);
     const rowBefore = JSON.stringify(sharedRead(repo, id));
 

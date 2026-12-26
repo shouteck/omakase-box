@@ -12,7 +12,7 @@ const LIST = 'secret-notes.md';
 
 function bounty(repo: string): string {
   write(repo, 'TASK.md', 'the task\n');
-  return finalizeBounty(planBounty({ repoPath: repo, why: 'a reason', title: 'a task', taskPath: join(repo, 'TASK.md') })).id;
+  return finalizeBounty(planBounty({ repoPath: repo, title: 'a task', taskPath: join(repo, 'TASK.md') })).id;
 }
 
 function refusal(run: () => unknown): BountyRefused | null {

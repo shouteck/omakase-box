@@ -10,7 +10,6 @@ import { acceptBounty as acceptBountyCommand, unacceptBounty as unacceptBountyCo
 import { renderHistory as renderHistoryCommand, renderStatus as renderStatusCommand } from './render.js';
 import { lookBounty as lookBountyCommand } from './look.js';
 import { statusDocument as statusDocumentCommand } from './json.js';
-import { findBounties as findBountiesCommand,findDocument as findDocumentCommand,renderFind as renderFindCommand } from './find.js';
 
 // Each command the package offers is one command to Git's pins: the names of
 // configured filters and merge drivers are read once per repository path for
@@ -41,11 +40,6 @@ export const lookBounty = command(lookBountyCommand);
 // pin-window treatment. `lookDocument` is a pure map of the LookResult —
 // no reads — and rides unwrapped.
 export const statusDocument = command(statusDocumentCommand);
-export const findBounties = command(findBountiesCommand);
-export const findDocument = command(findDocumentCommand);
-export const renderFind = command(renderFindCommand);
-export { FIND_RESULT_LIMIT } from './find.js';
-export type { FindMatch } from './find.js';
 export { acceptDocument, applyDocument, closeAttemptDocument, closeDocument, createDocument, lookDocument, postDocument, postPreviewDocument, refusalDocument, splitNext, submitDocument, takeDocument, takePreviewDocument, textDocument } from './json.js';
 export type { StatusDocumentOptions } from './json.js';
 export type { LookResult, LookTarget } from './look.js';
@@ -71,13 +65,12 @@ export { NOTHING_RUN } from './notice.js';
 export { BUILTIN_RULES, loadOwnerList, neverPublishEntries, OWNER_LIST_FILE, publishListed, publishLists, shipRules } from './never-ship.js';
 export type { NeverShipRule, PublishLists } from './never-ship.js';
 export { applicableAttempts, attemptRefName, attemptsOf, canonicalForNew, endedCount, endedRecords, isOpenStage, listRecords, loadRecord, noticeMergedOnce, openRecords, appendEvents, recordDir, recordPath, refName, requireCurrentDelivery, retiredRoute, trackedRecordFiles, transitionTo, writeNewRecord } from './record.js';
-export { anyJsonContaining, closeStores, countCorrupt, corruptFiles, dropStored, endedContaining, forgetFileSha, holdsOwnRecord, listEndedRecent, listOpen, recordExists, recordIds, readStored, searchRecords, seedStored, storeDbPath, storedIds, storedRaw } from './store.js';
+export { anyJsonContaining, closeStores, countCorrupt, corruptFiles, dropStored, endedContaining, forgetFileSha, holdsOwnRecord, listEndedRecent, listOpen, recordExists, recordIds, readStored, seedStored, storeDbPath, storedIds, storedRaw } from './store.js';
 export { assertMinimumReward, rewardAmountFor, rewardForPost } from './money.js';
-export { appliedRevert, ENDED_OVERVIEW_LIMIT, renderHelp, renderOpenLine, renderResume, renderOverview, setInstructionNoticeListener, UNKNOWN_ROLLBACK } from './render.js';
+export { appliedRevert, ENDED_OVERVIEW_LIMIT, renderHelp, renderResume, renderOverview, UNKNOWN_ROLLBACK } from './render.js';
 export { boundAmount } from './format.js';
 export type { AllowedBy, AnswerSpec, Attempt, AttemptOutcome, BountyRecord, BountyStage, EndedStage, ListedBounty, OpenStage, RecordSeed, StageEvent, WaitingFor } from './record.js';
 export type { CloseOutcome } from './commands.js';
-export { renderSummary } from './owner.js';
 export { actingOn, loadSettings, loadState, projectKey, repositoryIdentity, requireRepository, saveState, settingsDir, settingsFile, stateFile, SETTINGS_ENV, STATE_FILE_NAME } from './settings.js';
 export type { OwnerSettings, SettingsLevel, ToolState } from './settings.js';
 export { chooseRepository, githubRemotes, repositoryAddress } from './repository.js';
@@ -87,9 +80,8 @@ export { binaryPatchPaths, looksBinary, SECRET_RULES, scanPatch, scanText } from
 export type { ScanHit, SecretRule } from './scan.js';
 export { recordScanFinding, settleScanFindings } from './record.js';
 export type { ScanFinding } from './record.js';
-export { renderDescribe, renderDescribeSolving, renderRules } from './tell.js';
 export { readGitPinsOncePerProcess } from './git.js';
-export { DESCRIBE_LINES, INSTALL_PACKAGE, SKILL_MARKER, SKILL_TEXT, renderRulesBlock, RULES_LINES, RULES_MARKERS, rulesBlockInterior } from './wording.js';
+export { INSTALL_PACKAGE, SKILL_MARKER, SKILL_TEXT } from './wording.js';
 export { classifySnapshot, createSnapshot, createSnapshotCommit } from './snapshot.js';
 export type { Snapshot, SnapshotFile, SnapshotRemoval } from './snapshot.js';
 export { adoptOpenShared } from './adopt.js';
@@ -107,12 +99,10 @@ export { parsePayTo, paymentOf, payToLine, paymentLine, payNotice } from './pay.
 export type { PaymentState, PayOutcome, PayToFact } from './pay.js';
 export { GIT_LEAST } from './git.js';
 export { GH_LEAST } from './gh.js';
-export { HOOK_COMMAND, HOOK_GH_CALL_COUNT, HOOK_GH_CALL_LIMIT_MS, HOOK_GITHUB_BUDGET_MS, HOOK_GITHUB_INTERVAL_MS, HOOK_HOSTS, HOOK_SLOTS, HOOK_START_OPEN_LIMIT, hookDisclosure, hookGroups, hookHost, hookOff, hookOn, hookStatus, runHook } from './hook.js';
-export type { HookHost, HookRun, HookSlot } from './hook.js';
 export { limitGitHubCalls } from './gh.js';
 export { CHAIN_NS, CHAIN_REMOTE_NS, chainRef, syncChains, observeChains, refreshSharedMemory, sharePosted, noteSolution, shareMerged, noteMerged, shareClosed, sharePaid, appendEvent, pushChain } from './chain.js';
 export type { PushResult } from './chain.js';
-export { sharedOpen, sharedEnded, sharedRead, sharedSearch, metaGet, metaSet, metaKeys, owe, outboxRows, pendingOutbox } from './store.js';
+export { sharedOpen, sharedEnded, sharedRead, metaGet, metaSet, metaKeys, owe, outboxRows, pendingOutbox } from './store.js';
 export type { SharedRow } from './store.js';
 // BT101 stage 3: a read only observes.
 export { asRead, readOnlyProcess } from './reconcile.js';

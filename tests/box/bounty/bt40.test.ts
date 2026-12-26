@@ -24,7 +24,7 @@ const cli = (cwd: string, args: readonly string[]) =>
 // The dispatcher's real branches in packages/box-cli/src/bounty.ts — a `next:`
 // that names a `omakase-box <word>` outside this list sends the reader to a
 // command that does not exist.
-const COMMANDS = new Set(['accept', 'allow', 'apply', 'close', 'config', 'create', 'deny', 'describe', 'discover', 'find', 'take', 'submit', 'help', 'hook', 'look', 'post', 'status', 'unaccept']); // BT105: accept and unaccept
+const COMMANDS = new Set(['accept', 'allow', 'apply', 'close', 'config', 'create', 'deny', 'discover', 'take', 'submit', 'help', 'look', 'post', 'status', 'unaccept']); // BT105: accept and unaccept
 
 
 describe('BT40 every refusal names its next step', () => {
@@ -97,20 +97,19 @@ describe('BT40 every refusal names its next step', () => {
   // @guards C1
   it('one refusal per family runs through the built CLI and prints its reason and next step', { timeout: 180000 }, () => {
     const repo = makeRepo({ 'TASK.md': 'Fix the sum.\n', 'secrets/TASK2.md': 'hidden\n' });
-    const draft = createBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'stuck' });
+    const draft = createBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md') });
     const notARepo = runRoot('bt40-norepo');
     // Family: two GitHub remotes and none is origin, so the checkout cannot choose (BT104).
     const repoTwoRemotes = makeRepo({ 'TASK.md': 'Fix the sum.\n' });
     git(repoTwoRemotes, ['remote', 'add', 'fork', 'git@github.com:a/one.git']);
     git(repoTwoRemotes, ['remote', 'add', 'upstream', 'git@github.com:b/two.git']);
-    const draftTwo = createBounty({ repoPath: repoTwoRemotes, taskPath: join(repoTwoRemotes, 'TASK.md'), why: 'stuck' });
+    const draftTwo = createBounty({ repoPath: repoTwoRemotes, taskPath: join(repoTwoRemotes, 'TASK.md') });
     const cases: readonly { family: string; cwd: string; args: readonly string[]; reason: string }[] = [
       // Each of the eight families in the brief, with the reason asserted by name.
-      { family: 'missing tool or sign-in', cwd: notARepo, args: ['create', '--reward', '1', '--task', join(repo, 'TASK.md'), '--why', 'x'], reason: 'not-a-repository' },
-      { family: 'hard stop', cwd: repo, args: ['create', '--reward', '1', '--task', join(repo, 'secrets', 'TASK2.md'), '--why', 'x'], reason: 'never-ship-input' },
+      { family: 'missing tool or sign-in', cwd: notARepo, args: ['create', '--reward', '1', '--task', join(repo, 'TASK.md')], reason: 'not-a-repository' },
+      { family: 'hard stop', cwd: repo, args: ['create', '--reward', '1', '--task', join(repo, 'secrets', 'TASK2.md')], reason: 'never-ship-input' },
       { family: 'owner authority', cwd: repoTwoRemotes, args: ['post', draftTwo.id], reason: 'repository-choice-needed' },
       { family: 'retired or removed', cwd: repo, args: ['undo'], reason: 'command-removed' },
-      { family: 'wrong or missing argument', cwd: repo, args: ['find'], reason: 'missing-query' },
     ];
     for (const entry of cases) {
       const result = cli(entry.cwd, entry.args);
@@ -121,7 +120,7 @@ describe('BT40 every refusal names its next step', () => {
     }
     // Family: files and settings — the owner's settings file cannot be read (the family's refusal is not a command now).
     writeFileSync(settingsFile(), '{unreadable');
-    const malformed = cli(repo, ['status']);
+    const malformed = cli(repo, ['create', '--reward', '1', '--task', 'TASK.md']);
     const malformedOut = `${malformed.stdout}\n${malformed.stderr}`;
     expect(malformed.status, `files and settings: ${malformedOut}`).toBe(3);
     expect(malformedOut, `files and settings: expected settings-malformed —\n${malformedOut}`).toContain('(settings-malformed)');
@@ -139,7 +138,7 @@ describe('BT40 every refusal names its next step', () => {
     });
     // Held: a fresh draft in the posted world waits for the owner (exit 0).
     world.run(() => {
-      const second = createBounty({ repoPath: world.repo, taskPath: join(world.repo, 'TASK.md'), why: 'a second hand-off', title: 'Second task' });
+      const second = createBounty({ repoPath: world.repo, taskPath: join(world.repo, 'TASK.md'), title: 'Second task' });
       const result = cli(world.repo, ['post', second.id]);
       const out = `${result.stdout}\n${result.stderr}`;
       expect(result.status, `held post exited ${result.status} —\n${out}`).toBe(0);

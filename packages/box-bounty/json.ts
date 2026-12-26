@@ -21,7 +21,6 @@ import { boundAmount } from './format.js';
 import type { GitHubPublication } from './gh.js';
 import { issueComments,refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
 import { dryMergeOnto } from './git.js';
-import { discoverInstructions,instructionNotices } from './instructions.js';
 import type { LookResult } from './look.js';
 import type { previewTake } from './take.js';
 import { publishLists } from './never-ship.js';
@@ -30,13 +29,13 @@ import { BountyRefused } from './errors.js';
 import { applicableAttempts,attemptsOf,baseCommitOf,isOpenStage,listRecords,loadRecord,appendEvents,trackedRecordFiles } from './record.js';
 import { boardAddress,boardFact,boardTold,payingOf } from './board.js';
 import { endedElsewhere,paymentOf,unsureOf } from './pay.js';
-import { appliedRevert,bountyAge,endedNextStep,nextStep,notNext,staleReminderLines,validAt } from './render.js';
+import { appliedRevert,bountyAge,endedNextStep,nextStep,notNext,validAt } from './render.js';
 import { sharedEnded,sharedOpen,sharedRead } from './store.js';
 import { APPLY_FOREIGN_FIELDS,CLOSE_FOREIGN_FIELDS,CREATE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,POST_PREVIEW_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS } from './untrusted.js';
 import type { ForeignField } from './untrusted.js';
 import { refreshSharedMemory } from './chain.js';
 import type { Attempt,BountyRecord,ScanFinding,StageEvent } from './record.js';
-import { actingOn, loadSettings, loadState, localFirstMergeLine, readInstructions, repositoryIdentity, saidOnce, settingsFile } from './settings.js';
+import { actingOn, loadSettings, loadState, localFirstMergeLine, repositoryIdentity, saidOnce, settingsFile } from './settings.js';
 
 type JsonObject = Record<string, unknown>;
 
@@ -152,11 +151,11 @@ const githubEntry = (publication: GitHubPublication, attempts: readonly Attempt[
 });
 
 // The saved job context `renderResume` prints: the branch, the commit the
-// work stood on, the files still in flight and any note the agent saved.
+// work stood on and the files still in flight.
 // A record from before contexts existed carries `not-recorded` — null here.
 const resumeEntry = (record: BountyRecord): JsonObject | null =>
   record.resume?.kind === 'recorded'
-    ? { branch: record.resume.branch, commit: record.resume.commit, changed: [...record.resume.changed], note: record.resume.note, noteStayedOnPostingMachine: record.adopted !== undefined }
+    ? { branch: record.resume.branch, commit: record.resume.commit, changed: [...record.resume.changed] }
     : null;
 
 // The fresh "current code now" read the text status runs under --full (or
@@ -192,7 +191,6 @@ const bountyEntry = (repoRoot: string, record: BountyRecord, next: string | null
   return {
     id: record.id,
     title: record.title,
-    why: record.why ?? null,
     stage: record.stage,
     createdAt: record.createdAt,
     openedAt: age.openedAt,
@@ -225,7 +223,6 @@ const bountyEntry = (repoRoot: string, record: BountyRecord, next: string | null
       record_payment: null,
       note: 'The tool records no payment. Payment shown here is the board’s word, not provider verification.'
     },
-    job: record.partOf ?? record.job?.file ?? null,
     resume: resumeEntry(record),
     github: record.github === undefined ? null : githubEntry(record.github, attempts),
     landingChecks: record.landingChecks?.map(check => ({ ...check })) ?? [],
@@ -243,7 +240,6 @@ const bountyEntry = (repoRoot: string, record: BountyRecord, next: string | null
 const corruptEntry = (file: string): JsonObject => ({
   id: file.replace(/\.json$/, ''),
   title: null,
-  why: null,
   stage: null,
   createdAt: null,
   openedAt: null,
@@ -252,7 +248,6 @@ const corruptEntry = (file: string): JsonObject => ({
   reward: null,
   payment: null,
   board: null,
-  job: null,
   resume: null,
   github: null,
   landingChecks: [],
@@ -349,8 +344,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   for (const entry of corrupt) bounties.push(corruptEntry(entry.file));
 
   // The notices the text view interleaves, emitted here to stderr: the
-  // reward read's said-once line, each recognised-merge fact and the
-  // instruction-file notices — same wording, same once-only semantics.
+  // reward read's said-once line and each recognised-merge fact — same wording, same once-only semantics.
   for (const [address, firstMerge] of Object.entries(loadState().firstMerges)) {
     if (listed.some(entry => entry.record?.events.some(event => event.stage === 'applied' && event.merge === firstMerge.commit))) {
       notice(`first outside solution merged in ${address}: commit ${firstMerge.commit} at ${firstMerge.at}`);
@@ -358,10 +352,6 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   }
   const localMerge = localFirstMergeLine(repoRoot);
   if (localMerge !== null) notice(localMerge);
-  for (const line of instructionNotices(repoRoot)) notice(line);
-  // The once-said long-wait lines ride stderr exactly as the text view
-  // prints them — said once per bounty whichever form sees it first (BT35).
-  for (const line of staleReminderLines(repoRoot, open.map(entry => entry.record!))) notice(line);
 
   let repository: string | null = null;
   try { repository = repositoryIdentity(repoRoot); } catch { /* an unreadable remote set is null, not a refusal — the decision above already read what it could */ }
@@ -436,11 +426,11 @@ export function refusalDocument(command: string, refused: string, message: strin
 
 // ---- BT61: one document per command ---------------------------------------
 //
-// `box-bounty/<command>@1` for create, post, apply, close, take, submit, hook, describe and help (setup's is in
+// `box-bounty/<command>@1` for create, post, apply, close, take, submit and help (setup's is in
 // setup.ts). Each carries `schema` first, the bounty `id` where there is one, the facts the command's text states (built from
 // the value the command's function returned, never by parsing the printed text), the tool's own `lines` (so a program has the
-// text as data too) and `notices`: the lines the text view prints on the side (a merge recognised, an acting-on line, an
-// instruction notice), which under --json go here and never to standard output. Text a stranger wrote appears nowhere in
+// text as data too) and `notices`: the lines the text view prints on the side (a merge recognised, an acting-on line),
+// which under --json go here and never to standard output. Text a stranger wrote appears nowhere in
 // these: a solution's pull request text is `look --json`'s `fromOthers`, and these documents hold only the tool's own words.
 
 const commandDocument = (command: string, facts: JsonObject, lines: readonly string[], notices: readonly string[], foreign: readonly ForeignField[] = []): JsonObject =>
@@ -508,7 +498,7 @@ export function applyDocument(
   facts: {
     readonly notOnGitHub: { readonly upstream: string | null; readonly ahead: number | null; readonly publish: string | null } | null;
     readonly pending: string | null; readonly closedNote: string | null; readonly payMessage: readonly string[];
-    readonly firstMergeNotice: string | null; readonly job: string; readonly next: string | null;
+    readonly firstMergeNotice: string | null; readonly next: string | null;
   },
   lines: readonly string[], notices: readonly string[]
 ): JsonObject {
@@ -519,19 +509,19 @@ export function applyDocument(
     firstMergeNotice: facts.firstMergeNotice, pay: [...facts.payMessage], github: { pending: facts.pending, closedNote: facts.closedNote },
     notOnGitHub: facts.notOnGitHub, resume: resumeEntry(result.record),
     revert: result.outcome === 'applied' ? appliedRevert(result.record) : null,
-    job: facts.job, next: facts.next
+    next: facts.next
   }, lines, notices, APPLY_FOREIGN_FIELDS);
 }
 
 /** `close`: a bounty ended with nothing merged (or already ended). */
 export function closeDocument(
   result: { readonly outcome: string; readonly record: BountyRecord },
-  facts: { readonly reason: string | null; readonly pay: readonly string[]; readonly pending: string | null; readonly closedNote: string | null; readonly job: string },
+  facts: { readonly reason: string | null; readonly pay: readonly string[]; readonly pending: string | null; readonly closedNote: string | null },
   lines: readonly string[], notices: readonly string[]
 ): JsonObject {
   return commandDocument('close', {
     id: result.record.id, outcome: result.outcome, stage: result.record.stage, reason: facts.reason, pay: [...facts.pay],
-    github: { pending: facts.pending, closedNote: facts.closedNote }, job: facts.job
+    github: { pending: facts.pending, closedNote: facts.closedNote }
   }, lines, notices, CLOSE_FOREIGN_FIELDS);
 }
 
@@ -574,8 +564,8 @@ export function submitDocument(
   }, result.text.split('\n'), notices, TAKE_FOREIGN_FIELDS);
 }
 
-/** Commands whose text is the content: `describe`, `help` and `hook`. `facts` says which view and which action. */
-export function textDocument(command: 'describe' | 'help' | 'hook', facts: JsonObject, lines: readonly string[], notices: readonly string[]): JsonObject {
+/** The help text is the content. `facts` says which view and which action. */
+export function textDocument(command: 'help', facts: JsonObject, lines: readonly string[], notices: readonly string[]): JsonObject {
   return commandDocument(command, facts, lines, notices);
 }
 

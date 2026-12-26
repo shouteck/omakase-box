@@ -62,10 +62,4 @@ describe('BT100 harness, on BT101', () => {
     expect(pending(repo, id)).toEqual([]);
   }, { collected: true }));
 
-  it('check 5: what changed in my name, from the store alone', () => postedFixture(({ repo, id }) => {
-    closeBounty(repo, id);
-    const run = cli(repo, 'status', id, '--history');
-    expect(run.status, run.stderr).toBe(0);
-    for (const expected of ['created', 'post-planned', 'issue-recorded', `owed      issue:${id}`, `sent      issue:${id}`, `owed      decision:${id}`, `sent      decision:${id}`]) expect(run.stdout).toContain(expected);
-  }));
 });

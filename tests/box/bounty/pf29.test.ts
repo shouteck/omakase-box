@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { discover, renderDescribeSolving, renderDiscover } from '../../../packages/box-bounty/index.js';
+import { discover, renderDiscover } from '../../../packages/box-bounty/index.js';
 import { runRoot } from './support.js';
 
 const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
@@ -66,23 +66,8 @@ describe('discover keeps the new facts in each bounty', () => {
 
 describe('the board in one line', () => {
   const numbers = { board: 'Open bounty board', bounties: { listed: 9, open: 4, open_with_reward: 3, base: 'x' }, rewards: { stated_on_open_bounties_usd: 120, pays_on_merge: { bounties: 2, usd: 90 }, no_attempt_yet: { bounties: 1, usd: 30 }, base: 'x' }, payments: { merged_with_reward: 5, recorded_paid: 4, owed_now: { bounties: 1, usd: 25 }, base: 'x' }, last_30_days: { posted: 6, merged: 2, base: 'x' } };
-  it('describe --solving states it from the board\'s public numbers, with where to read more; discover does not read them', () => {
-    setBoardAddress(board);
-    routes({ '/bounties.json?since=start&limit=10': listing([]), '/numbers.json': { status: 200, body: numbers } });
-    const line = `board numbers: 4 of 5 merged rewarded bounties recorded paid; 1 owed now ($25); 3 open with a reward, 2 paying on merge, 1 with no attempt yet; 6 posted and 2 merged in the last 30 days · ${board}/numbers/`;
-    expect(renderDescribeSolving().split('\n')).toContain(line);
-    writeFileSync(join(folder, 'requests.jsonl'), '');
-    discover();
-    expect(requested()).not.toContain('/numbers.json');
-  });
-
-  it('a board that does not answer is said to, never shown as zeros; an empty board says no open bounties', () => {
-    setBoardAddress(board);
-    routes({ '/bounties.json?since=start&limit=10': listing([]) });
-    expect(renderDiscover(discover())).toEqual(['No open bounties.']);
-    expect(renderDescribeSolving()).toContain(`bounty feed: ${board}/bounties.json`);
-  });
-
+  
+  
   it.each([
     { status: 404, problem: ': the board answered 404' },
     { status: 200, problem: ' did not return a page of bounties' }

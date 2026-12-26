@@ -75,7 +75,7 @@ describe('status --json', () => {
     expect(draft['fromOthers']).toBeNull();
     // The saved job context the compact text prints is a document fact:
     // the branch the work stood on, the commit and the files in flight.
-    expect(draft['resume']).toMatchObject({ branch: 'main', changed: ['TASK.md'], note: null });
+    expect(draft['resume']).toMatchObject({ branch: 'main', changed: ['TASK.md'] });
     expect((draft['resume'] as Record<string, unknown>)['commit']).toMatch(/^[a-f\d]{40}$/);
     // The text view agrees: same stage word, same one next command, same
     // job context.
@@ -171,7 +171,7 @@ describe('status --json', () => {
     expect(box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']).status).toBe(0);
     const ended = bountyOf(document(box(repo, ['status', '--json'])), id);
     expect(ended['stage']).toBe('applied');
-    expect(ended['next']).toContain('continue the saved job');
+    expect(ended['next']).toContain('to reverse the merge');
     expect(ended['next']).toContain('git revert -m 1');
     expect(ended['github']['pay']).toMatchObject({ pr: 1, solver: 'solver-a' });
     expect(ended['github']).toHaveProperty('formatRead');
@@ -268,7 +268,7 @@ describe('--json refusals', () => {
       expect((JSON.parse(run.stdout) as { refused: string }).refused).toBe(reason);
     }
     // BT61: a text report or a write asked for with --json is a usage error (exit 2), also one document.
-    for (const args of [['status', '--json', '--since', '2026-01-01'], ['take', '--json']]) {
+    for (const args of [['status', '--json', '--nope'], ['take', '--json']]) {
       const run = box(repo, args);
       expect(run.status, `${args.join(' ')}: ${run.stderr}`).toBe(2);
       expect(run.stderr).toBe('');

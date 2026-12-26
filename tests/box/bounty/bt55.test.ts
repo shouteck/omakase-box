@@ -50,7 +50,7 @@ describe('BT55 fault 1: a quote in a name stops every later create', () => {
     write(repo, 'a"b.txt', 'quoted\n');
     git(repo, ['add', '-A']);
     git(repo, ['-c', 'user.name=bt55', '-c', 'user.email=bt55@test.invalid', 'commit', '-qm', 'a quoted name']);
-    const created = createBounty({ repoPath: repo, why: 'a reason', taskPath: join(repo, 'TASK.md') });
+    const created = createBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md') });
     expect(created.id).toMatch(/^bt-[a-f\d]{12}$/);
   });
 
@@ -60,7 +60,7 @@ describe('BT55 fault 1: a quote in a name stops every later create', () => {
     git(repo, ['add', '-A']);
     git(repo, ['-c', 'user.name=bt55', '-c', 'user.email=bt55@test.invalid', 'commit', '-qm', 'a quoted name']);
     write(repo, 'plain.txt', 'changed\n');
-    const plan = planBounty({ repoPath: repo, why: 'a reason', taskPath: join(repo, 'TASK.md') });
+    const plan = planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md') });
     expect(finalizeBounty(plan).id).toMatch(/^bt-/);
     expect(plan.files.map(file => file.path)).toContain('a"b.txt');
   });
@@ -71,7 +71,7 @@ describe('BT55 fault 2: a refused merge leaves nothing of the solution in the ow
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     write(repo, 'TASK.md', 'the task\n');
     ownerSays(repo, 'allowed');
-    const result = finalizeBounty(planBounty({ repoPath: repo, why: 'a reason', title: 'a task', taskPath: join(repo, 'TASK.md') }));
+    const result = finalizeBounty(planBounty({ repoPath: repo, title: 'a task', taskPath: join(repo, 'TASK.md') }));
     const { destination } = postToGitHub(repo, result.id);
     // The repository moved on while the bounty was out, on the same lines: the solution will conflict.
     write(repo, 'src/app.py', 'moved on\n');

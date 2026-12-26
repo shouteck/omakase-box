@@ -346,8 +346,6 @@ export function sharePosted(root: string, record: BountyRecord, task: string): P
   const event: ChainEvent = {
     v: 1, type: 'posted', at: new Date().toISOString(), actor: actorOf(record),
     id: record.id, title: record.title, task,
-    ...(record.why !== undefined ? { why: record.why } : {}),
-    ...(record.partOf !== undefined ? { partOf: record.partOf } : {}),
     base: publication.base ?? publication.commit,
     branch: publication.branch,
     issue: { number: publication.issue.number, url: publication.issue.url },
@@ -358,7 +356,7 @@ export function sharePosted(root: string, record: BountyRecord, task: string): P
     ...(record.reward !== undefined ? { reward: { amount: record.reward.amount, currency: 'USD' } } : {})
   };
   queueBoardHint(root, record, 'posted');
-  return share(root, record, { title: record.title, task, why: record.why, partOf: record.partOf }, event);
+  return share(root, record, { title: record.title, task }, event);
 }
 
 // `solution` — when a pull request is collected (look, apply, status refresh).
@@ -845,14 +843,11 @@ function foldEvents(id: string, events: readonly ChainEvent[]): SharedRow | null
     kind: 'box-bounty-record',
     id,
     title,
-    ...(typeof posted['why'] === 'string' ? { why: posted['why'] } : {}),
-    ...(typeof posted['partOf'] === 'string' ? { partOf: posted['partOf'] } : {}),
-    noteSource: 'legacy',
     stage,
     content: { task: { file: '(shared)', text: task }, note: null, tool: toolVersion() },
     createdAt,
     resume: followup !== null
-      ? { kind: 'recorded', branch: '(shared)', commit: typeof posted['base'] === 'string' ? posted['base'] : '', changed: [], note: followup }
+      ? { kind: 'recorded', branch: '(shared)', commit: typeof posted['base'] === 'string' ? posted['base'] : '', changed: [] }
       : { kind: 'not-recorded' },
     events: history,
     attempts,
@@ -877,11 +872,9 @@ function foldEvents(id: string, events: readonly ChainEvent[]): SharedRow | null
     ...(isObject(posted['allowedBy']) ? { allowedBy: { decision: posted['allowedBy']['decision'], level: posted['allowedBy']['level'], decisionAt: null, usedAt: createdAt } } : {}),
     shared: true
   };
-  const searchText = [id, title, posted['why'] ?? '', posted['partOf'] ?? '', task, followup ?? ''].join('\n').toLowerCase();
   return {
     id, stage, open: endedAt === null,
     createdAt, updatedAt: lastAt, endedAt,
-    record,
-    searchText
+    record
   };
 }

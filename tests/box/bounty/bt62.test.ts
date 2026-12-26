@@ -52,8 +52,8 @@ describe('BT62: the surface is on record', () => {
   it('the static surface is not empty: the walkers found the table, the codes and the refusals', () => {
     const lines = staticLines();
     // BT109: `allow` is removed, so the table has one command fewer than before.
-    // BT110: 15 was 16; config, a command of the record, is removed.
-    expect(lines.filter(line => line.startsWith('command ')).length).toBeGreaterThanOrEqual(15);
+    // BT110: 15 was 16; config, a command of the record, is removed. BT113: describe, find and hook are removed: 14.
+    expect(lines.filter(line => line.startsWith('command ')).length).toBeGreaterThanOrEqual(14);
     expect(lines.filter(line => line.startsWith('refusal ')).length).toBeGreaterThanOrEqual(100);
     expect(lines.filter(line => line.startsWith('held ')).length).toBeGreaterThanOrEqual(1);
   });

@@ -171,7 +171,7 @@ describe('K65 level 2: one repository, every route a path takes to the rule', ()
       write(repo, 'UPPER/key.PEM', 'fake-pem\n');
     });
     write(repo, 'TASK.md', 'the task\n');
-    const result = finalizeBounty(planBounty({ repoPath: repo, why: 'a reason', title: 'a task', taskPath: join(repo, 'TASK.md') }));
+    const result = finalizeBounty(planBounty({ repoPath: repo, title: 'a task', taskPath: join(repo, 'TASK.md') }));
     const shipped = result.plan.files.map(file => file.path).sort();
 
     // what stays: exactly these
@@ -207,7 +207,7 @@ describe('BT72 level 2: the credential stores the table missed, through create a
   it('create removes a kubeconfig, a .tfstate, a .p8 and the gh hosts file, each named only as a rule removal', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n', 'terraform/main.tf': 'resource "x" "y" {}\n', ...FAMILIES });
     write(repo, 'TASK.md', 'the task\n');
-    const result = finalizeBounty(planBounty({ repoPath: repo, why: 'a reason', title: 'a task', taskPath: join(repo, 'TASK.md') }));
+    const result = finalizeBounty(planBounty({ repoPath: repo, title: 'a task', taskPath: join(repo, 'TASK.md') }));
     expect(result.plan.files.map(file => file.path).sort()).toEqual(['TASK.md', 'src/app.py', 'terraform/main.tf']);
     const removed = new Map(result.plan.ruleRemovals.map(entry => [entry.rule, [...entry.paths].sort()]));
     expect(removed.get('credentials-file')).toEqual(['.config/gh/hosts.yml', 'deploy/kubeconfig', 'infra/terraform.tfstate']);
@@ -218,7 +218,7 @@ describe('BT72 level 2: the credential stores the table missed, through create a
   it('a solution that adds one is refused by name on the way back, and nothing lands', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     write(repo, 'TASK.md', 'the task\n');
-    const result = finalizeBounty(planBounty({ repoPath: repo, why: 'a reason', title: 'a task', taskPath: join(repo, 'TASK.md') }));
+    const result = finalizeBounty(planBounty({ repoPath: repo, title: 'a task', taskPath: join(repo, 'TASK.md') }));
     ownerSays(repo, 'allowed');
     const { destination } = postToGitHub(repo, result.id);
     const returned = join(runRoot('BT72-return'), 'returned');
@@ -238,7 +238,7 @@ describe('BT72: the stored tool label', () => {
   it("a new record's content.tool is the real package name and version, not the old hard-coded label", () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     write(repo, 'TASK.md', 'the task\n');
-    const result = finalizeBounty(planBounty({ repoPath: repo, why: 'a reason', title: 'a task', taskPath: join(repo, 'TASK.md') }));
+    const result = finalizeBounty(planBounty({ repoPath: repo, title: 'a task', taskPath: join(repo, 'TASK.md') }));
     const packageVersion = (JSON.parse(readFileSync(join(ROOT, 'packages', 'box-cli', 'package.json'), 'utf8')) as { version: string }).version;
     expect(readRecord(repo, result.id).content?.tool).toBe(`omakase-box@${packageVersion}`);
   });

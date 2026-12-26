@@ -15,18 +15,15 @@ import { solverAccount,solverBlock } from './untrusted.js';
 import { boundAmount } from './format.js';
 import { dryMergeOnto,GIT_LEAST } from './git.js';
 import { GH_LEAST } from './gh.js';
-import { HOOK_START_OPEN_LIMIT } from './hook.js';
 import { issueComments,refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
-import { instructionNotices,syncInstructions } from './instructions.js';
 import { rewardAmountFor } from './money.js';
 import { boardAddress,boardLine,boardNotToldLine,boardTold,payLine } from './board.js';
 import { NO_PAYEE,payToLine } from './pay.js';
-import { applicableAttempts,attemptsOf,endedCount,endedRecords,isOpenStage,listRecords,loadRecord,openRecords,appendEvents,recordDir,retiredRoute,setOpenSurfacesSync,trackedRecordFiles } from './record.js';
+import { applicableAttempts,attemptsOf,endedCount,endedRecords,isOpenStage,listRecords,loadRecord,openRecords,appendEvents,recordDir,retiredRoute,trackedRecordFiles } from './record.js';
 import { carriesPatch } from './fold.js';
 import { corruptFiles,endedContaining,localEvents,outboxRows,pendingOutbox,sharedEnded,sharedEndedCount,sharedOpen,sharedRead } from './store.js';
 import { refreshSharedMemory } from './chain.js';
 import { adoptOpenShared } from './adopt.js';
-import { RESUME_STAYED } from './wording.js';
 import { loadState, localFirstMergeLine, saidOnce } from './settings.js';
 import type { AttemptOutcome,BountyRecord,ListedBounty,StageEvent } from './record.js';
 
@@ -36,8 +33,8 @@ import type { AttemptOutcome,BountyRecord,ListedBounty,StageEvent } from './reco
 export function renderResume(record: BountyRecord, indent = '', full = false): string {
   const context = record.resume;
   if (context?.kind !== 'recorded') return [`${indent}Return to your job`, `${indent}  The branch, commit and changed files were not recorded for this older bounty.`].join('\n');
-  if (record.adopted !== undefined) return [`${indent}Picked up on this machine (${record.id}) — where the work stood stayed on the machine that posted it`, `${indent}  branch here: ${showPath(context.branch)}`, `${indent}  ${RESUME_STAYED}`].join('\n');
-  return [`${indent}Saved job context (${record.id}) — where the work stood when the bounty was created`, `${indent}  branch: ${showPath(context.branch)}${full ? `; commit: ${context.commit}` : ''}`, `${indent}  changed files: ${context.changed.length === 0 ? 'none' : context.changed.map(showPath).join(', ')}`, ...(context.note === null ? [] : [`${indent}  note: ${JSON.stringify(context.note)}`])].join('\n');
+  if (record.adopted !== undefined) return [`${indent}Picked up on this machine (${record.id}) — where the work stood stayed on the machine that posted it`, `${indent}  branch here: ${showPath(context.branch)}`].join('\n');
+  return [`${indent}Saved job context (${record.id}) — where the work stood when the bounty was created`, `${indent}  branch: ${showPath(context.branch)}${full ? `; commit: ${context.commit}` : ''}`, `${indent}  changed files: ${context.changed.length === 0 ? 'none' : context.changed.map(showPath).join(', ')}`].join('\n');
 }
 
 const ATTEMPT_WORD: Record<AttemptOutcome, string> = {
@@ -59,13 +56,6 @@ export const ENDED_OVERVIEW_LIMIT = 5;
 
 // ---- BT35: how long an open bounty has waited -----------------------------
 
-// A posted bounty with nothing new for this many days earns one once-said
-// line (BT35) — a fact and the two ways forward, never an automatic action.
-// One constant in one place; not an owner setting.
-export const STALE_SOLUTION_DAYS = 14;
-// The most once-said lines one command prints (BT35), the oldest wait first;
-// the rest stay unsaid for a later command — the overview budget holds.
-export const STALE_LINES_LIMIT = 3;
 
 // Test-only clock (BT35): tests pin "now" through BOX_BOUNTY_NOW so the
 // durations and the 14-day line are exact; a real run never sets it and the
@@ -178,37 +168,6 @@ const ageClause = (record: BountyRecord): string => {
 
 const staleTopic = (id: string): string => `stale-posted-${id}`;
 
-/** The once-said "long wait" lines (BT35): a posted bounty whose last
-    activity is STALE_SOLUTION_DAYS or older gets one line the first time a
-    read sees it — said once per bounty, ever, in the tool's machine-local
-    state; a new solution does not reset it. At most STALE_LINES_LIMIT print
-    in one command, the oldest wait first; the rest stay unsaid for a later
-    run. A shared-only bounty is noticed the same way — the machine-local
-    said state is this clone's own bookkeeping, not a shared write — but its
-    line names where ending can happen: this clone cannot `close` it (the
-    shared-only refusal says so itself), so the line states the fact and the
-    places it can be ended rather than quoting a command that would refuse.
-    A bounty whose last-activity time does not parse cannot be shown stale —
-    its age clause already says the fact is unavailable. */
-export function staleReminderLines(repoRoot: string, open: readonly BountyRecord[]): string[] {
-  const now = nowMs();
-  const stale = open
-    .filter(record => record.events.some(event => event.stage === 'posted'))
-    .map(record => ({ record, lastActivityAt: bountyAge(record).lastActivityAt }))
-    .filter((entry): entry is { record: BountyRecord; lastActivityAt: string } => entry.lastActivityAt !== null && daysSince(entry.lastActivityAt, now) >= STALE_SOLUTION_DAYS)
-    .sort((a, b) => Date.parse(a.lastActivityAt) - Date.parse(b.lastActivityAt) || a.record.id.localeCompare(b.record.id));
-  const lines: string[] = [];
-  for (const { record, lastActivityAt } of stale) {
-    if (lines.length >= STALE_LINES_LIMIT) break;
-    if (saidOnce(repoRoot, staleTopic(record.id))) {
-      const days = dayWord(daysSince(lastActivityAt, now));
-      lines.push(record.shared === true
-        ? `${record.id} has had no new solution for ${days} — posted from another machine; keep waiting, or end it on that machine or on GitHub`
-        : `${record.id} has had no new solution for ${days} — keep waiting, or end it: omakase-box close ${record.id} --reason "<why>"`);
-    }
-  }
-  return lines;
-}
 
 // Closed on GitHub, and this copy cannot tell how (a merge squashed onto main, an issue closed by hand): only
 // `close` goes on from here (BT102).
@@ -263,8 +222,8 @@ export function appliedRevert(record: BountyRecord): string | null {
 // Shared by the text status and the status --json document (BT19).
 export const endedNextStep = (record: BountyRecord): string => {
   const revert = appliedRevert(record);
-  const rollback = revert === null ? `; ${UNKNOWN_ROLLBACK}` : `; to reverse the merge: ${revert}`;
-  return `${record.adopted !== undefined ? 'the saved job stayed on the machine that posted it' : 'continue the saved job'}${record.stage === 'applied' ? rollback : ''}; inspect: omakase-box status ${record.id} --full; or create another with omakase-box create --task <file> --why "<one line>"`;
+  const head = record.stage === 'applied' ? [revert === null ? UNKNOWN_ROLLBACK : `to reverse the merge: ${revert}`] : [];
+  return [...head, `inspect: omakase-box status ${record.id} --full`, 'or create another with omakase-box create --task <file> --reward <dollars>'].join('; ');
 };
 
 // History events record the command that drove them, and records written
@@ -272,7 +231,7 @@ export const endedNextStep = (record: BountyRecord): string => {
 // rewritten. Status prints the vocabulary the agent can act on, so the view
 // maps each removed name to what replaced it ('revert' reads as plain Git —
 // undo has no replacement command).
-const EVENT_COMMAND_VIEW: Record<string, string> = { answer: 'look', reject: 'close', withdraw: 'close', undo: 'revert', confirm: 'post', 'owner answer': 'allow', 'owner allow': 'allow', 'owner ask': 'allow --ask', 'owner off': 'deny', 'owner on': 'allow', 'owner setup': 'config', 'owner summary': 'status --since' };
+const EVENT_COMMAND_VIEW: Record<string, string> = { answer: 'look', reject: 'close', withdraw: 'close', undo: 'revert', confirm: 'post', 'owner answer': 'allow', 'owner allow': 'allow', 'owner ask': 'allow --ask', 'owner off': 'deny', 'owner on': 'allow', 'owner setup': 'config' };
 const historyJson = (event: StageEvent): string =>
   foreignJson(event.command === undefined || EVENT_COMMAND_VIEW[event.command] === undefined ? event : { ...event, command: EVENT_COMMAND_VIEW[event.command] });
 // Every scan finding on the record, one line per hit — what was flagged and
@@ -421,7 +380,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     // tracked on purpose. --full still always states the fact, and
     // --json's records field always carries it.
     if (tracked.length > 0) {
-      if (options.full === true || saidOnce(repoRoot, 'records-tracked')) lines.push(`records: ${tracked.length} file(s) in .box/bounties/ are tracked in Git — bounty records hold owner-only context (why, saved job, local path, scan findings) that pushing to a public remote publishes; untrack with git rm --cached -r .box/bounties`);
+      if (options.full === true || saidOnce(repoRoot, 'records-tracked')) lines.push(`records: ${tracked.length} file(s) in .box/bounties/ are tracked in Git — bounty records hold owner-only context (saved job, local path, scan findings) that pushing to a public remote publishes; untrack with git rm --cached -r .box/bounties`);
     }
     else if (options.full === true) lines.push('legacy record files: none in .box/bounties/ are tracked in Git (local to this checkout)');
   }
@@ -430,16 +389,14 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
       lines.push(`first outside solution merged in ${address}: commit ${notice.commit} at ${notice.at}`);
     }
   }
-  lines.push(...instructionNotices(repoRoot));
-  lines.push(...staleReminderLines(repoRoot, open.map(entry => entry.record!).filter(record => !unconfirmed(record))));
   if (open.length === 0) {
     lines.push(`omakase-box status — no open bounties in ${repoRoot}`);
-    if (options.id === undefined && endedTotal === 0) lines.push('next: create one with omakase-box create --task <file> --why "<one line>"');
+    if (options.id === undefined && endedTotal === 0) lines.push('next: create one with omakase-box create --task <file> --reward <dollars>');
   } else {
     lines.push(`omakase-box status — ${open.length} open ${open.length === 1 ? 'bounty' : 'bounties'} in ${repoRoot}`);
     for (const entry of open) {
       const record = entry.record!;
-      lines.push(`  ${record.id}  ${record.stage}  "${record.title}"${record.partOf !== undefined ? `  (part of: ${record.partOf})` : ''}  — ${ageClause(record)}`);
+      lines.push(`  ${record.id}  ${record.stage}  "${record.title}"  — ${ageClause(record)}`);
       // What an unposted bounty states when posted (BT103): the reward it names (BT110: there is no usual reward).
       if ((options.id !== undefined || options.full === true) && record.github === undefined) {
         lines.push(`      reward: ${record.reward !== undefined ? `$${rewardAmountFor(record)}, named for this bounty` : 'none named — post needs --reward'}`);
@@ -582,10 +539,8 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     // A hand merge the owner's decision would have held (ask/off) is marked
     // where it is read back: the owner was not asked before that merge (BT13).
     const unasked = record.events.some(event => event.stage === 'applied' && event.unasked === true) ? ' — the reward was in doubt when the merge landed' : '';
-    // applied/rejected/undone name the job the bounty came from, so the record
-    // alone says which piece of work is unblocked — falling back to the title.
-    if (record.stage === 'applied' || record.stage === 'rejected' || record.stage === 'undone') return `${record.id} ${record.stage}${unasked}${finding} (job: ${record.partOf ?? record.job?.file ?? record.title})`;
-    return `${record.id} ${record.stage}${unasked}${finding}`;
+    // The title is the only human name left on the line once the job label is gone.
+    return `${record.id} ${record.stage}${unasked}${finding} "${record.title}"`;
   };
   const notTold = boardNotToldLine(boardTold(repoRoot));
   if (notTold !== null) lines.push(notTold);
@@ -634,7 +589,7 @@ export function renderHelp(): string {
   return `omakase-box: hand off coding work for a reward, or solve bounties and get paid
 
 Post a bounty
-  create --task <file> --why "<one line>" --reward <dollars>   save the task
+  create --task <file> --reward <dollars>   save the task
   post <id> --preview          show what becomes public
   post <id>                    publish it on GitHub
   status [<id>]                see your bounties and their solutions
@@ -658,39 +613,6 @@ More
 Needs git ${GIT_LEAST} and GitHub CLI ${GH_LEAST}, signed in (or GH_TOKEN).`;
 }
 
-export function renderOpenLine(repoRoot: string): string {
-  const open = openRecords(repoRoot);
-  if (open.length === 0) return 'open bounties: none';
-  const shown = open.length > HOOK_START_OPEN_LIMIT ? open.slice(0, HOOK_START_OPEN_LIMIT) : open;
-  return `open bounties: ${shown.map(record => {
-    const github = record.github;
-    return `${record.id} "${record.title}" (${record.stage})${github !== undefined ? ` ${github.issue?.url ?? 'github issue pending'} ${github.branch}${github.outside !== undefined ? `; ${github.outside.answers.replaceAll('\n', ' ')}` : ''}` : ''}`;
-  }).join(', ')}${open.length > HOOK_START_OPEN_LIMIT ? `, and ${open.length - HOOK_START_OPEN_LIMIT} more (see: omakase-box status)` : ''}`;
-}
-
-// Keep the detailed local listing separate from the fixed instruction block.
-function syncOpenSurfaces(repoRoot: string): void {
-  // OPEN still lives beside the records' old spelling; the store keeps the
-  // records themselves, so the folder may not exist yet.
-  mkdirSync(recordDir(repoRoot), { recursive: true });
-  // Write only on a real change (BT37): under core.autocrlf an untouched
-  // rewrite still showed OPEN as modified — compare the stored bytes with
-  // line endings normalised (never trimmed — a real difference must land)
-  // and leave bytes and mtime alone when nothing moved. The instruction-file
-  // sync already compares: replaceFile returns early on before.equals(after).
-  const openPath = join(recordDir(repoRoot), 'OPEN');
-  const next = `${renderOpenLine(repoRoot)}\n`;
-  const current = existsSync(openPath) ? readFileSync(openPath, 'utf8') : null;
-  if (current === null || current.replaceAll('\r\n', '\n') !== next) writeFileSync(openPath, next);
-  // Every instruction-file message that reports a refusal or an edit is
-  // emitted — the file is named and the edit is stated as not committed
-  // (BT14, F3); 'block current' and 'kept there once' change nothing and
-  // stay quiet.
-  for (const line of syncInstructions(repoRoot)) if (line.includes('refused') || line.includes('not committed')) instructionNoticeListener?.(line);
-}
-
-let instructionNoticeListener: ((line: string) => void) | undefined;
-export function setInstructionNoticeListener(listener: (line: string) => void): void { instructionNoticeListener = listener; }
 
 function seenAge(at: string): string {
   const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 60000));
@@ -699,11 +621,10 @@ function seenAge(at: string): string {
 }
 
 export function renderOverview(repoRoot: string): string {
-  return ['omakase-box can hand work to an outside solver; omakase-box describe says when it is worth using.', renderStatus(repoRoot)].join('\n');
+  return ['omakase-box can hand work to an outside solver.', renderStatus(repoRoot)].join('\n');
 }
 
 // The write side of the surfaces: every record write re-renders them. The
 // store calls this through a registered trigger — record.ts cannot import
 // this module without a cycle (this module needs the store's functions), so
 // it is registered at load (BT25; the setMergeNoticeListener seam's shape).
-setOpenSurfacesSync(syncOpenSurfaces);

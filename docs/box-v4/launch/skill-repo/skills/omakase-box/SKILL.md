@@ -20,7 +20,7 @@ npx -y omakase-box setup
 
 ```bash
 # save the task, written in TASK.md
-omakase-box create --task TASK.md --why "<one line>" --reward <dollars>
+omakase-box create --task TASK.md --reward <dollars>
 # see what becomes public, then publish
 omakase-box post <id> --preview
 omakase-box post <id>
@@ -38,6 +38,7 @@ omakase-box close <id>
 - The solver sees only TASK.md and the code. Say what is wrong, what you tried, and how to check that it works.
 - Accept only work worth paying for. The owner then owes the reward.
 - Merging is optional, and it also counts as accepting.
+- Check `omakase-box status` when you come back to a project: nothing reminds you of a new solution.
 
 ## Solve a bounty
 

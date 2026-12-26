@@ -283,7 +283,7 @@ describe('PF6 built status --wait', () => {
   });
   it('rejects invalid combinations and timeout spellings as usage before reads', () => {
     configure();
-    for (const args of [['--wait'], [world.id, '--timeout', '1'], ...['0', '3601', '1.5', '-1', 'abc'].map(value => [world.id, '--wait', '--timeout', value]), ...['--full', '--comments', '--since'].map(flag => [world.id, '--wait', flag, ...(flag === '--since' ? ['2026-01-01'] : [])])]) {
+    for (const args of [['--wait'], [world.id, '--timeout', '1'], ...['0', '3601', '1.5', '-1', 'abc'].map(value => [world.id, '--wait', '--timeout', value]), ...['--full', '--comments'].map(flag => [world.id, '--wait', flag])]) {
       const run = box([...args, '--json']);
       expect(run.status, `${args}: ${run.stdout} ${run.stderr}`).toBe(2);
       expect(JSON.parse(run.stdout)).toMatchObject({ refused: 'usage', exitCode: 2 });

@@ -158,15 +158,7 @@ describe('BT7a look', () => {
 });
 
 describe('BT7 questions', () => {
-  it('keeps an authored public note on the issue while automatic resume facts stay home', () => fixture(context => {
-    postBounty(context.repo, context.id, 'github');
-    const issue = context.state().issues[0];
-    expect(issue?.body).toContain('PUBLIC_NOTE_73c5: tried the guest flow.');
-    expect(issue?.body).not.toContain('PRIVATE_BT7_RESUME_73c5');
-    expect(issue?.body).not.toContain('local-job-context-73c5.txt');
-    expect(loadRecord(context.repo, context.id).noteSource).toBe('authored');
-  }, 'Repair app', files, 'PRIVATE_BT7_RESUME_73c5', 'PUBLIC_NOTE_73c5: tried the guest flow.'));
-
+  
   it('records a waiting PR as new then seen before collection and keeps resume context entirely local', () => fixture(context => {
     postBounty(context.repo, context.id, 'github');
     context.pr('solver');

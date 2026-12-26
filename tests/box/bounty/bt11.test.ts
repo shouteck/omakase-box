@@ -15,15 +15,15 @@ import { settingsFile } from '../../../packages/box-bounty/settings.js';
 
 const cli = (cwd: string, args: string[]) => spawnSync(process.execPath, [CLI_DIST, ...args], { cwd, encoding: 'utf8', timeout: 60000 });
 const draft = (repo: string, title?: string, reward?: string): { id: string } =>
-  finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'stuck', ...(title === undefined ? {} : { title }), ...(reward === undefined ? {} : { reward }) }));
+  finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), ...(title === undefined ? {} : { title }), ...(reward === undefined ? {} : { reward }) }));
 
 describe('BT11c — the reward a create names is a whole number of dollars', () => {
   it('refuses every amount that is not whole dollars, through --reward and through the CLI, and writes nothing', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');
     for (const value of ['2.5', '$5', 'five', '1e3', '0x10', '5 ']) {
-      refused(() => planAsGiven({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'stuck', reward: value }), 'reward-amount-invalid');
-      const run = cli(repo, ['bounty', 'create', '--reward', value, '--task', 'TASK.md', '--why', 'stuck']);
+      refused(() => planAsGiven({ repoPath: repo, taskPath: join(repo, 'TASK.md'), reward: value }), 'reward-amount-invalid');
+      const run = cli(repo, ['bounty', 'create', '--reward', value, '--task', 'TASK.md']);
       expect(run.status).toBe(3);
       expect(run.stderr).toContain('reward-amount-invalid');
       expect(run.stderr).toContain('nothing changed');
@@ -71,7 +71,7 @@ describe('BT11c — an old settings file blocks nothing', () => {
 
 describe('BT11a — posting binds the reward the bounty names', () => {
   it('the amount in the listing and the v2 block is the one create named', () => fixture(({ repo, state }) => {
-    const { id } = finalizeBounty(planAsGiven({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'stuck', reward: '25' }));
+    const { id } = finalizeBounty(planAsGiven({ repoPath: repo, taskPath: join(repo, 'TASK.md'), reward: '25' }));
     postBounty(repo, id, 'github');
     const body = state().issues[0]!.body;
     expect(body).toContain('**$25 reward**');
@@ -90,7 +90,7 @@ describe('BT11a — the agent is asked nothing about money', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');
     for (const flag of ['--amount', '--price', '--pay', '--payment', '--limit', '--budget', '--dollars']) {
-      const run = cli(repo, ['bounty', 'create', '--reward', '5', '--task', 'TASK.md', '--why', 'stuck', flag, '5']);
+      const run = cli(repo, ['bounty', 'create', '--reward', '5', '--task', 'TASK.md', flag, '5']);
       expect(run.status).toBe(3);
       expect(run.stderr).toContain('reward-agent-set');
     }
@@ -106,7 +106,7 @@ describe('BT11a — the agent is asked nothing about money', () => {
   it('create without --reward refuses in one line that names --reward and writes nothing', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');
-    const run = cli(repo, ['bounty', 'create', '--task', 'TASK.md', '--why', 'stuck']);
+    const run = cli(repo, ['bounty', 'create', '--task', 'TASK.md']);
     expect(run.status).toBe(3);
     expect(run.stderr).toContain('reward-required');
     expect(run.stderr).toContain('--reward');
@@ -116,7 +116,7 @@ describe('BT11a — the agent is asked nothing about money', () => {
   // @guards O1
   it('a project file claiming a reward is refused by name and grants nothing', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n', '.box/settings.json': '{"reward": 50}\n' });
-    refused(() => planAsGiven({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'stuck', reward: '5' }), 'project-claims-reward');
+    refused(() => planAsGiven({ repoPath: repo, taskPath: join(repo, 'TASK.md'), reward: '5' }), 'project-claims-reward');
     const repo2 = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo2, 'allowed');
     const { id } = draft(repo2, undefined, '5');
@@ -137,7 +137,7 @@ describe('BT11a — the agent is asked nothing about money', () => {
 
 describe('BT11a fix round — the record file is never a render source', () => {
   it('post → the record\'s reward rewritten → close keeps the bound amount in the listing and the block', () => fixture(({ repo, state }) => {
-    const { id } = finalizeBounty(planAsGiven({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'stuck', reward: '50' }));
+    const { id } = finalizeBounty(planAsGiven({ repoPath: repo, taskPath: join(repo, 'TASK.md'), reward: '50' }));
     postBounty(repo, id, 'github');
     // The pass's attack, replayed: the record file is agent-editable
     // — the bound summary is rewritten between post and close.

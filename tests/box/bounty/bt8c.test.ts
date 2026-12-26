@@ -3,7 +3,7 @@ import { postToGitHub, statusGitHub } from './github-solver.js';
 import { readFileSync, writeFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { closeBounty, finalizeBounty, loadRecord, postBounty, previewGitHub, renderPreview, renderStatus, renderSummary, scanText } from '../../../packages/box-bounty/index.js';
+import { closeBounty, finalizeBounty, loadRecord, postBounty, previewGitHub, renderPreview, renderStatus, scanText } from '../../../packages/box-bounty/index.js';
 import type { CreateOptions } from '../../../packages/box-bounty/index.js';
 import { git, makeRepo, ownerSays, runRoot, write } from './support.js';
 import { fixture, refused } from './github-fixture.js';
@@ -19,7 +19,7 @@ const joined = (...parts: string[]) => parts.join('');
 
 function options(repo: string, extra: Partial<CreateOptions> = {}): CreateOptions {
   write(repo, 'TASK.md', 'the task\n');
-  return { repoPath: repo, why: 'a reason', title: 'a task', taskPath: join(repo, 'TASK.md'), ...extra };
+  return { repoPath: repo, title: 'a task', taskPath: join(repo, 'TASK.md'), ...extra };
 }
 
 describe('the owner\'s two lists live in the owner\'s settings, never in the project', () => {
@@ -182,7 +182,7 @@ describe('a settled finding claims only what was verified, and stays visible', (
     expect(settled).not.toContain('owner marked');
   });
 
-  it('an ended bounty still shows the finding — bare status, status <id>, --full and --since', () => fixture(({ repo, id }) => {
+  it('an ended bounty still shows the finding — bare status, status <id> and --full', () => fixture(({ repo, id }) => {
     write(repo, 'keys.txt', 'key = "AKIA' + 'IOSFODNN7EXAMPLE' + '"\n');
     git(repo, ['add', 'keys.txt']);
     git(repo, ['commit', '-qm', 'keys']);
@@ -195,10 +195,6 @@ describe('a settled finding claims only what was verified, and stays visible', (
     }
     // The compact ended line marks the fact so the owner knows to look.
     expect(statusGitHub(repo)).toContain('scan finding recorded');
-    // The summary the owner reads carries it whatever --since says — a
-    // settled finding is a standing fact, not an event.
-    expect(renderSummary(repo)).toContain('"keys.txt":1');
-    expect(renderSummary(repo, '2099-01-01T00:00:00.000Z')).toContain('"keys.txt":1');
   }));
 });
 

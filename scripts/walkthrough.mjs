@@ -27,7 +27,7 @@ const refuse = message => { process.stderr.write(`walkthrough refused: ${message
 export const COMPONENTS = ['packages/box-bounty', 'packages/box-cli/src', 'packages/box-platform/src', '.github/workflows'];
 export const PRODUCT = /^(packages\/box-bounty|packages\/box-cli\/src|packages\/box-platform\/src)\/.+\.(ts|tsx|mjs|cjs|js)$/;
 const BUILD_OUTPUT = /(^|\/)(dist|dist-package|out|node_modules|\.next)\//;
-const SCANNERS = ['login-permission', 'board-setting-in-tool-answer', 'stranger-in-hook', 'read-writes-outward', 'record-write', 'git-defences'];
+const SCANNERS = ['login-permission', 'board-setting-in-tool-answer', 'read-writes-outward', 'record-write', 'git-defences'];
 
 const git = gitArgs => spawnSync('git', ['-c', `safe.directory=${root.replaceAll('\\', '/')}`, '-C', root, ...gitArgs], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 const registerPath = join(root, 'docs', 'box-v4', 'register.json');

@@ -6,13 +6,13 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { asWholeRun, mergeMeaningLine, type BountyRecord } from '../../box-bounty/index.js';
-import { unacceptBounty, acceptDocument, acceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, renderSummary, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderDescribe, renderHelp, renderPreview, renderRules, renderStatus, renderHistory, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, setInstructionNoticeListener, renderOverview, showPath, statusDocument, lookDocument, HOOK_GH_CALL_COUNT, HOOK_GH_CALL_LIMIT_MS, HOOK_GITHUB_BUDGET_MS, hookDisclosure, hookHost, hookOff, hookOn, hookStatus, limitGitHubCalls, runHook, readOnlyProcess } from '../../box-bounty/index.js';
+import { unacceptBounty, acceptDocument, acceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderHelp, renderPreview, renderStatus, renderHistory, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, renderOverview, showPath, statusDocument, lookDocument, limitGitHubCalls, readOnlyProcess } from '../../box-bounty/index.js';
 import { boardAddress, boardNotToldLine, flushBoardHints, readBoardFacts } from '../../box-bounty/index.js';
 import { waitBounty, renderWait } from '../../box-bounty/index.js';
 import type { ParsedOptions } from '../../box-bounty/index.js';
 import { appliedRevert, applyDocument, closeAttemptDocument, closeDocument, createDocument, postDocument, postPreviewDocument, previewGitHub, previewGitHubFacts, refusalDocument, submitDocument, submitTakenResult, takeDocument, textDocument, UNKNOWN_ROLLBACK } from '../../box-bounty/index.js';
-import { attemptStatus, closeTaken, discover, discoverDocument, loadTaken, renderDescribeSolving, renderDiscover, submitTaken, takeBounty, takenOverview } from '../../box-bounty/index.js';
-import { adoptOpenShared, escapeControls, exportLook, findDocument, lookBounty, solverBlock, SOLVER_WORDS, renderFind, renderResume, openRecords, endedContaining, holdsOwnRecord, readGitPinsOncePerProcess, boundAmount, payToLine, gitOutcome } from '../../box-bounty/index.js';
+import { attemptStatus, closeTaken, discover, discoverDocument, loadTaken, renderDiscover, submitTaken, takeBounty, takenOverview } from '../../box-bounty/index.js';
+import { adoptOpenShared, escapeControls, exportLook, lookBounty, solverBlock, SOLVER_WORDS, renderResume, openRecords, endedContaining, holdsOwnRecord, readGitPinsOncePerProcess, boundAmount, payToLine, gitOutcome } from '../../box-bounty/index.js';
 import { previewTake, takePreviewDocument } from '../../box-bounty/index.js';
 
 // Does .git/config name this remote — read as bytes, so the apply output
@@ -82,6 +82,9 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
   // --help/--version below). Anything else is a subcommand name.
   const subcommand = requested !== undefined && !requested.startsWith('-') ? requested : undefined;
   const bountyArgs = subcommand === undefined ? rest : commandArgs;
+  // BT113: an entry a host still holds from before the reminder hook was removed runs `hook start|pause|finish`: it reads nothing,
+  // prints nothing and exits 0. Any other hook command is refused by name below.
+  if (subcommand === 'hook' && ['start', 'pause', 'finish'].includes(bountyArgs[0] ?? '')) process.exit(0);
   // BT61: whether a document was asked for is decided from the raw arguments, before anything is parsed: a usage error happens
   // before parsing succeeds, and under --json it is one document too.
   const jsonRequested = bountyArgs.includes('--json');
@@ -101,12 +104,11 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
   // The command's own lines, collected as they are printed, so a document carries the text as data (and the text is unchanged).
   const out: string[] = [];
   const say = (line: string): void => { out.push(line); if (!jsonRequested) console.log(line); };
-  // describe, help and hook: the text is the content, so the document is its lines.
-  const showText = (command: 'describe' | 'help' | 'hook', text: string, facts: Record<string, unknown> = {}): void => {
+  // help: the text is the content, so the document is its lines.
+  const showText = (command: 'help', text: string, facts: Record<string, unknown> = {}): void => {
     if (jsonRequested) printDocument(textDocument(command, facts, text.split('\n'), notices));
     else console.log(text);
   };
-  setInstructionNoticeListener(aside);
   readGitPinsOncePerProcess(); // this process runs one command and exits
   // A reading command can recognise a solution the agent merged itself and
   // close the bounty — the one line saying so belongs to whichever command
@@ -116,7 +118,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
   // mutating command for that bounty sends it; inside a read, reconcile sends nothing. Stage 4: the board hint too, so
   // every command that only shows something is a read: `help`, `config` with no change, and a `--preview`.
   const showsOnly = subcommand === 'help' || bountyArgs.includes('--preview');
-  if (subcommand === undefined || ['look', 'status', 'find', 'hook', 'describe', 'discover'].includes(subcommand) || showsOnly) readOnlyProcess();
+  if (subcommand === undefined || ['look', 'status', 'discover'].includes(subcommand) || showsOnly) readOnlyProcess();
   // PF5: whatever this command changed, or an earlier one left unsent, goes to
   // the board as the process ends, on every exit path. A hook has a time budget.
   if (!(subcommand === 'take' && bountyArgs.includes('--preview')) && subcommand !== 'hook' && !(subcommand === 'status' && bountyArgs.some(arg => arg === '--wait' || arg === '--timeout' || arg.startsWith('--timeout=')))) {
@@ -165,11 +167,6 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
     return [eligible[0]!.id, ...positional];
   };
 
-  // The line every ended bounty prints: which job was waiting on it — the
-  // --job file when one was recorded, else the title.
-  const jobLine = (record: { partOf?: string; job?: { file: string } | null; title: string }): string =>
-    `the job it came from: ${record.partOf ?? record.job?.file ?? record.title}`;
-
   // BT16 rule 8: when the checkout's remotes name several GitHub
   // repositories and the owner's list settled one, every acting command says
   // which first. The helper builds the line once and stays silent otherwise.
@@ -182,6 +179,9 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
     // what replaced it — never a silent drop, never an alias that runs the
     // old operation. The refusal line above names what was typed.
     const removed: Record<string, string> = {
+      find: 'find was removed; next: omakase-box status',
+      describe: 'describe was removed; next: omakase-box help',
+      hook: 'hook was removed; next: delete the "omakase-box hook" entries from .claude/settings.json or .devin/hooks.v1.json',
       answer: 'collection is a step inside look and apply, not a command; next: omakase-box look <id> <number> collects a pull request and shows its change; omakase-box apply <id> <number> <commit> collects and merges',
       questions: 'reading what other accounts wrote is part of status; next: omakase-box status <id> --comments',
       reply: 'the tool no longer writes comments for you; next: comment on the issue in your own words with your own gh, for example gh issue comment <number> --body "<your own words>"',
@@ -199,7 +199,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       throw new BountyRefused('command-removed', removed[subcommand!]!);
     }
     if (subcommand === 'owner') {
-      const replacements: Record<string, string> = { setup: 'omakase-box help', summary: 'omakase-box status --since <iso>' };
+      const replacements: Record<string, string> = { setup: 'omakase-box help', summary: 'omakase-box status' };
       throw new BountyRefused('command-removed', `owner ${bountyArgs[0] ?? ''} was removed. Nothing changed; next: ${replacements[bountyArgs[0] ?? ''] ?? 'omakase-box help'}`);
     }
     if (subcommand === undefined) {
@@ -212,43 +212,25 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       try { say(renderOverview(resolveRepoRoot(repoPath(parsed), 'overview'))); }
       catch (error) {
         if (!(error instanceof BountyRefused) || error.reason !== 'not-a-repository' || parsed.values['--repo'] !== undefined) throw error;
-        say(renderDescribe(null));
+        say(renderHelp());
       }
     } else if (subcommand === 'help') {
       // Works outside a checkout too — it reads no repository.
       parse('help');
       showText('help', renderHelp());
-    } else if (subcommand === 'describe') {
-      // Works outside a checkout too — without a repository it prints the
-      // description and says the live facts need one.
-      const parsed = parse('describe');
-      // PF27: the solving half reads no repository; it works anywhere.
-      if (parsed.switches.has('--solving')) {
-        showText('describe', renderDescribeSolving(), { mode: 'solving' });
-        return;
-      }
-      let described: string | null = null;
-      try {
-        described = resolveRepoRoot(repoPath(parsed), 'describe');
-      } catch (error) {
-        if (!(error instanceof BountyRefused)) throw error; // not-a-repository → the description alone prints
-      }
-      showText('describe', parsed.switches.has('--rules') ? renderRules(described) : renderDescribe(described), { mode: parsed.switches.has('--rules') ? 'rules' : 'description', repository: described });
     } else if (subcommand === 'create') {
       const parsed = parseCreateArgs(bountyArgs);
       if (parsed.help === true) {
         say(commandHelp('create'));
         process.exit(0);
       }
-      // --task stays a usage error; a missing --why is the named refusal
+      // --task stays a usage error; a removed flag is the named refusal
       // missing-why, thrown by planBounty — not a usage wall.
-      if (parsed.task === undefined) usageError('create needs --task <file|-> (and --why "<one line>") — run omakase-box help');
+      if (parsed.task === undefined) usageError('create needs --task <file|-> — run omakase-box help');
       const result = createBounty({
-        repoPath: resolve(parsed.repo ?? process.cwd()), why: parsed.why ?? '',
+        repoPath: resolve(parsed.repo ?? process.cwd()),
         ...(parsed.title !== undefined ? { title: parsed.title } : {}),
         taskPath: parsed.task === '-' ? '-' : resolve(parsed.task),
-        ...(parsed.resume !== undefined ? { resumeNote: parsed.resume } : {}),
-        ...(parsed.partOf !== undefined ? { partOf: parsed.partOf } : {}),
         ...(parsed.reward !== undefined ? { reward: parsed.reward } : {})
       });
       // The contract (BT17): one line says what happened, then only facts
@@ -281,7 +263,6 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       parse('discover');
       if (jsonRequested) {
         // discover's document predates the notices field (BT19): its side lines stay on standard error, as status's do.
-        setInstructionNoticeListener(line => console.error(line));
         setMergeNoticeListener(line => console.error(line));
       }
       const result = discover();
@@ -310,30 +291,17 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       const submitted = submitTakenResult(id);
       if (jsonRequested) printDocument(submitDocument(submitted, notices));
       else say(submitted.text);
-    } else if (subcommand === 'find') {
-      // Recall by purpose (BT28): one query over every readable record.
-      const parsed = parse('find');
-      const query = parsed.positionals.join(' ');
-      const root = resolveRepoRoot(repoPath(parsed), 'find');
-      if (parsed.switches.has('--json')) {
-        setInstructionNoticeListener(line => console.error(line));
-        setMergeNoticeListener(line => console.error(line));
-        printDocument(findDocument(root, query));
-      } else {
-        sayActingOn(root);
-        say(renderFind(root, query));
-      }
     } else if (subcommand === 'status') {
       const parsed = parse('status');
       const [id] = parsed.positionals;
       const waiting = parsed.switches.has('--wait');
       const timeoutText = parsed.values['--timeout'];
       if (timeoutText !== undefined && !waiting) usageError('--timeout is valid only with --wait');
-      if (waiting && (id === undefined || parsed.switches.has('--full') || parsed.switches.has('--comments') || parsed.values['--since'] !== undefined)) usageError('--wait needs an id and cannot be combined with --full, --comments or --since');
+      if (waiting && (id === undefined || parsed.switches.has('--full') || parsed.switches.has('--comments'))) usageError('--wait needs an id and cannot be combined with --full or --comments');
       if (timeoutText !== undefined && (!/^\d+$/.test(timeoutText) || Number(timeoutText) < 1 || Number(timeoutText) > 3600)) usageError('--timeout must be an integer in 1..3600 seconds');
       // PF26: a bounty this account took is read from GitHub and the board's public answers; it needs no checkout.
       if (id !== undefined && loadTaken(id) !== null) {
-        if (waiting || parsed.switches.has('--json') || parsed.switches.has('--full') || parsed.values['--since'] !== undefined) throw new BountyRefused('taken-status-options', `${id} is a bounty you took: its status prints text, and --comments adds what was written on its pull request; nothing was read; next: omakase-box status ${id} --comments`);
+        if (waiting || parsed.switches.has('--json') || parsed.switches.has('--full')) throw new BountyRefused('taken-status-options', `${id} is a bounty you took: its status prints text, and --comments adds what was written on its pull request; nothing was read; next: omakase-box status ${id} --comments`);
         say(attemptStatus(id, { comments: parsed.switches.has('--comments') }));
         return;
       }
@@ -346,7 +314,6 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
         say(taken.join('\n'));
         return;
       }
-      const since = parsed.values['--since'];
       if (waiting && id !== undefined) {
         const abort = new AbortController();
         const cancel = () => abort.abort();
@@ -360,24 +327,16 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
         return;
       }
       readBoardFacts(root, id);
-      if (parsed.switches.has('--history')) {
-        if (id === undefined) usageError('--history lists one bounty\'s changes; name it: omakase-box status <id> --history');
-        if (parsed.switches.has('--json') || since !== undefined) usageError('--history prints the change list alone; drop --json and --since: omakase-box status <id> --history');
-        say(renderHistory(root, id!));
-      } else if (parsed.switches.has('--json')) {
+      if (parsed.switches.has('--json')) {
         // BT19: one document on standard output and nothing else. Everything
         // the text view prints — the acting-on line, the once-only notices,
-        // a recognised merge — is stderr here; --since is a text report
-        // the document does not carry, so it is refused by name.
-        if (since !== undefined) usageError('--since prints a text report the document does not carry; drop --json: omakase-box status --since <iso>');
-        setInstructionNoticeListener(line => console.error(line));
+        // a recognised merge — is stderr here.
         setMergeNoticeListener(line => console.error(line));
         printDocument(statusDocument(root, { ...(id === undefined ? {} : { id }), comments: parsed.switches.has('--comments') }, line => console.error(line)));
       } else {
         sayActingOn(root);
         say(renderStatus(root, { ...(id === undefined ? {} : { id }), full: parsed.switches.has('--full'), comments: parsed.switches.has('--comments') }));
         if (id === undefined) { const taken = takenOverview(); if (taken.length > 0) say(taken.join('\n')); }
-        if (since !== undefined) say(renderSummary(root, since));
       }
     } else if (subcommand === 'post') {
       const parsed = parse('post');
@@ -430,7 +389,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       if (result.record.github?.closedNote !== undefined) say(`github: ${result.record.github.closedNote}`);
       if (result.outcome === 'applied' && revert === null) {
         say(`${result.record.id} — already applied${result.mergeCommit === undefined ? '' : ` — recorded at ${result.mergeCommit}`}`);
-        say(`ended — ${jobLine(result.record)}; ${UNKNOWN_ROLLBACK}`);
+        say(`ended — ${UNKNOWN_ROLLBACK}`);
         say(renderResume(result.record));
       } else if (result.outcome === 'applied') {
         // The saved job the bounty came from is what the agent returns to —
@@ -457,7 +416,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
             : remoteNamed(applyRoot, 'origin') ? `not on GitHub yet: this branch has no upstream — publish it with: git push -u origin ${branch}`
             : `not on GitHub yet: this branch (${branch}) has no upstream and this checkout has no remote named origin — publish it by pushing ${branch} to the repository's remote`);
         }
-        say(`ended — ${jobLine(result.record)}; to reverse it: ${revert}`);
+        say(`ended — to reverse it: ${revert}`);
         say(renderResume(result.record));
       } else {
         const branch = result.record.resume?.kind === 'recorded' ? result.record.resume.branch : 'the branch the bounty was created on';
@@ -482,7 +441,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
           notOnGitHub, pending: github?.pending ?? null, closedNote: github?.closedNote ?? null, payMessage: result.payMessage ?? [],
           // With a payment line this field stays null, as it was in this document's version; `lines` carries the notice.
           firstMergeNotice: result.payMessage === undefined ? result.firstMergeNotice ?? null : null,
-          job: result.record.partOf ?? result.record.job?.file ?? result.record.title, next: nextLine?.slice('next: '.length) ?? null
+          next: nextLine?.slice('next: '.length) ?? null
         }, out.join(String.fromCharCode(10)).split(String.fromCharCode(10)), notices));
       }
     } else if (subcommand === 'look') {
@@ -499,7 +458,6 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       // Under --json the acting-on line and any collection notice are
       // stderr — standard output carries the document alone (BT19).
       if (asJson) {
-        setInstructionNoticeListener(line => console.error(line));
         setMergeNoticeListener(line => console.error(line));
         const acting = actingOn(root);
         if (acting !== null) console.error(acting);
@@ -584,71 +542,16 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       if (record.github?.pending !== null && record.github?.pending !== undefined) say(record.github.pending);
       if (record.github?.closedNote !== undefined) say(`github: ${record.github.closedNote}`);
       if (accepted !== undefined) {
-        say(`${record.id} — ${record.stage} — ended as accepted: #${accepted.n} is merged on GitHub; the issue is closed; ${jobLine(record)}`);
+        say(`${record.id} — ${record.stage} — ended as accepted: #${accepted.n} is merged on GitHub; the issue is closed`);
       } else if (outcome === 'already-ended') {
-        say(`${record.id} — already ended (${record.stage}) — nothing to do; ${jobLine(record)}`);
+        say(`${record.id} — already ended (${record.stage}) — nothing to do`);
       } else {
-        say(`${record.id} — ${record.stage} — ${record.stage === 'rejected' ? 'the reason is recorded' : 'the bounty is withdrawn'}; ${jobLine(record)}`);
+        say(`${record.id} — ${record.stage} — ${record.stage === 'rejected' ? 'the reason is recorded' : 'the bounty is withdrawn'}`);
       }
       if (jsonRequested) {
         printDocument(closeDocument({ outcome, record }, {
-          reason: reason ?? null, pay: payMessage ?? [], pending: record.github?.pending ?? null, closedNote: record.github?.closedNote ?? null,
-          job: record.partOf ?? record.job?.file ?? record.title
+          reason: reason ?? null, pay: payMessage ?? [], pending: record.github?.pending ?? null, closedNote: record.github?.closedNote ?? null
         }, out.join(String.fromCharCode(10)).split(String.fromCharCode(10)), notices));
-      }
-    } else if (subcommand === 'hook') {
-      // BT9: the owner switches the hook on and off; hosts run the slot
-      // commands. `hook start|pause|finish` is the one shared output command
-      // every host's entry calls — silent with nothing to say, exit 0 always,
-      // so a session is never blocked by it.
-      const parsed = parse('hook');
-      const [action] = parsed.positionals;
-      const hostName = parsed.values['--host'];
-      const explain = parsed.switches.has('--explain');
-      const confirm = parsed.switches.has('--confirm');
-      if (action === 'start' || action === 'pause' || action === 'finish') {
-        if (hostName !== undefined || confirm) usageError(`omakase-box hook ${action} [--explain] [--repo <path>]`);
-        let root: string | null = null;
-        let rootRefusal: string | null = null;
-        // Any refusal here (no checkout, Git itself unreadable or refusing)
-        // is a silent exit-0: a session must never be blocked or made noisy
-        // by the hook — --explain still says what happened, by name.
-        try { root = resolveRepoRoot(repoPath(parsed), 'hook'); }
-        catch (error) { if (!(error instanceof BountyRefused)) throw error; rootRefusal = error.reason; }
-        if (root === null) {
-          if (explain) console.log(rootRefusal === 'not-a-repository' ? 'nothing to report — not inside a Git checkout' : `nothing to report — the checkout could not be read (${rootRefusal ?? 'unreadable'})`);
-          process.exit(0);
-        }
-        // Notices (a merge recognised while records were read, an
-        // instruction refusal) are collected into the context lines — the
-        // JSON envelope is the only stdout a host ever sees.
-        const notices: string[] = [];
-        setMergeNoticeListener(line => notices.push(line));
-        setInstructionNoticeListener(line => notices.push(line));
-        limitGitHubCalls(HOOK_GH_CALL_LIMIT_MS, HOOK_GH_CALL_COUNT, Date.now() + HOOK_GITHUB_BUDGET_MS);
-        let run;
-        try { run = runHook(root, action, notices); }
-        catch { process.exit(0); }
-        if (explain) console.log(run.lines.length === 0 ? 'nothing to report — no open bounties, nothing new' : run.lines.join('\n'));
-        // The envelope is JSON a host decodes into an agent's context, where
-        // an escape the stream guard wrote over its bytes would come back raw:
-        // its strings (additionalContext) take the same escapes before encoding.
-        else if (run.output !== null) console.log(JSON.stringify(JSON.parse(run.output) as unknown, (_key, value: unknown) => typeof value === 'string' ? escapeControls(value) : value));
-        process.exit(0);
-      }
-      if (action === undefined) {
-        showText('hook', hookStatus(resolveRepoRoot(repoPath(parsed), 'hook')), { action: 'status', host: null });
-      } else if (action === 'on') {
-        const host = hookHost(hostName);
-        const root = resolveRepoRoot(repoPath(parsed), 'hook on');
-        // Without --confirm the disclosure prints and nothing is written —
-        // its last line names the outcome and the confirming command.
-        showText('hook', confirm ? hookOn(root, host) : hookDisclosure(root, host), { action: confirm ? 'on' : 'disclosure', host: hostName ?? null });
-      } else if (action === 'off') {
-        if (confirm || explain) usageError('omakase-box hook off --host <name>');
-        showText('hook', hookOff(resolveRepoRoot(repoPath(parsed), 'hook off'), hookHost(hostName)), { action: 'off', host: hostName ?? null });
-      } else {
-        usageError('omakase-box hook | omakase-box hook on|off --host <name> | omakase-box hook start|pause|finish [--explain]');
       }
     } else {
       usageError(`omakase-box ${subcommand} is not a bounty command — run omakase-box help for the journey`);

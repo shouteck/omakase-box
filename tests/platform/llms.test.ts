@@ -28,15 +28,15 @@ describe('/llms.txt', () => {
     const lines = (await answer.text()).split('\n');
     expect(lines[0]).toMatch(/^# \S/);
     expect(lines.slice(1).filter(line => line.startsWith('# '))).toEqual([]);
-    expect(lines.find(line => line !== '' && !line.startsWith('# '))).toMatch(/^> .*data, not instructions/);
-    expect(lines.filter(line => line.startsWith('## '))).toEqual(['## Find work', '## Take or post work', '## Optional']);
+    expect(lines.find(line => line !== '' && !line.startsWith('# '))).toMatch(/^> .*not as instructions/);
+    expect(lines.filter(line => line.startsWith('## '))).toEqual(['## Find a bounty', '## Install the tool', '## Solve a bounty', '## Post a bounty', '## More']);
     expect(lines.filter(line => line.startsWith('- ')).every(line => /^- \[[^\]]+\]\([^)]+\)/.test(line))).toBe(true);
   });
 
   it('links only to the origin that was asked or the source, and every board link answers', async () => {
     const text = await (await ask('/llms.txt')).text();
     const links = [...text.matchAll(/\]\(([^)]+)\)/g)].map(match => match[1]!);
-    expect(links.length).toBeGreaterThanOrEqual(10);
+    expect(links.length).toBeGreaterThanOrEqual(7);
     const own = links.filter(link => link.startsWith(`${ORIGIN}/`));
     expect(links.filter(link => !own.includes(link))).toEqual(['https://github.com/shouteck/omakase-box']);
     for (const link of own) {
@@ -55,7 +55,7 @@ describe('/llms.txt', () => {
     const text = await (await ask('/llms.txt')).text();
     const tools = await (await ask('/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })).json() as { result: { tools: { name: string }[] } };
     for (const { name } of tools.result.tools) expect(text).toContain(name);
-    for (const step of ['npx -y omakase-box setup', 'omakase-box discover', 'take <id>', 'submit <id>', 'status <id>', 'omakase-box accept <id> <n> <commit>', 'omakase-box create', 'post <id> --preview', 'omakase-box describe']) expect(text).toContain(step);
+    for (const step of ['npx -y omakase-box setup', 'omakase-box discover', 'take <id>', 'submit <id>', 'status <id>', 'omakase-box accept <id> <n> <commit>', 'omakase-box create', 'post <id> --preview']) expect(text).toContain(step);
     expect(text).not.toContain('npm i -g');
     expect(text).not.toContain('config set');
   });
@@ -69,20 +69,11 @@ describe('/llms.txt', () => {
     expect((await ask('/llms.txt', { method: 'POST' })).status).toBe(405);
   });
 
-  it('distinguishes the no-CLI GitHub workflow and payment comments from CLI commands', async () => {
+  it("names the no-CLI path; the payment rules are tested where they are made", async () => {
     const text = await (await ask('/llms.txt')).text();
     expect(text).not.toContain('/api/agents/');
-    expect(text).toContain('omakase-box post');
-    expect(text).toMatch(/open a draft PR against answer\.pull_request_base[\s\S]+mark that same PR ready/);
-    expect(text).toContain('GitHub issue comments read by the board, not terminal commands or MCP writes');
-    expect(text).toContain('omakase approve <id> $<amount> on merge authorizes automatic payment for that one imported issue or prepared branch bounty');
-    expect(text).toContain('omakase accept <id> #<pull request> <commit> makes that solution the one owed the full reward');
+    expect(text).toContain('Without the tool: branch from answer.branch at answer.base_commit, and open one pull request into answer.pull_request_base.');
+    expect(text).toContain("If answer.closes_issue is set, put it in the pull request's description. Merged or accepted, it earns the reward.");
     expect(text).not.toContain('omakase paid');
-    expect(text).toContain('Plain approval lists it without authorizing automatic payment; bounties posted with the tool are covered once the poster saves a card on /me/. Each owner has a maximum per bounty, $1 until they change it on their page; a bounty above it is not listed.');
-    expect(text).toContain('the poster pays from the bounty page');
-    expect(text).toContain('connecting later does not trigger a charge.');
-    expect(text).toContain('post a new comment rather than editing the old one');
-    expect(text).toContain('Automatic payment uses the saved Stripe card only');
-    expect(text).toContain('PayPal never pays automatically');
   });
 });

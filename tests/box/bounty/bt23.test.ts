@@ -14,7 +14,7 @@ import { withoutGh } from './github-fixture.js';
 // becomes a record. What follows proves the conversion table row by row, and
 // that the repository's own five ended records still load and show as before.
 
-const created = (repo: string) => finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), why: 'a reason' }));
+const created = (repo: string) => finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md') }));
 
 // Rewrite a created record on disk in an older shape — the way the record
 // files actually sit. `rewrite` then reads it through the load

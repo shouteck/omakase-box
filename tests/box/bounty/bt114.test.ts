@@ -22,7 +22,7 @@ describe('BT114: the bounty issue text', () => {
   });
 
   it('with no reward: the first line says so and the Reward section says nothing is stated', () => {
-    const body = renderBountyIssue({ ...input, format: { ...format, reward: { amount: 0, currency: 'USD' } }, board: '', note: null }).body;
+    const body = renderBountyIssue({ ...input, format: { ...format, reward: { amount: 0, currency: 'USD' } }, board: '' }).body;
     expect(body.split('\n')[0]).toBe('**No reward**');
     expect(body).toContain('## Reward\n\nNo reward is stated.\n');
     expect(body).not.toContain('What was already tried');

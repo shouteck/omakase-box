@@ -26,17 +26,9 @@ export const toolVersion = (): string => `omakase-box@${packageVersion()}`;
 const PREVIEW_NAMES_PER_RULE = 20;
 
 export interface CreateOptions {
-  readonly resumeNote?: string;
   readonly repoPath: string;
-  /** `--why "<one line>"`: why this is being handed off — required. It lives
-      only in the record, so the reasons for handing off can be learned. */
-  readonly why: string;
   /** `--title`: absent or blank, the title is the task's first non-empty line. */
   readonly title?: string;
-  /** `--part-of "<job or bounty-id>"`: the larger job or parent bounty this
-      bounty belongs to — one recorded line, shown on status and matched by
-      `find` (BT28). */
-  readonly partOf?: string;
   readonly taskPath: string;
   /** `--reward "<whole dollars>"`: the reward this bounty states, as typed (BT103). Absent: none is named, and post needs one. */
   readonly reward?: string;
@@ -52,10 +44,6 @@ export interface BountyPlan {
   /** True when deriveTitle shortened the raw text — the preview then states
       the rule so the issue's title is never a surprise. */
   readonly titleShortened: boolean;
-  /** One line of why — record only, never shipped. */
-  readonly why: string;
-  /** The job or bounty this bounty belongs to — record only (BT28). */
-  readonly partOf?: string;
   /** The reward this bounty names (BT103), stored on the draft; absent when it names none. */
   readonly reward?: { readonly amount: number };
   readonly task: { readonly file: string; readonly text: string };
@@ -144,14 +132,6 @@ export function resolveRepoRoot(repoPath: string, command?: string): string {
 }
 
 export function planBounty(options: CreateOptions): BountyPlan {
-  const why = options.why.trim();
-  if (why === '') {
-    throw new BountyRefused('missing-why', 'create needs one line of why; next: pass --why "<why this is handed off>". It is kept only in the record, never shipped, so the reasons for handing off can be learned from use');
-  }
-  const partOf = options.partOf?.trim();
-  if (options.partOf !== undefined && partOf === '') {
-    throw new BountyRefused('missing-part-of', 'a blank --part-of names no job or bounty; next: pass --part-of "<job or bounty-id>" or leave it out');
-  }
   // A reward typed as a bad amount is refused before anything is read or written (BT103).
   if (options.reward === undefined) throw new BountyRefused('reward-required', '--reward is missing: a bounty states the reward it names; nothing was written; next: omakase-box create --reward <whole dollars> <options as before>');
   const reward = namedReward(options.reward);
@@ -199,9 +179,9 @@ export function planBounty(options: CreateOptions): BountyPlan {
   const scanBinary = files.flatMap((file, index) => binaryFiles.has(index) ? [file.path] : []);
   const scanHits = found.filter(hit => !publishListed(publish.safe, hit.path));
   // The bounty's own text is read too (BT45) — the title as it will be
-  // published, the why and the task. A field has no path, so the safe
+  // published and the task. A field has no path, so the safe
   // list never applies to it.
-  const textHits = scanFields([['(title)', title], ['(why)', why], ['(task text)', task.text]]);
+  const textHits = scanFields([['(title)', title], ['(task text)', task.text]]);
   const scan = { hits: [...textHits, ...scanHits], suppressed: found.length - scanHits.length, binary: scanBinary, filesScanned: files.length - scanBinary.length };
   const ruleRemovals: RuleRemoval[] = rules
     .map(rule => ({ rule: rule.name, paths: removed.filter(entry => entry.rule === rule.name).map(entry => entry.path) }))
@@ -217,13 +197,10 @@ export function planBounty(options: CreateOptions): BountyPlan {
       changed: [...new Set([
         ...ownerGitOutcome(repoRoot, ['diff', '--name-only', '--no-renames', '-z', ...(snapshot.baseCommit === null ? [] : ['HEAD'])]).stdout.split('\0').filter(Boolean),
         ...ownerGitOutcome(repoRoot, ['ls-files', '--others', '--exclude-standard', '-z']).stdout.split('\0').filter(Boolean)
-      ])].filter(path => !path.startsWith('.box/bounties/') && !path.startsWith('.box/local/')).sort(),
-      note: options.resumeNote?.trim() || null
+      ])].filter(path => !path.startsWith('.box/bounties/') && !path.startsWith('.box/local/')).sort()
     },
     title,
     titleShortened: derived.shortened,
-    why,
-    ...(partOf !== undefined ? { partOf } : {}),
     ...(reward !== undefined ? { reward: { amount: reward } } : {}),
     task,
     snapshot: { commit: snapshot.commit, tree: snapshot.tree, baseCommit: snapshot.baseCommit },
@@ -242,14 +219,14 @@ export function renderPreview(plan: BountyPlan): string {
   lines.push(`  repository: ${plan.repoRoot}`);
 
   if (plan.scan.hits.length === 0) {
-    lines.push(`  pre-publish scan of the shipped set and the bounty's text: clean — ${plan.scan.filesScanned} file(s) read, with the title, why and task text`);
+    lines.push(`  pre-publish scan of the shipped set and the bounty's text: clean — ${plan.scan.filesScanned} file(s) read, with the title and task text`);
   } else {
     lines.push(`  pre-publish scan of the working state and the bounty's text: ${plan.scan.hits.length} secret-shaped hit(s) — posting re-checks what becomes public for the first time:`);
     // Every path the tool names is quoted (BT43 correction 5): after an
     // apply the working state holds file names a solver chose.
     for (const hit of plan.scan.hits) lines.push(`    ${hitPlace(hit)} — ${hit.rule}`);
     // A field has no path for the owner's lists to settle (BT45).
-    if (plan.scan.hits.some(hit => isTextField(hit.path))) lines.push('    next: remove it from the title, why or task text and create the bounty again — omakase-box close <id> ends this draft');
+    if (plan.scan.hits.some(hit => isTextField(hit.path))) lines.push('    next: remove it from the title or task text and create the bounty again — omakase-box close <id> ends this draft');
   }
   lines.push(`  ${SCAN_LIMIT_LINE}`);
   if (plan.scan.suppressed > 0) lines.push(`    ${plan.scan.suppressed} hit(s) sit on paths the owner listed safe to publish — not held`);
@@ -265,156 +242,24 @@ export function renderPreview(plan: BountyPlan): string {
   // A field the scan flagged is not echoed back: the value is never printed (BT45).
   const flagged = (label: string): boolean => plan.scan.hits.some(hit => hit.path === label);
   lines.push(flagged('(title)') ? `  title: ${WITHHELD}` : `  title: ${plan.title}${plan.titleShortened ? ` (shortened — a leading # and anything past the first sentence or ${TITLE_LIMIT} characters are dropped)` : ''}`);
-  lines.push(flagged('(why)') ? `  why: ${WITHHELD}` : `  why: ${plan.why} (record only — never shipped)`);
   // What a post states: the reward named here (BT103, BT110: there is no usual reward) — the same rule `post` applies.
   const stated = rewardAmountFor(plan);
   lines.push(plan.reward !== undefined
     ? `  reward: $${stated}, named for this bounty`
     : '  reward: none set');
   lines.push(`  task: ${plan.task.file === 'standard input' ? plan.task.file : showPath(plan.task.file)}`);
-  lines.push('  note: written by the tool from the changed files — kept locally');
   lines.push(plan.task.file === 'standard input' ? '  standard input creates no task file' : '  the task file stays where it is — the tool reads it and never commits or removes it');
   return lines.join('\n');
 }
 
-// gathers: the files the working state already changed relative to the
-// snapshot's base commit. The note SHIPS — a changed path is named only when it
-// is part of the shipped set or, for a file the working state deleted, when no
-// never-ship rule would have kept it out — so a removed never-ship name can
-// never be named inside the bounty. Both judgements run on the canonical path,
-// the same one shipping was decided on — never the diff's tree spelling.
-// Gathering never crashes create: a repository with nothing to report gets a
-// plain note, and a failed read falls back to one too.
-function composeNote(plan: BountyPlan): { file: string; text: string } {
-  const lines: string[] = ['written by the tool from the changed files.'];
-  try {
-    if (plan.snapshot.baseCommit === null) {
-      lines.push('', 'the repository has no commits yet — every shipped file is new work.');
-    } else {
-      // Classification speaks canonical paths for what LIVES and base-tree
-      // spellings for what is GONE. Shipping and the never-ship rules were
-      // decided on realpath-resolved names, so a file tracked through a
-      // junction (jdir/f.py) ships as realdir/f.py and is classified by what
-      // it resolves to; canonicalForNew plays the same trick it does for
-      // a new path, realpathing the nearest EXISTING ancestor. But a deleted
-      // path can only resolve through whatever occupies the spelling NOW — a
-      // junction planted where the file was would redirect every fact about
-      // the deletion to the link's target — so deletions are judged by the
-      // base tree's own spellings, the names the owner knows.
-      const realRoot = plan.repoRoot; // already canonical — resolveRepoRoot realpaths it
-      const canonicalDiffPath = (name: string): string | null => {
-        const offset = toPosixPath(relative(realRoot, canonicalForNew(join(realRoot, ...name.split('/')))));
-        return offset === '' || offset.startsWith('../') || offset === '..' || isAbsolute(offset) ? null : offset;
-      };
-      const shipped = new Map(plan.files.map(file => [file.path.toLowerCase(), file.path]));
-      const rules = shipRules(plan.repoRoot);
-      // --no-renames: rename detection folds a paired delete+add into one
-      // line naming only the target (`git mv a.py .env` emits just `.env`),
-      // which would hide the shipped file the working state lost.
-      const diff = gitOutcome(plan.repoRoot, ['diff', '--name-only', '-z', '--no-renames', plan.snapshot.baseCommit, plan.snapshot.commit]);
-      if (diff.status !== 0) throw new Error(`git diff failed: ${diff.stderr.trim()}`);
-      // The base tree's blob spellings — the names the owner committed. -c
-      // core.quotepath=false keeps non-ASCII names unquoted, as in the
-      // snapshot's own ls-tree.
-      const baseBlobs = new Set<string>();
-      // BT55: the plain -z -l records, not --format=%(path), which still quotes a name holding a quote character.
-      const baseListing = gitOutcome(plan.repoRoot, ['-c', 'core.quotepath=false', 'ls-tree', '-r', '-z', '-l', plan.snapshot.baseCommit]);
-      if (baseListing.status !== 0) throw new Error(`git ls-tree failed: ${baseListing.stderr.trim()}`);
-      for (const entry of parseTreeListing(baseListing.stdout)) {
-        if (entry.type === 'blob') baseBlobs.add(entry.path);
-      }
-      const baseBlobsLower = new Set([...baseBlobs].map(path => path.toLowerCase()));
-      // Fates: a gitlink still in the snapshot tree is a moved submodule,
-      // named as one. A diff name that is itself a base blob is judged by its
-      // SPELLING before any live canonicalisation: a rule-covered spelling
-      // still suppresses (`.env` names stay out); a spelling absent from the
-      // snapshot's blobs is a deletion — named by its base spelling, never
-      // resolved through live ancestors; and a spelling that survives only as
-      // a modified blob resolving onto ANOTHER base-tracked path is a junction
-      // replacement — the file no longer exists as itself in the shipped set,
-      // so it is named deleted by the same judgement (a rule-covered
-      // *canonical* must never suppress a rule-free base spelling's change).
-      // Only a base spelling that still stands on its own falls through to
-      // live canonicalisation — a stable junction's canonical was never a
-      // base path, which is what tells it from a post-base replacement.
-      // Anything else — an addition, or a live path under a new spelling — is
-      // canonicalised and named under what it ships as, unless it is a
-      // rule-covered name (unlisted) or a new spelling of a base-tracked file
-      // (a junction repopulating a tracked dir adds a diff line whose
-      // canonical is an unchanged real file — the file itself reports, or
-      // nothing changed).
-      const named = new Set<string>();
-      let unlisted = false;
-      const diffNames = new Set<string>();
-      for (const name of diff.stdout.split('\0')) {
-        if (name === '') continue;
-        diffNames.add(name);
-        if (plan.snapshotLinks.has(name)) { named.add(`${name} (submodule changed)`); continue; }
-        if (baseBlobs.has(name)) {
-          if (rules.some(rule => rule.match(name.toLowerCase()))) { unlisted = true; continue; }
-          if (!plan.snapshotBlobs.has(name)) { named.add(`${name} (deleted)`); continue; }
-          const asItself = shipped.get(name.toLowerCase());
-          if (asItself !== undefined) { named.add(asItself); continue; }
-          const redirect = canonicalDiffPath(name);
-          if (redirect !== null && redirect.toLowerCase() !== name.toLowerCase() && baseBlobsLower.has(redirect.toLowerCase())) {
-            named.add(`${name} (deleted)`); // replaced: the spelling resolves onto another base file
-            continue;
-          }
-        }
-        const canonical = canonicalDiffPath(name);
-        const key = (canonical ?? name).toLowerCase();
-        const shippedAs = canonical !== null ? shipped.get(key) : undefined;
-        if (shippedAs !== undefined) {
-          if (key === name.toLowerCase() || !baseBlobsLower.has(key)) named.add(shippedAs);
-          continue;
-        }
-        if (rules.some(rule => rule.match(key) || rule.match(name.toLowerCase()))) { unlisted = true; continue; }
-        if (plan.snapshotBlobs.has(name)) { unlisted = true; continue; }
-        named.add(`${canonical ?? name} (deleted)`);
-      }
-      // A deletion the diff cannot show: `add -A` repopulates a spelling
-      // through a replacement junction (identical bytes, no line), so a base
-      // file that now resolves onto a DIFFERENT base-tracked file exists only
-      // as a link's view — the shipped set no longer carries its name. A live
-      // junction-tracked file resolves to a canonical that was never a base
-      // path, which is what tells the two apart.
-      for (const name of baseBlobs) {
-        if (diffNames.has(name) || shipped.has(name.toLowerCase()) || !plan.snapshotBlobs.has(name)) continue;
-        const canonical = canonicalDiffPath(name);
-        if (canonical === null || canonical.toLowerCase() === name.toLowerCase()) continue;
-        const key = canonical.toLowerCase();
-        if (!baseBlobsLower.has(key)) continue; // a stable junction — its canonical was never a base path
-        if (rules.some(rule => rule.match(name.toLowerCase()))) { unlisted = true; continue; }
-        named.add(`${name} (deleted)`);
-      }
-      if (named.size > 0) {
-        lines.push('', `files already changed in the working state (against commit ${plan.snapshot.baseCommit.slice(0, 12)}):`);
-        for (const name of [...named].sort()) lines.push(`  ${name}`);
-      }
-      if (unlisted) {
-        lines.push('', named.size === 0
-          ? 'the working state differs from the last commit only in files that do not ship — their names are not listed by design.'
-          : 'other changed paths do not ship and are not named.');
-      }
-    }
-    if (lines.length === 1) lines.push('', 'nothing else to report — the working state matches the last commit.');
-  } catch {
-    lines.push('', 'the tool could not gather more — inspect the repository for what was tried.');
-  }
-  return { file: 'tool-written', text: `${lines.join('\n')}\n` };
-}
-
 export function finalizeBounty(plan: BountyPlan): BountyResult {
-  const note = composeNote(plan);
   const createdAt = new Date().toISOString();
   const id = `bt-${sha256(`${plan.snapshot.commit}\n${plan.title}\n${createdAt}`).slice(0, 12)}`;
   const written = writeNewRecord(plan.repoRoot, {
-    id, title: plan.title, why: plan.why, createdAt,
-    ...(plan.partOf !== undefined ? { partOf: plan.partOf } : {}),
+    id, title: plan.title, createdAt,
     ...(plan.reward !== undefined ? { reward: plan.reward } : {}),
     resume: plan.resume,
-    content: { task: plan.task, note, tool: toolVersion() },
-    noteSource: 'generated',
+    content: { task: plan.task, note: null, tool: toolVersion() },
     scanFindings: plan.scan.hits.length === 0 ? [] : [{ at: createdAt, where: 'create', hits: [...plan.scan.hits], settled: null }]
   });
   return { id, plan, recordPath: written.path };

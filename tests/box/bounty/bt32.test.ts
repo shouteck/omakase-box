@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { closeBounty, loadRecord, renderStatus, statusDocument, findBounties, postBounty, answerGitHub, applyBounty, renderHelp, renderDescribe, setMergeNoticeListener, BountyRefused, syncChains, sharedRead, appendEvent, pushChain } from '../../../packages/box-bounty/index.js';
+import { closeBounty, loadRecord, renderStatus, statusDocument, postBounty, answerGitHub, applyBounty, renderHelp, setMergeNoticeListener, BountyRefused, syncChains, sharedRead, appendEvent, pushChain } from '../../../packages/box-bounty/index.js';
 import { sharedFixture, sharedPostedFixture, refused, commitFor } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
 import { git, readRecordRaw, runRoot, writeRecordRaw } from './support.js';
@@ -98,23 +98,20 @@ describe('BT32 shared bounty memory', { timeout: 180000 }, () => {
       const other = secondMachine(world);
       const status = renderStatus(other);
       expect(status).toContain(world.id);
-      expect(status).toContain('stayed on the machine that posted it');
       // BT52: the shared row became a local record, once GitHub agreed with it.
       expect(sharedRead(other, world.id)).toBeNull();
       expect(loadRecord(other, world.id).title).toBe('Repair app');
-      // find sees it too — recall by purpose crosses machines, including a
-      // word that only ever lived in the why (M3/M5).
-      expect(findBounties(other, 'repair').total).toBeGreaterThan(0);
-      expect(findBounties(other, 'eyes').total).toBeGreaterThan(0);
+      // the title reads the same on the second machine
+      expect(status).toContain('Repair app');
       // status --json carries the shared bounty with its facts.
       const doc = statusDocument(other, {}, () => {});
       const entry = (doc['bounties'] as Record<string, unknown>[]).find(row => row['id'] === world.id);
       expect(entry, 'status --json names the shared bounty').toBeDefined();
-      expect(JSON.stringify(entry)).toContain('need another pair of eyes');
+      expect(JSON.stringify(entry)).toContain('Repair app');
     }); }
   });
 
-  it('collection and apply append solution and merged events; the merge commit carries the why', () => {
+  it('collection and apply append solution and merged events; the merge commit carries no why', () => {
     { const world = sharedPostedFixture(); world.run(() => {
       answerGitHub(world.repo, world.id, 1);
       const result = applyBounty(world.repo, world.id, 1, { commit: commitFor(world.repo, world.id, Number(1)) ?? '' });
@@ -126,7 +123,7 @@ describe('BT32 shared bounty memory', { timeout: 180000 }, () => {
       expect(merged).toMatchObject({ v: 1, type: 'merged', mergeCommit: result.mergeCommit });
       // Decision 6: git log/blame answer why without the tool (M10).
       const message = git(world.repo, ['log', '-1', '--format=%B', result.mergeCommit!]);
-      expect(message).toContain('why: need another pair of eyes');
+      expect(message).not.toContain('why:');
     }); }
   });
 
@@ -303,12 +300,11 @@ describe('BT32 shared bounty memory', { timeout: 180000 }, () => {
     }); }
   });
 
-  it('create, help and describe never fetch and never push', () => {
+  it('create and help never fetch and never push', () => {
     { const world = sharedPostedFixture(); world.run(() => {
       const trace = traceGit('bt32-quiet', () => {
-        createBounty({ repoPath: world.repo, taskPath: join(world.repo, 'TASK.md'), title: 'Another task', why: 'still need eyes' });
+        createBounty({ repoPath: world.repo, taskPath: join(world.repo, 'TASK.md'), title: 'Another task' });
         renderHelp();
-        renderDescribe(world.repo);
       });
       expect(gitCalls(trace, 'fetch')).toBe(0);
       expect(gitCalls(trace, 'push')).toBe(0);

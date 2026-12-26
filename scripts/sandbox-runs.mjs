@@ -191,7 +191,7 @@ async function boardPayment(ctx, id) {
 /** The bounty, its pull request and the solver's commit, all through the tool and the solver's git. */
 async function openAndSubmit(ctx, d, state, title) {
   await d.once('created', async () => {
-    const created = await ctx.tool('owner', 'create', '--title', title, '--task', 'TASK.md', '--why', title, '--reward', '1', '--json');
+    const created = await ctx.tool('owner', 'create', '--title', title, '--task', 'TASK.md', '--reward', '1', '--json');
     state.bounty = created.id;
   });
   const id = state.bounty;

@@ -35,7 +35,7 @@ describe('an old settings file is read and blocks nothing', () => {
     const root = makeRepo({ 'app.txt': 'broken\n', 'TASK.md': 'repair it\n' });
     git(root, ['remote', 'add', 'origin', 'https://github.com/owner/denied.git']);
     writeFileSync(settingsFile(), JSON.stringify(OLD_SETTINGS));
-    const draft = finalizeBounty(planBounty({ repoPath: root, taskPath: join(root, 'TASK.md'), why: 'another pair of eyes', title: 'repair' }));
+    const draft = finalizeBounty(planBounty({ repoPath: root, taskPath: join(root, 'TASK.md'), title: 'repair' }));
     expect(draft.id).toMatch(/^bt-/);
   });
 });

@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, closeBounty, finalizeBounty, listGitHubAnswers, loadRecord, lookBounty, postBounty, previewGitHub, renderDescribe, renderHelp, renderOpenLine, renderStatus } from '../../../packages/box-bounty/index.js';
+import { applyBounty, closeBounty, finalizeBounty, listGitHubAnswers, loadRecord, lookBounty, postBounty, previewGitHub, renderHelp, renderStatus } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, fingerprint, git, readRecordRaw, runRoot, write } from './support.js';
 import { resolveProgram } from '../../../packages/box-bounty/program.js';
 import { git as objectGit, gitWriteBlob } from '../../../packages/box-bounty/git.js';
@@ -89,7 +89,6 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(state().issues).toHaveLength(1);
     expect(renderStatus(repo, { full: true })).toContain(pub.issue!.url);
     expect(renderStatus(repo, { full: true })).not.toContain('snapshot-posted');
-    expect(renderOpenLine(repo)).toContain(pub.branch);
     expect(fingerprint(repo)).toEqual(before);
   }));
 
@@ -252,7 +251,6 @@ describe('GitHub bounty destination, entirely offline', () => {
     // BT17: the per-request collect commands are said once — the bounty's one
     // `next:` names the command shape and the listing names the request.
     expect(refreshed).toContain(`omakase-box look ${id} <number>`);
-    expect(renderOpenLine(repo)).toContain('#1 by owner');
     const observedAt = loadRecord(repo, id).github!.outside!.at;
     update({ fail: '/issues' });
     const stale = renderStatus(repo);
@@ -316,12 +314,7 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(state().issues[0]!.state).toBe('closed');
   }, { collected: true }));
 
-  it('states the public-only, free, unwatched and no-execution facts before preparation', () => {
-    const text = renderDescribe(null) + renderHelp();
-    expect(text).toContain('already-public'); expect(text).toContain('free'); expect(text).not.toContain('Nobody is known'); // BT53: the owner's decision removed the sentence
-    expect(text).toContain('nothing a solver wrote is ever run');
-  });
-
+  
   it('routes the built CLI preview, post, status and PR commands through the adapter', () => fixture(({ repo, id, state, pr }) => {
     const cli = (...args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args, '--repo', repo], { encoding: 'utf8' });
     const before = readRecordRaw(repo, id);

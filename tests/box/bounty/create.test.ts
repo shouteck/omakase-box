@@ -19,7 +19,6 @@ function repoWithTask(files: Record<string, string>): string {
 function options(repo: string, extra: Partial<CreateOptions> = {}): CreateOptions {
   return {
     repoPath: repo,
-    why: 'stuck after two approaches',
     title: 'make the check pass',
     taskPath: join(repo, 'TASK.md'),
     ...extra
@@ -44,27 +43,15 @@ describe('bounty create end to end', () => {
 });
 
 describe('BT3b — fewer things to supply', () => {
-  it('refuses create without --why by name — missing-why, never a usage wall', () => {
-    const repo = repoWithTask({ 'src/x.py': 'x\n' });
-    for (const why of [undefined, '   '] as (string | undefined)[]) {
-      try {
-        planBounty({ repoPath: repo, why: why ?? '', taskPath: join(repo, 'TASK.md'), });
-        expect.unreachable('expected refusal');
-      } catch (error) {
-        expect(error).toBeInstanceOf(BountyRefused);
-        expect((error as BountyRefused).reason).toBe('missing-why');
-      }
-    }
-  });
-
+  
   it('derives the title from the task\'s first non-empty line; --title still wins', () => {
     const repo = repoWithTask({ 'src/x.py': 'x\n' });
     write(repo, 'TASK.md', '\n\n  Make the check pass.\nwith more detail below\n');
-    const derived = planBounty({ repoPath: repo, why: 'w', taskPath: join(repo, 'TASK.md'), });
+    const derived = planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), });
     expect(derived.title).toBe('Make the check pass.');
-    const blank = planBounty({ repoPath: repo, why: 'w', title: '   ', taskPath: join(repo, 'TASK.md'), });
+    const blank = planBounty({ repoPath: repo, title: '   ', taskPath: join(repo, 'TASK.md'), });
     expect(blank.title).toBe('Make the check pass.');
-    const given = planBounty({ repoPath: repo, why: 'w', title: 'given title', taskPath: join(repo, 'TASK.md'), });
+    const given = planBounty({ repoPath: repo, title: 'given title', taskPath: join(repo, 'TASK.md'), });
     expect(given.title).toBe('given title');
   });
 
@@ -77,7 +64,6 @@ describe('BT3b — fewer things to supply', () => {
     write(repo, 'NEW.md', 'uncommitted\n');
     const result = finalizeBounty(planBounty({
       repoPath: repo,
-      why: 'w',
       taskPath: join(repo, 'TASK.md'),
     }));
     const manifest = readDraft(result);
@@ -96,7 +82,6 @@ describe('BT3b — fewer things to supply', () => {
     write(repo, 'id_rsa', 'fake-key-changed\n'); // the only diff is a path that never ships
     const result = finalizeBounty(planBounty({
       repoPath: repo,
-      why: 'w',
       taskPath: join(repo, 'TASK.md'),
     }));
     const text = readDraft(result).note?.text ?? '';
@@ -110,7 +95,6 @@ describe('BT3b — fewer things to supply', () => {
     rmSync(join(repo, '.env')); // a deleted never-ship path: real, but never named
     const result = finalizeBounty(planBounty({
       repoPath: repo,
-      why: 'w',
       taskPath: join(repo, 'TASK.md'),
     }));
     const text = readDraft(result).note?.text ?? '';
@@ -127,7 +111,6 @@ describe('BT3b — fewer things to supply', () => {
     });
     const result = finalizeBounty(planBounty({
       repoPath: repo,
-      why: 'w',
       taskPath: join(repo, 'TASK.md'),
     }));
     const text = readDraft(result).note?.text ?? '';
@@ -149,7 +132,6 @@ describe('BT3b — fewer things to supply', () => {
     write(repo, 'realdir/f.py', 'x2\n'); // the changed bytes ship under the canonical name
     const result = finalizeBounty(planBounty({
       repoPath: repo,
-      why: 'w',
       taskPath: join(repo, 'TASK.md'),
     }));
     const manifest = readDraft(result);
@@ -173,7 +155,6 @@ describe('BT3b — fewer things to supply', () => {
     });
     const result = finalizeBounty(planBounty({
       repoPath: repo,
-      why: 'w',
       taskPath: join(repo, 'TASK.md'),
     }));
     const text = readDraft(result).note?.text ?? '';
@@ -194,7 +175,6 @@ describe('BT3b — fewer things to supply', () => {
     });
     const result = finalizeBounty(planBounty({
       repoPath: repo,
-      why: 'w',
       taskPath: join(repo, 'TASK.md'),
     }));
     const text = readDraft(result).note?.text ?? '';
@@ -216,7 +196,6 @@ describe('BT3b — fewer things to supply', () => {
     });
     const result = finalizeBounty(planBounty({
       repoPath: repo,
-      why: 'w',
       taskPath: join(repo, 'TASK.md'),
     }));
     const text = readDraft(result).note?.text ?? '';
@@ -237,7 +216,6 @@ describe('BT3b — fewer things to supply', () => {
     });
     const result = finalizeBounty(planBounty({
       repoPath: repo,
-      why: 'w',
       taskPath: join(repo, 'TASK.md'),
     }));
     const manifest = readDraft(result);
@@ -260,7 +238,6 @@ describe('BT3b — fewer things to supply', () => {
     });
     const result = finalizeBounty(planBounty({
       repoPath: repo,
-      why: 'w',
       taskPath: join(repo, 'TASK.md'),
     }));
     const text = readDraft(result).note?.text ?? '';
@@ -283,7 +260,6 @@ describe('BT3b — fewer things to supply', () => {
     git(join(repo, 'sub'), ['-c', 'user.name=bt1-test', '-c', 'user.email=bt1@test.invalid', 'commit', '-qm', 's2']);
     const result = finalizeBounty(planBounty({
       repoPath: repo,
-      why: 'w',
       taskPath: join(repo, 'TASK.md'),
     }));
     const text = readDraft(result).note?.text ?? '';
@@ -295,7 +271,6 @@ describe('BT3b — fewer things to supply', () => {
     const repo = makeRepo({ 'src/x.py': 'x\n', 'TASK.md': 'the task\n' });
     const result = finalizeBounty(planBounty({
       repoPath: repo,
-      why: 'w',
       taskPath: join(repo, 'TASK.md'),
     }));
     const text = readDraft(result).note?.text ?? '';

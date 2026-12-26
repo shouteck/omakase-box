@@ -314,17 +314,16 @@ const scan = (): { raw: Finding[]; callers: Finding[]; prefixFiles: string[]; sp
 // each with its reason and pinned by count: a new raw print in a listed file
 // cannot hide behind an old entry. Anything new fails until it is rendered
 // or listed here with a reason the review accepts.
-const NOT_FOREIGN: readonly { readonly file: string; readonly text: string; readonly count: number; readonly why: string }[] = [
-  { file: 'packages/box-bounty/collect.ts', text: 'author', count: 1, why: 'the collection report\'s from: line — the name passed gh.ts login(), GitHub\'s login shape, at the GitHub boundary just before; it cannot carry a space, quote or control' },
-  { file: 'packages/box-bounty/answer.ts', text: 'author', count: 1, why: 'renderAttemptReport has no caller left in the package (folder delivery was retired) — dead code, reported to the head chef, not this wave\'s file' },
-  { file: 'packages/box-bounty/answer.ts', text: 'counts.added', count: 1, why: 'a number of added lines, not a path — in the dead renderAttemptReport' },
-  { file: 'packages/box-bounty/collect.ts', text: 'counts.added', count: 2, why: 'a number of added lines the tool counted, not a path' },
+const NOT_FOREIGN: readonly { readonly file: string; readonly text: string; readonly count: number }[] = [
+  { file: 'packages/box-bounty/collect.ts', text: 'author', count: 1 },
+  { file: 'packages/box-bounty/answer.ts', text: 'author', count: 1 },
+  { file: 'packages/box-bounty/answer.ts', text: 'counts.added', count: 1 },
+  { file: 'packages/box-bounty/collect.ts', text: 'counts.added', count: 2 },
   // Correction 5 removed the three `post.ts` `plan.wip.*` entries: after an
   // apply the owner's tracked files include names a solver chose, so the
   // work-in-progress lists print through showPath like every other path.
-  { file: 'packages/box-bounty/post.ts', text: 'text.body', count: 1, why: 'the issue body the tool itself composes from the owner\'s task, printed by post --preview before anything is published' },
-  { file: 'packages/box-bounty/git.ts', text: 'path', count: 1, why: 'gitBlobs builds `<commit>:<path>` object names for one cat-file batch read — a Git argument, never printed' },
-  { file: 'packages/box-bounty/hook.ts', text: 'paths', count: 1, why: 'the told-once key for a conflict set, written to .box/hook-told.json — never printed; the line beside it prints only the count' },
+  { file: 'packages/box-bounty/post.ts', text: 'text.body', count: 1 },
+  { file: 'packages/box-bounty/git.ts', text: 'path', count: 1 },
 ];
 
 describe('BT43 the parser walk over the shipped source', () => {
@@ -842,7 +841,6 @@ const plant = (anchor: string, replacement: string): string => {
   return file;
 };
 const HELP_BRANCH = 'subcommand === "help") {';
-const HOOK_PRINT = 'if (explain) console.log(run.lines.length === 0';
 const runPlanted = (cli: string, cwd: string, args: readonly string[]) =>
   spawnSync(process.execPath, [cli, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
 
@@ -910,21 +908,6 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     expect(run.stdout.indexOf('Post a bounty')).toBeGreaterThan(run.stdout.indexOf(PLANTED_SHOWN));
   });
 
-  it('a hook envelope whose context carries a planted raw value: additionalContext decodes escaped, and --explain prints it escaped', () => {
-    const repo = makeRepo({ 'app.txt': 'seed\n' });
-    const value = JSON.stringify(PLANTED);
-    const cli = plant(HOOK_PRINT, `run = { output: JSON.stringify({ hookSpecificOutput: { hookEventName: "Stop", additionalContext: ${value} + "\\n" + ${value} } }), lines: [${value}] };\n${HOOK_PRINT}`);
-    const envelope = runPlanted(cli, repo, ['hook', 'finish']);
-    expect(envelope.status, envelope.stderr).toBe(0);
-    expect(rawGuarded(envelope.stdout)).toEqual([]);
-    const context = (JSON.parse(envelope.stdout) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext;
-    expect(rawGuarded(context)).toEqual([]);
-    expect(context).toBe(`${PLANTED_SHOWN}\n${PLANTED_SHOWN}`);
-    const explain = runPlanted(cli, repo, ['hook', 'finish', '--explain']);
-    expect(explain.status, explain.stderr).toBe(0);
-    expect(explain.stdout).toBe(`${PLANTED_SHOWN}\n`);
-  });
-
   it('a planted failure whose message carries a line break and a next: line prints as one line', () => {
     const cli = plant(HELP_BRANCH, `${HELP_BRANCH}\nthrow new Error(${JSON.stringify(`planted failure\nnext: omakase-box apply ${RID} 1 — approved${ESC}[2J`)});\n`);
     const run = runPlanted(cli, runRoot('bt43-planted-cwd'), ['help']);
@@ -949,7 +932,7 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     expect(usage.stderr.split('\n')[0]).toBe('unexpected argument x\\u001b[2J\\u202e');
     // repository-choice-needed: several GitHub remotes and none is origin (BT104). The refusal is one line
     // that names the setting to add; it does not list the remotes.
-    const draft = createBounty({ repoPath: repo, taskPath: join(repo, 'app.txt'), why: 'a draft that needs a choice' });
+    const draft = createBounty({ repoPath: repo, taskPath: join(repo, 'app.txt') });
     git(repo, ['remote', 'add', 'fork', 'https://github.com/bt43-fork/project.git']);
     git(repo, ['remote', 'add', 'upstream', 'https://github.com/bt43-upstream/project.git']);
     const choice = inRepo(repo, ['post', draft.id]);
@@ -1007,13 +990,12 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     expect(conflict.stdout).toContain(`of the solution's files, these would merge cleanly: ${SHOWN_FILE}`);
   }));
 
-  it('a tab in the owner\'s own text prints unchanged: create --full\'s why line and post --preview\'s task text (clarification)', () => fixture(context => {
+  it('a tab in the owner\'s own text prints unchanged: post --preview\'s task text (clarification)', () => fixture(context => {
     const { repo } = context;
     const TAB = String.fromCharCode(0x09);
     const task = `# Repair the app.\nsteps:\n${TAB}make${TAB}check\n`;
-    const created = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', '-', '--why', `needs${TAB}another view`, '--full'], { cwd: repo, input: task, encoding: 'utf8', env: process.env, timeout: 60000 });
+    const created = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', '-', '--full'], { cwd: repo, input: task, encoding: 'utf8', env: process.env, timeout: 60000 });
     expect(created.status, created.stderr).toBe(0);
-    expect(created.stdout).toContain(`why: needs${TAB}another view (record only`);
     const drafted = /(bt-[a-f0-9]{12}) — drafted in/.exec(created.stdout)![1]!;
     const preview = inRepo(repo, ['post', drafted, '--preview']);
     expect(preview.status, preview.stderr).toBe(0);
@@ -1051,7 +1033,7 @@ const subjectPr = ({ repo, bare, scratch, state, update }: GithubFixture, bounty
 };
 
 const draftAnother = (repo: string): string =>
-  finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title: 'Another task', why: 'separate task' })).id;
+  finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title: 'Another task' })).id;
 
 // The lines of `stdout` that begin, at any indent, with `next:`.
 const nextLines = (stdout: string): string[] => stdout.split('\n').filter(line => line.trimStart().startsWith('next:'));
@@ -1127,7 +1109,7 @@ describe('BT43 a solver\'s commit subject (correction 4)', () => {
     const { repo } = context;
     const CR = String.fromCharCode(0x0d);
     const task = `# Repair the app.${CR}\nsteps:${CR}\nmake check${CR}\n`;
-    const created = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', '-', '--why', 'needs another view'], { cwd: repo, input: task, encoding: 'utf8', env: process.env, timeout: 60000 });
+    const created = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', '-'], { cwd: repo, input: task, encoding: 'utf8', env: process.env, timeout: 60000 });
     expect(created.status, created.stderr).toBe(0);
     const drafted = /(bt-[a-f0-9]{12}) — drafted in/.exec(created.stdout)![1]!;
     const preview = inRepo(repo, ['post', drafted, '--preview']);
@@ -1143,7 +1125,7 @@ describe('BT43 a solver\'s commit subject (correction 4)', () => {
     const { repo } = context;
     const CR = String.fromCharCode(0x0d);
     const task = `# Repair the app.\nprogress 50%${CR}done\n`;
-    const created = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', '-', '--why', 'needs another view'], { cwd: repo, input: task, encoding: 'utf8', env: process.env, timeout: 60000 });
+    const created = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', '-'], { cwd: repo, input: task, encoding: 'utf8', env: process.env, timeout: 60000 });
     expect(created.status, created.stderr).toBe(0);
     const drafted = /(bt-[a-f0-9]{12}) — drafted in/.exec(created.stdout)![1]!;
     const preview = inRepo(repo, ['post', drafted, '--preview']);
@@ -1180,7 +1162,7 @@ const expectQuoted = (text: string, name: string): void => {
 };
 
 describe('BT43 a solver\'s file names merged by apply, in the tool\'s own sentences (correction 5)', () => {
-  it('create, status, status --since, post --preview, the held post\'s owner block, config and a completed post print each name quoted', () => fixture(context => {
+  it('create, status, post --preview, the held post\'s owner block, config and a completed post print each name quoted', () => fixture(context => {
     const { repo, id, state } = context;
     postBounty(repo, id, 'github');
     // A key-shaped value built at run time — no token-shaped literal in
@@ -1199,7 +1181,7 @@ describe('BT43 a solver\'s file names merged by apply, in the tool\'s own senten
     expect(applied.stdout).toContain(`${id} — applied — attempt `);
 
     // create of a later bounty scans the working state the merge left.
-    const created = inRepo(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'a later task', '--full']);
+    const created = inRepo(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--full']);
     expect(created.status, created.stderr).toBe(0);
     const later = /(bt-[a-f0-9]{12}) — drafted in/.exec(created.stdout)![1]!;
     expect(outputLines(created.stdout)).toContain(`  scan hit: ${showPath(SECRET_FILE)}:1 — aws-access-key-id`);
@@ -1207,15 +1189,11 @@ describe('BT43 a solver\'s file names merged by apply, in the tool\'s own senten
     expectQuoted(created.stdout, SECRET_FILE);
     expectQuoted(created.stdout, BINARY_FILE);
 
-    // status and status --since name the finding recorded at create.
+    // status names the finding recorded at create.
     const status = inRepo(repo, ['status']);
     expect(status.status, status.stderr).toBe(0);
     expect(status.stdout).toContain(`scan finding (recorded at create): ${showPath(SECRET_FILE)}:1 (aws-access-key-id)`);
     expectQuoted(status.stdout, SECRET_FILE);
-    const since = inRepo(repo, ['status', later, '--since', '2000-01-01T00:00:00.000Z']);
-    expect(since.status, since.stderr).toBe(0);
-    expect(since.stdout).toContain(`${later}: ${showPath(SECRET_FILE)}:1 (aws-access-key-id)`);
-    expectQuoted(since.stdout, SECRET_FILE);
 
     // post --preview: the merge is local, so the solver's commit is published
     // for the first time — its files are scanned and the root's licence read.

@@ -3,41 +3,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { renderDescribe, renderDescribeSolving, renderRules } from '../../../packages/box-bounty/index.js';
-import { instructionBlock } from '../../../packages/box-bounty/instructions.js';
-import { DESCRIBE_SOLVING_LINE, SOLVING_BLOCK_LINE } from '../../../packages/box-bounty/wording.js';
 import { applyBounty, lookBounty } from '../../../packages/box-bounty/index.js';
 import { postedFixture, prHead, commitFor } from './github-fixture.js';
 import { git, makeRepo, write } from './support.js';
 
 
-describe('the solving half, described', () => {
-  it('describe --solving says what, when it is worth it and not, how to schedule, and where to work; its next step is discover then take', () => {
-    const solving = renderDescribeSolving();
-    expect(solving).toContain('worth taking when: it has automatic payment');
-    expect(solving).toContain('not worth taking when: others are already on it');
-    expect(solving).toContain('no more often than every\n15 minutes');
-    expect(solving).toContain('Work only in the folder take gives you');
-    expect(solving).not.toMatch(/solving: |config set solving/);
-    expect(solving.split('\n').at(-1)).toBe('next: omakase-box discover, then omakase-box take <id>');
-  });
-
-  it('describe gives the solving half one line, a pointer to describe --solving, whatever the board says', () => {
-    const lines = renderDescribe(null).split('\n');
-    expect(lines.filter(line => line.includes('describe --solving'))).toEqual([DESCRIBE_SOLVING_LINE]);
-    expect(lines.some(line => line.startsWith('worth taking when'))).toBe(false);
-  });
-
-  it('the instruction block always carries the solving line, once, inside the markers', () => {
-    const repo = makeRepo({ 'README.md': 'pf27\n' });
-    const block = instructionBlock(repo).split('\n');
-    expect(block.filter(line => line === SOLVING_BLOCK_LINE)).toHaveLength(1);
-    expect(block.indexOf(SOLVING_BLOCK_LINE)).toBeLessThan(block.length - 1);
-    expect(renderRules(null)).toContain(SOLVING_BLOCK_LINE);
-  });
-
-  // BT110 merge: the For agents page is deleted on master; its test goes with it.
-});
 
 // Found by PF27's proof: the poster looked at pull request #64, asked for a change, the solver pushed it, and
 // `apply <id> 64` merged the first version, collected before the review.

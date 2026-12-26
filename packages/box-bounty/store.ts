@@ -2,7 +2,7 @@
 // checkout at `.box/local/box.db`, not one JSON file per bounty. Every
 // command used to read every record file (`listRecords` scanned
 // `.box/bounties/*.json`); the store answers the same questions from
-// indexed columns and, for find, a lower-cased search_text column — one
+// indexed columns — one
 // plain substring search, the same on every Node (BT31-ci). The `json` column holds
 // the record exactly as appendEvents writes it — pretty JSON plus a
 // trailing newline — so the record shape and `asRecord` validation are
@@ -314,8 +314,8 @@ function joinLegacyStore(repoRoot: string, sourcePath: string, paths: StorePaths
         }
         const record = source.prepare('SELECT * FROM records WHERE id=?').get(id) as SqlRow | undefined;
         if (record !== undefined) {
-          target.prepare('INSERT INTO records(id, stage, open, created_at, updated_at, ended_at, json, search_text) VALUES(?, ?, ?, ?, ?, ?, ?, ?)')
-            .run(record['id']!, record['stage']!, record['open']!, record['created_at']!, record['updated_at']!, record['ended_at']!, record['json']!, record['search_text']!);
+          target.prepare('INSERT INTO records(id, stage, open, created_at, updated_at, ended_at, json) VALUES(?, ?, ?, ?, ?, ?, ?)')
+            .run(record['id']!, record['stage']!, record['open']!, record['created_at']!, record['updated_at']!, record['ended_at']!, record['json']!);
         }
         for (const row of source.prepare('SELECT * FROM events WHERE bounty_id=? ORDER BY seq').all(id) as unknown as SqlRow[]) {
           target.prepare('INSERT OR IGNORE INTO events(bounty_id, seq, at, kind, json) VALUES(?, ?, ?, ?, ?)').run(row['bounty_id']!, row['seq']!, row['at']!, row['kind']!, row['json']!);
@@ -437,25 +437,6 @@ function closeStoreEntriesFor(path: string): void {
   }
 }
 
-// The searchable fields find matches, kept lower-cased in one plain column
-// so a search never parses JSON per row: the id, title, why, part-of (or
-// the retired job file), task text and the saved-job notes.
-const searchText = (record: BountyRecord): string => [
-  record.id,
-  typeof record.title === 'string' ? record.title : '',
-  record.why ?? '',
-  record.partOf ?? record.job?.file ?? '',
-  record.content?.task?.text ?? '',
-  record.content?.note?.text ?? '',
-  record.resume?.kind === 'recorded' ? record.resume.note ?? '' : ''
-].join('\n').toLowerCase();
-
-// Rows written before the search_text column: re-derive it from the stored
-// JSON (the same bytes upsertRow wrote, so the fields are the record's own).
-const storedSearchText = (json: string): string | null => {
-  try { return searchText(JSON.parse(json) as BountyRecord); } catch { return null; }
-};
-
 // The tables SQLite's FTS5 keeps behind a virtual table named records_fts.
 const FTS_SHADOWS = ['records_fts_data', 'records_fts_idx', 'records_fts_content', 'records_fts_docsize', 'records_fts_config'];
 
@@ -519,8 +500,7 @@ function setUp(db: DatabaseSync, journal: 'wal' | 'delete' = 'wal'): void {
           created_at TEXT NOT NULL,
           updated_at TEXT NOT NULL,
           ended_at TEXT,
-          json TEXT NOT NULL,
-          search_text TEXT NOT NULL DEFAULT ''
+          json TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS records_open_updated ON records(open, updated_at);
         CREATE INDEX IF NOT EXISTS records_open_ended ON records(open, ended_at);
@@ -534,8 +514,7 @@ function setUp(db: DatabaseSync, journal: 'wal' | 'delete' = 'wal'): void {
           created_at TEXT NOT NULL,
           updated_at TEXT NOT NULL,
           ended_at TEXT,
-          json TEXT NOT NULL,
-          search_text TEXT NOT NULL DEFAULT ''
+          json TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS shared_open_updated ON shared(open, updated_at);
         -- BT101: the local event log; the records row is its fold's cache.
@@ -565,15 +544,6 @@ function setUp(db: DatabaseSync, journal: 'wal' | 'delete' = 'wal'): void {
           db.prepare(OWE_ROW).run(`board:${id}`, id, seq, 'board');
         }
         db.prepare('DELETE FROM meta WHERE key=?').run(queued.key);
-      }
-      const columns = (db.prepare('PRAGMA table_info(records)').all() as unknown as { name: string }[]).map(column => column.name);
-      if (!columns.includes('search_text')) db.exec("ALTER TABLE records ADD COLUMN search_text TEXT NOT NULL DEFAULT ''");
-      // Version 1 rows have no search text; version 2 derived it from fewer
-      // note fields. Rebuilt from each row's own JSON either way.
-      const fill = db.prepare('UPDATE records SET search_text=? WHERE id=?');
-      for (const row of db.prepare('SELECT id, json FROM records').all() as unknown as { id: string; json: string }[]) {
-        const text = storedSearchText(row.json);
-        if (text !== null) fill.run(text, row.id);
       }
       dropFts(db);
       db.exec("DELETE FROM meta WHERE key='fts_stale'");
@@ -800,8 +770,8 @@ const upsertRow = (entry: StoreEntry, given: BountyRecord, intent: Intent): void
   const last = record.events.at(-1)?.at ?? record.createdAt;
   const ended = openStage(record.stage) ? null : last;
   const json = JSON.stringify(record, null, 2) + '\n';
-  stmt(entry, 'INSERT INTO records(id, stage, open, created_at, updated_at, ended_at, json, search_text) VALUES(?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET stage=excluded.stage, open=excluded.open, updated_at=excluded.updated_at, ended_at=excluded.ended_at, json=excluded.json, search_text=excluded.search_text')
-    .run(record.id, record.stage, openStage(record.stage) ? 1 : 0, record.createdAt, last, ended, json, searchText(record));
+  stmt(entry, 'INSERT INTO records(id, stage, open, created_at, updated_at, ended_at, json) VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET stage=excluded.stage, open=excluded.open, updated_at=excluded.updated_at, ended_at=excluded.ended_at, json=excluded.json')
+    .run(record.id, record.stage, openStage(record.stage) ? 1 : 0, record.createdAt, last, ended, json);
   // Cache what a fresh read would return: asRecord's in-place migrations
   // (retired command names in stored text) all live under `github`, so a
   // github-free clone is already canonical. Clone either way — a caller
@@ -1196,27 +1166,6 @@ export function forgetFileSha(repoRoot: string, name: string): void {
   });
 }
 
-// find's candidates (BT31-ci): every whitespace-separated word of the
-// needle must occur, case-folded, somewhere in the row's search_text — as a
-// substring, not a whole word, so "parser" also finds "subparser". This is
-// the only search, so it answers the same on every Node; SQLite's FTS5 is
-// not used (whether a Node's SQLite has it depends on the build, and its
-// whole-word matching disagreed with find). Words are bound parameters
-// only. Rows come in rowid order; find then re-checks the exact needle per
-// field and lists open work first, ended most recent first. A column scan:
-// no index can serve a substring. BT31-ci measured a query that matches
-// nothing at about 40 ms over 10,000 records and 380 ms over 100,000.
-export function searchRecords(repoRoot: string, needle: string, limit?: number): BountyRecord[] {
-  return withDb(repoRoot, false, entry => {
-    if (entry === undefined) return [];
-    const words = needle.toLowerCase().split(/\s+/).filter(word => word !== '');
-    if (words.length === 0) return [];
-    const sql = `SELECT id, json FROM records WHERE ${words.map(() => 'instr(search_text, ?) > 0').join(' AND ')} ORDER BY rowid${limit === undefined ? '' : ' LIMIT ?'}`;
-    const rows = (limit === undefined ? stmt(entry, sql).all(...words) : stmt(entry, sql).all(...words, limit)) as unknown as { id: string; json: string }[];
-    return rows.map(row => rowToRecord(entry, row.id, row.json)).filter((record): record is BountyRecord => record !== null);
-  });
-}
-
 // ---- shared rows (BT32) -----------------------------------------------------
 // Bounty facts learned from chain refs fetched off the configured remote.
 // They are external data — each row's json was built by this machine from
@@ -1233,7 +1182,6 @@ export interface SharedRow {
   readonly updatedAt: string;
   readonly endedAt: string | null;
   readonly record: Record<string, unknown>;
-  readonly searchText: string;
 }
 
 // Store bookkeeping keys the chain sync uses — small string values under
@@ -1271,9 +1219,9 @@ export function importShared(repoRoot: string, rows: readonly SharedRow[]): void
     refreshDataVersion(entry!);
     entry!.db.exec('BEGIN IMMEDIATE');
     try {
-      const up = stmt(entry!, 'INSERT INTO shared(id, stage, open, created_at, updated_at, ended_at, json, search_text) VALUES(?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET stage=excluded.stage, open=excluded.open, updated_at=excluded.updated_at, ended_at=excluded.ended_at, json=excluded.json, search_text=excluded.search_text');
+      const up = stmt(entry!, 'INSERT INTO shared(id, stage, open, created_at, updated_at, ended_at, json) VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET stage=excluded.stage, open=excluded.open, updated_at=excluded.updated_at, ended_at=excluded.ended_at, json=excluded.json');
       for (const row of rows) {
-        up.run(row.id, row.stage, row.open ? 1 : 0, row.createdAt, row.updatedAt, row.endedAt, JSON.stringify(row.record, null, 2) + '\n', row.searchText);
+        up.run(row.id, row.stage, row.open ? 1 : 0, row.createdAt, row.updatedAt, row.endedAt, JSON.stringify(row.record, null, 2) + '\n');
       }
       entry!.db.exec('COMMIT');
     } catch (error) {
@@ -1348,22 +1296,6 @@ export function sharedFor(repoRoot: string, id: string): BountyRecord | null {
   });
 }
 
-// find over shared rows: same all-words substring rule as searchRecords.
-export function sharedSearch(repoRoot: string, needle: string): BountyRecord[] {
-  return withDb(repoRoot, false, entry => {
-    if (entry === undefined) return [];
-    const words = needle.toLowerCase().split(/\s+/).filter(word => word !== '');
-    if (words.length === 0) return [];
-    const local = localIds(entry!);
-    const sql = `SELECT id, json FROM shared WHERE ${words.map(() => 'instr(search_text, ?) > 0').join(' AND ')} ORDER BY rowid`;
-    return (stmt(entry!, sql).all(...words) as unknown as { id: string; json: string }[])
-      .flatMap(row => {
-        if (local.has(row.id)) return [];
-        const record = sharedRowToRecord(row);
-        return record === null ? [] : [record];
-      });
-  });
-}
 
 const BS = String.fromCharCode(92);
 
@@ -1484,7 +1416,7 @@ export function settleOwed(repoRoot: string, row: OutboxRow, outcome: 'sent' | '
   });
 }
 
-/** BT101: a bounty's local events, oldest first: the history `status <id> --history` prints and the fold reads. */
+/** BT101: a bounty's local events, oldest first: the history the fold reads. */
 export function localEvents(repoRoot: string, id: string): LocalEvent[] {
   return withDb(repoRoot, false, entry => entry === undefined ? [] : (stmt(entry, 'SELECT seq, at, kind, json FROM events WHERE bounty_id=? ORDER BY seq').all(id) as unknown as LocalEvent[]));
 }

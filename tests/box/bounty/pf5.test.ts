@@ -1,5 +1,5 @@
 import { sharePaid } from '../../../packages/box-bounty/chain.js';
-import { createBounty, setBoardAddress, setInstructions } from './owner-settings.js';
+import { createBounty, setBoardAddress } from './owner-settings.js';
 // PF5 — the tool and the board, against a stand-in board that records every
 // request. The bite the brief names: a path added to the hint fails the first test.
 import childProcess, { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
@@ -349,43 +349,7 @@ describe('the CLI, end to end, with the board on', () => {
   ];
   const cli = (cwd: string, args: readonly string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
 
-  it('T1 and T4 hold: reads leave the block and the chains alone, and send only identifiers', { timeout: 300000 }, () => {
-    const world = sharedPostedFixture({ collected: true });
-    world.run(() => {
-      rewarded(world.scratch, board);
-      write(world.repo, 'AGENTS.md', 'team notes\n');
-      setInstructions(world.repo, true);
-      const draft = createBounty({ repoPath: world.repo, taskPath: join(world.repo, 'TASK.md'), why: 'a second hand-off', title: 'Second task' });
-      owe(world.repo, world.id, 'board', { event: 'posted' });
-      const file = join(world.repo, 'AGENTS.md');
-      const block = readFileSync(file);
-      const remoteRefs = () => execFileSync('git', ['-c', `safe.directory=${world.bare}`, 'ls-remote', world.bare, 'refs/box-bounty-records/*'], { encoding: 'utf8' });
-      const localRefs = () => git(world.repo, ['for-each-ref', 'refs/box-bounty', 'refs/box-bounty-records', '--format=%(refname) %(objectname)']);
-      const remote = remoteRefs();
-      const local = localRefs();
-      for (const args of readCommands(world.id, draft.id)) {
-        const result = cli(world.repo, args);
-        expect(result.status, `omakase-box ${args.join(' ')} exited ${result.status}: ${result.stderr}`).toBe(0);
-        expect(readFileSync(file).equals(block), `omakase-box ${args.join(' ')} changed the instruction block`).toBe(true);
-      }
-      expect(localRefs(), 'a read moved a chain').toBe(local);
-      expect(remoteRefs(), 'a read pushed').toBe(remote);
-      for (const request of requests()) {
-        // BT101 stage 4 (D-2026-11-25-board-hint-behind-the-door): a read sends the board nothing; it only reads.
-        // PF20 adds one read: pay on merge's state for a repository, by its name alone, as its issue already shows it.
-        expect(request.method, `a read sent the board ${request.path}`).not.toBe('POST');
-        expect(request.path).toMatch(/^\/(bounties\/bt-[a-f\d]{12}\.json|api\/solver\/[\w-]+|api\/pay-on-merge\?repository=[\w.-]+%2F[\w.-]+)$/);
-      }
-      expect(outboxRows(world.repo, world.id).filter(row => row.kind === 'board' && row.state === 'pending')).toHaveLength(1);
-      // The next command that changes something sends it, identifiers only.
-      const close = cli(world.repo, ['close', world.id]);
-      expect(close.status, close.stderr).toBe(0);
-      const posts = requests().filter(request => request.method === 'POST');
-      expect(posts).toHaveLength(1);
-      expect(Object.keys(JSON.parse(posts[0]!.body)).sort()).toEqual(['bounty', 'event', 'issue', 'repository']);
-    });
-  });
-
+  
   it('a hook sends nothing: its time budget is stated', { timeout: 120000 }, () => {
     const world = sharedPostedFixture({ collected: true });
     world.run(() => {

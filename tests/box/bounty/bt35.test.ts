@@ -53,6 +53,7 @@ const attempt = (n: number, daysAgo: number) => ({
 
 const bytes = (repo: string, ids: string[]) => ids.map(rid => readRecordRaw(repo, rid));
 
+
 const REMINDER = /has had no new solution for/;
 
 describe('the age facts on every open bounty', () => {
@@ -88,71 +89,8 @@ describe('the age facts on every open bounty', () => {
   });
 });
 
-describe('the once-said long-wait line', () => {
-  it('posted 14 days ago: said on the first status, never again — not on status, not on omakase-box', () => {
-    const repo = makeRepo({ 'app.txt': 'seed\n' });
-    const rid = posted(repo, 1, 14);
-    const first = box(repo, ['status']);
-    expect(first.status).toBe(0);
-    expect(first.stdout).toContain(`${rid} has had no new solution for 14 days`);
-    expect(first.stdout).toContain(`omakase-box close ${rid} --reason`);
-    const second = box(repo, ['status']);
-    expect(second.stdout).not.toMatch(REMINDER);
-    const overview = box(repo, []);
-    expect(overview.status).toBe(0);
-    expect(overview.stdout).not.toMatch(REMINDER);
-  });
-
-  it('posted 30 days ago with a solution 20 days ago: last activity is the solution, and the wait is said once', () => {
-    const repo = makeRepo({ 'app.txt': 'seed\n' });
-    const rid = posted(repo, 1, 30, { attempts: [attempt(1, 20)] });
-    const first = box(repo, ['status']);
-    expect(first.stdout).toContain('open 30 days; last solution 20 days ago');
-    expect(first.stdout).toContain(`${rid} has had no new solution for 20 days`);
-    expect(box(repo, ['status']).stdout).not.toMatch(REMINDER);
-  });
-
-  it('a solution newer than the post delays the line: posted 30 days ago, solution 10 days ago says nothing', () => {
-    const repo = makeRepo({ 'app.txt': 'seed\n' });
-    posted(repo, 1, 30, { attempts: [attempt(1, 10)] });
-    const run = box(repo, ['status']);
-    expect(run.stdout).toContain('open 30 days; last solution 10 days ago');
-    expect(run.stdout).not.toMatch(REMINDER);
-  });
-
-  it('the line is said once per bounty across both entrypoints: omakase-box first, then status stays silent', () => {
-    const repo = makeRepo({ 'app.txt': 'seed\n' });
-    posted(repo, 1, 20);
-    const overview = box(repo, []);
-    expect(overview.stdout).toMatch(REMINDER);
-    expect(box(repo, ['status']).stdout).not.toMatch(REMINDER);
-  });
-
-  it('five stale bounties: at most three lines in one command, the oldest first, the rest on the next', () => {
-    const repo = makeRepo({ 'app.txt': 'seed\n' });
-    // The oldest wait is the smallest last-activity time: n days each.
-    posted(repo, 1, 60);
-    posted(repo, 2, 50);
-    posted(repo, 3, 40);
-    posted(repo, 4, 30);
-    posted(repo, 5, 20);
-    const first = box(repo, ['status']);
-    const lines = first.stdout.split('\n').filter(line => REMINDER.test(line));
-    expect(lines.length).toBe(3);
-    expect(lines.join('\n')).toContain('60 days');
-    expect(lines.join('\n')).toContain('50 days');
-    expect(lines.join('\n')).toContain('40 days');
-    const second = box(repo, ['status']);
-    const rest = second.stdout.split('\n').filter(line => REMINDER.test(line));
-    expect(rest.length).toBe(2);
-    expect(rest.join('\n')).toContain('30 days');
-    expect(rest.join('\n')).toContain('20 days');
-    expect(box(repo, ['status']).stdout).not.toMatch(REMINDER);
-  });
-});
-
 describe('status --json carries the facts and keeps the document alone', () => {
-  it('openedAt and lastActivityAt are ISO strings on every open bounty; reminders go to stderr', () => {
+  it('openedAt and lastActivityAt are ISO strings on every open bounty; the document stands alone on stdout', () => {
     const repo = makeRepo({ 'app.txt': 'seed\n' });
     posted(repo, 1, 30, { attempts: [attempt(1, 20)] });
     seedOpen(repo, 2, 'drafted', [{ stage: 'drafted', at: iso(0) }]);
@@ -169,12 +107,8 @@ describe('status --json carries the facts and keeps the document alone', () => {
     expect(stale.lastActivityAt).toBe(iso(20));
     const draft = doc.bounties.find(entry => entry.id === id(2))!;
     expect(draft.openedAt).toBe(iso(0));
-    // The document is one object on stdout — no reminder leaks ahead of it.
+    // The document is one object on stdout.
     expect(run.stdout.trimStart().startsWith('{')).toBe(true);
-    expect(run.stdout).not.toMatch(REMINDER);
-    expect(run.stderr).toMatch(REMINDER);
-    // ...and the stderr line still counts as the once-said one.
-    expect(box(repo, ['status']).stdout).not.toMatch(REMINDER);
   });
 });
 
@@ -250,50 +184,3 @@ describe('times outside the ISO timestamp contract are absent facts, never NaN o
   });
 });
 
-describe('a shared-only stale bounty', () => {
-  // One shared row written the way the chain import writes it — record and
-  // chain never touched by the notice, only the machine-local said state.
-  const sharedPosted = (repo: string, n: number, postedDaysAgo: number): string => {
-    const rid = id(n);
-    importShared(repo, [{
-      id: rid, stage: 'posted', open: true,
-      createdAt: iso(postedDaysAgo), updatedAt: iso(postedDaysAgo), endedAt: null,
-      record: {
-        schemaVersion: 1, kind: 'box-bounty-record', id: rid,
-        title: `shared seed ${n}`, noteSource: 'legacy', stage: 'posted',
-        content: { task: { file: '(shared)', text: 'task text' }, note: null, tool: 'box-bounty@0.1.0' },
-        createdAt: iso(postedDaysAgo),
-        resume: { kind: 'not-recorded' },
-        events: [{ stage: 'posted', at: iso(postedDaysAgo), destination: `https://github.com/owner/project/issues/${n}` }],
-        attempts: [],
-        github: {
-          repository: 'owner/project', account: 'poster', kind: 'history',
-          branch: `box-bounty/${rid}`, commit: 'a'.repeat(40), title: `shared seed ${n}`,
-          body: '', state: 'posted', issue: { number: n, url: `https://github.com/owner/project/issues/${n}` }, pending: null
-        },
-        shared: true
-      } as SharedRow['record'],
-      searchText: `${rid}\nshared seed ${n}`
-    }]);
-    return rid;
-  };
-
-  it('is noticed once across entrypoints; the line names where it can end, and the chain and row are untouched', () => {
-    const repo = makeRepo({ 'app.txt': 'seed\n' });
-    const rid = sharedPosted(repo, 1, 20);
-    const rowBefore = JSON.stringify(sharedRead(repo, rid));
-    const first = box(repo, ['status']);
-    expect(first.status).toBe(0);
-    expect(first.stdout).toContain(`${rid} has had no new solution for 20 days`);
-    // `omakase-box close` on this clone would refuse 'shared-only' — the line
-    // names the fact and where ending happens instead of quoting it.
-    expect(first.stdout).toContain('posted from another machine');
-    expect(box(repo, ['status']).stdout).not.toMatch(REMINDER);
-    expect(box(repo, []).stdout).not.toMatch(REMINDER);
-    // Nothing written back: no local record, no chain ref, the shared row
-    // itself byte-identical.
-    expect(recordExists(repo, rid)).toBe(false);
-    expect(git(repo, ['for-each-ref', 'refs/box-bounty', 'refs/box-bounty-records'])).toBe('');
-    expect(JSON.stringify(sharedRead(repo, rid))).toBe(rowBefore);
-  });
-});

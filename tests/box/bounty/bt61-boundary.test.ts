@@ -26,9 +26,9 @@ const documents: Record<string, Record<string, unknown>> = {
     [HOSTILE], []),
   apply: applyDocument(
     { outcome: 'conflict', record, attempt: 1, mergeCommit: null, conflicts: [HOSTILE], clean: [HOSTILE], commits: [HOSTILE], base: 'e'.repeat(40) },
-    { notOnGitHub: null, pending: null, closedNote: null, payMessage: [HOSTILE], firstMergeNotice: null, job: 'A title', next: 'omakase-box look bt-111111111111 1' },
+    { notOnGitHub: null, pending: null, closedNote: null, payMessage: [HOSTILE], firstMergeNotice: null, next: 'omakase-box look bt-111111111111 1' },
     [HOSTILE], []),
-  close: closeDocument({ outcome: 'closed', record }, { reason: null, pay: [HOSTILE], pending: null, closedNote: null, job: 'A title' }, [HOSTILE], []),
+  close: closeDocument({ outcome: 'closed', record }, { reason: null, pay: [HOSTILE], pending: null, closedNote: null }, [HOSTILE], []),
   take: takeDocument({ kind: 'taken', lines: [HOSTILE], taken: { repository: 'owner/project', stage: 'taken', workspace: '/tmp/work' } }, 'bt-111111111111', []),
   'close-attempt': closeAttemptDocument('bt-111111111111', HOSTILE, [])
 };

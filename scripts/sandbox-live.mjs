@@ -165,9 +165,9 @@ export async function closeOpened({ folder, api, tokens, solverLogin }) {
     try {
       const response = await outbound(`${api}${path}`, { method, headers, body }, { solverLogin });
       if (response.status === 200 || response.status === 204 || (item.kind === 'branch' && response.status === 404)) closed.push(label);
-      else failed.push({ label, why: `GitHub answered ${response.status}`, item });
+      else failed.push({ label, item });
     } catch {
-      failed.push({ label, why: 'GitHub did not answer', item });
+      failed.push({ label, item });
     }
   }
   writeJson(folder, OPENED_JOURNAL, failed.map(entry => entry.item));

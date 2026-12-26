@@ -176,7 +176,7 @@ describe('the provider lists read every page', () => {
     expect(me.json).toMatchObject({ signed_in: true, login: 'owner' });
     expect((await harness.ctx.tool('solver', 'discover', '--json')).bounties).toBeDefined();
     await harness.ctx.refresh();
-    const created = await harness.ctx.tool('owner', 'create', '--title', 'Live check', '--task', 'TASK.md', '--why', 'Live check', '--reward', '1', '--json');
+    const created = await harness.ctx.tool('owner', 'create', '--title', 'Live check', '--task', 'TASK.md', '--reward', '1', '--json');
     await harness.ctx.tool('owner', 'post', created.id, '--json');
     expect(await harness.ctx.hint(created.id, 'posted')).toBe(202);
   }, 300000);
@@ -195,7 +195,7 @@ describe('the cleanup closes what the run opened, and says what it could not clo
       github.refuse.add('/repos/owner/project/issues/2');
       const result = await closeOpened({ folder, api, tokens: { owner: 'OWNER-TOKEN', solver: 'SOLVER-TOKEN' }, solverLogin: 'solver' });
       expect(result.closed).toEqual(['issue 1 on owner/project', 'pull 1 on owner/project', 'branch feature-x on solver/project']);
-      expect(result.failed).toEqual([{ label: 'issue 2 on owner/project', why: 'GitHub answered 500' }]);
+      expect(result.failed).toEqual([{ label: 'issue 2 on owner/project' }]);
       expect(github.closed.has('/repos/owner/project/issues/1')).toBe(true);
       expect(github.closed.has('/repos/owner/project/pulls/1')).toBe(true);
       expect(github.deleted.has('solver/project:feature-x')).toBe(true);
