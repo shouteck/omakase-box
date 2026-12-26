@@ -89,6 +89,23 @@ describe('your solutions', () => {
     expect(rows[STATE_IDS.owed]).toMatchObject({ stage: 'paid' });
   });
 
+  it('a due row says only whether it goes by itself: no owner setting or other fact of the owner\'s card reaches the solver', async () => {
+    const jar = await signIn(PAYEE);
+    await r.env.DB.prepare('DELETE FROM charges WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
+    let row = (await stages(jar))[STATE_IDS.owed] as Record<string, unknown>;
+    expect(row.stage).toBe('due');
+    expect(row.automatic).toBe(false);
+    expect(Object.keys(row).filter(key => ['need', 'declined_by', 'declined_pays', 'needs'].includes(key))).toEqual([]);
+    // Both "confirm" cases keep their tick box: a PayPal order the provider still works on, and a bank that asks the owner to authenticate.
+    for (const state of ['owner-paying', 'owner-must-authenticate']) {
+      await r.env.DB.prepare('DELETE FROM charges WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
+      await r.env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, payment_intent, at, provider) VALUES (?, ?, 68, 'example-quill', 'acct_x', 45, NULL, NULL, ?, 'paypal')`).bind(STATE_IDS.owed, state, NOW).run();
+      row = (await stages(jar))[STATE_IDS.owed] as Record<string, unknown>;
+      expect(row.automatic).toBe(false);
+    }
+    await r.env.DB.prepare('DELETE FROM charges WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
+  });
+
   it('never the solver\'s own bounty, never a repository the board does not list', async () => {
     const jar = await signIn(PAYEE);
     expect(Object.keys(await stages(jar))).toContain(STATE_IDS.waiting);
