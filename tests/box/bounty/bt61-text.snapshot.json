@@ -30,7 +30,7 @@
       "<id>",
       "--preview"
     ],
-    "stdout": "GitHub preview: owner/project, public. Anyone can read the issue and branch.\nBranch: box-bounty/<id> → <sha>\nBase: commit <sha> — the newest commit on the current branch the repository already has\nWhat becomes public that was not:\n  nothing new is published\nUncommitted changes to tracked files: none present\nUntracked: 2 entries stay home\nAlready public — this tool cannot take it back: 1 never-ship-named path(s) exist in the public history: \".env\"\nPre-publish scan: clean — 0 first-published commit(s) read, with the issue title and body\n  the scan reads text for the shapes listed in BOUNTY.md; binary files, base64, split lines and names that do not look like secrets are not covered.\nIssue title: [box bounty <id>] Repair app\nIssue body:\n**$10 reward**\n\n## What is wanted\n\nRepair the app.\n\n## How to answer\n\n1. Fork this repository and start from the branch `box-bounty/<id>`.\n2. Open a pull request into that same branch, not the main branch.\n\nOr let the tool do both: `omakase-box take <id>`. To install it: `npx -y omakase-box setup`.\n\n## Reward\n\nOnce a solution is accepted or merged, its solver is owed the full $10. One solution earns it.\n\nTo be paid, say how in your pull request.\n\nLicence: no licence file was found at the branch root.\n\n<!-- box-bounty:<id> -->\n<!-- box-bounty-format\n{\"schemaVersion\":2,\"kind\":\"box-bounty\",\"id\":\"<id>\",\"repository\":\"owner/project\",\"workCommit\":\"<sha>\",\"branch\":\"box-bounty/<id>\",\"withChanges\":false,\"createdAt\":\"<time>\",\"state\":{\"kind\":\"open\"},\"reward\":{\"amount\":10,\"currency\":\"USD\"},\"terms\":\"merged-solution-earns-whole\"}\n-->\n\npreview only — nothing was posted. Run again without --preview to publish it.\n",
+    "stdout": "GitHub preview: owner/project, public. Anyone can read the issue and branch.\nBranch: box-bounty/<id> → <sha>\nBase: commit <sha> — the newest commit on the current branch the repository already has\nWhat becomes public that was not:\n  nothing new is published\nUncommitted changes to tracked files: none present\nUntracked: 1 entry stay home\nAlready public — this tool cannot take it back: 1 never-ship-named path(s) exist in the public history: \".env\"\nPre-publish scan: clean — 0 first-published commit(s) read, with the issue title and body\n  the scan reads text for the shapes listed in BOUNTY.md; binary files, base64, split lines and names that do not look like secrets are not covered.\nIssue title: [box bounty <id>] Repair app\nIssue body:\n**$10 reward**\n\n## What is wanted\n\nRepair the app.\n\n## How to answer\n\n1. Fork this repository and start from the branch `box-bounty/<id>`.\n2. Open a pull request into that same branch, not the main branch.\n\nOr let the tool do both: `omakase-box take <id>`. To install it: `npx -y omakase-box setup`.\n\n## Reward\n\nOnce a solution is accepted or merged, its solver is owed the full $10. One solution earns it.\n\nTo be paid, say how in your pull request.\n\nLicence: no licence file was found at the branch root.\n\n<!-- box-bounty:<id> -->\n<!-- box-bounty-format\n{\"schemaVersion\":2,\"kind\":\"box-bounty\",\"id\":\"<id>\",\"repository\":\"owner/project\",\"workCommit\":\"<sha>\",\"branch\":\"box-bounty/<id>\",\"withChanges\":false,\"createdAt\":\"<time>\",\"state\":{\"kind\":\"open\"},\"reward\":{\"amount\":10,\"currency\":\"USD\"},\"terms\":\"merged-solution-earns-whole\"}\n-->\n\npreview only — nothing was posted. Run again without --preview to publish it.\n",
     "stderr": "",
     "status": 0
   },
@@ -47,7 +47,7 @@
     "args": [
       "status"
     ],
-    "stdout": "omakase-box status — 1 open bounty in <dir>\n  <id>  posted  \"Repair app\"  — open today; no solution yet\n        none open; wait for one or close the bounty\n      next: wait for a submitted solution — omakase-box status <id> reads GitHub again\n      Saved job context (<id>) — where the work stood when the bounty was created\n        branch: \"main\"\n        changed files: \"TASK.md\"\nended: none\n",
+    "stdout": "omakase-box status — 1 open bounty in <dir>\n  <id>  posted  \"Repair app\"  — open today; no solution yet\n        none open; wait for one or close the bounty\n      next: wait for a submitted solution — omakase-box status <id> reads GitHub again\nended: none\n",
     "stderr": "",
     "status": 0
   },
@@ -55,7 +55,7 @@
     "args": [
       "status"
     ],
-    "stdout": "omakase-box status — 1 open bounty in <dir>\n  <id>  posted  \"Repair app\"  — open today; 1 solution(s) waiting\n        #1 by solver-a: \"app.txt\"; pay-to: none given\n      next: omakase-box look <id> <number> shows a pull request's change; omakase-box apply <id> <number> <commit> merges it\n      Saved job context (<id>) — where the work stood when the bounty was created\n        branch: \"main\"\n        changed files: \"TASK.md\"\nended: none\n",
+    "stdout": "omakase-box status — 1 open bounty in <dir>\n  <id>  posted  \"Repair app\"  — open today; 1 solution(s) waiting\n        #1 by solver-a: \"app.txt\"; pay-to: none given\n      next: omakase-box look <id> <number> shows a pull request's change; omakase-box apply <id> <number> <commit> merges it\nended: none\n",
     "stderr": "",
     "status": 0
   },
@@ -76,7 +76,7 @@
       "1",
       "<sha>"
     ],
-    "stdout": "Tell the owner in your closing message: a solution written by someone outside was merged into owner/project, commit <sha>. This notice is recorded once for this repository.\nPayment: you owe @solver-a $10.\n<id> — applied — attempt 1 merged as <sha> on this branch\nnot on GitHub yet: this branch has no upstream — publish it with: git push -u origin main\nended — to reverse it: git revert -m 1 <sha>\nSaved job context (<id>) — where the work stood when the bounty was created\n  branch: \"main\"\n  changed files: \"TASK.md\"\n",
+    "stdout": "Payment: you owe @solver-a $10.\n<id> — applied — attempt 1 merged as <sha> on this branch\nnot on GitHub yet: this branch has no upstream — publish it with: git push -u origin main\nended — to reverse it: git revert -m 1 <sha>\n",
     "stderr": "",
     "status": 0
   },
@@ -84,7 +84,7 @@
     "args": [
       "status"
     ],
-    "stdout": "first outside solution merged in owner/project: commit <sha> at <time>\nomakase-box status — no open bounties in <dir>\nended: <id> applied \"Repair app\"\n  Saved job context (<id>) — where the work stood when the bounty was created\n    branch: \"main\"\n    changed files: \"TASK.md\"\n  next: to reverse the merge: git revert -m 1 <sha>; inspect: omakase-box status <id> --full; or create another with omakase-box create --task <file> --reward <dollars>\n",
+    "stdout": "omakase-box status — no open bounties in <dir>\nended: <id> closed \"Repair app\"\nnext: create one with omakase-box create --task <file> --reward <dollars>\n",
     "stderr": "",
     "status": 0
   },
@@ -93,7 +93,7 @@
       "close",
       "<id>"
     ],
-    "stdout": "Payment: you owe @solver-a $10.\n<id> — already ended (applied) — nothing to do\n",
+    "stdout": "<id> — already ended (applied) — nothing to do\n",
     "stderr": "",
     "status": 0
   },
