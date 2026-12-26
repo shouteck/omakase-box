@@ -205,9 +205,12 @@ export function landedOf(p: { bounty: BountyFacts | null; commented: boolean; me
   const listed = bounty?.source === 'listed';
   // PF32: a listed bounty's owner may choose any linked pull request, merged or not.
   if (listed && chosen !== undefined) return merged.filter(pull => pull.author.toLowerCase() === chosen.toLowerCase()).slice(-1);
-  let eligible = commented && bounty != null ? merged.filter(pull => bounty.approval !== 'pending' && bounty.approval_at !== null && Date.parse(pull.merged_at) > Date.parse(bounty.approval_at) && notCounted(pull, bounty.poster, bounty.poster_id) === null) : merged;
-  if (listed && commented && unknown) eligible = [];
-  const counted = countMerges(eligible, { listed, poster: bounty?.poster ?? '', posterId: bounty?.poster_id, since: p.since, kept: p.kept, oldBlocked: commented && unknown });
+  const approved = (pull: Merged): boolean => !commented || bounty == null || (bounty.approval !== 'pending' && bounty.approval_at !== null && Date.parse(pull.merged_at) > Date.parse(bounty.approval_at) && notCounted(pull, bounty.poster, bounty.poster_id) === null);
+  // A listed bounty counts what its approval covers. A posted one counts every merge first, as its page does, so several
+  // stay several here too; the one it has is then paid only if the approval covers it.
+  const eligible = listed && commented ? (unknown ? [] : merged.filter(approved)) : merged;
+  const all = countMerges(eligible, { listed, poster: bounty?.poster ?? '', posterId: bounty?.poster_id, since: p.since, kept: p.kept, oldBlocked: commented && unknown });
+  const counted = !listed && all.length === 1 && !approved(all[0]!) ? [] : all;
   if (chosen === undefined) return counted;
   const theirs = (pulls: readonly Merged[]) => pulls.filter(pull => pull.author.toLowerCase() === chosen.toLowerCase()).slice(-1);
   const found = theirs(counted);

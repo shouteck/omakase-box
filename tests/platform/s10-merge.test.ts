@@ -73,9 +73,11 @@ function expected(pushed: number | null, fresh: number | null, sight: number | n
 type Seed = { number: number; who: typeof SOLVER; pushed: number | null; fresh: number | null; sight: number | null; onDefault: number; merged: string };
 const seeds: Seed[] = PUSHED.flatMap(pushed => NEW.flatMap(fresh => SIGHT.map(sight => ({ number: 1, who: SOLVER, pushed, fresh, sight, onDefault: 0, merged: at(5) }))));
 
-async function seed(id: string, issueNumber: number, pulls: Seed[]) {
+async function seed(id: string, issueNumber: number, pulls: Seed[], approvedAt: string | null = null, charging = false) {
   await run('INSERT OR IGNORE INTO repositories (name, default_branch, read_at) VALUES (?, ?, ?)', REPO, 'main', NOW);
   await run(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at) VALUES (?, ?, ?, 't', 't', 'owner', 8001, 'closed', 45, ?, ?, ?)`, id, REPO, issueNumber, at(-10), 'e'.repeat(40), NOW);
+  if (approvedAt !== null) await run("UPDATE bounties SET approval = 'comment', approval_at = ?, approved_amount = amount WHERE id = ?", approvedAt, id);
+  if (charging) await run("INSERT INTO charges (bounty_id, state, at) VALUES (?, 'charging', 0)", id);
   for (const one of pulls) {
     await run(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, on_default, head_on_default_at_sight, head_sha, pushed, pushed_new) VALUES (?, ?, ?, ?, 'merged', ?, ?, ?, ?, ?, ?, ?)`,
       id, one.number, one.who.login, one.who.github_id, at(1), one.merged, one.onDefault, one.sight, 'a'.repeat(40), one.pushed, one.fresh);
@@ -88,7 +90,8 @@ async function readings(id: string) {
   const due = await payeeFacts(r.env, id, undefined, true);
   const sql = (await r.env.DB.prepare(`SELECT number FROM pull_requests WHERE bounty_id = ? AND ${landedWhere()} ORDER BY number`).bind(id).all<{ number: number }>()).results.map(one => one.number);
   const decision = decide({ amount: 45, poster: 'owner', on_at: at(-1000), card: { payment_method: 'pm_owner', customer: 'cus_owner', limit: 100 }, row: null, ...due } as ChargeFacts, NOW + 30 * MINUTE);
-  return { shown, landed: due.landed.map((one: Merged) => one.number), sql, decision };
+  const commented = await r.env.DB.prepare('SELECT 1 FROM bounties WHERE id = ? AND approval IS NOT NULL').bind(id).first() !== null;
+  return { shown, landed: due.landed.map((one: Merged) => one.number), sql, decision: commented ? decide({ amount: 45, poster: 'owner', on_at: at(-1000), card: { payment_method: 'pm_owner', customer: 'cus_owner', limit: 100 }, row: null, commented, ...due } as ChargeFacts, NOW + 30 * MINUTE) : decision };
 }
 
 describe('the rule, as a table', () => {
@@ -109,21 +112,29 @@ describe('the rule, as a table', () => {
       ...seeds.map((entry, index) => ({ name: `single ${index}`, pulls: [entry] })),
       ...Object.keys(kinds).flatMap(first => [{ name: first, pulls: [one(first, 1)] }, ...Object.keys(kinds).map(second => ({ name: `${first}+${second}`, pulls: [one(first, 1), one(second, 2, OTHER)] }))])
     ];
+    // Posted by the tool alone, or approved by a comment before, between or after these merges; with and without a charge under way.
     let charged = 0;
-    for (const [index, scenario] of scenarios.entries()) {
-      const id = `bt-${(index + 1000).toString(16).padStart(12, '0')}`;
-      await seed(id, index + 100, scenario.pulls);
+    let index = 0;
+    for (const approvedAt of [null, at(-20), at(0), at(10)]) for (const charging of [false, true]) for (const scenario of scenarios) {
+      const id = `bt-${(++index + 1000).toString(16).padStart(12, '0')}`;
+      const name = `${scenario.name}, approved ${approvedAt}, charging ${charging}`;
+      await seed(id, index + 100, scenario.pulls, approvedAt, charging);
       const { shown, landed, sql, decision } = await readings(id);
-      expect(sql, `query and charge: ${scenario.name}`).toEqual(landed);
-      if (decision.act === 'charge') {
-        charged++;
-        expect(landed, `never two: ${scenario.name}`).toHaveLength(1);
-        expect(shown, `page owes the same solver: ${scenario.name}`).toMatchObject({ state: 'owed', owed: { to: decision.pull.author } });
-        expect(decision.pull.author, `never the poster: ${scenario.name}`).not.toBe('owner');
+      // The query does not know of approval times; without one it is the charge's own set.
+      if (approvedAt === null) expect(sql, `query and charge: ${name}`).toEqual(landed);
+      if (decision.act !== 'charge') continue;
+      charged++;
+      expect(landed, `never two: ${name}`).toHaveLength(1);
+      expect(shown, `page owes the same solver: ${name}`).toMatchObject({ state: 'owed', owed: { to: decision.pull.author } });
+      expect(decision.pull.author, `never the poster: ${name}`).not.toBe('owner');
+      // Merged before the rule arrived: the older rule, approval time included, picks exactly this one.
+      if (Date.parse(decision.pull.merged_at) < Date.parse(at(0))) {
+        const older = scenario.pulls.filter(one => one.onDefault === 1 && one.sight !== 1 && (approvedAt === null || (Date.parse(one.merged) > Date.parse(approvedAt) && one.who !== OWNER)));
+        expect(older.map(one => one.number), `not charged before: ${name}`).toEqual([decision.pull.number]);
       }
     }
     expect(charged).toBeGreaterThan(0);
-  });
+  }, 120000);
 
   const single = (over: Partial<Seed>): Seed => ({ number: 1, who: SOLVER, pushed: 0, fresh: null, sight: null, onDefault: 0, merged: at(5), ...over });
   it.each<[string, Seed[], string, string | null]>([
@@ -139,6 +150,23 @@ describe('the rule, as a table', () => {
     const { shown, decision } = await readings(ID);
     expect(decision.act).toBe(act);
     expect(shown.state).toBe(state);
+  });
+
+  it('approved by a comment between two merges: the page and the charge both leave the choice to the poster', async () => {
+    await paying();
+    await seed(ID, 12, [single({ merged: at(-5) }), single({ number: 2, who: OTHER })], at(0));
+    const { shown, decision } = await readings(ID);
+    expect(shown.state).toBe('owner-decides');
+    expect(decision).toMatchObject({ act: 'settle', state: 'owner-decides' });
+  });
+
+  it.each<[string, Seed[], string]>([
+    ['the poster\'s own only', [single({ who: OWNER })], 'Nothing is owed. When a solution is merged, its author is owed $45 by the owner, paid directly.'],
+    ['one unread', [single({ who: OWNER }), single({ number: 2, pushed: null })], 'GitHub shows #2 as merged. Omakase Box is still checking it.'],
+    ['seen on the default branch, after the poster\'s own', [single({ who: OWNER }), single({ number: 2, sight: 1 })], '#2 was merged without new work. Nothing is owed.']
+  ])('nothing owed, %s', async (_name, pulls, note) => {
+    await seed(ID, 12, pulls);
+    expect(await page()).toMatchObject({ owed: null, note });
   });
 
   it('a listed bounty keeps its own rule', () => {
@@ -235,6 +263,21 @@ describe('read from GitHub', () => {
     Object.assign(reading, { head: 'c'.repeat(40), pushed: false });
     await read(issue);
     expect(await row()).toMatchObject({ pushed: 0, pushed_new: null });
+  });
+
+  it.each([
+    ['one only the poster can confirm', [pull({ pushed: true })]],
+    ['several merged', [pull(), pull({ number: 42, author: OTHER.login })]]
+  ])('with %s, a solver is not offered "I got paid"', async (_name, pulls) => {
+    await read(posted(pulls));
+    const token = 'solver-session';
+    const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    await run('INSERT INTO sessions (token_hash, github_id, login, expires_at) VALUES (?, ?, ?, ?)', digest, SOLVER.github_id, SOLVER.login, NOW + 86400000);
+    const headers = { cookie: `__Host-board_session=${token}`, origin: 'https://board.test', 'content-type': 'application/json' };
+    const view = await (await handle(new Request(`https://board.test/api/b/${ID}/payment`, { headers }), r.env)).json() as any;
+    expect(view).toMatchObject({ viewer: SOLVER.login, role: 'other', can_answer: false });
+    const answer = await handle(new Request(`https://board.test/api/b/${ID}/receipt`, { method: 'POST', headers, body: JSON.stringify({ says: 'received' }) }), r.env);
+    expect(answer.status).toBe(403);
   });
 
   it('apply with its accept comment: paid once', async () => {

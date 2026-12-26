@@ -62,7 +62,7 @@ export const DUE = ['owe', 'owe-several', 'owed', 'owed-several', 'owed-unpayabl
 export function chipFor(kind) {
   if (kind === 'pending') return { text: 'Not approved yet', tone: '' };
   if (kind === 'closed') return { text: 'Closed', tone: '' };
-  if (kind === 'confirm') return { text: 'Merged', tone: 'green' };
+  if (kind === 'confirm') return { text: 'Merged', tone: '' };
   if (kind === 'paid' || kind === 'confirmed') return { text: 'Paid', tone: 'green' };
   if (MARKED.includes(kind)) return { text: 'Paid by hand', tone: 'blue' };
   if (DUE.includes(kind)) return { text: 'Payment due', tone: 'blue' };

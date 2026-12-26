@@ -141,7 +141,7 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
         {coming ? <p data-on-its-way className="soft sm" style={{ marginTop: 12 }}>{`$${amount} on its way`}</p> : null}
         {(owes || chooses || confirms) && !coming ? (
           <button type="button" data-pay onClick={openWindow} className="btn w f">
-            <span>{side.kind === 'owe' ? `Pay $${amount}` : 'Choose who to pay'}</span>
+            <span>{side.kind === 'owe' || side.kind === 'confirm' ? `Pay $${amount}` : 'Choose who to pay'}</span>
           </button>
         ) : null}
         {side.kind === 'pending' && approval ? <CopyButton text={approval} label="Copy approval comment" className="btn w f" /> : null}

@@ -57,7 +57,8 @@ export function windowState(view, chosen) {
   // On its way: the run charges it by itself. No window, no pay button, no mark by hand.
   if (view.needs === 'coming') return { kind: 'on-its-way' };
   if (view.recorded !== null) return { kind: 'done' };
-  const payee = view.payee ?? chosen;
+  // With one solution only the poster can confirm, there is nothing to choose.
+  const payee = view.payee ?? chosen ?? view.payment.confirm?.author;
   if (payee === null || payee === undefined) return { kind: 'choose' };
   const person = view.payees.find(entry => entry.login === payee);
   return { kind: 'pay', person: person ?? { login: payee, methods: [], next: null } };

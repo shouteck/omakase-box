@@ -109,14 +109,12 @@ export function paymentOf(input: BountyPayment) {
   if (input.amount === 0) return { state: 'no-reward' as PaymentState, ...none, note: 'No reward is stated, so nothing is owed.' };
   if (input.source === 'listed' && facts.record === null && input.accepted == null) return { state: 'owner-chooses' as PaymentState, ...none, note: landed.length === 0 ? 'No linked pull request yet. The owner may choose whom to pay. Automatic payment requires one accepted or merged solution.' : 'Automatic payment can pay one accepted or merged solution. Otherwise the owner chooses from every linked pull request, merged or not.' };
   if (landed.length === 0) {
-    const waiting = input.pulls[0];
-    const owners = input.pulls.find(pull => pull.head_on_default_at_sight === 1);
-    if (owners !== undefined && input.pulls.every(pull => pull.head_on_default_at_sight === 1)) return { state: 'nothing-owed' as PaymentState, ...none, note: `GitHub records pull request #${owners.number} as merged; its head was already on the default branch when the board first read it, so it brought no new work. Nothing is owed.` };
-    const others = input.pulls.filter(pull => notCounted(pull, input.poster, input.poster_id) === null);
+    // The poster's own is named by none of these.
+    const others = input.pulls.filter(pull => (pull.state === undefined || pull.state === 'merged') && notCounted(pull, input.poster, input.poster_id) === null);
     if (others.length === 0) return { state: 'nothing-owed' as PaymentState, ...none, note: `Nothing is owed. When a solution is merged, its author is owed $${input.amount} by the owner, paid directly.` };
     const unread = others.find(pull => verdictOf(pull) === 'unknown');
     if (unread !== undefined) return { state: 'merged-not-on-default' as PaymentState, ...none, note: `GitHub shows #${unread.number} as merged. Omakase Box is still checking it.` };
-    return { state: 'nothing-owed' as PaymentState, ...none, note: `#${waiting!.number} was merged without new work. Nothing is owed.` };
+    return { state: 'nothing-owed' as PaymentState, ...none, note: `#${others[0]!.number} was merged without new work. Nothing is owed.` };
   }
   const only = landed.length === 1 ? landed[0]! : undefined;
   // One merged solution that only the poster can confirm: not owed yet, so it is in no sum and no list of debts.
