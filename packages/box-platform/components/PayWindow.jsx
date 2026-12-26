@@ -1,265 +1,319 @@
 'use client';
-// The payment window (PF31), written from design/pay.html, pay-one, pay-choose, pay-hand, pay-changed, pay-none and pay-error
-// with states.css and site.css: the same classes and nesting. One place an owner pays a solver, opened from the bounty page
-// or Your page, at the bounty's own address with #pay. Closing records nothing. It reads and calls the same routes as before.
+// The payment window: the payment card (.om .pc, as on Your page) for one bounty, drawn from pay-window-card-8.html.
+// Opened from the bounty page at its own address with #pay, over the dimmed page. Closing records nothing.
 import { useEffect, useRef, useState } from 'react';
 import { Avatar } from './icons.jsx';
-import CopyButton from './CopyButton.jsx';
+import { labelOf } from './HowYouPay.jsx';
+import { addressOf, ByHandAction, CardTile, PayTabs, TABS } from './pay-parts.jsx';
 
-const WAY = { paypal: 'PayPal.me', stripe: 'Stripe payment link', 'github-sponsors': 'GitHub Sponsors', 'wise-email': 'Wise', wallet: 'Wallet' };
-const WORDS = { 2: 'Two', 3: 'Three', 4: 'Four', 5: 'Five' };
-// A button resets only its border, background and colour; its size and weight come from the classes, as drawn.
-const plain = { background: 'none', border: 0, padding: 0, color: 'inherit', cursor: 'pointer' };
-
-// The drawings' own icons, as drawn.
-const StripeIcon = ({ size = 16 }) => <svg className="i" aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="currentColor"><path d="M13.976 9.15c-2.172-.806-3.356-1.426-3.356-2.409 0-.831.683-1.305 1.901-1.305 2.227 0 4.515.858 6.09 1.631l.89-5.494C18.252.975 15.697 0 12.165 0 9.667 0 7.589.654 6.104 1.872 4.56 3.147 3.757 4.992 3.757 7.218c0 4.039 2.467 5.76 6.476 7.219 2.585.92 3.445 1.574 3.445 2.583 0 .98-.84 1.545-2.354 1.545-1.875 0-4.965-.921-6.99-2.109l-.9 5.555C5.175 22.99 8.385 24 11.714 24c2.641 0 4.843-.624 6.328-1.813 1.664-1.305 2.525-3.236 2.525-5.732 0-4.128-2.524-5.851-6.594-7.305h.003z" /></svg>;
-const PayPalIcon = ({ size = 16 }) => <svg className="i" aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="currentColor"><path d="M15.607 4.653H8.941L6.645 19.251H1.82L4.862 0h7.995c3.754 0 6.375 2.294 6.473 5.513-.648-.478-2.105-.86-3.722-.86m6.57 5.546c0 3.41-3.01 6.853-6.958 6.853h-2.493L11.595 24H6.74l1.845-11.538h3.592c4.208 0 7.346-3.634 7.153-6.949a5.24 5.24 0 0 1 2.848 4.686M9.653 5.546h6.408c.907 0 1.942.222 2.363.541-.195 2.741-2.655 5.483-6.441 5.483H8.714Z" /></svg>;
-const Stroke = ({ size = 16, children }) => <svg className="i" aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
-const HandIcon = () => <Stroke><path d="M11 15h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 17" /><path d="m7 21 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9" /><path d="m2 16 6 6" /><circle cx="16" cy="9" r="2.9" /><circle cx="6" cy="5" r="3" /></Stroke>;
-const BackIcon = () => <Stroke size={18}><path d="M19 12H5" /><path d="m12 19-7-7 7-7" /></Stroke>;
-const CloseIcon = () => <Stroke size={18}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></Stroke>;
-const CopyIcon = () => <Stroke><rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></Stroke>;
-const ExternalIcon = () => <Stroke><path d="M7 7h10v10" /><path d="M7 17 17 7" /></Stroke>;
-const ArrowIcon = () => <Stroke><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></Stroke>;
-const WalletIcon = () => <Stroke><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" /></Stroke>;
-const WiseIcon = () => <svg className="i" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M6.488 7.469 0 15.05h11.585l1.301-3.576H7.922l3.033-3.507.01-.092L8.993 4.48h8.873l-6.878 18.925h4.706L24 .595H2.543l3.945 6.874Z" /></svg>;
-const HeartIcon = () => <svg className="i" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M17.625 1.499c-2.32 0-4.354 1.203-5.625 3.03-1.271-1.827-3.305-3.03-5.625-3.03C3.129 1.499 0 4.253 0 8.249c0 4.275 3.068 7.847 5.828 10.227a33.14 33.14 0 0 0 5.616 3.876l.028.017.008.003-.001.003c.163.085.342.126.521.125.179.001.358-.041.521-.125l-.001-.003.008-.003.028-.017a33.14 33.14 0 0 0 5.616-3.876C20.932 16.096 24 12.524 24 8.249c0-3.996-3.129-6.75-6.375-6.75zm-.919 15.275a30.766 30.766 0 0 1-4.703 3.316l-.004-.002-.004.002a30.955 30.955 0 0 1-4.703-3.316c-2.677-2.307-5.047-5.298-5.047-8.523 0-2.754 2.121-4.5 4.125-4.5 2.06 0 3.914 1.479 4.544 3.684.143.495.596.797 1.086.796.49.001.943-.302 1.085-.796.63-2.205 2.484-3.684 4.544-3.684 2.004 0 4.125 1.746 4.125 4.5 0 3.225-2.37 6.216-5.048 8.523z" /></svg>;
-
-/** A way's name: its network for a wallet. */
-const wayName = method => (method.chain ? `${WAY[method.kind]} (${method.chain})` : WAY[method.kind]);
-/** The address short: no scheme, no www, no trailing slash, and GitHub's own host dropped. */
-const shortAddress = method => {
-  if (method.kind === 'wallet' && method.value.length > 14) return `${method.value.slice(0, 6)}...${method.value.slice(-4)}`;
-  return method.value.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '').replace(/^github\.com\//, '');
-};
-/** The first window names at most two ways: "Wise or GitHub Sponsors", or "Wise, GitHub Sponsors and more". */
-const namesOf = methods => {
-  const names = methods.map(wayName);
-  if (names.length <= 2) return names.join(' or ');
-  return `${names.slice(0, 2).join(', ')} and more`;
-};
-/** The way's icon, in its drawn colour: PayPal, Stripe, Wise, GitHub Sponsors, otherwise a wallet. */
-const WayIcon = ({ kind }) => {
-  if (kind === 'paypal') return <span className="ic s pp"><PayPalIcon size={14} /></span>;
-  if (kind === 'stripe') return <span className="ic s stripe"><StripeIcon size={14} /></span>;
-  if (kind === 'wise-email') return <span className="ic s wise"><WiseIcon /></span>;
-  if (kind === 'github-sponsors') return <span className="ic s spon"><HeartIcon /></span>;
-  return <span className="ic s"><WalletIcon /></span>;
-};
+const UNREACHED = 'Omakase Box could not be reached. Nothing changed.';
+const NO_ANSWER = 'No answer. Reload the page to see if it was paid.';
+const PANEL = 'pw-rows';
+// The words when a provider's page did not open. Nothing was charged in either case.
+const providerError = path => (path === 'pay-paypal' ? "PayPal didn't open. Nothing was charged." : "Stripe didn't open. Nothing was charged.");
+/** The server's message without its next step. */
+const upToNext = text => (typeof text === 'string' ? text.split(' Next:')[0] : null);
+const postJson = (path, body) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 /** What the window shows, from the payment answer and the person chosen: one state, never a pile of flags. */
-export function windowState(view, chosen) {
+function windowState(view, chosen) {
   if (view === null) return { kind: 'reading' };
-  if (view.role === 'owner' && view.recorded === null && view.paypal_action_url) return { kind: 'paypal-action' };
+  const owner = view.role === 'owner' && view.recorded === null;
+  const known = view.payee ?? view.payment.owed?.to ?? view.payment.confirm?.author ?? null;
+  // A provider waits for the owner: the one thing left to do is to finish there.
+  if (owner && view.paypal_action_url) return { kind: 'finish', via: 'paypal', url: view.paypal_action_url, who: known };
+  if (owner && view.can_authenticate) return { kind: 'finish', via: 'stripe', url: null, who: known };
   // PF32: a listed bounty has nothing owed, and its owner still chooses whom to pay from its linked pull requests.
   const chooses = view.payment.state === 'owner-chooses' && view.payees.length > 0;
   if (view.role !== 'owner' || (view.payment.owed === null && !chooses && view.payment.confirm === undefined)) return { kind: 'nothing' };
-  // On its way: the run charges it by itself. No window, no pay button, no mark by hand.
+  // On its way: the run charges it by itself. No window, no pay button.
   if (view.needs === 'coming') return { kind: 'on-its-way' };
   if (view.recorded !== null) return { kind: 'done' };
   // With one solution only the poster can confirm, there is nothing to choose.
   const payee = view.payee ?? chosen ?? view.payment.confirm?.author;
   if (payee === null || payee === undefined) return { kind: 'choose' };
   const person = view.payees.find(entry => entry.login === payee);
-  return { kind: 'pay', person: person ?? { login: payee, methods: [], next: null } };
+  return { kind: 'pay', person: person ?? { login: payee, methods: [] } };
 }
-
-// The words when a provider's window did not open (design: pay-error). Nothing was charged in either case.
-const providerError = path => (path === 'pay-paypal' ? "PayPal didn't open. Nothing was charged." : "Stripe didn't open. Nothing was charged.");
 
 export default function PayWindow({ id, open, onClose, onChange }) {
   const ref = useRef(null);
-  const frame = useRef(null);
+  const card = useRef(null);
+  // One request at a time: set before anything is sent, so a second click sends nothing.
+  const sending = useRef(false);
+  const session = useRef(null);
   const [view, setView] = useState(null);
+  const [failed, setFailed] = useState(false);
   const [chosen, setChosen] = useState(null);
-  const [pickedAmount, setPickedAmount] = useState(null);
-  const [showHow, setShowHow] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
+  const [tab, setTab] = useState(null);
+  const [picked, setPicked] = useState(null);
+  const [ticked, setTicked] = useState(true);
+  const [busy, setBusy] = useState(null);
+  const [note, setNote] = useState(null);
+  const [copied, setCopied] = useState(null);
+  // A saved-card click with no answer: we do not know, until the page is reloaded.
+  const [unknown, setUnknown] = useState(false);
+
+  const address = path => `/api/b/${encodeURIComponent(id)}/${path}`;
+  const read = async () => {
+    try {
+      const response = await fetch(address('payment'));
+      if (!response.ok) throw new Error('not read');
+      const answer = await response.json();
+      setView(answer);
+      setFailed(false);
+      onChange?.(answer);
+    } catch {
+      setFailed(true);
+    }
+  };
+  /** Back from Stripe's card page: its session is sent once, then taken out of the address. */
+  const saveReturned = async () => {
+    const found = new URLSearchParams(window.location.search).get('card');
+    if (found === null || !found.startsWith('cs_')) return;
+    if (session.current !== null) { await session.current; return; }
+    setBusy('card');
+    session.current = (async () => {
+      try {
+        const response = await postJson('/api/me/card/saved', { session: found });
+        if (!response.ok) setNote({ tab: 'stripe', role: 'status', text: upToNext((await response.json()).error) ?? UNREACHED });
+      } catch {
+        setNote({ tab: 'stripe', role: 'status', text: UNREACHED });
+      }
+      const query = new URLSearchParams(window.location.search);
+      query.delete('card');
+      window.history.replaceState(null, '', `${window.location.pathname}${query.size > 0 ? `?${query}` : ''}${window.location.hash}`);
+      setBusy(null);
+    })();
+    await session.current;
+  };
 
   useEffect(() => {
     const dialog = ref.current;
     if (dialog === null) return;
-    if (open && !dialog.open) { dialog.showModal(); frame.current?.focus(); }
+    if (open && !dialog.open) { dialog.showModal(); card.current?.focus(); }
     if (!open && dialog.open) dialog.close();
   }, [open]);
   useEffect(() => {
     if (!open) return;
-    setError(null);
-    fetch(`/api/b/${encodeURIComponent(id)}/payment`).then(response => response.ok ? response.json() : null).then(answer => {
-      if (answer === null) setError("Couldn't load. Try again.");
-      else setView(answer);
-    }).catch(() => setError("Couldn't load. Try again."));
+    setFailed(false);
+    saveReturned().then(read);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, id]);
   // Nothing to pay and a recorded payment have no window: the page shows its own state.
   useEffect(() => {
     if (!open || view === null) return;
-    const kind = windowState(view, chosen).kind;
+    const { kind } = windowState(view, chosen);
     if (kind === 'done' || kind === 'nothing' || kind === 'on-its-way') { if (ref.current?.open) ref.current.close(); onClose(); }
   }, [open, view, chosen]);
+  // Coming back from a provider's page with the browser's Back shows this page as it was left.
+  useEffect(() => {
+    const restored = event => { if (event.persisted) { sending.current = false; setBusy(null); } };
+    window.addEventListener('pageshow', restored);
+    return () => window.removeEventListener('pageshow', restored);
+  }, []);
 
-  const close = () => { setChosen(null); setPickedAmount(null); setShowHow(false); onClose(); };
-  const toProvider = async (path, to, reward) => {
-    setBusy(true); setError(null);
-    try {
-      const response = await fetch(`/api/b/${encodeURIComponent(id)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to, reward }) });
-      const body = await response.json();
-      if (!response.ok) setError(providerError(path));
-      else if (body.url) window.location.href = body.url;
-      else window.location.reload();
-    } catch {
-      setError(providerError(path));
-    } finally { setBusy(false); }
+  const closed = () => {
+    setView(null); setFailed(false); setChosen(null); setTab(null); setPicked(null); setTicked(true); setNote(null); setCopied(null);
+    onClose();
   };
+  const paying = busy === 'saved';
+  const close = () => { if (!paying) ref.current?.close(); };
 
   const state = windowState(view, chosen);
-  const owed = view?.payment.owed;
-  const amount = owed?.amount ?? view?.amount;
-  const listed = view?.source === 'listed';
-  const changed = view?.reward_changed ?? null;
-  const sendAmount = changed ? (pickedAmount ?? changed.promised) : amount;
-  const title = state.kind === 'choose' ? `Who gets the $${amount}?` : state.kind === 'pay' ? `Pay ${state.person.login}` : 'Pay';
+  const person = state.kind === 'pay' ? state.person : null;
+  const who = state.kind === 'finish' ? state.who : person?.login ?? null;
+  const amount = view?.payment.owed?.amount ?? view?.amount;
+  const changed = state.kind === 'pay' ? view.reward_changed ?? null : null;
+  const sum = changed ? (picked ?? changed.promised) : amount;
+  const stripeOk = person !== null && (view.payee !== null ? view.can_pay : person.can_pay === true);
+  const paypalOk = person !== null && (view.payee !== null ? view.can_pay_paypal : person.can_pay_paypal === true);
+  const tabs = state.kind === 'finish' ? TABS.filter(t => t.key === state.via)
+    : person === null ? []
+      : TABS.filter(t => (t.key === 'stripe' && stripeOk) || (t.key === 'paypal' && paypalOk) || person.methods.some(method => t.ways.includes(method.kind)));
+  const current = tabs.find(t => t.key === tab) ?? tabs[0] ?? null;
+  const oneClick = state.kind === 'pay' && ((current?.key === 'stripe' && stripeOk) || (current?.key === 'paypal' && paypalOk));
+  const held = oneClick && current.key === 'stripe' ? view.card ?? null : null;
+  const boxed = held !== null && held.saved && !held.declined;
+  const byHand = state.kind === 'pay' && current !== null && !oneClick;
 
-  let body = null;
-  let centre = null;
-  let header = { title, back: null };
-  const note = error ? <div className="pnote" role="alert">{error}</div> : null;
-  if (state.kind === 'reading') {
-    body = <div style={{ height: 300 }} aria-busy="true" />;
-  } else if (state.kind === 'paypal-action') {
-    const who = view.payee ?? owed?.to;
-    centre = (
-      <div className="center" style={{ margin: '20px 0 24px' }}>
-        {who ? <div style={{ display: 'grid', placeItems: 'center' }}><Avatar name={who} /></div> : null}
-        <div className="side" style={{ background: 'none', padding: '8px 0 0' }}><div className="amt">${amount}</div></div>
-        <div className="soft sm">{view.title}</div>
+  /** A page at a provider: Stripe's or PayPal's to pay on, or Stripe's to confirm on. */
+  const toProvider = async path => {
+    if (sending.current) return;
+    sending.current = true;
+    setBusy(path); setNote(null);
+    const failure = () => {
+      setNote({ tab: path === 'pay-paypal' ? 'paypal' : 'stripe', role: 'alert', text: providerError(path) });
+      sending.current = false;
+      setBusy(null);
+    };
+    try {
+      // The reward is sent only when the issue says another one.
+      const response = await postJson(address(path), path === 'authenticate' ? {} : { to: view.payee === null ? person.login : undefined, reward: changed ? sum : undefined });
+      const body = await response.json();
+      if (!response.ok) failure();
+      else if (body.url) window.location.href = body.url; // Leaving: it stays busy.
+      else window.location.reload();
+    } catch {
+      failure();
+    }
+  };
+  const paySaved = async () => {
+    if (sending.current) return;
+    sending.current = true;
+    setBusy('saved'); setNote(null);
+    let answer = null;
+    try {
+      const response = await postJson(address('pay-saved'), { amount: sum });
+      if (response.status < 500) answer = await response.json();
+    } catch { /* no answer */ }
+    const done = () => { sending.current = false; setBusy(null); };
+    if (answer === null) { setUnknown(true); done(); return; }
+    if (answer.state === 'paid' || answer.state === 'coming') {
+      done();
+      // A browser can force the window shut on a second Escape; the page still reads its state again.
+      if (ref.current?.open) ref.current.close(); else onClose();
+      return;
+    }
+    if (answer.state === 'confirm') { done(); await toProvider('authenticate'); await read(); return; }
+    if (answer.state !== 'declined') setNote({ tab: 'stripe', role: 'status', text: upToNext(answer.message ?? answer.error) ?? NO_ANSWER });
+    await read();
+    done();
+  };
+  /** Add or replace the card: Stripe's own page, which comes back to this bounty. */
+  const onCard = async () => {
+    if (sending.current) return;
+    sending.current = true;
+    setBusy('card'); setNote(null);
+    let text = UNREACHED;
+    try {
+      const response = await postJson('/api/me/card', { bounty: id });
+      const body = await response.json();
+      if (response.ok && body.url) { window.location.href = body.url; return; }
+      text = upToNext(body.error) ?? text;
+    } catch { /* not reached */ }
+    setNote({ tab: 'stripe', role: 'status', text });
+    sending.current = false;
+    setBusy(null);
+  };
+  const copy = (key, text) => { navigator.clipboard?.writeText(text).catch(() => {}); setCopied(key); };
+
+  const off = busy !== null;
+  const said = current !== null && unknown && current.key === 'stripe' ? { role: 'status', text: NO_ANSWER } : note !== null && note.tab === current?.key ? note : null;
+  const face = login => <Avatar name={login} className="av" />;
+  // A title is cut to one line; a sentence that tells the owner something is shown whole.
+  const row = (key, second, action, whole = false) => (
+    <div className="rw1" key={key}>
+      {face(who)}
+      <div className="m"><div className="n">{who}</div><div className={whole ? 't whole' : 't'}>{second}</div>{said ? <div className="t whole" role={said.role}>{said.text}</div> : null}</div>
+      {action}
+    </div>
+  );
+  const finishOnPage = path => <button type="button" className="cp" disabled={off} onClick={() => toProvider(path)}>{path === 'authenticate' ? 'Finish ↗' : 'Pay ↗'}</button>;
+  const accept = key => <ByHandAction kind="command" value={person.accept} done={copied === key} onCopy={text => copy(key, text)} who={person.login} disabled={off} />;
+
+  let rows = null;
+  let foot = null;
+  if (failed && view === null) {
+    rows = <div className="rw1"><div className="m"><div className="t whole" role="alert">Couldn’t load. Close it and try again.</div></div></div>;
+  } else if (state.kind === 'choose') {
+    rows = view.payees.map(payee => (
+      <div className="rw1" key={payee.login}>
+        {face(payee.login)}
+        <div className="m"><div className="n">{payee.login}</div><div className="t">Solution #{payee.number}, {payee.state === 'merged' ? 'merged' : payee.state === 'closed' ? 'closed' : 'open'}</div></div>
+        <button type="button" className="cp" aria-label={`Choose ${payee.login}`} onClick={() => setChosen(payee.login)}>Choose</button>
+      </div>
+    ));
+    foot = <span className="hint1">One is paid.</span>;
+  } else if (state.kind === 'finish') {
+    const action = state.via === 'paypal'
+      ? <a className="cp" href={state.url} target="_blank" rel="noopener noreferrer">Finish ↗</a>
+      : finishOnPage('authenticate');
+    // PayPal can wait while nobody is named yet: the bounty's title stands alone.
+    rows = who !== null ? row(who, view.title, action) : (
+      <div className="rw1">
+        <div className="m"><div className="n">{view.title}</div>{said ? <div className="t whole" role={said.role}>{said.text}</div> : null}</div>
+        {action}
       </div>
     );
-    body = <a href={view.paypal_action_url} rel="noopener noreferrer" target="_blank" className="btn w"><span>Continue on PayPal</span></a>;
-  } else if (state.kind === 'choose') {
-    // pay-choose: a tap on a person goes straight on; the rows keep the drawing's padding and their line.
-    body = (
+    foot = <span className="hint1">{state.via === 'paypal' ? 'You approve it on PayPal’s page.' : 'Stripe asks you to confirm it.'}</span>;
+  } else if (state.kind === 'pay' && current === null) {
+    // No tab to stand in: accept first when that is what opens the ways, otherwise there is none yet.
+    rows = person.accept !== undefined
+      ? row('accept', 'Accept it first, then pay.', accept('accept'), true)
+      : row('none', 'No way to be paid yet', person.url ? <a className="cp" href={person.url} target="_blank" rel="noopener noreferrer">Ask ↗</a> : null, true);
+  } else if (byHand) {
+    if (person.accept !== undefined) {
+      rows = row('accept', 'Accept it first to pay this way.', accept(current.key), true);
+    } else {
+      rows = person.methods.filter(method => current.ways.includes(method.kind)).map((method, index) => {
+        const key = `${current.key}-${index}`;
+        return row(key, addressOf(method), <ByHandAction kind={method.link ? 'link' : method.kind} value={method.value} done={copied === key} onCopy={text => copy(key, text)} who={person.login} disabled={off} />);
+      });
+      foot = <span className="hint1">It shows as paid once {person.login} confirms.</span>;
+    }
+  } else if (oneClick && current.key === 'paypal') {
+    rows = row('paypal', view.title, finishOnPage('pay-paypal'));
+    foot = <span className="hint1">You approve it on PayPal’s page.</span>;
+  } else if (oneClick && boxed) {
+    rows = (
+      <label className="rw1">
+        <input type="checkbox" checked={ticked} disabled={off} onChange={event => setTicked(event.target.checked)} aria-label={`Pay ${who} $${sum} with the saved card`} />
+        {face(who)}
+        <div className="m"><div className="n">{who}</div><div className="t">{view.title}</div>{said ? <div className="t whole" role={said.role}>{said.text}</div> : null}</div>
+        {paying ? <span className="way">On its way</span> : ticked ? null : finishOnPage('pay')}
+      </label>
+    );
+    foot = (
       <>
-        <p className="soft sm" style={{ margin: '4px 0 16px' }}>{listed ? 'One is paid.' : `${WORDS[view.payees.length] ?? view.payees.length} solutions were merged. One is paid.`}</p>
-        <div className="box" style={{ boxShadow: 'none' }} role="group" aria-label="Whom you are paying">
-          {view.payees.map((payee, index) => (
-            <button key={payee.login} type="button" className="ln go" style={{ ...plain, width: '100%', textAlign: 'left', padding: '16px 20px', borderTop: index === 0 ? 0 : '1px solid var(--line)' }} onClick={() => setChosen(payee.login)}>
-              <Avatar name={payee.login} />
-              <div><div className="b">{payee.login}</div><div className="soft sm">Solution #{payee.number}, {payee.state === 'merged' ? 'merged' : payee.state === 'closed' ? 'closed' : 'open'}</div></div>
-              <span className="r out"><ArrowIcon /></span>
-            </button>
-          ))}
-        </div>
+        <CardTile saved last4={labelOf(held.label).last4} onCard={onCard} disabled={off} />
+        <button type="button" className="go" disabled={!ticked || off || unknown} onClick={paySaved} aria-live="polite">{ticked ? `Pay $${sum}` : 'Pay'}</button>
       </>
     );
-  } else if (state.kind === 'done' || state.kind === 'nothing' || state.kind === 'on-its-way') {
-    // Not drawn, and not shown: the effect above closes the window and the page shows its own state.
-    body = null;
-  } else {
-    const { person } = state;
-    const stripeOk = view.payee !== null ? view.can_pay : person.can_pay === true;
-    const paypalOk = view.payee !== null ? view.can_pay_paypal : person.can_pay_paypal === true;
-    const oneClick = stripeOk || paypalOk;
-    const to = view.payee === null ? person.login : undefined;
-    const hasWays = person.methods.length > 0;
-    // Nobody is accepted yet: the solver could not say "I got paid", so by hand starts with accepting.
-    const accept = person.accept;
-    const byHand = hasWays || accept !== undefined;
-    const hand = showHow || (!oneClick && byHand);
-    // Back goes to the window before this one: the one-click window, or the choice of whom to pay.
-    const back = hand && oneClick ? () => setShowHow(false) : view.payee === null && chosen !== null ? () => setChosen(null) : null;
-    header = { title: hand ? `Pay ${person.login} by hand` : title, back };
-    // The reward sent with a click or a record: only when the issue says another reward.
-    const reward = changed ? sendAmount : undefined;
-    if (hand && accept !== undefined) {
-      body = (
-        <>
-          {note}
-          <p className="soft sm" style={{ margin: '4px 0 12px' }}>To pay by hand, accept it first:</p>
-          <div className="box" data-accept-first style={{ boxShadow: 'none', padding: '16px 20px' }}>
-            <div className="mono" style={{ fontSize: 13, overflowWrap: 'anywhere', marginBottom: 12 }}>{accept}</div>
-            <CopyButton text={accept} className="btn s line" label="Copy"><CopyIcon /></CopyButton>
-          </div>
-        </>
-      );
-    } else if (hand) {
-      // pay-hand: two numbered steps; every way is here, each with its own Copy or Open, and the mark is the second step.
-      body = (
-        <>
-          {note}
-          <p className="soft sm" style={{ margin: '4px 0 16px' }}>Send ${sendAmount} with any one of these.</p>
-          <div className="box" style={{ boxShadow: 'none' }}>
-                {person.methods.map((method, index) => (
-                  <div key={index} className="ln" data-way>
-                    <WayIcon kind={method.kind} />
-                    <div><div className="b">{wayName(method)}</div><div className="soft sm" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{shortAddress(method)}</div></div>
-                    <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8, lineHeight: 1 }}>
-                      {method.link
-                        ? <a className="btn s line" href={method.value} rel="nofollow noopener noreferrer" target="_blank"><span>Open</span><ExternalIcon /></a>
-                        : <CopyButton text={method.value} className="btn s line" label="Copy"><CopyIcon /></CopyButton>}
-                    </span>
-                  </div>
-                ))}
-          </div>
-          <p className="soft sm" style={{ marginTop: 16 }}>It shows as paid once {person.login} confirms.</p>
-        </>
-      );
-    } else {
-      centre = (
-        <div className="center" style={{ margin: '20px 0 24px' }}>
-          <div style={{ display: 'grid', placeItems: 'center' }}><Avatar name={person.login} /></div>
-          <div className="side" style={{ background: 'none', padding: '8px 0 0' }}><div className="amt">${sendAmount}</div></div>
-          <div className="soft sm">{view.title}</div>
-        </div>
-      );
-      body = (
-        <>
-          {note}
-          {changed ? <div className="soft sm center" style={{ marginBottom: 8 }}>The reward was changed. Pay which?</div> : null}
-          {changed ? (
-            <div className="seg wide" data-pick data-reward-changed role="group" aria-label="Which reward to pay">
-              {[changed.promised, changed.issue].filter(amount => amount > 0).map(amount => (
-                <button key={amount} type="button" className={sendAmount === amount ? 'on' : undefined} aria-pressed={sendAmount === amount} onClick={() => setPickedAmount(amount)}>{amount === changed.promised ? `$${amount}, posted` : `$${amount}, now`}</button>
-              ))}
-            </div>
-          ) : null}
-          {stripeOk ? <button type="button" className="btn w" disabled={busy} onClick={() => toProvider('pay', to, reward)}><StripeIcon /><span>Pay with Stripe</span></button> : null}
-          {paypalOk ? <button type="button" className={`btn w${stripeOk ? ' line' : ''}`} disabled={busy} onClick={() => toProvider('pay-paypal', to, reward)}><PayPalIcon /><span>Pay with PayPal</span></button> : null}
-          {oneClick && byHand ? (
-            <div className="box" style={{ marginTop: 20, boxShadow: 'none' }}>
-              <div className="ln">
-                <span className="ic s"><HandIcon /></span>
-                <div><div className="b">Pay by hand</div>{hasWays ? <span className="soft" style={{ fontSize: 14 }}>{namesOf(person.methods)}</span> : null}</div>
-                <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8, lineHeight: 1 }}>
-                  <button type="button" className="btn s line" onClick={() => setShowHow(true)}><span>Show how</span></button>
-                </span>
-              </div>
-            </div>
-          ) : null}
-          {!oneClick && !byHand ? (
-            <>
-              <div className="box" style={{ boxShadow: 'none', padding: '16px 20px' }}><div className="b">No way to pay yet</div><div className="soft sm">{person.login} hasn&apos;t added one.</div></div>
-              {person.url ? <a href={person.url} rel="noopener noreferrer" target="_blank" className="btn w" style={{ marginTop: 12 }}><span>Ask {person.login} on GitHub</span></a> : null}
-            </>
-          ) : null}
-        </>
-      );
-    }
+  } else if (oneClick) {
+    rows = row('stripe', view.title, finishOnPage('pay'));
+    foot = held === null ? <span className="hint1">You pay on Stripe’s page.</span> : (
+      <>
+        <CardTile saved={held.saved} declined={held.declined} last4={labelOf(held.label).last4} onCard={onCard} disabled={off} />
+        <span className="hint1">{held.declined ? `Nothing was charged. Replace it to pay ${who} here.` : `Or add a card to pay ${who} here.`}</span>
+      </>
+    );
   }
 
+  const heading = state.kind === 'choose' ? `Who gets the $${amount}?` : who !== null ? `You owe ${who}` : null;
+  const label = state.kind === 'choose' ? heading : who !== null ? `Pay ${who}` : state.kind === 'finish' ? `Pay $${sum}` : 'Pay';
+
   return (
-    <dialog ref={ref} onClose={close} aria-label={header.title} data-pay-window onClick={event => { if (event.target === ref.current) close(); }}
-      className="m-auto p-0 bg-transparent border-0 w-[calc(100%-24px)] max-w-[432px] backdrop:bg-black/35">
-      <div className="win pay" ref={frame} tabIndex={-1} style={{ outline: 'none', width: '100%' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {header.back ? <button type="button" className="soft" aria-label="Back" onClick={header.back} style={plain}><BackIcon /></button> : null}
-          <span className="b">{header.title}</span>
-          <button type="button" className="r soft" aria-label="Close" onClick={close} style={plain}><CloseIcon /></button>
-        </div>
-        {centre}
-        {body}
-        {state.kind !== 'pay' && note ? note : null}
-      </div>
+    <dialog ref={ref} className="pc-dialog pw" data-pay-window aria-label={label} onClose={closed}
+      onCancel={event => { if (paying) event.preventDefault(); }}
+      onClick={event => { if (event.target === ref.current) close(); }}>
+      <section className="pc" ref={card} tabIndex={-1} data-empty={view === null ? '' : undefined} aria-busy={(view === null && !failed) || busy !== null}>
+        <button type="button" className="cl" aria-label="Close" onClick={close} disabled={paying}>×</button>
+        {view !== null && state.kind !== 'done' && state.kind !== 'nothing' && state.kind !== 'on-its-way' ? (
+          <>
+            <div className="hd">
+              <div>
+                {heading !== null ? <div className="soft">{heading}</div> : null}
+                {state.kind !== 'choose' ? <div className="a" aria-live="polite">${sum}</div> : null}
+              </div>
+              {view.payee === null && chosen !== null && state.kind === 'pay' ? <button type="button" className="lnk" disabled={off} onClick={() => { setChosen(null); setTab(null); setPicked(null); setNote(null); }}>Back</button> : null}
+            </div>
+            {changed ? (
+              <div className="chg" data-reward-changed>
+                <span className="hint1">The reward was changed. Pay which?</span>
+                <div role="group" aria-label="Which reward to pay">
+                  {[changed.promised, changed.issue].filter(value => value > 0).map(value => (
+                    <button key={value} type="button" className={`tab txt${sum === value ? ' on' : ''}`} aria-pressed={sum === value} disabled={off} onClick={() => setPicked(value)}>{value === changed.promised ? `$${value}, posted` : `$${value}, now`}</button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {current !== null ? <PayTabs tabs={tabs} current={current.key} onPick={key => { setTab(key); setCopied(null); }} panel={PANEL} disabled={paying} /> : null}
+          </>
+        ) : null}
+        {rows !== null ? <div className="rows" id={PANEL} {...(current !== null ? { role: 'tabpanel', 'aria-labelledby': `${PANEL}-${current.key}` } : {})}>{rows}</div> : null}
+        {foot !== null ? <div className="ft">{foot}</div> : null}
+      </section>
     </dialog>
   );
 }

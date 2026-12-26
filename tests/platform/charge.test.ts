@@ -45,12 +45,13 @@ const post = async (path: string, token: string | null, body: unknown = {}) => {
 };
 const stateOf = async (id = ID) => (await env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(id).first<{ state: string }>())?.state ?? null;
 
-/** The owner saves a card through the routes with the most one bounty may be paid: the whole setup (PF59). */
+/** The owner saves a card through the routes with the most one bounty may be paid, then turns automatic payment on. */
 async function ownerOn(maximum = 45): Promise<string> {
   const token = await signIn(OWNER_ID, OWNER);
   expect((await post('/api/me/card', token)).status).toBe(200);
   s.sessionCustomer = (await env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER_ID).first<{ customer_id: string }>())!.customer_id;
   expect((await post('/api/me/card/saved', token, { session: 'cs_test_1', maximum })).status).toBe(200);
+  expect((await post('/api/me/pay', token, { automatic: true, maximum })).status).toBe(200);
   return token;
 }
 /** The solver connects through the route; Stripe then says they are ready. */

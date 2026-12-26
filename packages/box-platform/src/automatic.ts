@@ -83,14 +83,3 @@ export const turnOn = (env: Env, githubId: number, now: number): Statement[] => 
 
 /** Off: nothing is paid automatically on any bounty. The method and the maximum stay saved. */
 export const turnOff = (env: Env, githubId: number): Statement => env.DB.prepare('UPDATE automatic_payment SET on_at = NULL WHERE github_id = ?').bind(githubId);
-
-/**
- * A method is saved and the owner sent no maximum: it is the maximum in force (the owner's own, else defaultMaximum). Automatic
- * payment turns on only for the first saved method; adding or replacing one keeps it as it was (owner decision, 25 December 2026).
- * `write` says whether the maximum row is written at all.
- */
-export async function savedDefaults(env: Env, githubId: number, maximum: number | undefined): Promise<{ maximum: number; turnOn: boolean; write: boolean }> {
-  const before = await setupOf(env, githubId);
-  const turnOn = before.state === 'none';
-  return { maximum: maximum ?? before.maximum, turnOn, write: turnOn || maximum !== undefined };
-}

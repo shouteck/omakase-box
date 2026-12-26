@@ -311,6 +311,7 @@ describe('PF68 default: the owner sets it, saves it, and charging is untouched',
 
   it('4. saving a maximum while off never turns it on; while on, it stays on with its date', async () => {
     expect((await saveCard(25)).status).toBe(200);
+    expect((await payPost({ automatic: true, maximum: 25 })).status).toBe(200);
     const on = await row();
     expect(on?.on_at).not.toBeNull();
     expect((await payPost({ maximum: 30 })).status).toBe(200);
@@ -335,11 +336,11 @@ describe('PF68 default: the owner sets it, saves it, and charging is untouched',
     expect(await r.env.DB.prepare('SELECT COUNT(*) AS n FROM charges').first<{ n: number }>()).toEqual({ n: 0 });
   });
 
-  it('6. after a first card, the last step shows 1 filled in, and saving it turns automatic payment on', async () => {
+  it('6. after a first card, the last step shows 1 filled in, and saving it leaves automatic payment off', async () => {
     expect((await setupNow()).maximum).toBe(1);
     expect((await saveCard(1)).status).toBe(200);
     expect(await row()).toMatchObject({ maximum: 1 });
-    expect((await setupNow()).state).toBe('on');
+    expect((await setupNow()).state).toBe('off');
   });
 
   it('7. {automatic: true} with no saved method is refused, and with no chosen maximum asks for one', async () => {
