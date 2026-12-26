@@ -2,7 +2,7 @@
 // returns stands on its own; `rebuild.ts` is the thin part that saves it as a private record.
 //
 // Anyone can open an issue and copy the marker and the format block into it, so a bounty is refused unless its issue was
-// opened by the account now signed in. `look`, `apply` and `accept` check the live bounty branch before they use it. What GitHub is never
+// opened by the account now signed in. `look` and `apply` check the live bounty branch before they use it. What GitHub is never
 // trusted for: the owner's permission (this machine's settings decide), a solution (each pull request is collected through
 // `answerGitHub`, with every check), and a reward another account may have touched (`editedByOther`: the owner confirms).
 

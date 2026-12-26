@@ -109,7 +109,7 @@ const ROWS: readonly Row[] = [
     command: 'accept',
     world: posted(context => ['accept', context.id, '1', context.waitingPr]),
     done: context => { once(context); expect(context.state().issues[0]!.state).toBe('closed'); expect(context.state().comments).toHaveLength(1); },
-    calls: ['GET user', 'GET repos/owner/project/issues', 'POST graphql', 'GET repos/owner/project/pulls/:n', 'GET repos/owner/project/issues/:n/comments', 'git ls-remote', 'GET repos/owner/project/pulls', 'POST repos/owner/project/issues/:n/comments', 'GET repos/owner/project/issues/:n', 'PATCH repos/owner/project/issues/:n']
+    calls: ['GET user', 'GET repos/owner/project/issues', 'POST graphql', 'GET repos/owner/project/pulls/:n', 'GET repos/owner/project/issues/:n/comments', 'GET repos/owner/project/pulls', 'POST repos/owner/project/issues/:n/comments', 'GET repos/owner/project/issues/:n', 'PATCH repos/owner/project/issues/:n']
   },
   {
     command: 'unaccept',

@@ -82,9 +82,9 @@ export function mergedWords(merged: readonly MergedPull[]): string {
  * of a pull request GitHub merged into this branch explains the change. An ended bounty's branch is removed: the poster's
  * standing accept of this head lets another copy still merge it.
  */
-export function requireBranchUnchanged(root: string, publication: GitHubPublication, accepted: boolean, consequence: string, anyMerge = false): void {
+export function requireBranchUnchanged(root: string, publication: GitHubPublication, accepted: boolean, consequence: string): void {
   const tip = remoteBranchSha(root, publication.repository, publication.branch);
-  if (tip !== publication.commit && !(accepted && tip === null) && !branchChangeExplained(root, publication.repository, publication.branch, publication.account, publication.commit, tip, anyMerge)) {
+  if (tip !== publication.commit && !(accepted && tip === null) && !branchChangeExplained(root, publication.repository, publication.branch, publication.account, publication.commit, tip)) {
     invalid('github-branch-changed', `${publication.branch} on the remote is ${tip ?? 'gone'}, not the ${publication.commit} this tool posted — it was changed outside the tool; ${consequence}; next: ask the owner — the remote branch was changed outside the tool`);
   }
 }

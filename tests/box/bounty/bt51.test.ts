@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, closeBounty, loadRecord, postBounty, setMergeNoticeListener, lookBounty } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, applyBounty, closeBounty, loadRecord, postBounty, setMergeNoticeListener, lookBounty } from '../../../packages/box-bounty/index.js';
 import { landedSinceCollected, MARK_WAITS, setMarkPauseForTests } from '../../../packages/box-bounty/close.js';
 import { fixture, type GithubFixture, prHead, refused } from './github-fixture.js';
 import { CLI_DIST, git, rewriteRecordRaw, write } from './support.js';
@@ -151,6 +151,21 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     git(repo, ['push', bare, `${stray}:refs/heads/box-bounty/${id}`]);
     refused(() => applyBounty(repo, id, 1, { commit: headOfPull(world, 1) }), 'github-branch-changed');
     expect(tipOf(bare, id)).toBe(stray);
+    expect(merged(world, 1)).toBe(false);
+  }));
+
+  it('accept settles a solution though the branch was changed by hand; apply still refuses it', () => posted(world => {
+    const { repo, bare, id, pr, state } = world;
+    pr('solver1');
+    const stray = git(repo, ['commit-tree', '-m', 'by hand', '-p', tipOf(bare, id)!, `${git(repo, ['rev-parse', 'HEAD'])}^{tree}`]);
+    git(repo, ['push', bare, `${stray}:refs/heads/box-bounty/${id}`]);
+    const commit = headOfPull(world, 1)!;
+    expect(acceptBounty(repo, id, 1, commit).posted).toBe(true);
+    expect(state().comments).toHaveLength(1);
+    expect(state().issues[0]!.state).toBe('closed');
+    const before = git(repo, ['rev-parse', 'HEAD']);
+    refused(() => applyBounty(repo, id, 1, { commit }), 'github-branch-changed');
+    expect(git(repo, ['rev-parse', 'HEAD'])).toBe(before);
     expect(merged(world, 1)).toBe(false);
   }));
 
