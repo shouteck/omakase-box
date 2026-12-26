@@ -232,7 +232,7 @@ later without breaking `@1`.
 - `box-bounty/refusal@1`: `refused`
 - `box-bounty/setup@1`: `action`
 - `box-bounty/status-wait@2`: `outcome`
-- `box-bounty/status@2`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].events[].stage`, `bounties[].github.formatRead`, `bounties[].github.formatRepair`, `bounties[].github.kind`, `bounties[].github.lifecycle`, `bounties[].github.pay.unattributed`, `bounties[].github.pullRequests[].firstSight.local`, `bounties[].github.pullRequests[].firstSight.remote`, `bounties[].github.pullRequests[].payTo`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].landingChecks[].state`, `bounties[].scanFindings[].where`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`, `owner.decision`, `owner.decisionLevel`
+- `box-bounty/status@2`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].events[].stage`, `bounties[].github.formatRead`, `bounties[].github.formatRepair`, `bounties[].github.kind`, `bounties[].github.lifecycle`, `bounties[].github.pullRequests[].firstSight.local`, `bounties[].github.pullRequests[].firstSight.remote`, `bounties[].github.pullRequests[].payTo`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].landingChecks[].state`, `bounties[].scanFindings[].where`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`, `owner.decision`, `owner.decisionLevel`
 - `box-bounty/submit@1`: `outcome`
 - `box-bounty/take@1`: `outcome`, `stage`
 
@@ -294,7 +294,7 @@ github, scanFindings, notAccepted, events, next, corrupt, fromOthers`.
 from GitHub (with an id, that bounty, open or closed). `closed` lists the closed
 ones by `id, title, closedAt, issue, payment` from one listing, `payment` being
 the website's line while money is owed on one of the five most recent.
-`payment` on a bounty is `{owed, solver, paidAt}` on a merged bounty whose bound
+`payment` on a bounty is `{owed, solver}` on a merged bounty whose bound
 reward is above $0, or `null`. `resume` is the saved job context (`{branch,
 commit, changed}`) or `null`. A file that no longer reads is listed with
 `corrupt: true` and every fact `null`. `github`, when present, names the
@@ -602,15 +602,11 @@ The tool does not pay, does not know whether payment was made, holds no money
 and does not protect the solver: posting a solution does not guarantee the
 reward, and payment — if any — is the owner's to make by hand.
 
-**Recording that a solver was paid.** A merged bounty whose bound reward is
-above $0 reads as owed until the owner says otherwise: `status <id>`
-shows the payment line. Once the owner has paid by hand,
-no command records a payment any more. A payment recorded before BT110 stays in the bounty's history and is read as it was. `status` says nothing of a
-payment once it is paid, and `status --json` carries `payment: {owed, solver, paidAt}`. The
-fact stays on the computer that recorded it, and payment
-stays private between owner and solver — nothing about it is ever posted to
-the issue. The tool records the owner's word and never checks, moves or
-enforces money.
+**Payment.** A merged bounty whose bound reward is above $0 owes it: `status <id>`
+shows the payment line and `status --json` carries `payment: {owed, solver}`. The
+tool records no payment; whether it was paid is the website's word where the board
+is on, and otherwise not known. Nothing about it is posted to the issue, and the
+tool never moves or enforces money.
 
 **The board.** When the owner has set the open bounty board's address
 (the `board` address in the owner's settings file; empty, the default until the public board
