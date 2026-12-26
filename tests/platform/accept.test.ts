@@ -50,6 +50,7 @@ async function ownerOn(maximum = 45): Promise<void> {
   expect((await post('/api/me/card', token)).status).toBe(200);
   s.sessionCustomer = (await env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER_ID).first<{ customer_id: string }>())!.customer_id;
   expect((await post('/api/me/card/saved', token, { session: 'cs_test_1', maximum })).status).toBe(200);
+  expect((await post('/api/me/pay', token, { automatic: true, maximum })).status).toBe(200);
 }
 /** The solver connects through the route; Stripe then says they are ready. */
 async function solverReady(): Promise<string> {

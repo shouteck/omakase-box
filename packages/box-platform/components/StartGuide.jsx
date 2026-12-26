@@ -168,7 +168,7 @@ export default function StartGuide() {
 </span>
 <div>
 <div className="b">Posting</div>
-<div className="soft sm">Set your maximum. Add a card to pay automatically.</div>
+<div className="soft sm">Set your maximum. Add a card, and turn on automatic payment if you want it.</div>
 </div>
 <span className="r" style={{display: 'flex', alignItems: 'center', gap: '8px'}}>
 <a className="btn s line" href="/me/#pay">

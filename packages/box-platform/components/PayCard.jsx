@@ -160,9 +160,10 @@ export default function PayCard({ me, onChanged, onCard }) {
     }
     if (!stripeOn || declined) {
       const one = inTab.find(row => !onWay(row))?.to; // The solver of the one payment not on its way.
-      const sentence = !stripeOn
-        ? (notOnWay >= 2 ? `Pay all ${notOnWay} at once. New ones are paid automatically.` : notOnWay === 1 ? (cardAddable ? `Or add a card to pay ${one} here. New ones are then paid automatically.` : 'New ones are paid automatically.') : null)
+      const sentence = !stripeOn // Where no card can be added there is no tile, and nothing to say about one.
+        ? (!cardAddable ? null : notOnWay >= 2 ? `Add a card to pay all ${notOnWay} at once.` : notOnWay === 1 ? `Or add a card to pay ${one} here.` : null)
         : (notOnWay >= 2 ? `Replace it to pay all ${notOnWay} at once.` : notOnWay === 1 ? `Replace it to pay ${one} here.` : null);
+      if (!stripeOn && !cardAddable) return null;
       return (
         <div className="ft">
           {cardTile()}

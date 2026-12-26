@@ -104,17 +104,17 @@ describe('Your page: the payment card', () => {
     await close();
   });
 
-  it('nothing saved, two payments due: Pay all 2 at once. New ones are paid automatically.', async () => {
+  it('nothing saved, two payments due: Add a card to pay all 2 at once.', async () => {
     const { page, close } = await openWith({ ...base, pay: { ...pay, card: null }, you_owe: [due('bt-aaaaaaaaaaaa'), due('bt-bbbbbbbbbbbb', { to: 'example-fern' })] });
     await expect.poll(() => page.locator('.pc .hint1').count()).toBe(1);
-    expect(await page.locator('.pc .hint1').innerText()).toBe('Pay all 2 at once. New ones are paid automatically.');
+    expect(await page.locator('.pc .hint1').innerText()).toBe('Add a card to pay all 2 at once.');
     await close();
   });
 
   it('nothing saved, one payment due: Or add a card to pay the solver here.', async () => {
     const { page, close } = await openWith({ ...base, pay: { ...pay, card: null }, you_owe: [due('bt-aaaaaaaaaaaa')] });
     await expect.poll(() => page.locator('.pc .hint1').count()).toBe(1);
-    expect(await page.locator('.pc .hint1').innerText()).toBe('Or add a card to pay example-quill here. New ones are then paid automatically.');
+    expect(await page.locator('.pc .hint1').innerText()).toBe('Or add a card to pay example-quill here.');
     await close();
   });
 

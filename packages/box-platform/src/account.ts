@@ -1,6 +1,6 @@
 // Everything that knows who is asking: sign-in, sessions, methods, and the one
 // answer that may carry an owner-only method. The feed and MCP never come here.
-import { isMaximum, MAXIMUM_WORDS, savedDefaults, setMaximum, setupOf, turnOff, turnOn } from './automatic.js';
+import { isMaximum, MAXIMUM_WORDS, setMaximum, setupOf, turnOff, turnOn } from './automatic.js';
 import { authenticationPage, closeStripePage, openPayPage, payOffer, readPayPage, rewardWords, setStripeReady } from './charge.js';
 import { payFromSavedCard } from './saved-card.js';
 import type { Env } from './github.js';
@@ -640,10 +640,10 @@ async function finishCard(request: Request, env: Env, viewer: Viewer, now: numbe
   if (held === null || read.status !== 200 || read.json['customer'] !== held.customer_id || read.json['status'] !== 'complete' || typeof method?.id !== 'string') return json(409, { error: 'Stripe does not show a card saved by you in that session. Nothing changed. Next: save the card again.' });
   const { brand, last4 } = method.card ?? {};
   const label = typeof brand === 'string' && typeof last4 === 'string' && /^[a-z_ ]{1,20}$/.test(brand) && /^\d{4}$/.test(last4) ? `${brand} ending ${last4}` : null;
-  // A newly saved card becomes the method in use; replacing a card keeps the one in use. The maximum is the one in force unless sent.
-  const defaults = await savedDefaults(env, viewer.github_id, maximum as number | undefined);
+  // A newly saved card becomes the method in use. Saving one never turns automatic payment on (owner, 26 December 2026): on and
+  // off stay as they were, and a maximum is written only when one is sent.
   await env.DB.batch([
-    ...(defaults.write ? setMaximum(env, viewer.github_id, defaults.maximum, now, defaults.turnOn) : []),
+    ...(maximum === undefined ? [] : setMaximum(env, viewer.github_id, maximum, now, false)),
     env.DB.prepare('UPDATE pay_settings SET payment_method = ?, card_label = ? WHERE github_id = ?').bind(method.id, label, viewer.github_id),
   ]);
   return json(200, { pay: await payOf(env, viewer) });

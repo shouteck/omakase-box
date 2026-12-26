@@ -275,7 +275,7 @@ export default function PayWindow({ id, open, onClose, onChange }) {
     foot = held === null ? <span className="hint1">You pay on Stripe’s page.</span> : (
       <>
         <CardTile saved={held.saved} declined={held.declined} last4={labelOf(held.label).last4} onCard={onCard} disabled={off} />
-        <span className="hint1">{held.declined ? `Nothing was charged. Replace it to pay ${who} here.` : `Or add a card to pay ${who} here. New ones are then paid automatically.`}</span>
+        <span className="hint1">{held.declined ? `Nothing was charged. Replace it to pay ${who} here.` : `Or add a card to pay ${who} here.`}</span>
       </>
     );
   }

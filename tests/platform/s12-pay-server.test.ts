@@ -49,8 +49,8 @@ async function saveCard(maximum?: number): Promise<string> {
   expect((await post('/api/me/card', token)).status).toBe(200);
   s.sessionCustomer = (await env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER_ID).first<{ customer_id: string }>())!.customer_id;
   expect((await post('/api/me/card/saved', token, { session: 'cs_test_1', ...(maximum === undefined ? {} : { maximum }) })).status).toBe(200);
-  // Saving a card turns automatic payment on; a test that wants the owner's click says so.
-  if (maximum === undefined) await env.DB.prepare('UPDATE automatic_payment SET on_at = NULL WHERE github_id = ?').bind(OWNER_ID).run();
+  // Saving never turns automatic payment on: a test that gives a maximum turns the switch on, as How you pay does.
+  if (maximum !== undefined) expect((await post('/api/me/pay', token, { automatic: true, maximum })).status).toBe(200);
   return token;
 }
 async function solverReady(): Promise<void> {

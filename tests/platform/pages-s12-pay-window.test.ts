@@ -92,7 +92,7 @@ describe('the pay window', () => {
     const none = await open(view({ card: NO_CARD }));
     await ready(none);
     expect(await rowWords(none)).toEqual([`sam ${TITLE} Pay ↗`]);
-    expect(await foot(none)).toBe('Add card Or add a card to pay sam here. New ones are then paid automatically.');
+    expect(await foot(none)).toBe('Add card Or add a card to pay sam here.');
     expect(await none.pay.getByRole('checkbox').count()).toBe(0);
     await none.close();
     const declined = await open(view({ card: DECLINED, declined_by: 'card', needs: 'declined' }));
