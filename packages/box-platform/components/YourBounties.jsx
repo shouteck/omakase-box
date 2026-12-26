@@ -44,15 +44,18 @@ function Row({ b, now }) {
     : b.stage === 'paid'
     ? <><span>{b.repository}</span>{solved}<span>{paidWith(b.paid_by)}</span></>
     : b.stage === 'due'
-      ? <><span>{b.repository}</span>{solved}</>
+      ? <>{b.gone ? null : <span>{b.repository}</span>}{solved}</>
       : <><span>{b.repository}</span><span title={b.created_at}>{ago(b.created_at, now)}</span></>;
-  return (
-    <a className="item" href={`/b/${b.id}/`} data-bounty={b.id} data-stage={b.stage}>
+  const body = (
+    <>
       {icon}
       <div className="m"><div className="b">{b.title}</div><div className="meta">{meta}</div></div>
       <div className="end2"><Chip b={b} /><span className="price">${b.reward}</span></div>
-    </a>
+    </>
   );
+  // A bounty GitHub no longer has has no page to link to: the same row, not a link (as Solutions shows a gone row).
+  if (b.gone) return <div className="item" data-bounty={b.id} data-stage={b.stage} data-gone="">{body}</div>;
+  return <a className="item" href={`/b/${b.id}/`} data-bounty={b.id} data-stage={b.stage}>{body}</a>;
 }
 
 export default function YourBounties({ bounties, now = Date.now() }) {

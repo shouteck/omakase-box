@@ -263,6 +263,14 @@ const OWED_TO_LOGIN = `(p.state = 'merged' OR EXISTS (SELECT 1 FROM acceptances 
 
 const youOwe = async (env: Env, login: string, now: number) => withWays(env, await debtEntries(env, login, now, 'b.poster = ? COLLATE NOCASE', (_input, payment) => !same(payment.owed!.to, login)));
 
+/** A bounty this person owes that GitHub no longer has (gone): one bounty row, as due, with no repository and no link. */
+function goneOwed(youOwe: readonly DebtRow[]) {
+  return youOwe.filter(row => row.gone !== undefined).map(row => ({
+    id: row.id, title: row.title, repository: '', issue_number: 0, created_at: row.since, reward: row.amount, solutions: 1, stage: 'due' as const,
+    merged: row.to, merged_one_of: row.to === null ? row.to_one_of ?? [] : undefined, note: null, card_failed: false, gone: row.gone,
+  }));
+}
+
 async function debtsOf(env: Env, login: string, now: number) {
   const lists = (where: string, mine: (input: BountyPayment, payment: ReturnType<typeof paymentOf>) => boolean) => debtRows(env, login, now, where, mine);
   return {
@@ -837,7 +845,10 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
   if (method === 'GET' && path === '/api/me') {
     const viewer = await viewerOf(request, env, now);
     if (viewer === null) return json(200, { signed_in: false });
-    return json(200, { signed_in: true, login: viewer.login, sponsors_page: `https://github.com/sponsors/${viewer.login}`, methods: (await methodsOfLogin(env, viewer.login)).map(shown), pay: await payOf(env, viewer), paypal: await paypalOf(env, viewer), ...await debtsOf(env, viewer.login, now), bounties: await bountiesOf(env, viewer, now), solutions: await solutionsOf(env, viewer, now) });
+    // The owed and the owner's list read the same debts once: a bounty no longer on GitHub is listed here, once, as due (PF74 gone).
+    const debts = await debtsOf(env, viewer.login, now);
+    const bounties = await bountiesOf(env, viewer, now);
+    return json(200, { signed_in: true, login: viewer.login, sponsors_page: `https://github.com/sponsors/${viewer.login}`, methods: (await methodsOfLogin(env, viewer.login)).map(shown), pay: await payOf(env, viewer), paypal: await paypalOf(env, viewer), ...debts, bounties: { ...bounties, list: [...bounties.list, ...goneOwed(debts.you_owe)] }, solutions: await solutionsOf(env, viewer, now) });
   }
   if (method === 'POST' && PAY_ROUTES.includes(path)) {
     const refusal = writeRefusal(request, url, true);

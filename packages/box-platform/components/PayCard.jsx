@@ -111,10 +111,10 @@ export default function PayCard({ me, onChanged, onCard }) {
   const open = async (row, path) => {
     let answer;
     try {
-      const res = await fetch(`/api/b/${encodeURIComponent(row.id)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      const res = await timedFetch(`/api/b/${encodeURIComponent(row.id)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
       answer = await res.json();
     } catch {
-      answer = { error: 'Omakase Box could not be reached. Nothing was charged. Next: try again.' };
+      answer = { error: 'No answer. Reload the page and try again.' };
     }
     if (answer.url) window.location.assign(answer.url);
     else if (answer.paid) onChanged?.();

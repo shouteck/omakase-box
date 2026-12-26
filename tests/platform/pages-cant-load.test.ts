@@ -336,4 +336,25 @@ describe('when a page cannot load', () => {
     await expect.poll(() => text(page, '.pc')).toContain('No answer. Reload the page to see if it was paid.');
     await close();
   });
+
+  it('your page, owner: a gone bounty is listed as one row with no link; its payment that never answers says "No answer. Reload the page and try again." after 30 seconds', async () => {
+    const { page, close } = await fresh();
+    const gone = { id: 'bt-cccccccccccc', title: 'Bounty no longer on GitHub', amount: 45, since: ago(2), to: 'example-quill', from: 'example-mara', ways: [{ way: 'stripe' }], via: 'stripe', charge: null, gone: 7 };
+    const listed = { id: 'bt-cccccccccccc', title: 'Bounty no longer on GitHub', repository: '', issue_number: 0, created_at: ago(2), reward: 45, solutions: 1, stage: 'due', merged: 'example-quill', note: null, card_failed: false, gone: 7 };
+    const me = { ...base, login: 'example-mara', pay: { set_up: true, solver: { connected: false, ready: false }, card: CARD.label, saved_paypal: false, automatic: { state: 'off', maximum: 100 } }, you_owe: [gone], bounties: { list: [listed], more: false } };
+    await page.route('**/api/me', route => route.fulfill({ json: me }));
+    await page.route('**/api/ways', route => route.fulfill({ json: { by_hand: true, one_click: [], on_merge: false } }));
+    await page.route(/\/api\/b\/[^/]+\/pay$/, never);
+    await page.goto(`${board.url}/me/`);
+    await page.waitForFunction(() => !document.body.innerText.includes('Loading'));
+    const row = page.locator('[data-gone]');
+    expect(await row.count()).toBe(1);
+    expect(await row.evaluate(node => node.tagName)).toBe('DIV');
+    expect(await row.locator('a').count()).toBe(0);
+    await page.locator('.pc .rw1 button.cp').first().click();
+    await page.clock.runFor(CHANGE_WAIT);
+    await expect.poll(() => text(page, '.pc')).toContain('No answer. Reload the page and try again.');
+    expect(await text(page, '.pc')).not.toContain('No answer. Reload the page to see if it was paid.');
+    await close();
+  });
 });

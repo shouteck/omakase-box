@@ -540,3 +540,40 @@ describe('the former rule, in words', () => {
     expect((await me(owner)).you_owe).toMatchObject([{ id: ID, amount: 45 }]);
   });
 });
+
+// S13: the owner's list shows a gone bounty they owe, once, as due, beside their other bounties.
+describe('the owner\'s list with a gone bounty owed', () => {
+  const OTHER = 'bt-00000000000b';
+  const other = () => issue({ id: OTHER, number: 2, title: 'Other words', amount: 20, pulls: [{ number: 8, author: SOLVER, state: 'closed', merged_at: after, created_at: new Date(NOW).toISOString() }] });
+  const dueSum = (rows: readonly { stage: string; reward: number }[]) => rows.filter(row => row.stage === 'due').reduce((sum, row) => sum + row.reward, 0);
+  /** Only ID's issue is gone: OTHER stays on GitHub. */
+  const goneOnly = async () => { r.standin.issues = [other()]; await env.DB.prepare(`UPDATE bounties SET issue_state = 'open', details_read_at = 0 WHERE id = ?`).bind(ID).run(); await nextRead(); };
+
+  it('both are listed, each once, as due; the due sum is the sum of what is owed', async () => {
+    const owner = await signIn(OWNER_ID, OWNER);
+    await signIn(SOLVER_ID, SOLVER);
+    await merged(issue(), other());
+    await goneOnly();
+    const body = await me(owner);
+    expect(body.you_owe).toHaveLength(2);
+    const listed = body.bounties.list.filter((row: { id: string }) => row.id === ID || row.id === OTHER);
+    expect(listed.map((row: { id: string }) => row.id).sort()).toEqual([ID, OTHER].sort());
+    expect(listed.find((row: { id: string }) => row.id === ID)).toMatchObject({ stage: 'due', reward: 45, title: GONE_TITLE, gone: 7, merged: SOLVER, repository: '', issue_number: 0 });
+    expect(listed.find((row: { id: string }) => row.id === OTHER)).toMatchObject({ stage: 'due', reward: 20 });
+    expect(listed.find((row: { id: string }) => row.id === OTHER).gone).toBeUndefined();
+    expect(dueSum(body.bounties.list)).toBe(body.you_owe.reduce((sum: number, row: { amount: number }) => sum + row.amount, 0));
+  });
+
+  it('once the gone one is paid it is not in the list; the other one still is, once', async () => {
+    const owner = await ownerOn();
+    const account = await solverReady();
+    await merged(issue(), other());
+    await goneOnly();
+    expect((await post(`/api/b/${ID}/pay-saved`, owner, { amount: 45 })).body.state).toBe('paid');
+    expect(s.charged(account)).toHaveLength(1);
+    await nextRead();
+    const ids = (await me(owner)).bounties.list.map((row: { id: string }) => row.id);
+    expect(ids.filter((id: string) => id === ID)).toHaveLength(0);
+    expect(ids.filter((id: string) => id === OTHER)).toHaveLength(1);
+  });
+});
