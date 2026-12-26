@@ -1,12 +1,12 @@
 // The owner's click through PayPal (PF13). PayPal's `payee` sends the money straight to the
 // account the merged author connected, and only the board's capture moves it: an order the
 // board has dropped can never be paid. The payee and amount are enforced here; PayPal would take any.
-import { claimPage, closeStripePage, decidePay, payeeFacts, type Merged } from './charge.js';
+import { claimPage, closeStripePage, decidePay, payeeFacts } from './charge.js';
 import type { ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
 import { issueOf, paypal, paypalOn } from './paypal.js';
 import { stripeOn } from './stripe.js';
-import { REWARD_CHANGED, setMeta } from './store.js';
+import { REWARD_CHANGED } from './store.js';
 
 type Row = { state: string; provider: string | null; account_id: string | null; amount: number | null; payment_intent: string | null; at: number };
 type Order = Record<string, unknown>;
