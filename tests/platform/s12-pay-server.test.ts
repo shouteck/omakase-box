@@ -131,7 +131,7 @@ describe('S12: card, on the poster\'s payment answer', () => {
     const token = await saveCard();
     await solverReady();
     r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'public' });
-    r.standin.issues = [issue({ state: 'open', closedAt: undefined, pulls: [{ number: 7, author: SOLVER, state: 'open', created_at: new Date(NOW).toISOString() }] })];
+    r.standin.issues = [{ ...issue({ pulls: [{ number: 7, author: SOLVER, state: 'open', created_at: new Date(NOW).toISOString() }] }), state: 'open', closedAt: undefined } as unknown as StandinIssue];
     r.clock.at = NOW + 10 * MINUTE;
     await refreshUntilDone(r);
     const answer = await view(token);

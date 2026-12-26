@@ -278,7 +278,7 @@ describe('the pages', () => {
     await close();
   });
 
-  // 4b: a mark that fails says so in the design's words. (The Stripe and PayPal failure words are set in PayWindow.jsx; no fixture here shows their button yet.)
+  // 4b: a mark that fails says so in the design's words. (The Stripe and PayPal failure words are set in PayWindow.jsx; pages-s12-pay-window.test.ts shows them.)
   it.each([
     ['a heading is one bold line of normal size', '# Title here\n\nBody.', async (page: Page) => {
       expect(await page.locator('main .task-body strong').allInnerTexts()).toContain('Title here');
@@ -348,11 +348,11 @@ describe('the pages', () => {
       await page.waitForSelector('[role=tablist]');
       await visit(page, `/b/${STATE_IDS.owed}/#pay`);
       const dialog = page.getByRole('dialog', { name: 'Pay example-quill' });
-      // Restated (4b): the design's words, and a link that asks the solver on GitHub.
-      await expect.poll(() => dialog.innerText()).toContain('No way to pay yet');
-      await expect.poll(() => dialog.getByRole('link', { name: /Ask .* on GitHub/ }).count()).toBe(1);
-      expect(await dialog.locator('[data-way]').count()).toBe(0);
-      expect(await dialog.getByRole('button', { name: /with (Stripe|PayPal)/ }).count()).toBe(0);
+      // Restated (S12): the card's words, and a link that asks the solver on GitHub.
+      await expect.poll(() => dialog.innerText()).toContain('No way to be paid yet');
+      await expect.poll(() => dialog.getByRole('link', { name: 'Ask ↗' }).count()).toBe(1);
+      expect(await dialog.getByRole('tab').count()).toBe(0);
+      expect(await dialog.getByRole('button', { name: /Pay|Copy/ }).count()).toBe(0);
       // The window has no mark: the solver's "I got paid" is the record. Closing records nothing.
       expect(await dialog.getByRole('button', { name: /Mark as paid/ }).count()).toBe(0);
       await dialog.locator('[aria-label=Close]').click();
@@ -414,6 +414,8 @@ describe('the pages', () => {
     await visit(owner.page, `/b/${STATE_IDS.owed}/`);
     // Restated (3c answer 2): the owner sees the listed ways inside the pay window, not on the page.
     await owner.page.click('[data-pay]');
+    // Restated (S12): each way has its tab; the email is on Wise's.
+    await owner.page.getByRole('tab', { name: 'Wise', exact: true }).click();
     await expect.poll(() => owner.page.locator('[data-pay-window]').innerText()).toContain(secret);
     await owner.page.click('[data-pay-window] [aria-label=Close]');
     // PF70: the owner's and solver's pages are gone; the owner-only method stays off another of their bounties.
@@ -457,7 +459,8 @@ describe('the pages', () => {
     const owner = await signedIn(7100, 'example-mara');
     await owner.page.click('[data-pay]');
     // S5: the owner's window shows what to send and by which way; it has no mark, and it says when the payment shows as paid.
-    await expect.poll(() => owner.page.locator('[data-pay-window]').innerText()).toContain('Send $45 with any one of these.');
+    // Restated (S12): the sum is the card's header; no sentence asks to send it.
+    await expect.poll(() => owner.page.locator('[data-pay-window] .hd .a').innerText()).toBe('$45');
     expect(await owner.page.locator('[data-pay-window]').innerText()).toContain('It shows as paid once example-quill confirms.');
     expect(await owner.page.locator('[data-pay-window] button', { hasText: /Mark as paid/ }).count()).toBe(0);
     await owner.page.click('[data-pay-window] [aria-label=Close]');
@@ -509,13 +512,13 @@ describe('the pages', () => {
 
     // From Your page: the amount is the button; the window names whom and how much; closing records nothing.
     await visit(owner.page, `/b/${STATE_IDS.owed}/#pay`);
-    // S5: the drawing's hand view says what is sent and by which way; it has no mark.
-    await expect.poll(() => owner.page.locator('[data-pay-window]').innerText()).toContain('Send $45 with any one of these.');
+    // S5: the window says what is sent and by which way; it has no mark. Restated (S12): the sum is the card's header.
+    await expect.poll(() => owner.page.locator('[data-pay-window] .hd .a').innerText()).toBe('$45');
     expect(await owner.page.locator('[data-pay-window]').innerText()).not.toContain('Mark as paid');
     // As approved: the way by its name, then its address short (no scheme) and opening outside; not the long method line.
-    const byHand = await owner.page.locator('[data-pay-window] [data-way]').filter({ hasText: 'GitHub Sponsors' }).innerText();
-    // Restated (4b): a link is opened with "Open" (was an arrow).
-    expect(byHand).toMatch(/^GitHub Sponsors\s+sponsors\/example-quill\s+Open$/);
+    // Restated (S12): the way's name is its tab's; the row has the solver, the address without its scheme and "Open ↗".
+    expect(await owner.page.locator('[data-pay-window]').getByRole('tab', { selected: true }).getAttribute('aria-label')).toBe('GitHub Sponsors');
+    expect(await owner.page.locator('[data-pay-window] .rw1').innerText()).toMatch(/^example-quill\s+github\.com\/sponsors\/example-quill\s+Open ↗$/);
     expect(await owner.page.locator('[data-pay-window]').innerText()).not.toContain('https://');
     await owner.page.click('[data-pay-window] [aria-label=Close]');
     expect(await recordedPaid()).toBe(0);
@@ -530,15 +533,15 @@ describe('the pages', () => {
     // Two merged solutions: whom first, only the people; then that person's ways.
     await visit(owner.page, `/b/${STATE_IDS.moreThanOne}/`);
     await owner.page.click('[data-pay]');
-    // Restated (4b): the design's title and line; a tap on a person goes straight on (no radio, no Continue).
+    // Restated (4b): the design's title and line; a tap on a person goes straight on (no radio, no Continue). Restated (S12): "Choose" on their row.
     await expect.poll(() => owner.page.locator('[data-pay-window]').innerText()).toContain('Who gets the $');
     const choose = await owner.page.locator('[data-pay-window]').innerText();
-    expect(choose).toContain('Two solutions were merged. One is paid.');
+    expect(choose).toContain('One is paid.');
     expect(choose).toContain('example-fern');
     expect(choose).toContain('example-rook');
     expect(choose).not.toContain("I've paid");
-    await owner.page.click('[data-pay-window] button:has-text("example-rook")');
-    await expect.poll(() => owner.page.locator('[data-pay-window]').innerText()).toContain('Pay example-rook');
+    await owner.page.locator('[data-pay-window]').getByRole('button', { name: 'Choose example-rook' }).click();
+    await expect.poll(() => owner.page.locator('[data-pay-window]').innerText()).toContain('You owe example-rook');
     await owner.page.click('[data-pay-window] [aria-label=Close]');
     await owner.close();
   });
@@ -571,16 +574,18 @@ describe('the pages', () => {
       await visit(owner.page, `/b/${id}/#pay`);
       const pay = owner.page.locator('[data-pay-window]');
       // Restated (4b): the window asks which reward is paid ("$45, posted" / "$500, now"); the big amount is the picked one,
-      // and each provider button pays the amount picked when it is tapped.
+      // and each provider's "Pay ↗" pays the amount picked when it is tapped. Restated (S12): each provider is a tab.
       await expect.poll(() => pay.innerText()).toContain('The reward was changed. Pay which?');
       await owner.page.screenshot({ path: join(SHOTS, 'pf63-owner-phone.png'), fullPage: true });
       await pay.getByRole('button', { name: '$500, now' }).click();
-      await expect.poll(() => pay.innerText()).toMatch(/\$500\n/);
-      await pay.getByRole('button', { name: 'Pay with Stripe', exact: true }).click();
+      await expect.poll(() => pay.locator('.hd .a').innerText()).toBe('$500');
+      await pay.getByRole('tab', { name: 'Stripe', exact: true }).click();
+      await pay.getByRole('button', { name: 'Pay ↗', exact: true }).click();
       await expect.poll(() => sent.length).toBe(1);
       await pay.getByRole('button', { name: '$45, posted' }).click();
-      await expect.poll(() => pay.innerText()).toMatch(/\$45\n/);
-      await pay.getByRole('button', { name: 'Pay with PayPal', exact: true }).click();
+      await expect.poll(() => pay.locator('.hd .a').innerText()).toBe('$45');
+      await pay.getByRole('tab', { name: 'PayPal', exact: true }).click();
+      await pay.getByRole('button', { name: 'Pay ↗', exact: true }).click();
       await expect.poll(() => sent.length).toBe(2);
       expect(sent).toEqual([{ reward: 500 }, { reward: 45 }]);
     } finally {

@@ -111,10 +111,10 @@ describe('Your page: the payment card', () => {
     await close();
   });
 
-  it('nothing saved, one payment due: New ones are paid automatically.', async () => {
+  it('nothing saved, one payment due: Or add a card to pay the solver here.', async () => {
     const { page, close } = await openWith({ ...base, pay: { ...pay, card: null }, you_owe: [due('bt-aaaaaaaaaaaa')] });
     await expect.poll(() => page.locator('.pc .hint1').count()).toBe(1);
-    expect(await page.locator('.pc .hint1').innerText()).toBe('New ones are paid automatically.');
+    expect(await page.locator('.pc .hint1').innerText()).toBe('Or add a card to pay example-quill here. New ones are then paid automatically.');
     await close();
   });
 
@@ -125,10 +125,10 @@ describe('Your page: the payment card', () => {
     await close();
   });
 
-  it('declined, one payment due: Replace it to pay.', async () => {
+  it('declined, one payment due: Replace it to pay the solver here.', async () => {
     const { page, close } = await openWith({ ...base, you_owe: [due('bt-aaaaaaaaaaaa', { charge: 'declined' })] });
     await expect.poll(() => page.locator('.pc .hint1').count()).toBe(1);
-    expect(await page.locator('.pc .hint1').innerText()).toBe('Replace it to pay.');
+    expect(await page.locator('.pc .hint1').innerText()).toBe('Replace it to pay example-quill here.');
     await close();
   });
 
