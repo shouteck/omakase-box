@@ -53,7 +53,7 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     reads([]);
   }));
 
-  it('1: no command on the journey rewrites settings.json; the said-once records land in state.json — the collecting reads and where the bookkeeping lands', () => journey.run(() => {
+  it('1: no command on the journey rewrites settings.json; the collecting reads keep nothing of their own', () => journey.run(() => {
     const { repo, id, scratch, pr } = journey;
     reads(['status']);
     reads(['status', '--full']);
@@ -61,11 +61,8 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     reads(['apply', id, '1', prHead(Number(1)) ?? '']);
     reads(['status']);
     reads(['status', '--json']);
-    // What the tool remembered for itself is all in state.json.
-    const memory = JSON.parse(readFileSync(state, 'utf8'));
-    expect(memory['kind']).toBe('box-tool-state');
-    expect(memory['firstMerges']['owner/project']['commit']).toEqual(expect.any(String));
-    // And none of it is in the owner's file.
+    // BT118: the journey has nothing for the tool to remember, and nothing of the tool's is in the owner's file.
+    expect(existsSync(state)).toBe(false);
     const owners = JSON.parse(readFileSync(settings, 'utf8'));
     for (const key of ['said', 'firstMerges', 'migrations', 'retiredReward', 'rewardPromiseSaid', 'rewardNoticeAt', 'askMergeNoticeAt']) {
       expect(owners[key], `settings.json still carries ${key}`).toBeUndefined();

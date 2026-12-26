@@ -28,7 +28,6 @@
  "tests/box/bounty/bt32-pass-toctou.test.ts": 8.25,
  "tests/box/bounty/bt32.test.ts": 105.15,
  "tests/box/bounty/bt35.test.ts": 27.07,
- "tests/box/bounty/bt36.test.ts": 26.07,
  "tests/box/bounty/bt37-probe.test.ts": 10.95,
  "tests/box/bounty/bt37.test.ts": 49,
  "tests/box/bounty/bt38.test.ts": 28.17,

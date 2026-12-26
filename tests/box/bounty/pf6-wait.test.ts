@@ -218,8 +218,8 @@ describe('PF6 built status --wait', () => {
     document(box([world.id, '--wait', '--json'], { GH_TOKEN: '', GITHUB_TOKEN: '' }));
     expect(localState()).toEqual(live);
     const calls = world.state().calls.slice(callsBefore).filter(call => call[0] === 'api');
-    expect(calls).toHaveLength(2); // the issue once, then the listing
-    expect(calls.every(call => !call.includes('--input') && !call.includes('--method'))).toBe(true);
+    expect(calls).toHaveLength(5); // BT118: the account, its issues, their edits, the issue's comments or pulls: read from GitHub each time
+    expect(calls.every(call => call.includes('graphql') || !call.includes('--input') && !call.includes('--method'))).toBe(true);
     expect(log(boardFolder)).toEqual([]);
     bounty.closeStores();
   });
