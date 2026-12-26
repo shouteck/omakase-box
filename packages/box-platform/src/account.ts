@@ -322,10 +322,9 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
     const merged = input.pulls.some(pull => pull.state === 'merged');
     return { ...base, stage: 'solutions', note: merged && 'note' in payment ? payment.note : null };
   });
-  // Each due payment says what it waits for: four reads for all of them together (dueNeeds, the owner's card reads the same).
-  // The solver learns one thing from it: whether the payment goes by itself. Nothing else of the owner's card or settings.
+  // Each due payment says what it waits for: four reads for all of them together (dueNeeds).
   const needs = await dueNeeds(env, list.filter(row => row.stage === 'due').map(row => row.id), now);
-  return { list: list.map(row => row.stage === 'due' ? { ...row, automatic: needs.get(row.id)?.need === 'coming' } : row), more: read.length > OWN_MAX };
+  return { list: list.map(row => row.stage === 'due' && needs.has(row.id) ? { ...row, ...needs.get(row.id)! } : row), more: read.length > OWN_MAX };
 }
 
 type SolutionRow = { id: string; title: string; repository: string; issue_number: number; amount: number; poster: string; number: number; state: string; draft: number | null; checks_state: string | null; opened_at: string; merged_at: string | null };
@@ -372,7 +371,9 @@ async function solutionsOf(env: Env, viewer: Viewer, now: number) {
       : payment?.state === 'nothing-owed' ? { ...base, stage: 'closed', note: payment.note } : { ...base, stage: 'progress', note: payment !== null && 'note' in payment ? payment.note : null };
     return { ...base, stage: 'closed', note: null };
   });
-  return { list, more: read.length > OWN_MAX };
+  // A due payment says only whether it goes by itself ("coming"): the owner's card's facts and settings never reach the solver.
+  const needs = await dueNeeds(env, list.filter(row => row.stage === 'due').map(row => row.id), now);
+  return { list: list.map(row => row.stage === 'due' ? { ...row, automatic: needs.get(row.id)?.need === 'coming' } : row), more: read.length > OWN_MAX };
 }
 
 async function paymentInput(env: Env, id: string, now: number): Promise<BountyPayment | null> {

@@ -48,7 +48,7 @@ describe('the solver card on Your page', () => {
     await page.waitForSelector('[data-no-solutions], [data-solution]', { timeout: 60000 });
     return { page, sent, close: () => context.close() };
   };
-  const titles = async (page: Page) => page.locator('.pc .rw1 .t').allInnerTexts();
+  const titles = async (page: Page) => page.locator('.pc .rw1 .t:not([role="alert"])').allInnerTexts();
 
   it('rows: by poster, the poster whose oldest payment is oldest first; within a poster, oldest first', async () => {
     const { page, close } = await openWith([
