@@ -184,9 +184,8 @@ describe('what GitHub says is refused unless it holds', { timeout: 180000 }, () 
     const moved = freshClone(world);
     moved.on(() => {
       const head = git(moved.repo, ['rev-parse', 'HEAD']);
-      for (const act of [() => lookBounty(moved.repo, world.id, 1), () => applyBounty(moved.repo, world.id, 1, { commit: commitFor(moved.repo, world.id, Number(1)) ?? '' }), () => closeBounty(moved.repo, world.id)]) refused(act, 'github-branch-changed');
-      expect(renderStatus(moved.repo)).toContain('github-branch-changed');
-      expect(recordExists(moved.repo, world.id)).toBe(false);
+      // BT118: what reads a solution checks the branch; status and close read the issue and do not.
+      for (const act of [() => lookBounty(moved.repo, world.id, 1), () => applyBounty(moved.repo, world.id, 1, { commit: commitFor(moved.repo, world.id, Number(1)) ?? '' })]) refused(act, 'github-branch-changed');
       expect(git(moved.repo, ['rev-parse', 'HEAD'])).toBe(head);
     });
     git(world.bare, ['update-ref', '-d', `refs/heads/box-bounty/${world.id}`]);
@@ -221,7 +220,7 @@ describe('what GitHub says is refused unless it holds', { timeout: 180000 }, () 
     copy.on(() => {
       expect(message(() => lookBounty(copy.repo, 'bt-000000000000', 1))).not.toContain('could not be asked');
       world.update({ fail: '/issues' });
-      expect(message(() => lookBounty(copy.repo, world.id, 1))).toContain('could not be asked');
+      expect(message(() => lookBounty(copy.repo, world.id, 1))).toContain('was not read from GitHub');
     });
   }, solver));
 

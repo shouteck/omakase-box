@@ -1,4 +1,4 @@
-import { postToGitHub, closeGitHub } from './github-solver.js';
+import { postToGitHub, closeGitHub, onGitHub } from './github-solver.js';
 // BT11a/BT11c — a bounty states the reward its own create named (BT110: no usual reward, no config). Amounts are whole
 // dollars through --reward; a project file claiming a reward is refused by name; the amount bound at posting lives on the
 // record — never taken from anything an agent wrote, nor from an old settings file.
@@ -52,9 +52,9 @@ describe('BT11c — an old settings file blocks nothing', () => {
     writeOwnerSettings({ reward: { amount: 50, at: '2026-10-14T00:00:00.000Z' } });
     const second = draft(repo, 'two', '3');
     postToGitHub(repo, second.id);
-    expect(loadRecord(repo, first.id).reward).toEqual({ amount: 12 });
-    expect(loadRecord(repo, first.id).github!.body).toContain('**$12 reward**');
-    expect(loadRecord(repo, second.id).reward).toEqual({ amount: 3 });
+    expect(onGitHub(repo, () => loadRecord(repo, first.id).reward)).toEqual({ amount: 12 });
+    expect(onGitHub(repo, () => loadRecord(repo, first.id).github!.body)).toContain('**$12 reward**');
+    expect(onGitHub(repo, () => loadRecord(repo, second.id).reward)).toEqual({ amount: 3 });
   });
 
   it('records written before this wave still load, with no reward named', () => {

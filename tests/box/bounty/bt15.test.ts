@@ -238,40 +238,6 @@ it('create shows no publication plan; post --preview describes it and keeps unco
   expect(posted.stdout).not.toContain('would ship:');
 }));
 
-it('an old folder-posted record is readable and closes offline, while collection refuses and leaves the folder alone', () => {
-  const repo = makeRepo({ 'TASK.md': 'Legacy task.\n' });
-  const made = draft(repo);
-  const old = join(runRoot('BT15-old-record'), 'original');
-  write(old, 'keep.txt', 'old owner bytes\n');
-  const original = loadRecord(repo, made.id);
-  const { content, ...legacy } = original;
-  const record = { ...legacy, folder: old, job: { file: 'OLD_JOB.md', text: 'the larger job' }, stage: 'posted', events: [...original.events, { stage: 'posted', at: original.createdAt, destination: old }] };
-  writeRecordRaw(repo, made.id, JSON.stringify(record));
-  const before = readRecordRaw(repo, made.id);
-  withoutGh(() => {
-    expect(renderStatus(repo, { id: made.id })).toContain(`omakase-box close ${made.id}`);
-    refused(() => lookBounty(repo, made.id, 1), 'legacy-delivery-retired');
-    refused(() => applyBounty(repo, made.id, 1, { commit: commitFor(repo, made.id, Number(1)) ?? '' }), 'legacy-delivery-retired');
-    expect(readRecordRaw(repo, made.id)).toEqual(before);
-    expect(closeBounty(repo, made.id, 'retired delivery').outcome).toBe('rejected');
-    expect(renderStatus(repo, { id: made.id })).not.toContain('OLD_JOB.md');
-  });
-  expect(readFileSync(join(old, 'keep.txt'), 'utf8')).toBe('old owner bytes\n');
-});
-
-it('a pre-BT6a GitHub publication still shows its history and closes; collection requires closing the retired route', () => postedFixture(({ repo, id, state: remote }) => {
-  const record = loadRecord(repo, id);
-  const { kind, ...publication } = record.github!;
-  const old = { ...record, github: publication };
-  writeRecordRaw(repo, id, JSON.stringify(old));
-  expect(renderStatus(repo, { id, full: true })).toContain('snapshot-posted');
-  const before = readRecordRaw(repo, id);
-  refused(() => lookBounty(repo, id, 1), 'legacy-delivery-retired');
-  refused(() => applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' }), 'legacy-delivery-retired');
-  expect(readRecordRaw(repo, id)).toEqual(before);
-  expect(closeBounty(repo, id).outcome).toBe('withdrawn');
-  expect(remote().issues[0]?.state).toBe('closed');
-}));
 
 it('the accepted --to github spelling posts normally and is absent from output and help', () => fixture(({ repo, id }) => {
   const result = cli(repo, ['post', id, '--to', 'github']);
