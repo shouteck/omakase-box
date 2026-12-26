@@ -147,7 +147,9 @@ describe.each(ROWS)('BT118: $command, stopped after each outside call', row => {
 
   it.each(row.calls.map((call, index) => [index + 1, call] as const))('stopped after call %i (%s), the rerun finishes it', (stop) => row.world((context, args) => {
     const stopped = run(context.repo, args, stop);
-    expect(stopped.signal).toBe('SIGKILL');
+    // Windows has no signals: a process that killed itself there ends with status 1.
+    expect(stopped.signal ?? stopped.status).toBe(process.platform === 'win32' ? 1 : 'SIGKILL');
+    expect(stopped.calls).toHaveLength(stop);
     const again = run(context.repo, args);
     if (row.finished?.after === stop) expect(`${again.stdout}${again.stderr}`).toContain(row.finished.reason);
     else expect(again.status, `${again.stdout}${again.stderr}`).toBe(0);
