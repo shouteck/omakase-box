@@ -184,7 +184,7 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
   if (target === undefined || opts?.commit === undefined) throw new BountyRefused('commit-missing', `name the pull request and commit ${id} shows in look: omakase-box apply ${id} <n> <commit>; nothing was merged; next: omakase-box look ${id}`);
   const pending = checkApplyAcceptance(repoRoot, record, target, opts.commit);
   requireStatedReward(record, opts.reward, `omakase-box apply ${id} ${pending.n} ${opts.commit}`);
-  const attempt = checkedSolution(repoRoot, record, target, 'nothing was merged');
+  const attempt = checkedSolution(repoRoot, record, target, 'nothing was merged', pending.standing !== null && pending.head.startsWith(pending.standing.commit));
   if (attempt.commit !== pending.head) throw new BountyRefused('pull-request-moved', `#${pending.n} changed; nothing was merged; next: omakase-box look ${id} ${pending.n}`);
   sayBeneath(repoRoot, record);
   if (gitOutcome(repoRoot, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).status === 0) {

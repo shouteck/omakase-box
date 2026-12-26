@@ -8,7 +8,6 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { recordIds } from './support.js';
-import { commitFor } from './github-fixture.js';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -210,7 +209,7 @@ ${looked.stderr}`).toBe(0);
     expect(looked.stdout).toContain('written by the solver');
 
     // BT107: apply on a posted bounty names its pull request and the commit look showed.
-    const shown = commitFor(repo, id!, n) ?? '';
+    const shown = git(solver, ['rev-parse', 'HEAD']).trim();
     const applied = box(['bounty', 'apply', id!, String(n), shown], repo);
     expect(applied.status, `${applied.stdout}
 ${applied.stderr}`).toBe(0);

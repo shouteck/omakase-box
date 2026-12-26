@@ -4,7 +4,7 @@
 
 import { acceptanceOf } from './accept.js';
 import { BountyRefused } from './errors.js';
-import { api,isObject,invalid,pages,publicationRef,remoteGit,signedAccount,type GitHubPublication } from './gh.js';
+import { api,isObject,invalid,pages,pullAuthor,publicationRef,remoteGit,signedAccount,type GitHubPublication } from './gh.js';
 import { git,gitOutcome } from './git.js';
 import { checkBounty,endingOf,endingUnknown,findBounty,mainHolds,notYours,openedBy,type Ending,type GitHubBounty,type Issue,editedByOther } from './github-bounty.js';
 import { readFormat } from './format.js';
@@ -39,9 +39,13 @@ export function sayBeneath(root: string, record: BountyRecord): void {
   if (lacking !== null) emitMergeNotice(`${record.id} — look does not show ${lacking}`);
 }
 
-const endingEvent = (ending: Ending): Pick<StageEvent, 'reason' | 'merge'> => ending.stage === 'applied'
-  ? { merge: ending.merge, ...(ending.pullRequest !== null ? { reason: `pull request #${ending.pullRequest}` } : {}) }
-  : {};
+// The ending a poster's block states. Whom the reward is for is read from the pull request it names; unread, it goes unnamed.
+function endingEvent(root: string, repository: string, ending: Ending): Pick<StageEvent, 'reason' | 'merge' | 'payee'> {
+  if (ending.stage !== 'applied') return {};
+  if (ending.pullRequest === null) return { merge: ending.merge };
+  const payee = pullAuthor(root, repository, ending.pullRequest);
+  return { merge: ending.merge, reason: `pull request #${ending.pullRequest}`, ...(payee === null ? {} : { payee }) };
+}
 
 // The posted commit, held here under the same ref the posting machine keeps it, so no garbage collection drops it.
 function keepPostedCommit(root: string, id: string, repository: string, branch: string, commit: string): void {
@@ -81,7 +85,7 @@ export function saveBounty(root: string, found: GitHubBounty): BountyRecord {
     reward: { amount: found.reward },
     events: [
       { stage: 'posted', at: found.postedAt, destination: issue.url },
-      ...(ending === null ? [] : [{ stage: ending.stage, at: ending.at, command: 'shared', ...endingEvent(ending) }])
+      ...(ending === null ? [] : [{ stage: ending.stage, at: ending.at, command: 'shared', ...endingEvent(root, repository, ending) }])
     ],
     github: publication,
     adopted: { at: now, reward: { editedByOther: found.editedByOther } }
@@ -174,7 +178,7 @@ export function settleFromGitHub(root: string, record: BountyRecord, before: Bef
   }
   publication.state = 'closed';
   publication.pending = null;
-  transitionTo(root, record, ending.stage, { command: 'shared', ...endingEvent(ending) });
+  transitionTo(root, record, ending.stage, { command: 'shared', ...endingEvent(root, publication.repository, ending) });
   emitMergeNotice(`${record.id} — ended on another copy (${ending.stage === 'applied' ? `merged as ${ending.merge.slice(0, 12)}` : ending.stage}); nothing was done here`);
 }
 

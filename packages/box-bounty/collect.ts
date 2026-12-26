@@ -329,11 +329,12 @@ export interface Solution extends MergedPull {
 // The pull request's commits are the answer. Refusals, each changing nothing: its history does not descend from the bounty
 // branch; its tree holds a link, a submodule or an unsafe name; a path it carries matches never-ship anywhere in its new
 // history; it changes nothing at all.
-export function checkedSolution(root: string, record: BountyRecord, pr: number, consequence: Consequence = 'nothing was collected'): Solution {
+export function checkedSolution(root: string, record: BountyRecord, pr: number, consequence: Consequence = 'nothing was collected', accepted = false): Solution {
   requireCurrentDelivery(record);
   const publication = record.github;
   if (!isOpenStage(record.stage)) return invalid('not-posted', `bounty ${record.id} is ${record.stage} — a solution can only come back to a bounty that is still open; next: omakase-box status ${record.id}`);
-  if (publication === undefined || publication.state !== 'posted') return invalid('not-github-posted', 'this bounty is not posted to GitHub; next: omakase-box status');
+  if (publication === undefined) return invalid('not-github-posted', `bounty ${record.id} has no GitHub post; next: post it with omakase-box post ${record.id}, or end it with omakase-box close ${record.id}`);
+  if (publication.state !== 'posted') return invalid('not-github-posted', 'this bounty is not posted to GitHub; next: omakase-box status');
   if (!Number.isSafeInteger(pr) || pr < 1) return invalid('github-pr-missing', 'next: name an existing pull request number');
   const { repository, branch } = publication;
   let data: unknown;
@@ -353,7 +354,8 @@ export function checkedSolution(root: string, record: BountyRecord, pr: number, 
   }
   const remoteTip = remoteBranchSha(root, publication.repository, publication.branch);
   // BT116: a tip that is the merge commit of a pull request GitHub merged into this branch explains the change.
-  if (remoteTip !== publication.commit && !branchChangeExplained(root, publication.repository, publication.branch, publication.account, publication.commit, remoteTip)) {
+  // An ended bounty's branch is removed: the poster's standing accept of this head lets another copy still merge it.
+  if (remoteTip !== publication.commit && !(accepted && remoteTip === null) && !branchChangeExplained(root, publication.repository, publication.branch, publication.account, publication.commit, remoteTip)) {
     return invalid('github-branch-changed', `${publication.branch} on the remote is ${remoteTip ?? 'gone'}, not the ${publication.commit} this tool posted — it was changed outside the tool; nothing was collected; next: ask the owner — the remote branch was changed outside the tool`);
   }
   const newCommits = checkSolutionHistory(root, record, publication, commit, consequence);

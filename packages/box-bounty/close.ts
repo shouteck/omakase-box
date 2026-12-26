@@ -1,4 +1,4 @@
-import { invalid,isObject,signedAccount,type GitHubPublication,publicationRef,remoteBranchSha,remoteGit,recoverIssue,api,apiOnce,login } from './gh.js';
+import { invalid,isObject,signedAccount,type GitHubPublication,publicationRef,remoteBranchSha,remoteGit,recoverIssue,api,apiOnce,login,pullAuthor } from './gh.js';
 import { DoorRefused, scanOutgoing } from './outbound.js';
 import { emitMergeNotice, showPath } from './notice.js';
 import { checkSolutionHistory } from './collect.js';
@@ -65,7 +65,8 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
         publication.pending = null;
         delete publication.pay;
         git(root, ['update-ref', '-d', publicationRef(record.id)]);
-        transitionTo(root, record, 'applied', { command: 'shared', merge: other.merge, ...(other.pullRequest === null ? {} : { reason: `pull request #${other.pullRequest}` }) });
+        const payee = other.pullRequest === null ? null : pullAuthor(root, publication.repository, other.pullRequest);
+        transitionTo(root, record, 'applied', { command: 'shared', merge: other.merge, ...(other.pullRequest === null ? {} : { reason: `pull request #${other.pullRequest}` }), ...(payee === null ? {} : { payee }) });
         emitMergeNotice(`${record.id} — another copy finished it on GitHub (merged as ${other.merge.slice(0, 12)}); no comment and no payment request from here`);
         return;
       }

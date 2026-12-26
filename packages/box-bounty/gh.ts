@@ -91,6 +91,13 @@ export const publicationRef = (id: string): string => `refs/box-bounty/${id}-git
 export const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 export const READABLE_LOGIN = /^[a-z\d][a-z\d-]{0,38}(?:\[bot\])?$/i;
 export const login = (value: unknown): string => typeof value === 'string' && READABLE_LOGIN.test(value) ? value : invalid('github-response-invalid', 'GitHub returned an unreadable account name; nothing was executed; next: check gh and rerun the same command');
+/** Who opened pull request n, or null when that cannot be read: whom a reward is for on an ending read from GitHub. */
+export function pullAuthor(root: string, repository: string, n: number): string | null {
+  try {
+    const pull = api(root, `repos/${repository}/pulls/${n}`);
+    return isObject(pull) && isObject(pull['user']) ? login(pull['user']['login']) : null;
+  } catch { return null; }
+}
 export const number = (value: unknown): number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : invalid('github-response-invalid', 'GitHub returned an unreadable number; next: check gh and rerun the same command');
 
 // The least GitHub CLI the tool runs on — every GitHub call is `gh api` or

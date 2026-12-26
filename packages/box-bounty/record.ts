@@ -62,7 +62,8 @@ export interface StageEvent {
   readonly at: string;
   readonly destination?: string; // recorded on the `posted` event
   readonly reason?: string; // recorded on `rejected` and, on older records, on a `posted` return: the named failure class
-  readonly solution?: MergedPull; // which attempt this transition was about
+  readonly solution?: MergedPull; // the pull request this transition merged
+  readonly payee?: string; // on an ending read from GitHub: who opened the merged pull request
   readonly command?: string; // the command that drove it — apply, look, close, merged — so history says what ended the bounty. Records written before BT7c can still name removed commands; status prints them remapped to what replaced them.
   readonly merge?: string; // the commit the command made (the apply or merged land; on older records the reversal)
   readonly landing?: string;
@@ -523,13 +524,14 @@ const intentOfStage = (stage: BountyStage, command: string | undefined): Intent 
 // `attempt`, `command` and `merge` say which attempt a transition was about,
 // which command drove it and which commit it made — so the history alone says
 // what ended the bounty and on which attempt.
-export const transitionTo = (repoRoot: string, record: BountyRecord, stage: BountyStage, extra?: { destination?: string; reason?: string; solution?: MergedPull; command?: string; merge?: string; landing?: string; partial?: readonly string[] }): void => {
+export const transitionTo = (repoRoot: string, record: BountyRecord, stage: BountyStage, extra?: { destination?: string; reason?: string; solution?: MergedPull; payee?: string; command?: string; merge?: string; landing?: string; partial?: readonly string[] }): void => {
   record.events.push({
     stage,
     at: new Date().toISOString(),
     ...(extra?.destination !== undefined ? { destination: extra.destination } : {}),
     ...(extra?.reason !== undefined ? { reason: extra.reason } : {}),
     ...(extra?.solution !== undefined ? { solution: extra.solution } : {}),
+    ...(extra?.payee !== undefined ? { payee: extra.payee } : {}),
     ...(extra?.command !== undefined ? { command: extra.command } : {}),
     ...(extra?.merge !== undefined ? { merge: extra.merge } : {}),
     ...(extra?.landing !== undefined ? { landing: extra.landing } : {}),

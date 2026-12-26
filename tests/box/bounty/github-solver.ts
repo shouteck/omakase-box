@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { applyBounty, closeBounty, gitOutcome, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
 import { gitBlobs, gitIndexWrite, gitWriteBlob } from '../../../packages/box-bounty/git.js';
 import type { IndexChange } from '../../../packages/box-bounty/git.js';
-import { commitFor, githubRepository } from './github-fixture.js';
+import { commitFor, githubRepository, prHead } from './github-fixture.js';
 
 // BT107: apply on a posted bounty names its pull request and commit. A call that names no number takes the one pull request.
 const appliedTo = (repo: string, n?: number): { n: number; commit: string } | undefined => {
@@ -12,6 +12,8 @@ const appliedTo = (repo: string, n?: number): { n: number; commit: string } | un
   const named = n ?? (prs.length === 1 ? prs[0]!.number : undefined);
   return named === undefined ? undefined : { n: named, commit: worlds.get(repo)!.run(() => commitFor(repo, '', named)) ?? '' };
 };
+/** The head pull request n holds on this repository's stand-in, for a command line run outside it. */
+export const shownCommit = (repo: string, n: number): string => worlds.get(repo)!.run(() => prHead(n)) ?? '';
 import { CLI_DIST, git, ownerSays, runRoot } from './support.js';
 
 type World = ReturnType<typeof githubRepository>;
