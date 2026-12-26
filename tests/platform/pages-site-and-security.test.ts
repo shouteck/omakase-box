@@ -391,11 +391,11 @@ describe('the pages', () => {
     const { page, close } = await fresh();
     const entry = standin.issues.find(issue => issue.repository === repository)!;
     await visit(page, `/b/${entry.id}/`);
-    expect(await page.locator('main').innerText()).toContain('Copy prompt');
+    await expect.poll(() => page.locator('main').innerText()).toContain('Copy prompt');
     standin.repositories.get(repository)!.visibility = 'private';
     clock += 6 * MINUTE;
     await visit(page, `/b/${entry.id}/`);
-    expect(await page.locator('main').innerText()).toContain('Not on Omakase Box');
+    await expect.poll(() => page.locator('main').innerText()).toContain('Not on Omakase Box');
     await visit(page, `/board/?repository=${repository}`);
     await expect.poll(() => page.locator('main').innerText()).toContain('No bounty matches');
     await close();

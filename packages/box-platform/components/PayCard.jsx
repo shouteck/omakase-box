@@ -3,6 +3,10 @@
 // are the approved drawing (pay-several-pick-8.html). Only a Stripe card can be saved; PayPal, Wise, GitHub Sponsors
 // and wallets are paid on their own page or by hand.
 import { useEffect, useRef, useState } from 'react';
+import { timedFetch } from './timedFetch.js';
+const NO_ANSWER_ROW = 'No answer. Reload the page to see if it was paid.';
+/** The server's own words without its next step. */
+const upToNext = text => (typeof text === 'string' ? text.split(' Next:')[0] : null);
 import { Avatar, StripeMark } from './icons.jsx';
 import { labelOf } from './HowYouPay.jsx';
 import { addressOf, ByHandAction, CardTile, PayTabs, TABS } from './pay-parts.jsx';
@@ -60,7 +64,7 @@ export default function PayCard({ me, onChanged, onCard }) {
     for (const row of inTab) {
       if (methods[row.id] !== undefined) continue;
       setMethods(m => ({ ...m, [row.id]: null }));
-      fetch(`/api/b/${encodeURIComponent(row.id)}/payment`).then(res => (res.ok ? res.json() : null)).then(answer => {
+      timedFetch(`/api/b/${encodeURIComponent(row.id)}/payment`).then(res => (res.ok ? res.json() : null)).then(answer => {
         const list = answer?.payees?.find(p => p.login === row.to)?.methods ?? [];
         setMethods(m => ({ ...m, [row.id]: list }));
       }).catch(() => setMethods(m => ({ ...m, [row.id]: [] })));
@@ -77,12 +81,15 @@ export default function PayCard({ me, onChanged, onCard }) {
     for (const row of rows) {
       if (cancelled.current) break;
       setStatus(s => ({ ...s, [row.id]: { state: 'sent' } }));
+      // One request per row. No answer (a time limit, a network error, or a reply without a state) is shown on that row.
       let answer;
       try {
-        const res = await fetch(`/api/b/${encodeURIComponent(row.id)}/pay-saved`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ amount: row.amount }) });
-        answer = await res.json();
+        const res = await timedFetch(`/api/b/${encodeURIComponent(row.id)}/pay-saved`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ amount: row.amount }) });
+        const body = await res.json();
+        // An answer without a state is the server's own refusal: its error is shown; without one, no answer.
+        answer = body.state ? body : { state: 'refused', message: upToNext(body.error) ?? NO_ANSWER_ROW };
       } catch {
-        answer = { state: 'refused', message: 'The board did not answer. Nothing was charged. Next: try again.' };
+        answer = { state: 'refused', message: NO_ANSWER_ROW };
       }
       if (cancelled.current) break;
       const next = answer.state === 'paid' ? { state: 'paid' } : answer.state === 'coming' ? { state: 'sent' } : { state: answer.state, message: answer.message };
@@ -104,10 +111,10 @@ export default function PayCard({ me, onChanged, onCard }) {
   const open = async (row, path) => {
     let answer;
     try {
-      const res = await fetch(`/api/b/${encodeURIComponent(row.id)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      const res = await timedFetch(`/api/b/${encodeURIComponent(row.id)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
       answer = await res.json();
     } catch {
-      answer = { error: 'Omakase Box could not be reached. Nothing was charged. Next: try again.' };
+      answer = { error: 'No answer. Reload the page and try again.' };
     }
     if (answer.url) window.location.assign(answer.url);
     else if (answer.paid) onChanged?.();

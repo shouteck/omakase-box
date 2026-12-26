@@ -47,6 +47,7 @@
 .om .big span{color:var(--soft)}
 .om .blk{margin-top:128px}
 .om .box{background:var(--cardbg);border:1px solid var(--line);border-radius:16px;box-shadow:var(--sh1)}
+.om .box.empty{padding:64px 24px;text-align:center;display:grid;justify-items:center;align-content:center}
 .om .ln{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:48px;min-width:0}
 .om .ln+.ln{border-top:1px solid var(--line)}
 .om .ln>div{min-width:0}
