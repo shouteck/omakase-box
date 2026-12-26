@@ -2,7 +2,7 @@
 // returns stands on its own; `rebuild.ts` is the thin part that saves it as a private record.
 //
 // Anyone can open an issue and copy the marker and the format block into it, so a bounty is refused unless its issue was
-// opened by the account now signed in and the live bounty branch is at the commit the issue names. What GitHub is never
+// opened by the account now signed in. `look`, `apply` and `accept` check the live bounty branch before they use it. What GitHub is never
 // trusted for: the owner's permission (this machine's settings decide), a solution (each pull request is collected through
 // `answerGitHub`, with every check), and a reward another account may have touched (`editedByOther`: the owner confirms).
 
@@ -14,7 +14,6 @@ import { atCommandStart, gitOutcome } from './git.js';
 import { bountyIssueTitle } from './issue.js';
 import { githubRemotes } from './repository.js';
 import { requireRepository } from './settings.js';
-import { branchChangeExplained } from './merged-solutions.js';
 
 export type Issue = Record<string, unknown>;
 
@@ -174,12 +173,6 @@ export function checkBounty(root: string, id: string, issue: Issue): GitHubBount
   }
   const accepted = !issueOpen && ending === null && acceptanceOf(root, id, repository, number, account, branch, commit) !== null;
   const unknown = !issueOpen && ending === null && !accepted;
-  if (issueOpen || accepted) {
-    const tip = remoteBranchSha(root, repository, branch);
-    // BT116: a tip GitHub explains by a merge of a solution into this branch is not a change. An accepted bounty's branch
-    // may be gone once merged; a merge then runs every check against the accepted commit.
-    if (tip !== commit && !(accepted && tip === null) && !branchChangeExplained(root, repository, branch, account, commit, tip)) return invalid('github-branch-changed', `${branch} on GitHub is ${tip ?? 'gone'}, not the ${commit} its issue names; nothing was recorded; next: ask the owner`);
-  }
   const prefix = bountyIssueTitle(id, '');
   const issueTitle = typeof issue['title'] === 'string' ? issue['title'] : id;
   return {

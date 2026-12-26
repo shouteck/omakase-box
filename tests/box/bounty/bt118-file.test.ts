@@ -47,8 +47,8 @@ describe('one file per unfinished bounty', () => {
     const path = join(folder, `${id}.json`);
     writeFileSync(path, text);
     expect(readBountyFile(folder, id)).toEqual({ state: 'unreadable', path });
-    expect(reason(() => writeBountyFile(folder, id, { id }))).toBe('record-unreadable');
-    expect(reason(() => removeBountyFile(folder, id))).toBe('record-unreadable');
+    expect(reason(() => writeBountyFile(folder, id, { id }))).toBe('record-corrupt');
+    expect(reason(() => removeBountyFile(folder, id))).toBe('record-corrupt');
     expect(readFileSync(path, 'utf8')).toBe(text);
     expect(readBountyFile(folder, 'bt-aaaaaaaaaaaa')).toMatchObject({ state: 'read' });
   });

@@ -368,14 +368,14 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     postBounty(repo, id, 'github', { choice: choice(true) });
     const pub = loadRecord(repo, id).github!;
     expect(pub.wipCommit).toBeDefined();
-    closeBounty(repo, id);
+    const closed = closeBounty(repo, id);
     // The removal comment names every commit that existed only on that branch.
     const removal = state().comments.find(comment => comment.body.includes('is removed'));
     expect(removal).toBeDefined();
     expect(removal!.body).toContain(pub.wipCommit!);
     expect(removal!.body).toContain('box bounty ' + id + ': work in progress') // the stored subject of a pushed commit: not renamed (BT63);
     expect(git(bare, ['branch', '--list', 'box-bounty/*'])).toBe('');
-    expect(loadRecord(repo, id).github!.closedNote).toContain(pub.wipCommit!.slice(0, 12));
+    expect(closed.record.github!.closedNote).toContain(pub.wipCommit!.slice(0, 12));
     // Retrying the close does not comment twice.
     closeBounty(repo, id);
     expect(state().comments.filter(comment => comment.body.includes('is removed'))).toHaveLength(1);

@@ -157,7 +157,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - M16. Every commit a rebuilt bounty would bring in that this copy's main branch lacks meets the never-ship rules, those beneath the posted commit too (`collect.ts` `checkSolutionHistory`; `bt102.test.ts`) — hard stop 1.
 - M17. A retried decision writes no comment and asks for no payment only when the issue is closed and its format block, never edited by another account, names a merge this record does not hold; a comment is no evidence (`close.ts` `mergedElsewhere`; `bt102.test.ts`).
 
-**Refusals.** `github-bounty.ts`: `github-bounty-not-yours`, `github-bounty-mismatch`, `github-branch-changed`, `github-ending-unconfirmed`; `owner-permission-needed` (`commands.ts`); `unknown-bounty`, `record-unreadable`, `record-write-failed`, `bounty-busy` (`bounty-file.ts`).
+**Refusals.** `github-bounty.ts`: `github-bounty-not-yours`, `github-bounty-mismatch`, `github-branch-changed`, `github-ending-unconfirmed`; `owner-permission-needed` (`commands.ts`); `unknown-bounty`, `record-corrupt`, `record-write-failed`, `bounty-busy` (`bounty-file.ts`).
 
 
 ## the owner

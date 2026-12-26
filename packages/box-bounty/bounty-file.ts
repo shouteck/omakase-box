@@ -38,7 +38,7 @@ export function readBountyFile(folder: string, id: string): BountyFile {
 }
 
 export const unreadable = (path: string): BountyRefused =>
-  new BountyRefused('record-unreadable', `${path} does not read; it was left as it is; next: repair or move that file, then run the command again`);
+  new BountyRefused('record-corrupt', `${path} does not read; it was left as it is; next: repair or move that file, then run the command again`);
 
 const writeFailed = (path: string, error: unknown): BountyRefused =>
   new BountyRefused('record-write-failed', `${path} could not be written (${(error as NodeJS.ErrnoException).code ?? 'error'}); next: make that folder writable, then run the command again`);

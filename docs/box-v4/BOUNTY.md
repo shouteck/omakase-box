@@ -168,10 +168,10 @@ the files are still shown with one line saying GitHub was not read. `look`,
 `apply`, `close` and `status <id>` read the issue, its live branch and its pull
 requests. Any clone of the project signed in as the poster works the same way.
 
-The read is refused, with nothing recorded, unless the issue names this copy's own
-repository and `box-bounty/<id>` (`github-bounty-mismatch`), and the live branch
-is at the commit the issue names, or at a merge of a solution into it
-(`github-branch-changed`). Commits beneath the posted commit that this copy's main branch lacks
+The read is refused unless the issue names this copy's own repository and
+`box-bounty/<id>` (`github-bounty-mismatch`). `look`, `apply` and `accept` refuse
+unless the live branch is at the commit the issue names, or at a merge of a
+solution into it (`github-branch-changed`). Commits beneath the posted commit that this copy's main branch lacks
 are listed, because `look` shows only what comes after it, and each meets the
 never-ship rules (`answer-never-ship`).
 
@@ -891,7 +891,7 @@ each time, and nothing read there is written to disk.
 
 A command that changes a bounty holds a lock for that id; a second one refuses at
 once (`bounty-busy`), and a lock whose process no longer runs is taken over. A
-file that cannot be read is named with its path (`record-unreadable`), never
+file that cannot be read is named with its path (`record-corrupt`), never
 overwritten or deleted. A command that is stopped is finished by running it
 again.
 
