@@ -26,12 +26,18 @@ against master.
    with `acceptanceOf` from the taken folder: its own → the accepted line; another → `<id> not accepted, #<n> was`; none
    → `<id> closed, nothing accepted`. `acceptanceOf` works from a solver's folder: it needs the poster and the bounty's
    base commit, both in the record, and the base commit is in the clone.
+   A taken bounty with nothing submitted (BT117 status, correction 3) asks GitHub the same way, whether or not the website
+   can be read: a closed issue gives `<id> closed, #<n> was accepted` (by the owner's comment, or the sole merged solution)
+   or `<id> closed, nothing accepted`. A GitHub refusal from that read is let through as GitHub's own reason. The line
+   `<id> in progress in <folder>; GitHub could not be read` is used only when the issue itself cannot be read.
 5. **Payment line** for `nothing-owed` and `merged-not-on-default`: `<id> accepted; the website has not read it yet`.
 6. **The already-taken refusal** ends `next: work there, or delete the folder to give up`.
 7. **Where the checkout goes.** A take makes `<home folder>/omakase-box/<id>` (`os.homedir()`), the clone itself, with
-   no `work/` inside. `omakase-box` is made when missing. An existing folder at that place refuses `workspace-exists`,
-   naming it, and nothing in it is touched. `--into <folder>` still puts the checkout in `<folder>/work/`. A take that fails
-   halfway removes the folder and the `omakase-box` folder it made, and nothing else. A `bounty-branch-moved` refusal no
+   no `work/` inside. `--into <folder>` puts the clone in `<folder>` itself, with no `work/` inside either; a relative
+   `--into` is recorded as its full path. `omakase-box` (or the parent of `--into`) is made when missing. The checkout
+   folder is made with a plain `mkdir` (not recursive), so an existing folder, including one that appears between the
+   board read and that `mkdir`, refuses `workspace-exists`, naming it, removes nothing, and leaves its contents. A take
+   that fails halfway removes only the folder it made (the checkout, and the parent if this run made that too), and nothing else. A `bounty-branch-moved` refusal no
    longer leaves the clone behind: the brief's rule is that a failed take removes what it made, so the next take is not
    refused by a folder the refusal left. A bounty taken earlier in a temporary folder keeps working from there.
    The `take-preview@1` document keeps its `workspace` field as it was (null without `--into`), so its contract is unchanged; the text lines show the folder the take would use. A changed type there would need its own decision in the surface record.
@@ -52,8 +58,10 @@ against master.
 
 ## Tests
 
-- New: `tests/box/bounty/bt117-solve2.test.ts`, 17 tests, each built on a website answer from `bountyDetail` over made-up rows.
-  Run on this branch: 17 pass. Run on `origin/wave/BT117` (the base, 404ed1b6): 13 fail (the title, the empty title, the
+- New: `tests/box/bounty/bt117-solve2.test.ts`, 22 tests, each built on a website answer from `bountyDetail` over made-up rows.
+  Run on this branch: 22 pass. The last five added: a folder that appears during the board read is refused and its file kept
+  (the stand-in's `makes` route); `--into` a relative folder; and the three closed-issue status lines (accepted by an owner
+  comment, merged with no comment, none), each with the website not yet knowing. Run on `origin/wave/BT117` (the base, 404ed1b6): 13 fail (the title, the empty title, the
   default folder, the failed take, the existing folder, the given-up folder, the four status lines, the two submit
   refusals, and merged-not-on-default). The other 4 (owed, paid through Stripe, paid by hand and confirmed, passed over)
   pass on the base too, because their lines were already right on the base; they guard those endings against regression.

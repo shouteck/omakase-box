@@ -4,7 +4,7 @@
 // request is made until `submit`. The tool never runs the poster's code: the agent runs tests in the workspace.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { readBountyDetail } from './board.js';
 import { BountyRefused } from './errors.js';
 import { api, invalid, isObject, remoteUrl } from './gh.js';
@@ -88,8 +88,8 @@ export function bountyFacts(id: string): Facts {
 }
 
 export interface TakeOptions {
-  /** A folder to make the take in: the checkout goes to work/ inside it. It must not exist yet. Without it the checkout is
-      <home folder>/omakase-box/<id> (BT117). */
+  /** The folder the checkout is made in: the clone itself, and it must not exist yet. Without it the checkout is
+      <home folder>/omakase-box/<id> (BT117). A relative folder is recorded as a full path. */
   readonly into?: string;
 }
 export type TakeResult = { readonly kind: 'taken'; readonly taken: Taken; readonly lines: readonly string[] };
@@ -106,25 +106,18 @@ function eligibleTake(id: string): { readonly facts: Facts } {
   return { facts };
 }
 
-/** The checkout a take makes: the folder itself by default (the owner's decision, BT117), or work/ inside `--into`. */
+/** The checkout a take makes: the folder itself, by default <home folder>/omakase-box/<id> (BT117), or the `--into` folder. */
 export const defaultWorkspace = (id: string): string => join(homedir(), 'omakase-box', id);
-const workspaceFor = (id: string, into: string | undefined): string => into === undefined ? defaultWorkspace(id) : join(into, 'work');
-
-/** A take makes a new folder, and writes over nothing: an existing one is refused, untouched. */
-function checkWorkspace(id: string, into: string | undefined): void {
-  const target = into ?? defaultWorkspace(id);
-  if (!existsSync(target)) return;
-  throw new BountyRefused('workspace-exists', into !== undefined
-    ? `${into} already exists, and the workspace must be a new folder; nothing was taken; next: name a folder that does not exist, or leave --into out`
-    : `${target} already exists, and the workspace must be a new folder; nothing was taken; next: remove that folder, or name a folder that does not exist with --into`);
-}
+const workspaceFor = (id: string, into: string | undefined): string => into === undefined ? defaultWorkspace(id) : resolve(into);
+const existsRefusal = (workspace: string): BountyRefused => new BountyRefused('workspace-exists',
+  `${workspace} already exists, and the workspace must be a new folder; nothing was taken; next: remove that folder, or name a folder that does not exist with --into`);
 
 /** The preview writes nothing and asks GitHub nothing: the board's answer is what it shows. */
 export function previewTake(id: string, options: TakeOptions = {}) {
   const { facts } = eligibleTake(id);
-  checkWorkspace(id, options.into);
-  const branch = `box-solve/${id}`;
   const folder = workspaceFor(id, options.into);
+  if (existsSync(folder)) throw existsRefusal(folder);
+  const branch = `box-solve/${id}`;
   return {
     id, taken: false as const, repository: facts.repository, bountyBranch: facts.bountyBranch, branch, baseCommit: facts.baseCommit,
     // The document's field keeps its contract: null when no --into names a folder; the text lines show the folder the take would use.
@@ -144,14 +137,21 @@ export function previewTake(id: string, options: TakeOptions = {}) {
 
 export function takeBounty(id: string, options: TakeOptions = {}): TakeResult {
   const { facts } = eligibleTake(id);
-  checkWorkspace(id, options.into);
   const workspace = workspaceFor(id, options.into);
   const root = dirname(workspace);
   // What this run makes is removed again if the take fails halfway (BT117); nothing else is ever removed.
   const madeRoot = !existsSync(root);
   mkdirSync(root, { recursive: true });
+  // The checkout folder is made here, alone: mkdir refuses an existing one (EEXIST) and removes nothing. Two takes at one
+  // moment cannot both make it, and only a folder this run made is removed below.
+  try { mkdirSync(workspace); }
+  catch (error) {
+    if (madeRoot) { try { rmdirSync(root); } catch { /* not empty: left as it is */ } }
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw existsRefusal(workspace);
+    throw error;
+  }
   try {
-    // A public clone of the bounty branch only, in Git's foreign mode: no hook, filter or merge driver runs.
+    // A public clone of the bounty branch only, in Git's foreign mode: no hook, filter or merge driver runs. Git clones into an empty folder.
     git(root, ['clone', '--quiet', '--no-tags', '--single-branch', '--branch', facts.bountyBranch, remoteUrl(facts.repository), workspace]);
     const base = git(workspace, ['rev-parse', 'HEAD']);
     if (facts.closesIssue === null && base !== facts.baseCommit) throw new BountyRefused('bounty-branch-moved', `${facts.bountyBranch} is at ${base.slice(0, 12)} on GitHub, not the ${facts.baseCommit.slice(0, 12)} the board lists; nothing was taken; next: wait for the board to read the bounty again, then take it`);

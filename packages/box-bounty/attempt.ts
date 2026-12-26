@@ -424,16 +424,21 @@ function closedLine(id: string, taken: Taken, n: number, poster: string, view: B
   return `${id} not accepted, #${shown.n} was`;
 }
 
-/** A taken bounty with no pull request (BT117): the website's answer first, then the issue on GitHub. Nothing is written. */
+/** A taken bounty with no pull request (BT117): the website's answer first, then the issue on GitHub. Nothing is written. A closed
+    issue is read for its acceptance from the taken folder, whether or not the website could be read. */
 function takenStatus(id: string, taken: Taken): string {
   const folder = taken.workspace ?? 'your folder';
   const view = readBountyView(id);
   if (view?.accepted != null) return `${id} closed, #${view.accepted} was accepted`;
   const issue = issueNow(taken);
   if (issue.state === 'open') return `${id} in progress in ${folder}; next: omakase-box submit ${id}`;
-  if (issue.state === 'closed') return view === null || view.fact.kind === 'unreachable'
-    ? `${id} closed on GitHub; the website could not be read, so acceptance is not stated`
-    : `${id} closed, nothing accepted`;
+  if (issue.state === 'closed' && issue.number !== null) {
+    const poster = view?.poster ?? taken.poster ?? null;
+    // A record without the poster it was taken from cannot be read for an acceptance: that is said as the issue not being readable.
+    if (poster === null) return `${id} in progress in ${folder}; GitHub could not be read`;
+    const shown = acceptanceOf(workRoot(taken), id, taken.repository, issue.number, poster, taken.bountyBranch!, taken.baseCommit!);
+    return shown === null ? `${id} closed, nothing accepted` : `${id} closed, #${shown.n} was accepted`;
+  }
   return `${id} in progress in ${folder}; GitHub could not be read`;
 }
 

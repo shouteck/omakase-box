@@ -3,7 +3,7 @@
 // stand-in. Every check here is about a line or a place a solver sees.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { attemptStatus, submitTakenResult, takenOverview } from '../../../packages/box-bounty/attempt.js';
@@ -28,15 +28,15 @@ beforeAll(async () => {
 });
 afterAll(() => { server.kill(); });
 
-/** The stand-in board serves this answer for the bounty. */
-function serve(id: string, answer: Record<string, unknown>): void {
-  writeFileSync(join(folder, 'routes.json'), JSON.stringify({ [`/bounties/${id}.json`]: { status: 200, body: answer } }));
+/** The stand-in board serves this answer for the bounty; `makes` makes a folder and a file while the board is read. */
+function serve(id: string, answer: Record<string, unknown>, makes?: { folder: string; file: string; text: string }): void {
+  writeFileSync(join(folder, 'routes.json'), JSON.stringify({ [`/bounties/${id}.json`]: { status: 200, body: answer, ...(makes === undefined ? {} : { makes }) } }));
 }
 
 /** A posted fixture in which the tool reads the stand-in board: the board's address is set inside the fixture's settings. */
 type FixtureRun = Parameters<typeof postedFixture>[0];
-function withBoard(run: FixtureRun): void {
-  postedFixture(context => { setBoardAddress(board); run(context); });
+function withBoard(run: FixtureRun, options: Parameters<typeof postedFixture>[1] = {}): void {
+  postedFixture(context => { setBoardAddress(board); run(context); }, options);
 }
 
 /** The bounty's id and commit, read from a posted fixture: the same posted world is built again for each test, so both are the same. */
@@ -92,6 +92,40 @@ describe('take (BT117)', { timeout: 120000 }, () => {
       expect(existsSync(join(taken.taken.workspace!, '.git'))).toBe(true);
       expect(existsSync(join(taken.taken.workspace!, 'work'))).toBe(false);
     });
+  });
+
+  it('a folder that appears between the board read and the checkout is refused as workspace-exists, and a file in it is kept', async () => {
+    const { id, base } = postedWorld();
+    const place = defaultWorkspace(id);
+    serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }), { folder: place, file: 'keep.txt', text: 'theirs\n' });
+    withBoard(() => {
+      expect(() => takeBounty(id)).toThrow(expect.objectContaining({ reason: 'workspace-exists', message: expect.stringContaining(place) }));
+      expect(readFileSync(join(place, 'keep.txt'), 'utf8')).toBe('theirs\n');
+      expect(loadTaken(id)).toBeNull();
+      rmSync(place, { recursive: true, force: true });
+    });
+  });
+
+  it('--into a relative folder makes the checkout in that folder itself, recorded as a full path, with no work folder inside', async () => {
+    const { id, base } = postedWorld();
+    serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
+    const before = process.cwd();
+    const scratch = runRoot('bt117-into');
+    mkdirSync(scratch, { recursive: true });
+    process.chdir(scratch);
+    try {
+      withBoard(() => {
+        const taken = takeBounty(id, { into: 'mine' });
+        if (taken.kind !== 'taken') throw new Error('not taken');
+        const expected = join(process.cwd(), 'mine');
+        expect(taken.taken.workspace).toBe(expected);
+        expect(existsSync(join(expected, '.git'))).toBe(true);
+        expect(existsSync(join(expected, 'work'))).toBe(false);
+        expect(loadTaken(id)?.workspace).toBe(expected);
+      });
+    } finally {
+      process.chdir(before);
+    }
   });
 
   it('a take that fails halfway leaves nothing it made: the home folder stays as it was', async () => {
@@ -167,6 +201,44 @@ describe('status of a taken bounty with nothing submitted (BT117)', { timeout: 1
   });
 
   it('the issue is closed on GitHub and the website names no accepted solution: "closed, nothing accepted"', async () => {
+    const { id, base } = postedWorld();
+    serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
+    withBoard(({ state, update }) => {
+      takeAndCommit(update, id);
+      update({ issues: state().issues.map(issue => ({ ...issue, state: 'closed' })) });
+      expect(attemptStatus(id)).toBe(`${id} closed, nothing accepted`);
+    });
+  });
+
+  it('closed on GitHub, accepted by an owner comment, the website not yet knowing: "closed, #<n> was accepted"', async () => {
+    const { id, base } = postedWorld();
+    serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
+    withBoard(({ waitingPr, state, update }) => {
+      const number = state().prs[0]!.number;
+      takeAndCommit(update, id);
+      update({
+        issues: state().issues.map(issue => ({ ...issue, state: 'closed' })),
+        comments: [...state().comments, { body: `omakase accept ${id} #${number} ${waitingPr}`, user: { login: 'owner' }, created_at: '2026-11-05T01:00:00Z' }],
+      });
+      expect(attemptStatus(id)).toBe(`${id} closed, #${number} was accepted`);
+    });
+  });
+
+  it('closed on GitHub, merged into the bounty branch with no comment, the website not yet knowing: "closed, #<n> was accepted"', async () => {
+    const { id, base } = postedWorld();
+    serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
+    withBoard(({ bare, waitingPr, state, update }) => {
+      const number = state().prs[0]!.number;
+      takeAndCommit(update, id);
+      // The solver's pull request, not the owner's own, merged by a merge commit of its own (a head named as the merge is unconfirmed,
+      // and only an accept comment chooses that one).
+      update({ prs: state().prs.map(pr => ({ ...pr, user: { login: 'someone' }, merge_commit_sha: 'b'.repeat(40) })), issues: state().issues.map(issue => ({ ...issue, state: 'closed' })) });
+      git(bare, ['update-ref', `refs/heads/box-bounty/${id}`, waitingPr]);
+      expect(attemptStatus(id)).toBe(`${id} closed, #${number} was accepted`);
+    });
+  });
+
+  it('closed on GitHub, no accepted solution, the website not yet knowing: "closed, nothing accepted"', async () => {
     const { id, base } = postedWorld();
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
     withBoard(({ state, update }) => {
