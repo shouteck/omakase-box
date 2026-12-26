@@ -59,13 +59,14 @@ export const isGone = async (db: Db, id: string): Promise<boolean> =>
 export const GONE_TITLE = 'Bounty no longer on GitHub';
 
 /**
- * PF74: owed, or being paid. A payment is on its way, or a solution is accepted or merged and no payment is recorded.
+ * PF74: owed, or being paid. A payment is on its way, or a solution is accepted or merged and no payment is recorded
+ * (a listed bounty owes nobody for a merge alone: its owner accepts one).
  * `b` is a row of bounties. While this is true nothing read from GitHub removes the bounty.
  */
 export const OWED = `(EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('charging', 'owner-paying', 'owner-must-authenticate'))
   OR (b.amount > 0 AND b.approval IS NOT 'pending'
     AND (EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)
-      OR EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'merged' AND NOT (COALESCE(p.author_id = b.poster_id, 0) OR p.author = b.poster COLLATE NOCASE)))
+      OR (b.source <> 'listed' AND EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'merged' AND NOT (COALESCE(p.author_id = b.poster_id, 0) OR p.author = b.poster COLLATE NOCASE))))
     AND NOT EXISTS (SELECT 1 FROM events e WHERE e.bounty_id = b.id AND e.type = 'paid' AND e.withdrawn = 0)
     AND NOT EXISTS (SELECT 1 FROM paid_clicks k WHERE k.bounty_id = b.id AND k.withdrawn = 0)
     AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('paid', 'refunded', 'disputed'))))`;

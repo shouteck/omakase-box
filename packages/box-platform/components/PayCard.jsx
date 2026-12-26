@@ -107,7 +107,7 @@ export default function PayCard({ me, onChanged, onCard }) {
       const res = await fetch(`/api/b/${encodeURIComponent(row.id)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
       answer = await res.json();
     } catch {
-      answer = { error: 'The board did not answer. Nothing was charged. Next: try again.' };
+      answer = { error: 'Omakase Box could not be reached. Nothing was charged. Next: try again.' };
     }
     if (answer.url) window.location.assign(answer.url);
     else if (answer.paid) onChanged?.();
@@ -134,7 +134,7 @@ export default function PayCard({ me, onChanged, onCard }) {
     const cells = (
       <>
         {avatar}
-        <div className="m"><div className="n">{row.gone ? row.title : row.to ?? row.title}</div><div className="t">{second}</div>{status[id]?.message ? <div className="t" role="status">{status[id].message}</div> : null}</div>
+        <div className="m"><div className={row.gone ? 'n whole' : 'n'}>{row.gone ? row.title : row.to ?? row.title}</div><div className={row.gone ? 't whole' : 't'}>{second}</div>{status[id]?.message ? <div className="t" role="status">{status[id].message}</div> : null}</div>
         {onWay(row) ? <span className="way">On its way</span> : null}
         <span className="p">${row.amount}</span>
       </>

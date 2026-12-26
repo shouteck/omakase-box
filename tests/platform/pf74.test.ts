@@ -397,6 +397,20 @@ describe('what is owed stays', () => {
     expect(s.charged(account)).toHaveLength(0);
   });
 
+  it.each([['merged only: removed', false], ['accepted: kept', true]] as const)('a listed bounty whose issue is deleted, %s', async (_name, accepted) => {
+    r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'public' });
+    r.standin.issues = [{ ...issue(), plain: true, state: 'open' }];
+    const { id } = await listDirect(env, { github_id: OWNER_ID, login: OWNER }, `https://github.com/${REPOSITORY}/issues/1`, 45, NOW);
+    for (let run = 0; run < 3; run += 1) await nextRead();
+    expect(await env.DB.prepare('SELECT state FROM pull_requests WHERE bounty_id = ?').bind(id).first()).toEqual({ state: 'merged' });
+    if (accepted) await env.DB.prepare('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 7, ?, 1, ?)').bind(id, 'a'.repeat(40), after).run();
+    r.standin.issues = [];
+    for (let run = 0; run < 4; run += 1) await nextRead();
+    const row = await bountyRow(id);
+    if (accepted) expect(row!.gone_at).not.toBeNull();
+    else expect(row).toBeNull();
+  });
+
   it('nothing merged or accepted: removed as before', async () => {
     r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'public' });
     r.standin.issues = [stillOpen({ pulls: [] })];
