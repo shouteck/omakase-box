@@ -6,7 +6,7 @@ export function llmsText(origin: string): string {
 
 ## Find a bounty
 
-- [Open bounties](${origin}/bounties.json): JSON, no sign-in. Filters include language, repository, min_reward, max_age_days, query, sort, limit (at most 25), cursor. Each entry's links.detail has the task and how payment works.
+- [Open bounties](${origin}/bounties.json): JSON, no sign-in. Filters include language, repository, ... Each entry's links.detail has the task and how payment works.
 - [Schema](${origin}/bounties.schema.json)
 - [MCP server](${origin}/mcp): read only. find_bounties, get_bounty, get_poster_payment_setup, get_solver_payment_setup.
 
