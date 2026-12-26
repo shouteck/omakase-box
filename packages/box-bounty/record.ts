@@ -25,7 +25,7 @@ import { allRecords,listOpen,listEndedRecent,countEnded,readStored,writeStored,s
 import type { Intent } from './fold.js';
 import { gitOutcome,gitRefsWrite } from './git.js';
 import { publishListed,publishLists } from './never-ship.js';
-import { firstSightShape,payOutcomeShape,payToFactShape } from './pay.js';
+import { payOutcomeShape,payToFactShape } from './pay.js';
 import type { PayToFact } from './pay.js';
 
 // Every record read first runs the merged-solution scan, and every write
@@ -35,15 +35,8 @@ import type { PayToFact } from './pay.js';
 // module's load (BT25; the listener-seam shape setMergeNoticeListener uses).
 // A bare import of this module alone throws rather than silently skipping a
 // trigger: the package's surface is index.ts, which loads both.
-let recordReadScan: ((repoRoot: string) => void) | undefined;
-export function setRecordReadScan(scan: (repoRoot: string) => void): void { recordReadScan = scan; }
-let sharedAdopter: ((repoRoot: string, id: string) => BountyRecord | null) | undefined;
-export function setSharedAdopter(adopter: (repoRoot: string, id: string) => BountyRecord | null): void { sharedAdopter = adopter; }
-const noticeMergedSolutions = (repoRoot: string): void => {
-  if (recordReadScan === undefined) throw new Error('box-bounty wiring: reading a record runs the merged-solution scan — merged.js registers it at load; import the package index');
-  recordReadScan(repoRoot);
-};
-
+let recordRebuilder: ((repoRoot: string, id: string) => BountyRecord | null) | undefined;
+export function setRecordRebuilder(rebuild: (repoRoot: string, id: string) => BountyRecord | null): void { recordRebuilder = rebuild; }
 // The store validates record bytes through this module's own asRecord and
 // classifies stages through isOpenStage — registered here at load because
 // store.ts cannot import this module (this module imports it).
@@ -88,7 +81,6 @@ export interface StageEvent {
       before that merge — stated in the closing output, status and the pay
       message. A tool-driven apply carries no mark: it either ran under
       `allowed` or was released by the owner's `allow`. */
-  readonly unasked?: boolean;
   /** Recorded on `applied`: the solution's own changed/added/deleted paths
       the landed merge commit does not touch — only some of the solution was
       kept (BT13). */
@@ -272,7 +264,6 @@ export interface BountyRecord {
       record stays `answered` and these paths are the next step.
       Cleared when a later apply lands. */
   conflicts?: { readonly paths: readonly string[]; readonly at: string } | null;
-  landingChecks?: { readonly pr: number; readonly head: string; readonly tip: string; readonly state: 'unknown' | 'waiting' | 'not-merged' | 'not-landed' }[];
   events: StageEvent[];
   /** Set while an action is held on a recorded state (a take waiting on its owner-set switch); status shows it. Cleared when the action runs. */
   waiting?: WaitingFor;
@@ -305,12 +296,8 @@ export interface BountyRecord {
     readonly leftHome?: number;
     readonly untracked?: number;
   };
-  /** True only on the synthetic record chain.ts folds out of shared events
-      (BT32) — a read-model marker: never stored in `records`, never
-      writable, and readers skip its GitHub refresh. */
-  readonly shared?: true;
-  /** Set when this record was rebuilt from a shared record and GitHub on a
-      machine that did not post it (BT52). It grants nothing: permission is
+  /** Set when this record was rebuilt from GitHub on a machine that did not
+      post it (BT52). It grants nothing: permission is
       this machine's owner settings, read at each action. `reward` (BT102) is
       whether an account other than the poster's may have edited the issue
       when it was read from GitHub. A `setting` field a record written before
@@ -488,13 +475,9 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
     if (event.landing !== undefined && (typeof event.landing !== 'string' || !sha.test(event.landing) || event.stage !== 'applied' || event.command !== 'merged')) return null;
     if (event.attempt !== undefined && (!Number.isSafeInteger(event.attempt) || event.attempt < 1)) return null;
     if (event.reason !== undefined && typeof event.reason !== 'string') return null;
-    if (event.unasked !== undefined && event.unasked !== true) return null;
     if (event.partial !== undefined && (!Array.isArray(event.partial) || !strings(event.partial))) return null;
   }
   if (!OPEN_STAGES.has(record.stage) && !ENDED_STAGES.has(record.stage)) return null;
-  if (record.landingChecks !== undefined && (!Array.isArray(record.landingChecks) || record.landingChecks.some(check =>
-    !object(check) || !Number.isSafeInteger(check.pr) || check.pr < 1 || typeof check.head !== 'string' || !sha.test(check.head)
-    || typeof check.tip !== 'string' || !sha.test(check.tip) || !['unknown', 'waiting', 'not-merged', 'not-landed'].includes(check.state)))) return null;
   if (record.resume.kind === 'recorded' && !safeBranch(record.resume.branch)) return null;
   if (record.attempts !== undefined && !Array.isArray(record.attempts)) return null;
   for (const attempt of record.attempts ?? []) {
@@ -565,8 +548,6 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
       for (const pr of list) {
         if (pr === null || typeof pr !== 'object' || !Number.isInteger(pr.n) || pr.n < 1 || typeof pr.commit !== 'string' || !sha.test(pr.commit) || typeof pr.at !== 'string' || !stamp.test(pr.at)) return null;
         if (pr.payTo !== undefined && !payToFactShape(pr.payTo)) return null;
-        if (pr.onBranch !== undefined && pr.onBranch !== true) return null;
-        if (pr.firstSight !== undefined && !firstSightShape(pr.firstSight)) return null;
       }
     }
     if (github.outside !== undefined && (github.outside === null || typeof github.outside !== 'object'
@@ -581,18 +562,12 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
 };
 
 export function loadRecord(repoRoot: string, id: string): BountyRecord {
-  // Reading a record is the moment a solution merged outside the tool can be
-  // recognised: every open bounty is checked first, once per command.
-  noticeMergedSolutions(repoRoot);
   const stored = readStored(repoRoot, id);
   if (stored.state === 'missing') {
-    // BT32: a chain another machine posted lands in the shared table — the
-    // id is known here but not yet a local record.
-    // BT52: it becomes a local record once GitHub agrees with it, or the
-    // adopter refuses by name.
-    if (sharedAdopter === undefined) throw new Error('box-bounty wiring: reading a shared record adopts it — adopt.js registers it at load; import the package index');
-    const adopted = sharedAdopter(repoRoot, id);
-    if (adopted !== null) return adopted;
+    // BT102: a bounty another copy posted becomes a local record once GitHub agrees with it, or the read refuses by name.
+    if (recordRebuilder === undefined) throw new Error('box-bounty wiring: reading an unknown record asks GitHub — rebuild.js registers it at load; import the package index');
+    const rebuilt = recordRebuilder(repoRoot, id);
+    if (rebuilt !== null) return rebuilt;
     throw new BountyRefused('unknown-bounty', `no bounty ${id} — this project has no record for it; next: omakase-box status lists the bounties this project knows`);
   }
   if (stored.record === null) {
@@ -628,36 +603,19 @@ export function writeNewRecord(repoRoot: string, seed: RecordSeed): { record: Bo
 }
 
 export function listRecords(repoRoot: string): ListedBounty[] {
-  // Same check as loadRecord: whichever a command touches first runs the
-  // merged-solution scan before the records are read.
-  noticeMergedSolutions(repoRoot);
   return allRecords(repoRoot);
 }
 
-// the store's index, not this listing, answers a search — but a record
-// read is still the moment an outside merge gets recognised. This is the
-// scan alone, for readers that never touch listRecords.
-export function noticeMergedOnce(repoRoot: string): void {
-  noticeMergedSolutions(repoRoot);
-}
-
-// The narrow reads BT31 added: callers that only ever wanted the open
-// bounties — the open-bounties line, the promised
-// totals, the merged-solution scan — no longer read every ended record to
-// get them. Each still runs the merged-solution scan first, as listRecords
-// always did.
+// The narrow reads BT31 added: callers that only wanted the open bounties no longer read every ended record to get them.
 export function openRecords(repoRoot: string): BountyRecord[] {
-  noticeMergedSolutions(repoRoot);
   return listOpen(repoRoot);
 }
 
 export function endedRecords(repoRoot: string, limit?: number): BountyRecord[] {
-  noticeMergedSolutions(repoRoot);
   return listEndedRecent(repoRoot, limit);
 }
 
 export function endedCount(repoRoot: string): number {
-  noticeMergedSolutions(repoRoot);
   return countEnded(repoRoot);
 }
 
@@ -681,7 +639,7 @@ const intentOfStage = (stage: BountyStage, command: string | undefined): Intent 
 // `attempt`, `command` and `merge` say which attempt a transition was about,
 // which command drove it and which commit it made — so the history alone says
 // what ended the bounty and on which attempt.
-export const transitionTo = (repoRoot: string, record: BountyRecord, stage: BountyStage, extra?: { destination?: string; reason?: string; attempt?: number; command?: string; merge?: string; landing?: string; unasked?: boolean; partial?: readonly string[] }): void => {
+export const transitionTo = (repoRoot: string, record: BountyRecord, stage: BountyStage, extra?: { destination?: string; reason?: string; attempt?: number; command?: string; merge?: string; landing?: string; partial?: readonly string[] }): void => {
   record.events.push({
     stage,
     at: new Date().toISOString(),
@@ -691,11 +649,9 @@ export const transitionTo = (repoRoot: string, record: BountyRecord, stage: Boun
     ...(extra?.command !== undefined ? { command: extra.command } : {}),
     ...(extra?.merge !== undefined ? { merge: extra.merge } : {}),
     ...(extra?.landing !== undefined ? { landing: extra.landing } : {}),
-    ...(extra?.unasked === true ? { unasked: true } : {}),
     ...(extra?.partial !== undefined && extra.partial.length > 0 ? { partial: [...extra.partial] } : {})
   });
   record.stage = stage;
-  if (!isOpenStage(stage)) delete record.landingChecks;
   if (stage !== 'waiting') delete record.waiting; // a landed action is no longer held
   appendEvents(repoRoot, record, intentOfStage(stage, extra?.command));
 };

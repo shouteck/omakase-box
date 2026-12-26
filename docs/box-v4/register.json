@@ -131,11 +131,6 @@
  "files": {
   "packages/box-bounty/accept.ts": "not pinned",
   "packages/box-bounty/merged-solutions.ts": "not pinned",
-  "packages/box-bounty/first-sight.ts": "not pinned",
-  "packages/box-bounty/adopt.ts": [
-   "surface",
-   "exit-sites"
-  ],
   "packages/box-bounty/answer.ts": [
    "surface",
    "exit-sites"
@@ -149,10 +144,6 @@
    "exit-sites"
   ],
   "packages/box-bounty/board.ts": [
-   "surface",
-   "exit-sites"
-  ],
-  "packages/box-bounty/chain.ts": [
    "surface",
    "exit-sites"
   ],
@@ -229,10 +220,6 @@
    "exit-sites"
   ],
   "packages/box-bounty/look.ts": [
-   "surface",
-   "exit-sites"
-  ],
-  "packages/box-bounty/merged.ts": [
    "surface",
    "exit-sites"
   ],

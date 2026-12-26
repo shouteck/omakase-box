@@ -1,5 +1,4 @@
 // BT110: the owner's settings are written by tests directly, in the file the tool reads, because `config` is gone. Nothing
-import { sharePaid } from '../../../packages/box-bounty/chain.js';
 import { appendEvents, loadRecord } from '../../../packages/box-bounty/index.js';
 // in product code exists for this; it is a test helper only. Each helper merges into the file that is already there.
 import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -89,7 +88,6 @@ export function recordPaidFact(repo: string, id: string, amount: number, withdra
   const record = loadRecord(repo, id);
   record.events.push({ stage: 'paid', at: new Date().toISOString(), amount, by: 'owner', ...(withdraw ? { withdrawn: true } : {}) });
   appendEvents(repo, record, 'paid-recorded');
-  sharePaid(repo, record, amount, withdraw);
 }
 
 // BT111: moved from never-ship.ts. Only tests write a safe entry now; no product code answers publish-list-never-ship.

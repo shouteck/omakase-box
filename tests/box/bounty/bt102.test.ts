@@ -475,8 +475,8 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
         expect(applyBounty(first.repo, world.id, 1, { commit: commitFor(first.repo, world.id, Number(1)) ?? '' }).payMessage).toBeUndefined();
         expect(closeBounty(first.repo, world.id).payMessage).toBeUndefined();
         expect(loadRecord(first.repo, world.id).github!.pending).toBeNull();
-        // The posting machine's own body states no reward, so it has no payment line.
-        expect(renderStatus(first.repo, { id: world.id }).match(/Payment: .*/g)).toEqual(poster ? null : ['Payment: $25 to @solver1, not known whether paid.']);
+        // The terms are read again from the issue before a merge, on the posting machine too.
+        expect(renderStatus(first.repo, { id: world.id }).match(/Payment: .*/g)).toEqual(['Payment: $25 to @solver1, not known whether paid.']);
       }));
       expect(said.match(/another copy finished it/g)).toHaveLength(1);
       expect(said).toContain(paid.mergeCommit!.slice(0, 12));
@@ -505,12 +505,9 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
       const said = notices(() => copy.on(() => {
         lookBounty(copy.repo, world.id, 1);
         changeIssue(world, issue => ({ body: withBlock(issue.body, { state: { kind: 'closed-merged', pullRequest: 1, commit: 'c'.repeat(40) } }), editedBy: ['owner', 'collaborator'] }));
-        if (poster) expect(applyBounty(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }).outcome).toBe('applied');
-        else {
-          // BT106: the refusal changes nothing; the owner states the amount it shows, and the merge lands as before.
-          refused(() => applyBounty(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }), 'reward-edited');
-          expect(applyBounty(copy.repo, world.id, 1, { reward: '25', commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }).outcome).toBe('applied');
-        }
+        // BT106: the refusal changes nothing; the owner states the amount it shows, and the merge lands as before.
+        refused(() => applyBounty(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }), 'reward-edited');
+        expect(applyBounty(copy.repo, world.id, 1, { reward: '25', commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }).outcome).toBe('applied');
       }));
       expect(said).not.toContain('another copy finished it');
       expect(world.state().issues[0]!.state).toBe('closed');
@@ -675,7 +672,7 @@ describe('what another account can change', { timeout: 180000 }, () => {
 });
 
 describe('the posting machine is unchanged', { timeout: 180000 }, () => {
-  it('its record is not rebuilt, asks GitHub nothing new, and ignores a doubt that is not its own', () => postedFixture(world => {
+  it('its record is not rebuilt; status asks GitHub for the open bounties, and an edit that changes no words raises no doubt', () => postedFixture(world => {
     changeIssue(world, () => ({ editedBy: ['collaborator'] }));
     const before = loadRecord(world.repo, world.id);
     expect(before.adopted).toBeUndefined();
@@ -686,7 +683,7 @@ describe('the posting machine is unchanged', { timeout: 180000 }, () => {
     expect(applyBounty(world.repo, world.id, 1, { commit: commitFor(world.repo, world.id, Number(1)) ?? '' }).outcome).toBe('applied');
     expect(loadRecord(world.repo, world.id).adopted).toBeUndefined();
     const asked = world.state().calls.map(call => call.join(' '));
-    expect(asked.some(call => /issues\?state=(?:open|all)/.test(call) && !call.includes('/comments'))).toBe(false);
+    expect(asked.filter(call => /issues\?state=open&labels=box-bounty/.test(call))).toHaveLength(1);
   }, solver));
 
   it('a closed issue with a closing word still does not end its open record behind its back', () => postedFixture(world => {

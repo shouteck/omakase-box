@@ -226,7 +226,7 @@ function openDb(repoRoot: string, path: string): DatabaseSync {
 }
 
 type SqlRow = Record<string, string | number | bigint | null>;
-const STORE_TABLES = ['records', 'events', 'outbox', 'shared', 'meta'] as const;
+const STORE_TABLES = ['records', 'events', 'outbox', 'meta'] as const;
 const tableCounts = (db: DatabaseSync): Record<string, number> => Object.fromEntries(STORE_TABLES.map(table => [table, (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n]));
 const sameCounts = (left: Record<string, number>, right: Record<string, number>): boolean => STORE_TABLES.every(table => left[table] === right[table]);
 
@@ -308,7 +308,7 @@ function joinLegacyStore(repoRoot: string, sourcePath: string, paths: StorePaths
       for (const id of ids) {
         const present = target.prepare('SELECT 1 AS y FROM records WHERE id=?').get(id) !== undefined;
         if (present) {
-          const kinds = (source.prepare("SELECT DISTINCT kind FROM outbox WHERE bounty_id=? AND state='pending' ORDER BY kind").all(id) as unknown as { kind: string }[]).map(row => row.kind);
+          const kinds = (source.prepare("SELECT DISTINCT kind FROM outbox WHERE bounty_id=? AND state='pending' AND kind IN ('issue', 'decision') ORDER BY kind").all(id) as unknown as { kind: string }[]).map(row => row.kind);
           conflicts.push({ id, kinds });
           continue;
         }
@@ -324,10 +324,6 @@ function joinLegacyStore(repoRoot: string, sourcePath: string, paths: StorePaths
           target.prepare('INSERT OR IGNORE INTO outbox(key, bounty_id, event_seq, kind, state, result, done_at) VALUES(?, ?, ?, ?, ?, ?, ?)')
             .run(row['key']!, row['bounty_id']!, row['event_seq']!, row['kind']!, row['state']!, row['result']!, row['done_at']!);
         }
-        for (const prefix of ['chain_authored:', 'chain_pushed:', 'chain_tip:']) {
-          const row = source.prepare('SELECT value FROM meta WHERE key=?').get(`${prefix}${id}`) as { value: string } | undefined;
-          if (row !== undefined) target.prepare('INSERT OR IGNORE INTO meta(key, value) VALUES(?, ?)').run(`${prefix}${id}`, row.value);
-        }
       }
       target.exec('COMMIT');
     } catch (error) {
@@ -341,7 +337,7 @@ function joinLegacyStore(repoRoot: string, sourcePath: string, paths: StorePaths
   const moved = movedName(paths);
   renameSync(sourcePath, moved);
   for (const conflict of conflicts.splice(0)) {
-    const owed = conflict.kinds.length === 0 ? '' : `; owed there: ${conflict.kinds.map((kind: string) => ({ issue: 'an issue', decision: 'a decision comment', chain: 'a shared-memory push', board: 'a board hint' })[kind as 'issue' | 'decision' | 'chain' | 'board']).join(', ')}`;
+    const owed = conflict.kinds.length === 0 ? '' : `; owed there: ${conflict.kinds.map((kind: string) => kind === 'issue' ? 'an issue' : 'a decision comment').join(', ')}`;
     emitMergeNotice(`${conflict.id} has a different local history in ${repoRoot}; kept the shared store's; the other is in ${moved}, which nothing reads${owed}`);
   }
 }
@@ -505,18 +501,6 @@ function setUp(db: DatabaseSync, journal: 'wal' | 'delete' = 'wal'): void {
         CREATE INDEX IF NOT EXISTS records_open_updated ON records(open, updated_at);
         CREATE INDEX IF NOT EXISTS records_open_ended ON records(open, ended_at);
         CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-        -- BT32: facts learned from shared chain refs, keyed like records but
-        -- never writable by commands; a shared row only mirrors the chain.
-        CREATE TABLE IF NOT EXISTS shared(
-          id TEXT PRIMARY KEY,
-          stage TEXT NOT NULL,
-          open INTEGER NOT NULL,
-          created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL,
-          ended_at TEXT,
-          json TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS shared_open_updated ON shared(open, updated_at);
         -- BT101: the local event log; the records row is its fold's cache.
         CREATE TABLE IF NOT EXISTS events(bounty_id TEXT NOT NULL, seq INTEGER NOT NULL, at TEXT NOT NULL, kind TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY(bounty_id, seq));
         -- BT101 stage 2: what is owed outside, one row per effect; its owed event is the authority, the row only a queue.
@@ -525,26 +509,6 @@ function setUp(db: DatabaseSync, journal: 'wal' | 'delete' = 'wal'): void {
       `);
       // BT101: a record from before the log starts it with one `created` event holding the row exactly; safe to repeat.
       db.exec("INSERT INTO events(bounty_id, seq, at, kind, json) SELECT r.id, 1, r.updated_at, 'created', r.json FROM records r WHERE NOT EXISTS (SELECT 1 FROM events e WHERE e.bounty_id = r.id)");
-      // BT101 stage 2: a chain push an older store still owed (`chain_pending:<id>`, bound to the exact tip) becomes an owed
-      // chain row; the key goes in the same transaction, so this runs once.
-      for (const pending of db.prepare("SELECT key, value FROM meta WHERE key GLOB 'chain_pending:*'").all() as unknown as { key: string; value: string }[]) {
-        const id = pending.key.slice('chain_pending:'.length);
-        const seq = (db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM events WHERE bounty_id=?').get(id) as { n: number }).n;
-        db.prepare("INSERT INTO events(bounty_id, seq, at, kind, json) VALUES(?, ?, ?, 'owed', ?)").run(id, seq, new Date().toISOString(), JSON.stringify({ key: `chain:${id}`, kind: 'chain', tip: pending.value }));
-        db.prepare(OWE_ROW).run(`chain:${id}`, id, seq, 'chain');
-        db.prepare('DELETE FROM meta WHERE key=?').run(pending.key);
-      }
-      // BT101 stage 4: a board hint an older store still queued (`board_hint:<id>:<event>`) becomes an owed board row,
-      // one per bounty as the board reads the whole bounty on one look; the keys go in the same transaction.
-      for (const queued of db.prepare("SELECT key FROM meta WHERE key GLOB 'board_hint:*' ORDER BY key").all() as unknown as { key: string }[]) {
-        const [id, event] = queued.key.slice('board_hint:'.length).split(':');
-        if (id !== undefined && /^bt-[a-f\d]{12}$/.test(id) && event !== undefined) {
-          const seq = (db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM events WHERE bounty_id=?').get(id) as { n: number }).n;
-          db.prepare("INSERT INTO events(bounty_id, seq, at, kind, json) VALUES(?, ?, ?, 'owed', ?)").run(id, seq, new Date().toISOString(), JSON.stringify({ key: `board:${id}`, kind: 'board', event }));
-          db.prepare(OWE_ROW).run(`board:${id}`, id, seq, 'board');
-        }
-        db.prepare('DELETE FROM meta WHERE key=?').run(queued.key);
-      }
       dropFts(db);
       db.exec("DELETE FROM meta WHERE key='fts_stale'");
       db.exec(`PRAGMA user_version=${SCHEMA_VERSION}`);
@@ -1166,26 +1130,8 @@ export function forgetFileSha(repoRoot: string, name: string): void {
   });
 }
 
-// ---- shared rows (BT32) -----------------------------------------------------
-// Bounty facts learned from chain refs fetched off the configured remote.
-// They are external data — each row's json was built by this machine from
-// events that passed chain.ts's allow-list, type and size validation, so it
-// is trusted-shaped but never a local record: writes go only through
-// importShared, and a row whose id a local record also has is ignored by
-// every reader (the local record governs).
-
-export interface SharedRow {
-  readonly id: string;
-  readonly stage: string;
-  readonly open: boolean;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-  readonly endedAt: string | null;
-  readonly record: Record<string, unknown>;
-}
-
-// Store bookkeeping keys the chain sync uses — small string values under
-// the same meta table the compat markers use.
+// Store bookkeeping keys — small string values under the same meta table
+// the compat markers use.
 export function metaGet(repoRoot: string, key: string): string | null {
   return withDb(repoRoot, false, entry => {
     if (entry === undefined) return null;
@@ -1204,110 +1150,10 @@ export function metaSet(repoRoot: string, key: string, value: string | null): vo
   });
 }
 
-const sharedRowToRecord = (row: { json: string }): BountyRecord | null => {
-  try {
-    const record = JSON.parse(row.json) as BountyRecord;
-    return record !== null && typeof record === 'object' && record.kind === 'box-bounty-record' ? record : null;
-  } catch { return null; }
-};
-
-// Replace one shared row (or all listed) inside one transaction — the import
-// of a chain produces the whole row at once, never field by field.
-export function importShared(repoRoot: string, rows: readonly SharedRow[]): void {
-  if (rows.length === 0) return;
-  withDb(repoRoot, true, entry => {
-    refreshDataVersion(entry!);
-    entry!.db.exec('BEGIN IMMEDIATE');
-    try {
-      const up = stmt(entry!, 'INSERT INTO shared(id, stage, open, created_at, updated_at, ended_at, json) VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET stage=excluded.stage, open=excluded.open, updated_at=excluded.updated_at, ended_at=excluded.ended_at, json=excluded.json');
-      for (const row of rows) {
-        up.run(row.id, row.stage, row.open ? 1 : 0, row.createdAt, row.updatedAt, row.endedAt, JSON.stringify(row.record, null, 2) + '\n');
-      }
-      entry!.db.exec('COMMIT');
-    } catch (error) {
-      entry!.db.exec('ROLLBACK');
-      throw error;
-    }
-  });
-}
-
-const localIds = (entry: StoreEntry): Set<string> =>
-  new Set((stmt(entry, 'SELECT id FROM records').all() as unknown as { id: string }[]).map(row => row.id));
-
-// Shared rows minus any id a local record claims — the merged read set the
-// brief calls for: local wins, shared fills in what this machine never saw.
-export function sharedOpen(repoRoot: string): BountyRecord[] {
-  return withDb(repoRoot, false, entry => {
-    if (entry === undefined) return [];
-    const local = localIds(entry!);
-    const out: BountyRecord[] = [];
-    for (const row of stmt(entry!, 'SELECT id, json FROM shared WHERE open=1 ORDER BY created_at, id').all() as unknown as { id: string; json: string }[]) {
-      if (local.has(row.id)) continue;
-      const record = sharedRowToRecord(row);
-      if (record !== null) out.push(record);
-    }
-    return out;
-  });
-}
-
-export function sharedEnded(repoRoot: string, limit?: number): BountyRecord[] {
-  return withDb(repoRoot, false, entry => {
-    if (entry === undefined) return [];
-    const local = localIds(entry!);
-    const sql = `SELECT id, json FROM shared WHERE open=0 ORDER BY ended_at DESC, id DESC${limit === undefined ? '' : ' LIMIT ?'}`;
-    const rows = (limit === undefined ? stmt(entry!, sql).all() : stmt(entry!, sql).all(limit)) as unknown as { id: string; json: string }[];
-    return rows.flatMap(row => {
-      if (local.has(row.id)) return [];
-      const record = sharedRowToRecord(row);
-      return record === null ? [] : [record];
-    });
-  });
-}
-
-export function sharedEndedCount(repoRoot: string): number {
-  return withDb(repoRoot, false, entry => {
-    if (entry === undefined) return 0;
-    const local = localIds(entry!);
-    let n = 0;
-    for (const row of stmt(entry!, 'SELECT id FROM shared WHERE open=0').all() as unknown as { id: string }[]) if (!local.has(row.id)) n += 1;
-    return n;
-  });
-}
-
-// The shared row behind one id — for the shared-only refusal and for a
-// status/<id> that names a bounty this machine never posted. Its issue URL
-// rides in record.github.issue.url.
-export function sharedRead(repoRoot: string, id: string): BountyRecord | null {
-  return withDb(repoRoot, false, entry => {
-    if (entry === undefined) return null;
-    if ((stmt(entry!, 'SELECT id FROM records WHERE id=?').get(id) as { id: string } | undefined) !== undefined) return null;
-    const row = stmt(entry!, 'SELECT json FROM shared WHERE id=?').get(id) as { json: string } | undefined;
-    return row === undefined ? null : sharedRowToRecord(row);
-  });
-}
-
-// The shared row whatever the local records say — for a local bounty whose
-// chain may have ended on another machine (BT52).
-export function sharedFor(repoRoot: string, id: string): BountyRecord | null {
-  return withDb(repoRoot, false, entry => {
-    if (entry === undefined) return null;
-    const row = stmt(entry!, 'SELECT json FROM shared WHERE id=?').get(id) as { json: string } | undefined;
-    return row === undefined ? null : sharedRowToRecord(row);
-  });
-}
-
-
 const BS = String.fromCharCode(92);
 
 // Does any stored record's JSON carry this exact substring — for checks
 // that ask "does some record record X" without reading every record.
-// Does this copy hold a record it made itself, a draft included, rather than only ones picked up from elsewhere (BT102)?
-// The key is matched as stored JSON: inside a string its quotes are escaped, so a bounty's text cannot imitate it.
-export function holdsOwnRecord(repoRoot: string): boolean {
-  return withDb(repoRoot, false, entry => entry !== undefined
-    && (stmt(entry, `SELECT EXISTS(SELECT 1 FROM records WHERE instr(json, '"adopted":') = 0) AS n`).get() as { n: number }).n === 1);
-}
-
 export function anyJsonContaining(repoRoot: string, substring: string): boolean {
   return withDb(repoRoot, false, entry => {
     if (entry === undefined) return false;
@@ -1335,13 +1181,13 @@ export function storedIds(repoRoot: string): string[] {
 
 // ---- the outbox (BT101 stage 2) ---------------------------------------------------------------------------------------
 // One row per effect owed outside: `issue:<id>` (the branch push and the issue), `decision:<id>` (the decision comments,
-// the issue's state and the branch's removal) and `chain:<id>` (the shared chain's push). A row is only a queue: what it
+// the issue's state and the branch's removal). A row is only a queue: what it
 // may send stands on its `owed` event, and what it sends is rebuilt from the folded record at send time (reconcile.ts).
 
-export type OutboxKind = 'issue' | 'decision' | 'chain' | 'board';
+export type OutboxKind = 'issue' | 'decision';
 export interface OutboxRow { readonly key: string; readonly bountyId: string; readonly eventSeq: number; readonly kind: string; readonly state: string; readonly result: string | null; readonly doneAt: string | null }
-/** What an owed event says: its row's key and kind, and the owe-time facts the door weighs (a chain tip, a grant). */
-export interface Owed { readonly key: string; readonly kind: OutboxKind; readonly tip?: string; readonly authorised?: true; /** A board hint's event. */ readonly event?: string; /** When it was owed, from the event's own column. */ readonly at?: string }
+/** What an owed event says: its row's key and kind, and the owe-time facts the door weighs (a grant). */
+export interface Owed { readonly key: string; readonly kind: OutboxKind; readonly authorised?: true; /** When it was owed, from the event's own column. */ readonly at?: string }
 
 function inTransaction<T>(repoRoot: string, run: (entry: StoreEntry) => T): T {
   return withDb(repoRoot, true, entry => {
@@ -1374,14 +1220,13 @@ export function outboxRows(repoRoot: string, id?: string): OutboxRow[] {
 }
 
 /** Only pending outbox rows, narrowed in SQL by the caller's bounty or kind. Settled rows are never scanned here. */
-export function pendingOutbox(repoRoot: string, filter: { readonly bountyId?: string; readonly kind?: OutboxKind; readonly exceptKind?: OutboxKind } = {}): OutboxRow[] {
+export function pendingOutbox(repoRoot: string, filter: { readonly bountyId?: string; readonly kind?: OutboxKind } = {}): OutboxRow[] {
   return withDb(repoRoot, false, entry => {
     if (entry === undefined) return [];
     let sql = "SELECT * FROM outbox WHERE state='pending'";
     const values: (string)[] = [];
     if (filter.bountyId !== undefined) { sql += ' AND bounty_id=?'; values.push(filter.bountyId); }
     if (filter.kind !== undefined) { sql += ' AND kind=?'; values.push(filter.kind); }
-    if (filter.exceptKind !== undefined) { sql += ' AND kind<>?'; values.push(filter.exceptKind); }
     sql += ' ORDER BY rowid';
     return (stmt(entry, sql).all(...values) as unknown as Record<string, unknown>[]).map(row => toRow(row));
   });
@@ -1400,7 +1245,7 @@ export function owedBehind(repoRoot: string, row: OutboxRow): Owed | null {
   });
 }
 
-/** The pending row of a key with the owed event behind it — how a chain push finds the exact tip it may send. */
+/** The pending row of a key with the owed event behind it. */
 export function pendingOwed(repoRoot: string, key: string): Owed | null {
   const row = withDb(repoRoot, false, entry => entry === undefined ? undefined : stmt(entry, "SELECT * FROM outbox WHERE key=? AND state='pending'").get(key) as Record<string, unknown> | undefined);
   return row === undefined ? null : owedBehind(repoRoot, toRow(row));

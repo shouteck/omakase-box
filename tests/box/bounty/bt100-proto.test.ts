@@ -53,11 +53,10 @@ describe('BT100 harness, on BT101', () => {
     expect(git(bare, ['for-each-ref']), 'a read moved a remote ref').toBe(refs);
     expect(state().issues[0]!.state).toBe('open');
     expect(loadRecord(repo, id).stage).toBe('applied');
-    expect(pending(repo, id)).toEqual([`chain:${id}`, `decision:${id}`]);
+    expect(pending(repo, id)).toEqual([`decision:${id}`]);
     const close = cli(repo, 'close', id);
     expect(close.status, close.stderr).toBe(0);
     expect(close.stdout + close.stderr).toContain(`sent decision:${id}`);
-    expect(close.stdout + close.stderr).toContain(`sent chain:${id}`);
     expect(state().issues[0]!.state).toBe('closed');
     expect(pending(repo, id)).toEqual([]);
   }, { collected: true }));

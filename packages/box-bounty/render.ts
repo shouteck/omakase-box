@@ -4,7 +4,8 @@
 // it reads records — none of it is read BY the record store. Moved out of
 // record.ts unchanged (BT25).
 
-import { shownAcceptance, shownLanded, shownMerged } from './accept.js';
+import { notAccepted, shownAcceptance, shownInMain, shownLanded, shownMerged } from './accept.js';
+import { mergedWords } from './merged-solutions.js';
 import { solverPayee } from './untrusted.js';
 import { existsSync,mkdirSync,readFileSync,writeFileSync } from 'node:fs';
 import { BountyRefused } from './errors.js';
@@ -17,13 +18,12 @@ import { dryMergeOnto,GIT_LEAST } from './git.js';
 import { GH_LEAST } from './gh.js';
 import { issueComments,refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
 import { rewardAmountFor } from './money.js';
-import { boardAddress,boardLine,boardNotToldLine,boardTold,payLine } from './board.js';
+import { boardAddress,boardLine,payLine } from './board.js';
 import { NO_PAYEE,payToLine } from './pay.js';
 import { applicableAttempts,attemptsOf,endedCount,endedRecords,isOpenStage,listRecords,loadRecord,openRecords,appendEvents,recordDir,retiredRoute,trackedRecordFiles } from './record.js';
 import { carriesPatch } from './fold.js';
-import { corruptFiles,endedContaining,localEvents,outboxRows,pendingOutbox,sharedEnded,sharedEndedCount,sharedOpen,sharedRead } from './store.js';
-import { refreshSharedMemory } from './chain.js';
-import { adoptOpenShared } from './adopt.js';
+import { corruptFiles,endedContaining,localEvents } from './store.js';
+import { rebuildOpen } from './rebuild.js';
 import { loadState, localFirstMergeLine, saidOnce } from './settings.js';
 import type { AttemptOutcome,BountyRecord,ListedBounty,StageEvent } from './record.js';
 
@@ -154,11 +154,7 @@ const ageClause = (record: BountyRecord): string => {
   const now = nowMs();
   const { openedAt, lastActivityAt } = bountyAge(record);
   const open = openedAt === null ? 'age unavailable' : daysSince(openedAt, now) === 0 ? 'open today' : `open ${dayWord(daysSince(openedAt, now))}`;
-  // A shared record is a chain snapshot: this machine does not refresh its
-  // pull requests, so an empty attempt list proves nothing (BT41, P8).
-  const last = record.shared === true && attemptsOf(record).length === 0
-    ? 'solution arrival not refreshed on this machine'
-    : attemptsOf(record).length === 0
+  const last = attemptsOf(record).length === 0
       ? (waitingPullRequests(record).length === 0 ? (shownAcceptance.has(record.id) ? 'one solution accepted' : 'no solution yet') : `${waitingPullRequests(record).length} solution(s) waiting`)
       : lastActivityAt === null ? 'last activity time unavailable'
       : daysSince(lastActivityAt, now) === 0 ? 'last solution today'
@@ -177,18 +173,14 @@ const unconfirmed = (record: BountyRecord): boolean => record.github?.unavailabl
 // The one `next:` command a bounty prints, shared by the text status and
 // the status --json document (BT19).
 export const nextStep = (record: BountyRecord): string => {
-  // A shared record is read-only here: its pull requests and decisions live
-  // with the machine that posted it or on GitHub (BT41, P8).
-  if (record.shared === true) {
-    const issue = record.github?.issue?.url;
-    return issue !== undefined && issue !== ''
-      ? `posted from another machine — read the issue and its pull requests on GitHub: ${issue}, or continue in the checkout that posted it`
-      : 'posted from another machine — continue in the checkout that posted it, or on GitHub';
-  }
   if (retiredRoute(record) !== null) {
     return `this delivery route was retired; end it with omakase-box close ${record.id}`;
   }
   if (unconfirmed(record)) return endingUnknown(record.id);
+  // What waits for the poster's choice leads: merged solutions nobody accepted, then solutions already in this copy's branch.
+  if (isOpenStage(record.stage) && shownLanded.has(record.id)) return `omakase-box close ${record.id}`;
+  const waiting = notAccepted(record.id);
+  if (isOpenStage(record.stage) && waiting.length > 0) return `omakase-box accept ${record.id} ${waiting.length === 1 ? `${waiting[0]!.n} ${waiting[0]!.commit.slice(0, 12)}` : '<number> <commit>'}`;
   switch (record.stage) {
     case 'drafted':
     case 'confirmed': return `deliver it — omakase-box post ${record.id} (preview first with --preview)`;
@@ -201,7 +193,7 @@ export const nextStep = (record: BountyRecord): string => {
     case 'taken': return 'a solution is being read against the snapshot it was made for — run omakase-box status again in a moment';
     case 'answered': {
       const conflicts = record.conflicts?.paths;
-      if (conflicts !== undefined && conflicts.length > 0) return `the last merge try conflicted in ${conflicts.map(showPath).join(', ')} — read the solution with omakase-box look ${record.id} <n>; once its commit is merged on the bounty's branch the next bounty command closes it, or end it with omakase-box close ${record.id} --reason "<why>"`;
+      if (conflicts !== undefined && conflicts.length > 0) return `the last merge try conflicted in ${conflicts.map(showPath).join(', ')} — read the solution with omakase-box look ${record.id} <n>; once its commit is merged on the bounty's branch accept it with omakase-box accept ${record.id} <n> <commit>, or end it with omakase-box close ${record.id} --reason "<why>"`;
       return `omakase-box apply ${record.id} <n> chooses a solution (omakase-box look ${record.id} <n> reads it first); omakase-box close ${record.id} ends it`;
     }
     default: return 'ended — nothing to do';
@@ -281,22 +273,10 @@ export function renderHistory(repoRoot: string, id: string): string {
 }
 
 export function renderStatus(repoRoot: string, options: { readonly id?: string; readonly full?: boolean; readonly comments?: boolean } = {}): string {
-  // BT32: `status` is one of the five commands that refresh shared memory.
-  refreshSharedMemory(repoRoot);
-  // BT52: an open bounty another machine posted becomes a local record here,
+  // BT52: an open bounty another copy posted becomes a local record here,
   // so the refresh below sees its pull requests; one that will not bind says so.
-  const notPickedUp = adoptOpenShared(repoRoot, options.id);
-  let single: BountyRecord | undefined;
-  if (options.id !== undefined) {
-    try {
-      single = loadRecord(repoRoot, options.id);
-    } catch (error) {
-      // BT32: an id the chain knows is shown, not refused — status reads.
-      if (!(error instanceof BountyRefused)) throw error;
-      single = sharedRead(repoRoot, options.id) ?? undefined;
-      if (single === undefined) throw error;
-    }
-  }
+  const notPickedUp = options.id === undefined ? rebuildOpen(repoRoot) : [];
+  const single = options.id === undefined ? undefined : loadRecord(repoRoot, options.id);
   // BT31: the compact overview never parses every record — it asks the
   // store for the open ones, the five most recently ended (the cap this
   // view ever joins), any ended record still carrying `pending` work, any
@@ -312,11 +292,11 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   if (bounded) {
     const seen = new Set<string>();
     const keep = (records: readonly BountyRecord[]): ListedBounty[] => records.flatMap(record => seen.has(record.id) ? [] : (seen.add(record.id), [asEntry(record)]));
-    const opens = keep([...openRecords(repoRoot), ...sharedOpen(repoRoot)]);
-    recent = keep([...endedRecords(repoRoot, ENDED_OVERVIEW_LIMIT), ...sharedEnded(repoRoot, ENDED_OVERVIEW_LIMIT)]);
+    const opens = keep(openRecords(repoRoot));
+    recent = keep(endedRecords(repoRoot, ENDED_OVERVIEW_LIMIT));
     endedShown = [...recent, ...keep(endedContaining(repoRoot, '"pending": "')), ...keep(merges.flatMap(([, notice]) => endedContaining(repoRoot, notice.commit)))];
     listed = [...opens, ...endedShown, ...corruptFiles(repoRoot).map(file => asEntry(null, file))];
-    endedTotal = endedCount(repoRoot) + sharedEndedCount(repoRoot);
+    endedTotal = endedCount(repoRoot);
   } else if (single !== undefined) {
     listed = [asEntry(single)];
     const allEnded = listed.filter(entry => entry.record !== null && !isOpenStage(entry.record.stage));
@@ -324,16 +304,13 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     endedShown = allEnded;
     endedTotal = allEnded.length;
   } else {
-    listed = [...listRecords(repoRoot), ...sharedOpen(repoRoot).map(record => asEntry(record)), ...sharedEnded(repoRoot).map(record => asEntry(record))];
+    listed = listRecords(repoRoot);
     const allEnded = listed.filter(entry => entry.record !== null && !isOpenStage(entry.record.stage));
     recent = allEnded;
     endedShown = allEnded;
     endedTotal = allEnded.length;
   }
   for (const entry of listed) {
-    // A shared record's GitHub block is the chain's facts — refreshing it
-    // would spend this machine's calls on another machine's bounty.
-    if (entry.record?.shared === true) continue;
     if (entry.record !== null && isOpenStage(entry.record.stage)) refreshGitHubStatus(repoRoot, entry.record);
     else if (entry.record !== null && options.full) refreshGitHubFormat(repoRoot, entry.record);
   }
@@ -345,12 +322,6 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   const ended = endedShown;
   const corrupt = listed.filter(entry => entry.record === null);
   const lines: string[] = [...notPickedUp];
-  // Pending shared-memory pushes are named in the overview (BT32).
-  for (const row of pendingOutbox(repoRoot, { kind: 'chain' })) lines.push(`${row.bountyId} — shared bounty memory not pushed yet; it will be retried`);
-  // A shared-only bounty names its origin — the chain, not this machine.
-  for (const entry of listed) {
-    if (entry.record?.shared === true) lines.push(`${entry.record.id} — posted from another machine (shared bounty memory)`);
-  }
   for (const entry of listed) {
     const record = entry.record;
     if (record?.github === undefined) continue;
@@ -405,11 +376,6 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
         lines.push(`      ${endingUnknown(record.id)}`);
         continue;
       }
-      for (const check of (record.landingChecks ?? []).filter(check => check.state !== 'waiting')) lines.push(check.state === 'not-merged'
-        ? `      landing not recognised: GitHub does not mark #${check.pr} merged; omakase-box close ${record.id} ends it without pay`
-        : check.state === 'not-landed'
-          ? `      landing not recognised: #${check.pr} merge facts do not match this bounty or the landing is not on ${record.resume?.kind === 'recorded' ? record.resume.branch : 'the creating branch'} yet; next: pull the default branch, then run omakase-box status ${record.id} again`
-          : `      landing not recognised: merge facts for #${check.pr} could not be read; next: omakase-box status ${record.id} retries the read`);
       const attempts = attemptsOf(record);
       const unseen = attempts.filter(attempt => attempt.seenAt === undefined).length;
       const pays = (boundAmount(record) ?? 0) > 0;
@@ -420,9 +386,10 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
       if (!options.full && record.github?.pending !== null && record.github?.pending !== undefined) lines.push(`      github: ${record.github.pending}`);
       // BT116: a merged solution is accepted whatever the issue says, so the acceptance is shown from what collect read.
       const accepted = shownAcceptance.get(record.id);
-      if (accepted !== undefined) lines.push(`      accepted: #${accepted.n} by ${solverPayee(accepted.solver)}`);
+      if (accepted !== undefined) lines.push(`      accepted: #${accepted.n} by ${solverPayee(accepted.solver)}${shownLanded.has(record.id) ? ', merged on GitHub' : ''}`);
       const unchosen = accepted === undefined ? (shownMerged.get(record.id) ?? []) : [];
-      if (unchosen.length > 1) lines.push(`      merged, not accepted: ${unchosen.map(solution => `#${solution.n}`).join(', ')}; next: omakase-box accept ${record.id} <number> <commit>`);
+      if (unchosen.length > 0) lines.push(`      ${mergedWords(unchosen)}`);
+      for (const held of accepted === undefined ? shownInMain.get(record.id) ?? [] : []) if (!unchosen.some(solution => solution.n === held.n)) lines.push(`      #${held.n} is in main, not accepted`);
       if (record.github?.outside !== undefined) {
         if (options.full) lines.push(`      outside state recorded ${record.github.outside.at}: issue ${record.github.outside.issueState}`);
         // The recorded listing embeds a collect/look command per pull
@@ -453,7 +420,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
         if (attempt.seenAt === undefined && (record.github === undefined || options.full === true)) continue;
         lines.push(`      solution #${attempt.n}: ${attempt.seenAt === undefined ? 'new, not decided' : `seen and not decided, age ${seenAge(attempt.seenAt)}`}${pays && attempt.payTo !== undefined ? `; ${payToLine(attempt.payTo)}` : ''}${attempt.conflicts !== null && attempt.conflicts !== undefined && attempt.conflicts.length > 0 ? `; merging onto the current code conflicts in ${attempt.conflicts.map(showPath).join(', ')}` : ''}`);
       }
-      if (record.github?.outside === undefined) for (const pr of record.github?.seenPullRequests ?? []) if (!attempts.some(attempt => attempt.commit === pr.commit) && record.github?.availablePullRequests?.some(available => available.n === pr.n && available.commit === pr.commit)) lines.push(pr.onBranch === true ? `      pull request #${pr.n}: already on ${record.resume?.kind === 'recorded' ? record.resume.branch : 'the branch the bounty was created on'} when first seen here; it adds nothing and is not counted as a merge; if this is the merged solution, close the bounty: omakase-box close ${record.id}` : `      pull request #${pr.n}: seen and not decided, age ${seenAge(pr.at)}${pays && pr.payTo !== undefined ? `; ${payToLine(pr.payTo)}` : ''}`);
+      if (record.github?.outside === undefined) for (const pr of record.github?.seenPullRequests ?? []) if (!attempts.some(attempt => attempt.commit === pr.commit) && record.github?.availablePullRequests?.some(available => available.n === pr.n && available.commit === pr.commit)) lines.push(`      pull request #${pr.n}: seen and not decided, age ${seenAge(pr.at)}${pays && pr.payTo !== undefined ? `; ${payToLine(pr.payTo)}` : ''}`);
       // A failed refresh names its reason (BT14); a retry is offered only
       // where a rerun could read a different answer.
       if (record.github?.unavailableAt !== null && record.github?.unavailableAt !== undefined) {
@@ -536,14 +503,9 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     // line, so the compact list still tells the owner to look — the finding
     // itself prints on the detail below (or under status <id> / --full).
     const finding = (record.scanFindings ?? []).length > 0 ? ' — scan finding recorded' : '';
-    // A hand merge the owner's decision would have held (ask/off) is marked
-    // where it is read back: the owner was not asked before that merge (BT13).
-    const unasked = record.events.some(event => event.stage === 'applied' && event.unasked === true) ? ' — the reward was in doubt when the merge landed' : '';
     // The title is the only human name left on the line once the job label is gone.
-    return `${record.id} ${record.stage}${unasked}${finding} "${record.title}"`;
+    return `${record.id} ${record.stage}${finding} "${record.title}"`;
   };
-  const notTold = boardNotToldLine(boardTold(repoRoot));
-  if (notTold !== null) lines.push(notTold);
   if (endedTotal === 0) lines.push('ended: none');
   // Past the limit the compact view joins only the most recently ended —
   // `status --full` (and `status <id>`) keeps the whole list (BT28).

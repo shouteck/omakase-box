@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { answerGitHub, checkMergedSolutions, loadRecord, metaSet, payNotice, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
+import { applyBounty, answerGitHub, loadRecord, metaSet, payNotice, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
 import { checkedPaying, payOutcomeShape, type PayOutcome } from '../../../packages/box-bounty/pay.js';
 import { fixture } from './github-fixture.js';
 
@@ -103,10 +103,10 @@ describe('against a board', { timeout: 180000 }, () => {
     routes({ [`/bounties/${id}.json`]: detail(true, { id, canReceive: true }) });
     git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', sha]);
     noticed.length = 0;
-    checkMergedSolutions(repo);
+    const { payMessage } = applyBounty(repo, id, 1, { commit: sha });
     const page = `${board}/b/${id}/`;
     const automatic = 'Payment: $5 to @solver1, automatic.';
-    expect(noticed.filter(line => /pay|push/i.test(line) || line.startsWith('for '))).toEqual([automatic]);
+    expect(payMessage).toEqual([automatic]);
     expect(loadRecord(repo, id).github!.pay!.paying).toEqual({ way: 'automatic', board });
     const states: [Record<string, unknown>, boolean, string[]][] = [
       [{ state: 'merged-not-on-default' }, true, [automatic]],

@@ -12,7 +12,7 @@ import { root, runNode } from './process.mjs';
 const RECORD = join(root, 'tests', 'box', 'bounty', 'SURFACE.txt');
 // bt62 holds the static half; each owner in surface.ts's OWNERS checks its documents' fields. bt62-record checks
 // the record's own shape separately: during a migration the old record is exactly what is being replaced.
-const FILES = ['bt62', 'json-agreement', 'bt61-journey', 'bt61', 'bt61-solver', 'pf24', 'bt28', 'bt43', 'pf6-wait'].map(name => `tests/box/bounty/${name}.test.ts`);
+const FILES = ['bt62', 'json-agreement', 'bt61-journey', 'bt61', 'bt61-solver', 'pf24', 'bt43', 'pf6-wait'].map(name => `tests/box/bounty/${name}.test.ts`);
 const RECORD_SHAPE = 'tests/box/bounty/bt62-record.test.ts';
 
 const linesOf = file => existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(line => line !== '') : [];

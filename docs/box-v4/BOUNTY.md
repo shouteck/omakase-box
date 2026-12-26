@@ -93,8 +93,7 @@ With `--json`, exactly one `box-bounty/status-wait@1` document is printed:
 `polls`, and `solutions` (each with `pullRequest`, full `commit`, `url`, `author`).
 Timeout and cancellation have an empty solutions array. Refusals retain
 `box-bounty/refusal@1`. There is no reminder, background process or notification.
-Wait bypasses ordinary status's board hints, shared-memory refresh, merge
-recognition, seen marking and managed-file synchronization. The record is read
+Wait bypasses ordinary status's board reads, seen marking and managed-file synchronization. The record is read
 from a disposable stable SQLite/WAL copy so even SQLite's shared-memory files
 in the project are untouched; legacy JSON can be read without importing it.
 
@@ -168,29 +167,16 @@ you can keep waiting or end it with `omakase-box close <id> --reason
 lines per command, the oldest first). Nothing happens automatically: the
 tool never closes, expires or changes a bounty on its own.
 
-An open bounty posted from another machine (shared bounty memory) is picked up
-here by `status`, `look`, `apply` or `close`: the tool rebuilds a local record
-from the chain's `posted` event once GitHub's own issue agrees with it — number,
-marker, author, and the format block's commit and branch. Then every command
-works as on the posting machine, with the same refusals, scans and merge checks.
-Solutions are collected from pull requests again; the chain's word on them is not
-used. The tool asks no permission: `apply` and `close` run on the record and on GitHub's
-own facts, and the secret scan and the exact-commit checks still hold.
+An open bounty posted from another computer is picked up here from GitHub alone.
+`look`, `apply`, `close` and `status <id>` read its issue, its live branch and its
+pull requests; `status`, `status --json` and a command that names no id ask
+GitHub for the account's open bounties. Then every command works as on the
+posting computer, with the same refusals, scans and merge checks.
 
-Refusals: `shared-record-mismatch` (the record names another issue, commit,
-branch, repository or author), `shared-record-disputed` (the record says ended,
-the issue is open), `shared-issue-closed` (the issue is closed, the record does
-not say it ended), and `shared-only` (it ended on another machine). A bounty that
-will not bind stays read-only in `status`, with the reason on one line.
-
-A bounty the chain does not hold is rebuilt from GitHub alone (BT102): `look`,
-`apply`, `close` and `status <id>` read its issue, its live branch and its pull
-requests, and record it the same way. Plain `status` also looks on GitHub for open
-bounties, only in a copy that never made one itself; elsewhere name the id. The
-rebuild is refused, with nothing recorded, unless the issue names this copy's own
+The read is refused, with nothing recorded, unless the issue names this copy's own
 repository and `box-bounty/<id>` (`github-bounty-mismatch`), and the live branch
 is at the commit the issue names, or at a merge of a solution into it
-(`github-branch-changed`). These checks run on both routes. Commits beneath the posted commit that this copy's main branch lacks
+(`github-branch-changed`). Commits beneath the posted commit that this copy's main branch lacks
 are listed, because `look` shows only what comes after it, and each meets the
 never-ship rules (`answer-never-ship`).
 
@@ -201,7 +187,8 @@ When another account may have changed the issue (its task, commit or reward), `a
 `reward-edited` until the amount is stated again with `--reward`, and `look` names the commits beneath. A
 closed issue ends the bounty here only by the state in its format block, counted
 while no other account edited the issue, and a merge only when its commit is on
-this copy's current or main branch, above the posted commit. `apply`
+this copy's current or main branch, above the posted commit, or GitHub reports
+the named pull request into the bounty branch merged as that commit. `apply`
 merges nothing when the issue cannot be read or its ending cannot be confirmed
 (`github-ending-unconfirmed`); `status` then says only that, and
 `close` ends the bounty on this computer only, writing nothing to GitHub. Before a
@@ -211,12 +198,10 @@ names another merge. GitHub does not say who was paid, so a copy that learned of
 never says `you owe` or `paid` from its own record. A record
 this copy already had is not rebuilt.
 
-Two machines: an ending counts here only while the issue is closed on GitHub, and
-then the local record takes it with no comment, no chain event and no merge. A
-machine that picked a bounty up asks the chain before every action. A posting
-machine asks at most once a minute, so if it runs `apply` within that minute of
-another machine's merge it can merge locally too; GitHub's branch check then
-leaves a named `pending`, and the chain joins both by its merge event.
+An ending stated in the format block counts on every copy while the issue is
+closed on GitHub, and the record takes it with no comment and no merge. Before a
+merge, the terms of an open bounty (reward, body, edited by another account) are
+read again on every copy.
 
 The compact `status`/`omakase-box` views stay bounded as the record count
 grows: past five ended bounties only the five most recent are joined on the
@@ -377,7 +362,7 @@ in the same block; `look <n> --full` prints the whole diff. A solver's
 account name, wherever a line names it (a solution, a payment owed or
 recorded, the payment line), prints as it is in
 GitHub's login shape and quoted like any other stranger's text otherwise,
-since a record read back from the store or a shared chain is not
+since a record read back from the store is not
 shape-checked. A path the solver chose prints quoted wherever a line of
 the tool's names it — the files a merge left as they were and a conflict
 list included — and `status --full`'s `history:` lines print each stored event
@@ -507,18 +492,11 @@ yourself runs under the owner's own Git settings — the tool's pins are not
 part of it.
 
 Resolving a clash is your own merge — the tool offers no command that
-merges, stages or resolves, and keeps no merge state of its own. However the
-solution lands on the branch the bounty was created on — your own merge, the
-pull request merged directly — the next bounty command that reads a record
-recognises it by Git ancestry and ends the bounty exactly as a clean `apply`
-does: the record goes `applied` with the landed commit named, the closing
-comment and issue close go out, and the durability refs drop. A merge on any
-other branch closes nothing and is never mentioned; if two solutions are on
-the branch, the one merged first in its first-parent history is the one the
-bounty names. A record that names no branch it was created on, or whose
-branch is gone, cannot be checked — the command says so and nothing closes.
-If the recognised merge carries a never-ship path the collected solution did
-not, the path is named as a fact — the history stays as you made it.
+merges, stages or resolves, and keeps no merge state of its own. The tool does
+not guess merges from local Git. A solution merged into the bounty branch on
+GitHub is read from GitHub (see below). One you merged by hand into your own
+branch is unknown to GitHub: `status` says `#<n> is in main, not accepted` with
+the `accept` command, and nothing changes until you accept it.
 
 ## Solvers' questions
 
@@ -627,7 +605,7 @@ solution carries: a recognised link, a recognised test-mode link, a `pay-to:`
 line the tool does not recognise, or no line at all. The tool never opens the
 link, never fetches it and cannot know the amount it asks for; when the
 bounty closes on a merged solution, the command that closes it on GitHub
-(`apply`, or the `close` after a hand merge) prints one payment line, and
+(`apply`, or the `close` of an accepted and merged bounty) prints one payment line, and
 `status <id>` prints the same line while money is owed. The line says
 whether the board charges the owner's saved method or the owner pays:
 
@@ -654,7 +632,7 @@ above $0 reads as owed until the owner says otherwise: `status <id>`
 shows the payment line. Once the owner has paid by hand,
 no command records a payment any more. A payment recorded before BT110 stays in the bounty's history and is read as it was. `status` says nothing of a
 payment once it is paid, and `status --json` carries `payment: {owed, solver, paidAt}`. The
-fact travels with the shared bounty memory to other clones, and payment
+fact stays on the computer that recorded it, and payment
 stays private between owner and solver — nothing about it is ever posted to
 the issue. The tool records the owner's word and never checks, moves or
 enforces money.
@@ -664,22 +642,16 @@ enforces money.
 exists, means the tool makes no call to it at all), the tool does three
 things and needs no account or credential for any of them:
 
-- **It tells the board to look.** After a post, a recognised merge, a close
-  and a recorded paid fact, the tool sends `POST /api/hint`
+- **It tells the board to look.** At the end of `post`, `accept`, `unaccept`,
+  `apply` and `close` the tool sends at most one `POST /api/hint`
   with exactly four fields: the repository (`owner/name`), the issue number,
-  the bounty id and the event name (`posted`, `merged`, `closed`, `paid`).
+  the bounty id and the event name (`posted`, `merged`, `closed`).
   Never a path, file, diff, task text, branch name or setting. The board
   treats it as "read this issue now" and takes every fact from GitHub, so a
-  hint cannot change what the board shows. The hint is owed in the local
-  store's outbox (`board:<id>`) and sent at the end of a command that changes
-  something, rebuilt then from the bounty's record; a read (`status`, `look`,
-  `help`, a
-  `--preview`) sends the board nothing. A hint that does not arrive stays
-  owed and goes with the next such command, at most ten a command, one per
-  bounty (a look reads the whole bounty); `status` says `the board has not
-  been told yet: <reason>; next: any later command sends it again`, and
-  `post`, `apply` and `close` print the same line on stderr when
-  theirs did not arrive. The command itself succeeds exactly as before.
+  hint cannot change what the board shows. A read (`status`, `look`,
+  `help`, a `--preview`) sends the board nothing. The hint is sent once and
+  not kept: one that does not arrive prints nothing and changes nothing, and
+  the website reads GitHub itself within about fifteen minutes.
 - **`status` says what the board shows.** For open posted bounties and the
   five most recently merged rewarded ones, `status` reads
   `/bounties/<id>.json` (at most five reads a command, stalest first, kept
@@ -687,8 +659,7 @@ things and needs no account or credential for any of them:
   not listed yet`, or `board: not reachable (<reason>); next: any command when
   online`; for a merged one, the payment line. `status --json` carries the
   board's facts under each bounty's `board` and who pays as
-  `owed_now.way` (`automatic`, `owner`, `choose`, `paid` or `unknown`), and the document's `board` names the address and what is not
-  yet told.
+  `owed_now.way` (`automatic`, `owner`, `choose`, `paid` or `unknown`), and the document's `board` names the address.
 - **The payment line reads the board once.** When a rewarded bounty closes on
   a merge, the tool reads the bounty (`/bounties/<id>.json`) to tell whether the
   board charges the owner's saved method. It reads nothing of the solver.
@@ -752,24 +723,32 @@ a hook or a submodule declaration names no command on this host. Applying is
 still a decision, not a consequence — `apply <id> <n>` is always the agent's
 call.
 
-A solution merged into the bounty branch counts as accepted (BT116). With one
-merged and no accept comment, `status` shows it accepted and writes nothing;
-`accept` of it, `apply` of it or `close` sends the accept comment and closes the
-issue. Accepting another is `already-accepted`, and `unaccept` is
-`merged-not-withdrawn`. With several merged, nobody is chosen: `status` names
-them and `close` refuses `merged-unchosen` until `accept` names one. An accept
-comment decides over merges. A head GitHub shows as pushed onto the branch
-counts only when it was new work when first seen. The poster's own merged pull
-request makes nobody owed.
+Merges are read from GitHub. A pull request into the bounty branch, not the
+poster's own, that GitHub marks merged with a merge commit other than its head
+is a solution; one whose merge commit is the head may be merged, and only the
+poster's `accept` chooses it. A head the posted commit already contains is
+never a solution. With one solution merged and nothing else merged, and no
+accept comment, `status` shows it accepted and writes nothing; `accept` of it,
+`apply` of it or `close` sends the accept comment and closes the issue.
+Accepting another is then `already-accepted`, and `unaccept` is
+`merged-not-withdrawn`. Any other mix chooses nobody: `status` names them and
+`close` refuses `merged-unchosen` until `accept` names one; when none of them
+is certainly merged, `close --reason` ends the bounty with nobody accepted. An
+accept comment decides over merges. If GitHub cannot be read, `accept`,
+`apply` and `close` write nothing and refuse by the reason.
+
+Every copy of the project reads the same record: the issue, its pull requests
+and the poster's comments. `status`, and a command that names no id, ask GitHub
+for the account's open bounties. An ending stated in the issue's format block
+is taken by any copy that reads it.
 
 `apply` and `close` comment the recorded fact on the issue, close it
 and remove the bounty branch; a branch whose tip is a merge the default branch
-does not have is kept, with one line saying so. A merge the next command recognises on the
-bounty's branch ends the bounty here, naming the solution and the commit; a
-read (`look`, `status`) sends nothing, so the comment, the
-closed issue, the removed branch and the payment line come with the next
-`close` or `apply` of that bounty, which names each send it makes for an
-earlier command (`sent decision:<id>: …`). What is owed is listed by `status <id>`. If the branch carried work published only there —
+does not have is kept, with one line saying so. A
+read (`look`, `status`) sends nothing; for an accepted solution merged on
+GitHub, `close` on any copy writes the format block, names the payee, closes
+the issue and removes the branch. A send an earlier command owes is named when
+it goes out (`sent decision:<id>: …`). What is owed is listed by `status <id>`. If the branch carried work published only there —
 the poster's unpushed commits or the work-in-progress commit — the issue names
 those commits before the branch is removed, so nothing the agent published is
 lost by surprise; the local work was never touched. If an outside step fails, the local decision stands and the record
@@ -935,7 +914,7 @@ Before BT96 the store was `.box/local/box.db` (a folder the tool keeps ignored;
 what remains there for the agent, such as `look --export`'s solutions, is never
 shipped or committed). The first open moves that old store once, whole, into the
 shared path. A later worktree's old store joins by bounty: an absent bounty is
-copied with its events, outbox rows and own chain provenance; a bounty present
+copied with its events and outbox rows; a bounty present
 in both is not merged. The tool keeps the shared store's copy, renames the other
 file `box.db.moved-<date>` and leaves it readable.
 Records written before that wave sat at `.box/bounties/<id>.json`; those
@@ -962,10 +941,7 @@ shared path is named `local-store-path-blocked`; a failed integrity check or
 unreadable payload is `local-store-corrupt`; a non-empty write-ahead log or a
 database that cannot be renamed aside is `local-store-move-deferred`. In each
 case nothing is installed in the shared path and the old store stays in use,
-with the line naming what to remove or close. A shared-memory write names the
-chain tip it was built on. If another writer moved it, the event is rebuilt on
-the new tip once; if it loses again the command refuses `chain-changed`, nothing
-was written, and the next step is to run the command again.
+with the line naming what to remove or close.
 
 `answered` is a waiting stage, not an ending: every answer lands there —
 nothing is run and nothing is merged until `apply` runs — and an answer that
@@ -1161,30 +1137,10 @@ secret-shaped content only in what a GitHub post publishes for the first
 time. `.boxignore` is the catch-all for paths, plus the owner's `never publish` settings list,
 which joins this same table from outside the repository.
 
-## The shared memory — one bounty chain, every machine
+## GitHub is the only shared record
 
-Project facts have to reach every machine the tool runs on, so each posted
-bounty carries a second, quiet history beside the issue: a Git ref
-`refs/box-bounty-records/<id>` on the project's own remote (a record under the old name `refs/box-bounty/<id>`, written before version 0.2.0, is no longer read: K73), where every milestone is
-one commit holding one small JSON event (`posted`, `solution`, `merged`,
-`closed`; `paid` is reserved). An event is written when the milestone happens
-and pushed right away. Its ref update names the tip it was built on; when two
-machines race, the loser rebuilds its event on the winner once rather than
-overwriting it, and a second lost race refuses `chain-changed` with nothing
-written.
-
-What is shared is exactly the event table — the title, task, why, the issue,
-which commits were published, which pull requests came back and what became
-of them. What is **not** shared stays home: drafts, the working tree, the
-local settings and every machine-only fact, and each event's text passes the
-same secret scan a post does before it is written.
-
-On a **public** repository these refs are public like the code is: anyone
-who can fetch can read them, and anyone with push access can write them —
-the tool validates every event it imports and treats `actor` as display
-text, never authority. An **ordinary clone never downloads them**: the refs
-live outside branches and tags, so `git clone`, the working tree and
-`git grep` see nothing; only the tool's explicit fetch brings them down, and
-only to be folded into the local store as shared rows — a bounty another
-machine posted shows in `status`, but acting on it is refused by
-name: it belongs to the machine that posted it.
+A bounty is its GitHub issue, its solutions are the pull requests into its
+branch, and accepting is the poster's comment. Another copy of the project
+reads those; the tool keeps no other shared history. Drafts, the working tree,
+the local settings and every machine-only fact stay on the computer that made
+them.

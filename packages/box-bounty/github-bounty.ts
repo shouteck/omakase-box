@@ -6,17 +6,15 @@
 // trusted for: the owner's permission (this machine's settings decide), a solution (each pull request is collected through
 // `answerGitHub`, with every check), and a reward another account may have touched (`editedByOther`: the owner confirms).
 
-import { acceptanceOf, acceptedMergeCommit } from './accept.js';
+import { acceptanceOf } from './accept.js';
 import { BountyRefused } from './errors.js';
 import { readFormat } from './format.js';
-import { api,invalid,isObject,pages,remoteBranchSha,signedAccount } from './gh.js';
+import { api,invalid,isObject,pages,remoteBranchSha,signedAccount,apiOnce } from './gh.js';
 import { gitOutcome } from './git.js';
 import { bountyIssueTitle } from './issue.js';
 import { githubRemotes } from './repository.js';
 import { requireRepository } from './settings.js';
-import { branchChangeExplained, type PushedSight } from './merged-solutions.js';
-import { newWorkOf } from './first-sight.js';
-import { readStored, sharedRead } from './store.js';
+import { branchChangeExplained } from './merged-solutions.js';
 
 export type Issue = Record<string, unknown>;
 
@@ -79,13 +77,22 @@ export function readEnding(body: string, edited: boolean): Ending | null {
   return state?.kind === 'closed-merged' ? { stage: 'applied', merge: state.commit, pullRequest: state.pullRequest } : state?.kind === 'closed-none' ? { stage: 'withdrawn' } : null;
 }
 
-// GitHub's word for a merge is not enough: the commit must be on this copy's current or main branch, above the posted one.
+// A merge an ending names counts when it is on this copy's current or main branch, above the posted commit, or when GitHub
+// itself says the named pull request into the bounty's branch was merged as that commit.
 function confirmMerge(root: string, id: string, repository: string, posted: string, ending: Ending): void {
   if (ending.stage !== 'applied') return;
-  const { merge } = ending;
+  const { merge, pullRequest } = ending;
   const branches = ['HEAD', ...mainBranch(root, repository)?.refs ?? []];
-  if (merge !== posted && isAncestor(root, posted, merge) && branches.some(ref => isAncestor(root, merge, ref))) return;
+  if (merge !== posted && (isAncestor(root, posted, merge) && branches.some(ref => isAncestor(root, merge, ref)) || mergedOnGitHub(root, id, repository, pullRequest, merge))) return;
   invalid('github-ending-unconfirmed', `${id} was merged on another copy as ${merge}, which is not on this copy's current or main branch: not pulled here, or squashed; nothing was merged; next: git pull if it was not pulled`);
+}
+
+function mergedOnGitHub(root: string, id: string, repository: string, pullRequest: number | null, merge: string): boolean {
+  if (pullRequest === null) return false;
+  const pull = apiOnce(root, `repos/${repository}/pulls/${pullRequest}`);
+  if (!isObject(pull) || typeof pull['merged_at'] !== 'string' || !isObject(pull['base']) || !isObject(pull['base']['repo'])) return false;
+  return pull['base']['ref'] === `box-bounty/${id}` && pull['base']['repo']['full_name'] === repository
+    && typeof pull['merge_commit_sha'] === 'string' && pull['merge_commit_sha'].toLowerCase() === merge.toLowerCase();
 }
 
 /** The ending a closed issue states, its merge confirmed in Git here; null when no closing word counts. */
@@ -96,14 +103,6 @@ export function endingOf(root: string, id: string, repository: string, account: 
   return { ...ending, at: time(issue['closed_at']) ?? new Date().toISOString() };
 }
 const time = (value: unknown): string | undefined => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : undefined;
-
-/** BT107: a standing accept whose pull request GitHub says is merged ends the bounty as accepted and merged, whatever the block says. */
-export function mergedAcceptEnding(root: string, id: string, repository: string, number: number, poster: string, branch: string, posted: string, sight?: PushedSight): Ending | null {
-  const standing = acceptanceOf(root, id, repository, number, poster, branch, posted, sight);
-  if (standing === null) return null;
-  const merge = acceptedMergeCommit(root, repository, standing.n);
-  return merge === null ? null : { stage: 'applied', merge, pullRequest: standing.n };
-}
 
 /** Every check on one issue that says it is this bounty's; refuses by name, and never records. */
 export function checkBounty(root: string, id: string, issue: Issue): GitHubBounty {
@@ -123,18 +122,14 @@ export function checkBounty(root: string, id: string, issue: Issue): GitHubBount
   const edited = editedByOther(root, repository, number, account);
   // BT105: a closed issue whose block names no ending is open bounty when the poster accepted a solution; otherwise it is unexplained.
   const issueOpen = issue['state'] === 'open';
-  // What this copy, or the shared notes, already keep about pushed heads. Read from the store: loading the record would rebuild it from here.
-  const kept = readStored(root, id).record ?? sharedRead(root, id);
-  const sight = kept?.github === undefined ? undefined : newWorkOf(root, kept);
-  const acceptedEnd = issueOpen ? null : mergedAcceptEnding(root, id, repository, number, account, branch, commit, sight);
-  const endingRead = issueOpen ? null : endingOf(root, id, repository, account, commit, issue, edited) ?? (acceptedEnd === null ? null : { ...acceptedEnd, at: time(issue['closed_at']) ?? new Date().toISOString() });
-  const open = issueOpen || (endingRead === null && acceptanceOf(root, id, repository, number, account, branch, commit, sight) !== null);
+  const endingRead = issueOpen ? null : endingOf(root, id, repository, account, commit, issue, edited);
+  const open = issueOpen || (endingRead === null && acceptanceOf(root, id, repository, number, account, branch, commit) !== null);
   const ending = open ? null : endingRead;
   if (!open && ending === null) return endingUnknown(id, url);
   if (open) {
     const tip = remoteBranchSha(root, repository, branch);
     // BT116: a tip GitHub explains by a merge of a solution into this branch is not a change.
-    if (tip !== commit && !branchChangeExplained(root, repository, branch, account, commit, tip, sight)) return invalid('github-branch-changed', `${branch} on GitHub is ${tip ?? 'gone'}, not the ${commit} its issue names; nothing was recorded; next: ask the owner`);
+    if (tip !== commit && !branchChangeExplained(root, repository, branch, account, commit, tip)) return invalid('github-branch-changed', `${branch} on GitHub is ${tip ?? 'gone'}, not the ${commit} its issue names; nothing was recorded; next: ask the owner`);
   }
   const prefix = bountyIssueTitle(id, '');
   const issueTitle = typeof issue['title'] === 'string' ? issue['title'] : id;

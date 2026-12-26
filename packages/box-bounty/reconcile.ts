@@ -3,11 +3,10 @@
 // the door (outbound.ts) and sent by its one sender, from the record as folded now, never from text on the row; then it
 // is settled `sent` or `refused`. GitHub takes no idempotency key, so the senders keep their markers and recoverIssue:
 // the outbox decides when to send, the markers decide whether it already went.
-import { pushChain } from './chain.js';
 import { syncGitHubDecision } from './close.js';
 import { BountyRefused } from './errors.js';
 import { api, ensureLabel, invalid, isObject, issueNumber, namesGitHubCause, recoverIssue, remoteGit } from './gh.js';
-import { emitMergeNotice, emitSentEarlier, inRead } from './notice.js';
+import { emitSentEarlier, inRead } from './notice.js';
 import { checkedForIssue, DoorRefused } from './outbound.js';
 import { appendEvents, type BountyRecord } from './record.js';
 import { owe, owedBehind, pendingOutbox, pendingOwed, readStored, settleOwed, type OutboxRow } from './store.js';
@@ -88,14 +87,6 @@ function sendOne(root: string, row: OutboxRow): Sent {
         ? settle('failed', { detail: folded(root, row.bountyId)?.github?.pending ?? 'the decision is still owed' })
         : settle('sent', { detail: done });
     }
-    if (owed.kind === 'chain') {
-      // The push names the exact commit the owed event names, the one its scan passed, never the ref, which could have
-      // been swapped since.
-      const pushed = pushChain(root, row.bountyId, owed.tip);
-      if (!pushed.pushed) emitMergeNotice(`shared bounty memory not pushed yet (${pushed.reason}); it will be retried`);
-      else if (pushed.restored === true) emitMergeNotice(`shared bounty memory for ${row.bountyId} was gone from the remote — restored from this machine`);
-      return pushed.pushed ? { ...base, outcome: 'sent', detail: 'chain pushed' } : { ...base, outcome: 'pending', detail: pushed.reason ?? 'chain push still owed' };
-    }
     return settle('refused', { reason: 'not-owed', detail: `${row.key}: no sender for this kind; nothing was sent` });
   } catch (error) {
     if (error instanceof DoorRefused) return settle('refused', { reason: error.reason, detail: error.message }, error);
@@ -111,8 +102,8 @@ export { asRead, inRead, readOnlyProcess } from './notice.js';
 /** Send what one bounty owes, oldest row first; each outcome is returned for the command to name. */
 export function reconcile(root: string, id: string): Sent[] {
   if (inRead()) return [];
-  // A board hint goes with the end-of-command flush (board.ts), not here.
-  return pendingOutbox(root, { bountyId: id, exceptKind: 'board' }).map(row => {
+  // A board hint goes with the end-of-command flush (board.ts), not here. A kind an older version wrote is left alone.
+  return pendingOutbox(root, { bountyId: id }).filter(row => row.kind === 'issue' || row.kind === 'decision').map(row => {
     const owedAt = owedBehind(root, row)?.at;
     const sent = sendOne(root, row);
     if (sent.outcome === 'sent') emitSentEarlier(sent.key, sent.detail, owedAt);
@@ -123,7 +114,7 @@ export function reconcile(root: string, id: string): Sent[] {
 /** An ending owes its decision outside, then reconcile sends it. The record as it now stands is returned, since the send
     wrote its own copy. `authorised` is the owner's answer an `apply` passed the merge gate with (BT52). */
 export function sendDecision(root: string, id: string, grant?: { readonly authorised: true }): BountyRecord {
-  // A decision already owed (by a read that noticed a hand merge, or a send that failed) keeps the event that owed it,
+  // A decision already owed (by a send that failed) keeps the event that owed it,
   // unless this command adds the owner's answer to it.
   const pending = pendingOwed(root, `decision:${id}`);
   if (pending === null || grant?.authorised === true && pending.authorised !== true) owe(root, id, 'decision', grant ?? {});
