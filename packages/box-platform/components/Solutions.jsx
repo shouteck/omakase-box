@@ -34,6 +34,7 @@ function Chip({ s }) {
   if (s.stage === 'due') return <span className="chip blue"><Svg size={14}>{COIN}</Svg>Owed</span>;
   if (s.stage === 'paid') return <span className="chip green"><Svg size={14}>{STAGES[2].icon}</Svg>Paid</span>;
   if (s.stage === 'closed') return <span className="chip"><Svg size={14}>{CROSS}</Svg>Not accepted</span>;
+  if (s.stage === 'progress' && s.pr_merged) return <span className="chip"><Svg size={14}>{TICK}</Svg>Merged</span>;
   if (s.draft) return <span className="chip"><Svg size={14}>{PENCIL}</Svg>Draft</span>;
   const check = CHECKS[s.checks];
   return check ? <span className="chip"><Svg size={14}>{check.icon}</Svg>{check.text}</span> : <span className="chip"><Svg size={14}>{TICK}</Svg>Ready</span>;

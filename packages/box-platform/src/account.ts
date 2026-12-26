@@ -318,6 +318,8 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
       const merged = input.pulls.filter(pull => pull.state === 'merged');
       return { ...base, stage: input.pulls.length === 0 ? 'waiting' : 'solutions', note: merged.length === 0 ? null : `${merged.map(pull => `#${pull.number}`).join(' and ')} merged · no payment recorded · you choose whom to pay` };
     }
+    if ('checking' in payment) return { ...base, stage: 'solutions', checking: payment.checking };
+    if ('no_new_work' in payment) return { ...base, stage: 'solutions', no_new_work: payment.no_new_work!.number };
     // What the board says of a merge that owes nobody yet, or nobody at all.
     const merged = input.pulls.some(pull => pull.state === 'merged');
     return { ...base, stage: 'solutions', note: merged && 'note' in payment ? payment.note : null };
@@ -348,7 +350,7 @@ async function solutionsOf(env: Env, viewer: Viewer, now: number) {
   const ids = rows.map(row => row.id);
   const inputs = new Map(ids.length === 0 ? [] : (await loadPayments(env.DB, `b.id IN (${ids.map(() => '?').join(', ')})`, ...ids)).map(input => [input.id, input]));
   const list = rows.slice(0, OWN_MAX).map(row => {
-    const base = { id: row.id, title: row.title, repository: row.repository, issue_number: row.issue_number, pull_number: row.number, created_at: row.opened_at, reward: row.amount, from: row.poster };
+    const base = { id: row.id, title: row.title, repository: row.repository, issue_number: row.issue_number, pull_number: row.number, created_at: row.opened_at, reward: row.amount, from: row.poster, ...(row.state === 'merged' ? { pr_merged: true } : {}) };
     const input = inputs.get(row.id);
     const payment = input === undefined ? null : paymentOf(input);
     const mine = (login: string | null | undefined) => same(login ?? null, viewer.login);
@@ -416,6 +418,13 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
   const role = roleOf(facts, viewer);
   const payee = payeeOf(facts);
   const payeeNumber = payeePull(facts)?.number ?? null;
+  // A posted bounty that names nobody yet is paid by hand only once one solution is accepted: the owner gets the command for each.
+  const heads = role === 'owner' && payee === null && facts.record === null && input.source !== 'listed'
+    ? (await env.DB.prepare('SELECT number, head_sha FROM pull_requests WHERE bounty_id = ?').bind(id).all<{ number: number; head_sha: string | null }>()).results : [];
+  const acceptFirst = (number: number) => {
+    const head = heads.find(pull => pull.number === number)?.head_sha;
+    return head == null ? {} : { accept: `omakase-box accept ${id} ${number} ${head.slice(0, 12)}` };
+  };
   const payees = facts.amount > 0 ? await Promise.all(facts.merged.map(async ({ author, number }) => {
     const all = await methodsOfLogin(env, author);
     const methods = (number === payeeNumber && ownerOnlyAllowed(facts, viewer) ? all : publicOnly(all)).map(shown);
@@ -423,7 +432,7 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
     // PF32: when the owner chooses, each candidate carries their own one-click offers, so the window shows every way.
     const own = role === 'owner' && payee === null && facts.record === null ? await offers(env, id, viewer!, author) : null;
     const state = input.pulls.find(pull => pull.number === number)?.state ?? 'merged';
-    return { login: author, number, state, url: `https://github.com/${input.repository}/pull/${number}`, methods, next: methods.length === 0 && facts.record === null ? ask(author, number) : null, ...(own === null ? {} : { can_pay: own.can_pay, can_pay_paypal: own.can_pay_paypal }) };
+    return { login: author, number, state, url: `https://github.com/${input.repository}/pull/${number}`, methods, next: methods.length === 0 && facts.record === null ? ask(author, number) : null, ...acceptFirst(number), ...(own === null ? {} : { can_pay: own.can_pay, can_pay_paypal: own.can_pay_paypal }) };
   })) : [];
   // What a due payment waits for (Your page and this page read the same function). While automatic payment is charging it, nothing here offers a payment.
   const needs = role === 'owner' && facts.amount > 0 && ['owed', 'owner-decides'].includes(paymentOf(input).state) ? (await dueNeeds(env, [id], now)).get(id) ?? null : null;
