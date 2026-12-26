@@ -1,8 +1,9 @@
+import { planBounty } from './owner-settings.js';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, closeBounty, finalizeBounty, listGitHubAnswers, loadRecord, lookBounty, planBounty, postBounty, previewGitHub, renderDescribe, renderHelp, renderOpenLine, renderStatus } from '../../../packages/box-bounty/index.js';
+import { applyBounty, closeBounty, finalizeBounty, listGitHubAnswers, loadRecord, lookBounty, postBounty, previewGitHub, renderDescribe, renderHelp, renderOpenLine, renderStatus } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, fingerprint, git, readRecordRaw, runRoot, write } from './support.js';
 import { resolveProgram } from '../../../packages/box-bounty/program.js';
 import { git as objectGit, gitWriteBlob } from '../../../packages/box-bounty/git.js';
@@ -70,12 +71,12 @@ describe('GitHub bounty destination, entirely offline', () => {
     const issue = state().issues[0]!;
     expect(issue.body).toContain('Repair the app.');
     expect(issue.body).not.toContain('## What was already tried'); // no note was written
-    expect(issue.body).toContain(`start from \`${pub.branch}\``);
-    expect(issue.body).toContain(`(commit ${head.slice(0, 12)})`);
+    expect(issue.body).toContain(`start from the branch \`${pub.branch}\`.`);
+    expect(issue.body.split('<!-- box-bounty:')[0]).not.toContain(head.slice(0, 12));
     expect(issue.body).not.toContain('work in progress'); // nothing new was published
     expect(issue.body).toContain('Fork this repository');
-    expect(issue.body).toContain('pull request against');
-    expect(issue.body).toContain('No reward ·');
+    expect(issue.body).toContain('Open a pull request into that same branch');
+    expect(issue.body.split('\n')[0]).toBe('**No reward**');
     expect(issue.body).toContain('Licence: no licence file');
     expect(issue.body).not.toContain('snapshot');
     expect(issue.body).not.toContain('NEVER_PUBLIC_SECRET');

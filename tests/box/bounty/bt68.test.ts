@@ -16,7 +16,7 @@ const posted = (run: (world: GithubFixture) => void) => fixture(world => {
   writeFileSync(path, JSON.stringify(settings));
   postBounty(world.repo, world.id, 'github');
   run(world);
-});
+}, undefined, undefined, undefined, undefined, 5); // BT110: the bounty names its reward at create; this record carries $5.
 const facts = (world: GithubFixture, over: Partial<GhState['prs'][number]>) => world.update({ prs: world.state().prs.map(pr => ({ ...pr, ...over })) });
 const landing = (world: GithubFixture, method = 'squash', ownerWork = false) => {
   const { repo, bare, id } = world;

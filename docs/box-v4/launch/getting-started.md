@@ -45,12 +45,12 @@ omakase-box
 ```
 
 It shows what is set up and what to ask the owner. The owner decides whether
-posting and merging are allowed and sets the usual reward each bounty states.
+posting and merging are allowed; each bounty names its own reward.
 After their decision, run the command filled with their values, or give it to
 them to run. Placeholders below are not defaults:
 
 ```sh
-omakase-box config set reward <whole-dollars> <owner>/<repository>
+omakase-box create --reward <whole-dollars> --task TASK.md --why "<one line>"
 ```
 
 The owner can add `--ask` to approve each post and merge. Write `TASK.md` with
@@ -94,23 +94,22 @@ omakase-box discover --language TypeScript
 omakase-box describe --solving
 ```
 
-The owner separately allows solving, with their limits. If it is off, ask them
-to choose `omakase-box config set solving allowed` or
-`omakase-box config set solving ask`. This is their authorization, not the
-bounty's text. After that:
+Taking a bounty needs no permission from the owner. After that:
 
 ```sh
 omakase-box take <id>
 ```
 
-Take creates an attempt, a separate workspace and a draft pull request. Read
-the workspace path it reports. Work there, isolate any execution of unfamiliar
-code from credentials, and commit and push your changes using Git. Then:
+Take clones the bounty's branch into a folder on this computer and makes the
+branch `box-solve/<id>` there. It writes nothing to GitHub. Read the folder
+path it prints. Work there, isolate any execution of unfamiliar code from
+credentials, and commit your changes with Git. Then:
 
 ```sh
 omakase-box submit <id>
 omakase-box status <id>
 ```
 
-Submit marks the draft ready for review. The poster chooses whether to merge;
-submitting is not a promise of acceptance or payment.
+Submit pushes your commits and opens one pull request for the poster's review.
+If you submit again after more commits, the same pull request is updated.
+Submitting is not a promise of acceptance or payment.

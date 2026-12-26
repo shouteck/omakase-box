@@ -7,7 +7,7 @@ import { BountyRefused } from './errors.js';
 import { gitOutcome } from './git.js';
 import { showPath } from './notice.js';
 import { attemptsOf, openRecords } from './record.js';
-import { loadSettings, readInstructionNotes, readInstructions, writeInstructionNotes } from './settings.js';
+import { readInstructionNotes, readInstructions, writeInstructionNotes } from './settings.js';
 import { renderRulesBlock, RULES_MARKERS } from './wording.js';
 
 // Confirmed against each host's documentation on 2026-10-13. Only this
@@ -207,9 +207,8 @@ export function instructionState(repoRoot: string): 'idle' | 'open' | 'new' {
   if (open.some(record => attemptsOf(record).some(attempt => attempt.seenAt === undefined) || record.github?.availablePullRequests?.some(pr => !record.github?.seenPullRequests?.some(seen => seen.n === pr.n && seen.commit === pr.commit)))) return 'new';
   return 'open';
 }
-// PF27: the solving line is there only while the owner allows solving (ask or allowed).
-export const solvingAllowed = (): boolean => (loadSettings().solving?.mode ?? 'off') !== 'off';
-export const instructionBlock = (repoRoot: string) => renderRulesBlock(instructionState(repoRoot), solvingAllowed());
+// BT109: the solving line is always in the block; taking needs no permission, so nothing reads a setting here.
+export const instructionBlock = (repoRoot: string) => renderRulesBlock(instructionState(repoRoot));
 
 function span(bytes: Buffer): { readonly afterOpen: number; readonly closeAt: number; readonly openAt: number } | null {
   const open = Buffer.from(RULES_MARKERS.open), close = Buffer.from(RULES_MARKERS.close);
@@ -305,7 +304,7 @@ export function syncInstructions(repoRoot: string, add = false): string[] {
         }
         if (terminal === undefined || span(readFileSync(checkInstructionFile(repoRoot, terminal.path))) === null) {
           if (add) throw new BountyRefused('instruction-import-unmaintained', 'instruction-import-unmaintained; nothing changed; next: add the imported file to the maintained list or remove the import');
-          messages.push(`${named}: imported file lacks the block; existing bytes kept. Add it with omakase-box config set instructions true`);
+          messages.push(`${named}: imported file lacks the block; existing bytes kept. Add it with omakase-box setup`);
           continue;
         }
         if (marked !== null) replaceFile(path, before, Buffer.concat([before.subarray(0, marked.openAt), before.subarray(marked.closeAt + Buffer.byteLength(RULES_MARKERS.close))]));
@@ -335,7 +334,7 @@ export function instructionNotices(repoRoot: string, includeMissing = true): str
   const lines: string[] = [];
   let retired = noted.retired;
   if (existsSync(join(repoRoot, '.box', 'limits.json')) && retired !== true) {
-    lines.push('.box/limits.json is no longer read and can be deleted. If you used rulesFile, re-set maintenance with omakase-box config set instructions true and any custom file with omakase-box config set instruction-file <existing-path>. allowedDestinations and reminders are dropped; cost and expectedAnswer now come from facts.');
+    lines.push('.box/limits.json is no longer read and can be deleted. If you used rulesFile, re-set maintenance with omakase-box setup and any custom file with omakase-box setup. allowedDestinations and reminders are dropped; cost and expectedAnswer now come from facts.');
     retired = true;
   }
   const files = discoverInstructions(repoRoot);
@@ -347,7 +346,7 @@ export function instructionNotices(repoRoot: string, includeMissing = true): str
       if (span(readFileSync(checkInstructionFile(repoRoot, file.path))) !== null || imports(repoRoot, file, files) !== null) continue;
       const key = createHash('sha256').update(file.path).digest('hex');
       if (notices.includes(key)) continue;
-      lines.push(`${named} lacks the block; add it with omakase-box config set instructions true`);
+      lines.push(`${named} lacks the block; add it with omakase-box setup`);
       notices.push(key);
     } catch (error) { lines.push(`${named}: refused (${error instanceof BountyRefused ? error.reason : 'instruction-file-unreadable'}); nothing changed`); }
   }

@@ -54,7 +54,8 @@ describe('status --json', () => {
   // runs the next leg on the same repo, remote and stand-in — every
   // assertion kept in order, each step timed on its own. K24: the single
   // journey test sat on the suite's 30 s limit.
-  const journey = sharedFixture();
+  // The journey's bounty names $10 at create (BT103); the owner has no usual reward to set.
+  const journey = sharedFixture('Repair app', undefined, 10);
   const { repo, id, scratch, pr, state, update } = journey;
   let look: Record<string, unknown>;
 
@@ -63,12 +64,11 @@ describe('status --json', () => {
     const drafted = document(box(repo, ['status', '--json']));
     expect(drafted['schema']).toBe('box-bounty/status@1');
     expect(drafted['repository']).toBe('owner/project');
-    expect(drafted['owner']).toEqual({ reward: 0 });
     const draft = bountyOf(drafted, id);
     expect(draft['stage']).toBe('drafted');
     expect(draft['waiting']).toBeUndefined(); // BT106: no owner decision waits
     expect(draft['github']).toBeNull();
-    expect(draft['reward']).toBeNull();
+    expect(draft['reward']).toBe(10); // BT110: a draft names the reward it was created with; it is posted only with the publication
     expect(draft['solutions']).toEqual([]);
     expect(draft['mergeNow']).toBeNull();
     expect(draft['corrupt']).toBe(false);
@@ -89,22 +89,12 @@ describe('status --json', () => {
   }));
 
   it('reads the whole journey as one document that agrees with the text view — allowed, a pull request seen', () => journey.run(() => {
-    // The owner allows with a reward, and the post goes out (BT104: it used to wait here). The reward's
-    // said-once explanation is a stderr notice, never standard output.
-    expect(box(repo, ['config', 'set', 'reward', '10', 'owner/project']).status).toBe(0);
+    // The bounty names its reward at create, and the post goes out (BT104: it used to wait here).
     expect(box(repo, ['post', id]).status).toBe(0);
-    const saidRun = box(repo, ['status', '--json']);
-    const said = document(saidRun);
-    expect(saidRun.stderr).toContain("a promise in the owner's name, which they pay");
+    const said = document(box(repo, ['status', '--json']));
     const paid = bountyOf(said, id);
-    // The owner object carries the usual reward.
-    expect(said['owner']).toEqual({ reward: 10 });
     expect(paid['stage']).toBe('posted');
     expect(paid['reward']).toBe(10);
-    let text = box(repo, ['status']).stdout;
-    expect(text).toContain('usual reward: $10');
-    // Said once means once: the next document says nothing.
-    expect(box(repo, ['status', '--json']).stderr).not.toContain("a promise in the owner's name");
 
     // A pull request arrives with a description — and a title — that look
     // like tool instructions; the description is collected later under
@@ -266,35 +256,6 @@ describe('look --json', () => {
   }, { collected: true }));
 });
 
-describe('config --json', () => {
-  it('prints the settings the text view shows, inside and outside a checkout', () => fixture(({ repo, scratch }) => {
-    writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-    expect(box(repo, ['config', 'set', 'reward', '10', 'owner/project']).status).toBe(0);
-    const doc = document(box(repo, ['config', '--json']));
-    expect(doc['schema']).toBe('box-bounty/config@1');
-    expect(String(doc['settingsFile'])).toContain('settings.json');
-    expect(doc['thisRepository']).toBe('owner/project');
-    expect(doc['reward']).toBe(10);
-    expect(doc).not.toHaveProperty('rewardLimit'); // BT103: the limit is gone from --json
-    expect(doc).not.toHaveProperty('promised');
-    expect(doc['instructions']).toMatchObject({ enabled: expect.any(Boolean), file: null });
-    expect(doc['publishLists']).toEqual({ safeToPublish: [], neverPublish: [] });
-    // The text view agrees: same repository, reward and lists.
-    const text = box(repo, ['config']).stdout;
-    expect(text).toContain('owner/project');
-    expect(text).toContain('usual reward here: $10');
-    expect(text).toContain('never publish: none listed');
-
-    // Outside a checkout the settings still read — the repository facts are
-    // null, not a refusal (the text view prints "no checkout selected").
-    const outside = document(box(scratch, ['config', '--json']));
-    expect(outside['thisRepository']).toBeNull();
-    expect(outside).not.toHaveProperty('promised');
-    expect(outside['instructions']).toBeNull();
-    expect(outside['publishLists']).toBeNull();
-  }));
-});
-
 describe('--json refusals', () => {
   it('every refusal is one document on stdout with the same exit and an empty stderr (BT61)', () => fixture(({ repo, id }) => {
     for (const [args, reason] of [
@@ -307,7 +268,7 @@ describe('--json refusals', () => {
       expect((JSON.parse(run.stdout) as { refused: string }).refused).toBe(reason);
     }
     // BT61: a text report or a write asked for with --json is a usage error (exit 2), also one document.
-    for (const args of [['status', '--json', '--since', '2026-01-01'], ['config', 'set', 'instructions', 'true', '--json']]) {
+    for (const args of [['status', '--json', '--since', '2026-01-01'], ['take', '--json']]) {
       const run = box(repo, args);
       expect(run.status, `${args.join(' ')}: ${run.stderr}`).toBe(2);
       expect(run.stderr).toBe('');

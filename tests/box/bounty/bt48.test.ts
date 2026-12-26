@@ -1,7 +1,8 @@
+import { addNeverPath, addSafePath, planBounty } from './owner-settings.js';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_RULES, BountyRefused, changePublishList, finalizeBounty, planBounty, publishListed, shipRules } from '../../../packages/box-bounty/index.js';
+import { BUILTIN_RULES, BountyRefused, finalizeBounty, publishListed, shipRules } from '../../../packages/box-bounty/index.js';
 import { CONFUSABLES, UNFOLDED_RULES, matchingSkeleton } from '../../../packages/box-bounty/never-ship.js';
 import { commitStatuses, neverShipViolations } from '../../../packages/box-bounty/publish-plan.js';
 import { makeRepo, write } from './support.js';
@@ -98,7 +99,7 @@ describe('the owner lists are matched the same way', () => {
 
   it('a look-alike of a never-publish entry is caught', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
-    changePublishList(repo, 'never-publish', 'add', 'private');
+    addNeverPath(repo, 'private');
     const rule = shipRules(repo).find(entry => entry.match(`prіvat${CYR_E}/algo.py`.toLowerCase()));
     expect(rule?.name).toBe('owner-never-publish');
   });
@@ -106,7 +107,7 @@ describe('the owner lists are matched the same way', () => {
   // @guards C1
   it('a look-alike never-ship path cannot go on the safe list', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
-    expect(() => changePublishList(repo, 'safe-to-publish', 'add', `.${CYR_E}nv`)).toThrow(/dot-env/);
+    expect(() => addSafePath(repo, `.${CYR_E}nv`)).toThrow(/dot-env/);
   });
 
   it('the safe list is not folded: a look-alike of a safe entry gets no exception', () => {

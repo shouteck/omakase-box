@@ -9,7 +9,7 @@ import { closeBounty as closeBountyCommand,postBounty as postBountyCommand } fro
 import { acceptBounty as acceptBountyCommand, unacceptBounty as unacceptBountyCommand } from './accept.js';
 import { renderHistory as renderHistoryCommand, renderStatus as renderStatusCommand } from './render.js';
 import { lookBounty as lookBountyCommand } from './look.js';
-import { statusDocument as statusDocumentCommand,configDocument as configDocumentCommand } from './json.js';
+import { statusDocument as statusDocumentCommand } from './json.js';
 import { findBounties as findBountiesCommand,findDocument as findDocumentCommand,renderFind as renderFindCommand } from './find.js';
 
 // Each command the package offers is one command to Git's pins: the names of
@@ -41,7 +41,6 @@ export const lookBounty = command(lookBountyCommand);
 // pin-window treatment. `lookDocument` is a pure map of the LookResult —
 // no reads — and rides unwrapped.
 export const statusDocument = command(statusDocumentCommand);
-export const configDocument = command(configDocumentCommand);
 export const findBounties = command(findBountiesCommand);
 export const findDocument = command(findDocumentCommand);
 export const renderFind = command(renderFindCommand);
@@ -69,7 +68,7 @@ export { GitFailed, git, gitOutcome, ownerGit, ownerGitOutcome } from './git.js'
 export { ProgramLaunchUnsupported, ProgramUnavailable, resolveProgram } from './program.js';
 export type { ResolvedProgram } from './program.js';
 export { NOTHING_RUN } from './notice.js';
-export { BUILTIN_RULES, changePublishList, loadOwnerList, neverPublishEntries, OWNER_LIST_FILE, publishListed, publishLists, shipRules } from './never-ship.js';
+export { BUILTIN_RULES, loadOwnerList, neverPublishEntries, OWNER_LIST_FILE, publishListed, publishLists, shipRules } from './never-ship.js';
 export type { NeverShipRule, PublishLists } from './never-ship.js';
 export { applicableAttempts, attemptRefName, attemptsOf, canonicalForNew, endedCount, endedRecords, isOpenStage, listRecords, loadRecord, noticeMergedOnce, openRecords, appendEvents, recordDir, recordPath, refName, requireCurrentDelivery, retiredRoute, trackedRecordFiles, transitionTo, writeNewRecord } from './record.js';
 export { anyJsonContaining, closeStores, countCorrupt, corruptFiles, dropStored, endedContaining, forgetFileSha, holdsOwnRecord, listEndedRecent, listOpen, recordExists, recordIds, readStored, searchRecords, seedStored, storeDbPath, storedIds, storedRaw } from './store.js';
@@ -78,8 +77,8 @@ export { appliedRevert, ENDED_OVERVIEW_LIMIT, renderHelp, renderOpenLine, render
 export { boundAmount } from './format.js';
 export type { AllowedBy, AnswerSpec, Attempt, AttemptOutcome, BountyRecord, BountyStage, EndedStage, ListedBounty, OpenStage, RecordSeed, StageEvent, WaitingFor } from './record.js';
 export type { CloseOutcome } from './commands.js';
-export { renderConfig, changeConfig, renderSummary, allowRemoved } from './owner.js';
-export { actingOn, loadSettings, loadState, projectKey, readReward, repoReward, repositoryIdentity, writeMoney, requireRepository, rewardNoticeLine, saveState, settingsDir, settingsFile, stateFile, SETTINGS_ENV, STATE_FILE_NAME } from './settings.js';
+export { renderSummary } from './owner.js';
+export { actingOn, loadSettings, loadState, projectKey, repositoryIdentity, requireRepository, saveState, settingsDir, settingsFile, stateFile, SETTINGS_ENV, STATE_FILE_NAME } from './settings.js';
 export type { OwnerSettings, SettingsLevel, ToolState } from './settings.js';
 export { chooseRepository, githubRemotes, repositoryAddress } from './repository.js';
 export type { RemoteCandidate, RepositoryChoice } from './repository.js';
@@ -99,9 +98,9 @@ export { setMergeNoticeListener } from './notice.js';
 export { BOARD_DEFAULT, boardAddress, boardFact, boardLine, boardNotToldLine, boardTold, payLine, flushBoardHints, hintOf, holdBoardCalls, queueBoardHint, readBoardFacts, readBountyFact, readPaying } from './board.js';
 export type { BoardFact, BoardTold, Hint, HintEvent } from './board.js';
 export { runSetup, runSetupCommand, runSetupRemove, SETUP_USAGE } from './setup.js';
-export { changeSolving, discover, DISCOVER_FLOOR_MINUTES, DISCOVER_PAGE, discoverDocument, renderDiscover, solvingLines, solvingOf } from './solving.js';
+export { discover, DISCOVER_FLOOR_MINUTES, DISCOVER_PAGE, discoverDocument, renderDiscover } from './solving.js';
 export type { DiscoveredBounty, DiscoverOptions, DiscoverResult } from './solving.js';
-export { approveTake, closeTaken, loadTaken, previewTake, takeBounty, takenIds } from './take.js';
+export { closeTaken, loadTaken, previewTake, takeBounty, takenIds } from './take.js';
 export { attemptStatus, submitTaken, submitTakenResult, takenOverview } from './attempt.js';
 export type { Taken, TakenStage, TakeOptions, TakeResult } from './take.js';
 export { parsePayTo, paymentOf, payToLine, paymentLine, payNotice } from './pay.js';

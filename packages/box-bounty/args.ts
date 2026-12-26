@@ -137,7 +137,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       '--title': { arg: '"<one line>"', help: 'the bounty title; derived from the task when omitted' },
       '--resume': { arg: '"<context>"', help: 'private context for unfinished work and the larger job' },
       '--part-of': { arg: '"<job or bounty-id>"', help: 'the job or parent bounty this bounty belongs to — kept on the record and matched by find' },
-      '--reward': { ...AMOUNT, help: 'the reward this bounty states, in whole dollars; without it the usual reward is stated' },
+      '--reward': { ...AMOUNT, help: 'the reward this bounty states, in whole dollars; post needs it' },
       '--repo': REPO
     },
     switches: { '--full': { help: 'print the draft preview' } },
@@ -233,26 +233,6 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     positionals: 1,
     values: { '--repo': REPO }
   },
-  allow: {
-    label: 'omakase-box allow', usage: 'omakase-box allow <id>',
-    blurb: 'approves one bounty waiting to be taken',
-    example: 'omakase-box allow bt-123',
-    positionals: 1,
-    authority: true,
-    values: {}
-  },
-  config: {
-    label: 'omakase-box config', usage: 'omakase-box config [set|add|remove <setting> <value> [owner/name]] [--full] [--json] [--repo <path>]',
-    blurb: "the owner's settings — the usual reward, the repository list, what the tool may do",
-    example: 'omakase-box config set reward 10',
-    positionals: 4,
-    authority: true,
-    values: { '--repo': REPO },
-    switches: {
-      '--full': { help: 'print every setting and where it came from' },
-      '--json': { help: 'print one JSON document (schema box-bounty/config@1) instead of text' }
-    }
-  },
   find: {
     label: 'omakase-box find', usage: 'omakase-box find <query> [--json] [--repo <path>]',
     blurb: 'search every record\'s id, title, why, part-of and task text — open matches first, bounded',
@@ -263,15 +243,15 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       '--json': { help: 'print one JSON document (schema box-bounty/find@1) instead of text' }
     }
   },
-  // The solver's half (PF24): only once the owner allowed solving. Monid's verb for finding, so agents know it.
+  // The solver's half (PF24). Monid's verb for finding, so agents know it.
   discover: {
     label: 'omakase-box discover', usage: 'omakase-box discover [--language <name>]... [--any-language] [--min-reward <whole dollars>] [--from <start|now>] [--json]',
-    blurb: 'new bounties since your own bookmark that pass your filter and the owner\'s limits — each once, with the facts to judge it',
+    blurb: 'new bounties since your own bookmark that pass your filter — each once, with the facts to judge it',
     example: 'omakase-box discover --language TypeScript --min-reward 40',
     positionals: 0,
     values: {
       '--language': { arg: '<name>', missing: 'a language name', repeatable: true, help: 'a language you take, as GitHub names it; once per language; saved for next time' },
-      '--min-reward': { arg: '<whole dollars>', missing: 'a whole dollar amount', help: 'your own minimum, never below the owner\'s floor; saved for next time' },
+      '--min-reward': { arg: '<whole dollars>', missing: 'a whole dollar amount', help: 'your own minimum; saved for next time' },
       '--from': { arg: '<start|now>', missing: 'start or now', help: 'begin again: from every open bounty, or only from now' }
     },
     switches: {
@@ -281,15 +261,15 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   },
   take: {
     label: 'omakase-box take', usage: 'omakase-box take <id> [--preview] [--into <new folder>]',
-    blurb: 'start an attempt: fork if needed, a throwaway workspace, and a draft pull request others can see → taken',
+    blurb: 'start an attempt: a folder on this computer with the bounty branch checked out; nothing is written to GitHub → taken',
     example: 'omakase-box take bt-a1b2c3d4e5f6',
     positionals: 1,
-    switches: { '--preview': { help: 'show what take would create; takes nothing' } },
+    switches: { '--preview': { help: 'show the repository, branch, commit, folder and reward; nothing is written to GitHub or to this computer' } },
     values: { '--into': { arg: '<new folder>', missing: 'a folder', help: 'clone here instead of a fresh folder under the system\'s temporary folder; it must not exist yet' } }
   },
   submit: {
     label: 'omakase-box submit', usage: 'omakase-box submit <id>',
-    blurb: 'mark a taken bounty\'s draft ready for the poster\'s review, once your work is pushed → submitted',
+    blurb: 'push your commits and open one pull request for the poster\'s review → submitted',
     example: 'omakase-box submit bt-a1b2c3d4e5f6',
     positionals: 1
   },

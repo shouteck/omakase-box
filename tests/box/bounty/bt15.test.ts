@@ -1,9 +1,11 @@
+import { commitFor } from './github-fixture.js';
+import { planBounty } from './owner-settings.js';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, it } from 'vitest';
-import { applyBounty, closeBounty, finalizeBounty, loadRecord, lookBounty, planBounty, postBounty, renderDescribe, renderHelp, renderStatus, settingsFile } from '../../../packages/box-bounty/index.js';
-import { fixture, postedFixture, refused, withoutGh, prHead, commitFor } from './github-fixture.js';
+import { applyBounty, closeBounty, finalizeBounty, loadRecord, lookBounty, postBounty, renderDescribe, renderHelp, renderStatus, settingsFile } from '../../../packages/box-bounty/index.js';
+import { fixture, postedFixture, refused, withoutGh } from './github-fixture.js';
 import { CLI_DIST, fingerprint, git, makeRepo, ownerSays, readRecordRaw, recordIds, runRoot, write, writeRecordRaw } from './support.js';
 import { settleScanFindings } from '../../../packages/box-bounty/record.js';
 
@@ -122,7 +124,7 @@ it.each([
   const legacy = join(dirname(repo), 'bounties/repair-the-app');
   write(legacy, 'keep.txt', 'an existing owner folder\n');
   const before = state(repo);
-  const result = cli(repo, ['create', '--task', 'TASK.md', '--why', 'stuck', option, legacy]);
+  const result = cli(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'stuck', option, legacy]);
   expect(result.status).toBe(3);
   expect(result.stderr).toContain(`(${reason})`);
   expect(result.stderr).toContain(next);
@@ -155,7 +157,7 @@ it('standard input keeps the exact task in the record, creates no task file and 
   const task = '# Repair the app. More detail for the solver.\nI tried the existing implementation twice.\n';
   // The stdin/task-file facts are create's detail — named in the --full
   // output (BT17); the record itself is checked either way.
-  const result = cli(repo, ['create', '--task', '-', '--why', 'need another view', '--full'], task);
+  const result = cli(repo, ['create', '--reward', '1', '--task', '-', '--why', 'need another view', '--full'], task);
   expect(result.status, result.stderr).toBe(0);
   const id = /bt-[a-f0-9]{12}/.exec(result.stdout)![0];
   const record = loadRecord(repo, id);
@@ -177,7 +179,7 @@ it('empty standard input is missing-task and writes no new draft or bookmark', (
   const repo = makeRepo({ 'TASK.md': 'Existing task.\n' });
   draft(repo);
   const before = state(repo);
-  const result = cli(repo, ['create', '--task', '-', '--why', 'stuck'], ' \n');
+  const result = cli(repo, ['create', '--reward', '1', '--task', '-', '--why', 'stuck'], ' \n');
   expect(result.status).toBe(3);
   expect(result.stderr).toContain('(missing-task)');
   expect(result.stderr).toContain('standard input');
@@ -186,7 +188,7 @@ it('empty standard input is missing-task and writes no new draft or bookmark', (
 
 it('standard input reaches the same issue formatter', () => fixture(({ repo, state: remote }) => {
   const task = 'Repair the input flow.\nI tried the <guest> route twice.\n';
-  const created = cli(repo, ['create', '--task', '-', '--why', 'need another view'], task);
+  const created = cli(repo, ['create', '--reward', '1', '--task', '-', '--why', 'need another view'], task);
   expect(created.status, created.stderr).toBe(0);
   const id = /(bt-[a-f0-9]{12}) — drafted/.exec(created.stdout)![1]!;
   const posted = cli(repo, ['post', id]);
@@ -197,7 +199,7 @@ it('standard input reaches the same issue formatter', () => fixture(({ repo, sta
 
 it('resume holds both unfinished work and the larger job without a tool length limit, and neither it nor why reaches the issue', () => fixture(({ repo, state: remote }) => {
   const resume = 'PRIVATE_UNFINISHED_WORK: continue the checkout.\nPRIVATE_LARGER_JOB: ship the account page.\n' + 'more private job context\n'.repeat(400);
-  const created = cli(repo, ['create', '--task', 'TASK.md', '--why', 'PRIVATE_WHY', '--resume', resume]);
+  const created = cli(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'PRIVATE_WHY', '--resume', resume]);
   expect(created.status, created.stderr).toBe(0);
   const id = /(bt-[a-f0-9]{12}) — drafted/.exec(created.stdout)![1]!;
   const record = loadRecord(repo, id);
@@ -218,7 +220,7 @@ it.each([
   if (cause === 'unreachable') update({ fail: 'repos/' });
   const run = () => {
     const calls = state().calls.length;
-    const result = cli(repo, ['create', '--task', 'TASK.md', '--why', 'another opinion']);
+    const result = cli(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'another opinion']);
     expect(result.status, result.stderr).toBe(0);
     // BT20: a draft is local — no publication plan, and no gh start at all.
     expect(result.stdout).not.toContain('Publication plan');
@@ -235,7 +237,7 @@ it('create shows no publication plan; post --preview describes it and keeps unco
   // The draft preview is create's detail view (--full, BT17); the
   // publication plan is `post --preview`'s alone (BT20) — the draft names
   // `post <id> --preview` and shows none of the plan itself.
-  const created = cli(repo, ['create', '--task', 'TASK.md', '--why', 'another opinion', '--full']);
+  const created = cli(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'another opinion', '--full']);
   expect(created.status, created.stderr).toBe(0);
   const id = /(bt-[a-f0-9]{12}) — drafted/.exec(created.stdout)![1]!;
   expect(created.stdout).not.toContain('Publication plan');

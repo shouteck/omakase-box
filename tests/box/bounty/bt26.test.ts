@@ -1,3 +1,6 @@
+import { commitFor } from './github-fixture.js';
+import { checkInstructionFile } from '../../../packages/box-bounty/instructions.js';
+import { planBounty } from './owner-settings.js';
 // BT26 — the run's leftovers closed: every .git/.box segment anywhere in an
 // instruction-file path is tool-owned (not the first segment only); one
 // reader — baseCommitOf — decides a record's base commit, so `look` never
@@ -8,8 +11,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, changeConfig, finalizeBounty, loadRecord, lookBounty, parseOptions, planBounty, settingsFile } from '../../../packages/box-bounty/index.js';
-import { postedFixture, refused, prHead, commitFor } from './github-fixture.js';
+import { applyBounty, finalizeBounty, loadRecord, lookBounty, parseOptions, settingsFile } from '../../../packages/box-bounty/index.js';
+import { postedFixture, refused } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, readRecordRaw, rewriteRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
 
 const bounty = (cwd: string, args: string[]) =>
@@ -26,20 +29,20 @@ it('an instruction file under any .git or .box segment is refused by name — by
   const gitConfig = readFileSync(join(repo, 'sub', '.git', 'config'));
   const boxFile = readFileSync(join(repo, 'a', 'b', '.box', 'x.json'));
   for (const named of ['sub/.git/config', 'sub/.GIT/config', 'a/b/.box/x.json']) {
-    refused(() => changeConfig(repo, 'set', 'instruction-file', named), 'instruction-file-tool-owned');
+    refused(() => checkInstructionFile(repo, named), 'instruction-file-tool-owned');
   }
   // A link inside the project landing in sub/.git reads the same refusal —
   // judged on where it lands, not on how it was spelled.
   symlinkSync(join(repo, 'sub', '.git'), join(repo, 'linked'), 'junction');
-  refused(() => changeConfig(repo, 'set', 'instruction-file', 'linked/config'), 'instruction-file-tool-owned');
+  refused(() => checkInstructionFile(repo, 'linked/config'), 'instruction-file-tool-owned');
   expect(readFileSync(join(repo, 'sub', '.git', 'config'))).toEqual(gitConfig);
   expect(readFileSync(join(repo, 'a', 'b', '.box', 'x.json'))).toEqual(boxFile);
   expect(existsSync(settingsFile())).toBe(false);
   // Only exact segment names count: .github and git.md stay ordinary files.
   write(repo, 'docs/.github/x.md', 'x\n');
   write(repo, 'notes/git.md', 'x\n');
-  expect(changeConfig(repo, 'set', 'instruction-file', 'docs/.github/x.md')).toContain('instruction-file: "docs/.github/x.md"');
-  expect(changeConfig(repo, 'set', 'instruction-file', 'notes/git.md')).toContain('instruction-file: "notes/git.md"');
+  expect(() => checkInstructionFile(repo, 'docs/.github/x.md')).not.toThrow();
+  expect(() => checkInstructionFile(repo, 'notes/git.md')).not.toThrow();
 });
 
 // The pass found the boundary still writable through a Windows 8.3
@@ -71,7 +74,7 @@ it('an 8.3 short-name alias for a .git or .box segment is still tool-owned', (co
   if (gitAlias !== null) named.push(`sub/${gitAlias}/config`, `sub/${gitAlias}`);
   if (boxAlias !== null) named.push(`a/b/${boxAlias}/x.json`, `a/b/${boxAlias}`);
   for (const path of named) {
-    refused(() => changeConfig(repo, 'set', 'instruction-file', path), 'instruction-file-tool-owned');
+    refused(() => checkInstructionFile(repo, path), 'instruction-file-tool-owned');
   }
   expect(readFileSync(join(repo, 'sub', '.git', 'config'))).toEqual(gitConfig);
   expect(readFileSync(join(repo, 'a', 'b', '.box', 'x.json'))).toEqual(boxFile);

@@ -14,7 +14,7 @@ export const BOARD_SENDS = 'after a post, a merge, a close or a paid record the 
 
 // How to choose a reward (0.4.1, poster friction 8): a basis, never an amount — the tool never suggests a figure; the agent or the owner names it (BT103).
 export const PRICING_BASIS = 'about what you would pay a person for the time a capable solver needs to understand, change and test the work';
-export const PRICING_LINE = `how to choose a reward: ${PRICING_BASIS}. Only the solution you merge is paid, so a solver weighs the reward against that time and the other attempts; one below what the work is worth may draw none. A new usual reward applies to bounties posted after it; open bounties keep theirs.`;
+export const PRICING_LINE = `how to choose a reward: ${PRICING_BASIS}. Only the solution you merge is paid, so a solver weighs the reward against that time and the other attempts; one below what the work is worth may draw none. Each bounty names its own reward; a posted bounty keeps it.`;
 
 // --- Candidate A (picked — the comparative runs stood it): what / worth it / not worth it ---
 // States all three things an agent needs to choose — what the tool does, when
@@ -42,8 +42,9 @@ export const DESCRIBE_LINES: readonly string[] = [
 // line pointing here, so a posting agent pays one line for it; `describe --solving` prints it whole.
 export const SOLVING_LINES: readonly string[] = [
   'omakase-box also takes work: discover lists bounties other projects posted',
-  'with this tool, take gives you a throwaway copy and a draft pull request',
-  'others can see, submit marks it ready, and status follows it to merged and',
+  'take gives you a folder with the bounty branch, on this computer only; nothing',
+  'is written to GitHub until submit, which pushes your commits and opens one pull request;',
+  'status follows it to merged and',
   'paid. Only the merged solution is paid, all of it; the board holds no money.',
   '',
   'worth taking when: it pays on merge, its owner has paid before, no other',
@@ -58,12 +59,10 @@ export const SOLVING_LINES: readonly string[] = [
   'poster\'s, you do. To be paid, whoever holds your GitHub account connects a',
   'way once on the board; status says when that is still missing.'
 ];
-/** The one line `describe` gives the solving mode (PF27, PF29), from the owner's own settings. */
-const SOLVING_MODE = { allowed: 'the agent decides', ask: 'the owner is asked each time', off: 'off' } as const;
-export const describeModeLine = (solving: keyof typeof SOLVING_MODE): string =>
-  `modes: taking others' bounties: ${SOLVING_MODE[solving]} (omakase-box describe --solving).`;
-/** The instruction block's solving line, there only while the owner allows solving. */
-export const SOLVING_BLOCK_LINE = 'The owner also allows taking paid bounties: `omakase-box describe --solving`.';
+/** The one line `describe` gives the solving half: a pointer, since taking needs no permission (BT109). */
+export const DESCRIBE_SOLVING_LINE = 'taking others\' bounties: omakase-box describe --solving.';
+/** The instruction block's solving line (BT109: always there; taking needs no permission). */
+export const SOLVING_BLOCK_LINE = 'You may also take bounties others post: `omakase-box describe --solving`.';
 
 // What `omakase-box setup` installs and writes (PF16). The npm name replaces the address once the owner publishes.
 export const INSTALL_SPEC = 'omakase-box';
@@ -85,12 +84,12 @@ export const SKILL_TEXT = [
   `To hand work off or solve, the CLI runs locally: \`npm install -g ${INSTALL_SPEC}\`. See \`omakase-box help\`.`,
   'Find work without installing: https://omakasebox.dev/mcp (read-only MCP, no sign-in).',
   '',
-  'Solving stays off until your owner allows it with `omakase-box config set solving allowed`.',
+  'You may also take bounties others post: `omakase-box describe --solving`.',
   '`omakase-box discover` → `omakase-box take <id>` → `omakase-box submit <id>` → `omakase-box status <id>`.',
   '',
   'Run bare `omakase-box` in a project; an unconfigured repository can enter poster setup.',
   'Post only to your public GitHub repository. Using it is always your call.',
-  'With Monid (no CLI): import a GitHub issue or prepare before pushing a bounty branch. Take with a draft PR; submit by marking it ready.',
+  'With Monid (no CLI): import a GitHub issue or prepare before pushing a bounty branch. Take makes a folder; submit opens the pull request.',
   'GitHub issue comments approve, pay or record payment. Stripe or PayPal Vault (poster picks if both): https://omakasebox.dev/llms.txt',
   ''
 ].join('\n');
@@ -103,20 +102,6 @@ export const SCAN_LIMIT_LINE = 'the scan reads text for the shapes listed in BOU
 // What stands in for a field the scan flagged, so the value is never printed.
 export const WITHHELD = '(withheld — the scan flagged it; see the hit above)';
 
-// The money side of `describe`, generated from the owner's setting (BT11a) —
-// the amount is never hard-coded, so the text cannot outlive what is set.
-export const describeRewardLine = (amount: number): string => amount === 0
-  ? 'No usual reward is set: a bounty states the reward its agent names, and one naming none is not posted.'
-  : `The usual reward is $${amount}: a bounty states it unless its agent names another — a promise in the owner's name; posting an answer does not guarantee it. There are three ways to pay it: by hand, one click and on merge (omakase-box help).`;
-
-// BT57: the one line a pull request made with `take` ends with, so a use of the tool points to it. It names the product,
-// not the command, so renaming the command never rewords text already public. The board address comes from this machine's
-// settings, so it is accepted only as a plain lower-case https origin (no path, query, newline or Markdown): anything
-// else counts as no address and the line names the package instead. The tool writes it once; it does not enforce it and
-// never puts it back after the solver deletes it.
-const CREDIT_ORIGIN = /^https:\/\/[a-z0-9.-]+(?::\d{1,5})?$/;
-export const creditLine = (board: string | null): string =>
-  board !== null && CREDIT_ORIGIN.test(board) ? `Made with omakase-box: ${board}/agents/` : 'Made with omakase-box (npm: omakase-box)';
 
 // The name the published package answers to — provisional until the owner's
 // Part-B decision picks it for real (BT12). The artifact manifest carries
@@ -141,10 +126,10 @@ export const RULES_LINES: readonly string[] = [
 // while every byte outside the markers is left alone.
 export const RULES_MARKERS = { open: '<!-- box-bounty -->', close: '<!-- /box-bounty -->' } as const;
 
-export const rulesBlockInterior = (state: 'idle' | 'open' | 'new', solving = false): readonly string[] => [...RULES_LINES, ...(solving ? [SOLVING_BLOCK_LINE] : []), ...(state === 'idle' ? [] : [state === 'new' ? 'a bounty has a new solution; `omakase-box` shows more.' : 'a bounty is open; `omakase-box` shows more.'])];
+export const rulesBlockInterior = (state: 'idle' | 'open' | 'new'): readonly string[] => [...RULES_LINES, SOLVING_BLOCK_LINE, ...(state === 'idle' ? [] : [state === 'new' ? 'a bounty has a new solution; `omakase-box` shows more.' : 'a bounty is open; `omakase-box` shows more.'])];
 
-export const renderRulesBlock = (state: 'idle' | 'open' | 'new', solving = false): string =>
-  [RULES_MARKERS.open, ...rulesBlockInterior(state, solving), RULES_MARKERS.close].join('\n');
+export const renderRulesBlock = (state: 'idle' | 'open' | 'new'): string =>
+  [RULES_MARKERS.open, ...rulesBlockInterior(state), RULES_MARKERS.close].join('\n');
 
 // BT101: what a command says when it sends what an earlier command (a read, or a send that failed) left owed.
 export const sentEarlierLine = (key: string, detail: string): string => `sent ${key}: ${detail}`;

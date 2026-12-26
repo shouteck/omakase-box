@@ -1,4 +1,4 @@
-// The JSON documents for `status --json`, `look --json` and `config --json`
+// The JSON documents for `status --json`, `look --json`
 // (BT19). Each is one object printed on standard output and nothing else:
 // `"schema"` is the first key — a changed field meaning needs `@2` — times
 // are ISO 8601, amounts whole dollars, commits full hashes, and an absent
@@ -36,7 +36,7 @@ import { APPLY_FOREIGN_FIELDS,CLOSE_FOREIGN_FIELDS,CREATE_FOREIGN_FIELDS,LOOK_FO
 import type { ForeignField } from './untrusted.js';
 import { refreshSharedMemory } from './chain.js';
 import type { Attempt,BountyRecord,ScanFinding,StageEvent } from './record.js';
-import { actingOn, loadSettings, loadState, localFirstMergeLine, readInstructions, repoReward, repositoryIdentity, rewardNoticeLine, saidOnce, settingsFile } from './settings.js';
+import { actingOn, loadSettings, loadState, localFirstMergeLine, readInstructions, repositoryIdentity, saidOnce, settingsFile } from './settings.js';
 
 type JsonObject = Record<string, unknown>;
 
@@ -222,8 +222,8 @@ const bountyEntry = (repoRoot: string, record: BountyRecord, next: string | null
       // PF64: who pays, as the payment line says it.
       way: payingOf(repoRoot, record)?.way ?? (unsureOf(record) === null ? 'owner' : 'unknown'),
       payment_link: record.github?.pay?.link ?? null,
-      record_payment: endedElsewhere(record) ? null : `omakase-box config set paid ${record.id}`,
-      note: 'The owner records payment after paying directly. This is the owner’s word, not provider verification.'
+      record_payment: null,
+      note: 'The tool records no payment. Payment shown here is the board’s word, not provider verification.'
     },
     job: record.partOf ?? record.job?.file ?? null,
     resume: resumeEntry(record),
@@ -279,7 +279,6 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   // BT32: `status --json` is one of the five commands that refresh shared memory.
   refreshSharedMemory(repoRoot);
   adoptOpenShared(repoRoot, options.id).forEach(notice);
-  const { amount } = repoReward(repoRoot);
   // BT32: a shared-only id is answered from the imported chain row exactly
   // as the text view does — the record the fold built, marked shared.
   let single: BountyRecord | undefined;
@@ -352,9 +351,6 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   // The notices the text view interleaves, emitted here to stderr: the
   // reward read's said-once line, each recognised-merge fact and the
   // instruction-file notices — same wording, same once-only semantics.
-  if (amount > 0 && saidOnce(repoRoot, 'reward-is-a-promise')) {
-    notice("a promise in the owner's name, which they pay");
-  }
   for (const [address, firstMerge] of Object.entries(loadState().firstMerges)) {
     if (listed.some(entry => entry.record?.events.some(event => event.stage === 'applied' && event.merge === firstMerge.commit))) {
       notice(`first outside solution merged in ${address}: commit ${firstMerge.commit} at ${firstMerge.at}`);
@@ -362,8 +358,6 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   }
   const localMerge = localFirstMergeLine(repoRoot);
   if (localMerge !== null) notice(localMerge);
-  const rewardNotice = rewardNoticeLine();
-  if (rewardNotice !== null) notice(rewardNotice);
   for (const line of instructionNotices(repoRoot)) notice(line);
   // The once-said long-wait lines ride stderr exactly as the text view
   // prints them — said once per bounty whichever form sees it first (BT35).
@@ -376,7 +370,6 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
     schema: 'box-bounty/status@1',
     repository,
     acting: actingOn(repoRoot),
-    owner: { reward: amount },
     // The `records:` line as a fact (BT28): whether `.box/bounties/` is
     // tracked in Git, and how many files — the warning's trigger.
     records: { tracked: trackedFiles > 0, trackedFiles },
@@ -424,70 +417,6 @@ export function lookDocument(result: LookResult): JsonObject {
   };
 }
 
-// ---- config ---------------------------------------------------------------
-
-// The settings the text config prints, as facts: the file, every repository's
-// usual reward, this repository's read,
-// the instruction settings and discovered files, the two publish lists,
-// and what waits on the owner.
-export function configDocument(repoRoot: string | null, notice: (line: string) => void): JsonObject {
-  const settings = loadSettings();
-  let thisRepository: string | null = null;
-  let reward = 0;
-  if (repoRoot !== null) {
-    // A remote set the identity read cannot settle is a fact for the owner,
-    // not a refusal — here it rides stderr and the field stays null.
-    try { thisRepository = repositoryIdentity(repoRoot); }
-    catch (error) { notice(`this repository could not be identified: ${error instanceof BountyRefused ? `${error.reason}: ${error.message}` : String(error)}`); }
-    if (thisRepository !== null) reward = repoReward(repoRoot).amount;
-  }
-
-  let instructions: JsonObject | null = null;
-  let lists: JsonObject | null = null;
-  let trackedFiles: number | null = null;
-  if (repoRoot !== null) {
-    const choice = readInstructions(repoRoot);
-    instructions = {
-      enabled: choice.enabled,
-      file: choice.file ?? null,
-      found: discoverInstructions(repoRoot).map(file => ({ path: file.path, refused: file.refusal ?? null }))
-    };
-    const publish = publishLists(repoRoot);
-    lists = { safeToPublish: [...publish.safe], neverPublish: [...publish.never] };
-    trackedFiles = trackedRecordFiles(repoRoot).length;
-  }
-
-  const rewardNotice = rewardNoticeLine();
-  if (rewardNotice !== null) notice(rewardNotice);
-  const toolState = loadState();
-  for (const migration of toolState.migrations) {
-    notice(`migration ${migration.at}: ${JSON.stringify(migration.path)} ${migration.detail}`);
-  }
-  for (const [key, firstMerge] of Object.entries(toolState.firstMerges)) {
-    notice(`first outside solution merged in ${key}: commit ${firstMerge.commit} at ${firstMerge.at}; see: omakase-box status --full`);
-  }
-  if (repoRoot !== null) {
-    const localMerge = localFirstMergeLine(repoRoot);
-    if (localMerge !== null) notice(localMerge);
-    for (const line of instructionNotices(repoRoot, false)) notice(line);
-  }
-
-  return {
-    schema: 'box-bounty/config@1',
-    settingsFile: settingsFile(),
-    thisRepository,
-    reward,
-    instructions,
-    publishLists: lists,
-    // The `records:` line as a fact (BT28) — null outside a checkout.
-    records: trackedFiles === null ? null : { tracked: trackedFiles > 0, trackedFiles },
-    // PF5: the board's address; null when every call to it is off.
-    board: boardAddress() === '' ? null : boardAddress(),
-    // PF24: the owner's word on solving; null when nothing is written (off).
-    solving: (() => { const solving = loadSettings().solving; return solving === undefined ? null : { mode: solving.mode, floor: solving.floor, paysOnMergeOnly: solving.paysOnMergeOnly, skip: [...solving.skip], at: solving.at }; })()
-  };
-}
-
 // ---- BT61: one document for every refusal and usage error -----------------
 
 /** The text before and after the last "; next: " every refusal carries (BT40). The message and the step are plain strings:
@@ -507,7 +436,7 @@ export function refusalDocument(command: string, refused: string, message: strin
 
 // ---- BT61: one document per command ---------------------------------------
 //
-// `box-bounty/<command>@1` for create, post, apply, close, take, submit, allow, deny, hook, describe and help (setup's is in
+// `box-bounty/<command>@1` for create, post, apply, close, take, submit, hook, describe and help (setup's is in
 // setup.ts). Each carries `schema` first, the bounty `id` where there is one, the facts the command's text states (built from
 // the value the command's function returned, never by parsing the printed text), the tool's own `lines` (so a program has the
 // text as data too) and `notices`: the lines the text view prints on the side (a merge recognised, an acting-on line, an
@@ -616,27 +545,26 @@ export function takePreviewDocument(facts: ReturnType<typeof previewTake>, notic
   return commandDocument('take-preview', data, lines, notices, TAKE_FOREIGN_FIELDS);
 }
 
-/** `take`: the attempt started. */
+/** `take`: the folder is ready; nothing was written to GitHub (BT115). */
 export function takeDocument(
   result: {
     readonly kind: string; readonly lines: readonly string[];
     readonly taken?: {
-      readonly repository: string; readonly stage: string; readonly target?: string; readonly branch?: string; readonly bountyBranch?: string; readonly baseCommit?: string;
-      readonly workspace?: string; readonly pullRequest?: { readonly number: number; readonly url: string }; readonly reward?: number; readonly ownBounty?: boolean;
+      readonly repository: string; readonly stage: string; readonly branch?: string; readonly bountyBranch?: string; readonly baseCommit?: string;
+      readonly workspace?: string; readonly reward?: number;
     };
   },
   id: string, notices: readonly string[]
 ): JsonObject {
   const taken = result.taken;
   return commandDocument('take', {
-    id, outcome: result.kind, repository: taken?.repository ?? null, stage: taken?.stage ?? null, target: taken?.target ?? null, branch: taken?.branch ?? null,
+    id, outcome: result.kind, repository: taken?.repository ?? null, stage: taken?.stage ?? null, branch: taken?.branch ?? null,
     bountyBranch: taken?.bountyBranch ?? null, baseCommit: taken?.baseCommit ?? null, workspace: taken?.workspace ?? null,
-    pullRequest: taken?.pullRequest === undefined ? null : { number: taken.pullRequest.number, url: taken.pullRequest.url },
-    reward: taken?.reward ?? null, ownBounty: taken?.ownBounty ?? null
+    reward: taken?.reward ?? null
   }, result.lines, notices, TAKE_FOREIGN_FIELDS);
 }
 
-/** `submit`: the draft is ready for the poster's review. */
+/** `submit`: the pull request is ready for the poster's review (BT115: submitted, updated or already submitted). */
 export function submitDocument(
   result: { readonly id: string; readonly outcome: string; readonly pullRequest: number; readonly url: string; readonly changedFiles: number; readonly target: string | null; readonly branch: string | null; readonly text: string },
   notices: readonly string[]
@@ -647,11 +575,11 @@ export function submitDocument(
 }
 
 /** Commands whose text is the content: `describe`, `help` and `hook`. `facts` says which view and which action. */
-export function textDocument(command: 'allow' | 'describe' | 'help' | 'hook', facts: JsonObject, lines: readonly string[], notices: readonly string[]): JsonObject {
+export function textDocument(command: 'describe' | 'help' | 'hook', facts: JsonObject, lines: readonly string[], notices: readonly string[]): JsonObject {
   return commandDocument(command, facts, lines, notices);
 }
 
-/** `close <id>` on a bounty this account took: the attempt withdrawn on GitHub. */
+/** `close <id>` on a bounty this account took: the attempt withdrawn (on GitHub only once a pull request exists). */
 export function closeAttemptDocument(id: string, text: string, notices: readonly string[]): JsonObject {
   return commandDocument('close', { id, outcome: 'attempt-withdrawn' }, text.split('\n'), notices, TAKE_FOREIGN_FIELDS);
 }

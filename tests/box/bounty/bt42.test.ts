@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderRulesBlock, RULES_MARKERS } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, git, makeRepo } from './support.js';
+import { turnOnInstructions } from './owner-settings.js';
 
 const box = (cwd: string, args: string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
@@ -37,32 +38,16 @@ describe('BT42 — the instruction block states the decision facts in constant w
     }
   });
 
-  it('two projects with different owner settings get the same block, written and printed', () => {
-    // Project A: allowed, reward $25. Project B: not allowed, reward $0.
-    const projects = [
-      { name: 'bt42-a', allow: true },
-      { name: 'bt42-b', allow: false }
-    ].map(({ name, allow }) => {
+  it('two projects get the same block, written and printed', () => {
+    // Two projects with no bounty open in either, so both get the idle block.
+    // BT110: no reward setting exists; a bounty names its own reward with create --reward.
+    const projects = ['bt42-a', 'bt42-b'].map(name => {
       const repo = makeRepo({ 'AGENTS.md': '# rules\n' });
       git(repo, ['remote', 'add', 'origin', `https://github.com/owner/${name}.git`]);
-      if (allow) {
-        const allowed = box(repo, ['config', 'set', 'reward', '25', `owner/${name}`]);
-        expect(allowed.status, allowed.stderr).toBe(0);
-      }
-      const on = box(repo, ['config', 'set', 'instructions', 'true']);
-      expect(on.status, on.stderr).toBe(0);
+      turnOnInstructions(repo);
       return repo;
     });
     const [a, b] = projects as [string, string];
-
-    // The settings really differ: config states each one.
-    const configA = box(a, ['config']).stdout;
-    const configB = box(b, ['config']).stdout;
-    expect(configA).toContain('owner/bt42-a: usual reward $25');
-    expect(configB).not.toContain('owner/bt42-b: usual reward $25');
-    const statusA = box(a, ['status']).stdout;
-    expect(statusA).toContain('$25');
-    expect(box(b, ['status']).stdout).not.toContain('$25');
 
     // The block the tool wrote into each project's AGENTS.md, and the one
     // `describe --rules` prints there, are the same lines — and the lines

@@ -6,7 +6,7 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { asWholeRun, mergeMeaningLine, type BountyRecord } from '../../box-bounty/index.js';
-import { acceptBounty, acceptDocument, unacceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, allowRemoved, renderConfig, changeConfig, renderSummary, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderDescribe, renderHelp, renderPreview, renderRules, renderStatus, renderHistory, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, setInstructionNoticeListener, renderOverview, showPath, statusDocument, lookDocument, configDocument, HOOK_GH_CALL_COUNT, HOOK_GH_CALL_LIMIT_MS, HOOK_GITHUB_BUDGET_MS, hookDisclosure, hookHost, hookOff, hookOn, hookStatus, limitGitHubCalls, runHook, readOnlyProcess } from '../../box-bounty/index.js';
+import { unacceptBounty, acceptDocument, acceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, renderSummary, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderDescribe, renderHelp, renderPreview, renderRules, renderStatus, renderHistory, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, setInstructionNoticeListener, renderOverview, showPath, statusDocument, lookDocument, HOOK_GH_CALL_COUNT, HOOK_GH_CALL_LIMIT_MS, HOOK_GITHUB_BUDGET_MS, hookDisclosure, hookHost, hookOff, hookOn, hookStatus, limitGitHubCalls, runHook, readOnlyProcess } from '../../box-bounty/index.js';
 import { boardAddress, boardNotToldLine, flushBoardHints, readBoardFacts } from '../../box-bounty/index.js';
 import { waitBounty, renderWait } from '../../box-bounty/index.js';
 import type { ParsedOptions } from '../../box-bounty/index.js';
@@ -115,8 +115,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
   // BT101 stage 3: a read only observes. What a read notices (a hand merge, a collected solution) is owed, and the next
   // mutating command for that bounty sends it; inside a read, reconcile sends nothing. Stage 4: the board hint too, so
   // every command that only shows something is a read: `help`, `config` with no change, and a `--preview`.
-  const showsOnly = subcommand === 'help' || bountyArgs.includes('--preview')
-    || subcommand === 'config' && !bountyArgs.some(arg => arg === 'set' || arg === 'add' || arg === 'remove');
+  const showsOnly = subcommand === 'help' || bountyArgs.includes('--preview');
   if (subcommand === undefined || ['look', 'status', 'find', 'hook', 'describe', 'discover'].includes(subcommand) || showsOnly) readOnlyProcess();
   // PF5: whatever this command changed, or an earlier one left unsent, goes to
   // the board as the process ends, on every exit path. A hook has a time budget.
@@ -127,7 +126,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       let root: string;
       try { root = resolveRepoRoot(bountyArgs[named + 1] !== undefined && named >= 0 ? bountyArgs[named + 1]! : process.cwd(), subcommand ?? 'status'); } catch { return; }
       const notTold = boardNotToldLine(flushBoardHints(root));
-      if (notTold !== null && ['post', 'apply', 'close', 'config'].includes(subcommand ?? '') && !(jsonRequested && subcommand !== 'config')) console.error(notTold);
+      if (notTold !== null && ['post', 'apply', 'close'].includes(subcommand ?? '') && !(jsonRequested && subcommand !== 'config')) console.error(notTold);
     });
   }
   // BT18: every command reads its options through the one parser driven by
@@ -190,15 +189,18 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       reject: 'ending a bounty with nothing merged is one command now; next: omakase-box close <id> --reason "<why>" keeps the reason on the record',
       withdraw: 'ending a bounty with nothing merged is one command now; next: omakase-box close <id>',
       remind: 'the tool no longer supplies reminders; next: omakase-box status shows the current overview',
-      deny: 'omakase-box deny was removed; nothing asks permission now. next: omakase-box config set reward <whole dollars> <owner>/<repository> sets a usual reward',
-      confirm: 'the tool asks nothing once per bounty; next: preview with omakase-box post <id> --preview, publish with omakase-box post <id>; settings are in omakase-box config'
+      deny: 'omakase-box deny was removed; nothing asks permission now. next: omakase-box create --reward <whole dollars> names a reward on a bounty',
+      config: 'omakase-box config was removed; nothing changed. next: list a path you never want published in .boxignore (add <path> to .boxignore); omakase-box help lists the rest',
+      'never-publish': 'omakase-box never-publish was removed; nothing changed. next: add <path> to .boxignore in the project; it holds on every bounty',
+      allow: 'omakase-box allow was removed; nothing asks permission now, so taking a bounty needs no yes. next: omakase-box discover, then omakase-box take <id>',
+      confirm: 'the tool asks nothing once per bounty; next: preview with omakase-box post <id> --preview, publish with omakase-box post <id>'
     };
     if (removed[subcommand!] !== undefined) {
       throw new BountyRefused('command-removed', removed[subcommand!]!);
     }
     if (subcommand === 'owner') {
-      const replacements: Record<string, string> = { setup: 'omakase-box config', summary: 'omakase-box status --since <iso>' };
-      throw new BountyRefused('command-removed', `owner ${bountyArgs[0] ?? ''} was removed. Nothing changed; next: ${replacements[bountyArgs[0] ?? ''] ?? 'omakase-box config'}`);
+      const replacements: Record<string, string> = { setup: 'omakase-box help', summary: 'omakase-box status --since <iso>' };
+      throw new BountyRefused('command-removed', `owner ${bountyArgs[0] ?? ''} was removed. Nothing changed; next: ${replacements[bountyArgs[0] ?? ''] ?? 'omakase-box help'}`);
     }
     if (subcommand === undefined) {
       // `omakase-box --version` — the package version, like `omakase-box --version`.
@@ -263,8 +265,8 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       if (plan.scan.binary.length > 0) lines.push(`  not scanned — Git would treat them as binary: ${plan.scan.binary.map(showPath).join(', ')}`);
       for (const entry of plan.ruleRemovals) lines.push(`  never-ship removed (${entry.rule}): ${entry.removed}`);
       if (plan.titleShortened) lines.push(`  title: ${plan.title} (shortened)`);
-      const amount = rewardAmountFor(plan.repoRoot, plan);
-      if (amount > 0) lines.push(`  states $${amount} when posted${plan.reward === undefined ? ' — the usual reward' : ', named for this bounty'}`);
+      const amount = rewardAmountFor(plan);
+      if (amount > 0) lines.push(`  states $${amount} when posted, named for this bounty`); // a draft with no reward named states none: rewardAmountFor reads the named one only
       // BT104: posting asks no permission, so create never says it waits. The field stays in the document until step 3.
       if (full) {
         lines.push(`  record: ${result.recordPath}`);
@@ -604,31 +606,6 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
           job: record.partOf ?? record.job?.file ?? record.title
         }, out.join(String.fromCharCode(10)).split(String.fromCharCode(10)), notices));
       }
-    } else if (subcommand === 'allow' || subcommand === 'config') {
-      // These two keep authority-arguments for what is about values —
-      // a repeated option, a missing amount (the parser's authority specs).
-      const parsed = parse(subcommand);
-      const values = [...parsed.positionals];
-      // `config set <name> <value>` is three words; four is allowed only for
-      // `reward`'s repository target and for `paid`'s `no`.
-      const withTarget = values[0] === 'set' && (values[1] === 'reward' || values[1] === 'paid');
-      if (subcommand === 'config' && values.length !== 0 && values.length !== 3 && !(values.length === 4 && withTarget)) throw new BountyRefused('authority-arguments', 'unexpected arguments. Nothing changed; next: omakase-box config [set|add|remove <setting> <value>]');
-      let root: string | null = null;
-      try { root = resolveRepoRoot(repoPath(parsed), subcommand); }
-      catch (error) { if (!(error instanceof BountyRefused) || error.reason !== 'not-a-repository' || parsed.values['--repo'] !== undefined) throw error; }
-      if (subcommand === 'allow') {
-        // Only a bounty waiting to be taken is approved here (BT106); the rest is removed.
-        const said = allowRemoved(values[0]);
-        if (jsonRequested) printDocument(textDocument('allow', { id: values[0] ?? null }, said.split(String.fromCharCode(10)), notices)); else console.log(said);
-      }
-      else if (values.length === 0 && parsed.switches.has('--json')) {
-        // One settings document on standard output; notices ride stderr (BT19).
-        setInstructionNoticeListener(line => console.error(line));
-        setMergeNoticeListener(line => console.error(line));
-        printDocument(configDocument(root, line => console.error(line)));
-      }
-      else if (parsed.switches.has('--json')) usageError('--json reads the settings and config set|add|remove writes them; drop --json: omakase-box config set <name> <value>');
-      else console.log(values.length === 0 ? renderConfig(root, { full: parsed.switches.has('--full') }) : changeConfig(root, values[0]!, values[1]!, values[2]!, text => console.log(text), values.length === 4 ? values[3] : undefined));
     } else if (subcommand === 'hook') {
       // BT9: the owner switches the hook on and off; hosts run the slot
       // commands. `hook start|pause|finish` is the one shared output command

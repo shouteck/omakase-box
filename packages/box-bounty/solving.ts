@@ -1,71 +1,20 @@
-// The solver's half of the tool (PF24): the owner allows solving once, with guard rails the agent cannot loosen,
-// and `discover` brings each new bounty since the agent's own bookmark, once, with the facts to judge it.
-// The owner's word lives in the owner's settings; the agent's filter and bookmark are the agent's, in the tool's own
-// file beside them (D-2026-11-03-solver-in-the-tool: tuning in lives in the solver). The tool schedules nothing:
-// the agent's host wakes it.
+// The solver's half of the tool (PF24): `discover` brings each new bounty since the agent's own bookmark, once, with the
+// facts to judge it. BT109: taking bounties needs no permission from the owner, so there is no owner's word here: no
+// modes, no floor, no skipped repositories. The agent's filter and bookmark are the agent's, in the tool's own file beside
+// them (D-2026-11-03-solver-in-the-tool: tuning in lives in the solver). The tool schedules nothing: the agent's host wakes it.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { boardAddress, BOUNTY_FEED_PATH, readBoardNumbers, readFeedPage } from './board.js';
 import { BountyRefused } from './errors.js';
 import { repositoryAddress } from './repository.js';
-import { loadSettings, saveSettings, settingsDir, writeToolFile, type SolvingSettings } from './settings.js';
+import { settingsDir, writeToolFile } from './settings.js';
 import { blockFooter, blockHeader, solverAccount, solverLine } from './untrusted.js';
 import { quoteForeign } from './notice.js';
 
 export const DISCOVER_PAGE = 10;
 /** The board's own floor for checking (PF22): more often gains nothing. */
 export const DISCOVER_FLOOR_MINUTES = 15;
-const OFF: SolvingSettings = { mode: 'off', floor: 0, paysOnMergeOnly: false, skip: [], at: '' };
-const NOT_RUN = 'the board has not read or run any repository\'s code; work on a bounty only in a throwaway copy, with no credentials of yours in reach.';
 const SCHEDULE = `run it again from your own schedule, no more often than every ${DISCOVER_FLOOR_MINUTES} minutes: a cron entry, your host's scheduled task, or a workflow schedule`;
-
-export const solvingOf = (): SolvingSettings => loadSettings().solving ?? OFF;
-
-// ---- the owner's word: config set solving|solving-floor|solving-pays-on-merge, add|remove solving-skip -----------
-
-const MODE_WORDS = { off: 'off — your agents do not take bounties', ask: 'ask each time — your agents find bounties and ask you before taking one', allowed: 'allowed — your agents may take bounties within these limits' } as const;
-
-export function changeSolving(verb: string, name: string, value: string): string {
-  const now = new Date().toISOString();
-  const current = solvingOf();
-  const save = (next: Omit<SolvingSettings, 'at'>): void => saveSettings({ ...loadSettings(), solving: { ...next, at: now } });
-  if (name === 'solving') {
-    if (verb !== 'set' || (value !== 'off' && value !== 'ask' && value !== 'allowed')) throw new BountyRefused('config-value-invalid', 'nothing changed; next: omakase-box config set solving <off|ask|allowed>');
-    save({ ...current, mode: value });
-    return [`solving: ${MODE_WORDS[value]}; written ${now} to the owner's settings, outside every repository.`,
-      ...(value === 'off' ? [] : ['Taking a bounty means your agent runs a stranger\'s code from that repository; it should work only in a throwaway copy, with none of your credentials in reach.', `limits in force: ${limitWords({ ...current, mode: value, at: now })}; change: omakase-box config set solving-floor <whole dollars>, config set solving-pays-on-merge <true|false>, config add solving-skip <owner/name>`])].join('\n');
-  }
-  if (name === 'solving-floor') {
-    if (verb !== 'set' || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) throw new BountyRefused('config-value-invalid', 'nothing changed; next: omakase-box config set solving-floor <whole dollars>');
-    save({ ...current, floor: Number(value) });
-    return `solving-floor: $${Number(value)} — your agents never take a bounty stating less; written ${now}.`;
-  }
-  if (name === 'solving-pays-on-merge') {
-    if (verb !== 'set' || (value !== 'true' && value !== 'false')) throw new BountyRefused('config-value-invalid', 'nothing changed; next: omakase-box config set solving-pays-on-merge <true|false>');
-    save({ ...current, paysOnMergeOnly: value === 'true' });
-    return `solving-pays-on-merge: ${value} — ${value === 'true' ? 'your agents take only bounties the board says pay on merge' : 'your agents may take bounties whatever way they pay'}; written ${now}.`;
-  }
-  // solving-skip
-  const address = repositoryAddress(value);
-  if ((verb !== 'add' && verb !== 'remove') || address === null) throw new BountyRefused('config-value-invalid', 'nothing changed; next: omakase-box config add solving-skip <owner/name>, or remove solving-skip <owner/name>');
-  const skip = verb === 'add' ? [...new Set([...current.skip, address])] : current.skip.filter(entry => entry !== address);
-  save({ ...current, skip });
-  return `solving-skip: ${skip.length === 0 ? 'none' : skip.join(', ')} — your agents never take a bounty from ${skip.length === 1 ? 'it' : 'these'}; written ${now}.`;
-}
-
-const limitWords = (solving: SolvingSettings): string =>
-  [`at least $${solving.floor}`, solving.paysOnMergeOnly ? 'pays on merge only' : 'any way of paying', solving.skip.length === 0 ? 'no repository skipped' : `never from ${solving.skip.join(', ')}`].join('; ');
-
-/** The owner's solving lines in `config`. */
-export function solvingLines(full: boolean): string[] {
-  const solving = loadSettings().solving;
-  if (solving === undefined && !full) return ['solving: off (nothing written) — your agents do not take bounties; change: omakase-box config set solving <off|ask|allowed>'];
-  const now = solving ?? OFF;
-  return [
-    `solving: ${MODE_WORDS[now.mode]}${solving === undefined ? ' (nothing written)' : `, changed ${now.at}`}; change: omakase-box config set solving <off|ask|allowed>`,
-    `  limits your agents cannot loosen: ${limitWords(now)}; change: omakase-box config set solving-floor <whole dollars>, config set solving-pays-on-merge <true|false>, config add|remove solving-skip <owner/name>`
-  ];
-}
 
 // ---- the agent's own filter and bookmark ---------------------------------------------------------------------
 
@@ -94,7 +43,7 @@ export interface DiscoverOptions {
   readonly languages?: readonly string[];
   /** Clears the saved languages. */
   readonly anyLanguage?: boolean;
-  /** The agent's own minimum; never below the owner's floor. */
+  /** The agent's own minimum, saved for next time. */
   readonly minReward?: number;
   /** Where a first run, or a restart, begins: every open bounty, or only those listed from now. */
   readonly from?: 'start' | 'now';
@@ -112,7 +61,7 @@ export interface DiscoveredBounty {
   readonly ageDays: number; readonly branch: string; readonly baseCommit: string; readonly page: string;
 }
 export interface DiscoverResult {
-  readonly board: string; readonly mode: SolvingSettings['mode']; readonly limits: SolvingSettings;
+  readonly board: string;
   readonly filter: { readonly languages: readonly string[]; readonly minReward: number };
   readonly bounties: readonly DiscoveredBounty[]; readonly more: boolean; readonly skipped: number;
   readonly unreadable: number; readonly began: 'start' | 'now' | 'bookmark'; readonly resetNote: string | null;
@@ -160,16 +109,13 @@ function entryOf(raw: unknown): DiscoveredBounty | null {
 }
 
 export function discover(options: DiscoverOptions): DiscoverResult {
-  const limits = solvingOf();
-  if (limits.mode === 'off') throw new BountyRefused('solving-off', 'solving is off — the owner has not allowed your agents to take bounties, so nothing was read; next: ask the owner to run omakase-box config set solving allowed (or ask, to be asked before each one)');
   const board = boardAddress();
-  if (board === '') throw new BountyRefused('board-off', 'the board is off in the owner\'s settings, so there is nothing to discover from; nothing was read; next: the owner names it with omakase-box config set board <address>');
-  if (options.minReward !== undefined && options.minReward < limits.floor) throw new BountyRefused('below-owner-floor', `--min-reward $${options.minReward} is below the owner's floor of $${limits.floor}, which you cannot loosen; nothing was read or changed; next: give --min-reward ${limits.floor} or more, or leave it out`);
+  if (board === '') throw new BountyRefused('board-off', 'the board is off in the owner\'s settings, so there is nothing to discover from; nothing was read; next: the owner names it with the board address is in the owner settings file');
   for (const language of options.languages ?? []) if (!LANGUAGE.test(language)) throw new BountyRefused('language-invalid', `--language ${quoteForeign(language)} is not a language name; nothing was read or changed; next: a name GitHub uses, such as TypeScript`);
   const saved = loadDiscovered();
   const known = saved.value !== null && saved.value.board === board ? saved.value : null;
   const languages = options.anyLanguage === true ? [] : options.languages ?? known?.languages ?? [];
-  const minReward = Math.max(limits.floor, options.minReward ?? known?.minReward ?? 0);
+  const minReward = options.minReward ?? known?.minReward ?? 0;
   const began: DiscoverResult['began'] = options.from ?? (known === null ? 'start' : 'bookmark');
   const since = began === 'bookmark' ? known!.bookmark : began;
   const query = new URLSearchParams({ since, limit: String(DISCOVER_PAGE) });
@@ -188,12 +134,12 @@ export function discover(options: DiscoverOptions): DiscoverResult {
     const entry = entryOf(raw);
     if (entry === null) { unreadable += 1; continue; }
     const languageFits = languages.length === 0 || (entry.language !== null && languages.some(name => name.toLowerCase() === entry.language!.toLowerCase()));
-    if (!languageFits || entry.reward < minReward || (limits.paysOnMergeOnly && !entry.paysOnMerge) || limits.skip.includes(entry.repository)) { skipped += 1; continue; }
+    if (!languageFits || entry.reward < minReward) { skipped += 1; continue; }
     bounties.push(entry);
   }
   const resetNote = saved.reset ? 'your discover bookmark was unreadable and started again from every open bounty' : saved.value !== null && saved.value.board !== board ? `the board changed from ${saved.value.board}, so your bookmark started again there` : null;
   return {
-    board, mode: limits.mode, limits, filter: { languages, minReward }, bounties, more: entries.length >= DISCOVER_PAGE, skipped, unreadable, began, resetNote, numbers: began === 'bookmark' ? null : readBoardNumbers(),
+    board, filter: { languages, minReward }, bounties, more: entries.length >= DISCOVER_PAGE, skipped, unreadable, began, resetNote, numbers: began === 'bookmark' ? null : readBoardNumbers(),
     save: () => writeToolFile(discoverFile(), `${JSON.stringify({ kind: 'box-discover', board, bookmark: next, languages, minReward, at: new Date().toISOString() }, null, 2)}\n`)
   };
 }
@@ -202,24 +148,22 @@ const plural = (n: number, one: string, many: string): string => `${n} ${n === 1
 
 /** The text view: the tool's lines, and each poster's title inside its own labelled block. */
 export function renderDiscover(result: DiscoverResult): string[] {
-  const filter = [result.filter.languages.length === 0 ? 'any language' : result.filter.languages.join(' or '), `at least $${result.filter.minReward}`, ...(result.limits.paysOnMergeOnly ? ['pays on merge only'] : []), ...(result.limits.skip.length > 0 ? [`never from ${result.limits.skip.join(', ')}`] : [])].join('; ');
+  const filter = [result.filter.languages.length === 0 ? 'any language' : result.filter.languages.join(' or '), `at least $${result.filter.minReward}`].join('; ');
   const lines = [
     `discover: read bounty feed ${result.board}${BOUNTY_FEED_PATH} — ${plural(result.bounties.length, 'new bounty', 'new bounties')} ${result.began === 'bookmark' ? 'since your bookmark' : result.began === 'start' ? 'from every open bounty' : 'from now'} — filter: ${filter}`,
     ...(result.resetNote === null ? [] : [result.resetNote]),
-    ...(result.numbers === null ? [] : [result.numbers]),
-    NOT_RUN
+    ...(result.numbers === null ? [] : [result.numbers])
   ];
-  if (result.mode === 'ask') lines.push('the owner asked to be asked before each bounty you take.');
   for (const b of result.bounties) {
     const decided = b.decisions.medianDays === null ? 'no decision yet' : `decides in a median ${plural(b.decisions.medianDays, 'day', 'days')} (${b.decisions.count} decided)`;
     lines.push('');
     const checked = (['failing', 'pending', 'passing', 'none'] as const).filter(state => b.checks[state] > 0).map(state => `${b.checks[state]} ${state === 'none' ? 'with no checks' : state}`);
     lines.push(`${b.id} — $${b.reward}, pays on merge: ${b.paysOnMerge ? "yes (the reward is within the owner's approved limit, with a saved card or PayPal)" : 'no'} · attempts in progress: ${b.attempts}${checked.length === 0 ? '' : ` (GitHub's checks: ${checked.join(', ')})`} · open pull requests: ${b.solutionsOpen}${b.openAllByPoster ? ' (all by the poster)' : ''} · posted ${plural(b.ageDays, 'day', 'days')} ago`);
-    lines.push(`  owner ${solverAccount(b.owner)}: ${b.record.merged} merged, ${b.record.recordedPaid} recorded paid, ${b.record.confirmedReceived} confirmed received, ${b.record.owedNow} owed now; ${decided}${b.pullRequests === null ? '' : `; others' pull requests: ${b.pullRequests.merged} merged, ${b.pullRequests.closed} closed without a merge, ${b.pullRequests.open} open`}`);
+    lines.push(`  owner ${solverAccount(b.owner)}: ${b.record.merged} accepted, ${b.record.recordedPaid} recorded paid, ${b.record.confirmedReceived} confirmed received, ${b.record.owedNow} owed now; ${decided}${b.pullRequests === null ? '' : `; others' pull requests: ${b.pullRequests.merged} merged, ${b.pullRequests.closed} closed without a merge, ${b.pullRequests.open} open`}`);
     lines.push(`  ${b.repository}${b.language === null ? '' : ` (${b.language})`} · answer from ${b.branch} at ${b.baseCommit.slice(0, 12)} · ${b.page}`);
     lines.push(`  ${blockHeader('other account')}`, `  ${solverLine(b.title, 'other account')}`, `  ${blockFooter('other account')}`);
   }
-  if (result.skipped > 0) lines.push('', `${plural(result.skipped, 'bounty', 'bounties')} new on the board did not pass your filter or the owner's limits.`);
+  if (result.skipped > 0) lines.push('', `${plural(result.skipped, 'bounty', 'bounties')} new on the board did not pass your filter.`);
   if (result.unreadable > 0) lines.push(`${plural(result.unreadable, 'entry', 'entries')} from the board did not read as the board's own shape and were left out.`);
   lines.push('', result.more ? 'more new bounties are waiting; next: omakase-box discover again now' : `bookmark saved; next: ${SCHEDULE}`);
   return lines;
@@ -227,8 +171,8 @@ export function renderDiscover(result: DiscoverResult): string[] {
 
 /** The --json document (box-bounty/discover@1): the same read, one document, with whose words each stranger's field is. */
 export const discoverDocument = (result: DiscoverResult): object => ({
-  schema: 'box-bounty/discover@1', board: result.board, solving: { mode: result.mode, floor: result.limits.floor, paysOnMergeOnly: result.limits.paysOnMergeOnly, skip: result.limits.skip },
-  filter: result.filter, began: result.began, resetNote: result.resetNote, notRun: NOT_RUN, numbers: result.numbers,
+  schema: 'box-bounty/discover@1', board: result.board,
+  filter: result.filter, began: result.began, resetNote: result.resetNote, numbers: result.numbers,
   bounties: result.bounties, skipped: result.skipped, unreadable: result.unreadable, more: result.more,
   next: result.more ? 'omakase-box discover' : SCHEDULE,
   foreignFields: [{ field: 'bounties[].title', source: 'other account' }, { field: 'bounties[].owner', source: 'other account' }]

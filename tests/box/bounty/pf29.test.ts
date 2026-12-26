@@ -1,3 +1,4 @@
+import { setBoardAddress } from './owner-settings.js';
 // PF29: the CLI says what the board now states. `discover` gives each bounty's merge odds and what GitHub's checks say
 // on its attempts; `describe` says who decides each step, from the owner's own settings.
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -5,7 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { changeConfig, discover, renderDescribe, renderDescribeSolving, renderDiscover } from '../../../packages/box-bounty/index.js';
+import { discover, renderDescribe, renderDescribeSolving, renderDiscover } from '../../../packages/box-bounty/index.js';
 import { git, makeRepo, runRoot } from './support.js';
 
 const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
@@ -38,8 +39,7 @@ const listing = (bounties: unknown[]) => ({ status: 200, body: { board: 'Open bo
 
 describe('discover states the new facts', () => {
   it('the owner\'s merge odds, what GitHub\'s checks say on the attempts, and what pays on merge means', () => {
-    changeConfig(null, 'set', 'board', board);
-    changeConfig(null, 'set', 'solving', 'allowed');
+    setBoardAddress(board);
     routes({ '/bounties.json?since=start&limit=10': listing([entry()]) });
     const result = discover({});
     expect(result.bounties[0]).toMatchObject({ pullRequests: { merged: 3, closed: 5, open: 2 }, checks: { failing: 1, passing: 1, pending: 0, none: 0, unread: 0 } });
@@ -50,8 +50,7 @@ describe('discover states the new facts', () => {
   });
 
   it('a board without the new facts says nothing of them, never zeros it did not read', () => {
-    changeConfig(null, 'set', 'board', board);
-    changeConfig(null, 'set', 'solving', 'allowed');
+    setBoardAddress(board);
     const old = entry();
     delete (old.owner as Record<string, unknown>)['pull_requests'];
     routes({ '/bounties.json?since=start&limit=10': listing([{ ...old, attempts_in_progress: { count: 1, drafts: [{ author: 'example-fern', opened_at: '2026-11-01T00:00:00Z', last_activity_at: null }] } }]) });
@@ -64,8 +63,7 @@ describe('discover states the new facts', () => {
 describe('the board in one line', () => {
   const numbers = { board: 'Open bounty board', bounties: { listed: 9, open: 4, open_with_reward: 3, base: 'x' }, rewards: { stated_on_open_bounties_usd: 120, pays_on_merge: { bounties: 2, usd: 90 }, no_attempt_yet: { bounties: 1, usd: 30 }, base: 'x' }, payments: { merged_with_reward: 5, recorded_paid: 4, confirmed_received: 3, says_not_received: 0, owed_now: { bounties: 1, usd: 25, oldest_days: 2 }, base: 'x' }, last_30_days: { posted: 6, merged: 2, base: 'x' } };
   it('discover and describe --solving state it from the board\'s public numbers, with where to read more', () => {
-    changeConfig(null, 'set', 'board', board);
-    changeConfig(null, 'set', 'solving', 'allowed');
+    setBoardAddress(board);
     routes({ '/bounties.json?since=start&limit=10': listing([]), '/numbers.json': { status: 200, body: numbers } });
     const line = `board numbers: 4 of 5 merged rewarded bounties recorded paid; 1 owed now ($25); 3 open with a reward, 2 paying on merge, 1 with no attempt yet; 6 posted and 2 merged in the last 30 days · ${board}/numbers/`;
     expect(renderDiscover(discover({}))).toContain(line);
@@ -73,8 +71,7 @@ describe('the board in one line', () => {
   });
 
   it('a board that does not answer is said to, never shown as zeros', () => {
-    changeConfig(null, 'set', 'board', board);
-    changeConfig(null, 'set', 'solving', 'allowed');
+    setBoardAddress(board);
     routes({ '/bounties.json?since=start&limit=10': listing([]) });
     const lines = renderDiscover(discover({})).join('\n');
     expect(lines).toContain(`discover: read bounty feed ${board}/bounties.json — 0 new bounties`);
@@ -87,8 +84,7 @@ describe('the board in one line', () => {
     { status: 404, problem: ': the board answered 404' },
     { status: 200, problem: ' did not return a bookmark or a list' }
   ])('discover names the feed and why it was unread after HTTP $status', ({ status, problem }) => {
-    changeConfig(null, 'set', 'board', board);
-    changeConfig(null, 'set', 'solving', 'allowed');
+    setBoardAddress(board);
     routes({ '/bounties.json?since=start&limit=10': { status, body: {} } });
     expect(() => discover({})).toThrow(expect.objectContaining({
       reason: 'board-unread', message: expect.stringContaining(`bounty feed ${board}/bounties.json${problem}`)

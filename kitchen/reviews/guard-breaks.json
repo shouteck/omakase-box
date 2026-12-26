@@ -272,9 +272,9 @@
         "O1"
       ],
       "file": "packages/box-bounty/settings.ts",
-      "find": "  if (Object.keys(settings.repositories).length === 0) return { amount: 0 };",
-      "replace": "  if (Object.keys(settings.repositories).length === 0) throw new Error('an empty settings file refuses every post');",
-      "note": "an empty settings file refuses posts: the settings file would grant or refuse a post",
+      "find": "  if (choice.kind === 'unlisted') {",
+      "replace": "  if (choice.kind === 'one' && loadSettings().repositories[choice.address] === undefined) throw new BountyRefused('repository-choice-needed', 'the settings file does not list this repository; next: none');\n  if (choice.kind === 'unlisted') {",
+      "note": "a checkout whose repository has no settings entry is refused: the settings file would grant or refuse a post (BT110: the break moved from the removed empty-file branch to requireRepository)",
       "tests": [
         "tests/box/bounty/bt22.test.ts"
       ]

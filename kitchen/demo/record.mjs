@@ -237,7 +237,7 @@ async function main() {
         ? `This is a <b>real run</b>: the tool posts a test bounty in <b>github.com/${REAL_REPO}</b>, a test repository run by the owner, and pays nothing — the $1 reward is a test payment link.`
         : 'This is a <b>stand-in run</b>: a fake GitHub on this machine. <b>No network, no credential, nothing leaves the machine.</b>',
       'Both solvers are played by the owner\'s own GitHub account because this is a test — in real use they are other people. That is why the pay message names the owner\'s account.',
-      'The owner decided once, before the demo: this repository may carry bounties, each stating a usual reward of $1.',
+      'The owner decided once, before the demo: this repository may carry bounties, each naming its own reward of $1.',
       "What looks like a terminal is the replay's real output shown in a browser — not a filmed window. One line before each step says who is acting; the payment link itself is never opened.",
     ]));
     index.push({ at: at(), who: 'title card', still: await still('card-title.png'), address: '' });

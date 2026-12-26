@@ -1,17 +1,11 @@
 import { attemptsOf, isOpenStage, listRecords } from './record.js';
 import { renderOpenLine } from './render.js';
-import { instructionBlock, solvingAllowed } from './instructions.js';
-import { repoReward } from './settings.js';
+import { instructionBlock } from './instructions.js';
 import { boardAddress, BOUNTY_FEED_PATH, readBoardNumbers } from './board.js';
-import { solvingLines, solvingOf } from './solving.js';
-import { DESCRIBE_LINES, describeModeLine, describeRewardLine, renderRulesBlock, SOLVING_LINES } from './wording.js';
+import { DESCRIBE_LINES, DESCRIBE_SOLVING_LINE, renderRulesBlock, SOLVING_LINES } from './wording.js';
 
 export function renderDescribe(repoRoot: string | null): string {
-  const { amount } = repoRoot === null ? { amount: 0 } : repoReward(repoRoot);
-  // The reward sentence sits where the frozen text ended its thought — the
-  // amount is generated from this repository's own entry, never hard-coded.
-  const at = DESCRIBE_LINES.indexOf('available.');
-  const lines: string[] = [...DESCRIBE_LINES.slice(0, at + 1), describeRewardLine(amount), ...DESCRIBE_LINES.slice(at + 1), describeModeLine(solvingOf().mode), ''];
+  const lines: string[] = [...DESCRIBE_LINES, DESCRIBE_SOLVING_LINE, ''];
   if (repoRoot === null) {
     lines.push('the facts for choosing need a repository: run inside a checkout or pass --repo <path>.');
     return lines.join('\n');
@@ -28,9 +22,7 @@ export function renderDescribe(repoRoot: string | null): string {
     return Number.isFinite(hours) && hours >= 0 ? [hours] : [];
   });
   lines.push('the facts for choosing, from this project\'s records:');
-  lines.push(amount === 0
-    ? '  cost: GitHub posting is public and free; no reward is set, so a bounty is not posted without one. A draft is free; preparing and judging solutions takes your time.'
-    : `  cost: GitHub posting is public and free; every bounty states a reward of $${amount} — the owner pays it, and posting an answer does not guarantee it. A draft is free; preparing and judging solutions takes your time.`);
+  lines.push('  cost: GitHub posting is public and free; a bounty states the reward it names with create --reward, and the owner pays it; posting an answer does not guarantee it. A draft is free; preparing and judging solutions takes your time.');
   if (posted.length === 0) lines.push('  expected wait: unknown; no bounty history yet.');
   else lines.push(`  expected wait: ${waits.length === 0 ? 'no solution wait recorded yet' : `${Math.min(...waits).toFixed(1)} to ${Math.max(...waits).toFixed(1)} hours from posting to the first solution recorded, across ${waits.length} bounty/bounties`}; ${merged.length} of ${ended.length} ended posted bounties had a solution merged. Past waits do not predict the next answer.`);
   lines.push('  how a solution is treated: each one arrives as a numbered attempt; the report states facts about the change and runs nothing. Choosing is yours.');
@@ -40,21 +32,18 @@ export function renderDescribe(repoRoot: string | null): string {
 }
 
 export function renderRules(repoRoot: string | null): string {
-  return ['the tool keeps this fixed block in existing instruction files after omakase-box config set instructions true:', '', repoRoot === null ? renderRulesBlock('idle', solvingAllowed()) : instructionBlock(repoRoot)].join('\n');
+  return ['the tool keeps this fixed block in existing instruction files after omakase-box setup:', '', repoRoot === null ? renderRulesBlock('idle') : instructionBlock(repoRoot)].join('\n');
 }
 
-/** `describe --solving` (PF27): the solving half, then where this machine stands. It reads no repository. */
+/** `describe --solving` (PF27): the solving half, then where the board stands. It reads no repository. */
 export function renderDescribeSolving(): string {
   const board = boardAddress();
   return [
     ...SOLVING_LINES,
     '',
-    ...solvingLines(false),
-    board === '' ? 'board: none named, so there is nothing to discover; the owner names one with omakase-box config set board <address>' : `bounty feed: ${board}${BOUNTY_FEED_PATH} — public JSON, no sign-in; omakase-box discover reads this feed`,
+    board === '' ? 'board: none named, so there is nothing to discover; the owner names one with the board address is in the owner settings file' : `bounty feed: ${board}${BOUNTY_FEED_PATH} — public JSON, no sign-in; omakase-box discover reads this feed`,
     ...(board === '' ? [] : [readBoardNumbers() ?? '']),
     '',
-    solvingOf().mode === 'off'
-      ? 'next: ask the owner to run omakase-box config set solving allowed (or ask, to be asked before each bounty)'
-      : 'next: omakase-box discover --language <a language you work in>, then omakase-box take <id>'
+    'next: omakase-box discover --language <a language you work in>, then omakase-box take <id>'
   ].join('\n');
 }

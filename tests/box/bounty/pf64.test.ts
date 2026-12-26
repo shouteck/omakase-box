@@ -8,6 +8,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { answerGitHub, checkMergedSolutions, loadRecord, metaSet, payNotice, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
 import { checkedPaying, payOutcomeShape, type PayOutcome } from '../../../packages/box-bounty/pay.js';
 import { fixture } from './github-fixture.js';
+
+// BT110: the bounty names its reward at create; this fixture's record carries $5.
+const fixture5 = (run: Parameters<typeof fixture>[0]) => fixture(run, undefined, undefined, undefined, undefined, 5);
 import { git, runRoot } from './support.js';
 
 const BOARD = 'https://board.example';
@@ -90,7 +93,7 @@ describe('against a board', { timeout: 180000 }, () => {
   afterAll(() => { server.kill(); });
   const routes = (next: Record<string, unknown>) => writeFileSync(join(folder, 'routes.json'), JSON.stringify(Object.fromEntries(Object.entries(next).map(([path, body]) => [path, { status: 200, body }]))));
 
-  it('the owner: the close reads the bounty\'s answer, keeps it, and status says the same line until it is paid', () => fixture(({ repo, id, scratch, pr }) => {
+  it('the owner: the close reads the bounty\'s answer, keeps it, and status says the same line until it is paid', () => fixture5(({ repo, id, scratch, pr }) => {
     const path = join(scratch, 'settings', 'settings.json');
     const at = '2026-10-01T00:00:00.000Z';
     writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), board, repositories: { 'owner/project': { bounty: 'allowed', at, changes: [], reward: { amount: 5, at } } } }));

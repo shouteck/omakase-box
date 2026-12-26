@@ -22,6 +22,8 @@ import './support.js';
 import { checkMergedSolutions, listGitHubAnswers, loadRecord, postBounty, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
 import { git, write } from './support.js';
 import { answerGhInProcess, fixture, postedFixture } from './github-fixture.js';
+// A fixture whose bounty names $5 from the start: the reward these tests used to write into the settings file.
+const fixture5 = (run: Parameters<typeof fixture>[0], title?: string) => fixture(run, title, undefined, undefined, undefined, 5);
 import type { GhState, GithubFixture } from './github-fixture.js';
 
 const STRIPE_LIVE = 'https://buy.stripe.com/9AQ00deadbeef0000';
@@ -33,13 +35,6 @@ const noticed: string[] = [];
 setMergeNoticeListener(line => noticed.push(line));
 
 // The repository carries a reward (bound at post time, so a wrongful close
-// would truly pay): the same bytes bt11b's reward5 writes.
-const reward5 = (scratch: string): void => {
-  const path = join(scratch, 'settings', 'settings.json');
-  const settings = JSON.parse(readFileSync(path, 'utf8'));
-  settings.repositories = { ...(settings.repositories ?? {}), 'owner/project': { bounty: 'allowed', at: '2026-10-01T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-01T00:00:00.000Z' } } };
-  writeFileSync(path, JSON.stringify(settings));
-};
 
 /** Point a fixture pull request's description at the text — bt11b's helper. */
 const body = (state: () => GhState, update: (change: Partial<GhState>) => void, n: number, text: string): void => {
@@ -53,7 +48,6 @@ const postOnChildOfRoot = (repo: string, id: string, scratch: string): string =>
   write(repo, 'second.txt', 'main moved past the root\n');
   git(repo, ['add', 'second.txt']);
   git(repo, ['commit', '-qm', 'second']);
-  reward5(scratch);
   postBounty(repo, id, 'github');
   return loadRecord(repo, id).github!.commit;
 };
@@ -76,7 +70,7 @@ const expectStaysOpen = (context: GithubFixture, id: string, head: string): void
 };
 
 describe('a pull request pointing at history the branch already has closes nothing', () => {
-  it('head is the parent of the posted commit, the branch advanced past it', () => fixture(context => {
+  it('head is the parent of the posted commit, the branch advanced past it', () => fixture5(context => {
     const { repo, id, scratch, state, update, prCommit } = context;
     const posted = postOnChildOfRoot(repo, id, scratch);
     const parent = git(repo, ['rev-parse', `${posted}^`]);
@@ -91,7 +85,7 @@ describe('a pull request pointing at history the branch already has closes nothi
     expectStaysOpen(context, id, parent);
   }, 'Repair app'));
 
-  it('head IS the posted commit — a zero-change request', () => fixture(context => {
+  it('head IS the posted commit — a zero-change request', () => fixture5(context => {
     const { repo, id, scratch, state, update, prCommit } = context;
     const posted = postOnChildOfRoot(repo, id, scratch);
     prCommit(posted, 'solver');
@@ -100,7 +94,7 @@ describe('a pull request pointing at history the branch already has closes nothi
     expectStaysOpen(context, id, posted);
   }, 'Repair app'));
 
-  it('head landed through a side branch that never descended from the posted commit', () => fixture(context => {
+  it('head landed through a side branch that never descended from the posted commit', () => fixture5(context => {
     const { repo, id, scratch, state, update, prCommit } = context;
     const posted = postOnChildOfRoot(repo, id, scratch);
     const root = git(repo, ['rev-parse', `${posted}^`]);

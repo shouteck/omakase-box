@@ -1,7 +1,8 @@
+import { planBounty } from './owner-settings.js';
 import { readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BountyRefused, finalizeBounty, loadRecord, planBounty } from '../../../packages/box-bounty/index.js';
+import { BountyRefused, finalizeBounty, loadRecord } from '../../../packages/box-bounty/index.js';
 import type { CreateOptions } from '../../../packages/box-bounty/index.js';
 import { listTree, makeRepo, runRoot, write } from './support.js';
 

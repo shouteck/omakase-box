@@ -22,7 +22,7 @@ it.each([
       await board.env.DB.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run();
       const { stdout } = await promisify(execFile)(process.execPath, [rehearsal, scratch, board.url, ...extra], { timeout: 85000 });
       expect(stdout).toContain('Posted on the local board:');
-      expect(stdout).toContain('Recorded paid on the local board (no money moved):');
+      expect(stdout).toContain('Owed on the local board (no money moved):'); // BT110: the paid record step is removed with config; the rehearsal stops at owed
     } finally {
       await board.stop();
     }

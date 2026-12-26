@@ -47,6 +47,12 @@ describe('BT53: the README names only commands this build has', () => {
     expect(README).not.toContain('keeps naming the payment owed');
   });
 
+  it('5. the solving half is in the README: find a bounty, and connect Stripe to be paid; no permission step', () => {
+    expect(README).toContain('Find a bounty to solve with Omakase Box.');
+    expect(README).toContain('**To solve:** Connect Stripe.');
+    expect(README.toLowerCase()).not.toMatch(/permission|ask first|allow/);
+  });
+
   it('6. the board is named, with the three ways to pay', () => {
     expect(README.split(BOARD_DEFAULT).length - 1).toBeGreaterThanOrEqual(1);
     for (const way of ['automatic', 'one click', 'by hand']) expect(README.toLowerCase(), way).toContain(way);

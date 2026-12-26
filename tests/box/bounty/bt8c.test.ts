@@ -1,8 +1,9 @@
+import { addNeverPath, addSafePath, planBounty } from './owner-settings.js';
 import { postToGitHub, statusGitHub } from './github-solver.js';
 import { readFileSync, writeFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { changeConfig, changePublishList, closeBounty, finalizeBounty, loadRecord, planBounty, postBounty, previewGitHub, renderConfig, renderPreview, renderStatus, renderSummary, scanText } from '../../../packages/box-bounty/index.js';
+import { closeBounty, finalizeBounty, loadRecord, postBounty, previewGitHub, renderPreview, renderStatus, renderSummary, scanText } from '../../../packages/box-bounty/index.js';
 import type { CreateOptions } from '../../../packages/box-bounty/index.js';
 import { git, makeRepo, ownerSays, runRoot, write } from './support.js';
 import { fixture, refused } from './github-fixture.js';
@@ -22,49 +23,11 @@ function options(repo: string, extra: Partial<CreateOptions> = {}): CreateOption
 }
 
 describe('the owner\'s two lists live in the owner\'s settings, never in the project', () => {
-  it('bare config shows both lists and the commands that change them', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    let config = renderConfig(repo);
-    expect(config).toContain('never publish');
-    expect(config).toContain('safe to publish');
-    changeConfig(repo, 'add', 'safe-to-publish', 'src/app.py');
-    changeConfig(repo, 'add', 'never-publish', 'src');
-    config = renderConfig(repo);
-    expect(config).toContain('safe to publish: "src/app.py"');
-    expect(config).toContain('never publish: "src"');
-    changeConfig(repo, 'remove', 'safe-to-publish', 'src/app.py');
-    expect(renderConfig(repo)).toContain('safe to publish: none listed');
-    // Removing an entry that is not listed is a named refusal, nothing changes.
-    refused(() => changeConfig(repo, 'remove', 'never-publish', 'nope.txt'), 'publish-list-not-listed');
-  });
-
   // @guards O1
   it('a project file that claims either list is refused by name and grants nothing', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     write(repo, 'settings.json', JSON.stringify({ 'safe-to-publish': ['src/app.py'] }));
     refused(() => planBounty(options(repo)), 'project-claims-list');
-    refused(() => renderConfig(repo), 'project-claims-list');
-  });
-});
-
-describe('list entries are validated — outside paths, links and never-ship-as-safe refuse', () => {
-  it('a path resolving outside the repository is refused for either list', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    refused(() => changePublishList(repo, 'never-publish', 'add', '../outside.txt'), 'publish-list-outside');
-    refused(() => changePublishList(repo, 'safe-to-publish', 'add', '../outside.txt'), 'publish-list-outside');
-  });
-
-  it('a path that resolves through a link is refused', () => {
-    const repo = makeRepo({ 'real/target.txt': 'x\n' });
-    symlinkSync(join(repo, 'real'), join(repo, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
-    refused(() => changePublishList(repo, 'never-publish', 'add', 'linked/target.txt'), 'publish-list-link');
-    refused(() => changePublishList(repo, 'safe-to-publish', 'add', 'linked/target.txt'), 'publish-list-link');
-  });
-
-  // @guards P2
-  it('a never-ship path cannot be safe-listed', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    refused(() => changePublishList(repo, 'safe-to-publish', 'add', '.env'), 'publish-list-never-ship');
   });
 });
 
@@ -74,7 +37,7 @@ describe('never publish keeps a listed path out of every bounty', () => {
     write(repo, 'mine/data.txt', 'key = "AKIA' + 'IOSFODNN7EXAMPLE' + '"\n');
     git(repo, ['add', 'mine/data.txt']);
     git(repo, ['commit', '-qm', 'mine']);
-    changePublishList(repo, 'never-publish', 'add', 'mine');
+    addNeverPath(repo, 'mine');
     let thrown: unknown;
     try { postBounty(repo, id, 'github'); } catch (error) { thrown = error; }
     expect((thrown as { reason: string }).reason).toBe('github-never-ship');
@@ -84,7 +47,7 @@ describe('never publish keeps a listed path out of every bounty', () => {
   // @guards C1
   it('the snapshot keeps a listed path out of the shipped set at create', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n', 'private/notes.txt': 'owner only\n' });
-    changePublishList(repo, 'never-publish', 'add', 'private');
+    addNeverPath(repo, 'private');
     const plan = planBounty(options(repo));
     expect(plan.files.some(file => file.path.startsWith('private/'))).toBe(false);
     expect(plan.ruleRemovals.some(entry => entry.rule === 'owner-never-publish')).toBe(true);
@@ -101,7 +64,7 @@ describe('the scan hold — the owner decides in config, the agent cannot answer
     // The hold still stands and nothing was published.
     expect(loadRecord(repo, id).scanFindings?.some(finding => finding.settled === null)).toBe(true);
     expect(state().issues).toHaveLength(0);
-    changeConfig(repo, 'add', 'safe-to-publish', 'keys.txt');
+    addSafePath(repo, 'keys.txt');
     postBounty(repo, id, 'github');
     expect(state().issues).toHaveLength(1);
     // The record keeps what was flagged and what happened.
@@ -211,7 +174,7 @@ describe('a settled finding claims only what was verified, and stays visible', (
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     write(repo, 'keys.txt', 'key = "AKIA' + 'IOSFODNN7EXAMPLE' + '"\n');
     const { id } = finalizeBounty(planBounty(options(repo)));
-    changeConfig(repo, 'add', 'safe-to-publish', 'keys.txt');
+    addSafePath(repo, 'keys.txt');
     ownerSays(repo, 'allowed');
     postToGitHub(repo, id);
     const settled = loadRecord(repo, id).scanFindings?.[0]?.settled;

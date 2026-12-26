@@ -5,9 +5,10 @@ import { attemptsOf, loadRecord } from '../../../packages/box-bounty/record.js';
 import { chmodSync, copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { expect, vi } from 'vitest';
-import { BountyRefused, finalizeBounty, lookBounty, planBounty, postBounty } from '../../../packages/box-bounty/index.js';
+import { BountyRefused, finalizeBounty, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
+import { planBounty } from './owner-settings.js';
 import { removeTree } from './remove-tree.js';
-import { git, makeRepo, readRecordRaw, recordFilePath, runRoot, write, writeRecordRaw } from './support.js';
+import { git, makeRepo, readRecordRaw, recordFilePath, rewriteRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
 import { requireRepository } from '../../../packages/box-bounty/settings.js';
 import { resolveProgram } from '../../../packages/box-bounty/program.js';
 import { useGitHubTransportForTests } from '../../../packages/box-bounty/gh.js';
@@ -87,6 +88,12 @@ export interface GhState {
   rateLimitReset?: number;
   loseIssueResponse?: boolean;
   failBodyUpdate?: boolean;
+  /** BT109: a pull request create that fails as a dropped connection does: the stop after a push, before the draft exists. */
+  failPulls?: boolean;
+  /** BT115: the author of a pull request the create makes (default 'solver'). */
+  prAuthor?: string;
+  /** BT115: a pull request create GitHub refuses with its own words (a 422 with errors), for the refusals that are not retried. */
+  refusePulls?: { message: string; errors?: { code: string; field?: string; message?: string }[] } | undefined;
   graphqlMode?: 'empty-next' | 'repeat-next' | 'bad-edge';
   account: string;
   repository: string;
@@ -234,7 +241,9 @@ else if (endpoint === 'graphql') {
 }
 // PF25: a fork under the signed-in account, its own repository answer, and a pull request's state changed (close).
 else if (resource === 'repos/' + state.repository + '/forks' && input) { state.forked = state.account + '/' + state.repository.split('/')[1]; result = { full_name: state.forked, owner: { login: state.account } }; }
-else if (state.forked && resource === 'repos/' + state.forked) result = { full_name: state.forked, private: false, visibility: 'public', permissions: { push: true }, fork: true };
+// BT109: before the fork exists, the solver's own copy of the repository is 404, as GitHub answers it.
+else if (!state.forked && state.account && state.account + '/' + state.repository.split('/')[1] !== state.repository && resource === 'repos/' + state.account + '/' + state.repository.split('/')[1]) { save(); process.stdout.write('HTTP/2.0 404 Not Found\r\n\r\n{"message":"Not Found"}'); process.exit(1); }
+else if (state.forked && resource === 'repos/' + state.forked) result = { full_name: state.forked, private: false, visibility: 'public', permissions: { push: true }, fork: true, parent: { full_name: state.repository } }; // BT109: a fork names its parent
 else if (resource.includes('/pulls/') && input && typeof input.state === 'string') { const pr = state.prs.find(entry => entry.number === Number(resource.split('/pulls/')[1])); if (!pr) fail(); pr.state = input.state; result = publicPr(pr); }
 else if (endpoint === 'user') result = { login: state.account };
 else if (endpoint === 'repos/' + state.repository) result = state.malformed ? { visibility: '${leakCanary}' } : { full_name: state.repository, private: state.private, visibility: state.visibility, permissions: { push: state.push ?? true }, html_url: 'https://github.com/' + state.repository, default_branch: 'main' };
@@ -244,9 +253,12 @@ else if (resource.startsWith('repos/' + state.repository + '/git/ref/heads/')) {
   if (ref.status !== 0) fail();
   result = { ref: 'refs/heads/' + branch, object: { type: 'commit', sha: ref.stdout.trim() } };
 }
+// BT115: "no commits yet" is what GitHub answers for a head branch it has not read: the create is retried.
+else if (resource.endsWith('/pulls') && input && state.failPulls) { save(); process.stdout.write('HTTP/2.0 422 Unprocessable Entity\n\n' + JSON.stringify({ message: 'Validation Failed', errors: [{ resource: 'PullRequest', code: 'custom', message: 'No commits between owner:main and box-solve' }] })); process.exit(1); }
+else if (resource.endsWith('/pulls') && input && state.refusePulls) { save(); process.stdout.write('HTTP/2.0 422 Unprocessable Entity\n\n' + JSON.stringify({ message: 'Validation Failed', ...state.refusePulls })); process.exit(1); }
 else if (resource.endsWith('/pulls') && input) {
   const n = nextNumber();
-  result = { number: n, html_url: 'https://github.com/' + state.repository + '/pull/' + n, state: 'open', draft: input.draft === true, title: input.title, body: input.body, user: { login: input.user ?? input.author ?? 'solver' }, head: { sha: input.head ?? '0'.repeat(40) }, base: { ref: input.base ?? 'main', repo: { full_name: state.repository } } };
+  result = { number: n, html_url: 'https://github.com/' + state.repository + '/pull/' + n, state: 'open', draft: input.draft === true, title: input.title, body: input.body, user: { login: input.user ?? input.author ?? state.prAuthor ?? 'solver' }, head: { sha: input.head ?? '0'.repeat(40) }, base: { ref: input.base ?? 'main', repo: { full_name: state.repository } } };
   state.prs.push({ ...result, files: [], ...(typeof input.head === 'string' ? { headRef: input.head.split(':').pop() } : {}) });
 }
 else if (endpoint.includes('/pulls/')) {
@@ -267,7 +279,9 @@ else if (endpoint.includes('/pulls/')) {
   const base = query.get('base');
   // BT116: a listing answers GitHub's mark as a single read does (a head reached its base is merged).
   state.prs.forEach(markMerged);
-  result = paged(state.prs.filter(pr => (wanted === 'all' || (pr.state ?? 'open') === wanted) && (base === null || pr.base.ref === base)).map(publicPr));
+  // BT109: head=owner:branch filters by the branch name, and each pull request says its head ref, as GitHub does.
+  const head = query.get('head');
+  result = paged(state.prs.filter(pr => (wanted === 'all' || (pr.state ?? 'open') === wanted) && (base === null || pr.base.ref === base) && (head === null || pr.headRef === head.split(':').pop())).map(pr => ({ ...publicPr(pr), head: { ...publicPr(pr).head, ref: pr.headRef } })));
 }
 else if (endpoint.includes('/labels/')) {
   const name = decodeURIComponent(endpoint.split('/labels/')[1].split('?')[0]);
@@ -385,7 +399,7 @@ function silenceGitHousekeeping(path: string): void {
   git(path, ['config', 'maintenance.auto', 'false']);
 }
 
-function makeWorld(title: string, files: Record<string, string>, resumeNote?: string, publicNote?: string, existing?: { repo: string; id: string; repository?: string | undefined }): World {
+function makeWorld(title: string, files: Record<string, string>, resumeNote?: string, publicNote?: string, existing?: { repo: string; id: string; repository?: string | undefined }, reward = 0): World {
   const repo = existing?.repo ?? makeRepo(files);
   const scratch = runRoot('bt6a');
   const bare = join(scratch, 'remote.git');
@@ -411,6 +425,8 @@ function makeWorld(title: string, files: Record<string, string>, resumeNote?: st
   }
   if (publicNote !== undefined) write(repo, 'PUBLIC_NOTE.md', publicNote);
   const created = existing === undefined ? finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title, why: 'need another pair of eyes', ...(resumeNote === undefined ? {} : { resumeNote }),  })) : { id: existing.id, };
+  // The fixture's bounty names the reward its test asks for (default $0: every default bounty is a $0 bounty, as at BT109; create refuses $0 and the test lever allows it).
+  if (existing === undefined) rewriteRecordRaw(repo, created.id, raw => { raw['reward'] = { amount: reward }; });
   if (publicNote !== undefined) {
     // A note from the removed input is a pre-BT15 draft fixture. Its original
     // manifest remains on disk solely to prove read-only draft migration.
@@ -558,10 +574,10 @@ function contextFor(world: World): GithubFixture {
 // mutating it cannot touch the master or another copy.
 const fixtureMasters = new Map<string, World>();
 
-export function fixture(run: (context: GithubFixture) => void, title = 'Repair app', files: Record<string, string> = DEFAULT_FILES, resumeNote?: string, publicNote?: string) {
-  const key = JSON.stringify({ title, files, resumeNote: resumeNote ?? null, publicNote: publicNote ?? null });
+export function fixture(run: (context: GithubFixture) => void, title = 'Repair app', files: Record<string, string> = DEFAULT_FILES, resumeNote?: string, publicNote?: string, reward = 0) {
+  const key = JSON.stringify({ title, files, resumeNote: resumeNote ?? null, publicNote: publicNote ?? null, reward });
   let master = fixtureMasters.get(key);
-  if (master === undefined) { master = makeWorld(title, files, resumeNote, publicNote); fixtureMasters.set(key, master); }
+  if (master === undefined) { master = makeWorld(title, files, resumeNote, publicNote, undefined, reward); fixtureMasters.set(key, master); }
   const world = cloneWorld(master, runRoot('bt6a'), join(runRoot('bt6a-repo'), 'repo'));
   withGhEnv(world, () => run(contextFor(world)));
 }
@@ -579,6 +595,8 @@ interface PostedOptions {
   readonly collected?: boolean;
   /** The repository's file set — the default world when omitted. */
   readonly files?: Record<string, string>;
+  /** The reward the bounty names, whole dollars; 0 when omitted (the world every test starts from). */
+  readonly reward?: number;
 }
 
 interface PostedWorld extends World {
@@ -588,7 +606,7 @@ interface PostedWorld extends World {
 const postedMasters = new Map<string, PostedWorld>();
 
 function buildPostedMaster(options: Required<PostedOptions>): PostedWorld {
-  const world = makeWorld('Repair app', options.files);
+  const world = makeWorld('Repair app', options.files, undefined, undefined, undefined, options.reward);
   const context = contextFor(world);
   const prSha = withGhEnv(world, () => {
     postBounty(world.repo, world.id, 'github');
@@ -651,7 +669,7 @@ function cloneWorld<M extends World & { readonly prSha?: string }>(master: M, sc
 }
 
 export function postedFixture(run: (context: GithubFixture & { readonly waitingPr: string }) => void, options: PostedOptions = {}) {
-  const settled = { prAuthor: options.prAuthor ?? 'owner', collected: options.collected ?? false, files: options.files ?? DEFAULT_FILES };
+  const settled = { prAuthor: options.prAuthor ?? 'owner', collected: options.collected ?? false, files: options.files ?? DEFAULT_FILES, reward: options.reward ?? 0 };
   const key = JSON.stringify(settled);
   let master = postedMasters.get(key);
   if (master === undefined) { master = buildPostedMaster(settled); postedMasters.set(key, master); }
@@ -666,14 +684,14 @@ export function postedFixture(run: (context: GithubFixture & { readonly waitingP
 // copy stays the default for anything that stands alone). `run` wraps a
 // step's body in the stand-in environment exactly as fixture() does, so
 // each step is still a real `it` whose own time the runner measures.
-export function sharedFixture(title = 'Repair app', files: Record<string, string> = DEFAULT_FILES) {
-  const world = makeWorld(title, files);
+export function sharedFixture(title = 'Repair app', files: Record<string, string> = DEFAULT_FILES, reward = 0) {
+  const world = makeWorld(title, files, undefined, undefined, undefined, reward);
   return { ...contextFor(world), run: <T>(action: () => T): T => withGhEnv(world, action) };
 }
 
 // The posted-world variant for a split journey that starts posted.
 export function sharedPostedFixture(options: PostedOptions = {}) {
-  const settled = { prAuthor: options.prAuthor ?? 'owner', collected: options.collected ?? false, files: options.files ?? DEFAULT_FILES };
+  const settled = { prAuthor: options.prAuthor ?? 'owner', collected: options.collected ?? false, files: options.files ?? DEFAULT_FILES, reward: options.reward ?? 0 };
   const world = buildPostedMaster(settled);
   return { ...contextFor(world), waitingPr: world.prSha, run: <T>(action: () => T): T => withGhEnv(world, action) };
 }

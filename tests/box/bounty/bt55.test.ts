@@ -1,3 +1,4 @@
+import { createBounty, planBounty } from './owner-settings.js';
 // BT55: a file's name cannot break the tool. Two faults a solver's file name can cause, both from BACKLOG:
 // (1) `ls-tree --format=%(path)` still quotes a name that holds a quote character even under -z (Git 2.43 and 2.45 both do), so one
 //     merged file named a"b.txt made every later `create` refuse `unreadable-path` on Linux and macOS (Git refuses such a name on
@@ -8,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createBounty, finalizeBounty, planBounty } from '../../../packages/box-bounty/index.js';
+import { finalizeBounty } from '../../../packages/box-bounty/index.js';
 import { parseTreeListing } from '../../../packages/box-bounty/git.js';
 import { applyGitHub, collectPullRequest, postToGitHub } from './github-solver.js';
 import { fingerprint, git, makeRepo, ownerSays, runRoot, write } from './support.js';

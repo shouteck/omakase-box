@@ -71,7 +71,7 @@ describe('every label a mutating command prints is a document fact or a named no
 
   it('the journey: create, preview, post, apply, close', () => world.run(() => {
     const plain = makeRepo({ 'TASK.md': 'Fix it.\n' });
-    check('create', plain, ['create', '--task', 'TASK.md', '--why', 'agreement', '--json']);
+    check('create', plain, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'agreement', '--json']);
     check('post --preview', repo, ['post', id, '--preview', '--json']);
     box(repo, ['allow', 'owner/project', '--reward', '10']);
     check('post', repo, ['post', id, '--json']);

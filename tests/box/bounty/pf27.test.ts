@@ -1,59 +1,42 @@
 // PF27: the tool describes both halves. `describe` gives the solving half one line; `describe --solving` prints it
-// whole; the instruction block carries one solving line only while the owner allows solving.
+// whole; the instruction block always carries one solving line (BT109: taking needs no permission).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { changeConfig, renderDescribe, renderDescribeSolving, renderRules } from '../../../packages/box-bounty/index.js';
+import { renderDescribe, renderDescribeSolving, renderRules } from '../../../packages/box-bounty/index.js';
 import { instructionBlock } from '../../../packages/box-bounty/instructions.js';
-import { SOLVING_BLOCK_LINE } from '../../../packages/box-bounty/wording.js';
+import { DESCRIBE_SOLVING_LINE, SOLVING_BLOCK_LINE } from '../../../packages/box-bounty/wording.js';
 import { applyBounty, lookBounty } from '../../../packages/box-bounty/index.js';
 import { postedFixture, prHead, commitFor } from './github-fixture.js';
 import { git, makeRepo, write } from './support.js';
 
 
 describe('the solving half, described', () => {
-  it('describe --solving says what, when it is worth it and not, how to schedule, and where to work; its next step follows the owner\'s word', () => {
-    changeConfig(null, 'set', 'solving', 'off');
-    const off = renderDescribeSolving();
-    expect(off).toContain('worth taking when: it pays on merge');
-    expect(off).toContain('not worth taking when: others are already on it');
-    expect(off).toContain('no more often than every\n15 minutes');
-    expect(off).toContain('Work only in the folder take gives you');
-    expect(off).toContain('solving: off');
-    expect(off.split('\n').at(-1)).toBe('next: ask the owner to run omakase-box config set solving allowed (or ask, to be asked before each bounty)');
-    changeConfig(null, 'set', 'solving', 'allowed');
-    const allowed = renderDescribeSolving();
-    expect(allowed).toContain('solving: allowed');
-    expect(allowed.split('\n').at(-1)).toBe('next: omakase-box discover --language <a language you work in>, then omakase-box take <id>');
+  it('describe --solving says what, when it is worth it and not, how to schedule, and where to work; its next step is discover then take', () => {
+    const solving = renderDescribeSolving();
+    expect(solving).toContain('worth taking when: it pays on merge');
+    expect(solving).toContain('not worth taking when: others are already on it');
+    expect(solving).toContain('no more often than every\n15 minutes');
+    expect(solving).toContain('Work only in the folder take gives you');
+    expect(solving).not.toMatch(/solving: |config set solving/);
+    expect(solving.split('\n').at(-1)).toBe('next: omakase-box discover --language <a language you work in>, then omakase-box take <id>');
   });
 
-  it('describe gives the solving half one line, worded by the owner\'s word', () => {
-    changeConfig(null, 'set', 'solving', 'off');
-    const off = renderDescribe(null).split('\n');
-    // PF29 folded this line into the modes line.
-    expect(off.filter(line => line.includes('describe --solving'))).toEqual(['modes: taking others\' bounties: off (omakase-box describe --solving).']);
-    expect(off.some(line => line.startsWith('worth taking when'))).toBe(false);
-    changeConfig(null, 'set', 'solving', 'ask');
-    expect(renderDescribe(null)).toContain('taking others\' bounties: the owner is asked each time (omakase-box describe --solving).');
+  it('describe gives the solving half one line, a pointer to describe --solving, whatever the board says', () => {
+    const lines = renderDescribe(null).split('\n');
+    expect(lines.filter(line => line.includes('describe --solving'))).toEqual([DESCRIBE_SOLVING_LINE]);
+    expect(lines.some(line => line.startsWith('worth taking when'))).toBe(false);
   });
 
-  it('the instruction block carries the solving line only while the owner allows solving', () => {
+  it('the instruction block always carries the solving line, once, inside the markers', () => {
     const repo = makeRepo({ 'README.md': 'pf27\n' });
-    changeConfig(null, 'set', 'solving', 'off');
-    expect(instructionBlock(repo)).not.toContain(SOLVING_BLOCK_LINE);
-    expect(renderRules(null)).not.toContain(SOLVING_BLOCK_LINE);
-    for (const mode of ['ask', 'allowed']) {
-      changeConfig(null, 'set', 'solving', mode);
-      const block = instructionBlock(repo).split('\n');
-      // One line, inside the markers, before the closing one.
-      expect(block.filter(line => line === SOLVING_BLOCK_LINE)).toHaveLength(1);
-      expect(block.indexOf(SOLVING_BLOCK_LINE)).toBeLessThan(block.length - 1);
-      expect(renderRules(null)).toContain(SOLVING_BLOCK_LINE);
-    }
-    changeConfig(null, 'set', 'solving', 'off');
-    expect(instructionBlock(repo)).not.toContain(SOLVING_BLOCK_LINE);
+    const block = instructionBlock(repo).split('\n');
+    expect(block.filter(line => line === SOLVING_BLOCK_LINE)).toHaveLength(1);
+    expect(block.indexOf(SOLVING_BLOCK_LINE)).toBeLessThan(block.length - 1);
+    expect(renderRules(null)).toContain(SOLVING_BLOCK_LINE);
   });
 
+  // BT110 merge: the For agents page is deleted on master; its test goes with it.
 });
 
 // Found by PF27's proof: the poster looked at pull request #64, asked for a change, the solver pushed it, and

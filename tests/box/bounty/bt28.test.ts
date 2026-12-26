@@ -37,7 +37,7 @@ const taskContent = (text: string) => ({ task: { file: 'TASK.md', text }, note: 
 
 const create = (repo: string, extra: string[] = []) => {
   write(repo, 'TASK.md', '# task\n');
-  return box(repo, ['create', '--task', 'TASK.md', '--why', 'because', ...extra]);
+  return box(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'because', ...extra]);
 };
 
 describe('1. the ended overview caps at five, newest first', () => {
@@ -140,25 +140,23 @@ describe('3. --part-of records the bounty relation', () => {
   it('--job stays retired', () => {
     const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
     write(repo, 'TASK.md', '# task\n');
-    const run = box(repo, ['create', '--task', 'TASK.md', '--why', 'x', '--job', 'a/b.md']);
+    const run = box(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--job', 'a/b.md']);
     expect(run.status).toBe(3);
     expect(run.stderr + run.stdout).toContain('create-option-retired');
   });
 });
 
 describe('4. the tracked-records notice', () => {
-  it('untracked records stay silent in compact status and bare config', () => {
+  it('untracked records stay silent in compact status', () => {
     const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
     seed(repo, 1, 'drafted');
     expect(box(repo, ['status']).stdout).not.toContain('records:');
-    expect(box(repo, ['config']).stdout).not.toContain('records:');
   });
 
   it('untracked records say so under --full', () => {
     const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
     seed(repo, 1, 'drafted');
     expect(box(repo, ['status', '--full']).stdout).toContain(`legacy record files: none in ${RECORDS_DIR_REL}/ are tracked in Git (local to this checkout)`);
-    expect(box(repo, ['config', '--full']).stdout).toContain(`legacy record files: none in ${RECORDS_DIR_REL}/ are tracked in Git (local to this checkout)`);
   });
 
   // BT37: the warning is said once per checkout (status and config share the
@@ -171,13 +169,9 @@ describe('4. the tracked-records notice', () => {
     const warning = `records: 1 file(s) in ${RECORDS_DIR_REL}/ are tracked in Git`;
     expect(box(repo, ['status']).stdout).toContain(warning);
     expect(box(repo, ['status']).stdout).not.toContain(warning);
-    expect(box(repo, ['config']).stdout).not.toContain(warning);
     expect(box(repo, ['status', '--full']).stdout).toContain(warning);
-    expect(box(repo, ['config', '--full']).stdout).toContain(warning);
     const statusJson = JSON.parse(box(repo, ['status', '--json']).stdout);
     expect(statusJson.records).toEqual({ tracked: true, trackedFiles: 1 });
-    const configJson = JSON.parse(box(repo, ['config', '--json']).stdout);
-    expect(configJson.records).toEqual({ tracked: true, trackedFiles: 1 });
   });
 
   it('status --json reports tracked:false when nothing is staged', () => {

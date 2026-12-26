@@ -1,9 +1,10 @@
+import { planBounty } from './owner-settings.js';
 import { postToGitHub, statusGitHub } from './github-solver.js';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { changeConfig, closeBounty, finalizeBounty, loadRecord, loadSettings, loadState, planBounty, postBounty, renderConfig, renderStatus, renderSummary, repositoryIdentity, settingsFile } from '../../../packages/box-bounty/index.js';
+import { closeBounty, finalizeBounty, loadRecord, loadSettings, loadState, postBounty, renderStatus, renderSummary, repositoryIdentity, settingsFile } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, git, makeRepo, readRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
 import { fixture, postedFixture, refused, withoutGh, prHead, commitFor } from './github-fixture.js';
 
@@ -18,19 +19,6 @@ function draft(root: string) {
 const cli = (root: string, ...args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd: root, encoding: 'utf8', env: process.env, timeout: 30000 });
 const saved = () => existsSync(settingsFile()) ? readFileSync(settingsFile(), 'utf8') : null;
 const oldLevel = (bounty: string) => ({ bounty, at: '2026-10-13T00:00:00.000Z', changes: [] });
-
-describe('a usual reward names its repository explicitly', () => {
-  it('sets the usual reward of an address outside its checkout, and refuses bad addresses without writes', () => {
-    const root = repo();
-    changeConfig(root, 'set', 'reward', '10', undefined, 'owner/shop');
-    expect(loadSettings().repositories['owner/shop']?.reward?.amount).toBe(10);
-    const before = saved();
-    for (const name of ['junk', 'github.example/owner/shop', 'https://github.com.example/owner/shop', 'owner/shop extra']) {
-      refused(() => changeConfig(root, 'set', 'reward', '10', undefined, name), 'repository-address-invalid');
-    }
-    expect(saved()).toBe(before);
-  });
-});
 
 describe('old owner verbs through the built CLI', () => {
   it.each(['setup', 'allow', 'ask', 'off', 'on', 'answer', 'summary'])('old owner %s is refused before settings or GitHub calls', verb => {
@@ -49,11 +37,11 @@ describe('old owner verbs through the built CLI', () => {
     // name what was wrong; bad addresses and unknown or hard-stop settings
     // stay named refusals (exit 3). Every case writes nothing.
     for (const [args, status, needle] of [
-      [['allow', 'owner/project', 'stray'], 2, 'stray'],
-      [['allow', '--yes'], 2, '--yes'],
+      [['allow', 'owner/project', 'stray'], 3, 'command-removed'],
+      [['allow', '--yes'], 3, 'command-removed'],
       [['deny', 'junk'], 3, 'command-removed'],
-      [['config', 'set', 'unknown', 'true'], 3, 'refused'],
-      [['config', 'set', 'never-ship', 'false'], 3, 'refused']
+      [['config', 'set', 'unknown', 'true'], 3, 'command-removed'],
+      [['config', 'set', 'never-ship', 'false'], 3, 'command-removed']
     ] as const) {
       const run = cli(root, ...args);
       expect(run.status).toBe(status);

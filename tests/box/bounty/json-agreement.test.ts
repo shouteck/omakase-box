@@ -11,7 +11,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, expect, it, describe } from 'vitest';
 import { sharedFixture, prHead, commitFor } from './github-fixture.js';
-import { CLI_DIST } from './support.js';
+import { CLI_DIST, rewriteRecordRaw } from './support.js';
 import { watchFields } from './surface.js';
 
 // BT62: the fields of the status, config and look documents this file prints are checked against the surface record.
@@ -40,8 +40,8 @@ const labelsOf = (text: string): string[] => {
 const LABELS: Record<string, Record<string, string | null>> = {
   'status --full': {
     'owner': '/owner/decision',
-    'reward': '/owner/reward',
-    'usual reward': '/owner/reward',
+    // BT110: the usual reward is removed; a bounty's own reward is its record's (named on a draft, bound once posted).
+    'reward': '/bounties/0/reward',
     'next': '/bounties/0/next',
     'branch': '/bounties/0/resume/branch',
     'changed files': '/bounties/0/resume/changed',
@@ -64,38 +64,12 @@ const LABELS: Record<string, Record<string, string | null>> = {
   'look --full': {
     'pay-to': '/payTo',
     'next': null
-  },
-  'config --full': {
-    'the owner\'s settings': '/settingsFile',
-    'this repository': '/thisRepository',
-    'all-projects': '/allProjects',
-    'repositories': '/repositories',
-    'not decided yet': '/decision',
-    'allow this repository': null,
-    'this one bounty only': null,
-    'never publish': '/publishLists/neverPublish',
-    'safe to publish': '/publishLists/safeToPublish',
-    'instructions': '/instructions/enabled',
-    'instruction-file': '/instructions/file',
-    'instruction files found': '/instructions/found',
-    'waiting actions': '/waiting',
-    'owner/project': '/repositories/owner~1project',
-    'records': '/records/tracked',
-    'legacy record files': '/records/tracked',
-    'board': '/board',
-    // PF24: the owner's word on solving.
-    'solving': '/solving',
-    'usual reward here': '/reward'
   }
 };
 const NOT_FACT: Record<string, Record<string, string>> = {
   'look --full': {
     'next': 'the command\'s own next-step suggestion — the document carries facts, not the tool\'s guidance'
   },
-  'config --full': {
-    'allow this repository': 'a suggested owner command — the document carries the decision, not the suggestion',
-    'this one bounty only': 'a suggested owner command — the document carries the wait as facts under /waiting, not the suggestion'
-  }
 };
 
 // A JSON pointer into a document: /-separated keys, ~1 for / and ~0 for ~.
@@ -121,7 +95,8 @@ const has = (document: unknown, pointer: string): boolean => {
 describe('every label a --full text view prints is a document fact or a named non-fact', () => {
   // One world, consecutive steps — the journey's six checkpoints were a
   // single `it` past half the suite's limit (K24). Same checks, same order.
-  const world = sharedFixture();
+  // BT110: the journey's bounty names $10 at create; config is removed, so its labels are not checked here.
+  const world = sharedFixture('Repair app', undefined, 10);
   const { repo, id, scratch, pr } = world;
   const failures: string[] = [];
   const documentOf = (args: string[]): Record<string, unknown> => {
@@ -138,10 +113,17 @@ describe('every label a --full text view prints is a document fact or a named no
       if (entry === undefined) failures.push(`${step}: ${command} prints label '${label}' the LABELS table does not list`);
       else if (entry !== null && !has(doc, entry)) failures.push(`${step}: ${command} label '${label}' maps to '${entry}' which is missing from the ${jsonArgs.join(' ')} document`);
     }
+    // The draft's reward: the text's amount is the JSON's amount when one is named, and "none named" is null.
+    if (command === 'status --full') {
+      const named = /^\s*reward: \$(\d+), named for this bounty$/m.exec(text.stdout);
+      const none = /^\s*reward: none named/m.test(text.stdout);
+      const json = (doc['bounties'] as Array<{ reward?: unknown }> | undefined)?.[0]?.reward;
+      if (named !== null && json !== Number(named[1])) failures.push(`${step}: status --full states $${named[1]} but status --json bounties[0].reward is ${JSON.stringify(json)}`);
+      if (none && json !== null) failures.push(`${step}: status --full says none named but status --json bounties[0].reward is ${JSON.stringify(json)}`);
+    }
   };
   const step = (name: string, look: boolean) => {
     check(name, 'status --full', ['status', '--full'], ['status', '--json']);
-    check(name, 'config --full', ['config', '--full'], ['config', '--json']);
     if (look) check(name, 'look --full', ['look', id, '1', '--full'], ['look', id, '1', '--json']);
   };
   it('the drafted view, the held post and the waiting view', () => world.run(() => {
@@ -151,8 +133,7 @@ describe('every label a --full text view prints is a document fact or a named no
   step('waiting', false);
   }));
 
-  it('the allowed and pull-request-seen views', () => world.run(() => {
-  box(repo, ['allow', 'owner/project', '--reward', '10']);
+  it('the posted and pull-request-seen views', () => world.run(() => {
   step('posted', false);
   pr('solver-a');
   step('pr-seen', false);
@@ -165,4 +146,22 @@ describe('every label a --full text view prints is a document fact or a named no
   step('applied', true);
   expect(failures).toEqual([]);
   }));
+});
+
+// A draft that names no reward: the text says so, and the JSON carries null for the same fact.
+// Posting needs a named reward, so this case is checked on the draft alone.
+describe('a draft that names no reward', () => {
+  it('status --full says none named and status --json bounties[0].reward is null', () => {
+    const world = sharedFixture('Repair app', undefined, 10);
+    rewriteRecordRaw(world.repo, world.id, raw => { delete raw['reward']; });
+    world.run(() => {
+      const text = box(world.repo, ['status', '--full']);
+      expect(text.status, `status --full: ${text.stderr}`).toBe(0);
+      expect(text.stdout).toMatch(/^\s*reward: none named/m);
+      const run = box(world.repo, ['status', '--json']);
+      expect(run.status, `status --json: ${run.stderr}`).toBe(0);
+      const doc = fields.see(JSON.parse(run.stdout) as Record<string, unknown>);
+      expect((doc['bounties'] as Array<{ reward?: unknown }>)[0]?.reward).toBeNull();
+    });
+  });
 });
