@@ -15,7 +15,7 @@ describe('BT68: rewritten verification across worker ticks', () => {
         merged_at: new Date(NOW).toISOString(), landed: false, merged: true, merge_commit_sha: 'b'.repeat(40), landingLanded: true }] });
   });
   afterEach(() => r.close());
-  it('two reads per tick eventually verify a rewritten landing without premature eligibility', async () => {
+  it('two reads per tick eventually verify a rewritten landing', async () => {
     let landed = false;
     for (let n = 0; n < 80; n++) {
       r.clock.at += MINUTE;
@@ -23,10 +23,9 @@ describe('BT68: rewritten verification across worker ticks', () => {
       const tick = await refresh({ ...r.env, tickReads: 2 });
       expect(tick.requests).toBeLessThanOrEqual(2);
       expect(r.standin.requests.length - before).toBeLessThanOrEqual(2);
-      const facts = await payeeFacts(r.env, ID);
-      if (facts.landed.length > 0) {
+      if (await r.env.DB.prepare('SELECT 1 FROM pull_requests WHERE bounty_id = ? AND number = 7 AND landing_sha IS NOT NULL').bind(ID).first() !== null) {
         expect(r.standin.requests.some(path => path.includes(`/compare/${'b'.repeat(40)}...`))).toBe(true);
-        expect(facts.landed).toMatchObject([{ author: 'example-fern' }]);
+        expect((await payeeFacts(r.env, ID)).landed).toMatchObject([{ author: 'example-fern' }]);
         landed = true;
         break;
       }

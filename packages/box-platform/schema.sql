@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS pull_requests (
   -- failed). For the head in checks_sha only; a head that moved is due again.
   checks_state TEXT,
   checks_sha TEXT,
-  checks_read_at INTEGER NOT NULL DEFAULT 0, head_on_default_at_sight INTEGER, landing_sha TEXT, landing_check TEXT, landing_checked_at INTEGER NOT NULL DEFAULT 0,
+  checks_read_at INTEGER NOT NULL DEFAULT 0, head_on_default_at_sight INTEGER, landing_sha TEXT, landing_check TEXT, landing_checked_at INTEGER NOT NULL DEFAULT 0, pushed INTEGER, pushed_new INTEGER,
   PRIMARY KEY (bounty_id, number)
 );
 CREATE TABLE IF NOT EXISTS events (
@@ -202,6 +202,7 @@ CREATE TABLE IF NOT EXISTS meta (
   value TEXT NOT NULL
 );
 INSERT OR IGNORE INTO meta (key, value) VALUES ('pf52_deployed_at', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+INSERT OR IGNORE INTO meta (key, value) VALUES ('merge_counts_since', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
 -- PF71: the owner accepts one solution by comment. Accepting is not merging and starts a payment. One row per bounty:
 -- the first accepted solution; unaccept removes it until a payment has started.
 CREATE TABLE IF NOT EXISTS acceptances (
@@ -235,4 +236,5 @@ INSERT OR IGNORE INTO migrations (name, applied_at, note) VALUES
   ('pf52.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf59.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf71.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
-  ('pf72.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');
+  ('pf72.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
+  ('pf73.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');

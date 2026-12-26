@@ -5,7 +5,7 @@ export type ChargeState = 'looked' | 'charging' | 'not-counted' | 'owner-decides
 export const CHARGE_WORDS: Record<Exclude<ChargeState, 'looked'>, string> = {
   charging: 'A charge has been started and has not finished.',
   'not-counted': 'Automatic payment does not run here: the solver is the poster.',
-  'owner-decides': 'More than one solution landed, so pay on merge did not choose. Nothing was charged.',
+  'owner-decides': 'More than one solution was merged, so nothing was charged. The poster chooses.',
   'no-maximum': 'Automatic payment is off. Nothing was charged. The owner can pay the full reward with one click or by hand.',
   'refused-over-limit': 'The reward is above the most the owner lets one bounty be paid automatically. Nothing was charged. The reward stays the same: the owner can pay all of it with one click or by hand.',
   'solver-not-ready': 'Automatic payment is off for this bounty because the solver had no payout account connected and ready when the solution was accepted or merged. Once connected, the poster can pay from the bounty page, or record an outside payment. Nothing was charged.',
@@ -33,8 +33,10 @@ export const PAYPAL_WORDS: Partial<typeof CHARGE_WORDS> = {
   disputed: 'The payer is disputing this payment. The dispute is on the solver\'s PayPal account.'
 };
 
-export function chargeWords(state: string, provider: string | null): string | null {
+/** `pull`: the one pull request an `owner-decides` row names, when only the poster can say it is a solution. */
+export function chargeWords(state: string, provider: string | null, pull?: number | null): string | null {
   if (!Object.hasOwn(CHARGE_WORDS, state)) return null;
+  if (state === 'owner-decides' && pull != null) return `#${pull} was not merged on GitHub itself, so nothing was charged. The poster decides.`;
   const key = state as keyof typeof CHARGE_WORDS;
   return (provider === 'paypal' ? PAYPAL_WORDS[key] : undefined) ?? CHARGE_WORDS[key] ?? null;
 }

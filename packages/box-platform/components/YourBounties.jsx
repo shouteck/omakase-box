@@ -35,7 +35,13 @@ function Row({ b, now }) {
   const icon = (b.stage === 'due' || b.stage === 'paid') && b.merged
     ? <Avatar name={b.merged} className="av l" />
     : <span className="ic"><Svg size={18}>{b.stage === 'closed' ? CLOSED_ICON : (STAGES.find(s => s.key === b.stage)?.icon ?? STAGES[0].icon)}</Svg></span>;
-  const meta = b.stage === 'paid'
+  const meta = b.confirm !== undefined
+    ? <><span>{b.repository}</span><b>Did you use #{b.confirm}?</b></>
+    : b.checking !== undefined
+    ? <><span>{b.repository}</span><span>Omakase Box is checking #{b.checking}.</span></>
+    : b.no_new_work !== undefined
+    ? <><span>{b.repository}</span><span>#{b.no_new_work} was merged without new work.</span></>
+    : b.stage === 'paid'
     ? <><span>{b.repository}</span>{solved}<span>{paidWith(b.paid_by)}</span></>
     : b.stage === 'due'
       ? <><span>{b.repository}</span>{solved}</>

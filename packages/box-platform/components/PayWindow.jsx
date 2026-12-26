@@ -53,11 +53,12 @@ export function windowState(view, chosen) {
   if (view.role === 'owner' && view.recorded === null && view.paypal_action_url) return { kind: 'paypal-action' };
   // PF32: a listed bounty has nothing owed, and its owner still chooses whom to pay from its linked pull requests.
   const chooses = view.payment.state === 'owner-chooses' && view.payees.length > 0;
-  if (view.role !== 'owner' || (view.payment.owed === null && !chooses)) return { kind: 'nothing' };
+  if (view.role !== 'owner' || (view.payment.owed === null && !chooses && view.payment.confirm === undefined)) return { kind: 'nothing' };
   // On its way: the run charges it by itself. No window, no pay button, no mark by hand.
   if (view.needs === 'coming') return { kind: 'on-its-way' };
   if (view.recorded !== null) return { kind: 'done' };
-  const payee = view.payee ?? chosen;
+  // With one solution only the poster can confirm, there is nothing to choose.
+  const payee = view.payee ?? chosen ?? view.payment.confirm?.author;
   if (payee === null || payee === undefined) return { kind: 'choose' };
   const person = view.payees.find(entry => entry.login === payee);
   return { kind: 'pay', person: person ?? { login: payee, methods: [], next: null } };
@@ -161,13 +162,27 @@ export default function PayWindow({ id, open, onClose, onChange }) {
     const oneClick = stripeOk || paypalOk;
     const to = view.payee === null ? person.login : undefined;
     const hasWays = person.methods.length > 0;
-    const hand = showHow || (!oneClick && hasWays);
+    // Nobody is accepted yet: the solver could not say "I got paid", so by hand starts with accepting.
+    const accept = person.accept;
+    const byHand = hasWays || accept !== undefined;
+    const hand = showHow || (!oneClick && byHand);
     // Back goes to the window before this one: the one-click window, or the choice of whom to pay.
     const back = hand && oneClick ? () => setShowHow(false) : view.payee === null && chosen !== null ? () => setChosen(null) : null;
     header = { title: hand ? `Pay ${person.login} by hand` : title, back };
     // The reward sent with a click or a record: only when the issue says another reward.
     const reward = changed ? sendAmount : undefined;
-    if (hand) {
+    if (hand && accept !== undefined) {
+      body = (
+        <>
+          {note}
+          <p className="soft sm" style={{ margin: '4px 0 12px' }}>To pay by hand, accept it first:</p>
+          <div className="box" data-accept-first style={{ boxShadow: 'none', padding: '16px 20px' }}>
+            <div className="mono" style={{ fontSize: 13, overflowWrap: 'anywhere', marginBottom: 12 }}>{accept}</div>
+            <CopyButton text={accept} className="btn s line" label="Copy"><CopyIcon /></CopyButton>
+          </div>
+        </>
+      );
+    } else if (hand) {
       // pay-hand: two numbered steps; every way is here, each with its own Copy or Open, and the mark is the second step.
       body = (
         <>
@@ -210,18 +225,18 @@ export default function PayWindow({ id, open, onClose, onChange }) {
           ) : null}
           {stripeOk ? <button type="button" className="btn w" disabled={busy} onClick={() => toProvider('pay', to, reward)}><StripeIcon /><span>Pay with Stripe</span></button> : null}
           {paypalOk ? <button type="button" className={`btn w${stripeOk ? ' line' : ''}`} disabled={busy} onClick={() => toProvider('pay-paypal', to, reward)}><PayPalIcon /><span>Pay with PayPal</span></button> : null}
-          {oneClick && hasWays ? (
+          {oneClick && byHand ? (
             <div className="box" style={{ marginTop: 20, boxShadow: 'none' }}>
               <div className="ln">
                 <span className="ic s"><HandIcon /></span>
-                <div><div className="b">Pay by hand</div><span className="soft" style={{ fontSize: 14 }}>{namesOf(person.methods)}</span></div>
+                <div><div className="b">Pay by hand</div>{hasWays ? <span className="soft" style={{ fontSize: 14 }}>{namesOf(person.methods)}</span> : null}</div>
                 <span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8, lineHeight: 1 }}>
                   <button type="button" className="btn s line" onClick={() => setShowHow(true)}><span>Show how</span></button>
                 </span>
               </div>
             </div>
           ) : null}
-          {!oneClick && !hasWays ? (
+          {!oneClick && !byHand ? (
             <>
               <div className="box" style={{ boxShadow: 'none', padding: '16px 20px' }}><div className="b">No way to pay yet</div><div className="soft sm">{person.login} hasn&apos;t added one.</div></div>
               {person.url ? <a href={person.url} rel="noopener noreferrer" target="_blank" className="btn w" style={{ marginTop: 12 }}><span>Ask {person.login} on GitHub</span></a> : null}

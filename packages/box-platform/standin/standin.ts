@@ -15,6 +15,10 @@ export type StandinPull = {
   landed?: boolean | null;
   merged?: boolean;
   merge_commit_sha?: string;
+  /** A merged one whose merge commit is its head. */
+  pushed?: boolean;
+  /** What comparing the posted commit with the head answers: GitHub's word, or the status it refuses with. Absent: ahead. */
+  sinceWork?: 'ahead' | 'identical' | 'behind' | 'diverged' | number;
   base?: { ref: string; repo: { full_name: string } };
   landingLanded?: boolean | null;
   pullStatus?: number;
@@ -54,6 +58,8 @@ export type StandinRepository = { language: string | null; visibility: 'public' 
 
 export const commitFor = (id: string): string => id.slice(3).padEnd(40, '0');
 const headOf = (pull: StandinPull): string => pull.head ?? pull.number.toString(16).padStart(40, 'a');
+// GitHub names a merge commit on every merged pull request.
+const mergeCommitOf = (pull: StandinPull): string | null => pull.pushed === true ? pull.merged_at === undefined ? null : headOf(pull) : pull.merge_commit_sha ?? (pull.merged_at === undefined ? null : '9'.repeat(40));
 
 export function bodyOf(issue: StandinIssue): string {
   const value = { schemaVersion: 2 as const, kind: 'box-bounty' as const, id: issue.id, repository: issue.repository, workCommit: commitFor(issue.id), branch: `box-bounty/${issue.id}`, withChanges: false, createdAt: issue.createdAt, state: { kind: 'open' as const }, reward: { amount: issue.amount, currency: 'USD' as const }, terms: 'merged-solution-earns-whole' as const };
@@ -180,7 +186,7 @@ export class Standin {
     match = /^\/repos\/([^/]+\/[^/]+)\/pulls$/.exec(path);
     if (match) {
       const issue = this.issues.find(entry => entry.repository === match![1] && `box-bounty/${entry.id}` === query.get('base'));
-      return { status: 200, json: (issue?.pulls ?? []).map(pull => ({ number: pull.number, state: pull.state, merged_at: pull.merged_at ?? null, created_at: pull.created_at, draft: pull.draft ?? false, updated_at: pull.updated_at ?? pull.created_at, user: { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', head: { sha: headOf(pull) }, title: 'A SOLVER WROTE THIS TITLE' })) };
+      return { status: 200, json: (issue?.pulls ?? []).map(pull => ({ number: pull.number, state: pull.state, merged_at: pull.merged_at ?? null, created_at: pull.created_at, draft: pull.draft ?? false, updated_at: pull.updated_at ?? pull.created_at, user: { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', head: { sha: headOf(pull) }, merge_commit_sha: mergeCommitOf(pull), title: 'A SOLVER WROTE THIS TITLE' })) };
     }
     match = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/commits$/.exec(path);
     if (match) {
@@ -196,10 +202,13 @@ export class Standin {
       const issue = this.issues.find(entry => entry.repository === match![1] && entry.pulls?.some(pull => pull.number === Number(match![2])));
       const pull = issue?.pulls?.find(pull => pull.number === Number(match![2]));
       if (!pull || !issue) return { status: 404 };
-      return { status: pull.pullStatus ?? 200, json: { number: pull.number, state: pull.state, merged_at: pull.merged_at ?? null, created_at: pull.created_at, draft: pull.draft ?? false, updated_at: pull.updated_at ?? pull.created_at, user: { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', merged: pull.merged ?? typeof pull.merged_at === 'string', merge_commit_sha: pull.merge_commit_sha ?? null, head: { sha: pull.pullHead ?? headOf(pull) }, base: pull.base ?? { ref: issue.plain ? this.repositories.get(issue.repository)?.default_branch ?? 'main' : `box-bounty/${issue.id}`, repo: { full_name: issue.repository } } } };
+      return { status: pull.pullStatus ?? 200, json: { number: pull.number, state: pull.state, merged_at: pull.merged_at ?? null, created_at: pull.created_at, draft: pull.draft ?? false, updated_at: pull.updated_at ?? pull.created_at, user: { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', merged: pull.merged ?? typeof pull.merged_at === 'string', merge_commit_sha: mergeCommitOf(pull), head: { sha: pull.pullHead ?? headOf(pull) }, base: pull.base ?? { ref: issue.plain ? this.repositories.get(issue.repository)?.default_branch ?? 'main' : `box-bounty/${issue.id}`, repo: { full_name: issue.repository } } } };
     }
-    match = /^\/repos\/([^/]+\/[^/]+)\/compare\/([a-f\d]{40})\.\.\.[^/]+$/.exec(path);
+    match = /^\/repos\/([^/]+\/[^/]+)\/compare\/([a-f\d]{40})\.\.\.([^/]+)$/.exec(path);
     if (match) {
+      const posted = this.issues.find(entry => entry.repository === match![1] && commitFor(entry.id) === match![2]);
+      const since = posted?.pulls?.find(entry => headOf(entry) === match![3]);
+      if (since !== undefined) return typeof since.sinceWork === 'number' ? { status: since.sinceWork } : { status: 200, json: { status: since.sinceWork ?? 'ahead' } };
       const landing = this.issues.filter(entry => entry.repository === match![1]).flatMap(entry => entry.pulls ?? []).find(entry => entry.merge_commit_sha === match![2]);
       if (landing) return landing.landingLanded === null ? { status: 404 } : { status: 200, json: { status: landing.landingLanded === true ? 'ahead' : 'diverged' } };
       const pull = this.issues.filter(entry => entry.repository === match![1]).flatMap(entry => entry.pulls ?? []).find(entry => headOf(entry) === match![2]);
