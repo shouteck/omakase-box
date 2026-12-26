@@ -110,7 +110,7 @@ function entryOf(raw: unknown): DiscoveredBounty | null {
 
 export function discover(options: DiscoverOptions): DiscoverResult {
   const board = boardAddress();
-  if (board === '') throw new BountyRefused('board-off', 'the board is off in the owner\'s settings, so there is nothing to discover from; nothing was read; next: the owner names it with omakase-box config set board <address>');
+  if (board === '') throw new BountyRefused('board-off', 'the board is off in the owner\'s settings, so there is nothing to discover from; nothing was read; next: the owner names it with the board address is in the owner settings file');
   for (const language of options.languages ?? []) if (!LANGUAGE.test(language)) throw new BountyRefused('language-invalid', `--language ${quoteForeign(language)} is not a language name; nothing was read or changed; next: a name GitHub uses, such as TypeScript`);
   const saved = loadDiscovered();
   const known = saved.value !== null && saved.value.board === board ? saved.value : null;

@@ -1,3 +1,4 @@
+import { createBounty, planBounty, turnOnInstructions } from './owner-settings.js';
 // BT38 — direct tests for four CONTRACTS.md guarantees that were only ever
 // proven as side effects: T1 (unasked text stays constant per state), T4
 // (reads change nothing shared), C5 (the snapshot commit form resolves —
@@ -8,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { changeConfig, createBounty, finalizeBounty, loadRecord, planBounty } from '../../../packages/box-bounty/index.js';
+import { finalizeBounty, loadRecord } from '../../../packages/box-bounty/index.js';
 import { refreshGitHubStatus } from '../../../packages/box-bounty/github.js';
 import { sharedPostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, readRecord, runRoot, write } from './support.js';
@@ -33,9 +34,6 @@ const readCommands = (id: string, draftId: string): readonly string[][] => [
   ['describe'],
   ['describe', '--rules'],
   ['help'],
-  ['config'],
-  ['config', '--full'],
-  ['config', '--json'],
   ['hook'],
   ['hook', 'start'],
   ['look', id, '1'],
@@ -51,7 +49,8 @@ describe('BT38 contract guarantees proven directly', () => {
     const world = sharedPostedFixture({ collected: true });
     world.run(() => {
       write(world.repo, 'AGENTS.md', 'team notes\n');
-      changeConfig(world.repo, 'set', 'instructions', 'true');
+      // BT110: the block is written by the same sync setup runs (config is removed).
+      turnOnInstructions(world.repo);
       // A drafted second bounty gives `post --preview` a postable record.
       const draft = createBounty({ repoPath: world.repo, taskPath: join(world.repo, 'TASK.md'), why: 'a second hand-off', title: 'Second task' });
       const file = join(world.repo, 'AGENTS.md');
@@ -119,11 +118,11 @@ describe('BT38 contract guarantees proven directly', () => {
     git(repoTwoRemotes, ['remote', 'add', 'upstream', 'git@github.com:b/two.git']);
     const draftTwo = createBounty({ repoPath: repoTwoRemotes, taskPath: join(repoTwoRemotes, 'TASK.md'), why: 'stuck' });
     const cases: readonly { section: string; cwd: string; args: readonly string[]; reason: string }[] = [
-      { section: 'create', cwd: notARepo, args: ['create', '--task', join(repo, 'TASK.md'), '--why', 'x'], reason: 'not-a-repository' },
+      { section: 'create', cwd: notARepo, args: ['create', '--reward', '1', '--task', join(repo, 'TASK.md'), '--why', 'x'], reason: 'not-a-repository' },
       { section: 'post', cwd: repoTwoRemotes, args: ['post', draftTwo.id], reason: 'repository-choice-needed' },
       { section: 'track', cwd: repo, args: ['find'], reason: 'missing-query' },
       { section: 'review', cwd: repo, args: ['look', draft.id, '1'], reason: 'unknown-attempt' },
-      { section: 'pay', cwd: repo, args: ['create', '--task', 'TASK.md', '--why', 'x', '--amount', '5'], reason: 'reward-agent-set' },
+      { section: 'pay', cwd: repo, args: ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--amount', '5'], reason: 'reward-agent-set' },
       { section: 'memory', cwd: repo, args: ['status', 'bt-000000000000'], reason: 'unknown-bounty' },
       { section: 'the platform', cwd: repo, args: ['undo'], reason: 'command-removed' },
     ];

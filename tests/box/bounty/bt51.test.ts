@@ -265,5 +265,5 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     const result = applyBounty(repo, id, 1, { commit: headOfPull(world, 1) });
     expect(pending(world)).toContain('push-refused');
     expect(result.payMessage?.join('\n')).toContain('solver1');
-  }));
+  }, undefined, undefined, undefined, undefined, 5));
 });

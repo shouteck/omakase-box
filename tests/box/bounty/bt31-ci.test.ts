@@ -1,3 +1,4 @@
+import { planBounty } from './owner-settings.js';
 // BT31-ci: one plain search on every Node. The store keeps a lower-cased
 // search_text column and never uses SQLite's FTS5 — Node 22.13.0's bundled
 // SQLite lacks it, and FTS5's whole-word matching disagreed with find's
@@ -11,7 +12,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { closeStores, finalizeBounty, findBounties, planBounty, renderStatus, searchRecords, storeDbPath } from '../../../packages/box-bounty/index.js';
+import { closeStores, finalizeBounty, findBounties, renderStatus, searchRecords, storeDbPath } from '../../../packages/box-bounty/index.js';
 import type { CreateOptions } from '../../../packages/box-bounty/index.js';
 import { makeRepo, write } from './support.js';
 

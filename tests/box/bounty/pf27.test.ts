@@ -36,6 +36,7 @@ describe('the solving half, described', () => {
     expect(renderRules(null)).toContain(SOLVING_BLOCK_LINE);
   });
 
+  // BT110 merge: the For agents page is deleted on master; its test goes with it.
 });
 
 // Found by PF27's proof: the poster looked at pull request #64, asked for a change, the solver pushed it, and

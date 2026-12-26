@@ -1,11 +1,12 @@
 // PF26: `submit`, and the solver's `status` through review to merged and paid. Against the stand-in GitHub (its
 // graphql answers an attempt's pull request in one read) and PF5's stand-in board for the public answers.
+import { setBoardAddress } from './owner-settings.js';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { attemptStatus, changeConfig, loadTaken, submitTaken, takeBounty } from '../../../packages/box-bounty/index.js';
+import { attemptStatus, loadTaken, submitTaken, takeBounty } from '../../../packages/box-bounty/index.js';
 import { postedFixture, type GhState } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
 
@@ -39,7 +40,7 @@ const detail = (bare: string, id: string, payment: Record<string, unknown> = { s
 function taken(bare: string, id: string, update: (change: Partial<GhState>) => void) {
   // BT115: the attempt's pull request is made by the signed-in account (openPullFrom reads only this account's pull requests).
   update({ account: 'solver' });
-  changeConfig(null, 'set', 'board', board);
+  setBoardAddress(board);
   route(`/bounties/${id}.json`, detail(bare, id));
   const result = takeBounty(id);
   if (result.kind !== 'taken') throw new Error('not taken');

@@ -1,9 +1,10 @@
+import { planBounty } from './owner-settings.js';
 import { postToGitHub, collectPullRequest, applyGitHub, closeGitHub, statusGitHub } from './github-solver.js';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BountyRefused, closeBounty, finalizeBounty, loadRecord, planBounty, postBounty, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
+import { BountyRefused, closeBounty, finalizeBounty, loadRecord, postBounty, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
 import type { BountyRecord, CreateOptions } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, RECORDS_DIR_REL, git, listTree, makeRepo, ownerSays, readRecord, recordExists, runRoot, write, writeRecord } from './support.js';
 

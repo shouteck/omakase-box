@@ -1,7 +1,8 @@
+import { planBounty } from './owner-settings.js';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applicableAttempts, applyBounty, attemptsOf, BountyRefused, closeBounty, finalizeBounty, loadRecord, planBounty, renderStatus } from '../../../packages/box-bounty/index.js';
+import { applicableAttempts, applyBounty, attemptsOf, BountyRefused, closeBounty, finalizeBounty, loadRecord, renderStatus } from '../../../packages/box-bounty/index.js';
 import type { BountyRecord } from '../../../packages/box-bounty/index.js';
 import { retiredRoute } from '../../../packages/box-bounty/record.js';
 import { nextStep } from '../../../packages/box-bounty/render.js';

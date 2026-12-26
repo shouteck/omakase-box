@@ -174,7 +174,7 @@ it('every bounty command stays within its Git and gh start budget', () => fixtur
   run('help', 'help');
   run('describe', 'describe');
   run('describe-rules', 'describe', '--rules');
-  run('create', 'create', '--task', 'TASK.md', '--why', 'second', '--title', 'Second');
+  run('create', 'create', '--reward', '1', '--task', 'TASK.md', '--why', 'second', '--title', 'Second');
   const second = recordIds(repo).find(name => name.startsWith('bt-') && name !== id)!;
   run('status-drafted', 'status');
   run('close-draft', 'close', second);
@@ -197,7 +197,7 @@ it('every bounty command stays within its Git and gh start budget', () => fixtur
 
   // Close-with-reason retains its local draft transition; there is no
   // retired delivery/collection leg to measure.
-  const thirdCreate = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--task', 'TASK.md', '--why', 'third', '--title', 'Third'], { cwd: repo, encoding: 'utf8', env });
+  const thirdCreate = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', 'TASK.md', '--why', 'third', '--title', 'Third'], { cwd: repo, encoding: 'utf8', env });
   expect(thirdCreate.status).toBe(0);
   const third = /bt-[a-f0-9]{12}/.exec(thirdCreate.stdout)![0];
   run('close-reason', 'close', third, '--reason', 'not landing');

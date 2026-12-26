@@ -1,12 +1,13 @@
 // BT115: `take` writes nothing to GitHub. It reads the bounty from the board, clones the bounty branch into a new folder
 // (a public clone, in Git's foreign mode) and makes the local branch box-solve/<id> there. Against the stand-in GitHub,
 // every request the stand-in receives is counted: a take makes none, so a count that moves is a write or a read by mistake.
+import { setBoardAddress } from './owner-settings.js';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { changeConfig, closeTaken, loadTaken, previewTake, takeBounty } from '../../../packages/box-bounty/index.js';
+import { closeTaken, loadTaken, previewTake, takeBounty } from '../../../packages/box-bounty/index.js';
 import { postedFixture } from './github-fixture.js';
 import { git, runRoot } from './support.js';
 
@@ -29,7 +30,7 @@ function listed(bare: string, id: string, over: Record<string, unknown> = {}): s
   const bounty = { id, title: 'Fix the parser', state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' },
     answer: { branch: `box-bounty/${id}`, base_commit: base }, ...over };
   writeFileSync(join(folder, 'routes.json'), JSON.stringify({ [`/bounties/${id}.json`]: { status: 200, body: { bounty } } }));
-  changeConfig(null, 'set', 'board', board);
+  setBoardAddress(board);
   return base;
 }
 const githubCalls = (calls: string[][]): string[] => calls.map(call => call.join(' '));

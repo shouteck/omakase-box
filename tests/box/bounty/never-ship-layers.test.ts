@@ -1,3 +1,4 @@
+import { planBounty } from './owner-settings.js';
 // K65: never-ship (hard stop 1, create side) tested at two levels instead of one real repository per spelling.
 //   Level 1, the rule as data: which path spellings the built-in rules and an owner's list match, and which they must not. Pure
 //   functions, no Git, milliseconds; hundreds of cases cost less than one repository.
@@ -9,7 +10,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { BountyRefused, finalizeBounty, planBounty } from '../../../packages/box-bounty/index.js';
+import { BountyRefused, finalizeBounty } from '../../../packages/box-bounty/index.js';
 import { BUILTIN_RULES, loadOwnerList, matchingSkeleton } from '../../../packages/box-bounty/never-ship.js';
 import { collectPullRequest, postToGitHub } from './github-solver.js';
 import { makeRepo, ownerSays, readRecord, ROOT, runRoot, write } from './support.js';

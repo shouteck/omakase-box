@@ -1,9 +1,10 @@
+import { addSafePath } from './owner-settings.js';
 // BT78: everything that leaves this computer meets the scan: files, commit messages and file names, when a post is planned,
 // again just before the push, and when a solver submits. Values are built at run time (secret-literals.test.ts).
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { changeConfig, changePublishList, loadRecord, loadTaken, postBounty, renderStatus, submitTaken } from '../../../packages/box-bounty/index.js';
+import { loadRecord, loadTaken, postBounty, renderStatus, submitTaken } from '../../../packages/box-bounty/index.js';
 import { BountyRefused } from '../../../packages/box-bounty/errors.js';
 import { saveTaken } from '../../../packages/box-bounty/take.js';
 import { fixture, postedFixture } from './github-fixture.js';
@@ -47,7 +48,7 @@ describe('a post', { timeout: 120_000 }, () => {
     expect(json).not.toBe(message);
 
     // The owner's word on the file releases the file; no list releases a message or a name.
-    changePublishList(repo, 'safe-to-publish', 'add', 'config/app.json');
+    addSafePath(repo, 'config/app.json');
     expect(refusal(() => postBounty(repo, id, 'github')).message.split('\n')[0]).toContain(`${id} held: 2 secret-shaped hit(s); nothing was published`);
     expect(state().issues).toHaveLength(0);
     expect(branches(bare)).toBe('');
@@ -118,7 +119,7 @@ describe('a solver\'s submit', { timeout: 120_000 }, () => {
     git(workspace, ['reset', '-q', '--hard', baseCommit]);
     commit(workspace, { 'sample.json': `{"secret_key": "${KEY}"}\n` });
     expect(refusal(() => submitTaken(id)).reason).toBe('submit-held');
-    changeConfig(workspace, 'add', 'safe-to-publish', 'sample.json');
+    addSafePath(workspace, 'sample.json');
     expect(refusal(() => submitTaken(id)).reason).not.toBe('submit-held');
     rmSync(join(workspace, '..'), { recursive: true, force: true });
   }));

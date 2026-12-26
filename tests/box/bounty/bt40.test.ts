@@ -1,3 +1,4 @@
+import { createBounty } from './owner-settings.js';
 // BT40 — every refusal the tool can print carries a true `next:` step, and a
 // parser-based guard fails on any new refusal without one. The walker mirrors
 // the CTO's master scan: `new BountyRefused(a, b)` and `invalid(a, b)` calls
@@ -8,12 +9,12 @@
 // message text contains `next:`; it does not prove the step is true — the
 // review reads sites for that.
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { createBounty } from '../../../packages/box-bounty/index.js';
 import { sharedPostedFixture } from './github-fixture.js';
+import { settingsFile } from '../../../packages/box-bounty/index.js';
 import { collectSites, ROOT } from './refusal-sites.js';
 import { CLI_DIST, git, makeRepo, runRoot } from './support.js';
 
@@ -105,9 +106,8 @@ describe('BT40 every refusal names its next step', () => {
     const draftTwo = createBounty({ repoPath: repoTwoRemotes, taskPath: join(repoTwoRemotes, 'TASK.md'), why: 'stuck' });
     const cases: readonly { family: string; cwd: string; args: readonly string[]; reason: string }[] = [
       // Each of the eight families in the brief, with the reason asserted by name.
-      { family: 'files and settings', cwd: repo, args: ['config', 'set', 'no-such-setting', '1'], reason: 'settings-unknown-name' },
-      { family: 'missing tool or sign-in', cwd: notARepo, args: ['create', '--task', join(repo, 'TASK.md'), '--why', 'x'], reason: 'not-a-repository' },
-      { family: 'hard stop', cwd: repo, args: ['create', '--task', join(repo, 'secrets', 'TASK2.md'), '--why', 'x'], reason: 'never-ship-input' },
+      { family: 'missing tool or sign-in', cwd: notARepo, args: ['create', '--reward', '1', '--task', join(repo, 'TASK.md'), '--why', 'x'], reason: 'not-a-repository' },
+      { family: 'hard stop', cwd: repo, args: ['create', '--reward', '1', '--task', join(repo, 'secrets', 'TASK2.md'), '--why', 'x'], reason: 'never-ship-input' },
       { family: 'owner authority', cwd: repoTwoRemotes, args: ['post', draftTwo.id], reason: 'repository-choice-needed' },
       { family: 'retired or removed', cwd: repo, args: ['undo'], reason: 'command-removed' },
       { family: 'wrong or missing argument', cwd: repo, args: ['find'], reason: 'missing-query' },
@@ -119,6 +119,14 @@ describe('BT40 every refusal names its next step', () => {
       expect(out, `${entry.family}: expected ${entry.reason} —\n${out}`).toContain(`(${entry.reason})`);
       expect(out, `${entry.family}: refusal names no next step —\n${out}`).toContain('next: ');
     }
+    // Family: files and settings — the owner's settings file cannot be read (the family's refusal is not a command now).
+    writeFileSync(settingsFile(), '{unreadable');
+    const malformed = cli(repo, ['status']);
+    const malformedOut = `${malformed.stdout}\n${malformed.stderr}`;
+    expect(malformed.status, `files and settings: ${malformedOut}`).toBe(3);
+    expect(malformedOut, `files and settings: expected settings-malformed —\n${malformedOut}`).toContain('(settings-malformed)');
+    expect(malformedOut, `files and settings: refusal names no next step —\n${malformedOut}`).toContain('next: ');
+    writeFileSync(settingsFile(), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
     // Family: GitHub or Git answered badly — the posted world names a pull
     // request that does not exist on the fake remote.
     const world = sharedPostedFixture();
@@ -138,22 +146,5 @@ describe('BT40 every refusal names its next step', () => {
       expect(out, `held post carries no owner block —\n${out}`).toContain('owner');
       expect(out, `held post names no next step —\n${out}`).toContain('next: ');
     });
-  });
-
-  it('settings-hard-stop names an action after next:, and following it works', () => {
-    const repo = makeRepo({ 'TASK.md': 'Fix the sum.\n' });
-    const result = cli(repo, ['config', 'set', 'bogus-hardstop-x1', '1']);
-    const out = `${result.stdout}\n${result.stderr}`;
-    expect(result.status, `omakase-box config set bogus-hardstop-x1 1 exited ${result.status} —\n${out}`).toBe(3);
-    expect(out, `expected settings-hard-stop —\n${out}`).toContain('(settings-hard-stop)');
-    // Rule 3: the text after `next:` is a step the reader can do now, not a
-    // fact about the rule — the pass caught "a hard stop cannot be configured
-    // — it is enforced" (no action) at 250edc8.
-    expect(out, `hard-stop next carries no action —\n${out}`).toMatch(/next: [^\n]*(choose|omit)[^\n]*omakase-box config/);
-    // Follow the printed step: `omakase-box config` runs and lists real settings.
-    const listed = cli(repo, ['config']);
-    const listedOut = `${listed.stdout}\n${listed.stderr}`;
-    expect(listed.status, `omakase-box config exited ${listed.status} —\n${listedOut}`).toBe(0);
-    expect(listedOut, `config lists no configurable settings —\n${listedOut}`).toContain('omakase-box config set instructions');
   });
 });

@@ -1,10 +1,12 @@
+import { commitFor } from './github-fixture.js';
+import { planBounty } from './owner-settings.js';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
-import { answerGitHub, finalizeBounty, loadRecord, lookBounty, planBounty, postBounty, quoteForeign, renderStatus } from '../../../packages/box-bounty/index.js';
-import { commitFor, fixture } from './github-fixture.js';
+import { answerGitHub, finalizeBounty, loadRecord, lookBounty, postBounty, quoteForeign, renderStatus } from '../../../packages/box-bounty/index.js';
+import { fixture } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, readRecordRaw, runRoot, write } from './support.js';
 

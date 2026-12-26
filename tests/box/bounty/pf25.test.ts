@@ -1,5 +1,6 @@
 // PF25: `take` starts an attempt safely, and says so to everyone. Against the stand-in GitHub (a bare remote for the
 // repository, a second one for the solver's fork) and PF5's stand-in board for the bounty's public detail.
+import { setBoardAddress } from './owner-settings.js';
 import childProcess, { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -7,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { changeConfig, closeTaken, loadTaken, submitTaken, takeBounty } from '../../../packages/box-bounty/index.js';
+import { closeTaken, loadTaken, submitTaken, takeBounty } from '../../../packages/box-bounty/index.js';
 import { postedFixture } from './github-fixture.js';
 import { git, runRoot } from './support.js';
 
@@ -32,7 +33,7 @@ const listed = (bare: string, id: string, over: Record<string, unknown> = {}) =>
   routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, title: 'Fix the parser', issue_number: 61, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, answer: { branch: `box-bounty/${id}`, base_commit: base }, ...over } } } });
   return base;
 };
-const useBoard = () => changeConfig(null, 'set', 'board', board);
+const useBoard = () => setBoardAddress(board);
 const ghCalls = (state: { calls: string[][] }) => state.calls.filter(call => call[0] === 'api').map(call => call.slice(call.indexOf('--hostname') + 2).join(' '));
 
 describe('take', { timeout: 120000 }, () => {

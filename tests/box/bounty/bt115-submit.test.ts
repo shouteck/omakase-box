@@ -2,12 +2,13 @@
 // write; a stop after the fork, after the push or after the pull request is finished by running submit again, and the
 // end state has one fork, one branch and one pull request. Against the stand-in GitHub (its requests are counted) and the
 // stand-in board for the bounty's public answer.
+import { setBoardAddress } from './owner-settings.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { attemptStatus, changeConfig, loadTaken, submitTakenResult, takeBounty } from '../../../packages/box-bounty/index.js';
+import { attemptStatus, loadTaken, submitTakenResult, takeBounty } from '../../../packages/box-bounty/index.js';
 import { pullRequestText, setSubmitPauseForTests } from '../../../packages/box-bounty/attempt.js';
 import { saveTaken, type Taken } from '../../../packages/box-bounty/take.js';
 import { postedFixture, type GhState } from './github-fixture.js';
@@ -33,7 +34,7 @@ function listed(bare: string, id: string, over: Bounty = {}): string {
   const bounty = { id, title: 'Fix the parser', state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' },
     issue_number: 61, answer: { branch: `box-bounty/${id}`, base_commit: base }, ...over };
   writeFileSync(join(folder, 'routes.json'), JSON.stringify({ [`/bounties/${id}.json`]: { status: 200, body: { bounty } } }));
-  changeConfig(null, 'set', 'board', board);
+  setBoardAddress(board);
   return base;
 }
 /** A taken bounty: the folder, and the record's workspace. */

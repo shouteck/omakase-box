@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { acceptText } from '../../../packages/box-bounty/accept.js';
-import { acceptBounty, applyBounty, changeConfig, loadRecord, lookBounty, postBounty, standingAccept } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, applyBounty, loadRecord, lookBounty, postBounty, standingAccept } from '../../../packages/box-bounty/index.js';
 import { fixture, refused, type GithubFixture } from './github-fixture.js';
 import { git, runRoot } from './support.js';
 
@@ -24,7 +24,7 @@ const headOf = (repo: string) => git(repo, ['rev-parse', 'HEAD']);
 describe('BT107 — apply on a posted bounty names the pull request and commit', { timeout: 60000 }, () => {
   it('every refusal changes nothing: a moved or short commit, no commit, an accept of another pull request, a reward edited by another account', () => fixture(g => {
     const { repo, id } = g;
-    changeConfig(repo, 'set', 'reward', '5');
+    /* BT110: config removed; the reward is named by the bounty (create --reward) */
     postBounty(repo, id, 'github');
     const first = g.pr('solver');
     g.pr('other');
@@ -88,7 +88,7 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
 
   it('look ends with the line that says what merging means: both settle it with a reward owed; apply once one is accepted; unaccept first for another', () => fixture(g => {
     const { repo, id } = g;
-    changeConfig(repo, 'set', 'reward', '5');
+    /* BT110: config removed; the reward is named by the bounty (create --reward) */
     postBounty(repo, id, 'github');
     const first = g.pr('solver');
     const short = first.slice(0, 7);
@@ -102,7 +102,7 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
     g.pr('other');
     const other = box(repo, ['look', id, '2']);
     expect(other.stdout.trimEnd().split('\n').at(-1)).toBe(`next: #1 is accepted; omakase-box unaccept ${id} withdraws it first`);
-  }), 120000);
+  }, undefined, undefined, undefined, undefined, 5), 120000);
 
   it('apply 2 names pull request 2: solution 2 is the second version of pull request 1, so pull request 2 is merged and its accept names it', () => fixture(g => {
     const { repo, id, bare, scratch, state, update } = g;

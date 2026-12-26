@@ -13,7 +13,8 @@ const cli = (cwd: string, args: string[], input?: string) =>
 const bounty = (cwd: string, args: string[], input?: string) => cli(cwd, ['bounty', ...args], input);
 
 // Every command the option table lists; '' is the bare `omakase-box` overview.
-const COMMANDS = ['', 'help', 'describe', 'create', 'status', 'post', 'look', 'apply', 'close', 'config', 'hook'];
+// BT110: `config` is removed (its option table entry went with it).
+const COMMANDS = ['', 'help', 'describe', 'create', 'status', 'post', 'look', 'apply', 'close', 'hook'];
 const call = (dir: string, command: string, args: string[]) => bounty(dir, [...(command === '' ? [] : [command]), ...args]);
 
 describe('1. --help and -h on every command', () => {
@@ -47,8 +48,8 @@ it('3. create --task=TASK.md --why=x is the same as the spaced form', () => {
   // see the first's .box record and report the never-ship removal.
   const repoA = makeRepo({ 'TASK.md': 'Repair the app.\n', 'app.txt': 'owner bytes\n' });
   const repoB = makeRepo({ 'TASK.md': 'Repair the app.\n', 'app.txt': 'owner bytes\n' });
-  const spaced = bounty(repoA, ['create', '--task', 'TASK.md', '--why', 'x']);
-  const equals = bounty(repoB, ['create', '--task=TASK.md', '--why=x']);
+  const spaced = bounty(repoA, ['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x']);
+  const equals = bounty(repoB, ['create', '--task=TASK.md', '--why=x', '--reward=1']);
   expect(spaced.status, spaced.stderr).toBe(0);
   expect(equals.status, equals.stderr).toBe(0);
   const norm = (text: string) => text.replace(/bt-[a-f0-9]{12}/g, 'bt-<id>').split(repoA).join('<repo>').split(realpathSync(repoA)).join('<repo>').split(repoB).join('<repo>').split(realpathSync(repoB)).join('<repo>').split(realpathSync.native(repoA)).join('<repo>').split(realpathSync.native(repoB)).join('<repo>');
@@ -121,7 +122,7 @@ it('8. status -h is help; status -x is an unknown option, never an id', () => {
 it('9. create --task - still reads the task from standard input', () => {
   const repo = makeRepo({ 'app.txt': 'owner bytes\n' });
   const task = '# Repair the app.\nI tried the existing implementation twice.\n';
-  const run = bounty(repo, ['create', '--task', '-', '--why', 'stuck'], task);
+  const run = bounty(repo, ['create', '--reward', '1', '--task', '-', '--why', 'stuck'], task);
   expect(run.status, run.stderr).toBe(0);
   const id = /bt-[a-f0-9]{12}/.exec(run.stdout)![0];
   expect(loadRecord(repo, id).content?.task).toEqual({ file: 'standard input', text: task });
@@ -130,13 +131,13 @@ it('9. create --task - still reads the task from standard input', () => {
 describe('10. the existing named refusals keep their reason names and exit codes', () => {
   // @guards D4
   it.each([
-    [['create', '--task', 'TASK.md', '--why', 'x', '--setup'], 'checks-removed'],
-    [['create', '--task', 'TASK.md', '--why', 'x', '--check'], 'checks-removed'],
-    [['create', '--task', 'TASK.md', '--why', 'x', '--guard'], 'checks-removed'],
-    [['create', '--task', 'TASK.md', '--why', 'x', '--amount', '5'], 'reward-agent-set'],
-    [['create', '--task', 'TASK.md', '--why', 'x', '--note', 'n'], 'create-option-retired'],
-    [['create', '--task', 'TASK.md', '--why', 'x', '--job', 'j'], 'create-option-retired'],
-    [['create', '--task', 'TASK.md', '--why', 'x', '--out', 'dir'], 'folder-delivery-retired'],
+    [['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--setup'], 'checks-removed'],
+    [['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--check'], 'checks-removed'],
+    [['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--guard'], 'checks-removed'],
+    [['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--amount', '5'], 'reward-agent-set'],
+    [['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--note', 'n'], 'create-option-retired'],
+    [['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--job', 'j'], 'create-option-retired'],
+    [['create', '--reward', '1', '--task', 'TASK.md', '--why', 'x', '--out', 'dir'], 'folder-delivery-retired'],
     [['look', 'bt-000000000000', '1', '--from', 'dir'], 'folder-delivery-retired'],
     [['post', 'bt-000000000000', '--to', 'dir'], 'folder-delivery-retired'],
     [['post', 'bt-000000000000', '--reward', '5'], 'reward-agent-set'],

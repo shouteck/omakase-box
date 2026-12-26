@@ -1,3 +1,4 @@
+import { setBoardAddress } from './owner-settings.js';
 // PF24: `discover` brings each new bounty since the agent's own bookmark, once,
 // with the facts to judge it. Against PF5's stand-in board, which records every request. Each filter case first shows
 // that the bounty it removes is really in the board's answer.
@@ -6,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { changeConfig, discover, discoverDocument, renderDiscover, type DiscoverResult } from '../../../packages/box-bounty/index.js';
+import { discover, discoverDocument, renderDiscover, type DiscoverResult } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, ownerSettingsRoot, runRoot } from './support.js';
 import { watchFields } from './surface.js';
 
@@ -37,7 +38,7 @@ const entry = (n: number, over: Record<string, unknown> = {}) => ({
 });
 const page = (bounties: unknown[], next: string) => ({ status: 200, body: { board: 'Open bounty board', since_next: next, next_cursor: null, count: bounties.length, bounties } });
 const ids = (result: DiscoverResult) => result.bounties.map(b => b.id);
-const useBoard = () => changeConfig(null, 'set', 'board', board);
+const useBoard = () => setBoardAddress(board);
 
 beforeAll(async () => {
   folder = runRoot('pf24-board');

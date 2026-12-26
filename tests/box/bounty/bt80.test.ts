@@ -1,9 +1,10 @@
+import { addNeverPath } from './owner-settings.js';
 // BT80: `apply` asks the never-ship question again just before the merge, under the rules in force then. Collection checked
 // the solution's history once, under the rules of that moment; the owner's list, a release's built-ins or BT77's reach can
 // grow before the merge. As BT69 does for `post`: check at the point of effect.
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { applyBounty, BountyRefused, changePublishList, loadRecord, lookBounty } from '../../../packages/box-bounty/index.js';
+import { applyBounty, BountyRefused, loadRecord, lookBounty } from '../../../packages/box-bounty/index.js';
 import { git as objectGit, gitWriteBlob } from '../../../packages/box-bounty/git.js';
 import { postedFixture, prHead, commitFor } from './github-fixture.js';
 import { git, readRecordRaw, runRoot } from './support.js';
@@ -35,7 +36,7 @@ describe('BT80: apply checks never-ship again, under the rules in force at the m
   it('a path listed never-publish after collection is refused at apply, and nothing moves', () => postedFixture(({ repo, id, pr }) => {
     pr('solver', { 'notes/private.md': 'the owner keeps this\n' });
     expect(lookBounty(repo, id, 2).attempt.outcome).toBe('answered');
-    changePublishList(repo, 'never-publish', 'add', 'notes/private.md');
+    addNeverPath(repo, 'notes/private.md');
     const before = stateOf(repo, id);
     const refusal = refusalOf(() => applyBounty(repo, id, 2, { commit: commitFor(repo, id, Number(2)) ?? '' }));
     expect(refusal.reason).toBe('answer-never-ship');
@@ -65,7 +66,7 @@ describe('BT80: apply checks never-ship again, under the rules in force at the m
     const head = objectGit(repo, [...solver, 'commit-tree', objectGit(repo, ['write-tree'], env), '-p', planted, '-m', 'fix'], env);
     prCommit(head, 'solver', ['app.txt']);
     expect(lookBounty(repo, id, 2).attempt.outcome).toBe('answered');
-    changePublishList(repo, 'never-publish', 'add', 'notes/private.md');
+    addNeverPath(repo, 'notes/private.md');
     const refusal = refusalOf(() => applyBounty(repo, id, 2, { commit: commitFor(repo, id, Number(2)) ?? '' }));
     expect(refusal.reason).toBe('answer-never-ship');
     expect(refusal.message).toContain('"notes/private.md"');
@@ -85,7 +86,7 @@ describe('BT80: apply checks never-ship again, under the rules in force at the m
   }));
 
   it('collection still says nothing was collected', () => postedFixture(({ repo, id, pr }) => {
-    changePublishList(repo, 'never-publish', 'add', 'notes/private.md');
+    addNeverPath(repo, 'notes/private.md');
     pr('solver', { 'notes/private.md': 'x\n' });
     const refusal = refusalOf(() => lookBounty(repo, id, 2));
     expect(refusal.reason).toBe('answer-never-ship');

@@ -14,7 +14,7 @@ export const BOARD_SENDS = 'after a post, a merge, a close or a paid record the 
 
 // How to choose a reward (0.4.1, poster friction 8): a basis, never an amount — the tool never suggests a figure; the agent or the owner names it (BT103).
 export const PRICING_BASIS = 'about what you would pay a person for the time a capable solver needs to understand, change and test the work';
-export const PRICING_LINE = `how to choose a reward: ${PRICING_BASIS}. Only the solution you merge is paid, so a solver weighs the reward against that time and the other attempts; one below what the work is worth may draw none. A new usual reward applies to bounties posted after it; open bounties keep theirs.`;
+export const PRICING_LINE = `how to choose a reward: ${PRICING_BASIS}. Only the solution you merge is paid, so a solver weighs the reward against that time and the other attempts; one below what the work is worth may draw none. Each bounty names its own reward; a posted bounty keeps it.`;
 
 // --- Candidate A (picked — the comparative runs stood it): what / worth it / not worth it ---
 // States all three things an agent needs to choose — what the tool does, when
@@ -102,11 +102,6 @@ export const SCAN_LIMIT_LINE = 'the scan reads text for the shapes listed in BOU
 // What stands in for a field the scan flagged, so the value is never printed.
 export const WITHHELD = '(withheld — the scan flagged it; see the hit above)';
 
-// The money side of `describe`, generated from the owner's setting (BT11a) —
-// the amount is never hard-coded, so the text cannot outlive what is set.
-export const describeRewardLine = (amount: number): string => amount === 0
-  ? 'No usual reward is set: a bounty states the reward its agent names, and one naming none is not posted.'
-  : `The usual reward is $${amount}: a bounty states it unless its agent names another — a promise in the owner's name; posting an answer does not guarantee it. There are three ways to pay it: by hand, one click and on merge (omakase-box help).`;
 
 // The name the published package answers to — provisional until the owner's
 // Part-B decision picks it for real (BT12). The artifact manifest carries

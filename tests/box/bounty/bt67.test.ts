@@ -11,6 +11,8 @@ import './support.js';
 import { answerGitHub, applyBounty, checkMergedSolutions, closeBounty, listGitHubAnswers, loadRecord, postBounty, renderStatus, setMergeNoticeListener, statusDocument } from '../../../packages/box-bounty/index.js';
 import type { Unattributed } from '../../../packages/box-bounty/pay.js';
 import { fixture, type GithubFixture } from './github-fixture.js';
+// A fixture whose bounty names $5 from the start: the reward these tests used to write into the settings file.
+const fixture5 = (run: Parameters<typeof fixture>[0], title?: string) => fixture(run, title, undefined, undefined, undefined, 5);
 import { git, rewriteRecordRaw, write } from './support.js';
 import { headOfPull } from './github-fixture.js';
 
@@ -18,13 +20,7 @@ const STRIPE_LIVE = 'https://buy.stripe.com/9AQ00deadbeef0067';
 const noticed: string[] = [];
 setMergeNoticeListener(line => noticed.push(line));
 
-const reward5 = (scratch: string): void => {
-  const path = join(scratch, 'settings', 'settings.json');
-  const settings = JSON.parse(readFileSync(path, 'utf8'));
-  settings.repositories = { ...(settings.repositories ?? {}), 'owner/project': { bounty: 'allowed', at: '2026-10-01T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-01T00:00:00.000Z' } } };
-  writeFileSync(path, JSON.stringify(settings));
-};
-const posted = (run: (world: GithubFixture) => void) => fixture(world => { reward5(world.scratch); postBounty(world.repo, world.id, 'github'); run(world); });
+const posted = (run: (world: GithubFixture) => void) => fixture5(world => { postBounty(world.repo, world.id, 'github'); run(world); });
 const head = (repo: string): string => git(repo, ['rev-parse', 'HEAD']);
 const ownerCommit = (repo: string, file: string): string => {
   write(repo, file, `the owner's own work after the post: ${file}\n`);

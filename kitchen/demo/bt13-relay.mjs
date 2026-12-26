@@ -9,7 +9,7 @@
 //
 // Scenes (default: all):
 //   first-use      a post that waits — the first-use owner block
-//   allow-reward   `config set reward 5` output
+//   allow-reward   output of the removed `config set reward 5` (BT110: no reward setting; the reward is named per bounty)
 //   merge-wait     ask mode: `apply` holds the merge — the owner block
 //   secret-scan    a publish-held post on a secret-shaped hit
 //   pay-partial    a hand merge that kept none of the solution's files —

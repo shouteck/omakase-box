@@ -9,7 +9,7 @@ Written by the K43 cook on 21 October 2026 for milestone PF, under D-2026-10-21-
 
 **The board in one sentence.** Every open bounty on a public GitHub repository, in one list a person can filter and an agent can query, each showing the stated reward and, as facts with whose word each is, how its owner has paid before; the board carries no money and judges no solution.
 
-**What changes from K42.** No card, no Stripe, no charge: the solver lists the ways they accept payment once; after a merge the owner pays them directly and records "paid" (on the board or with `config set paid`); the solver confirms "received" with one click. The owner's record is three counts everyone sees: *merged*, *recorded paid*, *confirmed received*.
+**What changes from K42.** No card, no Stripe, no charge: the solver lists the ways they accept payment once; after a merge the owner pays them directly and records "paid" (on the board; BT110 removed `config set paid`); the solver confirms "received" with one click. The owner's record is three counts everyone sees: *merged*, *recorded paid*, *confirmed received*.
 
 **Hosting.** Cloudflare Workers Free, at $0, as K42 recommended. Vercel's Hobby plan is "non-commercial personal use only" and names "any method of requesting or processing payment from visitors of the site" as commercial [H2]; the board shows solvers' payment links to visitors, so it sits on that line. Cloudflare's free terms have no non-commercial clause [H5].
 
@@ -91,7 +91,7 @@ The prototype's stand-in implements both tools from the sample files with plain 
 
 ```
 board: listed (example-tidepool/ledger-lite, 2 solutions) · https://board…/b/bt-2b8d7e01c6a5/
-board: owed $50 to example-quill since 15 Oct (merged PR #31); accepts: PayPal.me https://paypal.me/example-quill, GitHub Sponsors …; 1 more shown to you on the bounty page; record it: box bounty config set paid bt-3a91c0e2d4f1
+board: owed $50 to example-quill since 15 Oct (merged PR #31); accepts: PayPal.me https://paypal.me/example-quill, GitHub Sponsors …; 1 more shown to you on the bounty page; record it on the board
 board: not reachable (<reason>); next: any command when online
 ```
 
@@ -139,7 +139,7 @@ What a list card and a detail page show, what helps decide, and what is noise. S
 | Count | Meaning | Whose word | Source |
 |---|---|---|---|
 | **merged** | rewarded bounties with a merge GitHub records (exactly one bounty pull request merged with its head on the default branch, K42 3.3 step 4; two or more = "the owner decides", below) | GitHub's | pull requests on `box-bounty/<id>`, compare API |
-| **recorded paid** | the owner says they paid | **the owner's** | the `paid` memory event (`config set paid`, pushable only with push access) or the owner's click on the board, accepted only from the account signed in as the bounty issue's author (the issue's public `user.login`; the board reads no one's push access) |
+| **recorded paid** | the owner says they paid | **the owner's** | the `paid` memory event (written by the owner's click on the board; the CLI command is removed by BT110) or the owner's click on the board, accepted only from the account signed in as the bounty issue's author (the issue's public `user.login`; the board reads no one's push access) |
 | **confirmed received** | the payee says the money arrived | **the solver's** | the payee's click, signed in as that GitHub login |
 | **owed now** | merged and not recorded paid, with the oldest age | derived | the two above |
 

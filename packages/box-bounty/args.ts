@@ -137,7 +137,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       '--title': { arg: '"<one line>"', help: 'the bounty title; derived from the task when omitted' },
       '--resume': { arg: '"<context>"', help: 'private context for unfinished work and the larger job' },
       '--part-of': { arg: '"<job or bounty-id>"', help: 'the job or parent bounty this bounty belongs to — kept on the record and matched by find' },
-      '--reward': { ...AMOUNT, help: 'the reward this bounty states, in whole dollars; without it the usual reward is stated' },
+      '--reward': { ...AMOUNT, help: 'the reward this bounty states, in whole dollars; post needs it' },
       '--repo': REPO
     },
     switches: { '--full': { help: 'print the draft preview' } },
@@ -232,18 +232,6 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     example: 'omakase-box unaccept bt-a1b2c3d4e5f6',
     positionals: 1,
     values: { '--repo': REPO }
-  },
-  config: {
-    label: 'omakase-box config', usage: 'omakase-box config [set|add|remove <setting> <value> [owner/name]] [--full] [--json] [--repo <path>]',
-    blurb: "the owner's settings — the usual reward, the repository list, what the tool may do",
-    example: 'omakase-box config set reward 10',
-    positionals: 4,
-    authority: true,
-    values: { '--repo': REPO },
-    switches: {
-      '--full': { help: 'print every setting and where it came from' },
-      '--json': { help: 'print one JSON document (schema box-bounty/config@1) instead of text' }
-    }
   },
   find: {
     label: 'omakase-box find', usage: 'omakase-box find <query> [--json] [--repo <path>]',

@@ -1,3 +1,4 @@
+import { planBounty } from './owner-settings.js';
 // BT39: Git output is read through a 512 MiB buffer everywhere — no project
 // size can overflow it into ENOBUFS — and a status refresh does not re-ask
 // GitHub for a pull request file list it already recorded.
@@ -7,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { git as bountyGit, gitStdin, GitFailed } from '../../../packages/box-bounty/git.js';
 import { gitBlob } from '../../../packages/box-bounty/git.js';
 import { renderStatus } from '../../../packages/box-bounty/index.js';
-import { planBounty, finalizeBounty } from '../../../packages/box-bounty/index.js';
+import { finalizeBounty } from '../../../packages/box-bounty/index.js';
 import type { CreateOptions } from '../../../packages/box-bounty/index.js';
 import { git, makeRepo, runRoot, write } from './support.js';
 import { postedFixture } from './github-fixture.js';

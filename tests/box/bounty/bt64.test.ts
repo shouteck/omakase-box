@@ -1,3 +1,4 @@
+import { addNeverPath, planBounty } from './owner-settings.js';
 // BT64 — one repository folder, one spelling. On Windows a folder can be
 // reached by its 8.3 short name and its long name. The never-publish list
 // was keyed by the spelling the command was given, while create reaches the
@@ -11,7 +12,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, symlinkSync, write
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { changePublishList, finalizeBounty, planBounty, settingsFile } from '../../../packages/box-bounty/index.js';
+import { finalizeBounty, settingsFile } from '../../../packages/box-bounty/index.js';
 import type { CreateOptions } from '../../../packages/box-bounty/index.js';
 import { git, makeRepo, write } from './support.js';
 
@@ -61,7 +62,7 @@ describe.skipIf(process.platform !== 'win32')('a never-publish entry holds howev
     const repo = makeRepo({ 'src/app.py': 'x\n', 'private/notes.txt': 'owner only\n' });
     const short = shortOf(repo);
     if (short === null) return context.skip(NO_ALIAS);
-    changePublishList(short, 'never-publish', 'add', 'private');
+    addNeverPath(short, 'private');
     expect(ships(repo, 'private/')).toBe(false);
     expect(ships(short, 'private/')).toBe(false);
   });
@@ -70,7 +71,7 @@ describe.skipIf(process.platform !== 'win32')('a never-publish entry holds howev
     const repo = makeRepo({ 'src/app.py': 'x\n', 'private/notes.txt': 'owner only\n' });
     const short = shortOf(repo);
     if (short === null) return context.skip(NO_ALIAS);
-    changePublishList(repo, 'never-publish', 'add', 'private');
+    addNeverPath(repo, 'private');
     expect(ships(short, 'private/')).toBe(false);
   });
 
@@ -84,7 +85,7 @@ describe.skipIf(process.platform !== 'win32')('a never-publish entry holds howev
     const publishing = { ...(before['publishing'] as Record<string, unknown> | undefined), [short]: { never: ['private'], safe: [] } };
     writeFileSync(file, JSON.stringify({ ...before, publishing }, null, 2));
     expect(ships(repo, 'private/')).toBe(false);
-    changePublishList(repo, 'never-publish', 'add', 'other');
+    addNeverPath(repo, 'other');
     const folder = realpathSync.native(repo).toLowerCase();
     const forThisFolder = publishingKeys().filter(key => { try { return realpathSync.native(key).toLowerCase() === folder; } catch { return false; } });
     expect(forThisFolder).toHaveLength(1);
@@ -95,7 +96,7 @@ describe.skipIf(process.platform !== 'win32')('a never-publish entry holds howev
   it('written through a lower-case or a trailing-separator spelling, it holds a create through the plain one', () => {
     for (const spell of [(path: string) => path.toLowerCase(), (path: string) => `${path}\\`]) {
       const repo = makeRepo({ 'src/app.py': 'x\n', 'private/notes.txt': 'owner only\n' });
-      changePublishList(spell(repo), 'never-publish', 'add', 'private');
+      addNeverPath(spell(repo), 'private');
       expect(ships(repo, 'private/'), spell(repo)).toBe(false);
     }
   });

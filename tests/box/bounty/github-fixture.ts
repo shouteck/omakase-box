@@ -5,9 +5,10 @@ import { attemptsOf, loadRecord } from '../../../packages/box-bounty/record.js';
 import { chmodSync, copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { expect, vi } from 'vitest';
-import { BountyRefused, finalizeBounty, lookBounty, planBounty, postBounty } from '../../../packages/box-bounty/index.js';
+import { BountyRefused, finalizeBounty, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
+import { planBounty } from './owner-settings.js';
 import { removeTree } from './remove-tree.js';
-import { git, makeRepo, readRecordRaw, recordFilePath, runRoot, write, writeRecordRaw } from './support.js';
+import { git, makeRepo, readRecordRaw, recordFilePath, rewriteRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
 import { requireRepository } from '../../../packages/box-bounty/settings.js';
 import { resolveProgram } from '../../../packages/box-bounty/program.js';
 import { useGitHubTransportForTests } from '../../../packages/box-bounty/gh.js';
@@ -388,7 +389,7 @@ function silenceGitHousekeeping(path: string): void {
   git(path, ['config', 'maintenance.auto', 'false']);
 }
 
-function makeWorld(title: string, files: Record<string, string>, resumeNote?: string, publicNote?: string, existing?: { repo: string; id: string; repository?: string | undefined }): World {
+function makeWorld(title: string, files: Record<string, string>, resumeNote?: string, publicNote?: string, existing?: { repo: string; id: string; repository?: string | undefined }, reward = 0): World {
   const repo = existing?.repo ?? makeRepo(files);
   const scratch = runRoot('bt6a');
   const bare = join(scratch, 'remote.git');
@@ -414,6 +415,8 @@ function makeWorld(title: string, files: Record<string, string>, resumeNote?: st
   }
   if (publicNote !== undefined) write(repo, 'PUBLIC_NOTE.md', publicNote);
   const created = existing === undefined ? finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title, why: 'need another pair of eyes', ...(resumeNote === undefined ? {} : { resumeNote }),  })) : { id: existing.id, };
+  // The fixture's bounty names the reward its test asks for (default $0: every default bounty is a $0 bounty, as at BT109; create refuses $0 and the test lever allows it).
+  if (existing === undefined) rewriteRecordRaw(repo, created.id, raw => { raw['reward'] = { amount: reward }; });
   if (publicNote !== undefined) {
     // A note from the removed input is a pre-BT15 draft fixture. Its original
     // manifest remains on disk solely to prove read-only draft migration.
@@ -557,10 +560,10 @@ function contextFor(world: World): GithubFixture {
 // mutating it cannot touch the master or another copy.
 const fixtureMasters = new Map<string, World>();
 
-export function fixture(run: (context: GithubFixture) => void, title = 'Repair app', files: Record<string, string> = DEFAULT_FILES, resumeNote?: string, publicNote?: string) {
-  const key = JSON.stringify({ title, files, resumeNote: resumeNote ?? null, publicNote: publicNote ?? null });
+export function fixture(run: (context: GithubFixture) => void, title = 'Repair app', files: Record<string, string> = DEFAULT_FILES, resumeNote?: string, publicNote?: string, reward = 0) {
+  const key = JSON.stringify({ title, files, resumeNote: resumeNote ?? null, publicNote: publicNote ?? null, reward });
   let master = fixtureMasters.get(key);
-  if (master === undefined) { master = makeWorld(title, files, resumeNote, publicNote); fixtureMasters.set(key, master); }
+  if (master === undefined) { master = makeWorld(title, files, resumeNote, publicNote, undefined, reward); fixtureMasters.set(key, master); }
   const world = cloneWorld(master, runRoot('bt6a'), join(runRoot('bt6a-repo'), 'repo'));
   withGhEnv(world, () => run(contextFor(world)));
 }
@@ -578,6 +581,8 @@ interface PostedOptions {
   readonly collected?: boolean;
   /** The repository's file set — the default world when omitted. */
   readonly files?: Record<string, string>;
+  /** The reward the bounty names, whole dollars; 0 when omitted (the world every test starts from). */
+  readonly reward?: number;
 }
 
 interface PostedWorld extends World {
@@ -587,7 +592,7 @@ interface PostedWorld extends World {
 const postedMasters = new Map<string, PostedWorld>();
 
 function buildPostedMaster(options: Required<PostedOptions>): PostedWorld {
-  const world = makeWorld('Repair app', options.files);
+  const world = makeWorld('Repair app', options.files, undefined, undefined, undefined, options.reward);
   const context = contextFor(world);
   const prSha = withGhEnv(world, () => {
     postBounty(world.repo, world.id, 'github');
@@ -650,7 +655,7 @@ function cloneWorld<M extends World & { readonly prSha?: string }>(master: M, sc
 }
 
 export function postedFixture(run: (context: GithubFixture & { readonly waitingPr: string }) => void, options: PostedOptions = {}) {
-  const settled = { prAuthor: options.prAuthor ?? 'owner', collected: options.collected ?? false, files: options.files ?? DEFAULT_FILES };
+  const settled = { prAuthor: options.prAuthor ?? 'owner', collected: options.collected ?? false, files: options.files ?? DEFAULT_FILES, reward: options.reward ?? 0 };
   const key = JSON.stringify(settled);
   let master = postedMasters.get(key);
   if (master === undefined) { master = buildPostedMaster(settled); postedMasters.set(key, master); }
@@ -665,14 +670,14 @@ export function postedFixture(run: (context: GithubFixture & { readonly waitingP
 // copy stays the default for anything that stands alone). `run` wraps a
 // step's body in the stand-in environment exactly as fixture() does, so
 // each step is still a real `it` whose own time the runner measures.
-export function sharedFixture(title = 'Repair app', files: Record<string, string> = DEFAULT_FILES) {
-  const world = makeWorld(title, files);
+export function sharedFixture(title = 'Repair app', files: Record<string, string> = DEFAULT_FILES, reward = 0) {
+  const world = makeWorld(title, files, undefined, undefined, undefined, reward);
   return { ...contextFor(world), run: <T>(action: () => T): T => withGhEnv(world, action) };
 }
 
 // The posted-world variant for a split journey that starts posted.
 export function sharedPostedFixture(options: PostedOptions = {}) {
-  const settled = { prAuthor: options.prAuthor ?? 'owner', collected: options.collected ?? false, files: options.files ?? DEFAULT_FILES };
+  const settled = { prAuthor: options.prAuthor ?? 'owner', collected: options.collected ?? false, files: options.files ?? DEFAULT_FILES, reward: options.reward ?? 0 };
   const world = buildPostedMaster(settled);
   return { ...contextFor(world), waitingPr: world.prSha, run: <T>(action: () => T): T => withGhEnv(world, action) };
 }

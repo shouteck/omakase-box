@@ -1,11 +1,12 @@
 // BT61: take and submit answer --json with one document. The setup is BT57's: the stand-in GitHub, and a stand-in board for the
 // bounty's public detail; the commands run through the built tool, as a program would run them.
+import { setBoardAddress } from './owner-settings.js';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { changeConfig } from '../../../packages/box-bounty/index.js';
+import {  } from '../../../packages/box-bounty/index.js';
 import { postedFixture } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
 import { watchFields } from './surface.js';
@@ -42,7 +43,7 @@ const one = (cwd: string, args: string[], exit = 0): Doc => {
 
 describe('BT61: the solver\'s half answers --json', { timeout: 300000 }, () => {
   it('take and submit: one document each, with the pull request as a number and an address', () => postedFixture(({ bare, id, repo }) => {
-    changeConfig(null, 'set', 'board', board);
+    setBoardAddress(board);
     route(`/bounties/${id}.json`, { bounty: {
       id, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, links: { issue: 'https://github.com/owner/project/issues/61' },
       answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) }, solutions: { total: 1 }, payment: { state: 'nothing-owed' }, solution_list: []

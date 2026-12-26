@@ -1,3 +1,4 @@
+import { planBounty } from './owner-settings.js';
 // BT31: bounty records live in the checkout's SQLite store at
 // .box/local/box.db — imported compatibly from the JSON files older waves
 // wrote, never committed, and never creating the database for commands that
@@ -8,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { closeBounty, finalizeBounty, planBounty, renderStatus, storeDbPath } from '../../../packages/box-bounty/index.js';
+import { closeBounty, finalizeBounty, renderStatus, storeDbPath } from '../../../packages/box-bounty/index.js';
 import type { CreateOptions } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, git, makeRepo, readRecord, recordFilePath, recordIds, write, writeRecord } from './support.js';
 
@@ -79,7 +80,7 @@ describe('BT31 — the record store', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     write(repo, 'TASK.md', 'the task\n');
     const runs = [0, 1].map(i => spawn(process.execPath,
-      [CLI_DIST, 'bounty', 'create', '--task', join(repo, 'TASK.md'), '--why', `concurrent ${i}`, '--title', `concurrent-${i}`],
+      [CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', join(repo, 'TASK.md'), '--why', `concurrent ${i}`, '--title', `concurrent-${i}`],
       { cwd: repo, env: process.env }));
     return Promise.all(runs.map(child => new Promise<void>((resolvePromise, rejectPromise) => {
       child.on('close', code => code === 0 ? resolvePromise() : rejectPromise(new Error(`exit ${code}`)));

@@ -1,9 +1,10 @@
+import { commitFor } from './github-fixture.js';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { changeConfig, loadRecord, loadSettings, loadState, postBounty, renderConfig } from '../../../packages/box-bounty/index.js';
-import { fixture, postedFixture, prHead, commitFor } from './github-fixture.js';
+import { loadRecord, loadSettings, loadState, postBounty } from '../../../packages/box-bounty/index.js';
+import { fixture, postedFixture } from './github-fixture.js';
 import { recordFirstMerge } from '../../../packages/box-bounty/settings.js';
 import { CLI_DIST, RECORDS_DIR_REL, boxFile, git, makeRepo, recordsDir, runRoot, write } from './support.js';
 
@@ -23,7 +24,6 @@ it('direct apply records the receiving repository after its remote changes', () 
   expect(status.status).toBe(0);
   expect(status.stdout).toContain(`first outside solution merged in fork/project: commit ${commit}`);
   expect(status.stdout).not.toContain('first outside solution merged in owner/project');
-  expect(renderConfig(repo)).toContain(`first outside solution merged in fork/project: commit ${commit}`);
 }, { prAuthor: 'solver', collected: true }));
 
 it('recognition records the receiving repository and retains that address in later status', () => postedFixture(({ repo, id, waitingPr }) => {

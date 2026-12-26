@@ -12,6 +12,8 @@ import { answerGitHub, applyBounty, checkMergedSolutions, closeBounty, listGitHu
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { fixture, type GithubFixture } from './github-fixture.js';
+// A fixture whose bounty names $5 from the start: the reward these tests used to write into the settings file.
+const fixture5 = (run: Parameters<typeof fixture>[0], title?: string) => fixture(run, title, undefined, undefined, undefined, 5);
 import { git, rewriteRecordRaw, runRoot, write } from './support.js';
 import { headOfPull } from './github-fixture.js';
 
@@ -20,13 +22,7 @@ const noticed: string[] = [];
 setMergeNoticeListener(line => noticed.push(line));
 
 // A reward bound at post time, so a wrongful close would truly name a payee (bt44's helper).
-const reward5 = (scratch: string): void => {
-  const path = join(scratch, 'settings', 'settings.json');
-  const settings = JSON.parse(readFileSync(path, 'utf8'));
-  settings.repositories = { ...(settings.repositories ?? {}), 'owner/project': { bounty: 'allowed', at: '2026-10-01T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-01T00:00:00.000Z' } } };
-  writeFileSync(path, JSON.stringify(settings));
-};
-const posted = (run: (world: GithubFixture) => void) => fixture(world => { reward5(world.scratch); postBounty(world.repo, world.id, 'github'); run(world); });
+const posted = (run: (world: GithubFixture) => void) => fixture5(world => { postBounty(world.repo, world.id, 'github'); run(world); });
 const tipOf = (bare: string, id: string): string | null => {
   const line = git(bare, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads']).split('\n').find(entry => entry.startsWith(`refs/heads/box-bounty/${id} `));
   return line === undefined ? null : line.split(' ')[1]!;

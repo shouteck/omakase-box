@@ -68,7 +68,7 @@ export function checkOutbound(root: string, repository: string, commit: string, 
   const scanned = scanCommits(root, pairs.map(([sha, parent], index) => ({ sha: sha!, parent, files: index === 0 ? paths.split('\0').filter(path => path !== '') : [] })), publishLists(root).safe);
   if (scanned === null) return unread('the commits being published', 'secret scan');
   if (scanned.hits.length > 0) {
-    return invalid('publish-held', `${id}: held before publishing — ${scanned.hits.map(hit => `${hitPlace(hit)} — ${hit.rule}${hit.commit === undefined || hit.path === FILE_NAME ? '' : ` — in unpushed commit ${hit.commit.slice(0, 12)}`}`).join('; ')}; nothing was pushed or posted; next: take it out of the unpublished history, then close this one with omakase-box close ${id} and post again; or the owner lists a file safe to publish in omakase-box config`);
+    return invalid('publish-held', `${id}: held before publishing — ${scanned.hits.map(hit => `${hitPlace(hit)} — ${hit.rule}${hit.commit === undefined || hit.path === FILE_NAME ? '' : ` — in unpushed commit ${hit.commit.slice(0, 12)}`}`).join('; ')}; nothing was pushed or posted; next: take it out of the unpublished history, then close this one with omakase-box close ${id} and post again`);
   }
   return commit;
 }

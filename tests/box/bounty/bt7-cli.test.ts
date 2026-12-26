@@ -1,9 +1,11 @@
+import { prHead } from './github-fixture.js';
+import { planBounty } from './owner-settings.js';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { finalizeBounty, planBounty } from '../../../packages/box-bounty/index.js';
-import { fixture, prHead, sharedFixture } from './github-fixture.js';
+import { finalizeBounty } from '../../../packages/box-bounty/index.js';
+import { fixture, sharedFixture } from './github-fixture.js';
 import { CLI_DIST, git, write } from './support.js';
 
 const cli = (repo: string, ...args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args, '--repo', repo], { encoding: 'utf8', env: process.env });
