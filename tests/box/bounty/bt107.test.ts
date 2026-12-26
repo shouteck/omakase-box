@@ -104,12 +104,12 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
     expect(other.stdout.trimEnd().split('\n').at(-1)).toBe(`next: #1 is accepted; omakase-box unaccept ${id} withdraws it first`);
   }, undefined, undefined, undefined, undefined, 5), 120000);
 
-  it('apply 2 names pull request 2: solution 2 is the second version of pull request 1, so pull request 2 is merged and its accept names it', () => fixture(g => {
+  it('apply 2 names pull request 2 after pull request 1 moved: the old commit of 1 is refused, pull request 2 is merged and its accept names it', () => fixture(g => {
     const { repo, id, bare, scratch, state, update } = g;
     postBounty(repo, id, 'github');
-    g.pr('solver');
+    const firstHead = g.pr('solver');
     lookBounty(repo, id, 1);
-    // Pull request 1 gets a new commit and is collected again: that version is solution 2, and pull request 2 is still uncollected.
+    // Pull request 1 gets a new commit after look showed it.
     const moved = join(scratch, 'move-1');
     git(repo, ['clone', '--quiet', bare, moved]);
     git(moved, ['fetch', '--quiet', 'origin', 'refs/pull/1/head']);
@@ -119,9 +119,8 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
     const movedHead = git(moved, ['rev-parse', 'HEAD']);
     git(moved, ['push', '--quiet', 'origin', 'HEAD:refs/pull/1/head']);
     update({ prs: state().prs.map(pr => pr.number === 1 ? { ...pr, head: { sha: movedHead } } : pr) });
-    // look shows the old collected version; apply collects the moved head as solution 2 and merges nothing.
-    refused(() => applyBounty(repo, id, 1, { commit: movedHead }), 'pull-request-moved');
-    expect(lookBounty(repo, id, 1).solution).toMatchObject({ n: 2, commit: movedHead });
+    refused(() => applyBounty(repo, id, 1, { commit: firstHead }), 'pull-request-moved');
+    expect(lookBounty(repo, id, 1).solution).toMatchObject({ n: 1, commit: movedHead });
     const second = g.pr('other', { 'second.txt': 'from solution two\n' });
     const result = applyBounty(repo, id, 2, { commit: second });
     expect(result.outcome).toBe('applied');

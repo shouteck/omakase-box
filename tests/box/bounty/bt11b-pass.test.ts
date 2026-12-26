@@ -1,3 +1,4 @@
+import { git } from './support.js';
 import { commitFor } from './github-fixture.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -122,14 +123,15 @@ describe('the pay message, under attack', () => {
     expect(result.record.github!.pay!.link).toBeNull();
   }, 'Repair app'));
 
-  it('a description that cannot be re-read at close stands on the collected fact', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
+  // BT118: apply reads the pull request every time, so one that cannot be read merges nothing.
+  it('a pull request that cannot be read at apply merges nothing', () => fixture5(({ repo, id, update, pr }) => {
     postBounty(repo, id, 'github');
-    pr('solver-a'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
-    lookBounty(repo, id, 1);
-    update({ prs: [] }); // the pull request is gone at close
-    const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-    expect(result.payMessage).toEqual(['Payment: you owe @solver-a $5.']);
-    expect(result.record.github!.pay).toMatchObject({ link: STRIPE_LIVE, readFailed: true }); // the fact recorded at collection stands
+    pr('solver-a');
+    const commit = commitFor(repo, id, 1) ?? '';
+    update({ prs: [] });
+    const before = git(repo, ['rev-parse', 'HEAD']);
+    expect(() => applyBounty(repo, id, 1, { commit })).toThrow(/#1 cannot be read/);
+    expect(git(repo, ['rev-parse', 'HEAD'])).toBe(before);
   }, 'Repair app'));
 
   it('hostile words on the line never reach status or the record', () => fixture5(({ repo, id, scratch, state, update, pr }) => {

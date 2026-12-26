@@ -23,7 +23,7 @@ describe('BT101 stage 4: intent events', () => {
     const written = kinds(repo, id).filter(kind => !OUTBOX.has(kind));
     expect(written).not.toContain('patched');
     for (const kind of written) expect(INTENTS as readonly string[], `${kind} is a named intent`).toContain(kind);
-    for (const named of ['created', 'post-planned', 'issue-recorded', 'posted', 'solution-collected', 'applied']) expect(written).toContain(named);
+    for (const named of ['created', 'post-planned', 'issue-recorded', 'posted', 'applied']) expect(written).toContain(named);
     foldEqualsRow(repo, id);
   }));
 
