@@ -127,7 +127,8 @@ export function previewTake(id: string, options: TakeOptions = {}) {
   const folder = workspaceFor(id, options.into);
   return {
     id, taken: false as const, repository: facts.repository, bountyBranch: facts.bountyBranch, branch, baseCommit: facts.baseCommit,
-    workspace: folder, reward: facts.reward,
+    // The document's field keeps its contract: null when no --into names a folder; the text lines show the folder the take would use.
+    workspace: options.into === undefined ? null : folder, reward: facts.reward,
     lines: [
       `${id} — take preview`,
       `repository: ${facts.repository}`,

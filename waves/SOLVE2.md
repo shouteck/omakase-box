@@ -34,6 +34,7 @@ against master.
    halfway removes the folder and the `omakase-box` folder it made, and nothing else. A `bounty-branch-moved` refusal no
    longer leaves the clone behind: the brief's rule is that a failed take removes what it made, so the next take is not
    refused by a folder the refusal left. A bounty taken earlier in a temporary folder keeps working from there.
+   The `take-preview@1` document keeps its `workspace` field as it was (null without `--into`), so its contract is unchanged; the text lines show the folder the take would use. A changed type there would need its own decision in the surface record.
    Texts that named the temporary folder: `args.ts` (the `--into` help). The README, the skill text, `BOUNTY.md` and
    `CONTRACTS.md` do not name it; they say "a folder", so they are unchanged. `box-platform` does not name it either.
 8. **Fixtures.** Hand-written board answers carry `poster_says.title` in place of a top-level `title`. The posted issue in
