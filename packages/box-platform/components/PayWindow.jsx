@@ -2,6 +2,7 @@
 // The payment window: the payment card (.om .pc, as on Your page) for one bounty, drawn from pay-window-card-8.html.
 // Opened from the bounty page at its own address with #pay, over the dimmed page. Closing records nothing.
 import { useEffect, useRef, useState } from 'react';
+import { timedFetch } from './timedFetch.js';
 import { Avatar } from './icons.jsx';
 import { labelOf } from './HowYouPay.jsx';
 import { addressOf, ByHandAction, CardTile, PayTabs, TABS } from './pay-parts.jsx';
@@ -13,7 +14,7 @@ const PANEL = 'pw-rows';
 const providerError = path => (path === 'pay-paypal' ? "PayPal didn't open. Nothing was charged." : "Stripe didn't open. Nothing was charged.");
 /** The server's message without its next step. */
 const upToNext = text => (typeof text === 'string' ? text.split(' Next:')[0] : null);
-const postJson = (path, body) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const postJson = (path, body) => timedFetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 /** What the window shows, from the payment answer and the person chosen: one state, never a pile of flags. */
 function windowState(view, chosen) {
@@ -57,7 +58,7 @@ export default function PayWindow({ id, open, onClose, onChange }) {
   const address = path => `/api/b/${encodeURIComponent(id)}/${path}`;
   const read = async () => {
     try {
-      const response = await fetch(address('payment'));
+      const response = await timedFetch(address('payment'));
       if (!response.ok) throw new Error('not read');
       const answer = await response.json();
       setView(answer);

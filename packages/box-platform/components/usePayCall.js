@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { timedFetch } from './timedFetch.js';
 
 /** A call to the board's pay routes; the answer's `pay` replaces the page's. */
 export function usePayCall(setPay) {
@@ -7,7 +8,7 @@ export function usePayCall(setPay) {
   const call = async (path, body = {}) => {
     setMessage(null);
     try {
-      const response = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const response = await timedFetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       const answer = await response.json();
       if (!response.ok) { setMessage(answer.error); return null; }
       if (answer.pay) setPay(answer.pay);

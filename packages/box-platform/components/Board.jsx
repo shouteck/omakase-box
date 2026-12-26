@@ -1,5 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { timedFetch } from './timedFetch.js';
+import CantLoad from './CantLoad.jsx';
 import { SampleNote, fmtTime, plural } from './ui.jsx';
 import { AutoPayIcon, Avatar, CheckIcon, CircleDotIcon, ClockIcon, EmptyIcon, NoSolutionsIcon, SearchIcon } from './icons.jsx';
 import { chipFor, sideState } from './side-state.js';
@@ -91,6 +93,8 @@ export default function Board() {
   const [text, setText] = useState('');
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
+  const [trying, setTrying] = useState(false);
+  const [attempt, setAttempt] = useState(0); // a new try: the same filters, asked again
   const [busy, setBusy] = useState(false);
   const asked = useRef(0);
 
@@ -122,7 +126,7 @@ export default function Board() {
     const ask = ++asked.current;
     window.history.replaceState(null, '', addressOf(params));
     const slow = setTimeout(() => { if (ask === asked.current) setBusy(true); }, 300);
-    fetch(`/api/board?${params.toString()}`)
+    timedFetch(`/api/board?${params.toString()}`)
       .then(async response => ({ ok: response.ok, body: await response.json() }))
       .then(({ ok, body }) => {
         if (ask !== asked.current) return;
@@ -131,9 +135,9 @@ export default function Board() {
         setData(body);
       })
       .catch(() => { if (ask === asked.current) setFailed(true); })
-      .finally(() => { if (ask === asked.current) { clearTimeout(slow); setBusy(false); } });
+      .finally(() => { if (ask === asked.current) { clearTimeout(slow); setBusy(false); setTrying(false); } });
     return () => clearTimeout(slow);
-  }, [params, ready]);
+  }, [params, ready, attempt]);
 
   const completed = params.get('show') === 'completed';
   // S8: the page title follows the list. The route's own title is written again after this component runs, so the title is held here:
@@ -216,7 +220,7 @@ export default function Board() {
       {data?.stale && data.read_at ? <p role="status" className="soft mb-4">GitHub can&apos;t be reached. Shown as of {fmtTime(data.read_at)} UTC.</p> : null}
       {data === null && busy && !failed ? <p className="soft mb-4" aria-live="polite">Loading…</p> : null}
 
-      {failed ? <p role="status" className="mt-8 border-l-2 border-accent pl-4">Can&apos;t load bounties. Reload the page.</p> : null}
+      {failed ? <div style={{ marginTop: 32 }}><CantLoad title="Couldn’t load bounties" trying={trying} onRetry={() => { setTrying(true); setAttempt(n => n + 1); }} /></div> : null}
 
       {data === null || failed ? null : total === 0 ? (
         completed ? (

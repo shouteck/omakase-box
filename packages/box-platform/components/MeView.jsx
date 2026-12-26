@@ -11,6 +11,9 @@ import HowYouPay, { PayPalMark, StripeMark } from './HowYouPay.jsx';
 import Solutions from './Solutions.jsx';
 import SolverBanner from './SolverBanner.jsx';
 import { usePayCall } from './usePayCall.js';
+import { timedFetch } from './timedFetch.js';
+import CantLoad from './CantLoad.jsx';
+import Loading from './Loading.jsx';
 import { Avatar, SponsorMark, WalletIcon, WiseMark } from './icons.jsx';
 import { DotsIcon, MoreMenu, StripeRow } from './StripeRow.jsx';
 
@@ -53,7 +56,7 @@ function Links({ me, setMe, open, setOpen }) {
   }, [open]);
   const send = async (methods, done) => {
     try {
-      const response = await fetch('/api/me/methods', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ methods }) });
+      const response = await timedFetch('/api/me/methods', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ methods }) });
       const body = await response.json();
       if (response.ok) { setMe({ ...me, methods: body.methods }); setMessage(done); return true; }
       setMessage(body.error);
@@ -157,7 +160,7 @@ function PayPalRow({ paypal, setPayPal, onNote }) {
   }, []);
   const disconnect = async () => {
     try {
-      const response = await fetch('/api/me/paypal/disconnect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      const response = await timedFetch('/api/me/paypal/disconnect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
       const body = await response.json();
       if (response.ok) { setPayPal(body.paypal); onNote?.('Disconnected. An order an owner already opened to you can no longer be started again.'); } else onNote?.(body.error);
     } catch {
@@ -177,7 +180,7 @@ function PayPalRow({ paypal, setPayPal, onNote }) {
 
 function Owner({ me, setMe, onCard }) {
   // After a payment the page's own answer is read again, so the card and the bounties agree with the server.
-  const reload = () => fetch('/api/me').then(response => response.json()).then(answer => setMe(answer)).catch(() => {});
+  const reload = () => timedFetch('/api/me').then(response => (response.ok ? response.json() : null)).then(answer => { if (answer) setMe(answer); }).catch(() => {});
   return (
     <>
       <PayCard me={me} onChanged={reload} onCard={onCard} />
@@ -299,11 +302,23 @@ export default function MeView() {
   // Add a card and Replace the card: one action, used by How you pay and by the payment card.
   const { leave: leaveCard } = usePayCall(pay => setMe(current => ({ ...current, pay })));
   const onCard = () => leaveCard('/api/me/card');
+  // A page that could not be read is never the signed-out page: an error status counts as no answer.
   const [failed, setFailed] = useState(false);
+  const [trying, setTrying] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [role, setRoleState] = useState(null);
   useEffect(() => {
-    fetch('/api/me').then(response => response.json()).then(answer => { setMe(answer); if (answer.signed_in) setRoleState(firstRole(answer)); }).catch(() => setFailed(true));
-  }, []);
+    let live = true;
+    timedFetch('/api/me').then(async response => {
+      if (!response.ok) throw new Error('no answer');
+      const answer = await response.json();
+      if (!live) return;
+      setFailed(false);
+      setMe(answer);
+      if (answer.signed_in) setRoleState(firstRole(answer));
+    }).catch(() => { if (live) setFailed(true); }).finally(() => { if (live) setTrying(false); });
+    return () => { live = false; };
+  }, [attempt]);
   // Once the page is drawn, a section the address names is scrolled to.
   useEffect(() => {
     if (role === null || window.location.hash === '') return;
@@ -314,11 +329,11 @@ export default function MeView() {
     try { window.localStorage.setItem(ROLE_KEY, next); } catch { /* storage may be blocked */ }
   };
   const signOut = async everywhere => {
-    await fetch('/auth/sign-out', everywhere ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ all: true }) } : { method: 'POST' });
+    await timedFetch('/auth/sign-out', everywhere ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ all: true }) } : { method: 'POST' });
     setMe({ signed_in: false });
   };
-  if (failed) return <p className="max-w-prose">Omakase Box could not be reached. Next: reload this page.</p>;
-  if (me === null) return <p className="text-sm text-soft" aria-live="polite">Loading</p>;
+  if (failed) return <CantLoad title="Couldn’t load your page" trying={trying} onRetry={() => { setTrying(true); setAttempt(n => n + 1); }} />;
+  if (me === null) return <Loading />;
   if (!me.signed_in) {
     // design/you-out.html: the title, one line, one button.
     return (

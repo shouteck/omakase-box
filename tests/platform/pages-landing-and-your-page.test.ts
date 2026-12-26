@@ -177,7 +177,7 @@ describe('the pages', () => {
       const { page, close } = await fresh();
       await page.route('**/api/me', route => route.abort());
       await visit(page, '/me/');
-      await expect.poll(() => page.locator('main').innerText()).toContain('Omakase Box could not be reached. Next: reload this page.');
+      await expect.poll(() => page.locator('main').innerText()).toContain('Couldn’t load your page');
       expect(await page.locator('[role=tablist]').count()).toBe(0);
       await close();
     });
