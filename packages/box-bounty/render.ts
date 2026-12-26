@@ -19,8 +19,7 @@ import { GH_LEAST } from './gh.js';
 import { issueComments,refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
 import { rewardAmountFor } from './money.js';
 import { boardAddress,boardLine,closedPayLines,payLine,readBoardFacts } from './board.js';
-import { NO_PAYEE } from './pay.js';
-import { isOpenStage,listRecords,loadRecord,appendEvents,retiredRoute } from './record.js';
+import { isOpenStage,listRecords,loadRecord,appendEvents } from './record.js';
 import { readAccountBounties,type ClosedBounty } from './rebuild.js';
 import type { BountyRecord,ListedBounty,StageEvent } from './record.js';
 
@@ -126,9 +125,6 @@ const unconfirmed = (record: BountyRecord): boolean => record.github?.unavailabl
 // The one `next:` command a bounty prints, shared by the text status and
 // the status --json document (BT19).
 export const nextStep = (record: BountyRecord): string => {
-  if (retiredRoute(record) !== null) {
-    return `this delivery route was retired; end it with omakase-box close ${record.id}`;
-  }
   if (unconfirmed(record)) return endingUnknown(record.id);
   // What waits for the poster's choice leads: merged solutions nobody accepted, then solutions already in this copy's branch.
   if (isOpenStage(record.stage) && shownLanded.has(record.id)) return `omakase-box close ${record.id}`;
@@ -299,7 +295,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
       if (owed !== null) lines.push(`      ${owed}`);
       // The github: facts are the long form's — reviews found agents never
       // used them in the short one.
-      if (options.full && record.github !== undefined) lines.push(`      github: ${record.github.repository} ${record.github.branch} ${record.github.issue?.url ?? 'issue pending'} (${record.github.state}${record.github.kind !== 'history' ? ', snapshot-posted — from before the bounty became an issue on the code that is already there' : ''})${record.github.pending !== null ? `; ${record.github.pending}` : ''}`);
+      if (options.full && record.github !== undefined) lines.push(`      github: ${record.github.repository} ${record.github.branch} ${record.github.issue?.url ?? 'issue pending'} (${record.github.state})${record.github.pending !== null ? `; ${record.github.pending}` : ''}`);
       if (options.full) for (const event of record.events) lines.push(`      history: ${historyJson(event)}`);
     }
   }
@@ -330,7 +326,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     const detailed = options.id !== undefined || entry.record === lastEnded;
     // Asked about, a merged bounty says what is owed, and nothing once it is paid. Unasked it says nothing: an agent is
     // never reminded of an owner's payment (PF15).
-    const owed = !asked ? null : entry.record.github?.pay?.unattributed !== undefined ? NO_PAYEE : payLine(repoRoot, entry.record);
+    const owed = !asked ? null : payLine(repoRoot, entry.record);
     if (owed !== null) lines.push(options.id !== undefined ? `  ${owed}` : `  ${entry.record.id} ${owed}`);
     const merged = options.id === undefined ? undefined : entry.record.events.findLast(event => event.stage === 'applied')?.merge;
     if (merged !== undefined && entry.record.github !== undefined) lines.push(`  applied as ${merged}${entry.record.github.notHere === true ? ', not in this copy' : ''}`);

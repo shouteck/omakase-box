@@ -163,15 +163,15 @@ it('standard input keeps the exact task in the record, creates no task file and 
   const record = loadRecord(repo, id);
   expect(record.content?.task).toEqual({ file: 'standard input', text: task });
   expect(record.title).toBe('Repair the app.');
-  expect(record.folder).toBeUndefined();
-  expect(record.manifestSha256).toBeUndefined();
+  expect(record).not.toHaveProperty('folder');
+  expect(record).not.toHaveProperty('manifestSha256');
   expect(result.stdout).toContain('task: standard input');
   expect(result.stdout).toContain('creates no task file');
   expect(result.stdout).not.toContain('would ship:');
   expect(fingerprint(repo)).toEqual(before);
   expect(readFileSync(join(old, 'keep.txt'), 'utf8')).toBe('owner folder stays\n');
   expect(readdirSync(old)).toEqual(['keep.txt']);
-  expect(record.snapshot).toBeUndefined(); // a draft made now keeps no snapshot
+  expect(record).not.toHaveProperty('snapshot'); // a draft made now keeps no snapshot
   expect(git(repo, ['for-each-ref', '--format=%(refname)', `refs/box-bounty-records/${id}`])).toBe('');
 });
 

@@ -42,10 +42,7 @@ const ENDED_STAGES: ReadonlySet<BountyStage> = new Set(['applied', 'rejected', '
 export const isOpenStage = (stage: BountyStage): stage is OpenStage => OPEN_STAGES.has(stage);
 
 export interface StageEvent {
-  /** 'paid' is a fact on the record, never a stage: it sits on a merged
-      bounty whose reward the owner says was paid (BT36). It ends nothing
-      and changes no stage — `record.stage` stays `applied`. */
-  readonly stage: BountyStage | 'paid';
+  readonly stage: BountyStage;
   readonly at: string;
   readonly destination?: string; // recorded on the `posted` event
   readonly reason?: string; // recorded on `rejected` and, on older records, on a `posted` return: the named failure class
@@ -54,16 +51,6 @@ export interface StageEvent {
   readonly command?: string; // the command that drove it — apply, look, close, merged — so history says what ended the bounty. Records written before BT7c can still name removed commands; status prints them remapped to what replaced them.
   readonly merge?: string; // the commit the command made (the apply or merged land; on older records the reversal)
   readonly landing?: string;
-  /** Recorded on `paid` only: the amount the owner said was paid — copied
-      from the bound reward at write, never typed (BT36). */
-  readonly amount?: number;
-  /** Recorded on `paid` only: whose word the event is — 'owner', the only
-      writer accepted before BT110 removed the command. */
-  readonly by?: 'owner';
-  /** Recorded on `paid` only: a second `paid` event marked true withdraws a
-      mistaken record; history keeps both events and the bounty reads owed
-      again (BT36). */
-  readonly withdrawn?: boolean;
   /** Recorded on `applied` when the merge landed outside the tool and the
       owner's decision asked to be asked (BT13): the owner was not asked
       before that merge — stated in the closing output, status and the pay
@@ -184,28 +171,13 @@ export interface BountyRecord {
   readonly kind: 'box-bounty-record';
   readonly id: string; // bt-<12 hex>, the same id bounty.json carries
   readonly title: string;
-  /** Written by older versions only (why, job, partOf, the note): read and never printed. */
-  readonly why?: string;
-  readonly job?: { readonly file: string; readonly text: string } | null;
-  readonly partOf?: string;
-  /** sha256 of the exact bounty.json bytes `create` wrote: the answer's manifest
-      must come back byte-identical, which is what binds it to this bounty. */
-  readonly manifestSha256?: string;
   /** The reward this bounty states, in whole dollars (BT11a, BT103). Named
       on the draft by `create --reward` and bound at posting. A bounty keeps
       it for life. Absent on a draft that names none
       and on records posted before BT11a, which read as $0. */
   reward?: { readonly amount: number };
   stage: BountyStage; // the latest event's stage, denormalized for a one-glance read
-  /** Absolute path of the bounty folder `create` wrote. The record lives on the
-      machine that made the bounty, so an absolute path is honest. */
-  readonly folder?: string;
   readonly content?: { readonly task: { readonly file: string; readonly text: string }; readonly note: { readonly file: string; readonly text: string } | null; readonly tool: string };
-  /** The create-time capture: commit, tree and the HEAD it was parented on.
-      Old records only — the snapshot was kept for the bounty's life while
-      something still read it after `create`; drafts made now use the capture
-      during `create` (the scan and the note) and store nothing. */
-  readonly snapshot?: { readonly commit: string; readonly tree: string; readonly baseCommit: string | null };
   readonly createdAt: string;
   events: StageEvent[];
   /** Set while an action is held on a recorded state (a take waiting on its owner-set switch); status shows it. Cleared when the action runs. */
@@ -270,46 +242,14 @@ export interface RecordSeed {
 export type ResumeContext = { readonly kind: 'not-recorded' } | {
   readonly kind: 'recorded'; readonly branch: string; readonly commit: string;
   readonly changed: readonly string[];
-  /** Older records only: the note was dropped (BT113) and is read and never printed. */
-  readonly note?: string | null;
 };
 export const refName = (id: string): string => `refs/box-bounty/${id}`;
 
-// The commit a diff or document measures the bounty's solutions against:
-// the snapshot's base on records old enough to carry one, else the resume
-// context's recorded commit — and only when it is a real hash, because the
-// context's '(no commits yet)' sentinel is display text, never a commit
-// (BT26: the one reader for this fact — the status document's guard moved
-// here and `look`'s fallback shares it; the empty tree stands in for null).
+// The commit a diff or document measures the bounty's solutions against: the resume context's recorded commit — and only
+// when it is a real hash, because the context's '(no commits yet)' sentinel is display text, never a commit (BT26; the
+// empty tree stands in for null).
 export const baseCommitOf = (record: BountyRecord): string | null =>
-  record.snapshot?.baseCommit ?? (record.resume?.kind === 'recorded' && /^[0-9a-f]{40}$/.test(record.resume.commit) ? record.resume.commit : null);
-export const recordDir = (repoRoot: string): string => join(repoRoot, '.box', 'bounties');
-export const recordPath = (repoRoot: string, id: string): string => join(recordDir(repoRoot), `${id}.json`);
-
-// Whether `.box/bounties/` holds tracked files — asked on every compact
-// status and config render (BT28), so the untracked answer must cost no Git
-// process: the Git index file's bytes are read in Node first (resolve
-// `.git/index`, or — when `.git` is a file, a linked worktree — the `gitdir:`
-// target's `index`). An absent index or one whose bytes never name
-// `bounties/` means untracked with certainty; only then does the question go
-// to Git itself.
-export function trackedRecordFiles(repoRoot: string): string[] {
-  try {
-    const dotGit = join(repoRoot, '.git');
-    let indexPath = join(dotGit, 'index');
-    if (statSync(dotGit, { throwIfNoEntry: false })?.isFile()) {
-      const pointer = readFileSync(dotGit, 'utf8');
-      if (!pointer.startsWith('gitdir:')) return [];
-      indexPath = join(resolve(repoRoot, pointer.slice('gitdir:'.length).trim()), 'index');
-    }
-    if (!readFileSync(indexPath).includes('bounties/')) return [];
-  } catch {
-    return [];
-  }
-  const listed = gitOutcome(repoRoot, ['ls-files', '-z', '--', '.box/bounties']);
-  if (listed.status !== 0) return [];
-  return listed.stdout.split('\0').filter(entry => entry !== '');
-}
+  record.resume?.kind === 'recorded' && /^[0-9a-f]{40}$/.test(record.resume.commit) ? record.resume.commit : null;
 
 /** The one way a command saves a record: keep.ts writes or removes its file. */
 export const appendEvents = (repoRoot: string, record: BountyRecord): void => {
@@ -329,7 +269,7 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
   };
   if (record === null || typeof record !== 'object') return null;
   if (record.kind !== 'box-bounty-record' || typeof record.id !== 'string') return null;
-  if (typeof record.stage !== 'string' || !Array.isArray(record.events) || record.folder !== undefined && typeof record.folder !== 'string') return null;
+  if (typeof record.stage !== 'string' || !Array.isArray(record.events)) return null;
   if (record.scanFindings !== undefined && !Array.isArray(record.scanFindings)) return null;
   const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object';
   const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(entry => typeof entry === 'string');
@@ -355,30 +295,8 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
   if (record.adopted !== undefined && (!object(record.adopted) || typeof record.adopted.at !== 'string' || !stamp.test(record.adopted.at))) return null;
   if (record.adopted?.reward !== undefined && (!object(record.adopted.reward) || typeof record.adopted.reward.editedByOther !== 'boolean')) return null;
   if (typeof record.createdAt !== 'string' || !stamp.test(record.createdAt)) return null;
-  // partOf is one printable line of tool-written text (BT28) — anything else
-  // is not a record this tool wrote.
-  if (record.partOf !== undefined && (typeof record.partOf !== 'string' || record.partOf.trim() === '' || record.partOf.includes('\n') || record.partOf.includes('\r'))) return null;
-  // 'verified' was the check era's green: with checks gone it reads as
-  // 'answered', on the record and in its history. The stage checks below then
-  // decide — a word no design ever wrote fails to load as it always did
-  // ('expired' was never written anywhere and now reads corrupt like any
-  // other unknown stage).
-  if ((record.stage as string) === 'verified') record.stage = 'answered';
-  record.events = record.events.map(event => event !== null && typeof event === 'object' && (event.stage as string) === 'verified' ? { ...event, stage: 'answered' } : event);
   for (const event of record.events) {
     if (event === null || typeof event !== 'object') return null;
-    // A `paid` event is not a stage transition: the tool writes it on an
-    // applied record, the amount is a whole dollar count above zero, `by`
-    // is 'owner' (the only writer), and `withdrawn` is the true mark of a
-    // withdrawal. Any other shape is not an event this tool wrote (BT36).
-    if (event.stage === 'paid') {
-      if (typeof event.amount !== 'number' || !Number.isSafeInteger(event.amount) || event.amount <= 0) return null;
-      if (event.by !== 'owner') return null;
-      if (event.withdrawn !== undefined && event.withdrawn !== true) return null;
-      continue;
-    }
-    // A paid-only field on a transition event is foreign to this tool.
-    if (event.amount !== undefined || event.by !== undefined || event.withdrawn !== undefined) return null;
     if (!OPEN_STAGES.has(event.stage) && !ENDED_STAGES.has(event.stage)) return null;
     if (event.merge !== undefined && (typeof event.merge !== 'string' || !sha.test(event.merge))) return null;
     if (event.landing !== undefined && (typeof event.landing !== 'string' || !sha.test(event.landing) || event.stage !== 'applied' || event.command !== 'merged')) return null;
@@ -449,8 +367,7 @@ export function loadRecord(repoRoot: string, id: string): BountyRecord {
 
 // `bounty create` calls this to write the record at stage `drafted`. Nothing
 // is pinned: the create-time capture serves the scan and the note while
-// `create` runs and nothing reads it after — only records from before BT24
-// carry `snapshot` and its `refs/box-bounty/<id>` pin, and they keep both.
+// `create` runs and nothing reads it after.
 export function writeNewRecord(repoRoot: string, seed: RecordSeed): { record: BountyRecord; path: string } {
   const record: BountyRecord = {
     schemaVersion: 1,
@@ -518,21 +435,3 @@ export function canonicalForNew(target: string): string {
   return canonicalPath(target);
 }
 
-// One check names every retired delivery route (BT23): a GitHub publication
-// made before the post became part of the code's own history, a posted or
-// collected-on record that left no publication (a folder post), or a wait
-// still bound to folder delivery. Returns the refusal reason callers report,
-// or null — what "old" means is decided here and nowhere else.
-export function retiredRoute(record: BountyRecord): string | null {
-  return record.github !== undefined && record.github.kind !== 'history'
-    || record.github === undefined && (record.stage === 'posted' || record.stage === 'taken' || record.stage === 'answered')
-    || record.waiting?.to !== undefined && record.waiting.to !== 'github'
-    ? 'legacy-delivery-retired' : null;
-}
-
-export function requireCurrentDelivery(record: BountyRecord): void {
-  const retired = retiredRoute(record);
-  if (retired !== null) {
-    throw new BountyRefused(retired, `this bounty used a retired delivery route; its history is still readable; next: end it with omakase-box close ${record.id}`);
-  }
-}

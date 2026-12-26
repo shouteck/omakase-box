@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname,join } from 'node:path';
 import { BountyRefused } from './errors.js';
 import { GitFailed,git,gitOutcome,mergeBase,ownerGitOutcome,unsafeOwnerCommands } from './git.js';
-import { isOpenStage,loadRecord,appendEvents,requireCurrentDelivery,transitionTo } from './record.js';
+import { isOpenStage,loadRecord,appendEvents,transitionTo } from './record.js';
 import type { BountyRecord } from './record.js';
 import { checkedSolution } from './collect.js';
 import { sendDecision } from './reconcile.js';
@@ -142,7 +142,6 @@ export type ApplyTarget = number;
 export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, opts?: { readonly reward?: string | undefined; readonly commit?: string | undefined }): ApplyResult {
   readBeforeAction(repoRoot, id, 'merge');
   let record = loadRecord(repoRoot, id);
-  requireCurrentDelivery(record);
   if (isOpenStage(record.stage)) requireBlock(id, record.github);
   if (record.stage === 'applied' && record.github !== undefined) {
     // BT107: an acceptance that could not reach GitHub when the merge landed is posted by the rerun, which merges nothing.
@@ -203,10 +202,7 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
     `box bounty ${record.id}: ${record.title}`,
     '',
     `attempt: ${attempt.n}`,
-    `solution: ${attempt.commit}`,
-    // BT32 decision 6: the one-line why rides the merge message so `git log`
-    // and `git blame` answer "why was this needed" without the tool (M10).
-    ...(record.why === undefined ? [] : [`why: ${record.why}`])
+    `solution: ${attempt.commit}`
   ].join('\n');
   // The merge runs under the repository's own config — pinning eol filters off
   // would make every file clean under the repo's convention look modified to

@@ -7,7 +7,7 @@ import { bountyPulls, requireBranchUnchanged } from './merged-solutions.js';
 import { dryMergeOnto,git,gitOutcome } from './git.js';
 import type { DryMerge } from './git.js';
 import { shipRules } from './never-ship.js';
-import { isOpenStage,loadRecord,appendEvents,requireCurrentDelivery,retiredRoute } from './record.js';
+import { isOpenStage,loadRecord,appendEvents, } from './record.js';
 import type { BountyRecord,MergedPull } from './record.js';
 import { boundAmount,formatFact,formatFor } from './format.js';
 import { parsePayTo,payToLine,type PayToFact } from './pay.js';
@@ -51,7 +51,6 @@ export function readOpenPullRequests(root: string, publication: Pick<GitHubPubli
 
 export function listGitHubAnswers(root: string, id: string, record = loadRecord(root, id)): string {
   if (record.github === undefined) return invalid('not-github-posted', `this bounty has no GitHub post; next: post it with omakase-box post ${id}, or end it with omakase-box close ${id}`);
-  if (retiredRoute(record) !== null) return `This bounty used a retired delivery route; end it with omakase-box close ${id}`;
   const { repository, branch } = record.github;
   const facts = readOpenPullRequests(root, record.github, {});
   const pays = boundAmount(record) !== undefined && boundAmount(record)! > 0;
@@ -330,7 +329,6 @@ export interface Solution extends MergedPull {
 // branch; its tree holds a link, a submodule or an unsafe name; a path it carries matches never-ship anywhere in its new
 // history; it changes nothing at all.
 export function checkedSolution(root: string, record: BountyRecord, pr: number, consequence: Consequence = 'nothing was collected', accepted = false): Solution {
-  requireCurrentDelivery(record);
   const publication = record.github;
   if (!isOpenStage(record.stage)) return invalid('not-posted', `bounty ${record.id} is ${record.stage} — a solution can only come back to a bounty that is still open; next: omakase-box status ${record.id}`);
   if (publication === undefined) return invalid('not-github-posted', `bounty ${record.id} has no GitHub post; next: post it with omakase-box post ${record.id}, or end it with omakase-box close ${record.id}`);

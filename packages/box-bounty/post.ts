@@ -2,13 +2,11 @@ import { bountyIssueTitle, ISSUE_BODY_MAX, ISSUE_TITLE_MAX, renderBountyIssue } 
 import { type GitHubPlan,PREVIEW_PUBLIC_NAMES,planGitHub } from './publish-plan.js';
 import { invalid,type GitHubChoice,digest,isObject,publicRepository,signedAccount,type GitHubPublication,publicationRef,remoteBranchSha } from './gh.js';
 import { sendIssue } from './reconcile.js';
-import { lstatSync,readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { toolVersion } from './create.js';
 import { git } from './git.js';
 import { checkProjectClaims,shipRules } from './never-ship.js';
 import { boardAddress, tellBoard } from './board.js';
-import { loadRecord,appendEvents,recordScanFinding,retiredRoute,settleScanFindings,transitionTo } from './record.js';
+import { loadRecord,appendEvents,recordScanFinding,settleScanFindings,transitionTo } from './record.js';
 import { assertMinimumReward, rewardAmountFor, rewardForPost } from './money.js';
 import type { BountyRecord } from './record.js';
 import { repositoryAddress } from './repository.js';
@@ -44,24 +42,7 @@ function assertBodyFits(id: string, count: number, task: number): void {
 // block can never disagree.
 function bountyContent(record: BountyRecord): NonNullable<BountyRecord['content']> {
   if (record.content !== undefined) return record.content;
-  // Only an unposted draft from before BT15 reads its old public text. No
-  // source copy or returned folder is consulted, and no folder is changed.
-  const retired = retiredRoute(record);
-  if (retired !== null) return invalid(retired, `this bounty used a retired delivery route; next: end it with omakase-box close ${record.id}`);
-  if (record.folder === undefined) return invalid('record-corrupt', `this draft has no public task text; next: end it with omakase-box close ${record.id} and create a new one`);
-  let bytes: Buffer;
-  try {
-    const path = join(record.folder, 'bounty.json');
-    if (!lstatSync(path).isFile()) return invalid('legacy-task-unavailable', `the old public task is not a plain file; next: end it with omakase-box close ${record.id}`);
-    bytes = readFileSync(path);
-  }
-  catch { return invalid('legacy-task-unavailable', `the old draft's public task cannot be read; next: end it with omakase-box close ${record.id} and create a new one`); }
-  if (record.manifestSha256 !== undefined && digest(bytes) !== record.manifestSha256) return invalid('manifest-tampered', `the old draft public text changed; nothing was posted; next: end it with omakase-box close ${record.id} and create a new draft`);
-  let value: unknown;
-  try { value = JSON.parse(bytes.toString('utf8')); } catch { return invalid('record-corrupt', `the old draft public text is unreadable; next: end it with omakase-box close ${record.id} and create a new one`); }
-  const inputText = (item: unknown): item is { file: string; text: string } => isObject(item) && typeof item['file'] === 'string' && typeof item['text'] === 'string';
-  if (!isObject(value) || value['id'] !== record.id || !isObject(value['snapshot']) || value['snapshot']['commit'] !== record.snapshot?.commit || record.snapshot === undefined || !inputText(value['task']) || value['note'] !== null && !inputText(value['note'])) return invalid('record-corrupt', `the old draft public text is unreadable; next: end it with omakase-box close ${record.id} and create a new one`);
-  return { task: value['task'], note: value['note'], tool: typeof value['tool'] === 'string' ? value['tool'] : toolVersion() };
+  return invalid('record-corrupt', `this draft has no public task text; next: end it with omakase-box close ${record.id} and create a new one`);
 }
 
 function listingHistory(record: BountyRecord, repository: string, plan: GitHubPlan, reward: number): { branch: string; title: string; body: string } {
@@ -92,10 +73,8 @@ function assertTextFits(record: BountyRecord): void {
 
 // The text a post publishes is scanned as it will be published (BT45): the
 // issue title and the rendered issue body (title and task inside it). A legacy
-// why on an old record is scanned too, so a stored value is never published
-// (BT113). Its hits join the plan's — one hold.
 function withTextHits(plan: GitHubPlan, record: BountyRecord, text: { title: string; body: string }): GitHubPlan {
-  const hits = scanFields([['(issue title)', text.title], ['(issue body)', text.body], ['(why)', record.why ?? '']]);
+  const hits = scanFields([['(issue title)', text.title], ['(issue body)', text.body]]);
   return hits.length === 0 ? plan : { ...plan, scan: { ...plan.scan, hits: [...hits, ...plan.scan.hits] } };
 }
 

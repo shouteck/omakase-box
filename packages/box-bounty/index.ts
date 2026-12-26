@@ -66,7 +66,7 @@ export type { ResolvedProgram } from './program.js';
 export { NOTHING_RUN } from './notice.js';
 export { BUILTIN_RULES, loadOwnerList, neverPublishEntries, OWNER_LIST_FILE, publishListed, publishLists, shipRules } from './never-ship.js';
 export type { NeverShipRule, PublishLists } from './never-ship.js';
-export { canonicalForNew, endedRecords, isOpenStage, listRecords, loadRecord, openRecords, appendEvents, recordDir, recordPath, refName, requireCurrentDelivery, retiredRoute, transitionTo, writeNewRecord } from './record.js';
+export { canonicalForNew, endedRecords, isOpenStage, listRecords, loadRecord, openRecords, appendEvents, refName, transitionTo, writeNewRecord } from './record.js';
 export { dropStored, forgetRecords as closeStores, recordExists, recordIds, readStored, storedRaw } from './keep.js';
 export { forgetRecord };
 export { bountyFolder } from './bounty-file.js';

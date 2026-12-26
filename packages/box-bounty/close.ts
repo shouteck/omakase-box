@@ -40,7 +40,7 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
   const decisions = record.events.filter(entry => ['apply', 'reject', 'withdraw', 'undo', 'merged', 'close'].includes(entry.command ?? '') && !(['taken', 'answered', 'posted'] as readonly string[]).includes(entry.stage));
   const event = decisions.at(-1);
   // An ending taken from another copy, or made on this computer only, has nothing to send (BT102).
-  if (event === undefined || record.events.findLast(entry => entry.stage !== 'paid' && !isOpenStage(entry.stage))?.command === 'shared') return;
+  if (event === undefined || record.events.findLast(entry => !isOpenStage(entry.stage))?.command === 'shared') return;
   // Whether this run touched GitHub at all — a posted comment, a closed
   // issue or a removed branch. The line below fires only on change.
   let changed = false;

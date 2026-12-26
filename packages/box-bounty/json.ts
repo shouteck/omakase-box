@@ -67,11 +67,7 @@ const eventEntry = (event: StageEvent): JsonObject => ({
   reason: event.reason ?? null,
   merge: event.merge ?? null,
   landing: event.landing ?? null,
-  partial: event.partial ?? null,
-  // `paid` facts only — null on every transition event.
-  amount: event.amount ?? null,
-  by: event.by ?? null,
-  withdrawn: event.withdrawn === true
+  partial: event.partial ?? null
 });
 
 const pullRequestEntry = (pr: NonNullable<GitHubPublication['availablePullRequests']>[number]): JsonObject => ({
@@ -117,8 +113,7 @@ const githubEntry = (publication: GitHubPublication): JsonObject => ({
     link: publication.pay.link,
     testMode: publication.pay.testMode,
     editedBy: publication.pay.editedBy,
-    readFailed: publication.pay.readFailed === true,
-    unattributed: publication.pay.unattributed ?? null
+    readFailed: publication.pay.readFailed === true
   }
 });
 
@@ -154,19 +149,13 @@ const bountyEntry = (repoRoot: string, record: BountyRecord, next: string | null
     // '(no commits yet)' display sentinel is not a commit.
     baseCommit: baseCommitOf(record),
     reward: boundAmount(record) ?? null,
-    // The payment fact (BT36): null when nothing is owed — `owed` is what
-    // stands unpaid (0 once the owner's paid record lands), `solver` whom
-    // the record names to pay, `paidAt` the recorded time or null.
-    // Null too when this copy cannot say it is owed (BT102).
-    payment: payment === null || unsureOf(record) !== null ? null : {
-      owed: payment.paidAt === null ? payment.amount : 0,
-      solver: payment.solver,
-      paidAt: payment.paidAt === null ? null : validAt(payment.paidAt)
-    },
+    // The payment fact (BT36): null when nothing is owed, or when this copy cannot say it is owed (BT102) — `owed` is
+    // the amount, `solver` whom the record names to pay.
+    payment: payment === null || unsureOf(record) !== null ? null : { owed: payment.amount, solver: payment.solver },
     // What the board says (PF5): null with the board off or outside what
     // status speaks about.
     board: board as unknown as JsonObject | null,
-    owed_now: payment === null || payment.paidAt !== null ? null : {
+    owed_now: payment === null ? null : {
       amount: payment.amount,
       currency: 'USD',
       solver: payment.solver,

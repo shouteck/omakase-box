@@ -400,7 +400,7 @@ export function payLine(root: string, record: BountyRecord): string | null {
   const fact = read?.kind === 'listed' ? read : null;
   if (payment !== null) {
     const paying = payingOf(root, record);
-    if (payment.paidAt !== null || paying?.way === 'paid') return null;
+    if (paying?.way === 'paid') return null;
     return paymentLine(record.id, payment.amount, payment.solver ?? fact?.to ?? null, paying, unsureOf(record));
   }
   // Open here, though the board already saw a merge, or leaves the choice to the owner.

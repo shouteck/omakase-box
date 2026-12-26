@@ -6,7 +6,7 @@ import { BountyRefused } from './errors.js';
 import { gitOutcome } from './git.js';
 import { SOLVER_WORDS } from './untrusted.js';
 import { checkedSolution, type Solution } from './collect.js';
-import { loadRecord,requireCurrentDelivery } from './record.js';
+import { loadRecord } from './record.js';
 import type { BountyRecord } from './record.js';
 
 // `look` is a print path: the change the solver's pull request makes against
@@ -58,7 +58,6 @@ function namesWithinCap(files: readonly string[]): readonly string[] {
 export function lookBounty(root: string, id: string, n: number, options: { readonly full?: boolean; readonly whole?: boolean } = {}): LookResult {
   readBeforeAction(root, id);
   const record = loadRecord(root, id);
-  requireCurrentDelivery(record);
   const solution = checkedSolution(root, record, n);
   sayBeneath(root, record);
   // The diff runs against the commit the bounty was made on: the published commit.

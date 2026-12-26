@@ -4,15 +4,11 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyBounty, BountyRefused, closeBounty, finalizeBounty, loadRecord, renderStatus } from '../../../packages/box-bounty/index.js';
 import type { BountyRecord } from '../../../packages/box-bounty/index.js';
-import { retiredRoute } from '../../../packages/box-bounty/record.js';
-import { nextStep } from '../../../packages/box-bounty/render.js';
 
 import { ROOT, git, makeRepo, readRecordRaw, recordFilePath, recordsDir, rewriteRecordRaw, runRoot } from './support.js';
 import { withoutGh } from './github-fixture.js';
 
-// BT23: old record shapes are converted in `asRecord` — the one place a file
-// becomes a record. What follows proves the conversion table row by row, and
-// that the repository's own five ended records still load and show as before.
+// BT23: a file that names a stage this tool never wrote is not a record. BT118 removed the conversions of older shapes.
 
 const created = (repo: string) => finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md') }));
 
@@ -37,21 +33,7 @@ const refused = (fn: () => unknown, reason: string): BountyRefused => {
 
 const TODAY_STAGES = new Set(['drafted', 'confirmed', 'waiting', 'posted', 'taken', 'answered', 'applied', 'rejected', 'withdrawn', 'undone']);
 
-describe('the conversion table, row by row', () => {
-  it('stage `verified` loads as `answered` — in the record and in the history it prints', () => {
-    const repo = makeRepo({ 'TASK.md': 'x\n' });
-    const made = created(repo);
-    const record = rewrite(repo, made.id, raw => {
-      raw['stage'] = 'verified';
-      raw['events'] = [...(raw['events'] as unknown[]), { stage: 'verified', at: '2026-10-01T00:00:00.000Z', command: 'answer' }];
-    });
-    expect(record.stage).toBe('answered');
-    expect(record.events.at(-1)?.stage).toBe('answered');
-    const status = renderStatus(repo, { id: made.id, full: true });
-    expect(status).toContain('"stage":"answered"');
-    expect(status).not.toContain('"stage":"verified"');
-  });
-
+describe('a stage this tool never wrote', () => {
   it('a stage that never existed — `expired` or any other unknown word — fails to load as corrupt', () => {
     const repo = makeRepo({ 'TASK.md': 'x\n' });
     const made = created(repo);
