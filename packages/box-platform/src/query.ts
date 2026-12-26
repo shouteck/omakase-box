@@ -70,10 +70,10 @@ export const FROM_LISTED = 'FROM bounties b JOIN repositories r ON r.name = b.re
  * Disjoint from OPEN_WHERE.
  */
 export const COMPLETED_WHERE = [`b.approval IS NOT 'pending'`,
-  `(EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id) OR NOT (${UNSETTLED_WHERE.join(' AND ')}) OR (b.source <> 'listed' AND EXISTS (SELECT 1 FROM pull_requests m WHERE m.bounty_id = b.id AND ${landedWhere('m')})))`];
+  `(EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id) OR NOT (${UNSETTLED_WHERE.join(' AND ')}) OR (b.source <> 'listed' AND EXISTS (SELECT 1 FROM pull_requests m WHERE m.bounty_id = b.id AND ${landedWhere('m', 'counts')})))`];
 /** S8: when it completed: the acceptance, else the first merge that counts, else the paid record's time. */
 export const COMPLETED_AT = `COALESCE((SELECT a.accepted_at FROM acceptances a WHERE a.bounty_id = b.id),
-  (SELECT MIN(m.merged_at) FROM pull_requests m WHERE m.bounty_id = b.id AND ${landedWhere('m')}),
+  (SELECT MIN(m.merged_at) FROM pull_requests m WHERE m.bounty_id = b.id AND ${landedWhere('m', 'counts')}),
   (SELECT MAX(k.at) FROM paid_clicks k WHERE k.bounty_id = b.id AND k.withdrawn = 0),
   (SELECT MAX(e.at) FROM events e WHERE e.bounty_id = b.id AND e.type = 'paid' AND e.withdrawn = 0),
   (SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(c.at) / 1000.0, 'unixepoch') FROM charges c WHERE c.bounty_id = b.id AND c.state = 'paid'),

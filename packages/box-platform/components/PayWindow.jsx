@@ -53,7 +53,7 @@ export function windowState(view, chosen) {
   if (view.role === 'owner' && view.recorded === null && view.paypal_action_url) return { kind: 'paypal-action' };
   // PF32: a listed bounty has nothing owed, and its owner still chooses whom to pay from its linked pull requests.
   const chooses = view.payment.state === 'owner-chooses' && view.payees.length > 0;
-  if (view.role !== 'owner' || (view.payment.owed === null && !chooses)) return { kind: 'nothing' };
+  if (view.role !== 'owner' || (view.payment.owed === null && !chooses && view.payment.confirm === undefined)) return { kind: 'nothing' };
   // On its way: the run charges it by itself. No window, no pay button, no mark by hand.
   if (view.needs === 'coming') return { kind: 'on-its-way' };
   if (view.recorded !== null) return { kind: 'done' };

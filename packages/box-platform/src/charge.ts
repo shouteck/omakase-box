@@ -7,7 +7,8 @@ import { MINIMUM_REWARD_USD } from '../../box-bounty/format.js';
 import { ALLOWED_SINCE, APPROVED_AT, BEFORE_SETUP, COMMENTED, DEPLOYED_AT, notAllowed, ON_MERGE_AT, OWNER_SETUP } from './automatic.js';
 import { CHARGE_WORDS, chargeWords, type ChargeState } from './charge-words.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable } from './github.js';
-import { landedWhere, notCounted, paymentCommentsCurrent, type MergedPull } from './payments.js';
+import { confirmFact, landedWhere, notCounted, paymentCommentsCurrent, type MergedPull } from './payments.js';
+import { type Counted, countMerges, KEPT, SINCE } from './merge-counts.js';
 import { accountGone, errorCode, errorWords, isCardError, stripe, StripeUnavailable, stripeOn } from './stripe.js';
 import { readPaymentComments } from './payment-comment.js';
 import { setupLinks } from './payment-setup.js';
@@ -20,7 +21,7 @@ export const SETTLED: readonly ChargeState[] = ['paid', 'refunded', 'disputed'];
 export const TERMINAL_SOLVER: readonly ChargeState[] = ['solver-not-ready', 'solver-disconnected'];
 export const STALE_CLAIM_MS = 120000;
 
-export type Merged = MergedPull & { author_id: number | null };
+export type Merged = Counted<MergedPull & { author_id: number | null }>;
 export type ChargeRow = { state: ChargeState; payment_method: string | null; at: number };
 export type ChargeFacts = {
   amount: number;
@@ -56,6 +57,8 @@ export function decide(facts: ChargeFacts, now: number): Decision {
   if (facts.commented ? Date.parse(pull.merged_at) <= Date.parse(facts.on_at) : Date.parse(pull.merged_at) < Date.parse(facts.on_at)) return { act: 'nothing' }; // Turning it on never charges an old merge.
   if (row?.state === 'not-counted') return { act: 'nothing' }; // Settled under the former association rule: owed, never charged by itself (owner, 26 December 2026).
   if (notCounted(pull, facts.poster, facts.poster_id) !== null) return { act: 'settle', state: 'not-counted', pull };
+  if (pull.confirm === true) return { act: 'settle', state: 'owner-decides', pull };
+  if (pull.auto === false) return { act: 'nothing' }; // Merged before this rule, and the older one did not pick it: the owner pays by click or by hand.
   const refused = notAllowed(facts.amount, card.limit);
   if (refused !== null) return { act: 'settle', state: refused, pull };
   if (facts.solver === null || !facts.solver.ready) return { act: 'settle', state: 'solver-not-ready', pull };
@@ -195,13 +198,21 @@ export type Payee = { account_id: string; ready: boolean } | null;
 type BountyFacts = { source: string; poster: string; poster_id: number | null; approval: string | null; approval_at: string | null };
 
 /** The solutions owed, from what payeeFacts reads. Pure: no reads or writes. `unknown`: a merged pull request's landing is not yet known. */
-export function landedOf(p: { bounty: BountyFacts | null; commented: boolean; all: readonly Merged[]; unknown: boolean; accepted: { pull_number: number; accepted_at: string } | null; acceptedPull: Omit<Merged, 'merged_at'> | null; chosen: string | undefined }): readonly Merged[] {
-  const { bounty, commented, all, unknown, accepted, acceptedPull, chosen } = p;
-  let eligible = commented && bounty != null ? all.filter(pull => bounty.approval !== 'pending' && bounty.approval_at !== null && Date.parse(pull.merged_at) > Date.parse(bounty.approval_at) && notCounted(pull, bounty.poster, bounty.poster_id) === null) : all;
-  if (commented && bounty != null && unknown) eligible = [];
+export function landedOf(p: { bounty: BountyFacts | null; commented: boolean; merged: readonly Merged[]; since: string | null; kept: boolean; unknown: boolean; accepted: { pull_number: number; accepted_at: string } | null; acceptedPull: Omit<Merged, 'merged_at'> | null; chosen: string | undefined }): readonly Merged[] {
+  const { bounty, commented, merged, unknown, accepted, acceptedPull, chosen } = p;
   // PF71: an accepted solution is the one owed, whatever its state now (merged, open or closed unmerged), dated by its acceptance.
-  return accepted !== null ? (acceptedPull === null ? [] : [{ ...acceptedPull, author_id: acceptedPull.author_id ?? null, merged_at: accepted.accepted_at }])
-    : chosen === undefined ? eligible : all.filter(pull => pull.author.toLowerCase() === chosen.toLowerCase()).slice(-1);
+  if (accepted !== null) return acceptedPull === null ? [] : [{ ...acceptedPull, author_id: acceptedPull.author_id ?? null, merged_at: accepted.accepted_at }];
+  const listed = bounty?.source === 'listed';
+  // PF32: a listed bounty's owner may choose any linked pull request, merged or not.
+  if (listed && chosen !== undefined) return merged.filter(pull => pull.author.toLowerCase() === chosen.toLowerCase()).slice(-1);
+  let eligible = commented && bounty != null ? merged.filter(pull => bounty.approval !== 'pending' && bounty.approval_at !== null && Date.parse(pull.merged_at) > Date.parse(bounty.approval_at) && notCounted(pull, bounty.poster, bounty.poster_id) === null) : merged;
+  if (listed && commented && unknown) eligible = [];
+  const counted = countMerges(eligible, { listed, poster: bounty?.poster ?? '', posterId: bounty?.poster_id, since: p.since, kept: p.kept, oldBlocked: commented && unknown });
+  if (chosen === undefined) return counted;
+  const theirs = (pulls: readonly Merged[]) => pulls.filter(pull => pull.author.toLowerCase() === chosen.toLowerCase()).slice(-1);
+  const found = theirs(counted);
+  // The poster's own is never counted, and a payment that names it is still told why.
+  return found.length > 0 ? found : theirs(eligible.filter(pull => bounty != null && notCounted(pull, bounty.poster, bounty.poster_id) !== null));
 }
 
 /** The account a landed solution's author can be paid into, and whether it is ready for this charge. Pure. */
@@ -217,9 +228,10 @@ export function payeeOf(row: { account_id: string; ready: number; ready_at: stri
 export async function payeeFacts(env: Env, id: string, chosen?: string, forMerge = false): Promise<Pick<ChargeFacts, 'landed' | 'solver' | 'recorded' | 'poster_id'>> {
   const db = env.DB;
   const bounty = await db.prepare(`SELECT source, poster, poster_id, approval, ${APPROVED_AT} AS approval_at FROM bounties b WHERE id = ?`).bind(id).first<BountyFacts>();
+  const context = await db.prepare(`SELECT ${SINCE} AS since, ${KEPT('?1')} AS kept`).bind(id).first<{ since: string | null; kept: number }>();
   const listed = chosen !== undefined && bounty?.source === 'listed';
   const commented = forMerge && (bounty?.source === 'listed' || bounty?.approval != null);
-  const all = (await db.prepare(`SELECT number, author, author_id, merged_at, association, on_default, landing_sha FROM pull_requests WHERE bounty_id = ? AND ${listed ? '1 = 1' : landedWhere()} ORDER BY number`).bind(id).all<Merged>()).results;
+  const merged = (await db.prepare(`SELECT number, author, author_id, merged_at, association, on_default, landing_sha, head_on_default_at_sight, pushed, pushed_new FROM pull_requests WHERE bounty_id = ? AND ${listed ? '1 = 1' : `state = 'merged'`} ORDER BY number`).bind(id).all<Merged>()).results;
   let unknown = false;
   if (commented && bounty != null) {
     unknown = await db.prepare(`SELECT 1 FROM pull_requests WHERE bounty_id = ? AND state = 'merged' AND merged_at > ?
@@ -228,7 +240,7 @@ export async function payeeFacts(env: Env, id: string, chosen?: string, forMerge
   const accepted = chosen === undefined ? await acceptedOf(env, id) : null;
   const acceptedPull = accepted === null ? null : await db.prepare(`SELECT number, author, author_id, association, on_default, landing_sha, head_on_default_at_sight FROM pull_requests
     WHERE bounty_id = ? AND number = ?`).bind(id, accepted.pull_number).first<Omit<Merged, 'merged_at'>>();
-  const landed = landedOf({ bounty, commented, all, unknown, accepted, acceptedPull, chosen });
+  const landed = landedOf({ bounty, commented, merged, since: context?.since ?? null, kept: context?.kept === 1, unknown, accepted, acceptedPull, chosen });
   const authorId = landed.length === 1 ? landed[0]!.author_id : null;
   const solver = authorId === null ? null : payeeOf(await db.prepare('SELECT account_id, ready, ready_at FROM stripe_accounts WHERE github_id = ?').bind(authorId).first<{ account_id: string; ready: number; ready_at: string | null }>(), landed, forMerge);
   return { landed, solver, recorded: await isRecorded(env, id), poster_id: bounty?.poster_id ?? null };
@@ -665,6 +677,7 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   if (recorded) reasons.push('A payment is already recorded.');
   if (landed.length === 0) reasons.push('No solution is accepted or merged yet.');
   if (landed.length > 1) reasons.push('More than one solution was merged and none was accepted.');
+  if (landed[0]?.confirm === true) reasons.push(confirmFact(landed[0].number));
   const predates = (pull: Merged) => row.consent_at !== null && (commented ? Date.parse(pull.merged_at) <= Date.parse(row.consent_at) : Date.parse(pull.merged_at) < Date.parse(row.consent_at));
   if (landed.length === 1 && predates(landed[0]!)) reasons.push('It was accepted or merged before automatic payment was on.');
   const poster = await env.DB.prepare('SELECT poster, poster_id FROM bounties WHERE id = ?').bind(id).first<{ poster: string; poster_id: number | null }>();
@@ -674,7 +687,7 @@ export async function mergePaymentFact(env: Env, id: string, origin: string) {
   const charge = await chargeOf(env, id);
   const off = await getMeta(env.DB, `merge_payment_off/${id}`);
   const terminal = (charge !== null && TERMINAL_SOLVER.includes(charge.state)) || off !== null;
-  const preDeployment = landed.length > 0 && landed.every(pull => row.deployed_at === null || !(Date.parse(pull.merged_at) >= Date.parse(row.deployed_at)));
+  const preDeployment = landed.length > 0 && landed.every(pull => pull.auto === false || row.deployed_at === null || !(Date.parse(pull.merged_at) >= Date.parse(row.deployed_at)));
   // The owner's setup does not cover it, or covered it only after it merged: their tool reads this to say that they pay.
   const notCovered = row.consent_at === null || refused !== null || (landed.length > 0 && landed.every(predates));
   const automaticChargeOff = terminal || preDeployment || notCovered;

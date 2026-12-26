@@ -6,7 +6,7 @@ import { APPROVAL_UNEDITED } from './store.js';
 import { MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
 import { hasPrepareMarker } from '../../box-bounty/issue.js';
 import { noteEdited, readPaymentComments, unedited } from './payment-comment.js';
-import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository, TICK_MINUTES } from './github.js';
+import { type Answer, BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository, TICK_MINUTES } from './github.js';
 import { defaultMaximum } from './automatic.js';
 import { aboveMaximumKey, claimedBefore, claimText, type Db, getMetas, log, logStatements, metaStatement, promiseKey, purgeRepository, removeBounty, REWARD_CHANGED, rewardSeen, runAll, setMeta, type Statement } from './store.js';
 
@@ -380,13 +380,17 @@ async function readPullRequests(env: Env, github: GitHub, id: string, repository
     const head = record(pull['head']) && typeof pull['head']['sha'] === 'string' && /^[a-f\d]{40}$/.test(pull['head']['sha']) ? pull['head']['sha'] : null;
     // The association stays as first read after the merge: a later invitation does not rewrite history.
     const authorId = pull['user']['id'];
+    // In the same list. A merged one without a readable head or merge commit is left to the poster (pushed_new = 2).
+    const mergeCommit = typeof pull['merge_commit_sha'] === 'string' && /^[a-f\d]{40}$/.test(pull['merge_commit_sha']) ? pull['merge_commit_sha'] : null;
+    const unreadable = merged !== null && (head === null || mergeCommit === null);
+    const pushed = merged === null ? null : unreadable || mergeCommit === head ? 1 : 0;
     // Draft and last activity (PF22): in the list already read, so an attempt in progress costs no request.
     const draft = typeof pull['draft'] === 'boolean' ? (pull['draft'] ? 1 : 0) : null;
     const updated = typeof pull['updated_at'] === 'string' && Number.isFinite(Date.parse(pull['updated_at'])) ? pull['updated_at'] : null;
-    const write = env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, head_sha, draft, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (bounty_id, number) DO UPDATE SET author = excluded.author, author_id = excluded.author_id, state = excluded.state, merged_at = excluded.merged_at, on_default = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.on_default ELSE NULL END, head_on_default_at_sight = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.head_on_default_at_sight ELSE NULL END, landing_sha = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.landing_sha ELSE NULL END, landing_check = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.landing_check ELSE NULL END, head_sha = excluded.head_sha, draft = excluded.draft, updated_at = excluded.updated_at,
+    const write = env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, head_sha, draft, updated_at, pushed, pushed_new) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (bounty_id, number) DO UPDATE SET author = excluded.author, author_id = excluded.author_id, state = excluded.state, merged_at = excluded.merged_at, on_default = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.on_default ELSE NULL END, head_on_default_at_sight = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.head_on_default_at_sight ELSE NULL END, landing_sha = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.landing_sha ELSE NULL END, landing_check = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.landing_check ELSE NULL END, pushed_new = CASE WHEN pull_requests.head_sha IS excluded.head_sha AND pull_requests.pushed IS excluded.pushed THEN COALESCE(pull_requests.pushed_new, excluded.pushed_new) ELSE excluded.pushed_new END, pushed = excluded.pushed, head_sha = excluded.head_sha, draft = excluded.draft, updated_at = excluded.updated_at,
         association = CASE WHEN pull_requests.merged_at IS NOT NULL THEN pull_requests.association ELSE excluded.association END`)
-      .bind(id, pull['number'] as number, author, Number.isSafeInteger(authorId) ? authorId as number : null, merged !== null ? 'merged' : pull['state'] === 'closed' ? 'closed' : 'open', pull['created_at'], merged, association, head, draft, updated);
+      .bind(id, pull['number'] as number, author, Number.isSafeInteger(authorId) ? authorId as number : null, merged !== null ? 'merged' : pull['state'] === 'closed' ? 'closed' : 'open', pull['created_at'], merged, association, head, draft, updated, pushed, unreadable ? 2 : null);
     if (linked === undefined) writes.push(write);
     else {
       await write.run();
@@ -409,6 +413,27 @@ async function readFirstSight(env: Env, github: GitHub, id: string, repository: 
     const status = answer.status === 200 && record(answer.json) ? answer.json['status'] : null;
     if (typeof status !== 'string') continue;
     await env.DB.prepare('UPDATE pull_requests SET head_on_default_at_sight = ? WHERE bounty_id = ? AND number = ? AND head_sha = ? AND head_on_default_at_sight IS NULL').bind(status === 'ahead' || status === 'identical' ? 1 : 0, id, number, head_sha).run();
+  }
+}
+
+/**
+ * One comparison of the posted commit with a head, read once. 404 and 422 are answers: the poster decides. A request that
+ * fails is asked again when this bounty's turn next comes, after the others, and does not hold up the rest of this read.
+ */
+async function readSinceWork(env: Env, github: GitHub, id: string, repository: string): Promise<void> {
+  const unread = await env.DB.prepare(`SELECT p.number, p.head_sha, b.work_commit FROM pull_requests p JOIN bounties b ON b.id = p.bounty_id WHERE p.bounty_id = ? AND b.source = 'posted' AND p.state = 'merged' AND p.pushed = 1 AND p.pushed_new IS NULL AND p.head_sha IS NOT NULL AND COALESCE(p.head_on_default_at_sight, 0) != 1 ORDER BY p.landing_checked_at, p.number LIMIT ?`)
+    .bind(id, COMPARES_PER_READ).all<{ number: number; head_sha: string; work_commit: string }>();
+  for (const { number, head_sha, work_commit } of unread.results) {
+    let answer: Answer;
+    try { answer = await github.get(`/repos/${repository}/compare/${work_commit}...${head_sha}`); }
+    catch (error) {
+      if (!(error instanceof GitHubUnavailable)) throw error;
+      await env.DB.prepare('UPDATE pull_requests SET landing_checked_at = ? WHERE bounty_id = ? AND number = ?').bind(env.now?.() ?? Date.now(), id, number).run();
+      return;
+    }
+    const status = answer.status === 200 && record(answer.json) ? answer.json['status'] : null;
+    const fresh = status === 'identical' || status === 'behind' ? 0 : status === 'ahead' || status === 'diverged' ? 1 : answer.status === 404 || answer.status === 422 ? 2 : null;
+    await env.DB.prepare('UPDATE pull_requests SET pushed_new = ?, landing_checked_at = ? WHERE bounty_id = ? AND number = ? AND head_sha = ?').bind(fresh, env.now?.() ?? Date.now(), id, number, head_sha).run();
   }
 }
 
@@ -768,6 +793,7 @@ export async function refresh(env: Env): Promise<RefreshResult> {
               } else await readEvents(env, github, row.id, row.repository);
             } else if (turn === 1) {
               await readFirstSight(env, github, row.id, row.repository);
+              await readSinceWork(env, github, row.id, row.repository);
               await readOnDefault(env, github, row.id, row.repository, row.source === 'listed');
             } else if (turn === 2) await readPaymentComments(env, github, row.id, row.repository, row.issue_number);
             else await readApproval(env, github, row.id, row.repository, row.issue_number);
@@ -802,6 +828,7 @@ export async function refresh(env: Env): Promise<RefreshResult> {
           if (cut) await mark(row.at);
           await readFirstSight(env, github, row.id, row.repository);
           if (!cut) await mark(now);
+          await readSinceWork(env, github, row.id, row.repository);
           await readOnDefault(env, github, row.id, row.repository);
           await readPaymentComments(env, github, row.id, row.repository, row.issue_number);
         } else if (row.step === 'events') {

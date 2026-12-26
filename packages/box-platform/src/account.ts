@@ -9,7 +9,7 @@ import { loginAddress, payerFrom, paypalOn, PayPalUnavailable } from './paypal.j
 import { errorWords, redact, stripe, stripeOn, StripeUnavailable } from './stripe.js';
 import { checkMethod, isLink, MAX_METHODS, type Method, parseStored, publicOnly } from './methods.js';
 import { STRIPE_COUNTRIES } from './pay-ways.js';
-import { type BountyPayment, emptyPayment, factsOf, landedOf, loadPayments, paymentOf } from './payments.js';
+import { type BountyPayment, emptyPayment, confirmOf, factsOf, landedOf, loadPayments, paymentOf } from './payments.js';
 import { dueNeeds } from './needs.js';
 import { removeListed } from './listing.js';
 import { FROM_LISTED, readBounty, stateOf } from './query.js';
@@ -304,6 +304,8 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
     }
     const payment = paymentOf(input);
     const charge = payment.charge !== null && payment.charge.state !== 'looked' ? payment.charge : null;
+    const confirm = confirmOf(payment);
+    if (confirm !== null) return { ...base, stage: 'solutions', confirm, note: charge?.words ?? null };
     if (payment.state === 'owed' || payment.state === 'owner-decides') {
       const note = (row.changed === null ? null : `${rewardWords(row.amount, row.changed)} You choose which to pay.`) ?? charge?.words ?? (payment.state === 'owner-decides' ? 'More than one solution was merged. You choose whom to pay.' : (!stripeOn(env) && !paypalOn(env)) || setup.state === 'on' ? null : setup.state === 'off' && !setup.chosen ? 'You have not set a maximum, so automatic payment is off.' : 'Automatic payment is off.');
       return { ...base, stage: 'due', merged: payment.owed!.to, merged_one_of: payment.owed!.to === null ? (payment.owed as { to_one_of?: readonly string[] }).to_one_of ?? [] : undefined, note, card_failed: charge !== null && CARD_FAILED.has(charge.state) };
@@ -316,7 +318,9 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
       const merged = input.pulls.filter(pull => pull.state === 'merged');
       return { ...base, stage: input.pulls.length === 0 ? 'waiting' : 'solutions', note: merged.length === 0 ? null : `${merged.map(pull => `#${pull.number}`).join(' and ')} merged · no payment recorded · you choose whom to pay` };
     }
-    return { ...base, stage: 'solutions', note: payment.state === 'merged-not-on-default' ? 'Merged. Omakase Box has not yet confirmed it on the default branch.' : null };
+    // What the board says of a merge that owes nobody yet, or nobody at all.
+    const merged = input.pulls.some(pull => pull.state === 'merged');
+    return { ...base, stage: 'solutions', note: merged && 'note' in payment ? payment.note : null };
   });
   // Each due payment says what it waits for: four reads for all of them together (dueNeeds).
   const needs = await dueNeeds(env, list.filter(row => row.stage === 'due').map(row => row.id), now);
@@ -358,11 +362,13 @@ async function solutionsOf(env: Env, viewer: Viewer, now: number) {
       return { ...base, stage: 'closed', note: 'Another solution was merged.' };
     }
     if (row.state === 'open') return { ...base, stage: 'progress', draft: row.draft === 1, checks: row.checks_state };
+    const confirm = payment === null ? null : confirmOf(payment);
+    if (row.state === 'merged' && confirm !== null) return { ...base, stage: 'progress', note: `${row.poster} has to confirm #${confirm}.` };
     if (row.state === 'merged' && payment?.state === 'owner-chooses') return { ...base, stage: 'progress', note: 'Merged · no payment recorded · the owner chooses whom to pay' };
     if (row.state === 'open' && payment?.state === 'owner-chooses') return { ...base, stage: 'progress', draft: row.draft === 1, checks: row.checks_state };
     if (row.state === 'merged') return row.amount === 0
       ? { ...base, stage: 'paid', paid_by: null, note: 'No reward was stated.' }
-      : { ...base, stage: 'progress', note: 'Merged. Omakase Box has not yet confirmed it on the default branch.' };
+      : payment?.state === 'nothing-owed' ? { ...base, stage: 'closed', note: payment.note } : { ...base, stage: 'progress', note: payment !== null && 'note' in payment ? payment.note : null };
     return { ...base, stage: 'closed', note: null };
   });
   return { list, more: read.length > OWN_MAX };

@@ -46,7 +46,7 @@ export async function acceptSaved(env: Env, github: GitHub, id: string, reposito
   const pull = await db.prepare(`SELECT number, state, ${landedWhere()} AS landed FROM pull_requests WHERE bounty_id = ? AND number = ? AND state IN ('open', 'merged')`)
     .bind(id, number).first<{ number: number; state: string; landed: number }>();
   if (pull === null) { await db.batch([marker]); return 'done'; }
-  const earlier = await db.prepare(`SELECT 1 FROM pull_requests WHERE bounty_id = ? AND number != ? AND ${landedWhere()} AND merged_at <= ? LIMIT 1`)
+  const earlier = await db.prepare(`SELECT 1 FROM pull_requests WHERE bounty_id = ? AND number != ? AND ${landedWhere('', 'counts')} AND merged_at <= ? LIMIT 1`)
     .bind(id, number, comment.created_at).first();
   const landedCount = (await db.prepare(`SELECT COUNT(*) AS n FROM pull_requests WHERE bounty_id = ? AND ${landedWhere()}`).bind(id).first<{ n: number }>())?.n ?? 0;
   if (earlier !== null && !(landedCount >= 2 && pull.landed === 1)) { await db.batch([marker]); return 'done'; }

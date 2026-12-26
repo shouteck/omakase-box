@@ -133,7 +133,7 @@ describe('PF52: deployment cutoff and literal merge-time readiness', () => {
     const second = 'bt-00000000000b';
     r.standin.issues.push({ ...issue, id: second, plain: false, number: 13, pulls: [] }); // Its comments are read before it is charged (PF66).
     await r.env.DB.prepare("INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at) VALUES (?, ?, 13, 'Next merge', 'Next task', 'owner', 8001, 'closed', 45, ?, ?, ?)").bind(second, REPO, at(0), 'e'.repeat(40), NOW).run();
-    await r.env.DB.prepare("INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, on_default, head_on_default_at_sight) VALUES (?, 42, 'solver', 7001, 'merged', ?, ?, 'NONE', 1, 0)").bind(second, at(0), at(15)).run();
+    await r.env.DB.prepare("INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, on_default, head_on_default_at_sight, pushed) VALUES (?, 42, 'solver', 7001, 'merged', ?, ?, 'NONE', 1, 0, 0)").bind(second, at(0), at(15)).run();
     r.clock.at += 3 * MINUTE; await settleCharges(r.env);
     expect(await state()).toMatchObject({ state: 'charging' });
     expect(await r.env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(second).first()).toEqual({ state: 'paid' });
@@ -746,8 +746,8 @@ describe('PF52: agent pay comments', () => {
   it.each(['stripe'] as const)('credits the provider-paid %s solver, not another sole merged author', async rail => {
     await open(rail);
     await r.env.DB.prepare(`UPDATE bounties SET source = 'posted', approval = NULL WHERE id = ?`).bind(id).run();
-    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, on_default)
-      VALUES (?, 42, 'other', 7002, 'merged', ?, ?, 'NONE', 1)`).bind(id, at(2), at(5)).run();
+    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, on_default, pushed)
+      VALUES (?, 42, 'other', 7002, 'merged', ?, ?, 'NONE', 1, 0)`).bind(id, at(2), at(5)).run();
     await command();
     expect(await payment()).toMatchObject({ state: 'recorded', owed: { to: SOLVER }, recorded_paid: { source: 'stripe' } });
     expect(await (await get(`/api/b/${id}/payment`, await session())).json()).toMatchObject({ payee: SOLVER, role: 'owner' });
@@ -844,8 +844,8 @@ describe('PF52: agent pay comments', () => {
     r.standin.issues.push({ ...issue, id: next, plain: false, number: 13, pulls: [] }); // Its comments are read before it is charged (PF66).
     await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at, source)
       SELECT ?, repository, 13, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at, 'posted' FROM bounties WHERE id = ?`).bind(next, id).run();
-    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, on_default)
-      VALUES (?, 42, 'solver', 7001, 'merged', ?, ?, 'NONE', 1)`).bind(next, at(2), at(5)).run();
+    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, on_default, pushed)
+      VALUES (?, 42, 'solver', 7001, 'merged', ?, ?, 'NONE', 1, 0)`).bind(next, at(2), at(5)).run();
     r.clock.at += 3 * MINUTE; await settleCharges(r.env);
     expect(stripe.charged()).toHaveLength(1); expect(stripe.charged()[0]!.metadata.bounty).toBe(next);
     expect(await state()).toMatchObject({ state: 'charging' });
@@ -870,8 +870,8 @@ describe('PF52: agent pay comments', () => {
   });
   it('does not let a stale cron refusal overwrite an agent payment', async () => {
     await approve(); await card(); await connectedStripe();
-    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, on_default, head_sha)
-      VALUES (?, 42, 'other', 7002, 'merged', ?, ?, 'NONE', 1, ?)`).bind(id, at(2), at(6), 'a'.repeat(40)).run();
+    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, on_default, head_sha, pushed)
+      VALUES (?, 42, 'other', 7002, 'merged', ?, ?, 'NONE', 1, ?, 0)`).bind(id, at(2), at(6), 'a'.repeat(40)).run();
     await read();
     const prepare = r.env.DB.prepare;
     let intercepted = false;

@@ -117,12 +117,12 @@ describe('BT68: provider selectors use verified landings', () => {
     expect(facts.landed).toMatchObject([{ number: 7, author: SOLVER }]);
     expect(decidePay({ ...facts, amount: 45, poster: OWNER, state: null, provider })).toMatchObject({ act: 'open', pull: { author: SOLVER } });
   });
-  it.each(['Stripe', 'PayPal'] as const)('%s: an unverified diverged merge still owes nothing', async provider => {
+  it.each(['Stripe', 'PayPal'] as const)('%s: a merge into the bounty branch counts before the default branch has it', async provider => {
     await solverReady();
     await merged(rewritten(false));
     const facts = await payeeFacts(env, ID);
-    expect(facts.landed).toEqual([]);
-    expect(decidePay({ ...facts, amount: 45, poster: OWNER, state: null, provider })).toMatchObject({ act: 'refuse', words: expect.stringContaining('Nothing is owed') });
+    expect(facts.landed).toMatchObject([{ number: 7, author: SOLVER }]);
+    expect(decidePay({ ...facts, amount: 45, poster: OWNER, state: null, provider })).toMatchObject({ act: 'open', pull: { author: SOLVER } });
   });
   it('Stripe pay on merge picks a verified squash landing from the due query', async () => {
     await ownerOn();
@@ -217,7 +217,8 @@ describe('nothing is charged', () => {
     await solverReady(OWNER_ID, OWNER);
     await merged(issue({ pulls: [{ number: 7, author: OWNER, state: 'closed', merged_at: after, created_at: after }] }));
     await settle();
-    expect(await stateOf()).toBe('not-counted');
+    expect(await stateOf()).toBeNull();
+    expect((await payeeFacts(env, ID)).landed).toEqual([]);
     expect(s.intents).toEqual([]);
   });
   it('for a collaborator, the solver is paid like anyone else', async () => {
@@ -236,10 +237,10 @@ describe('nothing is charged', () => {
     expect(await stateOf()).toBe('owner-decides');
     expect(s.intents).toEqual([]);
   });
-  it('when the head is not on the default branch', async () => {
+  it('when the merge brought nothing the posted commit did not have', async () => {
     await ownerOn();
     await solverReady();
-    await merged(issue({ pulls: [{ number: 7, author: SOLVER, state: 'closed', merged_at: after, created_at: after, landed: false }] }));
+    await merged(issue({ pulls: [{ number: 7, author: SOLVER, state: 'closed', merged_at: after, created_at: after, pushed: true, sinceWork: 'behind' }] }));
     await settle();
     expect(s.intents).toEqual([]);
   });

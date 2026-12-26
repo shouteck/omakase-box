@@ -42,7 +42,7 @@ function insertBounty(db: Db, row: { id: string; repo: string; language: string;
 }
 /** A merged solution by a solver: it is the one the reward goes to, and it is on the default branch. */
 const merged = (db: Db, id: string, login: string, at: string) =>
-  db.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, on_default) VALUES (?, 1, ?, 77, 'merged', ?, ?, 1)`).bind(id, login, ago(20), at).run();
+  db.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, on_default, pushed) VALUES (?, 1, ?, 77, 'merged', ?, ?, 1, 0)`).bind(id, login, ago(20), at).run();
 const paid = (db: Db, id: string, login: string, amount: number) =>
   db.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, payment_intent, at, provider, origin) VALUES (?, 'paid', 1, ?, 'acct_s8', ?, 'card', 'pi_s8', ?, NULL, 'merge')`).bind(id, login, amount, NOW).run();
 

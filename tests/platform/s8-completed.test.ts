@@ -17,7 +17,7 @@ async function seed(r: Rig, { number, reward, pending = false, closed = false }:
   return id;
 }
 const pull = (r: Rig, id: string, number: number, author: string, merged: string | null, onDefault: number | null = 1) =>
-  r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, on_default) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+  r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, on_default, pushed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`)
     .bind(id, number, author, 500 + number, merged === null ? 'open' : 'merged', ago(30), merged, onDefault).run();
 /** A bounty the tool posted (not listed from an issue): a merged solution counts for it on its own. */
 const posted = (r: Rig, id: string) => r.env.DB.prepare(`UPDATE bounties SET source = 'posted' WHERE id = ?`).bind(id).run();

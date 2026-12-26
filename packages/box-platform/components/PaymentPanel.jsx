@@ -118,6 +118,8 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
   // A listed bounty with candidates: the owner chooses; nothing is owed to anyone yet.
   const chooses = view !== null && view.role === 'owner' && view.payment.state === 'owner-chooses' && view.payees.length > 0 && amount > 0 && b.approval?.state !== 'pending';
   const side = sideState(view, b, amount, state);
+  // Not owed until the poster says so, and they may pay it from here.
+  const confirms = view !== null && view.role === 'owner' && view.payment.confirm !== undefined && amount > 0 && b.approval?.state !== 'pending';
   // A payment on its way (the run will charge it, no one clicks): no Pay button, and the amount says so.
   const coming = view?.needs === 'coming';
   const note = coming ? null : chargeNote(view);
@@ -137,7 +139,7 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
         {note ? <p data-charge-why className="soft sm" style={{ marginTop: 12 }}>{note}</p> : null}
 
         {coming ? <p data-on-its-way className="soft sm" style={{ marginTop: 12 }}>{`$${amount} on its way`}</p> : null}
-        {(owes || chooses) && !coming ? (
+        {(owes || chooses || confirms) && !coming ? (
           <button type="button" data-pay onClick={openWindow} className="btn w f">
             <span>{side.kind === 'owe' ? `Pay $${amount}` : 'Choose who to pay'}</span>
           </button>
