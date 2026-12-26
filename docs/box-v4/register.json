@@ -147,6 +147,10 @@
    "surface",
    "exit-sites"
   ],
+  "packages/box-bounty/bounty-file.ts": [
+   "surface",
+   "exit-sites"
+  ],
   "packages/box-bounty/close.ts": [
    "surface",
    "exit-sites"
@@ -168,10 +172,6 @@
    "exit-sites"
   ],
   "packages/box-bounty/errors.ts": [
-   "surface",
-   "exit-sites"
-  ],
-  "packages/box-bounty/fold.ts": [
    "surface",
    "exit-sites"
   ],
@@ -216,6 +216,10 @@
    "exit-sites"
   ],
   "packages/box-bounty/json.ts": [
+   "surface",
+   "exit-sites"
+  ],
+  "packages/box-bounty/keep.ts": [
    "surface",
    "exit-sites"
   ],
@@ -279,6 +283,10 @@
    "surface",
    "exit-sites"
   ],
+  "packages/box-bounty/refs.ts": [
+   "surface",
+   "exit-sites"
+  ],
   "packages/box-bounty/render.ts": [
    "surface",
    "exit-sites"
@@ -308,10 +316,6 @@
    "exit-sites"
   ],
   "packages/box-bounty/solving.ts": [
-   "surface",
-   "exit-sites"
-  ],
-  "packages/box-bounty/store.ts": [
    "surface",
    "exit-sites"
   ],

@@ -55,7 +55,8 @@ describe('BT112: status of a merged solution', { timeout: 60000 }, () => {
     closeBounty(repo, id);
     const after = status(repo, id);
     expect(after.status).toBe(0);
-    expect(after.stdout).toContain('  Payment: you owe @solver $25.\n');
+    // BT118: the ended bounty is read from GitHub, which does not say whether it was paid.
+    expect(after.stdout).toContain('  Payment: $25 to @solver, not known whether paid.\n');
   }, undefined, undefined, undefined, undefined, 25));
 
   it('with the board on, after close the owed line names the page to pay, the same line accept prints', () => fixture(g => {

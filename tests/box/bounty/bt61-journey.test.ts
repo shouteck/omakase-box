@@ -86,8 +86,8 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     pr('solver-a');
     box(repo, ['look', id, '1']);
     const applied = doc(repo, ['apply', id, '1', prHead(Number(1)) ?? '', '--json']);
-    expect(applied['schema']).toBe('box-bounty/apply@1');
-    expect(applied).toMatchObject({ id, outcome: 'applied', attempt: 1, stage: 'applied' });
+    expect(applied['schema']).toBe('box-bounty/apply@2');
+    expect(applied).toMatchObject({ id, outcome: 'applied', pullRequest: 1, stage: 'applied' });
     expect(applied['mergeCommit']).toMatch(/^[a-f\d]{40}$/);
     expect(applied['revert']).toBe(`git revert -m 1 ${String(applied['mergeCommit'])}`);
     expect(applied['conflicts']).toBeNull();

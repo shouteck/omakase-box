@@ -119,15 +119,6 @@ export function payToLine(fact: PayToFact | undefined): string {
 
 // What the close records about paying the solver — every field is a fact the
 // tool itself made, not copied text: the link passed the allow-list shape.
-// Why a record from an earlier version names no payee for its merged pull request; kept so that record still loads and reads.
-export type Unattributed = 'local-contained' | 'remote-contained' | 'local-unknown' | 'remote-unknown' | 'missing';
-export const UNATTRIBUTED: Readonly<Record<Unattributed, string>> = {
-  'local-contained': 'the head was already on the branch the bounty was created on when first seen here',
-  'remote-contained': 'the head was already on the default branch on GitHub when first seen here',
-  'local-unknown': 'whether the head was already on the branch the bounty was created on could not be read when first seen here',
-  'remote-unknown': 'whether the head was already on the default branch on GitHub could not be read when first seen here',
-  missing: 'this record keeps no first-sight fact for that head'
-};
 export interface PayOutcome {
   /** The pull request the merged solution came back through; null when it
       came back as a returned folder — no description was ever read. */
@@ -143,8 +134,6 @@ export interface PayOutcome {
   readonly readFailed?: boolean;
   /** Who pays, as the board said at close (PF64). Absent: the board was off, or an older record. */
   readonly paying?: Paying;
-  /** BT67: the merged pull request names no payee, and why. Set, solver and link are null. */
-  readonly unattributed?: Unattributed;
 }
 
 export function payOutcomeShape(value: unknown): value is PayOutcome {
@@ -155,8 +144,7 @@ export function payOutcomeShape(value: unknown): value is PayOutcome {
     && (typeof pay['link'] === 'string' && LINK.test(pay['link']) || pay['link'] === null)
     && typeof pay['testMode'] === 'boolean'
     && (typeof pay['editedBy'] === 'string' || pay['editedBy'] === null)
-    && (pay['paying'] === undefined || payingShape(pay['paying']))
-    && (pay['unattributed'] === undefined || Object.hasOwn(UNATTRIBUTED, pay['unattributed'] as string) && pay['solver'] === null && pay['link'] === null);
+    && (pay['paying'] === undefined || payingShape(pay['paying']));
 }
 
 export function payToFactShape(value: unknown): value is PayToFact {
@@ -184,23 +172,14 @@ export function paymentLine(id: string, amount: number, solver: string | null, p
     case 'unknown': return `Payment: $${amount} to ${to}. See ${page}`;
   }
 }
-/** BT67: a merge that names no payee owes nobody. The reason stays in the record. */
-export const NO_PAYEE = 'Payment: no payee named.';
-
-const paidAtOf = (events: readonly { readonly stage?: string; readonly at?: string; readonly withdrawn?: boolean }[]): string | null => {
-  const paid = events.filter(event => event.stage === 'paid').at(-1);
-  return paid === undefined || paid.withdrawn === true ? null : paid.at ?? null;
-};
-
 // The line above from the record alone: present only when a GitHub-posted bounty closed on a merged solution with a
-// pay outcome recorded, and gone once the owner recorded the payment.
+// pay outcome recorded.
 /** Bounties whose payment line the `apply` that merges leaves unsaid: GitHub already carries the Applied comment, or its comments could not be read. */
 export const payUnsaid = new Set<string>();
 
-export function payNotice(record: { id: string; events: readonly { stage?: string; at?: string; withdrawn?: boolean }[]; github?: { pay?: PayOutcome } }, amount: number | undefined): string[] | null {
+export function payNotice(record: { id: string; events: BountyRecord['events']; github?: { pay?: PayOutcome } }, amount: number | undefined): string[] | null {
   const pay = record.github?.pay;
-  if (pay === undefined || amount === undefined || amount <= 0 || paidAtOf(record.events) !== null) return null;
-  if (pay.unattributed !== undefined) return [NO_PAYEE];
+  if (pay === undefined || amount === undefined || amount <= 0) return null;
   const doubted = rewardDoubts(record as BountyRecord).length > 0;
   return [paymentLine(record.id, amount, pay.solver, doubted && pay.paying !== undefined ? { ...pay.paying, way: 'unknown' } : pay.paying, unsureOf(record as BountyRecord))];
 }
@@ -212,13 +191,8 @@ export function rewardDoubts(record: BountyRecord): string[] {
   return edited ? [`The bounty on GitHub promises $${boundAmount(record) ?? 0}, and an account other than yours may have changed its task, commit or reward.`] : [];
 }
 
-// ---- BT36: whether a merged bounty's reward stands owed or is recorded paid
-//
-// The fact is a `paid` event on the record — the owner's word, written by
-// `omakase-box config set paid <id>` (removed by BT110; old records still read); a second `paid` event marked
-// `withdrawn` takes a mistaken record back. The amount is always the bound
-// reward read fresh — never a number typed anywhere — and the tool never
-// checks, moves or enforces the money.
+// ---- BT36: whether a merged bounty's reward stands owed. The amount is always the bound reward read fresh — never a number
+// typed anywhere — and the tool never checks, moves or enforces the money.
 
 export interface PaymentState {
   /** The bound reward the merge earned — what stands (or stood) owed. */
@@ -230,14 +204,12 @@ export interface PaymentState {
       link was given, 'none' it was not, 'unknown' when this record keeps
       no pay outcome (another computer's link is not here). */
   readonly link: 'recorded' | 'none' | 'unknown';
-  /** When the owner recorded the payment, or null while it stands owed. */
-  readonly paidAt: string | null;
 }
 
 // A merge another copy finished on GitHub (BT102): this copy knows it from there, whether or not it merged one itself.
 export const endedElsewhere = (record: BountyRecord): boolean => {
   const applied = record.events.filter(event => ['applied', 'rejected', 'withdrawn'].includes(event.stage)).at(-1);
-  return applied?.stage === 'applied' && applied.command === 'shared' && applied.attempt === undefined;
+  return applied?.stage === 'applied' && applied.command === 'shared' && applied.solution === undefined;
 };
 
 /** Why this copy's record alone cannot say the reward is owed, as the payment line ends; null when it can (BT102). */
@@ -249,25 +221,17 @@ export function unsureOf(record: BountyRecord): string | null {
 
 // The payment fact of one record, or null when nothing is owed: only a
 // merged (`applied`) bounty whose bound reward is above $0 owes anything.
-// The newest `paid` event wins — a withdrawn one leaves the bounty owed.
 export function paymentOf(record: BountyRecord): PaymentState | null {
   const amount = boundAmount(record);
   if (amount === undefined || amount <= 0 || record.stage !== 'applied') return null;
-  // BT67: a merge that names no payee owes nobody.
-  if (record.github?.pay?.unattributed !== undefined) return null;
+  if (record.github?.notHere === true) return null;
   const applied = record.events.filter(event => event.stage === 'applied').at(-1);
-  // BT102: the ending read from GitHub names the pull request; whom it is from, only if this copy listed or collected it.
-  if (endedElsewhere(record)) {
-    const n = Number(/^pull request #(\d+)$/.exec(applied?.reason ?? '')?.[1]);
-    const from = record.attempts?.find(entry => entry.pullRequest === n) ?? record.github?.seenPullRequests?.find(entry => entry.n === n);
-    return { amount, solver: from?.author ?? null, link: 'unknown', paidAt: null };
-  }
-  const attempt = applied?.attempt === undefined ? undefined : (record.attempts ?? []).find(entry => entry.n === applied.attempt);
+  // BT102: the ending read from GitHub names the pull request, and its author when that could be read.
+  if (endedElsewhere(record)) return { amount, solver: applied?.payee ?? null, link: 'unknown' };
   return {
     amount,
-    solver: record.github?.pay?.solver ?? attempt?.author ?? null,
-    link: record.github?.pay === undefined ? 'unknown' : record.github.pay.link !== null ? 'recorded' : 'none',
-    paidAt: paidAtOf(record.events)
+    solver: record.github?.pay?.solver ?? applied?.solution?.author ?? null,
+    link: record.github?.pay === undefined ? 'unknown' : record.github.pay.link !== null ? 'recorded' : 'none'
   };
 }
 

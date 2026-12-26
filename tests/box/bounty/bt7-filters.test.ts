@@ -3,7 +3,7 @@ import { gitBlob } from '../../../packages/box-bounty/git.js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { answerGitHub, applyBounty, finalizeBounty, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
+import { applyBounty, finalizeBounty, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
 import { fixture } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
 import { ahead } from './ordinary-tree.js';
@@ -86,7 +86,7 @@ function filteredBounty(context: GithubFixture): Armed {
   git(context.repo, ['push', 'https://github.com/owner/project.git', 'main']);
   postBounty(context.repo, context.id, 'github');
   context.pr('solver', { 'new.dat': 'ENC:solver new\n' });
-  answerGitHub(context.repo, context.id, 1);
+  lookBounty(context.repo, context.id, 1);
   return filter;
 }
 

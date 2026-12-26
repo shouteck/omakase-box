@@ -1,10 +1,9 @@
-import { pullRequestFor } from './github-solver.js';
+import { pullRequestFor, shownCommit } from './github-solver.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fingerprint, git, runRoot, write } from './support.js';
 import { cli, delivered, filteredRepo, loggingFilter, readLog, withLog } from './bt6b-shared.js';
-import { prHead, commitFor } from './github-fixture.js';
 
 // Second pass — two more ways a solver's program ran: a `git` reached after
 // a shell command separator (Git hands the line to `sh -c`), and a launcher
@@ -20,9 +19,10 @@ describe('second pass — multi-command lines and config-file launchers', () => 
     const { id, folder } = delivered(repo);
     write(folder, 'repo/zz.dat', 'solver changed\n');
     write(folder, 'repo/app.txt', 'fixed\n');
-    expect(cli(repo, 'look', id, String(pullRequestFor(repo, id, folder))).status).toBe(0);
+    const n = pullRequestFor(repo, id, folder);
+    expect(cli(repo, 'look', id, String(n)).status).toBe(0);
 
-    const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
+    const applied = cli(repo, 'apply', id, String(n), shownCommit(repo, n));
     expect(applied.status).toBe(0);
     // The pipeline really ran: cat fed the blob to the owner's outside
     // program through the alias — the same line, fully placed.
@@ -42,9 +42,10 @@ describe('second pass — multi-command lines and config-file launchers', () => 
     const { id, folder } = delivered(repo);
     write(folder, 'repo/zz.dat', 'solver changed\n');
     write(folder, 'repo/app.txt', 'fixed\n');
-    expect(cli(repo, 'look', id, String(pullRequestFor(repo, id, folder))).status).toBe(0);
+    const n = pullRequestFor(repo, id, folder);
+    expect(cli(repo, 'look', id, String(n)).status).toBe(0);
 
-    const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
+    const applied = cli(repo, 'apply', id, String(n), shownCommit(repo, n));
     expect(applied.status).toBe(0);
     expect(readLog(logFile).some(line => line.startsWith('EXTERNAL'))).toBe(true);
     expect(readFileSync(join(repo, 'zz.dat'), 'utf8')).toBe('solver changed\n');

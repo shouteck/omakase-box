@@ -75,29 +75,26 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     const dir = returned(delivered, root => write(root, 'repo/src/app.py', 'fixed\n'));
 
     const result = collectPullRequest(repo, id, dir);
-    expect(result.attempt.outcome).toBe('answered');
     const record = readRecord(repo, id);
-    // The events tell the true story: taken is implicit in the answer's arrival.
-    expect(record.events.map(event => event.stage)).toEqual(['drafted', 'posted', 'taken', 'answered']);
-    expect(record.stage).toBe('answered');
-    expect(record.attempts?.[0]?.commit).toMatch(/^[a-f0-9]{40}$/);
-    expect(record.attempts?.[0]?.outcome).toBe('answered');
+    // Reading a solution changes nothing kept.
+    expect(record.events.map(event => event.stage)).toEqual(['posted']); // look records nothing
+    expect(record.stage).toBe('posted');
     // Nothing was applied: HEAD and the worktree are untouched.
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(headBefore);
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('x\n');
-    // The report is stored on the attempt and names the next command.
-    expect(result.attempt.report.join('\n')).toContain(`omakase-box apply ${id} 1`);
-    expect(result.attempt.report.join('\n')).toContain('nothing in the solution was run and this report says nothing about whether it works');
+    // The report names the next command.
+    expect(result.solution.report.join('\n')).toContain(`omakase-box apply ${id} 1`);
+    expect(result.solution.report.join('\n')).toContain('nothing in the solution was run and this report says nothing about whether it works');
 
     const applied = applyGitHub(repo, id);
     expect(applied.outcome).toBe('applied');
     const after = readRecord(repo, id);
     expect(after.stage).toBe('applied');
-    expect(after.events.map(event => event.stage)).toEqual(['drafted', 'posted', 'taken', 'answered', 'applied']);
+    expect(after.events.map(event => event.stage)).toEqual(['posted', 'applied']);
     // The decision is recorded: which command ended it, on which attempt.
     const appliedEvent = after.events.at(-1)!;
     expect(appliedEvent.command).toBe('apply');
-    expect(appliedEvent.attempt).toBe(1);
+    expect(appliedEvent.solution?.pr).toBe(1);
     expect(appliedEvent.merge).toMatch(/^[a-f0-9]{40}$/);
     // A real merge commit on the owner's branch, naming the bounty.
     const head = git(repo, ['rev-parse', 'HEAD']);
@@ -107,7 +104,7 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     expect(git(repo, ['log', '-1', '--format=%s'])).toContain(`bounty ${id}`);
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('fixed\n');
     expect(refGone(repo, id)).toBe(true);
-    expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id} applied "a task"`);
+    expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id} closed "a task"`);
   });
 
   it('an answer that does not fix the task is still a numbered attempt — the report states facts, never a verdict', () => {
@@ -117,19 +114,17 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     const dir = returned(delivered, root => write(root, 'repo/src/app.py', 'still broken\n'));
 
     const result = collectPullRequest(repo, id, dir);
-    expect(result.attempt.outcome).toBe('answered'); // nothing is run — an unhelpful answer still waits on a decision
     const record = readRecord(repo, id);
-    expect(record.stage).toBe('answered');
-    expect(record.events.map(event => event.stage)).toEqual(['drafted', 'posted', 'taken', 'answered']);
-    expect(record.attempts).toHaveLength(1);
-    expect(result.attempt.report.join('\n')).toContain('nothing in the solution was run');
+    expect(record.stage).toBe('posted');
+    expect(record.events.map(event => event.stage)).toEqual(['posted']); // look records nothing
+    expect(result.solution.report.join('\n')).toContain('nothing in the solution was run');
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(headBefore); // nothing was applied
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('x\n');
     // Still open: the collected attempt's pin stays, and status says so —
     // the draft itself pins nothing, the snapshot ref is never written.
     expect(refGone(repo, id)).toBe(true);
-    expect(refGone(repo, `${id}-answer-1`)).toBe(false);
-    expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id}  answered`);
+    expect(refGone(repo, `${id}-answer-1`)).toBe(true);
+    expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id}  posted`);
   });
 
   it('a conflicting answer reports the paths dry — no merge ran — and apply still proves the abort boundary', () => {
@@ -143,12 +138,10 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     const dir = returned(delivered, root => write(root, 'repo/src/app.py', 'fixed\n'));
 
     const result = collectPullRequest(repo, id, dir);
-    expect(result.attempt.outcome).toBe('answered'); // the conflict is a fact, not an ending
-    expect(result.attempt.conflicts).toEqual(['src/app.py']);
-    expect(result.attempt.report.join('\n')).toContain('src/app.py');
+    expect(result.solution.conflicts).toEqual(['src/app.py']);
+    expect(result.solution.report.join('\n')).toContain('src/app.py');
     const record = readRecord(repo, id);
-    expect(record.stage).toBe('answered');
-    expect(record.attempts?.[0]?.conflicts).toEqual(['src/app.py']);
+    expect(record.stage).toBe('posted');
     // The dry merge touched nothing: HEAD, the index's staged entries and
     // every worktree byte are exactly what they were.
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(before.head);
@@ -186,17 +179,15 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     const dir = returned(delivered, root => write(root, 'repo/src/app.py', 'fixed\n'));
 
     const result = collectPullRequest(repo, id, dir);
-    expect(result.attempt.outcome).toBe('answered');
-    expect(result.attempt.conflicts).toEqual(['src/app.py']);
+    expect(result.solution.conflicts).toEqual(['src/app.py']);
     const record = readRecord(repo, id);
-    expect(record.stage).toBe('answered');
+    expect(record.stage).toBe('posted');
 
     const applied = applyGitHub(repo, id);
     expect(applied.outcome).toBe('conflict'); // the untracked .box/ dir must not crash the abort
     expect(applied.conflicts).toEqual(['src/app.py']);
     const after = readRecord(repo, id);
-    expect(after.stage).toBe('answered');
-    expect(after.conflicts?.paths).toEqual(['src/app.py']);
+    expect(after.stage).toBe('posted');
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('moved on\n'); // byte-identical
     expect(git(repo, ['status', '--porcelain'])).toContain('.box/'); // and .box/ itself is still there
 
@@ -205,7 +196,7 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     expect(status).toContain(`omakase-box look ${id}`);
     // BT7b: a clash names the manual path — the owner's own merge lands it,
     // never "resolve the paths and run apply again".
-    expect(statusGitHub(repo, { id, full: true })).toContain(`omakase-box close ${id}`);
+    expect(statusGitHub(repo, { id, full: true })).toContain(`omakase-box look ${id}`);
 
     // Retry still conflicts; after the owner resolves the file by hand it lands.
     expect(applyGitHub(repo, id).outcome).toBe('conflict');
@@ -224,16 +215,14 @@ describe('collection — an answered bounty waits on a decision', () => {
     const dir = returned(delivered, root => write(root, 'repo/notes.md', 'the answer\n'));
 
     const result = collectPullRequest(repo, id, dir);
-    expect(result.attempt.outcome).toBe('answered');
     const record = readRecord(repo, id);
-    expect(record.stage).toBe('answered');
-    expect(record.events.map(event => event.stage)).toEqual(['drafted', 'posted', 'taken', 'answered']);
-    expect(record.attempts?.[0]?.added).toEqual(['notes.md']);
+    expect(record.stage).toBe('posted');
+    expect(record.events.map(event => event.stage)).toEqual(['posted']); // look records nothing
+    expect(result.solution.added).toEqual(['notes.md']);
     // No check-only stage ever exists: nothing claims a run that did not happen.
     expect(record.events.some(event => (event.stage as string) === 'verified')).toBe(false);
     const status = statusGitHub(resolveRepoRoot(repo));
     expect(status).toContain(`omakase-box apply ${id}`);
-    expect(status).toContain(`omakase-box close ${id}`);
 
     const applied = applyGitHub(repo, id);
     expect(applied.outcome).toBe('applied');
@@ -255,7 +244,7 @@ describe('collection — an answered bounty waits on a decision', () => {
       const { id: bountyId, delivered } = posted(repo);
       id = bountyId;
       const dir = returned(delivered, root => write(root, 'repo/src/app.py', 'y\n'));
-      expect(collectPullRequest(repo, id, dir).attempt.outcome).toBe('answered');
+      collectPullRequest(repo, id, dir);
     });
 
     it('the close keeps the reason on the event', () => {
@@ -265,7 +254,7 @@ describe('collection — an answered bounty waits on a decision', () => {
       expect(record.stage).toBe('rejected');
       expect(record.events.at(-1)!.reason).toBe('not what was asked for');
       expect(refGone(repo, id)).toBe(true);
-      expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id} rejected "a task"`);
+      expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id} closed "a task"`);
     });
   });
 });
@@ -290,11 +279,9 @@ describe('collection — the extracted change', () => {
       rmSync(join(root, 'repo', 'stale.txt'));
     });
     const result = collectPullRequest(repo, id, dir);
-    expect(result.attempt.outcome).toBe('answered');
-    const record = readRecord(repo, id);
-    expect(record.attempts?.[0]?.changed).toEqual(['src/app.py']);
-    expect(record.attempts?.[0]?.added).toEqual(['new/deep.txt']);
-    expect(record.attempts?.[0]?.deleted).toEqual(['stale.txt']);
+    expect(result.solution.changed).toEqual(['src/app.py']);
+    expect(result.solution.added).toEqual(['new/deep.txt']);
+    expect(result.solution.deleted).toEqual(['stale.txt']);
     expect(applyGitHub(repo, id).outcome).toBe('applied');
     expect(existsSync(join(repo, 'stale.txt'))).toBe(false);
     expect(readFileSync(join(repo, 'new', 'deep.txt'), 'utf8')).toBe('added\n');
@@ -306,12 +293,12 @@ describe('apply and close — stage rules and the dirty-worktree boundary', () =
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     const { id, delivered } = posted(repo);
     const dir = returned(delivered, root => write(root, 'repo/src/app.py', 'y\n'));
-    expect(collectPullRequest(repo, id, dir).attempt.outcome).toBe('answered');
+    collectPullRequest(repo, id, dir);
     write(repo, 'src/app.py', 'uncommitted local work\n');
     const refusal = expectRefusal(() => applyGitHub(repo, id), 'apply-worktree-dirty');
     expect(refusal.message).toContain('src/app.py');
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('uncommitted local work\n');
-    expect(readRecord(repo, id).stage).toBe('answered');
+    expect(readRecord(repo, id).stage).toBe('posted');
   });
 
   it('apply names wrong-stage and already-ended refusals; close ends any open stage', () => {
@@ -321,7 +308,7 @@ describe('apply and close — stage rules and the dirty-worktree boundary', () =
     // close works where only withdraw once did — a draft ends as withdrawn.
     expect(closeGitHub(repo, drafted.id).outcome).toBe('withdrawn');
     const { id } = posted(repo, { });
-    expectRefusal(() => applyGitHub(repo, id), 'wrong-stage');
+    expectRefusal(() => applyGitHub(repo, id), 'commit-missing');
     expect(closeGitHub(repo, id, 'closed early').outcome).toBe('rejected');
     expect(readRecord(repo, id).stage).toBe('rejected');
     expect(refGone(repo, id)).toBe(true);
@@ -373,7 +360,6 @@ describe('the boundary the pass proved open', () => {
     });
 
     const result = collectPullRequest(repo, id, dir);
-    expect(result.attempt.outcome).toBe('answered');
     // Since BT6b the merge refuses before anything is touched: `node -e` is a
     // wrapper whose payload the tool cannot place inside or outside the
     // repository, and a configured command it cannot place is refused by
@@ -401,7 +387,7 @@ describe('the boundary the pass proved open', () => {
     expect(git(repo, ['status', '--porcelain'])).toBe('');
     const { id, delivered } = posted(repo);
     const dir = returned(delivered, root => write(root, 'repo/src/app.py', 'y\n'));
-    expect(collectPullRequest(repo, id, dir).attempt.outcome).toBe('answered');
+    collectPullRequest(repo, id, dir);
     expect(applyGitHub(repo, id).outcome).toBe('applied');
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('y\r\n'); // landed under the repo's own convention
   });
@@ -412,10 +398,10 @@ describe('the boundary the pass proved open', () => {
     expect(git(repo, ['status', '--porcelain', '--ignored'])).toContain('precious.txt'); // prove it really is ignored
     const { id, delivered } = posted(repo);
     const dir = returned(delivered, root => write(root, 'repo/precious.txt', 'FOREIGN\n'));
-    expect(collectPullRequest(repo, id, dir).attempt.outcome).toBe('answered');
+    collectPullRequest(repo, id, dir);
     const refusal = expectRefusal(() => applyGitHub(repo, id), 'apply-worktree-dirty');
     expect(refusal.message).toContain('precious.txt');
     expect(readFileSync(join(repo, 'precious.txt'), 'utf8')).toBe('PRECIOUS LOCAL BYTES\n');
-    expect(readRecord(repo, id).stage).toBe('answered');
+    expect(readRecord(repo, id).stage).toBe('posted');
   });
 });

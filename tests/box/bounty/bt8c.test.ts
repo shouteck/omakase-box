@@ -181,20 +181,5 @@ describe('a settled finding claims only what was verified, and stays visible', (
     expect(settled).toContain('on safe to publish');
     expect(settled).not.toContain('owner marked');
   });
-
-  it('an ended bounty still shows the finding — bare status, status <id> and --full', () => fixture(({ repo, id }) => {
-    write(repo, 'keys.txt', 'key = "AKIA' + 'IOSFODNN7EXAMPLE' + '"\n');
-    git(repo, ['add', 'keys.txt']);
-    git(repo, ['commit', '-qm', 'keys']);
-    refused(() => postBounty(repo, id, 'github'), 'publish-held');
-    closeBounty(repo, id);
-    for (const status of [statusGitHub(repo), statusGitHub(repo, { id }), statusGitHub(repo, { id, full: true })]) {
-      expect(status).toContain('scan finding');
-      expect(status).toContain('"keys.txt":1');
-      expect(status).toContain('ended — nothing was published');
-    }
-    // The compact ended line marks the fact so the owner knows to look.
-    expect(statusGitHub(repo)).toContain('scan finding recorded');
-  }));
 });
 

@@ -32,12 +32,10 @@ it('names and runs the whole CLI journey with omitted ids, preserving unrelated 
 }));
 
 it('names and runs the whole CLI journey with omitted ids, preserving unrelated dirty and staged owner files — look, the staged-change refusal and the reset', () => journey.run(() => {
-  // look <n> collects the pull request itself, then shows its change.
+  // look <n> reads the pull request and shows its change.
   const look = cli(context.repo, 'look', '1');
   expect(look.status).toBe(0);
-  // BT17's label: collected, the solver's authorship, nothing run or
-  // checked out — the same facts in fewer words.
-  expect(look.stdout).toContain('collected');
+  // BT17's label: the solver's authorship, nothing run or checked out.
   expect(look.stdout).toContain('written by the solver');
   expect(look.stdout).toContain('nothing in it was run or checked out');
   expect(look.stdout).toContain('+fixed');
@@ -66,7 +64,7 @@ it('names and runs the whole CLI journey with omitted ids, preserving unrelated 
   write(context.repo, 'app.txt', 'fixed\n'); git(context.repo, ['add', 'app.txt']);
   git(context.repo, ['-c', 'user.name=owner', '-c', 'user.email=owner@example.invalid', 'commit', '-qm', 'resolved for the solution']);
   const applied = cli(context.repo, 'apply', '1', prHead(Number('1')) ?? '');
-  expect(applied.status).toBe(0); expect(applied.stdout).toContain('applied'); expect(applied.stdout).toContain('Saved job context'); expect(applied.stdout).toContain('git revert -m 1');
+  expect(applied.status).toBe(0); expect(applied.stdout).toContain('applied'); expect(applied.stdout).toContain('git revert -m 1');
   expect(readFileSync(join(context.repo, 'unrelated.txt'), 'utf8')).toBe('precious dirty bytes\n');
   expect(readFileSync(join(context.repo, 'staged.txt'), 'utf8')).toBe('precious staged bytes\n');
   // Both owner files are modified in the worktree and neither is staged, as
@@ -80,7 +78,7 @@ it('names and runs the whole CLI journey with omitted ids, preserving unrelated 
   expect(git(context.repo, ['ls-files', '--', 'extra.txt'])).toBe('');
 }));
 
-it('names each bounty when omitted ids are ambiguous and keeps explicit ended inspection available', () => fixture(context => {
+it('names each bounty when omitted ids are ambiguous and keeps nothing of a closed draft', () => fixture(context => {
   const second = finalizeBounty(planBounty({ repoPath: context.repo, title: 'Another task', taskPath: join(context.repo, 'TASK.md'), }));
   for (const command of [['post', '--to', 'github'], ['look', '1'], ['apply', '1'], ['close'], ['close', '--reason', 'done']]) {
     const result = cli(context.repo, ...command);
@@ -88,5 +86,6 @@ it('names each bounty when omitted ids are ambiguous and keeps explicit ended in
     expect(result.stderr).toContain(context.id); expect(result.stderr).toContain(second.id);
   }
   expect(cli(context.repo, 'close', second.id).status).toBe(0);
-  expect(cli(context.repo, 'status', second.id, '--full').stdout).toContain('withdrawn');
+  // BT118: a closed draft is finished; nothing of it is kept.
+  expect(cli(context.repo, 'status', second.id, '--full').stderr).toContain('unknown-bounty');
 }, 'Repair app', files));

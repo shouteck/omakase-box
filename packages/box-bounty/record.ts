@@ -1,28 +1,15 @@
-// The bounty record: one row per bounty in the checkout's SQLite store at
-// `.box/local/box.db` (BT31), so any later agent — in a later session, on
-// any host — can see where each bounty is in its journey and what to do
-// next. Records written before BT31 sat one JSON file per bounty at
-// `.box/bounties/<id>.json`; the store still imports those bytes on every
-// read, so old checkouts and planted fixtures keep working unchanged.
+// The bounty record: what a command knows of one bounty. It is read from GitHub, or, while its work is unfinished, from
+// its one file under Git's common folder (keep.ts).
 //
-// The record is a state machine over the journey's stages, not scattered
-// booleans: `stage` is the current state and `events` appends one entry per
-// transition, so history is never rewritten. This wave's commands only ever
-// reach `posted`/`withdrawn`, but the stage set is the whole journey's so BT3
-// extends the same record rather than redesigning it.
-//
-// Durability: each collected answer's commit is pinned under
-// `refs/box-bounty/<id>-answer-<n>` while the bounty is open; every end stage
-// drops the refs. Records written before BT24 also pinned the create-time
-// snapshot commit at `refs/box-bounty/<id>` — drafts made now keep neither
-// the ref nor the `snapshot` field, and removing that name is a no-op delete.
+// The record is a state machine over the journey's stages, not scattered booleans: `stage` is the current state and
+// `events` appends one entry per transition.
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename,dirname,join,resolve } from 'node:path';
 import { canonicalPath } from './folder.js';
 import { BountyRefused } from './errors.js';
-import { allRecords,listOpen,listEndedRecent,countEnded,readStored,writeStored,setStoreCodec } from './store.js';
-import type { Intent } from './fold.js';
+import { allRecords,readStored,writeStored,setStoreCodec } from './keep.js';
+import { bountyFolder, unreadable } from './bounty-file.js';
 import { gitOutcome,gitRefsWrite } from './git.js';
 import { publishListed,publishLists } from './never-ship.js';
 import { payOutcomeShape,payToFactShape } from './pay.js';
@@ -55,27 +42,15 @@ const ENDED_STAGES: ReadonlySet<BountyStage> = new Set(['applied', 'rejected', '
 export const isOpenStage = (stage: BountyStage): stage is OpenStage => OPEN_STAGES.has(stage);
 
 export interface StageEvent {
-  /** 'paid' is a fact on the record, never a stage: it sits on a merged
-      bounty whose reward the owner says was paid (BT36). It ends nothing
-      and changes no stage — `record.stage` stays `applied`. */
-  readonly stage: BountyStage | 'paid';
+  readonly stage: BountyStage;
   readonly at: string;
   readonly destination?: string; // recorded on the `posted` event
   readonly reason?: string; // recorded on `rejected` and, on older records, on a `posted` return: the named failure class
-  readonly attempt?: number; // which attempt this transition was about
+  readonly solution?: MergedPull; // the pull request this transition merged
+  readonly payee?: string; // on an ending read from GitHub: who opened the merged pull request
   readonly command?: string; // the command that drove it — apply, look, close, merged — so history says what ended the bounty. Records written before BT7c can still name removed commands; status prints them remapped to what replaced them.
   readonly merge?: string; // the commit the command made (the apply or merged land; on older records the reversal)
   readonly landing?: string;
-  /** Recorded on `paid` only: the amount the owner said was paid — copied
-      from the bound reward at write, never typed (BT36). */
-  readonly amount?: number;
-  /** Recorded on `paid` only: whose word the event is — 'owner', the only
-      writer accepted before BT110 removed the command. */
-  readonly by?: 'owner';
-  /** Recorded on `paid` only: a second `paid` event marked true withdraws a
-      mistaken record; history keeps both events and the bounty reads owed
-      again (BT36). */
-  readonly withdrawn?: boolean;
   /** Recorded on `applied` when the merge landed outside the tool and the
       owner's decision asked to be asked (BT13): the owner was not asked
       before that merge — stated in the closing output, status and the pay
@@ -87,42 +62,13 @@ export interface StageEvent {
   readonly partial?: readonly string[];
 }
 
-// Attempt outcomes written since checks were removed (11 October 2026) are
-// only ever 'answered'. 'set-aside' is what the check era's never-green
-// outcomes load as — recorded, readable, never a default pick (BT23).
-export type AttemptOutcome = 'answered' | 'set-aside';
-
-export interface Attempt {
-  readonly pullRequest?: number;
-  readonly seenAt?: string;
-  /** 1-based, stable within the record — `omakase-box apply <id> <n>` names it.
-      A solution collected from a pull request is numbered by the pull
-      request's number, so `look`/`apply <id> <n>` name the same thing as the
-      outside listing. The answer commit is pinned at
-      refs/box-bounty/<id>-answer-<n>. */
-  readonly n: number;
-  readonly at: string;
-  /** The GitHub-valid login that sent this answer, when the GitHub adapter
-      collected it. A returned folder names no account and this stays absent. */
-  readonly author?: string;
+/** The solution a merge took: its pull request, the commit merged, who sent it, and what its description said about payment. */
+export interface MergedPull {
+  readonly pr: number;
   readonly commit: string;
-  readonly changed: readonly string[];
-  readonly added: readonly string[];
-  readonly deleted: readonly string[];
-  readonly outcome: AttemptOutcome;
-  /** Paths the dry merge flagged as conflicting when the answer arrived;
-      null when it would have merged cleanly or could not be tested. */
-  readonly conflicts: readonly string[] | null;
-  /** The fact report, rendered once when the answer came in — `look`/`apply`
-      print it on collection and `status` replays it. Facts only, never a verdict. */
-  readonly report: readonly string[];
-  /** What the pull request description's `pay-to:` line parsed to at
-      collection — a fact, never the text itself (BT11b). */
-  readonly payTo?: PayToFact;
-  /** The pull request's own description text at collection, stored
-      credential-redacted (BT19). Stranger-written: it surfaces only under
-      `fromOthers` in `look --json`, never as the tool's own words. */
-  readonly description?: string;
+  readonly author: string;
+  readonly readAt: string;
+  readonly payTo: PayToFact;
 }
 
 // A held action (BT8): while the owner's decision is "ask"/"off" or nothing
@@ -219,51 +165,20 @@ export interface AllowedBy {
   readonly usedAt: string;
 }
 
-// The `answer` block a record written before `attempts` carries — read and
-// converted to attempt 1 inside asRecord; nothing else names it (BT23).
-export interface AnswerSpec {
-  readonly commit: string;
-  readonly changed: readonly string[];
-  readonly added: readonly string[];
-  readonly deleted: readonly string[];
-}
-
 export interface BountyRecord {
   resume?: ResumeContext;
   readonly schemaVersion: 1;
   readonly kind: 'box-bounty-record';
   readonly id: string; // bt-<12 hex>, the same id bounty.json carries
   readonly title: string;
-  /** Written by older versions only (why, job, partOf, the note): read and never printed. */
-  readonly why?: string;
-  readonly job?: { readonly file: string; readonly text: string } | null;
-  readonly partOf?: string;
-  /** sha256 of the exact bounty.json bytes `create` wrote: the answer's manifest
-      must come back byte-identical, which is what binds it to this bounty. */
-  readonly manifestSha256?: string;
   /** The reward this bounty states, in whole dollars (BT11a, BT103). Named
       on the draft by `create --reward` and bound at posting. A bounty keeps
       it for life. Absent on a draft that names none
       and on records posted before BT11a, which read as $0. */
   reward?: { readonly amount: number };
   stage: BountyStage; // the latest event's stage, denormalized for a one-glance read
-  /** Absolute path of the bounty folder `create` wrote. The record lives on the
-      machine that made the bounty, so an absolute path is honest. */
-  readonly folder?: string;
   readonly content?: { readonly task: { readonly file: string; readonly text: string }; readonly note: { readonly file: string; readonly text: string } | null; readonly tool: string };
-  /** The create-time capture: commit, tree and the HEAD it was parented on.
-      Old records only — the snapshot was kept for the bounty's life while
-      something still read it after `create`; drafts made now use the capture
-      during `create` (the scan and the note) and store nothing. */
-  readonly snapshot?: { readonly commit: string; readonly tree: string; readonly baseCommit: string | null };
   readonly createdAt: string;
-  /** Every answer handed back, oldest first — each with its extracted change,
-      its outcome and its fact report. `apply` names one by `n`. */
-  attempts?: Attempt[];
-  /** Set when a merge onto current code conflicted and was aborted clean; the
-      record stays `answered` and these paths are the next step.
-      Cleared when a later apply lands. */
-  conflicts?: { readonly paths: readonly string[]; readonly at: string } | null;
   events: StageEvent[];
   /** Set while an action is held on a recorded state (a take waiting on its owner-set switch); status shows it. Cleared when the action runs. */
   waiting?: WaitingFor;
@@ -327,86 +242,18 @@ export interface RecordSeed {
 export type ResumeContext = { readonly kind: 'not-recorded' } | {
   readonly kind: 'recorded'; readonly branch: string; readonly commit: string;
   readonly changed: readonly string[];
-  /** Older records only: the note was dropped (BT113) and is read and never printed. */
-  readonly note?: string | null;
 };
 export const refName = (id: string): string => `refs/box-bounty/${id}`;
-export const attemptRefName = (id: string, n: number): string => `refs/box-bounty/${id}-answer-${n}`;
 
-// One shape on the way out of asRecord: a record written before `attempts`
-// carried a single `answer` block, which the load converts to attempt 1 —
-// so today's shape is the only shape any reader sees (BT23).
-export function attemptsOf(record: BountyRecord): Attempt[] {
-  return record.attempts ?? [];
-}
-
-// The attempts `apply` will take without a number: 'answered' only. An
-// attempt the check era never passed loads as 'set-aside' — recorded and
-// readable, but never the default pick; `apply <id> <n>` can still name it.
-export const applicableAttempts = (attempts: readonly Attempt[]): Attempt[] =>
-  attempts.filter(attempt => attempt.outcome === 'answered');
-
-// The commit a diff or document measures the bounty's solutions against:
-// the snapshot's base on records old enough to carry one, else the resume
-// context's recorded commit — and only when it is a real hash, because the
-// context's '(no commits yet)' sentinel is display text, never a commit
-// (BT26: the one reader for this fact — the status document's guard moved
-// here and `look`'s fallback shares it; the empty tree stands in for null).
+// The commit a diff or document measures the bounty's solutions against: the resume context's recorded commit — and only
+// when it is a real hash, because the context's '(no commits yet)' sentinel is display text, never a commit (BT26; the
+// empty tree stands in for null).
 export const baseCommitOf = (record: BountyRecord): string | null =>
-  record.snapshot?.baseCommit ?? (record.resume?.kind === 'recorded' && /^[0-9a-f]{40}$/.test(record.resume.commit) ? record.resume.commit : null);
+  record.resume?.kind === 'recorded' && /^[0-9a-f]{40}$/.test(record.resume.commit) ? record.resume.commit : null;
 
-// An open bounty can pin several commits: each attempt's answer commit at
-// <id>-answer-<n>, and the single <id>-answer of records from before attempts
-// (an attempt commit's parent is the base commit, so it does not keep the
-// base alive on its own). Every end stage deletes them all. K73: the name
-// `refs/box-bounty/<id>` itself is never read or deleted here: since BT58 it is
-// the name Git resolves before a branch, and nothing the tool writes lives there.
-// Best-effort: a missing ref is exactly the state left behind.
-export function dropDurabilityRefs(repoRoot: string, record: BountyRecord): void {
-  // One update-ref --stdin drops the legacy answer ref and every attempt
-  // ref — a delete of a missing ref is a no-op, so this is as best-effort as
-  // the per-ref calls were.
-  try {
-    gitRefsWrite(repoRoot, [
-      { delete: `${refName(record.id)}-answer` },
-      ...attemptsOf(record).map(attempt => ({ delete: attemptRefName(record.id, attempt.n) }))
-    ]);
-  } catch {
-    // Best-effort: refs that stay are exactly the state left behind.
-  }
-}
-export const recordDir = (repoRoot: string): string => join(repoRoot, '.box', 'bounties');
-export const recordPath = (repoRoot: string, id: string): string => join(recordDir(repoRoot), `${id}.json`);
-
-// Whether `.box/bounties/` holds tracked files — asked on every compact
-// status and config render (BT28), so the untracked answer must cost no Git
-// process: the Git index file's bytes are read in Node first (resolve
-// `.git/index`, or — when `.git` is a file, a linked worktree — the `gitdir:`
-// target's `index`). An absent index or one whose bytes never name
-// `bounties/` means untracked with certainty; only then does the question go
-// to Git itself.
-export function trackedRecordFiles(repoRoot: string): string[] {
-  try {
-    const dotGit = join(repoRoot, '.git');
-    let indexPath = join(dotGit, 'index');
-    if (statSync(dotGit, { throwIfNoEntry: false })?.isFile()) {
-      const pointer = readFileSync(dotGit, 'utf8');
-      if (!pointer.startsWith('gitdir:')) return [];
-      indexPath = join(resolve(repoRoot, pointer.slice('gitdir:'.length).trim()), 'index');
-    }
-    if (!readFileSync(indexPath).includes('bounties/')) return [];
-  } catch {
-    return [];
-  }
-  const listed = gitOutcome(repoRoot, ['ls-files', '-z', '--', '.box/bounties']);
-  if (listed.status !== 0) return [];
-  return listed.stdout.split('\0').filter(entry => entry !== '');
-}
-
-/** BT101 stage 4: the one way a command changes a record. The change is appended to the bounty's log as `intent`, the
-    name of what happened (fold.ts `INTENTS`), and the row is its fold. */
-export const appendEvents = (repoRoot: string, record: BountyRecord, intent: Intent): void => {
-  writeStored(repoRoot, record, intent);
+/** The one way a command saves a record: keep.ts writes or removes its file. */
+export const appendEvents = (repoRoot: string, record: BountyRecord): void => {
+  writeStored(repoRoot, record);
 };
 
 const asRecord = (parsed: unknown): BountyRecord | null => {
@@ -414,13 +261,15 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
   // read, converted to today's shape or dropped right here — the one place a
   // file becomes a record — so no other code ever mentions them (BT23).
   const record = parsed as BountyRecord & {
-    answer?: AnswerSpec | null;
+    answer?: unknown;
+    attempts?: unknown;
+    conflicts?: unknown;
     replies?: unknown;
     level?: unknown;
   };
   if (record === null || typeof record !== 'object') return null;
   if (record.kind !== 'box-bounty-record' || typeof record.id !== 'string') return null;
-  if (typeof record.stage !== 'string' || !Array.isArray(record.events) || record.folder !== undefined && typeof record.folder !== 'string') return null;
+  if (typeof record.stage !== 'string' || !Array.isArray(record.events)) return null;
   if (record.scanFindings !== undefined && !Array.isArray(record.scanFindings)) return null;
   const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object';
   const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(entry => typeof entry === 'string');
@@ -446,46 +295,17 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
   if (record.adopted !== undefined && (!object(record.adopted) || typeof record.adopted.at !== 'string' || !stamp.test(record.adopted.at))) return null;
   if (record.adopted?.reward !== undefined && (!object(record.adopted.reward) || typeof record.adopted.reward.editedByOther !== 'boolean')) return null;
   if (typeof record.createdAt !== 'string' || !stamp.test(record.createdAt)) return null;
-  // partOf is one printable line of tool-written text (BT28) — anything else
-  // is not a record this tool wrote.
-  if (record.partOf !== undefined && (typeof record.partOf !== 'string' || record.partOf.trim() === '' || record.partOf.includes('\n') || record.partOf.includes('\r'))) return null;
-  // 'verified' was the check era's green: with checks gone it reads as
-  // 'answered', on the record and in its history. The stage checks below then
-  // decide — a word no design ever wrote fails to load as it always did
-  // ('expired' was never written anywhere and now reads corrupt like any
-  // other unknown stage).
-  if ((record.stage as string) === 'verified') record.stage = 'answered';
-  record.events = record.events.map(event => event !== null && typeof event === 'object' && (event.stage as string) === 'verified' ? { ...event, stage: 'answered' } : event);
   for (const event of record.events) {
     if (event === null || typeof event !== 'object') return null;
-    // A `paid` event is not a stage transition: the tool writes it on an
-    // applied record, the amount is a whole dollar count above zero, `by`
-    // is 'owner' (the only writer), and `withdrawn` is the true mark of a
-    // withdrawal. Any other shape is not an event this tool wrote (BT36).
-    if (event.stage === 'paid') {
-      if (typeof event.amount !== 'number' || !Number.isSafeInteger(event.amount) || event.amount <= 0) return null;
-      if (event.by !== 'owner') return null;
-      if (event.withdrawn !== undefined && event.withdrawn !== true) return null;
-      continue;
-    }
-    // A paid-only field on a transition event is foreign to this tool.
-    if (event.amount !== undefined || event.by !== undefined || event.withdrawn !== undefined) return null;
     if (!OPEN_STAGES.has(event.stage) && !ENDED_STAGES.has(event.stage)) return null;
     if (event.merge !== undefined && (typeof event.merge !== 'string' || !sha.test(event.merge))) return null;
     if (event.landing !== undefined && (typeof event.landing !== 'string' || !sha.test(event.landing) || event.stage !== 'applied' || event.command !== 'merged')) return null;
-    if (event.attempt !== undefined && (!Number.isSafeInteger(event.attempt) || event.attempt < 1)) return null;
+    if (event.solution !== undefined && (!object(event.solution) || !Number.isSafeInteger(event.solution.pr) || event.solution.pr < 1 || typeof event.solution.commit !== 'string' || !sha.test(event.solution.commit) || typeof event.solution.author !== 'string' || typeof event.solution.readAt !== 'string' || !payToFactShape(event.solution.payTo))) return null;
     if (event.reason !== undefined && typeof event.reason !== 'string') return null;
     if (event.partial !== undefined && (!Array.isArray(event.partial) || !strings(event.partial))) return null;
   }
   if (!OPEN_STAGES.has(record.stage) && !ENDED_STAGES.has(record.stage)) return null;
   if (record.resume.kind === 'recorded' && !safeBranch(record.resume.branch)) return null;
-  if (record.attempts !== undefined && !Array.isArray(record.attempts)) return null;
-  for (const attempt of record.attempts ?? []) {
-    if (attempt === null || typeof attempt !== 'object' || !Number.isInteger(attempt.n) || attempt.n < 1 || typeof attempt.commit !== 'string' || !sha.test(attempt.commit)) return null;
-    if (attempt.pullRequest !== undefined && (!Number.isSafeInteger(attempt.pullRequest) || attempt.pullRequest < 1)) return null;
-    if (attempt.payTo !== undefined && !payToFactShape(attempt.payTo)) return null;
-    if (attempt.description !== undefined && typeof attempt.description !== 'string') return null;
-  }
   if (record.reward !== undefined && (!object(record.reward) || typeof record.reward.amount !== 'number' || !Number.isSafeInteger(record.reward.amount) || record.reward.amount < 0 || Object.keys(record.reward).some(key => key !== 'amount'))) return null;
   // A draft may name its reward (`create --reward`, BT103); a bound reward
   // comes with the GitHub publication. A pre-wave approval predates rewards
@@ -493,40 +313,9 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
   // both is not one the tool wrote — it reads corrupt rather than lend a
   // forged amount to a public render (BT11a fix round).
   if (record.reward !== undefined && record.githubApproval !== undefined) return null;
-  if (record.answer !== undefined && record.answer !== null && (typeof record.answer !== 'object' || typeof record.answer.commit !== 'string' || !sha.test(record.answer.commit) || !strings(record.answer.changed) || !strings(record.answer.added) || !strings(record.answer.deleted))) return null;
-  if (record.conflicts !== undefined && record.conflicts !== null && (typeof record.conflicts !== 'object' || !strings(record.conflicts.paths) || typeof record.conflicts.at !== 'string' || !stamp.test(record.conflicts.at))) return null;
-  // A record written before `attempts` carries one `answer` block — it becomes
-  // attempt 1, exactly the values attemptsOf used to build on every read: its
-  // own at, commit and change lists, the conflicts the last merge try left,
-  // an empty report status says plainly, and 'answered' — the check era's
-  // 'verified' reads the same once nothing runs checks.
-  if (record.attempts === undefined && record.answer !== undefined && record.answer !== null) {
-    record.attempts = [{
-      n: 1,
-      at: record.events.at(-1)?.at ?? record.createdAt,
-      commit: record.answer.commit,
-      changed: record.answer.changed,
-      added: record.answer.added,
-      deleted: record.answer.deleted,
-      outcome: 'answered',
-      conflicts: record.conflicts?.paths ?? null,
-      report: []
-    }];
-  }
-  // Check-era outcome words convert the same way: the green one is 'answered',
-  // the three never-green ones are 'set-aside' — recorded, never a default
-  // pick. Any other word is not an outcome this tool wrote, so the record
-  // fails to load.
-  const outcomeToday: Record<string, AttemptOutcome> = { answered: 'answered', 'set-aside': 'set-aside', verified: 'answered', 'check-failed': 'set-aside', 'check-unrunnable': 'set-aside', 'check-not-run': 'set-aside' };
-  if (record.attempts !== undefined) {
-    if (record.attempts.some(attempt => outcomeToday[attempt.outcome] === undefined)) return null;
-    record.attempts = record.attempts.map(attempt => ({ ...attempt, outcome: outcomeToday[attempt.outcome]! }));
-  }
-  // And the fields nothing writes or reads any more — the singular answer
-  // (converted above), the replies list nothing ever read, the check level —
-  // are dropped: the record a reader holds names only today's shape, and a
-  // record written back carries no old words.
   delete record.answer;
+  delete record.attempts;
+  delete record.conflicts;
   delete record.replies;
   delete record.level;
   const github = record.github;
@@ -542,11 +331,11 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
     if (github.formatReadAt !== undefined && (typeof github.formatReadAt !== 'string' || !stamp.test(github.formatReadAt))) return null;
     if (github.formatUnavailableAt !== undefined && github.formatUnavailableAt !== null && (typeof github.formatUnavailableAt !== 'string' || !stamp.test(github.formatUnavailableAt))) return null;
     if (github.branch !== undefined && (typeof github.branch !== 'string' || !safeBranch(github.branch))) return null;
-    for (const list of [github.seenPullRequests, github.availablePullRequests]) {
+    for (const list of [github.availablePullRequests]) {
       if (list === undefined) continue;
       if (!Array.isArray(list)) return null;
       for (const pr of list) {
-        if (pr === null || typeof pr !== 'object' || !Number.isInteger(pr.n) || pr.n < 1 || typeof pr.commit !== 'string' || !sha.test(pr.commit) || typeof pr.at !== 'string' || !stamp.test(pr.at)) return null;
+        if (pr === null || typeof pr !== 'object' || !Number.isInteger(pr.n) || pr.n < 1 || typeof pr.commit !== 'string' || !sha.test(pr.commit) || typeof pr.at !== 'string') return null;
         if (pr.payTo !== undefined && !payToFactShape(pr.payTo)) return null;
       }
     }
@@ -571,15 +360,14 @@ export function loadRecord(repoRoot: string, id: string): BountyRecord {
     throw new BountyRefused('unknown-bounty', `no bounty ${id} — this project has no record for it; next: omakase-box status lists the bounties this project knows`);
   }
   if (stored.record === null) {
-    throw new BountyRefused('record-corrupt', `${recordPath(repoRoot, id)} is not a readable bounty record; next: open it by hand, or remove it and run omakase-box status again`);
+    throw unreadable(stored.path ?? `${id}.json`);
   }
   return stored.record;
 }
 
 // `bounty create` calls this to write the record at stage `drafted`. Nothing
 // is pinned: the create-time capture serves the scan and the note while
-// `create` runs and nothing reads it after — only records from before BT24
-// carry `snapshot` and its `refs/box-bounty/<id>` pin, and they keep both.
+// `create` runs and nothing reads it after.
 export function writeNewRecord(repoRoot: string, seed: RecordSeed): { record: BountyRecord; path: string } {
   const record: BountyRecord = {
     schemaVersion: 1,
@@ -594,11 +382,8 @@ export function writeNewRecord(repoRoot: string, seed: RecordSeed): { record: Bo
     ...(seed.scanFindings !== undefined && seed.scanFindings.length > 0 ? { scanFindings: seed.scanFindings } : {}),
     events: [{ stage: 'drafted', at: seed.createdAt }]
   };
-  // The record lands in the checkout's store; the returned path keeps the
-  // record's logical spelling (`.box/bounties/<id>.json`) for `--full`'s
-  // record line and for callers that name it — the bytes live in box.db.
-  const path = recordPath(repoRoot, seed.id);
-  writeStored(repoRoot, record, 'created');
+  writeStored(repoRoot, record);
+  const path = join(bountyFolder(repoRoot), `${seed.id}.json`);
   return { record, path };
 }
 
@@ -606,32 +391,15 @@ export function listRecords(repoRoot: string): ListedBounty[] {
   return allRecords(repoRoot);
 }
 
-// The narrow reads BT31 added: callers that only wanted the open bounties no longer read every ended record to get them.
 export function openRecords(repoRoot: string): BountyRecord[] {
-  return listOpen(repoRoot);
+  return listRecords(repoRoot).flatMap(entry => entry.record !== null && isOpenStage(entry.record.stage) ? [entry.record] : []);
 }
 
-export function endedRecords(repoRoot: string, limit?: number): BountyRecord[] {
-  return listEndedRecent(repoRoot, limit);
+/** The ended bounties this process holds or keeps a file of, the latest first. */
+export function endedRecords(repoRoot: string): BountyRecord[] {
+  return listRecords(repoRoot).flatMap(entry => entry.record !== null && !isOpenStage(entry.record.stage) ? [entry.record] : [])
+    .sort((a, b) => (b.events.at(-1)?.at ?? '').localeCompare(a.events.at(-1)?.at ?? ''));
 }
-
-export function endedCount(repoRoot: string): number {
-  return countEnded(repoRoot);
-}
-
-
-
-// A stage change's intent, by the stage and the command that drove it.
-const intentOfStage = (stage: BountyStage, command: string | undefined): Intent =>
-  command === 'merged' ? 'merge-observed'
-    : command === 'shared' ? 'adopted'
-    : stage === 'applied' ? 'applied'
-    : stage === 'rejected' || stage === 'withdrawn' ? 'closed'
-    : stage === 'undone' ? 'undone'
-    : stage === 'posted' ? 'posted'
-    : stage === 'waiting' ? 'held'
-    : stage === 'taken' || stage === 'answered' ? 'solution-collected'
-    : 'stage-changed';
 
 // Appends one stage event and persists — history is appended, never rewritten.
 // `reason` records why a `rejected` transition happened (and, on older records,
@@ -639,13 +407,14 @@ const intentOfStage = (stage: BountyStage, command: string | undefined): Intent 
 // `attempt`, `command` and `merge` say which attempt a transition was about,
 // which command drove it and which commit it made — so the history alone says
 // what ended the bounty and on which attempt.
-export const transitionTo = (repoRoot: string, record: BountyRecord, stage: BountyStage, extra?: { destination?: string; reason?: string; attempt?: number; command?: string; merge?: string; landing?: string; partial?: readonly string[] }): void => {
+export const transitionTo = (repoRoot: string, record: BountyRecord, stage: BountyStage, extra?: { destination?: string; reason?: string; solution?: MergedPull; payee?: string; command?: string; merge?: string; landing?: string; partial?: readonly string[] }): void => {
   record.events.push({
     stage,
     at: new Date().toISOString(),
     ...(extra?.destination !== undefined ? { destination: extra.destination } : {}),
     ...(extra?.reason !== undefined ? { reason: extra.reason } : {}),
-    ...(extra?.attempt !== undefined ? { attempt: extra.attempt } : {}),
+    ...(extra?.solution !== undefined ? { solution: extra.solution } : {}),
+    ...(extra?.payee !== undefined ? { payee: extra.payee } : {}),
     ...(extra?.command !== undefined ? { command: extra.command } : {}),
     ...(extra?.merge !== undefined ? { merge: extra.merge } : {}),
     ...(extra?.landing !== undefined ? { landing: extra.landing } : {}),
@@ -653,7 +422,7 @@ export const transitionTo = (repoRoot: string, record: BountyRecord, stage: Boun
   });
   record.stage = stage;
   if (stage !== 'waiting') delete record.waiting; // a landed action is no longer held
-  appendEvents(repoRoot, record, intentOfStage(stage, extra?.command));
+  appendEvents(repoRoot, record);
 };
 
 const toPosix = (path: string): string => path.split('\\').join('/');
@@ -666,21 +435,3 @@ export function canonicalForNew(target: string): string {
   return canonicalPath(target);
 }
 
-// One check names every retired delivery route (BT23): a GitHub publication
-// made before the post became part of the code's own history, a posted or
-// collected-on record that left no publication (a folder post), or a wait
-// still bound to folder delivery. Returns the refusal reason callers report,
-// or null — what "old" means is decided here and nowhere else.
-export function retiredRoute(record: BountyRecord): string | null {
-  return record.github !== undefined && record.github.kind !== 'history'
-    || record.github === undefined && (record.stage === 'posted' || record.stage === 'taken' || record.stage === 'answered')
-    || record.waiting?.to !== undefined && record.waiting.to !== 'github'
-    ? 'legacy-delivery-retired' : null;
-}
-
-export function requireCurrentDelivery(record: BountyRecord): void {
-  const retired = retiredRoute(record);
-  if (retired !== null) {
-    throw new BountyRefused(retired, `this bounty used a retired delivery route; its history is still readable; next: end it with omakase-box close ${record.id}`);
-  }
-}

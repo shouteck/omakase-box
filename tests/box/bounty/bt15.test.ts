@@ -41,28 +41,6 @@ it('new scan settlements name GitHub publication while old folder settlement tex
   expect(loadRecord(repo, made.id).scanFindings?.[0]?.settled).toBe(legacy);
 });
 
-it('old confirmed drafts name GitHub post while every retired posted stage names close', () => {
-  const repo = makeRepo({ 'TASK.md': 'Legacy task.\n' });
-  const made = draft(repo);
-  const { content, ...legacy } = loadRecord(repo, made.id);
-  const record = { ...legacy, folder: join(runRoot('BT15-legacy-stages'), 'old-folder') };
-  writeRecordRaw(repo, made.id, JSON.stringify({ ...record, stage: 'confirmed' }));
-  const before = readRecordRaw(repo, made.id);
-  const confirmed = renderStatus(repo, { id: made.id });
-  expect(confirmed).toContain(`next: deliver it — omakase-box post ${made.id} (preview first with --preview)`);
-  expect(confirmed).not.toContain('--to');
-  expect(readRecordRaw(repo, made.id)).toEqual(before);
-  for (const stage of ['posted', 'taken', 'answered', 'verified']) {
-    writeRecordRaw(repo, made.id, JSON.stringify({ ...record, stage }));
-    const saved = readRecordRaw(repo, made.id);
-    const status = renderStatus(repo, { id: made.id });
-    expect(status).toContain(`next: this delivery route was retired; end it with omakase-box close ${made.id}`);
-    expect(status).not.toContain('--to');
-    expect(status).not.toContain(`omakase-box apply ${made.id}`);
-    expect(readRecordRaw(repo, made.id)).toEqual(saved);
-  }
-});
-
 it('the network guard refuses an unregistered gh executable even inside a fixture-shaped path', () => {
   const root = runRoot('BT15-unregistered-gh');
   const program = join(root, 'gh.exe');
@@ -163,15 +141,15 @@ it('standard input keeps the exact task in the record, creates no task file and 
   const record = loadRecord(repo, id);
   expect(record.content?.task).toEqual({ file: 'standard input', text: task });
   expect(record.title).toBe('Repair the app.');
-  expect(record.folder).toBeUndefined();
-  expect(record.manifestSha256).toBeUndefined();
+  expect(record).not.toHaveProperty('folder');
+  expect(record).not.toHaveProperty('manifestSha256');
   expect(result.stdout).toContain('task: standard input');
   expect(result.stdout).toContain('creates no task file');
   expect(result.stdout).not.toContain('would ship:');
   expect(fingerprint(repo)).toEqual(before);
   expect(readFileSync(join(old, 'keep.txt'), 'utf8')).toBe('owner folder stays\n');
   expect(readdirSync(old)).toEqual(['keep.txt']);
-  expect(record.snapshot).toBeUndefined(); // a draft made now keeps no snapshot
+  expect(record).not.toHaveProperty('snapshot'); // a draft made now keeps no snapshot
   expect(git(repo, ['for-each-ref', '--format=%(refname)', `refs/box-bounty-records/${id}`])).toBe('');
 });
 
@@ -238,40 +216,6 @@ it('create shows no publication plan; post --preview describes it and keeps unco
   expect(posted.stdout).not.toContain('would ship:');
 }));
 
-it('an old folder-posted record is readable and closes offline, while collection refuses and leaves the folder alone', () => {
-  const repo = makeRepo({ 'TASK.md': 'Legacy task.\n' });
-  const made = draft(repo);
-  const old = join(runRoot('BT15-old-record'), 'original');
-  write(old, 'keep.txt', 'old owner bytes\n');
-  const original = loadRecord(repo, made.id);
-  const { content, ...legacy } = original;
-  const record = { ...legacy, folder: old, job: { file: 'OLD_JOB.md', text: 'the larger job' }, stage: 'posted', events: [...original.events, { stage: 'posted', at: original.createdAt, destination: old }] };
-  writeRecordRaw(repo, made.id, JSON.stringify(record));
-  const before = readRecordRaw(repo, made.id);
-  withoutGh(() => {
-    expect(renderStatus(repo, { id: made.id })).toContain(`omakase-box close ${made.id}`);
-    refused(() => lookBounty(repo, made.id, 1), 'legacy-delivery-retired');
-    refused(() => applyBounty(repo, made.id, 1, { commit: commitFor(repo, made.id, Number(1)) ?? '' }), 'legacy-delivery-retired');
-    expect(readRecordRaw(repo, made.id)).toEqual(before);
-    expect(closeBounty(repo, made.id, 'retired delivery').outcome).toBe('rejected');
-    expect(renderStatus(repo, { id: made.id })).not.toContain('OLD_JOB.md');
-  });
-  expect(readFileSync(join(old, 'keep.txt'), 'utf8')).toBe('old owner bytes\n');
-});
-
-it('a pre-BT6a GitHub publication still shows its history and closes; collection requires closing the retired route', () => postedFixture(({ repo, id, state: remote }) => {
-  const record = loadRecord(repo, id);
-  const { kind, ...publication } = record.github!;
-  const old = { ...record, github: publication };
-  writeRecordRaw(repo, id, JSON.stringify(old));
-  expect(renderStatus(repo, { id, full: true })).toContain('snapshot-posted');
-  const before = readRecordRaw(repo, id);
-  refused(() => lookBounty(repo, id, 1), 'legacy-delivery-retired');
-  refused(() => applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' }), 'legacy-delivery-retired');
-  expect(readRecordRaw(repo, id)).toEqual(before);
-  expect(closeBounty(repo, id).outcome).toBe('withdrawn');
-  expect(remote().issues[0]?.state).toBe('closed');
-}));
 
 it('the accepted --to github spelling posts normally and is absent from output and help', () => fixture(({ repo, id }) => {
   const result = cli(repo, ['post', id, '--to', 'github']);

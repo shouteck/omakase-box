@@ -36,9 +36,10 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
     b.on(() => {
       const status = renderStatus(b.repo);
       expect(status).toContain(`#1 by`);
-      expect(status).toContain('stayed on the machine that posted it');
+      // BT118: a bounty read from GitHub has no job context, and says nothing about one.
+      expect(status).not.toContain('Picked up on this machine');
       const look = lookBounty(b.repo, world.id, 1);
-      expect(look.attempt.commit).toBe(world.waitingPr);
+      expect(look.solution.commit).toBe(world.waitingPr);
       expect(look.diff).toContain('fixed');
       const cli = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'look', world.id, '1'], { cwd: b.repo, encoding: 'utf8', env: process.env, timeout: 60000 });
       expect(cli.status, cli.stderr).toBe(0);
@@ -63,7 +64,7 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
 
   it('a fresh clone goes straight to look with no status first', () => postedFixture(world => {
     const b = machineB(world);
-    b.on(() => expect(lookBounty(b.repo, world.id, 1).attempt.commit).toBe(world.waitingPr));
+    b.on(() => expect(lookBounty(b.repo, world.id, 1).solution.commit).toBe(world.waitingPr));
   }, { prAuthor: 'solver1' }));
 
   it('the posting machine runs afterwards: it sees the bounty ended, and nothing is done twice', () => postedFixture(world => {

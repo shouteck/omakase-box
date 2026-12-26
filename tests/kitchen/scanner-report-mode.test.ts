@@ -1,4 +1,4 @@
-// reads: scripts/scanners/record-write.mjs, scripts/scanners/read-writes-outward.mjs, scripts/scanners/git-defences.mjs, scripts/scanners/ast.mjs, packages/box-bounty/, packages/box-cli/src/
+// reads: scripts/scanners/read-writes-outward.mjs, scripts/scanners/git-defences.mjs, scripts/scanners/ast.mjs, packages/box-bounty/, packages/box-cli/src/
 // K75 scanners in report or pending mode, from the walkthrough of 23–24 November 2026: each prints what it finds and fails
 // nothing until the wave that establishes its rule switches it to fail (named in each module's `switchesIn`). Here each is
 // shown to bite on a planted fault, and to run over the real code.
@@ -7,8 +7,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-// @ts-expect-error a plain .mjs module without types
-import * as recordWrite from '../../scripts/scanners/record-write.mjs';
 // @ts-expect-error a plain .mjs module without types
 import * as readWrites from '../../scripts/scanners/read-writes-outward.mjs';
 // @ts-expect-error a plain .mjs module without types
@@ -21,11 +19,6 @@ type Finding = { file: string; line: number; fn: string; detail: string };
 
 describe('report-mode scanners bite on a planted fault', () => {
   
-  it('record-write (BT96): a record written back with no revision', () => {
-    const found: Finding[] = recordWrite.scan([{ file: 'packages/box-bounty/x.ts', text: 'export function bump(root, record) { record.stage = "x"; persistRecord(root, record); writeStored(root, record); }' }]);
-    expect(found.map(f => `${f.fn}: ${f.detail}`)).toEqual(['bump: persistRecord(root, record)', 'bump: writeStored(root, record)']);
-  });
-
   it('read-writes-outward (BT100): a read command that reaches a GitHub write and a push; a GraphQL query is a read', () => {
     const cli = `if (subcommand === 'status') { showStatus(root); } else if (subcommand === 'post') { post(root); }`;
     const lib = [
@@ -35,12 +28,6 @@ describe('report-mode scanners bite on a planted fault', () => {
     ].join('\n');
     const found: Finding[] = readWrites.scan([{ file: readWrites.CLI, text: cli }, { file: 'packages/box-bounty/lib.ts', text: lib }]);
     expect(found.map(f => `${f.fn}: ${f.detail.split(':')[0]}`)).toEqual(['refresh: github-write', 'refresh: git-push']);
-  });
-
-  it('record-write (BT101): fail mode; a named intent append is allowed, the generic write and a stray store write fail', () => {
-    const found: Finding[] = recordWrite.scan([{ file: 'packages/box-bounty/x.ts', text: 'export function bump(root, record) { appendEvents(root, record, "posted"); persistRecord(root, record); writeStored(root, record, "posted"); }' }]);
-    expect(recordWrite.mode).toBe('fail');
-    expect(recordWrite.failing(found).map((f: Finding) => f.detail)).toEqual(['persistRecord(root, record)', 'writeStored(root, record, "posted")']);
   });
 
   it('read-writes-outward (BT101): a send under `if (!inRead())` is not reached from a read only while the CLI marks its reads', () => {
@@ -68,7 +55,6 @@ describe('report-mode scanners bite on a planted fault', () => {
 describe('report-mode scanners run over the real code', () => {
   it('each returns its findings in a fixed order (what the walkthrough prints)', () => {
     const twice = () => [
-      recordWrite.scan(sourcesUnder(root, recordWrite.dirs)),
       readWrites.scan(sourcesUnder(root, readWrites.dirs)),
       gitDefences.scan([], root)
     ];

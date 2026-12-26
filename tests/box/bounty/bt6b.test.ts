@@ -1,8 +1,8 @@
-import { pullRequestFor } from './github-solver.js';
+import { pullRequestFor, shownCommit } from './github-solver.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { fixture, prHead, commitFor } from './github-fixture.js';
+import { fixture } from './github-fixture.js';
 import { fingerprint, git, makeRepo, runRoot, write } from './support.js';
 import { cli, delivered, filteredRepo, inTreeFilter, loggingFilter, readLog, withLog } from './bt6b-shared.js';
 
@@ -35,10 +35,11 @@ describe('defect 1 — a merge must never run a program the solution can supply 
     // Git writes after it — the trap BT7's second pass reproduced.
     write(folder, 'repo/tools/filter.cjs', loggingFilter('SOLVER'));
     write(folder, 'repo/zz.dat', 'solver changed\n');
-    expect(cli(repo, 'look', id, String(pullRequestFor(repo, id, folder))).status).toBe(0);
+    const n = pullRequestFor(repo, id, folder);
+    expect(cli(repo, 'look', id, String(n)).status).toBe(0);
 
     const before = fingerprint(repo);
-    const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
+    const applied = cli(repo, 'apply', id, String(n), shownCommit(repo, n));
     expect(applied.status).toBe(3);
     expect(applied.stderr).toContain('apply-unsafe-config');
     expect(applied.stderr).toContain('filter.own.');
@@ -60,9 +61,10 @@ describe('defect 1 — a merge must never run a program the solution can supply 
     const { id, folder } = delivered(repo);
     write(folder, 'repo/new.dat', 'solver new\n');
     write(folder, 'repo/app.txt', 'fixed\n');
-    expect(cli(repo, 'look', id, String(pullRequestFor(repo, id, folder))).status).toBe(0);
+    const n = pullRequestFor(repo, id, folder);
+    expect(cli(repo, 'look', id, String(n)).status).toBe(0);
 
-    const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
+    const applied = cli(repo, 'apply', id, String(n), shownCommit(repo, n));
     expect(applied.status).toBe(0);
     expect(applied.stdout).toContain('applied');
     // The owner's filter ran on the landed file — the external program is the

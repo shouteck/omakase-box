@@ -5,10 +5,10 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
-import { answerGitHub, finalizeBounty, loadRecord, lookBounty, postBounty, quoteForeign, renderStatus } from '../../../packages/box-bounty/index.js';
+import { finalizeBounty, loadRecord, lookBounty, postBounty, quoteForeign, renderStatus } from '../../../packages/box-bounty/index.js';
 import { fixture } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
-import { CLI_DIST, git, makeRepo, readRecordRaw, runRoot, write } from './support.js';
+import { CLI_DIST, git, makeRepo, runRoot, write } from './support.js';
 
 // BT7 Correction 1, the cases the pass found that BT7a keeps: named refusals,
 // hidden characters, and seen-once marking.
@@ -26,7 +26,7 @@ function ownerCommits(context: GithubFixture, path: string, content: string): vo
 function collected(context: GithubFixture, extra: Record<string, string> = {}): void {
   postBounty(context.repo, context.id, 'github');
   context.pr('outside-solver', extra);
-  answerGitHub(context.repo, context.id, 1);
+  lookBounty(context.repo, context.id, 1);
 }
 
 it('an answer names look and apply; hidden characters are escaped in questions and look output; a clashing apply names look as its one next step', () => fixture(context => {
@@ -34,7 +34,7 @@ it('an answer names look and apply; hidden characters are escaped in questions a
   // The solver also adds a file with a reStructuredText heading and a file with hidden characters.
   collected(context, { 'README.rst': 'Title\n=======\n', 'notes.txt': `${hidden}\n` });
   // An answer's report names look and apply.
-  const report = loadRecord(context.repo, context.id).attempts?.[0]?.report.join('\n') ?? '';
+  const report = lookBounty(context.repo, context.id, 1).solution.report.join('\n');
   expect(report).toContain(`omakase-box look ${context.id} 1`);
   expect(report).toContain(`omakase-box apply ${context.id} 1`);
   // A comment from another account with characters that hide or reorder text.
@@ -46,10 +46,10 @@ it('an answer names look and apply; hidden characters are escaped in questions a
 
   lookBounty(context.repo, context.id, 1);
   ownerCommits(context, 'app.txt', 'owner version\n');
-  // One next step per bounty, and the saved job context sits inside the bounty's lines.
+  // One next step per bounty; one read from GitHub has no saved job context.
   const open = renderStatus(context.repo);
   expect(nexts(open)).toBe(1);
-  expect(open).toMatch(/\n {6}Saved job context/);
+  expect(open).not.toContain('Saved job context');
 
   // The clash keeps master's named refusal; its one next step names look.
   // BT107: apply on a posted bounty names its pull request and commit.
@@ -58,9 +58,8 @@ it('an answer names look and apply; hidden characters are escaped in questions a
   expect(apply.stdout).toContain('conflict');
   expect(apply.stdout).toContain(`omakase-box look ${context.id} 1`);
   expect(nexts(apply.stdout)).toBe(1);
-  const staged = renderStatus(context.repo);
-  expect(staged).toContain('conflict');
-  expect(nexts(staged)).toBe(1);
+  // A clash writes nothing, so status says nothing new about it.
+  expect(nexts(renderStatus(context.repo))).toBe(1);
   const look = cli(context.repo, 'look', '1');
   expect(look.status).toBe(0);
   expect(look.stdout).toContain(`omakase-box apply ${context.id} 1`);
@@ -88,7 +87,7 @@ it('asking which bounty lists each title, usage lists the commands of this wave,
   expect(quoteForeign('plain "quoted" path/with spaces.txt')).toBe(JSON.stringify('plain "quoted" path/with spaces.txt'));
 });
 
-it('the fresh-agent fixture shows nothing to anybody while it is built: the first status announces every solution as new, and only once', () => {
+it('the fresh-agent fixture shows nothing to anybody while it is built: each status lists every open solution the same way', () => {
   const script = fileURLToPath(new URL('./bt7-ux-fixture.mjs', import.meta.url));
   const root = join(runRoot('bt7-ux'), 'kitchen-BT7-cooktest');
   const created = spawnSync(process.execPath, [script, 'create', root], { encoding: 'utf8' });
@@ -96,18 +95,12 @@ it('the fresh-agent fixture shows nothing to anybody while it is built: the firs
   try {
     const from = created.stdout.indexOf('{');
     const made = JSON.parse(created.stdout.slice(from, created.stdout.indexOf('\n}', from) + 2)) as { id: string; repository: string };
-    const record = JSON.parse(readRecordRaw(made.repository, made.id)) as { attempts?: { seenAt?: string }[]; github?: { seenPullRequests?: unknown[] } };
-    expect((record.attempts ?? []).filter(attempt => attempt.seenAt !== undefined)).toEqual([]);
-    expect(record.github?.seenPullRequests ?? []).toEqual([]);
     const status = (): string => spawnSync(process.execPath, [join(root, 'invoke.cjs'), 'bounty', 'status'], { encoding: 'utf8' }).stdout;
     const first = status();
-    expect(first).not.toContain('seen since');
-    // Three pull requests wait on the issue; each is new once.
-    const lines = 3;
-    expect(first.split('; new').length - 1).toBe(lines);
-    const second = status();
-    expect(second).not.toContain('; new');
-    expect(second.split('seen since').length - 1).toBe(lines);
+    // Three pull requests wait on the issue; nothing marks one as new or seen.
+    expect(first.match(/#\d+ by /g)).toHaveLength(3);
+    expect(first).not.toMatch(/; new|seen since/);
+    expect(status().match(/#\d+ by [^\n]*/g)).toEqual(first.match(/#\d+ by [^\n]*/g));
   } finally {
     const cleaned = spawnSync(process.execPath, [script, 'cleanup', root], { encoding: 'utf8' });
     expect(cleaned.status, cleaned.stderr).toBe(0);

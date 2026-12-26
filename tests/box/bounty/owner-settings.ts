@@ -1,5 +1,4 @@
 // BT110: the owner's settings are written by tests directly, in the file the tool reads, because `config` is gone. Nothing
-import { appendEvents, loadRecord } from '../../../packages/box-bounty/index.js';
 // in product code exists for this; it is a test helper only. Each helper merges into the file that is already there.
 import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { neverEntriesOf, neverListed, loadOwnerList } from '../../../packages/box-bounty/never-ship.js';
@@ -82,13 +81,6 @@ export function createBounty(options: Parameters<typeof createAsGiven>[0]): Retu
 }
 /** The product's planBounty, for tests about the refusal of a missing reward. */
 export { planAsGiven };
-
-/** Record the owner's word that a merged bounty was paid (or withdrawn), the three steps the removed `config set paid` took. */
-export function recordPaidFact(repo: string, id: string, amount: number, withdraw = false): void {
-  const record = loadRecord(repo, id);
-  record.events.push({ stage: 'paid', at: new Date().toISOString(), amount, by: 'owner', ...(withdraw ? { withdrawn: true } : {}) });
-  appendEvents(repo, record, 'paid-recorded');
-}
 
 // BT111: moved from never-ship.ts. Only tests write a safe entry now; no product code answers publish-list-never-ship.
 const toPosix = (path: string): string => path.split('\\').join('/');

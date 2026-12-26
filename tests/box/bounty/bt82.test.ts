@@ -28,6 +28,7 @@ const EXPECTED = [
   'graphql-read packages/box-bounty/attempt.ts readAttempt',
   'graphql-read packages/box-bounty/close.ts closingIssue',
   'graphql-read packages/box-bounty/close.ts closingPullRequest',
+  'graphql-read packages/box-bounty/github-bounty.ts askEdits', // BT118: the same question for all listed issues at once
   'graphql-read packages/box-bounty/github-bounty.ts editedByOther',
   // The board's one send
   'board-send packages/box-bounty/board.ts sendHint'

@@ -49,7 +49,7 @@ describe('BT117: two copies of one project', { timeout: 180000 }, () => {
     const commit = headOfPull(world, 1)!;
     b.on(() => {
       expect(listed(b.repo)).toContain(world.id);
-      expect(lookBounty(b.repo, world.id, 1).attempt.commit).toBe(commit);
+      expect(lookBounty(b.repo, world.id, 1).solution.commit).toBe(commit);
       acceptBounty(b.repo, world.id, 1, commit);
     });
     world.pr('solver2', { 'other.txt': 'other\n' });
@@ -126,7 +126,8 @@ describe('BT117: no command touches a ref of shared notes', { timeout: 180000 },
 
   it('a secret-shaped field holds the post before anything reaches GitHub', () => fixture(({ repo, id, bare, state }) => {
     const record = JSON.parse(readRecordRaw(repo, id));
-    record.why = `token is ghp_${'A'.repeat(36)}`;
+    // BT118: `why`, a retired field, is neither kept nor published; the task text is what a post publishes.
+    record.content.task.text = `token is ghp_${'A'.repeat(36)}`;
     writeRecordRaw(repo, id, JSON.stringify(record));
     refused(() => postBounty(repo, id, 'github'), 'publish-held');
     expect(state().issues).toEqual([]);

@@ -1,4 +1,4 @@
-import { invalid,isObject,signedAccount,type GitHubPublication,publicationRef,remoteBranchSha,remoteGit,recoverIssue,api,apiOnce,login } from './gh.js';
+import { invalid,isObject,signedAccount,type GitHubPublication,remoteBranchSha,remoteGit,recoverIssue,api,apiOnce,login,pullAuthor } from './gh.js';
 import { DoorRefused, scanOutgoing } from './outbound.js';
 import { emitMergeNotice, showPath } from './notice.js';
 import { checkSolutionHistory } from './collect.js';
@@ -7,9 +7,9 @@ import { acceptanceOf, acceptedMergeCommit, settleAcceptance } from './accept.js
 import { readPaying } from './board.js';
 import { BountyRefused } from './errors.js';
 import { editedByOther,readEnding,type Ending } from './github-bounty.js';
-import { git,gitOutcome } from './git.js';
-import { attemptsOf,appendEvents,isOpenStage,transitionTo } from './record.js';
-import type { BountyRecord } from './record.js';
+import { gitOutcome } from './git.js';
+import { appendEvents,isOpenStage,transitionTo } from './record.js';
+import type { BountyRecord,MergedPull } from './record.js';
 
 import { boundAmount,formatFact,formatFor,readFormat,renderFormat } from './format.js';
 import { payUnsaid, parsePayTo,type PayOutcome } from './pay.js';
@@ -21,9 +21,8 @@ import { payUnsaid, parsePayTo,type PayOutcome } from './pay.js';
 // 'allowed' and this run actually changed GitHub, one line says so through
 // the merge-notice listener.
 // Whether the poster's own "Applied as commit" comment for this bounty already follows its accept of the same pull request.
-function appliedSaid(record: BountyRecord, publication: GitHubPublication, comments: readonly unknown[], attempt: number | undefined): boolean {
-  const pr = attemptsOf(record).find(candidate => candidate.n === attempt)?.pullRequest;
-  if (typeof pr !== 'number') return false;
+function appliedSaid(record: BountyRecord, publication: GitHubPublication, comments: readonly unknown[], pr: number | undefined): boolean {
+  if (pr === undefined) return false;
   const own = comments.flatMap(entry => isObject(entry) && typeof entry['body'] === 'string' && isObject(entry['user']) && entry['user']['login'] === publication.account ? [entry['body']] : []);
   const accepted = own.findLastIndex(body => body.startsWith(`omakase accept ${record.id} #${pr} `));
   return accepted >= 0 && own.slice(accepted + 1).some(body => /^Applied as commit [a-f\d]{40}\./i.test(body)
@@ -41,7 +40,7 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
   const decisions = record.events.filter(entry => ['apply', 'reject', 'withdraw', 'undo', 'merged', 'close'].includes(entry.command ?? '') && !(['taken', 'answered', 'posted'] as readonly string[]).includes(entry.stage));
   const event = decisions.at(-1);
   // An ending taken from another copy, or made on this computer only, has nothing to send (BT102).
-  if (event === undefined || record.events.findLast(entry => entry.stage !== 'paid' && !isOpenStage(entry.stage))?.command === 'shared') return;
+  if (event === undefined || record.events.findLast(entry => !isOpenStage(entry.stage))?.command === 'shared') return;
   // Whether this run touched GitHub at all — a posted comment, a closed
   // issue or a removed branch. The line below fires only on change.
   let changed = false;
@@ -52,7 +51,7 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
     if (signedAccount(root) !== publication.account) return invalid('github-account-changed', 'the account that started this post must finish outside work; next: sign in with gh auth login');
     if (publication.issue === null) {
       publication.issue = recoverIssue(root, publication);
-      appendEvents(root, record, 'issue-recorded');
+      appendEvents(root, record);
     }
     if (publication.issue !== null) {
       const endpoint = `repos/${publication.repository}/issues/${publication.issue.number}`;
@@ -65,8 +64,8 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
         publication.state = 'closed';
         publication.pending = null;
         delete publication.pay;
-        git(root, ['update-ref', '-d', publicationRef(record.id)]);
-        transitionTo(root, record, 'applied', { command: 'shared', merge: other.merge, ...(other.pullRequest === null ? {} : { reason: `pull request #${other.pullRequest}` }) });
+        const payee = other.pullRequest === null ? null : pullAuthor(root, publication.repository, other.pullRequest);
+        transitionTo(root, record, 'applied', { command: 'shared', merge: other.merge, ...(other.pullRequest === null ? {} : { reason: `pull request #${other.pullRequest}` }), ...(payee === null ? {} : { payee }) });
         emitMergeNotice(`${record.id} — another copy finished it on GitHub (merged as ${other.merge.slice(0, 12)}); no comment and no payment request from here`);
         return;
       }
@@ -81,25 +80,24 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
           const merge = merged.find(solution => solution.n === accepted.n)?.mergeCommit ?? acceptedMergeCommit(root, publication.repository, accepted.n);
           if (merge === null) throw new BountyRefused('accepted', `${record.id} has an accepted solution (#${accepted.n}); nothing was written; next: omakase-box unaccept ${record.id}`);
           settleAcceptance(root, record, accepted);
-          git(root, ['update-ref', '-d', publicationRef(record.id)]);
           publication.state = 'closed';
           publication.pending = null;
           recordAcceptedPayee(root, record, accepted);
           transitionTo(root, record, 'applied', { command: 'close', merge, reason: `pull request #${accepted.n}` });
-          appendEvents(root, record, 'decision-sent');
+          appendEvents(root, record);
           return;
         }
       }
       for (const decision of decisions) {
         const marker = `<!-- box-bounty:${record.id}:${decision.command} -->`;
-        const fact = decision.command === 'merged' ? `Solution${decision.attempt !== undefined ? ` #${decision.attempt}` : ''} is merged on the bounty's branch as commit ${decision.merge} (${decision.reason ?? decision.merge}) — merged in the owner's checkout; it reaches this repository when the owner pushes it.`
+        const fact = decision.command === 'merged' ? `Solution${decision.solution !== undefined ? ` #${decision.solution.pr}` : ''} is merged on the bounty's branch as commit ${decision.merge} (${decision.reason ?? decision.merge}) — merged in the owner's checkout; it reaches this repository when the owner pushes it.`
           : decision.stage === 'applied' ? `Applied as commit ${decision.merge}.`
           : decision.stage === 'rejected' ? `Rejected. Recorded reason: ${decision.reason}`
           : decision.stage === 'undone' ? `Undo recorded as commit ${decision.merge}.`
           : 'Withdrawn.';
         const body = `${fact}\n\n${marker}`;
         // Another copy, or an earlier run, already said this solution is applied: no second comment and no second payment line.
-        if (decision.stage === 'applied' && decision.command !== 'merged' && appliedSaid(record, publication, comments, decision.attempt)) { payUnsaid.add(record.id); continue; }
+        if (decision.stage === 'applied' && decision.command !== 'merged' && appliedSaid(record, publication, comments, decision.solution?.pr)) { payUnsaid.add(record.id); continue; }
         if (!comments.some(entry => isObject(entry) && entry['body'] === body && isObject(entry['user']) && entry['user']['login'] === publication.account)) {
           // A recorded reason is the agent's own text: it meets the scan as it goes out (BT101's door).
           scanOutgoing(record.id, [['(decision comment)', fact]]);
@@ -161,14 +159,14 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
     // record nothing. Before the branch step, so a branch that cannot advance
     // never holds the message back (BT51).
     if (event.merge !== undefined && (boundAmount(record) ?? 0) > 0) {
-      const pay = readPay(root, publication, record, event);
+      const pay = readPay(root, publication, event);
       const paying = readPaying(record.id, pay.solver);
       publication.pay = paying === undefined ? pay : { ...pay, paying };
     }
     // A merge moves the bounty branch to the chosen head, so GitHub marks the
     // pull request merged (BT51). A record already closed is finished: an
     // ending from before this step stays as it ended.
-    const solution = (event.command === 'apply' || event.command === 'merged') && publication.state !== 'closed' ? decidedSolution(record, event) : null;
+    const solution = (event.command === 'apply' || event.command === 'merged') && publication.state !== 'closed' ? decidedSolution(event) : null;
     if (solution !== null) {
       const advanced = advanceBountyBranch(root, record, publication, solution, event.merge, event.landing);
       if (advanced.pushed) changed = true;
@@ -178,7 +176,7 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
           ? 'next: ask the owner — this head will not be moved onto the bounty branch, so GitHub will not mark this pull request merged; whether to credit it and when to remove the branch are the owner\'s call'
           : `next: omakase-box close ${record.id} retries this`;
         publication.pending = `github-decision-pending (bounty-branch-not-advanced: ${advanced.notAdvanced}): local merged stands; ${publication.branch} stays as it is; ${next}`;
-        appendEvents(root, record, 'decision-pending');
+        appendEvents(root, record);
         return;
       }
       if (advanced.deleted) { changed = true; branchGone = true; }
@@ -188,7 +186,6 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
       else if (removeBountyBranch(root, publication, tip)) { changed = true; branchGone = true; }
     }
     if (branchGone) noteBranchRemoval?.();
-    git(root, ['update-ref', '-d', publicationRef(record.id)]);
     publication.state = 'closed';
     // The note prints on close's and apply's output, each subject quoted as
     // in the comment above (BT43 correction 4).
@@ -204,9 +201,9 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
     // recorded decision with today's vocabulary.
     const local = ({ undo: 'revert', reject: 'close', withdraw: 'close' } as Record<string, string>)[event.command ?? ''] ?? event.command;
     publication.pending = `github-decision-pending${detail}: local ${local} stands; retry omakase-box close ${record.id} to comment, close the issue and remove ${publication.branch}`;
-    if (error instanceof DoorRefused) { appendEvents(root, record, 'decision-refused'); throw error; }
+    if (error instanceof DoorRefused) { appendEvents(root, record); throw error; }
   }
-  appendEvents(root, record, publication.state === 'closed' && publication.pending === null ? 'decision-sent' : 'decision-pending');
+  appendEvents(root, record);
 }
 
 // The merge another copy finished this bounty with: only a closed issue whose block, never edited by another account, names
@@ -226,12 +223,11 @@ const branchChanged = (publication: GitHubPublication, tip: string): BountyRefus
 // request, or the commit and number an earlier version wrote on the event.
 // Null when the record names no pull request (records from before pull
 // requests were the only return), which keeps the plain tip check.
-function decidedSolution(record: BountyRecord, event: { attempt?: number; reason?: string }): { commit: string; pr: number; collectedAt?: string } | null {
-  const attempt = event.attempt !== undefined ? attemptsOf(record).find(entry => entry.n === event.attempt) : undefined;
-  const pr = attempt?.pullRequest ?? decidedPullRequest(event);
-  const commit = attempt?.commit ?? /^commit ([a-f\d]{40})/.exec(event.reason ?? '')?.[1];
+function decidedSolution(event: { solution?: MergedPull; reason?: string }): { commit: string; pr: number; collectedAt?: string } | null {
+  const pr = event.solution?.pr ?? decidedPullRequest(event);
+  const commit = event.solution?.commit ?? /^commit ([a-f\d]{40})/.exec(event.reason ?? '')?.[1];
   if (pr === null || commit === undefined) return null;
-  return attempt?.at === undefined ? { commit, pr } : { commit, pr, collectedAt: attempt.at };
+  return event.solution === undefined ? { commit, pr } : { commit, pr, collectedAt: event.solution.readAt };
 }
 const decidedPullRequest = (event: { reason?: string }): number | null => {
   const match = /pull request #(\d+)/.exec(event.reason ?? '');
@@ -387,7 +383,7 @@ function closingIssue(root: string, publication: GitHubPublication): { body: str
 export function recordAcceptedPayee(root: string, record: BountyRecord, accepted: { readonly n: number; readonly solver: string }): void {
   const publication = record.github;
   if (publication === undefined || (boundAmount(record) ?? 0) <= 0) return;
-  const pay: PayOutcome = { ...readPay(root, publication, record, { reason: `pull request #${accepted.n}` }), solver: accepted.solver };
+  const pay: PayOutcome = { ...readPay(root, publication, { reason: `pull request #${accepted.n}` }), solver: accepted.solver };
   const paying = readPaying(record.id, accepted.solver);
   publication.pay = paying === undefined ? pay : { ...pay, paying };
 }
@@ -397,11 +393,10 @@ export function recordAcceptedPayee(root: string, record: BountyRecord, accepted
 // the pay message reflects what the solver actually left there. When the
 // read fails, the fact recorded at collection stands and the message says
 // the description could not be read again.
-function readPay(root: string, publication: GitHubPublication, record: BountyRecord, event: { attempt?: number; reason?: string }): PayOutcome {
-  const attempt = event.attempt !== undefined ? attemptsOf(record).find(entry => entry.n === event.attempt) : undefined;
-  const pr = attempt?.pullRequest ?? decidedPullRequest(event);
-  const solver = attempt?.author ?? (pr !== null ? publication.seenPullRequests?.find(entry => entry.n === pr)?.author ?? (publication.pay?.pr === pr ? publication.pay.solver : null) : null);
-  const recorded = attempt?.payTo ?? (pr !== null ? publication.seenPullRequests?.find(entry => entry.n === pr)?.payTo : undefined);
+function readPay(root: string, publication: GitHubPublication, event: { solution?: MergedPull; reason?: string }): PayOutcome {
+  const pr = event.solution?.pr ?? decidedPullRequest(event);
+  const solver = event.solution?.author ?? (pr !== null && publication.pay?.pr === pr ? publication.pay.solver : null);
+  const recorded = event.solution?.payTo;
   if (pr === null) return { pr: null, solver, link: null, testMode: false, editedBy: null };
   try {
     const fresh = closingPullRequest(root, publication, pr);

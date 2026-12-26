@@ -1,15 +1,14 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync,mkdtempSync,rmSync,statSync,writeFileSync } from 'node:fs';
+import { mkdtempSync,rmSync,writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resolveProgram } from './program.js';
 import { BountyRefused } from './errors.js';
 import { directRequest } from './gh-direct.js';
 import { recordSignIn, signedInWith, tokenFromEnvironment, useTokenForGit } from './github-auth.js';
-import { forgetReads, gitOutcome, readOnce } from './git.js';
+import { forgetReads, gitOutcome, readOnce, atCommandStart } from './git.js';
 import { requireRepository } from './settings.js';
-import { metaGet,metaSet,storeDbPath } from './store.js';
 import { type PayOutcome,type PayToFact } from './pay.js';
 
 // The bounty branch as it is posted now (BT6a): a name pointing at commits of
@@ -31,7 +30,6 @@ export interface GitHubPublication {
   readonly body: string;
   /** `unnamed`: how many of them carry an account name GitHub returned in a form the tool will not print. */
   questions?: { readonly count: number; readonly latestAt: string | null; readonly unnamed?: number; readonly fromPoster?: number };
-  seenPullRequests?: { readonly n: number; readonly commit: string; readonly at: string; readonly author?: string; readonly payTo?: PayToFact }[];
   availablePullRequests?: { readonly n: number; readonly commit: string; readonly at: string; readonly author?: string; readonly payTo?: PayToFact }[];
   /** Recorded at close when a bounty with a reward ended on a merged
       solution: whom to pay and where, for `status` and the hook's finish
@@ -62,14 +60,16 @@ export interface GitHubPublication {
       say they were not scanned; never a hold. */
   scanBinary?: readonly string[];
   outside?: { readonly at: string; readonly issueState: 'open' | 'closed'; readonly answers: string };
-  /** The fact set the recorded `outside.answers` was listed from (BT39): a
-      matching key means the stored listing is still exact and the
-      per-request file reads do not have to run again. */
-  answersKey?: string;
   unavailableAt?: string | null;
   /** The last refresh failure's own reason name — 'github-command-failed',
       'github-issue-mismatch', ... — so status can say what failed (F6). */
   unavailableReason?: string | null;
+  /** Read from a poster's block: the merge it names is not one this copy or GitHub confirms. */
+  notHere?: true;
+  /** The issue's format block cannot be read, so nothing is merged or accepted. */
+  noBlock?: true;
+  /** The ending's merge is here and is the one `apply` writes for this bounty, so it can be reversed by name. */
+  ownMerge?: true;
   formatRead?: 'absent' | 'invalid' | 'matches-record' | 'differs-from-record';
   formatReadAt?: string;
   formatUnavailableAt?: string | null;
@@ -92,10 +92,17 @@ const PUBLIC_ONLY = 'posting outside would publish the code, so GitHub posting i
 export const digest = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
 export const redact = (text: string): string => text.replace(/(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|glpat-[A-Za-z0-9_-]+)/g, '[credential redacted]');
 export const invalid = (reason: string, message: string): never => { throw new BountyRefused(reason, message); };
-export const publicationRef = (id: string): string => `refs/box-bounty/${id}-github`;
+export { publicationRef } from './refs.js';
 export const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 export const READABLE_LOGIN = /^[a-z\d][a-z\d-]{0,38}(?:\[bot\])?$/i;
 export const login = (value: unknown): string => typeof value === 'string' && READABLE_LOGIN.test(value) ? value : invalid('github-response-invalid', 'GitHub returned an unreadable account name; nothing was executed; next: check gh and rerun the same command');
+/** Who opened pull request n, or null when that cannot be read: whom a reward is for on an ending read from GitHub. */
+export function pullAuthor(root: string, repository: string, n: number): string | null {
+  try {
+    const pull = api(root, `repos/${repository}/pulls/${n}`);
+    return isObject(pull) && isObject(pull['user']) ? login(pull['user']['login']) : null;
+  } catch { return null; }
+}
 export const number = (value: unknown): number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : invalid('github-response-invalid', 'GitHub returned an unreadable number; next: check gh and rerun the same command');
 
 // The least GitHub CLI the tool runs on — every GitHub call is `gh api` or
@@ -105,21 +112,6 @@ export const number = (value: unknown): number => typeof value === 'number' && N
 // version exists.
 export const GH_LEAST = '2.0';
 const probedGh = new Set<string>();
-
-// K71: the version probe was one process start in every command that reaches GitHub. A program that passed it is remembered in the
-// project's local store, keyed by its path and stamped by its size and modification time, so a later command (another process) does not
-// repeat it; a replaced or upgraded gh has a new stamp and is probed again. The store is only read and written where it already exists
-// (a command never creates the project's `.box/local` for this), and a store that cannot be read or written just means the probe runs.
-const probeStamp = (path: string): string | null => {
-  try { const stat = statSync(path); return `${stat.size}:${stat.mtimeMs}`; } catch { return null; }
-};
-const probeKey = (path: string): string => `gh_probe:${path}`;
-function probeRemembered(root: string, path: string, stamp: string): boolean {
-  try { return existsSync(storeDbPath(root)) && metaGet(root, probeKey(path)) === stamp; } catch { return false; }
-}
-function rememberProbe(root: string, path: string, stamp: string): void {
-  try { if (existsSync(storeDbPath(root))) metaSet(root, probeKey(path), stamp); } catch { /* the probe just runs next time */ }
-}
 
 // BT59: every GitHub call goes through one transport — a function that takes `gh api`'s arguments and answers as `gh api
 // --include` does (status, then headers, a blank line, the body). The `gh` program is one implementation; a test can install
@@ -136,9 +128,9 @@ function checkReadDeadline(deadline: number): void {
   if (Date.now() >= deadline) throw new GitHubReadDeadlineReached();
 }
 
-function gh(root: string, args: readonly string[], readOnly = false, deadline = Infinity): string {
+function gh(root: string, args: readonly string[], deadline = Infinity): string {
   checkReadDeadline(deadline);
-  const { kind, call } = installedTransport === null ? chooseCall(root, readOnly) : { kind: 'test' as const, call: installedTransport };
+  const { kind, call } = installedTransport === null ? chooseCall(root) : { kind: 'test' as const, call: installedTransport };
   checkReadDeadline(deadline);
   const result = call(root, args);
   if (result.error !== undefined || result.status !== 0) {
@@ -172,7 +164,7 @@ export function chooseTransport(facts: { readonly ghOnPath: boolean; readonly to
 
 // `gh auth status` asked at most once per gh program per process, and only when a token is also present.
 const ghSignedInAt = new Map<string, boolean>();
-function chooseCall(root: string, readOnly = false): { readonly kind: 'gh' | 'token'; readonly call: GitHubTransport } {
+function chooseCall(root: string): { readonly kind: 'gh' | 'token'; readonly call: GitHubTransport } {
   const token = tokenFromEnvironment();
   let program: ReturnType<typeof resolveProgram> | null = null;
   try { program = resolveProgram('gh'); } catch { /* no gh on PATH */ }
@@ -190,18 +182,16 @@ function chooseCall(root: string, readOnly = false): { readonly kind: 'gh' | 'to
   });
   if (kind === 'none') return invalid('github-cli-missing', `GitHub bounties need a way to sign in to GitHub: GitHub CLI gh ${GH_LEAST} or later, or a token in GH_TOKEN — neither was found (https://cli.github.com); next: install gh from https://cli.github.com and sign in with gh auth login, or set GH_TOKEN to a GitHub token, then rerun the same command`);
   recordSignIn(kind);
-  if (kind === 'gh') return { kind, call: programTransport(root, readOnly) };
+  if (kind === 'gh') return { kind, call: programTransport(root) };
   useTokenForGit(token);
   return { kind, call: (_cwd, args) => directRequest(token!, args, ghCallLimit) };
 }
 
-// The `gh` program as a transport: found on PATH, its version checked once (K71 remembers a passed probe across processes).
-function programTransport(root: string, readOnly = false): GitHubTransport {
+// The `gh` program as a transport: found on PATH, its version checked once per process.
+function programTransport(root: string): GitHubTransport {
   let program: ReturnType<typeof resolveProgram>;
   try { program = resolveProgram('gh'); }
   catch { return invalid('github-cli-missing', `GitHub bounties need a way to sign in to GitHub: GitHub CLI gh ${GH_LEAST} or later, or a token in GH_TOKEN — neither was found (https://cli.github.com); next: install gh from https://cli.github.com and sign in with gh auth login, or set GH_TOKEN to a GitHub token, then rerun the same command`); }
-  const stamp = probeStamp(program.path);
-  if (!readOnly && !probedGh.has(program.path) && stamp !== null && probeRemembered(root, program.path, stamp)) probedGh.add(program.path);
   if (!probedGh.has(program.path)) {
     // `gh version`, never `gh --version`: a gh.exe that is a wrapped program
     // may see the double-dash flag eaten by its own runtime before the
@@ -215,7 +205,6 @@ function programTransport(root: string, readOnly = false): GitHubTransport {
       return invalid('github-cli-too-old', `GitHub CLI gh ${GH_LEAST} or later is required — found gh ${found[1]}.${found[2]} (https://cli.github.com); next: upgrade gh from https://cli.github.com, then rerun the same command`);
     }
     probedGh.add(program.path);
-    if (!readOnly && stamp !== null) rememberProbe(root, program.path, stamp);
   }
   return (cwd, args) => launch(program, cwd, args);
 }
@@ -349,7 +338,7 @@ export function api(root: string, endpoint: string, payload?: object, method?: s
 export interface GitHubReadOptions { readonly readOnly?: boolean; readonly deadline?: number }
 
 export function readOnlyApi(root: string, endpoint: string, deadline?: number): unknown {
-  const body = splitResponse(gh(root, ['api', '--hostname', 'github.com', endpoint, '--include'], true, deadline)).body;
+  const body = splitResponse(gh(root, ['api', '--hostname', 'github.com', endpoint, '--include'], deadline)).body;
   try { return JSON.parse(body); }
   catch { return invalid('github-response-invalid', 'GitHub returned unreadable data; nothing changed; next: run the wait again'); }
 }
@@ -371,10 +360,17 @@ export function pages(root: string, endpoint: string, options: GitHubReadOptions
   }
 }
 
+// Read once in a command; the next command reads it again, so a write never goes out under an earlier run's account.
+const accounts = new Map<string, string>();
+atCommandStart(() => accounts.clear());
 export function signedAccount(root: string): string {
+  const held = accounts.get(root);
+  if (held !== undefined) return held;
   const account = api(root, 'user');
   if (!isObject(account)) return invalid('github-response-invalid', 'the signed-in account could not be read; next: run gh auth status, then rerun the same command');
-  return login(account['login']);
+  const name = login(account['login']);
+  accounts.set(root, name);
+  return name;
 }
 
 function ownRepository(root: string): string {

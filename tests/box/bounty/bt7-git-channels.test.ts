@@ -3,7 +3,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
-import { answerGitHub, applyBounty, closeBounty, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
+import { applyBounty, closeBounty, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
 import { asOneCommand, git as safeGit, gitOutcome } from '../../../packages/box-bounty/git.js';
 import { fixture } from './github-fixture.js';
 import { git, makeRepo, runRoot, write } from './support.js';
@@ -65,7 +65,7 @@ it('does not invoke a repository-relative signing program for a tool commit', ()
 
 it('keeps reference hooks disabled through look, apply and close', () => fixture(context => {
   postBounty(context.repo, context.id, 'github');
-  context.pr('solver'); answerGitHub(context.repo, context.id, 1);
+  context.pr('solver'); lookBounty(context.repo, context.id, 1);
   const marker = join(context.scratch, 'reference-ran');
   const hooks = join(context.scratch, 'reference-hooks'); mkdirSync(hooks);
   program(hooks, 'reference-transaction', marker, 0);

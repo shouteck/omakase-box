@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { answerGitHub, applyBounty, closeBounty, loadRecord, postBounty, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, applyBounty, closeBounty, loadRecord, postBounty, setMergeNoticeListener, lookBounty } from '../../../packages/box-bounty/index.js';
 import { landedSinceCollected, MARK_WAITS, setMarkPauseForTests } from '../../../packages/box-bounty/close.js';
 import { fixture, type GithubFixture, prHead, refused } from './github-fixture.js';
 import { CLI_DIST, git, rewriteRecordRaw, write } from './support.js';
@@ -60,7 +60,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
 
   it('apply after a hand merge, the same', () => posted(world => {
     const head = world.pr('solver1');
-    answerGitHub(world.repo, world.id, 1);
+    lookBounty(world.repo, world.id, 1);
     handMerge(world, head);
     expect(merged(world, 1)).toBe(true);
     expect(tipOf(world.bare, world.id)).toBeNull();
@@ -95,7 +95,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
   it('a mark a moment after the push, as on real GitHub, finishes in the same command', () => posted(world => {
     const { repo, bare, id, pr } = world;
     pr('solver1');
-    answerGitHub(repo, id, 1);
+    lookBounty(repo, id, 1);
     world.update({ markDelay: 1 });
     setMarkPauseForTests(() => {});
     try { applyBounty(repo, id, 1, { commit: headOfPull(world, 1) }); } finally { setMarkPauseForTests(null); }
@@ -107,7 +107,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
   it('a late mark keeps the branch at the head; the retry completes without a second push', () => posted(world => {
     const { repo, bare, id, pr } = world;
     const head = pr('solver1');
-    answerGitHub(repo, id, 1);
+    lookBounty(repo, id, 1);
     world.update({ markDelay: 5 }); // past the run's own wait: the first read and four more
     setMarkPauseForTests(() => {});
     try { applyBounty(repo, id, 1, { commit: headOfPull(world, 1) }); } finally { setMarkPauseForTests(null); }
@@ -120,17 +120,14 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     expect(tipOf(bare, id)).toBeNull();
   }));
 
-  it('a missing branch is never recreated: pending unless GitHub already reports the merge', () => posted(world => {
+  // BT118: apply reads the solution and the bounty branch every time, so a missing branch merges nothing.
+  it('a missing branch is never recreated: apply refuses and nothing is merged', () => posted(world => {
     const { repo, bare, id, pr } = world;
     pr('solver1');
-    answerGitHub(repo, id, 1);
     git(bare, ['update-ref', '-d', `refs/heads/box-bounty/${id}`]);
-    applyBounty(repo, id, 1, { commit: headOfPull(world, 1) });
-    expect(pending(world)).toContain('bounty-branch-not-advanced: bounty-branch-missing');
-    expect(tipOf(bare, id)).toBeNull();
-    world.update({ prs: world.state().prs.map(entry => ({ ...entry, merged: true, merged_at: '2026-10-01T00:00:00Z' })) });
-    closeBounty(repo, id);
-    expect(pending(world)).toBeNull();
+    const before = git(repo, ['rev-parse', 'HEAD']);
+    refused(() => applyBounty(repo, id, 1, { commit: headOfPull(world, 1) }), 'github-branch-changed');
+    expect(git(repo, ['rev-parse', 'HEAD'])).toBe(before);
     expect(tipOf(bare, id)).toBeNull();
   }));
 
@@ -138,7 +135,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
   it('solution 2 pushed onto the branch: apply of 1 merges here, and the branch keeps 2', () => posted(world => {
     const { repo, bare, id, pr } = world;
     pr('solver1');
-    answerGitHub(repo, id, 1);
+    lookBounty(repo, id, 1);
     const other = pr('solver2');
     git(bare, ['update-ref', `refs/heads/box-bounty/${id}`, other]);
     expect(applyBounty(repo, id, 1, { commit: headOfPull(world, 1) }).outcome).toBe('applied');
@@ -150,12 +147,25 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
   it('a tip that belongs to no pull request is refused as changed and nothing is pushed', () => posted(world => {
     const { repo, bare, id, pr } = world;
     pr('solver1');
-    answerGitHub(repo, id, 1);
     const stray = git(repo, ['commit-tree', '-m', 'stray', '-p', tipOf(bare, id)!, `${git(repo, ['rev-parse', 'HEAD'])}^{tree}`]);
     git(repo, ['push', bare, `${stray}:refs/heads/box-bounty/${id}`]);
-    applyBounty(repo, id, 1, { commit: headOfPull(world, 1) });
-    expect(pending(world)).toContain('github-branch-changed');
+    refused(() => applyBounty(repo, id, 1, { commit: headOfPull(world, 1) }), 'github-branch-changed');
     expect(tipOf(bare, id)).toBe(stray);
+    expect(merged(world, 1)).toBe(false);
+  }));
+
+  it('accept settles a solution though the branch was changed by hand; apply still refuses it', () => posted(world => {
+    const { repo, bare, id, pr, state } = world;
+    pr('solver1');
+    const stray = git(repo, ['commit-tree', '-m', 'by hand', '-p', tipOf(bare, id)!, `${git(repo, ['rev-parse', 'HEAD'])}^{tree}`]);
+    git(repo, ['push', bare, `${stray}:refs/heads/box-bounty/${id}`]);
+    const commit = headOfPull(world, 1)!;
+    expect(acceptBounty(repo, id, 1, commit).posted).toBe(true);
+    expect(state().comments).toHaveLength(1);
+    expect(state().issues[0]!.state).toBe('closed');
+    const before = git(repo, ['rev-parse', 'HEAD']);
+    refused(() => applyBounty(repo, id, 1, { commit }), 'github-branch-changed');
+    expect(git(repo, ['rev-parse', 'HEAD'])).toBe(before);
     expect(merged(world, 1)).toBe(false);
   }));
 
@@ -168,7 +178,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     allowUpdates(bare);
     git(repo, ['fetch', bare, 'refs/heads/main']);
     const unrelated = git(repo, ['commit-tree', '-m', 'no parent', `${git(repo, ['rev-parse', 'HEAD'])}^{tree}`]);
-    rewriteRecordRaw(repo, id, record => { for (const attempt of record['attempts'] as Record<string, unknown>[]) attempt['commit'] = unrelated; });
+    rewriteRecordRaw(repo, id, record => { for (const event of record['events'] as { solution?: Record<string, unknown> }[]) if (event.solution !== undefined) event.solution['commit'] = unrelated; });
     closeBounty(repo, id);
     expect(pending(world)).toContain('bounty-branch-not-advanced: head-not-descended');
     expect(tipOf(bare, id)).toBe(posted);
@@ -193,7 +203,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     const { repo, bare, id, pr } = world;
     const posted = tipOf(bare, id);
     pr('solver1');
-    answerGitHub(repo, id, 1);
+    lookBounty(repo, id, 1);
     // The head apply was shown before the push: the commit the merge is asked to name.
     const seen = headOfPull(world, 1);
     const later = pr('solver1');
@@ -208,7 +218,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
   it('a fast-forward hand merge not yet pushed still advances: nothing on the default branch predates the pull request', () => posted(world => {
     const { repo, bare, id, pr } = world;
     const head = pr('solver1');
-    answerGitHub(repo, id, 1);
+    lookBounty(repo, id, 1);
     world.update({ prs: world.state().prs.map(entry => ({ ...entry, created_at: '2099-01-01T00:00:00Z' })) });
     git(repo, ['reset', '-q', '--hard', loadRecord(repo, id).github!.commit]);
     git(repo, ['merge', '--ff-only', head]);

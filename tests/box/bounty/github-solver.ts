@@ -4,15 +4,16 @@ import { dirname, join } from 'node:path';
 import { applyBounty, closeBounty, gitOutcome, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
 import { gitBlobs, gitIndexWrite, gitWriteBlob } from '../../../packages/box-bounty/git.js';
 import type { IndexChange } from '../../../packages/box-bounty/git.js';
-import { commitFor, githubRepository } from './github-fixture.js';
-import { attemptsOf } from '../../../packages/box-bounty/record.js';
+import { commitFor, githubRepository, prHead } from './github-fixture.js';
 
-// BT107: apply on a posted bounty names its pull request and commit. A call that names no number takes the one collected attempt.
-const appliedTo = (repo: string, id: string, n?: number): { n: number; commit: string } | undefined => {
-  const attempts = attemptsOf(loadRecord(repo, id));
-  const named = n ?? (attempts.length === 1 && typeof attempts[0]!.pullRequest === 'number' ? attempts[0]!.pullRequest : undefined);
-  return named === undefined ? undefined : { n: named, commit: commitFor(repo, id, named) ?? '' };
+// BT107: apply on a posted bounty names its pull request and commit. A call that names no number takes the one pull request.
+const appliedTo = (repo: string, n?: number): { n: number; commit: string } | undefined => {
+  const prs = worlds.get(repo)?.state().prs ?? [];
+  const named = n ?? (prs.length === 1 ? prs[0]!.number : undefined);
+  return named === undefined ? undefined : { n: named, commit: worlds.get(repo)!.run(() => commitFor(repo, '', named)) ?? '' };
 };
+/** The head pull request n holds on this repository's stand-in, for a command line run outside it. */
+export const shownCommit = (repo: string, n: number): string => worlds.get(repo)!.run(() => prHead(n)) ?? '';
 import { CLI_DIST, git, ownerSays, runRoot } from './support.js';
 
 type World = ReturnType<typeof githubRepository>;
@@ -84,7 +85,7 @@ export function applyPullRequest(repo: string, id: string, working: string) {
 }
 export const applyGitHub = (repo: string, id: string, n?: number) => {
   const world = worlds.get(repo);
-  const target = appliedTo(repo, id, n);
+  const target = appliedTo(repo, n);
   const run = () => applyBounty(repo, id, target?.n, target === undefined ? undefined : { commit: target.commit });
   return world === undefined ? run() : world.run(run);
 };
@@ -92,6 +93,8 @@ export const closeGitHub = (repo: string, id: string, reason?: string) => {
   const world = worlds.get(repo);
   return world === undefined ? closeBounty(repo, id, reason) : world.run(() => closeBounty(repo, id, reason));
 };
+/** A read of a posted bounty asks GitHub, so it runs where that bounty's stand-in answers. */
+export const onGitHub = <T>(repo: string, read: () => T): T => worlds.get(repo)!.run(read);
 export const statusGitHub = (repo: string, options?: Parameters<typeof renderStatus>[1]) => {
   const world = worlds.get(repo);
   return world === undefined ? renderStatus(repo, options) : world.run(() => renderStatus(repo, options));

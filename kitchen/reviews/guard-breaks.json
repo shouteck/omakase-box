@@ -161,10 +161,10 @@
    "guarantees": [
     "R3"
    ],
-   "file": "packages/box-bounty/answer.ts",
-   "find": "  if (record.github?.kind === 'history') checkSolutionHistory(repoRoot, record, record.github, attempt.commit, 'nothing was merged');",
-   "replace": "  void checkSolutionHistory;",
-   "note": "apply stops asking the never-ship question again at the merge: a path the rules came to name after collection is merged",
+   "file": "packages/box-bounty/collect.ts",
+   "find": "const newCommits = checkSolutionHistory(root, record, publication, commit, consequence);",
+   "replace": "const newCommits = consequence === 'nothing was merged' ? [] : checkSolutionHistory(root, record, publication, commit, consequence);",
+   "note": "apply stops asking the never-ship question again at the merge: a path the rules came to name after look is merged",
    "tests": [
     "tests/box/bounty/bt80.test.ts"
    ]

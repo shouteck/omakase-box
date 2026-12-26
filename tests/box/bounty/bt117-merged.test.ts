@@ -169,7 +169,6 @@ describe('BT117: accepted on the posting copy, merged on GitHub, closed on anoth
       expect(ending(g)).toBe(fromA);
       expect(fromA).toContain('"state":{"kind":"closed-merged","pullRequest":1');
       const before = writes(g);
-      console.log(renderStatus(g.repo));
       expect(renderStatus(g.repo)).toContain('no open bounties');
       expect(loadRecord(g.repo, g.id).stage).toBe('applied');
       closeBounty(g.repo, g.id);

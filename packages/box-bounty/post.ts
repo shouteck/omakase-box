@@ -1,15 +1,12 @@
 import { bountyIssueTitle, ISSUE_BODY_MAX, ISSUE_TITLE_MAX, renderBountyIssue } from './issue.js';
 import { type GitHubPlan,PREVIEW_PUBLIC_NAMES,planGitHub } from './publish-plan.js';
 import { invalid,type GitHubChoice,digest,isObject,publicRepository,signedAccount,type GitHubPublication,publicationRef,remoteBranchSha } from './gh.js';
-import { reconcile } from './reconcile.js';
-import { owe } from './store.js';
-import { lstatSync,readFileSync } from 'node:fs';
+import { sendIssue } from './reconcile.js';
 import { join } from 'node:path';
-import { toolVersion } from './create.js';
 import { git } from './git.js';
 import { checkProjectClaims,shipRules } from './never-ship.js';
 import { boardAddress, tellBoard } from './board.js';
-import { loadRecord,appendEvents,recordScanFinding,retiredRoute,settleScanFindings,transitionTo } from './record.js';
+import { loadRecord,appendEvents,recordScanFinding,settleScanFindings,transitionTo } from './record.js';
 import { assertMinimumReward, rewardAmountFor, rewardForPost } from './money.js';
 import type { BountyRecord } from './record.js';
 import { repositoryAddress } from './repository.js';
@@ -45,24 +42,7 @@ function assertBodyFits(id: string, count: number, task: number): void {
 // block can never disagree.
 function bountyContent(record: BountyRecord): NonNullable<BountyRecord['content']> {
   if (record.content !== undefined) return record.content;
-  // Only an unposted draft from before BT15 reads its old public text. No
-  // source copy or returned folder is consulted, and no folder is changed.
-  const retired = retiredRoute(record);
-  if (retired !== null) return invalid(retired, `this bounty used a retired delivery route; next: end it with omakase-box close ${record.id}`);
-  if (record.folder === undefined) return invalid('record-corrupt', `this draft has no public task text; next: end it with omakase-box close ${record.id} and create a new one`);
-  let bytes: Buffer;
-  try {
-    const path = join(record.folder, 'bounty.json');
-    if (!lstatSync(path).isFile()) return invalid('legacy-task-unavailable', `the old public task is not a plain file; next: end it with omakase-box close ${record.id}`);
-    bytes = readFileSync(path);
-  }
-  catch { return invalid('legacy-task-unavailable', `the old draft's public task cannot be read; next: end it with omakase-box close ${record.id} and create a new one`); }
-  if (record.manifestSha256 !== undefined && digest(bytes) !== record.manifestSha256) return invalid('manifest-tampered', `the old draft public text changed; nothing was posted; next: end it with omakase-box close ${record.id} and create a new draft`);
-  let value: unknown;
-  try { value = JSON.parse(bytes.toString('utf8')); } catch { return invalid('record-corrupt', `the old draft public text is unreadable; next: end it with omakase-box close ${record.id} and create a new one`); }
-  const inputText = (item: unknown): item is { file: string; text: string } => isObject(item) && typeof item['file'] === 'string' && typeof item['text'] === 'string';
-  if (!isObject(value) || value['id'] !== record.id || !isObject(value['snapshot']) || value['snapshot']['commit'] !== record.snapshot?.commit || record.snapshot === undefined || !inputText(value['task']) || value['note'] !== null && !inputText(value['note'])) return invalid('record-corrupt', `the old draft public text is unreadable; next: end it with omakase-box close ${record.id} and create a new one`);
-  return { task: value['task'], note: value['note'], tool: typeof value['tool'] === 'string' ? value['tool'] : toolVersion() };
+  return invalid('record-corrupt', `this draft has no public task text; next: end it with omakase-box close ${record.id} and create a new one`);
 }
 
 function listingHistory(record: BountyRecord, repository: string, plan: GitHubPlan, reward: number): { branch: string; title: string; body: string } {
@@ -93,10 +73,8 @@ function assertTextFits(record: BountyRecord): void {
 
 // The text a post publishes is scanned as it will be published (BT45): the
 // issue title and the rendered issue body (title and task inside it). A legacy
-// why on an old record is scanned too, so a stored value is never published
-// (BT113). Its hits join the plan's — one hold.
 function withTextHits(plan: GitHubPlan, record: BountyRecord, text: { title: string; body: string }): GitHubPlan {
-  const hits = scanFields([['(issue title)', text.title], ['(issue body)', text.body], ['(why)', record.why ?? '']]);
+  const hits = scanFields([['(issue title)', text.title], ['(issue body)', text.body]]);
   return hits.length === 0 ? plan : { ...plan, scan: { ...plan.scan, hits: [...hits, ...plan.scan.hits] } };
 }
 
@@ -229,7 +207,7 @@ export function postGitHub(root: string, id: string, opts?: { choice?: GitHubCho
       // BT106: the pre-publish scan is the only hold on a post. The finding stays on the record (status shows it until it is
       // settled); nothing waits for an owner's word, and the next step is the one this kind of hit needs.
       recordScanFinding(record, hits, 'post');
-      appendEvents(root, record, 'post-held');
+      appendEvents(root, record);
       const first = hits[0]!;
       const next = isTextField(first.path) ? `the bounty's text: take the flagged text out and create the bounty again; omakase-box close ${id} ends this one`
         : isCommitField(first.path) ? 'an unpushed commit: a new commit removing the content does not help — the unpushed commit has to be rewritten, which is the owner\'s call, not the agent\'s to make alone; omakase-box close ' + id + ' ends this one'
@@ -268,7 +246,7 @@ export function postGitHub(root: string, id: string, opts?: { choice?: GitHubCho
     record.reward = { amount: reward!.amount };
     record.github = publication;
     git(root, ['update-ref', publicationRef(id), publication.commit]);
-    appendEvents(root, record, 'post-planned');
+    appendEvents(root, record);
   }
   if (record.github === undefined) {
     const approval = record.githubApproval!;
@@ -328,7 +306,7 @@ export function postGitHub(root: string, id: string, opts?: { choice?: GitHubCho
     }
     record.github = publication;
     git(root, ['update-ref', publicationRef(id), publication.commit]);
-    appendEvents(root, record, 'post-planned');
+    appendEvents(root, record);
   }
   const branchTip = remoteBranchSha(root, repository, record.github.branch);
   if (branchTip !== null && branchTip !== record.github.commit) {
@@ -337,17 +315,15 @@ export function postGitHub(root: string, id: string, opts?: { choice?: GitHubCho
   // A publication frozen by an older version may never have been measured.
   assertTitleFits(id, record.github.title);
   assertBodyFits(id, characters(record.github.body), 0);
-  // BT101: the branch push and the issue are owed, then sent by reconcile through the door, which runs the owner's
-  // word, the scan and BT69's never-ship sink at send time. A refusal or an incomplete send is this command's to name.
-  const key = owe(root, id, 'issue');
-  const sent = reconcile(root, id).find(entry => entry.key === key);
-  if (sent?.error !== undefined) throw sent.error;
+  // BT101: the branch push and the issue go out through the door, which runs the owner's word, the scan and BT69's
+  // never-ship sink at send time. A refusal or an incomplete send is this command's to name.
+  sendIssue(root, id);
   const posted = loadRecord(root, id);
   const publication = posted.github!;
   if (publication.issue === null) return invalid('github-post-incomplete', `post-incomplete: ${publication.state}; issue not recorded; next: retry omakase-box post ${id} or remove it with omakase-box close ${id}`);
   settleScanFindings(root, posted, 'went-out');
   if (posted.stage !== 'posted') transitionTo(root, posted, 'posted', { destination: publication.issue.url });
-  else appendEvents(root, posted, 'issue-recorded');
+  else appendEvents(root, posted);
   tellBoard(posted, 'posted');
   return { record: posted, destination: publication.issue.url };
 }

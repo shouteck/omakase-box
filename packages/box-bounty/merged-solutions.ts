@@ -4,7 +4,7 @@
 // never ignored. A head the posted commit already contains is never a solution. The poster's own merged pull request is
 // never a solution to accept. Every reader uses these functions, and they read the one list status reads.
 import { gitOutcome } from './git.js';
-import { apiOnce, isObject, login, pagesOnce, type GitHubReadOptions } from './gh.js';
+import { apiOnce, invalid, isObject, login, pagesOnce, remoteBranchSha, type GitHubPublication, type GitHubReadOptions } from './gh.js';
 
 export interface MergedPull {
   readonly n: number;
@@ -75,4 +75,16 @@ export function mergedWords(merged: readonly MergedPull[]): string {
   const numbers = merged.map(solution => `#${solution.n}`).join(', ');
   if (merged.length > 1) return `${numbers} are merged`;
   return merged[0]?.unconfirmed === true ? `${numbers} may be merged; accept it if it is the solution` : `${numbers} is merged; its solver is owed`;
+}
+
+/**
+ * The bounty branch still points at the posted commit, asked from the remote now. BT116: a tip that is the merge commit
+ * of a pull request GitHub merged into this branch explains the change. An ended bounty's branch is removed: the poster's
+ * standing accept of this head lets another copy still merge it.
+ */
+export function requireBranchUnchanged(root: string, publication: GitHubPublication, accepted: boolean, consequence: string): void {
+  const tip = remoteBranchSha(root, publication.repository, publication.branch);
+  if (tip !== publication.commit && !(accepted && tip === null) && !branchChangeExplained(root, publication.repository, publication.branch, publication.account, publication.commit, tip)) {
+    invalid('github-branch-changed', `${publication.branch} on the remote is ${tip ?? 'gone'}, not the ${publication.commit} this tool posted — it was changed outside the tool; ${consequence}; next: ask the owner — the remote branch was changed outside the tool`);
+  }
 }

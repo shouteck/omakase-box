@@ -17,20 +17,6 @@ const box = (cwd: string, args: string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
 
 describe('BT41 — a stranger reads what the tool does', () => {
-  it('the untracked records line names legacy files, never the old folder as the store', () => {
-    const repo = makeRepo({ 'app.txt': 'seed\n' });
-    write(repo, 'TASK.md', '# task\n');
-    finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md') }));
-    const oldFolder = '.' + 'box/' + 'bounties/';
-    const line = `legacy record files: none in ${oldFolder} are tracked in Git (local to this checkout)`;
-    for (const args of [['status', '--full']]) {
-      const run = box(repo, args);
-      expect(run.status, run.stderr).toBe(0);
-      expect(run.stdout).toContain(line);
-      expect(run.stdout).not.toContain(`records: ${oldFolder}`);
-    }
-  });
-
   it('the public issue with no note has no tried section, and its format block is byte-identical to master\'s shape', () => {
     fixture(({ repo, id, state }) => {
       postBounty(repo, id, 'github');

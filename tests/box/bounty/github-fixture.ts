@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import childProcess, { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
-import { attemptsOf, loadRecord } from '../../../packages/box-bounty/record.js';
 import { chmodSync, copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { expect, vi } from 'vitest';
@@ -222,10 +221,16 @@ else if (endpoint === 'graphql' && input.query && input.query.includes('pullRequ
 }
 // BT102: who edited an issue's text.
 else if (endpoint === 'graphql' && input.query && input.query.includes('issue(number') && input.query.includes('userContentEdits')) {
-  const issue = state.issues.find(issue => issue.number === input.variables.number);
-  if (!issue) fail();
-  const edits = issue.editedBy ?? [];
-  result = { data: { repository: { issue: { userContentEdits: { nodes: edits.slice(0, 100).map(login => ({ editor: login === null ? null : { login } })), pageInfo: { hasNextPage: edits.length > 100 } } } } } };
+  const history = issue => { const edits = issue.editedBy ?? []; return { userContentEdits: { nodes: edits.slice(0, 100).map(login => ({ editor: login === null ? null : { login } })), pageInfo: { hasNextPage: edits.length > 100 } } }; };
+  // BT118: status asks about every listed issue in one query, each under its own alias.
+  const aliased = [...input.query.matchAll(/(i\d+):issue\(number:(\d+)\)/g)];
+  const repository = {};
+  for (const [, alias, number] of aliased.length > 0 ? aliased : [[null, 'issue', input.variables.number]]) {
+    const issue = state.issues.find(issue => issue.number === Number(number));
+    if (!issue) fail();
+    repository[alias] = history(issue);
+  }
+  result = { data: { repository } };
 }
 else if (endpoint === 'graphql') {
   const issue = state.issues.find(issue => issue.number === input.variables.number);
@@ -546,7 +551,7 @@ function contextFor(world: World): GithubFixture {
   const prCommit = (sha: string, author = 'solver', files = ['app.txt'], base = `box-bounty/${id}`) => {
     const n = state().prs.length + 1;
     git(repo, ['push', bare, `+${sha}:refs/pull/${n}/head`]);
-    update({ prs: [...state().prs, { number: n, user: { login: author }, base: { ref: base, repo: { full_name: world.repository } }, head: { sha }, files: files.map(filename => ({ filename })) }] });
+    update({ prs: [...state().prs, { number: n, user: { login: author }, base: { ref: base, repo: { full_name: world.repository } }, head: { sha }, created_at: new Date().toISOString(), files: files.map(filename => ({ filename })) }] });
   };
   const pr = (author = 'owner', extra: Record<string, string> = {}, base = `box-bounty/${id}`, history = `box-bounty/${id}`): string => {
     const solver = join(scratch, `solver-${state().prs.length}`);
@@ -564,7 +569,7 @@ function contextFor(world: World): GithubFixture {
     git(solver, ['-c', 'user.name=solver', '-c', 'user.email=solver@test.invalid', 'commit', '-qm', `fix (pr ${n})`]);
     const sha = git(solver, ['rev-parse', 'HEAD']);
     git(solver, ['push', 'origin', `HEAD:refs/pull/${n}/head`]);
-    update({ prs: [...state().prs, { number: n, user: { login: author }, base: { ref: base, repo: { full_name: 'owner/project' } }, head: { sha }, files: ['app.txt', ...Object.keys(extra)].map(filename => ({ filename })) }] });
+    update({ prs: [...state().prs, { number: n, user: { login: author }, base: { ref: base, repo: { full_name: 'owner/project' } }, head: { sha }, created_at: new Date().toISOString(), files: ['app.txt', ...Object.keys(extra)].map(filename => ({ filename })) }] });
     return sha;
   };
   return { repo, bare, scratch, id, state, update, pr, prCommit, bin };
@@ -650,11 +655,6 @@ function cloneWorld<M extends World & { readonly prSha?: string }>(master: M, sc
   // master's: otherwise every git transport would reach the shared world.
   const configPath = join(repo, '.git', 'config');
   writeFileSync(configPath, readFileSync(configPath, 'utf8').replaceAll(master.bare.replaceAll('\\', '/'), bare.replaceAll('\\', '/')));
-  const record = JSON.parse(readRecordRaw(repo, master.id));
-  if (record.folder !== undefined) {
-    record.folder = join(scratch, 'legacy-draft');
-    writeRecordRaw(repo, master.id, JSON.stringify(record));
-  }
   // The gh launcher needs no path rewrite on Windows — gh.exe is node itself
   // and finds its script through BT6_GH_STANDIN, which withGhEnv rebinds to
   // this copy. The cp above made a byte copy, though: relink so each launch
@@ -699,14 +699,8 @@ export function sharedPostedFixture(options: PostedOptions = {}) {
   return { ...contextFor(world), waitingPr: world.prSha, run: <T>(action: () => T): T => withGhEnv(world, action) };
 }
 
-/** The commit `apply <id> <n> <commit>` names for pull request n: the solution look collected, else the head the stand-in holds. */
-export function commitFor(repo: string, id: string, n: number): string | undefined {
-  try {
-    const attempt = attemptsOf(loadRecord(repo, id)).find(candidate => candidate.n === n || candidate.pullRequest === n);
-    if (attempt !== undefined) return attempt.commit;
-  } catch { /* no record here: the stand-in answers */ }
-  return prHead(n);
-}
+/** The commit `apply <id> <n> <commit>` names for pull request n: the head the stand-in holds. */
+export const commitFor = (_repo: string, _id: string, n: number): string | undefined => prHead(n);
 
 /** The head a pull request holds on the stand-in now, read from the state file the fixture points the process at (BT6_GH_STATE). Undefined when no stand-in runs. */
 export function prHead(n: number): string | undefined {

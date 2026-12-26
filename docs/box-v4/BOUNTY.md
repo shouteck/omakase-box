@@ -66,11 +66,9 @@ hidden alias.
 ## Wait for a solution
 
 `omakase-box status <id> --wait [--timeout <seconds>] [--json] [--repo <path>]`
-observes a posted bounty without changing it. It returns on an open pull request
-targeting the bounty's recorded branch whose PR number and head commit are not
-in the record's seen set. An unseen solution already present returns on the
-first poll. Nothing is marked seen: ordinary `status <id>` still shows and
-marks those solutions afterwards.
+observes a posted bounty without changing it. It returns at once when an open
+solution is waiting (not a draft, not the poster's own), and otherwise as soon as
+one arrives; an accepted or ended bounty returns at once and says so.
 
 The default timeout is 600 seconds, with integer values from 1 to 3600. Polls
 are 30 seconds apart; the last sleep stops at the deadline. `gh run watch`
@@ -78,24 +76,21 @@ provides the polling precedent (`-i, --interval`, default 3 seconds; no timeout
 option, checked with `gh run watch --help`). This command polls more slowly
 because each poll reads GitHub's API, and always has a bounded timeout.
 
-`solution` names each new PR, head commit and URL. `timeout` explicitly says no
+`solution` names each open PR, head commit and URL. `timeout` explicitly says no
 solution arrived within the chosen seconds and nothing changed; both exit 0.
 SIGINT or SIGTERM returns `cancelled`, says nothing changed and exits 130.
 An unreadable upstream stops immediately with a named refusal (exit 3), never
-a retry or a successful empty result. Drafts refuse `wait-not-posted`, ended
-bounties `wait-bounty-ended`; taken bounties use `taken-status-options`.
-Unknown ids use `unknown-bounty`. `--wait` requires an id and cannot be combined
-with `--full` or `--comments`. `--timeout` needs `--wait`; invalid
-combinations or timeout values are usage errors (exit 2).
+a retry or a successful empty result. Drafts refuse `wait-not-posted`; taken
+bounties use `taken-status-options`. Unknown ids use `unknown-bounty`. `--wait`
+requires an id and cannot be combined with `--full` or `--comments`. `--timeout`
+needs `--wait`; invalid combinations or timeout values are usage errors (exit 2).
 
-With `--json`, exactly one `box-bounty/status-wait@1` document is printed:
+With `--json`, exactly one `box-bounty/status-wait@2` document is printed:
 `id`, `outcome`, `timeoutSeconds`, `pollSeconds`, ISO `startedAt` and `endedAt`,
 `polls`, and `solutions` (each with `pullRequest`, full `commit`, `url`, `author`).
 Timeout and cancellation have an empty solutions array. Refusals retain
-`box-bounty/refusal@1`. There is no reminder, background process or notification.
-Wait bypasses ordinary status's board reads, seen marking and managed-file synchronization. The record is read
-from a disposable stable SQLite/WAL copy so even SQLite's shared-memory files
-in the project are untouched; legacy JSON can be read without importing it.
+`box-bounty/refusal@1`. There is no reminder, background process or notification,
+and no board read.
 
 A fresh git clone contains no
 `node_modules` and no built output, so `dist/cli.js` is missing until three
@@ -131,7 +126,7 @@ only in commands that would run that program anyway; presence checks are
 PATH lookups, never a spawned probe.
 
 Run inside a Git checkout (or pass `--repo`) — `help` works
-anywhere; `help` prints the whole journey on one screen. `create` writes the bounty's record and Git bookmark. Nothing leaves the
+anywhere; `help` prints the whole journey on one screen. `create` writes the draft's file. Nothing leaves the
 machine until `post` publishes the GitHub issue and branch. Every outcome is a
 named state: refusals print
 `refused (<name>)` and exit 3; usage errors exit 2; operational failures
@@ -149,16 +144,14 @@ and `omakase-box --version` print the tool's version.
 With one open bounty, omit its identifier: `bounty look 1`, `bounty apply 1`,
 or `bounty status --comments`. With several, the refusal names them
 so you can choose. `status <id>` shows what needs doing first. `--full` adds
-the reports. A listing marks a solution as new the first time the
-tool shows it, then as seen since that time. Seen means only that it was shown.
+the reports.
 
 Every open bounty also shows its age: `open N days; last solution N days ago`
 (or `open today`, `no solution yet`, or `N solution(s) waiting` when pull
-requests wait uncollected), from the posted event and the newest collected
-solution — or the newest waiting pull request when nothing is collected yet. Age timestamps must have the record's ISO date-time shape
+requests wait), from the posting time and the newest waiting pull request. Age timestamps must have the record's ISO date-time shape
 and name a real calendar date and clock time; anything else is named `age
 unavailable` (`null` in JSON), never turned into a duration or republished as
-an ISO fact. When an attempt's collection time is invalid, latest activity is
+an ISO fact. When a waiting pull request's time is invalid, latest activity is
 explicitly unavailable rather than an older timestamp shown as the newest.
 When a posted bounty has had nothing new for 14 days the first `status` or `box
 bounty` to see it adds one line — that it has had no new solution, and that
@@ -167,51 +160,42 @@ you can keep waiting or end it with `omakase-box close <id> --reason
 lines per command, the oldest first). Nothing happens automatically: the
 tool never closes, expires or changes a bounty on its own.
 
-An open bounty posted from another computer is picked up here from GitHub alone.
-`look`, `apply`, `close` and `status <id>` read its issue, its live branch and its
-pull requests; `status`, `status --json` and a command that names no id ask
-GitHub for the account's open bounties. Then every command works as on the
-posting computer, with the same refusals, scans and merge checks.
+`status` shows the drafts and unfinished work kept here, then the signed-in
+account's open bounties read from GitHub, then the five bounties most recently
+closed, each on one short line from that same listing (`--full` lists all);
+`status <id>` reads any one of them, open or closed. When GitHub cannot be read,
+the files are still shown with one line saying GitHub was not read. `look`,
+`apply`, `close` and `status <id>` read the issue, its live branch and its pull
+requests. Any clone of the project signed in as the poster works the same way.
 
-The read is refused, with nothing recorded, unless the issue names this copy's own
-repository and `box-bounty/<id>` (`github-bounty-mismatch`), and the live branch
-is at the commit the issue names, or at a merge of a solution into it
-(`github-branch-changed`). Commits beneath the posted commit that this copy's main branch lacks
+The read is refused unless the issue names this copy's own repository and
+`box-bounty/<id>` (`github-bounty-mismatch`). `look` and `apply` refuse
+unless the live branch is at the commit the issue names, or at a merge of a
+solution into it (`github-branch-changed`). Commits beneath the posted commit that this copy's main branch lacks
 are listed, because `look` shows only what comes after it, and each meets the
 never-ship rules (`answer-never-ship`).
 
 Only the GitHub account that posted a bounty can finish it: signed in as another
-one, a rebuilt bounty is `unknown-bounty` or `github-bounty-not-yours`.
+one, it is `unknown-bounty` or `github-bounty-not-yours`.
 
 When another account may have changed the issue (its task, commit or reward), `apply` refuses
 `reward-edited` until the amount is stated again with `--reward`, and `look` names the commits beneath. A
-closed issue ends the bounty here only by the state in its format block, counted
-while no other account edited the issue, and a merge only when its commit is on
-this copy's current or main branch, above the posted commit, or GitHub reports
-the named pull request into the bounty branch merged as that commit. `apply`
-merges nothing when the issue cannot be read or its ending cannot be confirmed
-(`github-ending-unconfirmed`); `status` then says only that, and
-`close` ends the bounty on this computer only, writing nothing to GitHub. Before a
-retried command comments or asks for payment it reads the issue again, and does
-neither when the issue is closed and its block, never edited by another account,
-names another merge. GitHub does not say who was paid, so a copy that learned of a merge this way
-never says `you owe` or `paid` from its own record. A record
-this copy already had is not rebuilt.
+closed issue ends the bounty only by the state in its format block, counted
+while no other account edited the issue. `status <id>` shows that ending as the
+block states it (`applied as <commit>`, with `not in this copy` when so). Before
+a command writes, merges or names whom to pay on the strength of a merge, the
+commit must be on a branch of this copy or on main, above the posted commit, or
+GitHub must report the named pull request into the bounty branch merged as that
+commit. `apply` merges nothing when the issue cannot be read or its ending cannot
+be confirmed (`github-ending-unconfirmed`), and `close` then writes nothing.
+Before a retried command comments or asks for payment it reads the issue again.
+GitHub does not say who was paid, so an ending read from it never says `you owe`
+or `paid` on its own; the website says that. Before a merge, the terms of an open
+bounty (reward, body, edited by another account) are read again.
 
-An ending stated in the format block counts on every copy while the issue is
-closed on GitHub, and the record takes it with no comment and no merge. Before a
-merge, the terms of an open bounty (reward, body, edited by another account) are
-read again on every copy.
-
-The compact `status`/`omakase-box` views stay bounded as the record count
-grows: past five ended bounties only the five most recent are joined on the
-`ended` line with the rest one `status --full` away, and past ten open
-bounties, `status` names the first ten plus the count of the rest. A `records:` line in `status --full`
-says whether `.box/bounties/` is tracked in Git, and the
-first `status` in a checkout warns when it is (the `--json`
-documents always carry the fact) — committed records
-publish owner-only context (the why, the saved job, the local path) to any
-public remote the repository pushes to.
+The compact `status`/`omakase-box` views stay bounded as the number of bounties
+grows: past five closed ones only the five most recent are named on the `ended`
+line, with the rest one `status --full` away.
 
 ## Reading as JSON
 
@@ -239,16 +223,16 @@ later without breaking `@1`.
 
 **Forward compatibility.** Inside one schema version a document may gain keys, and an open field may gain values; a reader written for `@1` must ignore keys it does not know and must not treat an unknown value in an open field as an error. A key disappearing or being renamed, a type changing, a closed field gaining a value, any listed value disappearing, or a meaning changing is breaking and belongs in `@2`. Before 1.0 the owner may approve removals inside `@1` (BT109 did, for the solver's permission switch); the wave file lists each one, value by value, as an owner-approved breaking change. The value-like fields are on record in `tests/box/bounty/SURFACE.txt` as `values <schema> <path> open|closed ...`; values are `|`-separated and percent-encoded where a character needs it. Every value-like field is open except `foreignFields[].source`, whose only values are `solver` and `other account`. The open fields are:
 
-- `box-bounty/apply@1`: `outcome`, `stage`
+- `box-bounty/apply@2`: `outcome`, `stage`
 - `box-bounty/close@1`: `outcome`, `stage`
 - `box-bounty/discover@1`: `began`, `solving.mode`
 - `box-bounty/look-export@1`: `source`
-- `box-bounty/look@1`: `files[].change`, `payTo`, `tooLarge.reason`
+- `box-bounty/look@2`: `files[].change`, `payTo`, `tooLarge.reason`
 - `box-bounty/post@1`: `stage`
 - `box-bounty/refusal@1`: `refused`
 - `box-bounty/setup@1`: `action`
-- `box-bounty/status-wait@1`: `outcome`
-- `box-bounty/status@1`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].events[].stage`, `bounties[].github.formatRead`, `bounties[].github.formatRepair`, `bounties[].github.kind`, `bounties[].github.lifecycle`, `bounties[].github.pay.unattributed`, `bounties[].github.pullRequests[].firstSight.local`, `bounties[].github.pullRequests[].firstSight.remote`, `bounties[].github.pullRequests[].payTo`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].landingChecks[].state`, `bounties[].mergeNow.result`, `bounties[].scanFindings[].where`, `bounties[].solutions[].outcome`, `bounties[].solutions[].payTo`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`, `owner.decision`, `owner.decisionLevel`
+- `box-bounty/status-wait@2`: `outcome`
+- `box-bounty/status@2`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].events[].stage`, `bounties[].github.formatRead`, `bounties[].github.formatRepair`, `bounties[].github.kind`, `bounties[].github.lifecycle`, `bounties[].github.pullRequests[].firstSight.local`, `bounties[].github.pullRequests[].firstSight.remote`, `bounties[].github.pullRequests[].payTo`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].landingChecks[].state`, `bounties[].scanFindings[].where`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`, `owner.decision`, `owner.decisionLevel`
 - `box-bounty/submit@1`: `outcome`
 - `box-bounty/take@1`: `outcome`, `stage`
 
@@ -287,7 +271,7 @@ these go here and not to standard output) and `foreignFields` (as above):
 | `create` | `create@1` | `id`, `repoRoot`, `record`, `title`, `titleShortened`, `taskFile`, `scan {hits, notScanned}`, `neverShipRemoved`, `reward`, `waitsForOwner`, `next` |
 | `post --preview` | `post-preview@1` | `id`, `posted: false`, `repository`, `branch`, `title`, `issueBody`, `base`, `head`, `tip`, `pushed`, `wip`, `include`, `withChanges`, `untracked` |
 | `post` | `post@1` | `id`, `posted: true`, `destination`, `repository`, `branch`, `base`, `commit`, `issue {number, url}`, `reward`, `scanBinary`, `stage`, `next` |
-| `apply` | `apply@1` | `id`, `outcome` (`applied` or `conflicts`), `attempt`, `mergeCommit`, `stage`, `conflicts`, `clean`, `commitsTouchingConflicts`, `base`, `firstMergeNotice`, `pay`, `github {pending, closedNote}`, `notOnGitHub {upstream, ahead, publish}`, `resume`, `revert`, `job`, `next` |
+| `apply` | `apply@2` | `id`, `outcome` (`applied` or `conflicts`), `pullRequest`, `mergeCommit`, `stage`, `conflicts`, `clean`, `commitsTouchingConflicts`, `base`, `pay`, `github {pending, closedNote}`, `notOnGitHub {upstream, ahead, publish}`, `resume`, `revert`, `job`, `next` |
 | `close` | `close@1` | `id`, `outcome` (`closed`, `already-ended` or `attempt-withdrawn`), `stage`, `reason`, `pay`, `github {pending, closedNote}`, `job` |
 | `take` | `take@1` | `id`, `outcome`, `repository`, `stage`, `branch`, `bountyBranch`, `baseCommit`, `workspace`, `reward` |
 | `take --preview` | `take-preview@1` | `id`, `taken: false`, `repository`, `bountyBranch`, `branch`, `baseCommit`, `workspace`, `reward` |
@@ -302,44 +286,35 @@ quote, a newline, a control character, a bidi override and a forged-schema fragm
 text appears only under a listed field. A test (`bt61-agreement.test.ts`) maps every labelled line a mutating command prints
 (`next:`, `github:`, `scan hit:` ...) to a field the same document carries, and fails when one is missing.
 
-`status --json` prints `{schema, repository, acting, bounties}` (BT110 removed `owner`) and each bounty carries
-`id, title, why, stage, createdAt, openedAt, lastActivityAt, baseCommit, reward, payment, job, resume,
-github, scanFindings, solutions, mergeNow, events,
-next, corrupt`. `payment` is `{owed, solver, paidAt}` on a merged bounty
-whose bound reward is above $0 — `owed` the amount still unpaid, `paidAt`
-the time the owner recorded payment or `null` — or `null` when nothing is
-owed. `resume` is the saved job context (`{branch, commit,
-changed, note}`) or `null` on records from before contexts were kept.
-A record file that no longer reads is listed with `corrupt: true` and
-every fact `null`. `solutions` entries name `n, pullRequest, collected,
-seen, author, commit, outcome, changed, added, deleted, conflicts,
-report, payTo, merged`; `mergeNow` is the fresh "would it merge now" read
-the text view runs under `--full` — `{attempt, result, conflicts,
-detail}` or `null` when nothing applies — beside `solutions[].conflicts`,
-which stays the collection-time fact. `github`, when present, names the
-repository, branch, bound commit, issue number and URL, the issue's
-recorded `state` (open or closed) beside the publication's own
-`lifecycle`, the issue-format comparison (`formatRead`, `formatReadAt`,
-`formatUnavailableAt`, `formatRepair`), waiting pull requests, comment
-count, any owed `pending` action and a merged bounty `pay` record.
-`next` is the text view's one next line — an open bounty's next step, or
-the asked-for / last-ended record's "continue the saved job" when nothing
-is open.
+`status --json` (`status@2`) prints `{schema, repository, acting, board,
+bounties, closed}` and each bounty carries `id, title, stage, createdAt,
+openedAt, lastActivityAt, baseCommit, reward, payment, board, owed_now, resume,
+github, scanFindings, notAccepted, events, next, corrupt, fromOthers`.
+`bounties` holds the drafts and unfinished work kept here and the open ones read
+from GitHub (with an id, that bounty, open or closed). `closed` lists the closed
+ones by `id, title, closedAt, issue, payment` from one listing, `payment` being
+the website's line while money is owed on one of the five most recent.
+`payment` on a bounty is `{owed, solver}` on a merged bounty whose bound
+reward is above $0, or `null`. `resume` is the saved job context (`{branch,
+commit, changed}`) or `null`. A file that no longer reads is listed with
+`corrupt: true` and every fact `null`. `github`, when present, names the
+repository, branch, bound commit, issue number and URL, the issue's `state`
+beside the publication's own `lifecycle`, the issue-format comparison
+(`formatRead`, `formatReadAt`, `formatUnavailableAt`, `formatRepair`), waiting
+pull requests, comment count, any owed `pending` action and a `pay` record while
+a command holds one. `next` is the text view's one next line.
 
-`look <id> <n> --json` prints `{schema, id, n, pullRequest, collected,
-author, commit, files, report, payTo, large, diff, fromOthers}` — `files`
-is `{path, change}` pairs in Git's name order, `diff` is the unified diff
-or `null` on a large change without `--full` (the text view's rule), and
-`fromOthers` is `{from, text}` — the pull request's own description — or
-`null` on attempts recorded before the description was kept.
+`look <id> <n> --json` (`look@2`) prints `{schema, id, n, pullRequest, author,
+commit, files, report, payTo, large, diff, tooLarge, fromOthers}` — `files` is
+`{path, change}` pairs in Git's name order, `diff` is the unified diff or `null`
+on a large change without `--full`, and `fromOthers` is `{from, text}` — the pull
+request's own description.
 
 ## Look at a solution
 
-`look <id> <n>` collects pull request `<n>` itself — every check the old
-`answer` command ran first, before anything is written — then prints the
-change the solver made: the diff the pull request makes against
-the commit the bounty named, computed on objects the tool already fetched.
-When `<n>` names an attempt already collected it just shows it.
+`look <id> <n>` reads pull request `<n>`, checks it, and prints the change the
+solver made: the diff the pull request makes against the commit the bounty named,
+computed on objects the tool fetched. Nothing about it is kept.
 Nothing is checked out, no folder is made and there is nothing to remove —
 looking touches neither your working tree, index, branch nor configuration,
 and the tool runs nothing of the solver's to print it. The solver's lines
@@ -627,15 +602,11 @@ The tool does not pay, does not know whether payment was made, holds no money
 and does not protect the solver: posting a solution does not guarantee the
 reward, and payment — if any — is the owner's to make by hand.
 
-**Recording that a solver was paid.** A merged bounty whose bound reward is
-above $0 reads as owed until the owner says otherwise: `status <id>`
-shows the payment line. Once the owner has paid by hand,
-no command records a payment any more. A payment recorded before BT110 stays in the bounty's history and is read as it was. `status` says nothing of a
-payment once it is paid, and `status --json` carries `payment: {owed, solver, paidAt}`. The
-fact stays on the computer that recorded it, and payment
-stays private between owner and solver — nothing about it is ever posted to
-the issue. The tool records the owner's word and never checks, moves or
-enforces money.
+**Payment.** A merged bounty whose bound reward is above $0 owes it: `status <id>`
+shows the payment line and `status --json` carries `payment: {owed, solver}`. The
+tool records no payment; whether it was paid is the website's word where the board
+is on, and otherwise not known. Nothing about it is posted to the issue, and the
+tool never moves or enforces money.
 
 **The board.** When the owner has set the open bounty board's address
 (the `board` address in the owner's settings file; empty, the default until the public board
@@ -710,12 +681,12 @@ it merges cleanly onto the current branch and which paths clash if not (read
 through `git merge-tree`, so the worktree and index never move), the stated
 flags, and the sentence that nothing was run. `apply <id> <n>` is an ordinary
 `git merge` of the pull request's commits onto the current branch — one merge
-commit naming the bounty and the attempt — under the same working-tree
+commit naming the bounty — under the same working-tree
 protections every merge has. `git revert -m 1 <merge>` reverses it whenever
 you like; no tool command is needed.
 
-**An answer from any account can be collected and applied.** The author is
-recorded on the attempt as a fact — a GitHub-shaped login, nothing more — and
+**A solution from any account can be looked at and applied.** The author is
+a fact — a GitHub-shaped login, nothing more — and
 nothing it wrote is ever run: the fetch pulls objects only, the report reads
 them, and `apply` pins attribute lookups to the owner's own tree and reads
 hooks from an empty directory, so a returned `.gitattributes`, a merge driver,
@@ -793,8 +764,8 @@ repository:
 - tests and fixtures point `BOX_BOUNTY_SETTINGS_DIR` at a temporary folder.
 
 `settings.json` holds only those choices; the owner edits it by hand.
-`state.json` beside it is the tool's own memory (what it already said once, the
-notices, the first-merge records); a read command never rewrites the owner's file.
+`state.json` beside it is the tool's own memory (what it already said once and
+the notices); a read command never rewrites the owner's file.
 An honest limit: an agent running as the owner's account can edit these files
 directly; the tool cannot prevent that.
 
@@ -904,84 +875,46 @@ like never-ship, not a judgement on the agent.
 without writing anything and name their replacement. None is an alias.
 `post --preview` shows the publication plan.
 
-## The record — the bounty outlives the agent
+## What is kept — the bounty outlives the agent
 
-`create` also writes the record inside the repository — since BT96, one row
-per bounty in the checkout's shared SQLite store. Its path is the one Git names
-for `common/box/box.db` (`git rev-parse --git-path common/box/box.db`), so every
-worktree of one repository opens the same file. `node:sqlite` is a release
-candidate from Node 24.15 and experimental on the tool's minimum, Node 22.13;
-the packaging tests on Linux, Windows and macOS guard against an API change.
-Before BT96 the store was `.box/local/box.db` (a folder the tool keeps ignored;
-what remains there for the agent, such as `look --export`'s solutions, is never
-shipped or committed). The first open moves that old store once, whole, into the
-shared path. A later worktree's old store joins by bounty: an absent bounty is
-copied with its events and outbox rows; a bounty present
-in both is not merged. The tool keeps the shared store's copy, renames the other
-file `box.db.moved-<date>` and leaves it readable.
-Records written before that wave sat at `.box/bounties/<id>.json`; those
-files are still imported and honoured. The record holds the id, title, the
-public task and generated note facts, and the stage
-history — one event appended per transition, never rewritten. Records written
-before 15 October 2026 also carry the snapshot identifier
-(commit + tree + base); drafts made now keep none — the capture is used while
-`create` runs and nothing reads it after:
+A computer keeps a bounty only while its work is unfinished: one plain JSON file,
+`<git-common-dir>/omakase-box/<id>.json`, so every worktree of a clone sees the
+same. There is a file only for a draft that is not posted, a post that stopped
+halfway, and an apply or close whose part on GitHub is not finished, including an
+acceptance still to be posted. The command that finishes the work deletes it. A
+posted open bounty and an ended bounty have no file: they are read from GitHub
+each time, and nothing read there is written to disk.
+
+A command that changes a bounty holds a lock for that id; a second one refuses at
+once (`bounty-busy`), and a lock whose process no longer runs is taken over. A
+file that cannot be read is named with its path (`record-corrupt`), never
+overwritten or deleted. A command that is stopped is finished by running it
+again.
+
+Stages:
 
 ```
-drafted → posted → taken → answered → applied
-    ↘ held — a post the pre-publish scan or a named untracked file holds (see status);
-      "ask each time" takes are the solving side and wait on their own yes
-(ended early: rejected, withdrawn;
- an applied merge is reversed with ordinary git — the record
- stays applied; older records carry `confirmed` and `undone`
- stages and still load — a `confirmed` record's written yes
- stands and the bounty posts)
+drafted → posted → applied
+    ↘ held — a post the pre-publish scan or a named untracked file holds (see status)
+(ended early: rejected, withdrawn; an applied merge is reversed with ordinary
+ git — the bounty stays applied)
 ```
 
-The one-time move never hides a failure. A link or non-directory in the
-shared path is named `local-store-path-blocked`; a failed integrity check or
-unreadable payload is `local-store-corrupt`; a non-empty write-ahead log or a
-database that cannot be renamed aside is `local-store-move-deferred`. In each
-case nothing is installed in the shared path and the old store stays in use,
-with the line naming what to remove or close.
-
-`answered` is a waiting stage, not an ending: every answer lands there —
-nothing is run and nothing is merged until `apply` runs — and an answer that
-is not chosen does not end the bounty either; it stays a numbered **attempt**
-while more can come back. Every answer is kept: `record.attempts[]` holds
-each one's commit, change, outcome, conflict paths and report; `status` lists
-them all. Records written before attempts existed — a single `answer` on the
-record — load as attempt number 1 and still apply.
-
-Records written while checks existed still load: the load converts their
-check-era vocabulary to today's — a `verified` stage or outcome reads as
-`answered`, the never-green check outcomes as `set-aside` (recorded, never
-a default pick) — and drops the `level`, `replies` and singular `answer`
-they carried. `status` prints the converted words as history, never a
-promise about the current code.
-
-`status` lists open bounties first and names the next step. Ended ones are
-compact lines. The public task is held directly in the record; old note and
-job files remain readable. Private context from old records never enters an issue.
-
-Each collected pull request is pinned under
-`refs/box-bounty/<id>-answer-<n>`. Bounties drafted before 15 October 2026
-also pinned the working-state snapshot at `refs/box-bounty/<id>`; a draft made
-now pins nothing — the capture is a create-time working object. Ended stages
-remove those durability refs.
+`status` lists open bounties first and names the next step. The public task is
+held in the draft until it is posted. A solution is named by its pull request
+number; `look <id> <n>` reads and checks that pull request, and `apply` runs
+every check again on the commit named.
 
 ## The commands after create
 
 - `post <id>` publishes the issue and bounty branch on GitHub, after the
   owner's standing decision, private-repository hard stop and secret scan.
   `post <id> --preview` publishes nothing and shows the same plan.
-- `look <id> <n>` collects pull request `n` when needed and shows the
+- `look <id> <n>` reads and checks pull request `n` and shows the
   solver's diff inside a labelled block, marked as theirs. `--full` prints
   a large change; `--export` writes it to `.box/local/solutions/` and
   prints none of it.
-- `apply <id> [<n> <commit>]` collects when needed and merges the chosen solution. On a posted bounty the pull request number and its commit are required, checked as `accept` checks them; the merge is the acceptance unless an accept already stands.
-  Several applicable attempts require a number, with `apply-ambiguous`
-  naming the choice. Unknown numbers are `unknown-attempt`.
+- `apply <id> <n> <commit>` checks the named commit as `accept` checks it and merges it; the merge is the acceptance unless an accept already stands.
 - `close <id> [--reason "<text>"]` ends any open bounty. A supplied reason
   records `rejected`; otherwise it records `withdrawn`. An empty reason
   refuses as `missing-reason`. Repeating close reports the ended state and
@@ -994,46 +927,24 @@ fetched objects, checks descent from the published commit, refuses hostile
 paths and never-ship content throughout the new history, and refuses an empty
 change. It records facts without executing any solver program.
 
-**Collection reports facts, never a verdict.** A wrong fact is a bug we can
-find; a wrong verdict misleads and cannot be traced — so the report is policed:
-no "correct", "safe", "good", "recommended", "should accept" or
-"should reject", in any outcome, and a test keeps it that way. The report
-states only what was observed:
-
-- `report — attempt <n> for <id>` — which answer this is;
-- `from:` — who sent it (the GitHub account name) and
-  when it arrived;
-- `change:` — changed/added/deleted path counts and lines added/removed;
-- `current code:` — a dry merge read (`git merge-tree --write-tree`) of the
-  answer against the current branch, with the conflict paths when it would not
-  land — the worktree, index and `HEAD` never move for the read;
-- `flag:` lines — eager observations, never blocks: the answer touches a file
-  the stated rule marks as a test; files were added or deleted; the change is
-  above the stated size;
-- one always-present sentence — `nothing in the solution was run and this
-  report says nothing about whether it works`;
-- `next:` — the exact next command.
-
-Every answer lands at `answered` and **stops** — nothing is merged; `box
-bounty apply <id>` is the recorded decision, or `close <id> --reason "<why>"`
-ends the bounty with its reason. More answers are attempts 2, 3, … and `status` lists them all.
-When several attempts could apply, `apply` names them (`apply-ambiguous`) and
-`apply <id> <n> <commit>` picks one on a posted bounty — any attempt may be named, whichever account it
-came from.
+**The tool states facts, never a verdict.** A wrong fact is a bug we can
+find; a wrong verdict misleads and cannot be traced. Nothing in a solution is
+run, and `look` says so. Nothing is merged until `apply` runs; `close <id>
+--reason "<why>"` ends the bounty without a solution.
 
 **Applying is a real git merge, never a file write.** The change becomes a
 commit on the snapshot's base commit — the base tree plus the extracted delta
 (built on a temporary index — the worktree and real index are never touched),
 so the incoming side of the merge is the solver's change alone — and
 `git merge` brings it onto the current branch as a merge commit whose message
-names the bounty and the attempt. A conflict aborts the merge — the worktree
-and index come back byte-identical — and the record keeps its stage with the
-conflicting paths as the next step; fix them, commit, and `apply` retries, or
+names the bounty. A conflict aborts the merge — the worktree
+and index come back byte-identical and the conflicting paths are named; fix
+them, commit, and `apply` retries, or
 `close <id> --reason "<why>"` ends it. Work the merge would overwrite is refused by name
 (`apply-worktree-dirty`) before it can run — uncommitted content on a touched
 path, and any file that exists at a touched path but is not in the index (an
 ignored file the merge would silently clobber) — never damaged. Applying one
-attempt ends the bounty and removes every answer ref.
+solution ends the bounty.
 
 ## Reversing an apply
 

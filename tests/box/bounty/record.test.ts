@@ -1,4 +1,5 @@
 import { planBounty } from './owner-settings.js';
+import { refused } from './github-fixture.js';
 import { postToGitHub, collectPullRequest, applyGitHub, closeGitHub, statusGitHub } from './github-solver.js';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -6,7 +7,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BountyRefused, closeBounty, finalizeBounty, loadRecord, postBounty, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
 import type { BountyRecord, CreateOptions } from '../../../packages/box-bounty/index.js';
-import { CLI_DIST, RECORDS_DIR_REL, git, listTree, makeRepo, ownerSays, readRecord, recordExists, runRoot, write, writeRecord } from './support.js';
+import { CLI_DIST, RECORDS_DIR_REL, git, recordFilePath, listTree, makeRepo, ownerSays, readRecord, recordExists, runRoot, write, writeRecord } from './support.js';
 
 // The record and the lifecycle: the record file is written at create
 // and the bounty moves drafted → posted through recorded events — or ends as
@@ -47,7 +48,7 @@ describe('the bounty record', () => {
     expect('level' in record).toBe(false); // records written now carry no level
     expect(record.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect('snapshot' in record).toBe(false); // records written now keep no snapshot
-    expect(record.folder).toBeUndefined();
+    expect('folder' in record).toBe(false);
     expect(record.content?.task.text).toBe('the task\n');
     expect(record.events).toEqual([{ stage: 'drafted', at: record.createdAt }]);
     // The capture serves the scan and the note while create runs; nothing is
@@ -55,34 +56,17 @@ describe('the bounty record', () => {
     expect(git(repo, ['for-each-ref', '--format=%(refname)', 'refs/box-bounty/'])).toBe('');
   });
 
-  it('an old record that kept `snapshot` and its ref still loads and survives gc', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    const result = created(repo);
-    // Hand-made pre-BT24 shape: the record stored the snapshot field and
-    // create had pinned refs/box-bounty/<id> at its commit.
-    const record = { ...readRecord(repo, result.id), snapshot: result.plan.snapshot };
-    writeRecord(repo, record);
-    git(repo, ['update-ref', `refs/box-bounty/${result.id}`, result.plan.snapshot.commit]);
-    expect(loadRecord(repo, result.id).snapshot?.commit).toBe(result.plan.snapshot.commit);
-    // The durability ref pins snapshot.commit: gc --prune=now cannot take it.
-    git(repo, ['gc', '--prune=now', '-q']);
-    expect(git(repo, ['cat-file', '-t', result.plan.snapshot.commit])).toBe('commit');
-    // K73: closing no longer deletes refs/box-bounty/<id> (the end stage never touches that name: k73-retired-shapes.test.ts).
-  });
-
   it('never ships .box records inside a later bounty', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
-    const first = created(repo);
-    expect(recordExists(repo, first.id)).toBe(true);
+    // BT118: this version writes no record into the working tree; a file an older one left there stays out of a bounty.
+    const left = `${RECORDS_DIR_REL}/bt-000000000001.json`;
+    write(repo, left, '{}\n');
     const second = finalizeBounty(planBounty(options(repo, { })));
-    const shipped = second.plan.files.map(file => file.path);
-    expect(shipped.some(path => path.startsWith('.box/'))).toBe(false);
-    expect(shipped.some(path => path.includes(first.id))).toBe(false);
-    // The removal is accounted under the built-in rule (names shown only in the local preview, never inside the bounty): the record itself.
-    // BT113: the OPEN line file is no longer written, so only the record is removed.
+    expect(second.plan.files.map(file => file.path).some(path => path.startsWith('.box/'))).toBe(false);
+    // The removal is accounted under the built-in rule (names shown only in the local preview, never inside the bounty).
     const dotBox = second.plan.ruleRemovals.find(entry => entry.rule === 'dot-box');
     expect(dotBox?.removed).toBe(1);
-    expect(dotBox?.paths).toEqual([`${RECORDS_DIR_REL}/${first.id}.json`]);
+    expect(dotBox?.paths).toEqual([left]);
   });
 
   it('status says what to do on an empty project — never nothing', () => {
@@ -105,7 +89,9 @@ describe('the bounty record', () => {
     expect(status).toContain(`${second.id}  drafted`);
     expect(status).toContain(`omakase-box post ${open.id}`);
     expect(status).not.toContain('the first post will wait for the owner'); // BT104: no wait for a first post
-    expect(status).toContain(`ended: ${closed.id} withdrawn`);
+    // BT118: a closed draft is finished; nothing of it is kept.
+    expect(status).toContain('ended: none');
+    expect(status).not.toContain(closed.id);
   });
 
   it('a record left `undone` by the removed command still loads, shows what it is, and names a next step that exists', () => {
@@ -152,20 +138,16 @@ describe('the owner\'s written yes — the gate every post passes once', () => {
 });
 
 describe('close — ends an open bounty cleanly', () => {
-  it('ends any open stage, removes the durability ref, and repeats as a named state', () => {
+  it('ends a draft, keeps nothing of it, and refuses a second close by name', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     const { id } = created(repo);
     const first = closeGitHub(repo, id);
     expect(first.outcome).toBe('withdrawn');
-    expect(readRecord(repo, id).stage).toBe('withdrawn');
-    expect(readRecord(repo, id).events.map(event => event.stage)).toEqual(['drafted', 'withdrawn']);
+    expect(first.record.events.map(event => event.stage)).toEqual(['drafted', 'withdrawn']);
     const ref = spawnSync('git', ['-C', repo, 'rev-parse', '--verify', '-q', `refs/box-bounty/${id}`], { encoding: 'utf8' });
     expect(ref.status).not.toBe(0); // the ref is gone; gc may now prune the snapshot
-    const second = closeGitHub(repo, id);
-    expect(second.outcome).toBe('already-ended'); // a named state, not an error
-    const status = statusGitHub(resolveRepoRoot(repo));
-    expect(status).toContain('no open bounties');
-    expect(status).toContain(`${id} withdrawn`);
+    expect(existsSync(recordFilePath(repo, id))).toBe(false);
+    refused(() => closeGitHub(repo, id), 'unknown-bounty');
   });
 
   it('closes a posted bounty too', () => {

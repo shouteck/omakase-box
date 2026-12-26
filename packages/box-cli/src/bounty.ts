@@ -6,13 +6,12 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { asWholeRun, mergeMeaningLine, type BountyRecord } from '../../box-bounty/index.js';
-import { unacceptBounty, acceptDocument, acceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderHelp, renderPreview, renderStatus, renderHistory, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, renderOverview, showPath, statusDocument, lookDocument, readOnlyProcess } from '../../box-bounty/index.js';
-import { readBoardFacts } from '../../box-bounty/index.js';
+import { unacceptBounty, acceptDocument, acceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderHelp, renderPreview, renderStatus, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, renderOverview, showPath, statusDocument, lookDocument, readOnlyProcess } from '../../box-bounty/index.js';
 import { waitBounty, renderWait } from '../../box-bounty/index.js';
 import type { ParsedOptions } from '../../box-bounty/index.js';
 import { appliedRevert, applyDocument, closeAttemptDocument, closeDocument, createDocument, postDocument, postPreviewDocument, previewGitHub, previewGitHubFacts, refusalDocument, submitDocument, submitTakenResult, takeDocument, textDocument, UNKNOWN_ROLLBACK } from '../../box-bounty/index.js';
 import { attemptStatus, closeTaken, discover, discoverDocument, loadTaken, renderDiscover, submitTaken, takeBounty, takenOverview } from '../../box-bounty/index.js';
-import { rebuildOpen, escapeControls, exportLook, lookBounty, solverBlock, SOLVER_WORDS, renderResume, openRecords, endedContaining, readGitPinsOncePerProcess, boundAmount, payToLine, gitOutcome } from '../../box-bounty/index.js';
+import { rebuildOpen, escapeControls, exportLook, lookBounty, solverBlock, SOLVER_WORDS, renderResume, openRecords, endedRecords, readGitPinsOncePerProcess, boundAmount, payToLine, gitOutcome } from '../../box-bounty/index.js';
 import { previewTake, takePreviewDocument } from '../../box-bounty/index.js';
 
 // Does .git/config name this remote — read as bytes, so the apply output
@@ -104,6 +103,8 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
   // The command's own lines, collected as they are printed, so a document carries the text as data (and the text is unchanged).
   const out: string[] = [];
   const say = (line: string): void => { out.push(line); if (!jsonRequested) console.log(line); };
+  // Empty for a bounty read from GitHub: it has no saved job context.
+  const sayResume = (record: Parameters<typeof renderResume>[0]): void => { const block = renderResume(record); if (block !== '') say(block); };
   // help: the text is the content, so the document is its lines.
   const showText = (command: 'help', text: string, facts: Record<string, unknown> = {}): void => {
     if (jsonRequested) printDocument(textDocument(command, facts, text.split('\n'), notices));
@@ -136,11 +137,10 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
     if (positional[0]?.startsWith('bt-')) return positional;
     const root = resolveRepoRoot(repoPath(parsed), subcommand);
     // The bounties this command can act on: the open ones, plus for `close`
-    // an ended one whose outside work is still owed — close retries it. The
-    // store answers both without reading every record (BT31).
+    // an ended one whose outside work is still owed — close retries it.
     const listed = () => [
       ...openRecords(root),
-      ...(subcommand === 'close' ? endedContaining(root, '"pending": "') : [])
+      ...(subcommand === 'close' ? endedRecords(root).filter(record => record.github?.pending !== null && record.github?.pending !== undefined) : [])
     ];
     // BT102: GitHub is asked for bounties posted from another copy before this one chooses or says there is none.
     for (const line of rebuildOpen(root)) console.error(line);
@@ -308,7 +308,6 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
         } finally { process.removeListener('SIGINT', cancel); process.removeListener('SIGTERM', cancel); }
         return;
       }
-      readBoardFacts(root, id);
       if (parsed.switches.has('--json')) {
         // BT19: one document on standard output and nothing else. Everything
         // the text view prints — the acting-on line, the once-only notices,
@@ -365,14 +364,13 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       const revert = appliedRevert(result.record);
       let notOnGitHub: { upstream: string | null; ahead: number | null; publish: string | null } | null = null;
       let nextLine: string | null = null;
-      if (result.firstMergeNotice !== undefined) say(result.firstMergeNotice);
       if (result.payMessage !== undefined) for (const line of result.payMessage) say(line);
       if (result.record.github?.pending !== null && result.record.github?.pending !== undefined) say(result.record.github.pending);
       if (result.record.github?.closedNote !== undefined) say(`github: ${result.record.github.closedNote}`);
       if (result.outcome === 'applied' && revert === null) {
         say(`${result.record.id} — already applied${result.mergeCommit === undefined ? '' : ` — recorded at ${result.mergeCommit}`}`);
         say(`ended — ${UNKNOWN_ROLLBACK}`);
-        say(renderResume(result.record));
+        sayResume(result.record);
       } else if (result.outcome === 'applied') {
         // The saved job the bounty came from is what the agent returns to —
         // the compact form names it; the commit hash is `status --full`'s.
@@ -399,7 +397,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
             : `not on GitHub yet: this branch (${branch}) has no upstream and this checkout has no remote named origin — publish it by pushing ${branch} to the repository's remote`);
         }
         say(`ended — to reverse it: ${revert}`);
-        say(renderResume(result.record));
+        sayResume(result.record);
       } else {
         const branch = result.record.resume?.kind === 'recorded' ? result.record.resume.branch : 'the branch the bounty was created on';
         say(`${result.record.id} — merging attempt ${result.attempt} onto the current code conflicts in: ${(result.conflicts ?? []).map(showPath).join(', ')} — aborted; worktree and index are exactly as before`);
@@ -421,8 +419,6 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
         const github = result.record.github;
         printDocument(applyDocument(result, {
           notOnGitHub, pending: github?.pending ?? null, closedNote: github?.closedNote ?? null, payMessage: result.payMessage ?? [],
-          // With a payment line this field stays null, as it was in this document's version; `lines` carries the notice.
-          firstMergeNotice: result.payMessage === undefined ? result.firstMergeNotice ?? null : null,
           next: nextLine?.slice('next: '.length) ?? null
         }, out.join(String.fromCharCode(10)).split(String.fromCharCode(10)), notices));
       }
@@ -451,18 +447,16 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       const result = lookBounty(root, id, n!, { full: parsed.switches.has('--full'), whole: exporting });
       // BT107: on a posted bounty the last line says what merging means, before anyone merges.
       // --json asks GitHub for nothing: the line is not in the document.
-      const mergeLine = asJson || result.record.github?.state !== 'posted' ? null : lookMergeLine(root, result.record, result.attempt);
+      const mergeLine = asJson || result.record.github?.state !== 'posted' ? null : lookMergeLine(root, result.record, result.solution);
       if (asJson) {
         printDocument(lookDocument(result));
       } else {
-      const label = result.attempt.n;
+      const label = result.solution.n;
       // The stranger-text label stays every time — the solver's words are
       // never the tool's own. The read-off-objects reassurance is the help's
       // standing explanation (BT17).
-      say(`${id} solution ${label} — ${result.collected ? 'collected — ' : ''}written by the solver, not by the tool; nothing in it was run or checked out.`);
-      // PF27: a pull request collected again at a new head: its number shows the latest version, which has its own solution number.
-      if (result.attempt.pullRequest !== undefined && result.attempt.n !== result.attempt.pullRequest) say(`this is pull request #${result.attempt.pullRequest}'s latest version collected, solution ${label}; omakase-box apply ${id} ${result.attempt.pullRequest} takes this version.`);
-      if (result.attempt.payTo !== undefined && (boundAmount(result.record) ?? 0) > 0) say(payToLine(result.attempt.payTo));
+      say(`${id} solution ${label} — written by the solver, not by the tool; nothing in it was run or checked out.`);
+      if ((boundAmount(result.record) ?? 0) > 0) say(payToLine(result.solution.payTo));
       // BT43: the solver's lines leave through the one renderer, inside its
       // labelled block, and the tool's own `next:` comes after the footer.
       if (exporting) {
@@ -565,11 +559,11 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
 }
 
 // BT107: when GitHub cannot be read, look still prints the solution and ends with the nothing-accepted line, without the owed part.
-function lookMergeLine(root: string, record: BountyRecord, attempt: { readonly n: number; readonly pullRequest?: number; readonly commit: string; readonly author?: string }): string {
+function lookMergeLine(root: string, record: BountyRecord, attempt: { readonly n: number; readonly commit: string; readonly author?: string }): string {
   try { return mergeMeaningLine(root, record, attempt); }
   catch (error) {
     if (!(error instanceof BountyRefused)) throw error;
-    const pr = attempt.pullRequest ?? attempt.n;
+    const pr = attempt.n;
     const short = attempt.commit.slice(0, 7);
     return `next: omakase-box accept ${record.id} ${pr} ${short} or omakase-box apply ${record.id} ${pr} ${short}`;
   }

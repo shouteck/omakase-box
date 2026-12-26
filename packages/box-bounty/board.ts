@@ -10,8 +10,15 @@ import { checkedPaying, payingShape, paymentLine, paymentOf, rewardDoubts, unsur
 import { boundAmount } from './format.js';
 import { isOpenStage, listRecords, type BountyRecord } from './record.js';
 import { loadSettings } from './settings.js';
-import { metaGet, metaKeys, metaSet, readStored } from './store.js';
+import { readStored } from './keep.js';
 import { quoteForeign } from './notice.js';
+
+// What the website answered, for this process only: nothing read is written.
+const answered = new Map<string, string>();
+export const metaGet = (root: string, key: string): string | null => answered.get(`${root}\0${key}`) ?? null;
+export function metaSet(root: string, key: string, value: string | null): void {
+  if (value === null) answered.delete(`${root}\0${key}`); else answered.set(`${root}\0${key}`, value);
+}
 
 /** The public deployment's address. Settings choose another or none; no test run may reach it (boardAddress). */
 export const BOARD_DEFAULT = 'https://omakasebox.dev';
@@ -319,6 +326,21 @@ export function boardScope(root: string): readonly BountyRecord[] {
   return [...open, ...merged];
 }
 
+/** The payment line of closed bounties `status` names without reading them: the website's word, and nothing unless it says money is owed. */
+export function closedPayLines(ids: readonly string[]): ReadonlyMap<string, string> {
+  const lines = new Map<string, string>();
+  if (boardAddress() === '' || ids.length === 0) return lines;
+  const at = new Date().toISOString();
+  const replies = boardCalls(ids.map(id => ({ path: `/bounties/${id}.json` })));
+  ids.forEach((id, index) => {
+    const detail = jsonOf(replies[index]!);
+    const fact = detail === null ? null : factFrom(id, detail, at);
+    if (fact?.kind !== 'listed' || fact.amount === null || fact.paying.way === 'paid' || !['owed', 'owner-decides', 'owner-chooses'].includes(fact.payment)) return;
+    lines.set(id, paymentLine(id, fact.amount, fact.to, fact.paying));
+  });
+  return lines;
+}
+
 // Before `status` prints: reads what is not fresh, stalest first, and keeps
 // checked facts for the renderer, which reads only what is kept.
 export function readBoardFacts(root: string, onlyId?: string): void {
@@ -378,7 +400,7 @@ export function payLine(root: string, record: BountyRecord): string | null {
   const fact = read?.kind === 'listed' ? read : null;
   if (payment !== null) {
     const paying = payingOf(root, record);
-    if (payment.paidAt !== null || paying?.way === 'paid') return null;
+    if (paying?.way === 'paid') return null;
     return paymentLine(record.id, payment.amount, payment.solver ?? fact?.to ?? null, paying, unsureOf(record));
   }
   // Open here, though the board already saw a merge, or leaves the choice to the owner.

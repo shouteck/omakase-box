@@ -2,7 +2,7 @@ import { rewardNext } from './owner-settings.js';
 // BT102 — any copy of a project can finish a bounty by reading GitHub. A second clone of the bare remote with its own
 // owner settings and no shared notes: they are deleted from the remote before the clone and checked absent after it.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { acceptBounty, applyBounty, BountyRefused, closeBounty, loadRecord, lookBounty, metaSet, renderStatus, setMergeNoticeListener, statusDocument } from '../../../packages/box-bounty/index.js';
@@ -10,7 +10,7 @@ import { boundAmount, readFormat, renderFormat, type BountyFormat } from '../../
 import { payNotice, rewardDoubts } from '../../../packages/box-bounty/pay.js';
 import { findBounty, readEnding } from '../../../packages/box-bounty/github-bounty.js';
 import { postedFixture, refused, type GhState, type GithubFixture, prHead, commitFor, headOfPull } from './github-fixture.js';
-import { CLI_DIST, git, recordExists, runRoot, write } from './support.js';
+import { recordFilePath, CLI_DIST, git, recordExists, runRoot, write } from './support.js';
 
 type Posted = GithubFixture & { readonly waitingPr: string };
 const solver = { prAuthor: 'solver1' } as const;
@@ -83,7 +83,7 @@ describe('a fresh clone finishes a bounty from GitHub alone', { timeout: 180000 
       expect(git(copy.repo, ['for-each-ref', 'refs/box-bounty-records/'])).toBe('');
       expect(recordExists(copy.repo, world.id)).toBe(false);
       const look = lookBounty(copy.repo, world.id, 1);
-      expect(look.attempt.commit).toBe(world.waitingPr);
+      expect(look.solution.commit).toBe(world.waitingPr);
       expect(look.diff).toContain('fixed');
       expect(recordExists(copy.repo, world.id)).toBe(true);
       expect(applyBounty(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }).outcome).toBe('applied');
@@ -131,7 +131,7 @@ describe('a fresh clone finishes a bounty from GitHub alone', { timeout: 180000 
   it('an issue that lost its label is still found by id', () => postedFixture(world => {
     changeIssue(world, () => ({ labels: [] }));
     const copy = freshClone(world);
-    copy.on(() => expect(lookBounty(copy.repo, world.id, 1).attempt.commit).toBe(world.waitingPr));
+    copy.on(() => expect(lookBounty(copy.repo, world.id, 1).solution.commit).toBe(world.waitingPr));
   }, solver));
 
   // @guards D4
@@ -184,9 +184,8 @@ describe('what GitHub says is refused unless it holds', { timeout: 180000 }, () 
     const moved = freshClone(world);
     moved.on(() => {
       const head = git(moved.repo, ['rev-parse', 'HEAD']);
-      for (const act of [() => lookBounty(moved.repo, world.id, 1), () => applyBounty(moved.repo, world.id, 1, { commit: commitFor(moved.repo, world.id, Number(1)) ?? '' }), () => closeBounty(moved.repo, world.id)]) refused(act, 'github-branch-changed');
-      expect(renderStatus(moved.repo)).toContain('github-branch-changed');
-      expect(recordExists(moved.repo, world.id)).toBe(false);
+      // BT118: what reads a solution checks the branch; status and close read the issue and do not.
+      for (const act of [() => lookBounty(moved.repo, world.id, 1), () => applyBounty(moved.repo, world.id, 1, { commit: commitFor(moved.repo, world.id, Number(1)) ?? '' })]) refused(act, 'github-branch-changed');
       expect(git(moved.repo, ['rev-parse', 'HEAD'])).toBe(head);
     });
     git(world.bare, ['update-ref', '-d', `refs/heads/box-bounty/${world.id}`]);
@@ -221,7 +220,7 @@ describe('what GitHub says is refused unless it holds', { timeout: 180000 }, () 
     copy.on(() => {
       expect(message(() => lookBounty(copy.repo, 'bt-000000000000', 1))).not.toContain('could not be asked');
       world.update({ fail: '/issues' });
-      expect(message(() => lookBounty(copy.repo, world.id, 1))).toContain('could not be asked');
+      expect(message(() => lookBounty(copy.repo, world.id, 1))).toContain('was not read from GitHub');
     });
   }, solver));
 
@@ -292,8 +291,8 @@ describe('a bounty that already ended', { timeout: 180000 }, () => {
       expect(record.events.at(-1)).toMatchObject({ command: 'shared', merge });
       closeBounty(copy.repo, world.id);
       const status = renderStatus(copy.repo, { id: world.id });
-      // This copy never listed the pull request, so it cannot name whom it is from.
-      expect(status).toContain('Payment: $25 to the solver, not known whether paid.');
+      // Whom it is from is read from the pull request the ending names.
+      expect(status).toContain('Payment: $25 to @solver1, not known whether paid.');
       expect(status).not.toContain('you owe');
       expect(git(copy.repo, ['rev-parse', 'HEAD'])).toBe(merge);
     });
@@ -306,8 +305,9 @@ describe('a bounty that already ended', { timeout: 180000 }, () => {
     const copy = freshClone(world);
     copy.on(() => {
       const head = git(copy.repo, ['rev-parse', 'HEAD']);
-      for (const act of [() => lookBounty(copy.repo, world.id, 1), () => applyBounty(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' })]) refused(act, 'github-ending-unconfirmed');
-      expect(recordExists(copy.repo, world.id)).toBe(false);
+      refused(() => lookBounty(copy.repo, world.id, 1), 'not-posted');
+      refused(() => applyBounty(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }), 'github-ending-unconfirmed');
+      expect(existsSync(recordFilePath(copy.repo, world.id))).toBe(false);
       expect(git(copy.repo, ['rev-parse', 'HEAD'])).toBe(head);
     });
   }, solver));
@@ -342,10 +342,10 @@ describe('a bounty that already ended', { timeout: 180000 }, () => {
   it('an ending counts only from the block of a closed issue: a closing comment ends nothing, whoever wrote it', () => postedFixture(world => {
     world.update({ comments: [{ body: `Withdrawn.\n\n<!-- box-bounty:${world.id}:close -->`, user: { login: 'owner' } }] });
     const open = freshClone(world);
-    open.on(() => expect(lookBounty(open.repo, world.id, 1).attempt.commit).toBe(world.waitingPr));
+    open.on(() => expect(lookBounty(open.repo, world.id, 1).solution.commit).toBe(world.waitingPr));
     changeIssue(world, () => ({ state: 'closed' }));
     const copy = freshClone(world);
-    copy.on(() => refused(() => lookBounty(copy.repo, world.id, 1), 'github-ending-unconfirmed'));
+    copy.on(() => refused(() => applyBounty(copy.repo, world.id, 1, { commit: world.waitingPr }), 'github-ending-unconfirmed'));
     changeIssue(world, issue => ({ body: withBlock(issue.body, { state: { kind: 'closed-none' } }) }));
     const ended = freshClone(world);
     ended.on(() => { renderStatus(ended.repo, { id: world.id }); expect(loadRecord(ended.repo, world.id).stage).toBe('withdrawn'); });
@@ -432,7 +432,7 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
     changeIssue(world, () => ({ editedBy: ['owner', 'collaborator'] }));
     // The second copy's merge commit differs from the first one's.
     const comments = world.state().comments.length;
-    const again = slow.on(() => later(() => applyBounty(slow.repo, world.id, 1, { commit: commitFor(slow.repo, world.id, 1) ?? '' })));
+    const again = slow.on(() => later(() => applyBounty(slow.repo, world.id, 1, { commit: commitFor(slow.repo, world.id, 1) ?? '', reward: '0' })));
     expect(again.payMessage).toBeUndefined();
     expect(slow.on(() => loadRecord(slow.repo, world.id)).stage).toBe('applied');
     expect(git(world.bare, ['rev-parse', 'main'])).toBe(main);
@@ -448,7 +448,7 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
     // GitHub keeps the pull request open for these reads: the fixture would otherwise mark it merged once its head is on main.
     world.update({ markDelay: 1000, prs: world.state().prs.map(pr => pr.number === 1 ? { ...pr, merged: false, state: 'open' } : pr) });
     changeIssue(world, () => ({ editedBy: ['owner', 'collaborator'] }));
-    slow.on(() => applyBounty(slow.repo, world.id, 1, { commit: commitFor(slow.repo, world.id, 1) ?? '' }));
+    slow.on(() => applyBounty(slow.repo, world.id, 1, { commit: commitFor(slow.repo, world.id, 1) ?? '', reward: '0' }));
     expect(slow.on(() => loadRecord(slow.repo, world.id)).stage).toBe('applied');
     expect(acceptsOf(world)).toBe(1);
   }, solver));
@@ -494,14 +494,16 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
       expect(paid.payMessage).toBeDefined();
       dropNotes(world.bare);
       const said = notices(() => first.on(() => {
-        const again = applyBounty(first.repo, world.id, 1, { commit: commitFor(first.repo, world.id, Number(1)) ?? '' });
+        const commit = commitFor(first.repo, world.id, 1) ?? '';
+        const again = applyBounty(first.repo, world.id, 1, { commit });
         expect(again).toMatchObject({ outcome: 'applied', mergeCommit: own });
         expect(again.payMessage).toBeUndefined();
-        expect(applyBounty(first.repo, world.id, 1, { commit: commitFor(first.repo, world.id, Number(1)) ?? '' }).payMessage).toBeUndefined();
-        expect(closeBounty(first.repo, world.id).payMessage).toBeUndefined();
-        expect(loadRecord(first.repo, world.id).github!.pending).toBeNull();
-        // The terms are read again from the issue before a merge, on the posting machine too.
-        expect(renderStatus(first.repo, { id: world.id }).match(/Payment: .*/g)).toEqual(['Payment: $25 to @solver1, not known whether paid.']);
+        expect(existsSync(recordFilePath(first.repo, world.id))).toBe(false);
+        // Nothing is kept once it is done: the issue names the other copy's merge, which this copy cannot confirm.
+        refused(() => applyBounty(first.repo, world.id, 1, { commit }), 'github-ending-unconfirmed');
+        const shown = renderStatus(first.repo, { id: world.id });
+        expect(shown).toContain(`applied as ${paid.mergeCommit}, not in this copy`);
+        expect(shown).not.toContain('Payment:');
       }));
       expect(said.match(/another copy finished it/g)).toHaveLength(1);
       expect(said).toContain(paid.mergeCommit!.slice(0, 12));
@@ -517,7 +519,7 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
     const comments = world.state().comments.length;
     git(slow.repo, ['pull', '-q', '--ff-only', world.bare, 'main']);
     const said = slow.cli('close', world.id);
-    expect(said.stdout + said.stderr).toContain('ended on another copy');
+    expect(said.stdout + said.stderr).toContain('already ended');
     expect(slow.on(() => loadRecord(slow.repo, world.id)).events.at(-1)?.command).toBe('shared');
     expect(world.state().comments).toHaveLength(comments);
   }, solver));
@@ -588,7 +590,7 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
     expect(said).toContain('git pull');
     expect(said).not.toMatch(/omakase-box close|the pull request touches/);
     git(copy.repo, ['pull', '-q', '--ff-only', world.bare, 'main']);
-    copy.on(() => expect(lookBounty(copy.repo, world.id, 2).attempt.n).toBe(2));
+    copy.on(() => expect(lookBounty(copy.repo, world.id, 2).solution.n).toBe(2));
   }, solver));
 });
 
@@ -671,7 +673,7 @@ describe('what another account can change', { timeout: 180000 }, () => {
     copy.on(() => {
       lookBounty(copy.repo, world.id, 1);
       planted(world, { 'backdoor.js': 'evil()\n' });
-      refused(() => applyBounty(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }), 'github-branch-changed');
+      refused(() => applyBounty(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }), 'reward-edited');
     });
   }, solver));
 
@@ -690,25 +692,24 @@ describe('what another account can change', { timeout: 180000 }, () => {
       lookBounty(copy.repo, world.id, 1);
       world.update({ account: 'someone-else' });
       const head = git(copy.repo, ['rev-parse', 'HEAD']);
-      refused(() => applyBounty(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }), 'github-bounty-not-yours');
+      refused(() => applyBounty(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }), 'unknown-bounty');
       expect(git(copy.repo, ['rev-parse', 'HEAD'])).toBe(head);
     });
   }, solver));
 });
 
 describe('the posting machine is unchanged', { timeout: 180000 }, () => {
-  it('its record is not rebuilt; status asks GitHub for the open bounties, and an edit that changes no words raises no doubt', () => postedFixture(world => {
+  it('it keeps nothing once posted: status lists the account\'s issues once, and an edit by another account needs --reward', () => postedFixture(world => {
     changeIssue(world, () => ({ editedBy: ['collaborator'] }));
-    const before = loadRecord(world.repo, world.id);
-    expect(before.adopted).toBeUndefined();
-    expect(rewardDoubts(before)).toEqual([]);
+    expect(existsSync(recordFilePath(world.repo, world.id))).toBe(false);
     world.update({ calls: [] });
     renderStatus(world.repo);
-    lookBounty(world.repo, world.id, 1);
-    expect(applyBounty(world.repo, world.id, 1, { commit: commitFor(world.repo, world.id, Number(1)) ?? '' }).outcome).toBe('applied');
-    expect(loadRecord(world.repo, world.id).adopted).toBeUndefined();
     const asked = world.state().calls.map(call => call.join(' '));
-    expect(asked.filter(call => /issues\?state=open&labels=box-bounty/.test(call))).toHaveLength(1);
+    expect(asked.filter(call => /issues\?state=all&labels=box-bounty/.test(call))).toHaveLength(1);
+    lookBounty(world.repo, world.id, 1);
+    const commit = commitFor(world.repo, world.id, 1) ?? '';
+    refused(() => applyBounty(world.repo, world.id, 1, { commit }), 'reward-edited');
+    expect(applyBounty(world.repo, world.id, 1, { commit, reward: '0' }).outcome).toBe('applied');
   }, solver));
 
   it('a closed issue with a closing word still does not end its open record behind its back', () => postedFixture(world => {

@@ -1,7 +1,7 @@
 // Disposable offline recipient repository. This script never contacts GitHub.
 import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const source = fileURLToPath(new URL('../../../', import.meta.url));
@@ -93,6 +93,7 @@ let result;
 if(endpoint==='user') result={login:'owner'};
 else if(endpoint==='repos/owner/project') result={full_name:'owner/project',private:false,visibility:'public',permissions:{push:true},default_branch:'main',html_url:'https://github.com/owner/project'};
 else if(endpoint==='graphql'&&input.query&&input.query.includes('pullRequest')){const pr=state.prs.find(pr=>pr.number===input.variables.number);if(!pr)fail();result={data:{repository:{pullRequest:{body:pr.body??'',userContentEdits:{nodes:[]}}}}}}
+else if(endpoint==='graphql'&&(input.query||'').includes('userContentEdits')){const aliased=[...input.query.matchAll(/(i\d+):issue\(number:(\d+)\)/g)].map(m=>[m[1],Number(m[2])]);const repository={};for(const [alias,number] of aliased.length?aliased:[['issue',input.variables.number]]){if(!state.issues.some(issue=>issue.number===number))fail();repository[alias]={userContentEdits:{nodes:[],pageInfo:{hasNextPage:false}}};}result={data:{repository}}}
 else if(endpoint==='graphql'){const issue=state.issues.find(issue=>issue.number===input.variables.number);if(!issue)fail();const own=state.comments.filter(c=>c.issue===undefined||c.issue===issue.number);const offset=Number(input.variables.after??0);result={data:{repository:{issue:{body:issue.body,author:{login:'owner'},comments:{edges:own.slice(offset,offset+100).map((c,i)=>({cursor:String(offset+i+1),node:{body:c.body,author:c.user}})),pageInfo:{hasNextPage:offset+100<own.length}}}}}}}
 else if(resource.endsWith('/pulls')&&input){const n=nextNumber();result={number:n,html_url:'https://github.com/owner/project/pull/'+n,state:'open',draft:input.draft===true,title:input.title,body:input.body,user:{login:input.author??'solver'},base:{ref:input.base,repo:{full_name:'owner/project'}},head:{sha:input.head??'0'.repeat(40)}};state.prs.push({...result,files:[]});}
 else if(endpoint.includes('/pulls/')){const n=Number(endpoint.split('/pulls/')[1].split('/')[0].split('?')[0]);const pr=state.prs.find(pr=>pr.number===n);if(!pr)fail();if(!endpoint.includes('/files')&&pr.merged!==true&&process.env.BT8A_GIT_REMOTE&&require('node:child_process').spawnSync('git',['-C',process.env.BT8A_GIT_REMOTE,'merge-base','--is-ancestor',pr.head.sha,'refs/heads/'+pr.base.ref],{windowsHide:true}).status===0){pr.merged=true;pr.merged_at=new Date().toISOString();pr.state='closed';}result=endpoint.includes('/files')?paged(pr.files):{merged:false,merged_at:null,created_at:'2020-01-01T00:00:00Z',...publicPr(pr)};}
@@ -162,34 +163,6 @@ git(repo, ['-c', 'user.name=owner', '-c', 'user.email=owner@example.invalid', 'c
 const state = JSON.parse(readFileSync(stateFile, 'utf8'));
 state.comments.push({ body: 'Should returning shoppers sign in, or must saved baskets also work for guests?', user: { login: 'writer-3' }, created_at: '2026-10-11T01:02:03Z' });
 write(stateFile, JSON.stringify(state));
-// "Seen" means the tool showed a solution to an agent, and the first agent is
-// the one this fixture is for. Building it shows nothing to anybody: no status
-// is run here, and what the set-up commands above marked while collecting is
-// taken back, so the fresh agent's first `status` announces every solution as
-// new, once.
-// A standalone script cannot import support.ts — RECORDS_DIR mirrors its
-// RECORDS_DIR_REL ('.box' + '/' + 'bounties') and is the only spelling here.
-// BT96: the record lives in the store under Git's common folder once the
-// store exists; the edit is written back as a compat .json, which the next
-// command re-imports — the same path a hand-edited file in an older checkout takes.
-const RECORDS_DIR = '.box/' + 'bounties';
-const recordFile = join(repo, RECORDS_DIR, `${id}.json`);
-const shownDbFile = git(repo, ['rev-parse', '--git-path', 'common/box/box.db']);
-const dbFile = isAbsolute(shownDbFile) ? shownDbFile : resolve(repo, shownDbFile);
-let record;
-if (existsSync(dbFile)) {
-  const { DatabaseSync } = await import('node:sqlite');
-  const db = new DatabaseSync(dbFile);
-  try {
-    record = JSON.parse(db.prepare('SELECT json FROM records WHERE id = ?').get(id).json);
-  } finally {
-    db.close();
-  }
-} else {
-  record = JSON.parse(readFileSync(recordFile, 'utf8'));
-}
-record.attempts = (record.attempts ?? []).map(({ seenAt, ...attempt }) => attempt);
-if (record.attempts.length === 0) delete record.attempts;
-if (record.github !== undefined) delete record.github.seenPullRequests;
-write(recordFile, `${JSON.stringify(record, null, 2)}\n`);
+// Building the fixture shows nothing to anybody: no status is run here, and the tool keeps nothing read from GitHub, so
+// the fresh agent's first `status` reads every solution for itself.
 console.log(JSON.stringify({ root, repository: repo, cli, wrapper: join(bin, 'omakase-box.cmd'), bin, id, base, first: 'omakase-box status' }, null, 2));

@@ -16,7 +16,6 @@ import { namedReward, rewardAmountFor } from './money.js';
 import { readMany } from './read-many.js';
 import { createSnapshot } from './snapshot.js';
 import type { SnapshotFile, SnapshotRemoval } from './snapshot.js';
-import { rememberStorePath } from './store.js';
 import { packageVersion } from '../box-cli/src/version.js';
 
 // BT72: the label stored on every new record (never published): the real package name and version, from the one place the
@@ -118,7 +117,7 @@ export function resolveRepoRoot(repoPath: string, command?: string): string {
   const repo = resolve(repoPath);
   // One rev-parse answers the checkout root and the shared store path. Every CLI command already pays the first;
   // remembering the second keeps BT96 from adding one Git start to each one-shot command.
-  const top = gitOutcome(repo, ['rev-parse', '--show-toplevel', '--git-path', 'common/box/box.db']);
+  const top = gitOutcome(repo, ['rev-parse', '--show-toplevel']);
   const lines = top.stdout.trimEnd().split('\n');
   const topmost = lines[0] ?? '';
   if (top.status !== 0 || topmost === '') {
@@ -126,8 +125,6 @@ export function resolveRepoRoot(repoPath: string, command?: string): string {
     throw new BountyRefused('not-a-repository', `${repo} is not inside a Git checkout — ${verb} needs a repository to work in; next: run ${verb} inside a Git checkout`);
   }
   const root = canonicalFolder(topmost);
-  const shared = lines[1] ?? '';
-  if (shared !== '') rememberStorePath(root, isAbsolute(shared) ? shared : resolve(repo, shared));
   return root;
 }
 

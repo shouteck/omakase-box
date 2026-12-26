@@ -4,8 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, attemptsOf, BountyRefused, finalizeBounty, lookBounty, postBounty, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
-import type { Attempt, CreateOptions } from '../../../packages/box-bounty/index.js';
+import { applyBounty, BountyRefused, finalizeBounty, lookBounty, postBounty, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
+import type { CreateOptions } from '../../../packages/box-bounty/index.js';
 import { git, makeRepo, ownerSays, readRecord, runRoot, write, writeRecord, writeRecordRaw } from './support.js';
 
 // Report, do not judge. `look` binds the returned folder and writes a report
@@ -66,14 +66,14 @@ describe('the fact report', () => {
     const dir = returned(delivered, root => write(root, 'repo/src/app.py', 'fixed\n'));
 
     const result = collectPullRequest(repo, id, dir);
-    const report = result.attempt.report.join('\n');
+    const report = result.solution.report.join('\n');
     expect(report).toContain(`report — attempt 1 for ${id}`);
     expect(report).toContain('from: GitHub account solver — arrived');
     expect(report).toContain('1 changed, 0 added, 0 deleted');
     expect(report).toContain('lines added');
     expect(report).toContain('current code: the solution would merge cleanly');
     expect(report).toContain('nothing in the solution was run and this report says nothing about whether it works');
-    expect(report).toContain(`next: omakase-box look ${id} 1 to read the change; omakase-box apply ${id} 1 ${result.attempt.commit} to merge it; or omakase-box close ${id} --reason "<why>"`);
+    expect(report).toContain(`next: omakase-box look ${id} 1 to read the change; omakase-box apply ${id} 1 ${result.solution.commit} to merge it; or omakase-box close ${id} --reason "<why>"`);
     // No check path exists to report on.
     expect(report).not.toContain('check:');
     expect(report).not.toContain('guard:');
@@ -87,9 +87,8 @@ describe('the fact report', () => {
     git(repo, ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'moved']);
     const dir = returned(delivered, root => write(root, 'repo/src/app.py', 'fixed\n'));
     const result = collectPullRequest(repo, id, dir);
-    expect(result.attempt.outcome).toBe('answered');
-    expect(result.attempt.report.join('\n')).toContain('would conflict in "src/app.py"');
-    expect(result.attempt.report.join('\n')).toContain('nothing in the solution was run');
+    expect(result.solution.report.join('\n')).toContain('would conflict in "src/app.py"');
+    expect(result.solution.report.join('\n')).toContain('nothing in the solution was run');
   });
 });
 
@@ -103,7 +102,7 @@ describe('flags — observations, never blocks', () => {
       rmSync(join(root, 'repo', 'stale.txt'));
       for (let i = 0; i < 22; i += 1) write(root, `repo/gen/f${i}.txt`, `f${i}\n`);
     });
-    const report = collectPullRequest(repo, id, dir).attempt.report.join('\n');
+    const report = collectPullRequest(repo, id, dir).solution.report.join('\n');
     expect(report).toContain('marked as a test by the stated rule');
     expect(report).toContain('the solution adds 23 file(s)');
     expect(report).toContain('the solution deletes 1 file(s)');
@@ -112,98 +111,28 @@ describe('flags — observations, never blocks', () => {
 });
 
 describe('several answers — each is its own attempt', () => {
-  it('full status includes every report once when a later acceptable attempt sorts first', () => {
+
+  it('each pull request is named by its number — no ref is kept, status lists both', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     const { id, delivered } = posted(repo);
-    collectPullRequest(repo, id, returned(delivered, root => write(root, 'repo/src/app.py', 'first\n')));
-    collectPullRequest(repo, id, returned(delivered, root => write(root, 'repo/src/app.py', 'second\n')));
-    const record = readRecord(repo, id);
-    record.attempts = attemptsOf(record).map((attempt): Attempt => ({ ...attempt, outcome: attempt.n === 1 ? 'set-aside' : 'answered', report: [attempt.n === 1 ? 'FIRST_FAILED_REPORT_73c5' : 'SECOND_ANSWERED_REPORT_73c5'] }));
-    writeRecordRaw(repo, id, JSON.stringify(record));
-    const status = statusGitHub(repo, { id, full: true });
-    expect(status.split('FIRST_FAILED_REPORT_73c5')).toHaveLength(2);
-    expect(status.split('SECOND_ANSWERED_REPORT_73c5')).toHaveLength(2);
-  });
-
-  it('each answer is its own numbered attempt — refs pinned, status lists both', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    const { id, delivered } = posted(repo);
-    const bad = returned(delivered, root => write(root, 'repo/src/app.py', 'still broken\n'));
-    expect(collectPullRequest(repo, id, bad).attempt.outcome).toBe('answered');
-    expect(readRecord(repo, id).stage).toBe('answered');
-
-    const good = returned(delivered, root => write(root, 'repo/src/app.py', 'fixed\n'));
-    const second = collectPullRequest(repo, id, good);
-    expect(second.attempt.outcome).toBe('answered');
-    expect(second.attempt.n).toBe(2);
-    const record = readRecord(repo, id);
-    expect(record.attempts).toHaveLength(2);
-    expect(refExists(repo, `refs/box-bounty/${id}-answer-1`)).toBe(true);
-    expect(refExists(repo, `refs/box-bounty/${id}-answer-2`)).toBe(true);
-    // status lists every attempt in order — no check sorts one above
-    // another. The per-attempt outcome list is the full view's (BT17).
-    const status = statusGitHub(resolveRepoRoot(repo), { full: true });
-    const firstIdx = status.indexOf('#1 answered');
-    const secondIdx = status.indexOf('#2 answered');
-    expect(firstIdx).toBeGreaterThan(-1);
-    expect(secondIdx).toBeGreaterThan(firstIdx);
-
-    expect(applyGitHub(repo, id, 2).outcome).toBe('applied');
-    expect(refExists(repo, `refs/box-bounty/${id}-answer-1`)).toBe(false); // the other's ref is gone
+    collectPullRequest(repo, id, returned(delivered, root => write(root, 'repo/src/app.py', 'still broken\n')));
+    const second = collectPullRequest(repo, id, returned(delivered, root => write(root, 'repo/src/app.py', 'fixed\n')));
+    expect(second.solution.n).toBe(2);
+    expect(readRecord(repo, id).stage).toBe('posted');
+    expect(refExists(repo, `refs/box-bounty/${id}-answer-1`)).toBe(false);
     expect(refExists(repo, `refs/box-bounty/${id}-answer-2`)).toBe(false);
-    expect(refGone(repo, id)).toBe(true);
-  });
+    const status = statusGitHub(resolveRepoRoot(repo), { full: true });
+    expect(status).toContain('#1 by solver');
+    expect(status).toContain('#2 by solver');
 
-  it('two answered attempts make apply name which one; apply <n> lands it', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    const { id, delivered } = posted(repo);
-    const first = returned(delivered, root => write(root, 'repo/src/app.py', 'fixed\n'));
-    expect(collectPullRequest(repo, id, first).attempt.outcome).toBe('answered');
-    const second = returned(delivered, root => write(root, 'repo/src/app.py', 'fixed again\n'));
-    expect(collectPullRequest(repo, id, second).attempt.outcome).toBe('answered');
-
-    const refusal = expectRefusal(() => applyGitHub(repo, id), 'apply-ambiguous');
-    expect(refusal.message).toContain('#1');
-    expect(refusal.message).toContain('#2');
+    expectRefusal(() => applyGitHub(repo, id), 'commit-missing');
     expectRefusal(() => applyGitHub(repo, id, 9), 'github-pr-missing');
-
     const applied = applyGitHub(repo, id, 2);
     expect(applied.outcome).toBe('applied');
     expect(applied.attempt).toBe(2);
-    expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('fixed again\n');
-    expect(readRecord(repo, id).events.at(-1)!.attempt).toBe(2);
-  });
-});
-
-describe('older records still load', () => {
-  it('a record written before attempts existed reads as one attempt — status says there is no report and apply still works', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    const { id, delivered } = posted(repo);
-    const dir = returned(delivered, root => write(root, 'repo/src/app.py', 'fixed\n'));
-    collectPullRequest(repo, id, dir);
-    // Rewrite the record into the pre-BT3a shape: a single `answer`, no
-    // `attempts`, the ref named <id>-answer — and a `level` key, which records
-    // written while checks existed carried. The load converts it to one
-    // `answered` attempt (BT23): a check outcome means the same now nothing
-    // runs checks, and the level is dropped.
-    const record = readRecord(repo, id);
-    const attempt = attemptsOf(record)[0]!;
-    const legacy: Record<string, unknown> = { ...record, level: 'mechanical', answer: { commit: attempt.commit, changed: attempt.changed, added: attempt.added, deleted: attempt.deleted } };
-    delete legacy['attempts'];
-    writeRecordRaw(repo, id, JSON.stringify(legacy, null, 2) + '\n');
-    git(repo, ['update-ref', `refs/box-bounty/${id}-answer`, attempt.commit]);
-    git(repo, ['update-ref', '-d', `refs/box-bounty/${id}-answer-1`]);
-
-    const status = statusGitHub(resolveRepoRoot(repo));
-    expect(status).toContain(`${id}  answered`);
-    // The converted outcome word lives on the attempts list — the full
-    // view's since BT17 — where the attempt still says what it is today.
-    expect(statusGitHub(resolveRepoRoot(repo), { full: true })).toContain('#1 answered');
-    expect(statusGitHub(repo, { id, full: true })).toContain('before fact reports existed');
-    expect(applyGitHub(repo, id).outcome).toBe('applied');
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('fixed\n');
-    expect(refExists(repo, `refs/box-bounty/${id}-answer`)).toBe(false);
-  });
+    expect(readRecord(repo, id).events.at(-1)!.solution?.pr).toBe(2);
+  }, 90000);
 });
 
 describe('the words are policed — facts, never verdicts', () => {
@@ -231,7 +160,7 @@ describe('the words are policed — facts, never verdicts', () => {
       ({ id, delivered } = posted(repo));
       // answered — clean merge read
       const clean = collectPullRequest(repo, id, returned(delivered, root => write(root, 'repo/src/app.py', 'fixed\n')));
-      expect(clean.attempt.report.join('\n')).not.toMatch(BANNED);
+      expect(clean.solution.report.join('\n')).not.toMatch(BANNED);
       expect(statusGitHub(resolveRepoRoot(repo))).not.toMatch(BANNED);
 
       // answered — with flags firing
@@ -239,14 +168,14 @@ describe('the words are policed — facts, never verdicts', () => {
         write(root, 'repo/tests/t.js', 'y\n');
         write(root, 'repo/new.txt', 'n\n');
       }));
-      expect(flagged.attempt.report.join('\n')).not.toMatch(BANNED);
+      expect(flagged.solution.report.join('\n')).not.toMatch(BANNED);
     });
 
     it('the quoted-path answer and the conflicted answer', () => {
       ownerSays(repo, 'allowed');
       // answered — a solver-named path carrying verdict words stays quoted data
       const named = collectPullRequest(repo, id, returned(delivered, root => write(root, 'repo/tests/should accept.py', 'x\n')));
-      const namedReport = named.attempt.report.join('\n');
+      const namedReport = named.solution.report.join('\n');
       expect(namedReport).toContain('"tests/should accept.py"');
       expect(prose(namedReport)).not.toMatch(BANNED);
       expect(prose(statusGitHub(resolveRepoRoot(repo)))).not.toMatch(BANNED);
@@ -256,26 +185,9 @@ describe('the words are policed — facts, never verdicts', () => {
       git(repo, ['add', '-A']);
       git(repo, ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'moved']);
       const conflicted = collectPullRequest(repo, id, returned(delivered, root => write(root, 'repo/src/app.py', 'fixed\n')));
-      expect(conflicted.attempt.report.join('\n')).not.toMatch(BANNED);
-      expect(statusGitHub(resolveRepoRoot(repo))).not.toMatch(BANNED);
+      expect(conflicted.solution.report.join('\n')).not.toMatch(BANNED);
+      expect(prose(statusGitHub(resolveRepoRoot(repo)))).not.toMatch(BANNED);
     });
   });
 
-  it('a quoted path cannot break out of the prose — a double quote or a newline shows JSON-escaped, not raw', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    const { id, delivered } = posted(repo);
-    collectPullRequest(repo, id, returned(delivered, root => write(root, 'repo/src/app.py', 'y\n')));
-    // No filesystem the tests run on can hold this name — the record is the
-    // rendering boundary, so a hostile path is written into it directly, the
-    // same way the pre-attempts record test rewrites history.
-    const hostile = 'tests/say "accept"\n.py';
-    const record = readRecord(repo, id);
-    record.conflicts = { paths: [hostile], at: new Date().toISOString() };
-    record.attempts = attemptsOf(record).map(attempt => ({ ...attempt, conflicts: [hostile] }));
-    writeRecord(repo, record);
-    const status = statusGitHub(resolveRepoRoot(repo));
-    expect(status).toContain(JSON.stringify(hostile));
-    expect(status).not.toContain(hostile);
-    expect(prose(status)).not.toMatch(BANNED);
-  });
 });

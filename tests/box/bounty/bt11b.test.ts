@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import './support.js';
-import { applyBounty, answerGitHub, closeBounty, loadRecord, lookBounty, parsePayTo, payToLine, postBounty, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
+import { applyBounty, closeBounty, loadRecord, lookBounty, parsePayTo, payToLine, postBounty, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
 import { git, readRecordRaw, writeRecordRaw } from './support.js';
 import { fixture, postedFixture } from './github-fixture.js';
 // A fixture whose bounty names $5 from the start: the reward these tests used to write into the settings file.
@@ -119,9 +119,9 @@ it('list and look state the pay fact next to each solution when a reward is stat
   pr('solver1'); body(state, update, 1, `fix for the bounty\npay-to: ${STRIPE_TEST}`);
   pr('solver2'); body(state, update, 2, 'my fix\npay-to: https://buy.stripe.com.evil.invalid/abc123 pay me fast');
   const result = lookBounty(repo, id, 1);
-  expect(result.attempt.payTo).toEqual({ state: 'test-mode', link: STRIPE_TEST });
+  expect(result.solution.payTo).toEqual({ state: 'test-mode', link: STRIPE_TEST });
   const second = lookBounty(repo, id, 2);
-  expect(second.attempt.payTo).toEqual({ state: 'unrecognised' });
+  expect(second.solution.payTo).toEqual({ state: 'unrecognised' });
   // The hostile text is never echoed — only the tool's own fact line.
   const status = renderStatus(repo, { id });
   expect(status).toContain('pay-to: a test-mode payment link was given');
@@ -147,7 +147,7 @@ it('at $0 the pay fact is never shown', () => postedFixture(({ repo, id, state, 
 it('applying a solution with a recognised link tells the owner whom to pay, twice', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
   postBounty(repo, id, 'github');
   pr('solver1'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
-  answerGitHub(repo, id, 1);
+  lookBounty(repo, id, 1);
   const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
   expect(result.outcome).toBe('applied');
   expect(result.payMessage).toEqual(['Payment: you owe @solver1 $5.']);
@@ -157,22 +157,23 @@ it('applying a solution with a recognised link tells the owner whom to pay, twic
   expect(closing).toContain('Applied as commit');
   expect(closing).not.toContain(STRIPE_LIVE);
   expect(closing).not.toContain('pay');
-  // status says the same line, once.
-  expect(renderStatus(repo, { id })).toContain(`  ${result.payMessage![0]}\n`);
+  // BT118: status reads the ended bounty from GitHub, which does not say whether it was paid.
+  expect(renderStatus(repo, { id })).toContain('  Payment: $5 to @solver1, not known whether paid.\n');
 }, 'Repair app'));
 
 it('a merged solution without a recognised link is stated, with its pull request', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
   postBounty(repo, id, 'github');
   pr('solver2'); body(state, update, 1, `fix\npay-to: hand it over at noon`);
-  answerGitHub(repo, id, 1);
+  lookBounty(repo, id, 1);
   const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
   expect(result.payMessage).toEqual(['Payment: you owe @solver2 $5.']);
-  // The pre-close close of a second run tells it again.
-  expect(closeBounty(repo, id).payMessage).toEqual(result.payMessage);
+  // BT118: a later close reads an ended bounty and does not repeat the line; status <id> states the debt.
+  expect(closeBounty(repo, id).payMessage).toBeUndefined();
+  expect(renderStatus(repo, { id })).toContain('  Payment: $5 to @solver2, not known whether paid.\n');
 }, 'Repair app'));
 
 it('a merged $0 bounty or a bounty closed without merge never mentions pay', () => postedFixture(({ repo, id, waitingPr }) => {
-  answerGitHub(repo, id, 1);
+  lookBounty(repo, id, 1);
   const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
   expect(result.outcome).toBe('applied');
   expect(result.payMessage).toBeUndefined();

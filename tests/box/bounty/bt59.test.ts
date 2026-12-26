@@ -12,7 +12,7 @@ import { applyBounty, closeBounty, listGitHubAnswers, loadRecord, postBounty, re
 import { apiBase, requestOf } from '../../../packages/box-bounty/gh-direct.js';
 import { chooseTransport, signedAccount, useGitHubTransportForTests } from '../../../packages/box-bounty/gh.js';
 import { gitCredentialEnvironment, tokenFromEnvironment, useTokenForGit, recordSignIn } from '../../../packages/box-bounty/github-auth.js';
-import { closeStores } from '../../../packages/box-bounty/store.js';
+import { bountyFolder, closeStores } from '../../../packages/box-bounty/index.js';
 import { resolveProgram } from '../../../packages/box-bounty/program.js';
 import { fixture, refused, STANDIN, type GithubFixture } from './github-fixture.js';
 import { inProcessGh } from './gh-inprocess.js';
@@ -103,6 +103,7 @@ function storedText(ctx: GithubFixture): string {
   const files: string[] = [];
   const walk = (dir: string) => { if (!existsSync(dir)) return; for (const name of readdirSync(dir)) { const full = join(dir, name); if (statSync(full).isDirectory()) walk(full); else files.push(full); } };
   walk(join(ctx.repo, '.box'));
+  walk(bountyFolder(ctx.repo));
   walk(join(ctx.scratch, 'settings'));
   const chain = git(ctx.bare, ['for-each-ref', '--format=%(objectname)', 'refs/box-bounty-records/']).split('\n').filter(Boolean);
   const events = chain.flatMap(sha => git(ctx.bare, ['log', '--format=%H', sha]).split('\n').filter(Boolean)).map(sha => spawnSync('git', ['-C', ctx.bare, 'show', `${sha}:event.json`], { encoding: 'utf8' }).stdout ?? '');

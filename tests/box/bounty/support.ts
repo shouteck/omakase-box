@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeEach } from 'vitest';
 import { resetRewardNext } from './owner-settings.js';
-import { closeStores, dropStored, forgetFileSha, recordExists as storeRecordExists, recordIds as storeRecordIds, repositoryIdentity, storeDbPath, storedRaw } from '../../../packages/box-bounty/index.js';
+import { bountyFolder, closeStores, dropStored, forgetRecord, recordExists as storeRecordExists, recordIds as storeRecordIds, loadRecord, repositoryIdentity, storedRaw } from '../../../packages/box-bounty/index.js';
 import type { BountyRecord } from '../../../packages/box-bounty/index.js';
 import { removeTree } from './remove-tree.js';
 
@@ -194,56 +194,29 @@ export function listTree(dir: string): string[] {
 // test must compare text that names it (CLI output, Git paths).
 export const RECORDS_DIR_REL = '.box/bounties';
 export const recordsDir = (repo: string): string => join(repo, '.box', 'bounties');
-export const recordFilePath = (repo: string, id: string): string => join(recordsDir(repo), `${id}.json`);
+export const recordFilePath = (repo: string, id: string): string => join(bountyFolder(repo), `${id}.json`);
 // A tool file that lives beside the records (OPEN, FIRST_MERGE, hook-told.json, …).
 export const boxFile = (repo: string, name: string): string => join(recordsDir(repo), name);
 
-// BT31: the store at .box/local/box.db is authoritative once it exists.
-// These helpers keep their old signatures: reads answer through the store
-// (which imports any compat .json the test planted), writes land as the
-// compat file AND drop the store's fingerprint so the next read reimports
-// the new bytes through asRecord — the same path a real older checkout's
-// files take.
-// Store connections are cached per checkout inside this process. A helper
-// that opens the store closes it again before returning, or a test that
-// removes its repository folder inside its own body hits EPERM on the
-// still-open WAL files (Windows). afterAll's cleanupOwned is too late for
-// those.
+// BT118: a file exists only while a bounty's work is unfinished. These read what this process holds (a command run here
+// leaves the bounty it read) and then the file; writing plants the file the tool reads next.
 export const readRecordRaw = (repo: string, id: string): string => {
-  if (existsSync(storeDbPath(repo))) {
-    try {
-      const raw = storedRaw(repo, id);
-      if (raw !== null) return raw;
-    } finally { closeStores(); }
-  }
-  return readFileSync(recordFilePath(repo, id), 'utf8');
+  const raw = storedRaw(repo, id);
+  if (raw !== null) return raw;
+  if (existsSync(recordFilePath(repo, id))) return readFileSync(recordFilePath(repo, id), 'utf8');
+  // Nothing is kept of a posted or ended bounty: it is read from GitHub, as a command reads it.
+  return JSON.stringify(loadRecord(repo, id), null, 2) + '\n';
 };
 export const readRecord = (repo: string, id: string): BountyRecord => JSON.parse(readRecordRaw(repo, id)) as BountyRecord;
-// The exact bytes persistRecord writes — without its open-surfaces sync.
 export const writeRecord = (repo: string, record: BountyRecord): void => writeRecordRaw(repo, record.id, JSON.stringify(record, null, 2) + '\n');
 export const writeRecordRaw = (repo: string, id: string, text: string): void => {
-  mkdirSync(recordsDir(repo), { recursive: true });
+  mkdirSync(bountyFolder(repo), { recursive: true });
   writeFileSync(recordFilePath(repo, id), text);
-  try { forgetFileSha(repo, `${id}.json`); } finally { closeStores(); }
+  forgetRecord(repo, id);
 };
-export const recordIds = (repo: string): string[] => {
-  if (existsSync(storeDbPath(repo))) {
-    try { return storeRecordIds(repo); } finally { closeStores(); }
-  }
-  return existsSync(recordsDir(repo)) ? readdirSync(recordsDir(repo)).filter(name => name.endsWith('.json')).map(name => name.slice(0, -'.json'.length)).sort() : [];
-};
-export const recordExists = (repo: string, id: string): boolean => {
-  if (existsSync(storeDbPath(repo))) {
-    try { return storeRecordExists(repo, id); } finally { closeStores(); }
-  }
-  return existsSync(recordFilePath(repo, id));
-};
-export const removeRecord = (repo: string, id: string): void => {
-  rmSync(recordFilePath(repo, id), { force: true });
-  if (existsSync(storeDbPath(repo))) {
-    try { dropStored(repo, id); } finally { closeStores(); }
-  }
-};
+export const recordIds = (repo: string): string[] => storeRecordIds(repo);
+export const recordExists = (repo: string, id: string): boolean => storeRecordExists(repo, id);
+export const removeRecord = (repo: string, id: string): void => dropStored(repo, id);
 export const openLine = (repo: string): string => readFileSync(boxFile(repo, 'OPEN'), 'utf8');
 // Read → mutate → rewrite in place, the way every "older shape" case sits on
 // disk: the write is the same pretty JSON persistRecord emits.

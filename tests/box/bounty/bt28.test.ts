@@ -1,7 +1,7 @@
-// BT28 — bounded agent memory: the ended-overview cap, the tracked-records notice and the overview size.
+// BT28 — bounded agent memory: the ended-overview cap and the overview size.
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { CLI_DIST, RECORDS_DIR_REL, git, makeRepo, write, writeRecordRaw } from './support.js';
+import { CLI_DIST, git, makeRepo, write, writeRecordRaw } from './support.js';
 
 const box = (cwd: string, args: string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
@@ -61,42 +61,6 @@ describe('1. the ended overview caps at five, newest first', () => {
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('ended:');
     expect(run.stdout).not.toContain('most recent');
-  });
-});
-
-describe('4. the tracked-records notice', () => {
-  it('untracked records stay silent in compact status', () => {
-    const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    seed(repo, 1, 'drafted');
-    expect(box(repo, ['status']).stdout).not.toContain('records:');
-  });
-
-  it('untracked records say so under --full', () => {
-    const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    seed(repo, 1, 'drafted');
-    expect(box(repo, ['status', '--full']).stdout).toContain(`legacy record files: none in ${RECORDS_DIR_REL}/ are tracked in Git (local to this checkout)`);
-  });
-
-  // BT37: the warning is said once per checkout (status and config share the
-  // 'records-tracked' topic) — tracking on purpose cried wolf every command;
-  // --full and --json still always state the fact.
-  it('tracked records warn once per checkout; --full and --json always state the fact', () => {
-    const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    seed(repo, 1, 'drafted');
-    git(repo, ['add', RECORDS_DIR_REL]);
-    const warning = `records: 1 file(s) in ${RECORDS_DIR_REL}/ are tracked in Git`;
-    expect(box(repo, ['status']).stdout).toContain(warning);
-    expect(box(repo, ['status']).stdout).not.toContain(warning);
-    expect(box(repo, ['status', '--full']).stdout).toContain(warning);
-    const statusJson = JSON.parse(box(repo, ['status', '--json']).stdout);
-    expect(statusJson.records).toEqual({ tracked: true, trackedFiles: 1 });
-  });
-
-  it('status --json reports tracked:false when nothing is staged', () => {
-    const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    seed(repo, 1, 'drafted');
-    const statusJson = JSON.parse(box(repo, ['status', '--json']).stdout);
-    expect(statusJson.records).toEqual({ tracked: false, trackedFiles: 0 });
   });
 });
 

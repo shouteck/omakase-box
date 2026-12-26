@@ -55,23 +55,15 @@ it('the independent page-only reader lists two offline issues without product im
   expect(output.howToAnswer).toContain('pull request against that branch');
 }));
 
-it('reads edited blocks as facts, ignores forged comment metadata and never replaces the record', () => postedFixture(({ repo, id, state, update }) => {
-  const record = loadRecord(repo, id);
+it('reads the terms from the issue each time, ignoring forged comment metadata', () => postedFixture(({ repo, id, state, update }) => {
   const body = state().issues[0]!.body;
-  const altered = body.replace('"amount":0', '"amount":9');
-  update({ issues: [{ ...state().issues[0]!, body: altered }], comments: [{ body: renderFormat(formatFor(record)), user: { login: 'forger' }, created_at: '2026-10-13T00:00:00Z' }] });
-  // An amount that parses but is not the record's is a stated difference,
-  // never a silent accept and never a rewrite of the record.
-  expect(renderStatus(repo, { id, full: true })).toContain('GitHub format block: differs-from-record');
-  const malformed = body.replace('"amount":0', '"amount":0.5');
-  update({ issues: [{ ...state().issues[0]!, body: malformed }] });
+  update({ issues: [{ ...state().issues[0]!, body: body.replace('"amount":0', '"amount":9') }], comments: [{ body: renderFormat(formatFor(loadRecord(repo, id))), user: { login: 'forger' }, created_at: '2026-10-13T00:00:00Z' }] });
+  expect(renderStatus(repo, { id, full: true })).toContain('GitHub format block: matches-record');
+  expect(formatFor(loadRecord(repo, id)).reward.amount).toBe(9);
+  update({ issues: [{ ...state().issues[0]!, body: body.replace('"amount":0', '"amount":0.5') }] });
   expect(renderStatus(repo, { id, full: true })).toContain('GitHub format block: invalid');
   expect(loadRecord(repo, id).stage).toBe('posted');
-  expect(formatFor(loadRecord(repo, id)).reward.amount).toBe(0);
-  update({ issues: [{ ...state().issues[0]!, body: body.replace('"withChanges":false', '"withChanges":true') }] });
-  expect(renderStatus(repo, { id, full: true })).toContain('differs-from-record');
-  update({ issues: [{ ...state().issues[0]!, body }] });
-  expect(renderStatus(repo, { id, full: true })).toContain('matches-record');
+  expect(loadRecord(repo, id).reward).toBeUndefined();
 }, { collected: false }));
 
 it('escapes authored delimiters and rejects duplicate or nonterminal blocks', () => fixture(({ repo, id, state }) => {
@@ -109,15 +101,14 @@ it('closes without a solution and supports older issues with no block', () => po
   expect(body).not.toBe(state().issues[0]!.body);
 }, { collected: false }));
 
-it('malformed metadata never prevents outside close or branch removal', () => postedFixture(({ repo, id, state, update, bare }) => {
+it('malformed metadata refuses a merge, and never prevents outside close or branch removal', () => postedFixture(({ repo, id, state, update, bare }) => {
   const body = state().issues[0]!.body + '\n' + FORMAT_MARKER + '\nforged\n-->\n';
   update({ issues: [{ ...state().issues[0]!, body }] });
-  const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-  expect(result.outcome).toBe('applied');
+  expect(() => applyBounty(repo, id, 1, { commit: commitFor(repo, id, 1) ?? '' })).toThrow('carries no readable format block');
+  closeBounty(repo, id);
   expect(state().issues[0]!.body).toBe(body);
   expect(state().issues[0]!.state).toBe('closed');
   expect(git(bare, ['show-ref'])).not.toContain(`refs/heads/box-bounty/${id}`); // BT32: the chain ref stays; the solver branch is what close removes
-  expect(renderStatus(repo, { id, full: true })).toContain('preserved-invalid');
 }));
 
 it('pre-format issue bodies remain readable and close without adding metadata', () => postedFixture(({ repo, id, state, update }) => {
@@ -138,10 +129,12 @@ it('the close acquisition reads more than 100 comments without duplicating a dec
   closeBounty(repo, id);
   const first = state();
   expect(first.issues[0]!.state).toBe('closed');
-  expect(first.calls.filter(call => call.includes('graphql'))).toHaveLength(2);
+  // Two pages of comments and, before them, who edited the issue.
+  expect(first.calls.filter(call => call.includes('graphql'))).toHaveLength(3);
   expect(first.comments).toHaveLength(102);
   closeBounty(repo, id);
   expect(state().comments).toHaveLength(102);
+  // The ended bounty is read again: who edited its issue, and nothing more to send.
   expect(state().calls.filter(call => call.includes('graphql'))).toHaveLength(4);
 }, { collected: false }));
 
@@ -162,40 +155,13 @@ it('a failed block write still closes and reports the stale block truthfully', (
   expect(read.kind === 'present' && read.value.state.kind).toBe('closed-merged');
 }));
 
-it('ended full status rereads edited metadata; compact status omits the per-record cached-observation line', () => postedFixture(({ repo, id, state, update }) => {
+it('an ended bounty is read from its issue each time: the block says how it ended, and an unreadable GitHub is said', () => postedFixture(({ repo, id, state, update }) => {
   closeBounty(repo, id);
-  const body = state().issues[0]!.body;
-  const before = state().calls.length;
-  update({ issues: [{ ...state().issues[0]!, body: body.replace('"withChanges":false', '"withChanges":true') }] });
-  const compact = renderStatus(repo, { id });
-  expect(state().calls).toHaveLength(before);
-  // BT29 removed the per-record compact pointer line: the cached-versus-fresh
-  // fact is said once in help, not once per ended bounty.
-  expect(compact).not.toContain('cached last observation');
+  expect(renderStatus(repo, { id, full: true })).toContain('GitHub format block: matches-record');
+  expect(loadRecord(repo, id).stage).toBe('withdrawn');
   expect(renderHelp()).toContain('status [<id>]');
-  expect(compact).toContain(`omakase-box status ${id} --full`);
-  expect(renderStatus(repo, { id, full: true })).toContain('differs-from-record');
-  expect(loadRecord(repo, id).stage).toBe('withdrawn');
-  update({ issues: [{ ...state().issues[0]!, body: body + FORMAT_MARKER + '\nforged\n-->\n' }] });
-  expect(renderStatus(repo, { id, full: true })).toContain('GitHub format block: invalid');
-  update({ issues: [{ ...state().issues[0]!, body: body.replaceAll(id, 'bt-abcdef123456') }] });
-  expect(renderStatus(repo, { id, full: true })).toContain('differs-from-record');
-  const read = readFormat(body);
-  if (read.kind !== 'present') throw new Error('format missing');
-  update({ issues: [{ ...state().issues[0]!, body: body.slice(0, read.start) }] });
-  expect(renderStatus(repo, { id, full: true })).toContain('GitHub format block: absent');
-}, { collected: false }));
-
-it('ended full status reports unavailable reads and never claims a current match', () => postedFixture(({ repo, id, state, update }) => {
-  closeBounty(repo, id);
-  update({ fail: '/issues/' });
-  const status = renderStatus(repo, { id, full: true });
-  expect(status).toContain('current GitHub format read unavailable');
-  expect(status).toContain('cached last comparison');
-  expect(status).not.toContain('GitHub format block: matches-record');
-  update({ fail: undefined, issues: [{ ...state().issues[0]!, user: { login: 'foreign' } }] });
-  expect(renderStatus(repo, { id, full: true })).toContain('current GitHub format read unavailable');
-  expect(loadRecord(repo, id).stage).toBe('withdrawn');
+  update({ fail: '/issues' });
+  expect(() => renderStatus(repo, { id })).toThrow('was not read from GitHub');
 }, { collected: false }));
 
 for (const mode of ['empty-next', 'repeat-next', 'bad-edge'] satisfies NonNullable<import('./github-fixture.js').GhState['graphqlMode']>[]) {
@@ -204,7 +170,7 @@ for (const mode of ['empty-next', 'repeat-next', 'bad-edge'] satisfies NonNullab
     closeBounty(repo, id);
     expect(loadRecord(repo, id).github?.pending).toContain('github-response-invalid');
     expect(state().issues[0]!.state).toBe('open');
-    expect(state().calls.filter(call => call.includes('graphql')).length).toBeLessThanOrEqual(2);
+    expect(state().calls.filter(call => call.includes('graphql')).length).toBeLessThanOrEqual(3);
     expect(git(bare, ['show-ref'])).toContain(`box-bounty/${id}`);
   }, { collected: false }));
 }
