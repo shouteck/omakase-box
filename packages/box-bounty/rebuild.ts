@@ -166,7 +166,7 @@ export function settleFromGitHub(root: string, record: BountyRecord, before: Bef
     if (account !== publication.account) notYours(record.id, number, account);
     return refreshTerms(root, record, publication, issue);
   }
-  const ending = endingOf(root, record.id, publication.repository, publication.account, publication.commit, issue) ?? mergedAcceptEnding(root, record.id, publication.repository, number, publication.account, publication.branch, publication.commit);
+  const ending = endingOf(root, record.id, publication.repository, publication.account, publication.commit, issue) ?? mergedAcceptEnding(root, record.id, publication.repository, number, publication.account, publication.branch, publication.commit, newWorkOf(root, record));
   if (ending === null) {
     // BT105: an accepted solution closes the issue and leaves its block alone; the bounty is still open, so nothing ends here.
     if (before !== 'read' && acceptanceOf(root, record.id, publication.repository, number, publication.account, publication.branch, publication.commit, newWorkOf(root, record)) === null) endingUnknown(record.id, url);

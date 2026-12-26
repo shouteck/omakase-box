@@ -169,7 +169,7 @@ const ageClause = (record: BountyRecord): string => {
   const last = record.shared === true && attemptsOf(record).length === 0
     ? 'solution arrival not refreshed on this machine'
     : attemptsOf(record).length === 0
-      ? (waitingPullRequests(record).length === 0 ? 'no solution yet' : `${waitingPullRequests(record).length} solution(s) waiting`)
+      ? (waitingPullRequests(record).length === 0 ? (shownAcceptance.has(record.id) ? 'one solution accepted' : 'no solution yet') : `${waitingPullRequests(record).length} solution(s) waiting`)
       : lastActivityAt === null ? 'last activity time unavailable'
       : daysSince(lastActivityAt, now) === 0 ? 'last solution today'
       : `last solution ${dayWord(daysSince(lastActivityAt, now))} ago`;
@@ -234,7 +234,9 @@ export const nextStep = (record: BountyRecord): string => {
     case 'drafted':
     case 'confirmed': return `deliver it — omakase-box post ${record.id} (preview first with --preview)`;
     case 'waiting': return 'held — see its scan finding';
-    case 'posted': return record.github?.availablePullRequests?.length === 0
+    case 'posted': return record.github?.availablePullRequests?.length === 0 && shownAcceptance.has(record.id)
+      ? `#${shownAcceptance.get(record.id)!.n} is accepted — omakase-box look ${record.id} ${shownAcceptance.get(record.id)!.n} shows it; omakase-box close ${record.id} ends the bounty once it is merged on GitHub`
+      : record.github?.availablePullRequests?.length === 0
       ? `wait for a submitted solution — omakase-box status ${record.id} reads GitHub again`
       : `omakase-box look ${record.id} <number> collects a pull request and shows its change; omakase-box apply ${record.id} <number> <commit> collects and merges`;
     case 'taken': return 'a solution is being read against the snapshot it was made for — run omakase-box status again in a moment';

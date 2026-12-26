@@ -14,9 +14,9 @@ import { gitOutcome } from './git.js';
 import { bountyIssueTitle } from './issue.js';
 import { githubRemotes } from './repository.js';
 import { requireRepository } from './settings.js';
-import { branchChangeExplained } from './merged-solutions.js';
+import { branchChangeExplained, type PushedSight } from './merged-solutions.js';
 import { newWorkOf } from './first-sight.js';
-import { loadRecord } from './record.js';
+import { readStored, sharedRead } from './store.js';
 
 export type Issue = Record<string, unknown>;
 
@@ -98,8 +98,8 @@ export function endingOf(root: string, id: string, repository: string, account: 
 const time = (value: unknown): string | undefined => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : undefined;
 
 /** BT107: a standing accept whose pull request GitHub says is merged ends the bounty as accepted and merged, whatever the block says. */
-export function mergedAcceptEnding(root: string, id: string, repository: string, number: number, poster: string, branch: string, posted: string): Ending | null {
-  const standing = acceptanceOf(root, id, repository, number, poster, branch, posted, newWorkOf(root, loadRecord(root, id)));
+export function mergedAcceptEnding(root: string, id: string, repository: string, number: number, poster: string, branch: string, posted: string, sight?: PushedSight): Ending | null {
+  const standing = acceptanceOf(root, id, repository, number, poster, branch, posted, sight);
   if (standing === null) return null;
   const merge = acceptedMergeCommit(root, repository, standing.n);
   return merge === null ? null : { stage: 'applied', merge, pullRequest: standing.n };
@@ -123,15 +123,18 @@ export function checkBounty(root: string, id: string, issue: Issue): GitHubBount
   const edited = editedByOther(root, repository, number, account);
   // BT105: a closed issue whose block names no ending is open bounty when the poster accepted a solution; otherwise it is unexplained.
   const issueOpen = issue['state'] === 'open';
-  const acceptedEnd = issueOpen ? null : mergedAcceptEnding(root, id, repository, number, account, branch, commit);
+  // What this copy, or the shared notes, already keep about pushed heads. Read from the store: loading the record would rebuild it from here.
+  const kept = readStored(root, id).record ?? sharedRead(root, id);
+  const sight = kept?.github === undefined ? undefined : newWorkOf(root, kept);
+  const acceptedEnd = issueOpen ? null : mergedAcceptEnding(root, id, repository, number, account, branch, commit, sight);
   const endingRead = issueOpen ? null : endingOf(root, id, repository, account, commit, issue, edited) ?? (acceptedEnd === null ? null : { ...acceptedEnd, at: time(issue['closed_at']) ?? new Date().toISOString() });
-  const open = issueOpen || (endingRead === null && acceptanceOf(root, id, repository, number, account, branch, commit, newWorkOf(root, loadRecord(root, id))) !== null);
+  const open = issueOpen || (endingRead === null && acceptanceOf(root, id, repository, number, account, branch, commit, sight) !== null);
   const ending = open ? null : endingRead;
   if (!open && ending === null) return endingUnknown(id, url);
   if (open) {
     const tip = remoteBranchSha(root, repository, branch);
     // BT116: a tip GitHub explains by a merge of a solution into this branch is not a change.
-    if (tip !== commit && !branchChangeExplained(root, repository, branch, account, commit, tip, newWorkOf(root, loadRecord(root, id)))) return invalid('github-branch-changed', `${branch} on GitHub is ${tip ?? 'gone'}, not the ${commit} its issue names; nothing was recorded; next: ask the owner`);
+    if (tip !== commit && !branchChangeExplained(root, repository, branch, account, commit, tip, sight)) return invalid('github-branch-changed', `${branch} on GitHub is ${tip ?? 'gone'}, not the ${commit} its issue names; nothing was recorded; next: ask the owner`);
   }
   const prefix = bountyIssueTitle(id, '');
   const issueTitle = typeof issue['title'] === 'string' ? issue['title'] : id;

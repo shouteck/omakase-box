@@ -8,8 +8,8 @@
 // a github.ts <-> commands.ts import cycle.)
 
 import { newWorkOf } from './first-sight.js';
-import { acceptanceOf, acceptedMergeCommit, closeIssueAsEnded, mergedOf, settleAcceptance } from './accept.js';
-import { mergedWords, ownMerged } from './merged-solutions.js';
+import { acceptanceOf, acceptedMergeCommit, mergedOf, settleAcceptance } from './accept.js';
+import { mergedWords } from './merged-solutions.js';
 import { syncBeforeAction } from './adopt.js';
 import { BountyRefused } from './errors.js';
 import { boundAmount } from './format.js';
@@ -32,6 +32,8 @@ export interface CloseOutcome {
   readonly payMessage?: readonly string[];
   readonly record: BountyRecord;
   readonly outcome: 'rejected' | 'withdrawn' | 'already-ended';
+  /** BT116: the merged solution this close ended the bounty on, when it was not already recorded as accepted. */
+  readonly accepted?: { readonly n: number; readonly solver: string };
 }
 
 // `close` is the one command that ends a bounty with nothing merged. On any
@@ -60,29 +62,19 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
     if (accepted !== null && merge === null) throw new BountyRefused('accepted', `${id} has an accepted solution (#${accepted.n}); nothing was closed; next: omakase-box unaccept ${id}`);
     if (accepted === null && answered) {
       // BT116: several merged solutions and none accepted: nobody is chosen for the poster, so close refuses and names accept.
-      let merged: ReturnType<typeof mergedOf> = [];
-      try { merged = mergedOf(repoRoot, record); }
-      catch (error) { if (!(error instanceof BountyRefused)) throw error; }
+      // The listing was read by acceptanceOf above and is not read again.
+      const merged = mergedOf(repoRoot, record);
       if (merged.length > 1) throw new BountyRefused('merged-unchosen', `${mergedWords(merged)}, and none is accepted; nothing was closed; next: omakase-box accept ${id} <number> <commit>`);
-      // BT116/D: only the poster's own merged pull request: the bounty ends with nobody owed.
-      const own = merged.length === 0 ? ownMerged(repoRoot, pub.repository, pub.branch, pub.account, pub.commit, newWorkOf(repoRoot, record)) : [];
-      if (own.length > 0) {
-        closeIssueAsEnded(repoRoot, record);
-        record.github.state = 'closed';
-        record.github.pending = null;
-        transitionTo(repoRoot, record, 'applied', { command: 'close', merge: own[0]!.mergeCommit, reason: `pull request #${own[0]!.n}` });
-        return { record: loadRecord(repoRoot, id), outcome: 'already-ended' };
-      }
     }
     if (accepted !== null && merge !== null) {
       // BT116: a merge with no accept comment is settled as accept settles it (one comment, the issue closed), then ends accepted.
-      settleAcceptance(repoRoot, record, accepted);
+      const posted = settleAcceptance(repoRoot, record, accepted);
       record.github.state = 'closed';
       record.github.pending = null;
       transitionTo(repoRoot, record, 'applied', { command: 'close', merge, reason: `pull request #${accepted.n}` });
       const merged = loadRecord(repoRoot, id);
       const payMessage = payNotice(merged, boundAmount(merged));
-      return { record: merged, outcome: 'already-ended', ...(payMessage === null ? {} : { payMessage }) };
+      return { record: merged, outcome: 'already-ended', ...(posted ? { accepted: { n: accepted.n, solver: accepted.solver } } : {}), ...(payMessage === null ? {} : { payMessage }) };
     }
   }
   if (!isOpenStage(record.stage)) {
@@ -109,5 +101,11 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
     shareClosed(repoRoot, ended, outcome, text !== '' ? text : undefined, false);
   }
   const payMessage = payNotice(ended, boundAmount(ended));
+  // BT116/E: the decision step found a merged solution and ended the bounty as accepted instead.
+  if (ended.stage === 'applied') {
+    const reason = ended.events.findLast(event => event.stage === 'applied')?.reason ?? '';
+    const n = Number(/^pull request #(\d+)$/.exec(reason)?.[1]);
+    return { record: ended, outcome: 'already-ended', accepted: { n, solver: ended.github?.seenPullRequests?.find(entry => entry.n === n)?.author ?? '' } };
+  }
   return { record: ended, outcome, ...(payMessage === null ? {} : { payMessage }) };
 }

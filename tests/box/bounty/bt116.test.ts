@@ -1,12 +1,12 @@
 // BT116: "merged" is GitHub's answer for a pull request. A merged solution stands accepted with no accept comment; an accept
 // comment decides over merges; a merged solution cannot be withdrawn; close ends a merged bounty as accepted, never Rejected;
 // the branch's merged work keeps its owed solver after the default branch has it. Against the GitHub stand-in.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { acceptText } from '../../../packages/box-bounty/accept.js';
-import { acceptBounty, closeBounty, loadRecord, lookBounty, postBounty, unacceptBounty } from '../../../packages/box-bounty/index.js';
-import { fixture, refused, type GithubFixture } from './github-fixture.js';
+import { acceptBounty, applyBounty, closeBounty, loadRecord, lookBounty, postBounty, setMergeNoticeListener, unacceptBounty } from '../../../packages/box-bounty/index.js';
+import { fixture, refused, sharedFixture, type GithubFixture } from './github-fixture.js';
 import { git } from './support.js';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..');
@@ -46,6 +46,8 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     const before = commentsOf(g);
     const out = status(repo, id);
     expect(out.stdout).toContain('accepted: #1 by');
+    expect(out.stdout).not.toContain('no solution yet');
+    expect(out.stdout).not.toContain('wait for a submitted solution');
     expect(commentsOf(g)).toEqual(before);
     expect(issueState(g)).toBe('open');
     expect(loadRecord(repo, id).stage).toBe('posted');
@@ -115,6 +117,7 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     markMerged(g, 1, landOn(g, sha, 'rebase'));
     const outcome = closeBounty(repo, id);
     expect(outcome.outcome).toBe('already-ended');
+    expect(outcome.accepted?.n).toBe(1);
     expect(loadRecord(repo, id).stage).toBe('applied');
     expect(acceptCommentsOf(g)).toEqual([acceptText(id, 1, sha)]);
     expect(commentsOf(g).some(body => /Rejected/.test(body))).toBe(false);
@@ -202,4 +205,76 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     expect(out.stdout + out.stderr).not.toContain('is merged');
     expect(acceptCommentsOf(g)).toEqual([]);
   }));
+
+  it('apply without look, after the merge on GitHub: the only comments are the accept comment and Applied, and the branch is kept until the default branch has the merge', () => fixture(g => {
+    const { repo, id } = g;
+    postBounty(repo, id, 'github');
+    const sha = g.pr('solver');
+    const merge = landOn(g, sha, 'merge');
+    markMerged(g, 1, merge);
+    const notices: string[] = [];
+    setMergeNoticeListener(line => notices.push(line));
+    try { expect(applyBounty(repo, id, 1, { commit: sha }).outcome).toBe('applied'); }
+    finally { setMergeNoticeListener(() => {}); }
+    expect(commentsOf(g).map(body => body.split('\n')[0]!.replace(/[a-f\d]{40}/, '<sha>'))).toEqual([`omakase accept ${id} #1 <sha>`, 'Applied as commit <sha>.']);
+    expect(loadRecord(repo, id).github?.pending).toBeNull();
+    expect(issueState(g)).toBe('closed');
+    expect(tipOf(g)).toBe(merge);
+    expect(notices.join('\n')).toContain('was kept');
+  }));
+
+  it('a head pushed by hand stays a solution after the default branch has it, once status has seen it', () => fixture(g => {
+    const { repo, id } = g;
+    postBounty(repo, id, 'github');
+    const sha = g.pr('solver');
+    onBare(g, ['update-ref', `refs/heads/${bountyBranch(g)}`, sha]);
+    markMerged(g, 1, sha);
+    expect(status(repo, id).stdout).toContain('accepted: #1 by');
+    onBare(g, ['update-ref', 'refs/heads/main', sha]);
+    expect(status(repo, id).stdout).toContain('accepted: #1 by');
+    expect(closeBounty(repo, id).outcome).toBe('already-ended');
+    expect(commentsOf(g).some(body => /Withdrawn|Rejected/.test(body))).toBe(false);
+  }));
+
+  it('several merged and GitHub unreadable at close: nothing is written, accept still takes the choice, and close then ends it accepted', () => fixture(g => {
+    const { repo, id } = g;
+    postBounty(repo, id, 'github');
+    const first = g.pr('solver');
+    const second = g.pr('other');
+    markMerged(g, 1, landOn(g, first, 'merge'));
+    markMerged(g, 2, landOn(g, second, 'merge'));
+    g.update({ ghFailure: { on: 'pulls', exit: 1, stderr: 'GitHub is not answering', times: 1 } });
+    closeBounty(repo, id);
+    expect(commentsOf(g)).toEqual([]);
+    expect(loadRecord(repo, id).github?.pending).toContain('merged-unchosen');
+    acceptBounty(repo, id, 2, second);
+    closeBounty(repo, id);
+    expect(loadRecord(repo, id).stage).toBe('applied');
+    expect(commentsOf(g)).toEqual([acceptText(id, 2, second)]);
+  }));
+
+  it('only the poster own pull request merged: close ends it with nobody owed', () => fixture(g => {
+    const { repo, id } = g;
+    postBounty(repo, id, 'github');
+    const own = g.pr('owner');
+    markMerged(g, 1, landOn(g, own, 'merge'));
+    expect(closeBounty(repo, id).outcome).toBe('withdrawn');
+    expect(acceptCommentsOf(g)).toEqual([]);
+    expect(loadRecord(repo, id).github?.pending).toBeNull();
+    expect(issueState(g)).toBe('closed');
+    expect(status(repo, id).stdout).not.toMatch(/owed|accepted:|Payment:/);
+  }));
+
+  it('status --wait reads GitHub again on every poll: a request that arrives during the wait ends it', async () => {
+    const world = sharedFixture();
+    world.run(() => postBounty(world.repo, world.id, 'github'));
+    const child = world.run(() => spawn(process.execPath, [CLI_DIST, 'bounty', 'status', world.id, '--wait', '--timeout', '40', '--json', '--repo', world.repo], { env: { ...process.env, BOX_BOUNTY_WAIT_POLL_MS_FOR_TESTS: '100' } }));
+    let out = '';
+    child.stdout.on('data', chunk => { out += String(chunk); });
+    const ended = new Promise<void>(resolve => child.on('close', () => resolve()));
+    // Late enough that the first polls have found nothing.
+    const arrival = setTimeout(() => world.run(() => world.pr('solver')), 3000);
+    try { await ended; } finally { clearTimeout(arrival); }
+    expect(JSON.parse(out)).toMatchObject({ outcome: 'solution' });
+  });
 });

@@ -591,11 +591,13 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       if (id === undefined || extraIds.length > 0) usageError('omakase-box close [id] [--reason "<text>"] [--repo <path>]');
       const closeRoot = resolveRepoRoot(repoPath(parsed), 'close');
       sayActingOn(closeRoot);
-      const { record, outcome, payMessage } = closeBounty(closeRoot, id, reason);
+      const { record, outcome, payMessage, accepted } = closeBounty(closeRoot, id, reason);
       if (payMessage !== undefined) for (const line of payMessage) say(line);
       if (record.github?.pending !== null && record.github?.pending !== undefined) say(record.github.pending);
       if (record.github?.closedNote !== undefined) say(`github: ${record.github.closedNote}`);
-      if (outcome === 'already-ended') {
+      if (accepted !== undefined) {
+        say(`${record.id} — ${record.stage} — ended as accepted: #${accepted.n} is merged on GitHub; the issue is closed; ${jobLine(record)}`);
+      } else if (outcome === 'already-ended') {
         say(`${record.id} — already ended (${record.stage}) — nothing to do; ${jobLine(record)}`);
       } else {
         say(`${record.id} — ${record.stage} — ${record.stage === 'rejected' ? 'the reason is recorded' : 'the bounty is withdrawn'}; ${jobLine(record)}`);

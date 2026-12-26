@@ -77,20 +77,13 @@ export function mergedOf(root: string, record: BountyRecord): MergedSolution[] {
 
 /**
  * BT116: settles an acceptance that GitHub's merge made (no accept comment yet): the same comment and issue close as accept,
- * once. When a comment already stands it posts nothing; the issue is closed as accept closes it.
+ * once. When a comment already stands it posts nothing; the issue is closed as accept closes it. Returns whether it posted.
  */
-export function settleAcceptance(root: string, record: BountyRecord, accepted: Acceptance): void {
+export function settleAcceptance(root: string, record: BountyRecord, accepted: Acceptance): boolean {
   const publication = record.github;
-  if (publication === undefined || publication.issue === null) return;
+  if (publication === undefined || publication.issue === null) return false;
   const standing = standingOf(decisionsOf(root, record.id, publication.repository, publication.issue.number, publication.account));
-  recordAcceptance(root, record.id, { repository: publication.repository, number: publication.issue.number, poster: publication.account, n: accepted.n, head: accepted.commit, standing });
-}
-
-/** BT116/D: closes the issue of a bounty that ends with the poster's own merge: nothing is posted, nobody is owed. */
-export function closeIssueAsEnded(root: string, record: BountyRecord): void {
-  const publication = record.github;
-  if (publication === undefined || publication.issue === null) return;
-  setIssueState(root, publication.repository, publication.issue.number, 'closed');
+  return recordAcceptance(root, record.id, { repository: publication.repository, number: publication.issue.number, poster: publication.account, n: accepted.n, head: accepted.commit, standing });
 }
 
 /** This process's reading of each closed bounty's acceptance, for the status line. Never written anywhere. */
@@ -102,7 +95,9 @@ function postedRecord(root: string, id: string): { record: BountyRecord; reposit
   const record = loadRecord(root, id);
   const publication = record.github;
   if (publication === undefined || publication.state !== 'posted' || publication.issue === null) throw new BountyRefused('not-github-posted', `${id} is not posted to GitHub; nothing was sent; next: omakase-box status ${id}`);
-  if (!isOpenStage(record.stage)) throw new BountyRefused('not-open', `${id} is ${record.stage}; nothing was sent; next: omakase-box status ${id}`);
+  // BT116: an ending recorded here but not written, because several solutions are merged and none is chosen, still takes the choice.
+  const unchosen = publication.pending?.includes('merged-unchosen') === true;
+  if (!isOpenStage(record.stage) && !unchosen) throw new BountyRefused('not-open', `${id} is ${record.stage}; nothing was sent; next: omakase-box status ${id}`);
   return { record, repository: publication.repository, number: publication.issue.number, poster: publication.account, branch: publication.branch };
 }
 

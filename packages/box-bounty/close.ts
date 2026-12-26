@@ -1,11 +1,12 @@
-import { invalid,isObject,signedAccount,type GitHubPublication,publicationRef,remoteBranchSha,remoteGit,recoverIssue,api,login } from './gh.js';
+import { invalid,isObject,signedAccount,type GitHubPublication,publicationRef,remoteBranchSha,remoteGit,recoverIssue,api,apiOnce,login } from './gh.js';
 import { newWorkOf } from './first-sight.js';
 import { readPaying } from './board.js';
 import { DoorRefused, scanOutgoing } from './outbound.js';
 import { emitMergeNotice, showPath } from './notice.js';
 import { checkSolutionHistory } from './collect.js';
 import { branchChangeExplained, mergedSolutions, mergedWords, type PushedSight } from './merged-solutions.js';
-import { settleAcceptance } from './accept.js';
+import { acceptanceOf, acceptedMergeCommit, settleAcceptance } from './accept.js';
+import { shareMerged } from './chain.js';
 import { BountyRefused } from './errors.js';
 import { editedByOther,readEnding,type Ending } from './github-bounty.js';
 import { git,gitOutcome } from './git.js';
@@ -62,15 +63,21 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
       // BT116/E: a rejection or withdrawal is never written while GitHub says a solution is merged into this bounty's branch.
       // A read that fails throws here, so the decision stays pending and nothing is written.
       if (event.stage === 'rejected' || event.stage === 'withdrawn') {
-        const merged = mergedSolutions(root, publication.repository, publication.branch, publication.account, publication.commit, newWorkOf(root, record));
-        if (merged.length > 1) throw new BountyRefused('merged-unchosen', `${mergedWords(merged)}, and none is accepted; nothing was written; next: omakase-box accept ${record.id} <number> <commit>`);
-        if (merged.length === 1) {
-          const solution = merged[0]!;
-          settleAcceptance(root, record, { n: solution.n, commit: solution.head, solver: solution.author });
+        const sight = newWorkOf(root, record);
+        const merged = mergedSolutions(root, publication.repository, publication.branch, publication.account, publication.commit, sight);
+        if (merged.length > 0) {
+          // An accept comment decides over merges; with none, one merge stands and several wait for the poster.
+          const accepted = acceptanceOf(root, record.id, publication.repository, publication.issue.number, publication.account, publication.branch, publication.commit, sight);
+          if (accepted === null) throw new BountyRefused('merged-unchosen', `${mergedWords(merged)}, and none is accepted; nothing was written; next: omakase-box accept ${record.id} <number> <commit>`);
+          const merge = merged.find(solution => solution.n === accepted.n)?.mergeCommit ?? acceptedMergeCommit(root, publication.repository, accepted.n);
+          if (merge === null) throw new BountyRefused('accepted', `${record.id} has an accepted solution (#${accepted.n}); nothing was written; next: omakase-box unaccept ${record.id}`);
+          settleAcceptance(root, record, accepted);
           git(root, ['update-ref', '-d', publicationRef(record.id)]);
           publication.state = 'closed';
           publication.pending = null;
-          transitionTo(root, record, 'applied', { command: 'close', merge: solution.mergeCommit, reason: `pull request #${solution.n}` });
+          transitionTo(root, record, 'applied', { command: 'close', merge, reason: `pull request #${accepted.n}` });
+          // The ending this command shared before GitHub could be read is replaced for every other copy.
+          shareMerged(root, record, undefined, merge, false);
           appendEvents(root, record, 'decision-sent');
           return;
         }
@@ -288,14 +295,14 @@ export function setMarkPauseForTests(pause: ((seconds: number) => void) | null):
 function removeBountyBranch(root: string, publication: GitHubPublication, tip: string, known: readonly string[] = [], sight?: PushedSight): boolean {
   const here = tip === publication.commit || known.includes(tip) || gitOutcome(root, ['merge-base', '--is-ancestor', tip, 'HEAD']).status === 0;
   if (!here) {
-    if (!branchChangeExplained(root, publication.repository, publication.branch, publication.account, publication.commit, tip, sight)) throw branchChanged(publication, tip);
-    const info = api(root, `repos/${publication.repository}`);
+    if (!branchChangeExplained(root, publication.repository, publication.branch, publication.account, publication.commit, tip, sight, true)) throw branchChanged(publication, tip);
+    const info = apiOnce(root, `repos/${publication.repository}`);
     const base = isObject(info) && typeof info['default_branch'] === 'string' ? info['default_branch'] : null;
     if (base === null) throw new BountyRefused('github-response-invalid', 'GitHub returned an unreadable repository; nothing was removed; next: run omakase-box close again');
-    const compared = api(root, `repos/${publication.repository}/compare/${encodeURIComponent(base)}...${tip}`);
+    const compared = apiOnce(root, `repos/${publication.repository}/compare/${encodeURIComponent(base)}...${tip}`);
     const status = isObject(compared) ? compared['status'] : undefined;
     if (status !== 'behind' && status !== 'identical') {
-      emitMergeNotice(`${publication.branch} was kept: its tip ${tip.slice(0, 12)} is a merged solution that the default branch does not have yet`);
+      emitMergeNotice(`${publication.branch} was kept: its tip ${tip.slice(0, 12)} is a merge that the default branch does not have yet`);
       return false;
     }
   }
@@ -320,7 +327,8 @@ function advanceBountyBranch(root: string, record: BountyRecord, publication: Gi
     }
     const tip = remoteBranchSha(root, publication.repository, publication.branch);
     if (tip === null) return readPull(root, publication, solution.pr).merged ? { notAdvanced: null, pushed, deleted: false } : stop('bounty-branch-missing');
-    if (tip !== publication.commit && tip !== solution.commit) throw branchChanged(publication, tip);
+    // BT116: a tip GitHub made by merging into the branch is not moved; the removal rule judges it.
+    if (tip !== publication.commit && tip !== solution.commit) return { notAdvanced: null, pushed, deleted: removeBountyBranch(root, publication, tip, [], newWorkOf(root, record)) };
     if (tip === publication.commit) {
       if (landedBeforePull(root, publication, solution, merge)) return stop('head-predates-pull-request');
       // Without force, so GitHub takes it only as a fast-forward; the proven
