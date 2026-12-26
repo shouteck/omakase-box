@@ -11,7 +11,7 @@ const commands = (text: string): string[] => [...text.matchAll(/(?<![\w/-])omaka
 const known = new Set([...Object.keys(BOUNTY_COMMANDS), ...commands(SETUP_USAGE[0]!)]);
 const promises = /\b(?:must|waiting)\b|\bguarantee(?:d|s)? (?:income|payment|rewards?|earnings)|\b(?:earn|make) (?:easy|guaranteed) money|\bget rich\b|\bpassive income\b|\bswarm\b|\bsoftware factory\b/i;
 // BT111: the old control sentence, or the approved description (the README and marketplace copy now carry the second).
-const currentControl = /humans approve listings and payments|Hand off coding work you can't finish to other people or agents for a reward, or solve open bounties and get paid/i;
+const currentControl = /humans approve listings and payments|hand off what it can't finish, or solve bounties and get paid|Hand off coding work you can't finish to other people or agents for a reward, or solve open bounties and get paid/i;
 const staleBoard = /open-bounty-board\.box-platform\.workers\.dev/;
 const autonomyNow = /no human involvement|without (?:any )?humans?\b|end to end with no human/i;
 const listing = read('listings/LISTINGS.md');

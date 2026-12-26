@@ -1242,7 +1242,7 @@ describe('BT43 a solver\'s file names merged by apply, in the tool\'s own senten
     expectQuoted(held.stdout, BINARY_FILE);
     // the file's hits sit in unpushed commits, so the next step is the commit rule (the owner's call)
     expect(nextLines(held.stdout)).toHaveLength(1);
-    expect(nextLines(held.stdout)[0]).toContain(`next: ${showPath(SECRET_FILE)}: remove the content and post again`);
+    expect(nextLines(held.stdout)[0]).toContain(`next: ${showPath(SECRET_FILE)}: remove the content, or add ${showPath(SECRET_FILE)} to .boxignore, and post again`);
 
     // The owner says the file is safe to publish: config names it quoted.
     // BT110: config is removed; the owner's safe-to-publish entry is written by the same helper the other tests use.

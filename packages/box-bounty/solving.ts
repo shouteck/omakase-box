@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { boardAddress, BOUNTY_FEED_PATH, readBoardNumbers, readFeedPage } from './board.js';
 import { BountyRefused } from './errors.js';
 import { repositoryAddress } from './repository.js';
-import { settingsDir, writeToolFile } from './settings.js';
+import { settingsDir, settingsFile, writeToolFile } from './settings.js';
 import { blockFooter, blockHeader, solverAccount, solverLine } from './untrusted.js';
 import { quoteForeign } from './notice.js';
 
@@ -110,7 +110,7 @@ function entryOf(raw: unknown): DiscoveredBounty | null {
 
 export function discover(options: DiscoverOptions): DiscoverResult {
   const board = boardAddress();
-  if (board === '') throw new BountyRefused('board-off', 'the board is off in the owner\'s settings, so there is nothing to discover from; nothing was read; next: the owner names it with the board address is in the owner settings file');
+  if (board === '') throw new BountyRefused('board-off', `the board is turned off in ${settingsFile()}; nothing was read; next: remove the "board" line there`);
   for (const language of options.languages ?? []) if (!LANGUAGE.test(language)) throw new BountyRefused('language-invalid', `--language ${quoteForeign(language)} is not a language name; nothing was read or changed; next: a name GitHub uses, such as TypeScript`);
   const saved = loadDiscovered();
   const known = saved.value !== null && saved.value.board === board ? saved.value : null;

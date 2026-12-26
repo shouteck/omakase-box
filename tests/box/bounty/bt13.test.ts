@@ -38,7 +38,7 @@ describe('messages meant for the owner', () => {
     expect(held.status).toBe(0); // publish-held prints on stdout with exit 0
     expect(held.stdout).toContain('config/creds.txt');
     expect(held.stdout).toContain('nothing was published');
-    expect(held.stdout).toContain('next: "config/creds.txt": remove the content and post again');
+    expect(held.stdout).toContain('next: "config/creds.txt": remove the content, or add "config/creds.txt" to .boxignore, and post again');
     expect(held.stdout).not.toContain('for the owner');
     expect(loadRecord(repo, id).waiting).toBeUndefined();
     // The value itself is never echoed — file and line are named, never the secret.

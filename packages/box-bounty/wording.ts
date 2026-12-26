@@ -42,8 +42,9 @@ export const DESCRIBE_LINES: readonly string[] = [
 // line pointing here, so a posting agent pays one line for it; `describe --solving` prints it whole.
 export const SOLVING_LINES: readonly string[] = [
   'omakase-box also takes work: discover lists bounties other projects posted',
-  'with this tool, take gives you a throwaway copy and a draft pull request',
-  'others can see, submit marks it ready, and status follows it to merged and',
+  'take gives you a folder with the bounty branch, on this computer only; nothing',
+  'is written to GitHub until submit, which pushes your commits and opens one pull request;',
+  'status follows it to merged and',
   'paid. Only the merged solution is paid, all of it; the board holds no money.',
   '',
   'worth taking when: it pays on merge, its owner has paid before, no other',
@@ -143,15 +144,6 @@ export const SCAN_LIMIT_LINE = 'the scan reads text for the shapes listed in BOU
 
 // What stands in for a field the scan flagged, so the value is never printed.
 export const WITHHELD = '(withheld — the scan flagged it; see the hit above)';
-
-// BT57: the one line a pull request made with `take` ends with, so a use of the tool points to it. It names the product,
-// not the command, so renaming the command never rewords text already public. The board address comes from this machine's
-// settings, so it is accepted only as a plain lower-case https origin (no path, query, newline or Markdown): anything
-// else counts as no address and the line names the package instead. The tool writes it once; it does not enforce it and
-// never puts it back after the solver deletes it.
-const CREDIT_ORIGIN = /^https:\/\/[a-z0-9.-]+(?::\d{1,5})?$/;
-export const creditLine = (board: string | null): string =>
-  board !== null && CREDIT_ORIGIN.test(board) ? `Made with omakase-box: ${board}/agents/` : 'Made with omakase-box (npm: omakase-box)';
 
 // The name the published package answers to — provisional until the owner's
 // Part-B decision picks it for real (BT12). The artifact manifest carries
