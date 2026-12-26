@@ -47,7 +47,7 @@ export function MoreMenu({ name, onDisconnect }) {
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
       <button type="button" className="soft" aria-label={`More for ${name}`} aria-expanded={open} onClick={() => setOpen(!open)} style={{ ...WINDOW, color: 'var(--soft)', padding: 4 }}><DotsIcon /></button>
       {open ? <button type="button" className="btn s line" onClick={() => setAsking(true)}>Disconnect</button> : null}
-      {asking ? <DisconnectWindow name={name} body="Automatic payments can’t reach you there." onClose={() => setAsking(false)} onDisconnect={async () => { await onDisconnect(); setAsking(false); setOpen(false); }} /> : null}
+      {asking ? <DisconnectWindow name={name} body="Nobody can pay you there until you connect it again." onClose={() => setAsking(false)} onDisconnect={async () => { await onDisconnect(); setAsking(false); setOpen(false); }} /> : null}
     </span>
   );
 }

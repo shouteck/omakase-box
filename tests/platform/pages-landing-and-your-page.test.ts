@@ -273,13 +273,26 @@ describe('the pages', () => {
       await page.getByRole('button', { name: 'More for Stripe' }).click();
       await page.locator('#stripe').getByRole('button', { name: 'Disconnect', exact: true }).click();
       const window = page.getByRole('dialog', { name: 'Disconnect Stripe?' });
-      expect(await window.innerText()).toContain('Automatic payments can’t reach you there.');
+      expect(await window.innerText()).toContain('Nobody can pay you there until you connect it again.');
       await window.getByRole('button', { name: 'Keep', exact: true }).click();
       expect(sent).toEqual([]);
       await page.locator('#stripe').getByRole('button', { name: 'Disconnect', exact: true }).click();
       await page.getByRole('dialog', { name: 'Disconnect Stripe?' }).getByRole('button', { name: 'Disconnect', exact: true }).click();
       await expect.poll(() => page.locator('#stripe').getByRole('button', { name: 'Connect', exact: true }).count()).toBe(1);
       expect(sent).toEqual(['disconnect']);
+      await close();
+    });
+
+    it('4d(i): disconnecting PayPal opens the same window with the same sentence, and Keep changes nothing', async () => {
+      const sent: string[] = [];
+      const { page, close } = await open({ ...base, login: 'example-mara', pay: pay(), paypal: { set_up: true, connected: true } }, '/me/#methods');
+      await page.route('**/api/me/paypal/disconnect', route => { sent.push('disconnect'); return route.fulfill({ json: { paypal: { set_up: true, connected: false } } }); });
+      await page.getByRole('button', { name: 'More for PayPal' }).click();
+      await page.locator('#paypal').getByRole('button', { name: 'Disconnect', exact: true }).click();
+      const window = page.getByRole('dialog', { name: 'Disconnect PayPal?' });
+      expect(await window.innerText()).toContain('Nobody can pay you there until you connect it again.');
+      await window.getByRole('button', { name: 'Keep', exact: true }).click();
+      expect(sent).toEqual([]);
       await close();
     });
 
