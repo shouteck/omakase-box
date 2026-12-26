@@ -14,7 +14,7 @@ import { recordFirstMerge } from './settings.js';
 import { boundAmount } from './format.js';
 import { readBeforeAction, sayBeneath } from './rebuild.js';
 import { tellBoard } from './board.js';
-import { payNotice,requireStatedReward } from './pay.js';
+import { payNotice, payUnsaid,requireStatedReward } from './pay.js';
 import { checkApplyAcceptance, recordAcceptance, retryAcceptance } from './accept.js';
 import type { PendingAcceptance } from './accept.js';
 const TAIL = 2000;
@@ -339,7 +339,7 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
       tellBoard(record, 'merged');
     }
     const notice = attempt.author !== undefined && attempt.author === record.github?.account ? null : recordFirstMerge(repoRoot, mergeCommit);
-    const payMessage = payNotice(record, boundAmount(record));
+    const payMessage = payUnsaid.has(record.id) ? null : payNotice(record, boundAmount(record));
     return { record, outcome: 'applied', attempt: attempt.n, mergeCommit, ...(notice === null ? {} : { firstMergeNotice: notice.line }), ...(payMessage === null ? {} : { payMessage }) };
   }
   const mergeHead = gitOutcome(repoRoot, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']);
