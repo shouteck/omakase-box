@@ -11,7 +11,7 @@ import { authorTakes } from './paypal-pay.js';
 import { paypalOn } from './paypal.js';
 import { emptyPayment, LISTED_WITH_ACCESS, loadPayments, type OwnerRecord, ownerRecords, paymentOf } from './payments.js';
 import { addOwnerRecord, type BountyRow, checksFact, DAY, filterOf, freshness, FROM_LISTED, OPEN_COUNT, readBounty, stateOf } from './query.js';
-import { notListedIssues, REWARD_CHANGED } from './store.js';
+import { notListedIssues, ON_GITHUB, REWARD_CHANGED } from './store.js';
 import { stripeOn } from './stripe.js';
 
 export const LIMIT_DEFAULT = 10;
@@ -88,11 +88,11 @@ async function weighOf(env: Env, rows: readonly { id: string; poster: string }[]
   const posters = [...new Set(rows.map(row => row.poster.toLowerCase()))];
   // A decision: the bounty's first merge, or else the issue's close, after its first pull request.
   const decided = (await env.DB.prepare(`SELECT LOWER(b.poster) AS poster, MIN(p.opened_at) AS first, COALESCE(MIN(p.merged_at), b.closed_at) AS at FROM bounties b JOIN pull_requests p ON p.bounty_id = b.id
-    WHERE LOWER(b.poster) IN (${posters.map(() => '?').join(', ')}) GROUP BY b.id HAVING at IS NOT NULL`).bind(...posters).all<{ poster: string; first: string; at: string }>()).results;
+    WHERE ${ON_GITHUB} AND LOWER(b.poster) IN (${posters.map(() => '?').join(', ')}) GROUP BY b.id HAVING at IS NOT NULL`).bind(...posters).all<{ poster: string; first: string; at: string }>()).results;
   // PF29: the owner's merge odds, as counts. Pull requests by others only, by the owner record's own rule: not the
   // poster, and GitHub must say the author is none of owner, member or collaborator (an unstated relation is left out).
   const odds = new Map((await env.DB.prepare(`SELECT LOWER(b.poster) AS poster, SUM(p.state = 'merged') AS merged, SUM(p.state = 'closed') AS closed, SUM(p.state = 'open') AS open
-    FROM bounties b JOIN pull_requests p ON p.bounty_id = b.id WHERE LOWER(b.poster) IN (${posters.map(() => '?').join(', ')})
+    FROM bounties b JOIN pull_requests p ON p.bounty_id = b.id WHERE ${ON_GITHUB} AND LOWER(b.poster) IN (${posters.map(() => '?').join(', ')})
     AND p.author != b.poster COLLATE NOCASE AND p.association IS NOT NULL AND p.association NOT IN (${LISTED_WITH_ACCESS.map(() => '?').join(', ')}) GROUP BY LOWER(b.poster)`)
     .bind(...posters, ...LISTED_WITH_ACCESS).all<{ poster: string } & Odds>()).results.map(row => [row.poster, { merged: row.merged, closed: row.closed, open: row.open }]));
   const days = new Map<string, number[]>();
@@ -201,7 +201,7 @@ export async function findBounties(env: Env, q: URLSearchParams, now: number, or
   }
   // A check reads only the bounties new since its bookmark. Without statistics SQLite would walk every open bounty
   // instead, and 500 solvers checking every 15 minutes would pass Workers Free's 5 million rows a day (PF22).
-  const from = since !== null ? 'FROM bounties b INDEXED BY bounties_listed JOIN repositories r ON r.name = b.repository' : FROM_LISTED;
+  const from = since !== null ? `FROM bounties b INDEXED BY bounties_listed JOIN repositories r ON r.name = b.repository AND ${ON_GITHUB}` : FROM_LISTED;
   const total = (await env.DB.prepare(`SELECT COUNT(*) AS n ${from} WHERE ${where.join(' AND ')}`).bind(...values).first<{ n: number }>())?.n ?? 0;
   const after: (string | number)[] = [];
   if (q.get('cursor')) {

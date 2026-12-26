@@ -4,7 +4,7 @@ import { parseStored, publicOnly } from './methods.js';
 import { setupLinks } from './payment-setup.js';
 
 export async function owedNow(env: Env, id: string, origin = '') {
-  const bounty = await env.DB.prepare('SELECT amount, repository, issue_number, poster_id FROM bounties WHERE id = ?').bind(id).first<{ amount: number; repository: string; issue_number: number; poster_id: number | null }>();
+  const bounty = await env.DB.prepare('SELECT amount, repository, issue_number, poster_id FROM bounties WHERE id = ? AND gone_at IS NULL').bind(id).first<{ amount: number; repository: string; issue_number: number; poster_id: number | null }>();
   if (bounty === null || bounty.amount <= 0) return null;
   const { landed, recorded } = await payeeFacts(env, id);
   const settled = await env.DB.prepare(`SELECT 1 FROM charges WHERE bounty_id = ? AND state IN ('paid', 'refunded', 'disputed')`).bind(id).first();
