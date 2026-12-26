@@ -5,11 +5,11 @@
 import { useEffect, useRef, useState } from 'react';
 import YourBounties from './YourBounties.jsx';
 import PayCard from './PayCard.jsx';
+import GotPaidCard from './GotPaidCard.jsx';
 import YouOut, { SignInButton } from './YouOut.jsx';
 import HowYouPay, { PayPalMark, StripeMark } from './HowYouPay.jsx';
 import Solutions from './Solutions.jsx';
 import SolverBanner from './SolverBanner.jsx';
-import GotPaidWindow from './GotPaidWindow.jsx';
 import { usePayCall } from './usePayCall.js';
 import { Avatar, SponsorMark, WalletIcon, WiseMark } from './icons.jsx';
 import { DotsIcon, MoreMenu, StripeRow } from './StripeRow.jsx';
@@ -194,18 +194,16 @@ function Owner({ me, setMe, onCard }) {
 }
 
 /** PF31c: the solver's own list, every bounty they answered in its stage. A payment owed to them has an "I got paid" button. */
-function YourSolutions({ me, setMe }) {
-  const [open, setOpen] = useState(null);
+function YourSolutions({ me }) {
+  return <Solutions solutions={me.solutions} />;
+}
+
+/** The card of what is owed to this person, first on the solver's side. */
+function YourSolutionsCard({ me, setMe }) {
   const done = row => {
     setMe(current => ({ ...current, solutions: { ...current.solutions, list: current.solutions.list.map(item => item.id === row.id ? { ...item, stage: 'paid' } : item) } }));
-    setOpen(null);
   };
-  return (
-    <>
-      <Solutions solutions={me.solutions} onConfirm={s => setOpen({ id: s.id, amount: s.reward, from: s.from, title: s.title })} />
-      {open === null ? null : <GotPaidWindow row={open} onClose={() => setOpen(null)} onDone={() => done(open)} />}
-    </>
-  );
+  return <GotPaidCard list={me.solutions?.list ?? []} onPaid={done} />;
 }
 
 function Solver({ me, setMe }) {
@@ -214,10 +212,11 @@ function Solver({ me, setMe }) {
   const count = (me.solutions?.list ?? []).length;
   return (
     <>
+      <YourSolutionsCard me={me} setMe={setMe} />
       <SolverBanner me={me} onAdd={() => setAdding(true)} />
       <section className="sec">
         <h2 id="owed-to-you" className="scroll-mt-6"><span id="solutions">Your solutions</span>{count > 0 ? <>{' '}<span className="n">{count}</span></> : null}</h2>
-        <YourSolutions me={me} setMe={setMe} />
+        <YourSolutions me={me} />
       </section>
       <section id="methods" className="sec scroll-mt-6" style={{ marginTop: 56 }}>
         <h2 id="get-paid" className="scroll-mt-6">How you get paid</h2>

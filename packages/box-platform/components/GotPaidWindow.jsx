@@ -1,45 +1,69 @@
 'use client';
-// The solver's one answer to a payment owed to them: "Did $45 arrive?", from whom and for what, then "Yes, I got paid"
-// (it is recorded as received) or "Not yet" (only closes). The bounty page's payment box and Your page open this same window.
-// Built from the same parts as the payment window (PayWindow.jsx): the same frame, title, close cross and buttons.
+// The solver's one answer to payments owed to them: "Did $60 arrive?", one line per poster, then "Yes, I got paid". Each row is
+// recorded as received (the same request as before), one after another. Closing is the cross, Escape or a click outside;
+// the window is a modal dialog, centred over the page, and focus returns to what opened it.
 import { useEffect, useRef, useState } from 'react';
+import { Avatar } from './icons.jsx';
 
-const CloseIcon = () => <svg className="i" aria-hidden="true" width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>;
-// A button resets only its border, background and colour; its size and weight come from the classes, as drawn.
-const plain = { background: 'none', border: 0, padding: 0, color: 'inherit', cursor: 'pointer' };
+const sum = rows => rows.reduce((total, row) => total + row.amount, 0);
+const UNREACHABLE = 'Omakase Box could not be reached. Nothing changed. Next: try again.';
 
-export default function GotPaidWindow({ row, onClose, onDone }) {
+/** One line per poster: the bounty's title when there is one bounty, otherwise "N bounties", and their sum. */
+export function linesOf(rows) {
+  const posters = [...new Set(rows.map(row => row.from))];
+  return posters.map(from => {
+    const mine = rows.filter(row => row.from === from);
+    return { from, sub: mine.length === 1 ? mine[0].title : `${mine.length} bounties`, total: sum(mine) };
+  });
+}
+
+export default function GotPaidWindow({ rows, onClose, onPaid, onRefused }) {
   const ref = useRef(null);
+  const first = useRef(null);
+  const opener = useRef(typeof document === 'undefined' ? null : document.activeElement);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  useEffect(() => { if (ref.current && !ref.current.open) ref.current.showModal(); }, []);
+  useEffect(() => {
+    if (ref.current && !ref.current.open) ref.current.showModal();
+    first.current?.focus();
+    const back = opener.current;
+    return () => { if (back && typeof back.focus === 'function' && back.isConnected) back.focus(); };
+  }, []);
+
   const yes = async () => {
     setBusy(true);
-    setError(null);
-    try {
-      const response = await fetch(`/api/b/${encodeURIComponent(row.id)}/receipt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ says: 'received' }) });
-      const body = await response.json();
-      if (response.ok) onDone(body); else setError(body.error);
-    } catch {
-      setError('Omakase Box could not be reached. Nothing changed. Next: try again.');
-    } finally {
-      setBusy(false);
+    for (const row of rows) {
+      let answer = null;
+      try {
+        const response = await fetch(`/api/b/${encodeURIComponent(row.id)}/receipt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ says: 'received' }) });
+        const body = await response.json().catch(() => ({}));
+        answer = response.ok ? { ok: true, body } : { ok: false, message: body.error ?? UNREACHABLE };
+      } catch {
+        answer = { ok: false, message: UNREACHABLE };
+      }
+      // A payment the provider recorded meanwhile answers as recorded (the server returns the payment), so it counts as paid.
+      if (answer.ok) onPaid?.(row, answer.body); else onRefused?.(row, answer.message);
     }
+    setBusy(false);
+    onClose();
   };
+
+  // Escape and a click outside close it, but not while the answers are being sent.
+  const cancel = event => { if (busy) event.preventDefault(); };
   return (
-    <dialog ref={ref} onClose={onClose} aria-label={`Did $${row.amount} arrive?`} data-got-paid-window onClick={event => { if (event.target === ref.current) onClose(); }}
-      className="m-auto p-0 bg-transparent border-0 w-[calc(100%-24px)] max-w-[432px] backdrop:bg-black/35">
-      <div className="win pay" tabIndex={-1} style={{ outline: 'none', width: '100%' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span className="b">{`Did $${row.amount} arrive?`}</span>
-          <button type="button" className="r soft" aria-label="Close" onClick={onClose} style={plain}><CloseIcon /></button>
-        </div>
-        <p className="soft" style={{ margin: '8px 0 0' }}>From {row.from}, for <span className="text-ink">{row.title}</span>.</p>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 16 }}>
-          <button type="button" data-window-action disabled={busy} onClick={yes} className="btn w f"><span>Yes, I got paid</span></button>
-          <button type="button" onClick={onClose} className="btn line w f"><span>Not yet</span></button>
-          {error ? <p role="alert" className="soft" style={{ margin: 0 }}>{error}</p> : null}
-        </div>
+    <dialog ref={ref} className="pc-dialog" aria-label={`Did $${sum(rows)} arrive?`} data-got-paid-window
+      onClose={onClose} onCancel={cancel}
+      onClick={event => { if (event.target === ref.current && !busy) onClose(); }}>
+      <div className="pc-win">
+        <button type="button" className="cl" aria-label="Close" onClick={onClose} disabled={busy}>×</button>
+        <h3>{`Did $${sum(rows)} arrive?`}</h3>
+        {linesOf(rows).map(line => (
+          <div className="ln" key={line.from}>
+            <Avatar name={line.from} className="av" />
+            <div className="m"><div className="n">{line.from}</div><div className="t">{line.sub}</div></div>
+            <span className="p">${line.total}</span>
+          </div>
+        ))}
+        <button ref={first} type="button" data-window-action className="yes" disabled={busy} onClick={yes}>Yes, I got paid</button>
       </div>
     </dialog>
   );

@@ -373,7 +373,9 @@ async function solutionsOf(env: Env, viewer: Viewer, now: number) {
       : payment?.state === 'nothing-owed' ? { ...base, stage: 'closed', note: payment.note } : { ...base, stage: 'progress', note: payment !== null && 'note' in payment ? payment.note : null };
     return { ...base, stage: 'closed', note: null };
   });
-  return { list, more: read.length > OWN_MAX };
+  // A due payment says only whether it goes by itself ("coming"): the owner's card's facts and settings never reach the solver.
+  const needs = await dueNeeds(env, list.filter(row => row.stage === 'due').map(row => row.id), now);
+  return { list: list.map(row => row.stage === 'due' ? { ...row, automatic: needs.get(row.id)?.need === 'coming' } : row), more: read.length > OWN_MAX };
 }
 
 async function paymentInput(env: Env, id: string, now: number): Promise<BountyPayment | null> {
