@@ -113,8 +113,8 @@ export function paymentOf(input: BountyPayment) {
     const others = input.pulls.filter(pull => (pull.state === undefined || pull.state === 'merged') && notCounted(pull, input.poster, input.poster_id) === null);
     if (others.length === 0) return { state: 'nothing-owed' as PaymentState, ...none, note: `Nothing is owed. When a solution is merged, its author is owed $${input.amount} by the owner, paid directly.` };
     const unread = others.find(pull => verdictOf(pull) === 'unknown');
-    if (unread !== undefined) return { state: 'merged-not-on-default' as PaymentState, ...none, note: `GitHub shows #${unread.number} as merged. Omakase Box is still checking it.` };
-    return { state: 'nothing-owed' as PaymentState, ...none, note: `#${others[0]!.number} was merged without new work. Nothing is owed.` };
+    if (unread !== undefined) return { state: 'merged-not-on-default' as PaymentState, ...none, checking: unread.number, note: `GitHub shows #${unread.number} as merged. Omakase Box is still checking it.` };
+    return { state: 'nothing-owed' as PaymentState, ...none, no_new_work: { number: others[0]!.number, author: others[0]!.author }, note: `#${others[0]!.number} was merged without new work. Nothing is owed.` };
   }
   const only = landed.length === 1 ? landed[0]! : undefined;
   // One merged solution that only the poster can confirm: not owed yet, so it is in no sum and no list of debts.

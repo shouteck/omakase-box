@@ -30,8 +30,9 @@ function View({ data }) {
   // The owed solution's pull request is the accepted one when the server's field is missing.
   const owedTo = pay?.payment?.owed?.to ?? null;
   const acceptedNumber = b.accepted?.pull_request ?? b.solutions.find(s => s.state === 'merged' && s.author === owedTo)?.number ?? null;
-  // A solution only the poster can confirm is not accepted yet.
-  const accepted = pay?.payment?.confirm !== undefined ? false : acceptedNumber !== null || b.state === 'accepted' || b.state === 'merged' || b.state === 'merged-more-than-one' || (pay?.payment?.owed ?? null) !== null;
+  // Nothing is accepted while only the poster can confirm it, while it is being checked, or where a merge brought no new work.
+  const undecided = ['confirm', 'checking', 'no_new_work'].some(key => pay?.payment?.[key] !== undefined);
+  const accepted = undecided ? false : acceptedNumber !== null || b.state === 'accepted' || b.state === 'merged' || b.state === 'merged-more-than-one' || (pay?.payment?.owed ?? null) !== null;
   const paid = pay?.payment?.recorded_paid != null;
   const reached = [true, b.solutions.length > 0, accepted, paid];
   // The last step reached is the one the bounty is in; the steps before it are done, and Paid is done once reached.

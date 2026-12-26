@@ -280,6 +280,71 @@ describe('read from GitHub', () => {
     expect(answer.status).toBe(403);
   });
 
+  const signedIn = async (who: typeof OWNER) => {
+    const token = `session-${who.login}`;
+    const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    await run('INSERT OR IGNORE INTO sessions (token_hash, github_id, login, expires_at) VALUES (?, ?, ?, ?)', digest, who.github_id, who.login, NOW + 86400000);
+    return { cookie: `__Host-board_session=${token}`, origin: 'https://board.test', 'content-type': 'application/json' };
+  };
+  const get = async (path: string, who?: typeof OWNER) => await (await handle(new Request(`https://board.test${path}`, { headers: who ? await signedIn(who) : {} }), r.env)).json() as any;
+  const paymentView = (who?: typeof OWNER) => get(`/api/b/${ID}/payment`, who);
+  const saysReceived = async (who: typeof OWNER) => (await handle(new Request(`https://board.test/api/b/${ID}/receipt`, { method: 'POST', headers: await signedIn(who), body: JSON.stringify({ says: 'received' }) }), r.env)).status;
+
+  it.each([
+    ['one only the poster can confirm', [pull({ pushed: true })], 1],
+    ['several merged', [pull(), pull({ number: 42, author: OTHER.login })], 2]
+  ])('by hand, %s: accept first, then a normal debt the solver can confirm', async (_name, pulls, count) => {
+    await run('DELETE FROM automatic_payment');
+    await run("INSERT INTO methods (github_id, login, position, kind, value, chain, visibility) VALUES (?, ?, 0, 'wise-email', 'solver@example.com', NULL, 'owner-only')", SOLVER.github_id, SOLVER.login);
+    const issue = posted(pulls);
+    await read(issue);
+    const before = await paymentView(OWNER);
+    expect(before.payee).toBeNull();
+    expect(before.payees).toHaveLength(count);
+    for (const one of before.payees) expect(one.accept).toMatch(new RegExp(`^omakase-box accept ${ID} ${one.number} [0-9a-f]{12}$`));
+    // Nobody else is handed a command, and the owner-only way stays hidden until that solver is owed.
+    expect((await paymentView(SOLVER)).payees.some((one: any) => 'accept' in one)).toBe(false);
+    expect(before.payees[0].methods).toEqual([]);
+    expect(await saysReceived(SOLVER)).toBe(403);
+
+    // What the tool posts for that command: the same pull request, the full commit.
+    const [, , , number, short] = before.payees[0].accept.split(' ');
+    const full = Number(number).toString(16).padStart(40, 'a');
+    expect(full.startsWith(short)).toBe(true);
+    issue.comments = [{ login: OWNER.login, body: `omakase accept ${ID} #${number} ${full}`, association: 'OWNER', created_at: at(30) }];
+    await read(issue);
+
+    const after = await paymentView(OWNER);
+    expect(after).toMatchObject({ payee: SOLVER.login, payment: { state: 'owed', owed: { to: SOLVER.login } } });
+    expect(after.payees).toMatchObject([{ login: SOLVER.login, methods: [{ kind: 'wise-email' }] }]);
+    expect('accept' in after.payees[0]).toBe(false);
+    expect(await paymentView(SOLVER)).toMatchObject({ role: 'payee', can_answer: true });
+    expect(await saysReceived(SOLVER)).toBe(200);
+  });
+
+  it('still checking: said to everyone, nothing offered to solve, and the rows say so', async () => {
+    await read(posted([pull({ pushed: true, sinceWork: 500 })]));
+    const note = 'GitHub shows #41 as merged. Omakase Box is still checking it.';
+    const bounty = { poster: OWNER.login, solutions: [], accepted: null, approval: null };
+    for (const who of [OWNER, SOLVER, OTHER, undefined]) {
+      expect(sideState(await paymentView(who), bounty, 45, 'merged')).toEqual({ kind: 'checking', label: 'Reward', sub: note });
+    }
+    expect((await get('/api/me', OWNER)).bounties.list[0]).toMatchObject({ stage: 'solutions', checking: 41 });
+    expect((await get('/api/me', SOLVER)).solutions.list[0]).toMatchObject({ stage: 'progress', pr_merged: true, note });
+  });
+
+  it('merged without new work: still open, and the poster and that solver are told why', async () => {
+    await read(posted([pull({ pushed: true, sinceWork: 'behind' })]));
+    const bounty = { poster: OWNER.login, solutions: [], accepted: null, approval: null };
+    for (const who of [OWNER, SOLVER]) {
+      expect(sideState(await paymentView(who), bounty, 45, 'merged')).toEqual({ kind: 'open', label: 'Reward', sub: '#41 was merged without new work. Nothing is owed.' });
+    }
+    for (const who of [OTHER, undefined]) {
+      expect(sideState(await paymentView(who), bounty, 45, 'merged')).toEqual({ kind: 'open', label: 'Reward', sub: 'Paid when a solution is accepted.' });
+    }
+    expect((await get('/api/me', OWNER)).bounties.list[0]).toMatchObject({ stage: 'solutions', no_new_work: 41 });
+  });
+
   it('apply with its accept comment: paid once', async () => {
     const comment = { login: OWNER.login, body: `omakase accept ${ID} #41 ${(41).toString(16).padStart(40, 'a')}`, association: 'OWNER', created_at: at(7) };
     const issue = posted([pull({ pushed: true })], { comments: [comment] });
