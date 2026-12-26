@@ -8,7 +8,7 @@ import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, refreshUntilDone, rig, type Rig, listDirect } from './support.js';
+import { MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const REPO = 'example-org/ledger';
@@ -160,17 +160,6 @@ describe.each(['stripe'] as const)('PF63 through %s', provider => {
     expect(asked()).toEqual([]);
   });
 
-  it('the pay comment pays the promised amount and never the edited one', async () => {
-    await owned(provider, EDITED);
-    merge(); await edit(EDITED);
-    issue.comments = [{ login: OWNER.login, association: 'OWNER', created_at: new Date(r.clock.at).toISOString(), body: `omakase pay ${ID} $${EDITED} to @${SOLVER.login}` }];
-    await read(); await settle();
-    expect(asked()).toEqual([]);
-    issue.comments.push({ login: OWNER.login, association: 'OWNER', created_at: new Date(r.clock.at).toISOString(), body: `omakase pay ${ID} $${PROMISED} to @${SOLVER.login}` });
-    await read(); await settle();
-    expect(asked()).toEqual([PROMISED]);
-  });
-
   it('taking the bounty off the board with a $0 edit does not reset the promise', async () => {
     await owned(provider, EDITED);
     merge(); await edit(0);
@@ -217,24 +206,6 @@ describe('PF63: what is said and kept', () => {
     await edit(EDITED);
     expect((await get('/bounties.json')).bounties[0].reward).toMatchObject({ amount: PROMISED, issue_amount: EDITED });
     expect((await get(`/bounties/${ID}.json`)).bounty.reward).toMatchObject({ amount: PROMISED, issue_amount: EDITED });
-  });
-
-  it('an approved prepared bounty whose issue is edited is stopped too, though the board takes nothing else from that issue', async () => {
-    await r.env.DB.prepare(`UPDATE bounties SET approval = 'comment', approval_at = ?, approved_amount = amount, merge_consent = 1 WHERE id = ?`).bind(at(1), ID).run();
-    await edit(EDITED);
-    expect(await bounty()).toMatchObject({ amount: PROMISED, reward_changed: { promised: PROMISED, issue: EDITED }, pays_on_merge: false });
-  });
-
-  it('a listed bounty whose issue gains another figure keeps its own amount and says so', async () => {
-    // A listed bounty's id is public, so anyone who can edit its issue could write a block that names it.
-    const plain: StandinIssue = { id: 'plain-2', repository: REPO, number: 2, plain: true, title: 'Plain', task: 'Plain.', poster: OWNER.login, amount: 0, createdAt: at(0) };
-    r.standin.issues.push(plain);
-    const listed = await listDirect(r.env, OWNER, `https://github.com/${REPO}/issues/2`, PROMISED, r.clock.at) as { id: string };
-    Object.assign(plain, { id: listed.id, plain: false, amount: EDITED });
-    await read();
-    const row = await r.env.DB.prepare('SELECT amount FROM bounties WHERE id = ?').bind(listed.id).first<{ amount: number }>();
-    expect(row?.amount).toBe(PROMISED);
-    expect((await get(`/api/b/${listed.id}`)).bounty.reward_changed).toEqual({ promised: PROMISED, issue: EDITED });
   });
 
   it.each([['still listed', EDITED], ['already off the board', 0]])('a repository gone private leaves nothing of its rewards, keeps its payment record and shows neither: %s', async (_name, amount) => {

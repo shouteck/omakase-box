@@ -42,7 +42,7 @@ const LEGEND = {
   author_takes_paypal: 'In a detail: true when the one merged author has connected PayPal on this board, so the owner can pay them there with one click; false when they have not, or PayPal is not set up here; null when nobody, or more than one, has merged. A fact; no account detail.',
   how_it_pays: 'ways: which of by-hand, one-click and on-merge can apply to this bounty, as of this read. Empty when no reward is stated. A way that can apply is not a promise that an owner will use it.',
   ways_set_up: 'Which ways this board has. by_hand always; one_click lists the providers set up; on_merge is true when Stripe is. What is absent is not set up on this board yet.',
-  pays_on_merge: 'True when an authorized saved Stripe card covers this bounty: listed approval must explicitly consent on merge within the poster\'s one maximum. Bounties posted with the tool need only the poster\'s automatic payment on and a reward at or below that maximum. See pay_on_merge for current blockers; this setting is not a promise of payment.',
+  pays_on_merge: 'True when an authorized saved Stripe card covers this bounty: it needs only the poster\'s automatic payment on, with their one maximum, and a reward at or below that maximum. See pay_on_merge for current blockers; this setting is not a promise of payment.',
   since: 'A bookmark for new bounties: since=start gives every open bounty from the first the board listed, since=now gives none and a bookmark at this moment, and since_next continues. Each bounty arrives once, in the order the board first listed it, which is not always the order it was posted. Not with cursor or sort. A bounty listed again after its repository went private and came back counts as new.',
   'reward.issue_amount': 'Present only while the GitHub issue states another reward than reward.amount, the one the board first read. The edit changes nothing by itself: nothing is paid automatically while they differ, and the owner chooses which to pay.',
   attempts_in_progress: 'Draft pull requests open against this bounty, from GitHub: count, and the first few with author, when opened and when last active on GitHub. A draft is how an agent says it has started; it reserves nothing. Facts, not a judgement of anyone.',
@@ -53,12 +53,11 @@ const LEGEND = {
   'owner.record': 'This owner\'s counts, over rewarded bounties. merged: GitHub\'s word, a merge with its head on the default branch. recorded_paid: the owner\'s word. confirmed_received, from_solvers (how many different people). owed_now, oldest_owed_days: merged and not recorded paid. median_days_to_record_paid: null when nothing is recorded. has_history false: nothing to show either way. A merge is not counted when the solver is the poster, or GitHub lists them as an owner, member or collaborator of the repository. Facts, not a rating.',
   owner_record: 'confirmed-payments: at least one solver confirmed receiving this owner\'s payment. confirmed-none-late: that, nothing owed for more than 14 days; the 14 days is a filter value, not a deadline. no-history: no counted merge.',
   payment: 'In a detail: this bounty\'s facts. state says where it stands. owed is what the merge earned, and stays once recorded. recorded_paid is the owner\'s word, solver_says the solver\'s; the board does not decide between them.',
-  source: 'github: read from GitHub\'s public API. project-record: an event the poster\'s tool pushed to refs/box-bounty-records/<id> in the repository on GitHub; only someone with push access can push it, so it is read as the owner\'s word. board: a click on the board by the signed-in person named in by.',
+  source: 'github: read from GitHub\'s public API. board: a click on the board by the signed-in person named in by.',
   state: 'open | solutions-waiting (open, with open pull requests). accepted: the owner chose a solution; the bounty is not open. Closed states appear only in a bounty\'s detail.',
   accepted: 'In a detail: the solution the owner accepted, with its pull_request, commit, author and at; null when none. Accepting is not merging: its author is owed the full reward, merged or not.',
-  approved_by: 'How posting was approved, as the poster\'s tool recorded it (source project-record: the owner\'s word), a fact and not a rating. null: the record does not say. owner-this-bounty: the owner said yes to this bounty before it was posted. owner-standing-rule: the owner set a standing permission once, and their tool posted this bounty under it.',
-  answer: 'Branch from answer.branch at answer.base_commit; open a pull request against answer.pull_request_base. When answer.closes_issue is set (a bounty listed from the board on an existing issue), the pull request\'s description must say it, so GitHub links it to the issue.',
-  way_in: 'Present only as listed: an existing issue approved for listing. Automatic payment can pay one accepted or merged solution; otherwise the owner chooses from linked pull requests, merged or not. Absent: the owner\'s tool posted the bounty as its own issue.',
+  approved_by: 'How posting was approved, as the poster\'s tool recorded it, a fact and not a rating. null: the record does not say. owner-this-bounty: the owner said yes to this bounty before it was posted. owner-standing-rule: the owner set a standing permission once, and their tool posted this bounty under it.',
+  answer: 'Branch from answer.branch at answer.base_commit; open a pull request against answer.pull_request_base.',
   count: 'How many open bounties match, across all pages.',
   stale: 'null: the last read of GitHub worked. Otherwise why it failed; the facts are from read_at, and the board retries every 15 minutes.'
 };
@@ -68,7 +67,7 @@ const JUDGED = 'The board does not judge solutions or rank people.';
 const TERMS = 'The merged solution earns the whole reward. Other solutions and parts used by hand earn nothing.';
 export const NOT_ON_BOARD = 'This bounty is not on the board. It may be mistyped, on a private repository (never listed), or not yet read from GitHub. Next: search the list (find_bounties, or /bounties.json).';
 
-type EntryRow = Pick<BountyRow, 'id' | 'title' | 'amount' | 'poster' | 'repository' | 'language' | 'created_at' | 'approved_by' | 'work_commit' | 'issue_number' | 'source' | 'changed'> & { default_branch?: string };
+type EntryRow = Pick<BountyRow, 'id' | 'title' | 'amount' | 'poster' | 'repository' | 'language' | 'created_at' | 'approved_by' | 'work_commit' | 'issue_number' | 'changed'>;
 
 /** What an agent weighing a bounty needs beyond the counts (PF22): attempts started, whether the poster answers itself, how fast the owner decides. */
 type Odds = { merged: number; closed: number; open: number };
@@ -122,8 +121,7 @@ async function weighOf(env: Env, rows: readonly { id: string; poster: string }[]
 
 function entryOf(row: EntryRow, record: OwnerRecord, state: string, open: number, total: number, origin: string, now: number, paying: boolean, here: WaysSetUp, weigh: Weigh = NO_WEIGH) {
   const base = `https://github.com/${row.repository}`;
-  const listed = row.source === 'listed';
-  const branch = listed ? row.default_branch ?? 'main' : `box-bounty/${row.id}`;
+  const branch = `box-bounty/${row.id}`;
   const ways = waysOfBounty(row.amount, here, paying);
   return {
     id: row.id,
@@ -140,8 +138,7 @@ function entryOf(row: EntryRow, record: OwnerRecord, state: string, open: number
     posted_at: row.created_at,
     age_days: Math.max(0, Math.floor((now - Date.parse(row.created_at)) / DAY)),
     approved_by: row.approved_by,
-    ...(listed ? { way_in: 'listed' as const } : {}),
-    answer: { branch, base_commit: row.work_commit, pull_request_base: branch, ...(listed ? { closes_issue: `Fixes #${row.issue_number}` } : {}) },
+    answer: { branch, base_commit: row.work_commit, pull_request_base: branch },
     links: { page: `${origin}/b/${row.id}/`, issue: `${base}/issues/${row.issue_number}`, detail: `${origin}/bounties/${row.id}.json` }
   };
 }
@@ -212,7 +209,7 @@ export async function findBounties(env: Env, q: URLSearchParams, now: number, or
     else { where.push(newer); after.push(at.created_at, at.created_at, at.id); }
   }
   const order = since !== null ? 'b.listed_seq' : sort === 'reward' ? 'b.amount DESC, b.created_at DESC, b.id' : 'b.created_at DESC, b.id';
-  const rows = (await env.DB.prepare(`SELECT b.id, b.title, b.amount, b.poster, b.repository, r.language, b.created_at, b.approved_by, b.work_commit, b.issue_number, b.source, ${REWARD_CHANGED} AS changed, r.default_branch, b.listed_seq, ${OPEN_COUNT} AS open_pulls, (SELECT COUNT(*) FROM pull_requests t WHERE t.bounty_id = b.id) AS all_pulls ${from} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ?`)
+  const rows = (await env.DB.prepare(`SELECT b.id, b.title, b.amount, b.poster, b.repository, r.language, b.created_at, b.approved_by, b.work_commit, b.issue_number, ${REWARD_CHANGED} AS changed, b.listed_seq, ${OPEN_COUNT} AS open_pulls, (SELECT COUNT(*) FROM pull_requests t WHERE t.bounty_id = b.id) AS all_pulls ${from} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ?`)
     .bind(...values, ...after, limit + 1).all<EntryRow & { listed_seq: number; open_pulls: number; all_pulls: number }>()).results;
   const shown = rows.slice(0, limit);
   const last = shown[shown.length - 1];
@@ -243,8 +240,6 @@ export async function bountyDetail(env: Env, id: string, now: number, origin: st
   const read = await readBounty(env, id, now);
   if (read === null) return null;
   const { row, pulls, history, accepted } = read;
-  // PF44: an import its owner has not approved is not offered to agents: nothing is promised on it yet.
-  if (row.approval === 'pending') return null;
   const task = capTask(row.task);
   const records = await ownerRecords(env.DB, [row.poster], now);
   const payment = paymentOf((await loadPayments(env.DB, 'b.id = ?', id))[0] ?? emptyPayment(row));
@@ -260,12 +255,7 @@ export async function bountyDetail(env: Env, id: string, now: number, origin: st
       poster_says: { title: row.title, task, task_truncated: task.length < row.task.length, note: POSTER_NOTE },
       closed_at: row.closed_at,
       terms: TERMS,
-      how_to_answer: row.source === 'listed' ? [
-        `Fork ${row.repository} and create a branch from its default branch, ${row.default_branch}.`,
-        'Make the change the task asks for.',
-        `Open a pull request against ${row.default_branch} in ${row.repository} whose description says "Fixes #${row.issue_number}". The board links it to this bounty from GitHub.`,
-        'With automatic payment turned on by the owner and the owner\'s approval comment, one accepted or merged solution is paid automatically, up to the owner\'s maximum. Otherwise the owner chooses from every linked pull request, merged or not.'
-      ] : [
+      how_to_answer: [
         `Fork ${row.repository} and create a branch from ${branch} at commit ${row.work_commit}.`,
         'Make the change the task asks for.',
         `Open a pull request against the branch ${branch} in ${row.repository} (not against ${row.default_branch}).`
@@ -323,12 +313,9 @@ const ENTRY_SCHEMA = closed({
   posted_at: { type: 'string' },
   age_days: { type: 'integer', minimum: 0 },
   approved_by: { enum: ['owner-this-bounty', 'owner-standing-rule', null] },
-  way_in: { const: 'listed' },
-  answer: closed({ branch: { type: 'string' }, base_commit: { type: 'string' }, pull_request_base: { type: 'string' }, closes_issue: { type: 'string' } }, ['branch', 'base_commit', 'pull_request_base']),
+  answer: closed({ branch: { type: 'string' }, base_commit: { type: 'string' }, pull_request_base: { type: 'string' } }),
   links: closed({ page: { type: 'string' }, issue: { type: 'string' }, detail: { type: 'string' } })
 });
-// PF32: way_in appears only on a listed bounty.
-ENTRY_SCHEMA.required = ENTRY_SCHEMA.required.filter(key => key !== 'way_in');
 export const FEED_SCHEMA = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   title: 'Open bounty board feed',

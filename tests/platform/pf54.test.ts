@@ -19,7 +19,7 @@ let issue: StandinIssue;
 beforeEach(async () => {
   r = await rig('standin-read');
   r.standin.repositories.set(REPO, { language: 'TypeScript', visibility: 'public' });
-  issue = { id: ID, repository: REPO, number: 54, title: 'Keep the parser stable', task: 'Preserve exports.', poster: 'example-mara', amount: 50, createdAt: new Date(NOW).toISOString(), pulls: [], events: [] };
+  issue = { id: ID, repository: REPO, number: 54, title: 'Keep the parser stable', task: 'Preserve exports.', poster: 'example-mara', amount: 50, createdAt: new Date(NOW).toISOString(), pulls: [] };
   r.standin.issues.push(issue);
   branchStatus = 200;
   branchReads = [];

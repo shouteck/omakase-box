@@ -24,7 +24,7 @@ function strings(value: unknown, path: string[] = []): { path: string[]; text: s
   if (typeof value !== 'object' || value === null) return [];
   return Object.entries(value).flatMap(([key, inner]) => strings(inner, [...path, key]));
 }
-const issue = (n: number, over: Partial<StandinIssue> = {}): StandinIssue => ({ id: idOf(0xf000 + n), repository: 'example-org/seeded', number: 7000 + n, title: `Seeded ${n}`, task: `Seeded task ${n}.`, poster: 'seed-poster', amount: 25, createdAt: new Date(NOW - n * 3600000).toISOString(), pulls: [], events: [], ...over });
+const issue = (n: number, over: Partial<StandinIssue> = {}): StandinIssue => ({ id: idOf(0xf000 + n), repository: 'example-org/seeded', number: 7000 + n, title: `Seeded ${n}`, task: `Seeded task ${n}.`, poster: 'seed-poster', amount: 25, createdAt: new Date(NOW - n * 3600000).toISOString(), pulls: [], ...over });
 
 describe('the feed', () => {
   let r: Rig;
@@ -70,7 +70,7 @@ describe('the feed', () => {
     expect(first).toMatchObject({
       id: idOf(1), poster_says: { title: 'Fix thing 0' }, reward: { amount: 0, currency: 'USD' }, owner: { login: 'poster-0', record: { has_history: false, merged: 0, recorded_paid: 0, confirmed_received: 0, from_solvers: 0, owed_now: 0, oldest_owed_days: 0, median_days_to_record_paid: null } },
       repository: { name: 'example-org/repo-0', language: 'TypeScript', url: 'https://github.com/example-org/repo-0' },
-      state: 'solutions-waiting', solutions: { open: 1, total: 1 }, age_days: 0, approved_by: 'owner-this-bounty',
+      state: 'solutions-waiting', solutions: { open: 1, total: 1 }, age_days: 0, approved_by: null,
       answer: { branch: `box-bounty/${idOf(1)}`, pull_request_base: `box-bounty/${idOf(1)}` },
       links: { page: `${ORIGIN}/b/${idOf(1)}/`, issue: 'https://github.com/example-org/repo-0/issues/1000', detail: `${ORIGIN}/bounties/${idOf(1)}.json` }
     });

@@ -3,24 +3,26 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { chipFor, sideState } from '../../packages/box-platform/components/side-state.js';
-import { askJson, listDirect, NOW, type Rig, recordByHand, rig } from './support.js';
+import { askJson, NOW, type Rig, recordByHand, rig } from './support.js';
 
 const DAY = 86400000;
 const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
 const ORIGIN = 'http://board.test';
 
-type Seed = { number: number; reward: number; poster?: string; pending?: boolean; closed?: boolean };
-/** One listed bounty on its own issue; returns its id. */
-async function seed(r: Rig, { number, reward, pending = false, closed = false }: Seed): Promise<string> {
-  const { id } = await listDirect(r.env, { github_id: 8001, login: 'owner' }, `https://github.com/example-org/repo-s8/issues/${number}`, reward, NOW, pending);
-  if (closed) await r.env.DB.prepare(`UPDATE bounties SET issue_state = 'closed', closed_at = ? WHERE id = ?`).bind(ago(20), id).run();
+type Seed = { number: number; reward: number; closed?: boolean };
+/** One bounty on its own issue, written straight to the store; returns its id. */
+async function seed(r: Rig, { number, reward, closed = false }: Seed): Promise<string> {
+  const id = `bt-${String(number).padStart(12, '0')}`;
+  const repository = 'example-org/repo-s8';
+  await r.env.DB.prepare(`INSERT INTO repositories (name, default_branch, read_at) VALUES (?, 'main', ?) ON CONFLICT (name) DO NOTHING`).bind(repository, NOW).run();
+  await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, seen_at, listed_seq)
+    VALUES (?, ?, ?, ?, ?, 'owner', 8001, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(id, repository, number, `Issue #${number}`, `Task for issue #${number}`, closed ? 'closed' : 'open', closed ? ago(20) : null, reward, new Date(NOW).toISOString(), '0'.repeat(40), NOW, number).run();
   return id;
 }
 const pull = (r: Rig, id: string, number: number, author: string, merged: string | null, onDefault: number | null = 1) =>
   r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, on_default, pushed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`)
     .bind(id, number, author, 500 + number, merged === null ? 'open' : 'merged', ago(30), merged, onDefault).run();
-/** A bounty the tool posted (not listed from an issue): a merged solution counts for it on its own. */
-const posted = (r: Rig, id: string) => r.env.DB.prepare(`UPDATE bounties SET source = 'posted' WHERE id = ?`).bind(id).run();
 const accept = (r: Rig, id: string, number: number, at: string) =>
   r.env.DB.prepare(`INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, ?, ?, ?, ?)`).bind(id, number, 'c'.repeat(40), number, at).run();
 const charge = (r: Rig, id: string, state: string, solver: string, number: number, provider: string | null = null) =>
@@ -49,20 +51,17 @@ describe('the completed list: which bounties, in what order, with which words', 
     // Merged and counted, no acceptance: the merge time is its completion time.
     id.merged = await seed(r, { number: 3, reward: 20 });
     await pull(r, id.merged, 3, 'bob', ago(5));
-    await posted(r, id.merged);
     // Paid by hand, recorded by the owner, to a merged author.
     id.byHand = await seed(r, { number: 4, reward: 40 });
     await pull(r, id.byHand, 4, 'carol', ago(6));
-    await recordByHand(r.env.DB, id.byHand, 'carol', ago(1), 40, 'owner');
+    await recordByHand(r.env.DB, id.byHand, 'carol', ago(1), 40);
     // No reward, one merged author: completed, with no chip, and the author named.
     id.noReward = await seed(r, { number: 5, reward: 0 });
     await pull(r, id.noReward, 5, 'dave', ago(7));
-    await posted(r, id.noReward);
     // Two counted merges and no choice yet: no name; the chip says what is due.
     id.twoMerged = await seed(r, { number: 6, reward: 50 });
     await pull(r, id.twoMerged, 6, 'eve', ago(4));
     await pull(r, id.twoMerged, 7, 'frank', ago(3));
-    await posted(r, id.twoMerged);
     // Accepted, then refunded by Stripe: the page's own word for it.
     id.refunded = await seed(r, { number: 8, reward: 5 });
     await pull(r, id.refunded, 8, 'gina', ago(1.5));
@@ -76,23 +75,16 @@ describe('the completed list: which bounties, in what order, with which words', 
     id.disputed = await seed(r, { number: 10, reward: 15 });
     await pull(r, id.disputed, 10, 'ivy', ago(8));
     await charge(r, id.disputed, 'disputed', 'ivy', 10);
-    await posted(r, id.disputed);
     id.charging = await seed(r, { number: 11, reward: 35 });
     await pull(r, id.charging, 11, 'jay', ago(9));
     await charge(r, id.charging, 'charging', 'jay', 11);
-    await posted(r, id.charging);
-    // Not completed: a listed bounty whose merge alone is not accepted (its page says Open), pending approval (even accepted), closed with nothing accepted, a withdrawn record, a merge that does not count.
-    id.pending = await seed(r, { number: 12, reward: 60, pending: true });
-    await accept(r, id.pending, 99, ago(1));
+    // Not completed: closed with nothing accepted, a withdrawn record, a merge that does not count.
     id.closedNone = await seed(r, { number: 13, reward: 60, closed: true });
     id.withdrawn = await seed(r, { number: 14, reward: 60 });
-    await recordByHand(r.env.DB, id.withdrawn, 'kim', ago(2), 60, 'owner');
+    await recordByHand(r.env.DB, id.withdrawn, 'kim', ago(2), 60);
     await r.env.DB.prepare('UPDATE paid_clicks SET withdrawn = 1 WHERE bounty_id = ?').bind(id.withdrawn).run();
     id.notCounted = await seed(r, { number: 15, reward: 60 });
-    await pull(r, id.notCounted, 15, 'lee', ago(2), 0);
-    // A listed bounty whose solution merged and was not accepted: its page says Open, so it is in neither list until the owner chooses.
-    id.listedMerged = await seed(r, { number: 16, reward: 60 });
-    await pull(r, id.listedMerged, 16, 'zed', ago(2));
+    await pull(r, id.notCounted, 15, 'owner', ago(2)); // the poster's own
   }, 120000);
   afterAll(() => r.close());
 
@@ -166,11 +158,11 @@ describe('the completed list: which bounties, in what order, with which words', 
     }
   });
 
-  it('a pending approval, a closed bounty and a merge that does not count are in neither list; a withdrawn record is open', async () => {
+  it('a closed bounty and a merge that does not count are in neither list; a withdrawn record is open', async () => {
     const completed = (await board(r, '?show=completed&sort=newest')).body.bounties.map((b: { id: string }) => b.id);
-    for (const name of ['pending', 'closedNone', 'withdrawn', 'notCounted', 'listedMerged']) expect(completed).not.toContain(id[name]);
+    for (const name of ['closedNone', 'withdrawn', 'notCounted']) expect(completed).not.toContain(id[name]);
     const open = (await board(r, '')).body.bounties.map((b: { id: string }) => b.id);
-    for (const name of ['pending', 'closedNone', 'notCounted', 'listedMerged']) expect(open).not.toContain(id[name]);
+    for (const name of ['closedNone', 'notCounted']) expect(open).not.toContain(id[name]);
     expect(open).toContain(id.withdrawn);
   });
 
@@ -211,7 +203,6 @@ describe('the completed list pages, reads only the rows it shows, and makes no G
     for (let n = 0; n < 25; n++) {
       const bounty = await seed(r, { number: 100 + n, reward: 5 + n });
       await pull(r, bounty, 100 + n, `solver-${n}`, ago(n));
-      await posted(r, bounty);
     }
   }, 120000);
   afterAll(() => r.close());

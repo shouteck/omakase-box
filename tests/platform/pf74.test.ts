@@ -7,7 +7,7 @@ import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { listDirect, MINUTE, NOW, rig, type Rig, refreshUntilDone, SCHEMA } from './support.js';
+import { MINUTE, NOW, rig, type Rig, refreshUntilDone, SCHEMA } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 
 const ORIGIN = 'https://board.test';
@@ -397,20 +397,6 @@ describe('what is owed stays', () => {
     expect(s.charged(account)).toHaveLength(0);
   });
 
-  it.each([['merged only: removed', false], ['accepted: kept', true]] as const)('a listed bounty whose issue is deleted, %s', async (_name, accepted) => {
-    r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'public' });
-    r.standin.issues = [{ ...issue(), plain: true, state: 'open' }];
-    const { id } = await listDirect(env, { github_id: OWNER_ID, login: OWNER }, `https://github.com/${REPOSITORY}/issues/1`, 45, NOW);
-    for (let run = 0; run < 3; run += 1) await nextRead();
-    expect(await env.DB.prepare('SELECT state FROM pull_requests WHERE bounty_id = ?').bind(id).first()).toEqual({ state: 'merged' });
-    if (accepted) await env.DB.prepare('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 7, ?, 1, ?)').bind(id, 'a'.repeat(40), after).run();
-    r.standin.issues = [];
-    for (let run = 0; run < 4; run += 1) await nextRead();
-    const row = await bountyRow(id);
-    if (accepted) expect(row!.gone_at).not.toBeNull();
-    else expect(row).toBeNull();
-  });
-
   it('nothing merged or accepted: removed as before', async () => {
     r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'public' });
     r.standin.issues = [stillOpen({ pulls: [] })];
@@ -422,19 +408,6 @@ describe('what is owed stays', () => {
 });
 
 describe('a read that fails is not an answer', () => {
-  const recorded = () => env.DB.prepare('SELECT type FROM events WHERE bounty_id = ?').bind(ID).all<{ type: string | null }>().then(found => found.results);
-
-  it.each([403, 422])('an event answered %i is not stored, and is read again', async status => {
-    r.standin.contentStatus = status;
-    r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'public' });
-    r.standin.issues = [stillOpen({ pulls: [], events: [{ type: 'posted', at: after }] as unknown as NonNullable<StandinIssue['events']> })];
-    await refreshUntilDone(r);
-    expect(await recorded()).toEqual([]);
-    r.standin.contentStatus = null;
-    await nextRead();
-    expect(await recorded()).toHaveLength(1);
-  });
-
   it('a list of more than a hundred pull requests is read to its last page, two reads a run', async () => {
     env = { ...env, tickReads: 2 } as Rig['env'];
     Object.assign(r.env, { tickReads: 2 });
@@ -460,38 +433,8 @@ describe('a list of several pages', () => {
     await runs();
     expect(await held(ID)).toBe(0);
   });
-
-  it('an issue timeline of more than a hundred entries is read to its last page', async () => {
-    Object.assign(r.env, { tickReads: 2 });
-    r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'public' });
-    r.standin.issues = [{ ...stillOpen({ pulls: many }), plain: true }];
-    const { id } = await listDirect(env, { github_id: OWNER_ID, login: OWNER }, `https://github.com/${REPOSITORY}/issues/1`, 45, NOW);
-    await runs();
-    expect(await held(id)).toBe(130);
-  });
 });
 
-describe('a pay comment stopped between its marker and its claim', () => {
-  it('nothing is charged by it afterwards, and the owner can still pay', async () => {
-    const owner = await signIn(OWNER_ID, OWNER);
-    await cardSaved(owner);
-    const account = await solverReady();
-    const comments = [{ login: OWNER, body: `omakase pay ${ID} $45 to @${SOLVER}`, association: 'OWNER', created_at: new Date(NOW + 6 * MINUTE).toISOString() }];
-    await merged();
-    const real = r.env.DB;
-    let stopped = 0;
-    Object.assign(r.env, { DB: { batch: statements => real.batch(statements), prepare: sql => { if (stopped === 0 && sql.startsWith('INSERT INTO charges')) { stopped += 1; throw new Error('stopped'); } return real.prepare(sql); } } satisfies Rig['env']['DB'], STRIPE_SECRET_KEY: env.STRIPE_SECRET_KEY, STRIPE_API: env.STRIPE_API });
-    r.standin.issues = [issue({ comments })];
-    await nextRead().catch(error => { expect(String(error)).toContain('stopped'); });
-    expect(stopped).toBe(1);
-    Object.assign(r.env, { DB: real });
-    await nextRead();
-    await settleCharges(env);
-    expect(s.charged(account)).toHaveLength(0);
-    expect((await me(owner)).you_owe).toMatchObject([{ id: ID, amount: 45 }]);
-    expect((await post(`/api/b/${ID}/pay-saved`, owner, { amount: 45 })).body.state).toBe('paid');
-  });
-});
 
 describe('the pay page asked for twice', () => {
   it('a stop between making the page and saving it: the next click gets the same page', async () => {

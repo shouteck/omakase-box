@@ -7,7 +7,6 @@ const join = names => (names.length <= 1 ? names.join('') : `${names.slice(0, -1
 
 /** Which of the design's side states this visitor is in, with the words for each. It only reads the answer. */
 export function sideState(view, b, amount, state) {
-  if (b.approval?.state === 'pending') return { kind: 'pending', label: 'Reward', sub: `Not promised until ${b.poster} approves it.` };
   if (amount === 0) return { kind: 'none' };
   const p = view?.payment ?? null;
   if (view === null || p === null) return { kind: 'open', label: 'Reward', sub: 'Paid when a solution is accepted.' };
@@ -23,9 +22,6 @@ export function sideState(view, b, amount, state) {
   if (p.no_new_work !== undefined && (view.role === 'owner' || view.viewer?.toLowerCase() === p.no_new_work.author.toLowerCase())) return { kind: 'open', label: 'Reward', sub: p.note };
   if (p.owed === null) {
     if (state === 'closed-none') return { kind: 'closed', label: 'Reward', sub: 'Closed. Nothing is owed.' };
-    if (p.state === 'owner-chooses') return view.role === 'owner'
-      ? { kind: 'chooses', label: 'You choose whom to pay', sub: `${view.payees.length} ${view.payees.length === 1 ? 'solution' : 'solutions'} linked to the issue.` }
-      : { kind: 'open', label: 'The owner chooses whom to pay', sub: 'From every pull request linked to the issue.' };
     return { kind: 'open', label: 'Reward', sub: 'Paid when a solution is accepted.' };
   }
   const { owed, recorded_paid: recorded, solver_says: says } = p;
@@ -64,7 +60,6 @@ export const DUE = ['owe', 'owe-several', 'owed', 'owed-several', 'owed-unpayabl
  * cards both read it. Null where a state has no chip (no reward; an open bounty on the board).
  */
 export function chipFor(kind) {
-  if (kind === 'pending') return { text: 'Not approved yet', tone: '' };
   if (kind === 'closed') return { text: 'Closed', tone: '' };
   if (kind === 'confirm' || kind === 'checking') return { text: 'Merged', tone: '' };
   if (kind === 'paid' || kind === 'confirmed') return { text: 'Paid', tone: 'green' };

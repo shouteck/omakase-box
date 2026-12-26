@@ -14,7 +14,7 @@ const askJson = async (r: Rig, path: string): Promise<any> => (await handle(new 
 const ask = (r: Rig, path: string) => handle(new Request(`${ORIGIN}${path}`), r.env);
 const DAY = 86400000;
 const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
-const issue = (n: number, over: Partial<StandinIssue> = {}): StandinIssue => ({ id: idOf(0xe000 + n), repository: 'example-org/pf22', number: 8000 + n, title: `PF22 ${n}`, task: `Task ${n}.`, poster: 'pf22-poster', amount: 40, createdAt: ago(1), pulls: [], events: [], ...over });
+const issue = (n: number, over: Partial<StandinIssue> = {}): StandinIssue => ({ id: idOf(0xe000 + n), repository: 'example-org/pf22', number: 8000 + n, title: `PF22 ${n}`, task: `Task ${n}.`, poster: 'pf22-poster', amount: 40, createdAt: ago(1), pulls: [], ...over });
 
 let r: Rig;
 /** Read the board again, as its cron would 15 minutes later. */

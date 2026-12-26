@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { checkMethod, KINDS, parseStored } from '../../packages/box-platform/src/methods.js';
-import { currentReceipt, ownerOnlyAllowed, payeeOf, type PaymentFacts, type Receipt, standingRecord } from '../../packages/box-platform/src/visibility.js';
+import { currentReceipt, ownerOnlyAllowed, payeeOf, type PaymentFacts, type Receipt } from '../../packages/box-platform/src/visibility.js';
 import { seedStates, STATE_IDS } from '../../packages/box-platform/standin/standin.js';
 import { MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone } from './support.js';
 
@@ -51,16 +51,8 @@ const saveQuill = async (jar: Jar) => {
   ] });
   expect(saved.status).toBe(200);
 };
-const paidEvent = (at: string, withdrawn = false) => ({ v: 1, type: 'paid', at, amount: 45, by: OWNER.login, withdrawn });
 const payment = async (jar: Jar | null, id: string = STATE_IDS.owed) => (await send(jar, `/api/b/${id}/payment`)).json() as Promise<any>;
 const seesSecret = async (jar: Jar | null, id?: string) => JSON.stringify(await payment(jar, id)).includes(SECRET_EMAIL);
-
-/** Chain events arrive at the next refresh; the stand-in hands out new ones by index. */
-async function record(events: Record<string, unknown>[]): Promise<void> {
-  r.standin.issues.find(issue => issue.id === STATE_IDS.owed)!.events = events;
-  r.clock.at += 15 * MINUTE;
-  await refreshUntilDone(r);
-}
 
 beforeEach(async () => {
   // The token's budget: one tick reads every seeded bounty, so a new chain event lands at once.
@@ -69,6 +61,7 @@ beforeEach(async () => {
   for (const who of [OWNER, THIRD, OTHER_MERGED]) r.standin.accountIds.set(who.login, who.id);
   seedStates(r.standin, NOW);
   await refreshUntilDone(r);
+  await recordByHand(r.env.DB, STATE_IDS.merged, PAYEE.login, new Date(NOW).toISOString());
 });
 afterEach(async () => { await r.close(); });
 
@@ -325,10 +318,7 @@ describe('the rule, as a table', () => {
     expect(currentReceipt(recorded, says('not-received'))).toBeNull(); // a row from before S5 is no answer
   });
 
-  it('the latest paid event decides', () => {
-    expect(standingRecord([])).toBeNull();
-    expect(standingRecord([recorded, { at: '2026-10-31T00:00:00Z', amount: null, withdrawn: 1 }])).toBeNull();
-    expect(standingRecord([{ at: '2026-10-31T00:00:00Z', amount: 45, withdrawn: 0 }, { at: '2026-10-01T00:00:00Z', amount: null, withdrawn: 1 }])?.at).toBe('2026-10-31T00:00:00Z');
+  it('nobody merged names nobody', () => {
     expect(payeeOf({ amount: 45, merged: [] })).toBeNull();
   });
 });
@@ -374,7 +364,7 @@ describe('visibility, on the real routes', () => {
     const ownerJar = await signIn(OWNER);
     const owed = async () => ((await (await send(ownerJar, '/api/me')).json() as any).you_owe as any[]).map(debt => debt.id);
     expect(await owed()).toContain(STATE_IDS.owed);
-    await recordByHand(r.env.DB, STATE_IDS.owed, PAYEE.login, new Date(NOW).toISOString(), 45, OWNER.login);
+    await recordByHand(r.env.DB, STATE_IDS.owed, PAYEE.login, new Date(NOW).toISOString(), 45);
     expect(await owed()).not.toContain(STATE_IDS.owed);
     const repository = r.standin.issues.find(issue => issue.id === STATE_IDS.owed)!.repository;
     r.standin.repositories.get(repository)!.visibility = 'private';
@@ -411,7 +401,7 @@ describe('visibility, on the real routes', () => {
   it('a recorded payment drops the next step of asking how the payee wants to be paid', async () => {
     const owner = await signIn(OWNER);
     expect((await payment(owner)).payees[0].next).toMatch(/^Next: ask on pull request #\d+ how example-quill wants to be paid\.$/);
-    await recordByHand(r.env.DB, STATE_IDS.owed, 'example-quill', new Date(NOW).toISOString(), 45, OWNER.login);
+    await recordByHand(r.env.DB, STATE_IDS.owed, 'example-quill', new Date(NOW).toISOString(), 45);
     const after = await payment(owner);
     expect(after.recorded).not.toBeNull();
     expect(after.payees[0].next).toBeNull();
@@ -437,7 +427,7 @@ describe('visibility, on the real routes', () => {
   // @guards BD1
   it('a private repository: the payment answer is gone, and the payee\'s answer is kept but not shown', async () => {
     await saveQuill(await signIn(PAYEE));
-    await record([paidEvent(new Date(NOW).toISOString())]);
+    await recordByHand(r.env.DB, STATE_IDS.owed, PAYEE.login, new Date(NOW).toISOString());
     const payee = await signIn(PAYEE);
     expect((await write(payee, `/api/b/${STATE_IDS.owed}/receipt`, 'POST', { says: 'received' })).status).toBe(200);
     r.standin.repositories.get('example-tidepool/ledger-lite')!.visibility = 'private';
@@ -451,7 +441,7 @@ describe('visibility, on the real routes', () => {
 
 describe('a disputed payment, end to end', () => {
   it('bad answers are refused by name', async () => {
-    await record([paidEvent(new Date(NOW).toISOString())]);
+    await recordByHand(r.env.DB, STATE_IDS.owed, PAYEE.login, new Date(NOW).toISOString());
     const payee = await signIn(PAYEE);
     expect((await write(payee, `/api/b/${STATE_IDS.owed}/receipt`, 'POST', { says: 'maybe' })).status).toBe(400);
     expect((await write(payee, `/api/b/bt-000000000000/receipt`, 'POST', { says: 'received' })).status).toBe(404);

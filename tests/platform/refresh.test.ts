@@ -13,7 +13,7 @@ const issue = (over: Partial<StandinIssue> = {}): StandinIssue => ({
 const logged = async (r: Rig) => (await r.env.DB.prepare('SELECT reason, issue FROM log').all<{ reason: string; issue: string | null }>()).results;
 const dump = async (r: Rig) => {
   const parts: unknown[] = [];
-  for (const table of ['repositories', 'bounties', 'pull_requests', 'events', 'log', 'meta']) parts.push((await r.env.DB.prepare(`SELECT * FROM ${table}`).all()).results);
+  for (const table of ['repositories', 'bounties', 'pull_requests', 'log', 'meta']) parts.push((await r.env.DB.prepare(`SELECT * FROM ${table}`).all()).results);
   return JSON.stringify(parts);
 };
 
@@ -118,32 +118,6 @@ describe('finding bounties', () => {
     expect((await askJson(r, handle, '/api/board')).body.count).toBe(0);
   });
 
-  it('builds history from the shared memory, sourced, reading each event commit once', async () => {
-    r.standin.repositories.set('example-tidepool/ledger', { language: 'Go', visibility: 'public' });
-    r.standin.issues.push(issue({ events: [
-      { v: 1, type: 'posted', at: '2026-10-27T00:00:00Z', task: 'SECRET FREE TEXT', allowedBy: { decision: 'once', level: 'project' } },
-      { v: 1, type: 'closed', at: '2026-10-28T00:00:00Z', kind: 'rejected', reason: 'A REASON STRING' },
-      { v: 1, type: 'paid', at: '2026-10-29T00:00:00Z', amount: 45, by: 'example-mara', withdrawn: false },
-      { v: 2, type: 'posted', at: 'nonsense' }
-    ] }));
-    await refreshUntilDone(r);
-    const response = await handle(new Request('http://board.test/api/b/bt-aaaaaaaaaaaa'), r.env);
-    const text = await response.text();
-    expect(text).not.toContain('SECRET FREE TEXT');
-    expect(text).not.toContain('A REASON STRING');
-    const { bounty } = JSON.parse(text);
-    expect(bounty.approved_by).toBe('owner-this-bounty');
-    expect(bounty.history).toEqual([
-      { at: '2026-10-27T00:00:00Z', event: 'posted', source: 'project-record' },
-      { at: '2026-10-28T00:00:00Z', event: 'closed: rejected', source: 'project-record' },
-      { at: '2026-10-29T00:00:00Z', event: `recorded paid: $45 (the owner's word)`, source: 'project-record' }
-    ]);
-    const reads = r.standin.requests.filter(path => path.endsWith('event.json')).length;
-    r.clock.at += 15 * MINUTE;
-    await refreshUntilDone(r);
-    expect(r.standin.requests.filter(path => path.endsWith('event.json')).length).toBe(reads);
-  });
-
   it('removes a bounty whose issue GitHub no longer has', async () => {
     r.standin.repositories.set('example-tidepool/ledger', { language: 'Go', visibility: 'public' });
     r.standin.issues.push(issue());
@@ -183,7 +157,7 @@ describe('rate limits', () => {
   afterEach(() => r.close());
   const seed = (n: number) => {
     r.standin.repositories.set('example-tidepool/ledger', { language: 'Go', visibility: 'public' });
-    for (let i = 0; i < n; i++) r.standin.issues.push(issue({ id: `bt-${String(i).padStart(12, '0')}`, number: i + 1, pulls: [], events: [] }));
+    for (let i = 0; i < n; i++) r.standin.issues.push(issue({ id: `bt-${String(i).padStart(12, '0')}`, number: i + 1, pulls: [] }));
   };
 
   it('stops at the stated budget and resumes from where it stopped', async () => {
@@ -196,7 +170,7 @@ describe('rate limits', () => {
     expect((await refresh(r.env)).requests).toBe(LIMITS.anonymous.tick);
     r.clock.at += 15 * MINUTE;
     await refreshUntilDone(r);
-    const unread = await r.env.DB.prepare('SELECT COUNT(*) AS n FROM bounties WHERE details_read_at = 0 OR events_read_at = 0').first<{ n: number }>();
+    const unread = await r.env.DB.prepare('SELECT COUNT(*) AS n FROM bounties WHERE details_read_at = 0').first<{ n: number }>();
     expect(unread?.n).toBe(0);
   });
 
@@ -211,7 +185,7 @@ describe('rate limits', () => {
   it('gives a token its larger budget, under the Workers subrequest limit', async () => {
     const tokened = await rig('not-a-real-token');
     tokened.standin.repositories.set('example-tidepool/ledger', { language: 'Go', visibility: 'public' });
-    for (let i = 0; i < 40; i++) tokened.standin.issues.push(issue({ id: `bt-${String(i).padStart(12, '0')}`, number: i + 1, events: [] }));
+    for (let i = 0; i < 40; i++) tokened.standin.issues.push(issue({ id: `bt-${String(i).padStart(12, '0')}`, number: i + 1 }));
     expect((await refresh(tokened.env)).requests).toBe(LIMITS.token.tick);
     expect(LIMITS.token.tick).toBeLessThanOrEqual(50);
     await tokened.close();
@@ -282,16 +256,6 @@ describe('rate limits', () => {
       expect(await lookNow({ ...r.env, tickReads: 2 }, 'example-tidepool/ledger', 1, id, r.clock.at)).toBe('budget-spent');
       const row = await r.env.DB.prepare('SELECT details_read_at AS at FROM bounties WHERE id = ?').bind(id).first<{ at: number }>();
       expect(row?.at).toBe(0);
-    });
-
-    it('keeps the events it read when the budget stops the walk', async () => {
-      r.standin.repositories.set('example-tidepool/ledger', { language: 'Go', visibility: 'public' });
-      const events = Array.from({ length: 8 }, (_, i) => ({ v: 1, type: 'solution', at: new Date(NOW + i).toISOString() }));
-      r.standin.issues.push(issue({ id: 'bt-000000000001', number: 1, pulls: [], events }));
-      const small = { ...r.env, tickReads: 6 };
-      await refresh(small);
-      const stored = await r.env.DB.prepare('SELECT COUNT(*) AS n FROM events').first<{ n: number }>();
-      expect(stored?.n).toBeGreaterThan(0);
     });
   });
 

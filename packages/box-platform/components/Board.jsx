@@ -32,7 +32,7 @@ const tabAddress = (params, show) => {
 
 /** S8: the chip of a completed row, from the same side-state function the bounty page uses. Null where there is none (no reward). */
 function chipOfRow(b) {
-  const { kind } = sideState({ role: null, payees: [], payee_ready: null, payment: b.payment }, { poster: '', solutions: [], accepted: null, approval: null }, b.amount, '');
+  const { kind } = sideState({ role: null, payees: [], payee_ready: null, payment: b.payment }, { poster: '', solutions: [], accepted: null }, b.amount, '');
   return kind === 'open' ? null : chipFor(kind);
 }
 

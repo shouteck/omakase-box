@@ -46,31 +46,19 @@ afterEach(async () => { vi.restoreAllMocks(); await stripe.stop(); await paypal.
 
 type Scenario = {
   name: string;
-  source: 'listed' | 'posted';
-  approval: 'comment' | 'pending' | null;
-  comment?: 'plain' | 'old-consent' | 'late-consent';
   lateSwitch?: boolean;
   lateSolver?: boolean;
-  landed?: boolean;
   refused?: boolean;
   postDeployMerge?: boolean;
   inFlight?: boolean;
 };
 const scenarios: Scenario[] = [
-  { name: 'plain listed approval stays uncharged despite enabled repository and ready solver', source: 'listed', approval: 'comment', comment: 'plain' },
-  { name: 'direct listing stays uncharged without explicit consent', source: 'listed', approval: null },
-  { name: 'plain prepared approval stays uncharged', source: 'posted', approval: 'comment', comment: 'plain' },
-  { name: 'pending prepared import cannot gain merge consent from a plain comment', source: 'posted', approval: 'pending', comment: 'plain' },
-  { name: 'legacy posted merge before the repository switch stays uncharged', source: 'posted', approval: null, lateSwitch: true },
-  { name: 'legacy solver-not-ready stays terminal after the solver connects', source: 'posted', approval: null, refused: true, lateSolver: true },
-  { name: 'pre-existing automatic Stripe claim cannot create a charge while reconciling', source: 'posted', approval: null, inFlight: true },
-  { name: 'new direct-listing consent cannot charge its pre-approval merge', source: 'listed', approval: null, comment: 'late-consent' },
-  { name: 'already authorized legacy posted merge is excluded by the deployment cutoff', source: 'posted', approval: null },
-  { name: 'never-evaluated legacy posted merge cannot use readiness acquired after deployment', source: 'posted', approval: null, lateSolver: true },
-  { name: 'historical direct-listing consent counts only as plain approval', source: 'listed', approval: null, comment: 'old-consent' },
-  { name: 'historical direct-listing consent cannot trust the old unverified on-default flag', source: 'listed', approval: null, comment: 'old-consent', landed: false },
-  { name: 'historical pending-prepared consent counts only as plain approval', source: 'posted', approval: 'pending', comment: 'old-consent' },
-  { name: 'migrated authorization and readiness still pay a new post-deploy merge', source: 'posted', approval: null, postDeployMerge: true }
+  { name: 'legacy posted merge before the repository switch stays uncharged', lateSwitch: true },
+  { name: 'legacy solver-not-ready stays terminal after the solver connects', refused: true, lateSolver: true },
+  { name: 'pre-existing automatic Stripe claim cannot create a charge while reconciling', inFlight: true },
+  { name: 'already authorized legacy posted merge is excluded by the deployment cutoff' },
+  { name: 'never-evaluated legacy posted merge cannot use readiness acquired after deployment' , lateSolver: true },
+  { name: 'migrated authorization and readiness still pay a new post-deploy merge', postDeployMerge: true }
 ];
 
 describe.each(['stripe'] as const)('PF52 migrated pre-PF52 data: %s scheduled worker', rail => {
@@ -78,14 +66,13 @@ describe.each(['stripe'] as const)('PF52 migrated pre-PF52 data: %s scheduled wo
     r.standin.repositories.set(REPO, { visibility: 'public', language: 'TypeScript' });
     r.standin.accountIds.set('owner', 8001); r.standin.accountIds.set('solver', 7001);
     const issue: StandinIssue = { id: ID, repository: REPO, number: 12, title: 'Old merge', task: 'A pre-PF52 bounty', poster: 'owner', amount: 45, createdAt: at(-120),
-      plain: scenario.source === 'listed', state: 'closed', closedAt: at(-60),
-      pulls: [{ number: 41, author: 'solver', state: scenario.postDeployMerge ? 'open' : 'closed', ...(scenario.postDeployMerge ? {} : { merged_at: at(-60) }), created_at: at(-90), head: HEAD, landed: scenario.landed !== false }] };
-    if (scenario.comment) issue.comments = [{ login: 'owner', association: 'OWNER', body: `omakase approve ${ID} $45${scenario.comment === 'plain' ? '' : ' on merge'}`, created_at: at(scenario.comment === 'late-consent' ? 1 : -100) }];
+      state: 'closed', closedAt: at(-60),
+      pulls: [{ number: 41, author: 'solver', state: scenario.postDeployMerge ? 'open' : 'closed', ...(scenario.postDeployMerge ? {} : { merged_at: at(-60) }), created_at: at(-90), head: HEAD, landed: true }] };
     r.standin.issues.push(issue);
     await r.env.DB.prepare("INSERT INTO repositories (name, default_branch, read_at) VALUES (?, 'main', ?)").bind(REPO, NOW).run();
-    await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at, source, approval, approval_proof, listed_by_id, listed_by, listed_seq)
-      VALUES (?, ?, 12, 'Old merge', 'A pre-PF52 bounty', 'owner', 8001, 'closed', 45, ?, ?, ?, ?, ?, ?, 8001, 'owner', 1)`)
-      .bind(ID, REPO, at(-120), commitFor(ID), NOW, scenario.source, scenario.approval, scenario.approval === 'comment' ? `https://github.com/${REPO}/issues/12#issuecomment-1` : null).run();
+    await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at, listed_seq)
+      VALUES (?, ?, 12, 'Old merge', 'A pre-PF52 bounty', 'owner', 8001, 'closed', 45, ?, ?, ?, 1)`)
+      .bind(ID, REPO, at(-120), commitFor(ID), NOW).run();
     await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, head_sha, on_default, head_on_default_at_sight)
       VALUES (?, 41, 'solver', 7001, ?, ?, ?, 'NONE', ?, ?, 0)`).bind(ID, scenario.postDeployMerge ? 'open' : 'merged', at(-90), scenario.postDeployMerge ? null : at(-60), HEAD, scenario.postDeployMerge ? null : 1).run();
     await r.env.DB.prepare('INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (8001, 45, ?)').bind(at(scenario.lateSwitch ? -30 : -110)).run();
@@ -106,7 +93,7 @@ describe.each(['stripe'] as const)('PF52 migrated pre-PF52 data: %s scheduled wo
     expect(await r.env.DB.prepare("SELECT value FROM meta WHERE key = 'pf52_deployed_at'").first()).toEqual({ value: cutoff });
     expect(await r.env.DB.prepare('SELECT approval_at, approved_amount, merge_consent, merge_rail FROM bounties WHERE id = ?').bind(ID).first())
       .toEqual({ approval_at: null, approved_amount: null, merge_consent: 0, merge_rail: null });
-    expect(await r.env.DB.prepare('SELECT on_default FROM pull_requests WHERE bounty_id = ?').bind(ID).first()).toEqual({ on_default: scenario.source === 'listed' || scenario.postDeployMerge ? null : 1 });
+    expect(await r.env.DB.prepare('SELECT on_default FROM pull_requests WHERE bounty_id = ?').bind(ID).first()).toEqual({ on_default: scenario.postDeployMerge ? null : 1 });
     expect(await r.env.DB.prepare("SELECT name FROM migrations WHERE name = 'pf52.sql'").first()).toEqual({ name: 'pf52.sql' });
     if (scenario.refused) expect(await r.env.DB.prepare('SELECT value FROM meta WHERE key = ?').bind(`merge_payment_off/${ID}`).first()).toEqual({ value: 'solver-not-ready' });
     if (scenario.lateSolver) {
@@ -129,15 +116,11 @@ describe.each(['stripe'] as const)('PF52 migrated pre-PF52 data: %s scheduled wo
     for (let tick = 0; tick < 360; tick++) { r.clock.at += MINUTE; await worker.scheduled({}, r.env); }
 
     expect(await r.env.DB.prepare('SELECT id FROM bounties WHERE id = ?').bind(ID).first()).toEqual({ id: ID });
-    expect(await r.env.DB.prepare('SELECT on_default FROM pull_requests WHERE bounty_id = ?').bind(ID).first()).toEqual({ on_default: scenario.landed === false ? 0 : 1 });
-    if (scenario.source === 'listed') expect(r.standin.requests.some(path => path.includes(`/compare/${HEAD}...main`))).toBe(true);
-    const consent = scenario.comment === 'late-consent';
-    expect(await r.env.DB.prepare('SELECT merge_consent FROM bounties WHERE id = ?').bind(ID).first()).toEqual({ merge_consent: consent ? 1 : 0 });
-    if (scenario.comment === 'old-consent' || consent) expect(await r.env.DB.prepare('SELECT approval_at FROM bounties WHERE id = ?').bind(ID).first()).toEqual({ approval_at: at(consent ? 1 : -100) });
+    expect(await r.env.DB.prepare('SELECT on_default FROM pull_requests WHERE bounty_id = ?').bind(ID).first()).toEqual({ on_default: 1 });
     expect(stripe.charged()).toHaveLength(scenario.postDeployMerge ? 1 : 0);
     expect(stripe.calls.filter(call => call.startsWith('POST /v1/payment_intents'))).toHaveLength(scenario.postDeployMerge ? 1 : 0);
     expect(await r.env.DB.prepare("SELECT COUNT(*) AS n FROM charges WHERE state = 'paid'").first()).toEqual({ n: scenario.postDeployMerge ? 1 : 0 });
-    if (scenario.source === 'posted' && scenario.approval === null && !scenario.postDeployMerge) expect(await mergePaymentFact(r.env, ID, 'http://localhost')).toMatchObject({ will_pay: false, automatic_charge_off: true, reasons: expect.arrayContaining([expect.stringContaining('pre-deployment merges')]) });
+    if (!scenario.postDeployMerge) expect(await mergePaymentFact(r.env, ID, 'http://localhost')).toMatchObject({ will_pay: false, automatic_charge_off: true, reasons: expect.arrayContaining([expect.stringContaining('pre-deployment merges')]) });
     if (scenario.refused) expect(await r.env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ state: 'solver-not-ready' });
     if (scenario.inFlight) expect(await r.env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ state: 'looked' });
   });

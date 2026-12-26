@@ -10,7 +10,7 @@ import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 import { StripeStandin } from './stripe-standin.js';
-import { MINUTE, NOW, refreshUntilDone, rig, type Rig, listDirect } from './support.js';
+import { MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const [LEDGER, LITE] = ['example-org/ledger', 'example-org/lite'];
@@ -105,17 +105,6 @@ async function merged(amount: number, over: Partial<StandinIssue> & { mergedAt?:
   await read();
   return id;
 }
-/** An imported issue with the owner's comment on it, open until `land`. */
-const imported = async (number: number, comment: (id: string) => string) => {
-  r.standin.issues.push({ id: `plain-${number}`, plain: true, repository: LEDGER, number, title: 'Fix it', task: 'Fix it', poster: OWNER.login, amount: 0, createdAt: at(-10), state: 'open',
-    pulls: [{ number: number + 100, author: SOLVER.login, state: 'open', created_at: at(-5), landed: false }] });
-  const issue = r.standin.issues.at(-1)!;
-  const { id } = await listDirect(r.env, OWNER, `https://github.com/${LEDGER}/issues/${number}`, 20, r.clock.at) as { id: string };
-  issue.comments = [{ login: OWNER.login, body: comment(id), association: 'OWNER', created_at: new Date(r.clock.at + MINUTE).toISOString() }];
-  await read();
-  const land = async () => { Object.assign(issue.pulls![0]!, { state: 'closed', merged_at: new Date(r.clock.at).toISOString(), landed: true }); await read(); await settle(); };
-  return { id, land };
-};
 async function read(): Promise<void> { r.clock.at += 20 * MINUTE; await refreshUntilDone(r); }
 async function settle(): Promise<void> { for (let turn = 0; turn < 5; turn++) { await settleCharges(r.env); await settlePayPal(r.env); r.clock.at += 6 * MINUTE; } }
 /** Every amount, in dollars, a provider moved. */
@@ -123,15 +112,6 @@ const taken = () => [...stripe.charged().map(intent => intent.amount / 100), ...
 const stateOf = async (id: string) => (await r.env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(id).first<{ state: string }>())?.state ?? null;
 /** Who pays, as the owner's tool reads this website's public answer. */
 const toolSays = async (id: string) => checkedPaying(await get(`/bounties/${id}.json`), id, SOLVER.login, ORIGIN).way;
-/** A tool-posted bounty with an open answer, and the owner's pay comment on it. */
-const commented = async (amount: number) => {
-  const id = await merged(amount, { state: 'open', closedAt: undefined, pulls: [{ number: 100 + next, author: SOLVER.login, state: 'open', created_at: at(-20) }] } as unknown as Partial<StandinIssue>);
-  const issue = r.standin.issues.at(-1)!;
-  issue.comments = [{ login: OWNER.login, body: `omakase pay ${id} $${amount} to @${SOLVER.login}`, association: 'OWNER', created_at: new Date(r.clock.at + MINUTE).toISOString() }];
-  await read(); await settle();
-  const land = async () => { const now = new Date(r.clock.at).toISOString(); Object.assign(issue, { state: 'closed', closedAt: now }); Object.assign(issue.pulls![0]!, { state: 'closed', merged_at: now }); await read(); };
-  return { id, land };
-};
 const bounty = async (id: string) => (await get(`/api/b/${id}`)).bounty;
 
 beforeEach(async () => {
@@ -270,42 +250,6 @@ describe.each(['stripe'] as const)('PF59 through %s: one saved method and one ma
     expect((await setup()).automatic).toMatchObject({ maximum: 25 });
   });
 
-  it('an imported bounty still needs its own "on merge" comment, and the one maximum and off apply to it', async () => {
-    await solver(provider); await saveOn(provider, 50);
-    const list = async (number: number, reward: number, suffix: string) => {
-      r.standin.issues.push({ id: `plain-${number}`, plain: true, repository: LEDGER, number, title: 'Fix it', task: 'Fix it', poster: OWNER.login, amount: 0, createdAt: at(-10), state: 'open', pulls: [] });
-      const { id } = await listDirect(r.env, OWNER, `https://github.com/${LEDGER}/issues/${number}`, reward, r.clock.at, true) as { id: string };
-      const issue = r.standin.issues.at(-1)!;
-      issue.comments = [{ login: OWNER.login, body: `omakase approve ${id} $${reward}${suffix}`, association: 'OWNER', created_at: new Date(r.clock.at + MINUTE).toISOString() }];
-      await read();
-      issue.pulls = [{ number: number + 100, author: SOLVER.login, state: 'closed', merged_at: new Date(r.clock.at).toISOString(), created_at: at(-5) }];
-      await read(); await settle();
-      return id;
-    };
-    const plain = await list(51, 11, '');
-    expect(await stateOf(plain)).toBeNull();
-    const covered = await list(52, 12, ' on merge');
-    expect(await stateOf(covered)).toBe('paid');
-    const over = await list(53, 60, ' on merge');
-    expect(await stateOf(over)).toBe('refused-over-limit');
-    await post('/api/me/pay', { automatic: false });
-    const off = await list(54, 13, ' on merge');
-    expect(await stateOf(off)).not.toBe('paid');
-    expect(taken()).toEqual([12]);
-  });
-
-  it('the pay comment is held to the same maximum', async () => {
-    await solver(provider); await saveOn(provider, 25);
-    const ask = async (amount: number) => {
-      const id = await merged(amount, { state: 'open', closedAt: undefined, pulls: [{ number: 200 + next, author: SOLVER.login, state: 'open', created_at: at(-5), landed: false }] } as unknown as Partial<StandinIssue>);
-      r.standin.issues.at(-1)!.comments = [{ login: OWNER.login, body: `omakase pay ${id} $${amount} to @${SOLVER.login}`, association: 'OWNER', created_at: new Date(r.clock.at).toISOString() }];
-      await read();
-      return id;
-    };
-    expect(await stateOf(await ask(26))).toBe('refused-over-limit');
-    expect(await stateOf(await ask(25))).toBe('paid');
-    expect(taken()).toEqual([25]);
-  });
 });
 
 describe.each(['stripe'] as const)('PF59 through %s: a method saved with no maximum', provider => {
@@ -325,31 +269,6 @@ describe.each(['stripe'] as const)('PF59 through %s: a method saved with no maxi
     await settle(); expect(taken(), 'merged before the maximum was set').toEqual([]);
     await merged(11); await settle();
     expect(taken()).toEqual([11]);
-  });
-
-  it('an "on merge" comment is not enough: nothing is charged, the reason says so, and a later maximum does not reach back', async () => {
-    await solver(provider); await leftover(provider, 50);
-    const { id, land } = await imported(61, bountyId => `omakase approve ${bountyId} $20 on merge`);
-    await land();
-    expect(taken()).toEqual([]);
-    const { reasons } = (await bounty(id)).pay_on_merge;
-    expect(reasons.join(' ')).toContain(NONE);
-    expect(reasons.join(' '), 'the comment itself is there').not.toContain('No automatic payment consent');
-    await post('/api/me/pay', { automatic: true, maximum: 50 }); await settle();
-    expect(taken()).toEqual([]);
-    expect(await stateOf(id)).not.toBe('paid');
-    const second = await imported(62, bountyId => `omakase approve ${bountyId} $20 on merge`);
-    await second.land();
-    expect(taken()).toEqual([20]);
-  });
-
-  it('a pay comment charges nothing and says no maximum is set', async () => {
-    await solver(provider); await leftover(provider, 50);
-    const { id } = await imported(63, bountyId => `omakase pay ${bountyId} $20 to @${SOLVER.login}`);
-    await settle();
-    expect(taken()).toEqual([]);
-    expect(await stateOf(id)).toBe('no-maximum');
-    expect((await bounty(id)).pay_on_merge.reasons.join(' ')).toContain(NONE);
   });
 
   it('a leftover repository switch changes nothing, without a maximum or with one', async () => {
@@ -422,28 +341,6 @@ describe.each(['stripe'] as const)('PF59 through %s: the payment line of the own
     expect(await toolSays(id)).toBe('owner');
   });
 
-  it('a pay comment refused for having no maximum leaves it to the owner; once one is set, a merge is automatic', async () => {
-    await solver(provider); await leftover(provider, 50);
-    const { id, land } = await commented(20);
-    expect([await stateOf(id), await toolSays(id)]).toEqual(['no-maximum', 'owner']);
-    await post('/api/me/pay', { automatic: true, maximum: 50 }); await read(); await settle();
-    expect(taken(), 'the refused comment is not paid later').toEqual([]);
-    expect((await bounty(id)).pay_on_merge.reasons.join(' '), 'a maximum is set now').not.toContain('Automatic payment is off');
-    await land();
-    expect(await toolSays(id)).toBe('automatic');
-    await settle(); expect(taken()).toEqual([20]);
-  });
-
-  it('a pay comment refused above the maximum leaves it to the owner; once a higher one covers it, a merge is automatic', async () => {
-    await solver(provider); await saveOn(provider, 10);
-    const { id, land } = await commented(20);
-    expect([await stateOf(id), await toolSays(id)]).toEqual(['refused-over-limit', 'owner']);
-    await post('/api/me/pay', { automatic: true, maximum: 50 }); await read(); await settle();
-    expect(taken(), 'the refused comment is not paid later').toEqual([]);
-    await land();
-    expect(await toolSays(id)).toBe('automatic');
-    await settle(); expect(taken()).toEqual([20]);
-  });
 });
 
 // Rule 1 proofs (S5): money sent by hand and not marked is never also charged, through Stripe and through PayPal.
@@ -542,9 +439,4 @@ describe('PF59: saving a card never turns automatic payment on', () => {
     expect((await get('/api/me', owner)).bounties.list[0]).toMatchObject({ stage: 'due', note: null });
   });
 
-  it('the poster\'s setup note and a listed bounty\'s answer steps say automatic payment is turned on, not given by a card', async () => {
-    expect(paymentSetup(ORIGIN, 'poster').note).toBe('After GitHub sign-in, a human saves a card, which lets them pay from the bounty\'s page, and turns on automatic payment if they want it, up to their maximum per bounty. The poster accepts one solution, and its author is owed the full reward; merging a solution counts as accepting it. Only the exact on merge approval comment authorizes automatic payment for an imported bounty. Bounties posted with the tool need no approval comment once automatic payment is on. Manual and Checkout remain available.');
-    const { id } = await imported(64, bountyId => `omakase approve ${bountyId} $20 on merge`);
-    expect((await get(`/bounties/${id}.json`)).bounty.how_to_answer.at(-1)).toBe('With automatic payment turned on by the owner and the owner\'s approval comment, one accepted or merged solution is paid automatically, up to the owner\'s maximum. Otherwise the owner chooses from every linked pull request, merged or not.');
-  });
 });

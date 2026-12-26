@@ -11,7 +11,7 @@ const askJson = async (r: Rig, path: string): Promise<any> => (await handle(new 
 const DAY = 86400000;
 const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
 const REPOSITORY = 'example-org/pf29';
-const issue = (n: number, over: Partial<StandinIssue> = {}): StandinIssue => ({ id: idOf(0xf000 + n), repository: REPOSITORY, number: 9000 + n, title: `PF29 ${n}`, task: `Task ${n}.`, poster: 'pf29-poster', amount: 40, createdAt: ago(3), pulls: [], events: [], ...over });
+const issue = (n: number, over: Partial<StandinIssue> = {}): StandinIssue => ({ id: idOf(0xf000 + n), repository: REPOSITORY, number: 9000 + n, title: `PF29 ${n}`, task: `Task ${n}.`, poster: 'pf29-poster', amount: 40, createdAt: ago(3), pulls: [], ...over });
 type Pull = NonNullable<StandinIssue['pulls']>[number];
 const pull = (number: number, over: Partial<Pull>): Pull => ({ number, author: 'example-fern', state: 'open', created_at: ago(2), association: 'NONE', ...over } as Pull);
 

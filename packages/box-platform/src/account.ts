@@ -11,7 +11,6 @@ import { checkMethod, isLink, MAX_METHODS, type Method, parseStored, publicOnly 
 import { STRIPE_COUNTRIES } from './pay-ways.js';
 import { type BountyPayment, emptyPayment, confirmOf, factsOf, landedOf, loadPayments, paymentOf } from './payments.js';
 import { dueNeeds } from './needs.js';
-import { removeListed } from './listing.js';
 import { FROM_LISTED, readBounty, stateOf } from './query.js';
 import { LOGIN } from './refresh.js';
 import { GONE_TITLE, isGone, REWARD_CHANGED, rewardFact } from './store.js';
@@ -287,7 +286,7 @@ type OwnRow = { id: string; title: string; repository: string; issue_number: num
 /** How a recorded payment was initiated, separately from its provider. */
 const paidBy = (source: string, origin: string | null | undefined): string => {
   const provider = source === 'stripe' ? 'Stripe' : source === 'paypal' ? 'PayPal' : null;
-  return provider === null ? 'Recorded by you' : origin === 'merge' ? `${provider}, pay on merge` : origin === 'agent' ? `${provider}, agent pay` : origin === 'owner' ? `${provider}, one click` : `${provider} payment`;
+  return provider === null ? 'Recorded by you' : origin === 'merge' ? `${provider}, pay on merge` : origin === 'owner' ? `${provider}, one click` : `${provider} payment`;
 };
 
 /**
@@ -328,10 +327,6 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
       return { ...base, stage: 'paid', merged: payment.owed!.to, paid_by: paidBy(payment.recorded_paid!.source, input.charge?.origin), note: null };
     }
     if (payment.state === 'no-reward') return { ...base, stage: 'paid', merged: landedOf(input)[0]?.author ?? null, paid_by: null, note: 'No reward was stated.' };
-    if (payment.state === 'owner-chooses') {
-      const merged = input.pulls.filter(pull => pull.state === 'merged');
-      return { ...base, stage: input.pulls.length === 0 ? 'waiting' : 'solutions', note: merged.length === 0 ? null : `${merged.map(pull => `#${pull.number}`).join(' and ')} merged · no payment recorded · you choose whom to pay` };
-    }
     if ('checking' in payment) return { ...base, stage: 'solutions', checking: payment.checking };
     if ('no_new_work' in payment) return { ...base, stage: 'solutions', no_new_work: payment.no_new_work!.number };
     // What the board says of a merge that owes nobody yet, or nobody at all.
@@ -391,8 +386,6 @@ async function solutionsOf(env: Env, viewer: Viewer, now: number) {
     if (row.state === 'open') return { ...base, stage: 'progress', draft: row.draft === 1, checks: row.checks_state };
     const confirm = payment === null ? null : confirmOf(payment);
     if (row.state === 'merged' && confirm !== null) return { ...base, stage: 'progress', note: `${row.poster} has to confirm #${confirm}.` };
-    if (row.state === 'merged' && payment?.state === 'owner-chooses') return { ...base, stage: 'progress', note: 'Merged · no payment recorded · the owner chooses whom to pay' };
-    if (row.state === 'open' && payment?.state === 'owner-chooses') return { ...base, stage: 'progress', draft: row.draft === 1, checks: row.checks_state };
     if (row.state === 'merged') return row.amount === 0
       ? { ...base, stage: 'paid', paid_by: null, note: 'No reward was stated.' }
       : payment?.state === 'nothing-owed' ? { ...base, stage: 'closed', note: payment.note } : { ...base, stage: 'progress', note: payment !== null && 'note' in payment ? payment.note : null };
@@ -452,8 +445,8 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
   const role = roleOf(facts, viewer);
   const payee = payeeOf(facts);
   const payeeNumber = payeePull(facts)?.number ?? null;
-  // A posted bounty that names nobody yet is paid by hand only once one solution is accepted: the owner gets the command for each.
-  const heads = role === 'owner' && payee === null && facts.record === null && input.source !== 'listed'
+  // A bounty that names nobody yet is paid by hand only once one solution is accepted: the owner gets the command for each.
+  const heads = role === 'owner' && payee === null && facts.record === null
     ? (await env.DB.prepare('SELECT number, head_sha FROM pull_requests WHERE bounty_id = ?').bind(id).all<{ number: number; head_sha: string | null }>()).results : [];
   const acceptFirst = (number: number) => {
     const head = heads.find(pull => pull.number === number)?.head_sha;
@@ -463,7 +456,7 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
     const all = await methodsOfLogin(env, author);
     const methods = (number === payeeNumber && ownerOnlyAllowed(facts, viewer) ? all : publicOnly(all)).map(shown);
     // Once a payment is recorded, asking how to be paid is no longer the next step (PF19).
-    // PF32: when the owner chooses, each candidate carries their own one-click offers, so the window shows every way.
+    // PF32: when nobody is named yet, each candidate carries their own one-click offers, so the window shows every way.
     const own = role === 'owner' && payee === null && facts.record === null ? await offers(env, id, viewer!, author) : null;
     const state = input.pulls.find(pull => pull.number === number)?.state ?? 'merged';
     return { login: author, number, state, url: input.repository === '' ? null : `https://github.com/${input.repository}/pull/${number}`, methods, next: methods.length === 0 && facts.record === null ? ask(author, number) : null, ...acceptFirst(number), ...(own === null ? {} : { can_pay: own.can_pay, can_pay_paypal: own.can_pay_paypal }) };
@@ -489,9 +482,6 @@ async function paymentView(env: Env, id: string, viewer: Viewer | null, now: num
     receipt: facts.receipt,
     // PF31b: only a payment the owner recorded by hand asks the solver; Stripe's or PayPal's word is the record itself.
     can_answer: role === 'payee' && (facts.record === null ? paymentOf(input).owed !== null : !byProvider(facts.record)),
-    // PF32: Remove and Withdraw never both: a listed bounty with nothing merged and nothing paid.
-    can_remove: role === 'owner' && input.source === 'listed' && facts.record === null && !input.pulls.some(pull => pull.state === 'merged') && (input.charge?.state ?? null) !== 'paid',
-    source: input.source === 'listed' ? 'listed' : 'posted',
     amount: facts.amount,
     reward_changed: await rewardFact(env.DB, id, facts.amount),
     can_authenticate: role === 'owner' && input.charge?.provider !== 'paypal' && input.charge?.state === 'owner-must-authenticate' && facts.record === null && !onWay,
@@ -862,20 +852,9 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     const viewer = await viewerOf(request, env, now);
     return viewer === null ? json(401, SIGN_IN_FIRST) : saveMethods(request, env, viewer);
   }
-  const payment = /^\/api\/b\/(bt-[a-f\d]{12})\/(payment|receipt|authenticate|pay|pay-paypal|pay-saved|remove)$/.exec(path);
+  const payment = /^\/api\/b\/(bt-[a-f\d]{12})\/(payment|receipt|authenticate|pay|pay-paypal|pay-saved)$/.exec(path);
   if (payment !== null) {
     const id = payment[1]!;
-    if (method === 'POST' && payment[2] !== 'remove' && await env.DB.prepare(`SELECT 1 AS yes FROM bounties WHERE id = ? AND approval = 'pending'`).bind(id).first() !== null) {
-      return json(409, { error: 'The issue\'s owner has not approved this listing, so nothing can be paid or recorded on it yet. Nothing changed. Next: the owner approves it with a comment on the GitHub issue.' });
-    }
-    if (method === 'POST' && payment[2] === 'remove') {
-      const refusal = writeRefusal(request, url, true);
-      if (refusal !== null) return refusal;
-      const viewer = await viewerOf(request, env, now);
-      if (viewer === null) return json(401, SIGN_IN_FIRST);
-      const removed = await removeListed(env, viewer, id);
-      return 'removed' in removed ? json(200, removed) : json(removed.status, { error: removed.error });
-    }
     if (method === 'POST' && payment[2] === 'pay-saved') {
       // The owner's click on the saved card. Stripe only; the automatic payment's settings do not apply to it.
       const refusal = writeRefusal(request, url, true);

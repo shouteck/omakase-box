@@ -18,7 +18,6 @@ import { mcpResponse } from './mcp.js';
 import { ownerRecords } from './payments.js';
 import { secured } from './security-headers.js';
 import { addOwnerRecord, chipFactsOf, COMPLETED_AT, COMPLETED_WHERE, DAY, filterOf, freshness, FROM_LISTED, languagesOf, OPEN_COUNT, OPEN_WHERE, paymentsOf, solverOf, summaryOf, UNSETTLED_WHERE, readBounty, stateOf } from './query.js';
-import { approvalLine } from './refresh.js';
 
 const PAGE_SIZE = 20;
 /** Addresses taken away with the board's statistics and RSS (owner, 24 December 2026): each answers 410 with the feed's address. */
@@ -153,8 +152,8 @@ async function completedBoard(env: Env, url: URL, now: number): Promise<Response
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(Math.max(1, Number(q.get('page') ?? 1)), pages);
   const order = sort === 'reward' ? `b.amount DESC, ${COMPLETED_AT} DESC, b.id` : `${COMPLETED_AT} DESC, b.id`;
-  const rows = await env.DB.prepare(`SELECT b.id, b.title, b.amount, b.repository, b.poster, b.poster_id, b.source, r.language, r.languages, ${COMPLETED_AT} AS completed_at ${from} ORDER BY ${order} LIMIT ? OFFSET ?`)
-    .bind(...values, PAGE_SIZE, (page - 1) * PAGE_SIZE).all<CardRow & { poster_id: number | null; source: string; completed_at: string }>();
+  const rows = await env.DB.prepare(`SELECT b.id, b.title, b.amount, b.repository, b.poster, b.poster_id, r.language, r.languages, ${COMPLETED_AT} AS completed_at ${from} ORDER BY ${order} LIMIT ? OFFSET ?`)
+    .bind(...values, PAGE_SIZE, (page - 1) * PAGE_SIZE).all<CardRow & { poster_id: number | null; completed_at: string }>();
   const facts = await paymentsOf(env.DB, rows.results);
   const items = rows.results.map(row => {
     const { input, payment } = facts.get(row.id)!;
@@ -181,11 +180,9 @@ async function bounty(env: Env, id: string, now: number, origin: string): Promis
   if (facts === null) return json(404, { error: NOT_ON_BOARD });
   const { row, pulls, history, accepted } = facts;
   const base = `https://github.com/${row.repository}`;
-  const listed = row.source === 'listed';
   const paying = (await payingIds(env, [row.id])).has(row.id);
   const settled = (await env.DB.prepare(`SELECT NOT (${UNSETTLED_WHERE.join(' AND ')}) AS settled FROM bounties b WHERE b.id = ?`).bind(row.id).first<{ settled: number }>())?.settled === 1;
   const state = stateOf(row.issue_state, pulls, accepted);
-  const pending = row.approval === 'pending';
   return json(200, {
     ...await freshness(env),
     bounty: {
@@ -196,11 +193,8 @@ async function bounty(env: Env, id: string, now: number, origin: string): Promis
       amount: row.amount,
       reward_changed: row.changed == null ? null : { promised: row.amount, issue: row.changed },
       state,
-      source: listed ? 'listed' : 'posted',
       issue_number: row.issue_number,
-      issue_author: listed ? row.issue_author ?? null : row.poster,
-      listed_by: listed ? row.listed_by ?? null : null,
-      open_to_answers: !pending && !settled && accepted === null && (listed ? row.issue_state === 'open' : state === 'open' || state === 'solutions-waiting'),
+      open_to_answers: !settled && accepted === null && (state === 'open' || state === 'solutions-waiting'),
       closed_at: row.closed_at,
       repository: row.repository,
       language: row.language,
@@ -210,20 +204,16 @@ async function bounty(env: Env, id: string, now: number, origin: string): Promis
       posted_at: row.created_at,
       approved_by: row.approved_by,
       work_commit: row.work_commit,
-      branch: listed ? null : `box-bounty/${row.id}`,
-      links: { issue: `${base}/issues/${row.issue_number}`, branch: listed ? null : `${base}/tree/box-bounty/${row.id}` },
+      branch: `box-bounty/${row.id}`,
+      links: { issue: `${base}/issues/${row.issue_number}`, branch: `${base}/tree/box-bounty/${row.id}` },
       solutions: pulls.slice(0, SOLUTIONS_MAX).map(pull => ({ number: pull.number, author: pull.author, state: pull.state, opened_at: pull.opened_at, merged_at: pull.merged_at, url: `${base}/pull/${pull.number}` })),
       history,
       // PF73: the solution the owner accepted, or null. Accepting is not merging; its author is owed the full reward.
       accepted: accepted === null ? null : { pull_request: accepted.pull_number, commit: accepted.commit_sha, author: accepted.author, at: accepted.accepted_at },
       pays_on_merge: paying,
       pay_on_merge: await mergePaymentFact(env, row.id, origin),
-      owed_now: pending ? null : await owedNow(env, row.id, origin),
-      how_it_pays: { ways: pending ? [] : waysOfBounty(row.amount, waysOn(env), paying) },
-      // PF44: whether the issue's owner approved this listing, and how. Pending: nothing is promised and nothing can be paid.
-      ...(listed || row.approval != null ? { approval: pending
-        ? { state: 'pending' as const, approve_with: approvalLine(row.id, row.amount), proof: null }
-        : { state: 'approved' as const, approve_with: null, proof: row.approval === 'comment' ? row.approval_proof ?? null : null } } : {}),
+      owed_now: await owedNow(env, row.id, origin),
+      how_it_pays: { ways: waysOfBounty(row.amount, waysOn(env), paying) },
       ...await authorTakes(env, row.id),
       agents_welcome: true,
       attempt: attemptOf(row)

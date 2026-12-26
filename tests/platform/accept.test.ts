@@ -394,18 +394,6 @@ describe('PF71: each accept and unaccept comment is handled once', () => {
     expect(charged()).toHaveLength(1);
   });
 
-  it('a look never pays a pay command; the regular run pays it once, and a later look does not pay again', async () => {
-    await open([pull(7, SHA_A)]);
-    // The regular run reads comments with the rig's own environment, which needs the Stripe stand-in to pay.
-    Object.assign(r.env, { STRIPE_SECRET_KEY: env.STRIPE_SECRET_KEY, STRIPE_API: env.STRIPE_API, STRIPE_WEBHOOK_SECRET: env.STRIPE_WEBHOOK_SECRET });
-    say(`omakase pay ${ID} $45 to @${SOLVER}`, 3);
-    await lookNow(env, REPOSITORY, 1, ID, r.clock.at);
-    expect(charged()).toHaveLength(0);
-    await refreshNow();
-    expect(charged()).toHaveLength(1);
-    await lookNow(env, REPOSITORY, 1, ID, r.clock.at); await refreshNow(); await settleCharges(env);
-    expect(charged()).toHaveLength(1);
-  });
 });
 
 describe('PF71: a handled comment read again, racing a second read, writes nothing', () => {
