@@ -320,10 +320,10 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(cli('post', id, '--to', 'github').status).toBe(0);
     pr();
     expect(cli('status').stdout).toContain('#1 by owner');
-    // `answer` is gone: status carries the listing, and look collects the PR.
+    // `answer` is gone: status carries the listing, and look reads the PR.
     expect(cli('answer', id).status).toBe(3);
     const collected = cli('look', id, '1');
-    expect(collected.status).toBe(0); expect(collected.stdout).toContain('collected');
+    expect(collected.status).toBe(0); expect(collected.stdout).toContain('solution 1');
     expect(cli('apply', id, '1', headOfPull({ state }, 1) ?? '').status).toBe(0);
     expect(state().issues[0]!.state).toBe('closed');
     // `undo` is gone: the agent's own git revert reverses the merge it named.

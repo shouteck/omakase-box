@@ -42,7 +42,7 @@ describe('BT7a look', () => {
     git(repo, ['add', 'app.txt']);
     expect(fingerprint(repo).indexSha256).not.toBe(before.indexSha256);
   });
-  it('prints the solver\'s change without touching owner bytes, makes nothing, and marks the solution seen', () => postedFixture(context => {
+  it('prints the solver\'s change without touching owner bytes, and makes nothing', () => postedFixture(context => {
     write(context.repo, 'untouched.txt', 'dirty owner bytes\n');
     const before = fingerprint(context.repo);
     const worktrees = git(context.repo, ['worktree', 'list', '--porcelain']);
@@ -59,10 +59,6 @@ describe('BT7a look', () => {
     expect(git(context.repo, ['branch', '--list'])).toBe(branches);
     expect(existsSync(join(context.repo, '.git', 'box-bt7-copies'))).toBe(false);
     expect(lookBounty(context.repo, context.id, 1).diff).toBe(looked.diff);
-    // Compact status marks it seen on the per-solution line; the dated
-    // "seen since" fact is the full form's (BT17).
-    expect(renderStatus(context.repo)).toContain('seen and not decided');
-    expect(renderStatus(context.repo, { full: true })).toContain('seen since');
   }, { files, prAuthor: 'outside-solver', collected: true }));
 
   it('a large change lists its files first and prints the whole change only on request', () => postedFixture(context => {
@@ -127,7 +123,7 @@ describe('BT7a look', () => {
     // The trap is live: plain Git, reading one changed file in an ordinary
     // working tree of that commit, runs the solver's program — the tool's own
     // diff over the same objects above ran nothing.
-    const ordinary = ordinaryTree(context.repo, headOfPull(context, 1) ?? 'missing', join(context.scratch, 'ordinary'));
+    const ordinary = ordinaryTree(context.repo, headOfPull(context, 2) ?? 'missing', join(context.scratch, 'ordinary'));
     try {
       expect(existsSync(sentinel)).toBe(false);
       writeFileSync(join(ordinary.path, 'app.txt'), 'read again\n');
@@ -151,9 +147,9 @@ describe('BT7a look', () => {
     expect(refusalOf(() => applyBounty(context.repo, context.id, 2, { commit: headOfPull(context, 2) }))).toBe('apply-unsafe-config');
     expect(existsSync(sentinel)).toBe(false);
     // Nothing landed: the solver's files never reached the working tree and
-    // the record still waits on the collected attempt.
+    // the bounty is still posted.
     expect(existsSync(join(context.repo, 'trip.cjs'))).toBe(false);
-    expect(loadRecord(context.repo, context.id).stage).toBe('answered');
+    expect(loadRecord(context.repo, context.id).stage).toBe('posted');
   }, { files: ownerSelects ? { ...files, '.gitattributes': '*.txt filter=trip merge=trip diff=trip\n', 'trip.cjs': ownerScript } : files }));
 });
 

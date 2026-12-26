@@ -32,12 +32,10 @@ it('names and runs the whole CLI journey with omitted ids, preserving unrelated 
 }));
 
 it('names and runs the whole CLI journey with omitted ids, preserving unrelated dirty and staged owner files — look, the staged-change refusal and the reset', () => journey.run(() => {
-  // look <n> collects the pull request itself, then shows its change.
+  // look <n> reads the pull request and shows its change.
   const look = cli(context.repo, 'look', '1');
   expect(look.status).toBe(0);
-  // BT17's label: collected, the solver's authorship, nothing run or
-  // checked out — the same facts in fewer words.
-  expect(look.stdout).toContain('collected');
+  // BT17's label: the solver's authorship, nothing run or checked out.
   expect(look.stdout).toContain('written by the solver');
   expect(look.stdout).toContain('nothing in it was run or checked out');
   expect(look.stdout).toContain('+fixed');

@@ -40,19 +40,18 @@ it('a clashing apply states the facts, changes nothing, and offers no resolving 
   expect(git(repo, ['rev-parse', 'HEAD'])).toBe(head);
   expect(git(repo, ['status', '--porcelain'])).toBe(pristine);
   const record = loadRecord(repo, id);
-  expect(record.stage).toBe('answered');
+  expect(record.stage).toBe('posted');
 }, { collected: false }));
 
-it('apply names a pull request or attempt that does not exist', () => postedFixture(({ repo, id }) => {
+it('apply names a pull request that does not exist', () => postedFixture(({ repo, id }) => {
   lookBounty(repo, id, 1);
-  // A number no attempt and no pull request carries: apply treats it as a
-  // pull request first — GitHub's miss is the named refusal, nothing written.
-  try { applyBounty(repo, id, 99, { commit: commitFor(repo, id, Number(99)) ?? '' }); expect.unreachable('apply of attempt 99 should refuse'); }
+  // A number no pull request carries — GitHub's miss is the named refusal, nothing written.
+  try { applyBounty(repo, id, 99, { commit: commitFor(repo, id, Number(99)) ?? '' }); expect.unreachable('apply of pull request 99 should refuse'); }
   catch (error) {
     expect(error).toBeInstanceOf(BountyRefused);
     expect((error as BountyRefused).reason).toBe('github-pr-missing');
   }
-  expect(loadRecord(repo, id).stage).toBe('answered');
+  expect(loadRecord(repo, id).stage).toBe('posted');
 }));
 
 it('any command without Git refuses by name before anything runs', () => postedFixture(({ repo }) => {
