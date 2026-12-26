@@ -44,6 +44,7 @@ async function ownerOn(maximum = 45): Promise<string> {
   expect((await post('/api/me/card', token)).status).toBe(200);
   s.sessionCustomer = (await env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER_ID).first<{ customer_id: string }>())!.customer_id;
   expect((await post('/api/me/card/saved', token, { session: 'cs_test_1', maximum })).status).toBe(200);
+  expect((await post('/api/me/pay', token, { automatic: true, maximum })).status).toBe(200);
   return token;
 }
 async function solverReady(): Promise<string> {

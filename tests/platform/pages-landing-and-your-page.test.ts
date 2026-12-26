@@ -300,7 +300,7 @@ describe('the pages', () => {
     });
 
     // PF59, the owner: save a card or PayPal, set one maximum as part of it, and that is the whole setup.
-    it('PF59: back from saving a card, the page says Saving… and then the wallet, with automatic payment on at the maximum in force', async () => {
+    it('PF59: back from saving a card, the page says Saving… and then the wallet, with automatic payment off at the maximum in force', async () => {
       const path = '/me/?card=cs_first#pay';
       const route = '**/api/me/card/saved';
       const sentFirst = { session: 'cs_first' };
@@ -310,17 +310,18 @@ describe('the pages', () => {
       let release = () => {};
       const held = new Promise<void>(resolve => { release = resolve; });
       await page.route('**/api/me', r => r.fulfill({ json: { ...base, login: 'example-mara', pay: current } }));
-      // Restated (return flow): nothing is asked on return; the board keeps the maximum in force and turns automatic payment on.
+      // Restated (26 December 2026): nothing is asked on return; saving a card leaves automatic payment off.
       await page.route(route, async r => {
         sent.push(r.request().postDataJSON());
         await held;
-        current = pay({ card: 'visa ending 3155', ...automatic('on', 100000) });
+        current = pay({ card: 'visa ending 3155', ...automatic('off', 100000) });
         return r.fulfill({ json: { saved: true, pay: current } });
       });
       await visit(page, path);
       await expect.poll(() => page.getByText('Saving…', { exact: true }).count()).toBe(1);
       release();
-      await expect.poll(() => page.locator('[data-tog]').getAttribute('aria-checked')).toBe('true');
+      await expect.poll(() => page.locator('[data-tog]').getAttribute('aria-checked')).toBe('false');
+      expect(await page.locator('[data-togtext]').innerText()).toBe('You pay each time.');
       expect(sent).toEqual([sentFirst]);
       expect(await page.getByText('One thing left', { exact: false }).count()).toBe(0);
       expect(await page.locator('[data-max]').inputValue()).toBe('100000');
@@ -438,9 +439,9 @@ describe('the pages', () => {
       await visit(page, `/b/${STATE_IDS.owed}/`);
       await page.locator('[data-pay]').click();
       const window = page.locator('[data-pay-window]');
-      // Restated (4b): the drawn window has the solver, the amount, the title and one dark button; no sentence.
-      await expect.poll(() => window.getByRole('link', { name: 'Continue on PayPal' }).count()).toBe(1);
-      expect(await window.getByRole('link', { name: 'Continue on PayPal' }).getAttribute('href')).toBe(action);
+      // Restated (S12): the card's row has the solver, the title and "Finish ↗".
+      await expect.poll(() => window.getByRole('link', { name: 'Finish ↗' }).count()).toBe(1);
+      expect(await window.getByRole('link', { name: 'Finish ↗' }).getAttribute('href')).toBe(action);
       expect(await window.innerText()).not.toContain('Authenticate');
       await page.screenshot({ path: join(SHOTS, 'pf52-paypal-action.png'), fullPage: true });
       await close();

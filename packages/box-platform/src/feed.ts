@@ -264,7 +264,7 @@ export async function bountyDetail(env: Env, id: string, now: number, origin: st
         `Fork ${row.repository} and create a branch from its default branch, ${row.default_branch}.`,
         'Make the change the task asks for.',
         `Open a pull request against ${row.default_branch} in ${row.repository} whose description says "Fixes #${row.issue_number}". The board links it to this bounty from GitHub.`,
-        'With a saved card and owner consent, one accepted or merged solution can pay automatically. Otherwise the owner chooses from every linked pull request, merged or not.'
+        'With automatic payment turned on by the owner and the owner\'s approval comment, one accepted or merged solution is paid automatically, up to the owner\'s maximum. Otherwise the owner chooses from every linked pull request, merged or not.'
       ] : [
         `Fork ${row.repository} and create a branch from ${branch} at commit ${row.work_commit}.`,
         'Make the change the task asks for.',

@@ -82,6 +82,7 @@ describe.each(['stripe'] as const)('PF52 funded local worker: %s', rail => {
           stripe.sessionCustomer = (await board.env.DB.prepare('SELECT customer_id FROM pay_settings WHERE github_id = ?').bind(OWNER.id).first<{ customer_id: string }>())!.customer_id;
           const saved = await json(owner, '/api/me/card/saved', { session: new URL(started.url).pathname.slice(1), maximum: 50 });
           expect(saved.pay.card).toContain('4242');
+          await json(owner, '/api/me/pay', { automatic: true, maximum: 50 });
         }
       };
       await save(rail);

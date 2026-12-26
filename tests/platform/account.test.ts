@@ -525,7 +525,7 @@ describe('your bounties (PF21)', () => {
     const owed = async () => byId(await listed(jar)).get(STATE_IDS.owed);
     // With Stripe set up on the board and the owner with no automatic payment, the row says so.
     Object.assign(r.env, { STRIPE_SECRET_KEY: 'sk_test_standin' });
-    expect(await owed()).toMatchObject({ stage: 'due', note: 'Automatic payment is off.' });
+    expect(await owed()).toMatchObject({ stage: 'due', note: null });
     await r.env.DB.prepare(`INSERT INTO pay_settings (github_id, customer_id, payment_method) VALUES (?, 'cus_owner', 'pm_saved')`).bind(OWNER.id).run();
     await r.env.DB.prepare('INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (?, 100, ?)').bind(OWNER.id, new Date(r.clock.at).toISOString()).run();
     expect(await owed()).toMatchObject({ stage: 'due', note: null });
