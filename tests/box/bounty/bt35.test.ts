@@ -39,15 +39,6 @@ const seedOpen = (repo: string, n: number, stage: string, events: { stage: strin
 const posted = (repo: string, n: number, postedDaysAgo: number, fields: Record<string, unknown> = {}) =>
   seedOpen(repo, n, 'posted', [{ stage: 'drafted', at: iso(postedDaysAgo) }, { stage: 'posted', at: iso(postedDaysAgo) }], fields);
 
-const attempt = (n: number, daysAgo: number) => ({
-  n,
-  at: iso(daysAgo),
-  seenAt: iso(daysAgo - 1), // already shown — a read must not rewrite the record
-  commit: `${'a'.repeat(39)}${n}`,
-  changed: ['a.txt'], added: [], deleted: [],
-  outcome: 'answered', conflicts: null, report: []
-});
-
 const bytes = (repo: string, ids: string[]) => ids.map(rid => readRecordRaw(repo, rid));
 
 
@@ -89,7 +80,7 @@ describe('the age facts on every open bounty', () => {
 describe('status --json carries the facts and keeps the document alone', () => {
   it('openedAt and lastActivityAt are ISO strings on every open bounty; the document stands alone on stdout', () => {
     const repo = makeRepo({ 'app.txt': 'seed\n' });
-    posted(repo, 1, 30, { attempts: [attempt(1, 20)] });
+    posted(repo, 1, 30);
     seedOpen(repo, 2, 'drafted', [{ stage: 'drafted', at: iso(0) }]);
     const run = box(repo, ['status', '--json']);
     expect(run.status).toBe(0);
@@ -101,7 +92,7 @@ describe('status --json carries the facts and keeps the document alone', () => {
     }
     const stale = doc.bounties.find(entry => entry.id === id(1))!;
     expect(stale.openedAt).toBe(iso(30));
-    expect(stale.lastActivityAt).toBe(iso(20));
+    expect(stale.lastActivityAt).toBe(iso(30));
     const draft = doc.bounties.find(entry => entry.id === id(2))!;
     expect(draft.openedAt).toBe(iso(0));
     // The document is one object on stdout.
@@ -114,7 +105,7 @@ describe('nothing changes the records', () => {
     const repo = makeRepo({ 'app.txt': 'seed\n' });
     const ids = [
       posted(repo, 1, 14),
-      posted(repo, 2, 30, { attempts: [attempt(1, 20)] }),
+      posted(repo, 2, 30),
       seedOpen(repo, 3, 'drafted', [{ stage: 'drafted', at: iso(0) }]),
       seedOpen(repo, 4, 'rejected', [{ stage: 'drafted', at: iso(40) }, { stage: 'posted', at: iso(30) }, { stage: 'rejected', at: iso(5) }])
     ];
@@ -153,23 +144,6 @@ describe('times outside the ISO timestamp contract are absent facts, never NaN o
     const entry = doc.bounties.find(row => row.id === rid)!;
     expect(entry.openedAt).toBeNull();
     expect(entry.lastActivityAt).toBeNull();
-  });
-
-  it.each(['junk', '2026/10/01', '1', '2026-02-30T00:00:00.000Z'])('an invalid attempt at %s makes latest activity unavailable, never a false older fact', (at) => {
-    const repo = makeRepo({ 'app.txt': 'seed\n' });
-    const rid = seedOpen(repo, 1, 'posted', [{ stage: 'drafted', at: iso(30) }, { stage: 'posted', at: iso(30) }],
-      { attempts: [{ ...attempt(1, 20), at }] });
-    const run = box(repo, ['status']);
-    expect(run.stdout).toContain('open 30 days; last activity time unavailable');
-    expect(run.stdout).not.toContain('NaN');
-    expect(run.stdout).not.toMatch(REMINDER);
-    const doc = JSON.parse(box(repo, ['status', '--json']).stdout) as { bounties: { id: string; openedAt: unknown; lastActivityAt: unknown }[] };
-    const entry = doc.bounties.find(row => row.id === rid)!;
-    expect(entry.openedAt).toBe(iso(30));
-    expect(entry.lastActivityAt).toBeNull();
-    // Unknown latest activity cannot be called stale — the older post is not
-    // republished as the latest thing that happened.
-    expect(box(repo, ['status']).stdout).not.toMatch(REMINDER);
   });
 
   it('a post dated in the future clamps to open today, never a negative or NaN', () => {

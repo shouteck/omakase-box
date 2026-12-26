@@ -7,11 +7,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git as bountyGit, gitStdin, GitFailed } from '../../../packages/box-bounty/git.js';
 import { gitBlob } from '../../../packages/box-bounty/git.js';
-import { renderStatus } from '../../../packages/box-bounty/index.js';
 import { finalizeBounty } from '../../../packages/box-bounty/index.js';
 import type { CreateOptions } from '../../../packages/box-bounty/index.js';
 import { git, makeRepo, runRoot, write } from './support.js';
-import { postedFixture } from './github-fixture.js';
 
 describe('Git reads carry a named large buffer, not the 1 MiB default', () => {
   it('reads a tree listing far over 1 MiB through the generic helper', () => {
@@ -137,49 +135,4 @@ describe('canonicalisation runs native realpath — the refusals and dedup still
     expect(plan.scan.binary).toContain('low.bin');
     expect(plan.scan.binary).not.toContain('LOW.BIN');
   });
-});
-
-describe('status does not re-ask GitHub for a listing it already recorded', () => {
-  it('an unchanged pull-request set costs no per-request file calls', () => postedFixture(context => {
-    const { repo, id } = context;
-    for (let i = 0; i < 4; i++) context.pr(`solver-${i}`);
-    const fileCalls = () => context.state().calls.filter(call => call.join(' ').includes('/files')).length;
-    renderStatus(repo); // first refresh lists every waiting PR, files included
-    const afterFirst = fileCalls();
-    expect(afterFirst).toBeGreaterThanOrEqual(5);
-    renderStatus(repo); // 'new' became 'seen since' — one re-list, files again
-    const afterSecond = fileCalls();
-    expect(afterSecond).toBeGreaterThan(afterFirst);
-    renderStatus(repo); // the same set is already recorded — nothing re-asked
-    expect(fileCalls()).toBe(afterSecond);
-    // A re-pushed pull request (same number, new head) is a different fact:
-    // the listing refreshes, paying the per-request reads again.
-    // The first character is flipped, so the head always moves: writing a fixed
-    // prefix did nothing to a sha that already had it, 1 run in 256 (BT47).
-    const state = context.state();
-    const moved = `${context.waitingPr.startsWith('f') ? 'e' : 'f'}${context.waitingPr.slice(1)}`;
-    context.update({ prs: state.prs.map(pr => pr.number === 1 ? { ...pr, head: { sha: moved } } : pr) });
-    renderStatus(repo);
-    expect(fileCalls()).toBeGreaterThan(afterSecond);
-  }));
-
-  // GitHub's pull/<n>/files answers the diff against the bounty branch's
-  // CURRENT tip: identical pull-request JSON with a moved base is a
-  // different listing. The remote tip is part of the recorded key, so a
-  // moved branch pays the full read instead of serving stale file names.
-  it('a moved bounty branch tip invalidates the recorded listing', () => postedFixture(context => {
-    const { repo, bare, id } = context;
-    for (let i = 0; i < 4; i++) context.pr(`solver-${i}`);
-    const fileCalls = () => context.state().calls.filter(call => call.join(' ').includes('/files')).length;
-    renderStatus(repo);
-    renderStatus(repo);
-    renderStatus(repo); // cached listing — steady state reached
-    const cached = fileCalls();
-    // The bounty branch moves on the remote (another commit lands while the
-    // bounty is open); pull-request JSON is untouched.
-    git(repo, ['commit', '--allow-empty', '-qm', 'work continues']);
-    git(repo, ['push', '-q', bare, `HEAD:refs/heads/box-bounty/${id}`]);
-    renderStatus(repo);
-    expect(fileCalls()).toBeGreaterThan(cached);
-  }));
 });

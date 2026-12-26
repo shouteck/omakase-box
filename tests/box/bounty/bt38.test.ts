@@ -93,7 +93,7 @@ describe('BT38 contract guarantees proven directly', () => {
     const cases: readonly { section: string; cwd: string; args: readonly string[]; reason: string }[] = [
       { section: 'create', cwd: notARepo, args: ['create', '--reward', '1', '--task', join(repo, 'TASK.md')], reason: 'not-a-repository' },
       { section: 'post', cwd: repoTwoRemotes, args: ['post', draftTwo.id], reason: 'repository-choice-needed' },
-      { section: 'review', cwd: repo, args: ['look', draft.id, '1'], reason: 'unknown-attempt' },
+      { section: 'review', cwd: repo, args: ['look', draft.id, '1'], reason: 'not-github-posted' },
       { section: 'pay', cwd: repo, args: ['create', '--reward', '1', '--task', 'TASK.md', '--amount', '5'], reason: 'reward-agent-set' },
       { section: 'memory', cwd: repo, args: ['status', 'bt-000000000000'], reason: 'unknown-bounty' },
       { section: 'the platform', cwd: repo, args: ['undo'], reason: 'command-removed' },
@@ -112,8 +112,8 @@ describe('BT38 contract guarantees proven directly', () => {
     world.run(() => {
       const result = cli(world.repo, ['apply', world.id]);
       const out = `${result.stdout}\n${result.stderr}`;
-      expect(result.status, `apply on a posted bounty with no attempts exited 0 —\n${out}`).not.toBe(0);
-      expect(out).toContain('(wrong-stage)');
+      expect(result.status, `apply that names no pull request exited 0 —\n${out}`).not.toBe(0);
+      expect(out).toContain('(commit-missing)');
       expect(out).toMatch(/next: /);
     });
   });

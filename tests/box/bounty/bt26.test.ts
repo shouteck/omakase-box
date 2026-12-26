@@ -7,12 +7,12 @@ import { planBounty } from './owner-settings.js';
 // merge message carries no `snapshot:` line; and an option that takes a
 // value reads the next word as the value even when it is -h or --help.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, finalizeBounty, loadRecord, lookBounty, parseOptions, settingsFile } from '../../../packages/box-bounty/index.js';
+import { applyBounty, finalizeBounty, loadRecord, parseOptions, settingsFile } from '../../../packages/box-bounty/index.js';
 import { postedFixture, refused } from './github-fixture.js';
-import { CLI_DIST, git, makeRepo, readRecordRaw, rewriteRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
+import { CLI_DIST, git, makeRepo, readRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
 
 const bounty = (cwd: string, args: string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
@@ -25,31 +25,6 @@ const bounty = (cwd: string, args: string[]) =>
 // the same way. The alias is discovered (`for %~sI` reports the volume's
 // own short spelling — `dir /x` showed GIT~1/BOX~1 on this host), never
 // assumed; a filesystem with 8.3 disabled has no alias class to test.
-
-it('a record with no commits diffs its attempts against the empty tree — never (no commits yet)', () => {
-  const repo = join(runRoot('bt26-nocommits'), 'repo');
-  mkdirSync(repo, { recursive: true });
-  git(repo, ['init', '-b', 'main', '-q']);
-  git(repo, ['config', 'core.autocrlf', 'false']);
-  write(repo, 'TASK.md', 'Repair the app.\n');
-  write(repo, 'app.txt', 'broken\n');
-  const created = finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title: 'Repair app' }));
-  // The premise: a repository with no commits records the display sentinel.
-  expect((JSON.parse(readRecordRaw(repo, created.id)) as { resume: { commit: string } }).resume.commit).toBe('(no commits yet)');
-  // The solver's work lands as the repository's first commit, hand-recorded.
-  write(repo, 'sol.txt', 'fixed\n');
-  git(repo, ['add', 'sol.txt']);
-  git(repo, ['commit', '-qm', 'solver work']);
-  const sha = git(repo, ['rev-parse', 'HEAD']);
-  rewriteRecordRaw(repo, created.id, record => {
-    record['attempts'] = [{ n: 1, at: record['createdAt'], commit: sha, changed: [], added: ['sol.txt'], deleted: [], outcome: 'answered', conflicts: null, report: [] }];
-  });
-  const result = lookBounty(repo, created.id, 1);
-  // The empty tree is the base: every file in the attempt's commit is added.
-  expect(result.files).toEqual(['sol.txt']);
-  expect(result.diff).toContain('new file');
-  expect(result.diff).toContain('sol.txt');
-});
 
 it('an apply merge message has no snapshot: line, for a new record and for one carrying a snapshot field', () => {
   postedFixture(({ repo, id }) => {
