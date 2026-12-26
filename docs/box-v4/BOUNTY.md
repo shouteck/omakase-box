@@ -747,7 +747,9 @@ and remove the bounty branch; a branch whose tip is a merge the default branch
 does not have is kept, with one line saying so. A
 read (`look`, `status`) sends nothing; for an accepted solution merged on
 GitHub, `close` on any copy writes the format block, names the payee, closes
-the issue and removes the branch. A send an earlier command owes is named when
+the issue and removes the branch. When the posting account's "Applied as
+commit" comment for the accepted pull request is already on the issue, `apply`
+writes no second one and prints no payment line. A send an earlier command owes is named when
 it goes out (`sent decision:<id>: …`). What is owed is listed by `status <id>`. If the branch carried work published only there —
 the poster's unpushed commits or the work-in-progress commit — the issue names
 those commits before the branch is removed, so nothing the agent published is

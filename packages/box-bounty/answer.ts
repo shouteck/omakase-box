@@ -1,3 +1,4 @@
+import { mainBranch } from './github-bounty.js';
 import { showPath,NOTHING_RUN } from './notice.js';
 import { mkdirSync,mkdtempSync,readFileSync,rmSync,statSync,writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -290,9 +291,12 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
   // one, and a mechanical merge should not fire even an owner-installed one.
   const hooksOff = mkdtempSync(join(tmpdir(), 'box-bt6-hooks-'));
   const saved = snapshotBytes(repoRoot, new Set([...deltaPaths, ...dirty]));
+  // A solution this copy's main branch already holds is not merged again.
+  const has = (ref: string): boolean => gitOutcome(repoRoot, ['merge-base', '--is-ancestor', attempt.commit, ref]).status === 0;
+  const held = record.github === undefined || has('HEAD') ? undefined : mainBranch(repoRoot, record.github.repository)?.refs.find(has);
   let merged;
   try {
-    merged = ownerGitOutcome(repoRoot, [
+    merged = held !== undefined ? { status: 0, stdout: '', stderr: '' } : ownerGitOutcome(repoRoot, [
       '-c', 'user.name=box-bounty', '-c', 'user.email=box-bounty@localhost',
       '-c', `core.hooksPath=${hooksOff.split('\\').join('/')}`,
       'merge', '--no-ff', '-m', message, attempt.commit
@@ -301,12 +305,12 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
     rmSync(hooksOff, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
   }
   if (merged.status === 0) {
-    const mergeCommit = git(repoRoot, ['rev-parse', 'HEAD']);
+    const mergeCommit = git(repoRoot, ['rev-parse', held ?? 'HEAD']);
     // Which of the solution's own paths the landed merge left as they were —
     // recorded when a reward is bound (BT13). The diff against the merge's first parent is what changed.
     const amount = boundAmount(record) ?? 0;
     let partial: string[] = [];
-    if (amount > 0) {
+    if (amount > 0 && held === undefined) {
       const touched = new Set(gitOutcome(repoRoot, ['diff', '--name-only', '-z', `${mergeCommit}^1`, mergeCommit], ownerAttrs).stdout
         .split('\0').filter(name => name !== '').map(name => name.toLowerCase()));
       partial = [...attempt.changed, ...attempt.added, ...attempt.deleted].filter(path => !touched.has(path.toLowerCase()));

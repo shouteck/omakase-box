@@ -194,7 +194,11 @@ const paidAtOf = (events: readonly { readonly stage?: string; readonly at?: stri
 
 // The line above from the record alone: present only when a GitHub-posted bounty closed on a merged solution with a
 // pay outcome recorded, and gone once the owner recorded the payment.
+/** Bounties whose payment line this process leaves unsaid: GitHub already carries the Applied comment, or its comments could not be read. */
+export const payUnsaid = new Set<string>();
+
 export function payNotice(record: { id: string; events: readonly { stage?: string; at?: string; withdrawn?: boolean }[]; github?: { pay?: PayOutcome } }, amount: number | undefined): string[] | null {
+  if (payUnsaid.has(record.id)) return null;
   const pay = record.github?.pay;
   if (pay === undefined || amount === undefined || amount <= 0 || paidAtOf(record.events) !== null) return null;
   if (pay.unattributed !== undefined) return [NO_PAYEE];

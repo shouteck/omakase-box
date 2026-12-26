@@ -12,7 +12,7 @@ import { attemptsOf,appendEvents,isOpenStage,transitionTo } from './record.js';
 import type { BountyRecord } from './record.js';
 
 import { boundAmount,formatFact,formatFor,readFormat,renderFormat } from './format.js';
-import { parsePayTo,type PayOutcome } from './pay.js';
+import { payUnsaid, parsePayTo,type PayOutcome } from './pay.js';
 
 // A local decision finishes outside: the decision comments, the issue close
 // and the bounty-branch removal — retried runs resume by stable comment
@@ -20,6 +20,16 @@ import { parsePayTo,type PayOutcome } from './pay.js';
 // this runs whatever the standing answer is; when the answer is not
 // 'allowed' and this run actually changed GitHub, one line says so through
 // the merge-notice listener.
+// Whether the poster's own "Applied as commit" comment for this bounty already follows its accept of the same pull request.
+function appliedSaid(record: BountyRecord, publication: GitHubPublication, comments: readonly unknown[], attempt: number | undefined): boolean {
+  const pr = attemptsOf(record).find(candidate => candidate.n === attempt)?.pullRequest;
+  if (typeof pr !== 'number') return false;
+  const own = comments.flatMap(entry => isObject(entry) && typeof entry['body'] === 'string' && isObject(entry['user']) && entry['user']['login'] === publication.account ? [entry['body']] : []);
+  const accepted = own.findLastIndex(body => body.startsWith(`omakase accept ${record.id} #${pr} `));
+  return accepted >= 0 && own.slice(accepted + 1).some(body => /^Applied as commit [a-f\d]{40}\./i.test(body)
+    && ['apply', 'close'].some(command => body.endsWith(`<!-- box-bounty:${record.id}:${command} -->`)));
+}
+
 // BT101: called only by reconcile, as the `decision` row's sender, past the door: the owner's word for a bounty picked
 // up from another machine (BT52) is checked there, and each decision comment meets the scan here before it is sent.
 export function syncGitHubDecision(root: string, record: BountyRecord): void {
@@ -46,8 +56,10 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
     }
     if (publication.issue !== null) {
       const endpoint = `repos/${publication.repository}/issues/${publication.issue.number}`;
+      payUnsaid.add(record.id);
       const snapshot = closingIssue(root, publication);
       const comments = snapshot.comments;
+      payUnsaid.delete(record.id);
       const other = mergedElsewhere(root, record, publication, publication.issue.number, snapshot.body);
       if (other !== null) {
         publication.state = 'closed';
@@ -86,6 +98,8 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
           : decision.stage === 'undone' ? `Undo recorded as commit ${decision.merge}.`
           : 'Withdrawn.';
         const body = `${fact}\n\n${marker}`;
+        // Another copy, or an earlier run, already said this solution is applied: no second comment and no second payment line.
+        if (decision.stage === 'applied' && decision.command !== 'merged' && appliedSaid(record, publication, comments, decision.attempt)) { payUnsaid.add(record.id); continue; }
         if (!comments.some(entry => isObject(entry) && entry['body'] === body && isObject(entry['user']) && entry['user']['login'] === publication.account)) {
           // A recorded reason is the agent's own text: it meets the scan as it goes out (BT101's door).
           scanOutgoing(record.id, [['(decision comment)', fact]]);

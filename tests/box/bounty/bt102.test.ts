@@ -5,11 +5,11 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, BountyRefused, closeBounty, loadRecord, lookBounty, metaSet, renderStatus, setMergeNoticeListener, statusDocument } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, applyBounty, BountyRefused, closeBounty, loadRecord, lookBounty, metaSet, renderStatus, setMergeNoticeListener, statusDocument } from '../../../packages/box-bounty/index.js';
 import { boundAmount, readFormat, renderFormat, type BountyFormat } from '../../../packages/box-bounty/format.js';
 import { payNotice, rewardDoubts } from '../../../packages/box-bounty/pay.js';
 import { findBounty, readEnding } from '../../../packages/box-bounty/github-bounty.js';
-import { postedFixture, refused, type GhState, type GithubFixture, prHead, commitFor } from './github-fixture.js';
+import { postedFixture, refused, type GhState, type GithubFixture, prHead, commitFor, headOfPull } from './github-fixture.js';
 import { CLI_DIST, git, recordExists, runRoot, write } from './support.js';
 
 type Posted = GithubFixture & { readonly waitingPr: string };
@@ -362,7 +362,7 @@ describe('a bounty that already ended', { timeout: 180000 }, () => {
 });
 
 describe('two copies finish a bounty once', { timeout: 180000 }, () => {
-  const applied = (world: Posted) => world.state().comments.filter(comment => comment.body.startsWith('Applied as commit')).length;
+  const appliedComments = (world: Posted) => world.state().comments.filter(comment => comment.body.startsWith('Applied as commit')).length;
   const looked = (world: Posted) => { const copy = freshClone(world); copy.on(() => lookBounty(copy.repo, world.id, 1)); return copy; };
 
   for (const [label, on] of [['who edited the issue', 'graphql'], ['the issue', '/issues/']] as const) {
@@ -376,7 +376,7 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
       world.update({ ghFailure: { on, stderr: 'gh: HTTP 502', exit: 1, times: 1 } });
       slow.on(() => expect(() => applyBounty(slow.repo, world.id, 1, { commit: commitFor(slow.repo, world.id, Number(1)) ?? '' })).toThrow(BountyRefused));
       expect(git(slow.repo, ['rev-parse', 'HEAD'])).toBe(head);
-      expect(applied(world)).toBe(1);
+      expect(appliedComments(world)).toBe(1);
     }, solver));
   }
 
@@ -390,6 +390,38 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
     expect(acceptsOf(world)).toBe(0);
   }, solver));
 
+  // Two computers never commit in the same second here: the second merge commit has its own date.
+  const later = <T>(run: () => T): T => {
+    const before = process.env.GIT_COMMITTER_DATE;
+    process.env.GIT_COMMITTER_DATE = '2030-01-01T00:00:00Z';
+    try { return run(); } finally { if (before === undefined) delete process.env.GIT_COMMITTER_DATE; else process.env.GIT_COMMITTER_DATE = before; }
+  };
+  it('a stranger\'s comment with the same words is ignored: ours is still sent', () => postedFixture(world => {
+    const slow = looked(world);
+    acceptBounty(world.repo, world.id, 1, commitFor(world.repo, world.id, 1) ?? headOfPull(world, 1)!);
+    world.update({ comments: [...world.state().comments, { body: `Applied as commit ${'a'.repeat(40)}.\n\n<!-- box-bounty:${world.id}:apply -->`, user: { login: 'stranger' } }] });
+    slow.on(() => applyBounty(slow.repo, world.id, 1, { commit: commitFor(slow.repo, world.id, 1) ?? '' }));
+    expect(appliedComments(world)).toBe(2);
+    expect(world.state().comments.filter(comment => comment.body.startsWith('Applied as commit') && comment.user.login !== 'stranger')).toHaveLength(1);
+  }, solver));
+
+  it('comments that cannot be read: nothing is sent and apply says so; a rerun writes exactly one comment', () => postedFixture(world => {
+    acceptBounty(world.repo, world.id, 1, headOfPull(world, 1)!);
+    const commit = headOfPull(world, 1)!;
+    // The first comment read is the acceptance check before the merge; the next one is the send's own.
+    const before = world.state().comments.length;
+    world.update({ fail: '/comments' });
+    let outcome: string | null = null;
+    try { outcome = applyBounty(world.repo, world.id, 1, { commit }).record.github!.pending; }
+    catch (error) { outcome = (error as { reason?: string }).reason ?? null; }
+    expect(outcome).toMatch(/github/);
+    expect(world.state().comments).toHaveLength(before);
+    world.update({ fail: undefined });
+    applyBounty(world.repo, world.id, 1, { commit });
+    applyBounty(world.repo, world.id, 1, { commit });
+    expect(appliedComments(world)).toBe(1);
+  }, solver));
+
   it('a standing accept whose pull request GitHub says is merged: apply on a second copy sends no second accept or comment', () => postedFixture(world => {
     const slow = looked(world);
     const first = freshClone(world);
@@ -398,8 +430,10 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
     const main = git(world.bare, ['rev-parse', 'main']);
     world.update({ prs: world.state().prs.map(pr => pr.number === 1 ? { ...pr, merged: true, merged_at: new Date().toISOString(), state: 'closed', merge_commit_sha: main } : pr) });
     changeIssue(world, () => ({ editedBy: ['owner', 'collaborator'] }));
+    // The second copy's merge commit differs from the first one's.
     const comments = world.state().comments.length;
-    slow.on(() => applyBounty(slow.repo, world.id, 1, { commit: commitFor(slow.repo, world.id, 1) ?? '' }));
+    const again = slow.on(() => later(() => applyBounty(slow.repo, world.id, 1, { commit: commitFor(slow.repo, world.id, 1) ?? '' })));
+    expect(again.payMessage).toBeUndefined();
     expect(slow.on(() => loadRecord(slow.repo, world.id)).stage).toBe('applied');
     expect(git(world.bare, ['rev-parse', 'main'])).toBe(main);
     expect(world.state().comments).toHaveLength(comments);
@@ -471,7 +505,7 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
       }));
       expect(said.match(/another copy finished it/g)).toHaveLength(1);
       expect(said).toContain(paid.mergeCommit!.slice(0, 12));
-      expect(applied(world)).toBe(1);
+      expect(appliedComments(world)).toBe(1);
     }, solver));
   }
 
@@ -502,7 +536,7 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
       }));
       expect(said).not.toContain('another copy finished it');
       expect(world.state().issues[0]!.state).toBe('closed');
-      expect(applied(world)).toBe(1);
+      expect(appliedComments(world)).toBe(1);
       expect(world.state().prs[0]!.merged).toBe(true);
     }, solver));
   }

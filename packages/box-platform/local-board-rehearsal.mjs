@@ -132,7 +132,11 @@ if (squash) {
   console.log(`Squash merged pull request #${pr.number} into ${pr.base.ref} as ${landing}`);
   git(poster, 'fetch', '-q', bare, pr.base.ref);
   git(poster, 'merge', '-q', '--ff-only', 'FETCH_HEAD');
-  assert.match(post('status', id), new RegExp(`merged on main at ${landing.slice(0, 12)} — the bounty is closed`));
+  const status = post('status', id);
+  assert.match(status, /accepted: #\d+ by @solver, merged on GitHub/);
+  assert.match(status, new RegExp(`next: omakase-box close ${id}`));
+  assert.match(post('close', id), /Payment: .*@solver/);
+  assert.equal(JSON.parse(readFileSync(state, 'utf8')).issues[0].state, 'closed');
 } else {
   // BT107: apply names the pull request and the commit it merges; the commit is the solver's pushed head.
   const solvedPr = JSON.parse(readFileSync(state, 'utf8')).prs.find(entry => entry.number === submitted.pullRequest.number);
