@@ -226,8 +226,7 @@ export function payNotice(record: { id: string; events: readonly { stage?: strin
 // A bounty's reward is its own (BT103), so only an edit by another account is in doubt.
 export function rewardDoubts(record: BountyRecord): string[] {
   const edited = record.adopted?.reward?.editedByOther === true || record.github?.editedByOther === true;
-  const amount = boundAmount(record) ?? 0;
-  return edited ? [`The bounty on GitHub promises $${amount}, and an account other than yours may have changed its task, commit or reward.`] : [];
+  return edited ? [`The bounty on GitHub promises $${boundAmount(record) ?? 0}, and an account other than yours may have changed its task, commit or reward.`] : [];
 }
 
 // ---- BT36: whether a merged bounty's reward stands owed or is recorded paid

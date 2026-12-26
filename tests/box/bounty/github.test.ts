@@ -61,12 +61,8 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(pub.pushed).toEqual([]);
     expect(git(bare, ['rev-parse', `refs/heads/${pub.branch}`])).toBe(head);
     // Zero file content was uploaded: the branch is a name, nothing more.
-    // BT32: the `posted` chain event does land on the remote — exactly one
-    // commit, one tree and the event.json blob under refs/box-bounty-records/<id>.
-    const chainObjects = git(bare, ['rev-list', '--objects', `refs/box-bounty-records/${id}`]).trim().split('\n').length;
-    expect(chainObjects).toBe(3);
     const countOf = (text: string): number => Number(/count: (\d+)/.exec(text)![1]);
-    expect(countOf(git(bare, ['count-objects', '-v']))).toBe(countOf(objects) + chainObjects);
+    expect(countOf(git(bare, ['count-objects', '-v']))).toBe(countOf(objects));
     expect(state().issues).toHaveLength(1);
     const issue = state().issues[0]!;
     expect(issue.body).toContain('Repair the app.');

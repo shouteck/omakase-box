@@ -6,7 +6,8 @@ import { acceptanceOf } from './accept.js';
 import { BountyRefused } from './errors.js';
 import { api,isObject,invalid,pages,publicationRef,remoteGit,signedAccount,type GitHubPublication } from './gh.js';
 import { git,gitOutcome } from './git.js';
-import { checkBounty,endingOf,endingUnknown,findBounty,mainHolds,mergedAcceptEnding,notYours,openedBy,type Ending,type GitHubBounty,type Issue } from './github-bounty.js';
+import { checkBounty,endingOf,endingUnknown,findBounty,mainHolds,mergedAcceptEnding,notYours,openedBy,type Ending,type GitHubBounty,type Issue,editedByOther } from './github-bounty.js';
+import { readFormat } from './format.js';
 import { emitMergeNotice,plainLine,showPath } from './notice.js';
 import { appendEvents,isOpenStage,setRecordRebuilder,transitionTo,dropDurabilityRefs } from './record.js';
 import { newWorkOf } from './first-sight.js';
@@ -132,6 +133,12 @@ export function rebuildOpen(root: string): string[] {
 // usual reward on this machine is not a term of a bounty (BT103): only a changed issue body is read again.
 function refreshTerms(root: string, record: BountyRecord, publication: GitHubPublication, issue: Issue): void {
   if (issue['body'] === publication.body) return;
+  // The poster keeps its own terms when the block cannot be read; an edit by another account still has to be confirmed.
+  if (record.adopted === undefined && readFormat(String(issue['body'])).kind !== 'present') {
+    record.github = { ...publication, editedByOther: editedByOther(root, publication.repository, publication.issue!.number, publication.account) };
+    appendEvents(root, record, 'adopted');
+    return;
+  }
   const found = checkBounty(root, record.id, issue);
   if (found.commit !== publication.commit) invalid('github-branch-changed', `the issue of ${record.id} now names commit ${found.commit}, not the ${publication.commit} read before; nothing was merged; next: ask the owner`);
   record.github = { ...publication, body: found.issue.body };

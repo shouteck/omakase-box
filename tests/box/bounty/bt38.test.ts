@@ -33,20 +33,17 @@ const readCommands = (id: string, draftId: string): readonly string[][] => [
 ];
 
 describe('BT38 contract guarantees proven directly', () => {
-  // BT113: T1 (the instruction block) went with the block. T4 stays: the reads leave the local chain refs and the shared memory alone.
+  // BT113: T1 (the instruction block) went with the block. T4 stays: the reads leave the local and remote refs alone.
   // @guards T4
-  it('T4: every reading command leaves the local chain refs and the shared memory exactly as they were', { timeout: 180000 }, () => {
+  it('T4: every reading command leaves the local and remote refs exactly as they were', { timeout: 180000 }, () => {
     const world = sharedPostedFixture({ collected: true });
     world.run(() => {
       // A drafted second bounty gives `post --preview` a postable record.
       const draft = createBounty({ repoPath: world.repo, taskPath: join(world.repo, 'TASK.md'), title: 'Second task' });
-      const remoteRefs = () => execFileSync('git', ['-c', `safe.directory=${world.bare}`, 'ls-remote', world.bare, 'refs/box-bounty-records/*'], { encoding: 'utf8' });
-      const localRefs = () => git(world.repo, ['for-each-ref', 'refs/box-bounty', 'refs/box-bounty-records', '--format=%(refname) %(objectname)']);
+      const remoteRefs = () => execFileSync('git', ['-c', `safe.directory=${world.bare}`, 'ls-remote', world.bare], { encoding: 'utf8' });
+      const localRefs = () => git(world.repo, ['for-each-ref', 'refs/box-bounty', '--format=%(refname) %(objectname)']);
       const remoteBefore = remoteRefs();
       const localBefore = localRefs();
-      // The fixture posted: a chain exists on both sides before any read.
-      expect(remoteBefore).toContain(`refs/box-bounty-records/${world.id}`);
-      expect(localBefore).toContain(`refs/box-bounty-records/${world.id}`);
       for (const args of readCommands(world.id, draft.id)) {
         const result = cli(world.repo, args);
         expect(result.status, `omakase-box ${args.join(' ')} exited ${result.status}: ${result.stderr}`).toBe(0);
