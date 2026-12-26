@@ -21,6 +21,8 @@ import { type FirstSight,type PayOutcome,type PayToFact } from './pay.js';
 // parentless commit of a whole-repository snapshot. Those records still load,
 // collect and close through the snapshot code kept below; `status` marks them.
 export interface GitHubPublication {
+  /** A bounty posted here whose issue body changed: whether another account may have made the change. */
+  editedByOther?: boolean;
   readonly repository: string;
   readonly account: string;
   readonly branch: string;

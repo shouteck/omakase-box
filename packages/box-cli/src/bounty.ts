@@ -12,7 +12,7 @@ import { waitBounty, renderWait } from '../../box-bounty/index.js';
 import type { ParsedOptions } from '../../box-bounty/index.js';
 import { appliedRevert, applyDocument, closeAttemptDocument, closeDocument, createDocument, postDocument, postPreviewDocument, previewGitHub, previewGitHubFacts, refusalDocument, submitDocument, submitTakenResult, takeDocument, textDocument, UNKNOWN_ROLLBACK } from '../../box-bounty/index.js';
 import { attemptStatus, closeTaken, discover, discoverDocument, loadTaken, renderDiscover, submitTaken, takeBounty, takenOverview } from '../../box-bounty/index.js';
-import { adoptOpenShared, escapeControls, exportLook, lookBounty, solverBlock, SOLVER_WORDS, renderResume, openRecords, endedContaining, holdsOwnRecord, readGitPinsOncePerProcess, boundAmount, payToLine, gitOutcome } from '../../box-bounty/index.js';
+import { rebuildOpen, escapeControls, exportLook, lookBounty, solverBlock, SOLVER_WORDS, renderResume, openRecords, endedContaining, readGitPinsOncePerProcess, boundAmount, payToLine, gitOutcome } from '../../box-bounty/index.js';
 import { previewTake, takePreviewDocument } from '../../box-bounty/index.js';
 
 // Does .git/config name this remote — read as bytes, so the apply output
@@ -157,12 +157,9 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       ...openRecords(root),
       ...(subcommand === 'close' ? endedContaining(root, '"pending": "') : [])
     ];
-    let eligible = listed();
-    // BT102: a copy that made no bounty itself asks the shared notes and GitHub before it says there is none.
-    if (eligible.length === 0 && !holdsOwnRecord(root)) {
-      for (const line of adoptOpenShared(root)) console.error(line);
-      eligible = listed();
-    }
+    // BT102: GitHub is asked for bounties posted from another copy before this one chooses or says there is none.
+    for (const line of rebuildOpen(root)) console.error(line);
+    const eligible = listed();
     if (eligible.length !== 1) throw new BountyRefused('bounty-ambiguous', `name a bounty: ${eligible.map(record => `${record.id} ${JSON.stringify(record.title)}`).join(', ') || 'none open'}; next: omakase-box status`);
     return [eligible[0]!.id, ...positional];
   };

@@ -10,7 +10,7 @@ import { checkedPaying, payingShape, paymentLine, paymentOf, rewardDoubts, unsur
 import { boundAmount } from './format.js';
 import { isOpenStage, listRecords, type BountyRecord } from './record.js';
 import { loadSettings } from './settings.js';
-import { metaGet, metaKeys, metaSet, outboxRows, owe, owedBehind, pendingOutbox, readStored, settleOwed, sharedEnded, sharedOpen } from './store.js';
+import { metaGet, metaKeys, metaSet, outboxRows, owe, owedBehind, pendingOutbox, readStored, settleOwed } from './store.js';
 import { inRead, quoteForeign } from './notice.js';
 
 /** The public deployment's address. Settings choose another or none; no test run may reach it (boardAddress). */
@@ -161,7 +161,7 @@ export function hintOf(repository: unknown, issue: unknown, bounty: unknown, eve
   return { repository, issue, bounty, event: event as HintEvent };
 }
 
-// Called where a change becomes shared (chain.ts). BT101 stage 4 (D-2026-11-25-board-hint-behind-the-door): the hint is
+// Called where a bounty changes on GitHub. BT101 stage 4 (D-2026-11-25-board-hint-behind-the-door): the hint is
 // an outbox row, `board:<id>`, owed with the event it tells; a repeat re-arms the one row, so one look per bounty stays
 // enough. Only a command that changes things sends it, at its end: a read sends nothing.
 export function queueBoardHint(root: string, record: BountyRecord, event: HintEvent): void {
@@ -368,9 +368,7 @@ const postedOnGitHub = (record: BountyRecord): boolean => record.github !== unde
 // Which bounties `status` speaks about: every open posted one, and the most
 // recently merged rewarded ones. A stated bound on unasked text.
 export function boardScope(root: string): readonly BountyRecord[] {
-  const local = listRecords(root).flatMap(entry => entry.record === null ? [] : [entry.record]);
-  const known = new Set(local.map(record => record.id));
-  const all = [...local, ...sharedOpen(root), ...sharedEnded(root)].filter((record, index, list) => (record.shared !== true || !known.has(record.id)) && list.findIndex(other => other.id === record.id) === index);
+  const all = listRecords(root).flatMap(entry => entry.record === null ? [] : [entry.record]);
   const open = all.filter(record => isOpenStage(record.stage) && postedOnGitHub(record));
   const merged = all.filter(record => paymentOf(record) !== null)
     .sort((a, b) => (b.events.at(-1)?.at ?? '').localeCompare(a.events.at(-1)?.at ?? ''))

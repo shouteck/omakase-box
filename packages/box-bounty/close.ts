@@ -1,12 +1,11 @@
 import { invalid,isObject,signedAccount,type GitHubPublication,publicationRef,remoteBranchSha,remoteGit,recoverIssue,api,apiOnce,login } from './gh.js';
 import { newWorkOf } from './first-sight.js';
-import { readPaying } from './board.js';
 import { DoorRefused, scanOutgoing } from './outbound.js';
 import { emitMergeNotice, showPath } from './notice.js';
 import { checkSolutionHistory } from './collect.js';
 import { branchChangeExplained, mergedSolutions, mergedWords, type PushedSight } from './merged-solutions.js';
 import { acceptanceOf, acceptedMergeCommit, settleAcceptance } from './accept.js';
-import { shareMerged } from './chain.js';
+import { queueBoardHint, readPaying } from './board.js';
 import { BountyRefused } from './errors.js';
 import { editedByOther,readEnding,type Ending } from './github-bounty.js';
 import { git,gitOutcome } from './git.js';
@@ -77,8 +76,7 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
           publication.pending = null;
           recordAcceptedPayee(root, record, accepted);
           transitionTo(root, record, 'applied', { command: 'close', merge, reason: `pull request #${accepted.n}` });
-          // The ending this command shared before GitHub could be read is replaced for every other copy.
-          shareMerged(root, record, undefined, merge, false);
+          queueBoardHint(root, record, 'merged');
           appendEvents(root, record, 'decision-sent');
           return;
         }

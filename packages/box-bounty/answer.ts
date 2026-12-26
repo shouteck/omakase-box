@@ -2,7 +2,6 @@ import { showPath,NOTHING_RUN } from './notice.js';
 import { mkdirSync,mkdtempSync,readFileSync,rmSync,statSync,writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname,join } from 'node:path';
-import { syncBeforeAction } from './adopt.js';
 import { BountyRefused } from './errors.js';
 import { GitFailed,git,gitOutcome,mergeBase,ownerGitOutcome,unsafeOwnerCommands } from './git.js';
 import type { DryMerge } from './git.js';
@@ -12,11 +11,11 @@ import { checkSolutionHistory, resolveAttempt } from './collect.js';
 import { sendDecision } from './reconcile.js';
 import { recordFirstMerge } from './settings.js';
 import { boundAmount } from './format.js';
-import { sayBeneath } from './rebuild.js';
+import { readBeforeAction, sayBeneath } from './rebuild.js';
+import { queueBoardHint } from './board.js';
 import { payNotice,requireStatedReward } from './pay.js';
 import { checkApplyAcceptance, recordAcceptance, retryAcceptance } from './accept.js';
 import type { PendingAcceptance } from './accept.js';
-import { noteMerged, shareMerged } from './chain.js';
 const TAIL = 2000;
 
 const tail = (text: string): string => text.slice(-TAIL);
@@ -161,7 +160,7 @@ export type ApplyTarget = number;
 // damage. With several attempts that could be applied, `apply` without a
 // number refuses and names them — the choice is the agent's.
 export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, opts?: { readonly reward?: string | undefined; readonly commit?: string | undefined }): ApplyResult {
-  syncBeforeAction(repoRoot, id, 'merge');
+  readBeforeAction(repoRoot, id, 'merge');
   let record = loadRecord(repoRoot, id);
   requireCurrentDelivery(record);
   if (record.stage === 'applied' && record.github !== undefined) {
@@ -319,8 +318,6 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
     // and all the other attempts'.
     dropDurabilityRefs(repoRoot, record);
     // Past the gate above, the owner's answer is the authority (BT52): the owed decision carries it as its grant.
-    // BT32: the merge milestone is a shared chain event. On a posted bounty it is owed first, so the one reconcile
-    // pushes the chain once, with anything a read owed under it (BT101).
     // BT107: a merge that lands on a posted bounty is the acceptance too, unless an accept already stands for it. A post that
     // cannot reach GitHub leaves the local apply standing and names the retry, as the decision does.
     if (pending !== undefined) {
@@ -331,9 +328,8 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
         appendEvents(repoRoot, record, 'decision-pending');
       }
     }
-    if (record.github === undefined) shareMerged(repoRoot, record, attempt.n, mergeCommit, false);
-    else {
-      noteMerged(repoRoot, record, attempt.n, mergeCommit, false);
+    if (record.github !== undefined) {
+      queueBoardHint(repoRoot, record, 'merged');
       record = sendDecision(repoRoot, id, { authorised: true });
     }
     const notice = attempt.author !== undefined && attempt.author === record.github?.account ? null : recordFirstMerge(repoRoot, mergeCommit);

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import './support.js';
-import { answerGitHub, checkMergedSolutions, loadRecord, postBounty, renderStatus, sharedRead, syncChains } from '../../../packages/box-bounty/index.js';
+import { answerGitHub, checkMergedSolutions, loadRecord, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
 import { endedNextStep } from '../../../packages/box-bounty/render.js';
 import { fixture } from './github-fixture.js';
 import { CLI_DIST, git, write } from './support.js';
@@ -43,11 +43,12 @@ describe('BT68: a rewritten landing does not identify the whole rebased range', 
       expect(existsSync(join(repo, 'owner.txt'))).toBe(true);
     } else if (kind === 'shared status') {
       const other = join(world.scratch, 'other');
+      git(repo, ['push', bare, 'HEAD:refs/heads/main']);
+      git(bare, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
       git(repo, ['clone', '--no-checkout', bare, other]);
       git(other, ['remote', 'set-url', 'origin', 'git@github.com:owner/project.git']);
-      syncChains(other, true);
-      expect(sharedRead(other, id)?.stage).toBe('applied');
       const status = renderStatus(other, { id });
+      expect(loadRecord(other, id).stage).toBe('applied');
       expect(status).toContain('rollback range unknown');
       expect(status).not.toContain('git revert');
     } else {

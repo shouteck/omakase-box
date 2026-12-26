@@ -1,4 +1,3 @@
-import { sharePaid } from '../../../packages/box-bounty/chain.js';
 import { createBounty, setBoardAddress } from './owner-settings.js';
 // PF5 — the tool and the board, against a stand-in board that records every
 // request. The bite the brief names: a path added to the hint fails the first test.

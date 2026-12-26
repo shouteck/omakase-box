@@ -65,7 +65,7 @@ export { NOTHING_RUN } from './notice.js';
 export { BUILTIN_RULES, loadOwnerList, neverPublishEntries, OWNER_LIST_FILE, publishListed, publishLists, shipRules } from './never-ship.js';
 export type { NeverShipRule, PublishLists } from './never-ship.js';
 export { applicableAttempts, attemptRefName, attemptsOf, canonicalForNew, endedCount, endedRecords, isOpenStage, listRecords, loadRecord, noticeMergedOnce, openRecords, appendEvents, recordDir, recordPath, refName, requireCurrentDelivery, retiredRoute, trackedRecordFiles, transitionTo, writeNewRecord } from './record.js';
-export { anyJsonContaining, closeStores, countCorrupt, corruptFiles, dropStored, endedContaining, forgetFileSha, holdsOwnRecord, listEndedRecent, listOpen, recordExists, recordIds, readStored, seedStored, storeDbPath, storedIds, storedRaw } from './store.js';
+export { anyJsonContaining, closeStores, countCorrupt, corruptFiles, dropStored, endedContaining, forgetFileSha, listEndedRecent, listOpen, recordExists, recordIds, readStored, seedStored, storeDbPath, storedIds, storedRaw } from './store.js';
 export { assertMinimumReward, rewardAmountFor, rewardForPost } from './money.js';
 export { appliedRevert, ENDED_OVERVIEW_LIMIT, renderHelp, renderResume, renderOverview, UNKNOWN_ROLLBACK } from './render.js';
 export { boundAmount } from './format.js';
@@ -84,7 +84,7 @@ export { readGitPinsOncePerProcess } from './git.js';
 export { INSTALL_PACKAGE, SKILL_MARKER, SKILL_TEXT } from './wording.js';
 export { classifySnapshot, createSnapshot, createSnapshotCommit } from './snapshot.js';
 export type { Snapshot, SnapshotFile, SnapshotRemoval } from './snapshot.js';
-export { adoptOpenShared } from './adopt.js';
+export { rebuildOpen } from './rebuild.js';
 export { checkMergedSolutions, noticeMergedSolutions } from './merged.js';
 export { setMergeNoticeListener } from './notice.js';
 export { BOARD_DEFAULT, boardAddress, boardFact, boardLine, boardNotToldLine, boardTold, payLine, flushBoardHints, hintOf, queueBoardHint, readBoardFacts, readBountyFact, readPaying } from './board.js';
@@ -99,9 +99,6 @@ export { parsePayTo, paymentOf, payToLine, paymentLine, payNotice } from './pay.
 export type { PaymentState, PayOutcome, PayToFact } from './pay.js';
 export { GIT_LEAST } from './git.js';
 export { GH_LEAST } from './gh.js';
-export { CHAIN_NS, CHAIN_REMOTE_NS, chainRef, syncChains, observeChains, refreshSharedMemory, sharePosted, noteSolution, shareMerged, noteMerged, shareClosed, sharePaid, appendEvent, pushChain } from './chain.js';
-export type { PushResult } from './chain.js';
-export { sharedOpen, sharedEnded, sharedRead, metaGet, metaSet, metaKeys, owe, outboxRows, pendingOutbox } from './store.js';
-export type { SharedRow } from './store.js';
+export { metaGet, metaKeys, metaSet, owe, outboxRows, pendingOutbox } from './store.js';
 // BT101 stage 3: a read only observes.
 export { asRead, readOnlyProcess } from './reconcile.js';

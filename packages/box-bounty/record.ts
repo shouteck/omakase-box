@@ -37,8 +37,8 @@ import type { PayToFact } from './pay.js';
 // trigger: the package's surface is index.ts, which loads both.
 let recordReadScan: ((repoRoot: string) => void) | undefined;
 export function setRecordReadScan(scan: (repoRoot: string) => void): void { recordReadScan = scan; }
-let sharedAdopter: ((repoRoot: string, id: string) => BountyRecord | null) | undefined;
-export function setSharedAdopter(adopter: (repoRoot: string, id: string) => BountyRecord | null): void { sharedAdopter = adopter; }
+let recordRebuilder: ((repoRoot: string, id: string) => BountyRecord | null) | undefined;
+export function setRecordRebuilder(rebuild: (repoRoot: string, id: string) => BountyRecord | null): void { recordRebuilder = rebuild; }
 const noticeMergedSolutions = (repoRoot: string): void => {
   if (recordReadScan === undefined) throw new Error('box-bounty wiring: reading a record runs the merged-solution scan — merged.js registers it at load; import the package index');
   recordReadScan(repoRoot);
@@ -305,12 +305,8 @@ export interface BountyRecord {
     readonly leftHome?: number;
     readonly untracked?: number;
   };
-  /** True only on the synthetic record chain.ts folds out of shared events
-      (BT32) — a read-model marker: never stored in `records`, never
-      writable, and readers skip its GitHub refresh. */
-  readonly shared?: true;
-  /** Set when this record was rebuilt from a shared record and GitHub on a
-      machine that did not post it (BT52). It grants nothing: permission is
+  /** Set when this record was rebuilt from GitHub on a machine that did not
+      post it (BT52). It grants nothing: permission is
       this machine's owner settings, read at each action. `reward` (BT102) is
       whether an account other than the poster's may have edited the issue
       when it was read from GitHub. A `setting` field a record written before
@@ -586,13 +582,10 @@ export function loadRecord(repoRoot: string, id: string): BountyRecord {
   noticeMergedSolutions(repoRoot);
   const stored = readStored(repoRoot, id);
   if (stored.state === 'missing') {
-    // BT32: a chain another machine posted lands in the shared table — the
-    // id is known here but not yet a local record.
-    // BT52: it becomes a local record once GitHub agrees with it, or the
-    // adopter refuses by name.
-    if (sharedAdopter === undefined) throw new Error('box-bounty wiring: reading a shared record adopts it — adopt.js registers it at load; import the package index');
-    const adopted = sharedAdopter(repoRoot, id);
-    if (adopted !== null) return adopted;
+    // BT102: a bounty another copy posted becomes a local record once GitHub agrees with it, or the read refuses by name.
+    if (recordRebuilder === undefined) throw new Error('box-bounty wiring: reading an unknown record asks GitHub — rebuild.js registers it at load; import the package index');
+    const rebuilt = recordRebuilder(repoRoot, id);
+    if (rebuilt !== null) return rebuilt;
     throw new BountyRefused('unknown-bounty', `no bounty ${id} — this project has no record for it; next: omakase-box status lists the bounties this project knows`);
   }
   if (stored.record === null) {

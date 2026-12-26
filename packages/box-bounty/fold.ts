@@ -58,7 +58,7 @@ export const INTENTS = [
   'post-planned', 'post-held', 'branch-pushed', 'issue-recorded', 'post-incomplete', 'posted', 'held', 'owner-answered',
   // solutions coming back
   'solution-collected', 'answers-seen', 'seen-marked', 'conflicts-recorded',
-  // what GitHub and the shared memory say
+  // what GitHub says
   'github-refreshed', 'format-observed', 'landing-checked', 'adopted',
   // endings
   'applied', 'merge-observed', 'closed', 'undone', 'stage-changed',

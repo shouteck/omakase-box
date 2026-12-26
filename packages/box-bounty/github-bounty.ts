@@ -16,7 +16,7 @@ import { githubRemotes } from './repository.js';
 import { requireRepository } from './settings.js';
 import { branchChangeExplained, type PushedSight } from './merged-solutions.js';
 import { newWorkOf } from './first-sight.js';
-import { readStored, sharedRead } from './store.js';
+import { readStored } from './store.js';
 
 export type Issue = Record<string, unknown>;
 
@@ -123,8 +123,8 @@ export function checkBounty(root: string, id: string, issue: Issue): GitHubBount
   const edited = editedByOther(root, repository, number, account);
   // BT105: a closed issue whose block names no ending is open bounty when the poster accepted a solution; otherwise it is unexplained.
   const issueOpen = issue['state'] === 'open';
-  // What this copy, or the shared notes, already keep about pushed heads. Read from the store: loading the record would rebuild it from here.
-  const kept = readStored(root, id).record ?? sharedRead(root, id);
+  // What this copy already keeps about pushed heads. Read from the store: loading the record would rebuild it from here.
+  const kept = readStored(root, id).record;
   const sight = kept?.github === undefined ? undefined : newWorkOf(root, kept);
   const acceptedEnd = issueOpen ? null : mergedAcceptEnding(root, id, repository, number, account, branch, commit, sight);
   const endingRead = issueOpen ? null : endingOf(root, id, repository, account, commit, issue, edited) ?? (acceptedEnd === null ? null : { ...acceptedEnd, at: time(issue['closed_at']) ?? new Date().toISOString() });

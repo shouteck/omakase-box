@@ -225,10 +225,9 @@ export function payNotice(record: { id: string; events: readonly { stage?: strin
 // Why a reward edited by another account is in doubt, in words for the owner; empty when nothing is.
 // A bounty's reward is its own (BT103), so only an edit by another account is in doubt.
 export function rewardDoubts(record: BountyRecord): string[] {
-  const read = record.adopted?.reward;
-  if (read === undefined) return [];
+  const edited = record.adopted?.reward?.editedByOther === true || record.github?.editedByOther === true;
   const amount = boundAmount(record) ?? 0;
-  return read.editedByOther ? [`The bounty on GitHub promises $${amount}, and an account other than yours may have changed its task, commit or reward.`] : [];
+  return edited ? [`The bounty on GitHub promises $${amount}, and an account other than yours may have changed its task, commit or reward.`] : [];
 }
 
 // ---- BT36: whether a merged bounty's reward stands owed or is recorded paid
@@ -247,7 +246,7 @@ export interface PaymentState {
   readonly solver: string | null;
   /** The payment-link fact the record carries: 'recorded' a recognised
       link was given, 'none' it was not, 'unknown' when this record keeps
-      no pay outcome (a shared record's link lives on the posting machine). */
+      no pay outcome (another computer's link is not here). */
   readonly link: 'recorded' | 'none' | 'unknown';
   /** When the owner recorded the payment, or null while it stands owed. */
   readonly paidAt: string | null;
@@ -255,8 +254,8 @@ export interface PaymentState {
 
 // A merge another copy finished on GitHub (BT102): this copy knows it from there, whether or not it merged one itself.
 export const endedElsewhere = (record: BountyRecord): boolean => {
-  const [applied, earlier] = record.events.filter(event => ['applied', 'rejected', 'withdrawn'].includes(event.stage)).reverse();
-  return applied?.stage === 'applied' && applied.command === 'shared' && applied.attempt === undefined && (record.adopted?.reward !== undefined || earlier !== undefined);
+  const applied = record.events.filter(event => ['applied', 'rejected', 'withdrawn'].includes(event.stage)).at(-1);
+  return applied?.stage === 'applied' && applied.command === 'shared' && applied.attempt === undefined;
 };
 
 /** Why this copy's record alone cannot say the reward is owed, as the payment line ends; null when it can (BT102). */
@@ -282,7 +281,7 @@ export function paymentOf(record: BountyRecord): PaymentState | null {
     return { amount, solver: from?.author ?? null, link: 'unknown', paidAt: null };
   }
   const attempt = applied?.attempt === undefined ? undefined : (record.attempts ?? []).find(entry => entry.n === applied.attempt);
-  // BT67: a merged pull request with no pay outcome (a close that stopped before it, a shared record) owes nothing
+  // BT67: a merged pull request with no pay outcome (a close that stopped before it, a record from another computer) owes nothing
   // unless its head's first-sight facts say new work; absent evidence names nobody.
   if (record.github?.pay === undefined && attempt?.pullRequest !== undefined
     && unattributedOf(record.github?.seenPullRequests?.find(entry => entry.n === attempt.pullRequest && entry.commit === attempt.commit)?.firstSight) !== null) return null;

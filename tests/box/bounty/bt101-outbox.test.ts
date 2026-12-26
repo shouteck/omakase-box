@@ -5,7 +5,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { appendEvent, closeBounty, loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
+import { closeBounty, loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
 import { closeStores, localEvents, metaGet, outboxRows, storeDbPath } from '../../../packages/box-bounty/store.js';
 import { reconcile } from '../../../packages/box-bounty/reconcile.js';
 import { fixture, postedFixture, refused } from './github-fixture.js';
@@ -66,22 +66,5 @@ describe('BT101 stage 2: the door', () => {
     expect(state().comments.filter(comment => comment.body.includes(secretShaped))).toEqual([]);
     expect(row(repo, `decision:${id}`)?.state).toBe('refused');
     expect(settled(repo, id, 'refused', `decision:${id}`).map(event => (JSON.parse(event.json) as { reason?: string }).reason)).toEqual(['publish-held']);
-  }));
-});
-
-describe('BT101 stage 2: chain pushes are outbox rows', () => {
-  it('chain_pending from an older store becomes a chain row on first open, and the next command pushes it', () => postedFixture(({ repo, bare, id }) => {
-    const tip = appendEvent(repo, id, { v: 1, type: 'closed', at: new Date().toISOString(), actor: 'owner', kind: 'withdrawn' });
-    const handle = db(repo);
-    handle.exec('DELETE FROM outbox');
-    handle.prepare("DELETE FROM events WHERE kind='owed' AND json LIKE '%chain:%'").run();
-    handle.prepare("INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(`chain_pending:${id}`, tip);
-    handle.exec('PRAGMA user_version=5');
-    handle.close();
-    expect(row(repo, `chain:${id}`)?.state).toBe('pending');
-    expect(metaGet(repo, `chain_pending:${id}`)).toBeNull();
-    closeBounty(repo, id);
-    expect(git(bare, ['rev-parse', `refs/box-bounty-records/${id}`])).not.toBe('');
-    expect(row(repo, `chain:${id}`)?.state).toBe('done');
   }));
 });

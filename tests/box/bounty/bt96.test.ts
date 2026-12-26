@@ -9,7 +9,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
-import { appendEvent, boardTold, CHAIN_NS, closeStores, listOpen, metaGet, metaSet, outboxRows, owe, setMergeNoticeListener, storeDbPath } from '../../../packages/box-bounty/index.js';
+import { boardTold, closeStores, listOpen, metaGet, metaSet, outboxRows, owe, setMergeNoticeListener, storeDbPath } from '../../../packages/box-bounty/index.js';
 import type { BountyRecord } from '../../../packages/box-bounty/index.js';
 import { git, makeRepo, recordFilePath, runRoot, write } from './support.js';
 import { readStoredSnapshot } from '../../../packages/box-bounty/store.js';
@@ -144,7 +144,7 @@ describe('BT96 the store moves under Git common storage', () => {
   it('moves a first legacy store whole and leaves the old database renamed, never deleted', () => {
     const repo = makeRepo({ 'a.txt': 'a\n' });
     const id = 'bt-aaaa1111bbbb';
-    seedLegacyStore(repo, [{ id, seqs: [1, 2], shared: true, outbox: [{ key: `chain:${id}`, kind: 'chain', eventSeq: 2 }], meta: [{ key: `chain_tip:${id}`, value: 'c'.repeat(40) }] }]);
+    seedLegacyStore(repo, [{ id, seqs: [1, 2], shared: true, outbox: [{ key: `issue:${id}`, kind: 'issue', eventSeq: 2 }], meta: [{ key: `board_told:${id}`, value: 'kept' }] }]);
     expect(existsSync(sharedDb(repo))).toBe(false);
 
     expect(listOpen(repo).map(row => row.id)).toEqual([id]);
@@ -157,7 +157,7 @@ describe('BT96 the store moves under Git common storage', () => {
     expect(names.some(name => /^box\.db\.moved-\d{4}-\d{2}-\d{2}/.test(name))).toBe(true);
     expect(names.some(name => name === 'box.db-wal' || name === 'box.db-shm')).toBe(false);
     expect(readFileSync(join(dirname(legacyDb(repo)), names.find(name => name.startsWith('box.db.moved-'))!), 'utf8')).not.toBe('');
-    expect(metaGet(repo, `chain_tip:${id}`)).toBe('c'.repeat(40));
+    expect(metaGet(repo, `board_told:${id}`)).toBe('kept');
     closeStores();
     expect(existsSync(`${shared}-wal`)).toBe(false);
     expect(existsSync(`${shared}-shm`)).toBe(false);
@@ -177,17 +177,13 @@ describe('BT96 the store moves under Git common storage', () => {
     closeStores();
   });
 
-  it('git clean -fdx removes checkout-local files but the draft, pending outbox row and chain provenance survive', () => {
+  it('git clean -fdx removes checkout-local files but the draft, pending outbox row and meta facts survive', () => {
     const repo = makeRepo({ 'a.txt': 'a\n' });
     const id = 'bt-aaaa5555cccc';
     seedLegacyStore(repo, [{
       id,
-      outbox: [{ key: `chain:${id}`, kind: 'chain', eventSeq: 1 }],
-      meta: [
-        { key: `chain_authored:${id}`, value: 'a'.repeat(40) },
-        { key: `chain_pushed:${id}`, value: 'b'.repeat(40) },
-        { key: `chain_tip:${id}`, value: 'c'.repeat(40) }
-      ]
+      outbox: [{ key: `issue:${id}`, kind: 'issue', eventSeq: 1 }],
+      meta: [{ key: `board_told:${id}`, value: 'kept' }]
     }]);
     expect(listOpen(repo).map(row => row.id)).toEqual([id]);
 
@@ -195,10 +191,8 @@ describe('BT96 the store moves under Git common storage', () => {
 
     expect(existsSync(join(repo, '.box'))).toBe(false);
     expect(listOpen(repo).map(row => row.id)).toEqual([id]);
-    expect(outboxRows(repo, id).some(row => row.key === `chain:${id}` && row.state === 'pending')).toBe(true);
-    expect(metaGet(repo, `chain_authored:${id}`)).toBe('a'.repeat(40));
-    expect(metaGet(repo, `chain_pushed:${id}`)).toBe('b'.repeat(40));
-    expect(metaGet(repo, `chain_tip:${id}`)).toBe('c'.repeat(40));
+    expect(outboxRows(repo, id).some(row => row.key === `issue:${id}` && row.state === 'pending')).toBe(true);
+    expect(metaGet(repo, `board_told:${id}`)).toBe('kept');
   });
 
   it('racing first movers install exactly one shared store and both keep their rows', () => {
@@ -337,7 +331,7 @@ describe('BT96 the store moves under Git common storage', () => {
 
 describe('BT96 a later worktree joins by bounty', () => {
   // @guards M10
-  it('imports an absent bounty whole: rows, original event sequence, outbox and scoped chain meta', () => {
+  it('imports an absent bounty whole: rows, original event sequence and outbox', () => {
     const { main, side } = linkedRepos();
     const first = 'bt-1212abab3434';
     const joined = 'bt-5656cdcd7878';
@@ -347,13 +341,8 @@ describe('BT96 a later worktree joins by bounty', () => {
     seedLegacyStore(side, [{
       id: joined,
       seqs: [1, 2, 5],
-      outbox: [{ key: `chain:${joined}`, kind: 'chain', eventSeq: 5 }],
-      meta: [
-        { key: `chain_authored:${joined}`, value: 'a'.repeat(40) },
-        { key: `chain_pushed:${joined}`, value: 'b'.repeat(40) },
-        { key: `chain_tip:${joined}`, value: 'c'.repeat(40) },
-        { key: 'unrelated', value: 'not copied' }
-      ]
+      outbox: [{ key: `issue:${joined}`, kind: 'issue', eventSeq: 5 }],
+      meta: [{ key: 'unrelated', value: 'not copied' }]
     }]);
 
     expect(listOpen(side).map(row => row.id).sort()).toEqual([first, joined].sort());
@@ -363,10 +352,7 @@ describe('BT96 a later worktree joins by bounty', () => {
       try { return db.prepare('SELECT seq FROM events WHERE bounty_id=? ORDER BY seq').all(joined).map(row => (row as { seq: number }).seq); } finally { db.close(); }
     })();
     expect(events).toEqual([1, 2, 5]);
-    expect(outboxRows(main, joined).map(row => row.key)).toEqual([`chain:${joined}`]);
-    expect(metaGet(main, `chain_authored:${joined}`)).toBe('a'.repeat(40));
-    expect(metaGet(main, `chain_pushed:${joined}`)).toBe('b'.repeat(40));
-    expect(metaGet(main, `chain_tip:${joined}`)).toBe('c'.repeat(40));
+    expect(outboxRows(main, joined).map(row => row.key)).toEqual([`issue:${joined}`]);
     expect(metaGet(main, 'unrelated')).toBe(null);
   });
 
@@ -380,7 +366,6 @@ describe('BT96 a later worktree joins by bounty', () => {
       id: both,
       title: 'other local history',
       outbox: [
-        { key: `chain:${both}`, kind: 'chain' },
         { key: `board:${both}`, kind: 'board' },
         { key: `issue:${both}`, kind: 'issue' },
         { key: `decision:${both}`, kind: 'decision' }
@@ -392,7 +377,6 @@ describe('BT96 a later worktree joins by bounty', () => {
     const output = joined.lines.join('\n');
     expect(output).toContain(`${both} has a different local history in ${side}; kept the shared store's; the other is in `);
     expect(output).toContain('which nothing reads');
-    expect(output).toContain('a shared-memory push');
     expect(output).toContain('a board hint');
     expect(output).toContain('an issue');
     expect(output).toContain('a decision comment');
@@ -429,97 +413,6 @@ describe('BT96 a later worktree joins by bounty', () => {
   });
 });
 
-describe('BT96 chain append names the expected head', () => {
-  const event = (id: string, type: string) => ({ v: 1, type, id, at: AT, actor: 'bt96-test' });
-  const rawGit = (repo: string, args: readonly string[], input?: string): string =>
-    execFileSync('git', ['-c', `safe.directory=${repo.replaceAll('\\', '/')}`, '-c', 'user.name=racer', '-c', 'user.email=racer@test.invalid', '-C', repo, ...args], { input, encoding: 'utf8' }).trim();
-
-  /** A competing tool-authored chain event, with the provenance a real racer would have written before moving the ref. */
-  function plantCompetitor(repo: string, id: string, type: string): string {
-    const ref = `${CHAIN_NS}/${id}`;
-    const parent = spawnSync('git', ['-c', `safe.directory=${repo.replaceAll('\\', '/')}`, '-C', repo, 'rev-parse', '--verify', '-q', ref], { encoding: 'utf8' }).stdout.trim();
-    const payload = JSON.stringify({ v: 1, type, id, at: AT, actor: 'racer' }) + '\n';
-    const blob = rawGit(repo, ['hash-object', '-w', '--stdin'], payload);
-    const tree = rawGit(repo, ['mktree'], `100644 blob ${blob}\tevent.json\n`);
-    const commit = rawGit(repo, ['commit-tree', tree, '-m', 'racer', ...(parent === '' ? [] : ['-p', parent])]);
-    metaSet(repo, `chain_authored:${id}`, commit);
-    rawGit(repo, ['update-ref', ref, commit]);
-    return commit;
-  }
-
-  /** At each production update-ref, move the ref first through the bypassing execFileSync path. */
-  function raceRefUpdates(repo: string, id: string, limit = Number.POSITIVE_INFINITY): { readonly moves: () => number; readonly stop: () => void } {
-    const inner = childProcess.spawnSync;
-    let moves = 0;
-    const hooked = new Proxy(inner, {
-      apply(target, receiver, args) {
-        const argv = Array.isArray(args[1]) ? args[1].map(String) : [];
-        if (argv.includes('update-ref') && argv.includes('--stdin') && moves < limit) {
-          moves += 1;
-          plantCompetitor(repo, id, `racer-${moves}`);
-        }
-        return Reflect.apply(target, receiver, args);
-      }
-    });
-    childProcess.spawnSync = hooked;
-    syncBuiltinESMExports();
-    return {
-      moves: () => moves,
-      stop: () => {
-        childProcess.spawnSync = inner;
-        syncBuiltinESMExports();
-      }
-    };
-  }
-
-  const chainEvents = (repo: string, id: string): Record<string, unknown>[] =>
-    git(repo, ['rev-list', '--topo-order', '--reverse', `${CHAIN_NS}/${id}`]).split('\n').filter(line => line !== '')
-      .map(commit => JSON.parse(git(repo, ['cat-file', 'blob', `${commit}:event.json`])) as Record<string, unknown>);
-
-  // @guards M11
-  it('a racing first append is rebuilt on the winner instead of overwriting it', () => {
-    const repo = makeRepo({ 'a.txt': 'a\n' });
-    const id = 'bt-ab12cd34ef56';
-    const race = raceRefUpdates(repo, id, 1);
-    try {
-      appendEvent(repo, id, event(id, 'posted') as never);
-    } finally { race.stop(); }
-    expect(race.moves()).toBe(1);
-    const events = chainEvents(repo, id);
-    expect(events.map(entry => entry['type']).sort()).toEqual(['posted', 'racer-1']);
-    expect(events).toHaveLength(2);
-    expect(git(repo, ['rev-list', '--count', `${CHAIN_NS}/${id}`])).toBe('2');
-  });
-
-  it('a racing later append is rebuilt on the competitor and preserves both events', () => {
-    const repo = makeRepo({ 'a.txt': 'a\n' });
-    const id = 'bt-fedc4321ba98';
-    appendEvent(repo, id, event(id, 'posted') as never);
-    const race = raceRefUpdates(repo, id, 1);
-    try {
-      appendEvent(repo, id, event(id, 'solution') as never);
-    } finally { race.stop(); }
-    expect(race.moves()).toBe(1);
-    const events = chainEvents(repo, id);
-    expect(events.map(entry => entry['type'])).toEqual(['posted', 'racer-1', 'solution']);
-  });
-
-  it('a second lost race refuses chain-changed with the exact contract and writes no owed row', () => {
-    const repo = makeRepo({ 'a.txt': 'a\n' });
-    const id = 'bt-1357aaaa2468';
-    const race = raceRefUpdates(repo, id);
-    try {
-      expect(() => appendEvent(repo, id, event(id, 'posted') as never)).toThrow(expect.objectContaining({
-        reason: 'chain-changed',
-        message: `${id}'s shared memory changed while this ran; nothing was written; next: run it again`
-      }));
-    } finally { race.stop(); }
-    expect(race.moves()).toBe(2);
-    expect(chainEvents(repo, id).map(entry => entry['type'])).toEqual(['racer-1', 'racer-2']);
-    expect(outboxRows(repo, id).filter(row => row.kind === 'chain' && row.state === 'pending')).toEqual([]);
-  });
-});
-
 describe('BT96 the outbox reads only what is owed', () => {
   // @guards M12
   it('the store schema indexes outbox state and the call sites query pending rows by kind or bounty', () => {
@@ -539,7 +432,7 @@ describe('BT96 the outbox reads only what is owed', () => {
     };
     expect(detail("SELECT * FROM outbox WHERE state='pending'")).toContain('USING INDEX outbox_state');
     expect(detail("SELECT * FROM outbox WHERE state='pending' AND bounty_id=?", ['bt-4444cccc5555'])).toContain('USING INDEX outbox_state');
-    expect(detail("SELECT * FROM outbox WHERE state='pending' AND kind=?", ['chain'])).toContain('USING INDEX outbox_state');
+    expect(detail("SELECT * FROM outbox WHERE state='pending' AND kind=?", ['issue'])).toContain('USING INDEX outbox_state');
   });
 
   it('settled rows stay forever and still do not reappear as pending work', () => {
@@ -548,7 +441,7 @@ describe('BT96 the outbox reads only what is owed', () => {
     seedLegacyStore(repo, [{
       id,
       outbox: [
-        { key: `chain:${id}`, kind: 'chain', state: 'done' },
+        { key: `issue:${id}`, kind: 'issue', state: 'done' },
         { key: `board:${id}`, kind: 'board', state: 'refused' }
       ]
     }]);
@@ -561,9 +454,9 @@ describe('BT96 the outbox reads only what is owed', () => {
     } finally { settledDb.close(); }
     expect(outboxRows(repo, id).map(row => row.state).sort()).toEqual(['done', 'refused']);
     expect(boardTold(repo).pending).toBe(0);
-    const key = owe(repo, id, 'chain', { tip: 'd'.repeat(40) });
-    expect(key).toBe(`chain:${id}`);
-    expect(outboxRows(repo, id).some(row => row.key === `chain:${id}` && row.state === 'pending')).toBe(true);
+    const key = owe(repo, id, 'issue', {});
+    expect(key).toBe(`issue:${id}`);
+    expect(outboxRows(repo, id).some(row => row.key === `issue:${id}` && row.state === 'pending')).toBe(true);
     expect(outboxRows(repo, id).some(row => row.key === `board:${id}` && row.state === 'refused')).toBe(true);
   });
 });

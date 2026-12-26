@@ -10,7 +10,8 @@
 import { newWorkOf } from './first-sight.js';
 import { acceptanceOf, acceptedMergeCommit, mergedOf, settleAcceptance } from './accept.js';
 import { mergedWords } from './merged-solutions.js';
-import { syncBeforeAction } from './adopt.js';
+import { readBeforeAction } from './rebuild.js';
+import { queueBoardHint } from './board.js';
 import { BountyRefused } from './errors.js';
 import { boundAmount } from './format.js';
 import { postGitHub } from './post.js';
@@ -19,7 +20,6 @@ import { recordAcceptedPayee } from './close.js';
 import { emitMergeNotice } from './notice.js';
 import { payNotice } from './pay.js';
 import { dropDurabilityRefs,isOpenStage,loadRecord,settleScanFindings,transitionTo } from './record.js';
-import { shareClosed } from './chain.js';
 import type { BountyRecord } from './record.js';
 
 export function postBounty(repoRoot: string, id: string, to = 'github', opts?: { choice?: import('./gh.js').GitHubChoice }): { record: BountyRecord; destination: string } {
@@ -48,7 +48,7 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
   if (reason !== undefined && text === '') {
     throw new BountyRefused('missing-reason', `close needs a nonempty reason or none; next: omakase-box close ${id}, or omakase-box close ${id} --reason "<why the bounty ended without a merge>"`);
   }
-  const hereOnly = syncBeforeAction(repoRoot, id, 'close');
+  const hereOnly = readBeforeAction(repoRoot, id, 'close');
   const record = loadRecord(repoRoot, id);
   if (isOpenStage(record.stage) && record.github?.state === 'posted' && record.github.issue != null) {
     // BT116/E: a read that fails is no answer here. The ending is recorded, and the decision step reads GitHub again before it
@@ -97,11 +97,7 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
     return { record, outcome };
   }
   const ended = record.github === undefined ? record : sendDecision(repoRoot, id);
-  // BT32: a posted bounty ending is a shared chain event (a draft's close
-  // is not — the draft never left the machine, so its ending does not either).
-  if (ended.github?.issue !== undefined && ended.github?.issue !== null && ended.stage !== 'applied') {
-    shareClosed(repoRoot, ended, outcome, text !== '' ? text : undefined, false);
-  }
+  if (ended.stage !== 'applied') queueBoardHint(repoRoot, ended, 'closed');
   const payMessage = payNotice(ended, boundAmount(ended));
   // BT116/E: the decision step found a merged solution and ended the bounty as accepted instead.
   if (ended.stage === 'applied') {

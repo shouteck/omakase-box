@@ -57,7 +57,7 @@ export const solverBlock = (source: ForeignSource, lines: readonly string[], ind
 // A GitHub account name a stranger chose. A name in GitHub's own login shape
 // (letters, digits and hyphens, an optional `[bot]`) prints as it is — it
 // cannot carry a space, a quote or a control; anything else, such as a name
-// folded from another machine's shared chain, prints quoted like any other
+// read from another computer's record, prints quoted like any other
 // stranger's text.
 const LOGIN_SHAPE = /^[a-z\d][a-z\d-]{0,38}(?:\[bot\])?$/i;
 export const solverAccount = (name: string): string => LOGIN_SHAPE.test(name) ? name : quoteForeign(name);

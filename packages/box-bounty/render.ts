@@ -21,9 +21,8 @@ import { boardAddress,boardLine,boardNotToldLine,boardTold,payLine } from './boa
 import { NO_PAYEE,payToLine } from './pay.js';
 import { applicableAttempts,attemptsOf,endedCount,endedRecords,isOpenStage,listRecords,loadRecord,openRecords,appendEvents,recordDir,retiredRoute,trackedRecordFiles } from './record.js';
 import { carriesPatch } from './fold.js';
-import { corruptFiles,endedContaining,localEvents,outboxRows,pendingOutbox,sharedEnded,sharedEndedCount,sharedOpen,sharedRead } from './store.js';
-import { refreshSharedMemory } from './chain.js';
-import { adoptOpenShared } from './adopt.js';
+import { corruptFiles,endedContaining,localEvents } from './store.js';
+import { rebuildOpen } from './rebuild.js';
 import { loadState, localFirstMergeLine, saidOnce } from './settings.js';
 import type { AttemptOutcome,BountyRecord,ListedBounty,StageEvent } from './record.js';
 
@@ -154,11 +153,7 @@ const ageClause = (record: BountyRecord): string => {
   const now = nowMs();
   const { openedAt, lastActivityAt } = bountyAge(record);
   const open = openedAt === null ? 'age unavailable' : daysSince(openedAt, now) === 0 ? 'open today' : `open ${dayWord(daysSince(openedAt, now))}`;
-  // A shared record is a chain snapshot: this machine does not refresh its
-  // pull requests, so an empty attempt list proves nothing (BT41, P8).
-  const last = record.shared === true && attemptsOf(record).length === 0
-    ? 'solution arrival not refreshed on this machine'
-    : attemptsOf(record).length === 0
+  const last = attemptsOf(record).length === 0
       ? (waitingPullRequests(record).length === 0 ? (shownAcceptance.has(record.id) ? 'one solution accepted' : 'no solution yet') : `${waitingPullRequests(record).length} solution(s) waiting`)
       : lastActivityAt === null ? 'last activity time unavailable'
       : daysSince(lastActivityAt, now) === 0 ? 'last solution today'
@@ -177,14 +172,6 @@ const unconfirmed = (record: BountyRecord): boolean => record.github?.unavailabl
 // The one `next:` command a bounty prints, shared by the text status and
 // the status --json document (BT19).
 export const nextStep = (record: BountyRecord): string => {
-  // A shared record is read-only here: its pull requests and decisions live
-  // with the machine that posted it or on GitHub (BT41, P8).
-  if (record.shared === true) {
-    const issue = record.github?.issue?.url;
-    return issue !== undefined && issue !== ''
-      ? `posted from another machine — read the issue and its pull requests on GitHub: ${issue}, or continue in the checkout that posted it`
-      : 'posted from another machine — continue in the checkout that posted it, or on GitHub';
-  }
   if (retiredRoute(record) !== null) {
     return `this delivery route was retired; end it with omakase-box close ${record.id}`;
   }
@@ -281,22 +268,10 @@ export function renderHistory(repoRoot: string, id: string): string {
 }
 
 export function renderStatus(repoRoot: string, options: { readonly id?: string; readonly full?: boolean; readonly comments?: boolean } = {}): string {
-  // BT32: `status` is one of the five commands that refresh shared memory.
-  refreshSharedMemory(repoRoot);
-  // BT52: an open bounty another machine posted becomes a local record here,
+  // BT52: an open bounty another copy posted becomes a local record here,
   // so the refresh below sees its pull requests; one that will not bind says so.
-  const notPickedUp = adoptOpenShared(repoRoot, options.id);
-  let single: BountyRecord | undefined;
-  if (options.id !== undefined) {
-    try {
-      single = loadRecord(repoRoot, options.id);
-    } catch (error) {
-      // BT32: an id the chain knows is shown, not refused — status reads.
-      if (!(error instanceof BountyRefused)) throw error;
-      single = sharedRead(repoRoot, options.id) ?? undefined;
-      if (single === undefined) throw error;
-    }
-  }
+  const notPickedUp = options.id === undefined ? rebuildOpen(repoRoot) : [];
+  const single = options.id === undefined ? undefined : loadRecord(repoRoot, options.id);
   // BT31: the compact overview never parses every record — it asks the
   // store for the open ones, the five most recently ended (the cap this
   // view ever joins), any ended record still carrying `pending` work, any
@@ -312,11 +287,11 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   if (bounded) {
     const seen = new Set<string>();
     const keep = (records: readonly BountyRecord[]): ListedBounty[] => records.flatMap(record => seen.has(record.id) ? [] : (seen.add(record.id), [asEntry(record)]));
-    const opens = keep([...openRecords(repoRoot), ...sharedOpen(repoRoot)]);
-    recent = keep([...endedRecords(repoRoot, ENDED_OVERVIEW_LIMIT), ...sharedEnded(repoRoot, ENDED_OVERVIEW_LIMIT)]);
+    const opens = keep(openRecords(repoRoot));
+    recent = keep(endedRecords(repoRoot, ENDED_OVERVIEW_LIMIT));
     endedShown = [...recent, ...keep(endedContaining(repoRoot, '"pending": "')), ...keep(merges.flatMap(([, notice]) => endedContaining(repoRoot, notice.commit)))];
     listed = [...opens, ...endedShown, ...corruptFiles(repoRoot).map(file => asEntry(null, file))];
-    endedTotal = endedCount(repoRoot) + sharedEndedCount(repoRoot);
+    endedTotal = endedCount(repoRoot);
   } else if (single !== undefined) {
     listed = [asEntry(single)];
     const allEnded = listed.filter(entry => entry.record !== null && !isOpenStage(entry.record.stage));
@@ -324,16 +299,13 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     endedShown = allEnded;
     endedTotal = allEnded.length;
   } else {
-    listed = [...listRecords(repoRoot), ...sharedOpen(repoRoot).map(record => asEntry(record)), ...sharedEnded(repoRoot).map(record => asEntry(record))];
+    listed = listRecords(repoRoot);
     const allEnded = listed.filter(entry => entry.record !== null && !isOpenStage(entry.record.stage));
     recent = allEnded;
     endedShown = allEnded;
     endedTotal = allEnded.length;
   }
   for (const entry of listed) {
-    // A shared record's GitHub block is the chain's facts — refreshing it
-    // would spend this machine's calls on another machine's bounty.
-    if (entry.record?.shared === true) continue;
     if (entry.record !== null && isOpenStage(entry.record.stage)) refreshGitHubStatus(repoRoot, entry.record);
     else if (entry.record !== null && options.full) refreshGitHubFormat(repoRoot, entry.record);
   }
@@ -345,12 +317,6 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   const ended = endedShown;
   const corrupt = listed.filter(entry => entry.record === null);
   const lines: string[] = [...notPickedUp];
-  // Pending shared-memory pushes are named in the overview (BT32).
-  for (const row of pendingOutbox(repoRoot, { kind: 'chain' })) lines.push(`${row.bountyId} — shared bounty memory not pushed yet; it will be retried`);
-  // A shared-only bounty names its origin — the chain, not this machine.
-  for (const entry of listed) {
-    if (entry.record?.shared === true) lines.push(`${entry.record.id} — posted from another machine (shared bounty memory)`);
-  }
   for (const entry of listed) {
     const record = entry.record;
     if (record?.github === undefined) continue;

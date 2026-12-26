@@ -13,9 +13,6 @@ import { attemptRefName,attemptsOf,isOpenStage,loadRecord,appendEvents,requireCu
 import type { Attempt,BountyRecord } from './record.js';
 import { boundAmount,formatFact,formatFor } from './format.js';
 import { parsePayTo,payToLine,UNATTRIBUTED,unattributedOf,type Containment,type FirstSight,type PayToFact } from './pay.js';
-import { noteSolution,observeChains,shareSolution,syncChains } from './chain.js';
-import { inRead } from './notice.js';
-import { settleFromChain } from './adopt.js';
 import { mainHolds } from './github-bounty.js';
 import { settleFromGitHub } from './rebuild.js';
 import type { GitHubReadOptions } from './gh.js';
@@ -153,13 +150,9 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
   try {
     const issue = api(root, `repos/${publication.repository}/issues/${publication.issue.number}`);
     if (!isObject(issue) || issue['state'] !== 'open' && issue['state'] !== 'closed') return invalid('github-response-invalid', 'GitHub returned an unreadable issue state; next: check gh and rerun the same command');
-    // A closed issue on an open record: it may have ended on another machine.
-    // The chain is asked now, past the once-a-minute limit (BT52).
+    // A closed issue on an open record: it may have ended on another copy (BT52).
     if (issue['state'] === 'closed') {
-      if (inRead()) observeChains(root, true);
-      if (!inRead()) syncChains(root, true);
-      settleFromChain(root, record, issue);
-      if (isOpenStage(record.stage)) settleFromGitHub(root, record, 'merge', issue);
+      settleFromGitHub(root, record, 'merge', issue);
       if (!isOpenStage(record.stage)) return;
     }
     observeIssueFormat(record, publication, issue);
@@ -347,7 +340,7 @@ export function answerGitHub(root: string, id: string, pr: number, via?: 'look' 
   const payTo = parsePayTo(body);
   requireCurrentDelivery(record);
   const sight = firstSightReader(root, record)(pr, commit);
-  const result = collectHistoryPullRequest(root, record, publication, commit, author, pr, via, payTo, redact(body), sight.firstSight);
+  const result = collectHistoryPullRequest(root, record, publication, commit, author, pr, via, payTo, redact(body));
   if (publication.seenPullRequests?.some(entry => entry.n === pr && entry.commit === commit) !== true) {
     publication.seenPullRequests = [...publication.seenPullRequests ?? [], { n: pr, commit, at: result.record.attempts?.find(attempt => attempt.commit === commit)?.seenAt ?? new Date().toISOString(), ...sight }];
     appendEvents(root, result.record, 'solution-collected');
@@ -458,7 +451,7 @@ export function checkSolutionHistory(root: string, record: BountyRecord, publica
 // `description` is the pull request's own description text, credential-redacted
 // by the caller. It is recorded for `look --json`'s `fromOthers` (BT19) — the
 // tool never renders it as its own words.
-function collectHistoryPullRequest(root: string, record: BountyRecord, publication: GitHubPublication, commit: string, author: string, pr: number, via?: string, payTo: PayToFact = { state: 'none' }, description?: string, firstSight?: FirstSight) {
+function collectHistoryPullRequest(root: string, record: BountyRecord, publication: GitHubPublication, commit: string, author: string, pr: number, via?: string, payTo: PayToFact = { state: 'none' }, description?: string) {
   if (gitOutcome(root, ['merge-base', '--is-ancestor', publication.commit, commit]).status !== 0) {
     return invalid('github-pr-not-descended', `the pull request's history does not descend from ${publication.branch}, the bounty branch — there is nothing sound to compare it with; nothing was collected; next: ask the solver to rebase the pull request on ${publication.branch}, or do not collect it`);
   }
@@ -508,8 +501,5 @@ function collectHistoryPullRequest(root: string, record: BountyRecord, publicati
   };
   record.attempts = [...attemptsOf(record), attempt];
   appendEvents(root, record, 'solution-collected');
-  // BT32: collecting a pull request is a shared chain milestone.
-  if (inRead()) noteSolution(root, record, attempt, firstSight);
-  if (!inRead()) shareSolution(root, record, attempt, firstSight);
   return { record, outcome: 'answered' as const, attempt: n, report, ...(merge.kind === 'conflict' ? { conflicts: merge.paths } : {}) };
 }

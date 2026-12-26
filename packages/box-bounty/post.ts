@@ -8,8 +8,7 @@ import { join } from 'node:path';
 import { toolVersion } from './create.js';
 import { git } from './git.js';
 import { checkProjectClaims,shipRules } from './never-ship.js';
-import { boardAddress } from './board.js';
-import { sharePosted } from './chain.js';
+import { boardAddress, queueBoardHint } from './board.js';
 import { loadRecord,appendEvents,recordScanFinding,retiredRoute,settleScanFindings,transitionTo } from './record.js';
 import { assertMinimumReward, rewardAmountFor, rewardForPost } from './money.js';
 import type { BountyRecord } from './record.js';
@@ -94,8 +93,8 @@ function assertTextFits(record: BountyRecord): void {
 
 // The text a post publishes is scanned as it will be published (BT45): the
 // issue title and the rendered issue body (title and task inside it). A legacy
-// why on an old record is scanned too, so a stored value is never published;
-// the posted event no longer carries it (BT113). Its hits join the plan's — one hold.
+// why on an old record is scanned too, so a stored value is never published
+// (BT113). Its hits join the plan's — one hold.
 function withTextHits(plan: GitHubPlan, record: BountyRecord, text: { title: string; body: string }): GitHubPlan {
   const hits = scanFields([['(issue title)', text.title], ['(issue body)', text.body], ['(why)', record.why ?? '']]);
   return hits.length === 0 ? plan : { ...plan, scan: { ...plan.scan, hits: [...hits, ...plan.scan.hits] } };
@@ -349,9 +348,6 @@ export function postGitHub(root: string, id: string, opts?: { choice?: GitHubCho
   settleScanFindings(root, posted, 'went-out');
   if (posted.stage !== 'posted') transitionTo(root, posted, 'posted', { destination: publication.issue.url });
   else appendEvents(root, posted, 'issue-recorded');
-  // BT32: the posted milestone is a shared chain event — scanned, appended,
-  // pushed; a push that cannot land is held locally and retried, never a
-  // reason the post itself fails.
-  sharePosted(root, posted, posted.content?.task.text ?? posted.title);
+  queueBoardHint(root, posted, 'posted');
   return { record: posted, destination: publication.issue.url };
 }
