@@ -17,7 +17,7 @@ describe('BT104 — no permission step', () => {
     expect(loadRecord(repo, id).stage).toBe('posted');
     expect(state().issues).toHaveLength(1);
     pr('solver');
-    applyBounty(repo, id, 1, { commit: commitFor(Number(1)) ?? '' });
+    applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
     expect(loadRecord(repo, id).stage).toBe('applied');
   }));
 

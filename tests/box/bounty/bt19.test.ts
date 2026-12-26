@@ -168,7 +168,7 @@ describe('status --json', () => {
     // Applied: the bounty ends; the pay record and the fresh issue-format
     // comparison are facts, and the ended record names the job to return
     // to — the same "continue the saved job" the text prints.
-    expect(box(repo, ['apply', id, '1', commitFor(Number(1)) ?? '']).status).toBe(0);
+    expect(box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']).status).toBe(0);
     const ended = bountyOf(document(box(repo, ['status', '--json'])), id);
     expect(ended['stage']).toBe('applied');
     expect(ended['next']).toContain('to reverse the merge');

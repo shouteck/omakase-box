@@ -148,7 +148,7 @@ it('applying a solution with a recognised link tells the owner whom to pay, twic
   postBounty(repo, id, 'github');
   pr('solver1'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
   lookBounty(repo, id, 1);
-  const result = applyBounty(repo, id, 1, { commit: commitFor(Number(1)) ?? '' });
+  const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
   expect(result.outcome).toBe('applied');
   expect(result.payMessage).toEqual(['Payment: you owe @solver1 $5.']);
   expect(result.record.github!.pay!.link).toBe(STRIPE_LIVE);
@@ -165,7 +165,7 @@ it('a merged solution without a recognised link is stated, with its pull request
   postBounty(repo, id, 'github');
   pr('solver2'); body(state, update, 1, `fix\npay-to: hand it over at noon`);
   lookBounty(repo, id, 1);
-  const result = applyBounty(repo, id, 1, { commit: commitFor(Number(1)) ?? '' });
+  const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
   expect(result.payMessage).toEqual(['Payment: you owe @solver2 $5.']);
   // The pre-close close of a second run tells it again.
   expect(closeBounty(repo, id).payMessage).toEqual(result.payMessage);
@@ -173,7 +173,7 @@ it('a merged solution without a recognised link is stated, with its pull request
 
 it('a merged $0 bounty or a bounty closed without merge never mentions pay', () => postedFixture(({ repo, id, waitingPr }) => {
   lookBounty(repo, id, 1);
-  const result = applyBounty(repo, id, 1, { commit: commitFor(Number(1)) ?? '' });
+  const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
   expect(result.outcome).toBe('applied');
   expect(result.payMessage).toBeUndefined();
   expect(loadRecord(repo, id).github!.pay).toBeUndefined();

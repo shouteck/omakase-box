@@ -699,7 +699,7 @@ export function sharedPostedFixture(options: PostedOptions = {}) {
 }
 
 /** The commit `apply <id> <n> <commit>` names for pull request n: the head the stand-in holds. */
-export const commitFor = (n: number): string | undefined => prHead(n);
+export const commitFor = (_repo: string, _id: string, n: number): string | undefined => prHead(n);
 
 /** The head a pull request holds on the stand-in now, read from the state file the fixture points the process at (BT6_GH_STATE). Undefined when no stand-in runs. */
 export function prHead(n: number): string | undefined {

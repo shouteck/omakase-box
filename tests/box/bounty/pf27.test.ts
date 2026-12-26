@@ -26,7 +26,7 @@ describe('a pull request that moved after it was collected', { timeout: 120000 }
     git(solver, ['push', '--quiet', 'origin', 'HEAD:refs/pull/1/head']);
     update({ prs: state().prs.map(pr => pr.number === 1 ? { ...pr, head: { sha: second } } : pr) });
     const before = git(repo, ['rev-parse', 'HEAD']);
-    expect(() => applyBounty(repo, id, 1, { commit: commitFor(Number(1)) ?? '' })).toThrow(expect.objectContaining({ reason: 'pull-request-moved', message: expect.stringContaining(`nothing was merged; next: omakase-box look ${id} 1 shows it`) }));
+    expect(() => applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' })).toThrow(expect.objectContaining({ reason: 'pull-request-moved', message: expect.stringContaining(`nothing was merged; next: omakase-box look ${id} 1 shows it`) }));
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(before);
     // The pull request's number now shows its latest version; the one GitHub read is how the bounty stands.
     const ghBefore = state().calls.length;
@@ -34,7 +34,7 @@ describe('a pull request that moved after it was collected', { timeout: 120000 }
     expect(state().calls.length).toBe(ghBefore + 1);
     expect(current).toMatchObject({ collected: false, attempt: { pullRequest: 1, commit: second } });
     expect(current.solution.n).not.toBe(1);
-    const applied = applyBounty(repo, id, 1, { commit: commitFor(Number(1)) ?? '' });
+    const applied = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
     expect(applied.outcome).toBe('applied');
     expect(applied.attempt).toBe(current.solution.n);
     expect(readFileSync(join(repo, 'app.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe('fixed after review\n');

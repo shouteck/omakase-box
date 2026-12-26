@@ -53,7 +53,7 @@ it('an answer names look and apply; hidden characters are escaped in questions a
 
   // The clash keeps master's named refusal; its one next step names look.
   // BT107: apply on a posted bounty names its pull request and commit.
-  const apply = cli(context.repo, 'apply', context.id, '1', commitFor(1) ?? '');
+  const apply = cli(context.repo, 'apply', context.id, '1', commitFor(context.repo, context.id, 1) ?? '');
   expect(apply.status).toBe(0);
   expect(apply.stdout).toContain('conflict');
   expect(apply.stdout).toContain(`omakase-box look ${context.id} 1`);

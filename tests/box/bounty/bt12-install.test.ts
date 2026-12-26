@@ -210,7 +210,7 @@ ${looked.stderr}`).toBe(0);
     expect(looked.stdout).toContain('written by the solver');
 
     // BT107: apply on a posted bounty names its pull request and the commit look showed.
-    const shown = commitFor(n) ?? '';
+    const shown = commitFor(repo, id!, n) ?? '';
     const applied = box(['bounty', 'apply', id!, String(n), shown], repo);
     expect(applied.status, `${applied.stdout}
 ${applied.stderr}`).toBe(0);

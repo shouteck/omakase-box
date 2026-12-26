@@ -142,7 +142,7 @@ describe('every label a --full text view prints is a document fact or a named no
   it('the collected and applied views', () => world.run(() => {
   box(repo, ['look', id, '1']);
   step('answered', true);
-  box(repo, ['apply', id, '1', commitFor(Number(1)) ?? '']);
+  box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']);
   step('applied', false);
   expect(failures).toEqual([]);
   }));

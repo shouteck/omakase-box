@@ -75,7 +75,7 @@ describe('no output names a removed command', () => {
     grab(() => postToGitHub(repo, id));
     grab(() => lookBounty(repo, id, 99));
     grab(() => lookBounty(repo, id, 1000));
-    grab(() => applyBounty(repo, id, 99, { commit: commitFor(Number(99)) ?? '' }));
+    grab(() => applyBounty(repo, id, 99, { commit: commitFor(repo, id, Number(99)) ?? '' }));
     const ended = finalizeBounty(planBounty({ repoPath: repo, title: 'close me', taskPath: join(repo, 'TASK.md'), }));
     grab(() => closeGitHub(repo, ended.id, '   ')); // empty reason refused
     closeGitHub(repo, ended.id);

@@ -10,7 +10,7 @@ import { commitFor, githubRepository } from './github-fixture.js';
 const appliedTo = (repo: string, n?: number): { n: number; commit: string } | undefined => {
   const prs = worlds.get(repo)?.state().prs ?? [];
   const named = n ?? (prs.length === 1 ? prs[0]!.number : undefined);
-  return named === undefined ? undefined : { n: named, commit: worlds.get(repo)!.run(() => commitFor(named)) ?? '' };
+  return named === undefined ? undefined : { n: named, commit: worlds.get(repo)!.run(() => commitFor(repo, '', named)) ?? '' };
 };
 import { CLI_DIST, git, ownerSays, runRoot } from './support.js';
 

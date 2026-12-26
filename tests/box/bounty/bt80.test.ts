@@ -38,7 +38,7 @@ describe('BT80: apply checks never-ship again, under the rules in force at the m
     lookBounty(repo, id, 2);
     addNeverPath(repo, 'notes/private.md');
     const before = stateOf(repo, id);
-    const refusal = refusalOf(() => applyBounty(repo, id, 2, { commit: commitFor(Number(2)) ?? '' }));
+    const refusal = refusalOf(() => applyBounty(repo, id, 2, { commit: commitFor(repo, id, Number(2)) ?? '' }));
     expect(refusal.reason).toBe('answer-never-ship');
     expect(refusal.message).toContain(`"notes/private.md" (rule 'owner-never-publish')`);
     expect(refusal.message).toContain('nothing was merged');
@@ -50,7 +50,7 @@ describe('BT80: apply checks never-ship again, under the rules in force at the m
   it('the same solution with no rule change merges as before', () => postedFixture(({ repo, id, pr }) => {
     pr('solver', { 'notes/private.md': 'the owner keeps this\n' });
     lookBounty(repo, id, 2);
-    expect(applyBounty(repo, id, 2, { commit: commitFor(Number(2)) ?? '' }).outcome).toBe('applied');
+    expect(applyBounty(repo, id, 2, { commit: commitFor(repo, id, Number(2)) ?? '' }).outcome).toBe('applied');
   }));
 
   // @guards R3
@@ -67,7 +67,7 @@ describe('BT80: apply checks never-ship again, under the rules in force at the m
     prCommit(head, 'solver', ['app.txt']);
     lookBounty(repo, id, 2);
     addNeverPath(repo, 'notes/private.md');
-    const refusal = refusalOf(() => applyBounty(repo, id, 2, { commit: commitFor(Number(2)) ?? '' }));
+    const refusal = refusalOf(() => applyBounty(repo, id, 2, { commit: commitFor(repo, id, Number(2)) ?? '' }));
     expect(refusal.reason).toBe('answer-never-ship');
     expect(refusal.message).toContain('"notes/private.md"');
     expect(merged(repo, id)).toBe(false);
@@ -79,7 +79,7 @@ describe('BT80: apply checks never-ship again, under the rules in force at the m
     seam.withoutRule = 'credentials-file';
     try { lookBounty(repo, id, 2); } finally { seam.withoutRule = null; }
     const before = stateOf(repo, id);
-    const refusal = refusalOf(() => applyBounty(repo, id, 2, { commit: commitFor(Number(2)) ?? '' }));
+    const refusal = refusalOf(() => applyBounty(repo, id, 2, { commit: commitFor(repo, id, Number(2)) ?? '' }));
     expect(refusal.reason).toBe('answer-never-ship');
     expect(refusal.message).toContain(`"deploy/.kube/config" (rule 'credentials-file')`);
     expect(stateOf(repo, id)).toEqual(before);

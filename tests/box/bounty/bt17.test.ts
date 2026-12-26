@@ -79,7 +79,7 @@ describe('every normal output on the journey stays inside its budget', () => {
     const look = budget('look', box(repo, ['look', id, '1']));
     // The stranger-text label is never shortened away.
     expect(look).toContain('solver change |');
-    const applied = budget('apply', box(repo, ['apply', id, '1', commitFor(Number(1)) ?? '']));
+    const applied = budget('apply', box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']));
     expect(applied).toContain('applied');
     budget('status (ended)', box(repo, ['status']));
   }));

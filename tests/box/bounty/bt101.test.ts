@@ -76,7 +76,7 @@ describe('BT101 stage 1: the row is the fold of its events', () => {
     foldEqualsRow(repo, id);
     lookBounty(repo, id, 1);
     foldEqualsRow(repo, id);
-    applyBounty(repo, id, 1, { commit: commitFor(Number(1)) ?? '' });
+    applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
     foldEqualsRow(repo, id);
     closeBounty(repo, id);
     foldEqualsRow(repo, id);
