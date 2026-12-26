@@ -204,8 +204,8 @@ requests, and record it the same way. Plain `status` also looks on GitHub for op
 bounties, only in a copy that never made one itself; elsewhere name the id. The
 rebuild is refused, with nothing recorded, unless the issue names this copy's own
 repository and `box-bounty/<id>` (`github-bounty-mismatch`), and the live branch
-is at the commit the issue names (`github-branch-changed`). These checks run on
-both routes. Commits beneath the posted commit that this copy's main branch lacks
+is at the commit the issue names, or at a merge of a solution into it
+(`github-branch-changed`). These checks run on both routes. Commits beneath the posted commit that this copy's main branch lacks
 are listed, because `look` shows only what comes after it, and each meets the
 never-ship rules (`answer-never-ship`).
 
@@ -765,8 +765,8 @@ working tree, index or current branch (`--no-recurse-submodules`, so a carried
 `.gitmodules` fetches nothing). Its target must be the recorded bounty branch
 (`github-pr-wrong-branch`), its history must descend from the bounty branch's
 tip (`github-pr-not-descended`) — there is nothing sound to compare it with
-otherwise — the remote branch must still be where the tool left it
-(`github-branch-changed`), its tree must hold no link, submodule or unsafe
+otherwise — the remote branch must still be where the tool left it, or at a merge
+of a solution into it (`github-branch-changed`), its tree must hold no link, submodule or unsafe
 name (`answer-unsafe-path`), and no commit it introduces may touch a
 never-ship path (`answer-never-ship`) — a path planted deep in the history and
 removed in the last commit still cannot land. A pull request that changes
@@ -791,8 +791,19 @@ a hook or a submodule declaration names no command on this host. Applying is
 still a decision, not a consequence — `apply <id> <n>` is always the agent's
 call.
 
+A solution merged into the bounty branch counts as accepted (BT116). With one
+merged and no accept comment, `status` shows it accepted and writes nothing;
+`accept` of it, `apply` of it or `close` sends the accept comment and closes the
+issue. Accepting another is `already-accepted`, and `unaccept` is
+`merged-not-withdrawn`. With several merged, nobody is chosen: `status` names
+them and `close` refuses `merged-unchosen` until `accept` names one. An accept
+comment decides over merges. A head GitHub shows as pushed onto the branch
+counts only when it was new work when first seen. The poster's own merged pull
+request makes nobody owed.
+
 `apply` and `close` comment the recorded fact on the issue, close it
-and remove the bounty branch. A merge the next command recognises on the
+and remove the bounty branch; a branch whose tip is a merge the default branch
+does not have is kept, with one line saying so. A merge the next command recognises on the
 bounty's branch ends the bounty here, naming the solution and the commit; a
 read (`look`, `status`, `find`, the hook) sends nothing, so the comment, the
 closed issue, the removed branch and the payment line come with the next

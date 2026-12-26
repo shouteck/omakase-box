@@ -130,6 +130,8 @@
  ],
  "files": {
   "packages/box-bounty/accept.ts": "not pinned",
+  "packages/box-bounty/merged-solutions.ts": "not pinned",
+  "packages/box-bounty/first-sight.ts": "not pinned",
   "packages/box-bounty/adopt.ts": [
    "surface",
    "exit-sites"

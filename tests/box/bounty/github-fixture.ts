@@ -170,7 +170,8 @@ const onIssue = n => state.comments.filter((comment, index) => issueOf(comment, 
 // answers that only under pulls/<n>/files — so files stays in state and
 // never leaves in a response (K22: the stand-ins must agree key-for-key).
 const publicIssue = issue => { const { editedBy, ...rest } = issue; return rest; };
-const publicPr = pr => { const { files, headRef, notes, reviews, lag, stale, ...rest } = pr; return rest; };
+// Every pull request answers with its state, as GitHub does: open unless it was closed or merged.
+const publicPr = pr => { const { files, headRef, notes, reviews, lag, stale, ...rest } = pr; return { state: 'open', ...rest }; };
 // GitHub's rule (BT51): a pull request is marked merged when its head reaches
 // its base branch, by another pull request or directly, and the mark stays
 // after the branch is gone. markDelay holds the mark back for that many reads.
@@ -180,7 +181,11 @@ const markMerged = pr => {
   if (pr.merged === true || !process.env.BT8A_GIT_REMOTE || !ancestorOnRemote(pr.head.sha, 'refs/heads/' + pr.base.ref)) return;
   if ((state.markDelay ?? 0) > 0) { state.markDelay -= 1; return; }
   pr.merged = true; pr.merged_at = new Date().toISOString(); pr.state = 'closed';
+  // BT116: GitHub names the head as merge_commit_sha when the head reached the branch by a push (an ancestor, as here).
+  pr.merge_commit_sha ??= pr.head.sha;
 };
+const remoteTip = ref => require('node:child_process').spawnSync('git', ['-C', process.env.BT8A_GIT_REMOTE, 'rev-parse', '--verify', '--quiet', ref.length === 40 ? ref : 'refs/heads/' + ref], { windowsHide: true, encoding: 'utf8' }).stdout.trim();
+const isAncestor = (sha, ref) => require('node:child_process').spawnSync('git', ['-C', process.env.BT8A_GIT_REMOTE, 'merge-base', '--is-ancestor', sha, ref], { windowsHide: true }).status === 0;
 let result;
 // PF26: a taken attempt's pull request in one read, and submit's mark ready (with the description, when asked).
 // Hidden fields, never in a REST answer: headRef (the branch a POST named), notes (conversation comments), reviews.
@@ -263,12 +268,17 @@ else if (endpoint.includes('/pulls/')) {
   if (!endpoint.includes('/files')) markMerged(pr);
   result = endpoint.includes('/files') ? paged(pr.files) : { merged: false, merged_at: null, state: 'open', created_at: '2020-01-01T00:00:00Z', ...publicPr(pr) };
 } else if (endpoint.includes('/compare/')) {
-  // compare/<base>...<head>: 'behind' or 'identical' when head is already on base.
+  // compare/<base>...<head>, as GitHub answers: base may be a branch or a commit. 'behind': head is already in base.
   const [base, head] = resource.split('/compare/')[1].split('...');
-  result = { status: ancestorOnRemote(head, 'refs/heads/' + base) ? 'behind' : 'ahead' };
+  const baseSha = base.length === 40 ? base : remoteTip(base);
+  const headSha = head.length === 40 ? head : remoteTip(head);
+  const status = baseSha === headSha ? 'identical' : isAncestor(headSha, baseSha) ? 'behind' : isAncestor(baseSha, headSha) ? 'ahead' : 'diverged';
+  result = { status };
 } else if (resource.endsWith('/pulls')) {
   const wanted = query.get('state') ?? 'open';
   const base = query.get('base');
+  // BT116: a listing answers GitHub's mark as a single read does (a head reached its base is merged).
+  state.prs.forEach(markMerged);
   // BT109: head=owner:branch filters by the branch name, and each pull request says its head ref, as GitHub does.
   const head = query.get('head');
   result = paged(state.prs.filter(pr => (wanted === 'all' || (pr.state ?? 'open') === wanted) && (base === null || pr.base.ref === base) && (head === null || pr.headRef === head.split(':').pop())).map(pr => ({ ...publicPr(pr), head: { ...publicPr(pr).head, ref: pr.headRef } })));
@@ -524,7 +534,11 @@ function contextFor(world: World): GithubFixture {
   const { repo, bare, scratch, id, stateFile, bin } = world;
   const state = (): GhState => JSON.parse(readFileSync(stateFile, 'utf8')) as GhState;
   // Replacing the comments drops the old index -> issue map with them.
-  const update = (change: Partial<GhState>) => writeFileSync(stateFile, JSON.stringify({ ...state(), ...(change.comments === undefined ? {} : { commentIssue: {} }), ...change }));
+  // BT116: a pull request whose head moved loses the merge facts carried over from before, unless this change sets them.
+  const update = (change: Partial<GhState>) => {
+    const prs = change.prs?.map(pr => { const before = state().prs.find(entry => entry.number === pr.number); return before !== undefined && before.head?.sha !== pr.head?.sha ? { ...pr, ...(pr.state === before.state ? { state: 'open' } : {}), ...(pr.merged === before.merged ? { merged: false } : {}), ...(pr.merged_at === before.merged_at ? { merged_at: null } : {}), ...(pr.merge_commit_sha === before.merge_commit_sha ? { merge_commit_sha: undefined } : {}) } : pr; });
+    writeFileSync(stateFile, JSON.stringify({ ...state(), ...(change.comments === undefined ? {} : { commentIssue: {} }), ...change, ...(prs === undefined ? {} : { prs }) }));
+  };
   /** Register a pull request head already reachable on the remote. */
   const prCommit = (sha: string, author = 'solver', files = ['app.txt'], base = `box-bounty/${id}`) => {
     const n = state().prs.length + 1;

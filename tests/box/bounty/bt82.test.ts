@@ -8,9 +8,7 @@ const EXPECTED = [
   // Git pushes
   'git-push packages/box-bounty/chain.ts pushOnce',
   'git-push packages/box-bounty/close.ts advanceBountyBranch',
-  'git-push packages/box-bounty/close.ts advanceBountyBranch',
-  'git-push packages/box-bounty/close.ts advanceBountyBranch',
-  'git-push packages/box-bounty/close.ts syncGitHubDecision',
+  'git-push packages/box-bounty/close.ts removeBountyBranch',
   'git-push packages/box-bounty/reconcile.ts sendIssue',
   // GitHub writes (a payload or a method, or a GraphQL mutation)
   'github-write packages/box-bounty/accept.ts postComment', // BT105: accept and unaccept post the decision comment
