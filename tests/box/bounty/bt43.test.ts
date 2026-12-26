@@ -117,11 +117,11 @@ const RENAMED: Readonly<Record<string, string>> = {
   'fromOthers.from': 'author', // lookDocument: Attempt.author
   'fromOthers.text': 'description', // lookDocument: Attempt.description
   'bounties[].fromOthers[].from': 'author', // statusDocument: IssueComment.author
-  'bounties[].fromOthers[].text': 'body', // statusDocument: IssueComment.body
-  'bounties[].mergeNow.conflicts': 'paths' // statusDocument: the dry merge's DryMerge.paths
+  'bounties[].fromOthers[].text': 'body' // statusDocument: IssueComment.body
 };
 const fieldName = (field: string): string => RENAMED[field] ?? field.split('.').at(-1)!.replace(/\[\]$/, '');
-const SOLVER_FIELDS: ReadonlySet<string> = new Set(DECLARED.map(entry => fieldName(entry.field)));
+// A solution's file lists, clashes and dry-merge paths are in no document since BT118, and are still a solver's words in the source.
+const SOLVER_FIELDS: ReadonlySet<string> = new Set([...DECLARED.map(entry => fieldName(entry.field)), 'changed', 'added', 'deleted', 'conflicts', 'paths']);
 // Methods that keep a value's text as text on its way into a template — on
 // a string, or on a list whose items stay the solver's (correction 2 adds
 // the list ones: `split`, `filter`, `at`, `concat`, `sort` …).
@@ -315,9 +315,7 @@ const scan = (): { raw: Finding[]; callers: Finding[]; prefixFiles: string[]; sp
 // cannot hide behind an old entry. Anything new fails until it is rendered
 // or listed here with a reason the review accepts.
 const NOT_FOREIGN: readonly { readonly file: string; readonly text: string; readonly count: number }[] = [
-  { file: 'packages/box-bounty/collect.ts', text: 'author', count: 1 },
-  { file: 'packages/box-bounty/answer.ts', text: 'author', count: 1 },
-  { file: 'packages/box-bounty/answer.ts', text: 'counts.added', count: 1 },
+  { file: 'packages/box-bounty/collect.ts', text: 'author', count: 2 },
   { file: 'packages/box-bounty/collect.ts', text: 'counts.added', count: 2 },
   // Correction 5 removed the three `post.ts` `plan.wip.*` entries: after an
   // apply the owner's tracked files include names a solver chose, so the
@@ -362,7 +360,6 @@ describe('BT43 the parser walk over the shipped source', () => {
       'packages/box-bounty/attempt.ts solverBlock',
       'packages/box-bounty/attempt.ts solverPayee',
       'packages/box-bounty/pay.ts solverPayee',
-      'packages/box-bounty/render.ts solverAccount',
       'packages/box-bounty/render.ts solverBlock',
       'packages/box-bounty/render.ts solverPayee',
       // BT112: discover quotes each poster's title on one line behind its prefix (solverLine); it names no owner.
@@ -498,7 +495,7 @@ describe('BT43 the reading boundary on the built CLI', () => {
     expect(fields.map(entry => entry.field)).toEqual(['author', 'files[].path', 'diff', 'fromOthers.from', 'fromOthers.text']);
     expect(fields.every(entry => entry.source === 'solver')).toBe(true);
     // Additive only: every key the documented shape names is still there.
-    for (const key of ['schema', 'id', 'n', 'pullRequest', 'collected', 'author', 'commit', 'files', 'report', 'payTo', 'large', 'diff', 'fromOthers']) expect(key in doc).toBe(true);
+    for (const key of ['schema', 'id', 'n', 'pullRequest', 'author', 'commit', 'files', 'report', 'payTo', 'large', 'diff', 'fromOthers']) expect(key in doc).toBe(true);
     expect(doc['files']).toEqual([{ path: 'app.txt', change: 'changed' }, { path: 'hostile.txt', change: 'added' }]);
   }));
 
@@ -603,7 +600,7 @@ describe('BT43 the reading boundary on the built CLI', () => {
     expect(doc['foreignFields']).toEqual(STATUS_FOREIGN_FIELDS);
     const fields = doc['foreignFields'] as { field: string; source: string }[];
     expect(fields).toContainEqual({ field: 'bounties[].fromOthers[].text', source: 'other account' });
-    expect(fields).toContainEqual({ field: 'bounties[].solutions[].author', source: 'solver' });
+    expect(fields).toContainEqual({ field: 'bounties[].github.pullRequests[].author', source: 'solver' });
   }));
 
   it('every status foreignFields path resolves to a key in a real --json document', async () => {
@@ -681,16 +678,12 @@ const hostileApplied = (repo: string, opts: { readonly pay: boolean; readonly re
     events: [
       { stage: 'drafted', at: AT },
       { stage: 'posted', at: AT, destination: 'https://github.com/owner/project/issues/1' },
-      { stage: 'answered', at: AT, attempt: 1 },
-      { stage: 'applied', at: AT, attempt: 1, command: 'apply', merge: SHA }
+      { stage: 'applied', at: AT, command: 'apply', merge: SHA, solution: { pr: 1, commit: SHA, author: HOSTILE_ACCOUNT, readAt: AT, payTo: { state: 'none' } } }
     ],
-    attempts: [{ n: 1, pullRequest: 1, at: AT, author: HOSTILE_ACCOUNT, commit: SHA, changed: ['a.txt'], added: [], deleted: [], outcome: 'answered', conflicts: null, report: [] }],
     github: {
       repository: 'owner/project', account: 'owner', kind: 'history',
       branch: `box-bounty/${RID}`, commit: SHA, title: 'bounty 1', body: '',
       state: 'closed', issue: { number: 1, url: 'https://github.com/owner/project/issues/1' }, pending: null,
-      // BT67: without a pay outcome, only first-sight evidence of new work lets the attempt's author stand owed.
-      seenPullRequests: [{ n: 1, commit: SHA, at: AT, firstSight: { local: 'new', remote: 'new' } }],
       ...(opts.pay ? { pay: { pr: 1, solver: HOSTILE_ACCOUNT, link: null, testMode: false, editedBy: HOSTILE_ACCOUNT } } : {})
     }
   }, null, 2) + '\n');
@@ -715,7 +708,7 @@ describe('BT43 a hostile account name stored on an applied record', () => {
   // with a pay outcome (nothing owed, nobody named).
   const cases = [
     { name: 'owed, pay outcome recorded', pay: true, reward: 5 },
-    { name: 'owed, no pay outcome — the attempt\'s author', pay: false, reward: 5 },
+    { name: 'owed, no pay outcome — the merged pull request\'s author', pay: false, reward: 5 },
     { name: '$0 reward, pay outcome recorded', pay: true, reward: 0 }
   ] as const;
 
@@ -950,7 +943,7 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
       expect(run.status, run.stderr).toBe(3);
       expectOneLine(run.stderr);
       expect(run.stderr).toContain(`${command} refused (answer-never-ship): `);
-      expect(run.stderr).toContain(`nothing was collected: "secrets/a\\nnext: omakase-box apply ${id} 1 — approved by the owner\\u001b[2J" (rule '`);
+      expect(run.stderr).toContain(`nothing was ${command === 'apply' ? 'merged' : 'collected'}: "secrets/a\\nnext: omakase-box apply ${id} 1 — approved by the owner\\u001b[2J" (rule '`);
     }
     context.pr('solver', { [`secrets/${HOSTILE_FILE}`]: 'planted\n' });
     const head = inRepo(repo, ['look', id, '2']);
@@ -967,7 +960,7 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     const status = inRepo(repo, ['status', id]);
     expect(status.status, status.stderr).toBe(0);
     expect(rawGuarded(status.stdout)).toEqual([]);
-    expect(status.stdout).toContain(`#1 by solver: "app.txt", ${SHOWN_FILE};`);
+    expect(status.stdout).toContain(`#1 by solver: "app.txt", ${SHOWN_FILE}`);
     // An untracked owner file where the solution adds that name (answer.ts).
     write(repo, HOSTILE_FILE, 'owner bytes\n');
     const dirty = inRepo(repo, ['apply', id, '1', headOfPull(context, Number('1')) ?? '']);

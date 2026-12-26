@@ -12,7 +12,7 @@ import { BountyRefused } from './errors.js';
 import { basename,join,resolve } from 'node:path';
 import { foreignJson,quoteForeign,showPath } from './notice.js';
 import { hitPlace } from './scan.js';
-import { solverAccount,solverBlock } from './untrusted.js';
+import { solverBlock } from './untrusted.js';
 import { boundAmount } from './format.js';
 import { GIT_LEAST } from './git.js';
 import { GH_LEAST } from './gh.js';

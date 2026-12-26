@@ -85,12 +85,6 @@ export const STATUS_FOREIGN_FIELDS: readonly ForeignField[] = [
     'bounties[].board.solverBy',
     'bounties[].github.pullRequests[].author',
     'bounties[].github.pay.solver',
-    'bounties[].solutions[].author',
-    'bounties[].solutions[].changed',
-    'bounties[].solutions[].added',
-    'bounties[].solutions[].deleted',
-    'bounties[].solutions[].conflicts',
-    'bounties[].mergeNow.conflicts',
     'bounties[].events[].partial'
   ]),
   ...fields('other account', ['bounties[].github.pay.editedBy', 'bounties[].fromOthers[].from', 'bounties[].fromOthers[].text'])

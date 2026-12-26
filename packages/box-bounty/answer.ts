@@ -1,11 +1,10 @@
 import { mainBranch } from './github-bounty.js';
-import { showPath,NOTHING_RUN } from './notice.js';
+import { showPath } from './notice.js';
 import { mkdirSync,mkdtempSync,readFileSync,rmSync,statSync,writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname,join } from 'node:path';
 import { BountyRefused } from './errors.js';
 import { GitFailed,git,gitOutcome,mergeBase,ownerGitOutcome,unsafeOwnerCommands } from './git.js';
-import type { DryMerge } from './git.js';
 import { isOpenStage,loadRecord,appendEvents,requireCurrentDelivery,transitionTo } from './record.js';
 import type { BountyRecord } from './record.js';
 import { checkedSolution } from './collect.js';
@@ -23,24 +22,6 @@ const tail = (text: string): string => text.slice(-TAIL);
 
 const endedRefusal = (record: BountyRecord): BountyRefused =>
   new BountyRefused('already-ended', `bounty ${record.id} already ended (${record.stage}) — an ended bounty takes no further transitions; the record is its history; next: omakase-box status ${record.id}`);
-
-export interface AnswerChange {
-  readonly changed: readonly string[];
-  readonly added: readonly string[];
-  readonly deleted: readonly string[];
-}
-
-export interface AnswerResult {
-  readonly record: BountyRecord;
-  /** Always `answered` — checks were removed, so an answer is a recorded
-      attempt and nothing more. */
-  readonly outcome: 'answered';
-  readonly attempt: number;
-  readonly report: readonly string[];
-  /** Paths the dry merge flagged, when the answer would not merge cleanly onto
-      the current branch right now. */
-  readonly conflicts?: readonly string[] | undefined;
-}
 
 export interface ApplyResult {
   readonly record: BountyRecord;
@@ -331,76 +312,6 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
     throw new BountyRefused('apply-worktree-dirty', `git merge refused: ${detail}; next: resolve what git reported, then run omakase-box apply again`);
   }
   throw new BountyRefused('merge-failed', `git merge could not land solution ${attempt.commit} on ${repoRoot}: ${detail}; next: resolve the conflict in ${repoRoot} or run git merge --abort, then run omakase-box apply again`);
-}
-
-// The stated test-file rule, for the flag: a path counts as a test when a
-// segment is `test`, `tests` or `__tests__`, or the basename matches
-// `test_*`, `*_test.*`, `*.test.*` or `*.spec.*`.
-const isTestPath = (path: string): boolean => {
-  const segments = path.toLowerCase().split('/');
-  if (segments.slice(0, -1).some(segment => segment === 'test' || segment === 'tests' || segment === '__tests__')) return true;
-  const base = segments[segments.length - 1]!;
-  return base.startsWith('test_') || /_test\.[^.]+$/.test(base) || /\.(?:test|spec)\.[^.]+$/.test(base);
-};
-
-// The stated size rule, for the flag: a change counts as large above 20 files
-// or 400 changed lines.
-const LARGE_FILES = 20;
-const LARGE_LINES = 400;
-
-// Flags are plain observations, deliberately eager: a false alarm costs a
-// minute, a missed one costs a wrong fix. No flag blocks anything.
-function attemptFlags(change: AnswerChange, linesAdded: number, linesRemoved: number): string[] {
-  const flags: string[] = [];
-  const touched = [...change.changed, ...change.added, ...change.deleted];
-  const testLike = touched.filter(isTestPath);
-  if (testLike.length > 0) flags.push(`the solution touches ${testLike.map(showPath).join(', ')}, marked as a test by the stated rule (a test/, tests/ or __tests__/ segment, or a test_*, *_test.*, *.test.* or *.spec.* basename)`);
-  if (change.added.length > 0) flags.push(`the solution adds ${change.added.length} file(s)`);
-  if (change.deleted.length > 0) flags.push(`the solution deletes ${change.deleted.length} file(s)`);
-  if (touched.length > LARGE_FILES || linesAdded + linesRemoved > LARGE_LINES) {
-    flags.push(`the change is above the stated size (${LARGE_FILES} files or ${LARGE_LINES} lines): ${touched.length} files, ${linesAdded + linesRemoved} lines`);
-  }
-  return flags;
-}
-
-// Added/removed line counts for the report, from the answer commit's own diff —
-// git's read of the solver's delta, not a text diff handed in. A root answer
-// (a snapshot with no base commit) diffs against the empty tree.
-// One `diff-tree -r --root --numstat -z <commit>` answers what rev-list
-// --parents plus a diff asked separately: the output leads with the commit's
-// own id, then one entry per touched path — a root commit diffs against the
-// empty tree under --root, exactly the EMPTY_TREE fallback it replaces.
-function lineCounts(repoRoot: string, commit: string): { added: number; removed: number; binary: number } {
-  const run = gitOutcome(repoRoot, ['diff-tree', '-r', '--root', '--numstat', '-z', commit]);
-  let added = 0; let removed = 0; let binary = 0;
-  // The output leads with the commit's own id — it is not a numstat entry.
-  for (const entry of run.stdout.split('\0').slice(1)) {
-    if (entry === '') continue;
-    const [a, d] = entry.split('\t');
-    if (a === '-') binary += 1;
-    else { added += Number.parseInt(a ?? '0', 10) || 0; removed += Number.parseInt(d ?? '0', 10) || 0; }
-  }
-  return { added, removed, binary };
-}
-
-function renderAttemptReport(record: BountyRecord, n: number, at: string, author: string | undefined, change: AnswerChange, merge: DryMerge, counts: { added: number; removed: number; binary: number }): string[] {
-  const lines: string[] = [];
-  lines.push(`report — attempt ${n} for ${record.id}`);
-  lines.push(`  from: ${author !== undefined ? `GitHub account ${author}` : 'a returned folder — no account was named'} — arrived ${at}`);
-  lines.push(`  change: ${change.changed.length} changed, ${change.added.length} added, ${change.deleted.length} deleted — ${counts.added} lines added, ${counts.removed} removed${counts.binary > 0 ? ` (${counts.binary} binary file(s))` : ''}`);
-  if (merge.kind === 'clean') {
-    lines.push('  current code: the solution would merge cleanly onto the current branch');
-  } else if (merge.kind === 'conflict') {
-    lines.push(`  current code: merging onto the current branch would conflict in ${merge.paths.map(showPath).join(', ')}`);
-  } else {
-    lines.push(`  current code: cannot tell — ${merge.detail}`);
-  }
-  const flags = attemptFlags(change, counts.added, counts.removed);
-  if (flags.length === 0) lines.push('  flags: none');
-  else for (const flag of flags) lines.push(`  flag: ${flag}`);
-  lines.push(`  ${NOTHING_RUN}`);
-  lines.push(`  next: omakase-box look ${record.id} ${n} to read the change; omakase-box apply ${record.id} ${n} to merge it; or omakase-box close ${record.id} --reason "<why>"`);
-  return lines;
 }
 
 export { setMergeNoticeListener, emitMergeNotice, quoteForeign, showPath, NOTHING_RUN } from './notice.js';
