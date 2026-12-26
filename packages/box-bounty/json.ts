@@ -336,7 +336,7 @@ export function refusalDocument(command: string, refused: string, message: strin
 // these: a solution's pull request text is `look --json`'s `fromOthers`, and these documents hold only the tool's own words.
 
 const commandDocument = (command: string, facts: JsonObject, lines: readonly string[], notices: readonly string[], foreign: readonly ForeignField[] = []): JsonObject =>
-  ({ schema: `box-bounty/${command}@${command === 'apply' ? 2 : 1}`, ...facts, lines: [...lines], notices: [...notices], foreignFields: [...foreign] });
+  ({ schema: `box-bounty/${command}@${command === 'apply' ? 3 : 1}`, ...facts, lines: [...lines], notices: [...notices], foreignFields: [...foreign] });
 
 interface ScanHitLike { readonly path: string; readonly line: number; readonly rule: string; readonly commit?: string }
 
@@ -400,7 +400,7 @@ export function applyDocument(
   facts: {
     readonly notOnGitHub: { readonly upstream: string | null; readonly ahead: number | null; readonly publish: string | null } | null;
     readonly pending: string | null; readonly closedNote: string | null; readonly payMessage: readonly string[];
-    readonly firstMergeNotice: string | null; readonly next: string | null;
+    readonly next: string | null;
   },
   lines: readonly string[], notices: readonly string[]
 ): JsonObject {
@@ -408,7 +408,7 @@ export function applyDocument(
   return commandDocument('apply', {
     id: result.record.id, outcome: result.outcome, pullRequest: result.attempt, mergeCommit: result.mergeCommit ?? null, stage: result.record.stage,
     conflicts: list(result.conflicts), clean: list(result.clean), commitsTouchingConflicts: list(result.commits), base: result.base ?? null,
-    firstMergeNotice: facts.firstMergeNotice, pay: [...facts.payMessage], github: { pending: facts.pending, closedNote: facts.closedNote },
+    pay: [...facts.payMessage], github: { pending: facts.pending, closedNote: facts.closedNote },
     notOnGitHub: facts.notOnGitHub, resume: resumeEntry(result.record),
     revert: result.outcome === 'applied' ? appliedRevert(result.record) : null,
     next: facts.next

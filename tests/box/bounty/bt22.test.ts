@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { loadState, saveState, settingsFile, stateFile } from '../../../packages/box-bounty/index.js';
 import { fixture, sharedFixture, prHead } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, write } from './support.js';
@@ -133,7 +133,10 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     const before = readFileSync(settingsFile(), 'utf8');
     const run = box(root, ['status']);
     expect(run.status).toBe(0);
-    expect(run.stderr).toContain(`the tool's own state at ${stateFile()} was unreadable and was reset`);
+    // status keeps nothing in state.json, so it does not read it; the next read of the state resets it.
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    loadState();
+    expect(errors).toHaveBeenCalledWith(`the tool's own state at ${stateFile()} was unreadable and was reset`);
     expect(run.stdout).toContain('omakase-box status');
     expect(readFileSync(settingsFile(), 'utf8')).toBe(before);
     expect(JSON.parse(readFileSync(stateFile(), 'utf8'))['kind']).toBe('box-tool-state');
@@ -141,7 +144,9 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
     writeFileSync(stateFile(), JSON.stringify({ kind: 'box-owner-settings' }));
     const again = box(root, ['status']);
     expect(again.status).toBe(0);
-    expect(again.stderr).toContain('was unreadable and was reset');
+    loadState();
+    expect(errors).toHaveBeenLastCalledWith(expect.stringContaining('was unreadable and was reset'));
+    errors.mockRestore();
   });
 
   it('5: a malformed settings.json still refuses settings-malformed on a write', () => {

@@ -50,18 +50,6 @@
    ]
   },
   {
-   "id": "first-merge-noticed-every-time",
-   "guarantees": [
-    "O7"
-   ],
-   "file": "packages/box-bounty/settings.ts",
-   "find": "if (state.firstMerges[address] !== undefined) return null;",
-   "replace": "if (Boolean(0) && state.firstMerges[address] !== undefined) return null;",
-   "tests": [
-    "tests/box/bounty/first-merge.test.ts"
-   ]
-  },
-  {
    "id": "address-not-folded-to-lower-case",
    "guarantees": [
     "O7"

@@ -9,7 +9,6 @@ import { isOpenStage,loadRecord,appendEvents,requireCurrentDelivery,transitionTo
 import type { BountyRecord } from './record.js';
 import { checkedSolution } from './collect.js';
 import { sendDecision } from './reconcile.js';
-import { recordFirstMerge } from './settings.js';
 import { boundAmount } from './format.js';
 import { readBeforeAction, requireBlock, sayBeneath } from './rebuild.js';
 import { tellBoard } from './board.js';
@@ -28,7 +27,6 @@ export interface ApplyResult {
   readonly outcome: 'applied' | 'conflict';
   readonly attempt: number;
   readonly mergeCommit?: string | undefined;
-  readonly firstMergeNotice?: string;
   /** A bounty with a reward that closed on this merge carries the message
       for the owner — whom to pay and where (BT11b). */
   readonly payMessage?: readonly string[];
@@ -268,9 +266,8 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
     }
     record = sendDecision(repoRoot, id);
     tellBoard(record, 'merged');
-    const notice = attempt.author === record.github?.account ? null : recordFirstMerge(repoRoot, mergeCommit);
     const payMessage = payUnsaid.has(record.id) ? null : payNotice(record, boundAmount(record));
-    return { record, outcome: 'applied', attempt: attempt.n, mergeCommit, ...(notice === null ? {} : { firstMergeNotice: notice.line }), ...(payMessage === null ? {} : { payMessage }) };
+    return { record, outcome: 'applied', attempt: attempt.n, mergeCommit, ...(payMessage === null ? {} : { payMessage }) };
   }
   const mergeHead = gitOutcome(repoRoot, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']);
   if (mergeHead.status === 0) {

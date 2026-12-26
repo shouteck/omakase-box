@@ -58,7 +58,7 @@ describe('the conversion table, row by row', () => {
     for (const stage of ['expired', 'something-else-entirely']) {
       writeRaw(repo, made.id, raw => { raw['stage'] = stage; });
       refused(() => loadRecord(repo, made.id), 'record-corrupt');
-      expect(renderStatus(repo)).toContain(`! ${made.id}.json — not a readable record`);
+      expect(renderStatus(repo)).toContain(`${made.id}.json — not a readable record`);
     }
     // The same rule applies inside history: an event stage from no design is
     // not a record this tool wrote.

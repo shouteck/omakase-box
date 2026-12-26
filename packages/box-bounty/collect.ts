@@ -1,9 +1,9 @@
 import { parseNameStatus,neverShipViolations,commitStatuses,EMPTY_TREE } from './publish-plan.js';
 import { acceptanceOf, mergedOf, shownAcceptance, shownInMain, shownLanded, shownMerged } from './accept.js';
-import { invalid,isObject,type GitHubPublication,remoteBranchSha,remoteGit,api,pages,pagesOnce,number,redact,login,READABLE_LOGIN,namesGitHubCause,apiOnce } from './gh.js';
+import { invalid,isObject,type GitHubPublication,remoteGit,api,pages,pagesOnce,number,redact,login,READABLE_LOGIN,namesGitHubCause,apiOnce } from './gh.js';
 import { NOTHING_RUN,quoteForeign,showPath } from './notice.js';
 import { BountyRefused } from './errors.js';
-import { bountyPulls, branchChangeExplained } from './merged-solutions.js';
+import { bountyPulls, requireBranchUnchanged } from './merged-solutions.js';
 import { dryMergeOnto,git,gitOutcome } from './git.js';
 import type { DryMerge } from './git.js';
 import { shipRules } from './never-ship.js';
@@ -352,12 +352,7 @@ export function checkedSolution(root: string, record: BountyRecord, pr: number, 
   if (gitOutcome(root, ['merge-base', '--is-ancestor', publication.commit, commit]).status !== 0) {
     return invalid('github-pr-not-descended', `the pull request's history does not descend from ${publication.branch}, the bounty branch — there is nothing sound to compare it with; nothing was collected; next: ask the solver to rebase the pull request on ${publication.branch}, or do not collect it`);
   }
-  const remoteTip = remoteBranchSha(root, publication.repository, publication.branch);
-  // BT116: a tip that is the merge commit of a pull request GitHub merged into this branch explains the change.
-  // An ended bounty's branch is removed: the poster's standing accept of this head lets another copy still merge it.
-  if (remoteTip !== publication.commit && !(accepted && remoteTip === null) && !branchChangeExplained(root, publication.repository, publication.branch, publication.account, publication.commit, remoteTip)) {
-    return invalid('github-branch-changed', `${publication.branch} on the remote is ${remoteTip ?? 'gone'}, not the ${publication.commit} this tool posted — it was changed outside the tool; nothing was collected; next: ask the owner — the remote branch was changed outside the tool`);
-  }
+  requireBranchUnchanged(root, publication, accepted, 'nothing was collected');
   const newCommits = checkSolutionHistory(root, record, publication, commit, consequence);
   const change = pullRequestChange(root, publication.commit, commit);
   if (change.changed.length === 0 && change.added.length === 0 && change.deleted.length === 0) {

@@ -223,7 +223,7 @@ later without breaking `@1`.
 
 **Forward compatibility.** Inside one schema version a document may gain keys, and an open field may gain values; a reader written for `@1` must ignore keys it does not know and must not treat an unknown value in an open field as an error. A key disappearing or being renamed, a type changing, a closed field gaining a value, any listed value disappearing, or a meaning changing is breaking and belongs in `@2`. Before 1.0 the owner may approve removals inside `@1` (BT109 did, for the solver's permission switch); the wave file lists each one, value by value, as an owner-approved breaking change. The value-like fields are on record in `tests/box/bounty/SURFACE.txt` as `values <schema> <path> open|closed ...`; values are `|`-separated and percent-encoded where a character needs it. Every value-like field is open except `foreignFields[].source`, whose only values are `solver` and `other account`. The open fields are:
 
-- `box-bounty/apply@2`: `outcome`, `stage`
+- `box-bounty/apply@3`: `outcome`, `stage`
 - `box-bounty/close@1`: `outcome`, `stage`
 - `box-bounty/discover@1`: `began`, `solving.mode`
 - `box-bounty/look-export@1`: `source`
@@ -271,7 +271,7 @@ these go here and not to standard output) and `foreignFields` (as above):
 | `create` | `create@1` | `id`, `repoRoot`, `record`, `title`, `titleShortened`, `taskFile`, `scan {hits, notScanned}`, `neverShipRemoved`, `reward`, `waitsForOwner`, `next` |
 | `post --preview` | `post-preview@1` | `id`, `posted: false`, `repository`, `branch`, `title`, `issueBody`, `base`, `head`, `tip`, `pushed`, `wip`, `include`, `withChanges`, `untracked` |
 | `post` | `post@1` | `id`, `posted: true`, `destination`, `repository`, `branch`, `base`, `commit`, `issue {number, url}`, `reward`, `scanBinary`, `stage`, `next` |
-| `apply` | `apply@2` | `id`, `outcome` (`applied` or `conflicts`), `pullRequest`, `mergeCommit`, `stage`, `conflicts`, `clean`, `commitsTouchingConflicts`, `base`, `firstMergeNotice`, `pay`, `github {pending, closedNote}`, `notOnGitHub {upstream, ahead, publish}`, `resume`, `revert`, `job`, `next` |
+| `apply` | `apply@3` | `id`, `outcome` (`applied` or `conflicts`), `pullRequest`, `mergeCommit`, `stage`, `conflicts`, `clean`, `commitsTouchingConflicts`, `base`, `pay`, `github {pending, closedNote}`, `notOnGitHub {upstream, ahead, publish}`, `resume`, `revert`, `job`, `next` |
 | `close` | `close@1` | `id`, `outcome` (`closed`, `already-ended` or `attempt-withdrawn`), `stage`, `reason`, `pay`, `github {pending, closedNote}`, `job` |
 | `take` | `take@1` | `id`, `outcome`, `repository`, `stage`, `branch`, `bountyBranch`, `baseCommit`, `workspace`, `reward` |
 | `take --preview` | `take-preview@1` | `id`, `taken: false`, `repository`, `bountyBranch`, `branch`, `baseCommit`, `workspace`, `reward` |
@@ -768,8 +768,8 @@ repository:
 - tests and fixtures point `BOX_BOUNTY_SETTINGS_DIR` at a temporary folder.
 
 `settings.json` holds only those choices; the owner edits it by hand.
-`state.json` beside it is the tool's own memory (what it already said once, the
-notices, the first-merge records); a read command never rewrites the owner's file.
+`state.json` beside it is the tool's own memory (what it already said once and
+the notices); a read command never rewrites the owner's file.
 An honest limit: an agent running as the owner's account can edit these files
 directly; the tool cannot prevent that.
 

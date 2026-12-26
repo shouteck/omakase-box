@@ -199,11 +199,18 @@ export const openedBy = (account: string) => (entry: Issue): boolean => isObject
 /** The bounty with this id among the issues the signed-in account opened, or null: no other account's issue is a bounty here. */
 export function findBounty(root: string, id: string): GitHubBounty | null {
   if (!/^bt-[a-f\d]{12}$/.test(id)) return null;
-  let own: Issue[];
-  try { own = pages(root, `repos/${requireRepository(root)}/issues?state=all&creator=${encodeURIComponent(signedAccount(root))}`).filter(carries(id)); }
+  // With no one GitHub repository to ask, the id is unknown; a failed read of that repository is no answer and refuses by its reason.
+  let repository: string;
+  try { repository = requireRepository(root); }
   catch (error) {
     if (!(error instanceof BountyRefused)) throw error;
     throw new BountyRefused('unknown-bounty', `no bounty ${id} — this project has no record for it, and GitHub could not be asked for one (${error.reason}); next: omakase-box status lists the bounties this project knows`);
+  }
+  let own: Issue[];
+  try { own = pages(root, `repos/${repository}/issues?state=all&creator=${encodeURIComponent(signedAccount(root))}`).filter(carries(id)); }
+  catch (error) {
+    if (!(error instanceof BountyRefused)) throw error;
+    throw new BountyRefused(error.reason, `${id} was not read from GitHub: ${error.message}`);
   }
   if (own.length > 1) return invalid('github-bounty-mismatch', `${id} was not picked up from GitHub: issues ${own.map(entry => String(entry['number'])).join(', ')} all name it; nothing was recorded; next: ask the owner which one is the bounty`);
   if (own.length === 0) return null;

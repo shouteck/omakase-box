@@ -28,9 +28,10 @@ import type { BountyRecord,ListedBounty,StageEvent } from './record.js';
 // inside that bounty's lines. The commit hash is the full form's detail —
 // the compact form names the branch and the work in flight (BT17).
 export function renderResume(record: BountyRecord, indent = '', full = false): string {
+  // A bounty read from GitHub: where the work stood stayed with the command that created it.
+  if (record.adopted !== undefined) return '';
   const context = record.resume;
   if (context?.kind !== 'recorded') return [`${indent}Return to your job`, `${indent}  The branch, commit and changed files were not recorded for this older bounty.`].join('\n');
-  if (record.adopted !== undefined) return [`${indent}Picked up on this machine (${record.id}) — where the work stood stayed on the machine that posted it`, `${indent}  branch here: ${showPath(context.branch)}`].join('\n');
   return [`${indent}Saved job context (${record.id}) — where the work stood when the bounty was created`, `${indent}  branch: ${showPath(context.branch)}${full ? `; commit: ${context.commit}` : ''}`, `${indent}  changed files: ${context.changed.length === 0 ? 'none' : context.changed.map(showPath).join(', ')}`].join('\n');
 }
 
@@ -288,7 +289,8 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
         lines.push(`      next: answer on issue ${record.github.issue.number} in your own words with your own gh — gh issue comment ${record.github.issue.number} --body "<your own words>"; or omakase-box status ${record.id}`);
       }
       // Saved context follows the work it explains (BT14).
-      lines.push(renderResume(record, '      ', options.full === true));
+      const resume = renderResume(record, '      ', options.full === true);
+      if (resume !== '') lines.push(resume);
       const board = boardLine(repoRoot, record);
       if (board !== null) lines.push(`      ${board}`);
       const owed = payLine(repoRoot, record);
@@ -333,7 +335,8 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     // The website's word on a debt this copy cannot confirm from Git.
     if (entry.record.github?.notHere === true && asked) { const line = closedPayLines([entry.record.id]).get(entry.record.id); if (line !== undefined) lines.push(`  ${line}`); }
     if (detailed) {
-      lines.push(renderResume(entry.record, '  ', options.full === true));
+      const resume = renderResume(entry.record, '  ', options.full === true);
+      if (resume !== '') lines.push(resume);
       // The finding stays visible after the bounty ends — the owner learns a
       // flagged file sat in their working tree even when the agent stopped it.
       lines.push(...scanFindingLines(entry.record, '  '));

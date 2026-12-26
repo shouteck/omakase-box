@@ -103,6 +103,8 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
   // The command's own lines, collected as they are printed, so a document carries the text as data (and the text is unchanged).
   const out: string[] = [];
   const say = (line: string): void => { out.push(line); if (!jsonRequested) console.log(line); };
+  // Empty for a bounty read from GitHub: it has no saved job context.
+  const sayResume = (record: Parameters<typeof renderResume>[0]): void => { const block = renderResume(record); if (block !== '') say(block); };
   // help: the text is the content, so the document is its lines.
   const showText = (command: 'help', text: string, facts: Record<string, unknown> = {}): void => {
     if (jsonRequested) printDocument(textDocument(command, facts, text.split('\n'), notices));
@@ -362,14 +364,13 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       const revert = appliedRevert(result.record);
       let notOnGitHub: { upstream: string | null; ahead: number | null; publish: string | null } | null = null;
       let nextLine: string | null = null;
-      if (result.firstMergeNotice !== undefined) say(result.firstMergeNotice);
       if (result.payMessage !== undefined) for (const line of result.payMessage) say(line);
       if (result.record.github?.pending !== null && result.record.github?.pending !== undefined) say(result.record.github.pending);
       if (result.record.github?.closedNote !== undefined) say(`github: ${result.record.github.closedNote}`);
       if (result.outcome === 'applied' && revert === null) {
         say(`${result.record.id} — already applied${result.mergeCommit === undefined ? '' : ` — recorded at ${result.mergeCommit}`}`);
         say(`ended — ${UNKNOWN_ROLLBACK}`);
-        say(renderResume(result.record));
+        sayResume(result.record);
       } else if (result.outcome === 'applied') {
         // The saved job the bounty came from is what the agent returns to —
         // the compact form names it; the commit hash is `status --full`'s.
@@ -396,7 +397,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
             : `not on GitHub yet: this branch (${branch}) has no upstream and this checkout has no remote named origin — publish it by pushing ${branch} to the repository's remote`);
         }
         say(`ended — to reverse it: ${revert}`);
-        say(renderResume(result.record));
+        sayResume(result.record);
       } else {
         const branch = result.record.resume?.kind === 'recorded' ? result.record.resume.branch : 'the branch the bounty was created on';
         say(`${result.record.id} — merging attempt ${result.attempt} onto the current code conflicts in: ${(result.conflicts ?? []).map(showPath).join(', ')} — aborted; worktree and index are exactly as before`);
@@ -418,8 +419,6 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
         const github = result.record.github;
         printDocument(applyDocument(result, {
           notOnGitHub, pending: github?.pending ?? null, closedNote: github?.closedNote ?? null, payMessage: result.payMessage ?? [],
-          // With a payment line this field stays null, as it was in this document's version; `lines` carries the notice.
-          firstMergeNotice: result.payMessage === undefined ? result.firstMergeNotice ?? null : null,
           next: nextLine?.slice('next: '.length) ?? null
         }, out.join(String.fromCharCode(10)).split(String.fromCharCode(10)), notices));
       }

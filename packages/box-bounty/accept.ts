@@ -8,7 +8,7 @@ import { boundAmount } from './format.js';
 import { api, isObject, login, pagesOnce, signedAccount } from './gh.js';
 import { checkedPaying, paymentLine, requireStatedReward } from './pay.js';
 import { solverPayee } from './untrusted.js';
-import { mergedSolutions, mergedWords, soleMerged, type MergedSolution } from './merged-solutions.js';
+import { mergedSolutions, mergedWords, requireBranchUnchanged, soleMerged, type MergedSolution } from './merged-solutions.js';
 import { appendEvents, isOpenStage, loadRecord, type BountyRecord } from './record.js';
 
 export type Decision = { readonly kind: 'accept'; readonly n: number; readonly commit: string } | { readonly kind: 'unaccept' };
@@ -238,6 +238,7 @@ export function acceptBounty(root: string, id: string, n: number, commit: string
   if (standing !== null && !(standing.n === n && standing.commit === head)) {
     throw new BountyRefused('already-accepted', `#${standing.n} is accepted; nothing was sent; next: omakase-box unaccept ${id}`);
   }
+  requireBranchUnchanged(root, record.github!, standing !== null, 'nothing was sent', true);
   if (standing === null) {
     // BT116: with no accept comment, a merged solution is the accepted one. Another solution is refused, naming the merged one.
     const merged = mergedSolutions(root, repository, branch, poster, record.github!.commit);

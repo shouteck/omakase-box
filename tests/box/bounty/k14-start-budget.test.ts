@@ -73,6 +73,8 @@ function tally(dir: string): Starts {
 // — the merged-solution check.
 // K71: the budgets are ratcheted to what each command costs now (several were caps with slack: status-posted allowed 9 Git starts and used 5)
 // and the gh counts are lowered by the `gh version` probe the tool no longer repeats in every process (it is remembered per gh program).
+// BT118: nothing read from GitHub is stored and the gh probe is kept per process, so a command on a posted bounty reads
+// the account's issue, its edits and `gh --version` again; an ended bounty is read from GitHub like an open one.
 const BUDGET: Record<string, { git: number; gh: number }> = {
   'help': { git: 0, gh: 0 },
   // BT14: the preview's `posting permission:` line reads the repository's
@@ -87,21 +89,21 @@ const BUDGET: Record<string, { git: number; gh: number }> = {
   // ref listings entirely (measured +2 over BT16's count).
   'status-drafted': { git: 5, gh: 2 }, // BT117: the posting copy reads GitHub too
   'close-draft': { git: 4, gh: 0 }, // BT104: +1 — with two GitHub remotes the acting-on line reads the remote setting once (the same config read, one process). // K73: -1, the end stage no longer reads refs/box-bounty/<id>. BT32: +1 — the withdrawn milestone appends a chain event (object write); nothing is pushed while unposted.
-  'post-preview': { git: 16, gh: 3 },
+  'post-preview': { git: 17, gh: 3 },
   // BT32: +6 — posting appends the `posted` event (hash-object, mktree,
   // commit-tree, update-ref) and pushes the chain ref.
   // BT69: +3 — the sink's own never-ship read before the push: ls-remote,
   // cat-file --batch-check and rev-list (diff-tree only when commits go out).
-  'post-github': { git: 28, gh: 7 },
+  'post-github': { git: 28, gh: 8 },
   // BT32: +6 — refresh (fetch + for-each-ref) plus adopting/importing the
   // returned chain tips for the posted bounty.
-  'status-posted': { git: 10, gh: 6 }, // BT117: status asks local Git whether an open solution is already in this copy's main branch
-  'status-comments': { git: 10, gh: 6 },
+  'status-posted': { git: 14, gh: 8 }, // BT117: status asks local Git whether an open solution is already in this copy's main branch
+  'status-comments': { git: 14, gh: 9 },
   // BT32: +9 — `look` is a fetching surface; collecting the answer also
   // appends the `solution` chain event and pushes it.
-  'look-pr': { git: 25, gh: 3 }, // BT117: the posting copy reads GitHub too; BT107: +1 gh — the look's last next line reads the poster's accept comments for a posted bounty
-  'look': { git: 17, gh: 3 }, // BT118: no solution is stored, so a second look reads and checks the pull request as the first does. BT117: the posting copy reads GitHub too; BT107: +4 git, +1 gh — the last next line reads the poster's accept comments (the throttle does not serve that read, and each read starts git)
-  'look-full': { git: 17, gh: 3 }, // BT118: as look. BT117: the posting copy reads GitHub too; BT107: +1 gh, as look
+  'look-pr': { git: 28, gh: 7 }, // BT117: the posting copy reads GitHub too; BT107: +1 gh — the look's last next line reads the poster's accept comments for a posted bounty
+  'look': { git: 28, gh: 7 }, // BT118: no solution is stored, so a second look reads and checks the pull request as the first does. BT117: the posting copy reads GitHub too; BT107: +4 git, +1 gh — the last next line reads the poster's accept comments (the throttle does not serve that read, and each read starts git)
+  'look-full': { git: 28, gh: 7 }, // BT118: as look. BT117: the posting copy reads GitHub too; BT107: +1 gh, as look
   // BT32: +11 — the merge appends `solution`/`merged` events and pushes the
   // chain on top of the refresh the command already pays.
   // BT51 (owner, 1 November 2026): Git +6 — merge-base descent, ls-tree tree
@@ -112,11 +114,11 @@ const BUDGET: Record<string, { git: number; gh: number }> = {
   // pushed after collection is never merged unseen.
   // BT80: Git +3 — the never-ship question again just before the merge, under the rules in force then: ls-tree tree safety,
   // rev-list new history, one never-ship read per new commit (this journey's head has one).
-  'apply': { git: 38, gh: 15 }, // BT118: +6 git, apply fetches and checks the pull request again. BT117: the posting copy reads GitHub too; BT116: +1 gh, the pull request listing apply reads to refuse a second solution once one is merged (the only +1; no other read added). BT107: +6 gh — apply on a posted bounty reads the poster's accept comments, the pull request's head and the standing accept before it merges, and settles the accept after
-  'status-applied': { git: 3, gh: 0 }, // BT32: +6 — same refresh + import as status-posted
-  'close-ended': { git: 5, gh: 3 }, // BT104: +1, the acting-on line's read of the remote setting, as close-draft.
+  'apply': { git: 52, gh: 16 }, // BT118: +6 git, apply fetches and checks the pull request again. BT117: the posting copy reads GitHub too; BT116: +1 gh, the pull request listing apply reads to refuse a second solution once one is merged (the only +1; no other read added). BT107: +6 gh — apply on a posted bounty reads the poster's accept comments, the pull request's head and the standing accept before it merges, and settles the accept after
+  'status-applied': { git: 8, gh: 5 }, // BT32: +6 — same refresh + import as status-posted
+  'close-ended': { git: 8, gh: 5 }, // BT104: +1, the acting-on line's read of the remote setting, as close-draft.
   'close-reason': { git: 4, gh: 0 }, // BT104: +1, the acting-on line's read of the remote setting, as close-draft.
-  'status-end': { git: 3, gh: 1 }, // BT117: the posting copy reads GitHub too; BT32: +6 — same refresh + import as status-posted
+  'status-end': { git: 4, gh: 3 }, // BT117: the posting copy reads GitHub too; BT32: +6 — same refresh + import as status-posted
 };
 
 it('the spy counts a start in the tool and none inside the gh stand-in', () => {

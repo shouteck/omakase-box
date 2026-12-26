@@ -60,6 +60,17 @@ function isApplyMerge(root: string, id: string, merge: string): boolean {
   return parents.split(' ').length > 1 && subject.startsWith(`box bounty ${id}:`);
 }
 
+// The commits a post published for the first time, as its issue body lists them: closing names them before the branch
+// goes. Only commits the posted commit contains are taken; their subjects come from Git, never from the body.
+function listedCommits(root: string, commit: string, body: string): { sha: string; subject: string }[] {
+  const line = body.split('\n').find(entry => entry.includes("It also carries the poster's work in progress")) ?? '';
+  return [...line.matchAll(/`([a-f\d]{12})` /g)].flatMap(found => {
+    const sha = gitOutcome(root, ['rev-parse', '--verify', '--quiet', `${found[1]}^{commit}`]).stdout.trim();
+    if (sha === '' || gitOutcome(root, ['merge-base', '--is-ancestor', sha, commit]).status !== 0) return [];
+    return [{ sha, subject: gitOutcome(root, ['log', '-1', '--format=%s', sha]).stdout.trim() }];
+  });
+}
+
 /** A bounty read from GitHub as an ordinary record of this process. */
 export function saveBounty(root: string, found: GitHubBounty): BountyRecord {
   const { id, repository, account, branch, commit, issue, ending, unknown } = found;
@@ -71,7 +82,7 @@ export function saveBounty(root: string, found: GitHubBounty): BountyRecord {
     kind: 'history',
     branch,
     commit,
-    pushed: [],
+    pushed: found.withChanges ? listedCommits(root, commit, issue.body) : [],
     title: issue.title,
     body: issue.body,
     state: ending === null ? 'posted' : 'closed',
@@ -150,6 +161,8 @@ export function readAccountBounties(root: string): AccountBounties {
     askEdits(root, repository, mine.filter(mayBeOpen).map(issue => Number(issue['number'])));
     for (const issue of mine) {
       const id = MARKER.exec(bodyOf(issue))?.[1];
+      // Labelled as a bounty and naming none: said, so that an edited issue does not just drop out of the list.
+      if (id === undefined && issue['state'] === 'open') lines.push(`issue #${String(issue['number'])} — not read from GitHub (github-issue-mismatch): it carries the box-bounty label and no bounty marker; next: restore its text at ${String(issue['html_url'])}`);
       if (id === undefined || readStored(root, id).state !== 'missing') continue;
       const asClosed = (): void => {
         const prefix = bountyIssueTitle(id, '');

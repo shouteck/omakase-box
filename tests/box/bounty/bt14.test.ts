@@ -53,10 +53,9 @@ describe('compact status leads with what waits', () => {
   it('waiting solutions and pay facts come first; the collected count is dropped; format lives under --full', () => postedFixture(({ repo, id }) => {
     const status = renderStatus(repo);
     const waiting = status.indexOf(`#1 by owner:`);
-    const context = status.indexOf('Saved job context');
     expect(waiting).toBeGreaterThan(-1);
-    expect(context).toBeGreaterThan(-1);
-    expect(waiting).toBeLessThan(context);
+    // A bounty read from GitHub has no saved job context to print.
+    expect(status).not.toContain('Saved job context');
     expect(status).not.toContain('0 collected');
     // BT17: one `next:` line carries the collect command; the listing above
     // it names the pull request's number.

@@ -204,7 +204,8 @@ describe('PF6 built status --wait', () => {
     expect(Date.parse(doc.endedAt)).toBeGreaterThanOrEqual(Date.parse(doc.startedAt));
     expect(localState()).toEqual(before);
     expect(log(apiFolder).length).toBeGreaterThan(0);
-    expect(log(apiFolder).every(request => request.method === 'GET')).toBe(true);
+    // The one POST is GraphQL's read of who edited the listed issue.
+    expect(log(apiFolder).every(request => request.method === 'GET' || request.path === '/graphql')).toBe(true);
     expect(log(boardFolder)).toEqual([]);
     const text = box([world.id, '--wait']);
     expect(text.status, text.stderr).toBe(0);
@@ -279,9 +280,11 @@ describe('PF6 built status --wait', () => {
     }
     expect(log(apiFolder)).toEqual([]); expect(log(boardFolder)).toEqual([]);
   });
-  it('names unknown, draft, ended, accepted and taken bounties without reading GitHub', () => {
+  it('names unknown, draft, ended, accepted and taken bounties; only the unknown id asks GitHub', () => {
     configure();
     expect(JSON.parse(box(['bt-000000000000', '--wait', '--json']).stdout)).toMatchObject({ refused: 'unknown-bounty' });
+    // BT118: an id this computer does not keep is looked for on GitHub.
+    const asked = log(apiFolder).length;
     world.run(() => {
       const record = readRecord(world.repo, world.id);
       const original = structuredClone(record);
@@ -295,6 +298,6 @@ describe('PF6 built status --wait', () => {
       writeFileSync(join(settings, 'taken', `${world.id}.json`), JSON.stringify({ id: world.id, repository: 'owner/project', stage: 'taken' }));
       expect(JSON.parse(box([world.id, '--wait', '--json']).stdout)).toMatchObject({ refused: 'taken-status-options' });
     });
-    expect(log(apiFolder)).toEqual([]); expect(log(boardFolder)).toEqual([]);
+    expect(log(apiFolder)).toHaveLength(asked); expect(log(boardFolder)).toEqual([]);
   });
 });

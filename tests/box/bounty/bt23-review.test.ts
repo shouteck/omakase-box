@@ -52,7 +52,7 @@ describe('pass probes — old shapes live', () => {
     const made = created(repo);
     writeRaw(repo, made.id, raw => { raw['stage'] = 'expired'; });
     refused(() => loadRecord(repo, made.id), 'record-corrupt');
-    expect(renderStatus(repo)).toContain(`! ${made.id}.json — not a readable record`);
+    expect(renderStatus(repo)).toContain(`${made.id}.json — not a readable record`);
     // And inside the history the same word is corrupt too.
     writeRaw(repo, made.id, raw => {
       raw['stage'] = 'applied';

@@ -51,13 +51,13 @@ describe('old owner verbs through the built CLI', () => {
   });
 });
 
-it('closing a waiting bounty twice stays a named terminal outcome', () => {
+it('closing a draft twice: nothing of it is kept, so the second close refuses by name', () => {
   const root = repo(), { id } = draft(root);
   expect(closeBounty(root, id).outcome).toBe('withdrawn');
   const again = cli(root, 'close', id);
-  expect(again.status).toBe(0);
-  expect(again.stdout).toContain('already ended');
-  expect(again.stdout).toContain('already ended'); // BT113: the job label is removed; the ended line states the fact
+  expect(again.status).toBe(3);
+  // With no gh on this machine the refusal is the failed read's own reason.
+  expect(again.stderr).toMatch(new RegExp(`close refused \\((unknown-bounty|github-[a-z-]+)\\): .*${id}`));
 });
 
 it('GitHub account and API calls pin github.com despite a different GH_HOST', () => fixture(({ repo: root, id, state }) => {
@@ -69,17 +69,3 @@ it('GitHub account and API calls pin github.com despite a different GH_HOST', ()
   expect(calls.length).toBeGreaterThan(0);
   expect(calls.every(args => args[args.indexOf('--hostname') + 1] === 'github.com')).toBe(true);
 }));
-
-
-it('a stranger merge notice names the commit once per repository and status retains it', () => postedFixture(({ repo: root, id, waitingPr }) => {
-  const first = cli(root, 'apply', id, '1', commitFor(root, id, Number(1)) ?? '');
-  expect(first.status).toBe(0);
-  expect(first.stdout).toContain('Tell the owner in your closing message');
-  expect(first.stdout).toContain('a solution written by someone outside was merged');
-  const merge = git(root, ['rev-parse', 'HEAD']);
-  expect(first.stdout).toContain(merge);
-  expect(git(root, ['merge-base', '--is-ancestor', waitingPr, 'HEAD'])).toBe('');
-  expect(cli(root, 'apply', id, '1', commitFor(root, id, Number(1)) ?? '').stdout).not.toContain('Tell the owner');
-  expect(statusGitHub(root)).toContain(`first outside solution merged in owner/project: commit ${merge}`);
-  expect(loadState().firstMerges['owner/project']?.commit).toBe(merge);
-}, { prAuthor: 'solver' }));

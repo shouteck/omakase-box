@@ -17,40 +17,40 @@ exit 1 failed
 exit 130 cancelled
 exit 2 usage
 exit 3 refused
-field box-bounty/apply@2 base null
-field box-bounty/apply@2 clean null
-field box-bounty/apply@2 commitsTouchingConflicts null
-field box-bounty/apply@2 conflicts null
-field box-bounty/apply@2 firstMergeNotice null
-field box-bounty/apply@2 foreignFields array
-field box-bounty/apply@2 foreignFields[] object
-field box-bounty/apply@2 foreignFields[].field string
-field box-bounty/apply@2 foreignFields[].source string
-field box-bounty/apply@2 github object
-field box-bounty/apply@2 github.closedNote null
-field box-bounty/apply@2 github.pending null
-field box-bounty/apply@2 id string
-field box-bounty/apply@2 lines array
-field box-bounty/apply@2 lines[] string
-field box-bounty/apply@2 mergeCommit string
-field box-bounty/apply@2 next null
-field box-bounty/apply@2 notOnGitHub object
-field box-bounty/apply@2 notOnGitHub.ahead null
-field box-bounty/apply@2 notOnGitHub.publish string
-field box-bounty/apply@2 notOnGitHub.upstream null
-field box-bounty/apply@2 notices array
-field box-bounty/apply@2 outcome string
-field box-bounty/apply@2 pay array
-field box-bounty/apply@2 pay[] string
-field box-bounty/apply@2 pullRequest number
-field box-bounty/apply@2 resume object
-field box-bounty/apply@2 resume.branch string
-field box-bounty/apply@2 resume.changed array
-field box-bounty/apply@2 resume.changed[] string
-field box-bounty/apply@2 resume.commit string
-field box-bounty/apply@2 revert string
-field box-bounty/apply@2 schema string
-field box-bounty/apply@2 stage string
+field box-bounty/apply@3 base null
+field box-bounty/apply@3 clean null
+field box-bounty/apply@3 commitsTouchingConflicts null
+field box-bounty/apply@3 conflicts null
+field box-bounty/apply@3 firstMergeNotice null
+field box-bounty/apply@3 foreignFields array
+field box-bounty/apply@3 foreignFields[] object
+field box-bounty/apply@3 foreignFields[].field string
+field box-bounty/apply@3 foreignFields[].source string
+field box-bounty/apply@3 github object
+field box-bounty/apply@3 github.closedNote null
+field box-bounty/apply@3 github.pending null
+field box-bounty/apply@3 id string
+field box-bounty/apply@3 lines array
+field box-bounty/apply@3 lines[] string
+field box-bounty/apply@3 mergeCommit string
+field box-bounty/apply@3 next null
+field box-bounty/apply@3 notOnGitHub object
+field box-bounty/apply@3 notOnGitHub.ahead null
+field box-bounty/apply@3 notOnGitHub.publish string
+field box-bounty/apply@3 notOnGitHub.upstream null
+field box-bounty/apply@3 notices array
+field box-bounty/apply@3 outcome string
+field box-bounty/apply@3 pay array
+field box-bounty/apply@3 pay[] string
+field box-bounty/apply@3 pullRequest number
+field box-bounty/apply@3 resume object
+field box-bounty/apply@3 resume.branch string
+field box-bounty/apply@3 resume.changed array
+field box-bounty/apply@3 resume.changed[] string
+field box-bounty/apply@3 resume.commit string
+field box-bounty/apply@3 revert string
+field box-bounty/apply@3 schema string
+field box-bounty/apply@3 stage string
 field box-bounty/close@1 foreignFields array
 field box-bounty/close@1 foreignFields[] object
 field box-bounty/close@1 foreignFields[].field string
@@ -603,7 +603,7 @@ refusal wait-not-posted
 refusal wait-upstream-unreadable
 refusal workspace-exists
 refusal wrong-stage
-schema box-bounty/apply@2
+schema box-bounty/apply@3
 schema box-bounty/close@1
 schema box-bounty/create@1
 schema box-bounty/discover@1
@@ -619,9 +619,9 @@ schema box-bounty/status@2
 schema box-bounty/submit@1
 schema box-bounty/take-preview@1
 schema box-bounty/take@1
-values box-bounty/apply@2 foreignFields[].source closed other%20account|solver
-values box-bounty/apply@2 outcome open applied|conflict
-values box-bounty/apply@2 stage open answered|applied|confirmed|drafted|posted|rejected|taken|undone|waiting|withdrawn
+values box-bounty/apply@3 foreignFields[].source closed other%20account|solver
+values box-bounty/apply@3 outcome open applied|conflict
+values box-bounty/apply@3 stage open answered|applied|confirmed|drafted|posted|rejected|taken|undone|waiting|withdrawn
 values box-bounty/close@1 foreignFields[].source closed other%20account|solver
 values box-bounty/close@1 outcome open already-ended|attempt-withdrawn|rejected|withdrawn
 values box-bounty/close@1 stage open answered|applied|confirmed|drafted|posted|rejected|taken|undone|waiting|withdrawn
