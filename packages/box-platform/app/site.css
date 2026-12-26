@@ -555,7 +555,6 @@
 .om .pay .btn+.btn{margin-top:8px}
 .om .win.pay{padding:18px}
 @media(max-width:480px){.om .wash.shade:has(.pay){padding:12px}}
-.om .pay .av{width:40px;height:40px}
 .om button.btn{border:0;font-family:inherit;font-size:inherit;cursor:pointer}
 .om .btn:disabled{opacity:.6;cursor:default}
 .om .hand{list-style:none;padding:0;margin:24px 0 0;counter-reset:h;display:grid;gap:28px;grid-template-columns:minmax(0,1fr)}
@@ -800,7 +799,7 @@
    dialog. These rules stand over .om .pc at every width. */
 .om dialog.pc-dialog.pw{max-width:480px}
 .om dialog.pw .pc{margin:0;outline:none}
-.om dialog.pw .pc[data-empty]{min-height:377px}
+.om dialog.pw .pc[data-empty]{min-height:372px}
 .om dialog.pw .pc[data-empty] .rows{border-top:0;padding-top:64px}
 .om dialog.pw .pc .cl{right:14px;top:14px;color:#9aa6b8;z-index:1}
 .om dialog.pw .pc .hd{padding:24px 24px 18px;min-height:56px}
@@ -816,9 +815,11 @@
 .om dialog.pw .pc .rw1{padding:16px 24px;min-height:76px;gap:14px}
 .om dialog.pw .pc .rw1 .av{width:36px;height:36px;border-radius:50%}
 .om dialog.pw .pc .rw1 .cp{min-width:0}
+.om dialog.pw .pc .wide{display:inline}
+.om dialog.pw .pc .narrow{display:none}
 .om dialog.pw .pc .cp:disabled{opacity:.5;cursor:default}
 .om dialog.pw .pc .rw1 input:disabled{opacity:.5;cursor:default}
-.om dialog.pw .pc .t.say{white-space:normal;overflow:visible}
+.om dialog.pw .pc .t.whole{white-space:normal;overflow:visible}
 .om dialog.pw .pc .ft{padding:18px 24px 22px;min-height:120px;flex-wrap:nowrap}
 .om dialog.pw .pc .mc{flex:none}
 .om dialog.pw .pc .go{width:auto;margin:0 0 0 auto;padding:14px 30px}

@@ -275,7 +275,7 @@ describe('the pay window', () => {
     await w.page.route(`**/api/b/${ID}/payment`, async route => { await held; await route.fulfill({ status: 500, json: {} }); });
     await w.page.locator('[data-pay]').click();
     await expect.poll(() => w.pay.locator('.pc').getAttribute('aria-busy')).toBe('true');
-    expect((await w.pay.locator('.pc').boundingBox())!.height).toBe(377);
+    expect((await w.pay.locator('.pc').boundingBox())!.height).toBe(372);
     expect(await w.pay.locator('.hd, .rw1, .ft').count()).toBe(0);
     release();
     await expect.poll(() => rowWords(w)).toEqual(['Couldn’t load. Close it and try again.']);
@@ -329,6 +329,8 @@ describe('the pay window', () => {
     const reads = refused.state.reads;
     await refused.pay.getByRole('button', { name: 'Pay $5' }).click();
     await expect.poll(() => refused.pay.getByRole('status').innerText()).toBe('This payment just changed. Nothing was charged.');
+    // The message is a line of the card, whole and in its soft colour: no box of its own.
+    expect(await refused.pay.getByRole('status').evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color, node.scrollWidth <= node.clientWidth])).toEqual(['rgba(0, 0, 0, 0)', 'rgb(154, 166, 184)', true]);
     await expect.poll(() => refused.state.reads).toBeGreaterThan(reads);
     await expect.poll(() => refused.pay.locator('.go').isDisabled()).toBe(false);
     await refused.close();
@@ -437,6 +439,18 @@ describe('the pay window', () => {
     }
     expect(await w.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await w.close();
+    // A phone reads the same words as the drawing, and a sentence is never cut off.
+    const accept = 'omakase-box accept bt-000000000001 12 abcdefabcdef';
+    const narrow = await open(view({ can_pay: false, can_pay_paypal: false, card: null, payees: [person('sam', [WISE])] }), { width: 390 });
+    await ready(narrow);
+    expect(await rowWords(narrow)).toEqual(['sam sam@example.com Copy email']);
+    await narrow.close();
+    for (const methods of [[WISE], []]) {
+      const cut = await open(view({ can_pay: false, can_pay_paypal: false, card: null, payees: [person('sam', methods, { accept })] }), { width: 390 });
+      await ready(cut);
+      expect(await cut.pay.locator('.rw1 .t').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await cut.close();
+    }
     const wide = await open(view());
     await ready(wide);
     expect((await wide.pay.locator('.pc').boundingBox())!.width).toBe(480);

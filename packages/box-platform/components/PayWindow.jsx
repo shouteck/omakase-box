@@ -169,7 +169,12 @@ export default function PayWindow({ id, open, onClose, onChange }) {
     } catch { /* no answer */ }
     const done = () => { sending.current = false; setBusy(null); };
     if (answer === null) { setUnknown(true); done(); return; }
-    if (answer.state === 'paid' || answer.state === 'coming') { done(); ref.current?.close(); return; }
+    if (answer.state === 'paid' || answer.state === 'coming') {
+      done();
+      // A browser can force the window shut on a second Escape; the page still reads its state again.
+      if (ref.current?.open) ref.current.close(); else onClose();
+      return;
+    }
     if (answer.state === 'confirm') { done(); await toProvider('authenticate'); await read(); return; }
     if (answer.state !== 'declined') setNote({ tab: 'stripe', role: 'status', text: upToNext(answer.message ?? answer.error) ?? NO_ANSWER });
     await read();
@@ -196,10 +201,11 @@ export default function PayWindow({ id, open, onClose, onChange }) {
   const off = busy !== null;
   const said = current !== null && unknown && current.key === 'stripe' ? { role: 'status', text: NO_ANSWER } : note !== null && note.tab === current?.key ? note : null;
   const face = login => <Avatar name={login} className="av" />;
-  const row = (key, second, action, login = who) => (
+  // A title is cut to one line; a sentence that tells the owner something is shown whole.
+  const row = (key, second, action, whole = false) => (
     <div className="rw1" key={key}>
-      {face(login)}
-      <div className="m"><div className="n">{login}</div><div className="t">{second}</div>{said ? <div className="t say" role={said.role}>{said.text}</div> : null}</div>
+      {face(who)}
+      <div className="m"><div className="n">{who}</div><div className={whole ? 't whole' : 't'}>{second}</div>{said ? <div className="t whole" role={said.role}>{said.text}</div> : null}</div>
       {action}
     </div>
   );
@@ -209,7 +215,7 @@ export default function PayWindow({ id, open, onClose, onChange }) {
   let rows = null;
   let foot = null;
   if (failed && view === null) {
-    rows = <div className="rw1"><div className="m"><div className="t say" role="alert">Couldn’t load. Close it and try again.</div></div></div>;
+    rows = <div className="rw1"><div className="m"><div className="t whole" role="alert">Couldn’t load. Close it and try again.</div></div></div>;
   } else if (state.kind === 'choose') {
     rows = view.payees.map(payee => (
       <div className="rw1" key={payee.login}>
@@ -226,7 +232,7 @@ export default function PayWindow({ id, open, onClose, onChange }) {
     // PayPal can wait while nobody is named yet: the bounty's title stands alone.
     rows = who !== null ? row(who, view.title, action) : (
       <div className="rw1">
-        <div className="m"><div className="n">{view.title}</div>{said ? <div className="t say" role={said.role}>{said.text}</div> : null}</div>
+        <div className="m"><div className="n">{view.title}</div>{said ? <div className="t whole" role={said.role}>{said.text}</div> : null}</div>
         {action}
       </div>
     );
@@ -234,11 +240,11 @@ export default function PayWindow({ id, open, onClose, onChange }) {
   } else if (state.kind === 'pay' && current === null) {
     // No tab to stand in: accept first when that is what opens the ways, otherwise there is none yet.
     rows = person.accept !== undefined
-      ? row('accept', 'Accept it first, then pay.', accept('accept'))
-      : row('none', 'No way to be paid yet', person.url ? <a className="cp" href={person.url} target="_blank" rel="noopener noreferrer">Ask ↗</a> : null);
+      ? row('accept', 'Accept it first, then pay.', accept('accept'), true)
+      : row('none', 'No way to be paid yet', person.url ? <a className="cp" href={person.url} target="_blank" rel="noopener noreferrer">Ask ↗</a> : null, true);
   } else if (byHand) {
     if (person.accept !== undefined) {
-      rows = row('accept', 'Accept it first to pay this way.', accept(current.key));
+      rows = row('accept', 'Accept it first to pay this way.', accept(current.key), true);
     } else {
       rows = person.methods.filter(method => current.ways.includes(method.kind)).map((method, index) => {
         const key = `${current.key}-${index}`;
@@ -254,7 +260,7 @@ export default function PayWindow({ id, open, onClose, onChange }) {
       <label className="rw1">
         <input type="checkbox" checked={ticked} disabled={off} onChange={event => setTicked(event.target.checked)} aria-label={`Pay ${who} $${sum} with the saved card`} />
         {face(who)}
-        <div className="m"><div className="n">{who}</div><div className="t">{view.title}</div>{said ? <div className="t say" role={said.role}>{said.text}</div> : null}</div>
+        <div className="m"><div className="n">{who}</div><div className="t">{view.title}</div>{said ? <div className="t whole" role={said.role}>{said.text}</div> : null}</div>
         {paying ? <span className="way">On its way</span> : ticked ? null : finishOnPage('pay')}
       </label>
     );
