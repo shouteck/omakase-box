@@ -5,7 +5,6 @@ import childProcess, { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { basename } from 'node:path';
 import { expect, it } from 'vitest';
-import { refreshSharedMemory } from '../../../packages/box-bounty/chain.js';
 import { postedFixture } from './github-fixture.js';
 import { CLI_DIST } from './support.js';
 
@@ -22,17 +21,3 @@ it('a gh that passed the version probe is not probed again by the next command',
 }));
 
 // K71: the remote-tracking namespaces and the local ones were listed by two `for-each-ref` starts; one start now lists all four.
-it('refreshing shared memory lists the chain refs with one for-each-ref start, however many namespaces it reads', () => postedFixture(({ repo }) => {
-  const real = childProcess.spawnSync;
-  const listings: string[][] = [];
-  childProcess.spawnSync = ((command: string, args: readonly string[], options: never) => {
-    if (basename(String(command)).toLowerCase().replace('.exe', '') === 'git' && (args ?? []).includes('for-each-ref')) listings.push([...args]);
-    return (real as unknown as (...a: unknown[]) => unknown)(command, args, options);
-  }) as typeof childProcess.spawnSync;
-  syncBuiltinESMExports();
-  try { refreshSharedMemory(repo); } finally { childProcess.spawnSync = real; syncBuiltinESMExports(); }
-  expect(listings, 'one listing').toHaveLength(1);
-  const patterns = listings[0]!.filter(arg => arg.startsWith('refs/box-bounty'));
-  // K73: the old name is no longer read, so the one listing names the two record namespaces.
-  expect(patterns.sort()).toEqual(['refs/box-bounty-records', 'refs/box-bounty-records-origin'].sort());
-}));

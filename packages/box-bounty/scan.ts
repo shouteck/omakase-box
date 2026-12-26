@@ -112,7 +112,7 @@ export function scanText(path: string, text: string): ScanHit[] {
 
 // The bounty's own text (BT45): the title, the why and the task text at
 // create, and what a post publishes (issue title, issue body, why on the
-// shared memory) — read by the same rules, one label per field. A hit's
+// record) — read by the same rules, one label per field. A hit's
 // `path` is the label; it has no file, so no publish list can settle it:
 // the content is removed and the bounty created again.
 export const TEXT_FIELDS = ['(title)', '(why)', '(task text)', '(issue title)', '(issue body)'] as const;

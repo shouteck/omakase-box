@@ -1,16 +1,18 @@
-// BT102: any copy of a project can finish a bounty by reading GitHub. `github-bounty.ts` reads and checks it; this file only
-// saves the result as an ordinary private record, so every command then runs its one code path.
+// BT102: any copy of a project can finish a bounty by reading GitHub. `github-bounty.ts` reads and checks it; this file
+// saves the result as an ordinary private record, so every command then runs its one code path, and reads a bounty this
+// copy already holds again before it acts on it.
 
 import { acceptanceOf } from './accept.js';
 import { BountyRefused } from './errors.js';
 import { api,isObject,invalid,pages,publicationRef,remoteGit,signedAccount,type GitHubPublication } from './gh.js';
 import { git,gitOutcome } from './git.js';
-import { checkBounty,endingOf,endingUnknown,findBounty,mainHolds,mergedAcceptEnding,notYours,openedBy,type Ending,type GitHubBounty,type Issue } from './github-bounty.js';
+import { checkBounty,endingOf,endingUnknown,findBounty,mainHolds,notYours,openedBy,type Ending,type GitHubBounty,type Issue,editedByOther } from './github-bounty.js';
+import { readFormat } from './format.js';
 import { emitMergeNotice,plainLine,showPath } from './notice.js';
-import { appendEvents,transitionTo } from './record.js';
-import { newWorkOf } from './first-sight.js';
+import { appendEvents,isOpenStage,setRecordRebuilder,transitionTo,dropDurabilityRefs } from './record.js';
 import type { BountyRecord,StageEvent } from './record.js';
 import { requireRepository } from './settings.js';
+import { readStored } from './store.js';
 
 const currentBranch = (root: string): string => {
   const name = gitOutcome(root, ['rev-parse', '--abbrev-ref', 'HEAD']).stdout.trim();
@@ -50,20 +52,17 @@ function keepPostedCommit(root: string, id: string, repository: string, branch: 
   git(root, ['update-ref', publicationRef(id), commit]);
 }
 
-/** Saves a bounty read from GitHub as an ordinary private record. `shared` is the shared notes' row when there is one: it
-    adds what the issue does not carry (why, part of, the task text) and is trusted for nothing else. */
-export function saveBounty(root: string, found: GitHubBounty, shared?: BountyRecord): BountyRecord {
+/** Saves a bounty read from GitHub as an ordinary private record. */
+export function saveBounty(root: string, found: GitHubBounty): BountyRecord {
   const { id, repository, account, branch, commit, issue, ending } = found;
   if (ending === null) keepPostedCommit(root, id, repository, branch, commit);
-  const base = shared?.github?.base;
   const publication: GitHubPublication = {
     repository,
     account,
     kind: 'history',
     branch,
     commit,
-    ...(base !== undefined ? { base } : {}),
-    pushed: shared?.github?.pushed ?? [],
+    pushed: [],
     title: issue.title,
     body: issue.body,
     state: ending === null ? 'posted' : 'closed',
@@ -75,14 +74,13 @@ export function saveBounty(root: string, found: GitHubBounty, shared?: BountyRec
     schemaVersion: 1,
     kind: 'box-bounty-record',
     id,
-    title: plainLine(shared?.title ?? found.title),
+    title: plainLine(found.title),
     stage: ending?.stage ?? 'posted',
-    ...(shared?.content !== undefined ? { content: shared.content } : {}),
     createdAt: found.createdAt,
-    resume: { kind: 'recorded', branch: currentBranch(root), commit: base ?? commit, changed: [] },
+    resume: { kind: 'recorded', branch: currentBranch(root), commit, changed: [] },
     reward: { amount: found.reward },
     events: [
-      { stage: 'posted', at: shared?.events.find(event => event.stage === 'posted')?.at ?? found.postedAt, destination: issue.url },
+      { stage: 'posted', at: found.postedAt, destination: issue.url },
       ...(ending === null ? [] : [{ stage: ending.stage, at: ending.at, command: 'shared', ...endingEvent(ending) }])
     ],
     attempts: [],
@@ -105,9 +103,9 @@ export function rebuildFromGitHub(root: string, id: string): BountyRecord | null
   return found === null ? null : saveBounty(root, found);
 }
 
-/** Every open bounty on GitHub that `known` does not name becomes a local record. One line for each that will not bind,
+/** Every open bounty on GitHub that this copy holds no record of becomes one. One line for each that will not bind,
     and one for the issues other accounts opened: only the account that opened a bounty can finish it. */
-export function rebuildOpen(root: string, known: (id: string) => boolean): string[] {
+export function rebuildOpen(root: string): string[] {
   const lines: string[] = [];
   let repository: string;
   try { repository = requireRepository(root); }
@@ -118,7 +116,7 @@ export function rebuildOpen(root: string, known: (id: string) => boolean): strin
     const mine = issues.filter(openedBy(signedAccount(root)));
     for (const issue of mine) {
       const id = /<!-- box-bounty:(bt-[a-f\d]{12}) -->/.exec(typeof issue['body'] === 'string' ? issue['body'] : '')?.[1];
-      if (id === undefined || known(id)) continue;
+      if (id === undefined || readStored(root, id).state !== 'missing') continue;
       try { saveBounty(root, checkBounty(root, id, issue)); }
       catch (error) { if (!(error instanceof BountyRefused)) throw error; lines.push(`${id} — not picked up here (${error.reason}): ${error.message}`); }
     }
@@ -134,21 +132,28 @@ export function rebuildOpen(root: string, known: (id: string) => boolean): strin
 // usual reward on this machine is not a term of a bounty (BT103): only a changed issue body is read again.
 function refreshTerms(root: string, record: BountyRecord, publication: GitHubPublication, issue: Issue): void {
   if (issue['body'] === publication.body) return;
+  // The poster keeps its own terms when the block cannot be read; an edit by another account still has to be confirmed.
+  if (record.adopted === undefined && readFormat(String(issue['body'])).kind !== 'present') {
+    record.github = { ...publication, editedByOther: editedByOther(root, publication.repository, publication.issue!.number, publication.account) };
+    appendEvents(root, record, 'adopted');
+    return;
+  }
   const found = checkBounty(root, record.id, issue);
   if (found.commit !== publication.commit) invalid('github-branch-changed', `the issue of ${record.id} now names commit ${found.commit}, not the ${publication.commit} read before; nothing was merged; next: ask the owner`);
   record.github = { ...publication, body: found.issue.body };
   record.reward = { amount: found.reward };
-  record.adopted = { at: record.adopted!.at, reward: { editedByOther: found.editedByOther } };
+  if (record.adopted === undefined) record.github.editedByOther = found.editedByOther;
+  else record.adopted = { at: record.adopted.at, reward: { editedByOther: found.editedByOther } };
   appendEvents(root, record, 'adopted');
 }
 
-/** A bounty rebuilt here from GitHub, still open here. When its issue is closed it ended on another copy, and the record
-    takes that ending with no comment and nothing merged. Before a `merge`, whatever cannot be read or counted refuses, and
-    the terms of an open bounty are read again; before a `close`, only an ending that cannot be counted does. */
+/** A posted bounty, still open here. When its issue is closed it may have ended on another copy, and the record takes
+    that ending with no comment and nothing merged. Before a `merge`, whatever cannot be read or counted refuses, and the
+    terms of an open bounty are read again; before a `close`, only an ending that cannot be counted does. */
 export type Before = 'read' | 'merge' | 'close';
 export function settleFromGitHub(root: string, record: BountyRecord, before: Before, fetched?: unknown): void {
   const publication = record.github;
-  if (record.adopted?.reward === undefined || publication?.state !== 'posted' || publication.issue === null) return;
+  if (!isOpenStage(record.stage) || publication?.state !== 'posted' || publication.issue === null) return;
   const { number, url } = publication.issue;
   const issue = fetched ?? api(root, `repos/${publication.repository}/issues/${number}`);
   if (!isObject(issue) || issue['state'] !== 'open' && issue['state'] !== 'closed' || typeof issue['body'] !== 'string' || !openedBy(publication.account)(issue)) {
@@ -161,14 +166,32 @@ export function settleFromGitHub(root: string, record: BountyRecord, before: Bef
     if (account !== publication.account) notYours(record.id, number, account);
     return refreshTerms(root, record, publication, issue);
   }
-  const ending = endingOf(root, record.id, publication.repository, publication.account, publication.commit, issue) ?? mergedAcceptEnding(root, record.id, publication.repository, number, publication.account, publication.branch, publication.commit, newWorkOf(root, record));
+  // Only an ending the block states is taken by a read; `close` finishes an accepted and merged bounty and names whom to pay.
+  const ending = endingOf(root, record.id, publication.repository, publication.account, publication.commit, issue);
   if (ending === null) {
     // BT105: an accepted solution closes the issue and leaves its block alone; the bounty is still open, so nothing ends here.
-    if (before !== 'read' && acceptanceOf(root, record.id, publication.repository, number, publication.account, publication.branch, publication.commit, newWorkOf(root, record)) === null) endingUnknown(record.id, url);
+    if (before !== 'read' && acceptanceOf(root, record.id, publication.repository, number, publication.account, publication.branch, publication.commit) === null) endingUnknown(record.id, url);
     return;
   }
   publication.state = 'closed';
   publication.pending = null;
   transitionTo(root, record, ending.stage, { command: 'shared', ...endingEvent(ending) });
+  dropDurabilityRefs(root, record);
   emitMergeNotice(`${record.id} — ended on another copy (${ending.stage === 'applied' ? `merged as ${ending.merge.slice(0, 12)}` : ending.stage}); nothing was done here`);
 }
+
+/** What `look`, `apply` and `close` read first: how the bounty stands on GitHub now. True, before a `close` only: the issue
+    is closed and its ending cannot be confirmed here, so the bounty ends on this computer alone. */
+export function readBeforeAction(root: string, id: string, before: Before = 'read'): boolean {
+  const { record } = readStored(root, id);
+  if (record === null) return false;
+  try { settleFromGitHub(root, record, before); }
+  catch (error) {
+    if (before === 'close' && error instanceof BountyRefused && error.reason === 'github-ending-unconfirmed') return true;
+    // A read that fails is no answer: going on could merge or end a bounty another copy already finished.
+    if (!(error instanceof BountyRefused) || error.reason === 'github-ending-unconfirmed' || before !== 'read') throw error;
+  }
+  return false;
+}
+
+setRecordRebuilder(rebuildFromGitHub);

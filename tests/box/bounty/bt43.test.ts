@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, 
 import { join, sep } from 'node:path';
 import * as ts from 'typescript';
 import { afterAll, describe, expect, it } from 'vitest';
-import { BUILTIN_RULES, blockFooter, blockHeader, escapeControls, finalizeBounty, LOOK_FOREIGN_FIELDS, lookBounty, paymentLine, postBounty, quoteForeign, showPath, solverAccount, solverBlock, solverLine, STATUS_FOREIGN_FIELDS } from '../../../packages/box-bounty/index.js';
+import { applyBounty, BUILTIN_RULES, blockFooter, blockHeader, escapeControls, finalizeBounty, LOOK_FOREIGN_FIELDS, lookBounty, paymentLine, postBounty, quoteForeign, showPath, solverAccount, solverBlock, solverLine, STATUS_FOREIGN_FIELDS } from '../../../packages/box-bounty/index.js';
 import type { ForeignField } from '../../../packages/box-bounty/index.js';
 import { fixture, headOfPull, sharedFixture, prHead } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
@@ -768,27 +768,24 @@ const partialMerge = ({ repo, id, scratch, pr, update, state }: GithubFixture, e
   update({ prs: state().prs.map(one => ({ ...one, body: 'pay-to: https://buy.stripe.com/test_28E7sLbHrbu70eC5C5afS00' })) });
   lookBounty(repo, id, 1);
   git(repo, ['merge', '--no-ff', '-s', 'ours', '-m', 'hand merge, keeping none', prSha]);
+  applyBounty(repo, id, 1, { commit: prSha });
 };
 
 describe('BT43 a solver\'s file names in the merge fact and the history', () => {
-  it('a file name with a bidi override and an 8-bit CSI, from a real pull request, prints escaped wherever it is read', () => fixture(context => {
+  it('a file name with a bidi override and an 8-bit CSI, from a real pull request, prints escaped in the history', () => fixture(context => {
     const { repo } = context;
     partialMerge(context, { [HOSTILE_FILE]: 'the solver added this\n' });
-    // The next read recognises the merge and names the partial fact.
-    const status = inRepo(repo, ['status']);
-    expect(status.status, status.stderr).toBe(0);
-    expect(status.stdout).not.toMatch(RAW_CONTROL);
-    expect(status.stdout).toContain(`the merge left these as they were: "app.txt", ${SHOWN_FILE}`);
+    // apply records which of the solver's files the merge left as they were.
     const full = inRepo(repo, ['status', '--full']);
     expect(full.status, full.stderr).toBe(0);
     expect(full.stdout).not.toMatch(RAW_CONTROL);
     expect(full.stdout).toContain(`"partial":["app.txt",${SHOWN_FILE}]`);
-  }));
+  }, undefined, undefined, undefined, undefined, 5));
 
   it('a stored partial entry with ESC and a newline next: line prints quoted on one line, never as the tool\'s next step', () => fixture(context => {
     const { repo, id } = context;
     partialMerge(context, {});
-    expect(inRepo(repo, ['status']).status).toBe(0); // recognised and recorded applied, with its partial list
+    expect(inRepo(repo, ['status']).status).toBe(0); // applied and recorded, with its partial list
     const record = JSON.parse(readRecordRaw(repo, id)) as { events: { partial?: string[] }[] };
     record.events.filter(event => event.partial !== undefined).at(-1)!.partial = [HOSTILE_PARTIAL];
     writeRecordRaw(repo, id, `${JSON.stringify(record, null, 2)}\n`);
@@ -798,7 +795,7 @@ describe('BT43 a solver\'s file names in the merge fact and the history', () => 
       expectNoInjectedLine(run.stdout);
     }
     expect(inRepo(repo, ['status', '--full']).stdout).toContain(`"partial":[${SHOWN_PARTIAL}]`);
-  }));
+  }, undefined, undefined, undefined, undefined, 5));
 });
 
 // ---- the output guard at the CLI sink (correction 3) ---------------------

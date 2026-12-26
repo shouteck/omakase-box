@@ -424,13 +424,6 @@ export function gitBlobs(repo: string, commit: string, paths: readonly string[])
   return new Map(paths.map((path, index) => [path, found.get(asked[index]!) ?? null] as const));
 }
 
-// The same batch read for arbitrary object expressions (`<sha>:<path>`,
-// `<rev>`): the shared-memory import reads thousands of event blobs in one
-// process this way instead of one cat-file per event.
-export function gitNamedBlobs(repo: string, names: readonly string[]): Map<string, Buffer | null> {
-  return gitBatchBlobs(repo, names);
-}
-
 // One `cat-file --batch-check` resolves every name — like one `cat-file -e` or
 // `rev-parse --verify -q` per name, batched. Missing names map to null; present
 // ones to the resolved sha.
@@ -533,19 +526,6 @@ export function gitRefsWrite(repo: string, writes: readonly RefWrite[]): void {
 /** Move one ref only when it still holds `expectedOld` (null: it must not exist). False means the ref moved;
     every other update-ref failure is thrown unchanged. The all-zero expected value is derived from the new
     object id's length, so SHA-1 and SHA-256 repositories both express "create only" exactly. */
-export function gitRefCompareAndSwap(repo: string, ref: string, sha: string, expectedOld: string | null): boolean {
-  const old = expectedOld ?? '0'.repeat(sha.length);
-  try {
-    gitRefsWrite(repo, [{ update: ref, sha, old }]);
-    return true;
-  } catch (error) {
-    const current = gitOutcome(repo, ['rev-parse', '--verify', '-q', ref]);
-    const value = current.status === 0 && new RegExp(`^[a-f\\d]{${sha.length}}$`).test(current.stdout.trim()) ? current.stdout.trim() : null;
-    if (value !== expectedOld) return false;
-    throw error;
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Could a merge or checkout on the owner's tree run a program a solution
 // supplies or changes? The tool never writes Git configuration, but the

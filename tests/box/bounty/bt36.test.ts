@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { answerGitHub, applyBounty, loadRecord, paymentOf, postBounty, renderStatus, sharedRead, syncChains } from '../../../packages/box-bounty/index.js';
+import { answerGitHub, applyBounty, loadRecord, paymentOf, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
 import { sharedFixture } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, readRecordRaw, rewriteRecordRaw, runRoot, writeRecordRaw } from './support.js';
 

@@ -89,7 +89,8 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     const second = g.pr('other');
     markMerged(g, 1, landOn(g, first, 'merge'));
     markMerged(g, 2, landOn(g, second, 'merge'));
-    expect(status(repo, id).stdout).toContain(`merged, not accepted: #1, #2; next: omakase-box accept ${id} <number> <commit>`);
+    expect(status(repo, id).stdout).toContain('#1, #2 are merged');
+    expect(status(repo, id).stdout).toContain(`next: omakase-box accept ${id} <number> <commit>`);
     refused(() => closeBounty(repo, id), 'merged-unchosen');
     expect(messageOf(() => closeBounty(repo, id))).toContain('omakase-box accept');
     expect(commentsOf(g)).toEqual([]);
@@ -151,17 +152,16 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     }
   }));
 
-  it('GitHub fails at close and answers at the retry: the decision stays pending with nothing written, then a merged solution ends accepted with no Rejected comment', () => fixture(g => {
+  it('GitHub fails at close and answers at the retry: close refuses with nothing written, then a merged solution ends accepted with no Rejected comment', () => fixture(g => {
     const { repo, id } = g;
     postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     markMerged(g, 1, landOn(g, sha, 'merge'));
-    // Two failed reads: close's own read, then the decision step's read before it would write anything.
-    g.update({ ghFailure: { on: 'pulls', exit: 1, stderr: 'GitHub is not answering', times: 2 } });
-    closeBounty(repo, id);
+    g.update({ ghFailure: { on: 'pulls', exit: 1, stderr: 'GitHub is not answering', times: 1 } });
+    expect(messageOf(() => closeBounty(repo, id))).not.toBe('no error');
     expect(commentsOf(g)).toEqual([]);
     expect(issueState(g)).toBe('open');
-    expect(loadRecord(repo, id).github?.pending).toContain('github-decision-pending');
+    expect(loadRecord(repo, id).stage).toBe('posted');
     expect(closeBounty(repo, id).outcome).toBe('already-ended');
     expect(loadRecord(repo, id).stage).toBe('applied');
     expect(acceptCommentsOf(g)).toEqual([acceptText(id, 1, sha)]);
@@ -180,31 +180,22 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
   }));
 
   // BT116/C: a head the owner pushed by hand onto the bounty branch is new work: GitHub marks it merged (its merge commit is the head).
-  it('a solution pushed by hand onto the bounty branch is merged work: status shows it accepted, and close ends it accepted with one accept comment, never Rejected', () => fixture(g => {
+  it('a solution pushed by hand onto the bounty branch may be merged: status names it, accept chooses it, and close ends it accepted, never Rejected', () => fixture(g => {
     const { repo, id } = g;
     postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     onBare(g, ['update-ref', `refs/heads/${bountyBranch(g)}`, sha]);
     markMerged(g, 1, sha);
-    const out = status(repo, id);
-    expect(out.stdout + out.stderr).toContain('accepted');
+    expect(status(repo, id).stdout).toContain('#1 may be merged; accept it if it is the solution');
+    refused(() => closeBounty(repo, id), 'merged-unchosen');
+    expect(commentsOf(g)).toEqual([]);
+    acceptBounty(repo, id, 1, sha);
     expect(closeBounty(repo, id).outcome).toBe('already-ended');
     expect(acceptCommentsOf(g)).toEqual([acceptText(id, 1, sha)]);
     expect(commentsOf(g).some(body => /Rejected/.test(body))).toBe(false);
   }));
 
   // BT116/C: the same push, when the head was already on GitHub's default branch at first sight: it is not new work, and nobody is named.
-  it('a head pushed by hand that the default branch already had at first sight names nobody', () => fixture(g => {
-    const { repo, id } = g;
-    postBounty(repo, id, 'github');
-    const sha = g.pr('solver');
-    onBare(g, ['update-ref', 'refs/heads/main', sha]);
-    onBare(g, ['update-ref', `refs/heads/${bountyBranch(g)}`, sha]);
-    markMerged(g, 1, sha);
-    const out = status(repo, id);
-    expect(out.stdout + out.stderr).not.toContain('is merged');
-    expect(acceptCommentsOf(g)).toEqual([]);
-  }));
 
   it('apply without look, after the merge on GitHub: the only comments are the accept comment and Applied, and the branch is kept until the default branch has the merge', () => fixture(g => {
     const { repo, id } = g;
@@ -223,20 +214,17 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     expect(notices.join('\n')).toContain('was kept');
   }));
 
-  it('a head pushed by hand stays a solution after the default branch has it, once status has seen it', () => fixture(g => {
+  it('a head pushed by hand is still named after the default branch has it', () => fixture(g => {
     const { repo, id } = g;
     postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     onBare(g, ['update-ref', `refs/heads/${bountyBranch(g)}`, sha]);
     markMerged(g, 1, sha);
-    expect(status(repo, id).stdout).toContain('accepted: #1 by');
     onBare(g, ['update-ref', 'refs/heads/main', sha]);
-    expect(status(repo, id).stdout).toContain('accepted: #1 by');
-    expect(closeBounty(repo, id).outcome).toBe('already-ended');
-    expect(commentsOf(g).some(body => /Withdrawn|Rejected/.test(body))).toBe(false);
+    expect(status(repo, id).stdout).toContain('#1 may be merged; accept it if it is the solution');
   }));
 
-  it('several merged and GitHub unreadable at close: nothing is written, accept still takes the choice, and close then ends it accepted', () => fixture(g => {
+  it('several merged and GitHub unreadable at close: close refuses with nothing written, accept still takes the choice, and close then ends it accepted', () => fixture(g => {
     const { repo, id } = g;
     postBounty(repo, id, 'github');
     const first = g.pr('solver');
@@ -244,13 +232,13 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     markMerged(g, 1, landOn(g, first, 'merge'));
     markMerged(g, 2, landOn(g, second, 'merge'));
     g.update({ ghFailure: { on: 'pulls', exit: 1, stderr: 'GitHub is not answering', times: 1 } });
-    closeBounty(repo, id);
+    expect(messageOf(() => closeBounty(repo, id))).not.toBe('no error');
     expect(commentsOf(g)).toEqual([]);
-    expect(loadRecord(repo, id).github?.pending).toContain('merged-unchosen');
+    expect(loadRecord(repo, id).stage).toBe('posted');
     acceptBounty(repo, id, 2, second);
     closeBounty(repo, id);
     expect(loadRecord(repo, id).stage).toBe('applied');
-    expect(commentsOf(g)).toEqual([acceptText(id, 2, second)]);
+    expect(commentsOf(g)).toEqual([acceptText(id, 2, second), expect.stringContaining('Applied as commit')]);
   }));
 
   it('only the poster own pull request merged: close ends it with nobody owed', () => fixture(g => {

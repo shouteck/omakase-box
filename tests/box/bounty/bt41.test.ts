@@ -9,9 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { finalizeBounty, loadRecord, postBounty, sharedRead } from '../../../packages/box-bounty/index.js';
-import { importShared } from '../../../packages/box-bounty/store.js';
-import type { SharedRow } from '../../../packages/box-bounty/store.js';
+import { finalizeBounty, loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
 import { fixture, refused } from './github-fixture.js';
 import { CLI_DIST, ROOT, git, makeRepo, recordExists, runRoot, write } from './support.js';
 
@@ -66,52 +64,5 @@ describe('BT41 — a stranger reads what the tool does', () => {
       expect(at, 'the posted body carries the format block').toBeGreaterThanOrEqual(0);
       expect(body.slice(at)).toBe(expectedBlock);
     });
-  });
-
-  it('a shared-only posted record says its solution state is not refreshed here, and its next step points at GitHub or the poster\'s checkout', () => {
-    const repo = makeRepo({ 'app.txt': 'seed\n' });
-    const id = 'bt-111111111111';
-    const at = '2026-09-30T00:00:00.000Z';
-    const issue = 'https://github.com/owner/project/issues/7';
-    importShared(repo, [{
-      id, stage: 'posted', open: true,
-      createdAt: at, updatedAt: at, endedAt: null,
-      record: {
-        schemaVersion: 1, kind: 'box-bounty-record', id,
-        title: 'shared seed', stage: 'posted',
-        content: { task: { file: '(shared)', text: 'task text' }, note: null, tool: 'box-bounty@0.1.0' },
-        createdAt: at,
-        resume: { kind: 'not-recorded' },
-        events: [{ stage: 'posted', at, destination: issue }],
-        attempts: [],
-        github: {
-          repository: 'owner/project', account: 'poster', kind: 'history',
-          branch: `box-bounty/${id}`, commit: 'a'.repeat(40), title: 'shared seed',
-          body: '', state: 'posted', issue: { number: 7, url: issue }, pending: null
-        },
-        shared: true
-      } as SharedRow['record'],
-    }]);
-    const rowBefore = JSON.stringify(sharedRead(repo, id));
-
-    const status = box(repo, ['status']);
-    expect(status.status, status.stderr).toBe(0);
-    expect(status.stdout).toContain('posted from another machine (shared bounty memory)');
-    expect(status.stdout).not.toContain('no solution yet');
-    const nextLine = status.stdout.split('\n').find(text => text.trimStart().startsWith('next:'));
-    expect(nextLine, 'the shared bounty prints one next: line').toBeDefined();
-    const nextText = nextLine!.trimStart().slice('next: '.length);
-    expect(nextText).toContain('GitHub');
-    expect(nextText).toContain('checkout');
-    expect(nextText).not.toContain('omakase-box look');
-    expect(nextText).not.toContain('omakase-box apply');
-
-    const doc = JSON.parse(box(repo, ['status', '--json']).stdout) as { bounties: { id: string; next: string }[] };
-    expect(doc.bounties.find(entry => entry.id === id)?.next).toBe(nextText);
-
-    // The row and the chain stay untouched — this is a read.
-    expect(recordExists(repo, id)).toBe(false);
-    expect(git(repo, ['for-each-ref', 'refs/box-bounty', 'refs/box-bounty-records'])).toBe('');
-    expect(JSON.stringify(sharedRead(repo, id))).toBe(rowBefore);
   });
 });

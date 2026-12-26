@@ -1,8 +1,8 @@
+import { mainBranch } from './github-bounty.js';
 import { showPath,NOTHING_RUN } from './notice.js';
 import { mkdirSync,mkdtempSync,readFileSync,rmSync,statSync,writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname,join } from 'node:path';
-import { syncBeforeAction } from './adopt.js';
 import { BountyRefused } from './errors.js';
 import { GitFailed,git,gitOutcome,mergeBase,ownerGitOutcome,unsafeOwnerCommands } from './git.js';
 import type { DryMerge } from './git.js';
@@ -12,11 +12,11 @@ import { checkSolutionHistory, resolveAttempt } from './collect.js';
 import { sendDecision } from './reconcile.js';
 import { recordFirstMerge } from './settings.js';
 import { boundAmount } from './format.js';
-import { sayBeneath } from './rebuild.js';
-import { payNotice,requireStatedReward } from './pay.js';
+import { readBeforeAction, sayBeneath } from './rebuild.js';
+import { tellBoard } from './board.js';
+import { payNotice, payUnsaid,requireStatedReward } from './pay.js';
 import { checkApplyAcceptance, recordAcceptance, retryAcceptance } from './accept.js';
 import type { PendingAcceptance } from './accept.js';
-import { noteMerged, shareMerged } from './chain.js';
 const TAIL = 2000;
 
 const tail = (text: string): string => text.slice(-TAIL);
@@ -161,13 +161,15 @@ export type ApplyTarget = number;
 // damage. With several attempts that could be applied, `apply` without a
 // number refuses and names them — the choice is the agent's.
 export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, opts?: { readonly reward?: string | undefined; readonly commit?: string | undefined }): ApplyResult {
-  syncBeforeAction(repoRoot, id, 'merge');
+  readBeforeAction(repoRoot, id, 'merge');
   let record = loadRecord(repoRoot, id);
   requireCurrentDelivery(record);
   if (record.stage === 'applied' && record.github !== undefined) {
     // BT107: an acceptance that could not reach GitHub when the merge landed is posted by the rerun, which merges nothing.
+    const owing = record.github.pending !== null || record.github.state !== 'closed';
     if (typeof target === 'number' && opts?.commit !== undefined) retryAcceptance(repoRoot, record, target, opts.commit);
     record = sendDecision(repoRoot, id);
+    if (owing) tellBoard(record, 'merged');
     const applied = record.events.filter(entry => entry.stage === 'applied');
     const event = applied.findLast(entry => entry.command !== 'shared') ?? applied.at(-1);
     const retryPay = payNotice(record, boundAmount(record));
@@ -289,9 +291,12 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
   // one, and a mechanical merge should not fire even an owner-installed one.
   const hooksOff = mkdtempSync(join(tmpdir(), 'box-bt6-hooks-'));
   const saved = snapshotBytes(repoRoot, new Set([...deltaPaths, ...dirty]));
+  // A solution this copy's main branch already holds is not merged again.
+  const has = (ref: string): boolean => gitOutcome(repoRoot, ['merge-base', '--is-ancestor', attempt.commit, ref]).status === 0;
+  const held = record.github === undefined || has('HEAD') ? undefined : mainBranch(repoRoot, record.github.repository)?.refs.find(has);
   let merged;
   try {
-    merged = ownerGitOutcome(repoRoot, [
+    merged = held !== undefined ? { status: 0, stdout: '', stderr: '' } : ownerGitOutcome(repoRoot, [
       '-c', 'user.name=box-bounty', '-c', 'user.email=box-bounty@localhost',
       '-c', `core.hooksPath=${hooksOff.split('\\').join('/')}`,
       'merge', '--no-ff', '-m', message, attempt.commit
@@ -300,12 +305,12 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
     rmSync(hooksOff, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
   }
   if (merged.status === 0) {
-    const mergeCommit = git(repoRoot, ['rev-parse', 'HEAD']);
+    const mergeCommit = git(repoRoot, ['rev-parse', held ?? 'HEAD']);
     // Which of the solution's own paths the landed merge left as they were —
     // recorded when a reward is bound (BT13). The diff against the merge's first parent is what changed.
     const amount = boundAmount(record) ?? 0;
     let partial: string[] = [];
-    if (amount > 0) {
+    if (amount > 0 && held === undefined) {
       const touched = new Set(gitOutcome(repoRoot, ['diff', '--name-only', '-z', `${mergeCommit}^1`, mergeCommit], ownerAttrs).stdout
         .split('\0').filter(name => name !== '').map(name => name.toLowerCase()));
       partial = [...attempt.changed, ...attempt.added, ...attempt.deleted].filter(path => !touched.has(path.toLowerCase()));
@@ -319,8 +324,6 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
     // and all the other attempts'.
     dropDurabilityRefs(repoRoot, record);
     // Past the gate above, the owner's answer is the authority (BT52): the owed decision carries it as its grant.
-    // BT32: the merge milestone is a shared chain event. On a posted bounty it is owed first, so the one reconcile
-    // pushes the chain once, with anything a read owed under it (BT101).
     // BT107: a merge that lands on a posted bounty is the acceptance too, unless an accept already stands for it. A post that
     // cannot reach GitHub leaves the local apply standing and names the retry, as the decision does.
     if (pending !== undefined) {
@@ -331,13 +334,12 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
         appendEvents(repoRoot, record, 'decision-pending');
       }
     }
-    if (record.github === undefined) shareMerged(repoRoot, record, attempt.n, mergeCommit, false);
-    else {
-      noteMerged(repoRoot, record, attempt.n, mergeCommit, false);
+    if (record.github !== undefined) {
       record = sendDecision(repoRoot, id, { authorised: true });
+      tellBoard(record, 'merged');
     }
     const notice = attempt.author !== undefined && attempt.author === record.github?.account ? null : recordFirstMerge(repoRoot, mergeCommit);
-    const payMessage = payNotice(record, boundAmount(record));
+    const payMessage = payUnsaid.has(record.id) ? null : payNotice(record, boundAmount(record));
     return { record, outcome: 'applied', attempt: attempt.n, mergeCommit, ...(notice === null ? {} : { firstMergeNotice: notice.line }), ...(payMessage === null ? {} : { payMessage }) };
   }
   const mergeHead = gitOutcome(repoRoot, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']);

@@ -199,15 +199,6 @@ describe('status --json', () => {
     expect(full['stage']).toBe(ended['stage']);
   }));
 
-  it('keeps a recognised merge on stderr while the document stays whole', () => postedFixture(({ repo, id }) => {
-    const record = JSON.parse(readRecordRaw(repo, id)) as { attempts: { commit: string }[] };
-    git(repo, ['merge', '--no-ff', '-m', 'merged by hand', record.attempts[0]!.commit]);
-    const run = box(repo, ['status', '--json']);
-    const doc = document(run);
-    expect(run.stderr).toContain('is merged on');
-    expect(run.stderr).toContain('recorded applied');
-    expect(bountyOf(doc, id)['stage']).toBe('applied');
-  }, { collected: true }));
 });
 
 describe('look --json', () => {

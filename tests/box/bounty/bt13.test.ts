@@ -54,27 +54,4 @@ describe('messages meant for the owner', () => {
     expect(preview.stdout).toContain('Pre-publish scan: 1 secret-shaped hit(s) sit on paths the owner listed safe to publish — not held');
     expect(preview.stdout).not.toContain('Pre-publish scan: clean');
   }));
-
-  it('a partial merge names the files the merge left as they were, and the close says what is owed', () => fixture5(({ repo, id, scratch, pr, update, state }) => {
-    worldSettings(scratch, { repositories: { 'owner/project': { ...ASK, bounty: 'allowed', reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' } } } });
-    postBounty(repo, id, 'github');
-    const prSha = pr('solver', { 'new-file.txt': 'the solver added this\n' });
-    update({ prs: state().prs.map(one => ({ ...one, body: 'pay-to: https://buy.stripe.com/test_28E7sLbHrbu70eC5C5afS00' })) });
-    lookBounty(repo, id, 1);
-    // The agent keeps none of the solver's files — a merge that lands the
-    // solution's commit but not its content.
-    git(repo, ['merge', '--no-ff', '-s', 'ours', '-m', 'hand merge, keeping none', prSha]);
-    // BT101 stage 3: the read notices the merge and owes the decision; the pay message comes from the command that sends it.
-    const status = cli(repo, 'status');
-    expect(status.status).toBe(0);
-    expect(status.stdout).toContain('fact: of the files the solution changed, the merge left these as they were: "app.txt", "new-file.txt"');
-    expect(status.stdout).not.toContain('Payment:');
-    const close = cli(repo, 'close', id);
-    expect(close.status, close.stderr).toBe(0);
-    expect(close.stdout).toContain('Payment: you owe @solver $5.\n');
-    const event = loadRecord(repo, id).events.at(-1);
-    expect(event).toMatchObject({ command: 'merged', partial: ['app.txt', 'new-file.txt'] });
-    expect(event?.unasked).toBeUndefined(); // allowed — the owner waived asking
-  }));
 });
-

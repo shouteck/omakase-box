@@ -7,12 +7,12 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { asWholeRun, mergeMeaningLine, type BountyRecord } from '../../box-bounty/index.js';
 import { unacceptBounty, acceptDocument, acceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderHelp, renderPreview, renderStatus, renderHistory, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, renderOverview, showPath, statusDocument, lookDocument, readOnlyProcess } from '../../box-bounty/index.js';
-import { boardAddress, boardNotToldLine, flushBoardHints, readBoardFacts } from '../../box-bounty/index.js';
+import { readBoardFacts } from '../../box-bounty/index.js';
 import { waitBounty, renderWait } from '../../box-bounty/index.js';
 import type { ParsedOptions } from '../../box-bounty/index.js';
 import { appliedRevert, applyDocument, closeAttemptDocument, closeDocument, createDocument, postDocument, postPreviewDocument, previewGitHub, previewGitHubFacts, refusalDocument, submitDocument, submitTakenResult, takeDocument, textDocument, UNKNOWN_ROLLBACK } from '../../box-bounty/index.js';
 import { attemptStatus, closeTaken, discover, discoverDocument, loadTaken, renderDiscover, submitTaken, takeBounty, takenOverview } from '../../box-bounty/index.js';
-import { adoptOpenShared, escapeControls, exportLook, lookBounty, solverBlock, SOLVER_WORDS, renderResume, openRecords, endedContaining, holdsOwnRecord, readGitPinsOncePerProcess, boundAmount, payToLine, gitOutcome } from '../../box-bounty/index.js';
+import { rebuildOpen, escapeControls, exportLook, lookBounty, solverBlock, SOLVER_WORDS, renderResume, openRecords, endedContaining, readGitPinsOncePerProcess, boundAmount, payToLine, gitOutcome } from '../../box-bounty/index.js';
 import { previewTake, takePreviewDocument } from '../../box-bounty/index.js';
 
 // Does .git/config name this remote — read as bytes, so the apply output
@@ -110,27 +110,12 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
     else console.log(text);
   };
   readGitPinsOncePerProcess(); // this process runs one command and exits
-  // A reading command can recognise a solution the agent merged itself and
-  // close the bounty — the one line saying so belongs to whichever command
-  // noticed, printed the moment it happens.
+  // A line one command has to say as it happens (an ending read from another copy, a branch kept).
   setMergeNoticeListener(aside);
-  // BT101 stage 3: a read only observes. What a read notices (a hand merge, a collected solution) is owed, and the next
-  // mutating command for that bounty sends it; inside a read, reconcile sends nothing. Stage 4: the board hint too, so
-  // every command that only shows something is a read: `help`, `config` with no change, and a `--preview`.
+  // BT101 stage 3: a read only observes. What a read finds (a collected solution) is owed, and the next
+  // mutating command for that bounty sends it; inside a read, reconcile sends nothing. So every command that only shows something is a read: `help`, `config` with no change, and a `--preview`.
   const showsOnly = subcommand === 'help' || bountyArgs.includes('--preview');
   if (subcommand === undefined || ['look', 'status', 'discover'].includes(subcommand) || showsOnly) readOnlyProcess();
-  // PF5: whatever this command changed, or an earlier one left unsent, goes to
-  // the board as the process ends, on every exit path.
-  if (!(subcommand === 'take' && bountyArgs.includes('--preview')) && subcommand !== 'hook' && !(subcommand === 'status' && bountyArgs.some(arg => arg === '--wait' || arg === '--timeout' || arg.startsWith('--timeout=')))) {
-    const named = bountyArgs.indexOf('--repo');
-    process.once('exit', () => {
-      if (boardAddress() === '') return;
-      let root: string;
-      try { root = resolveRepoRoot(bountyArgs[named + 1] !== undefined && named >= 0 ? bountyArgs[named + 1]! : process.cwd(), subcommand ?? 'status'); } catch { return; }
-      const notTold = boardNotToldLine(flushBoardHints(root));
-      if (notTold !== null && ['post', 'apply', 'close'].includes(subcommand ?? '') && !jsonRequested) console.error(notTold);
-    });
-  }
   // BT18: every command reads its options through the one parser driven by
   // the table in box-bounty/args.ts — an option is understood or refused by
   // name; --help/-h anywhere answers with that command's usage, exit 0.
@@ -157,12 +142,9 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       ...openRecords(root),
       ...(subcommand === 'close' ? endedContaining(root, '"pending": "') : [])
     ];
-    let eligible = listed();
-    // BT102: a copy that made no bounty itself asks the shared notes and GitHub before it says there is none.
-    if (eligible.length === 0 && !holdsOwnRecord(root)) {
-      for (const line of adoptOpenShared(root)) console.error(line);
-      eligible = listed();
-    }
+    // BT102: GitHub is asked for bounties posted from another copy before this one chooses or says there is none.
+    for (const line of rebuildOpen(root)) console.error(line);
+    const eligible = listed();
     if (eligible.length !== 1) throw new BountyRefused('bounty-ambiguous', `name a bounty: ${eligible.map(record => `${record.id} ${JSON.stringify(record.title)}`).join(', ') || 'none open'}; next: omakase-box status`);
     return [eligible[0]!.id, ...positional];
   };
@@ -432,7 +414,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
           for (const line of commits) say(`  ${line}`);
         }
         say('a merge the agent performs itself runs under the owner\'s own Git settings — the tool\'s pins are not part of it');
-        nextLine = `next: read the solution with omakase-box look ${result.record.id} ${result.attempt}; once the solution's commit is merged on ${branch} the next bounty command closes the bounty, or end it with omakase-box close ${result.record.id} --reason "<why>"`;
+        nextLine = `next: read the solution with omakase-box look ${result.record.id} ${result.attempt}; once the solution's commit is merged on ${branch} accept it with omakase-box accept ${result.record.id} ${result.attempt} <commit>, or end it with omakase-box close ${result.record.id} --reason "<why>"`;
         say(nextLine);
       }
       if (jsonRequested) {

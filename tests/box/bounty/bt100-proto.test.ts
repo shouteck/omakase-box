@@ -32,7 +32,7 @@ describe('BT100 harness, on BT101', () => {
     refused(() => postBounty(repo, id, 'github'), 'github-post-incomplete');
     postBounty(repo, id, 'github');
     expect(state().issues).toHaveLength(1);
-    update({ fail: '/comments' });
+    update({ fail: '/comments', failWritesOnly: true });
     closeBounty(repo, id);
     update({ fail: undefined });
     closeBounty(repo, id);
@@ -41,25 +41,5 @@ describe('BT100 harness, on BT101', () => {
     expect(new Set(markers).size).toBe(markers.length);
   }));
 
-  it('check 3: after a hand merge, reads as processes send nothing; the next close sends what they owed and says so', () => postedFixture(({ repo, bare, id, state, waitingPr }) => {
-    git(repo, ['merge', '--no-ff', '-m', 'hand merge', waitingPr]);
-    const before = state().calls.length;
-    const refs = git(bare, ['for-each-ref']);
-    for (const args of [['look', id, '1'], ['status'], ['status', '--json'], ['status', id], ['hook', 'start']]) {
-      const run = cli(repo, ...args);
-      expect(run.status, `${args.join(' ')}: ${run.stderr}`).toBe(0);
-    }
-    expect(writes(state().calls.slice(before)), 'a read wrote to GitHub').toEqual([]);
-    expect(git(bare, ['for-each-ref']), 'a read moved a remote ref').toBe(refs);
-    expect(state().issues[0]!.state).toBe('open');
-    expect(loadRecord(repo, id).stage).toBe('applied');
-    expect(pending(repo, id)).toEqual([`chain:${id}`, `decision:${id}`]);
-    const close = cli(repo, 'close', id);
-    expect(close.status, close.stderr).toBe(0);
-    expect(close.stdout + close.stderr).toContain(`sent decision:${id}`);
-    expect(close.stdout + close.stderr).toContain(`sent chain:${id}`);
-    expect(state().issues[0]!.state).toBe('closed');
-    expect(pending(repo, id)).toEqual([]);
-  }, { collected: true }));
 
 });

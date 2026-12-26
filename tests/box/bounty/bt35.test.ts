@@ -5,10 +5,7 @@
 // ever — and never again, and never acts on it.
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { importShared } from '../../../packages/box-bounty/store.js';
-import { sharedRead } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, git, makeRepo, readRecordRaw, recordExists, writeRecordRaw } from './support.js';
-import type { SharedRow } from '../../../packages/box-bounty/store.js';
 
 // The pinned "now" — read by the built CLI through the test-only
 // BOX_BOUNTY_NOW the wave documents. Everything below computes days from it.

@@ -3,7 +3,7 @@
 // that reaches github.com. It imports nothing of gh.ts, so git.ts can ask it without a cycle.
 //
 // The token is read from GH_TOKEN, then GITHUB_TOKEN (the names gh itself reads). It is never written anywhere: not to an
-// argument, a file, a record, the settings, the shared chain or any output. It travels to the API child on standard input
+// argument, a file, a record, the settings or any output. It travels to the API child on standard input
 // (gh-direct.ts) and to Git in the environment of the one call that needs it, as BOX_BOUNTY_GIT_TOKEN.
 import { BountyRefused } from './errors.js';
 import { resolveProgram } from './program.js';

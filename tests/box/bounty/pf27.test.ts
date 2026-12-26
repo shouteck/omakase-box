@@ -28,10 +28,10 @@ describe('a pull request that moved after it was collected', { timeout: 120000 }
     const before = git(repo, ['rev-parse', 'HEAD']);
     expect(() => applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' })).toThrow(expect.objectContaining({ reason: 'pull-request-moved', message: expect.stringContaining(`nothing was merged; next: omakase-box look ${id} 1 shows it`) }));
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(before);
-    // The pull request's number now shows its latest version, with no GitHub read.
+    // The pull request's number now shows its latest version; the one GitHub read is how the bounty stands.
     const ghBefore = state().calls.length;
     const current = lookBounty(repo, id, 1);
-    expect(state().calls.length).toBe(ghBefore);
+    expect(state().calls.length).toBe(ghBefore + 1);
     expect(current).toMatchObject({ collected: false, attempt: { pullRequest: 1, commit: second } });
     expect(current.attempt.n).not.toBe(1);
     const applied = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });

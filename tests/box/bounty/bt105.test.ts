@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { acceptBounty, applyBounty, closeBounty, loadRecord, postBounty, renderStatus, unacceptBounty } from '../../../packages/box-bounty/index.js';
 import { acceptText, standingOf, unacceptText } from '../../../packages/box-bounty/accept.js';
-import { sendAcceptHint } from '../../../packages/box-bounty/board.js';
+import { sendHint } from '../../../packages/box-bounty/board.js';
 import { takeBounty } from '../../../packages/box-bounty/index.js';
 import { CHARGE_WORDS, type ChargeState } from '../../../packages/box-platform/src/charge-words.js';
 import { git } from './support.js';
@@ -265,7 +265,7 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
       const websiteEvents = (/const EVENTS[^=]*= \[([^\]]*)\]/.exec(readFileSync(join(ROOT, 'packages', 'box-platform', 'src', 'hint.ts'), 'utf8'))?.[1] ?? '')
         .split(',').map(word => word.trim().replace(/'/g, '')).filter(Boolean);
       for (const event of ['closed', 'posted'] as const) {
-        withBoard(scratch, board.url, {}, () => sendAcceptHint('owner/project', 12, id, event));
+        withBoard(scratch, board.url, {}, () => sendHint('owner/project', 12, id, event));
         const hint = readFileSync(join(board.folder, 'requests.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(entry => entry.path === '/api/hint').at(-1);
         const sent = JSON.parse(hint.body);
         expect(sent.repository).toBe('owner/project');

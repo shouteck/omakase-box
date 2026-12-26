@@ -6,7 +6,6 @@ import { collectExits, missingPlumbing } from './exit-sites.js';
 
 const EXPECTED = [
   // Git pushes
-  'git-push packages/box-bounty/chain.ts pushOnce',
   'git-push packages/box-bounty/close.ts advanceBountyBranch',
   'git-push packages/box-bounty/close.ts removeBountyBranch',
   'git-push packages/box-bounty/reconcile.ts sendIssue',
@@ -31,8 +30,7 @@ const EXPECTED = [
   'graphql-read packages/box-bounty/close.ts closingPullRequest',
   'graphql-read packages/box-bounty/github-bounty.ts editedByOther',
   // The board's one send
-  'board-send packages/box-bounty/board.ts flushBoardHints',
-  'board-send packages/box-bounty/board.ts sendAcceptHint' // BT105: the accepted and unaccepted hints
+  'board-send packages/box-bounty/board.ts sendHint'
 ].sort();
 
 describe('BT82: the exits', () => {
@@ -43,8 +41,8 @@ describe('BT82: the exits', () => {
     expect(found, sites.map(s => `${s.kind} ${s.file}:${s.line} ${s.fn} — ${s.detail}`).join('\n')).toEqual(EXPECTED);
   });
 
-  it('finds at least the 19 outward sends known on 23 November 2026, so a broken walker cannot pass empty', () => {
-    expect(sites.filter(s => s.kind !== 'graphql-read').length).toBeGreaterThanOrEqual(19);
+  it('finds at least the 18 outward sends the tool has, so a broken walker cannot pass empty', () => {
+    expect(sites.filter(s => s.kind !== 'graphql-read').length).toBeGreaterThanOrEqual(18);
   });
 
   it('finds no way out it cannot name', () => {

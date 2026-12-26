@@ -2,7 +2,6 @@ import { setImmediate } from 'node:timers/promises';
 import { BountyRefused } from './errors.js';
 import { GitHubReadDeadlineReached } from './gh.js';
 import { readOpenPullRequests } from './collect.js';
-import { newWorkOf } from './first-sight.js';
 import { forgetReads } from './git.js';
 import { isOpenStage } from './record.js';
 import { readStoredSnapshot } from './store.js';
@@ -84,7 +83,7 @@ export async function waitBounty(root: string, id: string, timeoutSeconds: numbe
     // Every poll asks GitHub again: what this command read before is dropped.
     read: () => {
       forgetReads();
-      return readOpenPullRequests(root, publication, newWorkOf(root, record), { readOnly: true, deadline }).map(pr => ({
+      return readOpenPullRequests(root, publication, { readOnly: true, deadline }).map(pr => ({
         pullRequest: pr.n, commit: pr.commit, url: `https://github.com/${publication.repository}/pull/${pr.n}`, author: pr.author
       }));
     }
