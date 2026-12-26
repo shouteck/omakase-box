@@ -100,6 +100,10 @@ describe('4. the tracked-records notice', () => {
   });
 });
 
+// BT29 — posted records stay bounded too. Mix C in kitchen/memory/measure.mjs
+// measured compact status at ~100,000 characters for 995 ended posted records:
+// one `compact status uses the cached last observation` line per ended record.
+// The line is deleted; the fact is said once in help.
 describe('6. ended posted records keep the overview under the bar', () => {
   const sha = (n: number) => n.toString(16).padStart(8, '0').repeat(5).slice(0, 40);
   // The github block `post` writes for a history post, plus one collected

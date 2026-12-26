@@ -6,11 +6,9 @@ import { createBounty, planBounty } from './owner-settings.js';
 // (every outcome is a named state with a next step). Each of T1, T4 and PL3
 // was broken once in a scratch build and the failure recorded in waves/BT38.md.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { finalizeBounty, loadRecord } from '../../../packages/box-bounty/index.js';
-import { refreshGitHubStatus } from '../../../packages/box-bounty/github.js';
+import { finalizeBounty } from '../../../packages/box-bounty/index.js';
 import { sharedPostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, readRecord, runRoot, write } from './support.js';
 
@@ -35,11 +33,28 @@ const readCommands = (id: string, draftId: string): readonly string[][] => [
 ];
 
 describe('BT38 contract guarantees proven directly', () => {
-  // K69: T1 and T4 were two tests (and pf5 holds a third) that each ran the whole list of reading commands through the built tool, one of
-  // them twice per command. One battery, each command run once, with everything asserted after it: the instruction block's bytes and
-  // mtime (T1), the local chain refs and the shared memory on the remote (T4). The other half of T1 stays: a changed fact does change the block.
-  // @guards T1 T4
-  
+  // BT113: T1 (the instruction block) went with the block. T4 stays: the reads leave the local chain refs and the shared memory alone.
+  // @guards T4
+  it('T4: every reading command leaves the local chain refs and the shared memory exactly as they were', { timeout: 180000 }, () => {
+    const world = sharedPostedFixture({ collected: true });
+    world.run(() => {
+      // A drafted second bounty gives `post --preview` a postable record.
+      const draft = createBounty({ repoPath: world.repo, taskPath: join(world.repo, 'TASK.md'), title: 'Second task' });
+      const remoteRefs = () => execFileSync('git', ['-c', `safe.directory=${world.bare}`, 'ls-remote', world.bare, 'refs/box-bounty-records/*'], { encoding: 'utf8' });
+      const localRefs = () => git(world.repo, ['for-each-ref', 'refs/box-bounty', 'refs/box-bounty-records', '--format=%(refname) %(objectname)']);
+      const remoteBefore = remoteRefs();
+      const localBefore = localRefs();
+      // The fixture posted: a chain exists on both sides before any read.
+      expect(remoteBefore).toContain(`refs/box-bounty-records/${world.id}`);
+      expect(localBefore).toContain(`refs/box-bounty-records/${world.id}`);
+      for (const args of readCommands(world.id, draft.id)) {
+        const result = cli(world.repo, args);
+        expect(result.status, `omakase-box ${args.join(' ')} exited ${result.status}: ${result.stderr}`).toBe(0);
+        expect(localRefs(), `omakase-box ${args.join(' ')} appended a chain event or moved a chain tip`).toBe(localBefore);
+        expect(remoteRefs(), `omakase-box ${args.join(' ')} pushed to the shared bounty memory`).toBe(remoteBefore);
+      }
+    });
+  });
 
   it('C5: the snapshot object create makes resolves and rebuilds the captured state (post-BT24: unpinned)', () => {
     const repo = makeRepo({ 'TASK.md': 'Fix the sum.\n', 'app.txt': 'broken\n' }, current => {

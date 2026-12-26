@@ -180,10 +180,6 @@
    "surface",
    "exit-sites"
   ],
-  "packages/box-bounty/find.ts": [
-   "surface",
-   "exit-sites"
-  ],
   "packages/box-bounty/fold.ts": [
    "surface",
    "exit-sites"
@@ -220,15 +216,7 @@
    "surface",
    "exit-sites"
   ],
-  "packages/box-bounty/hook.ts": [
-   "surface",
-   "exit-sites"
-  ],
   "packages/box-bounty/index.ts": [
-   "surface",
-   "exit-sites"
-  ],
-  "packages/box-bounty/instructions.ts": [
    "surface",
    "exit-sites"
   ],
@@ -265,10 +253,6 @@
    "exit-sites"
   ],
   "packages/box-bounty/outbound.ts": [
-   "surface",
-   "exit-sites"
-  ],
-  "packages/box-bounty/owner.ts": [
    "surface",
    "exit-sites"
   ],
@@ -345,10 +329,6 @@
    "exit-sites"
   ],
   "packages/box-bounty/take.ts": [
-   "surface",
-   "exit-sites"
-  ],
-  "packages/box-bounty/tell.ts": [
    "surface",
    "exit-sites"
   ],

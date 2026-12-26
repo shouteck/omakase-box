@@ -75,14 +75,22 @@ describe('BT32 pass probes', { timeout: 120000 }, () => {
       expectHeld('title', () => { mutate(r => { r['title'] = `need ${SECRET}` }); sharePosted(world.repo, record(), 'task'); });
       mutate(r => { r['title'] = 'Repair app'; });
       expectHeld('task', () => sharePosted(world.repo, record(), `do it ${SECRET}`));
-      expectHeld('why', () => { mutate(r => { r['why'] = `x ${SECRET}` }); sharePosted(world.repo, record(), 'task'); });
+      // BT113: why is no longer an event field, so a legacy why is never written: nothing in the chain carries the secret.
+      const expectNotWritten = (label: string, action: () => unknown) => {
+        action();
+        expect(git(world.repo, ['log', '-p', `refs/box-bounty-records/${world.id}`]), `${label}: the secret reached the chain`).not.toContain(SECRET);
+      };
+      expectNotWritten('why', () => { mutate(r => { r['why'] = `x ${SECRET}` }); sharePosted(world.repo, record(), 'task'); });
       mutate(r => { delete r['why']; });
-      expectHeld('partOf', () => { mutate(r => { r['partOf'] = `job ${SECRET}` }); sharePosted(world.repo, record(), 'task'); });
+      expectNotWritten('partOf', () => { mutate(r => { r['partOf'] = `job ${SECRET}` }); sharePosted(world.repo, record(), 'task'); });
       mutate(r => { delete r['partOf']; });
       mutate(r => { r['resume'] = { kind: 'not-recorded' }; });
+      // BT113: the legacy legs above publish one ordinary task event (the secret is not in it), so the remote moves once here.
+      const tipAfterLegacy = bareTip(world, world.id);
+      expect(tipAfterLegacy).not.toBe(postedTip);
       expectHeld('reason', () => shareClosed(world.repo, record(), 'rejected', `because ${SECRET}`, false));
-      // The real posted chain still stands untouched.
-      expect(bareTip(world, world.id)).toBe(postedTip);
+      // The held leg changed nothing on the remote.
+      expect(bareTip(world, world.id)).toBe(tipAfterLegacy);
     }); }
   });
 
