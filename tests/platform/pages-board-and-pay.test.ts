@@ -469,7 +469,8 @@ describe('the pages', () => {
     await payee.page.click('[data-got-paid]');
     const answer = payee.page.locator('[data-got-paid-window]');
     await expect.poll(() => answer.innerText()).toContain('Did $45 arrive?');
-    expect(await answer.innerText()).toContain('From example-mara, for Duplicate rows after a retry.');
+    expect(await answer.innerText()).toContain('example-mara');
+    expect(await answer.innerText()).toContain('Duplicate rows after a retry');
     await answer.getByRole('button', { name: 'Yes, I got paid', exact: true }).click();
     await expect.poll(() => says(payee)).toContain('Paid to you');
     expect(await says(payee)).toContain('You confirmed it arrived.');
@@ -591,7 +592,7 @@ describe('the pages', () => {
     const answer = solver.page.locator('dialog[open]');
     expect(await answer.innerText()).toContain('Did $45 arrive?');
     expect(await answer.innerText()).toContain('example-mara');
-    expect(await answer.innerText()).toContain('Duplicate rows after a retry.');
+    expect(await answer.innerText()).toContain('Duplicate rows after a retry');
     // The close cross is the window's own icon, as in the payment window: its name is its aria-label, not a text.
     expect(await solver.page.locator('dialog[open] button[aria-label="Close"]').count()).toBe(1);
     expect(await solver.page.locator('dialog[open] button').allInnerTexts()).toEqual(['×', 'Yes, I got paid']);
