@@ -100,11 +100,30 @@ export default function PayCard({ me, onChanged, onCard }) {
 
   const heading = solvers === 1 ? `You owe ${live[0].to ?? 'one solver'}` : `You owe ${solvers} solvers · ${live.length} ${plural(live.length, 'payment', 'payments')}`;
 
+  // A bounty no longer on GitHub has no page: the step its page would open is asked for from here.
+  const open = async (row, path) => {
+    let answer;
+    try {
+      const res = await fetch(`/api/b/${encodeURIComponent(row.id)}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      answer = await res.json();
+    } catch {
+      answer = { error: 'The board did not answer. Nothing was charged. Next: try again.' };
+    }
+    if (answer.url) window.location.assign(answer.url);
+    else if (answer.paid) onChanged?.();
+    else setStatus(s => ({ ...s, [row.id]: { state: 'refused', message: answer.error } }));
+  };
+  const step = (row, label, path) => (row.gone
+    ? <button type="button" className="cp" onClick={() => open(row, path)}>{label}</button>
+    : <a className="cp" href={`/b/${encodeURIComponent(row.id)}/#pay`}>{label}</a>);
+
   const rowView = row => {
     const id = row.id;
     // The method of this tab's kind only: another way's address never shows here.
     const found = (methods[id] ?? []).find(m => m.kind === KIND_OF[current]) ?? null;
-    const second = row.to == null
+    const second = row.gone
+      ? (row.to == null ? `#${row.gone}` : `#${row.gone} by @${row.to}`)
+      : row.to == null
       ? 'Choose who to pay'
       : current === 'other'
         ? 'No way to be paid yet'
@@ -115,14 +134,14 @@ export default function PayCard({ me, onChanged, onCard }) {
     const cells = (
       <>
         {avatar}
-        <div className="m"><div className="n">{row.to ?? row.title}</div><div className="t">{second}</div>{status[id]?.message ? <div className="t" role="status">{status[id].message}</div> : null}</div>
+        <div className="m"><div className="n">{row.gone ? row.title : row.to ?? row.title}</div><div className="t">{second}</div>{status[id]?.message ? <div className="t" role="status">{status[id].message}</div> : null}</div>
         {onWay(row) ? <span className="way">On its way</span> : null}
         <span className="p">${row.amount}</span>
       </>
     );
     const spacer = boxed ? <span className="nob" aria-hidden="true" /> : null;
     if (onWay(row)) return <div className="rw1" key={id}>{spacer}{cells}</div>;
-    if (row.charge === 'confirm') return <div className="rw1" key={id}>{spacer}{cells}<a className="cp" href={`/b/${encodeURIComponent(id)}/#pay`}>Finish ↗</a></div>;
+    if (row.charge === 'confirm') return <div className="rw1" key={id}>{spacer}{cells}{step(row, 'Finish ↗', 'authenticate')}</div>;
     if (BY_HAND.has(current)) {
       return (
         <div className="rw1" key={id}>
@@ -131,15 +150,15 @@ export default function PayCard({ me, onChanged, onCard }) {
         </div>
       );
     }
-    if (current === 'other') return <div className="rw1" key={id}>{cells}<a className="cp" href={`/b/${encodeURIComponent(id)}/`}>Open</a></div>;
-    if (!boxed) return <div className="rw1" key={id}>{cells}<a className="cp" href={`/b/${encodeURIComponent(id)}/#pay`}>Pay ↗</a></div>;
+    if (current === 'other') return <div className="rw1" key={id}>{cells}{row.gone ? null : <a className="cp" href={`/b/${encodeURIComponent(id)}/`}>Open</a>}</div>;
+    if (!boxed) return <div className="rw1" key={id}>{cells}{step(row, 'Pay ↗', current === 'paypal' ? 'pay-paypal' : 'pay')}</div>;
     if (!pickable.includes(row)) return <div className="rw1" key={id}>{spacer}{cells}</div>;
     const isOn = ticked.has(id);
     return (
       <label className="rw1" key={id}>
         <input type="checkbox" checked={isOn} onChange={() => toggle(id)} aria-label={`Pay ${row.to ?? row.title} $${row.amount}, ${row.title}`} />
         {cells}
-        {isOn ? null : <a className="cp" href={`/b/${encodeURIComponent(id)}/#pay`}>Pay ↗</a>}
+        {isOn ? null : step(row, 'Pay ↗', 'pay')}
       </label>
     );
   };

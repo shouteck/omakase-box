@@ -138,7 +138,7 @@ describe.each(['stripe'] as const)('payment history: %s', rail => {
     await r.env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, provider, at, origin) VALUES (?, 'charging', 41, 'solver', ?, 45, ?, ?, ?, 'agent')`)
       .bind(POSTED, rail === 'stripe' ? 'acct_solver' : 'SOLVERPAYPAL1', rail === 'stripe' ? 'pm_owner' : 'VAULT1', rail === 'stripe' ? null : 'paypal', r.clock.at).run();
     faults.private.on(); await r.env.DB.prepare('UPDATE repositories SET read_at = 0').run(); await ticks(20);
-    expect(await held()).toBe(false); expect(await charge()).toMatchObject({ state: 'charging' }); expect(count()).toBe(0);
+    expect(await held()).toBe(false); expect(await charge()).toMatchObject({ state: 'looked' }); expect(count()).toBe(0);
   });
 });
 

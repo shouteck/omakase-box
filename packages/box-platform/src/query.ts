@@ -3,7 +3,7 @@
 import { type Env, GitHub, GitHubUnavailable, BudgetSpent } from './github.js';
 import { type BountyPayment, emptyPayment, landedOf, landedWhere, loadPayments, ownersMatching, OWNER_RECORD_FILTERS, paymentOf } from './payments.js';
 import { readRepository, unlisted } from './refresh.js';
-import { type Db, getMeta, REWARD_CHANGED } from './store.js';
+import { type Db, getMeta, ON_GITHUB, REWARD_CHANGED } from './store.js';
 
 const MAX_QUERY = 100;
 const RENDER_RECHECK_MS = 5 * 60000;
@@ -62,7 +62,7 @@ export const UNSETTLED_WHERE = [`NOT EXISTS (SELECT 1 FROM charges c WHERE c.bou
 /** PF73: an accepted bounty is not open: the owner chose its solution (acceptance), until it is unaccepted or paid. */
 export const OPEN_WHERE = [`b.issue_state = 'open'`, `b.approval IS NOT 'pending'`, `NOT EXISTS (SELECT 1 FROM pull_requests m WHERE m.bounty_id = b.id AND m.state = 'merged')`, `NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)`, ...UNSETTLED_WHERE];
 export const OPEN_COUNT = `(SELECT COUNT(*) FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'open')`;
-export const FROM_LISTED = 'FROM bounties b JOIN repositories r ON r.name = b.repository';
+export const FROM_LISTED = `FROM bounties b JOIN repositories r ON r.name = b.repository AND ${ON_GITHUB}`;
 
 /**
  * S8: completed is accepted, or settled (a provider's paid, or the owner's record), or has a merged solution that counts. Never pending.
@@ -201,7 +201,7 @@ export async function acceptedFact(db: Db, id: string): Promise<AcceptedRow | nu
 /** One bounty, or null when the board may not say anything about it. */
 export async function readBounty(env: Env, id: string, now: number): Promise<BountyFacts | null> {
   if (!/^bt-[a-f\d]{12}$/.test(id)) return null;
-  const select = `SELECT b.*, ${REWARD_CHANGED} AS changed, r.language, r.languages, r.default_branch, r.read_at FROM bounties b JOIN repositories r ON r.name = b.repository WHERE b.id = ?`;
+  const select = `SELECT b.*, ${REWARD_CHANGED} AS changed, r.language, r.languages, r.default_branch, r.read_at ${FROM_LISTED} WHERE b.id = ?`;
   const row = await env.DB.prepare(select).bind(id).first<BountyRow>();
   // PF9b: a repository the board never lists is not shown, even before the next run removes it.
   if (row === null || unlisted(env, row.repository)) return null;

@@ -3,7 +3,7 @@
 // purge. Each fact says whose word it is; none of this says who is right.
 import { chargeWords } from './charge-words.js';
 import { type Counted, countMerges, landedSql, SINCE, verdictOf } from './merge-counts.js';
-import type { Db } from './store.js';
+import { type Db, ON_GITHUB } from './store.js';
 import { currentReceipt, type PaidEvent, payeeOf, type PaymentFacts, type Receipt, same, standingRecord } from './visibility.js';
 
 const DAY = 86400000;
@@ -209,13 +209,13 @@ export const emptyPayment = (row: Pick<BountyPayment, 'id' | 'title' | 'reposito
 /** Each named owner's counts, keyed in lower case. An owner with no merges has the same shape, zeros and no history. */
 export async function ownerRecords(db: Db, logins: readonly string[], now: number): Promise<Map<string, OwnerRecord>> {
   const lower = [...new Set(logins.map(login => login.toLowerCase()))];
-  const all = await loadPayments(db, 'LOWER(b.poster) IN (SELECT value FROM json_each(?))', JSON.stringify(lower));
+  const all = await loadPayments(db, `${ON_GITHUB} AND LOWER(b.poster) IN (SELECT value FROM json_each(?))`, JSON.stringify(lower));
   return new Map(lower.map(login => [login, ownerRecord(all.filter(input => input.poster.toLowerCase() === login), now)]));
 }
 
 /** The lower-case logins of owners with a counted merge meeting this filter; `no-history` is everyone but those with history. */
 export async function ownersMatching(db: Db, filter: string, now: number): Promise<{ logins: string[]; negate: boolean }> {
-  const all = await loadPayments(db, '1 = 1');
+  const all = await loadPayments(db, ON_GITHUB);
   const posters = [...new Set(all.map(input => input.poster.toLowerCase()))];
   const records = posters.map(login => [login, ownerRecord(all.filter(input => input.poster.toLowerCase() === login), now)] as const);
   if (filter === 'no-history') return { logins: records.filter(([, record]) => record.has_history).map(([login]) => login), negate: true };
