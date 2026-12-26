@@ -11,6 +11,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fixture, postedFixture, sharedFixture, prHead, commitFor } from './github-fixture.js';
 import { CLI_DIST, git, readRecordRaw, writeRecordRaw } from './support.js';
+import { scratchHomePerTest } from './scratch-home.js';
+scratchHomePerTest('bt19');
 
 const box = (cwd: string, args: string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });

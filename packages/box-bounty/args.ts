@@ -245,7 +245,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     example: 'omakase-box take bt-a1b2c3d4e5f6',
     positionals: 1,
     switches: { '--preview': { help: 'show the repository, branch, commit, folder and reward; nothing is written to GitHub or to this computer' } },
-    values: { '--into': { arg: '<new folder>', missing: 'a folder', help: 'clone here instead of a fresh folder under the system\'s temporary folder; it must not exist yet' } }
+    values: { '--into': { arg: '<new folder>', missing: 'a folder', help: 'clone here instead of <home folder>/omakase-box/<id>; it must not exist yet' } }
   },
   submit: {
     label: 'omakase-box submit', usage: 'omakase-box submit <id>',

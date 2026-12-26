@@ -9,6 +9,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { attemptStatus, loadTaken, submitTaken, takeBounty } from '../../../packages/box-bounty/index.js';
 import { postedFixture, type GhState } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
+import { scratchHomePerTest } from './scratch-home.js';
+scratchHomePerTest('pf26');
 
 const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
 let folder: string;
@@ -31,7 +33,7 @@ const SINCE = '2026-11-01T00:00:00.000Z';
 const PAID = '2026-11-02T00:00:00.000Z';
 /** The board's public detail: the fields take reads, and the payment facts status reads. */
 const detail = (bare: string, id: string, payment: Record<string, unknown> = { state: 'nothing-owed' }, accepted: number | null = null) => ({ bounty: {
-  id, title: 'Fix the parser', state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, issue_number: 61,
+  id, poster_says: { title: 'Fix the parser' }, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, issue_number: 1,
   answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) }, solutions: { total: 1 }, payment, solution_list: [],
   accepted: accepted === null ? null : { pull_request: accepted }
 } });
@@ -95,8 +97,8 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
     expect(attemptStatus(id)).toBe(`${id} submitted #${number}, waiting for @owner`);
     // The poster's tool lands the attempt on the bounty branch; GitHub then marks the pull request merged.
     git(bare, ['update-ref', `refs/heads/box-bounty/${id}`, `refs/heads/box-solve/${id}-solver`]);
-    // Merged without an accept still counts as accepted (BT109); the board says nothing owed yet.
-    expect(attemptStatus(id)).toBe(`${id} accepted; nothing owed yet`);
+    // Merged without an accept still counts as accepted (BT109); the website has not read it yet.
+    expect(attemptStatus(id)).toBe(`${id} accepted; the website has not read it yet`);
   }));
 
   it('each payment state reads from the board\'s public answer as its own line, from the solver\'s side; no board session is used', () => postedFixture(({ bare, id, state, update }) => {
@@ -105,8 +107,8 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
     const page = `${board}/b/${id}/`;
     const states: [Record<string, unknown>, string][] = [
       [{ state: 'no-reward' }, `${id} accepted; no reward, so nothing is owed`],
-      [{ state: 'nothing-owed' }, `${id} accepted; nothing owed yet`],
-      [{ state: 'merged-not-on-default' }, `${id} accepted; nothing owed yet`],
+      [{ state: 'nothing-owed' }, `${id} accepted; the website has not read it yet`],
+      [{ state: 'merged-not-on-default' }, `${id} accepted; the website has not read it yet`],
       [{ state: 'owed', owed: { to: 'solver', amount: 45, since: SINCE } }, `${id} accepted, @owner owes you $45`],
       [{ state: 'owed', owed: { to: 'fern', amount: 45, since: SINCE } }, `${id} accepted, @owner owes @fern $45`],
       [{ state: 'owner-decides', owed: { to_one_of: ['solver', 'fern'], amount: 45, since: SINCE } }, `${id} accepted; @owner chooses whom to pay`],

@@ -17,6 +17,8 @@ import { sharedPostedFixture } from './github-fixture.js';
 import { settingsFile } from '../../../packages/box-bounty/index.js';
 import { collectSites, ROOT } from './refusal-sites.js';
 import { CLI_DIST, git, makeRepo, runRoot } from './support.js';
+import { scratchHomePerTest } from './scratch-home.js';
+scratchHomePerTest('bt40');
 
 const cli = (cwd: string, args: readonly string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });

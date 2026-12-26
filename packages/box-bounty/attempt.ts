@@ -5,6 +5,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { acceptanceOf } from './accept.js';
 import { boardAddress, readBountyView } from './board.js';
 import { scanCommits } from './commit-scan.js';
 import { BountyRefused } from './errors.js';
@@ -83,6 +84,27 @@ function takenOrRefuse(id: string): Taken {
   const taken = loadTaken(id);
   if (taken === null) throw new BountyRefused('not-taken', `${id} is not a bounty you took; nothing changed; next: omakase-box take ${id}, or omakase-box status inside the checkout that posted it`);
   return taken;
+}
+
+/** The bounty's issue on GitHub, read now: open or closed. A read GitHub refuses is refused with GitHub's own reason (BT117). */
+function issueStateOf(root: string, repository: string, number: number): 'open' | 'closed' {
+  const issue = readOnlyApi(root, `repos/${repository}/issues/${number}`);
+  const state = isObject(issue) ? issue['state'] : undefined;
+  if (state === 'open' || state === 'closed') return state;
+  return invalid('github-response-invalid', `GitHub did not say issue #${number} on ${repository} is open or closed; nothing changed; next: check gh auth status, then run the same command again`);
+}
+
+/** The issue as `status` reads it: the number the record kept (or the board's, for a take made before it was kept), and GitHub's
+    state for it. A read that fails is null: `status` says GitHub could not be read rather than guess. */
+function issueNow(taken: Taken): { readonly number: number | null; readonly state: 'open' | 'closed' | null } {
+  let number = taken.issue ?? null;
+  if (number === null) {
+    try { number = bountyFacts(taken.id).issueNumber; }
+    catch (error) { if (error instanceof BountyRefused) return { number: null, state: null }; throw error; }
+  }
+  if (number === null) return { number, state: null };
+  try { return { number, state: issueStateOf(workRoot(taken), taken.repository, number) }; }
+  catch (error) { if (error instanceof BountyRefused) return { number, state: null }; throw error; }
 }
 
 const retargeted = (taken: Taken, attempt: Attempt): string => `pull request #${taken.pullRequest!.number} now targets ${JSON.stringify(attempt.base.slice(0, 100))}, not the bounty's branch ${taken.bountyBranch} — someone changed it`;
@@ -240,8 +262,12 @@ export function submitTakenResult(id: string): SubmitResult {
   if (uncommittedChanges(workspace)) throw new BountyRefused('uncommitted-changes', `${workspace} has uncommitted changes; nothing changed; next: commit or discard them first, then omakase-box submit ${id}`);
   // 2. The secret and never-ship scan of the commits, before anything has left this computer.
   const unscanned = scanWorkspace(taken);
-  // 3. The bounty is still open on the website.
-  const facts = bountyFacts(id);
+  // 3. GitHub first (BT117): the bounty's issue is read there before anything is pushed, and a closed one is refused here.
+  let board: Facts | null = null;
+  const issue = taken.issue ?? (board = bountyFacts(id)).issueNumber;
+  if (issue !== null && issueStateOf(workspace, taken.repository, issue) === 'closed') throw new BountyRefused('bounty-not-open', `${id} is closed on GitHub; nothing changed; next: omakase-box status ${id}`);
+  // 3b. The bounty is still open on the website.
+  const facts = board ?? bountyFacts(id);
   if (!facts.open) throw new BountyRefused('bounty-not-open', `${id} is no longer open on the board; nothing changed; next: omakase-box status ${id}`);
   if (facts.issueNumber === null) throw new BountyRefused('board-unread', `the board's answer for ${id} names no issue number, so the pull request cannot say which bounty it answers; nothing changed; next: the owner checks the bounty on the board, then submit again`);
   const login = signedAccount(workspace);
@@ -365,7 +391,7 @@ function acceptedLine(id: string, view: BountyView | null, number: number, merge
       return `${owed}${notReady ? '; next: omakasebox.dev/me/#get-paid' : ''}`;
     }
     case 'no-reward': return `${id} accepted; no reward, so nothing is owed`;
-    case 'nothing-owed': case 'merged-not-on-default': return `${id} accepted; nothing owed yet`;
+    case 'nothing-owed': case 'merged-not-on-default': return `${id} accepted; the website has not read it yet`;
     case 'owner-decides': case 'owner-chooses': return `${id} accepted; ${who} chooses whom to pay`;
   }
 }
@@ -389,6 +415,28 @@ function commentLines(attempt: Attempt, poster: string | null, solver: string | 
 
 // ---- status ----
 
+/** A closed issue whose website answer names no accepted solution (BT117): the acceptance GitHub shows for the bounty, read from the
+    taken folder. Its own pull request is accepted; another's is named as the accepted one; none is nothing accepted. */
+function closedLine(id: string, taken: Taken, n: number, poster: string, view: BountyView | null, solver: string | null): string {
+  const shown = acceptanceOf(workRoot(taken), id, taken.repository, n, poster, taken.bountyBranch!, taken.baseCommit!);
+  if (shown === null) return `${id} closed, nothing accepted`;
+  if (solver !== null && shown.solver.toLowerCase() === solver.toLowerCase()) return acceptedLine(id, view, shown.n, false, poster, solver);
+  return `${id} not accepted, #${shown.n} was`;
+}
+
+/** A taken bounty with no pull request (BT117): the website's answer first, then the issue on GitHub. Nothing is written. */
+function takenStatus(id: string, taken: Taken): string {
+  const folder = taken.workspace ?? 'your folder';
+  const view = readBountyView(id);
+  if (view?.accepted != null) return `${id} closed, #${view.accepted} was accepted`;
+  const issue = issueNow(taken);
+  if (issue.state === 'open') return `${id} in progress in ${folder}; next: omakase-box submit ${id}`;
+  if (issue.state === 'closed') return view === null || view.fact.kind === 'unreachable'
+    ? `${id} closed on GitHub; the website could not be read, so acceptance is not stated`
+    : `${id} closed, nothing accepted`;
+  return `${id} in progress in ${folder}; GitHub could not be read`;
+}
+
 const stageWords = (taken: Taken): string => ({ taken: 'taken', submitted: 'submitted', withdrawn: 'withdrawn' })[taken.stage];
 
 /** `status <id>` on a bounty this account took (BT109): one line that says how it stands, read from GitHub and the board's
@@ -396,7 +444,7 @@ const stageWords = (taken: Taken): string => ({ taken: 'taken', submitted: 'subm
 export function attemptStatus(id: string, options: { readonly comments?: boolean } = {}): string {
   const taken = takenOrRefuse(id);
   if (taken.stage === 'withdrawn') return `${id} withdrawn by you${taken.pullRequest === undefined ? '' : `; pull request #${taken.pullRequest.number} is closed`}`;
-  if (taken.pullRequest === undefined) return `${id} in progress in ${taken.workspace ?? 'your folder'}; next: omakase-box submit ${id}`;
+  if (taken.pullRequest === undefined) return takenStatus(id, taken);
   const number = taken.pullRequest.number;
   const attempt = readAttempt(taken);
   const view = readBountyView(id);
@@ -406,7 +454,12 @@ export function attemptStatus(id: string, options: { readonly comments?: boolean
   const mergedHere = attempt.state === 'merged' && attempt.base === taken.bountyBranch;
   // A merge into the bounty branch counts as accepted, with or without an accept (BT109).
   const accepted = mergedHere || view?.accepted === number;
+  // BT117: the issue is closed on GitHub, and the website names no accepted solution: GitHub says who, if anyone, was accepted.
+  const issue = issueNow(taken);
+  const closed = !accepted && view?.accepted == null && attempt.state !== 'merged' && issue.state === 'closed' && issue.number !== null && poster !== null
+    && taken.workspace !== undefined && existsSync(taken.workspace) ? { n: issue.number, poster } : null;
   const line = accepted ? acceptedLine(id, view, number, mergedHere, poster, solver)
+    : closed !== null ? closedLine(id, taken, closed.n, closed.poster, view, solver)
     : view !== null && view.accepted !== null ? `${id} not accepted, #${view.accepted} was`
     : view?.state === 'closed' ? `${id} closed, nothing accepted`
     : attempt.state === 'open' && attempt.base !== taken.bountyBranch ? `${id} ${retargeted(taken, attempt)}`

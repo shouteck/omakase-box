@@ -13,6 +13,8 @@ import { pullRequestText, setSubmitPauseForTests } from '../../../packages/box-b
 import { saveTaken, type Taken } from '../../../packages/box-bounty/take.js';
 import { postedFixture, type GhState } from './github-fixture.js';
 import { git, runRoot } from './support.js';
+import { scratchHomePerTest } from './scratch-home.js';
+scratchHomePerTest('bt115-submit');
 
 const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
 let folder: string;
@@ -31,8 +33,8 @@ type Bounty = Record<string, unknown>;
 /** The board lists the posted bounty as it stands on the bare remote; `over` replaces what the test changes. */
 function listed(bare: string, id: string, over: Bounty = {}): string {
   const base = git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]);
-  const bounty = { id, title: 'Fix the parser', state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' },
-    issue_number: 61, answer: { branch: `box-bounty/${id}`, base_commit: base }, ...over };
+  const bounty = { id, poster_says: { title: 'Fix the parser' }, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' },
+    issue_number: 1, answer: { branch: `box-bounty/${id}`, base_commit: base }, ...over };
   writeFileSync(join(folder, 'routes.json'), JSON.stringify({ [`/bounties/${id}.json`]: { status: 200, body: { bounty } } }));
   setBoardAddress(board);
   return base;
@@ -52,7 +54,7 @@ function work(workspace: string, text = 'fixed\n', message = 'Fix app.txt'): voi
 const attemptsOf = (state: () => GhState, id: string) => state().prs.filter(pr => pr.headRef?.startsWith(`box-solve/${id}`));
 const forkRequests = (state: () => GhState) => state().calls.filter(call => call.join(' ').includes('/forks')).length;
 const fork = (scratch: string) => join(scratch, 'fork.git');
-const bodyOf = (board: string, id: string, login: string, reward = 45, issue = 61) => [
+const bodyOf = (board: string, id: string, login: string, reward = 45, issue = 1) => [
   reward > 0 ? `For the **$${reward}** bounty in #${issue}.` : `For the bounty in #${issue}.`,
   ...(reward > 0 ? [`Merging or accepting this means @${login} is owed the $${reward}.`] : []),
   `[See the bounty on Omakase Box](${board}/b/${id}/)`
@@ -323,18 +325,21 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     expect(attemptStatus(id)).toContain(`${id} submitted #900`);
   }));
 
-  it('status before submit says the attempt is in progress in its folder, and reads GitHub for nothing', () => postedFixture(({ bare, id, state, update }) => {
+  it('status before submit says the attempt is in progress in its folder; GitHub is read for the issue only, and nothing is written', () => postedFixture(({ bare, id, state, update }) => {
     update({ account: 'solver' });
     const workspace = takeIt(bare, id);
     const before = state().calls.length;
     expect(attemptStatus(id)).toBe(`${id} in progress in ${workspace}; next: omakase-box submit ${id}`);
-    expect(state().calls.slice(before)).toEqual([]);
+    // BT117: the issue is read on GitHub (a read), and no request writes anything.
+    const made = state().calls.slice(before).map(call => call.join(' '));
+    expect(made.filter(call => /--method|-X|POST|PATCH|PUT|DELETE/.test(call))).toEqual([]);
+    expect(made.some(call => call.includes('repos/owner/project/issues/1'))).toBe(true);
   }));
 
   it('the bounty\'s title is one line, the board\'s escape applies, and 256 characters at most; a mention, a link or a closing word in it adds nothing to the body', () => postedFixture(({ bare, id, state, update }) => {
     update({ account: 'solver' });
     const hostile = 'Fix <b> @someone fixes #3\n## Injected [link](https://evil.example)\r\n';
-    const workspace = takeIt(bare, id, { title: hostile });
+    const workspace = takeIt(bare, id, { poster_says: { title: hostile } });
     work(workspace);
     submitTakenResult(id);
     const pr = attemptsOf(state, id)[0]! as unknown as { title: string; body: string };

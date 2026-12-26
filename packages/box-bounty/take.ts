@@ -2,9 +2,9 @@
 // bounty is read from the board's public detail, the bounty branch is cloned (a public clone, in Git's foreign mode: no
 // hook, filter or merge driver runs), and the local branch box-solve/<id> is made there. No fork, push, commit or pull
 // request is made until `submit`. The tool never runs the poster's code: the agent runs tests in the workspace.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { readBountyDetail } from './board.js';
 import { BountyRefused } from './errors.js';
 import { api, invalid, isObject, remoteUrl } from './gh.js';
@@ -21,6 +21,8 @@ export interface Taken {
   readonly reward?: number;
   /** The account that posted the bounty, as the board said when it was taken: `status` names it when the board cannot be read now. */
   readonly poster?: string;
+  /** The issue the bounty is posted on, read at take. `submit` and `status` ask GitHub about it; a take made before this was kept has none, and the board's answer is read then. */
+  readonly issue?: number;
 }
 
 export const ID = /^bt-[a-f\d]{12}$/;
@@ -37,7 +39,10 @@ export function loadTaken(id: string): Taken | null {
     if (value['stage'] === 'waiting' && value['id'] === id) return null;
     if (value['id'] !== id || typeof value['repository'] !== 'string' || !['taken', 'submitted', 'withdrawn'].includes(String(value['stage']))) throw new Error('shape');
     const { kind: _kind, ...rest } = value;
-    return rest as unknown as Taken;
+    const taken = rest as unknown as Taken;
+    // BT117: a take whose folder is gone, with nothing submitted, is given up: it counts as never taken, and nothing is deleted here.
+    if (taken.stage === 'taken' && taken.workspace !== undefined && !existsSync(taken.workspace)) return null;
+    return taken;
   } catch { throw new BountyRefused('taken-record-unreadable', `the record of ${id} at ${takenFile(id)} does not read; nothing changed; next: remove that file and take the bounty again`); }
 }
 export const takenIds = (): string[] => existsSync(takenDir()) ? readdirSync(takenDir()).flatMap(name => /^(bt-[a-f\d]{12})\.json$/.exec(name)?.[1] ?? []) : [];
@@ -56,9 +61,12 @@ export function bountyFacts(id: string): Facts {
   const answer = isObject(b['answer']) ? b['answer'] : {};
   const reward = isObject(b['reward']) ? b['reward']['amount'] : undefined;
   const owner = isObject(b['owner']) ? b['owner']['login'] : undefined;
+  // The bounty's title is the poster's words on the board (poster_says), never a top-level field.
+  const title = isObject(b['poster_says']) ? b['poster_says']['title'] : undefined;
   const listed = b['way_in'] === 'listed' && typeof answer['closes_issue'] === 'string' && /^Fixes #\d{1,9}$/.test(answer['closes_issue']) && typeof answer['branch'] === 'string' && /^[\w./-]{1,255}$/.test(answer['branch']);
   if (b['id'] !== id || repository === null || (!listed && answer['branch'] !== `box-bounty/${id}`) || typeof answer['base_commit'] !== 'string' || !/^[a-f\d]{40}$/.test(answer['base_commit'])
-    || typeof reward !== 'number' || !Number.isSafeInteger(reward) || reward < 0 || typeof b['pays_on_merge'] !== 'boolean' || typeof owner !== 'string') {
+    || typeof reward !== 'number' || !Number.isSafeInteger(reward) || reward < 0 || typeof b['pays_on_merge'] !== 'boolean' || typeof owner !== 'string'
+    || typeof title !== 'string' || title.trim() === '') {
     throw new BountyRefused('board-unread', `the board's answer for ${id} did not read as a bounty; nothing was taken; next: check the id with omakase-box discover`);
   }
   const issue = b['issue_number'];
@@ -73,14 +81,15 @@ export function bountyFacts(id: string): Facts {
   };
   return {
     repository, bountyBranch: answer['branch'] as string, baseCommit: answer['base_commit'], reward, paysOnMerge: b['pays_on_merge'], owner,
-    open: b['state'] === 'open' || b['state'] === 'solutions-waiting', title: typeof b['title'] === 'string' ? b['title'] : '',
+    open: b['state'] === 'open' || b['state'] === 'solutions-waiting', title,
     issueNumber: typeof issue === 'number' && Number.isSafeInteger(issue) && issue > 0 ? issue : fromLink(),
     closesIssue: listed ? answer['closes_issue'] as string : null
   };
 }
 
 export interface TakeOptions {
-  /** A folder to clone into instead of a fresh one under the system's temporary folder. It must not exist yet. */
+  /** A folder to make the take in: the checkout goes to work/ inside it. It must not exist yet. Without it the checkout is
+      <home folder>/omakase-box/<id> (BT117). */
   readonly into?: string;
 }
 export type TakeResult = { readonly kind: 'taken'; readonly taken: Taken; readonly lines: readonly string[] };
@@ -90,23 +99,32 @@ function eligibleTake(id: string): { readonly facts: Facts } {
   if (!ID.test(id)) throw new BountyRefused('bounty-id-invalid', `"${id.slice(0, 40)}" is not a bounty id; nothing was taken; next: an id from omakase-box discover, such as bt-0123456789ab`);
   const existing = loadTaken(id);
   if (existing?.workspace !== undefined && existsSync(existing.workspace)) {
-    throw new BountyRefused('already-taken', `${id} is already taken, in ${existing.workspace}; nothing changed; next: work there, or omakase-box close ${id} to withdraw`);
+    throw new BountyRefused('already-taken', `${id} is already taken, in ${existing.workspace}; nothing changed; next: work there, or delete the folder to give up`);
   }
   const facts = bountyFacts(id);
   if (!facts.open) throw new BountyRefused('bounty-not-open', `${id} is no longer open on the board; nothing was taken; next: omakase-box discover for open ones`);
   return { facts };
 }
 
-function checkWorkspace(into: string | undefined): void {
-  if (into !== undefined && existsSync(into)) throw new BountyRefused('workspace-exists', `${into} already exists, and the workspace must be a new folder; nothing was taken; next: name a folder that does not exist, or leave --into out`);
+/** The checkout a take makes: the folder itself by default (the owner's decision, BT117), or work/ inside `--into`. */
+export const defaultWorkspace = (id: string): string => join(homedir(), 'omakase-box', id);
+const workspaceFor = (id: string, into: string | undefined): string => into === undefined ? defaultWorkspace(id) : join(into, 'work');
+
+/** A take makes a new folder, and writes over nothing: an existing one is refused, untouched. */
+function checkWorkspace(id: string, into: string | undefined): void {
+  const target = into ?? defaultWorkspace(id);
+  if (!existsSync(target)) return;
+  throw new BountyRefused('workspace-exists', into !== undefined
+    ? `${into} already exists, and the workspace must be a new folder; nothing was taken; next: name a folder that does not exist, or leave --into out`
+    : `${target} already exists, and the workspace must be a new folder; nothing was taken; next: remove that folder, or name a folder that does not exist with --into`);
 }
 
 /** The preview writes nothing and asks GitHub nothing: the board's answer is what it shows. */
 export function previewTake(id: string, options: TakeOptions = {}) {
   const { facts } = eligibleTake(id);
-  checkWorkspace(options.into);
+  checkWorkspace(id, options.into);
   const branch = `box-solve/${id}`;
-  const folder = options.into === undefined ? null : join(options.into, 'work');
+  const folder = workspaceFor(id, options.into);
   return {
     id, taken: false as const, repository: facts.repository, bountyBranch: facts.bountyBranch, branch, baseCommit: facts.baseCommit,
     workspace: folder, reward: facts.reward,
@@ -115,7 +133,7 @@ export function previewTake(id: string, options: TakeOptions = {}) {
       `repository: ${facts.repository}`,
       `branch: ${branch}, made from ${facts.bountyBranch} at ${facts.baseCommit}`,
       `commit: ${facts.baseCommit}`,
-      `folder: ${folder ?? 'a new folder under the system temporary folder, with the checkout in work/'}`,
+      `folder: ${folder}`,
       `reward: ${facts.reward > 0 ? `$${facts.reward}` : 'none'}`,
       'nothing is written to GitHub. Taking clones the public repository and makes the branch on this computer.',
       'preview only — nothing was taken. Run again without --preview to take it.'
@@ -125,26 +143,33 @@ export function previewTake(id: string, options: TakeOptions = {}) {
 
 export function takeBounty(id: string, options: TakeOptions = {}): TakeResult {
   const { facts } = eligibleTake(id);
-  const root = options.into === undefined ? mkdtempSync(join(tmpdir(), `box-take-${id}-`)) : options.into;
-  if (options.into !== undefined) {
-    checkWorkspace(options.into);
-    mkdirSync(options.into, { recursive: true });
+  checkWorkspace(id, options.into);
+  const workspace = workspaceFor(id, options.into);
+  const root = dirname(workspace);
+  // What this run makes is removed again if the take fails halfway (BT117); nothing else is ever removed.
+  const madeRoot = !existsSync(root);
+  mkdirSync(root, { recursive: true });
+  try {
+    // A public clone of the bounty branch only, in Git's foreign mode: no hook, filter or merge driver runs.
+    git(root, ['clone', '--quiet', '--no-tags', '--single-branch', '--branch', facts.bountyBranch, remoteUrl(facts.repository), workspace]);
+    const base = git(workspace, ['rev-parse', 'HEAD']);
+    if (facts.closesIssue === null && base !== facts.baseCommit) throw new BountyRefused('bounty-branch-moved', `${facts.bountyBranch} is at ${base.slice(0, 12)} on GitHub, not the ${facts.baseCommit.slice(0, 12)} the board lists; nothing was taken; next: wait for the board to read the bounty again, then take it`);
+    const branch = `box-solve/${id}`;
+    git(workspace, ['switch', '--quiet', '-c', branch]);
+    const taken: Taken = { id, repository: facts.repository, stage: 'taken', at: new Date().toISOString(), branch, bountyBranch: facts.bountyBranch, baseCommit: base, workspace, reward: facts.reward, poster: facts.owner,
+      ...(facts.issueNumber === null ? {} : { issue: facts.issueNumber }) };
+    saveTaken(taken);
+    return { kind: 'taken', taken, lines: [
+      `Taken: ${id}`,
+      `Folder: ${workspace}`,
+      'This is a stranger\'s code. Work only in this folder, with no credentials in reach.',
+      `next: commit your work there, then omakase-box submit ${id}`
+    ] };
+  } catch (error) {
+    if (existsSync(workspace)) rmSync(workspace, { recursive: true, force: true });
+    if (madeRoot) { try { rmdirSync(root); } catch { /* not empty: left as it is */ } }
+    throw error;
   }
-  const workspace = join(root, 'work');
-  // A public clone of the bounty branch only, in Git's foreign mode: no hook, filter or merge driver runs.
-  git(root, ['clone', '--quiet', '--no-tags', '--single-branch', '--branch', facts.bountyBranch, remoteUrl(facts.repository), workspace]);
-  const base = git(workspace, ['rev-parse', 'HEAD']);
-  if (facts.closesIssue === null && base !== facts.baseCommit) throw new BountyRefused('bounty-branch-moved', `${facts.bountyBranch} is at ${base.slice(0, 12)} on GitHub, not the ${facts.baseCommit.slice(0, 12)} the board lists; nothing was taken and the folder at ${workspace} is left as it is; next: wait for the board to read the bounty again, then take it`);
-  const branch = `box-solve/${id}`;
-  git(workspace, ['switch', '--quiet', '-c', branch]);
-  const taken: Taken = { id, repository: facts.repository, stage: 'taken', at: new Date().toISOString(), branch, bountyBranch: facts.bountyBranch, baseCommit: base, workspace, reward: facts.reward, poster: facts.owner };
-  saveTaken(taken);
-  return { kind: 'taken', taken, lines: [
-    `Taken: ${id}`,
-    `Folder: ${workspace}`,
-    'This is a stranger\'s code. Work only in this folder, with no credentials in reach.',
-    `next: commit your work there, then omakase-box submit ${id}`
-  ] };
 }
 
 /** `close` on a bounty taken with the older tool, which opened a draft, or on one already submitted: the pull request is closed. */
