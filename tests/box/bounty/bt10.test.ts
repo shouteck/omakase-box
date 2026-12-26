@@ -161,7 +161,7 @@ it('an ended bounty is read from its issue each time: the block says how it ende
   expect(loadRecord(repo, id).stage).toBe('withdrawn');
   expect(renderHelp()).toContain('status [<id>]');
   update({ fail: '/issues' });
-  expect(() => renderStatus(repo, { id })).toThrow('GitHub could not be asked for one');
+  expect(() => renderStatus(repo, { id })).toThrow('was not read from GitHub');
 }, { collected: false }));
 
 for (const mode of ['empty-next', 'repeat-next', 'bad-edge'] satisfies NonNullable<import('./github-fixture.js').GhState['graphqlMode']>[]) {

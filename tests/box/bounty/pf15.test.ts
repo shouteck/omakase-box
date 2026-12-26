@@ -78,7 +78,7 @@ describe('against a board', { timeout: 180000 }, () => {
     expect(status).not.toContain('Payment:');
   }));
 
-  it('an unasked status says nothing of an owed payment; asked about the bounty, it does', () => fixture(({ repo, id, scratch, pr }) => {
+  it('an owed payment shows in the overview and when asked about the bounty', () => fixture(({ repo, id, scratch, pr }) => {
     rewarded(scratch, board);
     routes({});
     rewriteRecordRaw(repo, id, raw => { raw['reward'] = { amount: 5 }; });
@@ -89,7 +89,8 @@ describe('against a board', { timeout: 180000 }, () => {
     applyBounty(repo, id, 1, { commit: sha });
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'owed', owed: { to: 'solver1', amount: 5, since: '2026-10-15T00:00:00Z' } }) } });
     readBoardFacts(repo);
-    expect(renderStatus(repo)).not.toContain('Payment:');
+    // BT118: a closed bounty has no file, so the overview carries the debt itself.
+    expect(renderStatus(repo)).toContain(`${id} Payment: $5 to @solver1. See ${board}/b/${id}/`);
     expect(renderStatus(repo, { id })).toContain(`  Payment: $5 to @solver1. See ${board}/b/${id}/\n`);
   }));
 });

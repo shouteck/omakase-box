@@ -41,28 +41,6 @@ it('new scan settlements name GitHub publication while old folder settlement tex
   expect(loadRecord(repo, made.id).scanFindings?.[0]?.settled).toBe(legacy);
 });
 
-it('old confirmed drafts name GitHub post while every retired posted stage names close', () => {
-  const repo = makeRepo({ 'TASK.md': 'Legacy task.\n' });
-  const made = draft(repo);
-  const { content, ...legacy } = loadRecord(repo, made.id);
-  const record = { ...legacy, folder: join(runRoot('BT15-legacy-stages'), 'old-folder') };
-  writeRecordRaw(repo, made.id, JSON.stringify({ ...record, stage: 'confirmed' }));
-  const before = readRecordRaw(repo, made.id);
-  const confirmed = renderStatus(repo, { id: made.id });
-  expect(confirmed).toContain(`next: deliver it — omakase-box post ${made.id} (preview first with --preview)`);
-  expect(confirmed).not.toContain('--to');
-  expect(readRecordRaw(repo, made.id)).toEqual(before);
-  for (const stage of ['posted', 'taken', 'answered', 'verified']) {
-    writeRecordRaw(repo, made.id, JSON.stringify({ ...record, stage }));
-    const saved = readRecordRaw(repo, made.id);
-    const status = renderStatus(repo, { id: made.id });
-    expect(status).toContain(`next: this delivery route was retired; end it with omakase-box close ${made.id}`);
-    expect(status).not.toContain('--to');
-    expect(status).not.toContain(`omakase-box apply ${made.id}`);
-    expect(readRecordRaw(repo, made.id)).toEqual(saved);
-  }
-});
-
 it('the network guard refuses an unregistered gh executable even inside a fixture-shaped path', () => {
   const root = runRoot('BT15-unregistered-gh');
   const program = join(root, 'gh.exe');

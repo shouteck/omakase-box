@@ -210,7 +210,8 @@ export function findBounty(root: string, id: string): GitHubBounty | null {
   try { own = pages(root, `repos/${repository}/issues?state=all&creator=${encodeURIComponent(signedAccount(root))}`).filter(carries(id)); }
   catch (error) {
     if (!(error instanceof BountyRefused)) throw error;
-    throw new BountyRefused(error.reason, `${id} was not read from GitHub: ${error.message}`);
+    const [detail, next] = error.message.split('; next: ');
+    throw new BountyRefused(error.reason, `${id} was not read from GitHub: ${detail}; next: ${next ?? 'run the same command again'}`);
   }
   if (own.length > 1) return invalid('github-bounty-mismatch', `${id} was not picked up from GitHub: issues ${own.map(entry => String(entry['number'])).join(', ')} all name it; nothing was recorded; next: ask the owner which one is the bounty`);
   if (own.length === 0) return null;

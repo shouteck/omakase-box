@@ -36,7 +36,8 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
     b.on(() => {
       const status = renderStatus(b.repo);
       expect(status).toContain(`#1 by`);
-      expect(status).toContain('stayed on the machine that posted it');
+      // BT118: a bounty read from GitHub has no job context, and says nothing about one.
+      expect(status).not.toContain('Picked up on this machine');
       const look = lookBounty(b.repo, world.id, 1);
       expect(look.solution.commit).toBe(world.waitingPr);
       expect(look.diff).toContain('fixed');
