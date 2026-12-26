@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { checkedPaying } from '../../packages/box-bounty/pay.js';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
+import { paymentSetup } from '../../packages/box-platform/src/payment-setup.js';
 import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
@@ -318,7 +319,7 @@ describe.each(['stripe'] as const)('PF59 through %s: a method saved with no maxi
     const fact = await bounty(early);
     expect(fact.pays_on_merge).toBe(false);
     expect(fact.pay_on_merge.reasons.join(' ')).toContain(NONE);
-    expect((await get('/api/me', owner)).bounties.list[0]).toMatchObject({ stage: 'due', note: 'You have not set a maximum, so automatic payment is off.' });
+    expect((await get('/api/me', owner)).bounties.list[0]).toMatchObject({ stage: 'due', note: null });
     expect((await get(`/api/pay-on-merge?repository=${LEDGER}`)).on_for).toEqual([]);
     expect((await post('/api/me/pay', { automatic: true, maximum: 50 })).body.pay.automatic).toEqual({ state: 'on', maximum: 50 });
     await settle(); expect(taken(), 'merged before the maximum was set').toEqual([]);
@@ -534,5 +535,16 @@ describe('PF59: saving a card never turns automatic payment on', () => {
     expect(await row()).toEqual({ maximum: 40, on_at: at(-500) });
     await merged(10); await settle();
     expect(taken()).toEqual([10]);
+  });
+
+  it('Your bounties says nothing about automatic payment being off, with no card saved either', async () => {
+    await merged(10);
+    expect((await get('/api/me', owner)).bounties.list[0]).toMatchObject({ stage: 'due', note: null });
+  });
+
+  it('the poster\'s setup note and a listed bounty\'s answer steps say automatic payment is turned on, not given by a card', async () => {
+    expect(paymentSetup(ORIGIN, 'poster').note).toBe('After GitHub sign-in, a human saves a card, which lets them pay from the bounty\'s page, and turns on automatic payment if they want it, up to their maximum per bounty. The poster accepts one solution, and its author is owed the full reward; merging a solution counts as accepting it. Only the exact on merge approval comment authorizes automatic payment for an imported bounty. Bounties posted with the tool need no approval comment once automatic payment is on. Manual and Checkout remain available.');
+    const { id } = await imported(64, bountyId => `omakase approve ${bountyId} $20 on merge`);
+    expect((await get(`/bounties/${id}.json`)).bounty.how_to_answer.at(-1)).toBe('With automatic payment turned on by the owner and the owner\'s approval comment, one accepted or merged solution is paid automatically, up to the owner\'s maximum. Otherwise the owner chooses from every linked pull request, merged or not.');
   });
 });

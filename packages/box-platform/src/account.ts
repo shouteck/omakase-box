@@ -294,7 +294,6 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
   // PF73: an accepted bounty is `accepted` in its stage's facts, whatever its pull requests say.
   const accepted = new Map((await env.DB.prepare('SELECT a.bounty_id, a.pull_number FROM acceptances a JOIN bounties b ON b.id = a.bounty_id WHERE b.poster_id = ?').bind(viewer.github_id).all<{ bounty_id: string; pull_number: number }>()).results.map(row => [row.bounty_id, { pull_number: row.pull_number }] as const));
   const inputs = new Map((await loadPayments(env.DB, 'b.poster_id = ?', viewer.github_id)).map(input => [input.id, input]));
-  const setup = await setupOf(env, viewer.github_id);
   const list = rows.slice(0, OWN_MAX).map(row => {
     const base = { id: row.id, title: row.title, repository: row.repository, issue_number: row.issue_number, created_at: row.created_at, reward: row.amount, solutions: row.solutions };
     const input = inputs.get(row.id);
@@ -307,7 +306,7 @@ async function bountiesOf(env: Env, viewer: Viewer, now: number) {
     const confirm = confirmOf(payment);
     if (confirm !== null) return { ...base, stage: 'solutions', confirm, note: charge?.words ?? null };
     if (payment.state === 'owed' || payment.state === 'owner-decides') {
-      const note = (row.changed === null ? null : `${rewardWords(row.amount, row.changed)} You choose which to pay.`) ?? charge?.words ?? (payment.state === 'owner-decides' ? 'More than one solution was merged. You choose whom to pay.' : (!stripeOn(env) && !paypalOn(env)) || setup.state === 'on' ? null : setup.state === 'off' && !setup.chosen ? 'You have not set a maximum, so automatic payment is off.' : 'Automatic payment is off.');
+      const note = (row.changed === null ? null : `${rewardWords(row.amount, row.changed)} You choose which to pay.`) ?? charge?.words ?? (payment.state === 'owner-decides' ? 'More than one solution was merged. You choose whom to pay.' : null);
       return { ...base, stage: 'due', merged: payment.owed!.to, merged_one_of: payment.owed!.to === null ? (payment.owed as { to_one_of?: readonly string[] }).to_one_of ?? [] : undefined, note, card_failed: charge !== null && CARD_FAILED.has(charge.state) };
     }
     if (payment.state === 'recorded' || payment.state === 'confirmed') {
