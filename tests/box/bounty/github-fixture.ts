@@ -107,7 +107,7 @@ export interface GhState {
   // Kept beside the comment, not on it: tests assert the stored comment as
   // exactly {body, user}. Seeded comments have no entry and show on every issue.
   commentIssue?: Record<string, number>;
-  prs: { number: number; user: { login: string }; base: { ref: string; repo: { full_name: string } }; head: { sha: string }; files: { filename: string }[]; body?: string; editedBy?: string; merged?: boolean; merged_at?: string; lag?: number; stale?: { headRefOid: string; changedFiles: number }; created_at?: string; draft?: boolean; state?: string; headRef?: string;
+  prs: { number: number; fromCall?: number; user: { login: string }; base: { ref: string; repo: { full_name: string } }; head: { sha: string }; files: { filename: string }[]; body?: string; editedBy?: string; merged?: boolean; merged_at?: string; lag?: number; stale?: { headRefOid: string; changedFiles: number }; created_at?: string; draft?: boolean; state?: string; headRef?: string;
     merge_commit_sha?: string;
     /** PF26: conversation comments and reviews (with their line comments), read only through the attempt's graphql. */
     notes?: { body: string; user: { login: string } | null; created_at?: string }[];
@@ -171,7 +171,7 @@ const onIssue = n => state.comments.filter((comment, index) => issueOf(comment, 
 // never leaves in a response (K22: the stand-ins must agree key-for-key).
 const publicIssue = issue => { const { editedBy, ...rest } = issue; return rest; };
 // Every pull request answers with its state, as GitHub does: open unless it was closed or merged.
-const publicPr = pr => { const { files, headRef, notes, reviews, lag, stale, ...rest } = pr; return { state: 'open', ...rest }; };
+const publicPr = pr => { const { files, headRef, notes, reviews, lag, stale, fromCall, ...rest } = pr; return { state: 'open', ...rest }; };
 // GitHub's rule (BT51): a pull request is marked merged when its head reaches
 // its base branch, by another pull request or directly, and the mark stays
 // after the branch is gone. markDelay holds the mark back for that many reads.
@@ -281,7 +281,8 @@ else if (endpoint.includes('/pulls/')) {
   state.prs.forEach(markMerged);
   // BT109: head=owner:branch filters by the branch name, and each pull request says its head ref, as GitHub does.
   const head = query.get('head');
-  result = paged(state.prs.filter(pr => (wanted === 'all' || (pr.state ?? 'open') === wanted) && (base === null || pr.base.ref === base) && (head === null || pr.headRef === head.split(':').pop())).map(pr => ({ ...publicPr(pr), head: { ...publicPr(pr).head, ref: pr.headRef } })));
+  // BT116: a pull request with fromCall answers only once the stand-in has made that many calls, so a test can add it before the command starts.
+  result = paged(state.prs.filter(pr => (wanted === 'all' || (pr.state ?? 'open') === wanted) && (base === null || pr.base.ref === base) && (head === null || pr.headRef === head.split(':').pop()) && (pr.fromCall === undefined || state.calls.length >= pr.fromCall)).map(pr => ({ ...publicPr(pr), head: { ...publicPr(pr).head, ref: pr.headRef } })));
 }
 else if (endpoint.includes('/labels/')) {
   const name = decodeURIComponent(endpoint.split('/labels/')[1].split('?')[0]);

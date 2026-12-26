@@ -75,6 +75,7 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
           git(root, ['update-ref', '-d', publicationRef(record.id)]);
           publication.state = 'closed';
           publication.pending = null;
+          recordAcceptedPayee(root, record, accepted);
           transitionTo(root, record, 'applied', { command: 'close', merge, reason: `pull request #${accepted.n}` });
           // The ending this command shared before GitHub could be read is replaced for every other copy.
           shareMerged(root, record, undefined, merge, false);
@@ -389,6 +390,15 @@ function closingIssue(root: string, publication: GitHubPublication): { body: str
     if (page['hasNextPage'] !== true || last === null || seenAfter.has(last)) return invalid('github-response-invalid', 'GitHub returned an unreadable comment cursor; next: run omakase-box close again; omakase-box status shows what is recorded');
     after = last; seenAfter.add(after);
   }
+}
+
+/** BT112: an accepted solution that ends the bounty names the solver owed, whatever this copy collected: the pay outcome the merge path records. */
+export function recordAcceptedPayee(root: string, record: BountyRecord, accepted: { readonly n: number; readonly solver: string }): void {
+  const publication = record.github;
+  if (publication === undefined || (boundAmount(record) ?? 0) <= 0) return;
+  const pay: PayOutcome = { ...readPay(root, publication, record, { reason: `pull request #${accepted.n}` }), solver: accepted.solver };
+  const paying = readPaying(record.id, accepted.solver);
+  publication.pay = paying === undefined ? pay : { ...pay, paying };
 }
 
 // BT11b — whom a merged solution pays. The description of the merged pull

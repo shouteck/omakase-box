@@ -337,7 +337,6 @@ export const VALUE_FIELDS: readonly ValueField[] = [
   { schema: 'box-bounty/take@1', path: 'outcome', openness: 'open', source: typeSource('packages/box-bounty/take.ts', 'TakeResult', 'kind') },
   { schema: 'box-bounty/submit@1', path: 'outcome', openness: 'open', source: typeSource('packages/box-bounty/attempt.ts', 'SubmitResult', 'outcome') },
   { schema: 'box-bounty/refusal@1', path: 'refused', openness: 'open', source: refusalSource },
-  { schema: 'box-bounty/discover@1', path: 'began', openness: 'open', source: typeSource('packages/box-bounty/solving.ts', 'DiscoverResult', 'began') },
   { schema: 'box-bounty/look@1', path: 'files[].change', openness: 'open', source: returnSource('packages/box-bounty/json.ts', 'changeOf') },
   { schema: 'box-bounty/look@1', path: 'payTo', openness: 'open', source: typeSource('packages/box-bounty/pay.ts', 'PayToFact', 'state') },
   { schema: 'box-bounty/look-export@1', path: 'source', openness: 'open', source: objectPropertySource('packages/box-bounty/look.ts', 'exportLook', 'source') },

@@ -16,7 +16,8 @@ const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
 describe('asked-for and unasked text', () => {
   it('help names the three ways, within its budget', () => {
     const help = renderHelp();
-    expect(help).toContain('three ways to pay a reward: by hand, one click, on merge.');
+    // BT112: help is the approved text, which does not name the three ways; the payment line after a merge still does.
+    expect(help).toContain('Needs git');
     expect(help).not.toMatch(/\blevels?\b|monid/i);
   });
 });

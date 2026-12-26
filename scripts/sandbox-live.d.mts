@@ -31,7 +31,6 @@ export function childRun(file: string, args: string[], options?: Record<string, 
 export function setClearsLimits(on: boolean): void;
 export function journalOf(folder: string, repository: string): { branches: string[]; pulls: number[] };
 export const TASK_TEXT: string;
-export const DISCOVER_START: string;
 export function redacted(text: string, values: (string | undefined)[]): string;
 export function writeSettings(directory: string, board: string): void;
 export function excludeFromGit(workspace: string, pattern: string): void;

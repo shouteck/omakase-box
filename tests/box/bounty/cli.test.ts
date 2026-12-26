@@ -117,20 +117,20 @@ describe('omakase-box help (built cli)', () => {
     spawnSync(process.execPath, [CLI_DIST, ...args], { cwd, encoding: 'utf8' });
   const built = existsSync(CLI_DIST);
 
-  it('prints the whole journey on one screen — and works outside a checkout', () => {
+  it('prints exactly the help screen — and works outside a checkout', () => {
     if (!built) throw new Error('packages/box-cli/dist/cli.js is missing — run the build first');
     const dir = runRoot('plain');
     mkdirSync(dir, { recursive: true });
     const run = cli(dir, ['bounty', 'help']);
     expect(run.status).toBe(0);
-    expect(run.stdout).not.toBe('');
-    for (const word of ['create', 'post', 'look', 'apply', 'close', 'status', 'describe', 'drafted', 'posted', 'applied']) {
+    expect(run.stdout.startsWith('omakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n')).toBe(true);
+    expect(run.stdout.endsWith('\nNeeds git 2.40 and GitHub CLI 2.0, signed in (or GH_TOKEN).\n')).toBe(true);
+    for (const word of ['create', 'post', 'look', 'apply', 'close', 'status', 'discover', 'take', 'submit', 'setup']) {
       expect(run.stdout).toContain(word);
     }
-    // help lists only commands that exist — no removed name.
-    expect(run.stdout).not.toMatch(/\b(answer|answers|undo|reject|withdraw|questions|reply|remind|confirm)\b/);
-    expect(run.stdout).toContain('what ends a bounty');
-    expect(run.stdout).toContain('--why');
+    // help lists only commands that exist — no removed name. find, describe and hook still work but are not listed.
+    expect(run.stdout).not.toMatch(/\b(answer|answers|reject|withdraw|questions|reply|remind|confirm)\b/);
+    expect(run.stdout).not.toMatch(/^\s+(find|describe|hook)\b/m);
   });
 
   it('a wrong verb names the command run', () => {

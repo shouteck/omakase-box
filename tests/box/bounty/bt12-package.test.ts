@@ -216,7 +216,7 @@ describe('what it needs is stated and checked', () => {
     for (const fake of ['22.13.0', undefined]) {
       const ran = run(fake);
       expect(ran.status, `${fake ?? process.versions.node}: ${ran.stdout}${ran.stderr}`).toBe(0);
-      expect(ran.stdout).toContain('the journey');
+      expect(ran.stdout).toContain('Post a bounty');
       expect(ran.stderr).not.toContain('node-too-old');
     }
   });

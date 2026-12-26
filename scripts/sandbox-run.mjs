@@ -20,7 +20,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import {
   GITHUB_API, GITHUB_WEB, KEY_NAMES, PAYPAL_SANDBOX_API, PAYPAL_SANDBOX_WEB, Refusal, SANDBOX_REPOSITORY, STRIPE_API, STRIPE_VERSION, buildContext, checkAddress, closeOpened,
-  DISCOVER_START, childRun, gitHelperEnv, ghAccount, ghToken, journalOf, loadKeys, paypalPayments, prepareTools, quiet, redacted, writeSettings,
+  childRun, gitHelperEnv, ghAccount, ghToken, journalOf, loadKeys, paypalPayments, prepareTools, quiet, redacted, writeSettings,
 } from './sandbox-live.mjs';
 import { PRETEND_SOLVER, startRelay } from './sandbox-relay.mjs';
 import { RUN_NAMES, RUNS as RUN_FUNCTIONS, exitCodeFor, factsNeeded, finishRun, readRuns, readState, repairAtStart, resultLine } from './sandbox-runs.mjs';
@@ -299,7 +299,7 @@ export function prepareDataFolder(folder, fresh) {
   if (!existsSync(path)) mkdirSync(path, { recursive: true, mode: 0o700 });
   chmodSync(path, 0o700);
   if ((statSync(path).mode & 0o077) !== 0) throw new Refusal('the data folder must be readable by this user only; nothing was called');
-  if (fresh) for (const name of ['board.sqlite', 'tool-settings', 'solver-settings', DISCOVER_START]) rmSync(join(path, name), { recursive: true, force: true });
+  if (fresh) for (const name of ['board.sqlite', 'tool-settings', 'solver-settings']) rmSync(join(path, name), { recursive: true, force: true });
   return path;
 }
 

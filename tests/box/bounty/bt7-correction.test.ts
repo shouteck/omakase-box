@@ -82,7 +82,7 @@ it('asking which bounty lists each title, usage lists the commands of this wave,
   expect(which.stderr).toContain(`${second.id} "Mend the second thing"`);
   const usage = cli(repo, 'look', first.id);
   expect(usage.status).toBe(2);
-  for (const line of ['omakase-box status [<id>] [--full] [--comments]', 'omakase-box look [<id>] <n>', 'omakase-box apply [<id>] [<n> <commit>]', 'omakase-box close [<id>]']) expect(usage.stderr).toContain(line);
+  for (const line of ['status [<id>]', 'look <id> <n>', 'apply <id> <n> <commit>', 'close <id>']) expect(usage.stderr).toContain(line);
   expect(usage.stderr).not.toContain('unlook');
   expect(quoteForeign('a‮b\u009bc​d\u007fe⁦f\u001bg')).toBe('"a\\u202eb\\u009bc\\u200bd\\u007fe\\u2066f\\u001bg"');
   expect(quoteForeign('plain "quoted" path/with spaces.txt')).toBe(JSON.stringify('plain "quoted" path/with spaces.txt'));

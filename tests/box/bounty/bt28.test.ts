@@ -286,7 +286,8 @@ describe('6. ended posted records keep the overview under the bar', () => {
     }
     const help = box(repo, ['help']);
     expect(help.status, help.stderr).toBe(0);
-    expect(help.stdout.split('cached GitHub observation')).toHaveLength(2);
-    expect(help.stdout).toContain('--full reads it fresh');
+    expect(help.stdout.split('cached GitHub observation')).toHaveLength(1);
+    // BT112: the approved help text does not describe the cached and fresh reads; status --full is named by its own help.
+    expect(help.stdout).not.toContain('--full reads it fresh');
   });
 });

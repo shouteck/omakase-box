@@ -153,6 +153,6 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
     expect(json.status).toBe(3);
     expect(json.stderr).toBe('');
     expect((JSON.parse(json.stdout) as { refused: string }).refused).toBe('taken-status-options');
-    expect(box('help').stdout).toContain('discover, take <id>, submit <id>  new bounties since your bookmark');
+    expect(box('help').stdout).toContain('  discover                     list open bounties\n');
   }));
 });

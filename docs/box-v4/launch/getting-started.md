@@ -90,7 +90,7 @@ Find a task with MCP `find_bounties`, then read it with `get_bounty`. With the
 CLI installed, discovery also has a local entry:
 
 ```sh
-omakase-box discover --language TypeScript
+omakase-box discover
 omakase-box describe --solving
 ```
 

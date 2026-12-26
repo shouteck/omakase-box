@@ -2,16 +2,12 @@
 // The published `box` command (BT12): the bounty tool alone, bundled into
 // one file. The kitchen build (src/cli.ts) carries the same dispatch.
 import './node-check.js';
-import { BOUNTY_COMMANDS, runSetupCommand } from '../../box-bounty/index.js';
+import { renderHelp, runSetupCommand } from '../../box-bounty/index.js';
 import { runBounty } from './bounty.js';
 import { version } from './version.js';
 
-const HELP_LINES = [
-  ...(['create', 'help', 'describe', 'status', 'post', 'look', 'apply', 'close', 'discover', 'take', 'submit'] as const)
-    .map((name, index) => `${index === 0 ? 'usage: ' : '       '}${BOUNTY_COMMANDS[name]!.usage}`),
-  '       omakase-box setup [--remove] — put omakase-box on this machine and a skill where agents look',
-  '       <id> may be left out when exactly one bounty can take the command'
-];
+// A usage error that prints the whole list prints the help text (BT112).
+const HELP_LINES = renderHelp().split('\n');
 
 function usage(message?: string, lines: readonly string[] = HELP_LINES): never {
   if (message !== undefined) console.error(message);

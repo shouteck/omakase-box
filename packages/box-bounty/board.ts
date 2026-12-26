@@ -267,13 +267,13 @@ export function payOnMergeLines(repositories: readonly string[]): string[] {
     const reply = replies[index]!;
     const answer = jsonOf(reply);
     if (answer === null || answer['repository'] !== repository || typeof answer['set_up'] !== 'boolean' || !Array.isArray(answer['on_for'])) {
-      return `pay on merge on ${repository}: not read (${'failed' in reply ? reply.failed : reply.status !== 200 ? `the board answered ${reply.status}` : 'its answer was unreadable'}); see or turn it on at ${page}; ${cannot}`;
+      return `automatic payment on ${repository}: not read (${'failed' in reply ? reply.failed : reply.status !== 200 ? `the board answered ${reply.status}` : 'its answer was unreadable'}); see or turn it on at ${page}; ${cannot}`;
     }
-    if (answer['set_up'] === false) return `pay on merge on ${repository}: no saved card. See ${page}`;
+    if (answer['set_up'] === false) return `automatic payment on ${repository}: no saved card. See ${page}`;
     const on = (answer['on_for'] as unknown[]).filter((login): login is string => typeof login === 'string' && LOGIN.test(login));
     return on.length === 0
-      ? `pay on merge on ${repository}: off for a saved card. See ${page}`
-      : `pay on merge on ${repository}: on for ${on.join(', ')}. See ${page}`;
+      ? `automatic payment on ${repository}: off for a saved card. See ${page}`
+      : `automatic payment on ${repository}: on for ${on.join(', ')}. See ${page}`;
   });
 }
 

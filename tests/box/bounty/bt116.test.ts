@@ -268,13 +268,18 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
   it('status --wait reads GitHub again on every poll: a request that arrives during the wait ends it', async () => {
     const world = sharedFixture();
     world.run(() => postBounty(world.repo, world.id, 'github'));
+    // The pull request is in the stand-in's file before the command starts, and answers only after
+    // the stand-in has made FROM_CALLS more calls: the first polls find nothing, and only the command writes the file while it runs.
+    world.run(() => world.pr('solver'));
+    const FROM_CALLS = 40;
+    const number = Math.max(...world.state().prs.map(pr => pr.number));
+    world.update({ prs: world.state().prs.map(pr => pr.number === number ? { ...pr, fromCall: world.state().calls.length + FROM_CALLS } : pr) });
     const child = world.run(() => spawn(process.execPath, [CLI_DIST, 'bounty', 'status', world.id, '--wait', '--timeout', '40', '--json', '--repo', world.repo], { env: { ...process.env, BOX_BOUNTY_WAIT_POLL_MS_FOR_TESTS: '100' } }));
     let out = '';
     child.stdout.on('data', chunk => { out += String(chunk); });
-    const ended = new Promise<void>(resolve => child.on('close', () => resolve()));
-    // Late enough that the first polls have found nothing.
-    const arrival = setTimeout(() => world.run(() => world.pr('solver')), 3000);
-    try { await ended; } finally { clearTimeout(arrival); }
-    expect(JSON.parse(out)).toMatchObject({ outcome: 'solution' });
+    await new Promise<void>(resolve => child.on('close', () => resolve()));
+    const answer = JSON.parse(out);
+    expect(answer.polls).toBeGreaterThanOrEqual(3);
+    expect(answer).toMatchObject({ outcome: 'solution' });
   });
 });

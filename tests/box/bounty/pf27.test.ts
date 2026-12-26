@@ -14,12 +14,12 @@ import { git, makeRepo, write } from './support.js';
 describe('the solving half, described', () => {
   it('describe --solving says what, when it is worth it and not, how to schedule, and where to work; its next step is discover then take', () => {
     const solving = renderDescribeSolving();
-    expect(solving).toContain('worth taking when: it pays on merge');
+    expect(solving).toContain('worth taking when: it has automatic payment');
     expect(solving).toContain('not worth taking when: others are already on it');
     expect(solving).toContain('no more often than every\n15 minutes');
     expect(solving).toContain('Work only in the folder take gives you');
     expect(solving).not.toMatch(/solving: |config set solving/);
-    expect(solving.split('\n').at(-1)).toBe('next: omakase-box discover --language <a language you work in>, then omakase-box take <id>');
+    expect(solving.split('\n').at(-1)).toBe('next: omakase-box discover, then omakase-box take <id>');
   });
 
   it('describe gives the solving half one line, a pointer to describe --solving, whatever the board says', () => {

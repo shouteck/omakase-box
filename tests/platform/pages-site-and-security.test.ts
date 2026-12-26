@@ -141,7 +141,7 @@ describe('the pages', () => {
       expect(installed.status, installed.stderr).toBe(0);
       const box = run('omakase-box help', prefix);
       expect(box.status, box.stderr).toBe(0);
-      expect(box.stdout).toContain('the journey');
+      expect(box.stdout).toContain('Post a bounty');
     } finally {
       // npm removes its own link first, so deleting the folder cannot follow it into the clone (BT46).
       run('npm uninstall -g @private-task/box-cli --no-audit --no-fund', clone);

@@ -13,7 +13,7 @@
 // Thin shell over packages/box-bounty: argument parsing and exit codes live
 // here; every bounty behaviour lives in the library.
 import './node-check.js';
-import { BOUNTY_COMMANDS, runSetupCommand } from '../../box-bounty/index.js';
+import { renderHelp, runSetupCommand } from '../../box-bounty/index.js';
 import { runBounty } from './bounty.js';
 import { version } from './version.js';
 
@@ -21,12 +21,8 @@ import { version } from './version.js';
 // agent is handed. The bounty usage lines are the option table's own (BT18):
 // one table in box-bounty/args.ts drives both parsing and help — nothing
 // re-derives it.
-const HELP_LINES = [
-  ...(['create', 'help', 'describe', 'status', 'post', 'look', 'apply', 'close', 'accept', 'unaccept', 'discover', 'take', 'submit'] as const)
-    .map((name, index) => `${index === 0 ? 'usage: ' : '       '}${BOUNTY_COMMANDS[name]!.usage}`),
-  '       omakase-box setup [--remove] — put omakase-box on this machine and a skill where agents look',
-  '       <id> may be left out when exactly one bounty can take the command'
-];
+// A usage error that prints the whole list prints the help text (BT112).
+const HELP_LINES = renderHelp().split('\n');
 
 function usage(message?: string, lines: readonly string[] = HELP_LINES): never {
   if (message !== undefined) console.error(message);

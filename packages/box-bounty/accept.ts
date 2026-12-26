@@ -90,6 +90,8 @@ export function settleAcceptance(root: string, record: BountyRecord, accepted: A
 export const shownAcceptance = new Map<string, Acceptance>();
 /** BT116: the merged solutions a bounty has when none is accepted yet, as `status` names them. Never written anywhere. */
 export const shownMerged = new Map<string, MergedSolution[]>();
+/** BT112: the bounties whose accepted solution GitHub already shows merged, as this process read it. Never written anywhere. */
+export const shownLanded = new Set<string>();
 
 function postedRecord(root: string, id: string): { record: BountyRecord; repository: string; number: number; poster: string; branch: string } {
   const record = loadRecord(root, id);
