@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import './support.js';
-import { applyBounty, answerGitHub, checkMergedSolutions, closeBounty, loadRecord, lookBounty, parsePayTo, payToLine, postBounty, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
+import { applyBounty, answerGitHub, closeBounty, loadRecord, lookBounty, parsePayTo, payToLine, postBounty, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
 import { git, readRecordRaw, writeRecordRaw } from './support.js';
 import { fixture, postedFixture } from './github-fixture.js';
 // A fixture whose bounty names $5 from the start: the reward these tests used to write into the settings file.
@@ -159,23 +159,6 @@ it('applying a solution with a recognised link tells the owner whom to pay, twic
   expect(closing).not.toContain('pay');
   // status says the same line, once.
   expect(renderStatus(repo, { id })).toContain(`  ${result.payMessage![0]}\n`);
-}, 'Repair app'));
-
-it('a merge the tool itself notices carries the same message', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
-  postBounty(repo, id, 'github');
-  const sha = pr('solver1'); body(state, update, 1, `fix\npay-to: ${STRIPE_TEST}`, 'maintainer-else');
-  answerGitHub(repo, id, 1); // fetch the pull request's objects, then merge it
-  mergeSolution(repo, sha);
-  noticed.length = 0;
-  checkMergedSolutions(repo);
-  const out = noticed.join('\n');
-  expect(out).toContain('closed');
-  expect(noticed).toContain('Payment: you owe @solver1 $5.');
-  // A test link, last edited by someone who is not the solver: both are recorded.
-  const record = loadRecord(repo, id);
-  expect(record.github!.pay!.solver).toBe('solver1');
-  expect(record.github!.pay!.editedBy).toBe('maintainer-else');
-  expect(record.github!.pay!.testMode).toBe(true);
 }, 'Repair app'));
 
 it('a merged solution without a recognised link is stated, with its pull request', () => fixture5(({ repo, id, scratch, state, update, pr }) => {

@@ -7,8 +7,7 @@ import { boundAmount } from './format.js';
 import { api, isObject, login, pagesOnce, signedAccount } from './gh.js';
 import { checkedPaying, paymentLine, requireStatedReward } from './pay.js';
 import { solverPayee } from './untrusted.js';
-import { mergedSolutions, mergedWords, type MergedSolution, type PushedSight } from './merged-solutions.js';
-import { newWorkOf } from './first-sight.js';
+import { mergedSolutions, mergedWords, soleMerged, type MergedSolution } from './merged-solutions.js';
 import { appendEvents, attemptsOf, isOpenStage, loadRecord, type BountyRecord } from './record.js';
 
 export type Decision = { readonly kind: 'accept'; readonly n: number; readonly commit: string } | { readonly kind: 'unaccept' };
@@ -54,13 +53,12 @@ export interface Acceptance { readonly n: number; readonly commit: string; reado
  * The acceptance a closed issue shows, read from GitHub. Nothing is kept on this computer: `status` shows the one it read in
  * this process (`shownAcceptance`), and every reader that meets a closed issue asks again.
  */
-export function acceptanceOf(root: string, id: string, repository: string, number: number, poster: string, branch: string, posted: string, sight?: PushedSight): Acceptance | null {
+export function acceptanceOf(root: string, id: string, repository: string, number: number, poster: string, branch: string, posted: string): Acceptance | null {
   const standing = standingOf(decisionsOf(root, id, repository, number, poster));
   if (standing === null) {
-    // BT116: with no accept comment, the one solution GitHub says is merged into the branch stands accepted. Several merged
-    // solutions stand for nothing until the poster's accept chooses one.
-    const merged = mergedSolutions(root, repository, branch, poster, posted, sight);
-    return merged.length === 1 ? { n: merged[0]!.n, commit: merged[0]!.head, solver: merged[0]!.author } : null;
+    // With no accept comment, a single confirmed merged solution stands accepted; any other mix waits for the poster.
+    const sole = soleMerged(mergedSolutions(root, repository, branch, poster, posted));
+    return sole === undefined ? null : { n: sole.n, commit: sole.head, solver: sole.author };
   }
   const pull = api(root, `repos/${repository}/pulls/${standing.n}`);
   const user = isObject(pull) && isObject(pull['user']) ? pull['user']['login'] : null;
@@ -72,7 +70,7 @@ export function acceptanceOf(root: string, id: string, repository: string, numbe
 export function mergedOf(root: string, record: BountyRecord): MergedSolution[] {
   const publication = record.github;
   if (publication === undefined || publication.issue === null) return [];
-  return mergedSolutions(root, publication.repository, publication.branch, publication.account, publication.commit, newWorkOf(root, record));
+  return mergedSolutions(root, publication.repository, publication.branch, publication.account, publication.commit);
 }
 
 /**
@@ -86,7 +84,17 @@ export function settleAcceptance(root: string, record: BountyRecord, accepted: A
   return recordAcceptance(root, record.id, { repository: publication.repository, number: publication.issue.number, poster: publication.account, n: accepted.n, head: accepted.commit, standing });
 }
 
+/** Open pull requests whose head this copy's current or main branch holds, though nobody accepted them. Never written anywhere. */
+export const shownInMain = new Map<string, { readonly n: number; readonly commit: string }[]>();
 /** This process's reading of each closed bounty's acceptance, for the status line. Never written anywhere. */
+export interface NotAccepted { readonly n: number; readonly commit: string; readonly state: 'merged' | 'may-be-merged' | 'in-main' }
+/** What waits for the poster's choice, as `status` read it: merged solutions, and open ones already in this copy's branch. */
+export function notAccepted(id: string): NotAccepted[] {
+  if (shownAcceptance.has(id)) return [];
+  const merged = (shownMerged.get(id) ?? []).map(solution => ({ n: solution.n, commit: solution.head, state: solution.unconfirmed ? 'may-be-merged' as const : 'merged' as const }));
+  const held = (shownInMain.get(id) ?? []).filter(open => !merged.some(solution => solution.n === open.n)).map(open => ({ ...open, state: 'in-main' as const }));
+  return [...merged, ...held];
+}
 export const shownAcceptance = new Map<string, Acceptance>();
 /** BT116: the merged solutions a bounty has when none is accepted yet, as `status` names them. Never written anywhere. */
 export const shownMerged = new Map<string, MergedSolution[]>();
@@ -220,8 +228,8 @@ export function checkApplyAcceptance(root: string, record: BountyRecord, n: numb
   const standing = standingOf(decisionsOf(root, id, repository, number, poster));
   if (standing !== null && standing.n !== n) throw new BountyRefused('already-accepted', `#${standing.n} is accepted; nothing was sent; next: omakase-box unaccept ${id}`);
   if (standing === null) {
-    const merged = mergedSolutions(root, repository, branch, poster, record.github!.commit, newWorkOf(root, record));
-    if (merged.length > 0 && !merged.some(solution => solution.n === n)) throw mergedElsewhere(id, merged);
+    const merged = mergedSolutions(root, repository, branch, poster, record.github!.commit);
+    if (merged.some(solution => !solution.unconfirmed) && !merged.some(solution => solution.n === n)) throw mergedElsewhere(id, merged);
   }
   return { repository, number, poster, n, head, standing };
 }
@@ -243,8 +251,8 @@ export function acceptBounty(root: string, id: string, n: number, commit: string
   }
   if (standing === null) {
     // BT116: with no accept comment, a merged solution is the accepted one. Another solution is refused, naming the merged one.
-    const merged = mergedSolutions(root, repository, branch, poster, record.github!.commit, newWorkOf(root, record));
-    if (merged.length > 0 && !merged.some(solution => solution.n === n)) throw mergedElsewhere(id, merged);
+    const merged = mergedSolutions(root, repository, branch, poster, record.github!.commit);
+    if (merged.some(solution => !solution.unconfirmed) && !merged.some(solution => solution.n === n)) throw mergedElsewhere(id, merged);
   }
   const posted = recordAcceptance(root, id, { repository, number, poster, n, head, standing });
   sendHint(repository, number, id, 'closed');
@@ -276,8 +284,8 @@ export function unacceptBounty(root: string, id: string): UnacceptResult {
   const standing = standingOf(decisions);
   const lastAccept = [...decisions].reverse().find(decision => decision.kind === 'accept') as Extract<Decision, { kind: 'accept' }> | undefined;
   // BT116: a merged solution that stands cannot be withdrawn; with no comment, one merged solution stands on its own.
-  const merged = mergedSolutions(root, repository, branch, poster, record.github!.commit, newWorkOf(root, record));
-  const withdrawnMerged = standing === null ? (merged.length === 1 ? merged[0] : undefined) : merged.find(solution => solution.n === standing.n);
+  const merged = mergedSolutions(root, repository, branch, poster, record.github!.commit);
+  const withdrawnMerged = standing === null ? soleMerged(merged) : merged.find(solution => solution.n === standing.n);
   if (withdrawnMerged !== undefined) throw new BountyRefused('merged-not-withdrawn', `${mergedWords([withdrawnMerged])}; merged work cannot be withdrawn; nothing was sent; next: omakase-box status ${id}`);
   if (standing === null) {
     // Stopped halfway: the unaccept comment is posted but the issue is still closed. Running again finishes the reopening.
@@ -294,7 +302,7 @@ export function unacceptBounty(root: string, id: string): UnacceptResult {
   if (paymentStarted(detail.detail)) throw new BountyRefused('payment-started', `payment has started for ${id}; nothing was sent; next: omakase-box status ${id}`);
   postComment(root, repository, number, unacceptText(id));
   // With one merged solution left, that merge stands as the acceptance: the issue stays closed.
-  const kept = merged.length === 1 ? merged[0]! : undefined;
+  const kept = soleMerged(merged);
   if (kept === undefined) {
     setIssueState(root, repository, number, 'open');
     sendHint(repository, number, id, 'posted');
@@ -336,7 +344,8 @@ export function acceptedMergeCommit(root: string, repository: string, n: number)
     const sha = pull['merge_commit_sha'];
     return typeof sha === 'string' && /^[0-9a-f]{40}$/i.test(sha) ? sha.toLowerCase() : null;
   } catch (error) {
-    if (error instanceof BountyRefused) return null;
+    // A pull request GitHub no longer has is not merged; any other failed read is no answer.
+    if (error instanceof BountyRefused && error.reason === 'github-pr-missing') return null;
     throw error;
   }
 }

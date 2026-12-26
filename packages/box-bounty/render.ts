@@ -4,7 +4,8 @@
 // it reads records — none of it is read BY the record store. Moved out of
 // record.ts unchanged (BT25).
 
-import { shownAcceptance, shownLanded, shownMerged } from './accept.js';
+import { notAccepted, shownAcceptance, shownInMain, shownLanded, shownMerged } from './accept.js';
+import { mergedWords } from './merged-solutions.js';
 import { solverPayee } from './untrusted.js';
 import { existsSync,mkdirSync,readFileSync,writeFileSync } from 'node:fs';
 import { BountyRefused } from './errors.js';
@@ -176,6 +177,10 @@ export const nextStep = (record: BountyRecord): string => {
     return `this delivery route was retired; end it with omakase-box close ${record.id}`;
   }
   if (unconfirmed(record)) return endingUnknown(record.id);
+  // What waits for the poster's choice leads: merged solutions nobody accepted, then solutions already in this copy's branch.
+  if (isOpenStage(record.stage) && shownLanded.has(record.id)) return `omakase-box close ${record.id}`;
+  const waiting = notAccepted(record.id);
+  if (isOpenStage(record.stage) && waiting.length > 0) return `omakase-box accept ${record.id} ${waiting.length === 1 ? `${waiting[0]!.n} ${waiting[0]!.commit.slice(0, 12)}` : '<number> <commit>'}`;
   switch (record.stage) {
     case 'drafted':
     case 'confirmed': return `deliver it — omakase-box post ${record.id} (preview first with --preview)`;
@@ -188,7 +193,7 @@ export const nextStep = (record: BountyRecord): string => {
     case 'taken': return 'a solution is being read against the snapshot it was made for — run omakase-box status again in a moment';
     case 'answered': {
       const conflicts = record.conflicts?.paths;
-      if (conflicts !== undefined && conflicts.length > 0) return `the last merge try conflicted in ${conflicts.map(showPath).join(', ')} — read the solution with omakase-box look ${record.id} <n>; once its commit is merged on the bounty's branch the next bounty command closes it, or end it with omakase-box close ${record.id} --reason "<why>"`;
+      if (conflicts !== undefined && conflicts.length > 0) return `the last merge try conflicted in ${conflicts.map(showPath).join(', ')} — read the solution with omakase-box look ${record.id} <n>; once its commit is merged on the bounty's branch accept it with omakase-box accept ${record.id} <n> <commit>, or end it with omakase-box close ${record.id} --reason "<why>"`;
       return `omakase-box apply ${record.id} <n> chooses a solution (omakase-box look ${record.id} <n> reads it first); omakase-box close ${record.id} ends it`;
     }
     default: return 'ended — nothing to do';
@@ -371,11 +376,6 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
         lines.push(`      ${endingUnknown(record.id)}`);
         continue;
       }
-      for (const check of (record.landingChecks ?? []).filter(check => check.state !== 'waiting')) lines.push(check.state === 'not-merged'
-        ? `      landing not recognised: GitHub does not mark #${check.pr} merged; omakase-box close ${record.id} ends it without pay`
-        : check.state === 'not-landed'
-          ? `      landing not recognised: #${check.pr} merge facts do not match this bounty or the landing is not on ${record.resume?.kind === 'recorded' ? record.resume.branch : 'the creating branch'} yet; next: pull the default branch, then run omakase-box status ${record.id} again`
-          : `      landing not recognised: merge facts for #${check.pr} could not be read; next: omakase-box status ${record.id} retries the read`);
       const attempts = attemptsOf(record);
       const unseen = attempts.filter(attempt => attempt.seenAt === undefined).length;
       const pays = (boundAmount(record) ?? 0) > 0;
@@ -386,9 +386,10 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
       if (!options.full && record.github?.pending !== null && record.github?.pending !== undefined) lines.push(`      github: ${record.github.pending}`);
       // BT116: a merged solution is accepted whatever the issue says, so the acceptance is shown from what collect read.
       const accepted = shownAcceptance.get(record.id);
-      if (accepted !== undefined) lines.push(`      accepted: #${accepted.n} by ${solverPayee(accepted.solver)}`);
+      if (accepted !== undefined) lines.push(`      accepted: #${accepted.n} by ${solverPayee(accepted.solver)}${shownLanded.has(record.id) ? ', merged on GitHub' : ''}`);
       const unchosen = accepted === undefined ? (shownMerged.get(record.id) ?? []) : [];
-      if (unchosen.length > 1) lines.push(`      merged, not accepted: ${unchosen.map(solution => `#${solution.n}`).join(', ')}; next: omakase-box accept ${record.id} <number> <commit>`);
+      if (unchosen.length > 0) lines.push(`      ${mergedWords(unchosen)}`);
+      for (const held of accepted === undefined ? shownInMain.get(record.id) ?? [] : []) if (!unchosen.some(solution => solution.n === held.n)) lines.push(`      #${held.n} is in main, not accepted`);
       if (record.github?.outside !== undefined) {
         if (options.full) lines.push(`      outside state recorded ${record.github.outside.at}: issue ${record.github.outside.issueState}`);
         // The recorded listing embeds a collect/look command per pull
@@ -419,7 +420,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
         if (attempt.seenAt === undefined && (record.github === undefined || options.full === true)) continue;
         lines.push(`      solution #${attempt.n}: ${attempt.seenAt === undefined ? 'new, not decided' : `seen and not decided, age ${seenAge(attempt.seenAt)}`}${pays && attempt.payTo !== undefined ? `; ${payToLine(attempt.payTo)}` : ''}${attempt.conflicts !== null && attempt.conflicts !== undefined && attempt.conflicts.length > 0 ? `; merging onto the current code conflicts in ${attempt.conflicts.map(showPath).join(', ')}` : ''}`);
       }
-      if (record.github?.outside === undefined) for (const pr of record.github?.seenPullRequests ?? []) if (!attempts.some(attempt => attempt.commit === pr.commit) && record.github?.availablePullRequests?.some(available => available.n === pr.n && available.commit === pr.commit)) lines.push(pr.onBranch === true ? `      pull request #${pr.n}: already on ${record.resume?.kind === 'recorded' ? record.resume.branch : 'the branch the bounty was created on'} when first seen here; it adds nothing and is not counted as a merge; if this is the merged solution, close the bounty: omakase-box close ${record.id}` : `      pull request #${pr.n}: seen and not decided, age ${seenAge(pr.at)}${pays && pr.payTo !== undefined ? `; ${payToLine(pr.payTo)}` : ''}`);
+      if (record.github?.outside === undefined) for (const pr of record.github?.seenPullRequests ?? []) if (!attempts.some(attempt => attempt.commit === pr.commit) && record.github?.availablePullRequests?.some(available => available.n === pr.n && available.commit === pr.commit)) lines.push(`      pull request #${pr.n}: seen and not decided, age ${seenAge(pr.at)}${pays && pr.payTo !== undefined ? `; ${payToLine(pr.payTo)}` : ''}`);
       // A failed refresh names its reason (BT14); a retry is offered only
       // where a rerun could read a different answer.
       if (record.github?.unavailableAt !== null && record.github?.unavailableAt !== undefined) {
@@ -502,11 +503,8 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     // line, so the compact list still tells the owner to look — the finding
     // itself prints on the detail below (or under status <id> / --full).
     const finding = (record.scanFindings ?? []).length > 0 ? ' — scan finding recorded' : '';
-    // A hand merge the owner's decision would have held (ask/off) is marked
-    // where it is read back: the owner was not asked before that merge (BT13).
-    const unasked = record.events.some(event => event.stage === 'applied' && event.unasked === true) ? ' — the reward was in doubt when the merge landed' : '';
     // The title is the only human name left on the line once the job label is gone.
-    return `${record.id} ${record.stage}${unasked}${finding} "${record.title}"`;
+    return `${record.id} ${record.stage}${finding} "${record.title}"`;
   };
   if (endedTotal === 0) lines.push('ended: none');
   // Past the limit the compact view joins only the most recently ended —

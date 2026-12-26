@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { answerGitHub, applyBounty, checkMergedSolutions, closeBounty, loadRecord, postBounty, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
+import { answerGitHub, applyBounty, closeBounty, loadRecord, postBounty, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
 import { landedSinceCollected, MARK_WAITS, setMarkPauseForTests } from '../../../packages/box-bounty/close.js';
 import { fixture, type GithubFixture, prHead } from './github-fixture.js';
 import { CLI_DIST, git, rewriteRecordRaw, write } from './support.js';
@@ -34,7 +34,7 @@ const recordSeen = (world: GithubFixture, n: number, commit: string) => rewriteR
 });
 const handMerge = (world: GithubFixture, head: string) => {
   git(world.repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', head]);
-  checkMergedSolutions(world.repo);
+  applyBounty(world.repo, world.id, 1, { commit: head });
 };
 
 describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () => {
@@ -58,7 +58,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     expect(mainOf(bare)).toBe(main);
   }));
 
-  it('a recognised hand merge, the same', () => posted(world => {
+  it('apply after a hand merge, the same', () => posted(world => {
     const head = world.pr('solver1');
     answerGitHub(world.repo, world.id, 1);
     handMerge(world, head);
@@ -205,25 +205,6 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     expect(merged(world, 1)).toBe(false);
   }));
 
-  it("a stranger's pull request on the owner's own commit is not pushed and not marked", () => posted(world => {
-    const { repo, bare, id, prCommit } = world;
-    const posted = tipOf(bare, id);
-    write(repo, 'own.txt', 'the owner\'s own later work\n');
-    git(repo, ['add', 'own.txt']);
-    git(repo, ['-c', 'user.name=owner', '-c', 'user.email=owner@test.invalid', 'commit', '-qm', 'own work']);
-    const own = git(repo, ['rev-parse', 'HEAD']);
-    git(repo, ['push', bare, 'HEAD:refs/heads/main']);
-    prCommit(own, 'stranger');
-    world.update({ prs: world.state().prs.map(entry => ({ ...entry, created_at: '2099-01-01T00:00:00Z' })) });
-    recordSeen(world, 1, own);
-    checkMergedSolutions(repo);
-    expect(pending(world)).toContain('bounty-branch-not-advanced: head-predates-pull-request');
-    expect(pending(world)).toContain('next: ask the owner');
-    expect(pending(world)).not.toContain('retries');
-    expect(tipOf(bare, id)).toBe(posted);
-    expect(merged(world, 1)).toBe(false);
-  }));
-
   it('a fast-forward hand merge not yet pushed still advances: nothing on the default branch predates the pull request', () => posted(world => {
     const { repo, bare, id, pr } = world;
     const head = pr('solver1');
@@ -231,7 +212,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     world.update({ prs: world.state().prs.map(entry => ({ ...entry, created_at: '2099-01-01T00:00:00Z' })) });
     git(repo, ['reset', '-q', '--hard', loadRecord(repo, id).github!.commit]);
     git(repo, ['merge', '--ff-only', head]);
-    checkMergedSolutions(repo);
+    applyBounty(repo, id, 1, { commit: head });
     expect(merged(world, 1)).toBe(true);
     expect(tipOf(bare, id)).toBeNull();
   }));

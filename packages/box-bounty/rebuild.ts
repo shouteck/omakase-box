@@ -6,11 +6,10 @@ import { acceptanceOf } from './accept.js';
 import { BountyRefused } from './errors.js';
 import { api,isObject,invalid,pages,publicationRef,remoteGit,signedAccount,type GitHubPublication } from './gh.js';
 import { git,gitOutcome } from './git.js';
-import { checkBounty,endingOf,endingUnknown,findBounty,mainHolds,mergedAcceptEnding,notYours,openedBy,type Ending,type GitHubBounty,type Issue,editedByOther } from './github-bounty.js';
+import { checkBounty,endingOf,endingUnknown,findBounty,mainHolds,notYours,openedBy,type Ending,type GitHubBounty,type Issue,editedByOther } from './github-bounty.js';
 import { readFormat } from './format.js';
 import { emitMergeNotice,plainLine,showPath } from './notice.js';
 import { appendEvents,isOpenStage,setRecordRebuilder,transitionTo,dropDurabilityRefs } from './record.js';
-import { newWorkOf } from './first-sight.js';
 import type { BountyRecord,StageEvent } from './record.js';
 import { requireRepository } from './settings.js';
 import { readStored } from './store.js';
@@ -167,13 +166,11 @@ export function settleFromGitHub(root: string, record: BountyRecord, before: Bef
     if (account !== publication.account) notYours(record.id, number, account);
     return refreshTerms(root, record, publication, issue);
   }
-  // A merged accept the block does not yet state ends a bounty picked up here; on the copy that posted it, `close` does,
-  // which also names whom to pay.
-  const ending = endingOf(root, record.id, publication.repository, publication.account, publication.commit, issue)
-    ?? (record.adopted === undefined ? null : mergedAcceptEnding(root, record.id, publication.repository, number, publication.account, publication.branch, publication.commit, newWorkOf(root, record)));
+  // Only an ending the block states is taken by a read; `close` finishes an accepted and merged bounty and names whom to pay.
+  const ending = endingOf(root, record.id, publication.repository, publication.account, publication.commit, issue);
   if (ending === null) {
     // BT105: an accepted solution closes the issue and leaves its block alone; the bounty is still open, so nothing ends here.
-    if (before !== 'read' && acceptanceOf(root, record.id, publication.repository, number, publication.account, publication.branch, publication.commit, newWorkOf(root, record)) === null) endingUnknown(record.id, url);
+    if (before !== 'read' && acceptanceOf(root, record.id, publication.repository, number, publication.account, publication.branch, publication.commit) === null) endingUnknown(record.id, url);
     return;
   }
   publication.state = 'closed';

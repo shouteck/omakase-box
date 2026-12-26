@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { applyBounty, checkMergedSolutions, closeBounty, loadRecord, renderStatus, resolveRepoRoot, setMergeNoticeListener, settingsFile } from '../../../packages/box-bounty/index.js';
+import { applyBounty, closeBounty, loadRecord, renderStatus, resolveRepoRoot, setMergeNoticeListener, settingsFile } from '../../../packages/box-bounty/index.js';
 import { postedFixture, refused, prHead, commitFor } from './github-fixture.js';
 import { RECORDS_DIR_REL, boxFile, git, makeRepo, recordsDir, runRoot, write } from './support.js';
 
@@ -22,18 +22,6 @@ const mergeSolution = (repo: string, sha: string): string => {
 };
 
 const unasked = (): string[] => noticed.filter(line => line.includes('without asking'));
-
-it('under allowed an agent-merged solution closes up on GitHub — quietly', () => postedFixture(({ repo, id, bare, waitingPr, state }) => {
-  const merge = mergeSolution(repo, waitingPr);
-  noticed.length = 0;
-  checkMergedSolutions(repo);
-  expect(loadRecord(repo, id).stage).toBe('applied');
-  expect(loadRecord(repo, id).events.at(-1)?.merge).toBe(merge);
-  expect(state().issues[0]!.state).toBe('closed');
-  expect(state().comments.some(comment => comment.body.includes(`<!-- box-bounty:${id}:merged -->`))).toBe(true);
-  expect(git(bare, ['show-ref'])).not.toContain(`refs/heads/box-bounty/${id}`); // BT32: the chain ref stays; the solver branch is what close removes
-  expect(unasked()).toEqual([]);
-}, { collected: true }));
 
 
 

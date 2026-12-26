@@ -114,7 +114,7 @@ export function reconcile(root: string, id: string): Sent[] {
 /** An ending owes its decision outside, then reconcile sends it. The record as it now stands is returned, since the send
     wrote its own copy. `authorised` is the owner's answer an `apply` passed the merge gate with (BT52). */
 export function sendDecision(root: string, id: string, grant?: { readonly authorised: true }): BountyRecord {
-  // A decision already owed (by a read that noticed a hand merge, or a send that failed) keeps the event that owed it,
+  // A decision already owed (by a send that failed) keeps the event that owed it,
   // unless this command adds the owner's answer to it.
   const pending = pendingOwed(root, `decision:${id}`);
   if (pending === null || grant?.authorised === true && pending.authorised !== true) owe(root, id, 'decision', grant ?? {});

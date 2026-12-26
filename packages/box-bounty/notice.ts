@@ -22,7 +22,7 @@ export const inRead = (): boolean => reading > 0;
 /** The CLI runs one command per process: a read command is a read for the whole process, `--wait`'s polling included. */
 export function readOnlyProcess(): void { reading += 1; }
 
-// BT101 stage 3: an outbox row an earlier command owed (a read that noticed a hand merge, a send that failed) is named as
+// BT101 stage 3: an outbox row an earlier command owed (a send that failed) is named as
 // it goes out; a row this command owed itself is told by the command's own output.
 const startedAt = new Date().toISOString();
 export const emitSentEarlier = (key: string, detail: string, owedAt: string | undefined): void => {

@@ -1,55 +1,32 @@
 import { parseNameStatus,neverShipViolations,commitStatuses,EMPTY_TREE } from './publish-plan.js';
-import { acceptanceOf, mergedOf, shownAcceptance, shownLanded, shownMerged } from './accept.js';
-import { invalid,isObject,type GitHubPublication,remoteBranchSha,remoteGit,api,pages,pagesOnce,number,redact,login,READABLE_LOGIN,namesGitHubCause } from './gh.js';
+import { acceptanceOf, mergedOf, shownAcceptance, shownInMain, shownLanded, shownMerged } from './accept.js';
+import { invalid,isObject,type GitHubPublication,remoteBranchSha,remoteGit,api,pages,pagesOnce,number,redact,login,READABLE_LOGIN,namesGitHubCause,apiOnce } from './gh.js';
 import { NOTHING_RUN,quoteForeign,showPath } from './notice.js';
 import { BountyRefused } from './errors.js';
-import { bountyPulls, branchChangeExplained, reachedByPush, type PushedSight } from './merged-solutions.js';
-import { newWorkOf } from './first-sight.js';
+import { bountyPulls, branchChangeExplained } from './merged-solutions.js';
 import { dryMergeOnto,git,gitOutcome } from './git.js';
 import type { DryMerge } from './git.js';
 import { shipRules } from './never-ship.js';
-import { alreadyOnBranch, creatingBranch, onDefaultBranch } from './first-sight.js';
 import { attemptRefName,attemptsOf,isOpenStage,loadRecord,appendEvents,requireCurrentDelivery,retiredRoute,transitionTo } from './record.js';
 import type { Attempt,BountyRecord } from './record.js';
 import { boundAmount,formatFact,formatFor } from './format.js';
-import { parsePayTo,payToLine,UNATTRIBUTED,unattributedOf,type Containment,type FirstSight,type PayToFact } from './pay.js';
-import { mainHolds } from './github-bounty.js';
+import { parsePayTo,payToLine,type PayToFact } from './pay.js';
+import { mainHolds,mainBranch } from './github-bounty.js';
 import { settleFromGitHub } from './rebuild.js';
 import type { GitHubReadOptions } from './gh.js';
 
-// BT56: the merge scan must not take a commit the owner pushed after posting for a solution's landing. When a pull
-// request's head is first recorded here, record whether that commit was already on the branch the bounty was
-// created on: ancestry and nothing else (no authors, no messages). A head recorded that way is never a merge
-// candidate. The branch is the record's own fact; a record that names none, or a commit this clone does not hold,
-// answers false (a head not here cannot be on the branch here).
-type Sight = { readonly onBranch?: true; readonly firstSight?: FirstSight };
-// The answer is fixed at first sight: an entry already recorded (listed or seen) keeps its stored facts, unchanged and
-// at no cost; only a new (n, commit) is asked. A moved head is a new (n, commit), so it is asked again. An entry from
-// before BT67 keeps having no evidence: it is not first sight any more, so nothing is read for it now.
-function firstSightReader(root: string, record: BountyRecord): (n: number, commit: string) => Sight {
-  // BT116: the heads GitHub says are merged into this bounty's branch, read once. A head there is a solution, never "already on the default branch".
-  let mergedHeads: Set<string> | null = null;
-  const merged = (): Set<string> => mergedHeads ??= new Set(mergedOf(root, record).map(solution => solution.head));
-  return (n, commit) => {
-    const known = record.github!.seenPullRequests?.find(entry => entry.n === n && entry.commit === commit)
-      ?? record.github!.availablePullRequests?.find(entry => entry.n === n && entry.commit === commit);
-    if (known !== undefined) return { ...(known.onBranch === true ? { onBranch: true as const } : {}), ...(known.firstSight !== undefined ? { firstSight: known.firstSight } : {}) };
-    if (merged().has(commit.toLowerCase())) return { firstSight: { local: 'new', remote: 'new' } };
-    const local: Containment = creatingBranch(record) === null ? 'unknown' : alreadyOnBranch(root, record, commit) ? 'contained' : 'new';
-    const firstSight = { local, remote: onDefaultBranch(root, record.github!.repository, commit) };
-    return { ...(local === 'contained' ? { onBranch: true as const } : {}), firstSight };
-  };
+// Whether GitHub's default branch has the commit; a read that fails answers no.
+function onDefaultBranch(root: string, repository: string, commit: string): boolean {
+  try {
+    const info = apiOnce(root, `repos/${repository}`);
+    const base = isObject(info) && typeof info['default_branch'] === 'string' ? info['default_branch'] : null;
+    if (base === null) return false;
+    const compared = apiOnce(root, `repos/${repository}/compare/${encodeURIComponent(base)}...${commit}`);
+    return isObject(compared) && (compared['status'] === 'behind' || compared['status'] === 'identical');
+  } catch { return false; }
 }
-// What a listing says of a head GitHub's default branch already had, or of one that could not be read: no payee.
-const unattributedLine = (sight: Sight): string => {
-  const reason = sight.onBranch === true ? null : unattributedOf(sight.firstSight);
-  return reason === null ? '' : `; ${UNATTRIBUTED[reason].replace(/^the head was/, 'it was').replace(/^whether the head/, 'whether it')} — no payee is named for it`;
-};
-// What a listing says of a head that was already there: a fact, with the one step that is left.
-const alreadyThereLine = (record: BountyRecord, id: string): string =>
-  `already on ${creatingBranch(record) ?? 'the branch the bounty was created on'} when first seen here; it adds nothing and is not counted as a merge; if this is the merged solution, close the bounty: omakase-box close ${id}`;
 
-export function readOpenPullRequests(root: string, publication: Pick<GitHubPublication, 'repository' | 'branch'>, sight: PushedSight, options: GitHubReadOptions = { readOnly: true }) {
+export function readOpenPullRequests(root: string, publication: Pick<GitHubPublication, 'repository' | 'branch'>, options: GitHubReadOptions = { readOnly: true }) {
   const { repository, branch } = publication;
   // BT116: one listing of every state; the open ones are answers, the merged ones are read by merged-solutions from the same list.
   const data = bountyPulls(root, repository, branch, options);
@@ -64,13 +41,9 @@ export function readOpenPullRequests(root: string, publication: Pick<GitHubPubli
   for (const entry of data) {
     if (!isObject(entry) || !isObject(entry['user'])) return invalid('github-response-invalid', 'GitHub returned an unreadable pull request; next: check gh and rerun the same command');
     if (entry['draft'] === true) continue;
-    // A head the branch already reached by a push is still a request GitHub lists as merged: it is an answer, not a solution (merged-solutions skips it).
-    const pushed = reachedByPush(entry);
-    if (entry['state'] !== 'open' && !pushed) continue;
+    if (entry['state'] !== 'open') continue;
     const n = number(entry['number']);
     if (!isObject(entry['head']) || typeof entry['head']['sha'] !== 'string' || !/^[a-f\d]{40}$/.test(entry['head']['sha'])) return invalid('github-response-invalid', 'GitHub returned an unreadable solution commit; next: check gh and rerun the same command');
-    // BT116/C: a head GitHub reports as pushed that is new work is a merged solution, not an answer; it is not listed here.
-    if (pushed && sight(n, entry['head']['sha'])) continue;
     facts.push({ entry, n, commit: entry['head']['sha'], author: login(entry['user']['login']), payTo: parsePayTo(typeof entry['body'] === 'string' ? entry['body'] : '') });
   }
   return facts;
@@ -80,13 +53,7 @@ export function listGitHubAnswers(root: string, id: string, record = loadRecord(
   if (record.github === undefined) return invalid('not-github-posted', `this bounty has no GitHub post; next: post it with omakase-box post ${id}, or end it with omakase-box close ${id}`);
   if (retiredRoute(record) !== null) return `This bounty used a retired delivery route; end it with omakase-box close ${id}`;
   const { repository, branch } = record.github;
-  const sight = firstSightReader(root, record);
-  const facts = readOpenPullRequests(root, record.github, newWorkOf(root, record), {});
-  // BT116/C: the first sight of a head pushed onto the bounty branch is kept, so it stays a solution after the default branch has it.
-  for (const solution of mergedOf(root, record)) {
-    if (record.github.seenPullRequests?.some(seen => seen.n === solution.n && seen.commit === solution.head) === true || solution.head !== solution.mergeCommit) continue;
-    record.github.seenPullRequests = [...record.github.seenPullRequests ?? [], { n: solution.n, commit: solution.head, at: new Date().toISOString(), author: solution.author, ...sight(solution.n, solution.head) }];
-  }
+  const facts = readOpenPullRequests(root, record.github, {});
   const pays = boundAmount(record) !== undefined && boundAmount(record)! > 0;
   // The listing's file names are GitHub's diff of each request against the
   // bounty branch's CURRENT tip — a head sha pins the request but not the
@@ -102,10 +69,10 @@ export function listGitHubAnswers(root: string, id: string, record = loadRecord(
       ?? record.github!.availablePullRequests?.find(pr => pr.n === fact.n && pr.commit === fact.commit)?.at
       ?? new Date().toISOString();
   if (record.github.outside !== undefined && record.github.answersKey === key) {
-    record.github.availablePullRequests = facts.map(fact => ({ n: fact.n, commit: fact.commit, at: stamp(fact), author: fact.author, payTo: fact.payTo, ...sight(fact.n, fact.commit) }));
+    record.github.availablePullRequests = facts.map(fact => ({ n: fact.n, commit: fact.commit, at: stamp(fact), author: fact.author, payTo: fact.payTo }));
     for (const fact of facts) {
       if (shown && record.github.seenPullRequests?.find(seen => seen.n === fact.n && seen.commit === fact.commit) === undefined) {
-        record.github.seenPullRequests = [...record.github.seenPullRequests ?? [], { n: fact.n, commit: fact.commit, at: stamp(fact), author: fact.author, payTo: fact.payTo, ...sight(fact.n, fact.commit) }];
+        record.github.seenPullRequests = [...record.github.seenPullRequests ?? [], { n: fact.n, commit: fact.commit, at: stamp(fact), author: fact.author, payTo: fact.payTo }];
       }
     }
     appendEvents(root, record, 'answers-seen');
@@ -123,14 +90,13 @@ export function listGitHubAnswers(root: string, id: string, record = loadRecord(
     const files = pages(root, `repos/${repository}/pulls/${n}/files`);
     const names = files.map(file => isObject(file) && typeof file['filename'] === 'string' ? redact(quoteForeign(file['filename'])) : invalid('github-response-invalid', 'GitHub returned unreadable changed files; next: check gh and rerun the same command'));
     const collected = record.attempts?.find(attempt => attempt.commit === commit);
-    const flag = sight(n, commit);
-    const next = (flag.onBranch === true ? alreadyThereLine(record, id) : collected === undefined ? `collect: omakase-box look ${id} ${n} or omakase-box apply ${id} ${n} ${commit}` : `collected as solution ${collected.n}; look: omakase-box look ${id} ${collected.n}`) + unattributedLine(flag);
+    const next = collected === undefined ? `collect: omakase-box look ${id} ${n} or omakase-box apply ${id} ${n} ${commit}` : `collected as solution ${collected.n}; look: omakase-box look ${id} ${collected.n}`;
     // The `pay-to:` line is read only from the pull request description — a
     // comment or a changed file never carries it — and only the fact is kept.
     const payTo = parsePayTo(typeof entry['body'] === 'string' ? entry['body'] : '');
     const paid = boundAmount(record) !== undefined && boundAmount(record)! > 0 ? `; ${payToLine(payTo)}` : '';
     lines.push(`  #${n} by ${login(entry['user']['login'])}: ${names.join(', ')}; ${seen === undefined ? 'new' : `seen since ${seen.at}`}; ${next}${paid}`);
-    const fact = { n, commit, at: seen?.at ?? record.github.availablePullRequests?.find(pr => pr.n === n && pr.commit === commit)?.at ?? new Date().toISOString(), author: login(entry['user']['login']), payTo, ...flag };
+    const fact = { n, commit, at: seen?.at ?? record.github.availablePullRequests?.find(pr => pr.n === n && pr.commit === commit)?.at ?? new Date().toISOString(), author: login(entry['user']['login']), payTo };
     available.push(fact);
     if (shown && seen === undefined) record.github.seenPullRequests = [...record.github.seenPullRequests ?? [], fact];
   }
@@ -141,12 +107,23 @@ export function listGitHubAnswers(root: string, id: string, record = loadRecord(
   return lines.join('\n');
 }
 
+// A solution merged by hand into this copy's own branch is unknown to GitHub. Local Git says which open heads are there; a
+// commit missing here is simply not in main. A head the posted commit already contains is the bounty's own history.
+function openInMain(root: string, publication: GitHubPublication): { n: number; commit: string }[] {
+  const holds = (older: string, newer: string): boolean => gitOutcome(root, ['merge-base', '--is-ancestor', older, newer]).status === 0;
+  const branches = ['HEAD', ...mainBranch(root, publication.repository)?.refs ?? []];
+  return (publication.availablePullRequests ?? [])
+    .filter(pr => pr.author?.toLowerCase() !== publication.account.toLowerCase() && !holds(pr.commit, publication.commit) && branches.some(ref => holds(pr.commit, ref)))
+    .map(pr => ({ n: pr.n, commit: pr.commit }));
+}
+
 export function refreshGitHubStatus(root: string, record: BountyRecord): void {
   const publication = record.github;
   if (publication?.state !== 'posted' || publication.issue === null) return;
   shownAcceptance.delete(record.id);
   shownMerged.delete(record.id);
   shownLanded.delete(record.id);
+  shownInMain.delete(record.id);
   try {
     const issue = api(root, `repos/${publication.repository}/issues/${publication.issue.number}`);
     if (!isObject(issue) || issue['state'] !== 'open' && issue['state'] !== 'closed') return invalid('github-response-invalid', 'GitHub returned an unreadable issue state; next: check gh and rerun the same command');
@@ -167,9 +144,11 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
     // An unreadable GitHub is said as such by the catch below; no acceptance is guessed.
     // The comments are read only when they can matter: a closed issue, or a merged solution (the listing read is shared).
     const merged = mergedOf(root, record);
-    const accepted = issue['state'] === 'closed' || merged.length > 0 ? acceptanceOf(root, record.id, publication.repository, publication.issue.number, publication.account, publication.branch, publication.commit, newWorkOf(root, record)) : null;
+    const accepted = issue['state'] === 'closed' || merged.length > 0 ? acceptanceOf(root, record.id, publication.repository, publication.issue.number, publication.account, publication.branch, publication.commit) : null;
     if (accepted === null) shownAcceptance.delete(record.id); else shownAcceptance.set(record.id, accepted);
-    if (merged.length > 1) shownMerged.set(record.id, merged); else shownMerged.delete(record.id);
+    if (accepted === null && merged.length > 0) shownMerged.set(record.id, merged); else shownMerged.delete(record.id);
+    const inMain = openInMain(root, publication);
+    if (inMain.length > 0) shownInMain.set(record.id, inMain);
     // BT112: an accepted solution GitHub already shows merged: status offers close, not accept or merge.
     if (accepted !== null && merged.some(solution => solution.n === accepted.n)) shownLanded.add(record.id); else shownLanded.delete(record.id);
     publication.unavailableAt = null;
@@ -339,10 +318,9 @@ export function answerGitHub(root: string, id: string, pr: number, via?: 'look' 
   const body = typeof data['body'] === 'string' ? data['body'] : '';
   const payTo = parsePayTo(body);
   requireCurrentDelivery(record);
-  const sight = firstSightReader(root, record)(pr, commit);
   const result = collectHistoryPullRequest(root, record, publication, commit, author, pr, via, payTo, redact(body));
   if (publication.seenPullRequests?.some(entry => entry.n === pr && entry.commit === commit) !== true) {
-    publication.seenPullRequests = [...publication.seenPullRequests ?? [], { n: pr, commit, at: result.record.attempts?.find(attempt => attempt.commit === commit)?.seenAt ?? new Date().toISOString(), ...sight }];
+    publication.seenPullRequests = [...publication.seenPullRequests ?? [], { n: pr, commit, at: result.record.attempts?.find(attempt => attempt.commit === commit)?.seenAt ?? new Date().toISOString() }];
     appendEvents(root, result.record, 'solution-collected');
   }
   return result;
@@ -392,7 +370,7 @@ type Consequence = 'nothing was collected' | 'nothing was merged';
 
 // What a pull request's head must pass before the tool takes it: tree safety
 // and never-ship across its new history. Collection refuses on it; the closing
-// step runs it again before moving the bounty branch, because a hand-merged
+// step runs it again before moving the bounty branch, because a merged
 // head may never have been collected (BT51); `apply` runs it again just before
 // the merge, under the rules in force then (BT80). `consequence` names what a
 // refusal left undone: "nothing was collected" or "nothing was merged".
@@ -435,7 +413,7 @@ export function checkSolutionHistory(root: string, record: BountyRecord, publica
   }
   if (violations.length > 0) {
     // Every one sits in a commit GitHub's main branch has and this copy lacks: the copy is behind, the solution is not at fault.
-    if (touching.every(sha => beneath.includes(sha) && onDefaultBranch(root, publication.repository, sha) === 'contained')) return invalid('answer-never-ship', `this copy is behind GitHub's main branch, whose newer commits touch never-ship paths; ${consequence}; next: git pull, then run the same command again`);
+    if (touching.every(sha => beneath.includes(sha) && onDefaultBranch(root, publication.repository, sha))) return invalid('answer-never-ship', `this copy is behind GitHub's main branch, whose newer commits touch never-ship paths; ${consequence}; next: git pull, then run the same command again`);
     const named = [...new Map(violations.map(v => [v.path, v])).values()];
     const list = named.map(v => `${showPath(v.path)} (rule '${v.rule}')`).join(', ');
     if (consequence === 'nothing was merged') return invalid('answer-never-ship', `the solution touches paths the never-ship rules name now in its history — refused, nothing was merged: ${list}; next: end the bounty with omakase-box close ${record.id} --reason "<why>", or ask the solver for a version without these paths`);
@@ -457,7 +435,7 @@ function collectHistoryPullRequest(root: string, record: BountyRecord, publicati
   }
   const remoteTip = remoteBranchSha(root, publication.repository, publication.branch);
   // BT116: a tip that is the merge commit of a pull request GitHub merged into this branch explains the change.
-  if (remoteTip !== publication.commit && !branchChangeExplained(root, publication.repository, publication.branch, publication.account, publication.commit, remoteTip, newWorkOf(root, record))) {
+  if (remoteTip !== publication.commit && !branchChangeExplained(root, publication.repository, publication.branch, publication.account, publication.commit, remoteTip)) {
     return invalid('github-branch-changed', `${publication.branch} on the remote is ${remoteTip ?? 'gone'}, not the ${publication.commit} this tool posted — it was changed outside the tool; nothing was collected; next: ask the owner — the remote branch was changed outside the tool`);
   }
   const newCommits = checkSolutionHistory(root, record, publication, commit);

@@ -29,6 +29,7 @@ import { BountyRefused } from './errors.js';
 import { applicableAttempts,attemptsOf,baseCommitOf,isOpenStage,listRecords,loadRecord,appendEvents,trackedRecordFiles } from './record.js';
 import { boardAddress,boardFact,payingOf } from './board.js';
 import { endedElsewhere,paymentOf,unsureOf } from './pay.js';
+import { notAccepted } from './accept.js';
 import { appliedRevert,bountyAge,endedNextStep,nextStep,notNext,validAt } from './render.js';
 import { APPLY_FOREIGN_FIELDS,CLOSE_FOREIGN_FIELDS,CREATE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,POST_PREVIEW_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS } from './untrusted.js';
 import type { ForeignField } from './untrusted.js';
@@ -66,7 +67,6 @@ const eventEntry = (event: StageEvent): JsonObject => ({
   reason: event.reason ?? null,
   merge: event.merge ?? null,
   landing: event.landing ?? null,
-  unasked: event.unasked === true,
   partial: event.partial ?? null,
   // `paid` facts only — null on every transition event.
   amount: event.amount ?? null,
@@ -102,9 +102,7 @@ const pullRequestEntry = (pr: NonNullable<GitHubPublication['availablePullReques
   payTo: pr.payTo?.state ?? null,
   collectedAs: attempts.find(attempt => attempt.pullRequest === pr.n && attempt.commit === pr.commit)?.n ?? null,
   // BT56: only when set, so a document for an old record is unchanged.
-  ...(pr.onBranch === true ? { onBranch: true } : {}),
   // BT67: likewise only when recorded.
-  ...(pr.firstSight !== undefined ? { firstSight: { local: pr.firstSight.local, remote: pr.firstSight.remote } } : {})
 });
 
 const githubEntry = (publication: GitHubPublication, attempts: readonly Attempt[]): JsonObject => ({
@@ -223,10 +221,10 @@ const bountyEntry = (repoRoot: string, record: BountyRecord, next: string | null
     },
     resume: resumeEntry(record),
     github: record.github === undefined ? null : githubEntry(record.github, attempts),
-    landingChecks: record.landingChecks?.map(check => ({ ...check })) ?? [],
     scanFindings: (record.scanFindings ?? []).map(scanFindingEntry),
     solutions: attempts.map(attempt => solutionEntry(record, attempt)),
     mergeNow: mergeNowEntry(repoRoot, record, attempts),
+    notAccepted: notAccepted(record.id).map(waiting => ({ ...waiting })),
     events: record.events.map(eventEntry),
     next,
     corrupt: false
@@ -248,7 +246,6 @@ const corruptEntry = (file: string): JsonObject => ({
   board: null,
   resume: null,
   github: null,
-  landingChecks: [],
   scanFindings: [],
   solutions: [],
   mergeNow: null,

@@ -110,11 +110,9 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
     else console.log(text);
   };
   readGitPinsOncePerProcess(); // this process runs one command and exits
-  // A reading command can recognise a solution the agent merged itself and
-  // close the bounty — the one line saying so belongs to whichever command
-  // noticed, printed the moment it happens.
+  // A line one command has to say as it happens (an ending read from another copy, a branch kept).
   setMergeNoticeListener(aside);
-  // BT101 stage 3: a read only observes. What a read notices (a hand merge, a collected solution) is owed, and the next
+  // BT101 stage 3: a read only observes. What a read finds (a collected solution) is owed, and the next
   // mutating command for that bounty sends it; inside a read, reconcile sends nothing. So every command that only shows something is a read: `help`, `config` with no change, and a `--preview`.
   const showsOnly = subcommand === 'help' || bountyArgs.includes('--preview');
   if (subcommand === undefined || ['look', 'status', 'discover'].includes(subcommand) || showsOnly) readOnlyProcess();
@@ -416,7 +414,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
           for (const line of commits) say(`  ${line}`);
         }
         say('a merge the agent performs itself runs under the owner\'s own Git settings — the tool\'s pins are not part of it');
-        nextLine = `next: read the solution with omakase-box look ${result.record.id} ${result.attempt}; once the solution's commit is merged on ${branch} the next bounty command closes the bounty, or end it with omakase-box close ${result.record.id} --reason "<why>"`;
+        nextLine = `next: read the solution with omakase-box look ${result.record.id} ${result.attempt}; once the solution's commit is merged on ${branch} accept it with omakase-box accept ${result.record.id} ${result.attempt} <commit>, or end it with omakase-box close ${result.record.id} --reason "<why>"`;
         say(nextLine);
       }
       if (jsonRequested) {

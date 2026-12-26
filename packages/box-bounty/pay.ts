@@ -119,18 +119,7 @@ export function payToLine(fact: PayToFact | undefined): string {
 
 // What the close records about paying the solver — every field is a fact the
 // tool itself made, not copied text: the link passed the allow-list shape.
-// BT67: what this machine saw when it first recorded a pull request's head. `local`: was the commit already on the
-// branch the bounty was created on; `remote`: was it already on GitHub's default branch. `unknown` is a read that
-// failed, or a record that names no branch: it is kept as it was and never read as new.
-export type Containment = 'contained' | 'new' | 'unknown';
-export interface FirstSight { readonly local: Containment; readonly remote: Containment }
-export const firstSightShape = (value: unknown): value is FirstSight => value !== null && typeof value === 'object'
-  && ['contained', 'new', 'unknown'].includes((value as Record<string, unknown>)['local'] as string)
-  && ['contained', 'new', 'unknown'].includes((value as Record<string, unknown>)['remote'] as string)
-  && Object.keys(value).length === 2;
-
-// Why a merged pull request names no payee. Only a head both facts say was new names one: missing evidence names
-// nobody, and absent evidence is never read as eligible.
+// Why a record from an earlier version names no payee for its merged pull request; kept so that record still loads and reads.
 export type Unattributed = 'local-contained' | 'remote-contained' | 'local-unknown' | 'remote-unknown' | 'missing';
 export const UNATTRIBUTED: Readonly<Record<Unattributed, string>> = {
   'local-contained': 'the head was already on the branch the bounty was created on when first seen here',
@@ -139,15 +128,6 @@ export const UNATTRIBUTED: Readonly<Record<Unattributed, string>> = {
   'remote-unknown': 'whether the head was already on the default branch on GitHub could not be read when first seen here',
   missing: 'this record keeps no first-sight fact for that head'
 };
-export function unattributedOf(sight: FirstSight | undefined): Unattributed | null {
-  if (sight === undefined) return 'missing';
-  if (sight.local === 'contained') return 'local-contained';
-  if (sight.remote === 'contained') return 'remote-contained';
-  if (sight.local === 'unknown') return 'local-unknown';
-  if (sight.remote === 'unknown') return 'remote-unknown';
-  return null;
-}
-
 export interface PayOutcome {
   /** The pull request the merged solution came back through; null when it
       came back as a returned folder — no description was ever read. */
@@ -280,10 +260,6 @@ export function paymentOf(record: BountyRecord): PaymentState | null {
     return { amount, solver: from?.author ?? null, link: 'unknown', paidAt: null };
   }
   const attempt = applied?.attempt === undefined ? undefined : (record.attempts ?? []).find(entry => entry.n === applied.attempt);
-  // BT67: a merged pull request with no pay outcome (a close that stopped before it, a record from another computer) owes nothing
-  // unless its head's first-sight facts say new work; absent evidence names nobody.
-  if (record.github?.pay === undefined && attempt?.pullRequest !== undefined
-    && unattributedOf(record.github?.seenPullRequests?.find(entry => entry.n === attempt.pullRequest && entry.commit === attempt.commit)?.firstSight) !== null) return null;
   return {
     amount,
     solver: record.github?.pay?.solver ?? attempt?.author ?? null,

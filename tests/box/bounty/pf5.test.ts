@@ -8,7 +8,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { acceptBounty, answerGitHub, applyBounty, BOARD_DEFAULT, boardAddress, checkMergedSolutions, closeBounty, hintOf, loadRecord, lookBounty, metaSet, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener, unacceptBounty } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, answerGitHub, applyBounty, BOARD_DEFAULT, boardAddress, closeBounty, hintOf, loadRecord, lookBounty, metaSet, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener, unacceptBounty } from '../../../packages/box-bounty/index.js';
 import { fixture, postedFixture, sharedPostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, readRecord, rewriteRecordRaw, runRoot, write, writeRecord } from './support.js';
 
@@ -50,8 +50,8 @@ const merged = (repo: string, id: string, pr: (author: string) => string) => {
   answerGitHub(repo, id, 1);
   git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', sha]);
   noticed.length = 0;
-  checkMergedSolutions(repo);
-  return noticed.join('\n');
+  const { payMessage } = applyBounty(repo, id, 1, { commit: sha });
+  return [...noticed, ...payMessage ?? []].join('\n');
 };
 
 const detail = (id: string, payment: Record<string, unknown>, list: unknown[] = []) => ({
