@@ -13,7 +13,7 @@ const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
 const OWNER = 'example-mara';
 const SOLVER = 'example-quill';
 
-const merged = (over: Partial<BountyPayment['pulls'][number]> = {}) => ({ number: 1, author: SOLVER, merged_at: ago(6), association: 'NONE', on_default: 1, ...over });
+const merged = (over: Partial<BountyPayment['pulls'][number]> = {}) => ({ number: 1, author: SOLVER, merged_at: ago(6), association: 'NONE', on_default: 1, pushed: 0, ...over });
 const input = (over: Partial<BountyPayment> = {}): BountyPayment => ({ id: 'bt-000000000001', title: 't', repository: 'o/r', amount: 50, poster: OWNER, pulls: [merged()], chain: [], click: null, receipt: null, ...over });
 const paid = (at: string, withdrawn = 0) => ({ at, amount: 50, withdrawn });
 const says = (word: 'received', record_at: string) => ({ says: word, record_at, at: ago(0), payee: SOLVER });
@@ -22,13 +22,8 @@ describe('one bounty\'s facts', () => {
   it('a merged rewarded bounty, nothing recorded: owed, since the merge', () => {
     expect(paymentOf(input())).toMatchObject({ state: 'owed', owed: { to: SOLVER, amount: 50, since: ago(6), source: 'github' }, recorded_paid: null, solver_says: null });
   });
-  it('a merge whose head is not on the default branch owes nothing yet, and says so', () => {
-    for (const on_default of [0, null]) {
-      const payment = paymentOf(input({ pulls: [merged({ on_default })] }));
-      expect(payment.state).toBe('merged-not-on-default');
-      expect(payment.owed).toBeNull();
-      expect(payment).toMatchObject({ note: expect.stringContaining('Nothing is owed yet') });
-    }
+  it('a merge into the bounty branch is owed before the default branch has it', () => {
+    for (const on_default of [0, null]) expect(paymentOf(input({ pulls: [merged({ on_default })] }))).toMatchObject({ state: 'owed', owed: { to: SOLVER } });
   });
   it('the chain\'s paid event: recorded by the poster, dated by the event, the owner\'s word', () => {
     expect(paymentOf(input({ chain: [paid(ago(4))] }))).toMatchObject({ state: 'recorded', recorded_paid: { by: OWNER, at: ago(4), amount: 50, whose_word: 'the owner\'s', source: 'project-record' } });
@@ -60,8 +55,8 @@ describe('one bounty\'s facts', () => {
     expect(paymentOf(input({ pulls, click: { ...paid(ago(1)), to: 'example-rook', by: OWNER } }))).toMatchObject({ state: 'recorded', owed: { to: 'example-rook' }, recorded_paid: { chosen_by_owner_from: [SOLVER, 'example-rook'] } });
     expect(paymentOf(input({ pulls, click: { ...paid(ago(1)), to: 'example-pike', by: OWNER } })).state).toBe('owner-decides');
   });
-  it('one merge landed of two: its author is the payee', () => {
-    expect(paymentOf(input({ pulls: [merged(), merged({ number: 2, author: 'example-rook', on_default: 0 })] })).owed?.to).toBe(SOLVER);
+  it('two merged into the bounty branch, one not on the default branch: both count, and the owner decides', () => {
+    expect(paymentOf(input({ pulls: [merged(), merged({ number: 2, author: 'example-rook', on_default: 0 })] }))).toMatchObject({ state: 'owner-decides', owed: { to: null, to_one_of: [SOLVER, 'example-rook'] } });
   });
   it('a $0 bounty has no payment facts', () => {
     expect(paymentOf(input({ amount: 0, chain: [paid(ago(1))] }))).toMatchObject({ state: 'no-reward', owed: null, recorded_paid: null });
@@ -118,9 +113,9 @@ describe('an owner\'s counts', () => {
       input({ id: 'bt-6', pulls: [merged({ author: 'example-rook' })], chain: [paid(at)], receipt: { ...says('received', at), payee: 'example-rook' } }), // confirmed, 3 days
       input({ id: 'bt-7', pulls: [merged({ author: OWNER })], chain: [paid(at)] }),                                 // self-dealing: nowhere
       input({ id: 'bt-8', amount: 0 }),                                                                             // no reward: nowhere
-      input({ id: 'bt-9', pulls: [merged({ on_default: 0 })] })                                                     // not landed: nowhere
+      input({ id: 'bt-9', pulls: [merged({ on_default: 0 })] })                                                     // bounty branch only: owed, 6 days
     ];
-    expect(ownerRecord(inputs, NOW)).toEqual({ has_history: true, merged: 5, recorded_paid: 3, confirmed_received: 2, from_solvers: 2, owed_now: 2, oldest_owed_days: 40, median_days_to_record_paid: 3 });
+    expect(ownerRecord(inputs, NOW)).toEqual({ has_history: true, merged: 6, recorded_paid: 3, confirmed_received: 2, from_solvers: 2, owed_now: 3, oldest_owed_days: 40, median_days_to_record_paid: 3 });
   });
 });
 
@@ -132,6 +127,7 @@ describe('BT68: rewritten landings', () => {
   let reading: StandinPull;
   const reread = async () => { r.clock.at += 15 * MINUTE; await refreshUntilDone(r); };
   const payment = async () => (await (await handle(new Request(`https://board.test/bounties/${id}.json`), r.env)).json() as any).bounty.payment;
+  const verified = async () => await r.env.DB.prepare('SELECT 1 FROM pull_requests WHERE bounty_id = ? AND (on_default = 1 OR landing_sha IS NOT NULL)').bind(id).first() !== null;
   beforeEach(async () => {
     r = await rig('standin-read');
     r.standin.repositories.set(repository, { language: 'TypeScript', visibility: 'public' });
@@ -152,20 +148,20 @@ describe('BT68: rewritten landings', () => {
     ['moved head', { pullHead: 'c'.repeat(40) }],
     ['not marked merged', { merged: false }],
     ['open test merge', { state: 'open', merged: false }]
-  ])('%s never owes', async (_name, over) => {
+  ])('%s never verifies a landing', async (_name, over) => {
     Object.assign(reading, over);
     if (reading.state === 'open') delete reading.merged_at;
     await reread();
-    expect((await payment()).owed).toBeNull();
+    expect(await verified()).toBe(false);
   });
-  it.each([404, 500])('a failed PR read (%s) retries later', async status => {
+  it.each([404, 500])('a failed PR read (%s) retries the landing later', async status => {
     reading.pullStatus = status;
     await reread();
-    expect((await payment()).owed).toBeNull();
+    expect(await verified()).toBe(false);
     expect(r.standin.requests.filter(path => path.includes('/pulls/51'))).toHaveLength(1);
     reading.pullStatus = 200;
     await reread();
-    expect(await payment()).toMatchObject({ state: 'owed', owed: { to: SOLVER } });
+    expect(await verified()).toBe(true);
     expect(r.standin.requests.filter(path => path.includes('/pulls/51'))).toHaveLength(2);
   });
   it('accepts repository case differences', async () => {
@@ -188,11 +184,11 @@ describe('BT68: rewritten landings', () => {
   });
   it('a moved head clears verified landing evidence', async () => {
     await reread();
-    expect((await payment()).state).toBe('owed');
+    expect(await verified()).toBe(true);
     reading.head = 'd'.repeat(40);
     reading.merged = false;
     await reread();
-    expect((await payment()).owed).toBeNull();
+    expect(await verified()).toBe(false);
   });
 });
 
@@ -253,18 +249,20 @@ describe('on the real routes', () => {
   });
   afterEach(async () => { await r.close(); });
 
-  it('reads GitHub\'s two facts: a head not on the default branch owes nothing, and a later yes changes that', async () => {
+  const onDefault = async () => (await r.env.DB.prepare('SELECT on_default FROM pull_requests WHERE bounty_id = ? AND number = 11').bind(ID).first<{ on_default: number | null }>())!.on_default;
+  it('reads GitHub\'s two facts: merged is owed at once, and the default branch is still read until it has the head', async () => {
     const seeded = r.standin.issues.find(entry => entry.id === ID)!;
     seeded.pulls![0]!.landed = false;
     await r.env.DB.prepare('UPDATE pull_requests SET on_default = NULL WHERE bounty_id = ?').bind(ID).run();
     await reread();
-    expect((await facts(ID)).state).toBe('merged-not-on-default');
+    expect(await onDefault()).toBe(0);
+    expect((await facts(ID)).state).toBe('owed');
     seeded.pulls![0]!.landed = true;
     await reread();
-    expect((await facts(ID)).state).toBe('owed');
+    expect(await onDefault()).toBe(1);
   });
 
-  it('a merge through the closing step (BT51): marked merged before the owner pushes reads not yet, the owner\'s push reads owed', async () => {
+  it('seen open, then merged into the bounty branch: owed', async () => {
     const seeded = r.standin.issues.find(entry => entry.id === ID)!;
     const reading = seeded.pulls![0]!;
     const { merged_at: at } = reading;
@@ -273,15 +271,7 @@ describe('on the real routes', () => {
     await r.env.DB.prepare('DELETE FROM pull_requests WHERE bounty_id = ?').bind(ID).run();
     await reread();
     expect((await facts(ID)).state).toBe('nothing-owed');
-    // `apply` moved the bounty branch: GitHub marks it; the owner has not pushed.
-    reading.state = 'closed';
-    reading.merged_at = at!;
-    reading.landed = false;
-    await reread();
-    expect(await facts(ID)).toMatchObject({ state: 'merged-not-on-default', owed: null, note: expect.stringContaining('Nothing is owed yet') });
-    // The owner's own push.
-    reading.landed = true;
-    await r.env.DB.prepare('UPDATE pull_requests SET on_default = NULL WHERE bounty_id = ?').bind(ID).run();
+    Object.assign(reading, { state: 'closed', merged_at: at!, landed: false, pushed: true });
     await reread();
     expect(await facts(ID)).toMatchObject({ state: 'owed', owed: { to: SOLVER, amount: 50 } });
   });
@@ -326,11 +316,12 @@ describe('on the real routes', () => {
     expect(await facts(MOVED)).toMatchObject({ state: 'owed', owed: { to: SOLVER, amount: 50 } });
   });
 
-  it('a compare GitHub will not answer stays unknown, and says nothing is confirmed', async () => {
+  it('a default-branch compare GitHub will not answer leaves that fact unread, and the merge is owed', async () => {
     r.standin.issues.find(entry => entry.id === ID)!.pulls![0]!.landed = null;
     await r.env.DB.prepare('UPDATE pull_requests SET on_default = NULL WHERE bounty_id = ?').bind(ID).run();
     await reread();
-    expect(await facts(ID)).toMatchObject({ state: 'merged-not-on-default', owed: null, note: expect.stringContaining('has not confirmed') });
+    expect(await onDefault()).toBeNull();
+    expect((await facts(ID)).state).toBe('owed');
   });
 
   it('many merged pull requests cannot spend a refresh: at most five landing-check reads', async () => {

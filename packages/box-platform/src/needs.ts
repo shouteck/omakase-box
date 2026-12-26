@@ -4,7 +4,7 @@ import { ALLOWED_SINCE, APPROVED_AT, COMMENTED, OWNER_SETUP } from './automatic.
 import { decisionOf, DUE_CONDITIONS, type DueRow, landedOf, type Merged, payeeOf, RECORDED, routeOf, type Route } from './charge.js';
 import type { ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
-import { landedWhere } from './payments.js';
+import { KEPT, SINCE } from './merge-counts.js';
 import { stripeOn } from './stripe.js';
 
 export type Need = 'coming' | 'confirm' | 'declined' | 'choose' | 'pay';
@@ -17,8 +17,9 @@ type BountyRow = {
   id: string; amount: number; poster: string; poster_id: number; source: string; approval: string | null; approval_at: string | null;
   maximum: number; commented: number; on_at: string | null; customer_id: string | null; payment_method: string | null;
   held_state: string | null; held_method: string | null; held_provider: string | null; held_at: number | null; covered: number; recorded: number;
+  since: string | null; kept: number;
 };
-type PullRow = Merged & { bounty_id: string; state: string; head_sha: string | null; landing_check: string | null; head_on_default_at_sight: number | null; landed_ok: number };
+type PullRow = Merged & { bounty_id: string; state: string; head_sha: string | null; landing_check: string | null };
 type AcceptedRow = { bounty_id: string; pull_number: number; accepted_at: string };
 type PayeeRow = { github_id: number; account_id: string; ready: number; ready_at: string | null };
 
@@ -35,12 +36,11 @@ export async function dueNeeds(env: Env, ids: readonly string[], now: number): P
   const bounties = (await db.prepare(`SELECT b.id, b.amount, b.poster, b.poster_id, b.source, b.approval, ${APPROVED_AT} AS approval_at, auto.maximum, ${COMMENTED} AS commented,
       ${ALLOWED_SINCE} AS on_at, s.customer_id, s.payment_method,
       c.state AS held_state, c.payment_method AS held_method, c.provider AS held_provider, c.at AS held_at,
-      (${DUE_CONDITIONS}) AS covered, ${RECORDED('b.id')} AS recorded
+      (${DUE_CONDITIONS}) AS covered, ${RECORDED('b.id')} AS recorded, ${SINCE} AS since, ${KEPT('b.id')} AS kept
     FROM bounties b ${OWNER_SETUP} LEFT JOIN charges c ON c.bounty_id = b.id
     WHERE b.id IN (SELECT value FROM json_each(?))`).bind(list).all<BountyRow>()).results;
   if (bounties.length === 0) return out;
-  const pulls = (await db.prepare(`SELECT bounty_id, number, author, author_id, merged_at, association, on_default, landing_sha, head_on_default_at_sight, state, head_sha, landing_check,
-      ${landedWhere()} AS landed_ok FROM pull_requests WHERE bounty_id IN (SELECT value FROM json_each(?)) ORDER BY number`).bind(list).all<PullRow>()).results;
+  const pulls = (await db.prepare(`SELECT bounty_id, number, author, author_id, merged_at, association, on_default, landing_sha, head_on_default_at_sight, pushed, pushed_new, state, head_sha, landing_check FROM pull_requests WHERE bounty_id IN (SELECT value FROM json_each(?)) ORDER BY number`).bind(list).all<PullRow>()).results;
   const accepted = (await db.prepare('SELECT bounty_id, pull_number, accepted_at FROM acceptances WHERE bounty_id IN (SELECT value FROM json_each(?))').bind(list).all<AcceptedRow>()).results;
   const perBounty = bounties.map(row => {
     const own = pulls.filter(pull => pull.bounty_id === row.id);
@@ -50,9 +50,9 @@ export async function dueNeeds(env: Env, ids: readonly string[], now: number): P
     const found = accepted.find(entry => entry.bounty_id === row.id) ?? null;
     const acceptedPull = found === null ? null : own.find(pull => pull.number === found.pull_number) ?? null;
     const landed = landedOf({
-      bounty, commented, unknown, all: own.filter(pull => pull.landed_ok === 1), chosen: undefined,
+      bounty, commented, unknown, merged: own.filter(pull => pull.state === 'merged'), since: row.since, kept: row.kept === 1, chosen: undefined,
       accepted: found === null ? null : { pull_number: found.pull_number, accepted_at: found.accepted_at },
-      acceptedPull: acceptedPull === null ? null : { number: acceptedPull.number, author: acceptedPull.author, author_id: acceptedPull.author_id, association: acceptedPull.association, on_default: acceptedPull.on_default, landing_sha: acceptedPull.landing_sha ?? null, head_on_default_at_sight: acceptedPull.head_on_default_at_sight }
+      acceptedPull: acceptedPull === null ? null : { number: acceptedPull.number, author: acceptedPull.author, author_id: acceptedPull.author_id, association: acceptedPull.association, on_default: acceptedPull.on_default, landing_sha: acceptedPull.landing_sha ?? null, head_on_default_at_sight: acceptedPull.head_on_default_at_sight ?? null }
     });
     return { row, landed };
   });

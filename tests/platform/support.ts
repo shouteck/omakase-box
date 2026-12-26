@@ -15,6 +15,8 @@ export async function rig(token?: string): Promise<Rig> {
   const url = await standin.start();
   const db = localDb(SCHEMA);
   await db.prepare("UPDATE meta SET value = ? WHERE key = 'pf52_deployed_at'").bind(new Date(NOW).toISOString()).run();
+  // Everything a test merges is merged under today's rule, unless the test says when the rule arrived.
+  await db.prepare("UPDATE meta SET value = '2000-01-01T00:00:00.000Z' WHERE key = 'merge_counts_since'").run();
   const clock = { at: NOW };
   return {
     standin, clock,
