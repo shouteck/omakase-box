@@ -6,7 +6,7 @@ import { boardAddress, BOUNTY_FEED_PATH, readFeedPage } from './board.js';
 import { BountyRefused } from './errors.js';
 import { repositoryAddress } from './repository.js';
 import { settingsFile } from './settings.js';
-import { solverLine } from './untrusted.js';
+import { quotedForeign } from './untrusted.js';
 
 /** The feed's page size: a page with fewer entries is the last one. */
 export const DISCOVER_PAGE = 10;
@@ -90,13 +90,16 @@ export function discover(): DiscoverResult {
   }
   let unreadable = 0;
   const bounties: DiscoveredBounty[] = [];
-  for (const raw of entries) {
+  const ids = new Set<string>();
+  // The board lists oldest first; reversed, the newest comes first. A bounty that
+  // comes on two pages is shown once, by id.
+  for (const raw of [...entries].reverse()) {
     const entry = entryOf(raw);
-    if (entry === null) unreadable += 1;
-    else bounties.push(entry);
+    if (entry === null) { unreadable += 1; continue; }
+    if (ids.has(entry.id)) continue;
+    ids.add(entry.id);
+    bounties.push(entry);
   }
-  // Newest first; the sort is stable, so equal ages keep the board's order.
-  bounties.sort((a, b) => a.ageDays - b.ageDays);
   return { board, bounties, unreadable };
 }
 
@@ -107,7 +110,7 @@ const solutionsWord = (n: number): string => n === 0 ? 'no solutions yet' : n ==
 /** One bounty: the id, reward and payment; the poster's title on one quoted line; the facts; the page. */
 const entryLines = (b: DiscoveredBounty): string[] => [
   `${b.id}  $${b.reward}  ${b.paysOnMerge ? 'paid automatically' : 'paid by the poster'}`,
-  `  ${solverLine(b.title, 'other account')}`,
+  `  ${quotedForeign(b.title)}`,
   `  ${[b.repository, ...(b.language === null ? [] : [b.language]), postedWhen(b.ageDays), solutionsWord(b.solutionsOpen)].join(' · ')}`,
   `  ${b.page}`
 ];

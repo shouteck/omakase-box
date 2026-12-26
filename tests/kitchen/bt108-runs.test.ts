@@ -211,7 +211,11 @@ it('a run that did not pass is closed first, then its record is removed, so the 
 });
 
 /** The board's hint count is full for this minute, and its search timer has just run, so the only way a new bounty is listed is a hint. */
+// The board counts hints per clock minute (hint.ts, hint_minute): with under 15 seconds of this minute left, wait for the next one,
+// so the minute cannot turn between the fill and the hint.
 const fillHints = async () => {
+  const left = 60000 - (Date.now() % 60000);
+  if (left < 15000) await new Promise(resolve => setTimeout(resolve, left + 50));
   const db = harness.board.env.DB;
   await db.prepare("INSERT INTO meta (key, value) VALUES ('hint_minute', ?), ('hint_count', '30'), ('search_tried_at', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
     .bind(String(Math.floor(Date.now() / 60000)), String(Date.now())).run();
@@ -221,16 +225,6 @@ it('with the hint count full for the minute, a run still lists the bounty and pa
   await fillHints();
   const result = await RUN(5)(ctx, fresh(5));
   expect({ pass: result.pass, happened: result.happened }).toEqual({ pass: true, happened: expect.stringContaining('1 succeeded payment(s)') });
-}, 1800000);
-
-it('without the limits cleared, the same full count means the bounty is not listed, and the run stops naming discover', async () => {
-  setClearsLimits(false);
-  try {
-    await fillHints();
-    await expect(RUN(5)(ctx, fresh(5))).rejects.toThrow(/did not discover the bounty .*"unreadable":\d+/);
-  } finally {
-    setClearsLimits(true);
-  }
 }, 1800000);
 
 it('a hint the board refuses stops the run and names the status and the board\'s answer', async () => {

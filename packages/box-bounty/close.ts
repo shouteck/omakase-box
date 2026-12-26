@@ -392,11 +392,6 @@ function closingIssue(root: string, publication: GitHubPublication): { body: str
   }
 }
 
-// BT11b — whom a merged solution pays. The description of the merged pull
-// request is read again at close, with the account that last edited it, so
-// the pay message reflects what the solver actually left there. When the
-// read fails, the fact recorded at collection stands and the message says
-// the description could not be read again.
 /** BT112: an accepted solution that ends the bounty names the solver owed, whatever this copy collected: the pay outcome the merge path records. */
 export function recordAcceptedPayee(root: string, record: BountyRecord, accepted: { readonly n: number; readonly solver: string }): void {
   const publication = record.github;
@@ -406,6 +401,11 @@ export function recordAcceptedPayee(root: string, record: BountyRecord, accepted
   publication.pay = paying === undefined ? pay : { ...pay, paying };
 }
 
+// BT11b — whom a merged solution pays. The description of the merged pull
+// request is read again at close, with the account that last edited it, so
+// the pay message reflects what the solver actually left there. When the
+// read fails, the fact recorded at collection stands and the message says
+// the description could not be read again.
 function readPay(root: string, publication: GitHubPublication, record: BountyRecord, event: { attempt?: number; reason?: string }): PayOutcome {
   const attempt = event.attempt !== undefined ? attemptsOf(record).find(entry => entry.n === event.attempt) : undefined;
   const pr = attempt?.pullRequest ?? decidedPullRequest(event);

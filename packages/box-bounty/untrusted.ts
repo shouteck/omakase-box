@@ -42,8 +42,9 @@ export const blockFooter = (source: ForeignSource): string => `[${source} text e
 const TOKEN = /\[(?=\s*(?:solver|other\s+account)\s+text\s+(?:begins|ends))/gi;
 
 /** One stranger's line, quoted on one line behind its fixed prefix. */
+export const quotedForeign = (text: string): string => quoteForeign(text).replace(TOKEN, '\\u005b');
 export const solverLine = (text: string, source: ForeignSource = 'solver'): string =>
-  `${PREFIX[source]} ${quoteForeign(text).replace(TOKEN, '\\u005b')}`;
+  `${PREFIX[source]} ${quotedForeign(text)}`;
 
 /** A stranger's lines inside the one labelled block: header, one quoted
     line each, footer. `indent` lines the block up with the view around it. */

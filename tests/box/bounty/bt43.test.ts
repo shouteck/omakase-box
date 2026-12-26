@@ -367,7 +367,6 @@ describe('BT43 the parser walk over the shipped source', () => {
       'packages/box-bounty/render.ts solverBlock',
       'packages/box-bounty/render.ts solverPayee',
       // BT112: discover quotes each poster's title on one line behind its prefix (solverLine); it names no owner.
-      'packages/box-bounty/solving.ts solverLine',
       'packages/box-cli/src/bounty.ts solverBlock',
       'packages/box-cli/src/bounty.ts solverBlock'
     ]);

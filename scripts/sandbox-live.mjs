@@ -440,9 +440,6 @@ function execFileSyncGit(cwd, env, args) {
 /** The task text the runs give `create --task TASK.md`. Written into the owner's clone and excluded from git: nothing is committed to the sandbox repository. */
 export const TASK_TEXT = 'Change app.txt so it says fixed.\n';
 const TASK_FILE = 'TASK.md';
-/** Kept so a fresh start removes an old marker; BT112: discover lists every open bounty each time, so no start is set. */
-export const DISCOVER_START = 'discover-start.json';
-
 /** The values in a text, removed. Short values are not secrets and are left alone. */
 export function redacted(text, values) {
   let out = String(text);
