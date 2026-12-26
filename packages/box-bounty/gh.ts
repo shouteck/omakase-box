@@ -31,7 +31,6 @@ export interface GitHubPublication {
   readonly body: string;
   /** `unnamed`: how many of them carry an account name GitHub returned in a form the tool will not print. */
   questions?: { readonly count: number; readonly latestAt: string | null; readonly unnamed?: number; readonly fromPoster?: number };
-  seenPullRequests?: { readonly n: number; readonly commit: string; readonly at: string; readonly author?: string; readonly payTo?: PayToFact }[];
   availablePullRequests?: { readonly n: number; readonly commit: string; readonly at: string; readonly author?: string; readonly payTo?: PayToFact }[];
   /** Recorded at close when a bounty with a reward ended on a merged
       solution: whom to pay and where, for `status` and the hook's finish
@@ -62,10 +61,6 @@ export interface GitHubPublication {
       say they were not scanned; never a hold. */
   scanBinary?: readonly string[];
   outside?: { readonly at: string; readonly issueState: 'open' | 'closed'; readonly answers: string };
-  /** The fact set the recorded `outside.answers` was listed from (BT39): a
-      matching key means the stored listing is still exact and the
-      per-request file reads do not have to run again. */
-  answersKey?: string;
   unavailableAt?: string | null;
   /** The last refresh failure's own reason name — 'github-command-failed',
       'github-issue-mismatch', ... — so status can say what failed (F6). */

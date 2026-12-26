@@ -18,7 +18,7 @@ describe('BT101 stage 4: intent events', () => {
     postBounty(repo, id, 'github');
     pr('solver');
     lookBounty(repo, id, 1);
-    applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
+    applyBounty(repo, id, 1, { commit: commitFor(Number(1)) ?? '' });
     closeBounty(repo, id);
     const written = kinds(repo, id).filter(kind => !OUTBOX.has(kind));
     expect(written).not.toContain('patched');

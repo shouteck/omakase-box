@@ -18,7 +18,7 @@ import { sendDecision } from './reconcile.js';
 import { recordAcceptedPayee } from './close.js';
 import { emitMergeNotice } from './notice.js';
 import { payNotice } from './pay.js';
-import { dropDurabilityRefs,isOpenStage,loadRecord,settleScanFindings,transitionTo } from './record.js';
+import { isOpenStage,loadRecord,settleScanFindings,transitionTo } from './record.js';
 import type { BountyRecord } from './record.js';
 
 export function postBounty(repoRoot: string, id: string, to = 'github', opts?: { choice?: import('./gh.js').GitHubChoice }): { record: BountyRecord; destination: string } {
@@ -94,7 +94,6 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
     record.github.pending = null;
   }
   transitionTo(repoRoot, record, outcome, { ...(text !== '' ? { reason: text } : {}), command: hereOnly ? 'shared' : 'close' });
-  dropDurabilityRefs(repoRoot, record);
   if (hereOnly) {
     emitMergeNotice(`${id} — ended on this computer only; nothing was written to GitHub`);
     return { record, outcome };
@@ -106,7 +105,7 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
   if (ended.stage === 'applied') {
     const reason = ended.events.findLast(event => event.stage === 'applied')?.reason ?? '';
     const n = Number(/^pull request #(\d+)$/.exec(reason)?.[1]);
-    return { record: ended, outcome: 'already-ended', accepted: { n, solver: ended.github?.seenPullRequests?.find(entry => entry.n === n)?.author ?? '' } };
+    return { record: ended, outcome: 'already-ended', accepted: { n, solver: ended.github?.pay?.solver ?? '' } };
   }
   return { record: ended, outcome, ...(payMessage === null ? {} : { payMessage }) };
 }

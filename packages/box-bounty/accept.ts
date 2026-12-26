@@ -8,7 +8,7 @@ import { api, isObject, login, pagesOnce, signedAccount } from './gh.js';
 import { checkedPaying, paymentLine, requireStatedReward } from './pay.js';
 import { solverPayee } from './untrusted.js';
 import { mergedSolutions, mergedWords, soleMerged, type MergedSolution } from './merged-solutions.js';
-import { appendEvents, attemptsOf, isOpenStage, loadRecord, type BountyRecord } from './record.js';
+import { appendEvents, isOpenStage, loadRecord, type BountyRecord } from './record.js';
 
 export type Decision = { readonly kind: 'accept'; readonly n: number; readonly commit: string } | { readonly kind: 'unaccept' };
 
@@ -193,26 +193,13 @@ export function retryAcceptance(root: string, record: BountyRecord, n: number, c
   const publication = record.github;
   if (publication === undefined || publication.issue === null) return;
   if (signedAccount(root) !== publication.account) throw new BountyRefused('accept-not-yours', `${record.id} was posted by ${publication.account}; nothing was sent; next: sign in as ${publication.account}`);
-  const head = solutionHead(root, record, n, commit);
+  const head = readSolution(root, record.id, record, publication.repository, n, commit).head;
   const standing = standingOf(decisionsOf(root, record.id, publication.repository, publication.issue.number, publication.account));
   if (standing !== null && standing.n !== n) throw new BountyRefused('already-accepted', `#${standing.n} is accepted; nothing was sent; next: omakase-box unaccept ${record.id}`);
   if (standing !== null) return;
   recordAcceptance(root, record.id, { repository: publication.repository, number: publication.issue.number, poster: publication.account, n, head, standing });
   publication.pending = null;
   appendEvents(root, record, 'decision-sent');
-}
-
-/**
- * The head a merge names. When the pull request can no longer be read, the commit the owner looked at (collected) still stands:
- * merging that exact commit is what the collected fact allows (BT11b). Otherwise the pull request is read as accept reads it.
- */
-function solutionHead(root: string, record: BountyRecord, n: number, commit: string): string {
-  try { return readSolution(root, record.id, record, record.github!.repository, n, commit).head; }
-  catch (error) {
-    const collected = attemptsOf(record).find(attempt => attempt.n === n || attempt.pullRequest === n);
-    if (error instanceof BountyRefused && error.reason === 'github-pr-missing' && collected !== undefined && commit.length >= 7 && collected.commit.toLowerCase().startsWith(commit.toLowerCase())) return collected.commit.toLowerCase();
-    throw error;
-  }
 }
 
 /**
@@ -224,7 +211,7 @@ export function checkApplyAcceptance(root: string, record: BountyRecord, n: numb
   const id = record.id;
   const { repository, number, poster, branch } = postedRecord(root, id);
   if (signedAccount(root) !== poster) throw new BountyRefused('accept-not-yours', `${id} was posted by ${poster}; nothing was sent; next: sign in as ${poster}`);
-  const head = solutionHead(root, record, n, commit);
+  const head = readSolution(root, id, record, repository, n, commit).head;
   const standing = standingOf(decisionsOf(root, id, repository, number, poster));
   if (standing !== null && standing.n !== n) throw new BountyRefused('already-accepted', `#${standing.n} is accepted; nothing was sent; next: omakase-box unaccept ${id}`);
   if (standing === null) {
@@ -317,8 +304,8 @@ export function unacceptBounty(root: string, id: string): UnacceptResult {
  * apply both settle it, and the owed amount rides only with a reward. This one accepted: apply. Another solution accepted:
  * unaccept first.
  */
-export function mergeMeaningLine(root: string, record: BountyRecord, attempt: { readonly n: number; readonly pullRequest?: number; readonly commit: string; readonly author?: string }): string {
-  const pr = attempt.pullRequest ?? attempt.n;
+export function mergeMeaningLine(root: string, record: BountyRecord, attempt: { readonly n: number; readonly commit: string; readonly author?: string }): string {
+  const pr = attempt.n;
   const short = attempt.commit.slice(0, 7);
   const amount = boundAmount(record) ?? 0;
   const standing = standingAccept(root, record);

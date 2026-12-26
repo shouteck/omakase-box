@@ -237,7 +237,7 @@ export interface PaymentState {
 // A merge another copy finished on GitHub (BT102): this copy knows it from there, whether or not it merged one itself.
 export const endedElsewhere = (record: BountyRecord): boolean => {
   const applied = record.events.filter(event => ['applied', 'rejected', 'withdrawn'].includes(event.stage)).at(-1);
-  return applied?.stage === 'applied' && applied.command === 'shared' && applied.attempt === undefined;
+  return applied?.stage === 'applied' && applied.command === 'shared' && applied.solution === undefined;
 };
 
 /** Why this copy's record alone cannot say the reward is owed, as the payment line ends; null when it can (BT102). */
@@ -257,15 +257,10 @@ export function paymentOf(record: BountyRecord): PaymentState | null {
   if (record.github?.pay?.unattributed !== undefined) return null;
   const applied = record.events.filter(event => event.stage === 'applied').at(-1);
   // BT102: the ending read from GitHub names the pull request; whom it is from, only if this copy listed or collected it.
-  if (endedElsewhere(record)) {
-    const n = Number(/^pull request #(\d+)$/.exec(applied?.reason ?? '')?.[1]);
-    const from = record.attempts?.find(entry => entry.pullRequest === n) ?? record.github?.seenPullRequests?.find(entry => entry.n === n);
-    return { amount, solver: from?.author ?? null, link: 'unknown', paidAt: null };
-  }
-  const attempt = applied?.attempt === undefined ? undefined : (record.attempts ?? []).find(entry => entry.n === applied.attempt);
+  if (endedElsewhere(record)) return { amount, solver: null, link: 'unknown', paidAt: null };
   return {
     amount,
-    solver: record.github?.pay?.solver ?? attempt?.author ?? null,
+    solver: record.github?.pay?.solver ?? applied?.solution?.author ?? null,
     link: record.github?.pay === undefined ? 'unknown' : record.github.pay.link !== null ? 'recorded' : 'none',
     paidAt: paidAtOf(record.events)
   };

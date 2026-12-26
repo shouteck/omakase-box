@@ -7,8 +7,8 @@ import { bountyPulls, branchChangeExplained } from './merged-solutions.js';
 import { dryMergeOnto,git,gitOutcome } from './git.js';
 import type { DryMerge } from './git.js';
 import { shipRules } from './never-ship.js';
-import { attemptRefName,attemptsOf,isOpenStage,loadRecord,appendEvents,requireCurrentDelivery,retiredRoute,transitionTo } from './record.js';
-import type { Attempt,BountyRecord } from './record.js';
+import { isOpenStage,loadRecord,appendEvents,requireCurrentDelivery,retiredRoute } from './record.js';
+import type { BountyRecord,MergedPull } from './record.js';
 import { boundAmount,formatFact,formatFor } from './format.js';
 import { parsePayTo,payToLine,type PayToFact } from './pay.js';
 import { mainHolds,mainBranch } from './github-bounty.js';
@@ -37,72 +37,35 @@ export function readOpenPullRequests(root: string, publication: Pick<GitHubPubli
   // per-request `pulls/<n>/files` reads do not run. Any new, re-pushed or
   // collected request — or a moved base — changes the key and pays the
   // full read.
-  const facts: { entry: unknown; n: number; commit: string; author: string; payTo: PayToFact }[] = [];
+  const facts: { entry: unknown; n: number; commit: string; author: string; payTo: PayToFact; at: string }[] = [];
   for (const entry of data) {
     if (!isObject(entry) || !isObject(entry['user'])) return invalid('github-response-invalid', 'GitHub returned an unreadable pull request; next: check gh and rerun the same command');
     if (entry['draft'] === true) continue;
     if (entry['state'] !== 'open') continue;
     const n = number(entry['number']);
     if (!isObject(entry['head']) || typeof entry['head']['sha'] !== 'string' || !/^[a-f\d]{40}$/.test(entry['head']['sha'])) return invalid('github-response-invalid', 'GitHub returned an unreadable solution commit; next: check gh and rerun the same command');
-    facts.push({ entry, n, commit: entry['head']['sha'], author: login(entry['user']['login']), payTo: parsePayTo(typeof entry['body'] === 'string' ? entry['body'] : '') });
+    facts.push({ entry, n, commit: entry['head']['sha'], author: login(entry['user']['login']), payTo: parsePayTo(typeof entry['body'] === 'string' ? entry['body'] : ''), at: typeof entry['created_at'] === 'string' ? entry['created_at'] : '' });
   }
   return facts;
 }
 
-export function listGitHubAnswers(root: string, id: string, record = loadRecord(root, id), shown = true): string {
+export function listGitHubAnswers(root: string, id: string, record = loadRecord(root, id)): string {
   if (record.github === undefined) return invalid('not-github-posted', `this bounty has no GitHub post; next: post it with omakase-box post ${id}, or end it with omakase-box close ${id}`);
   if (retiredRoute(record) !== null) return `This bounty used a retired delivery route; end it with omakase-box close ${id}`;
   const { repository, branch } = record.github;
   const facts = readOpenPullRequests(root, record.github, {});
   const pays = boundAmount(record) !== undefined && boundAmount(record)! > 0;
-  // The listing's file names are GitHub's diff of each request against the
-  // bounty branch's CURRENT tip — a head sha pins the request but not the
-  // base it is diffed on. The remote tip goes into the key: a moved bounty
-  // branch makes the recorded listing stale even with identical request
-  // JSON, and pays the full read once like any other fact change.
-  const baseTip = remoteBranchSha(root, repository, branch);
-  const key = JSON.stringify([pays, baseTip, facts.map(fact => [fact.n, fact.commit, fact.author, fact.payTo,
-    record.github!.seenPullRequests?.find(seen => seen.n === fact.n && seen.commit === fact.commit)?.at ?? 'new',
-    record.attempts?.find(attempt => attempt.commit === fact.commit)?.n ?? null])]);
-  const stamp = (fact: (typeof facts)[number]) =>
-    record.github!.seenPullRequests?.find(seen => seen.n === fact.n && seen.commit === fact.commit)?.at
-      ?? record.github!.availablePullRequests?.find(pr => pr.n === fact.n && pr.commit === fact.commit)?.at
-      ?? new Date().toISOString();
-  if (record.github.outside !== undefined && record.github.answersKey === key) {
-    record.github.availablePullRequests = facts.map(fact => ({ n: fact.n, commit: fact.commit, at: stamp(fact), author: fact.author, payTo: fact.payTo }));
-    for (const fact of facts) {
-      if (shown && record.github.seenPullRequests?.find(seen => seen.n === fact.n && seen.commit === fact.commit) === undefined) {
-        record.github.seenPullRequests = [...record.github.seenPullRequests ?? [], { n: fact.n, commit: fact.commit, at: stamp(fact), author: fact.author, payTo: fact.payTo }];
-      }
-    }
-    appendEvents(root, record, 'answers-seen');
-    return record.github.outside.answers;
-  }
-  const answersKey = key;
   const lines = [`GitHub answers for ${id} against ${branch}:`];
-  const available: NonNullable<GitHubPublication['availablePullRequests']> = [];
-  for (const { entry } of facts) {
-    if (!isObject(entry) || !isObject(entry['user'])) return invalid('github-response-invalid', 'GitHub returned an unreadable pull request; next: check gh and rerun the same command');
-    const n = number(entry['number']);
-    if (!isObject(entry['head']) || typeof entry['head']['sha'] !== 'string' || !/^[a-f\d]{40}$/.test(entry['head']['sha'])) return invalid('github-response-invalid', 'GitHub returned an unreadable solution commit; next: check gh and rerun the same command');
-    const commit = entry['head']['sha'];
-    const seen = record.github.seenPullRequests?.find(entry => entry.n === n && entry.commit === commit);
+  for (const { n, commit, author, payTo } of facts) {
     const files = pages(root, `repos/${repository}/pulls/${n}/files`);
     const names = files.map(file => isObject(file) && typeof file['filename'] === 'string' ? redact(quoteForeign(file['filename'])) : invalid('github-response-invalid', 'GitHub returned unreadable changed files; next: check gh and rerun the same command'));
-    const collected = record.attempts?.find(attempt => attempt.commit === commit);
-    const next = collected === undefined ? `collect: omakase-box look ${id} ${n} or omakase-box apply ${id} ${n} ${commit}` : `collected as solution ${collected.n}; look: omakase-box look ${id} ${collected.n}`;
     // The `pay-to:` line is read only from the pull request description — a
     // comment or a changed file never carries it — and only the fact is kept.
-    const payTo = parsePayTo(typeof entry['body'] === 'string' ? entry['body'] : '');
-    const paid = boundAmount(record) !== undefined && boundAmount(record)! > 0 ? `; ${payToLine(payTo)}` : '';
-    lines.push(`  #${n} by ${login(entry['user']['login'])}: ${names.join(', ')}; ${seen === undefined ? 'new' : `seen since ${seen.at}`}; ${next}${paid}`);
-    const fact = { n, commit, at: seen?.at ?? record.github.availablePullRequests?.find(pr => pr.n === n && pr.commit === commit)?.at ?? new Date().toISOString(), author: login(entry['user']['login']), payTo };
-    available.push(fact);
-    if (shown && seen === undefined) record.github.seenPullRequests = [...record.github.seenPullRequests ?? [], fact];
+    const paid = pays ? `; ${payToLine(payTo)}` : '';
+    lines.push(`  #${n} by ${author}: ${names.join(', ')}; collect: omakase-box look ${id} ${n} or omakase-box apply ${id} ${n} ${commit}${paid}`);
   }
   if (facts.length === 0) lines.push('  none open; wait for one or close the bounty');
-  record.github.availablePullRequests = available;
-  record.github.answersKey = answersKey;
+  record.github.availablePullRequests = facts.map(({ n, commit, at, author, payTo }) => ({ n, commit, at, author, payTo }));
   appendEvents(root, record, 'answers-seen');
   return lines.join('\n');
 }
@@ -134,7 +97,7 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
       if (!isOpenStage(record.stage)) return;
     }
     observeIssueFormat(record, publication, issue);
-    const answers = listGitHubAnswers(root, record.id, record, false);
+    const answers = listGitHubAnswers(root, record.id, record);
     const comments = issueComments(root, record, issue); // the issue read above — status asks GitHub for it once
     const unnamed = comments.filter(comment => comment.author === null).length;
     const fromPoster = comments.filter(comment => comment.fromPoster).length;
@@ -293,80 +256,6 @@ function renderPullRequestReport(record: BountyRecord, n: number, headCommit: st
   return lines;
 }
 
-// Collecting a pull request: the checks the old `answer` command enforced,
-// run before anything is written — the same gate `look <id> <n>` and `apply
-// <id> <n>` pass through for a number no recorded attempt carries. `via` is
-// the driving command's name for the recorded event.
-export function answerGitHub(root: string, id: string, pr: number, via?: 'look' | 'apply') {
-  const record = loadRecord(root, id);
-  requireCurrentDelivery(record);
-  if (record.github === undefined || record.github.state !== 'posted') return invalid('not-github-posted', 'this bounty is not posted to GitHub; next: omakase-box status');
-  if (!isOpenStage(record.stage)) return invalid('not-posted', `bounty ${id} is ${record.stage} — a solution can only come back to a bounty that is still open; next: omakase-box status ${id}`);
-  if (!Number.isSafeInteger(pr) || pr < 1) return invalid('github-pr-missing', 'next: name an existing pull request number');
-  const publication = record.github;
-  const { repository, branch } = publication;
-  let data: unknown;
-  try { data = api(root, `repos/${repository}/pulls/${pr}`); }
-  catch (error) { if (namesGitHubCause(error)) throw error; return invalid('github-pr-missing', 'that pull request cannot be read in the project repository; nothing was collected; next: rerun the command with a pull request number that exists in the project repository'); }
-  if (!isObject(data) || !isObject(data['base']) || !isObject(data['base']['repo']) || data['base']['ref'] !== branch || data['base']['repo']['full_name'] !== repository) return invalid('github-pr-wrong-branch', 'the pull request targets another branch or repository; nothing was collected; next: name a pull request that targets the project repository');
-  if (!isObject(data['head']) || typeof data['head']['sha'] !== 'string' || !/^[a-f\d]{40}$/.test(data['head']['sha']) || !isObject(data['user'])) return invalid('github-response-invalid', 'GitHub returned unreadable pull request facts; next: check gh and rerun the same command');
-  const author = login(data['user']['login']);
-  // The pull request's head lands on FETCH_HEAD alone — no scratch ref to
-  // create and delete around the read.
-  remoteGit(root, repository, ['fetch', '--no-tags', '--no-recurse-submodules', `refs/pull/${pr}/head`]);
-  const commit = git(root, ['rev-parse', 'FETCH_HEAD']);
-  if (commit !== data['head']['sha']) return invalid('github-pr-changed', 'the pull request changed during collection; next: rerun the same command to collect its current version');
-  const body = typeof data['body'] === 'string' ? data['body'] : '';
-  const payTo = parsePayTo(body);
-  requireCurrentDelivery(record);
-  const result = collectHistoryPullRequest(root, record, publication, commit, author, pr, via, payTo, redact(body));
-  if (publication.seenPullRequests?.some(entry => entry.n === pr && entry.commit === commit) !== true) {
-    publication.seenPullRequests = [...publication.seenPullRequests ?? [], { n: pr, commit, at: result.record.attempts?.find(attempt => attempt.commit === commit)?.seenAt ?? new Date().toISOString() }];
-    appendEvents(root, result.record, 'solution-collected');
-  }
-  return result;
-}
-
-// `look <id> <n>` and `apply <id> <n>` accept a pull request's number
-// directly: when no recorded attempt carries n and the bounty is posted on
-// GitHub, the number collects the pull request first — every check above —
-// and the attempt it lands is the one the command proceeds with. `via` is
-// the command's own name for the recorded event.
-//
-// PF27: a pull request's number names its latest collected version, and a pull
-// request can move after it was collected (a solver answering a review). `look`
-// shows the latest version collected and reads no GitHub. `apply` reads the
-// current head first: if it moved, it collects the new version and merges
-// nothing, since nothing is merged that was not shown. A head GitHub cannot
-// give leaves the version collected, as before.
-export function resolveAttempt(root: string, record: BountyRecord, n: number, via: 'look' | 'apply'): { record: BountyRecord; attempt: Attempt; collected: boolean } {
-  const versions = attemptsOf(record).filter(candidate => candidate.pullRequest === n);
-  // BT107: apply names a pull request on a posted bounty. An attempt with that number that belongs to another pull request is not it:
-  // the pull request is collected instead (a number that is not a pull request of this bounty still resolves as before).
-  const byNumber = attemptsOf(record).find(candidate => candidate.n === n && (via !== 'apply' || record.github?.state !== 'posted' || typeof candidate.pullRequest !== 'number' || candidate.pullRequest === n));
-  const found = versions.at(-1) ?? byNumber;
-  if (via === 'apply' && found !== undefined && found.pullRequest === n && record.github?.state === 'posted' && isOpenStage(record.stage)) {
-    let head: unknown;
-    try { const data = api(root, `repos/${record.github.repository}/pulls/${n}`); head = isObject(data) && isObject(data['head']) ? data['head']['sha'] : undefined; }
-    catch (error) { if (namesGitHubCause(error)) throw error; }
-    if (typeof head === 'string' && /^[a-f\d]{40}$/.test(head) && head !== found.commit) {
-      const collected = answerGitHub(root, record.id, n, via);
-      return invalid('pull-request-moved', `pull request #${n} has new commits since solution ${found.n} was collected; its current version is collected as solution ${collected.attempt}; nothing was merged; next: omakase-box look ${record.id} ${n} shows it, then omakase-box apply ${record.id} ${n}`);
-    }
-  }
-  if (found !== undefined) return { record, attempt: found, collected: false };
-  if (record.github?.state === 'posted' && isOpenStage(record.stage)) {
-    const collected = answerGitHub(root, record.id, n, via);
-    const attempt = attemptsOf(collected.record).find(candidate => candidate.n === collected.attempt);
-    if (attempt !== undefined) return { record: collected.record, attempt, collected: true };
-  }
-  const known = attemptsOf(record).map(candidate => `#${candidate.n}`).join(', ') || 'none yet';
-  const way = record.github === undefined
-    ? `post to GitHub with omakase-box post ${record.id}, or end it with omakase-box close ${record.id}`
-    : `name one of them or a pull request number — the pull request collects itself`;
-  return invalid('unknown-attempt', `solution ${n} does not exist on ${record.id} — the bounty knows ${known}; ${way}; next: omakase-box status ${record.id}`);
-}
-
 type Consequence = 'nothing was collected' | 'nothing was merged';
 
 // What a pull request's head must pass before the tool takes it: tree safety
@@ -423,14 +312,42 @@ export function checkSolutionHistory(root: string, record: BountyRecord, publica
   return newCommits;
 }
 
-// The history path: the pull request's commits are the answer. Refusals, each
-// changing nothing: its history does not descend from the bounty branch; its
-// tree holds a link, a submodule or an unsafe name; a path it carries matches
-// never-ship anywhere in its new history; it changes nothing at all.
-// `description` is the pull request's own description text, credential-redacted
-// by the caller. It is recorded for `look --json`'s `fromOthers` (BT19) — the
-// tool never renders it as its own words.
-function collectHistoryPullRequest(root: string, record: BountyRecord, publication: GitHubPublication, commit: string, author: string, pr: number, via?: string, payTo: PayToFact = { state: 'none' }, description?: string) {
+/** A pull request into the bounty branch, read and checked now. Nothing of it is kept. */
+export interface Solution extends MergedPull {
+  readonly n: number;
+  readonly changed: readonly string[];
+  readonly added: readonly string[];
+  readonly deleted: readonly string[];
+  /** Paths a dry merge onto the current branch flags; null when it would merge cleanly or cannot be tested. */
+  readonly conflicts: readonly string[] | null;
+  /** Facts only, never a verdict. */
+  readonly report: readonly string[];
+  /** The pull request's own description, credential-redacted: stranger-written, shown only under `fromOthers`. */
+  readonly description: string;
+}
+
+// The pull request's commits are the answer. Refusals, each changing nothing: its history does not descend from the bounty
+// branch; its tree holds a link, a submodule or an unsafe name; a path it carries matches never-ship anywhere in its new
+// history; it changes nothing at all.
+export function checkedSolution(root: string, record: BountyRecord, pr: number, consequence: Consequence = 'nothing was collected'): Solution {
+  requireCurrentDelivery(record);
+  const publication = record.github;
+  if (!isOpenStage(record.stage)) return invalid('not-posted', `bounty ${record.id} is ${record.stage} — a solution can only come back to a bounty that is still open; next: omakase-box status ${record.id}`);
+  if (publication === undefined || publication.state !== 'posted') return invalid('not-github-posted', 'this bounty is not posted to GitHub; next: omakase-box status');
+  if (!Number.isSafeInteger(pr) || pr < 1) return invalid('github-pr-missing', 'next: name an existing pull request number');
+  const { repository, branch } = publication;
+  let data: unknown;
+  try { data = api(root, `repos/${repository}/pulls/${pr}`); }
+  catch (error) { if (namesGitHubCause(error)) throw error; return invalid('github-pr-missing', 'that pull request cannot be read in the project repository; nothing was collected; next: rerun the command with a pull request number that exists in the project repository'); }
+  if (!isObject(data) || !isObject(data['base']) || !isObject(data['base']['repo']) || data['base']['ref'] !== branch || data['base']['repo']['full_name'] !== repository) return invalid('github-pr-wrong-branch', 'the pull request targets another branch or repository; nothing was collected; next: name a pull request that targets the project repository');
+  if (!isObject(data['head']) || typeof data['head']['sha'] !== 'string' || !/^[a-f\d]{40}$/.test(data['head']['sha']) || !isObject(data['user'])) return invalid('github-response-invalid', 'GitHub returned unreadable pull request facts; next: check gh and rerun the same command');
+  const author = login(data['user']['login']);
+  // The pull request's head lands on FETCH_HEAD alone — no scratch ref to create and delete around the read.
+  remoteGit(root, repository, ['fetch', '--no-tags', '--no-recurse-submodules', `refs/pull/${pr}/head`]);
+  const commit = git(root, ['rev-parse', 'FETCH_HEAD']);
+  if (commit !== data['head']['sha']) return invalid('github-pr-changed', 'the pull request changed during collection; next: rerun the same command to collect its current version');
+  const body = typeof data['body'] === 'string' ? data['body'] : '';
+  const payTo = parsePayTo(body);
   if (gitOutcome(root, ['merge-base', '--is-ancestor', publication.commit, commit]).status !== 0) {
     return invalid('github-pr-not-descended', `the pull request's history does not descend from ${publication.branch}, the bounty branch — there is nothing sound to compare it with; nothing was collected; next: ask the solver to rebase the pull request on ${publication.branch}, or do not collect it`);
   }
@@ -439,46 +356,13 @@ function collectHistoryPullRequest(root: string, record: BountyRecord, publicati
   if (remoteTip !== publication.commit && !branchChangeExplained(root, publication.repository, publication.branch, publication.account, publication.commit, remoteTip)) {
     return invalid('github-branch-changed', `${publication.branch} on the remote is ${remoteTip ?? 'gone'}, not the ${publication.commit} this tool posted — it was changed outside the tool; nothing was collected; next: ask the owner — the remote branch was changed outside the tool`);
   }
-  const newCommits = checkSolutionHistory(root, record, publication, commit);
+  const newCommits = checkSolutionHistory(root, record, publication, commit, consequence);
   const change = pullRequestChange(root, publication.commit, commit);
   if (change.changed.length === 0 && change.added.length === 0 && change.deleted.length === 0) {
     return invalid('answer-empty', `the pull request changes nothing against the bounty branch — a return that changes nothing is no solution; next: ask for a pull request that changes something, or end the bounty with omakase-box close ${record.id} --reason "<why>"`);
   }
-  // A pull request keeps its own number as its solution number — the outside
-  // listing and `look`/`apply <id> <n>` name the same thing. A number already
-  // carried by an attempt (this pull request collected before, or a returned
-  // folder that took it) falls back to the next free number.
-  const n = attemptsOf(record).some(attempt => attempt.n === pr)
-    ? attemptsOf(record).reduce((max, attempt) => Math.max(max, attempt.n), 0) + 1
-    : pr;
-  // Pin the attempt commit before recording anything — a crash between loses
-  // nothing the record names.
-  git(root, ['update-ref', attemptRefName(record.id, n), commit]);
-  transitionTo(root, record, 'taken', { attempt: n, ...(via !== undefined ? { command: via } : {}) });
-  transitionTo(root, record, 'answered', { attempt: n });
-  record.conflicts = null;
-
-  const at = new Date().toISOString();
+  const readAt = new Date().toISOString();
   const merge = dryMergeOnto(root, commit);
-  const counts = pullRequestCounts(root, publication.commit, commit);
-  const report = renderPullRequestReport(record, n, commit, at, author, newCommits.length, change, merge, counts, payTo);
-  const attempt: Attempt = {
-    n,
-    pullRequest: pr,
-    at,
-    seenAt: publication.seenPullRequests?.find(entry => entry.commit === commit)?.at ?? at,
-    author,
-    commit,
-    changed: change.changed,
-    added: change.added,
-    deleted: change.deleted,
-    outcome: 'answered',
-    conflicts: merge.kind === 'conflict' ? merge.paths : null,
-    report,
-    payTo,
-    ...(description !== undefined ? { description } : {})
-  };
-  record.attempts = [...attemptsOf(record), attempt];
-  appendEvents(root, record, 'solution-collected');
-  return { record, outcome: 'answered' as const, attempt: n, report, ...(merge.kind === 'conflict' ? { conflicts: merge.paths } : {}) };
+  const report = renderPullRequestReport(record, pr, commit, typeof data['created_at'] === 'string' ? data['created_at'] : readAt, author, newCommits.length, change, merge, pullRequestCounts(root, publication.commit, commit), payTo);
+  return { n: pr, pr, commit, author, readAt, payTo, changed: change.changed, added: change.added, deleted: change.deleted, conflicts: merge.kind === 'conflict' ? merge.paths : null, report, description: redact(body) };
 }

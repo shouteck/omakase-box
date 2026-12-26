@@ -14,18 +14,18 @@ import { foreignJson,quoteForeign,showPath } from './notice.js';
 import { hitPlace } from './scan.js';
 import { solverAccount,solverBlock } from './untrusted.js';
 import { boundAmount } from './format.js';
-import { dryMergeOnto,GIT_LEAST } from './git.js';
+import { GIT_LEAST } from './git.js';
 import { GH_LEAST } from './gh.js';
 import { issueComments,refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
 import { rewardAmountFor } from './money.js';
 import { boardAddress,boardLine,payLine } from './board.js';
-import { NO_PAYEE,payToLine } from './pay.js';
-import { applicableAttempts,attemptsOf,endedCount,endedRecords,isOpenStage,listRecords,loadRecord,openRecords,appendEvents,recordDir,retiredRoute,trackedRecordFiles } from './record.js';
+import { NO_PAYEE } from './pay.js';
+import { endedCount,endedRecords,isOpenStage,listRecords,loadRecord,openRecords,appendEvents,recordDir,retiredRoute,trackedRecordFiles } from './record.js';
 import { carriesPatch } from './fold.js';
 import { corruptFiles,endedContaining,localEvents } from './store.js';
 import { rebuildOpen } from './rebuild.js';
 import { loadState, localFirstMergeLine, saidOnce } from './settings.js';
-import type { AttemptOutcome,BountyRecord,ListedBounty,StageEvent } from './record.js';
+import type { BountyRecord,ListedBounty,StageEvent } from './record.js';
 
 // The saved job context, under the bounty it belongs to: `indent` places it
 // inside that bounty's lines. The commit hash is the full form's detail —
@@ -37,17 +37,8 @@ export function renderResume(record: BountyRecord, indent = '', full = false): s
   return [`${indent}Saved job context (${record.id}) — where the work stood when the bounty was created`, `${indent}  branch: ${showPath(context.branch)}${full ? `; commit: ${context.commit}` : ''}`, `${indent}  changed files: ${context.changed.length === 0 ? 'none' : context.changed.map(showPath).join(', ')}`].join('\n');
 }
 
-const ATTEMPT_WORD: Record<AttemptOutcome, string> = {
-  answered: 'arrived — nothing in it was run',
-  // Attempts the check era recorded and never passed, set aside at load —
-  // history, not a current promise, and never the default pick.
-  'set-aside': 'recorded while checks ran and never green (checks were removed on 11 October 2026)'
-};
 
-// A report was written when its answer arrived and ends with the step that
-// followed then. Replayed inside status, that line is left out: the bounty's
-// own next step is stated once, from what is true now.
-export const notNext = (line: string): boolean => !line.trimStart().startsWith('next:');
+
 
 // The compact status's ended list names at most this many records (BT28):
 // past it, the five most recently ended are joined and the rest are one
@@ -99,66 +90,30 @@ export const validAt = (at: string | null | undefined): string | null => {
   return Number.isFinite(Date.parse(at)) ? at : null;
 };
 
-// Pull requests still waiting to be collected (BT37): the current listing is
-// authoritative when present — empty included; a closed-unmerged request is
-// gone whatever history says. seenPullRequests is append-only (n, commit)
-// history and only the fallback when no listing exists; a solver's re-push
-// replaces the head, so each request counts by its latest known revision,
-// not every seen pair. A collected attempt whose commit is the current
-// revision is that solution itself, not waiting (an older collected
-// revision leaves the re-pushed request waiting).
-// A waiting pull request is real activity: status must never read
-// "no solution yet" beside one.
-export const waitingPullRequests = (record: BountyRecord): readonly { readonly n: number; readonly commit: string; readonly at: string }[] => {
-  const github = record.github;
-  if (github === undefined) return [];
-  const collected = new Set(attemptsOf(record).map(attempt => attempt.commit));
-  const current = new Map<number, { n: number; commit: string; at: string }>();
-  for (const pr of github.availablePullRequests ?? github.seenPullRequests ?? []) current.set(pr.n, pr);
-  return [...current.values()].filter(pr => !collected.has(pr.commit));
-};
+// Pull requests waiting (BT37): the current listing, a solver's latest head each. A waiting pull request is real activity:
+// status never reads "no solution yet" beside one.
+export const waitingPullRequests = (record: BountyRecord): readonly { readonly n: number; readonly commit: string; readonly at: string }[] =>
+  record.github?.availablePullRequests ?? [];
 
-/** The two age facts (BT35): when the bounty opened — its `posted` event, a
-    draft's create — and when anything last happened: the posted event or the
-    newest attempt's collection time, and when nothing is collected yet, the
-    newest waiting pull request's time (BT37). Both ISO times or null, both
-    read-only. A posted event whose time does not parse leaves `openedAt`
-    unknown: the draft's `createdAt` is never shown in its place, because
-    that would state a posting date the record does not carry. */
+/** The two age facts (BT35): when the bounty opened — its `posted` event, a draft's create — and when anything last
+    happened: the posted event or the newest waiting pull request. Both ISO times or null. A time that does not parse stays
+    unknown: no other time is shown in its place, because that would state a date nothing carries. */
 export const bountyAge = (record: BountyRecord): { readonly openedAt: string | null; readonly lastActivityAt: string | null } => {
   const postedEvent = record.events.find(event => event.stage === 'posted');
   const openedAt = postedEvent === undefined ? validAt(record.createdAt) : validAt(postedEvent.at);
-  const attempts = attemptsOf(record);
-  const attemptTimes = attempts.map(attempt => validAt(attempt.at));
-  // Only when nothing is collected — a waiting request's `at` answers under
-  // the same ISO contract, and an unreadable one makes latest activity
-  // unknown exactly as an unreadable attempt time does.
-  const waitingTimes = attempts.length === 0 ? waitingPullRequests(record).map(pr => validAt(pr.at)) : [];
-  const times = [postedEvent === undefined ? null : validAt(postedEvent.at), ...attemptTimes, ...waitingTimes].filter((at): at is string => at !== null);
-  // A draft has no posted/attempt activity — its own creation is the last
-  // thing that happened, so `openedAt` (the draft's createdAt) stands in.
-  // For a posted bounty this fallback is null too: a broken posted `at`
-  // stays unknown rather than borrowing createdAt as a fake posting date.
-  // An unreadable attempt or waiting-request time means the newest activity
-  // is unknown; showing an older post or solution as the latest would state
-  // a false fact.
-  const latest = [...attemptTimes, ...waitingTimes].some(at => at === null) ? null : times.sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? openedAt;
+  const waitingTimes = waitingPullRequests(record).map(pr => validAt(pr.at));
+  const times = [postedEvent === undefined ? null : validAt(postedEvent.at), ...waitingTimes].filter((at): at is string => at !== null);
+  const latest = waitingTimes.some(at => at === null) ? null : times.sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? openedAt;
   return { openedAt, lastActivityAt: latest };
 };
 
-// The open line's age clause: `open 12 days; last solution 3 days ago` —
-// `today` under one day, `no solution yet` until an attempt lands (BT35).
-// A time the record carries but does not parse is named unavailable, never
-// rendered as a duration off bad data.
+// The open line's age clause: `open 12 days; no solution yet`, or how many solutions wait.
 const ageClause = (record: BountyRecord): string => {
   const now = nowMs();
-  const { openedAt, lastActivityAt } = bountyAge(record);
+  const { openedAt } = bountyAge(record);
   const open = openedAt === null ? 'age unavailable' : daysSince(openedAt, now) === 0 ? 'open today' : `open ${dayWord(daysSince(openedAt, now))}`;
-  const last = attemptsOf(record).length === 0
-      ? (waitingPullRequests(record).length === 0 ? (shownAcceptance.has(record.id) ? 'one solution accepted' : notAccepted(record.id).length > 0 ? `${notAccepted(record.id).length} solution(s) waiting` : 'no solution yet') : `${waitingPullRequests(record).length} solution(s) waiting`)
-      : lastActivityAt === null ? 'last activity time unavailable'
-      : daysSince(lastActivityAt, now) === 0 ? 'last solution today'
-      : `last solution ${dayWord(daysSince(lastActivityAt, now))} ago`;
+  const waiting = waitingPullRequests(record).length;
+  const last = waiting > 0 ? `${waiting} solution(s) waiting` : shownAcceptance.has(record.id) ? 'one solution accepted' : notAccepted(record.id).length > 0 ? `${notAccepted(record.id).length} solution(s) waiting` : 'no solution yet';
   return `${open}; ${last}`;
 };
 
@@ -185,17 +140,13 @@ export const nextStep = (record: BountyRecord): string => {
     case 'drafted':
     case 'confirmed': return `deliver it — omakase-box post ${record.id} (preview first with --preview)`;
     case 'waiting': return 'held — see its scan finding';
-    case 'posted': return record.github?.availablePullRequests?.length === 0 && shownAcceptance.has(record.id)
+    case 'posted':
+    case 'taken':
+    case 'answered': return record.github?.availablePullRequests?.length === 0 && shownAcceptance.has(record.id)
       ? shownLanded.has(record.id) ? `omakase-box close ${record.id}` : `#${shownAcceptance.get(record.id)!.n} is accepted — omakase-box look ${record.id} ${shownAcceptance.get(record.id)!.n} shows it; omakase-box close ${record.id} ends the bounty once it is merged on GitHub`
       : record.github?.availablePullRequests?.length === 0
       ? `wait for a submitted solution — omakase-box status ${record.id} reads GitHub again`
-      : `omakase-box look ${record.id} <number> collects a pull request and shows its change; omakase-box apply ${record.id} <number> <commit> collects and merges`;
-    case 'taken': return 'a solution is being read against the snapshot it was made for — run omakase-box status again in a moment';
-    case 'answered': {
-      const conflicts = record.conflicts?.paths;
-      if (conflicts !== undefined && conflicts.length > 0) return `the last merge try conflicted in ${conflicts.map(showPath).join(', ')} — read the solution with omakase-box look ${record.id} <n>; once its commit is merged on the bounty's branch accept it with omakase-box accept ${record.id} <n> <commit>, or end it with omakase-box close ${record.id} --reason "<why>"`;
-      return `omakase-box apply ${record.id} <n> chooses a solution (omakase-box look ${record.id} <n> reads it first); omakase-box close ${record.id} ends it`;
-    }
+      : `omakase-box look ${record.id} <number> shows a pull request's change; omakase-box apply ${record.id} <number> <commit> merges it`;
     default: return 'ended — nothing to do';
   }
 };
@@ -376,9 +327,6 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
         lines.push(`      ${endingUnknown(record.id)}`);
         continue;
       }
-      const attempts = attemptsOf(record);
-      const unseen = attempts.filter(attempt => attempt.seenAt === undefined).length;
-      const pays = (boundAmount(record) ?? 0) > 0;
       // What waits for the agent leads (BT14): a pending outside action,
       // then each waiting solution with its pay fact and the collect
       // command beside it. `0 collected` beside waiting pull requests read
@@ -398,29 +346,14 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
         // kept in the record (BT17).
         const noCommands = (line: string): string => line.replace(/; (?:collect|look): (?:box bounty|omakase-box) [^;]+/g, '');
         for (const line of record.github.outside.answers.split('\n')) {
-          if (!options.full && (line.startsWith('GitHub answers for ') || line.includes('collected as solution'))) continue;
+          if (!options.full && line.startsWith('GitHub answers for ')) continue;
           // BT112: with a solution accepted, nothing is open to wait for: the line is not said.
           if ((shownAcceptance.has(record.id) || notAccepted(record.id).length > 0) && line.trim() === 'none open; wait for one or close the bounty') continue;
           lines.push(`      ${options.full ? line : noCommands(line)}`);
         }
       }
       lines.push(...scanFindingLines(record, '      '));
-      // This is the bounty's one `next:`; the collected count only says
-      // something when there is one.
-      if (attempts.length > 0) lines.push(`      ${attempts.length} collected solution(s) (${unseen} new, ${attempts.length - unseen} shown before); next: ${nextStep(record)}`);
-      else lines.push(`      next: ${nextStep(record)}`);
-      // Collected attempts and still-waiting pull requests each print once
-      // (BT17): the outside listing above already names every pull request,
-      // so the pull-request loop prints only when no listing was recorded.
-      // The solution line is the compact per-attempt line: a posted record's
-      // attempts are all listed here — new or seen — while the fuller
-      // `attempts (n)` table below is the full form's (and a record with no
-      // GitHub publication still keeps the old seen-only view here).
-      for (const attempt of attempts) {
-        if (attempt.seenAt === undefined && (record.github === undefined || options.full === true)) continue;
-        lines.push(`      solution #${attempt.n}: ${attempt.seenAt === undefined ? 'new, not decided' : `seen and not decided, age ${seenAge(attempt.seenAt)}`}${pays && attempt.payTo !== undefined ? `; ${payToLine(attempt.payTo)}` : ''}${attempt.conflicts !== null && attempt.conflicts !== undefined && attempt.conflicts.length > 0 ? `; merging onto the current code conflicts in ${attempt.conflicts.map(showPath).join(', ')}` : ''}`);
-      }
-      if (record.github?.outside === undefined) for (const pr of record.github?.seenPullRequests ?? []) if (!attempts.some(attempt => attempt.commit === pr.commit) && record.github?.availablePullRequests?.some(available => available.n === pr.n && available.commit === pr.commit)) lines.push(`      pull request #${pr.n}: seen and not decided, age ${seenAge(pr.at)}${pays && pr.payTo !== undefined ? `; ${payToLine(pr.payTo)}` : ''}`);
+      lines.push(`      next: ${nextStep(record)}`);
       // A failed refresh names its reason (BT14); a retry is offered only
       // where a rerun could read a different answer.
       if (record.github?.unavailableAt !== null && record.github?.unavailableAt !== undefined) {
@@ -453,46 +386,6 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
       // The github: facts are the long form's — reviews found agents never
       // used them in the short one.
       if (options.full && record.github !== undefined) lines.push(`      github: ${record.github.repository} ${record.github.branch} ${record.github.issue?.url ?? 'issue pending'} (${record.github.state}${record.github.kind !== 'history' ? ', snapshot-posted — from before the bounty became an issue on the code that is already there' : ''})${record.github.pending !== null ? `; ${record.github.pending}` : ''}`);
-      if (record.github?.outside !== undefined) {
-        record.github.seenPullRequests = [...record.github.seenPullRequests ?? [], ...record.github.availablePullRequests?.filter(pr => !record.github?.seenPullRequests?.some(seen => seen.n === pr.n && seen.commit === pr.commit)) ?? []];
-        appendEvents(repoRoot, record, 'seen-marked');
-      }
-      if (attempts.length > 0) {
-        const applicable = applicableAttempts(attempts);
-        const ordered = [...attempts].sort((a, b) => {
-          const aOk = a.outcome === 'answered' ? 0 : 1;
-          const bOk = b.outcome === 'answered' ? 0 : 1;
-          return aOk - bOk || a.n - b.n;
-        });
-        // The per-attempt outcome list, the reports and the fresh merge read
-        // are the full form's detail (BT17): in the compact view a posted
-        // bounty's pull requests came from the outside listing above and its
-        // collected solutions print on the `solution #n` lines. A record with
-        // no GitHub publication has no listing, so it keeps the list here.
-        if (record.github === undefined || options.full === true) {
-          lines.push(`      attempts (${attempts.length}):`);
-          for (const attempt of ordered) {
-            lines.push(`        #${attempt.n} ${attempt.outcome} — ${ATTEMPT_WORD[attempt.outcome]}; ${attempt.seenAt === undefined ? 'new' : `seen since ${attempt.seenAt}`}${attempt.author !== undefined ? `; from GitHub account ${solverAccount(attempt.author)}` : ''}${pays && attempt.payTo !== undefined ? `; ${payToLine(attempt.payTo)}` : ''}${attempt.conflicts !== null && attempt.conflicts.length > 0 ? `; merges with conflicts in ${attempt.conflicts.map(showPath).join(', ')}` : ''}`);
-          }
-        }
-        const top = ordered[0]!;
-        if ((record.github === undefined || options.full) && top.report.length > 0) {
-          lines.push(`      report — attempt #${top.n}, recorded ${top.at}:`);
-          for (const line of top.report.filter(notNext)) lines.push(`        ${line}`);
-        } else if (record.github === undefined || options.full) {
-          lines.push(`      this attempt was recorded before fact reports existed — the commit ${top.commit} is pinned at refs/box-bounty/${record.id}-answer`);
-        }
-        if (applicable.length > 0 && (record.github === undefined || options.full)) {
-          const fresh = dryMergeOnto(repoRoot, applicable[0]!.commit);
-          lines.push(`      current code now: ${fresh.kind === 'clean' ? 'attempt #' + applicable[0]!.n + ' would merge cleanly onto the current branch' : fresh.kind === 'conflict' ? `attempt #${applicable[0]!.n} would conflict in ${fresh.paths.map(showPath).join(', ')}` : `the merge cannot be tested — ${fresh.detail}`}`);
-        }
-        record.attempts = attempts.map(attempt => attempt.seenAt === undefined ? { ...attempt, seenAt: new Date().toISOString() } : attempt);
-        appendEvents(repoRoot, record, 'seen-marked');
-        if (options.full) for (const attempt of ordered.slice(1)) {
-          lines.push(`      report: solution #${attempt.n}, recorded ${attempt.at}`);
-          for (const line of attempt.report.filter(notNext)) lines.push(`        ${line}`);
-        }
-      }
       if (options.full) for (const event of record.events) lines.push(`      history: ${historyJson(event)}`);
     }
   }
@@ -535,7 +428,6 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     }
     if (options.full && entry.record !== null) {
       for (const event of entry.record.events) lines.push(`  history: ${historyJson(event)}`);
-      for (const attempt of attemptsOf(entry.record)) for (const line of attempt.report.filter(notNext)) lines.push(`  ${line}`);
     }
     if (entry.record?.github?.pending !== null && entry.record?.github?.pending !== undefined) lines.push(`  ${entry.record.id}: ${entry.record.github.pending}`);
   }
@@ -575,12 +467,6 @@ More
 Needs git ${GIT_LEAST} and GitHub CLI ${GH_LEAST}, signed in (or GH_TOKEN).`;
 }
 
-
-function seenAge(at: string): string {
-  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 60000));
-  if (!Number.isFinite(minutes)) return 'unknown';
-  return minutes < 60 ? `${minutes} minute(s)` : minutes < 1440 ? `${Math.floor(minutes / 60)} hour(s)` : `${Math.floor(minutes / 1440)} day(s)`;
-}
 
 export function renderOverview(repoRoot: string): string {
   return ['omakase-box can hand work to an outside solver.', renderStatus(repoRoot)].join('\n');

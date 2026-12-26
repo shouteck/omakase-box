@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync, linkSync, copyFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { expect, it } from 'vitest';
-import { answerGitHub, loadRecord, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
+import { loadRecord, setMergeNoticeListener, lookBounty } from '../../../packages/box-bounty/index.js';
 import { postedFixture, prHead } from './github-fixture.js';
 import { CLI_DIST, boxFile, git, readRecordRaw, rewriteRecordRaw, runRoot, write } from './support.js';
 
@@ -24,7 +24,7 @@ const mergeSolution = (repo: string, sha: string): string => {
 // The requirement refusals: missing Git refuses by name on more than status,
 // and nothing is written first.
 it('commands refuse git-missing before writing anything', () => postedFixture(({ repo, id }) => {
-  answerGitHub(repo, id, 1); // give the scan a candidate so gitProgram is truly reached
+  lookBounty(repo, id, 1); // give the scan a candidate so gitProgram is truly reached
   const bin = runRoot('bt7b-review-nogit');
   mkdirSync(bin, { recursive: true });
   const env = { ...process.env, PATH: bin };
@@ -40,7 +40,7 @@ it('commands refuse git-missing before writing anything', () => postedFixture(({
 
 // The version boundary: 2.39 refuses with the found version named.
 it('git 2.39.9 is refused as too old, naming what was found', () => postedFixture(({ repo, id }) => {
-  answerGitHub(repo, id, 1);
+  lookBounty(repo, id, 1);
   const bin = runRoot('bt7b-review-oldgit');
   mkdirSync(bin, { recursive: true });
   const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH ?? ''}` };

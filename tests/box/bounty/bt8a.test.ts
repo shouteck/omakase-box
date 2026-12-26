@@ -72,14 +72,14 @@ it('GitHub account and API calls pin github.com despite a different GH_HOST', ()
 
 
 it('a stranger merge notice names the commit once per repository and status retains it', () => postedFixture(({ repo: root, id, waitingPr }) => {
-  const first = cli(root, 'apply', id, '1', commitFor(root, id, Number(1)) ?? '');
+  const first = cli(root, 'apply', id, '1', commitFor(Number(1)) ?? '');
   expect(first.status).toBe(0);
   expect(first.stdout).toContain('Tell the owner in your closing message');
   expect(first.stdout).toContain('a solution written by someone outside was merged');
   const merge = git(root, ['rev-parse', 'HEAD']);
   expect(first.stdout).toContain(merge);
   expect(git(root, ['merge-base', '--is-ancestor', waitingPr, 'HEAD'])).toBe('');
-  expect(cli(root, 'apply', id, '1', commitFor(root, id, Number(1)) ?? '').stdout).not.toContain('Tell the owner');
+  expect(cli(root, 'apply', id, '1', commitFor(Number(1)) ?? '').stdout).not.toContain('Tell the owner');
   expect(statusGitHub(root)).toContain(`first outside solution merged in owner/project: commit ${merge}`);
   expect(loadState().firstMerges['owner/project']?.commit).toBe(merge);
 }, { prAuthor: 'solver' }));

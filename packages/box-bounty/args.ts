@@ -155,8 +155,8 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     switches: {
       '--full': { help: 'add the full reports' },
       '--comments': { help: 'print comments written by others, marked as theirs' },
-      '--wait': { help: 'with an id: wait read-only for an unseen solution, polling every 30 seconds, bounded by --timeout' },
-      '--json': { help: 'print one JSON document (schema box-bounty/status@1, or box-bounty/status-wait@1 with --wait) instead of text' }
+      '--wait': { help: 'with an id: returns when a solution from someone else is open (at once if one is), or the bounty is accepted or ended; polls every 30 seconds, bounded by --timeout' },
+      '--json': { help: 'print one JSON document (schema box-bounty/status@2, or box-bounty/status-wait@2 with --wait) instead of text' }
     },
     refused: flag => STATUS_REMOVED.has(flag) ? new BountyRefused('status-option-removed', `${flag} was removed; next: omakase-box status <id>`) : undefined
   },
@@ -188,7 +188,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     switches: {
       '--full': { help: 'print the whole change, however large' },
       '--export': { help: 'write the whole change and a manifest under .box/local/solutions/ and print none of it' },
-      '--json': { help: 'print one JSON document (schema box-bounty/look@1) instead of text' }
+      '--json': { help: 'print one JSON document (schema box-bounty/look@2) instead of text' }
     },
     refused: folderRefusal
   },

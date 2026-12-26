@@ -180,7 +180,7 @@ it('every bounty command stays within its Git and gh start budget', () => fixtur
   run('look-pr', 'look', id, '1');
   run('look', 'look', id, '1');
   run('look-full', 'look', id, '1', '--full');
-  run('apply', 'apply', id, '1', commitFor(repo, id, 1) ?? '');
+  run('apply', 'apply', id, '1', commitFor(1) ?? '');
   run('status-applied', 'status', id);
   run('close-ended', 'close', id);
 

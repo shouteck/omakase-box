@@ -90,7 +90,7 @@ it('closes with the exact merged PR and commit while preserving edited visible t
   update({ issues: [{ ...state().issues[0]!, body }] });
   const before = readFormat(body);
   if (before.kind !== 'present') throw new Error('format missing');
-  const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
+  const result = applyBounty(repo, id, 1, { commit: commitFor(Number(1)) ?? '' });
   expect(result.outcome).toBe('applied');
   const closed = state().issues[0]!;
   const after = readFormat(closed.body);
@@ -112,7 +112,7 @@ it('closes without a solution and supports older issues with no block', () => po
 it('malformed metadata never prevents outside close or branch removal', () => postedFixture(({ repo, id, state, update, bare }) => {
   const body = state().issues[0]!.body + '\n' + FORMAT_MARKER + '\nforged\n-->\n';
   update({ issues: [{ ...state().issues[0]!, body }] });
-  const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
+  const result = applyBounty(repo, id, 1, { commit: commitFor(Number(1)) ?? '' });
   expect(result.outcome).toBe('applied');
   expect(state().issues[0]!.body).toBe(body);
   expect(state().issues[0]!.state).toBe('closed');
@@ -148,7 +148,7 @@ it('the close acquisition reads more than 100 comments without duplicating a dec
 it('a failed block write still closes and reports the stale block truthfully', () => postedFixture(({ repo, id, state, update, bare }) => {
   const body = state().issues[0]!.body;
   update({ failBodyUpdate: true });
-  applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
+  applyBounty(repo, id, 1, { commit: commitFor(Number(1)) ?? '' });
   expect(state().issues[0]!.body).toBe(body);
   expect(state().issues[0]!.state).toBe('closed');
   expect(git(bare, ['show-ref'])).not.toContain(`refs/heads/box-bounty/${id}`); // BT32: the chain ref stays; the solver branch is what close removes

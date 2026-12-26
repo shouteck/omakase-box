@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { applyBounty, answerGitHub, loadRecord, postBounty, readBoardFacts, renderHelp, renderOverview, renderStatus } from '../../../packages/box-bounty/index.js';
+import { applyBounty, loadRecord, postBounty, readBoardFacts, renderHelp, renderOverview, renderStatus, lookBounty } from '../../../packages/box-bounty/index.js';
 import { readFormat } from '../../../packages/box-bounty/format.js';
 import { fixture } from './github-fixture.js';
 import { CLI_DIST, git, rewriteRecordRaw, runRoot } from './support.js';
@@ -68,7 +68,7 @@ describe('against a board', { timeout: 180000 }, () => {
     rewriteRecordRaw(repo, id, raw => { raw['reward'] = { amount: 5 }; });
     postBounty(repo, id, 'github');
     const sha = pr('solver1');
-    answerGitHub(repo, id, 1);
+    lookBounty(repo, id, 1);
     git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', sha]);
     applyBounty(repo, id, 1, { commit: sha });
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'recorded', owed: { to: 'solver1', amount: 5 }, recorded_paid: { by: 'PayPal', at: '2026-10-16T00:00:00Z', source: 'paypal' }, charge: { state: 'paid', whose_word: 'the board\'s, from PayPal\'s answer' } }) } });
@@ -84,7 +84,7 @@ describe('against a board', { timeout: 180000 }, () => {
     rewriteRecordRaw(repo, id, raw => { raw['reward'] = { amount: 5 }; });
     postBounty(repo, id, 'github');
     const sha = pr('solver1');
-    answerGitHub(repo, id, 1);
+    lookBounty(repo, id, 1);
     git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', sha]);
     applyBounty(repo, id, 1, { commit: sha });
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'owed', owed: { to: 'solver1', amount: 5, since: '2026-10-15T00:00:00Z' } }) } });

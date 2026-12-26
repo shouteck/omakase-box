@@ -6,9 +6,9 @@ import { dirname,join } from 'node:path';
 import { BountyRefused } from './errors.js';
 import { GitFailed,git,gitOutcome,mergeBase,ownerGitOutcome,unsafeOwnerCommands } from './git.js';
 import type { DryMerge } from './git.js';
-import { applicableAttempts,attemptsOf,dropDurabilityRefs,isOpenStage,loadRecord,appendEvents,requireCurrentDelivery,transitionTo } from './record.js';
-import type { Attempt,BountyRecord } from './record.js';
-import { checkSolutionHistory, resolveAttempt } from './collect.js';
+import { isOpenStage,loadRecord,appendEvents,requireCurrentDelivery,transitionTo } from './record.js';
+import type { BountyRecord } from './record.js';
+import { checkedSolution } from './collect.js';
 import { sendDecision } from './reconcile.js';
 import { recordFirstMerge } from './settings.js';
 import { boundAmount } from './format.js';
@@ -173,67 +173,19 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
     const applied = record.events.filter(entry => entry.stage === 'applied');
     const event = applied.findLast(entry => entry.command !== 'shared') ?? applied.at(-1);
     const retryPay = payNotice(record, boundAmount(record));
-    return { record, outcome: 'applied', attempt: event?.attempt ?? 1, mergeCommit: event?.merge, ...(retryPay === null ? {} : { payMessage: retryPay }) };
+    return { record, outcome: 'applied', attempt: event?.solution?.pr ?? 1, mergeCommit: event?.merge, ...(retryPay === null ? {} : { payMessage: retryPay }) };
   }
   if (!isOpenStage(record.stage)) throw endedRefusal(record);
-  // BT107: on a posted bounty the merge names the pull request and its commit, checked as accept checks them. The merge is the
-  // acceptance unless an accept stands; an accept of another pull request refuses. Refusals come before anything is written.
-  let pending: PendingAcceptance | undefined;
-  if (record.github?.state === 'posted' && record.github.issue !== null) {
-    // An attempt collected from a returned folder names no pull request, so there is no pull request and commit to name.
-    let namesNoPullRequest = false;
-    if (typeof target !== 'number') {
-      // Without a number, the refusals `apply` has always made come first; a choice that would merge still needs its commit named.
-      const attempts = attemptsOf(record);
-      if (attempts.length === 0) throw new BountyRefused('wrong-stage', `bounty ${id} is ${record.stage} — nothing has been collected yet; next: omakase-box apply ${id} <n> <commit>`);
-      const applicable = applicableAttempts(attempts);
-      if (applicable.length === 0) throw new BountyRefused('no-applicable-attempt', `no recorded attempt on ${id} can be applied; next: name one with omakase-box apply ${id} <n> <commit>, or end the bounty with omakase-box close ${id} --reason "<why>"`);
-      if (applicable.length > 1) throw new BountyRefused('apply-ambiguous', `attempts ${applicable.map(candidate => `#${candidate.n}`).join(', ')} could be applied; next: omakase-box apply ${id} <n> <commit>`);
-      namesNoPullRequest = applicable.length === 1 && typeof applicable[0]!.pullRequest !== 'number';
-    }
-    if (!namesNoPullRequest) {
-      if (typeof target !== 'number' || opts?.commit === undefined) throw new BountyRefused('commit-missing', `name the pull request and commit ${id} shows in look: omakase-box apply ${id} <n> <commit>; nothing was merged; next: omakase-box look ${id}`);
-      // A pull request that moved since the commit look showed is collected by the attempt below, which refuses it with its own reason
-      // (nothing is merged). Any other commit named is refused here.
-      const shown = attemptsOf(record).some(attempt => attempt.pullRequest === target && attempt.commit.startsWith(opts.commit ?? ''));
-      try { pending = checkApplyAcceptance(repoRoot, record, target, opts.commit); }
-      catch (error) { if (!(error instanceof BountyRefused) || error.reason !== 'pull-request-moved' || !shown) throw error; }
-    }
+  // BT107: the merge names the pull request and its commit, checked as accept checks them. The merge is the acceptance unless
+  // an accept stands; an accept of another pull request refuses. Refusals come before anything is written.
+  if (record.github?.state !== 'posted' || record.github.issue === null) {
+    throw new BountyRefused('wrong-stage', `bounty ${id} is ${record.stage} — apply merges a solution that has come back; nothing has arrived for this bounty yet; next: omakase-box status ${id}`);
   }
-  // The reward another account may have edited is stated again before anything is collected or written: a refusal changes nothing (BT107).
-  requireStatedReward(record, opts?.reward, pending === undefined ? (record.github?.state === 'posted' ? `omakase-box apply ${id} <n> <commit>` : `omakase-box apply ${id}`) : `omakase-box apply ${id} ${pending.n} ${opts?.commit ?? ''}`);
-  let attemptN: number | undefined;
-  if (typeof target === 'number') {
-    attemptN = target;
-  }
-  let attempt: Attempt;
-  if (attemptN !== undefined) {
-    // An attempt first; on a GitHub-posted bounty a number it does not know
-    // is a pull request — it collects itself under every refusal the old
-    // `answer` enforced, before anything is written.
-    const resolved = resolveAttempt(repoRoot, record, attemptN, 'apply');
-    record = resolved.record;
-    attempt = resolved.attempt;
-    // BT107: the merge takes exactly the solution the acceptance names. A different commit or pull request refuses before anything is written.
-    if (pending !== undefined && (attempt.commit !== pending.head || (typeof attempt.pullRequest === 'number' && attempt.pullRequest !== pending.n))) {
-      throw new BountyRefused('pull-request-moved', `#${pending.n} changed; nothing was merged; next: omakase-box look ${id} ${pending.n}`);
-    }
-  } else {
-    const attempts = attemptsOf(record);
-    if (attempts.length === 0) {
-      throw new BountyRefused('wrong-stage', record.github?.state === 'posted'
-        ? `bounty ${id} is ${record.stage} — nothing has been collected yet; next: omakase-box apply ${id} <n> <commit>`
-        : `bounty ${id} is ${record.stage} — apply merges a solution that has come back; nothing has arrived for this bounty yet; next: omakase-box status ${id}`);
-    }
-    const applicable = applicableAttempts(attempts);
-    if (applicable.length === 0) {
-      throw new BountyRefused('no-applicable-attempt', `no recorded attempt on ${id} can be applied; next: name one anyway with omakase-box apply ${id} ${record.github?.state === 'posted' ? '<n> <commit>' : '<n>'}, or end the bounty with omakase-box close ${id} --reason "<why>"`);
-    }
-    if (applicable.length > 1) {
-      throw new BountyRefused('apply-ambiguous', `attempts ${applicable.map(candidate => `#${candidate.n}`).join(', ')} could be applied; next: omakase-box apply ${id} ${record.github?.state === 'posted' ? '<n> <commit>' : '<n>'}`);
-    }
-    attempt = applicable[0]!;
-  }
+  if (target === undefined || opts?.commit === undefined) throw new BountyRefused('commit-missing', `name the pull request and commit ${id} shows in look: omakase-box apply ${id} <n> <commit>; nothing was merged; next: omakase-box look ${id}`);
+  const pending = checkApplyAcceptance(repoRoot, record, target, opts.commit);
+  requireStatedReward(record, opts.reward, `omakase-box apply ${id} ${pending.n} ${opts.commit}`);
+  const attempt = checkedSolution(repoRoot, record, target, 'nothing was merged');
+  if (attempt.commit !== pending.head) throw new BountyRefused('pull-request-moved', `#${pending.n} changed; nothing was merged; next: omakase-box look ${id} ${pending.n}`);
   sayBeneath(repoRoot, record);
   if (gitOutcome(repoRoot, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).status === 0) {
     throw new BountyRefused('merge-in-progress', `a merge is already in progress in ${repoRoot}; next: finish it or run git merge --abort, then run omakase-box apply again`);
@@ -254,7 +206,6 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
   // list, a release's built-ins or another copy's entries can have grown
   // since. After the owner's gate (a held merge names nothing to an agent
   // that only waits), before any byte is saved or the merge runs.
-  if (record.github?.kind === 'history') checkSolutionHistory(repoRoot, record, record.github, attempt.commit, 'nothing was merged');
   // HEAD is the attribute view for every read and the merge below: the
   // solver's files have not landed yet, so HEAD is the owner's committed
   // state — a returned .gitattributes names nothing until the owner applies it.
@@ -315,14 +266,13 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
         .split('\0').filter(name => name !== '').map(name => name.toLowerCase()));
       partial = [...attempt.changed, ...attempt.added, ...attempt.deleted].filter(path => !touched.has(path.toLowerCase()));
     }
-    record.conflicts = null;
-    transitionTo(repoRoot, record, 'applied', { attempt: attempt.n, command: 'apply', merge: mergeCommit, ...(partial.length > 0 ? { partial } : {}) });
+    const { pr, commit, author, readAt, payTo } = attempt;
+    transitionTo(repoRoot, record, 'applied', { solution: { pr, commit, author, readAt, payTo }, command: 'apply', merge: mergeCommit, ...(partial.length > 0 ? { partial } : {}) });
     // The merge landed: any recorded owner answer for this bounty is spent —
     // it named this commit and this branch tip, so it could never match
     // again; drop it quietly rather than leave a marker behind.
     // The bounty ended: every durability ref's work is done — the snapshot's
     // and all the other attempts'.
-    dropDurabilityRefs(repoRoot, record);
     // Past the gate above, the owner's answer is the authority (BT52): the owed decision carries it as its grant.
     // BT107: a merge that lands on a posted bounty is the acceptance too, unless an accept already stands for it. A post that
     // cannot reach GitHub leaves the local apply standing and names the retry, as the decision does.
@@ -334,11 +284,9 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
         appendEvents(repoRoot, record, 'decision-pending');
       }
     }
-    if (record.github !== undefined) {
-      record = sendDecision(repoRoot, id, { authorised: true });
-      tellBoard(record, 'merged');
-    }
-    const notice = attempt.author !== undefined && attempt.author === record.github?.account ? null : recordFirstMerge(repoRoot, mergeCommit);
+    record = sendDecision(repoRoot, id, { authorised: true });
+    tellBoard(record, 'merged');
+    const notice = attempt.author === record.github?.account ? null : recordFirstMerge(repoRoot, mergeCommit);
     const payMessage = payUnsaid.has(record.id) ? null : payNotice(record, boundAmount(record));
     return { record, outcome: 'applied', attempt: attempt.n, mergeCommit, ...(notice === null ? {} : { firstMergeNotice: notice.line }), ...(payMessage === null ? {} : { payMessage }) };
   }
@@ -357,8 +305,6 @@ export function applyBounty(repoRoot: string, id: string, target?: ApplyTarget, 
     // then refuses "needs update". Refresh it; exit 1 names real diffs,
     // which a genuinely different restore would want shown anyway.
     ownerGitOutcome(repoRoot, ['update-index', '-q', '--refresh'], ownerAttrs);
-    record.conflicts = { paths, at: new Date().toISOString() };
-    appendEvents(repoRoot, record, 'conflicts-recorded');
     // The facts a clashing apply owes: which of the solution's files would
     // have merged cleanly, and which commits on this branch touched the
     // clashing files since the shared commit. Nothing was changed — the

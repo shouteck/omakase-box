@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
-import { answerGitHub, finalizeBounty, loadRecord, lookBounty, postBounty, quoteForeign, renderStatus } from '../../../packages/box-bounty/index.js';
+import { finalizeBounty, loadRecord, lookBounty, postBounty, quoteForeign, renderStatus } from '../../../packages/box-bounty/index.js';
 import { fixture } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, readRecordRaw, runRoot, write } from './support.js';
@@ -26,7 +26,7 @@ function ownerCommits(context: GithubFixture, path: string, content: string): vo
 function collected(context: GithubFixture, extra: Record<string, string> = {}): void {
   postBounty(context.repo, context.id, 'github');
   context.pr('outside-solver', extra);
-  answerGitHub(context.repo, context.id, 1);
+  lookBounty(context.repo, context.id, 1);
 }
 
 it('an answer names look and apply; hidden characters are escaped in questions and look output; a clashing apply names look as its one next step', () => fixture(context => {
@@ -34,7 +34,7 @@ it('an answer names look and apply; hidden characters are escaped in questions a
   // The solver also adds a file with a reStructuredText heading and a file with hidden characters.
   collected(context, { 'README.rst': 'Title\n=======\n', 'notes.txt': `${hidden}\n` });
   // An answer's report names look and apply.
-  const report = loadRecord(context.repo, context.id).attempts?.[0]?.report.join('\n') ?? '';
+  const report = lookBounty(context.repo, context.id, 1).solution.report.join('\n');
   expect(report).toContain(`omakase-box look ${context.id} 1`);
   expect(report).toContain(`omakase-box apply ${context.id} 1`);
   // A comment from another account with characters that hide or reorder text.
@@ -53,7 +53,7 @@ it('an answer names look and apply; hidden characters are escaped in questions a
 
   // The clash keeps master's named refusal; its one next step names look.
   // BT107: apply on a posted bounty names its pull request and commit.
-  const apply = cli(context.repo, 'apply', context.id, '1', commitFor(context.repo, context.id, 1) ?? '');
+  const apply = cli(context.repo, 'apply', context.id, '1', commitFor(1) ?? '');
   expect(apply.status).toBe(0);
   expect(apply.stdout).toContain('conflict');
   expect(apply.stdout).toContain(`omakase-box look ${context.id} 1`);

@@ -5,9 +5,9 @@ import { readBeforeAction,sayBeneath } from './rebuild.js';
 import { BountyRefused } from './errors.js';
 import { gitOutcome } from './git.js';
 import { SOLVER_WORDS } from './untrusted.js';
-import { resolveAttempt } from './collect.js';
-import { attemptsOf,baseCommitOf,loadRecord,appendEvents,requireCurrentDelivery } from './record.js';
-import type { Attempt,BountyRecord } from './record.js';
+import { checkedSolution, type Solution } from './collect.js';
+import { loadRecord,requireCurrentDelivery } from './record.js';
+import type { BountyRecord } from './record.js';
 
 // `look` is a print path: the change the solver's pull request makes against
 // the commit the bounty named, computed on objects the tool already fetched.
@@ -16,8 +16,7 @@ import type { Attempt,BountyRecord } from './record.js';
 // --no-ext-diff/--no-textconv keep solver-selected programs out of them.
 // A large change lists its files first; --full prints the whole diff.
 //
-// `<n>` is a pull request's number: when no recorded attempt carries it and
-// the bounty is posted on GitHub, `look` collects the pull request first.
+// `<n>` is a pull request's number: `look` reads and checks that pull request now.
 
 // A diff longer than this is large: `look` prints the changed-file list and
 // names `omakase-box look <id> <n> --full` for the whole change instead of
@@ -30,18 +29,9 @@ export const LOOK_DIFF_LIMIT = 200;
 // context; `--export` writes to a file and is not bound by it.
 export const LOOK_BYTES_MAX = 2 * 1024 * 1024;
 
-// A solution's number: `look <id> <n>` shows attempt n — collecting pull
-// request n first when the bounty is posted on GitHub and no attempt
-// carries it yet.
-export type LookTarget = number;
-
 export interface LookResult {
   readonly record: BountyRecord;
-  readonly attempt: Attempt;
-  /** True when this look collected the solution itself (a pull request
-      number, or a returned folder) rather than reading an attempt already
-      recorded. */
-  readonly collected: boolean;
+  readonly solution: Solution;
   /** Every path the change touches, in Git's own name order. */
   readonly files: readonly string[];
   /** The full diff — null when the change is large and `full` was not asked for. */
@@ -65,44 +55,31 @@ function namesWithinCap(files: readonly string[]): readonly string[] {
   return files.slice(0, kept);
 }
 
-export function lookBounty(root: string, id: string, target: LookTarget, options: { readonly full?: boolean; readonly whole?: boolean } = {}): LookResult {
+export function lookBounty(root: string, id: string, n: number, options: { readonly full?: boolean; readonly whole?: boolean } = {}): LookResult {
   readBeforeAction(root, id);
-  let record = loadRecord(root, id);
+  const record = loadRecord(root, id);
   requireCurrentDelivery(record);
-  let attempt: Attempt;
-  let collected = false;
-  const resolved = resolveAttempt(root, record, target, 'look');
-  record = resolved.record;
-  attempt = resolved.attempt;
-  collected = resolved.collected;
+  const solution = checkedSolution(root, record, n);
   sayBeneath(root, record);
-  // Shown means seen: status marks the attempt seen-since from this run.
-  record.attempts = attemptsOf(record).map(entry => entry.n === attempt.n && entry.seenAt === undefined ? { ...entry, seenAt: new Date().toISOString() } : entry);
-  appendEvents(root, record, 'seen-marked');
-  // The diff runs against the commit the bounty was made on: the published
-  // commit for a history post, else the record's base — new records store
-  // no snapshot, so the base the resume context recorded stands in (it is
-  // the same commit; a record from before contexts has none). baseCommitOf
-  // is the one read — its '(no commits yet)' sentinel is not a commit.
-  const base = record.github?.kind === 'history' ? record.github.commit : baseCommitOf(record);
-  const from = base ?? '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+  // The diff runs against the commit the bounty was made on: the published commit.
+  const from = record.github!.commit;
   const diffArgs = ['--no-ext-diff', '--no-textconv', '--no-renames'];
-  const files = gitOutcome(root, ['diff', ...diffArgs, '--name-only', '-z', from, attempt.commit]).stdout.split('\0').filter(Boolean);
-  const own = `git diff --no-ext-diff --no-textconv --stat ${from} ${attempt.commit}`;
-  const outcome = gitOutcome(root, ['diff', ...diffArgs, from, attempt.commit]);
+  const files = gitOutcome(root, ['diff', ...diffArgs, '--name-only', '-z', from, solution.commit]).stdout.split('\0').filter(Boolean);
+  const own = `git diff --no-ext-diff --no-textconv --stat ${from} ${solution.commit}`;
+  const outcome = gitOutcome(root, ['diff', ...diffArgs, from, solution.commit]);
   // A failed read, the output buffer's limit included, leaves part of a diff.
-  if (outcome.error !== undefined || outcome.status !== 0) throw new BountyRefused('solution-unreadable', `Git could not produce the whole change, or it is larger than the tool can read; nothing of it is shown; next: inspect it with your own git (${own}), or omakase-box apply ${id} ${attempt.n} chooses this solution`);
+  if (outcome.error !== undefined || outcome.status !== 0) throw new BountyRefused('solution-unreadable', `Git could not produce the whole change, or it is larger than the tool can read; nothing of it is shown; next: inspect it with your own git (${own}), or omakase-box apply ${id} ${solution.n} chooses this solution`);
   const diff = outcome.stdout;
   const bytes = Buffer.byteLength(diff, 'utf8');
   if (options.whole !== true && bytes > LOOK_BYTES_MAX) {
     const listed = namesWithinCap(files);
     return {
-      record, attempt, collected, files: listed, large: true, diff: null,
-      tooLarge: { reason: 'solution-too-large-to-show', bytes, limit: LOOK_BYTES_MAX, fileCount: files.length, filesOmitted: files.length - listed.length, next: `inspect it with your own git (${own}), or omakase-box look ${id} ${attempt.n} --export writes it to a file; omakase-box apply ${id} ${attempt.n} chooses this solution` }
+      record, solution, files: listed, large: true, diff: null,
+      tooLarge: { reason: 'solution-too-large-to-show', bytes, limit: LOOK_BYTES_MAX, fileCount: files.length, filesOmitted: files.length - listed.length, next: `inspect it with your own git (${own}), or omakase-box look ${id} ${solution.n} --export writes it to a file; omakase-box apply ${id} ${solution.n} chooses this solution` }
     };
   }
   const large = diff.split('\n').length > LOOK_DIFF_LIMIT;
-  return { record, attempt, collected, files, large, tooLarge: null, diff: large && options.full !== true && options.whole !== true ? null : diff };
+  return { record, solution, files, large, tooLarge: null, diff: large && options.full !== true && options.whole !== true ? null : diff };
 }
 
 // `look --export` (BT43): the quarantined reading path. The whole change is
@@ -141,7 +118,7 @@ export function exportLook(root: string, result: LookResult): LookExport {
     if (stat === undefined) mkdirSync(dir);
     else if (stat.isSymbolicLink() || !stat.isDirectory()) throw blocked(SOLUTIONS_DIR.slice(0, index + 1).join('/'), 'directory');
   }
-  const base = `${result.record.id}-${result.attempt.n}`;
+  const base = `${result.record.id}-${result.solution.n}`;
   const bytes = Buffer.from(result.diff, 'utf8');
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   const diffPath = `${SOLUTIONS_DIR.join('/')}/${base}.diff`;
@@ -149,9 +126,9 @@ export function exportLook(root: string, result: LookResult): LookExport {
   const manifest = {
     schema: 'box-bounty/look-export@1',
     id: result.record.id,
-    n: result.attempt.n,
-    pullRequest: result.attempt.pullRequest ?? null,
-    commit: result.attempt.commit,
+    n: result.solution.n,
+    pullRequest: result.solution.pr,
+    commit: result.solution.commit,
     file: `${base}.diff`,
     sha256,
     bytes: bytes.length,

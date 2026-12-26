@@ -2,7 +2,7 @@ import { asOneCommand } from './git.js';
 export { asWholeRun } from './git.js';
 export { waitBounty, waitForSolutions, renderWait } from './wait.js';
 import { applyBounty as applyBountyCommand } from './answer.js';
-import { answerGitHub as answerGitHubCommand,listGitHubAnswers as listGitHubAnswersCommand } from './collect.js';
+import { checkedSolution as checkedSolutionCommand,listGitHubAnswers as listGitHubAnswersCommand } from './collect.js';
 import { previewGitHub as previewGitHubCommand,previewGitHubFacts as previewGitHubFactsCommand } from './post.js';
 import { createBounty as createBountyCommand,finalizeBounty as finalizeBountyCommand,planBounty as planBountyCommand } from './create.js';
 import { closeBounty as closeBountyCommand,postBounty as postBountyCommand } from './commands.js';
@@ -20,7 +20,7 @@ const command = <A extends unknown[], R>(run: (...args: A) => R) => (...args: A)
 // The collection primitives are library internals, not commands: `look` and
 // `apply` run them through their target, and tests and the GitHub fixture use
 // them to stand a solver's answer where the real network would.
-export const answerGitHub = command(answerGitHubCommand);
+export const checkedSolution = command(checkedSolutionCommand);
 export const applyBounty = command(applyBountyCommand);
 export const listGitHubAnswers = command(listGitHubAnswersCommand);
 export const previewGitHub = command(previewGitHubCommand);
@@ -42,7 +42,7 @@ export const lookBounty = command(lookBountyCommand);
 export const statusDocument = command(statusDocumentCommand);
 export { acceptDocument, applyDocument, closeAttemptDocument, closeDocument, createDocument, lookDocument, postDocument, postPreviewDocument, refusalDocument, splitNext, submitDocument, takeDocument, takePreviewDocument, textDocument } from './json.js';
 export type { StatusDocumentOptions } from './json.js';
-export type { LookResult, LookTarget } from './look.js';
+export type { LookResult } from './look.js';
 export { exportLook, LOOK_BYTES_MAX, LOOK_DIFF_LIMIT } from './look.js';
 export type { LookExport } from './look.js';
 export { escapeControls, quoteForeign, showPath } from './notice.js';
@@ -64,12 +64,12 @@ export type { ResolvedProgram } from './program.js';
 export { NOTHING_RUN } from './notice.js';
 export { BUILTIN_RULES, loadOwnerList, neverPublishEntries, OWNER_LIST_FILE, publishListed, publishLists, shipRules } from './never-ship.js';
 export type { NeverShipRule, PublishLists } from './never-ship.js';
-export { applicableAttempts, attemptRefName, attemptsOf, canonicalForNew, endedCount, endedRecords, isOpenStage, listRecords, loadRecord, openRecords, appendEvents, recordDir, recordPath, refName, requireCurrentDelivery, retiredRoute, trackedRecordFiles, transitionTo, writeNewRecord } from './record.js';
+export { canonicalForNew, endedCount, endedRecords, isOpenStage, listRecords, loadRecord, openRecords, appendEvents, recordDir, recordPath, refName, requireCurrentDelivery, retiredRoute, trackedRecordFiles, transitionTo, writeNewRecord } from './record.js';
 export { anyJsonContaining, closeStores, countCorrupt, corruptFiles, dropStored, endedContaining, forgetFileSha, listEndedRecent, listOpen, recordExists, recordIds, readStored, seedStored, storeDbPath, storedIds, storedRaw } from './store.js';
 export { assertMinimumReward, rewardAmountFor, rewardForPost } from './money.js';
 export { appliedRevert, ENDED_OVERVIEW_LIMIT, renderHelp, renderResume, renderOverview, UNKNOWN_ROLLBACK } from './render.js';
 export { boundAmount } from './format.js';
-export type { AllowedBy, AnswerSpec, Attempt, AttemptOutcome, BountyRecord, BountyStage, EndedStage, ListedBounty, OpenStage, RecordSeed, StageEvent, WaitingFor } from './record.js';
+export type { AllowedBy, BountyRecord, BountyStage, EndedStage, ListedBounty, MergedPull, OpenStage, RecordSeed, StageEvent, WaitingFor } from './record.js';
 export type { CloseOutcome } from './commands.js';
 export { actingOn, loadSettings, loadState, projectKey, repositoryIdentity, requireRepository, saveState, settingsDir, settingsFile, stateFile, SETTINGS_ENV, STATE_FILE_NAME } from './settings.js';
 export type { OwnerSettings, SettingsLevel, ToolState } from './settings.js';

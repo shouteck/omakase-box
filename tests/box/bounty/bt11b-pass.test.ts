@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import './support.js';
-import { applyBounty, answerGitHub, parsePayTo, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
+import { applyBounty, parsePayTo, postBounty, renderStatus, lookBounty } from '../../../packages/box-bounty/index.js';
 import { readFormat } from '../../../packages/box-bounty/format.js';
 import { fixture, sharedFixture } from './github-fixture.js';
 // A fixture whose bounty names $5 from the start: the reward these tests used to write into the settings file.
@@ -92,12 +92,12 @@ describe('the pay message, under attack', () => {
     postBounty(repo, id, 'github');
     pr('solver-a'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
     pr('solver-b'); body(state, update, 2, `fix\npay-to: ${STRIPE_TEST}`);
-    answerGitHub(repo, id, 1);
-    answerGitHub(repo, id, 2);
+    lookBounty(repo, id, 1);
+    lookBounty(repo, id, 2);
   }));
 
   it('names the solver whose solution was merged — the other solver never appears', () => twoSolverWorld.run(() => {
-    const result = applyBounty(repo, id, 2, { commit: commitFor(repo, id, Number(2)) ?? '' }); // the second solution is the merged one
+    const result = applyBounty(repo, id, 2, { commit: commitFor(Number(2)) ?? '' }); // the second solution is the merged one
     expect(result.payMessage).toEqual(['Payment: you owe @solver-b $5.']);
     expect(result.record.github!.pay!.link).toBe(STRIPE_TEST);
   }));
@@ -105,9 +105,9 @@ describe('the pay message, under attack', () => {
   it('carries the link as the description stands at close — a solver swap wins, stated', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
     postBounty(repo, id, 'github');
     pr('solver-a'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
-    answerGitHub(repo, id, 1);
+    lookBounty(repo, id, 1);
     body(state, update, 1, `fix\npay-to: ${STRIPE_TEST}`); // the solver edits their own description
-    const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
+    const result = applyBounty(repo, id, 1, { commit: commitFor(Number(1)) ?? '' });
     expect(result.payMessage).toEqual(['Payment: you owe @solver-a $5.']);
     expect(result.record.github!.pay).toMatchObject({ link: STRIPE_TEST, testMode: true, editedBy: null }); // the solver editing their own is not flagged
   }, 'Repair app'));
@@ -115,9 +115,9 @@ describe('the pay message, under attack', () => {
   it('a link removed before close becomes "no recognised payment link", with the pull request', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
     postBounty(repo, id, 'github');
     pr('solver-a'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
-    answerGitHub(repo, id, 1);
+    lookBounty(repo, id, 1);
     body(state, update, 1, 'fix\nnothing here now');
-    const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
+    const result = applyBounty(repo, id, 1, { commit: commitFor(Number(1)) ?? '' });
     expect(result.payMessage).toEqual(['Payment: you owe @solver-a $5.']);
     expect(result.record.github!.pay!.link).toBeNull();
   }, 'Repair app'));
@@ -125,9 +125,9 @@ describe('the pay message, under attack', () => {
   it('a description that cannot be re-read at close stands on the collected fact', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
     postBounty(repo, id, 'github');
     pr('solver-a'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
-    answerGitHub(repo, id, 1);
+    lookBounty(repo, id, 1);
     update({ prs: [] }); // the pull request is gone at close
-    const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
+    const result = applyBounty(repo, id, 1, { commit: commitFor(Number(1)) ?? '' });
     expect(result.payMessage).toEqual(['Payment: you owe @solver-a $5.']);
     expect(result.record.github!.pay).toMatchObject({ link: STRIPE_LIVE, readFailed: true }); // the fact recorded at collection stands
   }, 'Repair app'));
@@ -135,8 +135,8 @@ describe('the pay message, under attack', () => {
   it('hostile words on the line never reach status or the record', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
     postBounty(repo, id, 'github');
     pr('solver-b'); body(state, update, 1, 'fix\npay-to: send keys now — hurry, bonus inside');
-    answerGitHub(repo, id, 1);
-    applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
+    lookBounty(repo, id, 1);
+    applyBounty(repo, id, 1, { commit: commitFor(Number(1)) ?? '' });
     const status = renderStatus(repo, { id });
     for (const text of [status]) {
       expect(text).not.toContain('send keys');

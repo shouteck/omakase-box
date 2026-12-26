@@ -81,13 +81,12 @@ export function boundAmount(record: BountyRecord): number | undefined {
   const posted = readFormat(record.github.body);
   return posted.kind === 'present' ? posted.value.reward.amount : record.reward?.amount ?? 0;
 }
-export function formatFor(record: BountyRecord, publication: Pick<GitHubPublication, 'repository' | 'commit' | 'pushed' | 'branch' | 'seenPullRequests'> | undefined = record.github, stating: number | undefined = boundAmount(record)): BountyFormat {
+export function formatFor(record: BountyRecord, publication: Pick<GitHubPublication, 'repository' | 'commit' | 'pushed' | 'branch'> | undefined = record.github, stating: number | undefined = boundAmount(record)): BountyFormat {
   if (publication === undefined) throw new Error('a format needs a GitHub publication');
   const decision = [...record.events].reverse().find(event => event.stage === 'applied');
   let state: FormatState = { kind: 'open' };
   if (decision !== undefined && decision.merge !== undefined) {
-    const attempt = record.attempts?.find(entry => entry.n === decision.attempt);
-    const pr = attempt?.pullRequest ?? (attempt === undefined ? undefined : publication.seenPullRequests?.find(entry => entry.commit === attempt.commit)?.n) ?? Number(/pull request #(\d+)/.exec(decision.reason ?? '')?.[1]);
+    const pr = decision.solution?.pr ?? Number(/pull request #(\d+)/.exec(decision.reason ?? '')?.[1]);
     if (!Number.isSafeInteger(pr) || pr < 1) throw new Error('the merged solution has no recorded pull request');
     state = { kind: 'closed-merged', pullRequest: pr, commit: decision.merge };
   } else if (['withdrawn', 'rejected', 'undone'].includes(record.stage)) state = { kind: 'closed-none' };

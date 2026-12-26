@@ -30,7 +30,7 @@ it('a clashing apply leaves the index usable — the agent merge reaches its con
   git(repo, ['add', 'app.txt']);
   git(repo, ['commit', '-qm', 'owner moved app']);
   const pristine = git(repo, ['status', '--porcelain']);
-  expect(applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' }).outcome).toBe('conflict');
+  expect(applyBounty(repo, id, 1, { commit: commitFor(Number(1)) ?? '' }).outcome).toBe('conflict');
   // The agent then tries the same merge with its own Git. The refusal K15
   // saw was "not uptodate"/"needs update" from a stale index; the normal
   // outcome is the merge's own conflict state.

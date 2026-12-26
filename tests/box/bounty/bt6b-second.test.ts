@@ -22,7 +22,7 @@ describe('second pass — multi-command lines and config-file launchers', () => 
     write(folder, 'repo/app.txt', 'fixed\n');
     expect(cli(repo, 'look', id, String(pullRequestFor(repo, id, folder))).status).toBe(0);
 
-    const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
+    const applied = cli(repo, 'apply', id, '1', commitFor(Number(1)) ?? '');
     expect(applied.status).toBe(0);
     // The pipeline really ran: cat fed the blob to the owner's outside
     // program through the alias — the same line, fully placed.
@@ -44,7 +44,7 @@ describe('second pass — multi-command lines and config-file launchers', () => 
     write(folder, 'repo/app.txt', 'fixed\n');
     expect(cli(repo, 'look', id, String(pullRequestFor(repo, id, folder))).status).toBe(0);
 
-    const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
+    const applied = cli(repo, 'apply', id, '1', commitFor(Number(1)) ?? '');
     expect(applied.status).toBe(0);
     expect(readLog(logFile).some(line => line.startsWith('EXTERNAL'))).toBe(true);
     expect(readFileSync(join(repo, 'zz.dat'), 'utf8')).toBe('solver changed\n');

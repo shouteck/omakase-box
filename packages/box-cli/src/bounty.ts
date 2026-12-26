@@ -451,18 +451,16 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       const result = lookBounty(root, id, n!, { full: parsed.switches.has('--full'), whole: exporting });
       // BT107: on a posted bounty the last line says what merging means, before anyone merges.
       // --json asks GitHub for nothing: the line is not in the document.
-      const mergeLine = asJson || result.record.github?.state !== 'posted' ? null : lookMergeLine(root, result.record, result.attempt);
+      const mergeLine = asJson || result.record.github?.state !== 'posted' ? null : lookMergeLine(root, result.record, result.solution);
       if (asJson) {
         printDocument(lookDocument(result));
       } else {
-      const label = result.attempt.n;
+      const label = result.solution.n;
       // The stranger-text label stays every time — the solver's words are
       // never the tool's own. The read-off-objects reassurance is the help's
       // standing explanation (BT17).
-      say(`${id} solution ${label} — ${result.collected ? 'collected — ' : ''}written by the solver, not by the tool; nothing in it was run or checked out.`);
-      // PF27: a pull request collected again at a new head: its number shows the latest version, which has its own solution number.
-      if (result.attempt.pullRequest !== undefined && result.attempt.n !== result.attempt.pullRequest) say(`this is pull request #${result.attempt.pullRequest}'s latest version collected, solution ${label}; omakase-box apply ${id} ${result.attempt.pullRequest} takes this version.`);
-      if (result.attempt.payTo !== undefined && (boundAmount(result.record) ?? 0) > 0) say(payToLine(result.attempt.payTo));
+      say(`${id} solution ${label} — written by the solver, not by the tool; nothing in it was run or checked out.`);
+      if ((boundAmount(result.record) ?? 0) > 0) say(payToLine(result.solution.payTo));
       // BT43: the solver's lines leave through the one renderer, inside its
       // labelled block, and the tool's own `next:` comes after the footer.
       if (exporting) {
@@ -565,11 +563,11 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
 }
 
 // BT107: when GitHub cannot be read, look still prints the solution and ends with the nothing-accepted line, without the owed part.
-function lookMergeLine(root: string, record: BountyRecord, attempt: { readonly n: number; readonly pullRequest?: number; readonly commit: string; readonly author?: string }): string {
+function lookMergeLine(root: string, record: BountyRecord, attempt: { readonly n: number; readonly commit: string; readonly author?: string }): string {
   try { return mergeMeaningLine(root, record, attempt); }
   catch (error) {
     if (!(error instanceof BountyRefused)) throw error;
-    const pr = attempt.pullRequest ?? attempt.n;
+    const pr = attempt.n;
     const short = attempt.commit.slice(0, 7);
     return `next: omakase-box accept ${record.id} ${pr} ${short} or omakase-box apply ${record.id} ${pr} ${short}`;
   }

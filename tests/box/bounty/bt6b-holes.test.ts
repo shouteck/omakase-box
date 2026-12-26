@@ -23,7 +23,7 @@ describe('pass holes — configured commands that still reached a solver program
     write(folder, 'repo/app.txt', 'fixed\n');
     expect(cli(repo, 'look', id, String(pullRequestFor(repo, id, folder))).status).toBe(0);
 
-    const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
+    const applied = cli(repo, 'apply', id, '1', commitFor(Number(1)) ?? '');
     expect(applied.status).toBe(0);
     expect(applied.stdout).toContain('applied');
     expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('fixed\n');
@@ -40,7 +40,7 @@ describe('pass holes — configured commands that still reached a solver program
     write(folder, 'repo/app.txt', 'fixed\n');
     expect(cli(repo, 'look', id, String(pullRequestFor(repo, id, folder))).status).toBe(0);
 
-    const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
+    const applied = cli(repo, 'apply', id, '1', commitFor(Number(1)) ?? '');
     expect(applied.status).toBe(0);
     // The alias really ran as the owner's command — outside the tree, the
     // whole chain placeable, so the merge behaves exactly as configured.
@@ -58,7 +58,7 @@ describe('pass holes — configured commands that still reached a solver program
     write(folder, 'repo/app.txt', 'fixed\n');
     expect(cli(repo, 'look', id, String(pullRequestFor(repo, id, folder))).status).toBe(0);
 
-    const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
+    const applied = cli(repo, 'apply', id, '1', commitFor(Number(1)) ?? '');
     expect(applied.status).toBe(0);
     expect(applied.stdout).toContain('applied');
     expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('fixed\n');

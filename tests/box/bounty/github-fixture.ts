@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import childProcess, { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
-import { attemptsOf, loadRecord } from '../../../packages/box-bounty/record.js';
 import { chmodSync, copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { expect, vi } from 'vitest';
@@ -546,7 +545,7 @@ function contextFor(world: World): GithubFixture {
   const prCommit = (sha: string, author = 'solver', files = ['app.txt'], base = `box-bounty/${id}`) => {
     const n = state().prs.length + 1;
     git(repo, ['push', bare, `+${sha}:refs/pull/${n}/head`]);
-    update({ prs: [...state().prs, { number: n, user: { login: author }, base: { ref: base, repo: { full_name: world.repository } }, head: { sha }, files: files.map(filename => ({ filename })) }] });
+    update({ prs: [...state().prs, { number: n, user: { login: author }, base: { ref: base, repo: { full_name: world.repository } }, head: { sha }, created_at: new Date().toISOString(), files: files.map(filename => ({ filename })) }] });
   };
   const pr = (author = 'owner', extra: Record<string, string> = {}, base = `box-bounty/${id}`, history = `box-bounty/${id}`): string => {
     const solver = join(scratch, `solver-${state().prs.length}`);
@@ -564,7 +563,7 @@ function contextFor(world: World): GithubFixture {
     git(solver, ['-c', 'user.name=solver', '-c', 'user.email=solver@test.invalid', 'commit', '-qm', `fix (pr ${n})`]);
     const sha = git(solver, ['rev-parse', 'HEAD']);
     git(solver, ['push', 'origin', `HEAD:refs/pull/${n}/head`]);
-    update({ prs: [...state().prs, { number: n, user: { login: author }, base: { ref: base, repo: { full_name: 'owner/project' } }, head: { sha }, files: ['app.txt', ...Object.keys(extra)].map(filename => ({ filename })) }] });
+    update({ prs: [...state().prs, { number: n, user: { login: author }, base: { ref: base, repo: { full_name: 'owner/project' } }, head: { sha }, created_at: new Date().toISOString(), files: ['app.txt', ...Object.keys(extra)].map(filename => ({ filename })) }] });
     return sha;
   };
   return { repo, bare, scratch, id, state, update, pr, prCommit, bin };
@@ -699,14 +698,8 @@ export function sharedPostedFixture(options: PostedOptions = {}) {
   return { ...contextFor(world), waitingPr: world.prSha, run: <T>(action: () => T): T => withGhEnv(world, action) };
 }
 
-/** The commit `apply <id> <n> <commit>` names for pull request n: the solution look collected, else the head the stand-in holds. */
-export function commitFor(repo: string, id: string, n: number): string | undefined {
-  try {
-    const attempt = attemptsOf(loadRecord(repo, id)).find(candidate => candidate.n === n || candidate.pullRequest === n);
-    if (attempt !== undefined) return attempt.commit;
-  } catch { /* no record here: the stand-in answers */ }
-  return prHead(n);
-}
+/** The commit `apply <id> <n> <commit>` names for pull request n: the head the stand-in holds. */
+export const commitFor = (n: number): string | undefined => prHead(n);
 
 /** The head a pull request holds on the stand-in now, read from the state file the fixture points the process at (BT6_GH_STATE). Undefined when no stand-in runs. */
 export function prHead(n: number): string | undefined {

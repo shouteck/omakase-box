@@ -8,7 +8,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { acceptBounty, answerGitHub, applyBounty, BOARD_DEFAULT, boardAddress, closeBounty, hintOf, loadRecord, lookBounty, metaSet, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener, unacceptBounty } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, applyBounty, BOARD_DEFAULT, boardAddress, closeBounty, hintOf, loadRecord, lookBounty, metaSet, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener, unacceptBounty } from '../../../packages/box-bounty/index.js';
 import { fixture, postedFixture, sharedPostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, readRecord, rewriteRecordRaw, runRoot, write, writeRecord } from './support.js';
 
@@ -47,7 +47,7 @@ const rewarded = (scratch: string, address: string, repo?: string, id?: string) 
 };
 const merged = (repo: string, id: string, pr: (author: string) => string) => {
   const sha = pr('solver1');
-  answerGitHub(repo, id, 1);
+  lookBounty(repo, id, 1);
   git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', sha]);
   noticed.length = 0;
   const { payMessage } = applyBounty(repo, id, 1, { commit: sha });

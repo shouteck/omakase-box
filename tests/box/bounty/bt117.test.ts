@@ -49,7 +49,7 @@ describe('BT117: two copies of one project', { timeout: 180000 }, () => {
     const commit = headOfPull(world, 1)!;
     b.on(() => {
       expect(listed(b.repo)).toContain(world.id);
-      expect(lookBounty(b.repo, world.id, 1).attempt.commit).toBe(commit);
+      expect(lookBounty(b.repo, world.id, 1).solution.commit).toBe(commit);
       acceptBounty(b.repo, world.id, 1, commit);
     });
     world.pr('solver2', { 'other.txt': 'other\n' });

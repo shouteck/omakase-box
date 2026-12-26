@@ -489,7 +489,7 @@ describe('BT43 the reading boundary on the built CLI', () => {
     expect(run.status, run.stderr).toBe(0);
     const doc = JSON.parse(run.stdout) as Record<string, unknown>;
     expect(Object.keys(doc)[0]).toBe('schema');
-    expect(doc['schema']).toBe('box-bounty/look@1');
+    expect(doc['schema']).toBe('box-bounty/look@2');
     const diff = doc['diff'] as string;
     for (const hostile of HOSTILE) expect(diff.split('\n')).toContain(`+${hostile}`);
     expect(doc['fromOthers']).toEqual({ from: 'solver-a', text: DESCRIPTION });

@@ -2,7 +2,7 @@ import { planBounty } from './owner-settings.js';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { answerGitHub, applyBounty, finalizeBounty, loadRecord, appendEvents, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
+import { applyBounty, finalizeBounty, loadRecord, appendEvents, postBounty, renderStatus, lookBounty } from '../../../packages/box-bounty/index.js';
 import { fixture, refused } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
 import { CLI_DIST, fingerprint, git, makeRepo, readRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
@@ -15,7 +15,7 @@ import { headOfPull } from './github-fixture.js';
 function arrived(context: GithubFixture): void {
   postBounty(context.repo, context.id, 'github');
   context.pr('outside-solver');
-  answerGitHub(context.repo, context.id, 1);
+  lookBounty(context.repo, context.id, 1);
 }
 
 const files = { 'app.txt': 'broken\n', 'untouched.txt': 'owner bytes\n' };
@@ -37,7 +37,6 @@ it('a clashing apply aborts the merge, keeps the worktree and index byte-identic
   expect(after.files).toEqual(bytes.files);
   expect(after.head).toEqual(bytes.head);
   expect(after.status).toEqual(bytes.status);
-  expect(loadRecord(context.repo, context.id).conflicts?.paths).toEqual(['app.txt']);
   const output = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'apply', context.id, '1', headOfPull({ state: context.state }, 1) ?? '', '--repo', context.repo], { encoding: 'utf8' });
   expect(output.status).toBe(0);
   expect(output.stdout).toContain(`omakase-box look ${context.id} 1`);

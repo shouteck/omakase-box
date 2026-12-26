@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync, mkdirSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { answerGitHub, applyBounty, loadRecord, lookBounty, appendEvents, postBounty, renderStatus, listGitHubAnswers } from '../../../packages/box-bounty/index.js';
+import { applyBounty, loadRecord, lookBounty, appendEvents, postBounty, renderStatus, listGitHubAnswers } from '../../../packages/box-bounty/index.js';
 import { BountyRefused } from '../../../packages/box-bounty/errors.js';
 import { fixture, postedFixture } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
@@ -70,7 +70,7 @@ describe('BT7a look', () => {
     // The large change is the test's own second pull request; the master's
     // owner PR waits at #1, uncollected.
     context.pr('solver', { 'big.txt': big });
-    answerGitHub(context.repo, context.id, 2);
+    lookBounty(context.repo, context.id, 2);
     const looked = lookBounty(context.repo, context.id, 2);
     expect(looked.large).toBe(true);
     expect(looked.diff).toBeNull();
@@ -104,7 +104,7 @@ describe('BT7a look', () => {
     // the program itself, and a submodule declaration. The trap rides the
     // test's own second pull request; the master's owner PR waits at #1.
     context.pr('solver', { '.gitattributes': '*.txt filter=trip merge=trip diff=trip\n*.cjs -filter\n', 'trip.cjs': script, '.gitmodules': '[submodule "trap"]\npath = trap\nurl = https://example.invalid/trap\n' });
-    answerGitHub(context.repo, context.id, 2);
+    lookBounty(context.repo, context.id, 2);
     // The host's configuration offers what those attributes ask for. Where the
     // owner's own files are under the filter the owner's program has to work,
     // so there each command says which job it is run for and no long-running
@@ -127,7 +127,7 @@ describe('BT7a look', () => {
     // The trap is live: plain Git, reading one changed file in an ordinary
     // working tree of that commit, runs the solver's program — the tool's own
     // diff over the same objects above ran nothing.
-    const ordinary = ordinaryTree(context.repo, loadRecord(context.repo, context.id).attempts?.[0]?.commit ?? 'missing', join(context.scratch, 'ordinary'));
+    const ordinary = ordinaryTree(context.repo, headOfPull(context, 1) ?? 'missing', join(context.scratch, 'ordinary'));
     try {
       expect(existsSync(sentinel)).toBe(false);
       writeFileSync(join(ordinary.path, 'app.txt'), 'read again\n');
@@ -162,16 +162,13 @@ describe('BT7 questions', () => {
   it('records a waiting PR as new then seen before collection and keeps resume context entirely local', () => fixture(context => {
     postBounty(context.repo, context.id, 'github');
     context.pr('solver');
-    expect(listGitHubAnswers(context.repo, context.id)).toContain('; new;');
-    expect(listGitHubAnswers(context.repo, context.id)).toContain('seen since');
-    answerGitHub(context.repo, context.id, 1);
+    lookBounty(context.repo, context.id, 1);
     const record = loadRecord(context.repo, context.id);
     expect(record.resume).toMatchObject({ kind: 'recorded', branch: 'main' }); // BT113: the resume note is removed, so it is never stored
     expect(record.resume).not.toHaveProperty('note');
     if (record.resume?.kind !== 'recorded') throw new Error('resume missing');
     expect(record.resume.changed).toContain('.box/bt7-local-context.txt');
     expect(record.resume.changed).toContain('local-job-context-73c5.txt');
-    expect(record.attempts?.[0]?.seenAt).toBe(record.github?.seenPullRequests?.[0]?.at);
     expect(renderStatus(context.repo, { id: context.id })).not.toContain('PRIVATE_BT7_RESUME_73c5'); // BT113: no resume note is stored or shown
     expect(git(context.bare, ['ls-tree', '-r', record.github?.branch ?? 'main'])).not.toContain('local-job-context-73c5.txt');
     ghComment(context, 'Thank you.');

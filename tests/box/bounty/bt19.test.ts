@@ -62,7 +62,7 @@ describe('status --json', () => {
   it('reads the whole journey as one document that agrees with the text view — drafted', () => journey.run(() => {
     // Drafted: everything about the outside is null, never missing.
     const drafted = document(box(repo, ['status', '--json']));
-    expect(drafted['schema']).toBe('box-bounty/status@1');
+    expect(drafted['schema']).toBe('box-bounty/status@2');
     expect(drafted['repository']).toBe('owner/project');
     const draft = bountyOf(drafted, id);
     expect(draft['stage']).toBe('drafted');
@@ -129,7 +129,7 @@ describe('status --json', () => {
     // look collects and reads — the attempt is the text view's same facts.
     // `look` is hoisted: the answered leg names the same commit.
     look = document(box(repo, ['look', id, '1', '--json']));
-    expect(look['schema']).toBe('box-bounty/look@1');
+    expect(look['schema']).toBe('box-bounty/look@2');
     expect(look['id']).toBe(id);
     expect(look['n']).toBe(1);
     expect(look['pullRequest']).toBe(1);
@@ -168,7 +168,7 @@ describe('status --json', () => {
     // Applied: the bounty ends; the pay record and the fresh issue-format
     // comparison are facts, and the ended record names the job to return
     // to — the same "continue the saved job" the text prints.
-    expect(box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']).status).toBe(0);
+    expect(box(repo, ['apply', id, '1', commitFor(Number(1)) ?? '']).status).toBe(0);
     const ended = bountyOf(document(box(repo, ['status', '--json'])), id);
     expect(ended['stage']).toBe('applied');
     expect(ended['next']).toContain('to reverse the merge');
@@ -207,7 +207,7 @@ describe('look --json', () => {
     pr('solver-b', { 'big.txt': big });
     const run = box(repo, ['look', id, '2', '--json']);
     const doc = document(run);
-    expect(doc['schema']).toBe('box-bounty/look@1');
+    expect(doc['schema']).toBe('box-bounty/look@2');
     expect(doc['large']).toBe(true);
     expect(doc['diff']).toBeNull();
     // The seeded pull request carries no body: the description was read and

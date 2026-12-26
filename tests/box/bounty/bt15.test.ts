@@ -251,7 +251,7 @@ it('an old folder-posted record is readable and closes offline, while collection
   withoutGh(() => {
     expect(renderStatus(repo, { id: made.id })).toContain(`omakase-box close ${made.id}`);
     refused(() => lookBounty(repo, made.id, 1), 'legacy-delivery-retired');
-    refused(() => applyBounty(repo, made.id, 1, { commit: commitFor(repo, made.id, Number(1)) ?? '' }), 'legacy-delivery-retired');
+    refused(() => applyBounty(repo, made.id, 1, { commit: commitFor(Number(1)) ?? '' }), 'legacy-delivery-retired');
     expect(readRecordRaw(repo, made.id)).toEqual(before);
     expect(closeBounty(repo, made.id, 'retired delivery').outcome).toBe('rejected');
     expect(renderStatus(repo, { id: made.id })).not.toContain('OLD_JOB.md');
@@ -267,7 +267,7 @@ it('a pre-BT6a GitHub publication still shows its history and closes; collection
   expect(renderStatus(repo, { id, full: true })).toContain('snapshot-posted');
   const before = readRecordRaw(repo, id);
   refused(() => lookBounty(repo, id, 1), 'legacy-delivery-retired');
-  refused(() => applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' }), 'legacy-delivery-retired');
+  refused(() => applyBounty(repo, id, 1, { commit: commitFor(Number(1)) ?? '' }), 'legacy-delivery-retired');
   expect(readRecordRaw(repo, id)).toEqual(before);
   expect(closeBounty(repo, id).outcome).toBe('withdrawn');
   expect(remote().issues[0]?.state).toBe('closed');

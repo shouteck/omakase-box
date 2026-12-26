@@ -121,7 +121,7 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
     update({ prs: state().prs.map(pr => pr.number === 1 ? { ...pr, head: { sha: movedHead } } : pr) });
     // look shows the old collected version; apply collects the moved head as solution 2 and merges nothing.
     refused(() => applyBounty(repo, id, 1, { commit: movedHead }), 'pull-request-moved');
-    expect(lookBounty(repo, id, 1).attempt).toMatchObject({ n: 2, commit: movedHead });
+    expect(lookBounty(repo, id, 1).solution).toMatchObject({ n: 2, commit: movedHead });
     const second = g.pr('other', { 'second.txt': 'from solution two\n' });
     const result = applyBounty(repo, id, 2, { commit: second });
     expect(result.outcome).toBe('applied');

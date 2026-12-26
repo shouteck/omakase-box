@@ -23,7 +23,7 @@ const db = (repo: string) => { closeStores(); return new DatabaseSync(storeDbPat
 describe('BT101 stage 1: no lost update', () => {
   it('a stale copy written after another writer applied: applied stands, and the stale change is kept', () => postedFixture(({ repo, id }) => {
     const stale = loadRecord(repo, id);
-    transitionTo(repo, loadRecord(repo, id), 'applied', { command: 'merged', attempt: 1 });
+    transitionTo(repo, loadRecord(repo, id), 'applied', { command: 'merged' });
     (stale as { why?: string }).why = 'the stale writer\'s change';
     appendEvents(repo, stale, 'stage-changed');
     const after = loadRecord(repo, id);
@@ -76,7 +76,7 @@ describe('BT101 stage 1: the row is the fold of its events', () => {
     foldEqualsRow(repo, id);
     lookBounty(repo, id, 1);
     foldEqualsRow(repo, id);
-    applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
+    applyBounty(repo, id, 1, { commit: commitFor(Number(1)) ?? '' });
     foldEqualsRow(repo, id);
     closeBounty(repo, id);
     foldEqualsRow(repo, id);

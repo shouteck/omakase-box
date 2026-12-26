@@ -35,10 +35,10 @@ describe('BT80: apply checks never-ship again, under the rules in force at the m
   // @guards R3
   it('a path listed never-publish after collection is refused at apply, and nothing moves', () => postedFixture(({ repo, id, pr }) => {
     pr('solver', { 'notes/private.md': 'the owner keeps this\n' });
-    expect(lookBounty(repo, id, 2).attempt.outcome).toBe('answered');
+    lookBounty(repo, id, 2);
     addNeverPath(repo, 'notes/private.md');
     const before = stateOf(repo, id);
-    const refusal = refusalOf(() => applyBounty(repo, id, 2, { commit: commitFor(repo, id, Number(2)) ?? '' }));
+    const refusal = refusalOf(() => applyBounty(repo, id, 2, { commit: commitFor(Number(2)) ?? '' }));
     expect(refusal.reason).toBe('answer-never-ship');
     expect(refusal.message).toContain(`"notes/private.md" (rule 'owner-never-publish')`);
     expect(refusal.message).toContain('nothing was merged');
@@ -49,8 +49,8 @@ describe('BT80: apply checks never-ship again, under the rules in force at the m
 
   it('the same solution with no rule change merges as before', () => postedFixture(({ repo, id, pr }) => {
     pr('solver', { 'notes/private.md': 'the owner keeps this\n' });
-    expect(lookBounty(repo, id, 2).attempt.outcome).toBe('answered');
-    expect(applyBounty(repo, id, 2, { commit: commitFor(repo, id, Number(2)) ?? '' }).outcome).toBe('applied');
+    lookBounty(repo, id, 2);
+    expect(applyBounty(repo, id, 2, { commit: commitFor(Number(2)) ?? '' }).outcome).toBe('applied');
   }));
 
   // @guards R3
@@ -65,9 +65,9 @@ describe('BT80: apply checks never-ship again, under the rules in force at the m
     objectGit(repo, ['update-index', '--add', '--cacheinfo', `100644,${gitWriteBlob(repo, Buffer.from('fixed\n'))},app.txt`], env);
     const head = objectGit(repo, [...solver, 'commit-tree', objectGit(repo, ['write-tree'], env), '-p', planted, '-m', 'fix'], env);
     prCommit(head, 'solver', ['app.txt']);
-    expect(lookBounty(repo, id, 2).attempt.outcome).toBe('answered');
+    lookBounty(repo, id, 2);
     addNeverPath(repo, 'notes/private.md');
-    const refusal = refusalOf(() => applyBounty(repo, id, 2, { commit: commitFor(repo, id, Number(2)) ?? '' }));
+    const refusal = refusalOf(() => applyBounty(repo, id, 2, { commit: commitFor(Number(2)) ?? '' }));
     expect(refusal.reason).toBe('answer-never-ship');
     expect(refusal.message).toContain('"notes/private.md"');
     expect(merged(repo, id)).toBe(false);
@@ -77,9 +77,9 @@ describe('BT80: apply checks never-ship again, under the rules in force at the m
   it('a built-in rule the collecting tool lacked is applied at the merge', () => postedFixture(({ repo, id, pr }) => {
     pr('solver', { 'deploy/.kube/config': 'client-key-data: ZmFrZQ==\n' });
     seam.withoutRule = 'credentials-file';
-    try { expect(lookBounty(repo, id, 2).attempt.outcome).toBe('answered'); } finally { seam.withoutRule = null; }
+    try { lookBounty(repo, id, 2); } finally { seam.withoutRule = null; }
     const before = stateOf(repo, id);
-    const refusal = refusalOf(() => applyBounty(repo, id, 2, { commit: commitFor(repo, id, Number(2)) ?? '' }));
+    const refusal = refusalOf(() => applyBounty(repo, id, 2, { commit: commitFor(Number(2)) ?? '' }));
     expect(refusal.reason).toBe('answer-never-ship');
     expect(refusal.message).toContain(`"deploy/.kube/config" (rule 'credentials-file')`);
     expect(stateOf(repo, id)).toEqual(before);

@@ -88,7 +88,7 @@ Unknown ids use `unknown-bounty`. `--wait` requires an id and cannot be combined
 with `--full` or `--comments`. `--timeout` needs `--wait`; invalid
 combinations or timeout values are usage errors (exit 2).
 
-With `--json`, exactly one `box-bounty/status-wait@1` document is printed:
+With `--json`, exactly one `box-bounty/status-wait@2` document is printed:
 `id`, `outcome`, `timeoutSeconds`, `pollSeconds`, ISO `startedAt` and `endedAt`,
 `polls`, and `solutions` (each with `pullRequest`, full `commit`, `url`, `author`).
 Timeout and cancellation have an empty solutions array. Refusals retain
@@ -239,16 +239,16 @@ later without breaking `@1`.
 
 **Forward compatibility.** Inside one schema version a document may gain keys, and an open field may gain values; a reader written for `@1` must ignore keys it does not know and must not treat an unknown value in an open field as an error. A key disappearing or being renamed, a type changing, a closed field gaining a value, any listed value disappearing, or a meaning changing is breaking and belongs in `@2`. Before 1.0 the owner may approve removals inside `@1` (BT109 did, for the solver's permission switch); the wave file lists each one, value by value, as an owner-approved breaking change. The value-like fields are on record in `tests/box/bounty/SURFACE.txt` as `values <schema> <path> open|closed ...`; values are `|`-separated and percent-encoded where a character needs it. Every value-like field is open except `foreignFields[].source`, whose only values are `solver` and `other account`. The open fields are:
 
-- `box-bounty/apply@1`: `outcome`, `stage`
+- `box-bounty/apply@2`: `outcome`, `stage`
 - `box-bounty/close@1`: `outcome`, `stage`
 - `box-bounty/discover@1`: `began`, `solving.mode`
 - `box-bounty/look-export@1`: `source`
-- `box-bounty/look@1`: `files[].change`, `payTo`, `tooLarge.reason`
+- `box-bounty/look@2`: `files[].change`, `payTo`, `tooLarge.reason`
 - `box-bounty/post@1`: `stage`
 - `box-bounty/refusal@1`: `refused`
 - `box-bounty/setup@1`: `action`
-- `box-bounty/status-wait@1`: `outcome`
-- `box-bounty/status@1`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].events[].stage`, `bounties[].github.formatRead`, `bounties[].github.formatRepair`, `bounties[].github.kind`, `bounties[].github.lifecycle`, `bounties[].github.pay.unattributed`, `bounties[].github.pullRequests[].firstSight.local`, `bounties[].github.pullRequests[].firstSight.remote`, `bounties[].github.pullRequests[].payTo`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].landingChecks[].state`, `bounties[].mergeNow.result`, `bounties[].scanFindings[].where`, `bounties[].solutions[].outcome`, `bounties[].solutions[].payTo`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`, `owner.decision`, `owner.decisionLevel`
+- `box-bounty/status-wait@2`: `outcome`
+- `box-bounty/status@2`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].events[].stage`, `bounties[].github.formatRead`, `bounties[].github.formatRepair`, `bounties[].github.kind`, `bounties[].github.lifecycle`, `bounties[].github.pay.unattributed`, `bounties[].github.pullRequests[].firstSight.local`, `bounties[].github.pullRequests[].firstSight.remote`, `bounties[].github.pullRequests[].payTo`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].landingChecks[].state`, `bounties[].scanFindings[].where`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`, `owner.decision`, `owner.decisionLevel`
 - `box-bounty/submit@1`: `outcome`
 - `box-bounty/take@1`: `outcome`, `stage`
 

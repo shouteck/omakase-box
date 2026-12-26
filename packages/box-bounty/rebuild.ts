@@ -9,7 +9,7 @@ import { git,gitOutcome } from './git.js';
 import { checkBounty,endingOf,endingUnknown,findBounty,mainHolds,notYours,openedBy,type Ending,type GitHubBounty,type Issue,editedByOther } from './github-bounty.js';
 import { readFormat } from './format.js';
 import { emitMergeNotice,plainLine,showPath } from './notice.js';
-import { appendEvents,isOpenStage,setRecordRebuilder,transitionTo,dropDurabilityRefs } from './record.js';
+import { appendEvents,isOpenStage,setRecordRebuilder,transitionTo } from './record.js';
 import type { BountyRecord,StageEvent } from './record.js';
 import { requireRepository } from './settings.js';
 import { readStored } from './store.js';
@@ -83,7 +83,6 @@ export function saveBounty(root: string, found: GitHubBounty): BountyRecord {
       { stage: 'posted', at: found.postedAt, destination: issue.url },
       ...(ending === null ? [] : [{ stage: ending.stage, at: ending.at, command: 'shared', ...endingEvent(ending) }])
     ],
-    attempts: [],
     github: publication,
     adopted: { at: now, reward: { editedByOther: found.editedByOther } }
   };
@@ -176,7 +175,6 @@ export function settleFromGitHub(root: string, record: BountyRecord, before: Bef
   publication.state = 'closed';
   publication.pending = null;
   transitionTo(root, record, ending.stage, { command: 'shared', ...endingEvent(ending) });
-  dropDurabilityRefs(root, record);
   emitMergeNotice(`${record.id} — ended on another copy (${ending.stage === 'applied' ? `merged as ${ending.merge.slice(0, 12)}` : ending.stage}); nothing was done here`);
 }
 

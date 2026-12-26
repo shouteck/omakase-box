@@ -20,20 +20,19 @@
 import { boundAmount } from './format.js';
 import type { GitHubPublication } from './gh.js';
 import { issueComments,refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
-import { dryMergeOnto } from './git.js';
 import type { LookResult } from './look.js';
 import type { previewTake } from './take.js';
 import { publishLists } from './never-ship.js';
 import { rebuildOpen } from './rebuild.js';
 import { BountyRefused } from './errors.js';
-import { applicableAttempts,attemptsOf,baseCommitOf,isOpenStage,listRecords,loadRecord,appendEvents,trackedRecordFiles } from './record.js';
+import { baseCommitOf,isOpenStage,listRecords,loadRecord,appendEvents,trackedRecordFiles } from './record.js';
 import { boardAddress,boardFact,payingOf } from './board.js';
 import { endedElsewhere,paymentOf,unsureOf } from './pay.js';
 import { notAccepted } from './accept.js';
-import { appliedRevert,bountyAge,endedNextStep,nextStep,notNext,validAt } from './render.js';
+import { appliedRevert,bountyAge,endedNextStep,nextStep,validAt } from './render.js';
 import { APPLY_FOREIGN_FIELDS,CLOSE_FOREIGN_FIELDS,CREATE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,POST_PREVIEW_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS } from './untrusted.js';
 import type { ForeignField } from './untrusted.js';
-import type { Attempt,BountyRecord,ScanFinding,StageEvent } from './record.js';
+import type { BountyRecord,ScanFinding,StageEvent } from './record.js';
 import { actingOn, loadSettings, loadState, localFirstMergeLine, repositoryIdentity, saidOnce, settingsFile } from './settings.js';
 
 type JsonObject = Record<string, unknown>;
@@ -62,7 +61,7 @@ const eventEntry = (event: StageEvent): JsonObject => ({
   stage: event.stage,
   at: event.at,
   command: event.command ?? null,
-  attempt: event.attempt ?? null,
+  pullRequest: event.solution?.pr ?? null,
   destination: event.destination ?? null,
   reason: event.reason ?? null,
   merge: event.merge ?? null,
@@ -74,38 +73,14 @@ const eventEntry = (event: StageEvent): JsonObject => ({
   withdrawn: event.withdrawn === true
 });
 
-const solutionEntry = (record: BountyRecord, attempt: Attempt): JsonObject => ({
-  n: attempt.n,
-  pullRequest: attempt.pullRequest ?? null,
-  collected: attempt.at,
-  seen: attempt.seenAt !== undefined,
-  author: attempt.author ?? null,
-  commit: attempt.commit,
-  outcome: attempt.outcome,
-  changed: attempt.changed ?? null,
-  added: attempt.added ?? null,
-  deleted: attempt.deleted ?? null,
-  conflicts: attempt.conflicts ?? null,
-  // Replayed inside status the recorded `next:` line is dropped — the
-  // bounty's own `next` field is stated once from what is true now, the
-  // same filter the text view applies (the pass's BT19 finding).
-  report: attempt.report.filter(notNext),
-  payTo: attempt.payTo?.state ?? null,
-  merged: record.events.some(event => event.stage === 'applied' && event.attempt === attempt.n)
-});
-
-const pullRequestEntry = (pr: NonNullable<GitHubPublication['availablePullRequests']>[number], publication: GitHubPublication, attempts: readonly Attempt[]): JsonObject => ({
+const pullRequestEntry = (pr: NonNullable<GitHubPublication['availablePullRequests']>[number]): JsonObject => ({
   n: pr.n,
   commit: pr.commit,
   author: pr.author ?? null,
-  seenAt: publication.seenPullRequests?.find(seen => seen.n === pr.n && seen.commit === pr.commit)?.at ?? null,
-  payTo: pr.payTo?.state ?? null,
-  collectedAs: attempts.find(attempt => attempt.pullRequest === pr.n && attempt.commit === pr.commit)?.n ?? null,
-  // BT56: only when set, so a document for an old record is unchanged.
-  // BT67: likewise only when recorded.
+  payTo: pr.payTo?.state ?? null
 });
 
-const githubEntry = (publication: GitHubPublication, attempts: readonly Attempt[]): JsonObject => ({
+const githubEntry = (publication: GitHubPublication): JsonObject => ({
   repository: publication.repository,
   account: publication.account,
   branch: publication.branch,
@@ -123,7 +98,7 @@ const githubEntry = (publication: GitHubPublication, attempts: readonly Attempt[
   formatUnavailableAt: publication.formatUnavailableAt ?? null,
   formatRepair: publication.formatRepair ?? null,
   pending: publication.pending,
-  pullRequests: publication.availablePullRequests?.map(pr => pullRequestEntry(pr, publication, attempts)) ?? null,
+  pullRequests: publication.availablePullRequests?.map(pullRequestEntry) ?? null,
   comments: publication.questions === undefined ? null : {
     count: publication.questions.count,
     latestAt: publication.questions.latestAt,
@@ -154,30 +129,11 @@ const resumeEntry = (record: BountyRecord): JsonObject | null =>
     ? { branch: record.resume.branch, commit: record.resume.commit, changed: [...record.resume.changed] }
     : null;
 
-// The fresh "current code now" read the text status runs under --full (or
-// for a record with no publication): whether the leading applicable attempt
-// would merge onto the current branch right now. `solutions[].conflicts` is
-// the collection-time fact; this is the live one. Open records only — the
-// text view never merges for an ended bounty.
-const mergeNowEntry = (repoRoot: string, record: BountyRecord, attempts: readonly Attempt[]): JsonObject | null => {
-  if (!isOpenStage(record.stage)) return null;
-  const applicable = applicableAttempts(attempts);
-  if (applicable.length === 0) return null;
-  const fresh = dryMergeOnto(repoRoot, applicable[0]!.commit);
-  return {
-    attempt: applicable[0]!.n,
-    result: fresh.kind,
-    conflicts: fresh.kind === 'conflict' ? [...fresh.paths] : null,
-    detail: fresh.kind === 'untestable' ? fresh.detail : null
-  };
-};
-
 // One bounty entry — the full fact set either view knows, so `status --json`
 // is `status --full`'s facts without the prose. `next` is decided by the
 // caller: open bounties take `nextStep`, the asked-for or last-ended record
 // takes the saved-job line when nothing is open — the text view's own rule.
 const bountyEntry = (repoRoot: string, record: BountyRecord, next: string | null): JsonObject => {
-  const attempts = attemptsOf(record);
   const payment = paymentOf(record);
   const board = boardFact(repoRoot, record);
   // The two age facts (BT35) belong to open bounties — an ended record's
@@ -220,10 +176,8 @@ const bountyEntry = (repoRoot: string, record: BountyRecord, next: string | null
       note: 'The tool records no payment. Payment shown here is the board’s word, not provider verification.'
     },
     resume: resumeEntry(record),
-    github: record.github === undefined ? null : githubEntry(record.github, attempts),
+    github: record.github === undefined ? null : githubEntry(record.github),
     scanFindings: (record.scanFindings ?? []).map(scanFindingEntry),
-    solutions: attempts.map(attempt => solutionEntry(record, attempt)),
-    mergeNow: mergeNowEntry(repoRoot, record, attempts),
     notAccepted: notAccepted(record.id).map(waiting => ({ ...waiting })),
     events: record.events.map(eventEntry),
     next,
@@ -247,8 +201,6 @@ const corruptEntry = (file: string): JsonObject => ({
   resume: null,
   github: null,
   scanFindings: [],
-  solutions: [],
-  mergeNow: null,
   events: [],
   next: null,
   corrupt: true
@@ -264,7 +216,7 @@ export interface StatusDocumentOptions {
 // Reads exactly what `renderStatus` reads: the owner decision first (its
 // refusal must land before any refresh, as in the text path), the records —
 // which runs the merged-solution scan — the GitHub refresh per open record,
-// then the seen-marking writes the text view performs while rendering.
+// as the text view does.
 export function statusDocument(repoRoot: string, options: StatusDocumentOptions, notice: (line: string) => void): JsonObject {
   if (options.id === undefined) rebuildOpen(repoRoot).forEach(notice);
   const listed = options.id === undefined ? listRecords(repoRoot) : [{ record: loadRecord(repoRoot, options.id), file: `${options.id}.json` }];
@@ -285,8 +237,6 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   const bounties: JsonObject[] = [];
   for (const entry of open) {
     const record = entry.record!;
-    // The document is captured before the seen-marking writes, so `seen`
-    // reads what the text view printed this run.
     const data = bountyEntry(repoRoot, record, nextStep(record));
     if (options.comments === true) {
       // --comments reads what other accounts wrote, bound to this bounty's
@@ -299,15 +249,6 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
       data['fromOthers'] = null;
     }
     bounties.push(data);
-    if (record.github?.outside !== undefined) {
-      record.github.seenPullRequests = [...record.github.seenPullRequests ?? [], ...record.github.availablePullRequests?.filter(pr => !record.github?.seenPullRequests?.some(seen => seen.n === pr.n && seen.commit === pr.commit)) ?? []];
-      appendEvents(repoRoot, record, 'seen-marked');
-    }
-    const attempts = attemptsOf(record);
-    if (attempts.length > 0) {
-      record.attempts = attempts.map(attempt => attempt.seenAt === undefined ? { ...attempt, seenAt: new Date().toISOString() } : attempt);
-      appendEvents(repoRoot, record, 'seen-marked');
-    }
   }
   for (const entry of ended) {
     const record = entry.record!;
@@ -330,7 +271,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   try { repository = repositoryIdentity(repoRoot); } catch { /* an unreadable remote set is null, not a refusal — the decision above already read what it could */ }
   const trackedFiles = trackedRecordFiles(repoRoot).length;
   return {
-    schema: 'box-bounty/status@1',
+    schema: 'box-bounty/status@2',
     repository,
     acting: actingOn(repoRoot),
     // The `records:` line as a fact (BT28): whether `.box/bounties/` is
@@ -349,31 +290,28 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
 // From the LookResult `lookBounty` returned — the same record, attempt and
 // diff the text view prints; nothing is recomputed here.
 export function lookDocument(result: LookResult): JsonObject {
-  const attempt = result.attempt;
+  const attempt = result.solution;
   const changeOf = (path: string): string =>
     attempt.changed?.includes(path) ? 'changed'
       : attempt.added?.includes(path) ? 'added'
         : attempt.deleted?.includes(path) ? 'deleted'
           : 'changed';
   return {
-    schema: 'box-bounty/look@1',
+    schema: 'box-bounty/look@2',
     id: result.record.id,
     n: attempt.n,
-    pullRequest: attempt.pullRequest ?? null,
-    collected: result.collected,
-    author: attempt.author ?? null,
+    pullRequest: attempt.pr,
+    author: attempt.author,
     commit: attempt.commit,
     files: result.files.map(path => ({ path, change: changeOf(path) })),
     report: [...attempt.report],
-    payTo: attempt.payTo?.state ?? null,
+    payTo: attempt.payTo.state,
     large: result.large,
     diff: result.diff,
     // BT49, additive: null, or why `diff` is null even under --full.
     tooLarge: result.tooLarge === null ? null : { ...result.tooLarge },
-    // The pull request's own description, recorded credential-redacted at
-    // collection: the solver's words, marked as theirs. Null on attempts
-    // recorded before the description was kept.
-    fromOthers: attempt.description === undefined ? null : { from: attempt.author ?? null, text: attempt.description },
+    // The pull request's own description, credential-redacted: the solver's words, marked as theirs.
+    fromOthers: { from: attempt.author, text: attempt.description },
     // BT43, additive: every field above that holds the solver's words,
     // each named with `source: "solver"`.
     foreignFields: LOOK_FOREIGN_FIELDS
@@ -407,7 +345,7 @@ export function refusalDocument(command: string, refused: string, message: strin
 // these: a solution's pull request text is `look --json`'s `fromOthers`, and these documents hold only the tool's own words.
 
 const commandDocument = (command: string, facts: JsonObject, lines: readonly string[], notices: readonly string[], foreign: readonly ForeignField[] = []): JsonObject =>
-  ({ schema: `box-bounty/${command}@1`, ...facts, lines: [...lines], notices: [...notices], foreignFields: [...foreign] });
+  ({ schema: `box-bounty/${command}@${command === 'apply' ? 2 : 1}`, ...facts, lines: [...lines], notices: [...notices], foreignFields: [...foreign] });
 
 interface ScanHitLike { readonly path: string; readonly line: number; readonly rule: string; readonly commit?: string }
 
@@ -458,7 +396,7 @@ export function postDocument(record: BountyRecord, destination: string, lines: r
     base: github?.base ?? github?.commit ?? null, commit: github?.commit ?? null,
     issue: github?.issue === null || github?.issue === undefined ? null : { number: github.issue.number, url: github.issue.url },
     reward: boundAmount(record) ?? null, scanBinary: github?.scanBinary === undefined ? [] : [...github.scanBinary], stage: record.stage,
-    next: `omakase-box status reads the pull requests; omakase-box look ${record.id} <number> collects one and shows its change`
+    next: `omakase-box status reads the pull requests; omakase-box look ${record.id} <number> shows one pull request's change`
   }, lines, notices);
 }
 
@@ -477,7 +415,7 @@ export function applyDocument(
 ): JsonObject {
   const list = (value: readonly string[] | null | undefined): string[] | null => (value === null || value === undefined ? null : [...value]);
   return commandDocument('apply', {
-    id: result.record.id, outcome: result.outcome, attempt: result.attempt, mergeCommit: result.mergeCommit ?? null, stage: result.record.stage,
+    id: result.record.id, outcome: result.outcome, pullRequest: result.attempt, mergeCommit: result.mergeCommit ?? null, stage: result.record.stage,
     conflicts: list(result.conflicts), clean: list(result.clean), commitsTouchingConflicts: list(result.commits), base: result.base ?? null,
     firstMergeNotice: facts.firstMergeNotice, pay: [...facts.payMessage], github: { pending: facts.pending, closedNote: facts.closedNote },
     notOnGitHub: facts.notOnGitHub, resume: resumeEntry(result.record),

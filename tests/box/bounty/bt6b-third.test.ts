@@ -23,7 +23,7 @@ describe('third pass — operand-level exec, option values and quoted data', () 
     write(folder, 'repo/app.txt', 'fixed\n');
     expect(cli(repo, 'look', id, String(pullRequestFor(repo, id, folder))).status).toBe(0);
 
-    const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
+    const applied = cli(repo, 'apply', id, '1', commitFor(Number(1)) ?? '');
     expect(applied.status).toBe(0);
     expect(applied.stdout).toContain('applied');
     expect(readFileSync(join(repo, 'zz.dat'), 'utf8')).toContain('a;b');
@@ -39,7 +39,7 @@ describe('third pass — operand-level exec, option values and quoted data', () 
     write(folder, 'repo/app.txt', 'fixed\n');
     expect(cli(repo, 'look', id, String(pullRequestFor(repo, id, folder))).status).toBe(0);
 
-    const applied = cli(repo, 'apply', id, '1', commitFor(repo, id, Number(1)) ?? '');
+    const applied = cli(repo, 'apply', id, '1', commitFor(Number(1)) ?? '');
     expect(applied.status).toBe(0);
     expect(applied.stdout).toContain('applied');
   });

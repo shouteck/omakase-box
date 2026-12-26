@@ -41,8 +41,8 @@ it('foreign attributes and executable source run no sentinel during collection o
   pr('solver', { '.gitattributes': '*.txt diff=pwn\n', 'tools/pwn.cjs': program, 'package.json': JSON.stringify({ scripts: { test: 'node tools/pwn.cjs' } }) });
   const looked = lookBounty(repo, id, 1);
   expect(looked.diff).toContain('fixed');
-  expect(looked.attempt.report.join('\n')).toContain('nothing in the solution was run');
-  expect(applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' }).outcome).toBe('applied');
+  expect(looked.solution.report.join('\n')).toContain('nothing in the solution was run');
+  expect(applyBounty(repo, id, 1, { commit: commitFor(Number(1)) ?? '' }).outcome).toBe('applied');
   expect(existsSync(marker)).toBe(false);
   expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('fixed\n');
 }));

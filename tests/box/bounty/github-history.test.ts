@@ -270,7 +270,6 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     prCommit(c2, 'solver', ['app.txt']);
     refused(() => lookBounty(repo, id, 2), 'answer-never-ship');
     // The refusal changed nothing: no attempt was pinned.
-    expect(loadRecord(repo, id).attempts ?? []).toHaveLength(0);
   }));
 
   // @guards R3
@@ -292,7 +291,6 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     const head = objectGit(repo, ['-c', 'user.name=solver', '-c', 'user.email=solver@test.invalid', 'commit-tree', tree, '-p', pub.commit, '-p', orphan, '-m', 'fix with a hitchhiker'], env);
     prCommit(head);
     refused(() => lookBounty(repo, id, 2), 'answer-never-ship');
-    expect(loadRecord(repo, id).attempts ?? []).toHaveLength(0);
   }));
 
   it('refuses a pull request that changes nothing and one whose tree holds a submodule', () => postedFixture(({ repo, id, prCommit }) => {
@@ -329,8 +327,7 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     const sentinel = join(runRoot('bt6a-huge-sentinel'), 'ran');
     prCommit(git(repo, ['rev-parse', 'refs/k23-huge/chain']), 'solver', ['counter.txt']);
     const result = lookBounty(repo, id, 2);
-    expect(result.attempt.outcome).toBe('answered');
-    expect(result.attempt.report.join('\n')).toContain('100 commit(s)');
+    expect(result.solution.report.join('\n')).toContain('100 commit(s)');
     expect(existsSync(sentinel)).toBe(false);
   }), 120000);
 
@@ -344,7 +341,6 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     pr('solver', { '.gitattributes': '* filter=hostile\n', 'hostile-hook.sh': `#!/bin/sh\ntouch ${sentinel.replaceAll('\\', '/')}\n` });
     const before = fingerprint(repo);
     const result = lookBounty(repo, id, 2);
-    expect(result.attempt.outcome).toBe('answered');
     expect(existsSync(sentinel)).toBe(false);
     expect(applyBounty(repo, id, 2, { commit: headOfPull({ state }, 2) }).outcome).toBe('applied');
     expect(existsSync(sentinel)).toBe(false);

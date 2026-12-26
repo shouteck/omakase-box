@@ -174,7 +174,7 @@ describe('GitHub bounty destination, entirely offline', () => {
   it('lists facts, collects the signed-in author, applies, closes, removes the branch and records undo', () => postedFixture(({ repo, bare, id, state }) => {
     expect(listGitHubAnswers(repo, id)).toContain('#1 by owner: "app.txt"');
     const before = fingerprint(repo);
-    expect(lookBounty(repo, id, 1).attempt.outcome).toBe('answered');
+    lookBounty(repo, id, 1);
     expect(fingerprint(repo)).toEqual(before);
     const applied = applyBounty(repo, id, 1, { commit: headOfPull({ state }, 1) });
     expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('fixed\n');
@@ -196,10 +196,9 @@ describe('GitHub bounty destination, entirely offline', () => {
     const solution = pr(author, { 'check.cjs': `require('fs').writeFileSync(${JSON.stringify(sentinel)}, 'ran'); process.exit(0);` });
     const before = fingerprint(repo);
     const result = lookBounty(repo, id, 1);
-    expect(result.attempt.outcome).toBe('answered');
-    expect(result.attempt.report.join('\n')).toContain(`GitHub account ${author}`);
-    expect(result.attempt.report.join('\n')).toContain('nothing in the solution was run');
-    expect(result.attempt.report.join('\n')).toContain('current code:');
+    expect(result.solution.report.join('\n')).toContain(`GitHub account ${author}`);
+    expect(result.solution.report.join('\n')).toContain('nothing in the solution was run');
+    expect(result.solution.report.join('\n')).toContain('current code:');
     expect(existsSync(sentinel)).toBe(false);
     expect(fingerprint(repo)).toEqual(before);
     // Any account's answer may be applied — the solver's script lands as bytes,
@@ -233,7 +232,7 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(state().calls.every(args => !args.some(arg => arg.includes('$(echo title)')))).toBe(true);
     pr();
     update({ prs: state().prs.map(value => ({ ...value, head: { ...value.head, ref: '$(echo HEAD)&' }, title: leakCanary })) });
-    expect(lookBounty(repo, id, 1).attempt.outcome).toBe('answered');
+    lookBounty(repo, id, 1);
     expect(JSON.stringify(loadRecord(repo, id))).not.toContain('ghp_');
   }, 'Repair app $(echo title)&'));
 

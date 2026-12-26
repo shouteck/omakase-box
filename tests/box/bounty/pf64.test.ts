@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { applyBounty, answerGitHub, loadRecord, metaSet, payNotice, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
+import { applyBounty, loadRecord, metaSet, payNotice, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener, lookBounty } from '../../../packages/box-bounty/index.js';
 import { checkedPaying, payOutcomeShape, type PayOutcome } from '../../../packages/box-bounty/pay.js';
 import { fixture } from './github-fixture.js';
 
@@ -99,7 +99,7 @@ describe('against a board', { timeout: 180000 }, () => {
     writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), board, repositories: { 'owner/project': { bounty: 'allowed', at, changes: [], reward: { amount: 5, at } } } }));
     postBounty(repo, id, 'github');
     const sha = pr('solver1');
-    answerGitHub(repo, id, 1);
+    lookBounty(repo, id, 1);
     routes({ [`/bounties/${id}.json`]: detail(true, { id, canReceive: true }) });
     git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', sha]);
     noticed.length = 0;

@@ -20,7 +20,7 @@ const pending = (repo: string, id: string) => outboxRows(repo, id).filter(row =>
 describe('BT100 harness, on BT101', () => {
   it('check 1: a stale copy written after another writer applied keeps both changes', () => postedFixture(({ repo, id }) => {
     const stale = loadRecord(repo, id);
-    transitionTo(repo, loadRecord(repo, id), 'applied', { command: 'merged', attempt: 1 });
+    transitionTo(repo, loadRecord(repo, id), 'applied', { command: 'merged' });
     (stale as { why?: string }).why = 'the stale writer';
     appendEvents(repo, stale, 'stage-changed');
     expect(loadRecord(repo, id).stage).toBe('applied');
