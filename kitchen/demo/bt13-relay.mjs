@@ -100,7 +100,7 @@ function world(name) {
 // Draft + read the id off status, the way an agent would.
 function draft(w) {
   writeFileSync(join(w.repo, 'TASK.md'), 'Repair the app: app.txt should read fixed.\n');
-  run(w.repo, ['create', '--task', 'TASK.md', '--why', 'a solver can repair the app faster'], w.env);
+  run(w.repo, ['create', '--task', 'TASK.md'], w.env);
   const status = run(w.repo, ['status'], w.env);
   const id = /bt-[a-f\d]{12}/.exec(status.stdout)?.[0];
   if (!id) { console.log('!! could not read the bounty id'); process.exit(1); }
