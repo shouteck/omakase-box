@@ -270,20 +270,25 @@ export default function PayCard({ me, onChanged, onCard }) {
   );
 }
 
-/** The window after Pay, as drawn: one line with the card and the sum, one button, a close cross, Escape closes it. */
+/** The window after Pay, as drawn: one line with the card and the sum, one button, a close cross. It is a modal dialog centred
+ * over the dimmed page; Escape and a click outside close it, and focus goes back to the Pay button that opened it. */
 function Window({ rows, total, last4, onClose, onPay }) {
   const solvers = new Set(rows.map(row => row.to)).size;
+  const ref = useRef(null);
   const first = useRef(null);
-  useEffect(() => { first.current?.focus(); }, []);
-  const key = event => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } };
+  useEffect(() => {
+    if (ref.current && !ref.current.open) ref.current.showModal();
+    first.current?.focus();
+  }, []);
   return (
-    <div className="ov" onKeyDown={key}>
-      <div className="pc-win" role="dialog" aria-modal="true" aria-label={`Pay $${total}`}>
+    <dialog ref={ref} className="pc-dialog" aria-label={`Pay $${total}`} onClose={onClose}
+      onClick={event => { if (event.target === ref.current) onClose(); }}>
+      <div className="pc-win">
         <button type="button" className="cl" onClick={onClose} aria-label="Close">×</button>
         <h3>{`Pay $${total} to ${solvers} ${plural(solvers, 'solver', 'solvers')}?`}</h3>
         <div className="ln"><span className="ks"><StripeMark size={18} /></span><span className="m">{last4 ? `Stripe •••• ${last4}` : 'Stripe card saved'}</span><span className="p">${total}</span></div>
         <button ref={first} type="button" className="yes" onClick={onPay}>{`Pay $${total}`}</button>
       </div>
-    </div>
+    </dialog>
   );
 }

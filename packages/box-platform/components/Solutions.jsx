@@ -29,9 +29,9 @@ const count = n => `${n} ${n === 1 ? 'solution' : 'solutions'}`;
 /** The order of "all": what waits on this person first, then what is owed, open work, paid, and the rest at the end. */
 const rank = s => s.stage === 'due' ? 1 : s.stage === 'progress' ? 2 : s.stage === 'paid' ? 3 : 4;
 
-function Chip({ s, onConfirm }) {
+function Chip({ s }) {
   if (s.stage === 'due' && s.one_of) return <span className="chip blue"><Svg size={14}>{COIN}</Svg>Owner chooses</span>;
-  if (s.stage === 'due') return <button type="button" className="btn line s" data-got-paid={s.id} onClick={() => onConfirm(s)}><span>I got paid</span></button>;
+  if (s.stage === 'due') return <span className="chip blue"><Svg size={14}>{COIN}</Svg>Owed</span>;
   if (s.stage === 'paid') return <span className="chip green"><Svg size={14}>{STAGES[2].icon}</Svg>Paid</span>;
   if (s.stage === 'closed') return <span className="chip"><Svg size={14}>{CROSS}</Svg>Not accepted</span>;
   if (s.draft) return <span className="chip"><Svg size={14}>{PENCIL}</Svg>Draft</span>;
@@ -44,17 +44,17 @@ function Meta({ s }) {
   return <><span>{s.repository}</span><span>{s.note ?? `Pull request #${s.pull_number}`}</span></>;
 }
 
-function Row({ s, onConfirm }) {
+function Row({ s }) {
   return (
     <div className="item" data-solution={s.id} data-stage={s.stage}>
       <Avatar name={s.from} className="av l" />
       <div className="m"><div className="b"><a href={`/b/${s.id}/`} style={{ color: 'inherit' }}>{s.title}</a></div><div className="meta"><Meta s={s} /></div></div>
-      <div className="end2"><Chip s={s} onConfirm={onConfirm} /><span className="price">${s.reward}</span></div>
+      <div className="end2"><Chip s={s} /><span className="price">${s.reward}</span></div>
     </div>
   );
 }
 
-export default function Solutions({ solutions, onConfirm }) {
+export default function Solutions({ solutions }) {
   const list = solutions?.list ?? [];
   const [view, setView] = useState(null);
   const [shown, setShown] = useState(SHOW);
@@ -88,7 +88,7 @@ export default function Solutions({ solutions, onConfirm }) {
         })}
       </div>
       <div className="box lst" data-list>
-        {visible.map(s => <Row key={s.id} s={s} onConfirm={onConfirm} />)}
+        {visible.map(s => <Row key={s.id} s={s} />)}
         {rows.length === 0 ? <p data-none className="item" style={{ justifyContent: 'center', color: 'var(--soft)' }}>None at this stage.</p> : null}
       </div>
       {rows.length > shown ? <div style={{ textAlign: 'center', marginTop: 16 }}><button type="button" className="btn line s" onClick={() => setShown(shown + SHOW)}>Show more</button></div> : null}

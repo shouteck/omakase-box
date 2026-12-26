@@ -175,7 +175,7 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
         ) : null}
       </div>
 
-      {answering && view !== null ? <GotPaidWindow row={{ id, amount, from: b.poster, title: view.title }} onClose={() => setAnswering(false)} onDone={answer => { setView(answer); setAnswering(false); }} /> : null}
+      {answering && view !== null ? <GotPaidWindow rows={[{ id, amount, from: b.poster, title: view.title }]} onClose={() => setAnswering(false)} onPaid={(row, answer) => setView(answer)} onRefused={(row, message) => setError(message)} /> : null}
       {view !== null && view.role === 'owner' ? <PayWindow id={id} open={paying} onClose={closeWindow} onChange={setView} /> : null}
       {removing ? <RemoveWindow id={id} onClose={() => setRemoving(false)} /> : null}
     </aside>

@@ -585,15 +585,16 @@ describe('the pages', () => {
     await visit(solver.page, '/me/');
     await solver.page.click('[data-primary]');
     await solver.page.waitForSelector('[role=tablist]');
-    // S5: the payment owed to this solver is a row of Your solutions under Owed to you; its "I got paid" button opens the one window.
+    // S5: the payment owed to this solver is a row of Your solutions under Owed to you; the card's "I got paid" button opens the one window.
     await expect.poll(() => solver.page.locator(`[data-solution="${STATE_IDS.owed}"]`).getAttribute('data-stage')).toBe('due');
-    await solver.page.click(`[data-got-paid="${STATE_IDS.owed}"]:visible`);
+    await solver.page.click('.pc .go');
     const answer = solver.page.locator('dialog[open]');
     expect(await answer.innerText()).toContain('Did $45 arrive?');
-    expect(await answer.innerText()).toContain('From example-mara, for Duplicate rows after a retry.');
+    expect(await answer.innerText()).toContain('example-mara');
+    expect(await answer.innerText()).toContain('Duplicate rows after a retry.');
     // The close cross is the window's own icon, as in the payment window: its name is its aria-label, not a text.
     expect(await solver.page.locator('dialog[open] button[aria-label="Close"]').count()).toBe(1);
-    expect(await solver.page.locator('dialog[open] button').allInnerTexts()).toEqual(['', 'Yes, I got paid', 'Not yet']);
+    expect(await solver.page.locator('dialog[open] button').allInnerTexts()).toEqual(['×', 'Yes, I got paid']);
     await solver.page.click('dialog[open] button:has-text("Yes, I got paid")');
     await expect.poll(async () => (await db.prepare('SELECT says FROM receipts WHERE bounty_id = ?').bind(STATE_IDS.owed).first<{ says: string }>())?.says).toBe('received');
     await expect.poll(() => solver.page.locator(`[data-solution="${STATE_IDS.owed}"]`).getAttribute('data-stage')).toBe('paid');
