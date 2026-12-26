@@ -172,7 +172,7 @@ it('ended full status rereads edited metadata; compact status omits the per-reco
   // BT29 removed the per-record compact pointer line: the cached-versus-fresh
   // fact is said once in help, not once per ended bounty.
   expect(compact).not.toContain('cached last observation');
-  expect(renderHelp()).toContain('cached GitHub observation');
+  expect(renderHelp()).toContain('status [<id>]');
   expect(compact).toContain(`omakase-box status ${id} --full`);
   expect(renderStatus(repo, { id, full: true })).toContain('differs-from-record');
   expect(loadRecord(repo, id).stage).toBe('withdrawn');

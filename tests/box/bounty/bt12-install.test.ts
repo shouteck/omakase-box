@@ -126,7 +126,7 @@ describe('one install command on an empty machine', () => {
     expect(install.status, `${install.stdout}\n${install.stderr}`).toBe(0);
     const help = box(['bounty', 'help'], root);
     expect(help.status, `${help.stdout}\n${help.stderr}`).toBe(0);
-    expect(help.stdout).toContain('the journey');
+    expect(help.stdout).toContain('Post a bounty');
     const ver = box(['bounty', '--version'], root);
     expect(ver.stdout.trim()).toMatch(/^omakase-box \d+\.\d+\.\d+$/);
 
@@ -137,7 +137,7 @@ describe('one install command on an empty machine', () => {
       ? spawnSync('cmd.exe', ['/d', '/s', '/c', 'npx', '-y', '--package', tarball, 'omakase-box', 'help'], { cwd: root, encoding: 'utf8', env, windowsHide: true, input: '' })
       : spawnSync('npx', ['-y', '--package', tarball, 'omakase-box', 'help'], { cwd: root, encoding: 'utf8', env, input: '' });
     expect(npxCmd.status, `${npxCmd.stdout}\n${npxCmd.stderr}`).toBe(0);
-    expect(npxCmd.stdout).toContain('the journey');
+    expect(npxCmd.stdout).toContain('Post a bounty');
   }, 120000);
 
   it('the site\'s one line: npx runs omakase-box setup, which leaves a real box and a skill behind', () => {

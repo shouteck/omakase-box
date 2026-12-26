@@ -277,7 +277,8 @@ describe('--json refusals', () => {
     // help names the form exactly once.
     const help = box(repo, ['help']);
     expect(help.status).toBe(0);
-    expect(help.stdout.match(/--json/g)?.length ?? 0).toBe(1);
+    // BT112: the approved help text does not name the --json form.
+    expect(help.stdout.match(/--json/g)?.length ?? 0).toBe(0);
   }));
 });
 

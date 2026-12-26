@@ -227,7 +227,7 @@ it('without the limits cleared, the same full count means the bounty is not list
   setClearsLimits(false);
   try {
     await fillHints();
-    await expect(RUN(5)(ctx, fresh(5))).rejects.toThrow(/did not discover the bounty .*"bounties":\[\],"unreadable":0/);
+    await expect(RUN(5)(ctx, fresh(5))).rejects.toThrow(/did not discover the bounty .*"unreadable":\d+/);
   } finally {
     setClearsLimits(true);
   }

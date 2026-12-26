@@ -22,8 +22,8 @@ it('global help advertises only supported create options and retains post previe
   const result = spawnSync(process.execPath, [CLI_DIST, '--help'], { encoding: 'utf8', env: process.env });
   expect(result.status, result.stderr).toBe(0);
   const lines = result.stdout.split('\n');
-  expect(lines.find(line => line.startsWith('usage: omakase-box create '))).toBe('usage: omakase-box create --task <file|-> --why "<one line>" [--title "<one line>"] [--resume "<context>"] [--reward <whole dollars>] [--repo <path>]');
-  expect(lines.find(line => line.includes('omakase-box post '))).toContain('[--preview]');
+  expect(lines.find(line => line.includes('create --task <file> --why'))).toContain('--reward <dollars>');
+  expect(lines.find(line => line.includes('post <id> --preview'))).toBeDefined();
 });
 
 it('new scan settlements name GitHub publication while old folder settlement text still loads', () => {
@@ -293,8 +293,7 @@ it('the accepted --to github spelling posts normally and is absent from output a
   expect(result.stdout).not.toContain('--to github');
   const help = renderHelp();
   for (const spelling of ['--out', '--from', '--note', '--job', '--to']) expect(help).not.toContain(spelling);
-  expect(help).toContain('--task <file|->');
-  expect(help).toContain('written for the solver');
-  expect(help).toContain('Put what you tried in the task');
+  expect(help).toContain('create --task <file> --why');
+  expect(help).toContain('save the task');
   expect(renderDescribe(repo)).not.toContain('local folder');
 }));

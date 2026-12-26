@@ -87,7 +87,6 @@ const setBoard = (actor, address) => {
   writeFileSync(join(dir, 'settings.json'), `${JSON.stringify({ kind: 'box-owner-settings', board: address }, null, 2)}\n`);
 };
 setBoard('solver', board);
-solve('discover', '--from', 'now', '--any-language');
 
 setBoard('owner', board);
 const { id } = post('create', '--title', 'Fix the demo app', '--task', 'TASK.md', '--why', 'Rehearse the local handoff', '--reward', '10', '--json');
