@@ -267,6 +267,7 @@ describe('GitHub bounty destination, entirely offline', () => {
     try { closeBounty(repo, id); } catch (error) { said = String(error); }
     expect(said).not.toBe('');
     expect(said).not.toContain('ghp_');
+    expect(JSON.stringify(loadRecord(repo, id))).not.toContain('ghp_');
     expect(renderStatus(repo)).not.toContain('ghp_');
     update({ fail: undefined }); closeBounty(repo, id);
     expect(state().comments).toEqual([]);
