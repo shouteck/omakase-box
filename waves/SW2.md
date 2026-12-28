@@ -63,36 +63,31 @@ changes. Outdated documents that carry no rule still in force are gone.
 
 ## Changed expectations
 
-Each line: file, test name (or part of it), and why the expectation changed. All changes follow the approved words or
-the deletion of a document; no test was weakened.
+Each line: test file, exact test title, and why the expectation changed. All follow the approved words or the deletion of a document; no test was weakened. The bt61 snapshot is re-recorded.
 
-- `tests/platform/side-state.test.ts::open, no answer yet` — "Paid when a solution is accepted." is now "For the solution that is accepted." (brief 6).
-- `tests/platform/s10-merge.test.ts::one merged … sub text` — the same side-state words (brief 6).
-- `tests/platform/pages-board-and-pay.test.ts` (the card words of the open and waiting bounties, lines 316–317) — the same side-state words (brief 6).
-- `tests/platform/pages-board-and-pay.test.ts` (home phrases, line 741) — "Files like .env stay out." is now "Only your task and what you commit go public." (brief 1.1).
-- `tests/platform/pages-board-and-pay.test.ts` (page title, two assertions) — titles are "Omakase Box" and "… · Omakase Box" (brief 11).
-- `tests/platform/s8-board-page.test.ts` (open bounties' subtitle and title) — brief 5 and 11.
-- `tests/platform/pages-site-and-security.test.ts` (not-found text, and the Get started maximum line) — brief 7 and 4.
-- `tests/platform/pf52-pay-on-merge.test.ts` (charge words, solver not ready) — the ending is now "pay with one click or by hand" (brief, charge-words).
-- `tests/platform/account.test.ts` (how-to text in /llms.txt) — the approved Posting and Solving lines (brief 3).
-- `tests/platform/pf28.test.ts` (sign-in refusal text) — "GitHub refused Omakase Box's own sign-in (401)" (the board wording, server texts).
-- `tests/box/bounty/pf5.test.ts` (four status lines) — "board:" is "Omakase Box:" (brief 3, status lines).
-- `tests/box/bounty/json-agreement.test.ts` (refusal of `look` for a bounty not listed) — "could not be read from Omakase Box: Omakase Box does not list it" (brief 3).
-- `tests/box/bounty/pf29.test.ts` (discover's unread message after HTTP 404) — "Omakase Box answered 404" (brief 3).
-- `tests/box/bounty/pf15.test.ts` (the posted issue's task line) — the approved "Or let the tool do it … then … submit" sentence (brief 3).
-- `tests/box/bounty/bt11b.test.ts` ("the posted issue names no way to be paid when the bounty has no website…") — with no website the sentence "To be paid, say how in your pull request." is absent (brief 3: "that line is simply absent"); the title now says so.
-- `tests/box/bounty/bt114.test.ts` (the issue's task line; "with no website: no link anywhere, and no sentence about payment") — the same two reasons as above.
-- `tests/box/bounty/pf16.test.ts` (setup prints its maximum line) — "Default maximum per bounty: $1" (brief 3, setup).
-- `tests/box/bounty/pf6.test.ts` (skill sentence about Stripe) — the approved Solving line (brief 3); "the listing points to the branded MCP endpoint" reads `docs/box-v4/launch/LISTING.md` for `https://omakasebox.dev/mcp`, because `LAUNCH.md` is deleted (brief 4).
-- `tests/kitchen/k76-ci-select.test.ts` (row 14) — `docs/box-v4/launch/LISTING.md` replaces the deleted `docs/box-v4/LAUNCH.md` as the doc-shaped path; the row's expectation (full run owed) is unchanged.
-- `tests/box/bounty/bt61-text.snapshot.json` (re-recorded with `BT61_RECORD=1`) — two lines differ: the `unaccept` help line (brief 3) and the `collect` hint that names the commit (brief 3, `collect`). The text view is otherwise byte-identical.
-- `tests/box/bounty/bt12-package.test.ts::BT53: the manifest of the next release` — the package description is now the approved sentence, asserted whole (brief 2, `pack.mjs`); the old checks for "solver" and "takes work" named the removed text.
-- `tests/box/bounty/bt53.test.ts::the solving half is in the README` — "**To solve:** Connect Stripe before your solution is accepted." (brief 2).
-- `tests/box/bounty/pf5.test.ts::status, a listed bounty` — the status line is "Omakase Box: listed (…)" (brief 3, status lines).
-- `tests/box/bounty/report.test.ts::the fact report` — "report — solution 1 for …" replaces "report — attempt 1 for …" (brief 3, `collect`).
-- `tests/box/bounty/pf16.test.ts::the skill` — the Solving sentence of the skill (brief 3, how-to); the setup line above is listed as well.
-- `tests/platform/s8-board-page.test.ts::the Bounties page: Open and Completed` (the Completed title, two assertions) — "Completed bounties · Omakase Box" (brief 11).
-- `.github/workflows/verify.yml` (doc-shaped list) and `scripts/suite.mjs` (a comment) — the name of the file that now holds the listing facts (brief 4).
+- `tests/box/bounty/bt114.test.ts::the first line states the reward and links the bounty; the sections keep their names` — the approved issue line; with no website the payment sentence is absent (brief 3, issue text).
+- `tests/box/bounty/bt114.test.ts::with no website: no link anywhere, and the way to be paid is named in the pull request` — the approved issue line; with no website the payment sentence is absent (brief 3, issue text).
+- `tests/box/bounty/bt11b.test.ts::the posted issue asks how to be paid only when the bounty states a reward` — the approved issue text; with no website the payment sentence is absent (brief 3).
+- `tests/box/bounty/bt12-package.test.ts::carries a new version, describes both halves, and keeps the line about watchers out of the bundle` — the package description is the approved sentence, asserted whole (brief 2, pack.mjs).
+- `tests/box/bounty/bt53.test.ts::5. the solving half is in the README: find a bounty, and connect Stripe to be paid; no permission step` — the approved README solving line (brief 2).
+- `tests/box/bounty/json-agreement.test.ts::shows the task as the poster's words, names take only while it can be taken, and writes nothing` — the refusal names Omakase Box, not the board (brief 3).
+- `tests/box/bounty/pf15.test.ts::a new issue says: sign in at the board and set up how you get paid; its block has no pay-to` — the approved issue sentence (brief 3, issue text).
+- `tests/box/bounty/pf16.test.ts::prints the five lines, the maximum and the next step, and no agent list` — the setup maximum line reads "Default maximum per bounty" (brief 3).
+- `tests/box/bounty/pf5.test.ts::a listed bounty: one line, the address built by the tool, nothing of the poster's; a second status reads nothing` — status lines read "Omakase Box:" (brief 3, status lines).
+- `tests/box/bounty/pf5.test.ts::an answer about another bounty is not believed` — status lines read "Omakase Box:" (brief 3, status lines).
+- `tests/box/bounty/pf5.test.ts::not listed yet, then not reachable: each names its next step, and the status still prints` — status lines read "Omakase Box:" (brief 3, status lines).
+- `tests/box/bounty/pf5.test.ts::asks at most five reads per command and speaks of a stated number of merged bounties` — status lines read "Omakase Box:" (brief 3, status lines).
+- `tests/box/bounty/pf6.test.ts::the skill is a trusted front door to local execution and read-only discovery` — the approved Solving sentence (brief 3); the MCP address is read from launch/LISTING.md, which replaces the deleted LAUNCH.md (brief 4).
+- `tests/box/bounty/pf6.test.ts::the launch plan points to the branded MCP endpoint` — the MCP address is read from launch/LISTING.md, which replaces the deleted LAUNCH.md, and the listing states it without angle brackets (brief 4).
+- `tests/box/bounty/report.test.ts::states who sent it and when, the change, the merge read, flags, the nothing-was-run sentence, and the next command` — the collect line reads "report — solution N" (brief 3, collect).
+- `tests/platform/account.test.ts::the how-to text tells a solver where to connect a way to be paid, on the address asked` — the approved Posting and Solving lines in the how-to (brief 3).
+- `tests/platform/pages-board-and-pay.test.ts::PF40: browser titles use the product name` — browser titles are "Omakase Box" with " · " (brief 11).
+- `tests/platform/pages-site-and-security.test.ts::a private repository: not listed, not rendered by direct URL, no bytes in any answer` — the not-found text and the maximum wording changed (brief 7 and 4).
+- `tests/platform/pf52-pay-on-merge.test.ts::never auto-retries a %s-unready merge after connection, retains explicit fallback facts, and accepts an outside record` — status lines read "Omakase Box:" (brief 3, status lines).
+- `tests/platform/s10-merge.test.ts::pushed by hand: nothing is charged or owed, and the answer, the list, the page and the feed say so` — the side-state words are "For the solution that is accepted." (brief 6).
+- `tests/platform/s8-board-page.test.ts::B1: Open and Completed are two links with their totals, the current one marked; a hidden heading says Bounties` — the Open subtitle and the Completed title are the approved words (brief 5 and 11).
+- `tests/platform/s8-board-page.test.ts::B2: Completed is /board/?show=completed, its own page title, and the back button works` — the Open subtitle and the Completed title are the approved words (brief 5 and 11).
+- `tests/box/bounty/bt61-text.snapshot.json` (re-recorded with `BT61_RECORD=1`) — two lines differ: the `unaccept` help line (brief 3) and the `collect` hint that names the commit (brief 3).
 
 ## Departures
 
