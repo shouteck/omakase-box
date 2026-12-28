@@ -1,33 +1,28 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-// What launch copy advertises; runtime PayWays is conditional on deployed keys.
+// What launch copy advertises; each needs its keys deployed.
 export const ADVERTISED_PROVIDERS = ['Stripe', 'PayPal'];
 const BINDINGS = {
   Stripe: ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'],
   PayPal: ['PAYPAL_CLIENT_ID', 'PAYPAL_SECRET', 'PAYPAL_WEBHOOK_ID']
 };
 
-export function compareProviders({ advertised = ADVERTISED_PROVIDERS, ways = null, secretNames = null, webhooks = {} }) {
+export function compareProviders({ advertised = ADVERTISED_PROVIDERS, secretNames = null, webhooks = {} }) {
   const facts = [];
   const check = (ok, words) => facts.push({ ok, words });
   check(advertised.length > 0, `Advertised providers: ${advertised.join(', ') || '(none)'}`);
-  const waysValid = ways !== null && Array.isArray(ways.one_click) && ways.one_click.every(name => typeof name === 'string') && typeof ways.on_merge === 'boolean';
-  check(waysValid, ways === null ? '/api/ways: NOT RUN' : `/api/ways: ${waysValid ? 'received' : 'invalid response'}`);
   const secretsValid = Array.isArray(secretNames) && secretNames.every(name => typeof name === 'string');
   check(secretsValid, secretNames === null ? 'Worker secret names: NOT RUN' : `Worker secret names: ${secretsValid ? 'received' : 'invalid response'}`);
   for (const provider of advertised) {
     check(Object.hasOwn(BINDINGS, provider), `Known advertised provider: ${provider}`);
-    check(waysValid && ways.one_click.includes(provider), `one_click includes ${provider}`);
-    if (provider === 'Stripe') check(waysValid && ways.on_merge === true, 'on_merge is true (Stripe)');
     for (const name of Object.hasOwn(BINDINGS, provider) ? BINDINGS[provider] : []) {
       check(secretsValid && secretNames.includes(name), `Worker secret name present: ${name}`);
     }
     const matched = typeof webhooks[provider] === 'string' && webhooks[provider].length > 0;
     check(matched, `Live ${provider} webhook: ${webhooks[provider] == null ? 'NOT RUN' : matched ? `matched ${webhooks[provider]}` : 'lookup failed or accepted URL missing'}`);
   }
-  const unadvertised = waysValid ? ways.one_click.filter(name => !advertised.includes(name)) : [];
-  return { ok: facts.every(fact => fact.ok), facts, unadvertised };
+  return { ok: facts.every(fact => fact.ok), facts };
 }
 
 export async function liveWebhooks(origin, advertised, env = process.env, request = fetch, webhookOrigins = [origin, 'https://open-bounty-board.box-platform.workers.dev']) {
@@ -89,13 +84,7 @@ export async function main(args = process.argv.slice(2)) {
   });
   console.log(`Live provider verification: ${url.origin}`);
   console.log(`Checked at: ${new Date().toISOString()}`);
-  let ways = null;
   let secretNames = null;
-  try {
-    const response = await fetch(`${url.origin}/api/ways`, { signal: AbortSignal.timeout(15000), redirect: 'error' });
-    if (!response.ok) throw new Error();
-    ways = await response.json();
-  } catch { console.log('/api/ways could not be read successfully.'); }
   if (!skipSecrets && process.env.CLOUDFLARE_API_TOKEN && process.env.CLOUDFLARE_ACCOUNT_ID) {
     try {
       const wrangler = fileURLToPath(new URL('../packages/box-platform/node_modules/wrangler/bin/wrangler.js', import.meta.url));
@@ -111,11 +100,10 @@ export async function main(args = process.argv.slice(2)) {
   console.log(`Accepted webhook origins: ${webhookOrigins.join(', ')}`);
   const webhooks = await liveWebhooks(url.origin, advertised, process.env, fetch, webhookOrigins);
   if (advertised.includes('Stripe') && webhooks.Stripe == null) console.log('Stripe webhook lookup: NOT RUN; requires STRIPE_WEBHOOKS_READ_KEY (rk_live_ restricted key, Webhook Endpoints: Read).');
-  const result = compareProviders({ advertised, ways, secretNames, webhooks });
+  const result = compareProviders({ advertised, secretNames, webhooks });
   for (const fact of result.facts) console.log(`${fact.ok ? 'PASS' : 'FAIL'}: ${fact.words}`);
-  console.log(`Live but not advertised: ${result.unadvertised.join(', ') || '(none observed)'}`);
   console.log('Webhook route probe: NOT RUN (POST-only routes; no POST sent to the board).');
-  console.log('Scope: availability, secret names and live webhook registrations; no payment or webhook delivery tested.');
+  console.log('Scope: secret names and live webhook registrations; no payment or webhook delivery tested.');
   console.log(`Sign-off checks: ${result.ok ? 'PASS' : 'FAIL'}`);
   return result.ok ? 0 : 1;
 }

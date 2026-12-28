@@ -8,12 +8,10 @@ const REPOSITORY = 'example-tidepool/ledger';
 const DAY = 86400000;
 const bounty = (n: number, over: Partial<StandinIssue> = {}): StandinIssue => ({
   id: `bt-${String(n).padStart(12, '0')}`, repository: REPOSITORY, number: n, title: 't', task: 't', poster: 'example-mara', amount: 0,
-  createdAt: new Date(NOW - DAY).toISOString(), pulls: [], events: [], ...over
+  createdAt: new Date(NOW - DAY).toISOString(), pulls: [], ...over
 });
 const closed = (n: number, over: Partial<StandinIssue> = {}) => bounty(n, { state: 'closed', closedAt: new Date(NOW - DAY / 2).toISOString(), ...over });
-const pullsOf = async (r: Rig, id: string) => (await r.env.DB.prepare('SELECT number, draft FROM pull_requests WHERE bounty_id = ? ORDER BY number').bind(id).all<{ number: number; draft: number }>()).results;
-const eventsOf = async (r: Rig, id: string) => (await r.env.DB.prepare('SELECT COUNT(*) AS n FROM events WHERE bounty_id = ?').bind(id).first<{ n: number }>())!.n;
-
+const pullsOf = async (r: Rig, id: string) => (await r.env.DB.prepare('SELECT number, state FROM pull_requests WHERE bounty_id = ? ORDER BY number').bind(id).all<{ number: number; state: string }>()).results;
 describe('no bounty can stall the board\'s reading', { timeout: 120000 }, () => {
   let r: Rig;
   let live: Rig['env'] & { tickReads: number; closedStaleMs: number };
@@ -45,16 +43,7 @@ describe('no bounty can stall the board\'s reading', { timeout: 120000 }, () => 
     r.standin.issues.push(fresh);
     // Listed by the next search, then read within the board's 15-minute refresh.
     expect(await runs(30, async () => (await pullsOf(r, fresh.id)).length === 1)).not.toBeNull();
-    expect(await pullsOf(r, fresh.id)).toEqual([{ number: 60, draft: 1 }]);
-  });
-
-  it('a bounty with more new events than a run can read is read to the end over several runs, while another bounty\'s pull requests are read', async () => {
-    const events = Array.from({ length: 40 }, (_, i) => ({ v: 1, type: 'solution', at: new Date(NOW + i).toISOString() }));
-    r.standin.issues.push(bounty(1, { events }));
-    r.standin.issues.push(bounty(2, { pulls: [{ number: 7, author: 'example-fern', state: 'open', created_at: new Date(NOW).toISOString() }] }));
-    // The other bounty's pull requests are not held up behind the long chain: read within a few runs.
-    expect(await runs(5, async () => (await pullsOf(r, 'bt-000000000002')).length === 1)).not.toBeNull();
-    expect(await runs(60, async () => await eventsOf(r, 'bt-000000000001') === 40)).not.toBeNull();
+    expect(await pullsOf(r, fresh.id)).toEqual([{ number: 60, state: 'draft' }]);
   });
 
   it('a notice at 2 reads stores a new pull request on a bounty the board holds, the repository still read first', async () => {
@@ -65,9 +54,9 @@ describe('no bounty can stall the board\'s reading', { timeout: 120000 }, () => 
     const asked = r.standin.requests.length;
     expect(await lookNow(live, REPOSITORY, 1, one.id, r.clock.at)).toBe('budget-spent');
     expect(r.standin.requests.slice(asked)).toEqual([`/repos/${REPOSITORY}`, `/repos/${REPOSITORY}/pulls`]);
-    expect(await pullsOf(r, one.id)).toEqual([{ number: 9, draft: 1 }]);
+    expect(await pullsOf(r, one.id)).toEqual([{ number: 9, state: 'draft' }]);
     // The rest goes first in the next run.
-    expect(await r.env.DB.prepare('SELECT details_read_at + events_read_at AS at FROM bounties WHERE id = ?').bind(one.id).first<{ at: number }>()).toEqual({ at: 0 });
+    expect(await r.env.DB.prepare('SELECT details_read_at AS at FROM bounties WHERE id = ?').bind(one.id).first<{ at: number }>()).toEqual({ at: 0 });
     // A repository that turned private is read and dropped before anything of it is read.
     r.standin.repositories.get(REPOSITORY)!.visibility = 'private';
     const before = r.standin.requests.length;

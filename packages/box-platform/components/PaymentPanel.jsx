@@ -1,6 +1,6 @@
 'use client';
 // The bounty page's side card: the reward, where its payment stands, and the one action this visitor has. The requests
-// and rules are the ones this card always made (the pay window, Stripe and PayPal, confirming, withdrawing, removing);
+// and rules are the ones this card always made (the pay window, Stripe and PayPal, confirming, withdrawing);
 // what is drawn follows the design's states. The answer for this visitor comes from the server, and it is passed up.
 import { useEffect, useRef, useState } from 'react';
 import PayWindow from './PayWindow.jsx';
@@ -46,39 +46,10 @@ function chargeNote(view) {
   }
 }
 
-/** PF32: removing a listed bounty, asked once. It leaves the board; the GitHub issue and its pull requests are not touched. */
-function RemoveWindow({ id, onClose }) {
-  const ref = useRef(null);
-  const [error, setError] = useState(null);
-  useEffect(() => { if (ref.current && !ref.current.open) ref.current.showModal(); }, []);
-  const remove = async () => {
-    setError(null);
-    try {
-      const response = await timedFetch(`/api/b/${encodeURIComponent(id)}/remove`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-      const body = await response.json();
-      if (response.ok) window.location.href = '/me/#bounties'; else setError(body.error);
-    } catch {
-      setError('No answer. Reload the page to see if it changed.');
-    }
-  };
-  return (
-    <dialog ref={ref} onClose={onClose} aria-label="Remove this bounty?" data-remove-window className="m-0 sm:m-auto w-full max-w-none sm:max-w-[30rem] max-sm:h-full max-sm:max-h-none bg-card text-ink sm:rounded-2xl border border-line p-0 backdrop:bg-black/35">
-      <header className="flex justify-between items-center px-5 py-3.5 border-b border-line"><h2 className="font-medium">Remove this bounty?</h2><button type="button" aria-label="Close" className="text-soft text-lg" onClick={onClose}>✕</button></header>
-      <div className="px-5 py-5 flex flex-col gap-4">
-        <p className="text-sm text-soft">It leaves Omakase Box, the feed and agents&apos; searches. The GitHub issue and its pull requests are not touched; you can close the issue on GitHub yourself.</p>
-        <button type="button" data-window-action onClick={remove} className="w-full rounded-full px-5 py-2.5 font-medium" style={{ background: 'var(--color-danger)', color: 'var(--color-danger-ink)' }}>Remove it</button>
-        <button type="button" onClick={onClose} className="w-full rounded-full px-5 py-2.5 font-medium bg-card text-ink border border-line">Keep it</button>
-        {error ? <p role="alert">{error}</p> : null}
-      </div>
-    </dialog>
-  );
-}
-
 export default function PaymentCard({ id, b, amount, changed, state, issue, onView }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
   const [paying, setPaying] = useState(false);
-  const [removing, setRemoving] = useState(false);
   const [answering, setAnswering] = useState(false);
   // The payment status: 'pending' (not read yet), 'failed' (no answer, or a time limit), or 'read'.
   const [status, setStatus] = useState('pending');
@@ -132,12 +103,10 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
   const closeWindow = () => { setPaying(false); if (window.location.hash === '#pay') window.history.replaceState(null, '', window.location.pathname + window.location.search); load(); };
 
   const owed = view?.payment.owed ?? null;
-  const owes = view !== null && view.role === 'owner' && owed !== null && view.payment.recorded_paid === null && amount > 0 && b.approval?.state !== 'pending';
-  // A listed bounty with candidates: the owner chooses; nothing is owed to anyone yet.
-  const chooses = view !== null && view.role === 'owner' && view.payment.state === 'owner-chooses' && view.payees.length > 0 && amount > 0 && b.approval?.state !== 'pending';
+  const owes = view !== null && view.role === 'owner' && owed !== null && view.payment.recorded_paid === null && amount > 0;
   const side = sideState(view, b, amount, state);
   // Not owed until the poster says so, and they may pay it from here.
-  const confirms = view !== null && view.role === 'owner' && view.payment.confirm !== undefined && amount > 0 && b.approval?.state !== 'pending';
+  const confirms = view !== null && view.role === 'owner' && view.payment.confirm !== undefined && amount > 0;
   // A payment on its way (the run will charge it, no one clicks): no Pay button, and the amount says so.
   const coming = view?.needs === 'coming';
   const note = coming ? null : chargeNote(view);
@@ -145,7 +114,6 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
   const gotPaid = view?.can_answer && view.receipt?.says !== 'received' && (side.kind === 'owed' || side.kind === 'marked-solver');
   // The prompt names this bounty's own address on the board. Its wording is approved by the owner.
   const copy = `Solve this bounty with Omakase Box: ${typeof window === 'undefined' ? '' : window.location.origin}/b/${b.id}/`;
-  const approval = b.approval?.approve_with;
 
   // Not read yet, or no answer: the amount, the GitHub link and who posted it. Nothing about paying is shown until the status is read.
   if (view === null) {
@@ -178,12 +146,11 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
         {note ? <p data-charge-why className="soft sm" style={{ marginTop: 12 }}>{note}</p> : null}
 
         {coming ? <p data-on-its-way className="soft sm" style={{ marginTop: 12 }}>{`$${amount} on its way`}</p> : null}
-        {(owes || chooses || confirms) && !coming ? (
+        {(owes || confirms) && !coming ? (
           <button type="button" data-pay onClick={openWindow} className="btn w f">
             <span>{side.kind === 'owe' || side.kind === 'confirm' ? `Pay $${amount}` : 'Choose who to pay'}</span>
           </button>
         ) : null}
-        {side.kind === 'pending' && approval ? <CopyButton text={approval} label="Copy approval comment" className="btn w f" /> : null}
         {side.kind === 'open' || side.kind === 'none' ? (
           <>
             <CopyButton text={copy} label="Copy prompt" className="btn w f"><CopyIcon size={16} /></CopyButton>
@@ -192,7 +159,6 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
         ) : null}
         {side.kind === 'owed-unpayable' ? <a className="btn w f" href="/me/#get-paid"><span>Get paid</span></a> : null}
         {view?.can_authenticate ? <button type="button" onClick={() => toStripe('authenticate')} className="btn w f">Finish on Stripe</button> : null}
-        {view?.role === 'owner' && view.paypal_action_url ? <a href={view.paypal_action_url} rel="nofollow noopener noreferrer" className="btn w f">Continue on PayPal</a> : null}
         {gotPaid ? <button type="button" data-got-paid onClick={() => setAnswering(true)} className="btn line w f"><span>I got paid</span></button> : null}
 
         <a href={issue} rel="nofollow noopener" data-issue className="btn line w" style={{ marginTop: 12 }}><GitHubMark size={16} /><span>View on GitHub</span></a>
@@ -207,16 +173,10 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
       <div className="soft xs" style={{ marginTop: 16 }}>
         {view?.can_answer && view.receipt ? <p><Quiet onClick={() => post('receipt', { says: null })}>Withdraw my answer</Quiet></p> : null}
         {b.pay_on_merge?.edited_comments_ignored && view?.role === 'owner' ? <p data-edited-ignored>An edited comment was ignored. Post a new one.</p> : null}
-        {view?.can_remove ? (
-          <p style={{ marginTop: 12 }}>
-            <button type="button" data-remove onClick={() => setRemoving(true)} className="text-sm underline">Remove this bounty</button>
-          </p>
-        ) : null}
       </div>
 
       {answering && view !== null ? <GotPaidWindow rows={[{ id, amount, from: b.poster, title: view.title }]} onClose={() => setAnswering(false)} onPaid={(row, answer) => setView(answer)} onRefused={(row, message) => setError(message)} /> : null}
       {view !== null && view.role === 'owner' ? <PayWindow id={id} open={paying} onClose={closeWindow} onChange={setView} /> : null}
-      {removing ? <RemoveWindow id={id} onClose={() => setRemoving(false)} /> : null}
     </aside>
   );
 }

@@ -31,9 +31,6 @@ export async function getMetas(db: Db, keys: readonly string[]): Promise<Map<str
   return new Map(results.map(row => [row.key, row.value]));
 }
 
-/** The stored approval was read from a comment nobody had edited (refresh.ts). Without this mark it never charges on merge. */
-export const APPROVAL_UNEDITED = `EXISTS (SELECT 1 FROM meta WHERE key = 'approval_unedited/' || b.id AND value = b.approval_at)`;
-
 const LOG_KEEP = 500;
 /** The platform's own log. Never served. A private drop passes no issue: it names nothing. */
 export const logStatements = (db: Db, at: number, reason: string, issue: string | null): Statement[] => [
@@ -44,12 +41,16 @@ export async function log(db: Db, at: number, reason: string, issue: string | nu
   await db.batch(logStatements(db, at, reason, issue));
 }
 
+/** A pull request row, as `p`, is a solution: not a draft, unless the owner already accepted it. */
+export const SOLUTION = `(p.state != 'draft' OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number))`;
+/** A paid_clicks row is a record of payment only when the solver wrote it about themself ("I got paid") and has not withdrawn it. */
+export const SOLVER_SAID = (row = 'paid_clicks'): string => `${row}.withdrawn = 0 AND ${row}.by_login = ${row}.to_login COLLATE NOCASE`;
+
 /**
- * Taking bounties off the board. Records of money outlive them: charges, paid_clicks, receipts and the project's own paid
- * events, kept by bounty id and naming no repository, so a bounty that returns finds them and is never charged again. The
- * approval is kept too, as a record only: a bounty listed again needs a new one. An acceptance is kept the same way (PF71):
- * it holds only a pull request number and a commit, and its comments are never read again, so a returning bounty is still
- * owed the solution the owner accepted.
+ * Taking bounties off the board. Records of money outlive them: charges, paid_clicks and receipts, kept by bounty id and
+ * naming no repository, so a bounty that returns finds them and is never charged again. An acceptance is kept the same way
+ * (PF71): it holds only a pull request number and a commit, and its comments are never read again, so a returning bounty is
+ * still owed the solution the owner accepted.
  */
 /** A bounty kept only for what is owed (PF74): its issue or repository can no longer be read. Every public read has this. */
 export const ON_GITHUB = 'b.gone_at IS NULL';
@@ -59,28 +60,21 @@ export const isGone = async (db: Db, id: string): Promise<boolean> =>
 export const GONE_TITLE = 'Bounty no longer on GitHub';
 
 /**
- * PF74: owed, or being paid. A payment is on its way, or a solution is accepted or merged and no payment is recorded
- * (a listed bounty owes nobody for a merge alone: its owner accepts one).
+ * PF74: owed, or being paid. A payment is on its way, or a solution is accepted or merged and no payment is recorded.
  * `b` is a row of bounties. While this is true nothing read from GitHub removes the bounty.
  */
 export const OWED = `(EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('charging', 'owner-paying', 'owner-must-authenticate'))
-  OR (b.amount > 0 AND b.approval IS NOT 'pending'
+  OR (b.amount > 0
     AND (EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)
-      OR (b.source <> 'listed' AND EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'merged' AND NOT (COALESCE(p.author_id = b.poster_id, 0) OR p.author = b.poster COLLATE NOCASE))))
-    AND NOT EXISTS (SELECT 1 FROM events e WHERE e.bounty_id = b.id AND e.type = 'paid' AND e.withdrawn = 0)
-    AND NOT EXISTS (SELECT 1 FROM paid_clicks k WHERE k.bounty_id = b.id AND k.withdrawn = 0)
+      OR EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'merged' AND NOT (COALESCE(p.author_id = b.poster_id, 0) OR p.author = b.poster COLLATE NOCASE)))
+    AND NOT EXISTS (SELECT 1 FROM paid_clicks k WHERE k.bounty_id = b.id AND ${SOLVER_SAID('k')})
     AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('paid', 'refunded', 'disputed'))))`;
 
 export const isOwed = async (db: Db, id: string): Promise<boolean> => await db.prepare(`SELECT 1 AS yes FROM bounties b WHERE b.id = ? AND ${OWED}`).bind(id).first() !== null;
 
 /** A list read over several runs holds what GitHub said until its last page (refresh.ts). */
 const heldPages = (db: Db, where: string, value: string): Statement =>
-  db.prepare(`DELETE FROM meta WHERE key IN (SELECT 'pulls_pages/' || id FROM bounties WHERE ${where} UNION ALL SELECT 'timeline_pages/' || id FROM bounties WHERE ${where})`).bind(value, value);
-
-/** The approval is kept as a record of a removed or hidden bounty. */
-const keptApproval = (db: Db, where: string, value: string): Statement =>
-  db.prepare(`INSERT INTO meta (key, value) SELECT 'removed_approval/' || id, json_object('comment', SUBSTR(approval_proof, INSTR(approval_proof, '#') + 1), 'poster_id', poster_id, 'at', approval_at, 'amount', approved_amount, 'on_merge', merge_consent, 'rail', merge_rail)
-    FROM bounties WHERE ${where} AND approval = 'comment' AND gone_at IS NULL ON CONFLICT (key) DO UPDATE SET value = excluded.value`).bind(value);
+  db.prepare(`DELETE FROM meta WHERE key IN (SELECT 'pulls_pages/' || id FROM bounties WHERE ${where})`).bind(value);
 
 /**
  * PF74: the owed ones among `where` stay, with every text copied from GitHub emptied in the same statement that marks
@@ -88,22 +82,17 @@ const keptApproval = (db: Db, where: string, value: string): Statement =>
  * acceptance and the payment rows). `where` is SQL over `b`.
  */
 const hidden = (db: Db, where: string, value: string, now: number): Statement[] => [
-  keptApproval(db, `id IN (SELECT b.id FROM bounties b WHERE ${where} AND ${OWED})`, value),
   heldPages(db, `id IN (SELECT b.id FROM bounties b WHERE ${where} AND ${OWED})`, value),
-  db.prepare(`UPDATE bounties AS b SET gone_at = ?, title = '', task = '', issue_author = NULL, repository = '', issue_number = 0, work_commit = '', approval_proof = NULL,
-    approved_by = NULL, listed_by = NULL, issue_state = 'closed', closed_at = NULL WHERE ${where} AND b.gone_at IS NULL AND ${OWED}`).bind(new Date(now).toISOString(), value),
+  db.prepare(`UPDATE bounties AS b SET gone_at = ?, title = '', task = '', repository = '', issue_number = 0, work_commit = '', issue_state = 'closed', closed_at = NULL WHERE ${where} AND b.gone_at IS NULL AND ${OWED}`).bind(new Date(now).toISOString(), value),
   db.prepare(`DELETE FROM pull_requests WHERE bounty_id IN (SELECT id FROM bounties WHERE gone_at IS NOT NULL) AND state != 'merged'
     AND NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = pull_requests.bounty_id AND a.pull_number = pull_requests.number)`),
-  db.prepare(`UPDATE pull_requests SET head_sha = NULL, checks_sha = NULL, checks_state = NULL, landing_sha = CASE WHEN landing_sha IS NULL THEN NULL ELSE '' END
-    WHERE bounty_id IN (SELECT id FROM bounties WHERE gone_at IS NOT NULL)`),
-  db.prepare(`DELETE FROM events WHERE type IS NOT 'paid' AND bounty_id IN (SELECT id FROM bounties WHERE gone_at IS NOT NULL)`)
+  db.prepare(`UPDATE pull_requests SET head_sha = NULL, landing_sha = CASE WHEN landing_sha IS NULL THEN NULL ELSE '' END
+    WHERE bounty_id IN (SELECT id FROM bounties WHERE gone_at IS NOT NULL)`)
 ];
 
 const removal = (db: Db, where: string, value: string): Statement[] => [
-  keptApproval(db, where, value),
   heldPages(db, where, value),
   db.prepare(`DELETE FROM pull_requests WHERE bounty_id IN (SELECT id FROM bounties WHERE ${where})`).bind(value),
-  db.prepare(`DELETE FROM events WHERE type IS NOT 'paid' AND bounty_id IN (SELECT id FROM bounties WHERE ${where})`).bind(value),
   db.prepare(`DELETE FROM bounties WHERE ${where}`).bind(value)
 ];
 

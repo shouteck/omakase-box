@@ -32,7 +32,6 @@ export type StandinPull = {
   /** PF29: what GitHub's checks say on the current head. Absent: none. Null: both reads answer 404. */
   checks?: { runs?: { status: string; conclusion: string | null }[]; statuses?: string[] } | null;
 };
-export type StandinEvent = Record<string, unknown>;
 export type StandinIssue = {
   id: string; repository: string; number: number; title: string; task: string; poster: string;
   amount: number; createdAt: string; state?: 'open' | 'closed'; closedAt?: string;
@@ -40,11 +39,7 @@ export type StandinIssue = {
   rawBody?: string;
   /** CLI fixtures are repository owners by default; null omits GitHub's association. */
   association?: string | null;
-  pulls?: StandinPull[]; events?: StandinEvent[];
-  /** PF32: a plain issue (no block, no label), as a person writes one; its pull requests reference it, read from its timeline. */
-  plain?: boolean;
-  /** BT58: where this bounty's record lives on the repository: `refs/box-bounty-records/<id>` (default) or, for a bounty posted before version 0.2.0, `refs/box-bounty/<id>`. */
-  chain?: 'old';
+  pulls?: StandinPull[];
   /** PF44: comments on the issue, as GitHub answers them; `association` is GitHub's author_association. */
   comments?: { login: string; body: string; association: string; created_at: string; updated_at?: string }[];
 };
@@ -76,17 +71,13 @@ const pageOf = <T>(query: URLSearchParams, items: readonly T[]): readonly T[] =>
 export class Standin {
   repositories = new Map<string, StandinRepository>();
   issues: StandinIssue[] = [];
+  /** Sample answers of a solver's "I got paid": the local board writes them as paid_clicks rows. */
+  gotPaid: Array<{ bounty: string; solver: string; amount: number; at: string }> = [];
   requests: string[] = [];
-  /** Milliseconds each event read waits before it is answered (0: none). Tests use it to overlap two reads. */
-  eventDelayMs = 0;
-  /** BT58: the `sha` of every read of a repository's commits, in order: which record name the board asked for. */
-  commitRefs: string[] = [];
   /** Requests left before GitHub answers 403 with x-ratelimit-remaining: 0. */
   rateLimitAfter: number | null = null;
   resetAt = 0;
-  /** PF74: the status an event's content is answered with instead of the content. */
-  contentStatus: number | null = null;
-  /** PF74: this page of a list of pull requests or of a timeline is answered 404. */
+  /** PF74: this page of a list of pull requests is answered 404. */
   failPage: number | null = null;
   /** Who the next person signing in at the stand-in is; a test changes it. */
   signInAs: { id: number; login: string } = { id: 7001, login: 'example-quill' };
@@ -151,7 +142,7 @@ export class Standin {
       const perPage = Number(query.get('per_page') ?? 30);
       // Real search returns public and, for a token that can see them, private
       // issues alike; serving private ones here makes the board's own check count.
-      const issues = [...this.issues.filter(issue => issue.plain !== true).map(issue => this.issueJson(issue)), ...(this.replay?.issues() ?? [])];
+      const issues = [...this.issues.map(issue => this.issueJson(issue)), ...(this.replay?.issues() ?? [])];
       const open = issues.filter(issue => !q.includes('is:open') || issue.state === 'open');
       return { status: 200, json: { total_count: open.length, incomplete_results: false, items: open.slice((page - 1) * perPage, page * perPage) } };
     }
@@ -178,13 +169,6 @@ export class Standin {
       const issue = this.issues.find(entry => entry.repository === match![1] && entry.number === Number(match![2]));
       return issue ? { status: 200, json: this.issueJson(issue) } : { status: 404 };
     }
-    match = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/timeline$/.exec(path);
-    if (match) {
-      const issue = this.issues.find(entry => entry.repository === match![1] && entry.number === Number(match![2]));
-      if (!issue) return { status: 404 };
-      if (Number(query.get('page') ?? 1) === this.failPage) return { status: 404 };
-      return { status: 200, json: pageOf(query, issue.pulls ?? []).map(pull => ({ event: 'cross-referenced', source: { type: 'issue', issue: { number: pull.number, state: pull.state, draft: pull.draft ?? false, created_at: pull.created_at, updated_at: pull.updated_at ?? pull.created_at, repository_url: `https://api.github.com/repos/${issue.repository}`, user: { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', pull_request: { merged_at: pull.merged_at ?? null }, title: 'A SOLVER WROTE THIS TITLE' } } })) };
-    }
     match = /^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/.exec(path);
     if (match) {
       const issue = this.issues.find(entry => entry.repository === match![1] && entry.number === Number(match![2]));
@@ -192,9 +176,6 @@ export class Standin {
       return { status: 200, json: (issue.comments ?? []).map((comment, index) => ({ id: index + 1, html_url: `https://github.com/${issue.repository}/issues/${issue.number}#issuecomment-${index + 1}`,
         body: comment.body, user: { login: comment.login, id: this.idOf(comment.login), type: 'User' }, author_association: comment.association, created_at: comment.created_at, updated_at: comment.updated_at ?? comment.created_at })) };
     }
-    // PF32: a branch's head commit, by name.
-    match = /^\/repos\/([^/]+\/[^/]+)\/commits\/([A-Za-z][\w.%-]*)$/.exec(path);
-    if (match && !/^[a-f\d]{40}$/.test(match[2]!)) return this.repositories.has(match[1]!) ? { status: 200, json: { sha: '1'.repeat(40) } } : { status: 404 };
     match = /^\/repos\/([^/]+\/[^/]+)\/pulls$/.exec(path);
     if (match) {
       const issue = this.issues.find(entry => entry.repository === match![1] && `box-bounty/${entry.id}` === query.get('base'));
@@ -215,7 +196,7 @@ export class Standin {
       const issue = this.issues.find(entry => entry.repository === match![1] && entry.pulls?.some(pull => pull.number === Number(match![2])));
       const pull = issue?.pulls?.find(pull => pull.number === Number(match![2]));
       if (!pull || !issue) return { status: 404 };
-      return { status: pull.pullStatus ?? 200, json: { number: pull.number, state: pull.state, merged_at: pull.merged_at ?? null, created_at: pull.created_at, draft: pull.draft ?? false, updated_at: pull.updated_at ?? pull.created_at, user: { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', merged: pull.merged ?? typeof pull.merged_at === 'string', merge_commit_sha: mergeCommitOf(pull), head: { sha: pull.pullHead ?? headOf(pull) }, base: pull.base ?? { ref: issue.plain ? this.repositories.get(issue.repository)?.default_branch ?? 'main' : `box-bounty/${issue.id}`, repo: { full_name: issue.repository } } } };
+      return { status: pull.pullStatus ?? 200, json: { number: pull.number, state: pull.state, merged_at: pull.merged_at ?? null, created_at: pull.created_at, draft: pull.draft ?? false, updated_at: pull.updated_at ?? pull.created_at, user: { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', merged: pull.merged ?? typeof pull.merged_at === 'string', merge_commit_sha: mergeCommitOf(pull), head: { sha: pull.pullHead ?? headOf(pull) }, base: pull.base ?? { ref: `box-bounty/${issue.id}`, repo: { full_name: issue.repository } } } };
     }
     match = /^\/repos\/([^/]+\/[^/]+)\/compare\/([a-f\d]{40})\.\.\.([^/]+)$/.exec(path);
     if (match) {
@@ -240,27 +221,8 @@ export class Standin {
       const state = statuses.includes('failure') || statuses.includes('error') ? 'failure' : statuses.length === 0 || statuses.includes('pending') ? 'pending' : 'success';
       return { status: 200, json: { state, total_count: statuses.length, statuses: statuses.map(entry => ({ state: entry, context: 'A SOLVER NAMED THIS STATUS' })) } };
     }
-    match = /^\/repos\/([^/]+\/[^/]+)\/commits$/.exec(path);
-    if (match) {
-      const ref = query.get('sha') ?? '';
-      this.commitRefs.push(ref);
-      const issue = this.issues.find(entry => entry.repository === match![1] && ref === `${entry.chain === 'old' ? 'refs/box-bounty' : 'refs/box-bounty-records'}/${entry.id}`);
-      if (!issue?.events) return { status: 404 };
-      return { status: 200, json: issue.events.map((_, index) => ({ sha: this.eventSha(issue, index) })) };
-    }
-    match = /^\/repos\/([^/]+\/[^/]+)\/contents\/event\.json$/.exec(path);
-    if (match) {
-      const sha = query.get('ref');
-      for (const issue of this.issues) for (const [index, event] of (issue.events ?? []).entries()) {
-        if (issue.repository === match[1] && this.eventSha(issue, index) === sha && this.contentStatus !== null) return { status: this.contentStatus, json: null };
-        if (issue.repository === match[1] && this.eventSha(issue, index) === sha) return { status: 200, json: { content: Buffer.from(JSON.stringify(event)).toString('base64') } };
-      }
-      return { status: 404 };
-    }
     return { status: 404 };
   }
-
-  private eventSha(issue: StandinIssue, index: number): string { return `${issue.id.slice(3)}${String(index).padStart(28, '0')}`; }
 
   private issueJson(issue: StandinIssue) {
     return {
@@ -268,7 +230,7 @@ export class Standin {
       repository_url: `https://api.github.com/repos/${issue.repository}`,
       node_id: `I_${issue.repository}#${issue.number}`,
       author_association: issue.association === null ? undefined : issue.association ?? 'OWNER',
-      number: issue.number, title: issue.plain ? issue.title : `[box bounty ${issue.id}] ${issue.title}`, body: issue.plain ? issue.task : issue.rawBody ?? bodyOf(issue),
+      number: issue.number, title: `[box bounty ${issue.id}] ${issue.title}`, body: issue.rawBody ?? bodyOf(issue),
       state: issue.state ?? 'open', closed_at: issue.closedAt ?? null, user: { login: issue.poster, id: this.idOf(issue.poster) }
     };
   }
@@ -297,8 +259,6 @@ export class Standin {
         }
         this.rateLimitAfter -= 1;
       }
-      // BT108: a test can hold each event read back, so two reads of one bounty overlap.
-      if (this.eventDelayMs > 0 && /\/contents\/event\.json$/.test(url.pathname)) await new Promise(done => setTimeout(done, this.eventDelayMs));
       const { status, json } = this.answer(url.pathname, url.searchParams, (request.headers.authorization ?? '').replace(/^Bearer /, ''));
       response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(json ?? { message: 'Not Found' }));
     });
@@ -328,9 +288,9 @@ export function seedStates(standin: Standin, now: number): void {
   const base = { repository, poster: 'example-mara', task: 'Recurring transactions skip the 31st in short months. Make them land on the last day.', amount: 45, createdAt: ago(4) };
   const pull = (number: number, author: string, merged?: string): StandinPull => ({ number, author, state: merged ? 'closed' : 'open', created_at: ago(3), ...(merged ? { merged_at: merged } : {}) });
   standin.issues.push(
-    { ...base, id: STATE_IDS.open, number: 48, title: 'Recurring transactions skip the 31st', events: [{ v: 1, type: 'posted', at: ago(4), allowedBy: { decision: 'once', level: 'project' } }] },
+    { ...base, id: STATE_IDS.open, number: 48, title: 'Recurring transactions skip the 31st' },
     { ...base, id: STATE_IDS.waiting, number: 49, title: 'Import fails on a BOM', pulls: [pull(61, 'example-fern'), pull(62, 'example-quill')] },
-    { ...base, id: STATE_IDS.merged, number: 50, title: 'Totals round the wrong way', state: 'closed', closedAt: ago(1), pulls: [pull(63, 'example-fern'), pull(64, 'example-quill', ago(1))], events: [{ v: 1, type: 'posted', at: ago(4), allowedBy: { decision: 'allowed', level: 'project' } }, { v: 1, type: 'merged', at: ago(1), n: 1, mergeCommit: 'a'.repeat(40) }, { v: 1, type: 'paid', at: ago(0), amount: 45, by: 'example-mara', withdrawn: false }] },
+    { ...base, id: STATE_IDS.merged, number: 50, title: 'Totals round the wrong way', state: 'closed', closedAt: ago(1), pulls: [pull(63, 'example-fern'), pull(64, 'example-quill', ago(1))] },
     { ...base, id: STATE_IDS.moreThanOne, number: 51, title: 'Dates drift across time zones', state: 'closed', closedAt: ago(1), pulls: [pull(65, 'example-fern', ago(2)), pull(66, 'example-rook', ago(1))] },
     { ...base, id: STATE_IDS.closed, number: 52, title: 'Export to a format nobody uses', state: 'closed', closedAt: ago(2), pulls: [{ ...pull(67, 'example-fern'), state: 'closed' }] },
     { ...base, id: STATE_IDS.noReward, number: 53, title: 'Tidy the settings page', amount: 0 },
@@ -338,6 +298,7 @@ export function seedStates(standin: Standin, now: number): void {
     { ...base, id: STATE_IDS.owed, number: 55, title: 'Duplicate rows after a retry', state: 'closed', closedAt: ago(1), pulls: [pull(68, 'example-quill', ago(1))] },
     { ...base, id: STATE_IDS.private, repository: 'example-hidden/vault', number: 3, title: 'PRIVATE SAMPLE', task: 'PRIVATE SAMPLE TASK' }
   );
+  standin.gotPaid.push({ bounty: STATE_IDS.merged, solver: 'example-quill', amount: 45, at: ago(0) });
 }
 
 export function seedDemo(standin: Standin, now: number): void {
@@ -358,8 +319,7 @@ export function seed120(standin: Standin, now: number): void {
       title: `${n % 2 === 0 ? 'Fix' : 'Add'} thing ${n}`, task: `Task ${n}.`, poster: `poster-${n % 5}`,
       amount: n % 3 === 0 ? 0 : (n % 4 + 1) * 25,
       createdAt: new Date(now - n * 86400000).toISOString(),
-      pulls: n % 10 === 0 ? [{ number: n + 5000, author: 'solver-a', state: 'open', created_at: new Date(now - 3600000).toISOString() }] : [],
-      events: n % 6 === 0 ? [{ v: 1, type: 'posted', at: new Date(now - n * 86400000).toISOString(), allowedBy: { decision: n % 12 === 0 ? 'once' : 'allowed', level: 'project' } }] : []
+      pulls: n % 10 === 0 ? [{ number: n + 5000, author: 'solver-a', state: 'open', created_at: new Date(now - 3600000).toISOString() }] : []
     });
   }
 }

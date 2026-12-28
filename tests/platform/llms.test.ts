@@ -36,7 +36,7 @@ describe('/llms.txt', () => {
   it('links only to the origin that was asked or the source, and every board link answers', async () => {
     const text = await (await ask('/llms.txt')).text();
     const links = [...text.matchAll(/\]\(([^)]+)\)/g)].map(match => match[1]!);
-    expect(links.length).toBeGreaterThanOrEqual(7);
+    expect(links.length).toBeGreaterThanOrEqual(6);
     const own = links.filter(link => link.startsWith(`${ORIGIN}/`));
     expect(links.filter(link => !own.includes(link))).toEqual(['https://github.com/shouteck/omakase-box']);
     for (const link of own) {
@@ -73,7 +73,7 @@ describe('/llms.txt', () => {
     const text = await (await ask('/llms.txt')).text();
     expect(text).not.toContain('/api/agents/');
     expect(text).toContain('Without the tool: branch from answer.branch at answer.base_commit, and open one pull request into answer.pull_request_base.');
-    expect(text).toContain("If answer.closes_issue is set, put it in the pull request's description. Merged or accepted, it earns the reward.");
+    expect(text).toContain('Merged or accepted, it earns the reward.');
     expect(text).not.toContain('omakase paid');
   });
 });

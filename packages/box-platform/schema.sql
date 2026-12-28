@@ -20,28 +20,10 @@ CREATE TABLE IF NOT EXISTS bounties (
   amount INTEGER NOT NULL,
   created_at TEXT NOT NULL,
   work_commit TEXT NOT NULL,
-  approved_by TEXT,
   seen_at INTEGER NOT NULL,
-  details_read_at INTEGER NOT NULL DEFAULT 0,
-  -- PF28: the event chain is read as its own step, so neither step can hold up the other or the rest.
-  events_read_at INTEGER NOT NULL DEFAULT 0,
-  -- PF22: the order the board first listed it in, so "new since" never skips one read late.
-  listed_seq INTEGER,
-  -- PF32: how the bounty came in: 'posted' (the tool's block in the issue) or 'listed' (the board form, an existing
-  -- issue). A listed bounty's reward is the lister's word on the board; who listed it, by GitHub id. Removing a listed
-  -- bounty (only before any merge or payment) deletes it, as a repository gone private does.
-  source TEXT NOT NULL DEFAULT 'posted',
-  listed_by_id INTEGER,
-  listed_by TEXT,
-  -- The issue's own author, whose words the task is (the lister may be someone who can write to the repository).
-  issue_author TEXT
-, approval TEXT, approval_proof TEXT, approval_at TEXT, approved_amount INTEGER, merge_consent INTEGER NOT NULL DEFAULT 0, merge_rail TEXT CHECK (merge_rail IN ('stripe', 'paypal')), gone_at TEXT);
--- PF44 (written as the live board's ALTER TABLE leaves it, so both schemas read the same): approval NULL, approved when it
--- came in (posted, or listed by someone with authority). 'pending': imported by anyone and not yet approved: hidden from the
--- open list, nothing promised, nothing paid. 'comment': approved by the comment whose address is approval_proof, written on
--- the issue by its author, or by someone GitHub calls OWNER or COLLABORATOR.
+  details_read_at INTEGER NOT NULL DEFAULT 0
+, gone_at TEXT);
 CREATE INDEX IF NOT EXISTS bounties_board ON bounties (issue_state, created_at);
-CREATE INDEX IF NOT EXISTS bounties_listed ON bounties (listed_seq);
 -- BT67: head_on_default_at_sight — was the head already on the default branch when the board first read the pull
 -- request open? 1 yes, 0 no, NULL not read (first seen merged, or the compare did not answer). Set once; a yes is work
 -- that landed before the pull request, and its merge owes nothing. Written as ALTER TABLE leaves it, so a migrated board
@@ -54,29 +36,10 @@ CREATE TABLE IF NOT EXISTS pull_requests (
   state TEXT NOT NULL,
   opened_at TEXT NOT NULL,
   merged_at TEXT,
-  association TEXT,
   head_sha TEXT,
   on_default INTEGER,
-  -- PF22: GitHub's draft flag and last activity, from the list the refresh already reads.
-  draft INTEGER,
-  updated_at TEXT,
-  -- PF29: what GitHub's checks said on an open attempt's head: passing, failing, pending, none, or unread (the read
-  -- failed). For the head in checks_sha only; a head that moved is due again.
-  checks_state TEXT,
-  checks_sha TEXT,
-  checks_read_at INTEGER NOT NULL DEFAULT 0, head_on_default_at_sight INTEGER, landing_sha TEXT, landing_check TEXT, landing_checked_at INTEGER NOT NULL DEFAULT 0, pushed INTEGER, pushed_new INTEGER,
+  head_on_default_at_sight INTEGER, landing_sha TEXT, landing_check TEXT, landing_checked_at INTEGER NOT NULL DEFAULT 0, pushed INTEGER, pushed_new INTEGER,
   PRIMARY KEY (bounty_id, number)
-);
-CREATE TABLE IF NOT EXISTS events (
-  bounty_id TEXT NOT NULL,
-  sha TEXT NOT NULL,
-  at TEXT,
-  type TEXT,
-  pull_request INTEGER,
-  amount INTEGER,
-  withdrawn INTEGER,
-  kind TEXT,
-  PRIMARY KEY (bounty_id, sha)
 );
 -- People: the GitHub identity and what each chose to publish. No token, no email
 -- beyond one a solver lists, and a session holds only the hash of its cookie.
@@ -126,18 +89,12 @@ BEGIN
   UPDATE stripe_accounts SET ready_at = CASE WHEN NEW.ready = 0 THEN NULL WHEN OLD.ready = 0 OR NEW.ready_at IS NULL THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ELSE NEW.ready_at END,
     ready_version = CASE WHEN NEW.ready_version IS OLD.ready_version THEN MAX(COALESCE(OLD.ready_version, 0), CAST(strftime('%s', 'now') AS INTEGER) * 2 + CASE WHEN NEW.ready = 0 THEN 1 ELSE 0 END) ELSE NEW.ready_version END WHERE github_id = NEW.github_id;
 END;
--- An owner's saved card. limit_per_bounty is from before PF59 and read by nothing; automatic_payment.maximum replaced it.
+-- An owner's saved card.
 CREATE TABLE IF NOT EXISTS pay_settings (
   github_id INTEGER PRIMARY KEY,
   customer_id TEXT NOT NULL,
   payment_method TEXT,
-  card_label TEXT,
-  limit_per_bounty INTEGER
-);
-CREATE TABLE IF NOT EXISTS payment_preferences (
-  github_id INTEGER PRIMARY KEY,
-  rail TEXT CHECK (rail IN ('stripe', 'paypal')),
-  fallback INTEGER NOT NULL DEFAULT 0 CHECK (fallback IN (0, 1))
+  card_label TEXT
 );
 -- PF59: the owner's one setup for automatic payment, on every bounty they post with the tool. No row: no maximum was
 -- ever set, so nothing is paid automatically. on_at NULL: turned off. Nothing merged before on_at is paid.
@@ -146,14 +103,6 @@ CREATE TABLE IF NOT EXISTS automatic_payment (
   maximum INTEGER,
   on_at TEXT,
   CHECK (on_at IS NULL OR maximum IS NOT NULL)
-);
--- From before PF59: the owner's switch, per repository, with its one exact reward (PF19, PF20). Nothing reads or writes it.
-CREATE TABLE IF NOT EXISTS pay_repositories (
-  github_id INTEGER NOT NULL,
-  repository TEXT NOT NULL COLLATE NOCASE,
-  on_at TEXT NOT NULL,
-  limit_per_bounty INTEGER,
-  PRIMARY KEY (github_id, repository)
 );
 -- One row per bounty: merged takes all, so a bounty is charged at most once.
 CREATE TABLE IF NOT EXISTS charges (
@@ -180,17 +129,6 @@ CREATE TABLE IF NOT EXISTS paypal_accounts (
 CREATE TABLE IF NOT EXISTS hints (
   bounty_id TEXT PRIMARY KEY,
   at INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS paypal_vault (
-  github_id INTEGER PRIMARY KEY,
-  payment_token TEXT NOT NULL,
-  label TEXT NOT NULL,
-  limit_per_bounty INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS paypal_vault_setup (
-  github_id INTEGER PRIMARY KEY,
-  setup_id TEXT NOT NULL,
-  expires_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS log (
   at INTEGER NOT NULL,
@@ -239,4 +177,5 @@ INSERT OR IGNORE INTO migrations (name, applied_at, note) VALUES
   ('pf72.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf73.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf74-gone.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
-  ('pf74.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');
+  ('pf74.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
+  ('pf75.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');

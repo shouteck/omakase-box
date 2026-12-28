@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { StripeStandin } from './stripe-standin.js';
-import { askJson, MINUTE, refreshUntilDone, rig, type Rig, listDirect } from './support.js';
+import { askJson, MINUTE, refreshUntilDone, rig, type Rig } from './support.js';
 
 const ORIGIN = 'http://board.test';
 const REPO = 'example-org/ledger';
@@ -236,23 +236,6 @@ describe('PF68: the search reads the maximums once a page', () => {
 
 // An import and a prepared bounty are held by the time their issue is read, so the rule leaves them alone: each behaves as it did
 // on master, above its author's maximum and listed.
-describe('PF68: an import is not hidden above the maximum', () => {
-  afterEach(() => { vi.restoreAllMocks(); });
-
-  it('a plain import above the maximum is listed, with its approval, as it is without a maximum', async () => {
-    await maximum(50);
-    r.standin.issues.push({ id: 'plain-71', plain: true, repository: REPO, number: 71, title: 'Import', task: 'Import.', poster: OWNER.login, amount: 0, createdAt: at(-10), state: 'open', pulls: [] });
-    const { id } = await listDirect(r.env, null, `https://github.com/${REPO}/issues/71`, 60, r.clock.at, true) as { id: string };
-    r.standin.issues.at(-1)!.comments = [{ login: OWNER.login, body: `omakase approve ${id} $60`, association: 'OWNER', created_at: new Date(r.clock.at + MINUTE).toISOString() }];
-    await read('search', 71, REPO, id);
-    expect(await listed(id)).toBe(true);
-    expect(await amountOf(id)).toBe(60);
-    expect(await feedIds()).toContain(id);
-    expect(await keys()).toEqual([]);
-  });
-
-});
-
 // PF68, the default: every owner has a maximum per bounty, $1 until they change it. Listing uses it; charging does not.
 describe.each(['search', 'look'] as const)('PF68 default through the %s', by => {
   it('1. with no maximum row, 1 is listed and 2 is not, and the address names the issue', async () => {

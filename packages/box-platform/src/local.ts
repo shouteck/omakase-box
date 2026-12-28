@@ -57,6 +57,9 @@ export async function startLocal(options: { schema: string; out: string; port?: 
   const api = await standin.start();
   if (options.github === undefined) (options.seed ?? (s => seedDemo(s, Date.now())))(standin);
   const db = localDb(options.schema, options.file);
+  for (const paid of standin.gotPaid) {
+    await db.prepare('INSERT OR IGNORE INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, ?, ?, ?, 0, ?)').bind(paid.bounty, paid.solver, paid.solver, paid.amount, paid.at).run();
+  }
   const testing = options.testing ?? true;
   const github = options.github === undefined ? { api, web: api } : { api: options.github.api, web: options.github.web };
   const env: Env = { DB: db, GITHUB_API: github.api, GITHUB_WEB: github.web, GITHUB_OAUTH_CLIENT_ID: standin.oauthClientId, GITHUB_OAUTH_CLIENT_SECRET: standin.oauthClientSecret, ASSETS: assetsFrom(options.out), SAMPLE: options.github === undefined,

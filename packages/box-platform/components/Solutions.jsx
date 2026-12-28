@@ -7,9 +7,7 @@ import { fmtDate } from './ui.jsx';
 import { Avatar } from './icons.jsx';
 
 const COIN = <><circle cx="12" cy="12" r="10" /><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8" /><path d="M12 18V6" /></>;
-const CLOCK = <><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></>;
 const CROSS = <><circle cx="12" cy="12" r="10" /><path d="m15 9-6 6M9 9l6 6" /></>;
-const PENCIL = <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />;
 const TICK = <path d="M20 6 9 17l-5-5" />;
 const CODE = <><path d="m16 18 6-6-6-6" /><path d="m8 6-6 6 6 6" /></>;
 const INBOX = <><polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11" /></>;
@@ -20,7 +18,6 @@ const STAGES = [
   { key: 'closed', name: 'Not accepted', tone: '', icon: CROSS }
 ];
 const SHOW = 20;
-const CHECKS = { failing: { text: 'Checks failing', icon: CROSS }, pending: { text: 'Checks running', icon: CLOCK } };
 
 const Svg = ({ size, children }) => <svg className="i" aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
 
@@ -35,9 +32,7 @@ function Chip({ s }) {
   if (s.stage === 'paid') return <span className="chip green"><Svg size={14}>{STAGES[2].icon}</Svg>Paid</span>;
   if (s.stage === 'closed') return <span className="chip"><Svg size={14}>{CROSS}</Svg>Not accepted</span>;
   if (s.stage === 'progress' && s.pr_merged) return <span className="chip"><Svg size={14}>{TICK}</Svg>Merged</span>;
-  if (s.draft) return <span className="chip"><Svg size={14}>{PENCIL}</Svg>Draft</span>;
-  const check = CHECKS[s.checks];
-  return check ? <span className="chip"><Svg size={14}>{check.icon}</Svg>{check.text}</span> : <span className="chip"><Svg size={14}>{TICK}</Svg>Ready</span>;
+  return s.stage === 'progress' ? <span className="chip"><Svg size={14}>{CODE}</Svg>In progress</span> : null;
 }
 
 /** The repository, then the pull request, or the one fact the board gives instead. */

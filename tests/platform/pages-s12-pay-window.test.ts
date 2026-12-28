@@ -250,23 +250,6 @@ describe('the pay window', () => {
     await w.close();
   });
 
-  it('PayPal waits for approval: its tab alone, Finish ↗ to PayPal’s address; with nobody named, the sum alone', async () => {
-    const url = 'https://www.sandbox.paypal.test/checkoutnow?token=A';
-    const w = await open(view({ paypal_action_url: url }));
-    await ready(w);
-    expect(await names(w)).toEqual(['PayPal']);
-    expect(await w.pay.getByRole('link', { name: 'Finish ↗' }).getAttribute('href')).toBe(url);
-    expect(await foot(w)).toBe('You approve it on PayPal’s page.');
-    await w.close();
-    const nobody = await open(choosing({ paypal_action_url: url }));
-    await ready(nobody);
-    expect(await head(nobody)).toBe('$5');
-    expect(await rowWords(nobody)).toEqual([`${TITLE} Finish ↗`]);
-    expect(await nobody.pay.locator('.av').count()).toBe(0);
-    expect(await nobody.pay.getAttribute('aria-label')).toBe('Pay $5');
-    await nobody.close();
-  });
-
   it('while it reads, and when it cannot', async () => {
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });

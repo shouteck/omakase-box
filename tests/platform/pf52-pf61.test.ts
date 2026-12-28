@@ -21,7 +21,7 @@ describe.each(['stripe', 'paypal', 'manual'] as const)('PF52 records and PF61 id
   const record = async () => {
     if (provider === 'manual') {
       await r.env.DB.prepare(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at)
-        VALUES (?, 'example-mara', ?, 45, 0, ?)`).bind(ID, CANDIDATE.login, new Date(NOW).toISOString()).run();
+        VALUES (?, ?, ?, 45, 0, ?)`).bind(ID, CANDIDATE.login, CANDIDATE.login, new Date(NOW).toISOString()).run();
     } else {
       await r.env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, at, provider, origin)
         VALUES (?, 'paid', 901, ?, 'acct_fixture', 45, ?, ?, 'owner')`).bind(ID, CANDIDATE.login, NOW, provider).run();

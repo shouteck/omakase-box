@@ -222,7 +222,7 @@ export function pullRequestText(id: string, facts: Facts, login: string, board: 
   const paragraphs = facts.reward > 0
     ? [`For the **$${facts.reward}** bounty in ${issue}.`, `Merging or accepting this means @${login} is owed the $${facts.reward}.`, ...link]
     : [`For the bounty in ${issue}.`, ...link];
-  return { title, body: [...paragraphs, ...(facts.closesIssue === null ? [] : [facts.closesIssue])].join('\n\n') };
+  return { title, body: paragraphs.join('\n\n') };
 }
 
 /** `submit`: the solver's commits are pushed and one pull request is open, ready for review. Refusals come before any write. */

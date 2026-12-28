@@ -22,11 +22,8 @@ function windowState(view, chosen) {
   const owner = view.role === 'owner' && view.recorded === null;
   const known = view.payee ?? view.payment.owed?.to ?? view.payment.confirm?.author ?? null;
   // A provider waits for the owner: the one thing left to do is to finish there.
-  if (owner && view.paypal_action_url) return { kind: 'finish', via: 'paypal', url: view.paypal_action_url, who: known };
-  if (owner && view.can_authenticate) return { kind: 'finish', via: 'stripe', url: null, who: known };
-  // PF32: a listed bounty has nothing owed, and its owner still chooses whom to pay from its linked pull requests.
-  const chooses = view.payment.state === 'owner-chooses' && view.payees.length > 0;
-  if (view.role !== 'owner' || (view.payment.owed === null && !chooses && view.payment.confirm === undefined)) return { kind: 'nothing' };
+  if (owner && view.can_authenticate) return { kind: 'finish', who: known };
+  if (view.role !== 'owner' || (view.payment.owed === null && view.payment.confirm === undefined)) return { kind: 'nothing' };
   // On its way: the run charges it by itself. No window, no pay button.
   if (view.needs === 'coming') return { kind: 'on-its-way' };
   if (view.recorded !== null) return { kind: 'done' };
@@ -129,7 +126,7 @@ export default function PayWindow({ id, open, onClose, onChange }) {
   const sum = changed ? (picked ?? changed.promised) : amount;
   const stripeOk = person !== null && (view.payee !== null ? view.can_pay : person.can_pay === true);
   const paypalOk = person !== null && (view.payee !== null ? view.can_pay_paypal : person.can_pay_paypal === true);
-  const tabs = state.kind === 'finish' ? TABS.filter(t => t.key === state.via)
+  const tabs = state.kind === 'finish' ? TABS.filter(t => t.key === 'stripe')
     : person === null ? []
       : TABS.filter(t => (t.key === 'stripe' && stripeOk) || (t.key === 'paypal' && paypalOk) || person.methods.some(method => t.ways.includes(method.kind)));
   const current = tabs.find(t => t.key === tab) ?? tabs[0] ?? null;
@@ -227,17 +224,15 @@ export default function PayWindow({ id, open, onClose, onChange }) {
     ));
     foot = <span className="hint1">One is paid.</span>;
   } else if (state.kind === 'finish') {
-    const action = state.via === 'paypal'
-      ? <a className="cp" href={state.url} target="_blank" rel="noopener noreferrer">Finish ↗</a>
-      : finishOnPage('authenticate');
-    // PayPal can wait while nobody is named yet: the bounty's title stands alone.
+    const action = finishOnPage('authenticate');
+    // With nobody named, the bounty's title stands alone.
     rows = who !== null ? row(who, view.title, action) : (
       <div className="rw1">
         <div className="m"><div className="n">{view.title}</div>{said ? <div className="t whole" role={said.role}>{said.text}</div> : null}</div>
         {action}
       </div>
     );
-    foot = <span className="hint1">{state.via === 'paypal' ? 'You approve it on PayPal’s page.' : 'Stripe asks you to confirm it.'}</span>;
+    foot = <span className="hint1">Stripe asks you to confirm it.</span>;
   } else if (state.kind === 'pay' && current === null) {
     // No tab to stand in: accept first when that is what opens the ways, otherwise there is none yet.
     rows = person.accept !== undefined

@@ -31,7 +31,6 @@ function View({ data }) {
   const [status, setStatus] = useState('pending');
   const onView = useCallback((view, next) => { setPay(view); setStatus(next); }, []);
   const read = status === 'read';
-  const listed = b.source === 'listed';
   const [chipText, chipTone] = chipOf(pay, b, b.state);
   // b.accepted comes from the server with its pull request; it may be missing.
   // The owed solution's pull request is the accepted one when the server's field is missing.
@@ -44,7 +43,6 @@ function View({ data }) {
   const reached = [true, b.solutions.length > 0, accepted, paid];
   // The last step reached is the one the bounty is in; the steps before it are done, and Paid is done once reached.
   const last = reached.lastIndexOf(true);
-  const author = listed ? b.issue_author : b.poster;
 
   return (
     <>
@@ -79,8 +77,8 @@ function View({ data }) {
             <h2>Task</h2>
             <div className="box task">
               <div className="h">
-                <Avatar name={author} />
-                <span><b className="b" style={{ color: 'var(--ink)' }}>{author}</b> wrote this</span>
+                <Avatar name={b.poster} />
+                <span><b className="b" style={{ color: 'var(--ink)' }}>{b.poster}</b> wrote this</span>
                 <a className="r" href={b.links.issue} rel="nofollow noopener"><GitHubMark size={14} />Issue #{b.issue_number}</a>
               </div>
               <Markdown text={b.task} />

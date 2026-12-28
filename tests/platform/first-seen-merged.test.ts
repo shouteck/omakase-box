@@ -34,7 +34,7 @@ async function minutes(count: number, until: () => boolean = () => false): Promi
   }
   return count;
 }
-const merged = (n: number, closed: boolean): StandinIssue => ({ id: idOf(n), repository: REPO, number: 20 + n, title: `Posted ${n}`, task: 'Do it', poster: 'owner', amount: 45, createdAt: at(1), state: closed ? 'closed' : 'open', ...(closed ? { closed_at: at(5) } : {}), events: [],
+const merged = (n: number, closed: boolean): StandinIssue => ({ id: idOf(n), repository: REPO, number: 20 + n, title: `Posted ${n}`, task: 'Do it', poster: 'owner', amount: 45, createdAt: at(1), state: closed ? 'closed' : 'open', ...(closed ? { closed_at: at(5) } : {}),
   pulls: [{ number: 40 + n, author: 'solver', state: 'closed', merged_at: at(5), created_at: at(2), landed: true }] });
 
 describe.each(['stripe'] as const)('a pull request first seen merged: %s', rail => {
@@ -43,7 +43,7 @@ describe.each(['stripe'] as const)('a pull request first seen merged: %s', rail 
     const db = r.env.DB;
     if (rail === 'stripe') {
       stripe.accounts.set('acct_solver', { charges_enabled: true });
-      await db.prepare(`INSERT INTO pay_settings (github_id, customer_id, payment_method, limit_per_bounty) VALUES (8001, 'cus_owner', 'pm_owner', 45)`).run();
+      await db.prepare(`INSERT INTO pay_settings (github_id, customer_id, payment_method) VALUES (8001, 'cus_owner', 'pm_owner')`).run();
       await db.prepare(`INSERT INTO stripe_accounts (github_id, account_id, ready, ready_at) VALUES (7001, 'acct_solver', 1, ?)`).bind(at(0)).run();
     } else {
       await db.prepare(`INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) VALUES (8001, 'VAULT1', 'Saved PayPal', 45)`).run();
@@ -58,22 +58,6 @@ describe.each(['stripe'] as const)('a pull request first seen merged: %s', rail 
     await minutes(180, () => count() === bounties);
     expect(count()).toBe(bounties);
     await minutes(60); expect(count()).toBe(bounties);
-  });
-
-  it('a pay comment on it is read and pays once', async () => {
-    await save(false); r.clock.at += 20 * MINUTE;
-    const issue = merged(1, false); r.standin.issues.push(issue);
-    await minutes(60);
-    // The merge alone pays nothing: automatic payment is still off, and the comment is not there yet.
-    expect(count()).toBe(0);
-    // Automatic payment is turned on now, and the merge still pays nothing by itself.
-    await r.env.DB.prepare('UPDATE automatic_payment SET on_at = ? WHERE github_id = 8001').bind(new Date(r.clock.at).toISOString()).run();
-    await minutes(60);
-    expect(count()).toBe(0);
-    const said = new Date(r.clock.at).toISOString();
-    issue.comments = [{ login: 'owner', association: 'OWNER', body: `omakase pay ${idOf(1)} $45 to @solver`, created_at: said, updated_at: said }];
-    await minutes(120, () => count() > 0); await minutes(60);
-    expect(count()).toBe(1);
   });
 
   it('a pay comment on it charges nothing while automatic payment is off', async () => {

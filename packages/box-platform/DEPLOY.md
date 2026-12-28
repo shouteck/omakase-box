@@ -144,6 +144,12 @@ A migration is a file in `migrations/` that changes the database's shape. It alw
 3. Run each printed line, in order. Each answers "Executed … queries".
 4. Then build and deploy as in step 4.
 
+**`migrations/pf75.sql` is the exception: run it after the deploy.** It drops tables and columns the older code still reads; the newer code works with and without them. Right before that release, `checks/pf75.sql` (read only) must return no rows:
+
+```bash
+node node_modules/wrangler/bin/wrangler.js d1 execute open-bounty-board --remote --file checks/pf75.sql
+```
+
 A new migration file ends with its own `INSERT OR IGNORE INTO migrations (name, applied_at, note) VALUES ('<its name>', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), '<what it does>');`, and its name is added to the record at the end of `schema.sql`, so a new board starts with it.
 
 ## Keeping a copy

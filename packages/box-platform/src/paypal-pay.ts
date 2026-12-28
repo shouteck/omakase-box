@@ -30,13 +30,6 @@ const completedCapture = (order: Order): string | null => {
 /** PayPal says it was paid. From here the row holds the capture's id, because a refund or a dispute names the capture. */
 async function recordCapture(env: Env, id: string, capture: string, now: number): Promise<void> {
   await env.DB.prepare(`UPDATE charges SET state = 'paid', payment_intent = ?, at = ? WHERE bounty_id = ? AND state IN ('owner-paying', 'charging') AND provider = 'paypal'`).bind(capture, now, id).run();
-  await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(`paypal_action/${id}`).run();
-}
-
-export async function paypalAction(env: Env, id: string): Promise<string | null> {
-  const held = await env.DB.prepare(`SELECT json_extract(m.value, '$.url') AS url FROM charges c JOIN meta m ON m.key = 'paypal_action/' || c.bounty_id
-    WHERE c.bounty_id = ? AND c.provider = 'paypal' AND c.state = 'owner-paying' AND json_extract(m.value, '$.order') = c.payment_intent`).bind(id).first<{ url: string }>();
-  return held !== null && typeof held.url === 'string' && held.url.startsWith('https://') ? held.url : null;
 }
 
 /**

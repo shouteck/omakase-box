@@ -76,7 +76,7 @@ describe('PF61: roles are decided by GitHub ID', () => {
   });
 
   it('a login that changed hands: the payee\'s old name with another GitHub ID cannot answer received', async () => {
-    await recordByHand(r.env.DB, STATE_IDS.owed, PAYEE_LOGIN, new Date(NOW).toISOString(), 45, OWNER_LOGIN);
+    await recordByHand(r.env.DB, STATE_IDS.owed, PAYEE_LOGIN, new Date(NOW).toISOString(), 45);
     const impostor = await signIn({ id: payee.id + 1, login: PAYEE_LOGIN });
     expect((await payment(impostor)).role).toBe('other');
     expect((await write(impostor, `/api/b/${STATE_IDS.owed}/receipt`, 'POST', { says: 'received' })).status).toBe(403);

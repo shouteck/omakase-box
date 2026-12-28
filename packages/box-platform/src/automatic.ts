@@ -3,23 +3,13 @@
 // No automatic_payment row: no maximum was ever set, so nothing is paid automatically.
 import type { ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
-import { APPROVAL_UNEDITED, type Statement } from './store.js';
+import type { Statement } from './store.js';
 
-/** Bounties a comment on the issue approves one by one (imported, or prepared by an agent): each needs its own "on merge" comment. */
-export const COMMENTED = `(b.source = 'listed' OR b.approval IS NOT NULL OR b.merge_consent = 1)`;
-export const APPROVED_AT = `CASE WHEN ${COMMENTED} THEN b.approval_at ELSE b.created_at END`;
 export const DEPLOYED_AT = `(SELECT value FROM meta WHERE key = 'pf52_deployed_at')`;
 
 /** The owner's setup beside a bounty `b`: `auto` the one maximum and since when it is on, `s` the saved card. */
 export const OWNER_SETUP = `LEFT JOIN automatic_payment auto ON auto.github_id = b.poster_id
   LEFT JOIN pay_settings s ON s.github_id = b.poster_id`;
-
-/** When the "on merge" comment that approves `b` was written, or NULL. */
-export const ON_MERGE_AT = `CASE WHEN b.merge_consent = 1 AND ${APPROVAL_UNEDITED} AND julianday(b.approval_at) >= julianday(${DEPLOYED_AT}) THEN b.approval_at END`;
-
-/** Since when the owner allows automatic payment on `b`, or NULL. Turning it on never reaches back, whatever a comment said before. */
-export const ALLOWED_SINCE = `CASE WHEN auto.on_at IS NULL THEN NULL WHEN NOT ${COMMENTED} THEN auto.on_at
-  WHEN julianday(${ON_MERGE_AT}) < julianday(auto.on_at) THEN auto.on_at ELSE ${ON_MERGE_AT} END`;
 
 /** Why this reward may not be paid automatically, or null when it may. The reward itself is never lowered. */
 export function notAllowed(amount: number, maximum: number | null): Extract<ChargeState, 'no-maximum' | 'refused-over-limit'> | null {

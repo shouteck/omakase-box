@@ -7,7 +7,6 @@ import { rig, type Rig } from './support.js';
 
 const ORIGIN = 'https://board.test';
 const OUT = fileURLToPath(new URL('../../packages/box-platform/out/', import.meta.url));
-// Restated (3a): /how/, /agents/, /delegate/ and /earn/ are redirects now, so the public pages are these.
 const PUBLIC = ['/', '/start/', '/board/', '/privacy/', '/terms/'];
 
 describe('intent entry points', () => {
@@ -78,17 +77,8 @@ describe('intent entry points', () => {
     expect(xml).not.toMatch(/sign-in|\/me\/|\/b\/|\/auth\/|\/post\/|\/docs\//);
   });
 
-  // Restated (3a): the four pages are redirects now, and the old /post and /docs addresses too.
-  it.each([['/post', '/start/'], ['/post/', '/start/'], ['/docs', '/start/'], ['/docs/', '/start/'], ['/how', '/start/'], ['/how/', '/start/'], ['/agents', '/start/'], ['/agents/', '/start/'], ['/delegate', '/start/'], ['/delegate/', '/start/'], ['/earn', '/start/#solve'], ['/earn/', '/start/#solve']])('permanently redirects %s to %s without fetching a missing asset', async (path, target) => {
-    for (const method of ['GET', 'HEAD']) {
-      const answer = await ask(path, method);
-      expect(answer.status).toBe(308);
-      expect(answer.headers.get('location')).toBe(`${ORIGIN}${target}`);
-    }
-  });
-
   it('refuses writes and leaves unknown pages as 404s', async () => {
-    for (const path of ['/sitemap.xml', '/post', '/docs']) expect((await ask(path, 'POST')).status).toBe(405);
+    for (const path of ['/sitemap.xml', '/no-intent-page/']) expect((await ask(path, 'POST')).status).toBe(405);
     expect((await ask('/no-intent-page/')).status).toBe(404);
   });
 });
