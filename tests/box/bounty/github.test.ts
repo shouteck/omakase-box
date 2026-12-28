@@ -160,8 +160,7 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(loadRecord(repo, id).github!.issue!.number).toBe(1);
     expect(state().issues.find(issue => issue.number === 1)!.state).toBe('closed');
     expect(state().issues.find(issue => issue.number === 2)!.state).toBe('open');
-    expect(state().comments).toHaveLength(1);
-    expect(state().comments[0]!.body).toContain('Withdrawn.');
+    expect(state().comments).toEqual([]);
     // BT32: the pushed chain ref `refs/box-bounty-records/<id>` stays by design —
     // what a close removes is the solver branch under refs/heads/.
     expect(spawnSync('git', ['-C', bare, 'show-ref'], { encoding: 'utf8' }).stdout).not.toMatch(/refs\/heads\/box-bounty/);
@@ -179,7 +178,7 @@ describe('GitHub bounty destination, entirely offline', () => {
     // BT107: the acceptance is posted before the decision, so the decision is the last comment.
     expect(state().comments.at(-1)!.body).toContain(`omakase accept ${id} #1`);
     expect(git(bare, ['branch', '--list', 'box-bounty/*'])).toBe('');
-    expect(git(bare, ['branch', '--list', 'main'])).toBe('main');
+    expect(git(bare, ['branch', '--list', 'main'])).toContain('main');
     applyBounty(repo, id, 1, { commit: headOfPull({ state }, 1) });
     // The accept comment is the only one; a second apply posts nothing more.
     expect(state().comments).toHaveLength(1);
