@@ -274,16 +274,11 @@ export function gitHelperEnv() {
 
 /**
  * The context the six runs use. `o` holds the addresses and the workspaces; the stand-in tests pass local addresses and the live
- * script passes the real ones. Calls: tool (the built CLI as owner or solver), board (the board's own routes with a session), hint,
+ * script passes the real ones. Calls: tool (the built CLI as owner or solver), board (the board's own routes with a session),
  * solverSubmit (take, commit, push, submit), payments (Stripe's list, every page), paypalCapture (PayPal's capture by the id the board recorded), paypalList
  * (PayPal's reporting list, every page; --check-paypal only), land, refresh, and the card and
  * connection rows the script itself may change.
  */
-// The local board's per-minute hint count and its per-bounty gap are cleared before each owner call and each hint, so a run
-// is never refused for the count of the runs before it. A test turns this off (setClearsLimits(false)) to see the refusal.
-let clearsLimits = true;
-export function setClearsLimits(on) { clearsLimits = on === true; }
-
 export function buildContext(o) {
   const record = (item) => recordOpened(o.folder, item);
   const posted = new Map();
@@ -292,18 +287,12 @@ export function buildContext(o) {
   const relayCheck = () => {
     if (o.relay !== undefined && o.relay.problems.length > 0) throw new Error(`the relay stopped the run: ${o.relay.problems[0]}`);
   };
-  const clearLimits = async () => {
-    if (!clearsLimits) return;
-    await o.board.db.prepare("DELETE FROM meta WHERE key LIKE 'budget_%' OR key IN ('hint_minute', 'hint_count')").run();
-    await o.board.db.prepare('DELETE FROM hints').run();
-  };
   const ctx = {
     folder: o.folder,
     stopAfter: undefined,
     now: o.now,
     tool: async (actor, ...args) => {
       const cwd = actor === 'owner' ? o.ownerWorkspace : o.solverWorkspace;
-      if (actor === 'owner') await clearLimits();
       relayCheck();
       const result = await childRun(process.execPath, [o.cli, ...args], { cwd, env: o.env(actor) });
       relayCheck();
@@ -329,15 +318,6 @@ export function buildContext(o) {
       let json = null;
       try { json = JSON.parse(text); } catch { json = null; }
       return { status: response.status, json };
-    },
-    hint: async (id, event) => {
-      await clearLimits();
-      const post = posted.get(id);
-      const response = await fetch(`${o.board.url}/api/hint`, { method: 'POST', headers: { connection: 'close' }, body: JSON.stringify({ repository: post.repository, issue: post.issue.number, bounty: id, event }) });
-      const text = await response.text();
-      // hint.ts answers 202 when it took the hint; anything else is a refusal the run must not go past.
-      if (response.status !== 202) throw new Error(`the board refused the ${event} hint for ${id} with status ${response.status}: ${text.slice(0, 300)}`);
-      return response.status;
     },
     solverSubmit: async (id) => {
       const listed = await ctx.tool('solver', 'discover', '--json');
@@ -380,6 +360,9 @@ export function buildContext(o) {
     },
     refresh: async () => {
       relayCheck();
+      // The website would read an open bounty within a minute; a run does not wait for it.
+      await o.board.db.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run();
+      await o.board.db.prepare('UPDATE bounties SET details_read_at = 0').run();
       await o.board.refresh();
       relayCheck();
       await o.board.db.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run();

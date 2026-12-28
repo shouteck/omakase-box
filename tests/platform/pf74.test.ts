@@ -414,8 +414,12 @@ describe('a read that fails is not an answer', () => {
     r.standin.repositories.set(REPOSITORY, { language: 'TypeScript', visibility: 'public' });
     const pulls = Array.from({ length: 230 }, (_, index) => ({ number: index + 1, author: `solver-${index}`, state: 'closed' as const, created_at: new Date(NOW).toISOString() }));
     r.standin.issues = [stillOpen({ pulls })];
-    for (let run = 0; run < 40; run += 1) { r.clock.at += MINUTE; await env.DB.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run(); await refresh(r.env); }
-    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM pull_requests WHERE bounty_id = ?').bind(ID).first()).toEqual({ n: 230 });
+    const stored = () => env.DB.prepare('SELECT COUNT(*) AS n FROM pull_requests WHERE bounty_id = ?').bind(ID).first<{ n: number }>();
+    for (let run = 0; run < 40 && (await stored())!.n !== 230; run += 1) { r.clock.at += MINUTE; await env.DB.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run(); await refresh(r.env); }
+    expect(await stored()).toEqual({ n: 230 });
+    // With reads to spare for the comments, the finished list's pages are dropped.
+    Object.assign(r.env, { tickReads: 6 });
+    r.clock.at += MINUTE; await env.DB.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run(); await refresh(r.env);
     expect(await metaOf(`pulls_pages/${ID}`)).toBeNull();
   });
 });

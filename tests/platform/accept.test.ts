@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
-import { lookNow } from '../../packages/box-platform/src/refresh.js';
+import { refresh } from '../../packages/box-platform/src/refresh.js';
 import { removeBounty } from '../../packages/box-platform/src/store.js';
 import { type StandinIssue, type StandinPull } from '../../packages/box-platform/standin/standin.js';
 import { MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone } from './support.js';
@@ -135,6 +135,7 @@ describe('PF71: accepting starts a payment', () => {
     await look();
     expect(await acceptance()).toBeNull();
     accept(7, SHA_A, 5);
+    r.clock.at += 60 * MINUTE; // A closed bounty the search does not name is read again after an hour.
     await look();
     await look();
     expect(await acceptance()).toEqual({ pull_number: 7 });
@@ -268,7 +269,7 @@ describe('PF71: accepting starts a payment', () => {
 
   it('GitHub not answering the commit question: tried again later', async () => {
     await open([pull(7, SHA_A, { commitsStatus: 503 })]);
-    accept(7, SHA_A, 3); await look();
+    accept(7, SHA_A, 3); await nextRun();
     expect(await acceptance()).toBeNull();
     delete board().pulls![0]!.commitsStatus;
     await look(); await look();
@@ -291,6 +292,7 @@ const closeUnmerged = (number: number, issueToo: boolean): void => {
   if (issueToo) { board().state = 'closed'; board().closedAt = at(9); }
 };
 /** One turn of the board: the details, and with them the comments, are read again. */
+const nextRun = async (): Promise<void> => { r.clock.at += MINUTE; await refresh(env); };
 const refreshNow = async (): Promise<void> => { r.clock.at += 16 * MINUTE; await refreshUntilDone(r); };
 
 describe('PF71: an accepted solution closed without merging stays owed', () => {
@@ -399,22 +401,22 @@ describe('PF71: each accept and unaccept comment is handled once', () => {
     expect(await acceptance()).toEqual({ pull_number: 7 });
   });
 
-  it('a look after an accept comment records it at once; the next regular run charges once', async () => {
+  it('the run a minute after an accept comment records it, and it is charged once', async () => {
     await open([pull(7, SHA_A)]);
     accept(7, SHA_A, 3);
-    await lookNow(env, REPOSITORY, 1, ID, r.clock.at);
+    await nextRun();
     expect(await acceptance()).toEqual({ pull_number: 7 });
     expect(charged()).toHaveLength(0);
     await settleCharges(env);
     expect(charged()).toHaveLength(1);
   });
 
-  it('a look and the regular run together: one charge', async () => {
+  it('a second run beside the charge: one charge', async () => {
     await open([pull(7, SHA_A)]);
     accept(7, SHA_A, 3);
-    await lookNow(env, REPOSITORY, 1, ID, r.clock.at);
-    await Promise.all([lookNow(env, REPOSITORY, 1, ID, r.clock.at), settleCharges(env), settleCharges(env)]);
-    await refreshNow(); await settleCharges(env); await lookNow(env, REPOSITORY, 1, ID, r.clock.at); await settleCharges(env);
+    await nextRun();
+    await Promise.all([nextRun(), settleCharges(env), settleCharges(env)]);
+    await refreshNow(); await settleCharges(env); await nextRun(); await settleCharges(env);
     expect(charged()).toHaveLength(1);
   });
 

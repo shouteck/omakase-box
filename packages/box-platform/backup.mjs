@@ -90,7 +90,6 @@ INSERT INTO automatic_payment VALUES (45, 500, '2026-01-01');
 INSERT INTO charges (bounty_id, state, amount, at, provider) VALUES ('sample-bounty', 'paid', 500, 1, 'paypal');
 INSERT INTO receipts VALUES ('sample-bounty', 'sample-solver', 'received', '2026-01-01', '2026-01-01');
 INSERT INTO meta VALUES ('drill', 'sample');
-INSERT INTO hints VALUES ('sample-bounty', 1);
 INSERT INTO log VALUES (1, 'sample', 'sample/repo#1');
 `);
     run(configs[0], ['d1', 'execute', 'backup-drill', '--local', '--file', seeded]);

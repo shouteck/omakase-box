@@ -14,7 +14,7 @@ const server = createServer((request, response) => {
     appendFileSync(join(folder, 'requests.jsonl'), `${JSON.stringify({ method: request.method, path: request.url, body, headers: request.headers })}\n`);
     let routes = {};
     try { routes = JSON.parse(readFileSync(join(folder, 'routes.json'), 'utf8')); } catch { routes = {}; }
-    const route = routes[request.url] ?? (request.url === '/api/hint' ? { status: 202, body: { looked: 'read' } } : { status: 404, body: { error: 'no' } });
+    const route = routes[request.url] ?? { status: 404, body: { error: 'no' } };
     // A route may make a folder and a file before it answers: a test uses it to make the checkout folder between the board read and the take's mkdir.
     if (route.makes) {
       mkdirSync(route.makes.folder, { recursive: true });

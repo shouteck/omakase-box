@@ -20,9 +20,9 @@ async function seed(r: Rig, { number, reward, closed = false }: Seed): Promise<s
     .bind(id, repository, number, `Issue #${number}`, `Task for issue #${number}`, closed ? 'closed' : 'open', closed ? ago(20) : null, reward, new Date(NOW).toISOString(), '0'.repeat(40), NOW).run();
   return id;
 }
-const pull = (r: Rig, id: string, number: number, author: string, merged: string | null, onDefault: number | null = 1) =>
-  r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, on_default, pushed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`)
-    .bind(id, number, author, 500 + number, merged === null ? 'open' : 'merged', ago(30), merged, onDefault).run();
+const pull = (r: Rig, id: string, number: number, author: string, merged: string | null) =>
+  r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, pushed) VALUES (?, ?, ?, ?, ?, ?, ?, 0)`)
+    .bind(id, number, author, 500 + number, merged === null ? 'open' : 'merged', ago(30), merged).run();
 const accept = (r: Rig, id: string, number: number, at: string) =>
   r.env.DB.prepare(`INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, ?, ?, ?, ?)`).bind(id, number, 'c'.repeat(40), number, at).run();
 const charge = (r: Rig, id: string, state: string, solver: string, number: number, provider: string | null = null) =>
@@ -94,12 +94,13 @@ describe('the completed list: which bounties, in what order, with which words', 
     const answer = (await board(r, '?show=completed&sort=newest')).body;
     expect(answer.bounties.map((b: { id: string }) => b.id).sort()).toEqual(completedIds.map(name => id[name]).sort());
     expect(answer.completed_total).toBe(9);
-    // Open: the bounty with no solution, and the one whose recorded payment was withdrawn (still unpaid).
-    expect(answer.open_total).toBe(2);
+    // Open: the bounty with no solution, the one whose recorded payment was withdrawn (still unpaid), and the one whose only
+    // merged pull request is the poster's own.
+    expect(answer.open_total).toBe(3);
     const open = (await board(r, '')).body;
-    expect(open.bounties.map((b: { id: string }) => b.id).sort()).toEqual([id.open, id.withdrawn].sort());
+    expect(open.bounties.map((b: { id: string }) => b.id).sort()).toEqual([id.open, id.withdrawn, id.notCounted].sort());
     expect(open.completed_total).toBe(9);
-    expect(open.open_total).toBe(2);
+    expect(open.open_total).toBe(3);
   });
 
   it('sorts newest by completion: the acceptance time, else the first merge that counts', async () => {
@@ -158,12 +159,12 @@ describe('the completed list: which bounties, in what order, with which words', 
     }
   });
 
-  it('a closed bounty and a merge that does not count are in neither list; a withdrawn record is open', async () => {
+  it('a closed bounty is in neither list; a merge that does not count leaves it open; a withdrawn record is open', async () => {
     const completed = (await board(r, '?show=completed&sort=newest')).body.bounties.map((b: { id: string }) => b.id);
     for (const name of ['closedNone', 'withdrawn', 'notCounted']) expect(completed).not.toContain(id[name]);
     const open = (await board(r, '')).body.bounties.map((b: { id: string }) => b.id);
-    for (const name of ['closedNone', 'notCounted']) expect(open).not.toContain(id[name]);
-    expect(open).toContain(id.withdrawn);
+    expect(open).not.toContain(id.closedNone);
+    for (const name of ['withdrawn', 'notCounted']) expect(open).toContain(id[name]);
   });
 
   it('answers the search over titles, tasks and repositories, and counts the matches', async () => {

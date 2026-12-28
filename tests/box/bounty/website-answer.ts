@@ -36,6 +36,6 @@ export async function postedRow(run: Run, id: string, workCommit: string, title 
 
 /** A pull request the website has read on the bounty. */
 export async function pullRow(run: Run, id: string, number: number, author: string, state: 'open' | 'closed' | 'merged', mergedAt: string | null = null): Promise<void> {
-  await run(`INSERT INTO pull_requests (bounty_id, number, author, state, opened_at, merged_at, head_sha, on_default)
-    VALUES (?, ?, ?, ?, '2026-11-02T00:00:00.000Z', ?, ?, 0)`, id, number, author, state, mergedAt, 'a'.repeat(40));
+  await run(`INSERT INTO pull_requests (bounty_id, number, author, state, opened_at, merged_at, head_sha, pushed)
+    VALUES (?, ?, ?, ?, '2026-11-02T00:00:00.000Z', ?, ?, ?)`, id, number, author, state, mergedAt, 'a'.repeat(40), state === 'merged' ? 0 : null);
 }

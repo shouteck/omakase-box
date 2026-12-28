@@ -206,7 +206,7 @@ describe('status', { timeout: 180000 }, () => {
   it('not listed yet, then not reachable: each names its next step, and the status still prints', () => fixture(({ repo, id, scratch }) => {
     rewarded(scratch, board);
     readBoardFacts(repo);
-    expect(renderStatus(repo)).toContain(`board: not listed yet — it reads GitHub every 15 minutes; next: omakase-box status ${id} later`);
+    expect(renderStatus(repo)).toContain('board: not listed yet; it checks GitHub every minute');
     rewarded(scratch, CLOSED_PORT);
     readBoardFacts(repo);
     expect(renderStatus(repo)).toContain('board: not reachable (it could not be reached); next: any command when online');

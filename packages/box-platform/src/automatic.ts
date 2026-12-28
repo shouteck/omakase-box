@@ -3,6 +3,7 @@
 // No automatic_payment row: no maximum was ever set, so nothing is paid automatically.
 import type { ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
+import { countsSql } from './merge-counts.js';
 import type { Statement } from './store.js';
 
 export const DEPLOYED_AT = `(SELECT value FROM meta WHERE key = 'pf52_deployed_at')`;
@@ -42,6 +43,10 @@ export async function setupOf(env: Env, githubId: number): Promise<Setup> {
   return { state: row.saved === 0 ? 'none' : row.on_at === null ? 'off' : 'on', maximum, chosen };
 }
 
+/** A merge that is owed, on a bounty `b`: one that counts, or the merged one the owner accepted. */
+const SOLVED_MERGE = `EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'merged'
+  AND (${countsSql('p')} OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number)))`;
+
 export const MAXIMUM_WORDS = 'Set the maximum per bounty, in whole dollars from 1 to 100000.';
 export const isMaximum = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= 100000;
 
@@ -54,11 +59,11 @@ export const setMaximum = (env: Env, githubId: number, maximum: number, now: num
   env.DB.prepare(`INSERT OR IGNORE INTO meta (key, value) SELECT 'merge_payment_off/' || b.id, '${BEFORE_SETUP}' FROM bounties b
     JOIN automatic_payment auto ON auto.github_id = b.poster_id
     WHERE b.poster_id = ? AND auto.on_at IS NOT NULL AND b.amount > auto.maximum
-      AND EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'merged')
+      AND ${SOLVED_MERGE}
       AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('paid', 'refunded', 'disputed'))`).bind(githubId),
   env.DB.prepare(`DELETE FROM charges WHERE EXISTS (SELECT 1 FROM bounties b WHERE b.id = charges.bounty_id AND b.poster_id = ?
     AND ((charges.state = 'no-maximum' AND ?) OR (charges.state = 'refused-over-limit' AND b.amount <= ?
-      AND NOT EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'merged'))))`).bind(githubId, turnOn ? 1 : 0, maximum),
+      AND NOT ${SOLVED_MERGE})))`).bind(githubId, turnOn ? 1 : 0, maximum),
   env.DB.prepare(`INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (?, ?, ?)
     ON CONFLICT (github_id) DO UPDATE SET maximum = excluded.maximum, on_at = COALESCE(automatic_payment.on_at, excluded.on_at)`).bind(githubId, maximum, turnOn ? new Date(now).toISOString() : null)
 ];

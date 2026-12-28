@@ -89,7 +89,7 @@ describe('against a board', { timeout: 180000 }, () => {
     // The fixture's website does not show this acceptance, so apply prints no payment line of its own.
     expect(printed.filter(line => line.startsWith('Payment:'))).toEqual([]);
     const states: [Record<string, unknown>, boolean, string[]][] = [
-      [{ state: 'merged-not-on-default' }, true, [automatic]],
+      [{ state: 'nothing-owed' }, true, [automatic]],
       [{ state: 'owed', owed: { to: 'solver1', amount: 5 } }, true, [automatic]],
       [{ state: 'owed', owed: { to: 'solver1', amount: 5 } }, false, [`Payment: you owe @solver1 $5. Pay: ${page}`]],
       [{ state: 'owner-decides' }, false, [`Payment: $5, you choose whom to pay: ${page}`]],

@@ -627,7 +627,7 @@ describe('the pages', () => {
     await db.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, payment_intent, at, provider) VALUES (?, 'paid', 68, 'example-quill', 'acct_sample', 45, 'pm_saved', 'pi_sample', ?, NULL)`).bind(STATE_IDS.owed, clock).run();
     await db.prepare(`UPDATE charges SET origin = 'merge' WHERE bounty_id = ?`).bind(STATE_IDS.owed).run();
     const beforeIssue = (await db.prepare('SELECT issue_state, closed_at FROM bounties WHERE id = ?').bind(STATE_IDS.owed).first<{ issue_state: string; closed_at: string | null }>())!;
-    const beforePull = (await db.prepare('SELECT state, merged_at, on_default, landing_sha FROM pull_requests WHERE bounty_id = ? AND number = 68').bind(STATE_IDS.owed).first<{ state: string; merged_at: string | null; on_default: number | null; landing_sha: string | null }>())!;
+    const beforePull = (await db.prepare('SELECT state, merged_at, pushed FROM pull_requests WHERE bounty_id = ? AND number = 68').bind(STATE_IDS.owed).first<{ state: string; merged_at: string | null; pushed: number | null }>())!;
     const stranger = await fresh();
     try {
       await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
@@ -638,7 +638,7 @@ describe('the pages', () => {
       await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
       await expect.poll(() => stranger.page.locator('[data-payment]').innerText()).toContain('through Stripe.');
       await db.prepare(`UPDATE bounties SET issue_state = 'open', closed_at = NULL WHERE id = ?`).bind(STATE_IDS.owed).run();
-      await db.prepare(`UPDATE pull_requests SET state = 'open', merged_at = NULL, on_default = NULL, landing_sha = NULL WHERE bounty_id = ? AND number = 68`).bind(STATE_IDS.owed).run();
+      await db.prepare(`UPDATE pull_requests SET state = 'open', merged_at = NULL, pushed = NULL WHERE bounty_id = ? AND number = 68`).bind(STATE_IDS.owed).run();
       for (const provider of [null, 'paypal']) {
         await db.prepare(`UPDATE charges SET origin = 'owner', provider = ? WHERE bounty_id = ?`).bind(provider, STATE_IDS.owed).run();
         await visit(stranger.page, `/b/${STATE_IDS.owed}/`);
@@ -669,13 +669,45 @@ describe('the pages', () => {
       await db.prepare('DELETE FROM charges WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
       await db.prepare('DELETE FROM paid_clicks WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
       await db.prepare('UPDATE bounties SET issue_state = ?, closed_at = ? WHERE id = ?').bind(beforeIssue.issue_state, beforeIssue.closed_at, STATE_IDS.owed).run();
-      await db.prepare('UPDATE pull_requests SET state = ?, merged_at = ?, on_default = ?, landing_sha = ? WHERE bounty_id = ? AND number = 68').bind(beforePull.state, beforePull.merged_at, beforePull.on_default, beforePull.landing_sha, STATE_IDS.owed).run();
+      await db.prepare('UPDATE pull_requests SET state = ?, merged_at = ?, pushed = ? WHERE bounty_id = ? AND number = 68').bind(beforePull.state, beforePull.merged_at, beforePull.pushed, STATE_IDS.owed).run();
       await stranger.close();
     }
   });
 
   // PF31b (owner, 4 November 2026): only a payment made by hand asks the solver to confirm; Stripe's or PayPal's word is
   // the record. A by-hand payment still asks (the test above).
+  it('a solution pushed by hand: the list says so, the poster and that solver read why, and Your page names the one to accept', async () => {
+    const db = board.env.DB;
+    const note = '#68 was pushed to the bounty\'s branch by hand, not merged on GitHub. Nothing is owed until the poster accepts it.';
+    const clicks = (await db.prepare('SELECT * FROM paid_clicks WHERE bounty_id = ?').bind(STATE_IDS.owed).all<Record<string, string | number>>()).results;
+    await db.prepare('DELETE FROM paid_clicks WHERE bounty_id = ?').bind(STATE_IDS.owed).run();
+    await db.prepare('UPDATE pull_requests SET pushed = 1 WHERE bounty_id = ? AND number = 68').bind(STATE_IDS.owed).run();
+    try {
+      for (const [id, login, told] of [[7100, 'example-mara', true], [7001, 'example-quill', true], [null, null, false]] as const) {
+        if (id !== null) board.standin.signInAs = { id, login };
+        const person = await fresh();
+        try {
+          if (id !== null) {
+            await visit(person.page, '/me/');
+            await person.page.getByRole('link', { name: 'Sign in with GitHub' }).click();
+            await person.page.waitForURL(/\/me\//);
+            await expect.poll(() => person.page.locator('main').innerText()).toContain(login === 'example-mara' ? 'Accept #68 if you use it.' : 'Waiting for example-mara to accept it.');
+          }
+          await visit(person.page, `/b/${STATE_IDS.owed}/`);
+          await expect.poll(() => person.page.locator('main').innerText()).toContain('Pushed by hand');
+          const text = await person.page.locator('main').innerText();
+          expect(text.includes(note)).toBe(told);
+          expect(text).not.toContain('Did you use');
+        } finally {
+          await person.close();
+        }
+      }
+    } finally {
+      await db.prepare('UPDATE pull_requests SET pushed = 0 WHERE bounty_id = ? AND number = 68').bind(STATE_IDS.owed).run();
+      for (const row of clicks) await db.prepare(`INSERT INTO paid_clicks (${Object.keys(row).join()}) VALUES (${Object.keys(row).map(() => '?').join()})`).bind(...Object.values(row)).run();
+    }
+  });
+
   it('a payment through Stripe asks the solver nothing: no Confirm on the bounty, nothing to confirm on their page', async () => {
     const db = board.env.DB;
     await db.prepare('DELETE FROM paid_clicks WHERE bounty_id = ?').bind(STATE_IDS.owed).run();

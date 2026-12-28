@@ -13,7 +13,7 @@ const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
 const OWNER = 'example-mara';
 const SOLVER = 'example-quill';
 
-const merged = (over: Partial<BountyPayment['pulls'][number]> = {}) => ({ number: 1, author: SOLVER, merged_at: ago(6), on_default: 1, pushed: 0, state: 'merged', ...over });
+const merged = (over: Partial<BountyPayment['pulls'][number]> = {}) => ({ number: 1, author: SOLVER, merged_at: ago(6), pushed: 0, state: 'merged', ...over });
 const input = (over: Partial<BountyPayment> = {}): BountyPayment => ({ id: 'bt-000000000001', title: 't', repository: 'o/r', amount: 50, poster: OWNER, pulls: [merged()], click: null, receipt: null, ...over });
 const paid = (at: string, withdrawn = 0) => ({ at, amount: 50, withdrawn });
 const says = (word: 'received', record_at: string) => ({ says: word, record_at, at: ago(0), payee: SOLVER });
@@ -22,8 +22,28 @@ describe('one bounty\'s facts', () => {
   it('a merged rewarded bounty, nothing recorded: owed, since the merge', () => {
     expect(paymentOf(input())).toMatchObject({ state: 'owed', owed: { to: SOLVER, amount: 50, since: ago(6), source: 'github' }, recorded_paid: null, solver_says: null });
   });
-  it('a merge into the bounty branch is owed before the default branch has it', () => {
-    for (const on_default of [0, null]) expect(paymentOf(input({ pulls: [merged({ on_default })] }))).toMatchObject({ state: 'owed', owed: { to: SOLVER } });
+  it.each([['pushed to the branch by hand', 1], ['not read yet', null]])('marked merged but %s: nothing is owed', (_name, pushed) => {
+    expect(paymentOf(input({ pulls: [merged({ pushed })] }))).toMatchObject({ state: 'nothing-owed', owed: null });
+  });
+  it('pushed by hand: the answer names the lowest number and says what would make it owed', () => {
+    const pulls = [merged({ number: 5, author: 'example-rook', pushed: 1 }), merged({ number: 3, pushed: 1 })];
+    expect(paymentOf(input({ pulls }))).toMatchObject({ state: 'nothing-owed', by_hand: { number: 3, author: SOLVER },
+      note: '#3 was pushed to the bounty\'s branch by hand, not merged on GitHub. Nothing is owed until the poster accepts it.' });
+  });
+  it('the poster\'s own pull request pushed by hand is not named', () => {
+    expect(paymentOf(input({ pulls: [merged({ author: OWNER, pushed: 1 })] }))).not.toHaveProperty('by_hand');
+  });
+  it('pushed by hand, then accepted: owed to that solver', () => {
+    expect(paymentOf(input({ pulls: [merged({ pushed: 1 })], accepted: { number: 1, at: ago(2) } }))).toMatchObject({ state: 'owed', owed: { to: SOLVER } });
+  });
+  it('a paid bounty whose pull request was pushed by hand still reads as paid to that solver', () => {
+    expect(paymentOf(input({ pulls: [merged({ pushed: 1 })], click: { ...paid(ago(4)), to: SOLVER, by: OWNER } }))).toMatchObject({ state: 'recorded', owed: { to: SOLVER } });
+  });
+  it('a second real merge after a payment changes nothing about the payment', () => {
+    const click = { ...paid(ago(4)), to: SOLVER, by: OWNER };
+    const before = paymentOf(input({ click }));
+    const after = paymentOf(input({ click, pulls: [merged(), merged({ number: 2, author: 'example-rook', merged_at: ago(3) })] }));
+    expect(after).toMatchObject({ state: 'recorded', owed: { to: SOLVER }, recorded_paid: before.recorded_paid! });
   });
   it('the click is the board\'s record, attributed to who clicked', () => {
     expect(paymentOf(input({ click: { ...paid(ago(4)), to: SOLVER, by: OWNER } })).recorded_paid).toMatchObject({ by: OWNER, source: 'board' });
@@ -46,9 +66,6 @@ describe('one bounty\'s facts', () => {
     expect(paymentOf(input({ pulls, click: { ...paid(ago(1)), to: 'example-rook', by: OWNER } }))).toMatchObject({ state: 'recorded', owed: { to: 'example-rook' }, recorded_paid: { chosen_by_owner_from: [SOLVER, 'example-rook'] } });
     expect(paymentOf(input({ pulls, click: { ...paid(ago(1)), to: 'example-pike', by: OWNER } })).state).toBe('owner-decides');
   });
-  it('two merged into the bounty branch, one not on the default branch: both count, and the owner decides', () => {
-    expect(paymentOf(input({ pulls: [merged(), merged({ number: 2, author: 'example-rook', on_default: 0 })] }))).toMatchObject({ state: 'owner-decides', owed: { to: null, to_one_of: [SOLVER, 'example-rook'] } });
-  });
   it('a $0 bounty has no payment facts', () => {
     expect(paymentOf(input({ amount: 0, click: { ...paid(ago(1)), to: SOLVER, by: SOLVER } }))).toMatchObject({ state: 'no-reward', owed: null, recorded_paid: null });
   });
@@ -65,76 +82,42 @@ describe('self-dealing', () => {
 
 });
 
-describe('BT68: rewritten landings', () => {
+describe('what GitHub\'s list says about a merge', () => {
   let r: Rig;
   const id = 'bt-bbbbbbbbbbbb';
   const repository = 'example-tidepool/ledger-lite';
-  const landing = 'b'.repeat(40);
+  const head = 'a'.repeat(40);
   let reading: StandinPull;
   const reread = async () => { r.clock.at += 15 * MINUTE; await refreshUntilDone(r); };
   const payment = async () => (await (await handle(new Request(`https://board.test/bounties/${id}.json`), r.env)).json() as any).bounty.payment;
-  const verified = async () => await r.env.DB.prepare('SELECT 1 FROM pull_requests WHERE bounty_id = ? AND (on_default = 1 OR landing_sha IS NOT NULL)').bind(id).first() !== null;
+  const stored = async () => (await r.env.DB.prepare('SELECT pushed FROM pull_requests WHERE bounty_id = ? AND number = 51').bind(id).first<{ pushed: number | null }>())!.pushed;
   beforeEach(async () => {
     r = await rig('standin-read');
     r.standin.repositories.set(repository, { language: 'TypeScript', visibility: 'public' });
-    reading = { number: 51, author: SOLVER, state: 'closed', created_at: ago(9), merged_at: ago(6), landed: false, merged: true, merge_commit_sha: landing, landingLanded: true };
-    r.standin.issues.push({ id, repository, number: 1, title: 'Rewritten landing', task: 'Fix it.', poster: OWNER, amount: 50, createdAt: ago(10), pulls: [reading] });
+    reading = { number: 51, author: SOLVER, state: 'closed', created_at: ago(9), merged_at: ago(6), head };
+    r.standin.issues.push({ id, repository, number: 1, title: 'A merge', task: 'Fix it.', poster: OWNER, amount: 50, createdAt: ago(10), pulls: [reading] });
   });
   afterEach(async () => { await r.close(); });
-  it.each(['squash', 'rebase'])('%s: a verified merge result on default owes the author', async () => {
+  it.each(['squash', 'rebase', 'merge commit'])('%s: a merge commit that is not the head is owed, from the list alone', async () => {
+    reading.merge_commit_sha = 'b'.repeat(40);
     await reread();
+    expect(await stored()).toBe(0);
     expect(await payment()).toMatchObject({ state: 'owed', owed: { to: SOLVER } });
+    expect(r.standin.requests.filter(path => path.includes('/pulls/51') || path.includes('/compare/'))).toEqual([]);
   });
-  it.each<[string, Partial<StandinPull>]>([
-    ['wrong base', { base: { ref: 'main', repo: { full_name: repository } } }],
-    ['wrong repository', { base: { ref: `box-bounty/${id}`, repo: { full_name: 'other/repo' } } }],
-    ['invalid result', { merge_commit_sha: 'not-a-sha' }],
-    ['off-default result', { landingLanded: false }],
-    ['unknown result', { landingLanded: null }],
-    ['moved head', { pullHead: 'c'.repeat(40) }],
-    ['not marked merged', { merged: false }],
-    ['open test merge', { state: 'open', merged: false }]
-  ])('%s never verifies a landing', async (_name, over) => {
+  it.each<[string, Partial<StandinPull>]>([['the merge commit is the head', { pushed: true }], ['the merge commit cannot be read', { merge_commit_sha: 'not-a-sha' }]])('%s: not owed', async (_name, over) => {
     Object.assign(reading, over);
-    if (reading.state === 'open') delete reading.merged_at;
     await reread();
-    expect(await verified()).toBe(false);
+    expect(await stored()).toBe(1);
+    expect((await payment()).state).toBe('nothing-owed');
   });
-  it.each([404, 500])('a failed PR read (%s) retries the landing later', async status => {
-    reading.pullStatus = status;
+  it('open, then merged: nothing is stated while open', async () => {
+    Object.assign(reading, { state: 'open', merged_at: undefined });
     await reread();
-    expect(await verified()).toBe(false);
-    expect(r.standin.requests.filter(path => path.includes('/pulls/51'))).toHaveLength(1);
-    reading.pullStatus = 200;
-    await reread();
-    expect(await verified()).toBe(true);
-    expect(r.standin.requests.filter(path => path.includes('/pulls/51'))).toHaveLength(2);
-  });
-  it('accepts repository case differences', async () => {
-    reading.base = { ref: `box-bounty/${id}`, repo: { full_name: repository.toUpperCase() } };
+    expect(await stored()).toBeNull();
+    Object.assign(reading, { state: 'closed', merged_at: ago(1) });
     await reread();
     expect((await payment()).state).toBe('owed');
-  });
-  it('BT67: owner-work first sight stays excluded after squash', async () => {
-    Object.assign(reading, { state: 'open', merged_at: undefined, landed: true, merged: false });
-    await reread();
-    Object.assign(reading, { state: 'closed', merged_at: ago(1), landed: false, merged: true });
-    await reread();
-    expect((await payment()).owed).toBeNull();
-  });
-  it('ordinary merge still owes without merge-result metadata', async () => {
-    reading.landed = true;
-    delete reading.merge_commit_sha;
-    await reread();
-    expect((await payment()).state).toBe('owed');
-  });
-  it('a moved head clears verified landing evidence', async () => {
-    await reread();
-    expect(await verified()).toBe(true);
-    reading.head = 'd'.repeat(40);
-    reading.merged = false;
-    await reread();
-    expect(await verified()).toBe(false);
   });
 });
 
@@ -193,20 +176,7 @@ describe('on the real routes', () => {
   });
   afterEach(async () => { await r.close(); });
 
-  const onDefault = async () => (await r.env.DB.prepare('SELECT on_default FROM pull_requests WHERE bounty_id = ? AND number = 11').bind(ID).first<{ on_default: number | null }>())!.on_default;
-  it('reads GitHub\'s two facts: merged is owed at once, and the default branch is still read until it has the head', async () => {
-    const seeded = r.standin.issues.find(entry => entry.id === ID)!;
-    seeded.pulls![0]!.landed = false;
-    await r.env.DB.prepare('UPDATE pull_requests SET on_default = NULL WHERE bounty_id = ?').bind(ID).run();
-    await reread();
-    expect(await onDefault()).toBe(0);
-    expect((await facts(ID)).state).toBe('owed');
-    seeded.pulls![0]!.landed = true;
-    await reread();
-    expect(await onDefault()).toBe(1);
-  });
-
-  it('seen open, then merged into the bounty branch: owed', async () => {
+  it('seen open, then pushed by hand: nothing owed; merged on GitHub: owed', async () => {
     const seeded = r.standin.issues.find(entry => entry.id === ID)!;
     const reading = seeded.pulls![0]!;
     const { merged_at: at } = reading;
@@ -215,67 +185,31 @@ describe('on the real routes', () => {
     await r.env.DB.prepare('DELETE FROM pull_requests WHERE bounty_id = ?').bind(ID).run();
     await reread();
     expect((await facts(ID)).state).toBe('nothing-owed');
-    Object.assign(reading, { state: 'closed', merged_at: at!, landed: false, pushed: true });
+    Object.assign(reading, { state: 'closed', merged_at: at!, pushed: true });
+    await reread();
+    expect(await facts(ID)).toMatchObject({ state: 'nothing-owed', by_hand: { number: 11, author: SOLVER } });
+    reading.pushed = false;
     await reread();
     expect(await facts(ID)).toMatchObject({ state: 'owed', owed: { to: SOLVER, amount: 50 } });
   });
 
-  it('BT67: an outsider\'s pull request on owner work already on the default branch owes nothing, and neither provider is handed a payee', async () => {
+  it('BT67: an outsider\'s pull request on owner work pushed to the bounty branch owes nothing, and neither provider is handed a payee', async () => {
     const OWN = 'bt-aaaaaaaaaaa8';
-    // Opened on a head GitHub's default branch already has: the owner's own work, landed before the pull request.
-    const outsider = pull(21, 'example-drift', { state: 'open', landed: true });
+    const outsider = pull(21, 'example-drift', { state: 'open' });
     delete outsider.merged_at;
     r.standin.issues.push(issue(OWN, 8, OWNER, [outsider]));
     await reread();
     expect(await r.env.DB.prepare('SELECT author, state FROM pull_requests WHERE bounty_id = ? AND number = 21').bind(OWN).first()).toEqual({ author: 'example-drift', state: 'open' });
-    // The bounty branch then reaches that head, so GitHub marks the pull request merged.
-    outsider.state = 'closed';
-    outsider.merged_at = ago(0);
+    // The bounty branch then reaches that head by hand, so GitHub marks the pull request merged.
+    Object.assign(outsider, { state: 'closed', merged_at: ago(0), pushed: true });
     await reread();
     expect(await r.env.DB.prepare('SELECT state FROM pull_requests WHERE bounty_id = ? AND number = 21').bind(OWN).first()).toEqual({ state: 'merged' });
     const payment = await facts(OWN);
     expect(payment.owed).toBeNull();
-    expect(payment.state).not.toBe('owed');
+    expect(payment.state).toBe('nothing-owed');
     // Stripe and PayPal are handed whoever these name: nobody.
     expect((await payeeFacts(r.env, OWN)).landed).toEqual([]);
     expect(decidePay({ amount: 50, poster: OWNER, state: null, ...(await payeeFacts(r.env, OWN)) })).toMatchObject({ act: 'refuse', words: expect.stringContaining('Nothing is owed') });
-  });
-
-  it('BT67: a head that moves after first sight is read again: new work on it is owed as before', async () => {
-    const MOVED = 'bt-aaaaaaaaaaa9';
-    const reading = pull(22, SOLVER, { state: 'open', landed: true });
-    delete reading.merged_at;
-    r.standin.issues.push(issue(MOVED, 9, OWNER, [reading]));
-    await reread();
-    expect(await r.env.DB.prepare('SELECT head_on_default_at_sight AS seen FROM pull_requests WHERE bounty_id = ? AND number = 22').bind(MOVED).first()).toEqual({ seen: 1 });
-    // The solver pushes new work: a head the default branch does not have, read again while open.
-    reading.head = 'c'.repeat(40);
-    reading.landed = false;
-    await reread();
-    expect(await r.env.DB.prepare('SELECT head_on_default_at_sight AS seen FROM pull_requests WHERE bounty_id = ? AND number = 22').bind(MOVED).first()).toEqual({ seen: 0 });
-    reading.state = 'closed';
-    reading.merged_at = ago(0);
-    reading.landed = true;
-    await reread();
-    expect(await facts(MOVED)).toMatchObject({ state: 'owed', owed: { to: SOLVER, amount: 50 } });
-  });
-
-  it('a default-branch compare GitHub will not answer leaves that fact unread, and the merge is owed', async () => {
-    r.standin.issues.find(entry => entry.id === ID)!.pulls![0]!.landed = null;
-    await r.env.DB.prepare('UPDATE pull_requests SET on_default = NULL WHERE bounty_id = ?').bind(ID).run();
-    await reread();
-    expect(await onDefault()).toBeNull();
-    expect((await facts(ID)).state).toBe('owed');
-  });
-
-  it('many merged pull requests cannot spend a refresh: at most five landing-check reads', async () => {
-    r.standin.issues.push(issue('bt-aaaaaaaaaaa7', 7, OWNER, Array.from({ length: 30 }, (_, i) => pull(100 + i, 'example-pike', { landed: false }))));
-    await reread();
-    const before = r.standin.requests.length;
-    await reread();
-    const reads = r.standin.requests.slice(before).filter(path => path.includes('/compare/') || /\/pulls\/\d+(?:\?|$)/.test(path));
-    expect(reads.length).toBeLessThanOrEqual(5);
-    expect(reads).toHaveLength(5);
   });
 
   it('the solver\'s record, made by hand, is public and attributed to the solver', async () => {

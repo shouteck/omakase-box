@@ -1,19 +1,26 @@
-// One refresh: search, then repositories (the private rule comes first), then
-// the stalest bounties' details, until the budget ends. Whatever is left waits
-// for the next refresh, which starts from the same stalest-first order.
+// One refresh, run every minute: search, then repositories (the private rule comes first), then the bounties due, first
+// in line first, then the longest unread, until the budget ends. Whatever is left waits for the next refresh.
+// Merging a pull request does not change the issue on GitHub, so open bounties are read every minute whatever search says.
 import { RepositoryUnanswered } from './github.js';
 import { MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
 import { readPaymentComments } from './payment-comment.js';
-import { type Answer, BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository, TICK_MINUTES } from './github.js';
+import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository } from './github.js';
 import { defaultMaximum } from './automatic.js';
 import { aboveMaximumKey, claimedBefore, claimText, type Db, getMeta, getMetas, log, logStatements, metaStatement, promiseKey, purgeRepository, removeBounty, REWARD_CHANGED, rewardSeen, runAll, setMeta, type Statement, isGone, isOwed, OWED } from './store.js';
 import { REWARD_REMOVED } from './charge.js';
 
 const SEARCH = '/search/issues?q=is%3Aissue%20is%3Apublic%20label%3Abox-bounty&per_page=100&sort=updated&order=desc';
 const SEARCH_PAGES = 10; // GitHub search answers at most 1,000 results.
-const REPOSITORY_STALE_MS = TICK_MINUTES * 60000;
-const DETAILS_STALE_MS = TICK_MINUTES * 60000;
-const SEARCH_EVERY_MS = TICK_MINUTES * 60000;
+const REPOSITORY_STALE_MS = 15 * 60000;
+const OPEN_STALE_MS = 60000;
+const CLOSED_STALE_MS = 60 * 60000;
+const FULL_SEARCH_EVERY_MS = 15 * 60000;
+/** How far back the short search of every other run looks. */
+const CHANGED_WITHIN_MS = 10 * 60000;
+/** A held bounty read this long after its issue changed has read the change. */
+const READ_AFTER_MS = 10000;
+/** The held issues searches last found changed, by the `updated_at` they were put first in line for. */
+const CHANGED_KEY = 'search_changed';
 const MEMBER_BRANCH_RETRY_MS = 60 * 60000;
 const TITLE_MAX = 300;
 const TASK_MAX = 65536;
@@ -56,7 +63,7 @@ function readIssue(issue: unknown): Listed | { readonly refused: string; readonl
   return { id: format.value.id, repository: from, issue };
 }
 
-type Held = { id: string; repository: string; issue_number: number; gone_at?: string | null; amount?: number; changed?: number | null };
+type Held = { id: string; repository: string; issue_number: number; gone_at?: string | null; amount?: number; changed?: number | null; details_read_at?: number };
 
 /** PF63: writes only when the issue's figure and the board's note of it differ, so an ordinary read costs nothing more. */
 function rewardStatements(db: Db, listed: Listed, held: Held | undefined): Statement[] {
@@ -122,7 +129,8 @@ async function admittedPoster(env: Env, github: GitHub, listed: Listed, held: He
   return false;
 }
 
-function issueStatement(db: Db, listed: Listed, now: number): Statement | null {
+/** `seen`: whether a bounty already held counts as returned by this read, which only the full search and a direct read say. */
+function issueStatement(db: Db, listed: Listed, now: number, seen = true): Statement | null {
   const { issue } = listed;
   const body = issue['body'] as string;
   const format = readFormat(body);
@@ -132,7 +140,7 @@ function issueStatement(db: Db, listed: Listed, now: number): Statement | null {
   // PF63: amount is written once. A bounty that left the board and came back takes the reward it was first listed at.
   return db.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, seen_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?), ?), ?, ?, ?)
-    ON CONFLICT (id) DO UPDATE SET title = excluded.title, task = excluded.task, poster = excluded.poster, poster_id = excluded.poster_id, issue_state = excluded.issue_state, closed_at = excluded.closed_at, work_commit = excluded.work_commit, seen_at = excluded.seen_at`)
+    ON CONFLICT (id) DO UPDATE SET title = excluded.title, task = excluded.task, poster = excluded.poster, poster_id = excluded.poster_id, issue_state = excluded.issue_state, closed_at = excluded.closed_at, work_commit = excluded.work_commit${seen ? ', seen_at = excluded.seen_at' : ''}`)
     .bind(value.id, listed.repository, issue['number'] as number, titleOf(issue['title'] as string, value.id), taskOf(body, format.start),
       (issue['user'] as Record<string, string>)['login']!, Number.isSafeInteger(posterId) ? posterId as number : null, issue['state'] === 'closed' ? 'closed' : 'open',
       typeof issue['closed_at'] === 'string' ? issue['closed_at'] : null, promiseKey(listed.repository, value.id), value.reward.amount, value.createdAt, value.workCommit, now);
@@ -292,21 +300,35 @@ async function readLanguages(github: GitHub, name: string): Promise<string | und
 /** One repository GitHub gives no answer about is passed over; what is held of it stays. */
 const skipUnanswered = (error: unknown): false => { if (error instanceof RepositoryUnanswered) return false; throw error; };
 
-async function search(env: Env, github: GitHub, now: number): Promise<{ readonly complete: boolean }> {
+/** Read already: the board holds it, and read its details well after the issue last changed. */
+const readSince = (held: Held, listed: Listed): boolean =>
+  held.gone_at == null && typeof listed.issue['updated_at'] === 'string' && (held.details_read_at ?? 0) >= Date.parse(listed.issue['updated_at']) + READ_AFTER_MS;
+
+/**
+ * Every bounty issue, or with `short` one page of those changed lately. A held bounty whose issue changed since it was read
+ * is put first in line, once per change, so one the budget cuts off takes its turn behind the others. The short search
+ * writes nothing for a held one already read, and never says which bounties search still returns (`seen_at`).
+ */
+async function search(env: Env, github: GitHub, now: number, short: boolean, stored: string | undefined): Promise<{ readonly complete: boolean }> {
   const db = env.DB;
   let complete = false;
   const known = new Map<string, boolean>();
-  for (let page = 1; page <= SEARCH_PAGES; page++) {
-    const answer = await github.get(`${SEARCH}&page=${page}`);
+  const since = short ? `%20updated%3A%3E%3D${encodeURIComponent(`${new Date(now - CHANGED_WITHIN_MS).toISOString().slice(0, 19)}Z`)}` : '';
+  const before = JSON.parse(stored ?? '{}') as Record<string, unknown>;
+  const changed: Record<string, unknown> = {};
+  for (let page = 1; page <= (short ? 1 : SEARCH_PAGES); page++) {
+    const answer = await github.get(`${SEARCH.replace('&', `${since}&`)}&page=${page}`);
     if (answer.status !== 200 || !record(answer.json) || !Array.isArray(answer.json['items'])) throw new GitHubUnavailable(`GitHub's search answered ${answer.status}`);
     const items = answer.json['items'] as unknown[];
     const read = items.map(readIssue);
-    const issues = read.filter((one): one is Listed => !('refused' in one));
+    let issues = read.filter((one): one is Listed => !('refused' in one));
     const held = new Map<string, Held>();
     if (issues.length > 0) {
-      const { results } = await db.prepare(`SELECT id, repository, issue_number, gone_at, amount, ${REWARD_CHANGED} AS changed FROM bounties b WHERE id IN (${issues.map(() => '?').join()})`).bind(...issues.map(one => one.id)).all<Held>();
+      const { results } = await db.prepare(`SELECT id, repository, issue_number, gone_at, amount, details_read_at, ${REWARD_CHANGED} AS changed FROM bounties b WHERE id IN (${issues.map(() => '?').join()})`).bind(...issues.map(one => one.id)).all<Held>();
       for (const row of results) held.set(row.id, row);
     }
+    const done = new Set(issues.filter(one => held.has(one.id) && readSince(held.get(one.id)!, one)).map(one => one.id));
+    if (short) issues = issues.filter(one => !done.has(one.id));
     const left = await claimedBefore(db, issues.filter(one => !held.has(one.id)).map(claimOf));
     const unread = [...new Set(issues.map(one => one.repository))].filter(name => !known.has(name.toLowerCase()));
     if (unread.length > 0) {
@@ -325,6 +347,7 @@ async function search(env: Env, github: GitHub, now: number): Promise<{ readonly
     const writes: Statement[] = [];
     for (const listed of read) {
       if ('refused' in listed) { writes.push(...logStatements(db, now, listed.refused, listed.url)); continue; }
+      if (short && done.has(listed.id)) continue;
       // A repository not yet read holds its bounties back until it has been.
       // An unlisted repository passes the gate every time, so a stored one is purged, never let through as known.
       const isPublic = unlisted(env, listed.repository) ? await readRepository(env, github, listed.repository, now) : known.get(listed.repository.toLowerCase()) ?? await readRepository(env, github, listed.repository, now).catch(skipUnanswered);
@@ -336,13 +359,19 @@ async function search(env: Env, github: GitHub, now: number): Promise<{ readonly
       if (!await admittedPoster(env, github, listed, held.get(listed.id), now)) continue;
       if (rewardTooLow(env, listed)) {
         writes.push(...logStatements(db, now, 'reward-below-minimum', listed.issue['html_url'] as string));
-        if (!await removeBounty(db, listed.id, 'readable', now)) writes.push(...back, ...rewardStatements(db, listed, held.get(listed.id)), db.prepare('UPDATE bounties SET seen_at = ? WHERE id = ?').bind(now, listed.id));
+        if (!await removeBounty(db, listed.id, 'readable', now)) writes.push(...back, ...rewardStatements(db, listed, held.get(listed.id)), ...(short ? [] : [db.prepare('UPDATE bounties SET seen_at = ? WHERE id = ?').bind(now, listed.id)]));
         continue;
       }
       if (aboveMaximum(listed, held.get(listed.id), maximumOf(listed), promised.has(promiseKey(listed.repository, listed.id)))) { writes.push(...aboveMaximumStatements(db, listed, now)); continue; }
-      const statement = issueStatement(db, listed, now);
+      const statement = issueStatement(db, listed, now, !short);
       if (statement === null) continue;
       writes.push(...back, statement, ...rewardStatements(db, listed, held.get(listed.id)));
+      // Only what was held before this page: a new one is first in line already.
+      if ((held.get(listed.id)?.details_read_at) !== undefined && !done.has(listed.id)) {
+        const updated = listed.issue['updated_at'] ?? null;
+        changed[listed.id] = updated;
+        if (before[listed.id] !== updated) writes.push(db.prepare('UPDATE bounties SET details_read_at = 0 WHERE id = ?').bind(listed.id));
+      }
       if (!held.has(listed.id)) writes.push(aboveMaximumForget(db, listed));
       // Keep a successful branch proof when a later read exhausts the budget.
       if (!held.has(listed.id) && listed.issue['author_association'] === 'MEMBER') await runAll(db, writes.splice(0));
@@ -352,11 +381,10 @@ async function search(env: Env, github: GitHub, now: number): Promise<{ readonly
     await runAll(db, writes);
     if (items.length < 100) { complete = answer.json['incomplete_results'] !== true; break; }
   }
+  const after = JSON.stringify(changed);
+  if (after !== (stored ?? '{}')) await setMeta(db, CHANGED_KEY, after);
   return { complete };
 }
-
-/** So a bounty with many merged pull requests cannot spend a refresh and hold up the others. Never asked first: what was never read. */
-const COMPARES_PER_READ = 5;
 
 /** The fields a list of pull requests is read for: what is held between runs of a list of several pages. */
 const PULL_FIELDS = ['number', 'state', 'created_at', 'merged_at', 'draft', 'merge_commit_sha', 'repository_url'] as const;
@@ -381,7 +409,8 @@ async function allPages(env: Env, github: GitHub, path: string, key: string, pic
     if (answer.status !== 200 || !Array.isArray(answer.json)) { await drop(); return null; }
     held.items.push(...(answer.json as unknown[]).flatMap(pick));
     if (answer.json.length < 100) {
-      if (held.page > 1) await drop();
+      // With no read left for what comes after the list, its pages are kept: the next turn reads only this one again.
+      if (held.page > 1 && github.left > 0) await drop();
       return held.items;
     }
     held.page += 1;
@@ -400,94 +429,16 @@ async function readPullRequests(env: Env, github: GitHub, id: string, repository
     const merged = typeof pull['merged_at'] === 'string' ? pull['merged_at'] : null;
     const head = record(pull['head']) && typeof pull['head']['sha'] === 'string' && /^[a-f\d]{40}$/.test(pull['head']['sha']) ? pull['head']['sha'] : null;
     const authorId = pull['user']['id'];
-    // In the same list. A merged one without a readable head or merge commit is left to the poster (pushed_new = 2).
+    // In the same list. Marked merged counts only with a readable merge commit that is not the head (merge-counts.ts).
     const mergeCommit = typeof pull['merge_commit_sha'] === 'string' && /^[a-f\d]{40}$/.test(pull['merge_commit_sha']) ? pull['merge_commit_sha'] : null;
-    const unreadable = merged !== null && (head === null || mergeCommit === null);
-    const pushed = merged === null ? null : unreadable || mergeCommit === head ? 1 : 0;
+    const pushed = merged === null ? null : head !== null && mergeCommit !== null && mergeCommit !== head ? 0 : 1;
     // A draft is not a solution yet: it is kept under its own state, so no list shows it.
     const state = merged !== null ? 'merged' : pull['state'] === 'closed' ? 'closed' : pull['draft'] === true ? 'draft' : 'open';
-    writes.push(env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, head_sha, pushed, pushed_new) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (bounty_id, number) DO UPDATE SET author = excluded.author, author_id = excluded.author_id, state = excluded.state, merged_at = excluded.merged_at, on_default = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.on_default ELSE NULL END, head_on_default_at_sight = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.head_on_default_at_sight ELSE NULL END, landing_sha = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.landing_sha ELSE NULL END, landing_check = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.landing_check ELSE NULL END, pushed_new = CASE WHEN pull_requests.head_sha IS excluded.head_sha AND pull_requests.pushed IS excluded.pushed THEN COALESCE(pull_requests.pushed_new, excluded.pushed_new) ELSE excluded.pushed_new END, pushed = excluded.pushed, head_sha = excluded.head_sha`)
-      .bind(id, pull['number'] as number, author, Number.isSafeInteger(authorId) ? authorId as number : null, state, pull['created_at'], merged, head, pushed, unreadable ? 2 : null));
+    writes.push(env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, head_sha, pushed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (bounty_id, number) DO UPDATE SET author = excluded.author, author_id = excluded.author_id, state = excluded.state, merged_at = excluded.merged_at, head_sha = excluded.head_sha, pushed = excluded.pushed`)
+      .bind(id, pull['number'] as number, author, Number.isSafeInteger(authorId) ? authorId as number : null, state, pull['created_at'], merged, head, pushed));
   }
   await runAll(env.DB, writes);
-}
-
-/**
- * BT67: an open pull request's head, read once while it is open: was it already on the default branch? Such a head is
- * work that landed before the pull request (the owner's own), so its later merge names nobody. A failed read stays
- * NULL and is asked again; a pull request first seen merged is never asked, and keeps today's rule.
- */
-async function readFirstSight(env: Env, github: GitHub, id: string, repository: string): Promise<void> {
-  const unread = await env.DB.prepare(`SELECT p.number, p.head_sha, r.default_branch FROM pull_requests p JOIN repositories r ON r.name = ? WHERE p.bounty_id = ? AND p.state IN ('open', 'draft') AND p.head_sha IS NOT NULL AND p.head_on_default_at_sight IS NULL ORDER BY p.number LIMIT ?`)
-    .bind(repository, id, COMPARES_PER_READ).all<{ number: number; head_sha: string; default_branch: string }>();
-  for (const { number, head_sha, default_branch } of unread.results) {
-    const answer = await github.get(`/repos/${repository}/compare/${head_sha}...${encodeURIComponent(default_branch)}`);
-    const status = answer.status === 200 && record(answer.json) ? answer.json['status'] : null;
-    if (typeof status !== 'string') continue;
-    await env.DB.prepare('UPDATE pull_requests SET head_on_default_at_sight = ? WHERE bounty_id = ? AND number = ? AND head_sha = ? AND head_on_default_at_sight IS NULL').bind(status === 'ahead' || status === 'identical' ? 1 : 0, id, number, head_sha).run();
-  }
-}
-
-/**
- * One comparison of the posted commit with a head, read once. 404 and 422 are answers: the poster decides. A request that
- * fails is asked again when this bounty's turn next comes, after the others, and does not hold up the rest of this read.
- */
-async function readSinceWork(env: Env, github: GitHub, id: string, repository: string): Promise<void> {
-  const unread = await env.DB.prepare(`SELECT p.number, p.head_sha, b.work_commit FROM pull_requests p JOIN bounties b ON b.id = p.bounty_id WHERE p.bounty_id = ? AND p.state = 'merged' AND p.pushed = 1 AND p.pushed_new IS NULL AND p.head_sha IS NOT NULL AND COALESCE(p.head_on_default_at_sight, 0) != 1 ORDER BY p.landing_checked_at, p.number LIMIT ?`)
-    .bind(id, COMPARES_PER_READ).all<{ number: number; head_sha: string; work_commit: string }>();
-  for (const { number, head_sha, work_commit } of unread.results) {
-    let answer: Answer;
-    try { answer = await github.get(`/repos/${repository}/compare/${work_commit}...${head_sha}`); }
-    catch (error) {
-      if (!(error instanceof GitHubUnavailable)) throw error;
-      await env.DB.prepare('UPDATE pull_requests SET landing_checked_at = ? WHERE bounty_id = ? AND number = ?').bind(env.now?.() ?? Date.now(), id, number).run();
-      return;
-    }
-    const status = answer.status === 200 && record(answer.json) ? answer.json['status'] : null;
-    const fresh = status === 'identical' || status === 'behind' ? 0 : status === 'ahead' || status === 'diverged' ? 1 : answer.status === 404 || answer.status === 422 ? 2 : null;
-    await env.DB.prepare('UPDATE pull_requests SET pushed_new = ?, landing_checked_at = ? WHERE bounty_id = ? AND number = ? AND head_sha = ?').bind(fresh, env.now?.() ?? Date.now(), id, number, head_sha).run();
-  }
-}
-
-/** Is a merged head on the default branch? Yes stays yes. A failed read stays unknown, and the page says nothing is confirmed. */
-async function readOnDefault(env: Env, github: GitHub, id: string, repository: string): Promise<void> {
-  const unknown = await env.DB.prepare(`SELECT p.number, p.head_sha, p.landing_check, r.default_branch FROM pull_requests p JOIN repositories r ON r.name = ? WHERE p.bounty_id = ? AND p.state = 'merged' AND p.head_sha IS NOT NULL AND COALESCE(p.on_default, 0) != 1 AND p.landing_sha IS NULL ORDER BY p.landing_checked_at, p.number LIMIT ?`)
-    .bind(repository, id, COMPARES_PER_READ).all<{ number: number; head_sha: string; landing_check: string | null; default_branch: string }>();
-  let reads = COMPARES_PER_READ;
-  for (const { number, head_sha, default_branch, landing_check } of unknown.results) {
-    let pending = landing_check;
-    const save = (value: string | null) => env.DB.prepare('UPDATE pull_requests SET landing_check = ? WHERE bounty_id = ? AND number = ? AND head_sha = ?').bind(value, id, number, head_sha).run();
-    const read = async (path: string) => {
-      const answer = await github.get(path);
-      await env.DB.prepare('UPDATE pull_requests SET landing_checked_at = ? WHERE bounty_id = ? AND number = ? AND head_sha = ?').bind(env.now?.() ?? Date.now(), id, number, head_sha).run();
-      return answer;
-    };
-    if (pending === null) {
-      if (reads-- <= 0) break;
-      const answer = await read(`/repos/${repository}/compare/${head_sha}...${encodeURIComponent(default_branch)}`);
-      const status = answer.status === 200 && record(answer.json) ? answer.json['status'] : null;
-      if (status !== 'ahead' && status !== 'identical' && status !== 'behind' && status !== 'diverged') continue;
-      await env.DB.prepare('UPDATE pull_requests SET on_default = ? WHERE bounty_id = ? AND number = ? AND head_sha = ?').bind(status === 'ahead' || status === 'identical' ? 1 : 0, id, number, head_sha).run();
-      if (status === 'ahead' || status === 'identical') continue;
-      pending = 'pull';
-      await save(pending);
-    }
-    if (pending === 'pull') {
-      if (reads-- <= 0) break;
-      const facts = await read(`/repos/${repository}/pulls/${number}`);
-      const pull = facts.json;
-      if (facts.status !== 200 || !record(pull) || pull['merged'] !== true || !record(pull['base']) || pull['base']['ref'] !== `box-bounty/${id}` || !record(pull['base']['repo']) || typeof pull['base']['repo']['full_name'] !== 'string' || pull['base']['repo']['full_name'].toLowerCase() !== repository.toLowerCase() || !record(pull['head']) || pull['head']['sha'] !== head_sha || typeof pull['merge_commit_sha'] !== 'string' || !/^[a-f\d]{40}$/.test(pull['merge_commit_sha'])) { await save(null); continue; }
-      pending = pull['merge_commit_sha'];
-      await save(pending);
-    }
-    if (reads-- <= 0) break;
-    const compared = await read(`/repos/${repository}/compare/${pending}...${encodeURIComponent(default_branch)}`);
-    const landed = compared.status === 200 && record(compared.json) ? compared.json['status'] : null;
-    if (landed === 'ahead' || landed === 'identical') {
-      await env.DB.prepare('UPDATE pull_requests SET landing_sha = ?, landing_check = NULL WHERE bounty_id = ? AND number = ? AND head_sha = ?').bind(pending, id, number, head_sha).run();
-    } else await save(null);
-  }
 }
 
 /** An open bounty the finished search no longer returns: read its issue directly. */
@@ -505,49 +456,12 @@ async function readIssueAgain(env: Env, github: GitHub, id: string, repository: 
   return await storeIssue(env, github, listed, now);
 }
 
-export type Look = 'read' | 'not-public' | 'not-this-bounty' | 'budget-spent' | 'github-unavailable';
-
-/** One bounty read now because a hint asked. What the hint named is only where to look: GitHub must say the same. */
-export async function lookNow(env: Env, repository: string, number: number, id: string, now: number): Promise<Look> {
-  const github = new GitHub(env, true);
-  try {
-    if (!await readRepository(env, github, repository, now)) return 'not-public';
-    // A bounty the board already holds at this address: its pull requests before the issue is checked again (PF28), so a
-    // look at 2 reads stores a new one. The repository was just read as public, and the stored bounty is the hint's own.
-    const held = await env.DB.prepare('SELECT 1 AS yes FROM bounties WHERE id = ? AND repository = ? AND issue_number = ?').bind(id, repository, number).first();
-    if (held !== null) { await readPullRequests(env, github, id, repository); await readFirstSight(env, github, id, repository); }
-    const answer = await github.get(`/repos/${repository}/issues/${number}`);
-    if (answer.status !== 200) return 'not-this-bounty';
-    const listed = readIssue(answer.json);
-    if ('refused' in listed || listed.id !== id || listed.repository.toLowerCase() !== repository.toLowerCase()) return 'not-this-bounty';
-    // A copy of another repository's bounty must not read its pull requests into that bounty.
-    if (!await storeIssue(env, github, listed, now)) return 'not-this-bounty';
-    if (held === null) await readPullRequests(env, github, id, listed.repository);
-    await readOnDefault(env, github, id, listed.repository);
-    // PF71: a held bounty's payment comments are read last, so an accepting comment is recorded now. A look never pays: the
-    // regular run makes the payment.
-    if (held !== null) await readPaymentComments(env, github, id, listed.repository, number);
-    await env.DB.prepare('UPDATE bounties SET details_read_at = ? WHERE id = ?').bind(now, id).run();
-    return 'read';
-  } catch (error) {
-    if (error instanceof BudgetSpent) {
-      // What the look could not finish goes first in the next refresh, closed or not.
-      await env.DB.prepare('UPDATE bounties SET details_read_at = 0 WHERE id = ? AND repository = ?').bind(id, repository).run();
-      return 'budget-spent';
-    }
-    if (error instanceof GitHubUnavailable) return 'github-unavailable';
-    throw error;
-  } finally {
-    await github.settle();
-  }
-}
-
 export type RefreshResult = { readonly requests: number; readonly state: 'done' | 'budget-spent' | 'github-unavailable'; readonly reason?: string };
 
 export async function refresh(env: Env): Promise<RefreshResult> {
   const db = env.DB;
   const now = env.now?.() ?? Date.now();
-  const initial = await db.prepare(`SELECT 'meta' AS kind, key, value FROM meta WHERE key IN ('search_tried_at', 'search_complete_at')
+  const initial = await db.prepare(`SELECT 'meta' AS kind, key, value FROM meta WHERE key IN ('search_tried_at', 'search_complete_at', '${CHANGED_KEY}')
     UNION ALL SELECT 'settled', b.id, '' FROM bounties b WHERE b.gone_at IS NOT NULL AND NOT ${OWED}`)
     .all<{ kind: 'meta' | 'settled'; key: string; value: string }>();
   const meta = new Map(initial.results.filter(row => row.kind === 'meta').map(row => [row.key, row.value]));
@@ -557,53 +471,40 @@ export async function refresh(env: Env): Promise<RefreshResult> {
   let searched = false;
   try {
     let completeAt = Number(meta.get('search_complete_at') ?? 0);
-    if (now - Number(meta.get('search_tried_at') ?? 0) >= SEARCH_EVERY_MS) {
-      await setMeta(db, 'search_tried_at', String(now));
-      const { complete } = await search(env, github, now);
-      searched = true;
-      if (complete) { completeAt = now; await setMeta(db, 'search_complete_at', String(now)); }
-    }
+    const full = now - Number(meta.get('search_tried_at') ?? 0) >= FULL_SEARCH_EVERY_MS;
+    if (full) await setMeta(db, 'search_tried_at', String(now));
+    const { complete } = await search(env, github, now, !full, meta.get(CHANGED_KEY));
+    searched = true;
+    if (full && complete) { completeAt = now; await setMeta(db, 'search_complete_at', String(now)); }
     // PF9b: a repository the setting names is removed at the next run, not at its next scheduled read: one batched delete
     // per name (a no-op once gone), and no database call at all when the setting is empty.
     for (const name of unlistedNames(env)) await purgeRepository(db, name);
     const repositories = await db.prepare('SELECT name FROM repositories WHERE read_at <= ? ORDER BY read_at').bind(now - REPOSITORY_STALE_MS).all<{ name: string }>();
     for (const { name } of repositories.results) await readRepository(env, github, name, now).catch(skipUnanswered);
-    // PF28: each step has its own read time, stalest first. A step's turn is spent when it starts: one cut off by the
-    // budget keeps what it stored and stays due behind every other due step, so a bounty that needs more reads than a
-    // run has can never hold up the rest. Each step's fixed cost is one list read and each further read is stored, so at
-    // 2 reads a run every turn makes progress. The pull request step is done once its list is stored; the compares after
-    // it are best effort.
-    const stale = now - DETAILS_STALE_MS;
-    const closedStale = now - (env.closedStaleMs ?? DETAILS_STALE_MS);
+    // A bounty's turn is spent when it starts: one cut off by the budget keeps what it stored and stays due, behind the
+    // others that waited longer, so a bounty that needs more reads than a run has can never hold up the rest.
+    const openStale = now - OPEN_STALE_MS;
+    const closedStale = now - CLOSED_STALE_MS;
     const due = await db.prepare(`SELECT id, repository, issue_number, seen_at, issue_state, details_read_at AS at FROM bounties
       WHERE gone_at IS NULL AND details_read_at <= ? AND (issue_state = 'open' OR details_read_at <= ?) ORDER BY at, id`)
-      .bind(stale, closedStale).all<{ id: string; repository: string; issue_number: number; seen_at: number; issue_state: string; at: number }>();
-    const checked = new Map<string, boolean>();
+      .bind(openStale, closedStale).all<{ id: string; repository: string; issue_number: number; seen_at: number; issue_state: string; at: number }>();
     for (const row of due.results) {
       const spent = github.used;
       const mark = (at: number) => db.prepare('UPDATE bounties SET details_read_at = ? WHERE id = ?').bind(at, row.id).run();
-      await mark(row.issue_state === 'open' ? stale : closedStale);
+      await mark(row.issue_state === 'open' ? openStale : closedStale);
       try {
-        if (!checked.has(row.id)) checked.set(row.id, !(row.seen_at < completeAt && (row.issue_state === 'open' || await isOwed(db, row.id))) || await readIssueAgain(env, github, row.id, row.repository, row.issue_number, now));
-        if (!checked.get(row.id)) continue;
+        if (row.seen_at < completeAt && (row.issue_state === 'open' || await isOwed(db, row.id)) && !await readIssueAgain(env, github, row.id, row.repository, row.issue_number, now)) continue;
         await readPullRequests(env, github, row.id, row.repository);
-        // A list that took a run's last read leaves none for the landing check and the payment comments, the same way every
-        // time. It keeps its place, so the next run starts with it and has reads left for them.
-        const cut = spent > 0 && github.left === 0;
-        if (cut) await mark(row.at);
-        await readFirstSight(env, github, row.id, row.repository);
-        if (!cut) await mark(now);
-        await readSinceWork(env, github, row.id, row.repository);
-        await readOnDefault(env, github, row.id, row.repository);
         await readPaymentComments(env, github, row.id, row.repository, row.issue_number);
+        await mark(now);
       } catch (error) {
-        // A step the budget stopped before its first read keeps its place.
+        // A bounty the budget stopped before its first read keeps its place.
         if (error instanceof BudgetSpent && github.used === spent) await mark(row.at);
         throw error;
       }
     }
     await readHeldLanguages(db, github);
-    if (searched) await markRead(db, now);
+    await markRead(db, now);
     return { requests: github.used, state: 'done' };
   } catch (error) {
     if (error instanceof BudgetSpent) {

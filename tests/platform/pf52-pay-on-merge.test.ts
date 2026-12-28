@@ -126,7 +126,7 @@ describe('PF52: deployment cutoff and literal merge-time readiness', () => {
     const second = 'bt-00000000000b';
     r.standin.issues.push({ ...issue, id: second, number: 13, pulls: [] }); // Its comments are read before it is charged (PF66).
     await r.env.DB.prepare("INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at) VALUES (?, ?, 13, 'Next merge', 'Next task', 'owner', 8001, 'closed', 45, ?, ?, ?)").bind(second, REPO, at(0), 'e'.repeat(40), NOW).run();
-    await r.env.DB.prepare("INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, on_default, head_on_default_at_sight, pushed) VALUES (?, 42, 'solver', 7001, 'merged', ?, ?, 1, 0, 0)").bind(second, at(0), at(15)).run();
+    await r.env.DB.prepare("INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, pushed) VALUES (?, 42, 'solver', 7001, 'merged', ?, ?, 0)").bind(second, at(0), at(15)).run();
     r.clock.at += 3 * MINUTE; await settleCharges(r.env);
     expect(await state()).toMatchObject({ state: 'charging' });
     expect(await r.env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(second).first()).toEqual({ state: 'paid' });
@@ -276,9 +276,9 @@ describe('PF52: payout connection after a refused payment', () => {
 });
 
 describe('PF52: approved listed pay on merge', () => {
-  it.each(['head', 'squash'])('makes progress under the deployed worker’s two-GitHub-read cron budget: %s', async landing => {
+  it.each(['head', 'squash'])('makes progress under the deployed worker’s cron budget: %s', async landing => {
     await card(); await connectedStripe();
-    if (landing === 'squash') Object.assign(issue.pulls![0]!, { landed: false, merge_commit_sha: 'b'.repeat(40), landingLanded: true });
+    if (landing === 'squash') Object.assign(issue.pulls![0]!, { merge_commit_sha: 'b'.repeat(40) });
     for (let tick = 0; tick < 120 && stripe.charged().length === 0; tick += 1) {
       r.clock.at += MINUTE;
       await worker.scheduled(undefined, r.env);
@@ -328,12 +328,6 @@ describe('PF52: approved listed pay on merge', () => {
     expect(stripe.charged()).toHaveLength(pays ? 1 : 0);
     expect(await state()).toMatchObject({ state: pays ? 'paid' : 'refused-over-limit' });
   });
-  it('verifies a squash landing on default before charging', async () => {
-    await card(); await connectedStripe();
-    Object.assign(issue.pulls![0]!, { landed: false, merge_commit_sha: 'b'.repeat(40), landingLanded: true });
-    await seen(); await settleTwice(); expect(stripe.charged()).toHaveLength(1);
-    expect(await r.env.DB.prepare('SELECT landing_sha FROM pull_requests WHERE bounty_id = ?').bind(id).first()).toMatchObject({ landing_sha: 'b'.repeat(40) });
-  });
   it('no saved method reports both human setup URLs and solver payout setup for an open or merged PR', async () => {
     issue.pulls![0]!.state = 'open'; delete issue.pulls![0]!.merged_at;
     await seen(); await settleTwice();
@@ -368,16 +362,16 @@ describe('PF52: a settled or claimed charge', () => {
     r.standin.issues.push({ ...issue, id: next, number: 13, pulls: [] }); // Its comments are read before it is charged (PF66).
     await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at)
       SELECT ?, repository, 13, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at FROM bounties WHERE id = ?`).bind(next, id).run();
-    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, on_default, pushed)
-      VALUES (?, 42, 'solver', 7001, 'merged', ?, ?, 1, 0)`).bind(next, at(2), at(5)).run();
+    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, pushed)
+      VALUES (?, 42, 'solver', 7001, 'merged', ?, ?, 0)`).bind(next, at(2), at(5)).run();
     r.clock.at += 3 * MINUTE; await settleCharges(r.env);
     expect(stripe.charged()).toHaveLength(1); expect(stripe.charged()[0]!.metadata.bounty).toBe(next);
     expect(await state()).toMatchObject({ state: 'charging' });
   });
   it('does not let a stale cron refusal overwrite the owner\'s payment', async () => {
     await seen(); await card(); await connectedStripe();
-    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, on_default, head_sha, pushed)
-      VALUES (?, 42, 'other', 7002, 'merged', ?, ?, 1, ?, 0)`).bind(id, at(2), at(6), 'a'.repeat(40)).run();
+    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, head_sha, pushed)
+      VALUES (?, 42, 'other', 7002, 'merged', ?, ?, ?, 0)`).bind(id, at(2), at(6), 'a'.repeat(40)).run();
     r.clock.at += 20 * MINUTE; await refreshUntilDone(r);
     const prepare = r.env.DB.prepare;
     let intercepted = false;

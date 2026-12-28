@@ -28,7 +28,6 @@ export function stripeIntents(api: string, key: string, account: string | null, 
 export function gitHelperEnv(): Record<string, string>;
 export function quiet(file: string, args: string[]): [string, string[]];
 export function childRun(file: string, args: string[], options?: Record<string, any>): Promise<{ status: number; stdout: string; stderr: string }>;
-export function setClearsLimits(on: boolean): void;
 export function journalOf(folder: string, repository: string): { branches: string[]; pulls: number[] };
 export const TASK_TEXT: string;
 export function redacted(text: string, values: (string | undefined)[]): string;

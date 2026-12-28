@@ -3,7 +3,7 @@
 // Each accept or unaccept comment is handled once: its decision and its `accept_command/<id>/<comment>` marker are written
 // in one batch, so a crash leaves neither or both. A refusal is a decision too, and it is kept.
 import type { Env, GitHub } from './github.js';
-import { landedWhere } from './payments.js';
+import { countsSql } from './merge-counts.js';
 import type { Db, Statement } from './store.js';
 
 /** Done: handled (accepted, refused or spent). Retry: GitHub did not answer, so nothing is stored and the comment is read again. */
@@ -36,20 +36,19 @@ async function onPull(github: GitHub, repository: string, number: number, sha: s
 
 /**
  * `omakase accept <id> #<n> <sha>`. Refused, and handled, when: a row already exists (one reward per bounty); the pull
- * request is not on the bounty or is closed unmerged; another solution landed before this comment, unless two or more
- * landed and this one is among them; or the commit is not on the pull request.
+ * request is not on the bounty or is closed unmerged; another solution counts and merged before this comment, and this one
+ * does not count (merge-counts.ts); or the commit is not on the pull request.
  */
 export async function acceptSaved(env: Env, github: GitHub, id: string, repository: string, comment: { id: number; created_at: string }, number: number, sha: string): Promise<AcceptOutcome> {
   const db = env.DB;
   const marker = handledMarker(db, id, comment);
   if (await db.prepare('SELECT 1 FROM acceptances WHERE bounty_id = ?').bind(id).first() !== null) { await db.batch([marker]); return 'done'; }
-  const pull = await db.prepare(`SELECT number, state, ${landedWhere()} AS landed FROM pull_requests WHERE bounty_id = ? AND number = ? AND state IN ('open', 'draft', 'merged')`)
+  const pull = await db.prepare(`SELECT number, state, ${countsSql()} AS landed FROM pull_requests WHERE bounty_id = ? AND number = ? AND state IN ('open', 'draft', 'merged')`)
     .bind(id, number).first<{ number: number; state: string; landed: number }>();
   if (pull === null) { await db.batch([marker]); return 'done'; }
-  const earlier = await db.prepare(`SELECT 1 FROM pull_requests WHERE bounty_id = ? AND number != ? AND ${landedWhere('', 'counts')} AND merged_at <= ? LIMIT 1`)
+  const earlier = await db.prepare(`SELECT 1 FROM pull_requests WHERE bounty_id = ? AND number != ? AND ${countsSql()} AND merged_at <= ? LIMIT 1`)
     .bind(id, number, comment.created_at).first();
-  const landedCount = (await db.prepare(`SELECT COUNT(*) AS n FROM pull_requests WHERE bounty_id = ? AND ${landedWhere()}`).bind(id).first<{ n: number }>())?.n ?? 0;
-  if (earlier !== null && !(landedCount >= 2 && pull.landed === 1)) { await db.batch([marker]); return 'done'; }
+  if (earlier !== null && pull.landed !== 1) { await db.batch([marker]); return 'done'; }
   const onThePull = await onPull(github, repository, number, sha);
   if (onThePull === null) return 'retry';
   if (!onThePull) { await db.batch([marker]); return 'done'; }

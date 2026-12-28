@@ -97,7 +97,8 @@ async function merged(amount: number, over: Partial<StandinIssue> & { mergedAt?:
   await read();
   if (maximum !== null) await setMaximumRow(maximum);
   if (closed.state !== 'closed') return id;
-  Object.assign(r.standin.issues.at(-1)!, closed);
+  // GitHub moves the issue's updated_at when it closes.
+  Object.assign(r.standin.issues.at(-1)!, closed, { updatedAt: new Date(r.clock.at).toISOString() });
   await read();
   return id;
 }

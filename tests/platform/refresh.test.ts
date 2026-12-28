@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { LIMITS } from '../../packages/box-platform/src/github.js';
-import { lookNow, refresh, taskOf, titleOf } from '../../packages/box-platform/src/refresh.js';
+import { refresh, taskOf, titleOf } from '../../packages/box-platform/src/refresh.js';
 import type { Db, Statement } from '../../packages/box-platform/src/store.js';
 import { bodyOf, commitFor, type StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { askJson, MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
@@ -214,17 +214,18 @@ describe('rate limits', () => {
       expect(calls.n).toBeLessThanOrEqual(10);
     });
 
-    it('a run with nothing due asks GitHub nothing and leaves read_at alone', async () => {
+    it('a run with nothing due asks GitHub only what changed, and writes no bounty', async () => {
       seed(3);
+      for (const entry of r.standin.issues) entry.state = 'closed';
       await refreshUntilDone(r);
       const before = (await askJson(r, handle, '/api/board')).body.read_at;
       r.clock.at += MINUTE;
       const asked = r.standin.requests.length;
       const { calls, env } = counted(r.env);
-      expect(await refresh(env)).toEqual({ requests: 0, state: 'done' });
-      expect(r.standin.requests.length).toBe(asked);
-      expect(calls.n).toBeLessThanOrEqual(4);
-      expect((await askJson(r, handle, '/api/board')).body.read_at).toBe(before);
+      expect(await refresh(env)).toEqual({ requests: 1, state: 'done' });
+      expect(r.standin.requests.length).toBe(asked + 1);
+      expect(calls.n).toBeLessThanOrEqual(10);
+      expect((await askJson(r, handle, '/api/board')).body.read_at).not.toBe(before);
     });
 
     it('gives back what a run reserved and did not spend', async () => {
@@ -241,21 +242,11 @@ describe('rate limits', () => {
       const asked = () => r.standin.requests.filter(line => line.endsWith('/pulls')).length;
       const before = asked();
       r.clock.at += 16 * MINUTE;
-      await refresh({ ...r.env, closedStaleMs: 60 * MINUTE });
+      await refresh(r.env);
       expect(asked() - before).toBe(1);
       r.clock.at += 61 * MINUTE;
-      await refresh({ ...r.env, closedStaleMs: 60 * MINUTE });
+      await refresh(r.env);
       expect(asked() - before).toBe(3);
-    });
-
-    it('a look stopped by the budget goes first in the next refresh, even when closed', async () => {
-      seed(2);
-      r.standin.issues[0]!.state = 'closed';
-      await refreshUntilDone(r);
-      const id = r.standin.issues[0]!.id;
-      expect(await lookNow({ ...r.env, tickReads: 2 }, 'example-tidepool/ledger', 1, id, r.clock.at)).toBe('budget-spent');
-      const row = await r.env.DB.prepare('SELECT details_read_at AS at FROM bounties WHERE id = ?').bind(id).first<{ at: number }>();
-      expect(row?.at).toBe(0);
     });
   });
 

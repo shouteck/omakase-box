@@ -148,7 +148,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   const closed = (account?.closed ?? []).filter(entry => !records.some(held => held.id === entry.id));
   const paying = closedPayLines(closed.slice(0, 5).map(entry => entry.id));
   return {
-    schema: 'box-bounty/status@5',
+    schema: 'box-bounty/status@6',
     repository,
     acting: actingOn(repoRoot),
     // PF5: the board's address, and what it has not been told yet and why.

@@ -46,7 +46,7 @@ describe.each(['stripe', 'paypal', 'manual'] as const)('PF52 records and PF61 id
 
   it('loads a standing record even after there are no remaining merged pulls', async () => {
     await record();
-    await r.env.DB.prepare("UPDATE pull_requests SET state = 'closed', on_default = NULL, landing_sha = NULL WHERE bounty_id = ? AND number != 901").bind(ID).run();
+    await r.env.DB.prepare("UPDATE pull_requests SET state = 'closed', pushed = NULL WHERE bounty_id = ? AND number != 901").bind(ID).run();
     const [input] = await loadPayments(r.env.DB, 'b.id = ?', ID);
     expect(input).toBeDefined();
     const facts = factsOf(input!);

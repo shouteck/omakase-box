@@ -77,8 +77,8 @@ describe.each(['stripe'] as const)('PF52 migrated pre-PF52 data: %s scheduled wo
     await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at, listed_seq)
       VALUES (?, ?, 12, 'Old merge', 'A pre-PF52 bounty', 'owner', 8001, 'closed', 45, ?, ?, ?, 1)`)
       .bind(ID, REPO, at(-120), commitFor(ID), NOW).run();
-    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, head_sha, on_default, head_on_default_at_sight)
-      VALUES (?, 41, 'solver', 7001, ?, ?, ?, 'NONE', ?, ?, 0)`).bind(ID, scenario.postDeployMerge ? 'open' : 'merged', at(-90), scenario.postDeployMerge ? null : at(-60), HEAD, scenario.postDeployMerge ? null : 1).run();
+    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, head_sha)
+      VALUES (?, 41, 'solver', 7001, ?, ?, ?, 'NONE', ?)`).bind(ID, scenario.postDeployMerge ? 'open' : 'merged', at(-90), scenario.postDeployMerge ? null : at(-60), HEAD).run();
     await r.env.DB.prepare('INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (8001, 45, ?)').bind(at(scenario.lateSwitch ? -30 : -110)).run();
     stripe.accounts.set('acct_solver', { charges_enabled: !scenario.lateSolver });
     await r.env.DB.prepare("INSERT INTO stripe_accounts (github_id, account_id, ready) VALUES (7001, 'acct_solver', ?)").bind(scenario.lateSolver ? 0 : 1).run();
@@ -97,7 +97,7 @@ describe.each(['stripe'] as const)('PF52 migrated pre-PF52 data: %s scheduled wo
     expect(await r.env.DB.prepare("SELECT value FROM meta WHERE key = 'pf52_deployed_at'").first()).toEqual({ value: cutoff });
     expect(await r.env.DB.prepare('SELECT approval_at, approved_amount, merge_consent, merge_rail FROM bounties WHERE id = ?').bind(ID).first())
       .toEqual({ approval_at: null, approved_amount: null, merge_consent: 0, merge_rail: null });
-    expect(await r.env.DB.prepare('SELECT on_default FROM pull_requests WHERE bounty_id = ?').bind(ID).first()).toEqual({ on_default: scenario.postDeployMerge ? null : 1 });
+    expect(await r.env.DB.prepare('SELECT pushed FROM pull_requests WHERE bounty_id = ?').bind(ID).first()).toEqual({ pushed: null });
     expect(await r.env.DB.prepare("SELECT name FROM migrations WHERE name = 'pf52.sql'").first()).toEqual({ name: 'pf52.sql' });
     if (scenario.refused) expect(await r.env.DB.prepare('SELECT value FROM meta WHERE key = ?').bind(`merge_payment_off/${ID}`).first()).toEqual({ value: 'solver-not-ready' });
     if (scenario.lateSolver) {
@@ -120,7 +120,7 @@ describe.each(['stripe'] as const)('PF52 migrated pre-PF52 data: %s scheduled wo
     for (let tick = 0; tick < 360; tick++) { r.clock.at += MINUTE; await worker.scheduled({}, r.env); }
 
     expect(await r.env.DB.prepare('SELECT id FROM bounties WHERE id = ?').bind(ID).first()).toEqual({ id: ID });
-    expect(await r.env.DB.prepare('SELECT on_default FROM pull_requests WHERE bounty_id = ?').bind(ID).first()).toEqual({ on_default: 1 });
+    expect(await r.env.DB.prepare('SELECT pushed FROM pull_requests WHERE bounty_id = ?').bind(ID).first()).toEqual({ pushed: 0 });
     expect(stripe.charged()).toHaveLength(scenario.postDeployMerge ? 1 : 0);
     expect(stripe.calls.filter(call => call.startsWith('POST /v1/payment_intents'))).toHaveLength(scenario.postDeployMerge ? 1 : 0);
     expect(await r.env.DB.prepare("SELECT COUNT(*) AS n FROM charges WHERE state = 'paid'").first()).toEqual({ n: scenario.postDeployMerge ? 1 : 0 });

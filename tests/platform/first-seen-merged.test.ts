@@ -1,5 +1,5 @@
-// At the live Worker's 2 GitHub reads a run, a pull request list that took a run's last read was marked read, and the landing
-// check and the payment comments after it never had a turn. Both stand-ins.
+// At the live Worker's few GitHub reads a run, a merged pull request must be paid once, whatever else is on the board.
+// Both stand-ins.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
@@ -29,7 +29,7 @@ async function minutes(count: number, until: () => boolean = () => false): Promi
   for (let turn = 0; turn < count; turn += 1) {
     if (until()) return turn;
     r.clock.at += MINUTE;
-    expect((await refresh({ ...r.env, tickReads: 2, closedStaleMs: 60 * MINUTE })).requests).toBeLessThanOrEqual(2);
+    expect((await refresh({ ...r.env, tickReads: 6 })).requests).toBeLessThanOrEqual(6);
     await settleCharges(r.env); await settlePayPal(r.env);
   }
   return count;
@@ -52,7 +52,7 @@ describe.each(['stripe'] as const)('a pull request first seen merged: %s', rail 
     await db.prepare('INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (8001, 45, ?)').bind(on ? at(0) : null).run();
   };
 
-  it.each([['open', 1], ['closed', 1], ['open', 2], ['closed', 2], ['open', 3], ['closed', 3]] as const)('its landing is confirmed and it is paid once: issue %s, %i on the board', async (state, bounties) => {
+  it.each([['open', 1], ['closed', 1], ['open', 2], ['closed', 2], ['open', 3], ['closed', 3]] as const)('it is paid once: issue %s, %i on the board', async (state, bounties) => {
     await save(true); r.clock.at += 20 * MINUTE;
     for (let n = 1; n <= bounties; n += 1) r.standin.issues.push(merged(n, state === 'closed'));
     await minutes(180, () => count() === bounties);

@@ -37,6 +37,9 @@ export type StandinIssue = {
   amount: number; createdAt: string; state?: 'open' | 'closed'; closedAt?: string;
   /** Replaces the whole body: for malformed and missing blocks. */
   rawBody?: string;
+  /** GitHub's last change to the issue: comments, state and edits move it, a merge does not. Absent: the latest of
+   *  its creation, its close and its comments. */
+  updatedAt?: string;
   /** CLI fixtures are repository owners by default; null omits GitHub's association. */
   association?: string | null;
   pulls?: StandinPull[];
@@ -143,7 +146,9 @@ export class Standin {
       // Real search returns public and, for a token that can see them, private
       // issues alike; serving private ones here makes the board's own check count.
       const issues = [...this.issues.map(issue => this.issueJson(issue)), ...(this.replay?.issues() ?? [])];
-      const open = issues.filter(issue => !q.includes('is:open') || issue.state === 'open');
+      const since = /updated:>=(\S+)/.exec(q)?.[1];
+      const open = issues.filter(issue => (!q.includes('is:open') || issue.state === 'open')
+        && (since === undefined || !('updated_at' in issue) || Date.parse(issue.updated_at as string) >= Date.parse(since)));
       return { status: 200, json: { total_count: open.length, incomplete_results: false, items: open.slice((page - 1) * perPage, page * perPage) } };
     }
     const replay = this.replay?.answer(path, query);
@@ -231,6 +236,8 @@ export class Standin {
       node_id: `I_${issue.repository}#${issue.number}`,
       author_association: issue.association === null ? undefined : issue.association ?? 'OWNER',
       number: issue.number, title: `[box bounty ${issue.id}] ${issue.title}`, body: issue.rawBody ?? bodyOf(issue),
+      updated_at: issue.updatedAt ?? [issue.createdAt, issue.closedAt, ...(issue.comments ?? []).map(comment => comment.updated_at ?? comment.created_at)]
+        .reduce<string>((latest, at) => at !== undefined && Date.parse(at) > Date.parse(latest) ? at : latest, issue.createdAt),
       state: issue.state ?? 'open', closed_at: issue.closedAt ?? null, user: { login: issue.poster, id: this.idOf(issue.poster) }
     };
   }

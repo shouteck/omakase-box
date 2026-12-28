@@ -24,10 +24,7 @@ CREATE TABLE IF NOT EXISTS bounties (
   details_read_at INTEGER NOT NULL DEFAULT 0
 , gone_at TEXT);
 CREATE INDEX IF NOT EXISTS bounties_board ON bounties (issue_state, created_at);
--- BT67: head_on_default_at_sight — was the head already on the default branch when the board first read the pull
--- request open? 1 yes, 0 no, NULL not read (first seen merged, or the compare did not answer). Set once; a yes is work
--- that landed before the pull request, and its merge owes nothing. Written as ALTER TABLE leaves it, so a migrated board
--- and a new one read the same.
+-- pushed: 0 merged by GitHub, 1 anything else marked merged, NULL not merged or not read (merge-counts.ts).
 CREATE TABLE IF NOT EXISTS pull_requests (
   bounty_id TEXT NOT NULL,
   number INTEGER NOT NULL,
@@ -37,8 +34,7 @@ CREATE TABLE IF NOT EXISTS pull_requests (
   opened_at TEXT NOT NULL,
   merged_at TEXT,
   head_sha TEXT,
-  on_default INTEGER,
-  head_on_default_at_sight INTEGER, landing_sha TEXT, landing_check TEXT, landing_checked_at INTEGER NOT NULL DEFAULT 0, pushed INTEGER, pushed_new INTEGER,
+  pushed INTEGER,
   PRIMARY KEY (bounty_id, number)
 );
 -- People: the GitHub identity and what each chose to publish. No token, no email
@@ -125,11 +121,6 @@ CREATE TABLE IF NOT EXISTS paypal_accounts (
   payer_id TEXT NOT NULL,
   at INTEGER NOT NULL
 );
--- When a hint last moved this bounty's read earlier. Kept one minute; nothing else from a hint is kept.
-CREATE TABLE IF NOT EXISTS hints (
-  bounty_id TEXT PRIMARY KEY,
-  at INTEGER NOT NULL
-);
 CREATE TABLE IF NOT EXISTS log (
   at INTEGER NOT NULL,
   reason TEXT NOT NULL,
@@ -140,7 +131,6 @@ CREATE TABLE IF NOT EXISTS meta (
   value TEXT NOT NULL
 );
 INSERT OR IGNORE INTO meta (key, value) VALUES ('pf52_deployed_at', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
-INSERT OR IGNORE INTO meta (key, value) VALUES ('merge_counts_since', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
 -- PF71: the owner accepts one solution by comment. Accepting is not merging and starts a payment. One row per bounty:
 -- the first accepted solution; unaccept removes it until a payment has started.
 CREATE TABLE IF NOT EXISTS acceptances (
@@ -178,4 +168,5 @@ INSERT OR IGNORE INTO migrations (name, applied_at, note) VALUES
   ('pf73.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf74-gone.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
   ('pf74.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
-  ('pf75.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');
+  ('pf75.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board'),
+  ('pf76.sql', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'in the schema of a new board');

@@ -23,17 +23,15 @@ export type PaymentFacts = {
   merged: readonly MergedAuthor[];
   record: PaidEvent | null;
   receipt: Receipt | null;
-  /** A solution only the poster can confirm: nobody is named before a record names them. */
-  unconfirmed?: boolean;
 };
 
 /** The one merged author of a rewarded bounty. More than one: the owner decides, and nobody is named until a record names one
     of them (the record names a login among this bounty's own merged authors: a name match, not a permission). */
-export function payeePull(facts: Pick<PaymentFacts, 'amount' | 'unconfirmed'> & { merged: readonly (Pick<MergedAuthor, 'number' | 'author'> & { author_id?: number | null })[]; record?: PaidEvent | null }) {
+export function payeePull(facts: Pick<PaymentFacts, 'amount'> & { merged: readonly (Pick<MergedAuthor, 'number' | 'author'> & { author_id?: number | null })[]; record?: PaidEvent | null }) {
   if (facts.amount === 0) return null;
   const recorded = facts.merged.find(pull => same(pull.author, facts.record?.to ?? null));
   if (recorded !== undefined) return recorded;
-  if (facts.merged.length === 1 && facts.unconfirmed !== true) return facts.merged[0]!;
+  if (facts.merged.length === 1) return facts.merged[0]!;
   return null;
 }
 export const payeeOf = (facts: Parameters<typeof payeePull>[0]): string | null => payeePull(facts)?.author ?? null;

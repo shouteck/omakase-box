@@ -21,6 +21,7 @@ const ago = iso => {
 function solutionWord(s, acceptedNumber) {
   if (s.number === acceptedNumber) return ['Accepted', 'green'];
   if (s.state === 'merged') return ['Merged', 'green'];
+  if (s.state === 'pushed-by-hand') return ['Pushed by hand', ''];
   return s.state === 'open' ? ['Open', ''] : ['Closed', ''];
 }
 
@@ -35,10 +36,8 @@ function View({ data }) {
   // b.accepted comes from the server with its pull request; it may be missing.
   // The owed solution's pull request is the accepted one when the server's field is missing.
   const owedTo = pay?.payment?.owed?.to ?? null;
-  const acceptedNumber = read ? (b.accepted?.pull_request ?? b.solutions.find(s => s.state === 'merged' && s.author === owedTo)?.number ?? null) : null;
-  // Nothing is accepted while only the poster can confirm it, while it is being checked, or where a merge brought no new work.
-  const undecided = ['confirm', 'checking', 'no_new_work'].some(key => pay?.payment?.[key] !== undefined);
-  const accepted = read && (undecided ? false : acceptedNumber !== null || b.state === 'accepted' || b.state === 'merged' || b.state === 'merged-more-than-one' || (pay?.payment?.owed ?? null) !== null);
+  const acceptedNumber = read ? (b.accepted?.pull_request ?? b.solutions.find(s => (s.state === 'merged' || s.state === 'pushed-by-hand') && s.author === owedTo)?.number ?? null) : null;
+  const accepted = read && (acceptedNumber !== null || b.state === 'accepted' || b.state === 'merged' || b.state === 'merged-more-than-one' || (pay?.payment?.owed ?? null) !== null);
   const paid = read && pay?.payment?.recorded_paid != null;
   const reached = [true, b.solutions.length > 0, accepted, paid];
   // The last step reached is the one the bounty is in; the steps before it are done, and Paid is done once reached.

@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import * as runs from '../../scripts/sandbox-runs.mjs';
-import { setClearsLimits } from '../../scripts/sandbox-live.mjs';
 import { MANUAL_STEPS, missingSteps } from '../../scripts/sandbox-run.mjs';
 import { makeHarness } from './sandbox-harness.js';
 
@@ -101,7 +100,7 @@ it('run 4: the solver rows are set aside for the run and put back; nothing charg
   expect((await ctx.solverRows()).paypal).not.toBeNull();
 }, 900000);
 
-it('run 5: accept, then merge: exactly one Stripe payment, still one after a second hint', async () => {
+it('run 5: accept, then merge: exactly one Stripe payment, still one after a second read', async () => {
   const outcome = await runOne(5); say(5, outcome); expect(outcome.pass).toBe(true);
 }, 900000);
 
@@ -209,31 +208,3 @@ it('a run that did not pass is closed first, then its record is removed, so the 
     rmSync(folder, { recursive: true, force: true });
   }
 });
-
-/** The board's hint count is full for this minute, and its search timer has just run, so the only way a new bounty is listed is a hint. */
-// The board counts hints per clock minute (hint.ts, hint_minute): with under 15 seconds of this minute left, wait for the next one,
-// so the minute cannot turn between the fill and the hint.
-const fillHints = async () => {
-  const left = 60000 - (Date.now() % 60000);
-  if (left < 15000) await new Promise(resolve => setTimeout(resolve, left + 50));
-  const db = harness.board.env.DB;
-  await db.prepare("INSERT INTO meta (key, value) VALUES ('hint_minute', ?), ('hint_count', '30'), ('search_tried_at', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
-    .bind(String(Math.floor(Date.now() / 60000)), String(Date.now())).run();
-};
-
-it('with the hint count full for the minute, a run still lists the bounty and pays once', async () => {
-  await fillHints();
-  const result = await RUN(5)(ctx, fresh(5));
-  expect({ pass: result.pass, happened: result.happened }).toEqual({ pass: true, happened: expect.stringContaining('1 succeeded payment(s)') });
-}, 1800000);
-
-it('a hint the board refuses stops the run and names the status and the board\'s answer', async () => {
-  const id = runs.readState(ctx.folder, 5)!.bounty;
-  setClearsLimits(false);
-  try {
-    await fillHints();
-    await expect(ctx.hint(id, 'merged')).rejects.toThrow(/refused the merged hint for .* with status 429: .*Too many hints this minute/);
-  } finally {
-    setClearsLimits(true);
-  }
-}, 600000);
