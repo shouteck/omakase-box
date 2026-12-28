@@ -143,7 +143,7 @@ Horizon: long: one removal across the package, its tests and its documents; play
 
 - Carried by: area bot, Claude Code, configured model=claude-sonnet-5-6
 - Commit checked: `a57be2b7`. Push run 52242314617 green; full run 52243151565 green (Ubuntu and Windows). Draft pull request #114.
-- Done when: all four ticked. Both runs are green; `push-refused.test.ts` covers `post`, `submit` and the line limit against a bare remote; `github-history.test.ts` and `bt15.test.ts` cover the `Not included` line; the private-repository refusal and its tests were not edited.
+- Done when: all four met. Both runs are green; `push-refused.test.ts` covers `post`, `submit` and the line limit against a bare remote; `github-history.test.ts` and `bt15.test.ts` cover the `Not included` line; the private-repository refusal and its tests were not edited.
 - Size against the base: 718 lines added, 7179 removed; in `packages`, 228 added and 2716 removed.
 - On this computer: `github.test.ts` "lists facts, collects ... records undo" fails the same way on the base (`* main` against `main`), and two slow tests reach the 30 second limit under load; all pass in both runs.
 - Method: `poteto-mode`, refactoring playbook. No principle file was read.
