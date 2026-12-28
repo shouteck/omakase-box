@@ -235,7 +235,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     example: 'omakase-box discover',
     positionals: 0,
     switches: {
-      '--json': { help: 'print one JSON document (schema box-bounty/discover@1) instead of text' }
+      '--json': { help: 'print one JSON document (schema box-bounty/discover@2) instead of text' }
     },
     refused: flag => DISCOVER_RETIRED.has(flag) ? new BountyRefused('discover-option-retired', 'discover lists every open bounty now; next: omakase-box discover') : undefined
   },

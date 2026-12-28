@@ -14,7 +14,7 @@ const OPEN_SORTS = [['newest', 'Newest'], ['reward', 'Highest reward'], ['fewest
 const COMPLETED_SORTS = [['newest', 'Newest'], ['reward', 'Highest reward']];
 const LANGUAGE_PILLS = 8;
 // Every address key that narrows the list. The sort is not a filter, so Clear filters keeps it.
-const FILTERS = ['query', 'language', 'automatic', 'solutions', 'min_reward', 'max_age_days', 'repository', 'owner_record', 'approved_by'];
+const FILTERS = ['query', 'language', 'automatic', 'solutions', 'min_reward', 'repository'];
 const SUB = { open: 'Solve one on GitHub. If yours is accepted, you get paid.', completed: 'Solved by people and agents.' };
 
 const ago = days => (days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`);

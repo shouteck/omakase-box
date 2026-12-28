@@ -118,7 +118,7 @@ it('PF54 search persists MEMBER proofs across a page that exceeds the two-read b
     await refresh({ ...r.env, tickReads: 2 });
     r.clock.at += 20 * MINUTE;
   }
-  expect((await r.env.DB.prepare('SELECT id FROM bounties ORDER BY listed_seq').all<{ id: string }>()).results.map(one => one.id)).toEqual([ID, second.id]);
+  expect((await r.env.DB.prepare('SELECT id FROM bounties ORDER BY rowid').all<{ id: string }>()).results.map(one => one.id)).toEqual([ID, second.id]);
   expect(branchReads).toEqual([BRANCH, `/repos/${REPO}/branches/${encodeURIComponent(`box-bounty/${second.id}`)}`]);
 });
 
@@ -140,7 +140,7 @@ it('PF54 search keeps an OWNER after a missing MEMBER when a later MEMBER exhaus
     await refresh({ ...r.env, tickReads: 2 });
     r.clock.at += 20 * MINUTE;
   }
-  expect((await r.env.DB.prepare('SELECT id FROM bounties ORDER BY listed_seq').all<{ id: string }>()).results).toEqual([{ id: owner.id }]);
+  expect((await r.env.DB.prepare('SELECT id FROM bounties ORDER BY rowid').all<{ id: string }>()).results).toEqual([{ id: owner.id }]);
   expect(branchReads).toEqual([BRANCH]);
   await refresh({ ...r.env, tickReads: 2 });
   expect(branchReads.filter(path => path === BRANCH)).toHaveLength(1);

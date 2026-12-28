@@ -85,45 +85,29 @@ field box-bounty/create@1 schema string
 field box-bounty/create@1 taskFile string
 field box-bounty/create@1 title string
 field box-bounty/create@1 titleShortened boolean
-field box-bounty/discover@1 board string
-field box-bounty/discover@1 bounties array
-field box-bounty/discover@1 bounties[] object
-field box-bounty/discover@1 bounties[].ageDays number
-field box-bounty/discover@1 bounties[].attempts number
-field box-bounty/discover@1 bounties[].baseCommit string
-field box-bounty/discover@1 bounties[].branch string
-field box-bounty/discover@1 bounties[].checks object
-field box-bounty/discover@1 bounties[].checks.failing number
-field box-bounty/discover@1 bounties[].checks.none number
-field box-bounty/discover@1 bounties[].checks.passing number
-field box-bounty/discover@1 bounties[].checks.pending number
-field box-bounty/discover@1 bounties[].checks.unread number
-field box-bounty/discover@1 bounties[].decisions object
-field box-bounty/discover@1 bounties[].decisions.count number
-field box-bounty/discover@1 bounties[].decisions.medianDays number
-field box-bounty/discover@1 bounties[].id string
-field box-bounty/discover@1 bounties[].language string
-field box-bounty/discover@1 bounties[].openAllByPoster boolean
-field box-bounty/discover@1 bounties[].owner string
-field box-bounty/discover@1 bounties[].page string
-field box-bounty/discover@1 bounties[].paysOnMerge boolean
-field box-bounty/discover@1 bounties[].pullRequests null
-field box-bounty/discover@1 bounties[].record object
-field box-bounty/discover@1 bounties[].record.confirmedReceived number
-field box-bounty/discover@1 bounties[].record.merged number
-field box-bounty/discover@1 bounties[].record.owedNow number
-field box-bounty/discover@1 bounties[].record.recordedPaid number
-field box-bounty/discover@1 bounties[].repository string
-field box-bounty/discover@1 bounties[].reward number
-field box-bounty/discover@1 bounties[].solutionsOpen number
-field box-bounty/discover@1 bounties[].title string
-field box-bounty/discover@1 foreignFields array
-field box-bounty/discover@1 foreignFields[] object
-field box-bounty/discover@1 foreignFields[].field string
-field box-bounty/discover@1 foreignFields[].source string
-field box-bounty/discover@1 next string
-field box-bounty/discover@1 schema string
-field box-bounty/discover@1 unreadable number
+field box-bounty/discover@2 board string
+field box-bounty/discover@2 bounties array
+field box-bounty/discover@2 bounties[] object
+field box-bounty/discover@2 bounties[].ageDays null|number
+field box-bounty/discover@2 bounties[].baseCommit null|string
+field box-bounty/discover@2 bounties[].branch null|string
+field box-bounty/discover@2 bounties[].id string
+field box-bounty/discover@2 bounties[].language null|string
+field box-bounty/discover@2 bounties[].openAllByPoster boolean
+field box-bounty/discover@2 bounties[].owner null|string
+field box-bounty/discover@2 bounties[].page null|string
+field box-bounty/discover@2 bounties[].paysOnMerge boolean|null
+field box-bounty/discover@2 bounties[].repository string
+field box-bounty/discover@2 bounties[].reward number
+field box-bounty/discover@2 bounties[].solutionsOpen null|number
+field box-bounty/discover@2 bounties[].title string
+field box-bounty/discover@2 foreignFields array
+field box-bounty/discover@2 foreignFields[] object
+field box-bounty/discover@2 foreignFields[].field string
+field box-bounty/discover@2 foreignFields[].source string
+field box-bounty/discover@2 next string
+field box-bounty/discover@2 schema string
+field box-bounty/discover@2 unreadable number
 field box-bounty/help@1 foreignFields array
 field box-bounty/help@1 lines array
 field box-bounty/help@1 lines[] string
@@ -582,7 +566,7 @@ refusal wrong-stage
 schema box-bounty/apply@2
 schema box-bounty/close@1
 schema box-bounty/create@1
-schema box-bounty/discover@1
+schema box-bounty/discover@2
 schema box-bounty/help@1
 schema box-bounty/look-export@1
 schema box-bounty/look@2
@@ -602,7 +586,7 @@ values box-bounty/close@1 foreignFields[].source closed other%20account|solver
 values box-bounty/close@1 outcome open already-ended|attempt-withdrawn|rejected|withdrawn
 values box-bounty/close@1 stage open answered|applied|confirmed|drafted|posted|rejected|taken|undone|waiting|withdrawn
 values box-bounty/create@1 foreignFields[].source closed other%20account|solver
-values box-bounty/discover@1 foreignFields[].source closed other%20account|solver
+values box-bounty/discover@2 foreignFields[].source closed other%20account|solver
 values box-bounty/look-export@1 source open solver
 values box-bounty/look@2 files[].change open added|changed|deleted
 values box-bounty/look@2 foreignFields[].source closed other%20account|solver

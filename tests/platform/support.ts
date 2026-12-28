@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Env } from '../../packages/box-platform/src/github.js';
 import { localDb } from '../../packages/box-platform/src/local-db.js';
@@ -8,12 +12,26 @@ export const SCHEMA = fileURLToPath(new URL('../../packages/box-platform/schema.
 export const NOW = Date.parse('2026-10-31T12:00:00.000Z');
 export const MINUTE = 60000;
 
+/** The schema as it was at a commit. 78bd22e8: the live site's database, before pf75.sql. */
+export function schemaAt(commit: string): string {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const shown = spawnSync('git', ['-c', `safe.directory=${root.replaceAll('\\', '/').replace(/\/$/, '')}`, '-C', root, 'show', `${commit}:packages/box-platform/schema.sql`], { encoding: 'utf8' });
+  if (shown.status !== 0) throw new Error(shown.stderr);
+  return shown.stdout;
+}
+/** The same, as a file for a database to be built from. */
+export function schemaFileAt(commit: string): string {
+  const file = join(mkdtempSync(join(tmpdir(), 'kitchen-W1-schema-')), 'schema.sql');
+  writeFileSync(file, schemaAt(commit));
+  return file;
+}
+
 export type Rig = { standin: Standin; env: Env & { GITHUB_API: string }; clock: { at: number }; close(): Promise<void> };
 
-export async function rig(token?: string): Promise<Rig> {
+export async function rig(token?: string, schema = SCHEMA): Promise<Rig> {
   const standin = new Standin();
   const url = await standin.start();
-  const db = localDb(SCHEMA);
+  const db = localDb(schema);
   await db.prepare("UPDATE meta SET value = ? WHERE key = 'pf52_deployed_at'").bind(new Date(NOW).toISOString()).run();
   // Everything a test merges is merged under today's rule, unless the test says when the rule arrived.
   await db.prepare("UPDATE meta SET value = '2000-01-01T00:00:00.000Z' WHERE key = 'merge_counts_since'").run();

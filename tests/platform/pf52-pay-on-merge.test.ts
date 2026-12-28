@@ -36,7 +36,7 @@ async function maximum(limit: number) {
   await r.env.DB.prepare('INSERT OR IGNORE INTO automatic_payment (github_id, maximum, on_at) VALUES (?, ?, ?)').bind(OWNER.github_id, limit, at(-1000)).run();
 }
 async function card(limit = 50) {
-  await r.env.DB.prepare(`INSERT INTO pay_settings (github_id, customer_id, payment_method, limit_per_bounty) VALUES (?, 'cus_owner', 'pm_owner', ?)`).bind(OWNER.github_id, limit).run();
+  await r.env.DB.prepare(`INSERT INTO pay_settings (github_id, customer_id, payment_method) VALUES (?, 'cus_owner', 'pm_owner')`).bind(OWNER.github_id).run();
   await maximum(limit);
 }
 async function connectedStripe(ready = true) {
@@ -44,7 +44,6 @@ async function connectedStripe(ready = true) {
   await r.env.DB.prepare(`INSERT INTO stripe_accounts (github_id, account_id, ready, ready_at) VALUES (7001, 'acct_solver', ?, ?)`).bind(ready ? 1 : 0, ready ? at(0) : null).run();
 }
 async function vault(limit = 50) {
-  await r.env.DB.prepare(`INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) VALUES (?, 'VAULT1', 'Saved PayPal', ?)`).bind(OWNER.github_id, limit).run();
   await r.env.DB.prepare(`INSERT INTO paypal_accounts (github_id, payer_id, at) VALUES (7001, 'SOLVERPAYPAL1', ?)`).bind(NOW).run();
   await maximum(limit);
 }
@@ -52,9 +51,6 @@ async function preference(rail: 'stripe' | 'paypal', fallback = false) {
   expect((await post('/api/me/payment-rail', { rail, fallback }, await session())).status).toBe(200);
 }
 /** A repository switch left from before PF59. Nothing reads it. */
-async function switched(minutes = 0) {
-  await r.env.DB.prepare('INSERT INTO pay_repositories (github_id, repository, on_at, limit_per_bounty) VALUES (?, ?, ?, 50)').bind(OWNER.github_id, REPO, at(minutes)).run();
-}
 /** The board reads the merged solution. */
 async function seen() {
   r.clock.at = NOW + 20 * MINUTE;
@@ -130,7 +126,7 @@ describe('PF52: deployment cutoff and literal merge-time readiness', () => {
     const second = 'bt-00000000000b';
     r.standin.issues.push({ ...issue, id: second, number: 13, pulls: [] }); // Its comments are read before it is charged (PF66).
     await r.env.DB.prepare("INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at) VALUES (?, ?, 13, 'Next merge', 'Next task', 'owner', 8001, 'closed', 45, ?, ?, ?)").bind(second, REPO, at(0), 'e'.repeat(40), NOW).run();
-    await r.env.DB.prepare("INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, on_default, head_on_default_at_sight, pushed) VALUES (?, 42, 'solver', 7001, 'merged', ?, ?, 'NONE', 1, 0, 0)").bind(second, at(0), at(15)).run();
+    await r.env.DB.prepare("INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, on_default, head_on_default_at_sight, pushed) VALUES (?, 42, 'solver', 7001, 'merged', ?, ?, 1, 0, 0)").bind(second, at(0), at(15)).run();
     r.clock.at += 3 * MINUTE; await settleCharges(r.env);
     expect(await state()).toMatchObject({ state: 'charging' });
     expect(await r.env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(second).first()).toEqual({ state: 'paid' });
@@ -323,12 +319,10 @@ describe('PF52: approved listed pay on merge', () => {
     expect(await state()).toBeNull(); expect(stripe.charged()).toHaveLength(0);
   });
   it.each([
-    ['stripe', 40, 100, false], ['stripe', 45, 50, true], ['stripe', 50, 40, true], ['stripe', 45, null, true]
-  ] as const)('caps a posted %s bounty at the one maximum of %s, whatever a leftover repository switch at %s says', async (rail, limit, repositoryLimit, pays) => {
+    ['stripe', 40, false], ['stripe', 45, true], ['stripe', 50, true]
+  ] as const)('caps a posted %s bounty at the one maximum of %s', async (rail, limit, pays) => {
     await card(); await connectedStripe();
     await seen(); await lower(limit);
-    await switched();
-    await r.env.DB.prepare('UPDATE pay_repositories SET limit_per_bounty = ?').bind(repositoryLimit).run();
     expect((await fact()).pays_on_merge).toBe(pays);
     await settleTwice();
     expect(stripe.charged()).toHaveLength(pays ? 1 : 0);
@@ -357,7 +351,6 @@ describe('PF52: a settled or claimed charge', () => {
   // association rule is never charged by itself: it is owed.
   it('an old not-counted row for a non-poster is never charged by itself, and it is owed', async () => {
     await card(); await connectedStripe(); await seen();
-    await r.env.DB.prepare("UPDATE pull_requests SET association = 'COLLABORATOR' WHERE bounty_id = ?").bind(id).run();
     await r.env.DB.prepare("INSERT INTO charges (bounty_id, state, pull_number, solver, amount, at) SELECT ?, 'not-counted', number, author, 45, ? FROM pull_requests WHERE bounty_id = ? LIMIT 1").bind(id, NOW, id).run();
     await settleTwice();
     expect(stripe.charged()).toHaveLength(0);
@@ -375,16 +368,16 @@ describe('PF52: a settled or claimed charge', () => {
     r.standin.issues.push({ ...issue, id: next, number: 13, pulls: [] }); // Its comments are read before it is charged (PF66).
     await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at)
       SELECT ?, repository, 13, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at FROM bounties WHERE id = ?`).bind(next, id).run();
-    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, on_default, pushed)
-      VALUES (?, 42, 'solver', 7001, 'merged', ?, ?, 'NONE', 1, 0)`).bind(next, at(2), at(5)).run();
+    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, on_default, pushed)
+      VALUES (?, 42, 'solver', 7001, 'merged', ?, ?, 1, 0)`).bind(next, at(2), at(5)).run();
     r.clock.at += 3 * MINUTE; await settleCharges(r.env);
     expect(stripe.charged()).toHaveLength(1); expect(stripe.charged()[0]!.metadata.bounty).toBe(next);
     expect(await state()).toMatchObject({ state: 'charging' });
   });
   it('does not let a stale cron refusal overwrite the owner\'s payment', async () => {
     await seen(); await card(); await connectedStripe();
-    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, on_default, head_sha, pushed)
-      VALUES (?, 42, 'other', 7002, 'merged', ?, ?, 'NONE', 1, ?, 0)`).bind(id, at(2), at(6), 'a'.repeat(40)).run();
+    await r.env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, on_default, head_sha, pushed)
+      VALUES (?, 42, 'other', 7002, 'merged', ?, ?, 1, ?, 0)`).bind(id, at(2), at(6), 'a'.repeat(40)).run();
     r.clock.at += 20 * MINUTE; await refreshUntilDone(r);
     const prepare = r.env.DB.prepare;
     let intercepted = false;
@@ -406,19 +399,6 @@ describe('PF52: a settled or claimed charge', () => {
 });
 
 describe('PF52: credential-free agent facts', () => {
-  it('public setup APIs and MCP tools read links without creating settings or provider calls', async () => {
-    for (const role of ['poster', 'solver']) {
-      expect((await get(`/api/payment-setup/${role}`)).status).toBe(200);
-      const response = await get(`/api/payment-setup/${role}?bounty=${id}`);
-      expect(response.status).toBe(200); expect(await response.json()).toMatchObject({ role, links: { stripe: expect.stringContaining('/setup/') } });
-      const mcp = await post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: `get_${role}_payment_setup`, arguments: { bounty: id } } });
-      expect(mcp.status).toBe(200); expect(await mcp.json()).toMatchObject({ result: { structuredContent: { role } } });
-    }
-    expect(stripe.calls).toEqual([]); expect(paypal.calls).toEqual([]);
-    expect(await r.env.DB.prepare('SELECT * FROM pay_settings').first()).toBeNull();
-    expect(await r.env.DB.prepare('SELECT * FROM paypal_vault_setup').first()).toBeNull();
-    expect((await get('/api/payment-setup/poster?bounty=wrong')).status).toBe(400);
-  });
   it('deep links ask for GitHub sign-in when signed out and start setup only after sign-in', async () => {
     for (const kind of ['stripe-card', 'stripe-payouts', 'paypal-payouts']) {
       expect((await get(`/setup/${kind}/`)).headers.get('location')).toBe('/auth/github');
@@ -442,12 +422,14 @@ describe('PF52: credential-free agent facts', () => {
     const foreign = await handle(new Request(`${ORIGIN}/setup/finish/`, { headers: { cookie: `__Host-board_session=${token}; __Host-board_setup_return=https://evil.invalid/` } }), r.env);
     expect(foreign.headers.get('location')).toBe('/me/');
   });
-  it('API and MCP expose owed amount and public by-hand methods; a recorded payment closes the owed amount', async () => {
+  it('API and MCP expose owed amount and no payment address; a recorded payment closes the owed amount', async () => {
     await seen();
     await r.env.DB.prepare(`INSERT INTO methods (github_id, login, position, kind, value, chain, visibility) VALUES (7001, 'solver', 0, 'paypal', 'https://paypal.me/solver', NULL, 'everyone')`).run();
     await r.env.DB.prepare(`INSERT INTO methods (github_id, login, position, kind, value, chain, visibility) VALUES (7001, 'solver', 1, 'wise-email', 'private@example.com', NULL, 'owner-only')`).run();
     const view = await fact();
-    expect(view.owed_now).toMatchObject({ amount: 45, currency: 'USD', payees: [{ login: SOLVER, methods: [{ kind: 'paypal', value: 'https://paypal.me/solver' }], methods_more: 1 }] });
+    expect(view.owed_now).toMatchObject({ amount: 45, currency: 'USD', payees: [{ login: SOLVER }] });
+    expect(view.owed_now.payees).toEqual([{ login: SOLVER }]);
+    expect(JSON.stringify(view)).not.toContain('paypal.me/solver');
     expect(JSON.stringify(view)).not.toContain('private@example.com');
     const mcp = await post('/mcp', { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'get_bounty', arguments: { id } } });
     expect(await mcp.json()).toMatchObject({ result: { structuredContent: { bounty: { owed_now: { amount: 45 } } } } });

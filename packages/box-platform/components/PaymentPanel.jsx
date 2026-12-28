@@ -159,7 +159,6 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
         ) : null}
         {side.kind === 'owed-unpayable' ? <a className="btn w f" href="/me/#get-paid"><span>Get paid</span></a> : null}
         {view?.can_authenticate ? <button type="button" onClick={() => toStripe('authenticate')} className="btn w f">Finish on Stripe</button> : null}
-        {view?.role === 'owner' && view.paypal_action_url ? <a href={view.paypal_action_url} rel="nofollow noopener noreferrer" className="btn w f">Continue on PayPal</a> : null}
         {gotPaid ? <button type="button" data-got-paid onClick={() => setAnswering(true)} className="btn line w f"><span>I got paid</span></button> : null}
 
         <a href={issue} rel="nofollow noopener" data-issue className="btn line w" style={{ marginTop: 12 }}><GitHubMark size={16} /><span>View on GitHub</span></a>

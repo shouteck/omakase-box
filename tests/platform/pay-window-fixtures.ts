@@ -19,7 +19,7 @@ export const view = (over: Record<string, unknown> = {}) => ({
   viewer: 'example-mara', role: 'owner', title: TITLE, payee: 'sam', payees: [person('sam')], on_merge: false, payee_ready: null,
   payment: { state: 'owed', owed: { to: 'sam', amount: 5, since, fact: 'pull request #12 merged', source: 'github' }, recorded_paid: null, solver_says: null, charge: null },
   recorded: null, owner_only_hidden: false, receipt: null, can_answer: false, can_remove: false, source: 'posted', amount: 5, reward_changed: null,
-  can_authenticate: false, paypal_action_url: null, needs: 'pay', declined_by: null, can_pay: true, can_pay_paypal: true, pay_note: null, card: CARD, ...over
+  can_authenticate: false, needs: 'pay', declined_by: null, can_pay: true, can_pay_paypal: true, pay_note: null, card: CARD, ...over
 });
 /** Nobody accepted yet and two solutions: the owner chooses. */
 export const choosing = (over: Record<string, unknown> = {}) => view({

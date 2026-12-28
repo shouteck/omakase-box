@@ -1,9 +1,9 @@
 // The board's reads, shared by the pages' API and the machine interface: the
 // filters, the private rule at render, and what a state or a history line says.
 import { type Env, GitHub, GitHubUnavailable, BudgetSpent } from './github.js';
-import { type BountyPayment, emptyPayment, landedOf, landedWhere, loadPayments, ownersMatching, OWNER_RECORD_FILTERS, paymentOf } from './payments.js';
+import { type BountyPayment, emptyPayment, landedOf, landedWhere, loadPayments, paymentOf } from './payments.js';
 import { readRepository, unlisted } from './refresh.js';
-import { type Db, getMeta, ON_GITHUB, REWARD_CHANGED, SOLVER_SAID } from './store.js';
+import { type Db, getMeta, ON_GITHUB, REWARD_CHANGED, SOLUTION, SOLVER_SAID } from './store.js';
 
 const MAX_QUERY = 100;
 const RENDER_RECHECK_MS = 5 * 60000;
@@ -47,12 +47,7 @@ export async function freshness(env: Env): Promise<{ read_at: string | null; sta
   return { read_at: at === null ? null : new Date(Number(at)).toISOString(), stale: error === null || error === '' ? null : error, ...(env.SAMPLE ? { sample: true as const } : {}) };
 }
 
-const ENUMS: Record<string, readonly string[]> = {
-  solutions: ['none', 'some'],
-  approved_by: ['owner-this-bounty', 'owner-standing-rule'],
-  owner_record: Object.keys(OWNER_RECORD_FILTERS),
-  sort: ['newest', 'reward']
-};
+const SORTS = ['newest', 'reward'];
 const WHOLE = /^\d{1,9}$/;
 
 /** Open and unmerged, as listed: what every list starts from. */
@@ -102,11 +97,9 @@ export async function paymentsOf(db: Db, rows: readonly { id: string; title: str
 export type Filter = { where: string[]; values: (string | number)[] };
 
 /** The filters both lists share, or the words of what is wrong with one. `wholes` names the numeric inputs this list takes. */
-export function filterOf(q: URLSearchParams, now: number, wholes: readonly string[]): Filter | { error: string } {
-  for (const [name, allowed] of Object.entries(ENUMS)) {
-    const value = q.get(name);
-    if (value && !allowed.includes(value)) return { error: `${name}: "${value.slice(0, 40)}" is not allowed. Next: one of ${allowed.join(', ')}.` };
-  }
+export function filterOf(q: URLSearchParams, wholes: readonly string[]): Filter | { error: string } {
+  const sort = q.get('sort');
+  if (sort && !SORTS.includes(sort)) return { error: `sort: "${sort.slice(0, 40)}" is not allowed. Next: one of ${SORTS.join(', ')}.` };
   for (const name of wholes) {
     const value = q.get(name);
     if (value && !WHOLE.test(value)) return { error: `${name}: must be a whole number. Next: remove it or give a number.` };
@@ -120,10 +113,6 @@ export function filterOf(q: URLSearchParams, now: number, wholes: readonly strin
   if (q.get('language')) add('r.language = ? COLLATE NOCASE', q.get('language')!);
   if (q.get('repository')) add('b.repository = ?', q.get('repository')!);
   if (q.get('min_reward')) add('b.amount >= ?', Number(q.get('min_reward')));
-  if (q.get('max_age_days')) add('b.created_at >= ?', new Date(now - Number(q.get('max_age_days')) * DAY).toISOString());
-  if (q.get('approved_by')) add('b.approved_by = ?', q.get('approved_by')!);
-  if (q.get('solutions') === 'none') where.push(`${OPEN_COUNT} = 0`);
-  if (q.get('solutions') === 'some') where.push(`${OPEN_COUNT} > 0`);
   if (query) {
     const like = `%${query.replace(/[\\%_]/g, c => `\\${c}`)}%`;
     add(`(b.title LIKE ? ESCAPE '\\' OR b.repository LIKE ? ESCAPE '\\')`, like, like);
@@ -131,20 +120,8 @@ export function filterOf(q: URLSearchParams, now: number, wholes: readonly strin
   return { where, values };
 }
 
-/** The one filter that needs the counts: they are worked out on read, so it runs after filterOf. */
-export async function addOwnerRecord(db: Db, q: URLSearchParams, filter: Filter, now: number): Promise<void> {
-  const asked = q.get('owner_record');
-  if (!asked) return;
-  const { logins, negate } = await ownersMatching(db, asked, now);
-  filter.where.push(`LOWER(b.poster) ${negate ? 'NOT ' : ''}IN (SELECT value FROM json_each(?))`);
-  filter.values.push(JSON.stringify(logins));
-}
-
-export type BountyRow = { id: string; changed?: number | null; repository: string; issue_number: number; title: string; task: string; poster: string; issue_state: string; languages?: string | null; closed_at: string | null; amount: number; created_at: string; work_commit: string; approved_by: string | null; language: string | null; default_branch: string; read_at: number };
-export type PullRow = { number: number; author: string; state: string; opened_at: string; merged_at: string | null; head_sha?: string | null; checks_state?: string | null; checks_sha?: string | null; checks_read_at?: number };
-/** PF29: what GitHub's checks said, for the current head only; null when this head is not read yet. */
-export const checksFact = (pull: Pick<PullRow, 'head_sha' | 'checks_state' | 'checks_sha' | 'checks_read_at'>): { state: string; head: string; read_at: string } | null =>
-  typeof pull.head_sha === 'string' && pull.checks_sha === pull.head_sha && typeof pull.checks_state === 'string' ? { state: pull.checks_state, head: pull.head_sha, read_at: new Date(pull.checks_read_at ?? 0).toISOString() } : null;
+export type BountyRow = { id: string; changed?: number | null; repository: string; issue_number: number; title: string; task: string; poster: string; issue_state: string; languages?: string | null; closed_at: string | null; amount: number; created_at: string; work_commit: string; language: string | null; default_branch: string; read_at: number };
+export type PullRow = { number: number; author: string; state: string; opened_at: string; merged_at: string | null };
 export type Line = { at: string; event: string; source: 'github' | 'board' };
 
 /** What the website knows about a bounty: posted, the solutions, accepted or merged, paid, closed. */
@@ -197,7 +174,7 @@ export async function readBounty(env: Env, id: string, now: number): Promise<Bou
       if (!(error instanceof GitHubUnavailable || error instanceof BudgetSpent)) throw error;
     }
   }
-  const pulls = (await env.DB.prepare('SELECT number, author, state, opened_at, merged_at, head_sha, checks_state, checks_sha, checks_read_at FROM pull_requests WHERE bounty_id = ? ORDER BY number').bind(id).all<PullRow>()).results;
+  const pulls = (await env.DB.prepare(`SELECT number, author, state, opened_at, merged_at FROM pull_requests p WHERE p.bounty_id = ? AND ${SOLUTION} ORDER BY number`).bind(id).all<PullRow>()).results;
   const accepted = await acceptedFact(env.DB, id);
   const paid = await env.DB.prepare(`SELECT COALESCE((SELECT strftime('%Y-%m-%dT%H:%M:%fZ', at / 1000.0, 'unixepoch') FROM charges WHERE bounty_id = ? AND state = 'paid'),
     (SELECT at FROM paid_clicks WHERE bounty_id = ? AND ${SOLVER_SAID()})) AS at`).bind(id, id).first<{ at: string | null }>();

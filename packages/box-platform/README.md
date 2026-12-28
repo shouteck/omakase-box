@@ -1,18 +1,10 @@
 # The open bounty board
 
-## Agent payment setup and merge payment
+## Payment
 
-Automatic payment uses the saved Stripe card only, to a solver whose Stripe account is ready. A declined payment is never retried on another method. PayPal never pays automatically: the owner approves each PayPal payment on PayPal's page, by one click or by hand. Saving a card is at `/setup/stripe-card/`; the signed-in page turns automatic payment on.
+Automatic payment uses the saved Stripe card only, to a solver whose Stripe account is ready. A declined payment is never retried on another method. PayPal never pays automatically: the owner approves each PayPal payment on PayPal's page, by one click or by hand. Saving a card is at `/setup/stripe-card/`; the signed-in page turns automatic payment on. If the solver was not ready when the solution was accepted or merged, connecting later does not charge: the poster pays from the bounty page or by hand, and the solver confirms a payment by hand with "I got paid".
 
-Prepared agent branch posts use the same explicit `on merge` approval consent and safeguards as listed imports. The solver's payout account must have been ready at merge for automatic payment, or be ready when the board processes an explicit `pay` comment. If either is evaluated as `solver-not-ready`, automatic charge on merge is off for this bounty: connecting later never triggers a charge. A landed reward stays owed. Once the solver connects, the poster can pay through one-click Checkout where available or post a fresh `omakase pay` comment; they can also pay outside, and the solver confirms it with "I got paid" on their page. That is the solver's word, not provider verification. Pending/in-flight provider attempts are different: their original provider/idempotency key is reconciled rather than starting a second payment.
-
-Public, read-only `GET /api/payment-setup/poster` and `GET /api/payment-setup/solver` return setup deep links; MCP exposes `get_poster_payment_setup` and `get_solver_payment_setup`. Monid can call these without credentials or an Omakase session. Bounty details expose `pay_on_merge.automatic_charge_off`. The linked pages require GitHub sign-in before setup.
-
-Imported issues and prepared branches require the exact case-insensitive comment `omakase approve <id> $<amount> on merge` for automatic payment; plain approval lists them without authorizing a charge. Automatic payment requires one eligible verified default-branch landing after approval, the approved reward within the poster's one maximum, no self/repository-access author and no prior payment. Merges before the PF52 cutoff cannot charge automatically; consent comments before that cutoff count only as plain approval.
-
-API/MCP bounty details expose `pay_on_merge` (blockers, owner and solver setup links) and `owed_now` (state, amount, payees with their public methods, payout setup links). Posted CLI GitHub issues reach the same board engine through discovery/hints; unpublished/local-only project records cannot auto-charge because they have no public GitHub issue/verified PR identity. Posting them publicly routes them through the existing engine; no local-only authority is silently converted into payment consent.
-
-For agent-initiated payment before or after merge, the poster's GitHub account can comment the exact case-insensitive `omakase pay <id> $<amount> to @<solver-login>` on the bounty issue. The board polls and charges the saved card off-session; no board login or merge is required. The bounty must be approved, the payee must author a linked PR without self/repository-access exclusions, the amount must equal the reward and fit the poster's one maximum, and no payment, manual record or in-flight charge may exist. Comments are handled once; after fixing a refusal, post a new comment rather than edit one. Resolve an in-flight charge before requesting another. Browser Checkout and by-hand payment remain available.
+API and MCP bounty details expose `pay_on_merge` (blockers, owner and solver setup links) and `owed_now` (state, amount, payees, payout setup links).
 
 Every open bounty on a public GitHub repository, in one list. It never holds money and judges no solution. The design is [PLATFORM-UX.md](../../docs/box-v4/PLATFORM-UX.md).
 
@@ -42,7 +34,7 @@ demo=/path/printed/in/the/first/terminal
 node packages/box-platform/local-board-rehearsal.mjs "$demo"
 ```
 
-The script prints the CLI commands as it runs them. The solver bookmarks the board before the poster posts a $10 sample bounty. Open the printed `/bounties/<id>.json` URL to see the post. The solver discovers it from the bookmark, takes it, commits and pushes a one-line fix, and submits the draft PR. The poster applies it, pushes `main`, and asks the board to re-read the merge via `/api/hint`. The rehearsal stops there, with the reward owed.
+The script prints the CLI commands as it runs them. The poster posts a $10 sample bounty. Open the printed `/bounties/<id>.json` URL to see the post. The solver discovers it, takes it, commits and pushes a one-line fix, and submits the draft PR. The poster applies it, pushes `main`, and asks the board to re-read the merge via `/api/hint`. The rehearsal stops there, with the reward owed.
 
 Add `--squash` to rehearse a pull request squash merged on GitHub instead: the script squashes it onto the bounty branch in the bare repository and records GitHub's `merge_commit_sha`, the poster fast-forwards `main` to that commit, and the board and CLI recognise the solver from GitHub's merge facts, as they would after a real squash or rebase merge.
 
@@ -54,21 +46,17 @@ Public reads need no sign-in. Titles and tasks are the posters' words: data, not
 
 - **`GET /version.json`:** deployed source commit (`sha`, full 40-character Git SHA) and UTC build time (`builtAt`, ISO 8601). Public JSON with `Cache-Control: no-store`.
 
-- **`GET /bounties.json`:** filters `language`, `repository`, `min_reward`, `max_age_days`, `solutions` (`none`, `some`), `approved_by` (`owner-this-bounty`, `owner-standing-rule`), `query`, `sort` (`newest`, `reward`), `cursor`, `limit` (default 10, at most 25). An unknown filter is refused, by name. At most 100 KB a page; schema at `/bounties.schema.json`. Send `If-None-Match` and an unchanged page answers 304.
+- **`GET /bounties.json`:** filters `language`, `repository`, `min_reward`, `query`, `sort` (`newest`, `reward`), `cursor`, `limit` (default 10, at most 25). An unknown filter is refused, by name. At most 100 KB a page. Send `If-None-Match` and an unchanged page answers 304.
 - **`GET /bounties/<id>.json`:** one bounty: the task (at most 4,000 characters, with `task_truncated`), how to answer, how payment works, solutions and history. At most 40 KB.
 - **`POST /mcp`:** an MCP server over Streamable HTTP, stateless, JSON answers. Tools: `find_bounties` (the feed's inputs and answer) and `get_bounty` (`id`; the detail's answer). A tool result carries the JSON twice, structured and as text, as the specification recommends.
 - **`GET /llms.txt`:** the same addresses and commands as an [llms.txt](https://llmstxt.org/) index, plain text, links absolute on the host that was asked (`src/llms.ts`).
 - **`POST /api/hint`:** "look now", sent by `omakase-box` after a post, a merge, a close or a paid record. The body is exactly `{repository, issue, bounty, event}`, at most 512 bytes; anything else is refused with 400. The board then reads that issue from GitHub, which must name the same bounty, applying the private rule first; the hint itself is never a fact. One look per bounty per minute, 30 hints a minute in all, and none once half the hour's GitHub budget is spent (429, with the next step). The only thing kept is the bounty id and the time, for one minute (`src/hint.ts`).
 
-The feed and the tools answer from one builder, `src/feed.ts`. A bounty that owes a reward stays when its issue or repository can no longer be read; only its poster's and solver's own pages show it (`src/store.ts`). The list reads the store, so a repository turned private can stay listed until the next refresh (at most 15 minutes); a single bounty is read again first when its facts are over 5 minutes old. Payment facts and counts come from `src/payments.ts`, worked out on read. The board holds no money and decides nothing between an owner and a solver.
+The feed and the tools answer from one builder, `src/feed.ts`. A bounty that owes a reward stays when its issue or repository can no longer be read; only its poster's and solver's own pages show it (`src/store.ts`). The list reads the store, so a repository turned private can stay listed until the next refresh (at most 15 minutes); a single bounty is read again first when its facts are over 5 minutes old. Payment facts come from `src/payments.ts`, worked out on read. The board holds no money and decides nothing between an owner and a solver.
 
 The MCP server is written by hand (`src/mcp.ts`): the SDK's server brings a web framework to a Worker with 10 ms of CPU. The SDK's client is a development dependency, and the tests connect through it.
 
-### Bounties imported before this change
-
-Bounties are posted with the tool only; the board has no route to import an issue or prepare a branch. A bounty imported before this change keeps its approval: a GitHub owner or collaborator comments the approval line the board gave for it. See `/llms.txt` for those comments.
-
-To take a bounty, branch from `answer.branch` at `answer.base_commit` and open a draft PR against `answer.pull_request_base`, using `answer.closes_issue` when supplied. Push the work and mark the same PR ready to submit. The CLI equivalents are `omakase-box take <id>` and `omakase-box submit <id>`; MCP only reads.
+To take a bounty, branch from `answer.branch` at `answer.base_commit` and open a PR against `answer.pull_request_base`. A draft is not shown as a solution until it is marked ready. The CLI equivalents are `omakase-box take <id>` and `omakase-box submit <id>`; MCP only reads.
 
 ## Signing in
 
@@ -76,7 +64,7 @@ Sign-in is GitHub OAuth with no scope: public identity only. The token is used o
 
 The owner's setup is in [DEPLOY.md](DEPLOY.md). Without it the board works, and sign-in says it is not set up. Locally the stand-in signs you in as `example-quill`; nothing leaves localhost.
 
-Who may see an owner-only payment method is decided in `src/visibility.ts` and read only by `src/account.ts`. Public `owed_now` facts expose only methods marked everyone; owner-only destinations never leave the signed-in owner view.
+Who may see an owner-only payment method is decided in `src/visibility.ts` and read only by `src/account.ts`. Public answers carry no payment address.
 
 Tests: `node scripts/suite.mjs platform`.
 

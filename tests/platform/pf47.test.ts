@@ -93,7 +93,7 @@ it('fact: real local D1 exports, restores into fresh state and matches every tab
   const counts = JSON.parse(result.stdout.split('\n')[0] ?? '');
   expect(counts.source).toEqual(counts.restored);
   expect(Object.keys(counts.source.tables).sort()).toEqual(Object.keys(manifest(schema).tables).sort());
-  for (const table of ['charges', 'stripe_accounts', 'paypal_accounts', 'pay_settings', 'pay_repositories', 'receipts']) {
+  for (const table of ['charges', 'stripe_accounts', 'paypal_accounts', 'pay_settings', 'receipts']) {
     expect(counts.source.tables[table]).toBe(1);
   }
 }, 600000);

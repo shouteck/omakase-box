@@ -43,7 +43,7 @@ describe.each(['stripe'] as const)('a pull request first seen merged: %s', rail 
     const db = r.env.DB;
     if (rail === 'stripe') {
       stripe.accounts.set('acct_solver', { charges_enabled: true });
-      await db.prepare(`INSERT INTO pay_settings (github_id, customer_id, payment_method, limit_per_bounty) VALUES (8001, 'cus_owner', 'pm_owner', 45)`).run();
+      await db.prepare(`INSERT INTO pay_settings (github_id, customer_id, payment_method) VALUES (8001, 'cus_owner', 'pm_owner')`).run();
       await db.prepare(`INSERT INTO stripe_accounts (github_id, account_id, ready, ready_at) VALUES (7001, 'acct_solver', 1, ?)`).bind(at(0)).run();
     } else {
       await db.prepare(`INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) VALUES (8001, 'VAULT1', 'Saved PayPal', 45)`).run();

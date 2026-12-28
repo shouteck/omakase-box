@@ -275,7 +275,7 @@ async function reconcileCharge(env: Env, now: number): Promise<boolean> {
   const retry = onBoard && held.recorded !== 1 && held.customer_id !== null && (asked || (await retryMergeAllowed(env, held.bounty_id, held.pull_number, held.account_id)
     && (await alreadyPaid(env, held.bounty_id, held.account_id) || await stillUnpaid(env, held.bounty_id, true))));
   if (retry) {
-    const outcome = await chargeStripe(env, held.bounty_id, held.amount, { act: 'charge', pull: { number: held.pull_number, author: held.solver, author_id: null, merged_at: '', association: null, on_default: null }, account: held.account_id,
+    const outcome = await chargeStripe(env, held.bounty_id, held.amount, { act: 'charge', pull: { number: held.pull_number, author: held.solver, author_id: null, merged_at: '', on_default: null }, account: held.account_id,
       card: { payment_method: held.payment_method, customer: held.customer_id!, limit: held.amount } }, held.at, now, 'merge');
     return outcome !== 'charging' && outcome !== 'busy';
   }
@@ -317,9 +317,9 @@ export async function payeeFacts(env: Env, id: string, chosen?: string, forMerge
   const db = env.DB;
   const bounty = await db.prepare('SELECT poster, poster_id FROM bounties WHERE id = ?').bind(id).first<BountyFacts>();
   const context = await db.prepare(`SELECT ${SINCE} AS since, ${KEPT('?1')} AS kept`).bind(id).first<{ since: string | null; kept: number }>();
-  const merged = (await db.prepare(`SELECT number, author, author_id, merged_at, association, on_default, landing_sha, head_on_default_at_sight, pushed, pushed_new FROM pull_requests WHERE bounty_id = ? AND state = 'merged' ORDER BY number`).bind(id).all<Merged>()).results;
+  const merged = (await db.prepare(`SELECT number, author, author_id, merged_at, on_default, landing_sha, head_on_default_at_sight, pushed, pushed_new FROM pull_requests WHERE bounty_id = ? AND state = 'merged' ORDER BY number`).bind(id).all<Merged>()).results;
   const accepted = chosen === undefined ? await acceptedOf(env, id) : null;
-  const acceptedPull = accepted === null ? null : await db.prepare(`SELECT number, author, author_id, association, on_default, landing_sha, head_on_default_at_sight FROM pull_requests
+  const acceptedPull = accepted === null ? null : await db.prepare(`SELECT number, author, author_id, on_default, landing_sha, head_on_default_at_sight FROM pull_requests
     WHERE bounty_id = ? AND number = ?`).bind(id, accepted.pull_number).first<Omit<Merged, 'merged_at'>>();
   const landed = landedOf({ bounty, merged, since: context?.since ?? null, kept: context?.kept === 1, accepted, acceptedPull, chosen });
   const authorId = landed.length === 1 ? landed[0]!.author_id : null;

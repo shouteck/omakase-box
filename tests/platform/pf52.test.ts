@@ -19,16 +19,16 @@ beforeEach(async () => {
 afterEach(async () => { await r.close(); });
 
 describe('PF52', () => {
-  it('exposes the PR target and take/submit instructions in the detail forms and MCP, reflecting draft changes', async () => {
+  it('exposes the PR target and take/submit instructions in the detail forms and MCP, a draft shown only once ready', async () => {
     const issue = r.standin.issues[0]!;
     issue.pulls = [{ number: 41, author: 'example-solver', state: 'open', draft: true, created_at: new Date(NOW + MINUTE).toISOString() }];
     await tick();
     const detail = await (await send(`/bounties/${ID}.json`)).json() as any;
     expect(detail.bounty.attempt).toEqual({ repository: REPO, pull_request_base: `box-bounty/${ID}`,
-      take: expect.stringContaining('Open a draft pull request'), reserves: false,
+      take: expect.stringContaining('A draft is not shown as a solution yet.'), reserves: false,
       submit: expect.stringContaining('Mark the pull request ready for review') });
     expect(detail.bounty.attempt.submit).toContain('reserves nothing');
-    expect(detail.bounty.attempts_in_progress.count).toBe(1);
+    expect(detail.bounty.solution_list).toEqual([]);
     const site = await (await send(`/api/b/${ID}`)).json() as any;
     expect(site.bounty.attempt).toEqual(detail.bounty.attempt);
     const mcp = await (await send('/mcp', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_bounty', arguments: { id: ID } } }) })).json() as any;
@@ -36,7 +36,6 @@ describe('PF52', () => {
     issue.pulls[0]!.draft = false;
     await tick();
     const submitted = await (await send(`/bounties/${ID}.json`)).json() as any;
-    expect(submitted.bounty.attempts_in_progress.count).toBe(0);
     expect(submitted.bounty.solution_list).toMatchObject([{ number: 41, state: 'open' }]);
   });
 });

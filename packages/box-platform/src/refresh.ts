@@ -15,8 +15,6 @@ const REPOSITORY_STALE_MS = TICK_MINUTES * 60000;
 const DETAILS_STALE_MS = TICK_MINUTES * 60000;
 const SEARCH_EVERY_MS = TICK_MINUTES * 60000;
 const MEMBER_BRANCH_RETRY_MS = 60 * 60000;
-/** PF29: a head with no checks yet is read again only while its attempt was active this recently: CI often starts after a push. */
-const RECENT_ACTIVITY_MS = 60 * 60000;
 const TITLE_MAX = 300;
 const TASK_MAX = 65536;
 
@@ -360,10 +358,9 @@ async function search(env: Env, github: GitHub, now: number): Promise<{ readonly
 
 /** So a bounty with many merged pull requests cannot spend a refresh and hold up the others. Never asked first: what was never read. */
 const COMPARES_PER_READ = 5;
-const ASSOCIATIONS = new Set(['COLLABORATOR', 'CONTRIBUTOR', 'FIRST_TIMER', 'FIRST_TIME_CONTRIBUTOR', 'MANNEQUIN', 'MEMBER', 'NONE', 'OWNER']);
 
 /** The fields a list of pull requests is read for: what is held between runs of a list of several pages. */
-const PULL_FIELDS = ['number', 'state', 'created_at', 'merged_at', 'updated_at', 'draft', 'author_association', 'merge_commit_sha', 'repository_url'] as const;
+const PULL_FIELDS = ['number', 'state', 'created_at', 'merged_at', 'draft', 'merge_commit_sha', 'repository_url'] as const;
 function trimmed(pull: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = Object.fromEntries(PULL_FIELDS.flatMap(name => name in pull ? [[name, pull[name]]] : []));
   if (record(pull['user'])) out['user'] = { login: pull['user']['login'], id: pull['user']['id'] };
@@ -402,21 +399,17 @@ async function readPullRequests(env: Env, github: GitHub, id: string, repository
     const author = pull['user']['login'];
     if (typeof author !== 'string' || !LOGIN.test(author)) continue;
     const merged = typeof pull['merged_at'] === 'string' ? pull['merged_at'] : null;
-    const association = typeof pull['author_association'] === 'string' && ASSOCIATIONS.has(pull['author_association']) ? pull['author_association'] : null;
     const head = record(pull['head']) && typeof pull['head']['sha'] === 'string' && /^[a-f\d]{40}$/.test(pull['head']['sha']) ? pull['head']['sha'] : null;
-    // The association stays as first read after the merge: a later invitation does not rewrite history.
     const authorId = pull['user']['id'];
     // In the same list. A merged one without a readable head or merge commit is left to the poster (pushed_new = 2).
     const mergeCommit = typeof pull['merge_commit_sha'] === 'string' && /^[a-f\d]{40}$/.test(pull['merge_commit_sha']) ? pull['merge_commit_sha'] : null;
     const unreadable = merged !== null && (head === null || mergeCommit === null);
     const pushed = merged === null ? null : unreadable || mergeCommit === head ? 1 : 0;
-    // Draft and last activity (PF22): in the list already read, so an attempt in progress costs no request.
-    const draft = typeof pull['draft'] === 'boolean' ? (pull['draft'] ? 1 : 0) : null;
-    const updated = typeof pull['updated_at'] === 'string' && Number.isFinite(Date.parse(pull['updated_at'])) ? pull['updated_at'] : null;
-    writes.push(env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, association, head_sha, draft, updated_at, pushed, pushed_new) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (bounty_id, number) DO UPDATE SET author = excluded.author, author_id = excluded.author_id, state = excluded.state, merged_at = excluded.merged_at, on_default = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.on_default ELSE NULL END, head_on_default_at_sight = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.head_on_default_at_sight ELSE NULL END, landing_sha = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.landing_sha ELSE NULL END, landing_check = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.landing_check ELSE NULL END, pushed_new = CASE WHEN pull_requests.head_sha IS excluded.head_sha AND pull_requests.pushed IS excluded.pushed THEN COALESCE(pull_requests.pushed_new, excluded.pushed_new) ELSE excluded.pushed_new END, pushed = excluded.pushed, head_sha = excluded.head_sha, draft = excluded.draft, updated_at = excluded.updated_at,
-        association = CASE WHEN pull_requests.merged_at IS NOT NULL THEN pull_requests.association ELSE excluded.association END`)
-      .bind(id, pull['number'] as number, author, Number.isSafeInteger(authorId) ? authorId as number : null, merged !== null ? 'merged' : pull['state'] === 'closed' ? 'closed' : 'open', pull['created_at'], merged, association, head, draft, updated, pushed, unreadable ? 2 : null));
+    // A draft is not a solution yet: it is kept under its own state, so no list shows it.
+    const state = merged !== null ? 'merged' : pull['state'] === 'closed' ? 'closed' : pull['draft'] === true ? 'draft' : 'open';
+    writes.push(env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, head_sha, pushed, pushed_new) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (bounty_id, number) DO UPDATE SET author = excluded.author, author_id = excluded.author_id, state = excluded.state, merged_at = excluded.merged_at, on_default = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.on_default ELSE NULL END, head_on_default_at_sight = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.head_on_default_at_sight ELSE NULL END, landing_sha = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.landing_sha ELSE NULL END, landing_check = CASE WHEN pull_requests.head_sha IS excluded.head_sha THEN pull_requests.landing_check ELSE NULL END, pushed_new = CASE WHEN pull_requests.head_sha IS excluded.head_sha AND pull_requests.pushed IS excluded.pushed THEN COALESCE(pull_requests.pushed_new, excluded.pushed_new) ELSE excluded.pushed_new END, pushed = excluded.pushed, head_sha = excluded.head_sha`)
+      .bind(id, pull['number'] as number, author, Number.isSafeInteger(authorId) ? authorId as number : null, state, pull['created_at'], merged, head, pushed, unreadable ? 2 : null));
   }
   await runAll(env.DB, writes);
 }
@@ -427,7 +420,7 @@ async function readPullRequests(env: Env, github: GitHub, id: string, repository
  * NULL and is asked again; a pull request first seen merged is never asked, and keeps today's rule.
  */
 async function readFirstSight(env: Env, github: GitHub, id: string, repository: string): Promise<void> {
-  const unread = await env.DB.prepare(`SELECT p.number, p.head_sha, r.default_branch FROM pull_requests p JOIN repositories r ON r.name = ? WHERE p.bounty_id = ? AND p.state = 'open' AND p.head_sha IS NOT NULL AND p.head_on_default_at_sight IS NULL ORDER BY p.number LIMIT ?`)
+  const unread = await env.DB.prepare(`SELECT p.number, p.head_sha, r.default_branch FROM pull_requests p JOIN repositories r ON r.name = ? WHERE p.bounty_id = ? AND p.state IN ('open', 'draft') AND p.head_sha IS NOT NULL AND p.head_on_default_at_sight IS NULL ORDER BY p.number LIMIT ?`)
     .bind(repository, id, COMPARES_PER_READ).all<{ number: number; head_sha: string; default_branch: string }>();
   for (const { number, head_sha, default_branch } of unread.results) {
     const answer = await github.get(`/repos/${repository}/compare/${head_sha}...${encodeURIComponent(default_branch)}`);
@@ -496,28 +489,6 @@ async function readOnDefault(env: Env, github: GitHub, id: string, repository: s
       await env.DB.prepare('UPDATE pull_requests SET landing_sha = ?, landing_check = NULL WHERE bounty_id = ? AND number = ? AND head_sha = ?').bind(pending, id, number, head_sha).run();
     } else await save(null);
   }
-}
-
-// PF29: what GitHub's checks say on an open attempt's head, as one state. Check runs (GitHub Actions and apps) and
-// commit statuses (other CI) are two reads; a failure in either is failing, anything unfinished is pending, and a head
-// with neither is none. Only the state is kept: check names are a solver's text and never stored.
-const FAILED = new Set(['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure', 'stale']);
-export type ChecksState = 'passing' | 'failing' | 'pending' | 'none' | 'unread';
-export function checksOf(runs: unknown, status: unknown): ChecksState {
-  if (!record(runs) || !Array.isArray(runs['check_runs']) || !record(status) || !Number.isSafeInteger(status['total_count'])) return 'unread';
-  const list = (runs['check_runs'] as unknown[]).filter(record);
-  const states = (status['total_count'] as number) > 0 && Array.isArray(status['statuses']) ? (status['statuses'] as unknown[]).filter(record).map(entry => entry['state']) : [];
-  if (list.some(run => run['status'] === 'completed' && typeof run['conclusion'] === 'string' && FAILED.has(run['conclusion'])) || states.some(state => state === 'failure' || state === 'error')) return 'failing';
-  if (list.some(run => run['status'] !== 'completed') || states.some(state => state === 'pending')) return 'pending';
-  return list.length > 0 || states.length > 0 ? 'passing' : 'none';
-}
-
-async function readChecks(env: Env, github: GitHub, id: string, repository: string, number: number, head: string, now: number): Promise<void> {
-  const runs = await github.get(`/repos/${repository}/commits/${head}/check-runs?per_page=100`);
-  const status = await github.get(`/repos/${repository}/commits/${head}/status`);
-  const state = runs.status === 200 && status.status === 200 ? checksOf(runs.json, status.json) : 'unread';
-  // Kept only if the head is still the one read: a push in between leaves it due for the new head.
-  await env.DB.prepare('UPDATE pull_requests SET checks_state = ?, checks_sha = ?, checks_read_at = ? WHERE bounty_id = ? AND number = ? AND head_sha = ?').bind(state, head, now, id, number, head).run();
 }
 
 /** An open bounty the finished search no longer returns: read its issue directly. */
@@ -605,41 +576,27 @@ export async function refresh(env: Env): Promise<RefreshResult> {
     // it are best effort.
     const stale = now - DETAILS_STALE_MS;
     const closedStale = now - (env.closedStaleMs ?? DETAILS_STALE_MS);
-    // PF29: a second step, per open attempt: its head's checks. Due when the head was never read, after the stale bound
-    // while pending or unread, and while "none" only if the attempt was active in the last hour (CI starting late).
-    const recent = new Date(now - RECENT_ACTIVITY_MS).toISOString();
-    const due = await db.prepare(`SELECT id, repository, issue_number, seen_at, issue_state, step, at, number, head FROM (
-        SELECT id, repository, issue_number, seen_at, issue_state, 'pulls' AS step, details_read_at AS at, NULL AS number, NULL AS head FROM bounties WHERE gone_at IS NULL AND details_read_at <= ? AND (issue_state = 'open' OR details_read_at <= ?)
-        UNION ALL
-        SELECT b.id, b.repository, b.issue_number, b.seen_at, b.issue_state, 'checks' AS step, p.checks_read_at AS at, p.number, p.head_sha AS head FROM pull_requests p JOIN bounties b ON b.id = p.bounty_id
-          WHERE b.gone_at IS NULL AND p.state = 'open' AND b.issue_state = 'open' AND p.head_sha IS NOT NULL AND (p.checks_sha IS NULL OR p.checks_sha != p.head_sha
-            OR (p.checks_read_at <= ? AND (p.checks_state IN ('pending', 'unread') OR (p.checks_state = 'none' AND p.updated_at >= ?)))))
-      ORDER BY at, id, step, number`)
-      .bind(stale, closedStale, stale, recent).all<{ id: string; repository: string; issue_number: number; seen_at: number; issue_state: string; step: 'pulls' | 'checks'; at: number; number: number | null; head: string | null }>();
+    const due = await db.prepare(`SELECT id, repository, issue_number, seen_at, issue_state, details_read_at AS at FROM bounties
+      WHERE gone_at IS NULL AND details_read_at <= ? AND (issue_state = 'open' OR details_read_at <= ?) ORDER BY at, id`)
+      .bind(stale, closedStale).all<{ id: string; repository: string; issue_number: number; seen_at: number; issue_state: string; at: number }>();
     const checked = new Map<string, boolean>();
     for (const row of due.results) {
       const spent = github.used;
-      const mark = (at: number) => row.step === 'checks'
-        ? db.prepare('UPDATE pull_requests SET checks_read_at = ? WHERE bounty_id = ? AND number = ?').bind(at, row.id, row.number).run()
-        : db.prepare('UPDATE bounties SET details_read_at = ? WHERE id = ?').bind(at, row.id).run();
+      const mark = (at: number) => db.prepare('UPDATE bounties SET details_read_at = ? WHERE id = ?').bind(at, row.id).run();
       await mark(row.issue_state === 'open' ? stale : closedStale);
       try {
         if (!checked.has(row.id)) checked.set(row.id, !(row.seen_at < completeAt && (row.issue_state === 'open' || await isOwed(db, row.id))) || await readIssueAgain(env, github, row.id, row.repository, row.issue_number, now));
         if (!checked.get(row.id)) continue;
-        if (row.step === 'pulls') {
-          await readPullRequests(env, github, row.id, row.repository);
-          // A list that took a run's last read leaves none for the landing check and the payment comments, the same way every
-          // time. It keeps its place, so the next run starts with it and has reads left for them.
-          const cut = spent > 0 && github.left === 0;
-          if (cut) await mark(row.at);
-          await readFirstSight(env, github, row.id, row.repository);
-          if (!cut) await mark(now);
-          await readSinceWork(env, github, row.id, row.repository);
-          await readOnDefault(env, github, row.id, row.repository);
-          await readPaymentComments(env, github, row.id, row.repository, row.issue_number);
-        } else {
-          await readChecks(env, github, row.id, row.repository, row.number!, row.head!, now);
-        }
+        await readPullRequests(env, github, row.id, row.repository);
+        // A list that took a run's last read leaves none for the landing check and the payment comments, the same way every
+        // time. It keeps its place, so the next run starts with it and has reads left for them.
+        const cut = spent > 0 && github.left === 0;
+        if (cut) await mark(row.at);
+        await readFirstSight(env, github, row.id, row.repository);
+        if (!cut) await mark(now);
+        await readSinceWork(env, github, row.id, row.repository);
+        await readOnDefault(env, github, row.id, row.repository);
+        await readPaymentComments(env, github, row.id, row.repository, row.issue_number);
       } catch (error) {
         // A step the budget stopped before its first read keeps its place.
         if (error instanceof BudgetSpent && github.used === spent) await mark(row.at);

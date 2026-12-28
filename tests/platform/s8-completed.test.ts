@@ -15,9 +15,9 @@ async function seed(r: Rig, { number, reward, closed = false }: Seed): Promise<s
   const id = `bt-${String(number).padStart(12, '0')}`;
   const repository = 'example-org/repo-s8';
   await r.env.DB.prepare(`INSERT INTO repositories (name, default_branch, read_at) VALUES (?, 'main', ?) ON CONFLICT (name) DO NOTHING`).bind(repository, NOW).run();
-  await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, seen_at, listed_seq)
-    VALUES (?, ?, ?, ?, ?, 'owner', 8001, ?, ?, ?, ?, ?, ?, ?)`)
-    .bind(id, repository, number, `Issue #${number}`, `Task for issue #${number}`, closed ? 'closed' : 'open', closed ? ago(20) : null, reward, new Date(NOW).toISOString(), '0'.repeat(40), NOW, number).run();
+  await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, seen_at)
+    VALUES (?, ?, ?, ?, ?, 'owner', 8001, ?, ?, ?, ?, ?, ?)`)
+    .bind(id, repository, number, `Issue #${number}`, `Task for issue #${number}`, closed ? 'closed' : 'open', closed ? ago(20) : null, reward, new Date(NOW).toISOString(), '0'.repeat(40), NOW).run();
   return id;
 }
 const pull = (r: Rig, id: string, number: number, author: string, merged: string | null, onDefault: number | null = 1) =>

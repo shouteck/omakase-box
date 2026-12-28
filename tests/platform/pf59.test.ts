@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { checkedPaying } from '../../packages/box-bounty/pay.js';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
-import { paymentSetup } from '../../packages/box-platform/src/payment-setup.js';
 import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import type { StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
@@ -60,12 +59,9 @@ async function saveOn(provider: Provider, maximum: number): Promise<{ status: nu
   await switchOn(maximum);
   return answer;
 }
-/** A method saved before PF59 and no maximum set, with what was left in the old columns and the old table of repository switches. */
-async function leftover(provider: Provider, limit: number | null, switches: Record<string, number> = {}): Promise<void> {
-  const db = r.env.DB;
-  if (provider === 'stripe') await db.prepare(`INSERT INTO pay_settings (github_id, customer_id, payment_method, card_label, limit_per_bounty) VALUES (?, 'cus_old', 'pm_old', 'visa ending 1111', ?)`).bind(OWNER.github_id, limit).run();
-  else await db.prepare(`INSERT INTO paypal_vault (github_id, payment_token, label, limit_per_bounty) VALUES (?, 'VAULTOLD', 'Saved PayPal', ?)`).bind(OWNER.github_id, limit).run();
-  for (const [repository, reward] of Object.entries(switches)) await db.prepare('INSERT INTO pay_repositories (github_id, repository, on_at, limit_per_bounty) VALUES (?, ?, ?, ?)').bind(OWNER.github_id, repository, at(0), reward).run();
+/** A method saved before PF59: a card, and no maximum ever set. */
+async function leftover(): Promise<void> {
+  await r.env.DB.prepare(`INSERT INTO pay_settings (github_id, customer_id, payment_method, card_label) VALUES (?, 'cus_old', 'pm_old', 'visa ending 1111')`).bind(OWNER.github_id).run();
 }
 async function solver(provider: Provider): Promise<void> {
   if (provider === 'stripe') {
@@ -134,7 +130,6 @@ describe.each(['stripe'] as const)('PF59 through %s: one saved method and one ma
     await settle();
     expect(taken()).toEqual([10, 25]);
     expect([await stateOf(below), await stateOf(equal), await stateOf(above)]).toEqual(['paid', 'paid', 'refused-over-limit']);
-    expect(await r.env.DB.prepare('SELECT 1 FROM pay_repositories').first()).toBeNull();
   });
 
   it('above the maximum the bounty stays owed in full, says why, and one click pays all of it', async () => {
@@ -157,8 +152,6 @@ describe.each(['stripe'] as const)('PF59 through %s: one saved method and one ma
     const open = { state: 'open', closedAt: undefined, pulls: [] } as unknown as Partial<StandinIssue>;
     const [covered, over] = [await merged(25, open), await merged(26, open)];
     expect([(await bounty(covered)).pays_on_merge, (await bounty(over)).pays_on_merge]).toEqual([true, false]);
-    expect(await get(`/api/pay-on-merge?repository=${LEDGER}`)).toEqual({ repository: LEDGER, set_up: true, on_for: [OWNER.login] });
-    expect((await get(`/api/pay-on-merge?repository=${LITE}`)).on_for).toEqual([]);
   });
 
   // Must fail: a method is never saved without its maximum.
@@ -256,7 +249,7 @@ describe.each(['stripe'] as const)('PF59 through %s: a method saved with no maxi
   const NONE = 'Automatic payment is off. Nothing was charged.';
 
   it('a merge is never charged, and setting the maximum pays later merges only', async () => {
-    await solver(provider); await leftover(provider, 50);
+    await solver(provider); await leftover();
     expect((await setup()).automatic).toEqual({ state: 'off', maximum: 100000 });
     const early = await merged(20); await settle();
     expect(taken()).toEqual([]);
@@ -264,27 +257,14 @@ describe.each(['stripe'] as const)('PF59 through %s: a method saved with no maxi
     expect(fact.pays_on_merge).toBe(false);
     expect(fact.pay_on_merge.reasons.join(' ')).toContain(NONE);
     expect((await get('/api/me', owner)).bounties.list[0]).toMatchObject({ stage: 'due', note: null });
-    expect((await get(`/api/pay-on-merge?repository=${LEDGER}`)).on_for).toEqual([]);
     expect((await post('/api/me/pay', { automatic: true, maximum: 50 })).body.pay.automatic).toEqual({ state: 'on', maximum: 50 });
     await settle(); expect(taken(), 'merged before the maximum was set').toEqual([]);
     await merged(11); await settle();
     expect(taken()).toEqual([11]);
   });
 
-  it('a leftover repository switch changes nothing, without a maximum or with one', async () => {
-    await solver(provider); await leftover(provider, 50, { [LEDGER]: 20 });
-    expect((await setup()).automatic).toEqual({ state: 'off', maximum: 100000 });
-    await merged(20); await settle();
-    expect(taken()).toEqual([]);
-    expect((await get(`/api/pay-on-merge?repository=${LEDGER}`)).on_for).toEqual([]);
-    await post('/api/me/pay', { automatic: true, maximum: 30 }); await settle();
-    expect(taken(), 'the switch was on when it merged').toEqual([]);
-    await merged(15); await merged(21, { repository: LITE }); await settle();
-    expect(taken()).toEqual([15, 21]);
-  });
-
   it('replacing that method keeps automatic payment off, at the maximum in force, and turning off stays off', async () => {
-    await leftover(provider, 50);
+    await leftover();
     expect((await save(provider)).status).toBe(200);
     expect((await setup()).automatic).toEqual({ state: 'off', maximum: 100000 });
     expect((await post('/api/me/pay', { automatic: false })).body.pay.automatic).toEqual({ state: 'off', maximum: 100000 });
@@ -322,7 +302,7 @@ describe.each(['stripe'] as const)('PF59 through %s: the payment line of the own
   });
 
   it('with no maximum the owner pays, also once a later maximum is set', async () => {
-    await solver(provider); await leftover(provider, 50);
+    await solver(provider); await leftover();
     const id = await merged(20);
     expect(await toolSays(id)).toBe('owner');
     await settle(); expect(await toolSays(id)).toBe('owner');
@@ -425,7 +405,7 @@ describe('PF59: saving a card never turns automatic payment on', () => {
   });
 
   it('an owner who had it on before this change still has it on', async () => {
-    await solver('stripe'); await leftover('stripe', null);
+    await solver('stripe'); await leftover();
     await r.env.DB.prepare('INSERT INTO automatic_payment (github_id, maximum, on_at) VALUES (?, 40, ?)').bind(OWNER.github_id, at(-500)).run();
     expect((await setup()).automatic).toMatchObject({ state: 'on', maximum: 40 });
     expect((await save('stripe')).status).toBe(200);

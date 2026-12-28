@@ -41,6 +41,8 @@ export async function log(db: Db, at: number, reason: string, issue: string | nu
   await db.batch(logStatements(db, at, reason, issue));
 }
 
+/** A pull request row, as `p`, is a solution: not a draft, unless the owner already accepted it. */
+export const SOLUTION = `(p.state != 'draft' OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number))`;
 /** A paid_clicks row is a record of payment only when the solver wrote it about themself ("I got paid") and has not withdrawn it. */
 export const SOLVER_SAID = (row = 'paid_clicks'): string => `${row}.withdrawn = 0 AND ${row}.by_login = ${row}.to_login COLLATE NOCASE`;
 
@@ -84,7 +86,7 @@ const hidden = (db: Db, where: string, value: string, now: number): Statement[] 
   db.prepare(`UPDATE bounties AS b SET gone_at = ?, title = '', task = '', repository = '', issue_number = 0, work_commit = '', issue_state = 'closed', closed_at = NULL WHERE ${where} AND b.gone_at IS NULL AND ${OWED}`).bind(new Date(now).toISOString(), value),
   db.prepare(`DELETE FROM pull_requests WHERE bounty_id IN (SELECT id FROM bounties WHERE gone_at IS NOT NULL) AND state != 'merged'
     AND NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = pull_requests.bounty_id AND a.pull_number = pull_requests.number)`),
-  db.prepare(`UPDATE pull_requests SET head_sha = NULL, checks_sha = NULL, checks_state = NULL, landing_sha = CASE WHEN landing_sha IS NULL THEN NULL ELSE '' END
+  db.prepare(`UPDATE pull_requests SET head_sha = NULL, landing_sha = CASE WHEN landing_sha IS NULL THEN NULL ELSE '' END
     WHERE bounty_id IN (SELECT id FROM bounties WHERE gone_at IS NOT NULL)`)
 ];
 

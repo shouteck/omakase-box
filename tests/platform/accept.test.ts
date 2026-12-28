@@ -117,6 +117,18 @@ describe('PF71: accepting starts a payment', () => {
     expect(await acceptance()).toEqual({ pull_number: 7 });
   });
 
+  // A draft is not shown as a solution, but the owner's accept of one stands: it is charged and it is shown.
+  it('accepting a draft pays it, and it is shown once accepted', async () => {
+    await open([pull(7, SHA_A, { draft: true })]);
+    const shown = async () => ((await (await handle(new Request(`${ORIGIN}/bounties/${ID}.json`), env)).json()) as any).bounty.solution_list.map((entry: any) => entry.number);
+    expect(await shown()).toEqual([]);
+    accept(7, SHA_A, 3);
+    await look(); await look();
+    expect(charged()).toMatchObject([{ amount: 4500 }]);
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    expect(await shown()).toEqual([7]);
+  });
+
   it('accept then merge of the same solution charges once', async () => {
     await open([pull(7, SHA_A)]);
     accept(7, SHA_A, 3);

@@ -7,7 +7,7 @@ import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, NOW, rig, type Rig, refreshUntilDone, SCHEMA } from './support.js';
+import { MINUTE, NOW, rig, type Rig, refreshUntilDone, schemaAt } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 
 const ORIGIN = 'https://board.test';
@@ -101,7 +101,7 @@ describe('the migration files', () => {
   /** The schema as it was before PF74: no gone_at column and no record of these files. */
   const before = () => {
     const db = new DatabaseSync(':memory:');
-    db.exec(readFileSync(SCHEMA, 'utf8').replace(', gone_at TEXT);', ');').replace(/,\n  \('pf74[^\n]*\)(?=[,;])/g, ''));
+    db.exec(schemaAt('78bd22e8').replace(', gone_at TEXT);', ');').replace(/,\n  \('pf74[^\n]*\)(?=[,;])/g, ''));
     return db;
   };
   const all = (db: DatabaseSync, sql: string) => db.prepare(sql).all().map(row => ({ ...row }));
@@ -304,7 +304,7 @@ describe('what is owed stays', () => {
     const { owner, solver } = await owed();
     await happen();
     const row = (await bountyRow())!;
-    expect(row).toMatchObject({ title: '', task: '', repository: '', issue_author: null, amount: 45, poster: OWNER });
+    expect(row).toMatchObject({ title: '', task: '', repository: '', amount: 45, poster: OWNER });
     expect(row.gone_at).not.toBeNull();
     expect(JSON.stringify(row)).not.toMatch(/Secret|example-org/);
     expect((await me(owner)).you_owe).toMatchObject([{ id: ID, title: GONE_TITLE, amount: 45, to: SOLVER, gone: 7 }]);

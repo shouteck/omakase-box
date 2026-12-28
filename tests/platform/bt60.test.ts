@@ -86,22 +86,6 @@ describe('BT60: the board lists no bounty below the minimum reward', () => {
     expect(await ids(r)).toEqual([FIVE]);
   });
 
-  it('13. the feed\'s schema says a reward is at least the minimum', async () => {
-    const schema = JSON.parse((await text(r, '/bounties.schema.json')).text) as unknown;
-    const found: unknown[] = [];
-    const walk = (value: unknown): void => {
-      if (Array.isArray(value)) { value.forEach(walk); return; }
-      if (value === null || typeof value !== 'object') return;
-      const entry = value as Record<string, unknown>;
-      const amount = (entry['properties'] as Record<string, Record<string, unknown>> | undefined)?.['amount'];
-      if (amount !== undefined && (entry['properties'] as Record<string, unknown>)['currency'] !== undefined) found.push(amount['minimum']);
-      Object.values(entry).forEach(walk);
-    };
-    walk(schema);
-    expect(found.length, 'no reward amount in the schema').toBeGreaterThan(0);
-    expect(found.every(minimum => minimum === MINIMUM_REWARD_USD)).toBe(true);
-  });
-
   it('14. the deployed config does not carry the testing allowance', () => {
     const config = readFileSync(fileURLToPath(new URL('../../packages/box-platform/wrangler.toml', import.meta.url)), 'utf8');
     expect(config).not.toContain('ALLOW_ZERO_FOR_TESTING');

@@ -337,7 +337,7 @@ describe('visibility, on the real routes', () => {
   it('a restricted method is in no public page, feed or MCP output, for anyone, even the owner it is shown to', async () => {
     await saveQuill(await signIn(PAYEE));
     const public_ = await everyPublicAnswer(null);
-    expect(public_).toContain(PUBLIC_LINK);
+    expect(public_).not.toContain(PUBLIC_LINK);
     expect(public_).toContain('find');
     expect(public_).not.toContain(SECRET_EMAIL);
     for (const who of [THIRD, OWNER, PAYEE]) expect(await everyPublicAnswer(await signIn(who))).not.toContain(SECRET_EMAIL);

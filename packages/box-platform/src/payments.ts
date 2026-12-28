@@ -3,14 +3,10 @@
 // purge. Each fact says whose word it is; none of this says who is right.
 import { chargeWords } from './charge-words.js';
 import { type Counted, countMerges, landedSql, SINCE, verdictOf } from './merge-counts.js';
-import { type Db, ON_GITHUB, SOLVER_SAID } from './store.js';
+import { type Db, SOLVER_SAID } from './store.js';
 import { currentReceipt, type PaidEvent, payeeOf, type PaymentFacts, type Receipt, same } from './visibility.js';
 
-const DAY = 86400000;
-const LATE_DAYS = 14; // What is shown first, and one filter value. Never a deadline.
-export const LISTED_WITH_ACCESS: readonly string[] = ['OWNER', 'MEMBER', 'COLLABORATOR'];
-
-export type MergedPull = { number: number; author: string; author_id?: number | null; merged_at: string; association: string | null; on_default: number | null; landing_sha?: string | null; state?: string;
+export type MergedPull = { number: number; author: string; author_id?: number | null; merged_at: string; on_default: number | null; landing_sha?: string | null; state?: string;
   /** BT67: 1 when the head was already on the default branch when the board first read it open. */
   head_on_default_at_sight?: number | null; pushed?: number | null; pushed_new?: number | null };
 export type Paid = PaidEvent & { by: string; source: 'board' | 'stripe' | 'paypal' };
@@ -68,14 +64,6 @@ export function notCounted(pull: Pick<MergedPull, 'author' | 'author_id'>, poste
   if ((posterId != null && pull.author_id === posterId) || same(pull.author, poster)) return { solver: pull.author, because: 'the solver is the poster' };
   return null;
 }
-/** The owner's record rule, unchanged: a merge by the poster, or by someone GitHub lists as owner, member or collaborator, or whose relation is not stated, is counted nowhere. Not a payment rule. */
-export function notCountedOnRecord(pull: Pick<MergedPull, 'author' | 'author_id' | 'association'>, poster: string, posterId?: number | null): NotCounted | null {
-  const own = notCounted(pull, poster, posterId);
-  if (own !== null) return own;
-  if (pull.association === null) return { solver: pull.author, because: 'GitHub did not say how they relate to the repository' };
-  return LISTED_WITH_ACCESS.includes(pull.association) ? { solver: pull.author, because: `GitHub lists them as ${pull.association.toLowerCase()} of the repository` } : null;
-}
-
 const AUTHORS_SHOWN = 10; // A detail has a stated size; solution_list and the issue have the rest.
 const shownOf = <T>(list: readonly T[]): readonly T[] => list.slice(0, AUTHORS_SHOWN);
 
@@ -92,7 +80,7 @@ export function paymentOf(input: BountyPayment) {
   const providerAnswer = input.charge != null && ['paid', 'refunded', 'disputed', 'declined', 'stripe-refused', 'provider-refused', 'owner-must-authenticate', 'owner-paying', 'solver-disconnected'].includes(input.charge.state);
   // A row settled as not counted under the former association rule is owed, not a charge: it is never charged by itself.
   const charge = input.charge == null || input.charge.state === 'not-counted' ? null : { state: input.charge.state, at: input.charge.at, origin: input.charge.origin ?? null, provider: input.charge.provider ?? null, words: chargeWords(input.charge.state, input.charge.provider ?? null, input.charge.pull_number), whose_word: !providerAnswer ? 'the board\'s' as const : viaPayPal ? 'the board\'s, from PayPal\'s answer' as const : 'the board\'s, from Stripe\'s answer' as const };
-  const none = { owed: null, recorded_paid: null, solver_says: null, excluded_from_counts: null, charge };
+  const none = { owed: null, recorded_paid: null, solver_says: null, charge };
   if (input.amount === 0) return { state: 'no-reward' as PaymentState, ...none, note: 'No reward is stated, so nothing is owed.' };
   if (landed.length === 0) {
     // The poster's own is named by none of these.
@@ -111,8 +99,6 @@ export function paymentOf(input: BountyPayment) {
   const fact = input.accepted != null && paidPull !== undefined ? `pull request #${paidPull.number} accepted`
     : chargedPull !== undefined && paidPull !== undefined ? `pull request #${paidPull.number} ${paidPull.state === 'merged' ? 'merged' : 'linked to the issue'}` : paidPull === undefined ? `pull requests ${shownOf(landed).map(pull => `#${pull.number}`).join(' and ')}${landed.length > AUTHORS_SHOWN ? ` and ${landed.length - AUTHORS_SHOWN} more` : ''} merged` : `pull request #${paidPull.number} merged`;
   const owed = { to: payee, ...(payee === null ? { to_one_of: shownOf(landed).map(pull => pull.author) } : {}), amount: input.amount, since, fact, source: 'github' as const };
-  const reasons = (paidPull === undefined ? landed : [paidPull]).map(pull => notCountedOnRecord(pull, input.poster, input.poster_id));
-  const excluded = reasons.every(reason => reason !== null) ? reasons[0]! : null;
   const record = facts.record as Paid | null;
   const receipt = facts.receipt as (Receipt & { payee: string }) | null;
   const state: PaymentState = record === null ? (payee === null ? 'owner-decides' : 'owed') : receipt === null ? 'recorded' : 'confirmed';
@@ -123,48 +109,12 @@ export function paymentOf(input: BountyPayment) {
       ...((record.source === 'stripe' || record.source === 'paypal') ? { origin: input.charge?.origin ?? null } : {}),
       ...(landed.length > 1 ? { chosen_by_owner_from: shownOf(landed).map(pull => pull.author) } : {})
     },
-    solver_says: receipt === null ? null : { by: receipt.payee, at: receipt.at, word: receipt.says, whose_word: 'the solver\'s' as const, source: 'board' as const },
-    excluded_from_counts: excluded
+    solver_says: receipt === null ? null : { by: receipt.payee, at: receipt.at, word: receipt.says, whose_word: 'the solver\'s' as const, source: 'board' as const }
   };
 }
 export type Payment = ReturnType<typeof paymentOf>;
 /** The pull request only the poster can confirm, or null. */
 export const confirmOf = (payment: Payment): number | null => 'confirm' in payment ? (payment.confirm as { number: number }).number : null;
-
-const median = (values: readonly number[]): number | null => {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = sorted.length >> 1;
-  return Math.round(sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2);
-};
-const daysBetween = (from: string, to: number): number => Math.max(0, Math.floor((to - Date.parse(from)) / DAY));
-
-export type OwnerRecord = { has_history: boolean; merged: number; recorded_paid: number; confirmed_received: number; from_solvers: number; owed_now: number; oldest_owed_days: number; median_days_to_record_paid: number | null };
-
-/** One owner's counts, from their bounties. Always this shape; a merge not counted is in none of them. */
-export function ownerRecord(inputs: readonly BountyPayment[], now: number): OwnerRecord {
-  const counted = inputs.map(paymentOf).filter(payment => payment.owed !== null && payment.excluded_from_counts === null);
-  const inState = (...states: PaymentState[]) => counted.filter(payment => states.includes(payment.state));
-  const recorded = inState('recorded', 'confirmed');
-  const owing = inState('owed', 'owner-decides');
-  const confirmed = inState('confirmed');
-  return {
-    has_history: counted.length > 0,
-    merged: counted.length,
-    recorded_paid: recorded.length,
-    confirmed_received: confirmed.length,
-    from_solvers: new Set(confirmed.map(payment => payment.solver_says!.by.toLowerCase())).size,
-    owed_now: owing.length,
-    oldest_owed_days: owing.reduce((oldest, payment) => Math.max(oldest, daysBetween(payment.owed!.since, now)), 0),
-    median_days_to_record_paid: median(recorded.map(payment => daysBetween(payment.owed!.since, Date.parse(payment.recorded_paid!.at))))
-  };
-}
-
-export const OWNER_RECORD_FILTERS: Record<string, (record: OwnerRecord) => boolean> = {
-  'confirmed-payments': record => record.confirmed_received > 0,
-  'confirmed-none-late': record => record.confirmed_received > 0 && record.oldest_owed_days <= LATE_DAYS,
-  'no-history': record => !record.has_history
-};
 
 /** Every bounty matching `where` with a merge or provider attempt. `where` is SQL over `b`. */
 export async function loadPayments(db: Db, where: string, ...values: readonly (string | number)[]): Promise<BountyPayment[]> {
@@ -172,7 +122,7 @@ export async function loadPayments(db: Db, where: string, ...values: readonly (s
   const rows = (await db.prepare(`SELECT b.id, b.title, b.repository, b.amount, b.poster, b.poster_id, ${SINCE} AS since ${scope}`).bind(...values).all<Pick<BountyPayment, 'id' | 'title' | 'repository' | 'amount' | 'poster' | 'poster_id' | 'since'>>()).results;
   if (rows.length === 0) return [];
   const within = `bounty_id IN (SELECT b.id ${scope})`;
-  const pulls = (await db.prepare(`SELECT bounty_id, number, author, author_id, merged_at, association, on_default, landing_sha, head_on_default_at_sight, pushed, pushed_new, state FROM pull_requests WHERE (state = 'merged' OR EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = pull_requests.bounty_id AND c.pull_number = pull_requests.number AND c.state = 'paid') OR EXISTS (SELECT 1 FROM paid_clicks c WHERE c.bounty_id = pull_requests.bounty_id AND c.to_login = pull_requests.author COLLATE NOCASE AND ${SOLVER_SAID('c')}) OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = pull_requests.bounty_id AND a.pull_number = pull_requests.number)) AND ${within} ORDER BY number`).bind(...values).all<MergedPull & { bounty_id: string }>()).results;
+  const pulls = (await db.prepare(`SELECT bounty_id, number, author, author_id, merged_at, on_default, landing_sha, head_on_default_at_sight, pushed, pushed_new, state FROM pull_requests WHERE (state = 'merged' OR EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = pull_requests.bounty_id AND c.pull_number = pull_requests.number AND c.state = 'paid') OR EXISTS (SELECT 1 FROM paid_clicks c WHERE c.bounty_id = pull_requests.bounty_id AND c.to_login = pull_requests.author COLLATE NOCASE AND ${SOLVER_SAID('c')}) OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = pull_requests.bounty_id AND a.pull_number = pull_requests.number)) AND ${within} ORDER BY number`).bind(...values).all<MergedPull & { bounty_id: string }>()).results;
   const clicks = (await db.prepare(`SELECT bounty_id, by_login AS by, to_login AS "to", at, amount, withdrawn FROM paid_clicks WHERE ${SOLVER_SAID()} AND ${within}`).bind(...values).all<PaidEvent & { bounty_id: string; by: string }>()).results;
   const receipts = (await db.prepare(`SELECT bounty_id, payee, says, record_at, at FROM receipts WHERE ${within}`).bind(...values).all<Receipt & { bounty_id: string; payee: string }>()).results;
   const accepted = (await db.prepare(`SELECT bounty_id, pull_number AS number, accepted_at AS at FROM acceptances WHERE ${within}`).bind(...values).all<{ bounty_id: string; number: number; at: string }>()).results;
@@ -189,20 +139,3 @@ export async function loadPayments(db: Db, where: string, ...values: readonly (s
 
 /** A bounty with no merge has nothing to load, and still has a payment answer. */
 export const emptyPayment = (row: Pick<BountyPayment, 'id' | 'title' | 'repository' | 'amount' | 'poster'> & { poster_id?: number | null }): BountyPayment => ({ id: row.id, title: row.title, repository: row.repository, amount: row.amount, poster: row.poster, poster_id: row.poster_id ?? null, pulls: [], click: null, receipt: null });
-
-/** Each named owner's counts, keyed in lower case. An owner with no merges has the same shape, zeros and no history. */
-export async function ownerRecords(db: Db, logins: readonly string[], now: number): Promise<Map<string, OwnerRecord>> {
-  const lower = [...new Set(logins.map(login => login.toLowerCase()))];
-  const all = await loadPayments(db, `${ON_GITHUB} AND LOWER(b.poster) IN (SELECT value FROM json_each(?))`, JSON.stringify(lower));
-  return new Map(lower.map(login => [login, ownerRecord(all.filter(input => input.poster.toLowerCase() === login), now)]));
-}
-
-/** The lower-case logins of owners with a counted merge meeting this filter; `no-history` is everyone but those with history. */
-export async function ownersMatching(db: Db, filter: string, now: number): Promise<{ logins: string[]; negate: boolean }> {
-  const all = await loadPayments(db, ON_GITHUB);
-  const posters = [...new Set(all.map(input => input.poster.toLowerCase()))];
-  const records = posters.map(login => [login, ownerRecord(all.filter(input => input.poster.toLowerCase() === login), now)] as const);
-  if (filter === 'no-history') return { logins: records.filter(([, record]) => record.has_history).map(([login]) => login), negate: true };
-  const test = OWNER_RECORD_FILTERS[filter]!;
-  return { logins: records.filter(([, record]) => test(record)).map(([login]) => login), negate: false };
-}

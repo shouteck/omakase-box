@@ -2,35 +2,21 @@
 // filtered here on the server. No unfiltered record ever leaves this file.
 import { accountResponse } from './account.js';
 import { attemptOf } from './attempt.js';
-import { applyEvent, payingIds, payOnMergeOf, mergePaymentFact } from './charge.js';
+import { applyEvent, payingIds, mergePaymentFact } from './charge.js';
 import { owedNow } from './payment-agent.js';
-import { paymentSetupFacts } from './payment-setup.js';
 import { applyPayPalEvent, authorTakes } from './paypal-pay.js';
 import { PayPalUnavailable, webhookHolds } from './paypal.js';
-import { waysOfBounty } from './pay-ways.js';
 import { signatureHolds } from './stripe.js';
-import { feedResponse, detailResponse, schemaResponse, waysOn } from './feed.js';
+import { feedResponse, detailResponse } from './feed.js';
 import type { Env } from './github.js';
 import { hintResponse } from './hint.js';
 import { llmsResponse } from './llms.js';
 import { sitemapResponse } from './sitemap.js';
 import { mcpResponse } from './mcp.js';
-import { ownerRecords } from './payments.js';
 import { secured } from './security-headers.js';
-import { addOwnerRecord, chipFactsOf, COMPLETED_AT, COMPLETED_WHERE, DAY, filterOf, freshness, FROM_LISTED, languagesOf, OPEN_COUNT, OPEN_WHERE, paymentsOf, solverOf, summaryOf, UNSETTLED_WHERE, readBounty, stateOf } from './query.js';
+import { chipFactsOf, COMPLETED_AT, COMPLETED_WHERE, DAY, filterOf, freshness, FROM_LISTED, languagesOf, OPEN_COUNT, OPEN_WHERE, paymentsOf, solverOf, summaryOf, UNSETTLED_WHERE, readBounty, stateOf } from './query.js';
 
 const PAGE_SIZE = 20;
-/** Addresses taken away with the board's statistics and RSS (owner, 24 December 2026): each answers 410 with the feed's address. */
-const REMOVED = new Set(['/rss.xml', '/numbers.json', '/numbers.schema.json']);
-/** GitHub's own login form: letters and digits, single hyphens inside, at most 39. */
-const GITHUB_LOGIN = /^[A-Za-z\d]+(?:-[A-Za-z\d]+)*$/;
-/** PF70 (coordinator, 24 December 2026): the track-record pages under /owner/ and /solver/ are withdrawn. A GitHub login goes to its GitHub page; anything else goes to the board. The target host never comes from the address. */
-function formerPage(url: URL): Response | null {
-  if (!/^\/(owner|solver)(\/|$)/.test(url.pathname)) return null;
-  const login = /^\/(?:owner|solver)\/([^/]+)\/?$/.exec(url.pathname)?.[1];
-  if (login !== undefined && login.length <= 39 && GITHUB_LOGIN.test(login)) return Response.redirect(`https://github.com/${login}`, 308);
-  return Response.redirect(new URL('/board/', url), 308);
-}
 const SOLUTIONS_MAX = 50;
 
 const NOT_ON_BOARD = 'This bounty is not on Omakase Box. The address may be mistyped, on a private repository (those are never listed), or posted in the last few minutes. Next: search Omakase Box.';
@@ -60,16 +46,18 @@ async function board(env: Env, url: URL, now: number): Promise<Response> {
   // The shared filters come from filterOf, which the feed and the machine interface use too. The board's own (several
   // languages, the task in the search, automatic payment, the fewest sort) are added here, so those answers do not change.
   const shared = new URLSearchParams(q);
-  for (const name of ['language', 'query', 'sort', 'automatic']) shared.delete(name);
-  const filter = filterOf(shared, now, ['min_reward', 'max_age_days', 'page']);
+  for (const name of ['language', 'query', 'sort', 'automatic', 'solutions']) shared.delete(name);
+  const filter = filterOf(shared, ['min_reward', 'page']);
   if ('error' in filter) return json(400, { error: filter.error });
   const sort = q.get('sort') ?? 'newest';
   if (!BOARD_SORTS.includes(sort)) return json(400, { error: `sort: "${sort.slice(0, 40)}" is not allowed. Next: one of ${BOARD_SORTS.join(', ')}.` });
   const query = q.get('query') ?? '';
   if (query.length > BOARD_QUERY_MAX) return json(400, { error: `query: at most ${BOARD_QUERY_MAX} characters. Next: shorten it.` });
   if (q.get('automatic') !== null && q.get('automatic') !== '1') return json(400, { error: 'automatic: "' + (q.get('automatic') ?? '').slice(0, 40) + '" is not allowed. Next: 1, or leave it out.' });
-  await addOwnerRecord(env.DB, q, filter, now);
+  const solutions = q.get('solutions');
+  if (solutions && solutions !== 'none') return json(400, { error: `solutions: "${solutions.slice(0, 40)}" is not allowed. Next: none, or leave it out.` });
   const { where, values } = filter;
+  if (solutions) where.push(`${OPEN_COUNT} = 0`);
   const languageNames = q.getAll('language').filter(name => name !== '');
   if (languageNames.length > 0) {
     // Any of the named languages matches: the main language, or any of the held list.
@@ -105,7 +93,6 @@ async function board(env: Env, url: URL, now: number): Promise<Response> {
   for (const row of openLanguages.results) for (const name of languagesOf(row.language, row.languages)) counted.set(name, (counted.get(name) ?? 0) + 1);
   const languages = [...counted].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([name]) => name);
   const repositories = await env.DB.prepare(`SELECT DISTINCT b.repository AS v ${allOpen} ORDER BY v`).all<{ v: string }>();
-  const records = await ownerRecords(env.DB, rows.results.map(row => row.poster), now);
   const paying = await payingIds(env, rows.results.map(row => row.id));
   const items = [];
   for (const row of rows.results) {
@@ -115,7 +102,7 @@ async function board(env: Env, url: URL, now: number): Promise<Response> {
     items.push({
       id: row.id, title: row.title, amount: row.amount, repository: row.repository, language: row.language,
       languages: languagesOf(row.language, row.languages), summary: summaryOf(row.task, row.title),
-      poster: row.poster, record: records.get(row.poster.toLowerCase()), solutions_open: row.solutions_open,
+      poster: row.poster, solutions_open: row.solutions_open,
       solvers: solvers.results.map(one => one.login), automatic: paying.has(row.id),
       age_days: Math.max(0, Math.floor((now - Date.parse(row.created_at)) / DAY))
     });
@@ -202,7 +189,6 @@ async function bounty(env: Env, id: string, now: number, origin: string): Promis
       automatic_with: paying ? ['stripe'] : [],
       default_branch: row.default_branch,
       posted_at: row.created_at,
-      approved_by: row.approved_by,
       work_commit: row.work_commit,
       branch: `box-bounty/${row.id}`,
       links: { issue: `${base}/issues/${row.issue_number}`, branch: `${base}/tree/box-bounty/${row.id}` },
@@ -213,7 +199,6 @@ async function bounty(env: Env, id: string, now: number, origin: string): Promis
       pays_on_merge: paying,
       pay_on_merge: await mergePaymentFact(env, row.id, origin),
       owed_now: await owedNow(env, row.id, origin),
-      how_it_pays: { ways: waysOfBounty(row.amount, waysOn(env), paying) },
       ...await authorTakes(env, row.id),
       agents_welcome: true,
       attempt: attemptOf(row)
@@ -271,30 +256,11 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (url.pathname === '/api/paypal/webhook' && request.method === 'POST') return paypalWebhook(request, env, now);
   if (request.method !== 'GET' && request.method !== 'HEAD') return json(405, { error: 'Read-only. Next: use GET.' });
   if (url.pathname === '/bounties.json') return feedResponse(request, env, now);
-  if (url.pathname === '/bounties.schema.json') return schemaResponse(request);
   if (url.pathname === '/llms.txt') return llmsResponse(request);
   if (url.pathname === '/sitemap.xml') return sitemapResponse();
-  // The pages that were here are Get started now (the redirects are permanent; a fragment on the old address is kept by the browser).
-  if (['/post', '/post/', '/docs', '/docs/', '/how', '/how/', '/agents', '/agents/', '/delegate', '/delegate/'].includes(url.pathname)) return Response.redirect(new URL('/start/', url), 308);
-  if (url.pathname === '/earn' || url.pathname === '/earn/') return Response.redirect(new URL('/start/#solve', url), 308);
-  if (url.pathname === '/numbers' || url.pathname === '/numbers/') return Response.redirect(new URL('/board/', url), 308);
-  const former = formerPage(url);
-  if (former !== null) return former;
-  if (REMOVED.has(url.pathname) || /^\/api\/(solver|owner)\/[^/]+$/.test(url.pathname)) return json(410, { error: 'Removed. Next: /bounties.json.' });
   const file = /^\/bounties\/([^/]+)\.json$/.exec(url.pathname);
   if (file !== null) return detailResponse(request, env, decodeURIComponent(file[1]!), now);
   if (url.pathname === '/api/board') return board(env, url, now);
-  if (url.pathname === '/api/ways') return json(200, waysOn(env));
-  if (url.pathname === '/api/payment-setup/poster' || url.pathname === '/api/payment-setup/solver') {
-    const id = url.searchParams.get('bounty') ?? undefined;
-    if (id !== undefined && !/^bt-[a-f\d]{12}$/.test(id)) return json(400, { error: 'Use a bounty id: bt- followed by twelve hex digits.' });
-    return json(200, await paymentSetupFacts(env, url.origin, url.pathname.endsWith('/poster') ? 'poster' : 'solver', id));
-  }
-  if (url.pathname === '/api/pay-on-merge') {
-    const repository = url.searchParams.get('repository') ?? '';
-    if (!/^[A-Za-z\d-]{1,39}\/[A-Za-z\d._-]{1,100}$/.test(repository)) return json(400, { error: 'Name one repository as owner/name. Next: /api/pay-on-merge?repository=owner/name.' });
-    return json(200, await payOnMergeOf(env, repository));
-  }
   const detail = /^\/api\/b\/([^/]+)$/.exec(url.pathname);
   if (detail !== null) return bounty(env, decodeURIComponent(detail[1]!), now, url.origin);
   if (url.pathname.startsWith('/api/')) return json(404, { error: 'No such address. Next: /api/board.' });

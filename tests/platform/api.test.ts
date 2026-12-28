@@ -38,8 +38,6 @@ describe('filters and paging on a seeded 120', () => {
     ['language', '?language=python', (b: (typeof all)[number]) => b.language === 'Python'],
     ['repository', '?repository=example-org/repo-3', (b: (typeof all)[number]) => b.repo === 'example-org/repo-3'],
     ['stated reward', '?min_reward=50', (b: (typeof all)[number]) => b.amount >= 50],
-    ['age', '?max_age_days=30', (b: (typeof all)[number]) => b.n <= 30],
-    ['solutions: some', '?solutions=some', (b: (typeof all)[number]) => b.n % 10 === 0],
     ['solutions: none', '?solutions=none', (b: (typeof all)[number]) => b.n % 10 !== 0],
     ['query in a title', '?query=Fix', (b: (typeof all)[number]) => b.n % 2 === 0],
     ['query in a repository', '?query=repo-1', (b: (typeof all)[number]) => b.n % 8 === 1],

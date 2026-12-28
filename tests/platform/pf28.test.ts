@@ -11,7 +11,7 @@ const bounty = (n: number, over: Partial<StandinIssue> = {}): StandinIssue => ({
   createdAt: new Date(NOW - DAY).toISOString(), pulls: [], ...over
 });
 const closed = (n: number, over: Partial<StandinIssue> = {}) => bounty(n, { state: 'closed', closedAt: new Date(NOW - DAY / 2).toISOString(), ...over });
-const pullsOf = async (r: Rig, id: string) => (await r.env.DB.prepare('SELECT number, draft FROM pull_requests WHERE bounty_id = ? ORDER BY number').bind(id).all<{ number: number; draft: number }>()).results;
+const pullsOf = async (r: Rig, id: string) => (await r.env.DB.prepare('SELECT number, state FROM pull_requests WHERE bounty_id = ? ORDER BY number').bind(id).all<{ number: number; state: string }>()).results;
 describe('no bounty can stall the board\'s reading', { timeout: 120000 }, () => {
   let r: Rig;
   let live: Rig['env'] & { tickReads: number; closedStaleMs: number };
@@ -43,7 +43,7 @@ describe('no bounty can stall the board\'s reading', { timeout: 120000 }, () => 
     r.standin.issues.push(fresh);
     // Listed by the next search, then read within the board's 15-minute refresh.
     expect(await runs(30, async () => (await pullsOf(r, fresh.id)).length === 1)).not.toBeNull();
-    expect(await pullsOf(r, fresh.id)).toEqual([{ number: 60, draft: 1 }]);
+    expect(await pullsOf(r, fresh.id)).toEqual([{ number: 60, state: 'draft' }]);
   });
 
   it('a notice at 2 reads stores a new pull request on a bounty the board holds, the repository still read first', async () => {
@@ -54,7 +54,7 @@ describe('no bounty can stall the board\'s reading', { timeout: 120000 }, () => 
     const asked = r.standin.requests.length;
     expect(await lookNow(live, REPOSITORY, 1, one.id, r.clock.at)).toBe('budget-spent');
     expect(r.standin.requests.slice(asked)).toEqual([`/repos/${REPOSITORY}`, `/repos/${REPOSITORY}/pulls`]);
-    expect(await pullsOf(r, one.id)).toEqual([{ number: 9, draft: 1 }]);
+    expect(await pullsOf(r, one.id)).toEqual([{ number: 9, state: 'draft' }]);
     // The rest goes first in the next run.
     expect(await r.env.DB.prepare('SELECT details_read_at AS at FROM bounties WHERE id = ?').bind(one.id).first<{ at: number }>()).toEqual({ at: 0 });
     // A repository that turned private is read and dropped before anything of it is read.

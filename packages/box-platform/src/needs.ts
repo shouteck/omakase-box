@@ -40,7 +40,7 @@ export async function dueNeeds(env: Env, ids: readonly string[], now: number): P
     FROM bounties b ${OWNER_SETUP} LEFT JOIN charges c ON c.bounty_id = b.id
     WHERE b.id IN (SELECT value FROM json_each(?))`).bind(list).all<BountyRow>()).results;
   if (bounties.length === 0) return out;
-  const pulls = (await db.prepare(`SELECT bounty_id, number, author, author_id, merged_at, association, on_default, landing_sha, head_on_default_at_sight, pushed, pushed_new, state, head_sha, landing_check FROM pull_requests WHERE bounty_id IN (SELECT value FROM json_each(?)) ORDER BY number`).bind(list).all<PullRow>()).results;
+  const pulls = (await db.prepare(`SELECT bounty_id, number, author, author_id, merged_at, on_default, landing_sha, head_on_default_at_sight, pushed, pushed_new, state, head_sha, landing_check FROM pull_requests WHERE bounty_id IN (SELECT value FROM json_each(?)) ORDER BY number`).bind(list).all<PullRow>()).results;
   const accepted = (await db.prepare('SELECT bounty_id, pull_number, accepted_at FROM acceptances WHERE bounty_id IN (SELECT value FROM json_each(?))').bind(list).all<AcceptedRow>()).results;
   const perBounty = bounties.map(row => {
     const own = pulls.filter(pull => pull.bounty_id === row.id);
@@ -49,7 +49,7 @@ export async function dueNeeds(env: Env, ids: readonly string[], now: number): P
     const landed = landedOf({
       bounty: { poster: row.poster, poster_id: row.poster_id }, merged: own.filter(pull => pull.state === 'merged'), since: row.since, kept: row.kept === 1, chosen: undefined,
       accepted: found === null ? null : { pull_number: found.pull_number, accepted_at: found.accepted_at },
-      acceptedPull: acceptedPull === null ? null : { number: acceptedPull.number, author: acceptedPull.author, author_id: acceptedPull.author_id, association: acceptedPull.association, on_default: acceptedPull.on_default, landing_sha: acceptedPull.landing_sha ?? null, head_on_default_at_sight: acceptedPull.head_on_default_at_sight ?? null }
+      acceptedPull: acceptedPull === null ? null : { number: acceptedPull.number, author: acceptedPull.author, author_id: acceptedPull.author_id, on_default: acceptedPull.on_default, landing_sha: acceptedPull.landing_sha ?? null, head_on_default_at_sight: acceptedPull.head_on_default_at_sight ?? null }
     });
     return { row, landed };
   });

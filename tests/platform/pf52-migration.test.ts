@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../../packages/box-platform/src/worker.js';
 import { mergePaymentFact } from '../../packages/box-platform/src/charge.js';
 import { commitFor, type StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, rig, type Rig } from './support.js';
+import { MINUTE, rig, schemaFileAt, type Rig } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 import { PayPalStandin } from './paypal-standin.js';
 
@@ -20,7 +20,8 @@ let paypal: PayPalStandin;
 
 beforeEach(async () => {
   NOW = Date.now();
-  r = await rig('standin-read');
+  // Built on the live site's schema: the code under test works there, before pf75.sql has run.
+  r = await rig('standin-read', schemaFileAt('78bd22e8'));
   stripe = new StripeStandin(); paypal = new PayPalStandin();
   Object.assign(r.env, { STRIPE_SECRET_KEY: 'standin', STRIPE_API: await stripe.start(), PAYPAL_CLIENT_ID: 'standin', PAYPAL_SECRET: 'standin', PAYPAL_API: await paypal.start() });
   const fetch = globalThis.fetch;
