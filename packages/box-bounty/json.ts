@@ -3,14 +3,14 @@
 // `"schema"` is the first key — a changed field meaning needs `@2` — times
 // are ISO 8601, amounts whole dollars, commits full hashes, and an absent
 // fact is null, never a missing key. Text written by someone else — a pull
-// request description, an issue comment — appears only inside `fromOthers`,
+// request description — appears only inside `fromOthers`,
 // marked as theirs; it is never the tool's own words. Every field a stranger
 // wrote is named in the document's closing `foreignFields` list (BT43).
 //
 // Every document is built from the same typed facts the text views read —
 // the record, the settings, the GitHub refresh — never by parsing the text.
 // Building one starts no process the text read would not start: the GitHub
-// refresh, the comments read, the merged-solution scan and the once-only
+// refresh, the merged-solution scan and the once-only
 // notices all run for `omakase-box status` in its text form too, and the
 // repository's one `git config` read is shared through the command pins.
 // What a text view prints as a line — an owner's notice, a merge
@@ -20,17 +20,16 @@
 import { basename } from 'node:path';
 import { boundAmount } from './format.js';
 import type { GitHubPublication } from './gh.js';
-import { issueComments,refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
+import { refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
 import type { LookResult } from './look.js';
-import type { PostPreview, PostResult } from './post.js';
+import type { PostResult } from './post.js';
 import { readAccountBounties } from './rebuild.js';
-import { BountyRefused } from './errors.js';
-import { isOpenStage,listRecords,loadRecord,appendEvents } from './record.js';
+import { isOpenStage,listRecords,loadRecord } from './record.js';
 import { boardAddress,boardFact,closedPayLines,payingOf,readBoardFacts } from './board.js';
-import { endedElsewhere,paymentOf,unsureOf } from './pay.js';
+import { paymentOf,unsureOf } from './pay.js';
 import { notAccepted } from './accept.js';
-import { appliedRevert,bountyAge,endedNextStep,nextStep,validAt } from './render.js';
-import { APPLY_FOREIGN_FIELDS,CLOSE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,POST_PREVIEW_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS } from './untrusted.js';
+import { appliedRevert,bountyAge,endedNextStep,nextStep } from './render.js';
+import { APPLY_FOREIGN_FIELDS,CLOSE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS } from './untrusted.js';
 import type { ForeignField } from './untrusted.js';
 import type { BountyRecord,StageEvent } from './record.js';
 import { actingOn, repositoryIdentity } from './repository.js';
@@ -79,12 +78,6 @@ const githubEntry = (publication: GitHubPublication): JsonObject => ({
   formatRepair: publication.formatRepair ?? null,
   pending: publication.pending,
   pullRequests: publication.availablePullRequests?.map(pullRequestEntry) ?? null,
-  comments: publication.questions === undefined ? null : {
-    count: publication.questions.count,
-    latestAt: publication.questions.latestAt,
-    unnamed: publication.questions.unnamed ?? 0,
-    fromPoster: publication.questions.fromPoster ?? 0
-  },
   unavailable: publication.unavailableAt === undefined || publication.unavailableAt === null ? null : {
     at: publication.unavailableAt,
     reason: publication.unavailableReason ?? null
@@ -168,7 +161,6 @@ const corruptEntry = (file: string): JsonObject => ({
 
 export interface StatusDocumentOptions {
   readonly id?: string;
-  readonly comments?: boolean;
 }
 
 // Reads exactly what `renderStatus` reads: the files, the account's listing, the
@@ -195,18 +187,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   const bounties: JsonObject[] = [];
   for (const entry of open) {
     const record = entry.record!;
-    const data = bountyEntry(repoRoot, record, nextStep(record));
-    if (options.comments === true) {
-      // --comments reads what other accounts wrote, bound to this bounty's
-      // own issue first — the same read the text view makes, kept under
-      // `fromOthers` so their words are never the tool's.
-      data['fromOthers'] = record.github.issue !== null
-        ? issueComments(repoRoot, record).map(comment => ({ from: comment.author, fromPoster: comment.fromPoster, at: comment.at, text: comment.body }))
-        : [];
-    } else {
-      data['fromOthers'] = null;
-    }
-    bounties.push(data);
+    bounties.push(bountyEntry(repoRoot, record, nextStep(record)));
   }
   for (const entry of ended) {
     const record = entry.record!;
@@ -220,7 +201,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   const closed = (account?.closed ?? []).filter(entry => !ended.some(held => held.record!.id === entry.id));
   const paying = closedPayLines(closed.slice(0, 5).map(entry => entry.id));
   return {
-    schema: 'box-bounty/status@3',
+    schema: 'box-bounty/status@4',
     repository,
     acting: actingOn(repoRoot),
     // PF5: the board's address, and what it has not been told yet and why.
@@ -292,23 +273,10 @@ export function refusalDocument(command: string, refused: string, message: strin
 // which under --json go here and never to standard output. Text a stranger wrote appears nowhere in
 // these: a solution's pull request text is `look --json`'s `fromOthers`, and these documents hold only the tool's own words.
 
-// post, post-preview and take are @2, apply @3; every other command's is @1.
-const VERSIONS: Readonly<Record<string, number>> = { post: 2, 'post-preview': 2, take: 2, apply: 3 };
+// post and take are @2, apply @3; every other command's is @1.
+const VERSIONS: Readonly<Record<string, number>> = { post: 2, take: 2, apply: 3 };
 const commandDocument = (command: string, facts: JsonObject, lines: readonly string[], notices: readonly string[], foreign: readonly ForeignField[] = []): JsonObject =>
   ({ schema: `box-bounty/${command}@${VERSIONS[command] ?? 1}`, ...facts, lines: [...lines], notices: [...notices], foreignFields: [...foreign] });
-
-/** `post --preview`: what a post would publish, nothing posted. `id` is null when no bounty of this task exists. */
-export function postPreviewDocument(preview: PostPreview, lines: readonly string[], notices: readonly string[]): JsonObject {
-  const publication = preview.publication;
-  return commandDocument('post-preview', {
-    id: preview.id, outcome: preview.outcome, repository: preview.repository,
-    branch: publication?.branch ?? `box-bounty/${preview.id}`, title: publication?.title ?? null, issueBody: publication?.body ?? null,
-    base: publication?.base ?? null, head: publication?.commit ?? null,
-    pushed: (publication?.pushed ?? []).map(commit => ({ sha: commit.sha, subject: commit.subject })),
-    issue: preview.issue === null ? null : { number: preview.issue.number, url: preview.issue.url },
-    reward: preview.reward, notIncluded: preview.notIncluded
-  }, lines, notices, POST_PREVIEW_FOREIGN_FIELDS);
-}
 
 /** `post`: the bounty of this task, now public or already open. */
 export function postDocument(result: PostResult, lines: readonly string[], notices: readonly string[]): JsonObject {

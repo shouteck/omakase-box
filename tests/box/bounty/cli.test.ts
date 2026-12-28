@@ -54,7 +54,7 @@ describe('omakase-box help (built cli)', () => {
     const run = cli(dir, ['bounty', 'help']);
     expect(run.status).toBe(0);
     expect(run.stdout.startsWith('omakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n')).toBe(true);
-    expect(run.stdout.endsWith('\nNeeds git 2.40 and GitHub CLI 2.0, signed in (or GH_TOKEN).\n')).toBe(true);
+    expect(run.stdout.endsWith('\nNeeds git 2.40 and GitHub CLI 2.0, signed in.\n')).toBe(true);
     for (const word of ['post', 'look', 'apply', 'close', 'status', 'discover', 'take', 'submit', 'setup']) {
       expect(run.stdout).toContain(word);
     }
@@ -63,14 +63,13 @@ describe('omakase-box help (built cli)', () => {
     expect(run.stdout).not.toMatch(/^\s+(find|describe|hook)\b/m);
   });
 
-  it('a wrong verb names the command run', () => {
+  it('a wrong verb is the one usage error', () => {
     if (!built) throw new Error('packages/box-cli/dist/cli.js is missing — run the build first');
     const dir = runRoot('plain');
     mkdirSync(dir, { recursive: true });
     const wrong = cli(dir, ['bounty', 'frobnicate']);
     expect(wrong.status).toBe(2);
-    expect(wrong.stderr).toContain('frobnicate');
-    expect(wrong.stderr).toContain('omakase-box help');
+    expect(wrong.stderr).toBe('omakase-box help lists the commands\n');
   });
 
   it('status outside a checkout names the command actually run', () => {

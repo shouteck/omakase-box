@@ -15,28 +15,10 @@ function repo(address = 'owner/project'): string {
 const cli = (root: string, ...args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd: root, encoding: 'utf8', env: process.env, timeout: 30000 });
 
 describe('old owner verbs through the built CLI', () => {
-  it.each(['setup', 'allow', 'ask', 'off', 'on', 'answer', 'summary'])('old owner %s is refused before GitHub calls', verb => {
-    const root = repo();
-    const run = cli(root, 'owner', verb);
-    expect(run.status).toBe(3);
-    expect(run.stderr).toContain('command-removed');
-    expect(run.stderr).toContain('next: omakase-box');
-  });
-  it('stray arguments and removed commands are named refusals', () => {
-    const root = repo();
-    // BT18: unknown options and extra words are usage errors (exit 2) that
-    // name what was wrong; removed commands stay named refusals (exit 3).
-    for (const [args, status, needle] of [
-      [['allow', 'owner/project', 'stray'], 3, 'command-removed'],
-      [['allow', '--yes'], 3, 'command-removed'],
-      [['deny', 'junk'], 3, 'command-removed'],
-      [['config', 'set', 'unknown', 'true'], 3, 'command-removed'],
-      [['config', 'set', 'never-ship', 'false'], 3, 'command-removed']
-    ] as const) {
-      const run = cli(root, ...args);
-      expect(run.status).toBe(status);
-      expect(run.stderr).toContain(needle);
-    }
+  it.each([['owner', 'setup'], ['owner', 'allow'], ['allow', 'owner/project', 'stray'], ['allow', '--yes'], ['deny', 'junk'], ['config', 'set', 'never-ship', 'false']])('%s %s is an unknown command: one usage line', (...args) => {
+    const run = cli(repo(), ...args.filter(arg => arg !== undefined) as string[]);
+    expect(run.status).toBe(2);
+    expect(run.stderr).toBe('omakase-box help lists the commands\n');
   });
 });
 

@@ -60,7 +60,7 @@ describe('1. the ended overview caps at five, newest first', () => {
   });
 });
 
-// BT29 — posted records stay bounded too. Mix C in kitchen/memory/measure.mjs
+// BT29 — posted records stay bounded too. A measuring run
 // measured compact status at ~100,000 characters for 995 ended posted records:
 // one `compact status uses the cached last observation` line per ended record.
 // The line is deleted; the fact is said once in help.

@@ -41,7 +41,7 @@ function unfinished(record: BountyRecord): boolean {
 }
 
 // What GitHub said about an open bounty is read again each time and never written.
-const READ_EACH_TIME = ['outside', 'questions', 'availablePullRequests', 'formatRead', 'formatReadAt', 'formatUnavailableAt', 'unavailableAt', 'unavailableReason'] as const;
+const READ_EACH_TIME = ['outside', 'availablePullRequests', 'formatRead', 'formatReadAt', 'formatUnavailableAt', 'unavailableAt', 'unavailableReason'] as const;
 function kept(record: BountyRecord): Record<string, unknown> {
   const publication: Record<string, unknown> = { ...record.github };
   for (const name of READ_EACH_TIME) delete publication[name];

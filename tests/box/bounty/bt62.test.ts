@@ -21,8 +21,8 @@ describe('BT62: the surface is on record', () => {
     }
   });
 
-  it('the entry points exit only with 0, 1, 2, 3 and 130', () => {
-    expect(exitCodes()).toEqual([0, 1, 130, 2, 3]);
+  it('the entry points exit only with 0, 1, 2 and 3', () => {
+    expect(exitCodes()).toEqual([0, 1, 2, 3]);
   });
 
   it('the comparison names what changed: added, removed, and a changed type as one of each', () => {
@@ -53,9 +53,9 @@ describe('BT62: the surface is on record', () => {
     const lines = staticLines();
     // BT109: `allow` is removed, so the table has one command fewer than before.
     // BT110: 15 was 16; config, a command of the record, is removed. BT113: describe, find and hook are removed: 14.
-    // P2: create is removed: 13.
-    expect(lines.filter(line => line.startsWith('command ')).length).toBeGreaterThanOrEqual(13);
-    expect(lines.filter(line => line.startsWith('refusal ')).length).toBeGreaterThanOrEqual(100);
+    // P2: create is removed: 13. P4: the bare overview is removed: 12.
+    expect(lines.filter(line => line.startsWith('command ')).length).toBeGreaterThanOrEqual(12);
+    expect(lines.filter(line => line.startsWith('refusal ')).length).toBeGreaterThanOrEqual(95);
     expect(lines.filter(line => line.startsWith('held ')).length).toBeGreaterThanOrEqual(1);
   });
 });

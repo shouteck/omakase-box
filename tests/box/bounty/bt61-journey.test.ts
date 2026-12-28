@@ -1,5 +1,5 @@
 // BT61: every command answers --json with one document on standard output, built from what the command did. The journey is
-// the stand-in world of bt19 and bt61-text: describe, help, the preview, allow, post, apply, close, hook, deny.
+// the stand-in world of bt19 and bt61-text: describe, help, allow, post, apply, close, hook, deny.
 // Take and submit (the solver's half, which needs the board's stand-in) are in bt61-solver.test.ts.
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -47,16 +47,8 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     expect(Array.isArray(help['notices'])).toBe(true);
   }));
 
-  it('the preview and post: facts a program reads instead of sentences', () => world.run(() => {
+  it('post: facts a program reads instead of sentences', () => world.run(() => {
     const asked = ['post', '--task', 'TASK.md', '--reward', '10'];
-    const preview = doc(repo, [...asked, '--preview', '--json']);
-    expect(preview['schema']).toBe('box-bounty/post-preview@2');
-    expect(preview).toMatchObject({ id: null, outcome: 'new', reward: 10, branch: expect.stringContaining('<id>') });
-    expect(String(preview['head'])).toMatch(/^[0-9a-f]{40}$/);
-    expect(typeof preview['issueBody']).toBe('string');
-    expect(Array.isArray(preview['pushed'])).toBe(true);
-    expect((preview['lines'] as string[]).join('\n')).toContain('preview only — nothing was posted');
-
     const posted = doc(repo, [...asked, '--json']);
     expect(posted['schema']).toBe('box-bounty/post@2');
     id = String(posted['id']);
@@ -111,7 +103,7 @@ describe('BT61: setup --json', { timeout: 120000 }, () => {
     const refusal = JSON.parse(typo.stdout) as Doc;
     expect(refusal['schema']).toBe('box-bounty/refusal@1');
     expect(refusal).toMatchObject({ command: 'setup', refused: 'usage', exitCode: 2 });
-    expect(String(refusal['message'])).toContain('did you mean --remove?');
+    expect(refusal['message']).toBe('omakase-box help lists the commands');
 
     const removed = setup(['--remove', '--json']);
     expect(removed.status).toBe(0);

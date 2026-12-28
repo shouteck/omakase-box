@@ -66,11 +66,8 @@ describe('BT65: setup acts only on exactly what it was asked', () => {
     for (const args of [['--remov'], ['--help', 'extra'], ['foo'], ['--remove', 'extra'], ['--dry-run']]) {
       const ran = w.run(CLI_DIST, ['setup', ...args]);
       expect(ran.status, `setup ${args.join(' ')}: ${ran.stdout}${ran.stderr}`).toBe(2);
-      expect(ran.stderr).toContain('nothing was written');
-      expect(ran.stderr).toContain('omakase-box setup --help');
+      expect(ran.stderr).toBe('omakase-box help lists the commands\n');
     }
-    const typo = w.run(CLI_DIST, ['setup', '--remov']);
-    expect(typo.stderr).toContain('did you mean --remove?');
     expect(snapshot(w.home, w.work)).toEqual(before);
     expect(w.npmCalls(), 'a refused setup tried an install').toBe('');
   });

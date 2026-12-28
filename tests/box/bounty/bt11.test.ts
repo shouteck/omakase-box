@@ -5,7 +5,7 @@ import { postToGitHub, onGitHub } from './github-solver.js';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { closeBounty, loadRecord, postBounty, previewPost } from '../../../packages/box-bounty/index.js';
+import { closeBounty, loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
 import { readFormat } from '../../../packages/box-bounty/format.js';
 import { refused, unpostedFixture } from './github-fixture.js';
 import { CLI_DIST, makeRepo, ownerSays, readRecordRaw, recordIds, rewriteRecordRaw } from './support.js';
@@ -23,7 +23,7 @@ describe('BT11c — the reward a post names is a whole number of dollars', () =>
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');
     for (const value of ['2.5', '$5', 'five', '1e3', '0x10', '5 ']) {
-      refused(() => previewPost(asked(repo, value)), 'reward-amount-invalid');
+      refused(() => postBounty(asked(repo, value)), 'reward-amount-invalid');
       const run = cli(repo, ['bounty', 'post', '--reward', value, '--task', 'TASK.md']);
       expect(run.status).toBe(3);
       expect(run.stderr).toContain('reward-amount-invalid');
@@ -71,13 +71,13 @@ describe('BT11a — posting binds the reward the bounty names', () => {
 });
 
 describe('BT11a — the agent is asked nothing about money', () => {
-  it('post takes only --reward as an amount; the other spellings are named refusals', () => {
+  it('post takes only --reward as an amount; the other spellings are unknown options', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');
     for (const flag of ['--amount', '--price', '--pay', '--payment', '--limit', '--budget', '--dollars']) {
       const run = cli(repo, ['bounty', 'post', '--reward', '5', '--task', 'TASK.md', flag, '5']);
-      expect(run.status).toBe(3);
-      expect(run.stderr).toContain('reward-agent-set');
+      expect(run.status).toBe(2);
+      expect(run.stderr).toBe('omakase-box help lists the commands\n');
     }
     expect(recordIds(repo)).toEqual([]); // nothing was written
   });

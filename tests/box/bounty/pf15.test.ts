@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { applyBounty, loadRecord, postBounty, readBoardFacts, renderHelp, renderOverview, renderStatus, lookBounty } from '../../../packages/box-bounty/index.js';
+import { applyBounty, loadRecord, postBounty, readBoardFacts, renderHelp, renderStatus, lookBounty } from '../../../packages/box-bounty/index.js';
 import { readFormat } from '../../../packages/box-bounty/format.js';
 import { unpostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';

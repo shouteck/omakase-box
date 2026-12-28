@@ -2,16 +2,11 @@
 // reaches GitHub or this computer. No environment variable and no settings entry stands in for --reward.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { boundAmount, loadRecord, postBounty, previewPost } from '../../../packages/box-bounty/index.js';
+import { describe, expect, it } from 'vitest';
+import { boundAmount, loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
 import { MINIMUM_REWARD_USD, readFormat } from '../../../packages/box-bounty/format.js';
 import { refused, unpostedFixture, type GithubFixture } from './github-fixture.js';
 import { git, unfinishedId } from './support.js';
-
-const ALLOW = 'BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING';
-let before: string | undefined;
-beforeEach(() => { before = process.env[ALLOW]; delete process.env[ALLOW]; });
-afterEach(() => { if (before === undefined) delete process.env[ALLOW]; else process.env[ALLOW] = before; });
 
 const asked = (world: GithubFixture, reward?: string) => ({ root: world.repo, taskPath: join(world.repo, 'TASK.md'), ...(reward === undefined ? {} : { reward }) });
 const nothingReached = (world: GithubFixture): void => {
@@ -27,13 +22,6 @@ describe('BT60: no bounty is posted without a reward', () => {
     nothingReached(world);
   }));
 
-  it('2. the same for --preview: refused before GitHub is asked anything', () => unpostedFixture(world => {
-    const calls = world.state().calls.length;
-    refused(() => previewPost(asked(world)), 'reward-required');
-    expect(() => previewPost(asked(world))).toThrow(/a bounty needs a reward of at least \$1; nothing was posted; next: omakase-box post --task <file> --reward <whole dollars>/);
-    expect(world.state().calls.length, 'a gh call was made').toBe(calls);
-  }));
-
   it('3. a reward of the minimum posts, and the issue states it', () => unpostedFixture(world => {
     const result = postBounty(asked(world, String(MINIMUM_REWARD_USD)));
     if (result.outcome !== 'posted') throw new Error(result.outcome);
@@ -45,11 +33,4 @@ describe('BT60: no bounty is posted without a reward', () => {
     expect(block.kind === 'present' ? block.value.reward.amount : null).toBe(MINIMUM_REWARD_USD);
   }));
 
-  it('4. the old testing allowance variable lets no $0 post through', () => unpostedFixture(world => {
-    for (const value of ['1', '0', 'true']) {
-      process.env[ALLOW] = value;
-      refused(() => postBounty(asked(world, '0')), 'reward-required');
-    }
-    nothingReached(world);
-  }));
 });

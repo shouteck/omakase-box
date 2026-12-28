@@ -237,9 +237,7 @@ async function main() {
   cleanup.repo = owner;
   cleanup.pushTarget = real ? 'origin' : bare;
 
-  await beat('the posting agent', 'previews what would become public — nothing has left the machine');
   writeFileSync(join(owner, 'TASK.md'), 'Repair the app: app.txt should read fixed.\n');
-  run(owner, process.execPath, [CLI, 'bounty', 'post', '--task', 'TASK.md', '--reward', String(REWARD), '--preview'], env);
 
   await beat('the posting agent', 'posts it publicly — it becomes an issue any solver can answer');
   const posted = run(owner, process.execPath, [CLI, 'bounty', 'post', '--task', 'TASK.md', '--reward', String(REWARD)], env);

@@ -23,16 +23,14 @@ const WRITE_DIR = process.env['BT62_WRITE'];
 
 /** The one test file that checks each document's fields: the file whose runs print that document in the most states. */
 export const OWNERS: Readonly<Record<string, string>> = {
-  'box-bounty/status-wait@2': 'pf6-wait',
-  'box-bounty/status@3': 'json-agreement', 'box-bounty/look@2': 'json-agreement',
+  'box-bounty/status@4': 'json-agreement', 'box-bounty/look@2': 'json-agreement',
   'box-bounty/help@1': 'bt61-journey',
-  'box-bounty/post@2': 'bt61-journey', 'box-bounty/post-preview@2': 'bt61-journey', 'box-bounty/apply@3': 'bt61-journey',
+  'box-bounty/post@2': 'bt61-journey', 'box-bounty/apply@3': 'bt61-journey',
   'box-bounty/close@1': 'bt61-journey',
   'box-bounty/setup@1': 'bt61-journey',
   'box-bounty/refusal@1': 'bt61',
   'box-bounty/take@2': 'bt61-solver', 'box-bounty/submit@1': 'bt61-solver',
-  'box-bounty/discover@2': 'pf24',
-  'box-bounty/look-export@1': 'bt43'
+  'box-bounty/discover@2': 'pf24'
 };
 
 const recordLines = (): string[] => readFileSync(SURFACE_FILE, 'utf8').split('\n').filter(line => line !== '');
@@ -67,7 +65,6 @@ const eachNode = (sf: ts.SourceFile, visit: (node: ts.Node) => void) => { const 
 type TypeSource = { readonly kind: 'type'; readonly file: string; readonly type: string; readonly property?: string };
 type ConstantSource = { readonly kind: 'constant'; readonly file: string; readonly constant: string };
 type RefusalSource = { readonly kind: 'refusals' };
-type ObjectPropertySource = { readonly kind: 'object-property'; readonly file: string; readonly functionName: string; readonly property: string };
 type ReturnSource = { readonly kind: 'returns'; readonly file: string; readonly functionName: string };
 type CallObjectPropertySource = { readonly kind: 'call-object-property'; readonly file: string; readonly call: string; readonly command: string; readonly property: string };
 type ParameterPropertySource = { readonly kind: 'parameter-property'; readonly file: string; readonly functionName: string; readonly parameter: string; readonly property: string };
@@ -76,13 +73,12 @@ type ArgumentSource = { readonly kind: 'argument'; readonly file: string; readon
 type VariableTypeSource = { readonly kind: 'variable-type'; readonly file: string; readonly variable: string };
 type AssignmentSource = { readonly kind: 'assignment'; readonly file: string; readonly functionName: string; readonly property: string };
 type UnionSource = { readonly kind: 'union'; readonly sources: readonly ValueSource[] };
-type ValueSource = TypeSource | ConstantSource | RefusalSource | ObjectPropertySource | ReturnSource | CallObjectPropertySource | ParameterPropertySource | ParameterTypeSource | ArgumentSource | VariableTypeSource | AssignmentSource | UnionSource;
+type ValueSource = TypeSource | ConstantSource | RefusalSource | ReturnSource | CallObjectPropertySource | ParameterPropertySource | ParameterTypeSource | ArgumentSource | VariableTypeSource | AssignmentSource | UnionSource;
 type ValueField = { readonly schema: string; readonly path: string; readonly openness: 'open' | 'closed'; readonly source: ValueSource };
 
 const typeSource = (file: string, type: string, property?: string): TypeSource => ({ kind: 'type', file, type, ...(property === undefined ? {} : { property }) });
 const constantSource = (file: string, constant: string): ConstantSource => ({ kind: 'constant', file, constant });
 const refusalSource: RefusalSource = { kind: 'refusals' };
-const objectPropertySource = (file: string, functionName: string, property: string): ObjectPropertySource => ({ kind: 'object-property', file, functionName, property });
 const returnSource = (file: string, functionName: string): ReturnSource => ({ kind: 'returns', file, functionName });
 const callObjectPropertySource = (file: string, call: string, command: string, property: string): CallObjectPropertySource => ({ kind: 'call-object-property', file, call, command, property });
 const parameterPropertySource = (file: string, functionName: string, parameter: string, property: string): ParameterPropertySource => ({ kind: 'parameter-property', file, functionName, parameter, property });
@@ -161,18 +157,6 @@ const functionBody = (file: string, functionName: string): ts.Node | undefined =
       && (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))) found = node.initializer.body;
   });
   return found;
-};
-
-const objectPropertyValues = (query: ObjectPropertySource): string[] => {
-  const body = functionBody(query.file, query.functionName);
-  if (body === undefined) throw new Error(`BT99 values source not found: ${query.file} ${query.functionName}`);
-  const values: string[] = [];
-  const walk = (node: ts.Node) => {
-    if (ts.isPropertyAssignment(node) && node.name.getText() === query.property) values.push(...stringLiteralsBelow(node.initializer));
-    ts.forEachChild(node, walk);
-  };
-  walk(body);
-  return [...new Set(values)].sort();
 };
 
 const returnValues = (query: ReturnSource): string[] => {
@@ -286,7 +270,6 @@ const assignmentValues = (query: AssignmentSource): string[] => {
 const sourceValues = (sourceOf: ValueSource): string[] => {
   if (sourceOf.kind === 'type') return typeValues(sourceOf);
   if (sourceOf.kind === 'constant') return constantValues(sourceOf);
-  if (sourceOf.kind === 'object-property') return objectPropertyValues(sourceOf);
   if (sourceOf.kind === 'returns') return returnValues(sourceOf);
   if (sourceOf.kind === 'call-object-property') return callObjectPropertyValues(sourceOf);
   if (sourceOf.kind === 'parameter-property') return parameterPropertyValues(sourceOf);
@@ -303,31 +286,29 @@ const bountyStage = typeSource('packages/box-bounty/record.ts', 'BountyStage');
 
 /** The contract's open/closed table. Open is the default; `source` is closed because solver/other account is a fact of who wrote the text. */
 export const VALUE_FIELDS: readonly ValueField[] = [
-  ...['apply', 'close', 'discover', 'look', 'post-preview', 'status', 'submit', 'take'].map(schema => foreign(`box-bounty/${schema}@${({ apply: 3, status: 3, look: 2, discover: 2, 'post-preview': 2, take: 2 } as Record<string, number>)[schema] ?? 1}`)),
-  { schema: 'box-bounty/status@3', path: 'bounties[].stage', openness: 'open', source: bountyStage },
-  { schema: 'box-bounty/status@3', path: 'bounties[].events[].stage', openness: 'open', source: typeSource('packages/box-bounty/record.ts', 'StageEvent', 'stage') },
-  { schema: 'box-bounty/status@3', path: 'bounties[].github.pullRequests[].payTo', openness: 'open', source: typeSource('packages/box-bounty/pay.ts', 'PayToFact', 'state') },
-  { schema: 'box-bounty/status@3', path: 'bounties[].notAccepted[].state', openness: 'open', source: typeSource('packages/box-bounty/accept.ts', 'NotAccepted', 'state') },
-  { schema: 'box-bounty/status@3', path: 'bounties[].github.kind', openness: 'open', source: typeSource('packages/box-bounty/gh.ts', 'GitHubPublication', 'kind') },
-  { schema: 'box-bounty/status@3', path: 'bounties[].github.formatRead', openness: 'open', source: typeSource('packages/box-bounty/gh.ts', 'GitHubPublication', 'formatRead') },
-  { schema: 'box-bounty/status@3', path: 'bounties[].github.formatRepair', openness: 'open', source: typeSource('packages/box-bounty/gh.ts', 'GitHubPublication', 'formatRepair') },
-  { schema: 'box-bounty/status@3', path: 'bounties[].github.state', openness: 'open', source: typeSource('packages/box-bounty/gh.ts', 'GitHubPublication', 'outside.issueState') },
-  { schema: 'box-bounty/status@3', path: 'bounties[].github.lifecycle', openness: 'open', source: typeSource('packages/box-bounty/gh.ts', 'GitHubPublication', 'state') },
-  { schema: 'box-bounty/status@3', path: 'bounties[].github.unavailable.reason', openness: 'open', source: unionSource(refusalSource, assignmentSource('packages/box-bounty/collect.ts', 'refreshGitHubStatus', 'unavailableReason')) },
+  ...['apply', 'close', 'discover', 'look', 'status', 'submit', 'take'].map(schema => foreign(`box-bounty/${schema}@${({ apply: 3, status: 4, look: 2, discover: 2, take: 2 } as Record<string, number>)[schema] ?? 1}`)),
+  { schema: 'box-bounty/status@4', path: 'bounties[].stage', openness: 'open', source: bountyStage },
+  { schema: 'box-bounty/status@4', path: 'bounties[].events[].stage', openness: 'open', source: typeSource('packages/box-bounty/record.ts', 'StageEvent', 'stage') },
+  { schema: 'box-bounty/status@4', path: 'bounties[].github.pullRequests[].payTo', openness: 'open', source: typeSource('packages/box-bounty/pay.ts', 'PayToFact', 'state') },
+  { schema: 'box-bounty/status@4', path: 'bounties[].notAccepted[].state', openness: 'open', source: typeSource('packages/box-bounty/accept.ts', 'NotAccepted', 'state') },
+  { schema: 'box-bounty/status@4', path: 'bounties[].github.kind', openness: 'open', source: typeSource('packages/box-bounty/gh.ts', 'GitHubPublication', 'kind') },
+  { schema: 'box-bounty/status@4', path: 'bounties[].github.formatRead', openness: 'open', source: typeSource('packages/box-bounty/gh.ts', 'GitHubPublication', 'formatRead') },
+  { schema: 'box-bounty/status@4', path: 'bounties[].github.formatRepair', openness: 'open', source: typeSource('packages/box-bounty/gh.ts', 'GitHubPublication', 'formatRepair') },
+  { schema: 'box-bounty/status@4', path: 'bounties[].github.state', openness: 'open', source: typeSource('packages/box-bounty/gh.ts', 'GitHubPublication', 'outside.issueState') },
+  { schema: 'box-bounty/status@4', path: 'bounties[].github.lifecycle', openness: 'open', source: typeSource('packages/box-bounty/gh.ts', 'GitHubPublication', 'state') },
+  { schema: 'box-bounty/status@4', path: 'bounties[].github.unavailable.reason', openness: 'open', source: unionSource(refusalSource, assignmentSource('packages/box-bounty/collect.ts', 'refreshGitHubStatus', 'unavailableReason')) },
   { schema: 'box-bounty/look@2', path: 'tooLarge.reason', openness: 'open', source: typeSource('packages/box-bounty/look.ts', 'LookResult', 'tooLarge.reason') },
-  { schema: 'box-bounty/status@3', path: 'bounties[].board.kind', openness: 'open', source: typeSource('packages/box-bounty/board.ts', 'BoardFact', 'kind') },
-  { schema: 'box-bounty/status@3', path: 'bounties[].board.payment', openness: 'open', source: constantSource('packages/box-bounty/board.ts', 'PAYMENT_STATES') },
+  { schema: 'box-bounty/status@4', path: 'bounties[].board.kind', openness: 'open', source: typeSource('packages/box-bounty/board.ts', 'BoardFact', 'kind') },
+  { schema: 'box-bounty/status@4', path: 'bounties[].board.payment', openness: 'open', source: constantSource('packages/box-bounty/board.ts', 'PAYMENT_STATES') },
   { schema: 'box-bounty/apply@3', path: 'stage', openness: 'open', source: bountyStage },
   { schema: 'box-bounty/apply@3', path: 'outcome', openness: 'open', source: typeSource('packages/box-bounty/answer.ts', 'ApplyResult', 'outcome') },
   { schema: 'box-bounty/close@1', path: 'stage', openness: 'open', source: bountyStage },
   { schema: 'box-bounty/close@1', path: 'outcome', openness: 'open', source: typeSource('packages/box-bounty/commands.ts', 'CloseOutcome', 'outcome') },
-  { schema: 'box-bounty/status-wait@2', path: 'outcome', openness: 'open', source: typeSource('packages/box-bounty/wait.ts', 'WaitResult', 'outcome') },
   { schema: 'box-bounty/take@2', path: 'outcome', openness: 'open', source: typeSource('packages/box-bounty/take.ts', 'TakeResult', 'kind') },
   { schema: 'box-bounty/submit@1', path: 'outcome', openness: 'open', source: typeSource('packages/box-bounty/attempt.ts', 'SubmitResult', 'outcome') },
   { schema: 'box-bounty/refusal@1', path: 'refused', openness: 'open', source: refusalSource },
   { schema: 'box-bounty/look@2', path: 'files[].change', openness: 'open', source: returnSource('packages/box-bounty/json.ts', 'changeOf') },
   { schema: 'box-bounty/look@2', path: 'payTo', openness: 'open', source: typeSource('packages/box-bounty/pay.ts', 'PayToFact', 'state') },
-  { schema: 'box-bounty/look-export@1', path: 'source', openness: 'open', source: objectPropertySource('packages/box-bounty/look.ts', 'exportLook', 'source') },
   { schema: 'box-bounty/setup@1', path: 'action', openness: 'open', source: parameterTypeSource('packages/box-bounty/setup.ts', 'answer', 'action') }
 ];
 
@@ -351,7 +332,7 @@ export const exitCodes = (): number[] => {
 };
 // What each code means, from the catch block of packages/box-cli/src/bounty.ts and the usage path; a code not named here
 // is recorded as `unnamed`, so a new one shows as an addition.
-const EXIT_MEANING: Readonly<Record<number, string>> = { 0: 'done, or an answer held for the owner', 1: 'failed', 2: 'usage', 3: 'refused', 130: 'cancelled' };
+const EXIT_MEANING: Readonly<Record<number, string>> = { 0: 'done, or an answer held for the owner', 1: 'failed', 2: 'usage', 3: 'refused' };
 
 /** The refusals a program gets with exit 0: the array literal tested with `.includes(error.reason)` in bounty.ts. */
 export const heldReasons = (): string[] => {

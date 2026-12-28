@@ -76,8 +76,8 @@ export class GitFailed extends Error {
 
 const BACKSLASH = String.fromCharCode(92);
 
-// BT59: a GitHub token in GH_TOKEN or GITHUB_TOKEN is never handed to Git under those names; a call that reaches github.com
-// while the token is in use gets it as its credential helper's answer instead (github-auth.ts), and only that call.
+// A GitHub token in GH_TOKEN or GITHUB_TOKEN is withheld from Git, except a call that reaches github.com, whose one
+// credential helper is gh and reads it there (github-auth.ts).
 function gitEnvironment(env: GitEnv = {}, args: readonly string[] = []): NodeJS.ProcessEnv {
   const inherited = withoutTokens(process.env);
   for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete inherited[key];

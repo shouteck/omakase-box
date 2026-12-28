@@ -28,7 +28,7 @@ function collected(context: GithubFixture, extra: Record<string, string> = {}): 
   lookBounty(context.repo, context.id, 1);
 }
 
-it('an answer names look and apply; hidden characters are escaped in questions and look output; a clashing apply names look as its one next step', () => fixture(context => {
+it('an answer names look and apply; hidden characters are escaped in look output; a clashing apply names look as its one next step', () => fixture(context => {
   const hidden = 'right‮to-left \u009b[31m zero​width del\u007f';
   // The solver also adds a file with a reStructuredText heading and a file with hidden characters.
   collected(context, { 'README.rst': 'Title\n=======\n', 'notes.txt': `${hidden}\n` });
@@ -36,13 +36,6 @@ it('an answer names look and apply; hidden characters are escaped in questions a
   const report = lookBounty(context.repo, context.id, 1).solution.report.join('\n');
   expect(report).toContain(`omakase-box look ${context.id} 1`);
   expect(report).toContain(`omakase-box apply ${context.id} 1`);
-  // A comment from another account with characters that hide or reorder text.
-  context.update({ comments: [{ body: hidden, user: { login: 'questioner' }, created_at: '2026-10-10T01:02:03Z' }] });
-  const questions = renderStatus(context.repo, { id: context.id, comments: true });
-  for (const raw of ['‮', '\u009b', '​', '\u007f']) expect(questions).not.toContain(raw);
-  expect(questions).toContain('\\u202e');
-  expect(questions).toContain('\\u009b');
-
   lookBounty(context.repo, context.id, 1);
   ownerCommits(context, 'app.txt', 'owner version\n');
   // One next step per bounty; one read from GitHub has no saved job context.

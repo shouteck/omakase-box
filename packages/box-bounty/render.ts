@@ -7,16 +7,11 @@
 import { notAccepted, shownAcceptance, shownInMain, shownLanded, shownMerged } from './accept.js';
 import { mergedWords } from './merged-solutions.js';
 import { solverPayee } from './untrusted.js';
-import { existsSync,mkdirSync,readFileSync,writeFileSync } from 'node:fs';
-import { BountyRefused } from './errors.js';
-import { basename,join,resolve } from 'node:path';
-import { foreignJson,quoteForeign,showPath } from './notice.js';
-import { solverBlock } from './untrusted.js';
-import { boundAmount } from './format.js';
+import { foreignJson } from './notice.js';
 import { GIT_LEAST } from './git.js';
 import { GH_LEAST } from './gh.js';
-import { issueComments,refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
-import { boardAddress,boardLine,closedPayLines,payLine,readBoardFacts } from './board.js';
+import { refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
+import { boardLine,closedPayLines,payLine,readBoardFacts } from './board.js';
 import { isOpenStage,listRecords,loadRecord } from './record.js';
 import { readAccountBounties,type ClosedBounty } from './rebuild.js';
 import type { BountyRecord,ListedBounty,StageEvent } from './record.js';
@@ -98,7 +93,6 @@ const ageClause = (record: BountyRecord): string => {
   return `${open}; ${last}`;
 };
 
-const staleTopic = (id: string): string => `stale-posted-${id}`;
 
 
 // Closed on GitHub, and this copy cannot tell how (a merge squashed onto main, an issue closed by hand): only
@@ -155,9 +149,8 @@ const historyJson = (event: StageEvent): string =>
   foreignJson(event.command === undefined || EVENT_COMMAND_VIEW[event.command] === undefined ? event : { ...event, command: EVENT_COMMAND_VIEW[event.command] });
 // Cold-read surface for a fresh agent: every open bounty with id, stage, its
 // waiting solutions and the next step; closed ones one line; an empty project says
-// so and says what to do. `--comments` prints the issue's comments marked as
-// written by others. Never prints nothing.
-export function renderStatus(repoRoot: string, options: { readonly id?: string; readonly full?: boolean; readonly comments?: boolean } = {}): string {
+// so and says what to do. Never prints nothing.
+export function renderStatus(repoRoot: string, options: { readonly id?: string; readonly full?: boolean } = {}): string {
   const account = options.id === undefined ? readAccountBounties(repoRoot) : undefined;
   const listed: ListedBounty[] = options.id === undefined ? listRecords(repoRoot) : [{ record: loadRecord(repoRoot, options.id), file: `${options.id}.json` }];
   for (const entry of listed) {
@@ -238,20 +231,6 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
           ? `      rerunning omakase-box status reads the same answer — if the recorded issue is not this bounty's, end it with omakase-box close ${record.id}`
           : '      retry omakase-box status');
       }
-      // A zero count is nothing to say; comments that exist need attention.
-      if (record.github?.questions !== undefined && (record.github.questions.count > 0 || options.full === true)) lines.push(`      comments from other accounts: ${record.github.questions.count - (record.github.questions.fromPoster ?? 0)}${record.github.questions.fromPoster === undefined ? '' : `; from the account that posted this bounty: ${record.github.questions.fromPoster}`}${record.github.questions.unnamed === undefined ? '' : ` (${record.github.questions.unnamed} from an account whose name could not be read)`}; latest: ${record.github.questions.latestAt ?? 'none'}; read: omakase-box status ${record.id} --comments`);
-      // `--comments` prints the issue's comments, each line marked as written
-      // by another account — the issue is bound to this bounty first, so a
-      // record pointed at the wrong issue is a named refusal, not a leak.
-      if (options.comments === true && record.github.issue !== null) {
-        const comments = issueComments(repoRoot, record);
-        lines.push(`      ${comments.length} comment(s) written by others, not by the tool:`);
-        for (const comment of comments) {
-          lines.push(`        ${comment.author === null ? 'an account whose name could not be read' : quoteForeign(comment.author)}${comment.fromPoster ? ' (the account that posted this bounty)' : ''} at ${comment.at}:`);
-          lines.push(...solverBlock('other account', comment.body.split('\n'), '          '));
-        }
-        lines.push(`      next: answer on issue ${record.github.issue.number} in your own words with your own gh — gh issue comment ${record.github.issue.number} --body "<your own words>"; or omakase-box status ${record.id}`);
-      }
       const board = boardLine(repoRoot, record);
       if (board !== null) lines.push(`      ${board}`);
       const owed = payLine(repoRoot, record);
@@ -311,7 +290,7 @@ export function renderHelp(): string {
 
 Post a bounty
   post --task <file> --reward <dollars>
-                               publish a task on GitHub; --preview shows what becomes public
+                               publish a task on GitHub
                                Everything you commit and write in the task becomes public.
   status [<id>]                see your bounties and their solutions
   look <id> <n>                read a solution
@@ -331,13 +310,9 @@ More
   setup [--remove]             add or remove the tool's skill
   https://omakasebox.dev/start/
 
-Needs git ${GIT_LEAST} and GitHub CLI ${GH_LEAST}, signed in (or GH_TOKEN).`;
+Needs git ${GIT_LEAST} and GitHub CLI ${GH_LEAST}, signed in.`;
 }
 
-
-export function renderOverview(repoRoot: string): string {
-  return ['omakase-box can hand work to an outside solver.', renderStatus(repoRoot)].join('\n');
-}
 
 // The write side of the surfaces: every record write re-renders them. The
 // store calls this through a registered trigger — record.ts cannot import

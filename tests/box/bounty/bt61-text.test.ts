@@ -45,7 +45,6 @@ describe('BT61: the text of every command is byte-identical to the snapshot', { 
     run(['help']);
     run(['status']);
     run([id, '--help']);
-    run(['post', '--task', 'TASK.md', '--reward', '10', '--preview']);
     run(['post', '--task', 'TASK.md', '--reward', '10']);
     id = (JSON.parse(spawnSync(process.execPath, [CLI_DIST, 'bounty', 'status', '--json'], { cwd: repo, encoding: 'utf8', env: process.env }).stdout) as { bounties: { id: string }[] }).bounties[0]!.id;
     run(['status']);

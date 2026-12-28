@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 // Box CLI:
 //   bounty help
-//   bounty status [<id>] [--full] [--comments] [--repo <path>]
-//   bounty post --task <file|-> --reward <whole dollars> [--preview] [--repo <path>]
+//   bounty status [<id>] [--full] [--repo <path>]
+//   bounty post --task <file|-> --reward <whole dollars> [--repo <path>]
 //   bounty look [<id>] <n> [--full] [--repo <path>]
 //   bounty apply [<id>] [<n> <commit>] [--reward <whole dollars>] [--repo <path>]
 //   bounty close [<id>] [--reason "<text>"] [--repo <path>]
-//   bounty config [set|add|remove <setting> <value>]
 // A bounty command works without <id> when exactly one bounty can take it.
 // Thin shell over packages/box-bounty: argument parsing and exit codes live
 // here; every bounty behaviour lives in the library.
@@ -38,14 +37,6 @@ if (command === '--help' || command === '-h') {
 if (command === '--version') {
   console.log(version());
   process.exit(0);
-}
-// The older platform's commands are gone, not silent (the tool's rule: never
-// fail silently) — each refuses by name with `command-removed`, matching the
-// wording the published box already used for them.
-const REMOVED = ['export', 'verify', 'trace'];
-if (command !== undefined && REMOVED.includes(command)) {
-  console.error(`omakase-box ${command}: command-removed — this command belonged to the older Box platform, retired on 18 October 2026; omakase-box is the product`);
-  process.exit(2);
 }
 if (command === 'setup') {
   // BT65: one strict parser for `setup` (--help writes nothing, a typo is refused), shared by both entry files.

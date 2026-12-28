@@ -7,7 +7,7 @@ import { taskOf, titleOf } from '../../../packages/box-platform/src/refresh.js';
 
 // BT114: the bounty issue's words (owner's text). The old body was rendered by the tool before this wave, from the same input.
 const oldBody = readFileSync(join(__dirname, 'bt114-old-body.txt'), 'utf8');
-const format: BountyFormat = { schemaVersion: 3, kind: 'box-bounty', id: 'bt-0123456789ab', repository: 'owner/project', workCommit: 'a'.repeat(40), branch: 'box-bounty/bt-0123456789ab', withChanges: true, createdAt: '2026-12-20T10:00:00.000Z', state: { kind: 'open' }, reward: { amount: 5, currency: 'USD' }, terms: 'merged-solution-earns-whole', payment: { method: 'stripe-link', where: 'pull-request-description', prefix: 'pay-to:' } };
+const format: BountyFormat = { schemaVersion: 2, kind: 'box-bounty', id: 'bt-0123456789ab', repository: 'owner/project', workCommit: 'a'.repeat(40), branch: 'box-bounty/bt-0123456789ab', withChanges: true, createdAt: '2026-12-20T10:00:00.000Z', state: { kind: 'open' }, reward: { amount: 5, currency: 'USD' }, terms: 'merged-solution-earns-whole' };
 const input = { format, title: 'Fix the parser', task: 'Make the parser accept "x".', note: 'Tried a regex.', board: 'https://omakasebox.dev', base: 'a'.repeat(40), pushed: [], licence: { file: 'LICENSE', declared: 'MIT' } };
 const dataBlock = (body: string): string => body.slice(body.indexOf('<!-- box-bounty:'));
 

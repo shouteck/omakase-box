@@ -41,14 +41,6 @@ it('a clashing apply aborts the merge, keeps the worktree and index byte-identic
   expect(output.stdout).toContain(`omakase-box look ${context.id} 1`);
 }, 'Repair app', files));
 
-it('reads the comments of the bounty\'s own issue, never those of another one', () => fixture(context => {
-  arrived(context);
-  const stranger = { number: 2, html_url: 'https://github.com/owner/project/issues/2', title: 'unrelated issue', body: 'no bounty marker here', state: 'open', user: { login: 'owner' } };
-  context.update({ issues: [...context.state().issues, stranger], comments: [{ body: 'a question on the other issue', user: { login: 'questioner' }, created_at: '2026-10-10T01:02:03Z' }] });
-  // BT118: the issue number is read from GitHub each time, so no record can name the other one.
-  expect(renderStatus(context.repo, { id: context.id, comments: true })).toContain('1 comment(s) written by others');
-}, 'Repair app', files));
-
 it('a record written before BT113 loads: its why, job, part-of and resume note are ignored and never printed', () => {
   const repo = makeRepo({ 'app.txt': 'x\n' });
   write(repo, 'TASK.md', 'the task\n');

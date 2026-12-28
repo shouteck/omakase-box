@@ -80,7 +80,6 @@ on:
       - 'CONTRIBUTING.md'
       - 'README.md'
       - 'docs/box-v4/LAUNCH.md'
-      - 'kitchen/memory/measure.mjs'
       - 'kitchen/scenarios/bt4.md'
 
 # A newer run of the same kind on the same ref cancels the stale one, queued or in progress. Pushes, full runs and Mac runs

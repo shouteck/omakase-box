@@ -4,17 +4,17 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { basename, isAbsolute, relative, resolve } from 'node:path';
-import { boardAddress, tellBoard } from './board.js';
+import { boardAddress } from './board.js';
 import { BountyRefused } from './errors.js';
 import { canonicalFolder } from './folder.js';
 import { formatFor, readFormat } from './format.js';
 import { invalid, isObject, issueNumber, pages, publicationRef, publicRepository, signedAccount, type GitHubPublication } from './gh.js';
 import { git, gitOutcome } from './git.js';
-import { bountyIssueTitle, ISSUE_BODY_MAX, renderBountyIssue, taskWords, wantedIn } from './issue.js';
+import { ISSUE_BODY_MAX, renderBountyIssue, taskWords, wantedIn } from './issue.js';
 import { locked } from './keep.js';
 import { namedReward } from './money.js';
 import { showPath } from './notice.js';
-import { notIncluded, notIncludedLine, planGitHub, type GitHubPlan } from './publish-plan.js';
+import { notIncluded, planGitHub, type GitHubPlan } from './publish-plan.js';
 import { sendIssue } from './reconcile.js';
 import { appendEvents, listRecords, loadRecord, transitionTo, type BountyRecord } from './record.js';
 import { packageVersion } from '../box-cli/src/version.js';
@@ -143,7 +143,7 @@ export const alreadyOpenLines = (found: OpenBounty): string[] => [
 ];
 
 // The record a new post starts from: its title and body are rendered from it (listing), and the publication is frozen.
-function newPost(request: Request, id: string): { record: BountyRecord; files: GitHubPlan['publishedFiles'] } {
+function newPost(request: Request, id: string): BountyRecord {
   const { root, repository } = request;
   const plan: GitHubPlan = planGitHub(root, repository, id);
   const createdAt = new Date().toISOString();
@@ -160,18 +160,17 @@ function newPost(request: Request, id: string): { record: BountyRecord; files: G
   const issue = renderBountyIssue({ format: formatFor(record), title: record.title, task: request.task.text, board: boardAddress(), licence: plan.licence });
   assertBodyFits(characters(issue.body), characters(request.task.text.trim()));
   record.github = { ...publication, title: issue.title, body: issue.body };
-  return { record, files: plan.publishedFiles };
+  return record;
 }
 
 const newId = (): string => `bt-${randomBytes(6).toString('hex')}`;
 
-/** Push, issue, board: from the record as saved, so a stopped post goes on with the same commit, id, words and reward. */
+/** Push, issue: from the record as saved, so a stopped post goes on with the same commit, id, words and reward. */
 function publish(root: string, id: string): BountyRecord {
   return locked(root, id, () => {
     sendIssue(root, id);
     const posted = loadRecord(root, id);
     transitionTo(root, posted, 'posted', { destination: posted.github.issue!.url });
-    tellBoard(posted, 'posted');
     return posted;
   });
 }
@@ -206,68 +205,10 @@ export function postBounty(options: PostOptions): PostResult {
     if (held !== undefined) return { outcome: 'finished', record: publish(root, held.id), notIncluded: left };
     const found = openBounty(request);
     if (found !== undefined) return { outcome: 'already-open', repository: request.repository, found };
-    const { record } = newPost(request, newId());
+    const record = newPost(request, newId());
     git(root, ['update-ref', publicationRef(record.id), record.github.commit]);
     appendEvents(root, record);
     return { outcome: 'posted', record: publish(root, record.id), notIncluded: left };
   });
 }
 
-function renderPlanPreview(publication: GitHubPublication, files: GitHubPlan['publishedFiles'], left: number): string {
-  const lines: string[] = [];
-  const pushed = publication.pushed ?? [];
-  lines.push(`GitHub preview: ${publication.repository}, public. Anyone can read the issue and branch.`);
-  lines.push(`Branch: ${publication.branch} → ${publication.commit}`);
-  lines.push(`Base: commit ${publication.base} — the newest commit on the current branch the repository already has`);
-  lines.push('What becomes public that was not:');
-  if (pushed.length === 0) lines.push('  nothing new is published');
-  else {
-    lines.push(`  commits published for the first time (${pushed.length}):`);
-    for (const commit of pushed) {
-      lines.push(`    ${commit.sha.slice(0, 12)} ${showPath(commit.subject)}`);
-      for (const file of files.find(entry => entry.commit === commit.sha)?.files ?? []) lines.push(`      ${file.status} ${JSON.stringify(file.path)}`);
-    }
-  }
-  if (left > 0) lines.push(notIncludedLine(left));
-  lines.push(`Issue title: ${publication.title}`);
-  lines.push('Issue body:');
-  lines.push(publication.body);
-  return lines.join('\n');
-}
-
-export interface PostPreview {
-  readonly outcome: 'new' | 'unfinished' | 'already-open';
-  /** Null for a new post: no id exists yet. */
-  readonly id: string | null;
-  readonly repository: string;
-  /** What would become public; null when the bounty is already open. */
-  readonly publication: GitHubPublication | null;
-  readonly issue: OpenBounty['issue'] | null;
-  readonly reward: number | null;
-  readonly notIncluded: number;
-  readonly lines: readonly string[];
-}
-
-const PREVIEW_ONLY = 'preview only — nothing was posted. Run again without --preview to publish it.';
-
-/** What `post` would do, by reads alone. */
-export function previewPost(options: PostOptions): PostPreview {
-  const request = readRequest(options);
-  const { root, repository, reward } = request;
-  const left = notIncluded(root, request.task.file);
-  const held = unfinishedPost(request);
-  if (held !== undefined) {
-    return {
-      outcome: 'unfinished', id: held.id, repository, publication: held.github, issue: held.github.issue, reward, notIncluded: left,
-      lines: [`${held.id} — not finished posting — post finishes it`, renderPlanPreview(held.github, [], left), PREVIEW_ONLY]
-    };
-  }
-  const found = openBounty(request);
-  if (found !== undefined) return { outcome: 'already-open', id: found.id, repository, publication: null, issue: found.issue, reward: found.reward, notIncluded: left, lines: alreadyOpenLines(found) };
-  // The id is drawn only to measure and render; no id exists until a post writes one.
-  const id = newId();
-  const { record, files } = newPost(request, id);
-  const unnamed = (text: string): string => text.replaceAll(id, '<id>');
-  const publication = { ...record.github, branch: unnamed(record.github.branch), title: unnamed(record.github.title), body: unnamed(record.github.body) };
-  return { outcome: 'new', id: null, repository, publication, issue: null, reward, notIncluded: left, lines: [renderPlanPreview(publication, files, left), PREVIEW_ONLY] };
-}

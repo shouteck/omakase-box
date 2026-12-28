@@ -21,7 +21,7 @@ it.skipIf(process.platform !== 'win32')('uses pinned Git and command interpreter
   expect(result.status).toBe(0);
   expect(result.stdout).toContain(context.id);
   expect(result.stderr).not.toContain('MODULE_NOT_FOUND');
-  const questions = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'status', context.id, '--comments'], { cwd: context.repo, encoding: 'utf8' });
+  const questions = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'look', context.id, '1'], { cwd: context.repo, encoding: 'utf8' });
   expect(questions.status).toBe(0);
   expect(questions.stdout).toContain('next:');
 }));

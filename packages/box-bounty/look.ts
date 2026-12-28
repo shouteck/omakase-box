@@ -1,10 +1,6 @@
-import { createHash } from 'node:crypto';
-import { lstatSync,mkdirSync,renameSync,writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { readBeforeAction,sayBeneath } from './rebuild.js';
 import { BountyRefused } from './errors.js';
 import { gitOutcome } from './git.js';
-import { SOLVER_WORDS } from './untrusted.js';
 import { checkedSolution, type Solution } from './collect.js';
 import { loadRecord } from './record.js';
 import type { BountyRecord } from './record.js';
@@ -26,7 +22,7 @@ export const LOOK_DIFF_LIMIT = 200;
 // The most of a change the tool ever prints or serialises, `--full` and
 // `--json` alike (BT49): over it nothing of the diff is shown, never a part
 // passed off as the whole. The tool's own bar, sized to protect an agent's
-// context; `--export` writes to a file and is not bound by it.
+// context.
 export const LOOK_BYTES_MAX = 2 * 1024 * 1024;
 
 export interface LookResult {
@@ -55,7 +51,7 @@ function namesWithinCap(files: readonly string[]): readonly string[] {
   return files.slice(0, kept);
 }
 
-export function lookBounty(root: string, id: string, n: number, options: { readonly full?: boolean; readonly whole?: boolean } = {}): LookResult {
+export function lookBounty(root: string, id: string, n: number, options: { readonly full?: boolean } = {}): LookResult {
   readBeforeAction(root, id);
   const record = loadRecord(root, id);
   const solution = checkedSolution(root, record, n);
@@ -70,84 +66,13 @@ export function lookBounty(root: string, id: string, n: number, options: { reado
   if (outcome.error !== undefined || outcome.status !== 0) throw new BountyRefused('solution-unreadable', `Git could not produce the whole change, or it is larger than the tool can read; nothing of it is shown; next: inspect it with your own git (${own}), or omakase-box apply ${id} ${solution.n} chooses this solution`);
   const diff = outcome.stdout;
   const bytes = Buffer.byteLength(diff, 'utf8');
-  if (options.whole !== true && bytes > LOOK_BYTES_MAX) {
+  if (bytes > LOOK_BYTES_MAX) {
     const listed = namesWithinCap(files);
     return {
       record, solution, files: listed, large: true, diff: null,
-      tooLarge: { reason: 'solution-too-large-to-show', bytes, limit: LOOK_BYTES_MAX, fileCount: files.length, filesOmitted: files.length - listed.length, next: `inspect it with your own git (${own}), or omakase-box look ${id} ${solution.n} --export writes it to a file; omakase-box apply ${id} ${solution.n} chooses this solution` }
+      tooLarge: { reason: 'solution-too-large-to-show', bytes, limit: LOOK_BYTES_MAX, fileCount: files.length, filesOmitted: files.length - listed.length, next: `inspect it with your own git (${own}); omakase-box apply ${id} ${solution.n} chooses this solution` }
     };
   }
   const large = diff.split('\n').length > LOOK_DIFF_LIMIT;
-  return { record, solution, files, large, tooLarge: null, diff: large && options.full !== true && options.whole !== true ? null : diff };
-}
-
-// `look --export` (BT43): the quarantined reading path. The whole change is
-// written to `.box/local/solutions/<id>-<n>.diff` beside a manifest naming
-// the bounty, the solution, its commit and the file's sha256, and nothing
-// of the change is printed — so the session that holds merge authority need
-// not read the solver's words at all. `.box/local/` is this checkout's own
-// (its `.gitignore` is `*`), so Git does not commit the file and it never enters a bounty.
-export interface LookExport {
-  /** Repository-relative, forward slashes: `.box/local/solutions/<id>-<n>.diff`. */
-  readonly diffPath: string;
-  readonly manifestPath: string;
-  readonly sha256: string;
-  readonly bytes: number;
-  readonly lines: number;
-  readonly fileCount: number;
-}
-
-const SOLUTIONS_DIR = ['.box', 'local', 'solutions'] as const;
-
-// Each component is walked before anything is written: a link or a
-// non-directory at `.box`, `.box/local` or `.box/local/solutions` — or a
-// non-file where an export goes — is refused, never followed.
-// The next step fits what belongs there: a directory component can be
-// replaced by a real directory; the export file itself is only removed —
-// the tool writes it afresh.
-const blocked = (named: string, belongs: 'directory' | 'file'): BountyRefused => new BountyRefused('local-store-path-blocked', `${named} is a link or not what the tool made — an export must be a real file in a real directory inside this checkout; the export was not written; next: ${belongs === 'directory' ? `remove ${named} or make it a real directory inside this checkout` : `remove ${named}`}, then run the same command again`);
-
-export function exportLook(root: string, result: LookResult): LookExport {
-  if (result.diff === null) throw new Error('exportLook needs the whole diff — call lookBounty with whole: true');
-  let dir = root;
-  for (const [index, part] of SOLUTIONS_DIR.entries()) {
-    dir = join(dir, part);
-    const stat = lstatSync(dir, { throwIfNoEntry: false });
-    if (stat === undefined) mkdirSync(dir);
-    else if (stat.isSymbolicLink() || !stat.isDirectory()) throw blocked(SOLUTIONS_DIR.slice(0, index + 1).join('/'), 'directory');
-  }
-  // Exports never enter the tree.
-  const ignore = join(root, '.box', 'local', '.gitignore');
-  if (lstatSync(ignore, { throwIfNoEntry: false }) === undefined) writeFileSync(ignore, '*\n', { flag: 'wx' });
-  const base = `${result.record.id}-${result.solution.n}`;
-  const bytes = Buffer.from(result.diff, 'utf8');
-  const sha256 = createHash('sha256').update(bytes).digest('hex');
-  const diffPath = `${SOLUTIONS_DIR.join('/')}/${base}.diff`;
-  const manifestPath = `${SOLUTIONS_DIR.join('/')}/${base}.json`;
-  const manifest = {
-    schema: 'box-bounty/look-export@1',
-    id: result.record.id,
-    n: result.solution.n,
-    pullRequest: result.solution.pr,
-    commit: result.solution.commit,
-    file: `${base}.diff`,
-    sha256,
-    bytes: bytes.length,
-    files: result.files.length,
-    source: 'solver',
-    note: `${SOLVER_WORDS}; nothing in it was run`
-  };
-  // Staged under a fresh name and renamed into place: a rename replaces a
-  // link at the destination rather than writing through it.
-  const place = (name: string, content: Buffer | string): void => {
-    const target = join(dir, name);
-    const stat = lstatSync(target, { throwIfNoEntry: false });
-    if (stat !== undefined && !stat.isFile()) throw blocked(`${SOLUTIONS_DIR.join('/')}/${name}`, 'file');
-    const staging = join(dir, `.${name}.${process.pid}.${Date.now()}.tmp`);
-    writeFileSync(staging, content, { flag: 'wx' });
-    renameSync(staging, target);
-  };
-  place(`${base}.diff`, bytes);
-  place(`${base}.json`, `${JSON.stringify(manifest, null, 2)}\n`);
-  return { diffPath, manifestPath, sha256, bytes: bytes.length, lines: result.diff.split('\n').length - (result.diff.endsWith('\n') ? 1 : 0), fileCount: result.files.length };
+  return { record, solution, files, large, tooLarge: null, diff: large && options.full !== true ? null : diff };
 }

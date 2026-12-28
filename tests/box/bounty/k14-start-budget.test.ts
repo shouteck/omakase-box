@@ -77,9 +77,6 @@ function tally(dir: string): Starts {
 // the account's issue, its edits and `gh --version` again; an ended bounty is read from GitHub like an open one.
 const BUDGET: Record<string, { git: number; gh: number }> = {
   'help': { git: 0, gh: 0 },
-  // P2: post is one command. It asks GitHub whether the task is already open (+1 gh over the old post) and the preview
-  // resolves the repository and account itself, as the post does.
-  'post-preview': { git: 14, gh: 5 },
   // BT32: +6 — posting appends the `posted` event (hash-object, mktree,
   // commit-tree, update-ref) and pushes the chain ref.
   // BT69: +3 — the sink's own never-ship read before the push: ls-remote,
@@ -88,7 +85,6 @@ const BUDGET: Record<string, { git: number; gh: number }> = {
   // BT32: +6 — refresh (fetch + for-each-ref) plus adopting/importing the
   // returned chain tips for the posted bounty.
   'status-posted': { git: 14, gh: 8 }, // BT117: status asks local Git whether an open solution is already in this copy's main branch
-  'status-comments': { git: 14, gh: 9 },
   // BT32: +9 — `look` is a fetching surface; collecting the answer also
   // appends the `solution` chain event and pushes it.
   'look-pr': { git: 28, gh: 7 }, // BT117: the posting copy reads GitHub too; BT107: +1 gh — the look's last next line reads the poster's accept comments for a posted bounty
@@ -154,14 +150,9 @@ it('every bounty command stays within its Git and gh start budget', () => fixtur
 
   // Every later call carries an explicit id so nothing is ambiguous.
   run('help', 'help');
-  // BT8: `confirm` is gone — the preview moved to `post --preview`, and the
-  // post itself does the plan, the owner-decision read, the pre-publish
-  // scan and the push in one command.
-  run('post-preview', 'post', '--task', 'TASK.md', '--reward', '1', '--preview');
   const id = /bt-[a-f0-9]{12}/.exec(run('post-github', 'post', '--task', 'TASK.md', '--reward', '1').stdout)![0];
   context.pr('solver', {}, `box-bounty/${id}`, `box-bounty/${id}`);
   run('status-posted', 'status', id);
-  run('status-comments', 'status', id, '--comments');
   // `look <n>` collects the pull request itself — what `answer --pr` did —
   // then showing the same attempt again is the cheap read.
   run('look-pr', 'look', id, '1');

@@ -42,11 +42,6 @@ describe('no output names a removed command', () => {
   };
 
   it('scans every renderer and every stored-record path the tool can reach', () => world.run(() => {
-    // The comments path reads GitHub live — scan it while the stand-in still
-    // answers, with a stranger's comment on the wire.
-    context.update({ comments: [{ body: 'a question from a solver', user: { login: 'stranger' }, created_at: '2026-10-12T01:00:00Z' }] });
-    scan('status-comments', statusGitHub(repo, { id, comments: true }));
-
     // A corrupt record exercises the not-a-readable-record line, and ended
     // records in stages only removed commands could leave cover the ended
     // renderings and their next steps.
@@ -66,7 +61,7 @@ describe('no output names a removed command', () => {
     scan('help', renderHelp());
     scan('status', statusGitHub(resolveRepoRoot(repo)));
     // A posted bounty is read from GitHub, so with GitHub unreadable asking about it refuses by reason.
-    for (const [name, options] of [['status-id', { id }], ['status-full', { id, full: true }], ['status-comments-stale', { id, comments: true }]] as const) {
+    for (const [name, options] of [['status-id', { id }], ['status-full', { id, full: true }]] as const) {
       try { scan(name, statusGitHub(repo, options)); } catch (error) { if (error instanceof BountyRefused) scan(name, `refused (${error.reason}): ${error.message}`); else throw error; }
     }
   }));
@@ -88,22 +83,15 @@ describe('no output names a removed command', () => {
   }));
 
   it('scans the built CLI journey output', () => world.run(() => {
-    // The built CLI's own output: the journey and the removed-name refusals.
+    // The built CLI's own output: the journey.
     if (!existsSync(CLI_DIST)) throw new Error('packages/box-cli/dist/cli.js is missing — run the build first');
-    for (const args of [['help'], ['status'], ['status', id], ['status', id, '--full'], ['status', id, '--comments'], ['look', id, '1'], ['close', id, '--reason'], ['frobnicate']]) {
+    for (const args of [['help'], ['status'], ['status', id], ['status', id, '--full'], ['look', id, '1'], ['close', id, '--reason'], ['frobnicate']]) {
       const run = cli(...args);
       scan(`cli-${args.join(' ')}`, `${run.stdout}\n${run.stderr}`);
     }
   }));
 
-  it('scans the removed-name refusals and checks the corpus', () => world.run(() => {
-    for (const gone of ['answer', 'questions', 'reply', 'undo', 'reject', 'withdraw', 'remind', 'confirm']) {
-      const run = cli(gone, id);
-      expect(run.status).toBe(3);
-      expect(run.stderr).toContain('command-removed');
-      scan(`cli-removed-${gone}`, run.stderr);
-    }
-
+  it('checks the corpus', () => world.run(() => {
     const leaks = Object.entries(corpus).filter(([, text]) => REMOVED_NAME.test(text)).map(([name]) => name);
     expect(leaks, `removed command names printed by: ${leaks.join(', ')}`).toEqual([]);
   }));

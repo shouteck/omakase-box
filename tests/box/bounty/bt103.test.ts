@@ -5,18 +5,12 @@ import { execFileSync } from 'node:child_process';
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { BountyRefused, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
 import { readFormat, renderFormat, type BountyFormat } from '../../../packages/box-bounty/format.js';
 import { unpostedFixture, type GithubFixture } from './github-fixture.js';
 import { git, readRecordRaw, recordIds, runRoot } from './support.js';
 import { headOfPull } from './github-fixture.js';
-
-// The suite runs with the testing allowance on (support.ts); the minimum is what these tests are about, so it is off here.
-const ALLOW = 'BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING';
-let allowBefore: string | undefined;
-beforeEach(() => { allowBefore = process.env[ALLOW]; delete process.env[ALLOW]; });
-afterEach(() => { if (allowBefore === undefined) delete process.env[ALLOW]; else process.env[ALLOW] = allowBefore; });
 
 // The reward each posted bounty's issue block states, lowest first.
 const issueAmounts = (world: GithubFixture): number[] => world.state().issues.map(issue => blockOf(issue.body).reward.amount).sort((a, b) => a - b);

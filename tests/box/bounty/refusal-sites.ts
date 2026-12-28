@@ -1,7 +1,6 @@
 // Every place the tool constructs a refusal: `new BountyRefused(a, b)` and `invalid(a, b)` calls in packages/box-bounty and
 // packages/box-cli/src, read with the TypeScript parser. Shared by bt40 (every refusal names its next step) and the surface
-// record (bt62: every refusal name an agent can meet). `excepted` marks `invalid`'s own forwarding definition (gh.ts) and the
-// one `command-removed` throw whose message is the removed-name table lookup (bounty.ts).
+// record (bt62: every refusal name an agent can meet). `excepted` marks `invalid`'s own forwarding definition (gh.ts).
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import * as ts from 'typescript';
@@ -32,9 +31,8 @@ export const collectSites = (): Site[] => {
         const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
         const reason = args[0]!.getText(sf);
         const message = args[1]!.getText(sf);
-        // Exclusions: `invalid`'s own forwarding body (reason, message) and the
-        // removed-command table lookup — tested through the CLI in bt40.
-        const excepted = (reason === 'reason' && message === 'message') || message === 'removed[subcommand!]!';
+        // Exclusion: `invalid`'s own forwarding body (reason, message).
+        const excepted = reason === 'reason' && message === 'message';
         sites.push({ file: rel, line: line + 1, reason, message, excepted });
       }
       ts.forEachChild(node, visit);

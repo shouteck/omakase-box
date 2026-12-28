@@ -24,7 +24,6 @@ export interface ExitSite { readonly file: string; readonly line: number; readon
 // The layer every exit above runs through, by file and function. Calls inside these are the mechanism, not exits.
 export const PLUMBING: Readonly<Record<string, readonly string[]>> = {
   'packages/box-bounty/gh.ts': ['api', 'gh', 'remoteGit', 'pushOrRefuse'],
-  'packages/box-bounty/gh-direct.ts': ['requestOf'],
   'packages/box-bounty/board.ts': ['boardCalls'],
   'packages/box-bounty/git.ts': ['gitOutcome']
 };

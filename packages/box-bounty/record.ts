@@ -8,7 +8,6 @@
 import { BountyRefused } from './errors.js';
 import { allRecords,readStored,writeStored,setStoreCodec } from './keep.js';
 import { unreadable } from './bounty-file.js';
-import { gitOutcome,gitRefsWrite } from './git.js';
 import { payOutcomeShape,payToFactShape } from './pay.js';
 import type { PayToFact } from './pay.js';
 
@@ -249,6 +248,3 @@ export const transitionTo = (repoRoot: string, record: BountyRecord, stage: Boun
   record.stage = stage;
   appendEvents(repoRoot, record);
 };
-
-const toPosix = (path: string): string => path.split('\\').join('/');
-

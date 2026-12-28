@@ -19,9 +19,7 @@ npx -y omakase-box setup
 ## Post a bounty
 
 ```bash
-# see what becomes public (the task is in TASK.md)
-omakase-box post --task TASK.md --reward <dollars> --preview
-# publish it
+# publish the task, written in TASK.md
 omakase-box post --task TASK.md --reward <dollars>
 # list the solutions, then read one
 omakase-box status <id>

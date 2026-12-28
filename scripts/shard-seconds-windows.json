@@ -36,7 +36,6 @@
  "tests/box/bounty/bt42.test.ts": 3.2,
  "tests/box/bounty/bt43.test.ts": 122.55,
  "tests/box/bounty/bt44.test.ts": 23.97,
- "tests/box/bounty/bt47.test.ts": 13.78,
  "tests/box/bounty/bt49.test.ts": 42.23,
  "tests/box/bounty/bt5.test.ts": 0.3,
  "tests/box/bounty/bt50.test.ts": 16.41,
@@ -47,7 +46,6 @@
  "tests/box/bounty/bt56.test.ts": 74.3,
  "tests/box/bounty/bt57.test.ts": 22.83,
  "tests/box/bounty/bt58.test.ts": 23.25,
- "tests/box/bounty/bt59.test.ts": 70.85,
  "tests/box/bounty/bt60.test.ts": 8.99,
  "tests/box/bounty/bt61-agreement.test.ts": 13.69,
  "tests/box/bounty/bt61-boundary.test.ts": 0.01,
@@ -102,7 +100,7 @@
  "tests/box/bounty/pf32.test.ts": 6.13,
  "tests/box/bounty/pf5.test.ts": 246.56,
  "tests/box/bounty/pf6-listings.test.ts": 0.29,
- "tests/box/bounty/pf6-wait.test.ts": 21.06,
+ "tests/box/bounty/pf6-moved-head.test.ts": 3.0,
  "tests/box/bounty/pf6.test.ts": 0.19,
  "tests/box/bounty/pf64.test.ts": 8.92,
  "tests/box/bounty/poster-pricing.test.ts": 1.82,
@@ -159,5 +157,7 @@
  "tests/platform/version.test.ts": 0.36,
  "tests/box/bounty/bt114.test.ts": 4.0,
  "tests/box/bounty/bt115-submit.test.ts": 120.0,
- "tests/box/bounty/bt115-take.test.ts": 12.0
+ "tests/box/bounty/bt115-take.test.ts": 12.0,
+ "tests/box/bounty/p4-auth.test.ts": 15.0,
+ "tests/box/bounty/p4-removed.test.ts": 15.0
 }

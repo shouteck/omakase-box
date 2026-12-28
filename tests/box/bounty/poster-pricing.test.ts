@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { renderHelp, renderOverview } from '../../../packages/box-bounty/index.js';
+import { renderHelp } from '../../../packages/box-bounty/index.js';
 import { PRICING_BASIS, PRICING_LINE } from '../../../packages/box-bounty/wording.js';
 import { fixture } from './github-fixture.js';
 import { CLI_DIST } from './support.js';

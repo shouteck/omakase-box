@@ -36,11 +36,8 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
     { command: 'look', cwd: () => repo, args: ['look', '1', '--json'], exit: 3 },
     { command: 'close', cwd: () => repo, args: ['close', '--json'], exit: 3 },
     { command: 'status', cwd: () => repo, args: ['status', 'bt-000000000000', '--json'], exit: 3 },
-    { command: 'find', cwd: () => outside, args: ['find', 'x', '--json'], exit: 3 },
     { command: 'take', cwd: () => repo, args: ['take', 'bt-000000000000', '--json'], exit: 3 },
-    { command: 'submit', cwd: () => repo, args: ['submit', 'bt-000000000000', '--json'], exit: 3 },
-    { command: 'discover', cwd: () => repo, args: ['discover', '--from', 'sideways', '--json'], exit: 3 },
-    { command: 'allow', cwd: () => repo, args: ['allow', 'bt-000000000000', '--json'], exit: 3 }
+    { command: 'submit', cwd: () => repo, args: ['submit', 'bt-000000000000', '--json'], exit: 3 }
   ];
 
   it('2. one refusal per command: one document, standard error empty, the exit code unchanged', () => {
@@ -71,7 +68,7 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
   });
 
   it('3. a usage error under --json is the same document, refused "usage", exit 2, with the usage lines', () => {
-    for (const args of [['status', '--nope', '--json'], ['post', '--nope', '--json'], ['take', '--json'], ['submit', '--json']]) {
+    for (const args of [['status', '--nope', '--json'], ['post', '--nope', '--json'], ['take', '--json'], ['submit', '--json'], ['close', '--reason', '--json']]) {
       const ran = box(repo, args);
       expect(ran.status, `${args.join(' ')}: ${ran.stdout}${ran.stderr}`).toBe(2);
       expect(ran.stderr).toBe('');

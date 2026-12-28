@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, closeBounty, closeStores, loadRecord, lookBounty, postBounty, previewPost, renderStatus } from '../../../packages/box-bounty/index.js';
+import { applyBounty, closeBounty, closeStores, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
 import { fingerprint, git, runRoot, write } from './support.js';
 import { git as objectGit, gitWriteBlob } from '../../../packages/box-bounty/git.js';
 import { fixture, postedFixture, refused, unpostedFixture } from './github-fixture.js';
@@ -13,7 +13,6 @@ import { headOfPull } from './github-fixture.js';
 // bare remote is github.com, the stand-in gh is the API.
 
 const asked = (repo: string) => ({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '1' });
-const previewed = (repo: string): string => previewPost(asked(repo)).lines.join('\n');
 const posted = (repo: string) => {
   const result = postBounty(asked(repo));
   if (result.outcome !== 'posted') throw new Error(result.outcome);
@@ -29,11 +28,6 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     const [c1, c2] = git(repo, ['rev-list', '--topo-order', 'HEAD']).split('\n');
     const base = git(repo, ['rev-parse', 'HEAD~2']);
     const head = git(repo, ['rev-parse', 'HEAD']);
-    const preview = previewed(repo);
-    expect(preview).toContain('commits published for the first time (2)');
-    expect(preview).toContain(`${c2!.slice(0, 12)} "first local"`);
-    expect(preview).toContain(`${c1!.slice(0, 12)} "second local"`);
-    expect(preview).toContain(`Base: commit ${base}`);
     const result = posted(repo);
     const pub = result.record.github!;
     expect(pub.base).toBe(base);
@@ -46,13 +40,10 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
   }));
 
   // @guards P3
-  it('uncommitted changes and untracked files stay home, and post and its preview count them', () => unpostedFixture(({ repo, bare }) => {
+  it('uncommitted changes and untracked files stay home, and post counts them', () => unpostedFixture(({ repo, bare }) => {
     write(repo, 'app.txt', 'uncommitted\n');
     write(repo, 'notes/untracked.txt', 'untracked\n');
     const head = git(repo, ['rev-parse', 'HEAD']);
-    const preview = previewed(repo);
-    expect(preview.split('\n')).toContain('Not included: 2 uncommitted file(s).');
-    expect(preview).not.toContain('untracked.txt');
     const result = posted(repo);
     expect(result.record.github!.commit).toBe(head);
     expect(result.notIncluded).toBe(2);
@@ -68,7 +59,7 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     git(repo, ['rm', '-rf', '.', '-q']);
     write(repo, 'orphan.txt', 'unrelated\n'); git(repo, ['add', '-A']);
     git(repo, ['-c', 'user.name=poster', '-c', 'user.email=poster@test.invalid', 'commit', '-qm', 'unrelated history']);
-    refused(() => previewed(repo), 'github-no-public-base');
+    refused(() => posted(repo), 'github-no-public-base');
     git(repo, ['checkout', 'main', '-q']);
   }));
 
