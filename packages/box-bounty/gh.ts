@@ -9,12 +9,12 @@ import { directRequest } from './gh-direct.js';
 import { recordSignIn, signedInWith, tokenFromEnvironment, useTokenForGit } from './github-auth.js';
 import { forgetReads, gitOutcome, readOnce, atCommandStart } from './git.js';
 import { requireRepository } from './settings.js';
+import { escapeControls } from './notice.js';
 import { type PayOutcome,type PayToFact } from './pay.js';
 
 // The bounty branch as it is posted now (BT6a): a name pointing at commits of
-// the repository's real history — the newest commit GitHub already had, the
-// poster's unpushed commits as they are, and at most one tool-built commit for
-// uncommitted work the agent said the task needs. Nothing else is uploaded;
+// the repository's real history — the newest commit GitHub already had and the
+// poster's unpushed commits as they are. Nothing else is uploaded;
 // solvers fork and open pull requests against the branch like any project.
 // Publications written before this wave carry no `kind`: they were one
 // parentless commit of a whole-repository snapshot. Those records still load,
@@ -42,23 +42,14 @@ export interface GitHubPublication {
       had — the commit the bounty branch is based on. History posts. */
   readonly base?: string;
   /** Commits the branch carries that GitHub did not have — the poster's
-      unpushed commits plus the tool's work-in-progress commit, oldest first. */
+      unpushed commits, oldest first. */
   readonly pushed?: readonly { readonly sha: string; readonly subject: string }[];
-  /** The tool-built work-in-progress commit on top, when the agent said the
-      task needed uncommitted work — parented on the poster's HEAD, built by
-      plumbing so the working tree, index and branch never moved. */
-  readonly wipCommit?: string;
-  readonly wip?: { readonly changed: readonly string[]; readonly added: readonly string[]; readonly deleted: readonly string[] } | null;
   state: 'preparing' | 'branch-pushed' | 'posted' | 'closed';
   issue: { readonly number: number; readonly url: string } | null;
   pending: string | null;
-  /** Set when closing removed a branch that carried first-published commits —
-      names them so nothing the agent published is lost by surprise. */
+  /** Set when closing removed a branch that carried first-published commits,
+      so nothing the agent published is lost by surprise. */
   closedNote?: string;
-  /** Files Git treated as binary in the first-published set — the scan had
-      nothing to read in them. Recorded so the post output and `status` can
-      say they were not scanned; never a hold. */
-  scanBinary?: readonly string[];
   outside?: { readonly at: string; readonly issueState: 'open' | 'closed'; readonly answers: string };
   unavailableAt?: string | null;
   /** The last refresh failure's own reason name — 'github-command-failed',
@@ -74,18 +65,6 @@ export interface GitHubPublication {
   formatReadAt?: string;
   formatUnavailableAt?: string | null;
   formatRepair?: 'updated' | 'preserved-invalid' | 'update-failed';
-}
-
-// The agent's two publication choices, named on `post <id>`
-// (before BT8 they were made at `confirm`). Records carrying a githubApproval
-// from then still post exactly what was approved.
-export interface GitHubChoice {
-  /** The task needs the uncommitted changes to tracked files: they become one
-      tool-built commit on the bounty branch. Absent, they stay home. */
-  readonly withChanges: boolean;
-  /** Untracked files to publish, named one by one. Never-ship names and names
-      that do not resolve to untracked plain files are refused. */
-  readonly include: readonly string[];
 }
 
 const PUBLIC_ONLY = 'posting outside would publish the code, so GitHub posting is only for repositories already public';
@@ -407,6 +386,21 @@ export function publicRepository(root: string): string {
 export function remoteGit(root: string, repository: string, args: readonly string[]): void {
   const result = gitOutcome(root, [...args.slice(0, 1), `https://github.com/${repository}.git`, ...args.slice(1)]);
   if (result.status !== 0 || result.error !== undefined) return invalid('github-git-failed', 'Git could not complete the GitHub operation; next: check signed-in Git and rerun the same command');
+}
+
+/** The push of a bounty branch or of a solution. When GitHub or Git refuses the ref, the refusal carries the remote's own
+    "remote:" lines (Git's rejection line when the remote said nothing); any other failure keeps its own name. */
+const REMOTE_LINES_MAX = 40;
+export function pushOrRefuse(root: string, repository: string, refspec: string): void {
+  const result = gitOutcome(root, ['push', remoteUrl(repository), refspec]);
+  if (result.status === 0 && result.error === undefined) return;
+  // A sideband line redraws itself with carriage returns: the last state is the one a terminal shows.
+  const lines = result.stderr.split('\n').map(line => line.trimEnd().split('\r').at(-1)!);
+  const rejected = lines.filter(line => /^\s*!\s*\[(?:remote )?rejected\]/.test(line));
+  if (rejected.length === 0) return invalid('github-git-failed', 'Git could not complete the GitHub operation; next: check signed-in Git and rerun the same command');
+  const said = lines.filter(line => line.startsWith('remote:'));
+  const shown = (said.length > 0 ? said : rejected).slice(0, REMOTE_LINES_MAX).map(line => escapeControls(redact(line)));
+  return invalid('github-push-refused', `the push to ${repository} was refused:\n${shown.join('\n')}\nnothing after the push was done; next: fix what GitHub names, then run the same command again`);
 }
 
 export function issueNumber(value: unknown, repository: string) {

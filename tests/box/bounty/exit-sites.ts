@@ -1,7 +1,7 @@
 // Every place the tool can send something off this machine, read with the TypeScript parser (BT82): the work list for
 // one door out. It walks packages/box-bounty and packages/box-cli/src as refusal-sites.ts does and reports each call by
 // kind, naming the function it sits in (lines move; the enclosing function is the stable name):
-//   git-push      a Git call whose argument array holds the literal 'push' (remoteGit, git, gitOutcome, gitStdin…)
+//   git-push      a Git call whose argument array holds the literal 'push' (remoteGit, git, gitOutcome…), or a `pushOrRefuse` call
 //   github-write  `api(root, endpoint, payload, …)` — a payload makes `gh api` a POST/PATCH — except a GraphQL
 //                 query (endpoint 'graphql' whose query text, a literal or a same-file const, holds no `mutation`)
 //   graphql-read  that GraphQL exception, listed so the count shows what was set aside
@@ -23,13 +23,13 @@ export interface ExitSite { readonly file: string; readonly line: number; readon
 
 // The layer every exit above runs through, by file and function. Calls inside these are the mechanism, not exits.
 export const PLUMBING: Readonly<Record<string, readonly string[]>> = {
-  'packages/box-bounty/gh.ts': ['api', 'gh', 'remoteGit'],
+  'packages/box-bounty/gh.ts': ['api', 'gh', 'remoteGit', 'pushOrRefuse'],
   'packages/box-bounty/gh-direct.ts': ['requestOf'],
   'packages/box-bounty/board.ts': ['boardCalls'],
   'packages/box-bounty/git.ts': ['gitOutcome']
 };
 const PLUMBING_FILES = new Set(Object.keys(PLUMBING));
-const GIT_CALLS = new Set(['remoteGit', 'git', 'gitOutcome', 'gitStdin', 'gitStdinOutcome', 'ownerGitOutcome']);
+const GIT_CALLS = new Set(['remoteGit', 'git', 'gitOutcome', 'ownerGitOutcome']);
 const SPAWNS = new Set(['spawnSync', 'spawn', 'execFileSync', 'execFile', 'execSync', 'exec']);
 const NETWORK_MODULES = new Set(['node:http', 'node:https', 'node:net', 'node:tls', 'node:dgram', 'http', 'https', 'net', 'tls', 'dgram', 'undici']);
 
@@ -100,6 +100,8 @@ export const collectExits = (): ExitSite[] => {
         if (GIT_CALLS.has(callee) && args.some(arg => ts.isArrayLiteralExpression(arg) && arg.elements.some(el => ts.isStringLiteral(el) && el.text === 'push'))) {
           const refspec = args.filter(ts.isArrayLiteralExpression).flatMap(arg => arg.elements.map(el => el.getText(sf))).join(' ');
           add(node, 'git-push', `${callee} ${refspec}`);
+        } else if (callee === 'pushOrRefuse') {
+          add(node, 'git-push', `${callee} ${args.map(arg => arg.getText(sf)).join(' ')}`);
         } else if (callee === 'api' && args.length >= 3) {
           const endpoint = args[1]!;
           if (ts.isStringLiteral(endpoint) && endpoint.text === 'graphql') {

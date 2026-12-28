@@ -224,15 +224,6 @@ describe('what GitHub says is refused unless it holds', { timeout: 180000 }, () 
     });
   }, solver));
 
-  it('a pull request that carries a never-ship file is still refused on a rebuilt record', () => postedFixture(world => {
-    world.pr('solver2', { '.env': 'STOLEN=1\n' });
-    const copy = freshClone(world);
-    copy.on(() => {
-      const head = git(copy.repo, ['rev-parse', 'HEAD']);
-      expect(() => applyBounty(copy.repo, world.id, 2, { commit: commitFor(copy.repo, world.id, Number(2)) ?? '' })).toThrow(BountyRefused);
-      expect(git(copy.repo, ['rev-parse', 'HEAD'])).toBe(head);
-    });
-  }, solver));
 });
 
 describe('a reward read from GitHub is the owner\'s to confirm', { timeout: 180000 }, () => {
@@ -650,20 +641,6 @@ describe('what another account can change', { timeout: 180000 }, () => {
       expect(run.status, run.stdout + run.stderr).toBe(0);
       expect(run.stdout + run.stderr).toContain(`${short} "tidy"`);
       expect(git(copy.repo, ['ls-tree', '--name-only', 'HEAD'])).toContain('backdoor.js'); // the merge landed on this copy's main
-    });
-  }, solver));
-
-  // @guards M16
-  it('a never-ship file under the bounty is refused, not asked about', () => postedFixture(world => {
-    planted(world, { '.env': 'PLANTED=1\n' });
-    const copy = freshClone(world);
-    copy.on(() => {
-      const head = git(copy.repo, ['rev-parse', 'HEAD']);
-      // The reward is stated as read, so the refusal reached is the never-ship one (BT107: a doubted reward refuses first).
-      const stated = String(boundAmount(loadRecord(copy.repo, world.id)) ?? 0);
-      for (const act of [() => lookBounty(copy.repo, world.id, 2), () => applyBounty(copy.repo, world.id, 2, { commit: commitFor(copy.repo, world.id, Number(2)) ?? '', reward: stated })]) refused(act, 'answer-never-ship');
-      expect(loadRecord(copy.repo, world.id).waiting).toBeUndefined();
-      expect(git(copy.repo, ['rev-parse', 'HEAD'])).toBe(head);
     });
   }, solver));
 

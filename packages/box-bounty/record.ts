@@ -6,12 +6,10 @@
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename,dirname,join,resolve } from 'node:path';
-import { canonicalPath } from './folder.js';
 import { BountyRefused } from './errors.js';
 import { allRecords,readStored,writeStored,setStoreCodec } from './keep.js';
 import { bountyFolder, unreadable } from './bounty-file.js';
 import { gitOutcome,gitRefsWrite } from './git.js';
-import { publishListed,publishLists } from './never-ship.js';
 import { payOutcomeShape,payToFactShape } from './pay.js';
 import type { PayToFact } from './pay.js';
 
@@ -71,89 +69,6 @@ export interface MergedPull {
   readonly payTo: PayToFact;
 }
 
-// A held action (BT8): while the owner's decision is "ask"/"off" or nothing
-// is written, a post — and, for the outside close, any decision — becomes a
-// named waiting state instead of running. `for` says what waits; `to` and
-// `choice` keep the intended post so the owner's one answer can complete it;
-// `hits` are the secret-scan findings a publish is held on (file and line,
-// never the value). `shown` (BT8c) records what the owner was shown would be
-// published: an owner's `allow <bounty>` releases the wait only while what
-// would be published still matches it — a drift refuses by name.
-export interface WaitingFor {
-  readonly for: 'post' | 'close' | 'merge';
-  readonly reason: 'owner-allow' | 'owner-ask' | 'owner-off' | 'owner-reward' | 'secrets' | 'untracked-file';
-  readonly at: string;
-  readonly to?: string;
-  readonly choice?: { readonly withChanges: boolean; readonly include: readonly string[] };
-  readonly hits?: readonly { readonly path: string; readonly line: number; readonly rule: string; readonly commit?: string }[];
-  readonly shown?: {
-    readonly base: string;
-    readonly head: string;
-    readonly tip: string;
-    readonly pushed: readonly string[];
-    readonly include: readonly string[];
-    readonly leftHome: number;
-    readonly untracked: number;
-  };
-  /** The owner's one answer on this wait (BT8c), bound to the `shown` it was
-      made under. `allow <bounty>` writes it before rerunning the held post;
-      a wait the rerun uncovers — the scan's hold — carries it forward for
-      the same action and destination, so a later `post` on the same
-      published state reuses it. What would be published drifting drops it:
-      the answer was for something else. */
-  readonly answered?: {
-    readonly at: string;
-    readonly shown?: WaitingFor['shown'];
-  };
-  /** What a held merge is bound to (BT13): which attempt, at which commit,
-      merged into which branch state. `allow` releases it only while all
-      three still match what the owner was shown. */
-  readonly merge?: { readonly n: number; readonly commit: string; readonly head: string };
-}
-
-// One pre-publish scan finding kept on the record (BT8c): what was flagged,
-// where the scan ran, and what happened — the bounty went out (the content
-// changed or the flagged path is on safe to publish) or it ended without
-// posting. Old records retain their already-written settlement text.
-// `settled` starts null while the finding is live; settling rewrites only
-// that marker — the hits themselves are never edited.
-export interface ScanFinding {
-  readonly at: string;
-  readonly where: 'create' | 'post';
-  readonly hits: readonly { readonly path: string; readonly line: number; readonly rule: string; readonly commit?: string }[];
-  settled: string | null;
-}
-
-// Record a scan finding, once per distinct hit set — a rerun of the same
-// held post does not pile up copies.
-export function recordScanFinding(record: BountyRecord, hits: readonly { readonly path: string; readonly line: number; readonly rule: string; readonly commit?: string }[], where: 'create' | 'post'): void {
-  const key = JSON.stringify(hits.map(hit => [hit.path, hit.line, hit.rule]));
-  const live = (record.scanFindings ?? []).find(finding => finding.settled === null);
-  if (live !== undefined && JSON.stringify(live.hits.map(hit => [hit.path, hit.line, hit.rule])) === key) return;
-  record.scanFindings = [...(record.scanFindings ?? []), { at: new Date().toISOString(), where, hits: [...hits], settled: null }];
-}
-
-// Settle every live finding with what happened — the bounty went out, or it
-// ended without posting. The wording claims only what was verified: a GitHub
-// post ran the scan again, so it can say the flagged content changed.
-// When every flagged path is on safe to publish the record says
-// the list's state — a local file write, so who wrote it is not claimed.
-export function settleScanFindings(repoRoot: string, record: BountyRecord, settled: 'went-out' | 'ended'): void {
-  const live = (record.scanFindings ?? []).filter(finding => finding.settled === null);
-  if (live.length === 0) return;
-  let text: string;
-  if (settled === 'ended') text = 'the bounty ended — nothing was published';
-  else {
-    const safe = publishLists(repoRoot).safe;
-    if (live.every(finding => finding.hits.every(hit => publishListed(safe, hit.path)))) {
-      text = 'the flagged path is on safe to publish — the bounty went out';
-    } else {
-      text = 'the flagged content changed — the bounty went out';
-    }
-  }
-  for (const finding of live) finding.settled = text;
-}
-
 // Which answer of the owner's allowed a post (BT8): the standing decision
 // ("allowed", at a level) or the owner's one-bounty answer ("once"). The
 // decision's own write time rides along, so the record says which written
@@ -180,37 +95,9 @@ export interface BountyRecord {
   readonly content?: { readonly task: { readonly file: string; readonly text: string }; readonly note: { readonly file: string; readonly text: string } | null; readonly tool: string };
   readonly createdAt: string;
   events: StageEvent[];
-  /** Set while an action is held on a recorded state (a take waiting on its owner-set switch); status shows it. Cleared when the action runs. */
-  waiting?: WaitingFor;
-  /** Every pre-publish scan finding — what was flagged and what happened.
-      Written at create (informational) and at a held post; status shows it. */
-  scanFindings?: ScanFinding[];
   /** Recorded on the posted event: which answer of the owner's allowed it. */
   allowedBy?: AllowedBy;
   github?: import('./gh.js').GitHubPublication;
-  /** The GitHub preview the owner confirmed. Approvals written since BT6a also
-      carry the approved plan — the base/tip commits, the commits published
-      for the first time, the work-in-progress lists and the choices — so
-      `post` publishes exactly what was approved or refuses by name. */
-  githubApproval?: {
-    readonly repository: string;
-    readonly preview: string;
-    readonly base?: string;
-    readonly head?: string;
-    readonly tip?: string;
-    readonly tipTree?: string;
-    readonly title?: string;
-    readonly body?: string;
-    readonly pushed?: readonly { readonly sha: string; readonly subject: string }[];
-    readonly wipCommit?: string;
-    readonly wip?: { readonly changed: readonly string[]; readonly added: readonly string[]; readonly deleted: readonly string[] } | null;
-    readonly include?: readonly string[];
-    readonly withChanges?: boolean;
-    /** What the preview said stays home — a drift here means the working state
-        moved since approval and the preview no longer tells the truth. */
-    readonly leftHome?: number;
-    readonly untracked?: number;
-  };
   /** Set when this record was rebuilt from GitHub on a machine that did not
       post it (BT52). It grants nothing: permission is
       this machine's owner settings, read at each action. `reward` (BT102) is
@@ -236,12 +123,10 @@ export interface RecordSeed {
   readonly reward?: { readonly amount: number };
   readonly content: { readonly task: { readonly file: string; readonly text: string }; readonly note: { readonly file: string; readonly text: string } | null; readonly tool: string };
   readonly createdAt: string;
-  readonly scanFindings?: ScanFinding[];
 }
 
 export type ResumeContext = { readonly kind: 'not-recorded' } | {
   readonly kind: 'recorded'; readonly branch: string; readonly commit: string;
-  readonly changed: readonly string[];
 };
 export const refName = (id: string): string => `refs/box-bounty/${id}`;
 
@@ -270,17 +155,16 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
   if (record === null || typeof record !== 'object') return null;
   if (record.kind !== 'box-bounty-record' || typeof record.id !== 'string') return null;
   if (typeof record.stage !== 'string' || !Array.isArray(record.events)) return null;
-  if (record.scanFindings !== undefined && !Array.isArray(record.scanFindings)) return null;
   const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object';
   const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(entry => typeof entry === 'string');
-  if (record.resume !== undefined && (!object(record.resume) || record.resume.kind !== 'not-recorded' && (record.resume.kind !== 'recorded' || typeof record.resume.branch !== 'string' || typeof record.resume.commit !== 'string' || !strings(record.resume.changed)))) return null;
+  if (record.resume !== undefined && (!object(record.resume) || record.resume.kind !== 'not-recorded' && (record.resume.kind !== 'recorded' || typeof record.resume.branch !== 'string' || typeof record.resume.commit !== 'string'))) return null;
   if (record.content !== undefined) {
     const text = (value: unknown): boolean => object(value) && typeof value['file'] === 'string' && typeof value['text'] === 'string';
     if (!object(record.content) || !text(record.content.task) || record.content.note !== null && !text(record.content.note) || typeof record.content.tool !== 'string') return null;
   }
   record.resume ??= { kind: 'not-recorded' };
   // BT113: the note a record kept before this wave is read past: the resume keeps only what the tool needs to reach the work.
-  if (record.resume.kind === 'recorded') record.resume = { kind: 'recorded', branch: record.resume.branch, commit: record.resume.commit, changed: record.resume.changed };
+  if (record.resume.kind === 'recorded') record.resume = { kind: 'recorded', branch: record.resume.branch, commit: record.resume.commit };
   // Every field the tool prints back out of a record — the open-bounties
   // line, status headers, merge-recognition
   // notices — is a fixed-shape fact the tool itself wrote. A record file can
@@ -307,12 +191,6 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
   if (!OPEN_STAGES.has(record.stage) && !ENDED_STAGES.has(record.stage)) return null;
   if (record.resume.kind === 'recorded' && !safeBranch(record.resume.branch)) return null;
   if (record.reward !== undefined && (!object(record.reward) || typeof record.reward.amount !== 'number' || !Number.isSafeInteger(record.reward.amount) || record.reward.amount < 0 || Object.keys(record.reward).some(key => key !== 'amount'))) return null;
-  // A draft may name its reward (`create --reward`, BT103); a bound reward
-  // comes with the GitHub publication. A pre-wave approval predates rewards
-  // entirely: it states $0 whatever this field says, so a record carrying
-  // both is not one the tool wrote — it reads corrupt rather than lend a
-  // forged amount to a public render (BT11a fix round).
-  if (record.reward !== undefined && record.githubApproval !== undefined) return null;
   delete record.answer;
   delete record.attempts;
   delete record.conflicts;
@@ -379,7 +257,6 @@ export function writeNewRecord(repoRoot: string, seed: RecordSeed): { record: Bo
     stage: 'drafted',
     content: seed.content,
     createdAt: seed.createdAt,
-    ...(seed.scanFindings !== undefined && seed.scanFindings.length > 0 ? { scanFindings: seed.scanFindings } : {}),
     events: [{ stage: 'drafted', at: seed.createdAt }]
   };
   writeStored(repoRoot, record);
@@ -421,17 +298,8 @@ export const transitionTo = (repoRoot: string, record: BountyRecord, stage: Boun
     ...(extra?.partial !== undefined && extra.partial.length > 0 ? { partial: [...extra.partial] } : {})
   });
   record.stage = stage;
-  if (stage !== 'waiting') delete record.waiting; // a landed action is no longer held
   appendEvents(repoRoot, record);
 };
 
 const toPosix = (path: string): string => path.split('\\').join('/');
-
-// The canonical path a not-yet-existing target will land at: walk up to the
-// nearest EXISTING ancestor, realpath it, then re-append the missing tail. A
-// junction at any existing level resolves to its real location, so task-file
-// classification uses the actual location even when the final file is missing.
-export function canonicalForNew(target: string): string {
-  return canonicalPath(target);
-}
 

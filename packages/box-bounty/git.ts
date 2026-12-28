@@ -5,7 +5,6 @@ import { dirname, isAbsolute, resolve } from 'node:path';
 import { canonicalFolder, canonicalPath } from './folder.js';
 import { resolveProgram } from './program.js';
 import { BountyRefused } from './errors.js';
-import { showPath } from './notice.js';
 import { gitCredentialEnvironment, withoutTokens } from './github-auth.js';
 
 // The least Git the tool runs on: merges and dry merges pin GIT_ATTR_SOURCE
@@ -283,27 +282,6 @@ export function ownerGit(repo: string, args: readonly string[], env: GitEnv = {}
   return checked(repo, args, run(repo, args, env, 'owner'));
 }
 
-// The blob `git add` would store for `path` from these working-tree bytes —
-// the clean filter, eol and ident rules applied exactly as a real commit
-// applies them. This is owner content hashed under the owner's configuration,
-// so the owner's filters run as in plain Git (GitContent 'owner'): a
-// work-in-progress commit then holds the same filtered bytes `create` ships
-// out of the snapshot commit. A required filter that cannot run fails the
-// hash — the raw working-tree form is never a fallback.
-export function gitFilteredBlob(repo: string, path: string, bytes: Buffer): string {
-  const result = spawnSync(gitProgram(), [...safeArgs(repo, ['hash-object'], 'owner'), 'hash-object', '-w', '--stdin', `--path=${path}`], {
-    input: bytes,
-    env: gitEnvironment(),
-    windowsHide: true,
-    maxBuffer: GIT_OUTPUT_LIMIT
-  });
-  if (result.status !== 0 || result.error !== undefined) {
-    const detail = ((result.stderr?.toString() ?? result.error?.message ?? `exit ${result.status}`)).trim();
-    throw new GitFailed(`git hash-object --path=${showPath(path)} failed in ${repo}: ${detail}`);
-  }
-  return result.stdout.toString().trim();
-}
-
 // Write literal bytes as a blob into the object store, returning its sha. stdin
 // hashing applies no filters, so the blob is exactly the bytes handed in — used
 // by the answer commit, which is built on a temporary index and never the
@@ -484,36 +462,6 @@ export function gitIndexWrite(repo: string, index: string, changes: readonly Ind
 // batch form of per-ref `update-ref` / `update-ref -d` calls. A delete of a
 // missing ref is a no-op, matching `update-ref -d` on an absent name.
 export type RefWrite = { readonly delete: string } | { readonly update: string; readonly sha: string; readonly old?: string };
-
-// gitStdin's outcome, stdout untrimmed: for -z output whose first or last
-// name may begin or end with whitespace.
-export function gitStdinOutcome(repo: string, args: readonly string[], input: string, env: GitEnv = {}): GitOutcome {
-  const result = spawnSync(gitProgram(), [...safeArgs(repo, args, 'foreign'), ...args], {
-    input,
-    encoding: 'utf8',
-    env: gitEnvironment(env, args),
-    windowsHide: true,
-    maxBuffer: GIT_OUTPUT_LIMIT
-  });
-  return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '', ...(result.error === undefined ? {} : { error: result.error }) };
-}
-
-// A git call that reads its input from stdin — mktree's table and any other
-// plumbing whose operand is a stream. Same pin layer as every call above.
-export function gitStdin(repo: string, args: readonly string[], input: string | Buffer, env: GitEnv = {}, content: GitContent = 'foreign'): string {
-  const result = spawnSync(gitProgram(), [...safeArgs(repo, args, content), ...args], {
-    input,
-    encoding: 'utf8',
-    env: gitEnvironment(env, args),
-    windowsHide: true,
-    maxBuffer: GIT_OUTPUT_LIMIT
-  });
-  if (result.status !== 0 || result.error !== undefined) {
-    const detail = ((result.stderr ?? '') || result.error?.message || `exit ${result.status}`).trim();
-    throw new GitFailed(`git ${args.join(' ')} failed in ${repo}: ${detail}`);
-  }
-  return result.stdout.trim();
-}
 
 export function gitRefsWrite(repo: string, writes: readonly RefWrite[]): void {
   if (writes.length === 0) return;
@@ -1030,24 +978,4 @@ function unsafeCommandDetail(command: string, place: { pathy: (t: string) => boo
     if (pendingEntry) return `${interpName} is given no file operand — the filtered stream is its program`;
   }
   return null;
-}
-
-// BT55: the names in a tree, read the way Git never quotes. `ls-tree --format=%(path)` still C-quotes a name that holds a quote
-// character even under -z (Git 2.43 and 2.45: `"a\"b.txt"`), so one such file in a commit made every `create` refuse
-// `unreadable-path`. The plain `ls-tree -r -z -l` records, `<mode> <type> <object> <size>` TAB `<path>` NUL, carry the path raw: the
-// path is everything after the first tab, so a space, a tab, a newline, a quote or a backslash in it is exact. The size is padded
-// with spaces and is `-` for a gitlink.
-export interface TreeEntry { readonly type: string; readonly size: number | null; readonly path: string }
-
-export function parseTreeListing(listing: string): TreeEntry[] {
-  const entries: TreeEntry[] = [];
-  for (const record of listing.split('\0')) {
-    if (record === '') continue;
-    const tab = record.indexOf('\t');
-    if (tab < 0) continue;
-    const fields = record.slice(0, tab).trim().split(/\s+/);
-    const size = fields[3];
-    entries.push({ type: fields[1] ?? '', size: size !== undefined && /^\d+$/.test(size) ? Number(size) : null, path: record.slice(tab + 1) });
-  }
-  return entries;
 }

@@ -60,6 +60,7 @@ export const SKILL_TEXT = [
   "omakase-box close <id>",
   "```",
   "",
+  "- Everything you commit and write in the task becomes public.",
   "- The solver sees only TASK.md and the code. Say what is wrong, what you tried, and how to check that it works.",
   "- Accept only work worth paying for. The owner then owes the reward.",
   "- Merging is optional, and it also counts as accepting.",
@@ -88,13 +89,6 @@ export const SKILL_TEXT = [
   "For every command and option, run `omakase-box help`.",
   ''
 ].join('\n');
-
-// The pre-publish scan's limits, one line wherever a scan result is shown
-// before posting (BT45): `create` and `post --preview`.
-export const SCAN_LIMIT_LINE = 'the scan reads text for the shapes listed in BOUNTY.md; binary files, base64, split lines and names that do not look like secrets are not covered.';
-
-// What stands in for a field the scan flagged, so the value is never printed.
-export const WITHHELD = '(withheld — the scan flagged it; see the hit above)';
 
 // The name the published package answers to — provisional until the owner's
 // Part-B decision picks it for real (BT12). The artifact manifest carries

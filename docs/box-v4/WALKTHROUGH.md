@@ -58,6 +58,5 @@ Each pinned table, its test, and what it holds. A table not yet built names its 
 | `docs/box-v4/GIT-DEFENCES.md` | `git-defences.test.ts` | every Git defence, on every call | BT97 |
 | `docs/box-v4/CHANNELS.md` | `channels.test.ts` | every install channel and its next step | BT91 |
 | `packages/box-bounty/skill-targets.json` | `bt91.test.ts`, `skill-targets.mjs --check` | each agent's skill folder | BT91 |
-| `packages/box-bounty/secret-rules.json` | `gitleaks-rules.mjs --check` | the scan's rules | BT78 |
 | `docs/box-v4/CONTRACTS.md` guard ids | `proof-map.mjs --check` | each guarantee has a test | existing |
 | `tests/platform/provider-shapes.json` | `provider-shapes.test.ts` | our stand-ins match real providers | PF56 |

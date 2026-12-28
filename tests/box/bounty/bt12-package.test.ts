@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { INSTALL_PACKAGE, scanText } from '../../../packages/box-bounty/index.js';
+import { INSTALL_PACKAGE } from '../../../packages/box-bounty/index.js';
 import { NODE_MINIMUM } from '../../../packages/box-cli/src/node-check.js';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -96,13 +96,7 @@ describe('the artifact is the bounty tool and nothing else', () => {
   });
 });
 
-describe('the artifact carries no secrets and no machine paths', () => {
-  it('passes the bounty content scan on every file', () => {
-    for (const [name, body] of files) {
-      const text = body.toString('latin1');
-      expect(scanText(name, text).length, name).toBe(0);
-    }
-  });
+describe('the artifact carries no machine paths', () => {
   it('names no path or user of this machine', () => {
     const username = userInfo().username;
     for (const [name, body] of files) {

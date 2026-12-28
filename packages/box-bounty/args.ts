@@ -20,8 +20,7 @@
 //   6. An option that takes a value, given none, is a usage error — none
 //      means the line ends or the next word is another option the command
 //      lists; every other word is the value, dashes and all.
-//   7. An option given twice is a usage error — --include is the only
-//      repeatable one.
+//   7. An option given twice is a usage error.
 //   8. More positionals than the command takes is a usage error naming the
 //      extra word.
 //   9. "-" alone is a positional (standard input), never an option; any
@@ -53,8 +52,6 @@ export interface OptionRule {
   readonly arg?: string;
   /** One line on what it does, printed by --help. */
   readonly help: string;
-  /** The option may be repeated (only --include is). */
-  readonly repeatable?: boolean;
   /** allow/deny/config word a missing value with this phrase ("a path"). */
   readonly missing?: string;
 }
@@ -161,17 +158,15 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     refused: flag => STATUS_REMOVED.has(flag) ? new BountyRefused('status-option-removed', `${flag} was removed; next: omakase-box status <id>`) : undefined
   },
   post: {
-    label: 'omakase-box post', usage: 'omakase-box post [<id>] [--with-changes] [--include <file>] [--preview] [--repo <path>]',
+    label: 'omakase-box post', usage: 'omakase-box post [<id>] [--preview] [--repo <path>]',
     blurb: 'publish the bounty on GitHub: an issue and a branch',
     example: 'omakase-box post bt-a1b2c3d4e5f6 --preview',
     positionals: 1,
     values: {
-      '--include': { arg: '<file>', repeatable: true, help: 'publish this untracked file too; once per file' },
       '--to': { arg: 'github', help: 'the destination — github is the only one' },
       '--repo': REPO
     },
     switches: {
-      '--with-changes': { help: 'the task needs every uncommitted change to tracked files' },
       '--preview': { help: 'show exactly what becomes public; posts nothing' }
     },
     refused: (flag, value) => {
@@ -269,8 +264,6 @@ export interface ParsedOptions {
   readonly positionals: readonly string[];
   /** Value options used once: their value. */
   readonly values: Readonly<Record<string, string>>;
-  /** The repeatable options used: every value in order. */
-  readonly repeated: Readonly<Record<string, readonly string[]>>;
   readonly switches: ReadonlySet<string>;
 }
 
@@ -314,7 +307,7 @@ export function nearestOf(flag: string, known: readonly string[]): string | unde
 export function parseOptions(command: string, argv: readonly string[]): ParsedOptions {
   const spec = BOUNTY_COMMANDS[command];
   if (spec === undefined) throw new Error(`no option table for ${command}`);
-  const empty = { help: true as const, positionals: [], values: {}, repeated: {}, switches: new Set<string>() };
+  const empty = { help: true as const, positionals: [], values: {}, switches: new Set<string>() };
   // 1. Help where an option name or a positional is expected wins over
   //    everything — the command does nothing else. The word after an option
   //    that takes a value is its value and is skipped here (a `--name=`
@@ -337,7 +330,6 @@ export function parseOptions(command: string, argv: readonly string[]): ParsedOp
   }
   const positionals: string[] = [];
   const values: Record<string, string> = {};
-  const repeated: Record<string, string[]> = {};
   const switches = new Set<string>();
   const fail = (message: string): never => { throw new BountyUsage(message, [`usage: ${spec.usage}`]); };
   for (let i = 0; i < argv.length; i += 1) {
@@ -386,8 +378,7 @@ export function parseOptions(command: string, argv: readonly string[]): ParsedOp
         value = next;
         i += 1;
       }
-      if (rule.repeatable === true) (repeated[flag] ??= []).push(value);
-      else if (values[flag] !== undefined) {
+      if (values[flag] !== undefined) {
         if (spec.authority === true) throw new BountyRefused('authority-arguments', `${flag} was repeated; nothing changed; next: pass ${flag} once`);
         fail(`${flag} was given twice`);
       } else values[flag] = value;
@@ -398,7 +389,7 @@ export function parseOptions(command: string, argv: readonly string[]): ParsedOp
     const nearest = nearestOption(flag, spec);
     fail(`unknown option ${flag} for ${spec.label}${nearest === undefined ? '' : ` — did you mean ${nearest}?`}`);
   }
-  return { help: false, positionals, values, repeated, switches };
+  return { help: false, positionals, values, switches };
 }
 
 export interface CreateArgs {

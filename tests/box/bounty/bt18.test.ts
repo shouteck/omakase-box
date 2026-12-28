@@ -94,16 +94,16 @@ describe('6. an option that takes a value, given without one', () => {
   });
 });
 
-it('7. a non-repeatable option twice errors; --include repeats fine', () => {
+it('7. an option twice errors; --include and --with-changes are unknown options of post', () => {
   const dir = runRoot('bt18-twice');
   const twice = bounty(dir, ['look', '--full', '--full']);
   expect(twice.status, twice.stderr).toBe(2);
   expect(twice.stderr).toContain('--full was given twice');
-  // --include is the one repeatable option: the parse succeeds, so the run
-  // gets as far as the repository check — not-a-repository, not a usage error.
-  const include = bounty(dir, ['post', '--include', 'a', '--include', 'b']);
-  expect(include.status, include.stderr).toBe(3);
-  expect(include.stderr).toContain('not-a-repository');
+  for (const args of [['post', '--include', 'a'], ['post', '--with-changes']]) {
+    const gone = bounty(dir, args);
+    expect(gone.status, gone.stderr).toBe(2);
+    expect(gone.stderr).toContain(`unknown option ${args[1]}`);
+  }
 });
 
 it('8. status -h is help; status -x is an unknown option, never an id', () => {

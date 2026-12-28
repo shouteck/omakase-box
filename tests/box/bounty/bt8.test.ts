@@ -1,9 +1,9 @@
-import { addSafePath, planBounty } from './owner-settings.js';
-import { postToGitHub, collectPullRequest, applyGitHub, closeGitHub, statusGitHub } from './github-solver.js';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { planBounty } from './owner-settings.js';
+import { postToGitHub } from './github-solver.js';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { BountyRefused, closeBounty, finalizeBounty, loadRecord, loadSettings, postBounty, renderStatus, scanText, settingsFile } from '../../../packages/box-bounty/index.js';
+import { describe, it } from 'vitest';
+import { finalizeBounty, loadSettings, postBounty, settingsFile } from '../../../packages/box-bounty/index.js';
 import type { CreateOptions } from '../../../packages/box-bounty/index.js';
 import { git, makeRepo as makeBareRepo, runRoot, write } from './support.js';
 import { fixture, refused } from './github-fixture.js';
@@ -32,9 +32,6 @@ const rawSettings = (text: string): void => {
   writeFileSync(settingsFile(), text);
 };
 
-const levelJson = (bounty: string): string =>
-  JSON.stringify({ kind: 'box-owner-settings', default: { bounty, at: '2026-10-13T00:00:00.000Z', changes: [] }, projects: {} }, null, 2) + '\n';
-
 
 describe('the settings file is a boundary — malformed and unknown names refuse, never ignore', () => {
   it('malformed JSON and a wrong shape are named refusals before anything mutates', () => {
@@ -58,107 +55,6 @@ describe('the settings file is a boundary — malformed and unknown names refuse
       rawSettings(JSON.stringify({ kind: 'box-owner-settings', projects: {}, [name]: { bounty: 'allowed', at: 'x', changes: [] } }));
       refused(() => loadSettings(), 'settings-hard-stop');
     });
-});
-
-describe('the pre-publish scan — secret shapes hold the one bounty that carries them', () => {
-  // The stated list, each kind planted as a unit: private key blocks,
-  // well-known tokens, passworded connection strings, long random
-  // assignments to key/secret/token/password-like names. Every planted
-  // value is assembled at run time so this file's own bytes never hold a
-  // contiguous secret-shaped string — a literal here is what secret
-  // scanning on the push itself flags.
-  const joined = (...parts: string[]) => parts.join('');
-  // @guards P5
-  it.each([
-    ['private-key-block', joined('-----BEGIN ', 'RSA PRIVATE ', 'KEY-----', '\nMIIEowIBAAKCAQEA\n')],
-    ['github-token', joined('token = "ghp_', 'A1b2C3d4E5f6', 'G7h8I9j0K1l2M3n4O5p6"\n')],
-    ['gitlab-token', joined('t = "glpat-', 'Ab1Cd2Ef3', 'Gh4Ij5Kl6Mn"\n')],
-    ['aws-access-key-id', joined('key = "AKIA', 'IOSFODNN', '7EXAMPLE"\n')],
-    ['openai-key', joined('k = "sk-', 'Ab1Cd2Ef3Gh4Ij', '5Kl6Mn7Op8Qr9St0Uv"\n')],
-    ['passworded-connection-string', joined('db = "postgres://user:', 's3cret-hun73r@', 'db.internal/main"\n')],
-    ['assigned-secret', joined('const api_secret = "Xk9Qm2Zv8', 'Lp4Nr7Ty1Wb6Jd0', '"\n')]
-  ])('scanText flags %s', (rule, text) => {
-    const hits = scanText('config.txt', text);
-    expect(hits).toHaveLength(1);
-    expect(hits[0]).toMatchObject({ path: 'config.txt', line: 1, rule });
-  });
-
-  // @guards P5
-  it('ordinary code using the words token and key is not flagged', () => {
-    const ordinary = [
-      'const token = getToken();',
-      'key = "abc"',
-      'tokenTimeout = 5000',
-      'const apiKey = process.env.API_KEY;',
-      'password = "hunter2"',
-      'secretName: "the vault entry"',
-      'export function tokenize(input) { return input.split(" "); }'
-    ].join('\n');
-    expect(scanText('auth.js', ordinary)).toEqual([]);
-  });
-
-  // @guards P5
-  it('an unpushed commit carrying a secret holds the post — file and line named, never the value', () => fixture(({ repo, id, state }) => {
-    write(repo, 'config.txt', 'db = "postgres://user:' + 's3cret-hun73r@' + 'db.internal/main"\n');
-    git(repo, ['add', 'config.txt']);
-    git(repo, ['commit', '-qm', 'add config']);
-    let thrown: unknown;
-    try { postBounty(repo, id, 'github'); } catch (error) { thrown = error; }
-    expect(thrown).toBeInstanceOf(BountyRefused);
-    const refusal = thrown as BountyRefused;
-    expect(refusal.reason).toBe('publish-held');
-    expect(refusal.message).toContain('"config.txt":1');
-    expect(refusal.message).toContain('passworded-connection-string');
-    expect(refusal.message).not.toContain('s3cret-hun73r');
-    // The hit message offers the agent only its own moves — no owner command.
-    expect(refusal.message).not.toContain('allow');
-    expect(refusal.message).not.toContain('close');
-    expect(refusal.message).toContain('config');
-    const record = loadRecord(repo, id);
-    expect(record.stage).toBe('drafted'); // a hold keeps the stage; the finding is the record
-    expect(record.scanFindings?.[0]?.hits[0]).toMatchObject({ path: 'config.txt', line: 1 });
-    expect(state().issues).toHaveLength(0); // nothing was published
-    // BT8c: an owner answer cannot release a scan hold — the owner marks the
-    // path safe to publish in config, and the post goes out.
-    expect(loadRecord(repo, id).scanFindings?.some(finding => finding.settled === null)).toBe(true);
-    addSafePath(repo, 'config.txt');
-    const { record: posted } = postBounty(repo, id, 'github');
-    expect(posted.stage).toBe('posted');
-    expect(JSON.stringify(posted)).not.toContain('s3cret-hun73r');
-    expect(state().issues).toHaveLength(1);
-  }));
-
-  // @guards P5 P4 O1
-  it('a scan hold stands until the owner settles it in config — an allow cannot release it', () => fixture(({ repo, id, state }) => {
-    write(repo, 'keys.txt', 'key = "AKIA' + 'IOSFODNN7EXAMPLE' + '"\n');
-    git(repo, ['add', 'keys.txt']);
-    git(repo, ['commit', '-qm', 'keys']);
-    refused(() => postBounty(repo, id, 'github'), 'publish-held');
-    expect(loadRecord(repo, id).scanFindings?.some(finding => finding.settled === null)).toBe(true);
-    expect(state().issues).toHaveLength(0);
-    // A second answer cannot settle the scan's hold either (BT8c) — the
-    // owner decides it in config; safe-listing the path sends the bounty.
-    addSafePath(repo, 'keys.txt');
-    postBounty(repo, id, 'github');
-    expect(state().issues).toHaveLength(1);
-  }));
-
-  // @guards P5
-  it('uncommitted secret bytes the agent chose to include hold the post the same way', () => fixture(({ repo, id, state }) => {
-    write(repo, 'app.txt', 'fixed\nkey = "AKIA' + 'IOSFODNN7EXAMPLE' + '"\n');
-    refused(() => postBounty(repo, id, 'github', { choice: { withChanges: true, include: [] } }), 'publish-held');
-    const findings = loadRecord(repo, id).scanFindings ?? [];
-    expect(findings.some(finding => finding.hits.some(hit => hit.path === 'app.txt'))).toBe(true);
-    expect(state().issues).toHaveLength(0);
-  }));
-
-  it('ordinary code mentioning tokens and keys posts without asking', () => fixture(({ repo, id, state }) => {
-    write(repo, 'tokens.js', 'const token = getToken();\nkey = "abc"\ntokenTimeout = 5000\n');
-    git(repo, ['add', 'tokens.js']);
-    git(repo, ['commit', '-qm', 'tokenize']);
-    postBounty(repo, id, 'github');
-    expect(state().issues).toHaveLength(1);
-  }));
 });
 
 describe('the hard stops cannot be set or switched off', () => {

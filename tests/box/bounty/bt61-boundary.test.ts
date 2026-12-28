@@ -19,10 +19,10 @@ function hostilePaths(node: unknown, path = ''): string[] {
 
 const documents: Record<string, Record<string, unknown>> = {
   create: createDocument(
-    { id: 'bt-111111111111', plan: { repoRoot: '/tmp/repo', title: 'T', titleShortened: false, task: { file: 'TASK.md' }, scan: { hits: [{ path: HOSTILE, line: 1, rule: 'rule' }], binary: [HOSTILE] }, ruleRemovals: [{ rule: 'dot-box', removed: HOSTILE }] } },
+    { id: 'bt-111111111111', plan: { repoRoot: '/tmp/repo', title: 'T', titleShortened: false, task: { file: 'TASK.md' } } },
     { record: '/tmp/r', reward: 0, next: 'omakase-box post bt-111111111111' }, [HOSTILE], []),
   'post-preview': postPreviewDocument('bt-111111111111',
-    { repository: 'owner/project', title: 'T', body: HOSTILE, base: 'a'.repeat(40), head: 'b'.repeat(40), tip: 'c'.repeat(40), pushed: [{ sha: 'd'.repeat(40), subject: HOSTILE }], wip: { subject: HOSTILE }, include: [], withChanges: false, untracked: [HOSTILE] },
+    { repository: 'owner/project', title: 'T', body: HOSTILE, base: 'a'.repeat(40), head: 'b'.repeat(40), tip: 'c'.repeat(40), pushed: [{ sha: 'd'.repeat(40), subject: HOSTILE }], notIncluded: 1 },
     [HOSTILE], []),
   apply: applyDocument(
     { outcome: 'conflict', record, attempt: 1, mergeCommit: null, conflicts: [HOSTILE], clean: [HOSTILE], commits: [HOSTILE], base: 'e'.repeat(40) },
@@ -41,7 +41,7 @@ describe('BT61: a stranger\'s text keeps its boundary in every new document', ()
       const foreign = new Set((document['foreignFields'] as { field: string }[]).map(entry => entry.field));
       const found = hostilePaths(document);
       expect(found.length, `${name} carried none of the hostile text, so the test proves nothing`).toBeGreaterThan(0);
-      // a declared field covers its whole subtree: `wip` covers `wip.subject`
+      // a declared field covers its whole subtree: `lines` covers `lines[]`
       const covered = (path: string): boolean => [...foreign].some(field => path === field || path.startsWith(`${field}.`) || path.startsWith(`${field}[]`));
       for (const path of found) expect(covered(path), `${name}: hostile text at '${path}', which foreignFields does not list`).toBe(true);
       for (const key of ['schema', 'id', 'outcome', 'next', 'stage', 'repository']) {

@@ -54,9 +54,6 @@ export function mainBranch(root: string, repository: string): { readonly name: s
   return null;
 }
 
-/** What `rev-list` leaves out to walk only what main lacks; a copy with no main branch compares with its current one. */
-export const mainHolds = (root: string, repository: string): readonly string[] => ['--not', ...mainBranch(root, repository)?.refs ?? ['HEAD']];
-
 const EDITS = 'userContentEdits(first:100){nodes{editor{login}} pageInfo{hasNextPage}}';
 const unreadHistory = (): BountyRefused => new BountyRefused('github-response-invalid', 'GitHub returned an unreadable issue history; nothing was recorded; next: check gh and rerun the same command');
 

@@ -1,20 +1,16 @@
-import { planBounty } from './owner-settings.js';
-import { gitBlob } from '../../../packages/box-bounty/git.js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { applyBounty, finalizeBounty, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
+import { applyBounty, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
 import { fixture } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
-import { ahead } from './ordinary-tree.js';
-import { fingerprint, git, makeRepo, runRoot, write } from './support.js';
+import { git, runRoot, write } from './support.js';
 import { headOfPull } from './github-fixture.js';
 
 // BT7 Correction 1, item 1: filters follow whose content it is. A repository
 // that needs a clean/smudge filter (git-crypt, git-lfs) keeps one form of a
 // file in the working tree and another in Git. Where only the owner's content
-// is in play the owner's filter runs as in plain Git: `create` ships what Git
-// stores, and a landed merge leaves the working-tree form and a clean status.
+// is in play the owner's filter runs as in plain Git: a landed merge leaves the working-tree form and a clean status.
 // `look` reads the solver's change off objects — the stored form is what the
 // printed diff shows, and no filter runs to print it.
 //
@@ -49,31 +45,6 @@ function arm(repo: string): Armed {
 // Tracked changes as plain Git — the owner's own view, filter and all — sees them.
 const trackedChanges = (repo: string): string[] =>
   git(repo, ['status', '--porcelain']).split('\n').filter(line => line !== '' && !line.startsWith('??'));
-
-it('create ships the bytes the owner\'s clean filter stores — for a committed file and for an uncommitted edit — and leaves the working tree as it was', () => {
-  const repo = makeRepo({ 'app.txt': 'owner\n' });
-  const filter = arm(repo);
-  write(repo, '.gitattributes', '*.dat filter=crypt\n');
-  write(repo, 'secret.dat', 'committed plaintext\n');
-  git(repo, ['add', '-A']);
-  git(repo, ['-c', 'user.name=owner', '-c', 'user.email=owner@example.invalid', 'commit', '-qm', 'a filtered file']);
-  expect(git(repo, ['cat-file', 'blob', 'HEAD:secret.dat'])).toBe('ENC:committed plaintext');
-  write(repo, 'TASK.md', 'the task\n');
-  const before = fingerprint(repo);
-  const committed = finalizeBounty(planBounty({ repoPath: repo, title: 'filtered', taskPath: join(repo, 'TASK.md'), }));
-  expect(gitBlob(repo, committed.plan.snapshot.commit, ['secret.dat'].join('/'))!.toString('utf8')).toBe('ENC:committed plaintext\n');
-  expect(fingerprint(repo)).toEqual(before);
-
-  write(repo, 'secret.dat', 'edited plaintext\n');
-  ahead(join(repo, 'secret.dat'));
-  const edited = fingerprint(repo);
-  filter.clear();
-  const uncommitted = finalizeBounty(planBounty({ repoPath: repo, title: 'filtered again', taskPath: join(repo, 'TASK.md'), }));
-  expect(gitBlob(repo, uncommitted.plan.snapshot.commit, ['secret.dat'].join('/'))!.toString('utf8')).toBe('ENC:edited plaintext\n');
-  expect(filter.ranIn(repo).some(line => line.startsWith('clean '))).toBe(true);
-  expect(readFileSync(join(repo, 'secret.dat'), 'utf8')).toBe('edited plaintext\n');
-  expect(fingerprint(repo)).toEqual(edited);
-});
 
 // The owner commits a filtered file, the bounty is posted, and a solver — whose
 // clone has no such filter — adds `new.dat` in the stored form and fixes app.txt.

@@ -1,30 +1,18 @@
-import { parseNameStatus,neverShipViolations,commitStatuses,EMPTY_TREE } from './publish-plan.js';
+import { parseNameStatus } from './publish-plan.js';
 import { acceptanceOf, mergedOf, shownAcceptance, shownInMain, shownLanded, shownMerged } from './accept.js';
-import { invalid,isObject,type GitHubPublication,remoteGit,api,pages,pagesOnce,number,redact,login,READABLE_LOGIN,namesGitHubCause,apiOnce } from './gh.js';
+import { invalid,isObject,type GitHubPublication,remoteGit,api,pages,pagesOnce,number,redact,login,READABLE_LOGIN,namesGitHubCause } from './gh.js';
 import { NOTHING_RUN,quoteForeign,showPath } from './notice.js';
 import { BountyRefused } from './errors.js';
 import { bountyPulls, requireBranchUnchanged } from './merged-solutions.js';
 import { dryMergeOnto,git,gitOutcome } from './git.js';
 import type { DryMerge } from './git.js';
-import { shipRules } from './never-ship.js';
 import { isOpenStage,loadRecord,appendEvents, } from './record.js';
 import type { BountyRecord,MergedPull } from './record.js';
 import { boundAmount,formatFact,formatFor } from './format.js';
 import { parsePayTo,payToLine,type PayToFact } from './pay.js';
-import { mainHolds,mainBranch } from './github-bounty.js';
+import {mainBranch } from './github-bounty.js';
 import { settleFromGitHub, listedIssue } from './rebuild.js';
 import type { GitHubReadOptions } from './gh.js';
-
-// Whether GitHub's default branch has the commit; a read that fails answers no.
-function onDefaultBranch(root: string, repository: string, commit: string): boolean {
-  try {
-    const info = apiOnce(root, `repos/${repository}`);
-    const base = isObject(info) && typeof info['default_branch'] === 'string' ? info['default_branch'] : null;
-    if (base === null) return false;
-    const compared = apiOnce(root, `repos/${repository}/compare/${encodeURIComponent(base)}...${commit}`);
-    return isObject(compared) && (compared['status'] === 'behind' || compared['status'] === 'identical');
-  } catch { return false; }
-}
 
 export function readOpenPullRequests(root: string, publication: Pick<GitHubPublication, 'repository' | 'branch'>, options: GitHubReadOptions = { readOnly: true }) {
   const { repository, branch } = publication;
@@ -257,11 +245,9 @@ function renderPullRequestReport(record: BountyRecord, n: number, headCommit: st
 
 type Consequence = 'nothing was collected' | 'nothing was merged';
 
-// What a pull request's head must pass before the tool takes it: tree safety
-// and never-ship across its new history. Collection refuses on it; the closing
+// What a pull request's head must pass before the tool takes it: tree safety. Collection refuses on it; the closing
 // step runs it again before moving the bounty branch, because a merged
-// head may never have been collected (BT51); `apply` runs it again just before
-// the merge, under the rules in force then (BT80). `consequence` names what a
+// head may never have been collected (BT51). `consequence` names what a
 // refusal left undone: "nothing was collected" or "nothing was merged".
 // Returns the new commits.
 export function checkSolutionHistory(root: string, record: BountyRecord, publication: GitHubPublication, commit: string, consequence: Consequence = 'nothing was collected'): string[] {
@@ -270,45 +256,12 @@ export function checkSolutionHistory(root: string, record: BountyRecord, publica
   for (const entry of tree.stdout.split('\0')) {
     if (entry === '') continue;
     const match = /^(100644|100755) blob ([a-f\d]{40})\t(.+)$/s.exec(entry);
-    if (match === null || match[3] === undefined || match[3].split('/').some(segment => segment === '' || segment === '.' || segment === '..') || /[\\:\x00-\x1f]/.test(match[3])) return invalid('answer-unsafe-path', `the pull request tree holds a link, a submodule or an unsafe path; ${consequence}; next: do not collect it, or end the bounty with omakase-box close ${record.id} --reason "<why>"`);
+    if (match === null || match[3] === undefined || match[3].split('/').some(segment => segment === '' || segment === '.' || segment === '..' || segment.toLowerCase() === '.git') || /[\\:\x00-\x1f]/.test(match[3])) return invalid('answer-unsafe-path', `the pull request tree holds a link, a submodule or an unsafe path; ${consequence}; next: do not collect it, or end the bounty with omakase-box close ${record.id} --reason "<why>"`);
     if (redact(match[3]) !== match[3]) return invalid('github-response-invalid', `a pull request path contains credential-shaped text; ${consequence}; next: do not collect it, or end the bounty with omakase-box close ${record.id} --reason "<why>"`);
   }
-  // Never-ship on everything the pull request introduces: a path it touches
-  // anywhere in its new history — added, changed or deleted — is refused,
-  // so a file planted deep in the history and removed in the last commit
-  // still cannot land.
-  const rules = shipRules(root);
-  // --parents rides the same walk: each new commit's first parent comes back
-  // in the same line, so no per-commit `rev-list --parents` is needed.
-  const firstParents = new Map<string, string>();
-  const walk = (...range: readonly string[]): string[] => {
-    const listed = gitOutcome(root, ['rev-list', '--topo-order', '--parents', ...range]);
-    if (listed.status !== 0 && record.adopted?.reward !== undefined) return invalid('github-pr-unreadable', `Git could not list the commits of the pull request; ${consequence}; next: check signed-in Git and rerun the same command`);
-    return listed.stdout.split('\n').map(line => line.trim().split(/\s+/)).filter(fields => /^[a-f\d]{40}$/.test(fields[0] ?? ''))
-    .map(fields => {
-      if (fields[1] !== undefined) firstParents.set(fields[0]!, fields[1]!);
-      return fields[0]!;
-    });
-  };
-  const newCommits = walk(`${publication.commit}..${commit}`);
-  // BT102: a commit read from GitHub can carry others beneath it that no post on this machine ever scanned.
-  const beneath = record.adopted?.reward === undefined ? [] : walk(publication.commit, ...mainHolds(root, publication.repository));
-  const violations: { path: string; rule: string }[] = [];
-  const touching: string[] = [];
-  for (const sha of [...newCommits, ...beneath]) {
-    const before = violations.length;
-    violations.push(...neverShipViolations(commitStatuses(root, sha, consequence, firstParents.get(sha) ?? EMPTY_TREE), rules));
-    if (violations.length > before) touching.push(sha);
-  }
-  if (violations.length > 0) {
-    // Every one sits in a commit GitHub's main branch has and this copy lacks: the copy is behind, the solution is not at fault.
-    if (touching.every(sha => beneath.includes(sha) && onDefaultBranch(root, publication.repository, sha))) return invalid('answer-never-ship', `this copy is behind GitHub's main branch, whose newer commits touch never-ship paths; ${consequence}; next: git pull, then run the same command again`);
-    const named = [...new Map(violations.map(v => [v.path, v])).values()];
-    const list = named.map(v => `${showPath(v.path)} (rule '${v.rule}')`).join(', ');
-    if (consequence === 'nothing was merged') return invalid('answer-never-ship', `the solution touches paths the never-ship rules name now in its history — refused, nothing was merged: ${list}; next: end the bounty with omakase-box close ${record.id} --reason "<why>", or ask the solver for a version without these paths`);
-    return invalid('answer-never-ship', `the pull request touches never-ship paths in its history — refused, nothing was collected: ${list}; next: end the bounty with omakase-box close ${record.id} --reason "<why>" — never-ship paths cannot be collected`);
-  }
-  return newCommits;
+  const listed = gitOutcome(root, ['rev-list', '--topo-order', `${publication.commit}..${commit}`]);
+  if (listed.status !== 0 && record.adopted?.reward !== undefined) return invalid('github-pr-unreadable', `Git could not list the commits of the pull request; ${consequence}; next: check signed-in Git and rerun the same command`);
+  return listed.stdout.split('\n').map(line => line.trim()).filter(sha => /^[a-f\d]{40}$/.test(sha));
 }
 
 /** A pull request into the bounty branch, read and checked now. Nothing of it is kept. */
@@ -326,8 +279,7 @@ export interface Solution extends MergedPull {
 }
 
 // The pull request's commits are the answer. Refusals, each changing nothing: its history does not descend from the bounty
-// branch; its tree holds a link, a submodule or an unsafe name; a path it carries matches never-ship anywhere in its new
-// history; it changes nothing at all.
+// branch; its tree holds a link, a submodule or an unsafe name; it changes nothing at all.
 export function checkedSolution(root: string, record: BountyRecord, pr: number, consequence: Consequence = 'nothing was collected', accepted = false): Solution {
   const publication = record.github;
   if (!isOpenStage(record.stage)) return invalid('not-posted', `bounty ${record.id} is ${record.stage} — a solution can only come back to a bounty that is still open; next: omakase-box status ${record.id}`);
