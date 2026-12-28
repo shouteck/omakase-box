@@ -30,7 +30,7 @@ const taskContent = (text: string) => ({ task: { file: 'TASK.md', text }, note: 
 describe('1. the ended overview caps at five, newest first', () => {
   it('compact status shows five of seven ended with the total', () => {
     const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    for (let i = 1; i <= 7; i++) seed(repo, i, 'rejected');
+    for (let i = 1; i <= 7; i++) seed(repo, i, 'closed');
     const run = box(repo, ['status']);
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('ended (7 total, 5 most recent):');
@@ -43,7 +43,7 @@ describe('1. the ended overview caps at five, newest first', () => {
 
   it('--full lists every ended record the way it always did', () => {
     const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    for (let i = 1; i <= 7; i++) seed(repo, i, 'rejected');
+    for (let i = 1; i <= 7; i++) seed(repo, i, 'closed');
     const run = box(repo, ['status', '--full']);
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('ended:');
@@ -52,7 +52,7 @@ describe('1. the ended overview caps at five, newest first', () => {
 
   it('five or fewer ended records keeps the old ended: line', () => {
     const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    for (let i = 1; i <= 3; i++) seed(repo, i, 'rejected');
+    for (let i = 1; i <= 3; i++) seed(repo, i, 'closed');
     const run = box(repo, ['status']);
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('ended:');
@@ -85,7 +85,7 @@ describe('6. ended posted records keep compact status under the bar', () => {
   it('62 posted records: compact status stays under 4,500 characters and help says the cached-vs-fresh fact once', () => {
     const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
     // 60 ended posted + 2 open posted — past BT28's five-ended cap.
-    for (let i = 1; i <= 60; i++) seed(repo, i, i % 2 === 0 ? 'applied' : 'rejected', posted(`bt-${String(i).padStart(12, '0')}`, i, false));
+    for (let i = 1; i <= 60; i++) seed(repo, i, 'closed', posted(`bt-${String(i).padStart(12, '0')}`, i, false));
     for (let i = 61; i <= 62; i++) seed(repo, i, 'posted', posted(`bt-${String(i).padStart(12, '0')}`, i, true));
     // The bar: K25 measured ~4,000 characters for compact status in the
     // ended steady state; 4,500 gives headroom for the refresh-failure

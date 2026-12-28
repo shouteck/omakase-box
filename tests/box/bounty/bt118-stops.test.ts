@@ -115,8 +115,8 @@ const ROWS: readonly Row[] = [
     command: 'unaccept',
     world: posted(context => { onBoard(context); expect(run(context.repo, ['accept', context.id, '1', context.waitingPr]).status).toBe(0); return ['unaccept', context.id]; }),
     done: context => { once(context); expect(context.state().issues[0]!.state).toBe('open'); expect(context.state().comments).toHaveLength(2); },
-    finished: { after: 9, reason: 'not-accepted' },
-    calls: ['GET user', 'GET repos/owner/project/issues', 'POST graphql', 'GET repos/owner/project/issues/:n/comments', 'GET repos/owner/project/pulls/:n', 'GET repos/owner/project/pulls', 'POST repos/owner/project/issues/:n/comments', 'GET repos/owner/project/issues/:n', 'PATCH repos/owner/project/issues/:n']
+    finished: { after: 8, reason: 'not-accepted' },
+    calls: ['GET user', 'GET repos/owner/project/issues', 'POST graphql', 'GET repos/owner/project/issues/:n/comments', 'GET repos/owner/project/pulls', 'POST repos/owner/project/issues/:n/comments', 'GET repos/owner/project/issues/:n', 'PATCH repos/owner/project/issues/:n']
   },
   {
     command: 'apply',
@@ -126,13 +126,13 @@ const ROWS: readonly Row[] = [
       expect(context.state().issues[0]!.state).toBe('closed');
       expect(git(context.repo, ['log', '--merges', '--format=%H', 'HEAD']).split('\n').filter(Boolean)).toHaveLength(1);
     },
-    calls: ['GET user', 'GET repos/owner/project/issues', 'POST graphql', 'GET repos/owner/project/issues/:n', 'GET repos/owner/project/pulls/:n', 'GET repos/owner/project/issues/:n/comments', 'GET repos/owner/project/pulls', 'GET repos/owner/project/pulls/:n', 'git fetch', 'git ls-remote', 'POST repos/owner/project/issues/:n/comments', 'GET repos/owner/project/issues/:n', 'PATCH repos/owner/project/issues/:n', 'POST graphql', 'POST repos/owner/project/issues/:n/comments', 'PATCH repos/owner/project/issues/:n', 'POST graphql', 'git ls-remote', 'git push', 'GET repos/owner/project/pulls/:n', 'git push']
+    calls: ['GET user', 'GET repos/owner/project/issues', 'POST graphql', 'GET repos/owner/project/pulls/:n', 'GET repos/owner/project/issues/:n/comments', 'GET repos/owner/project/pulls', 'GET repos/owner/project/pulls/:n', 'git fetch', 'git ls-remote', 'POST repos/owner/project/issues/:n/comments', 'GET repos/owner/project/issues/:n', 'PATCH repos/owner/project/issues/:n', 'git ls-remote', 'GET repos/owner/project/pulls/:n', 'git push', 'GET repos/owner/project/pulls/:n', 'git push']
   },
   {
     command: 'close',
-    world: posted(context => ['close', context.id, '--reason', 'not wanted']),
+    world: posted(context => ['close', context.id]),
     done: context => { once(context); expect(context.state().issues[0]!.state).toBe('closed'); },
-    calls: ['GET user', 'GET repos/owner/project/issues', 'POST graphql', 'GET repos/owner/project/issues/:n', 'GET repos/owner/project/issues/:n/comments', 'GET repos/owner/project/pulls', 'POST graphql', 'POST repos/owner/project/issues/:n/comments', 'PATCH repos/owner/project/issues/:n', 'git ls-remote', 'git push']
+    calls: ['GET user', 'GET repos/owner/project/issues', 'POST graphql', 'GET repos/owner/project/issues/:n/comments', 'GET repos/owner/project/pulls', 'GET repos/owner/project/issues/:n', 'PATCH repos/owner/project/issues/:n', 'git ls-remote', 'git push']
   }
 ];
 

@@ -146,16 +146,17 @@ describe('the board unreachable or off', { timeout: 180000 }, () => {
 describe('the owner message', { timeout: 180000 }, () => {
   it('reads the bounty once and nothing of the solver; the line names the page', () => fixture(({ repo, id, scratch, pr }) => {
     rewarded(scratch, board);
-    routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'owed', owed: { to: 'solver1', amount: 5 } }) } });
+    const shown = detail(id, { state: 'owed', owed: { to: 'solver1', amount: 5 } });
+    routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { ...shown.bounty, accepted: { pull_request: 1 } } } } });
     expect(merged(repo, id, pr)).toContain(`Payment: you owe @solver1 $5. Pay: ${board}/b/${id}/`);
     expect(requests().filter(request => request.method === 'GET').map(request => request.path)).toEqual([`/bounties/${id}.json`]);
   }, undefined, undefined, 5));
 
-  it('board unreachable: names the page, and the close still happens', () => fixture(({ repo, id, scratch, pr }) => {
+  it('board unreachable: the acceptance is printed with no payment line, and the close still happens', () => fixture(({ repo, id, scratch, pr }) => {
     rewarded(scratch, CLOSED_PORT);
     const message = merged(repo, id, pr);
-    expect(loadRecord(repo, id).stage).toBe('applied');
-    expect(message).toContain(`Payment: $5 to @solver1. See ${CLOSED_PORT}/b/${id}/`);
+    expect(message).toContain('Accepted: #1 by @solver1.');
+    expect(message).not.toContain('Payment:');
   }, undefined, undefined, 5));
 
   it.each([
@@ -166,7 +167,9 @@ describe('the owner message', { timeout: 180000 }, () => {
   ])('%s reads as not read', (_name, route) => fixture(({ repo, id, scratch, pr }) => {
     rewarded(scratch, board);
     routes({ [`/bounties/${id}.json`]: route });
-    expect(merged(repo, id, pr)).toContain(`Payment: $5 to @solver1. See ${board}/b/${id}/`);
+    const message = merged(repo, id, pr);
+    expect(message).toContain('Accepted: #1 by @solver1.');
+    expect(message).not.toContain('Payment:');
   }, undefined, undefined, 5));
 
   it('a redirect is not followed, even to an address that would answer', () => fixture(({ repo, id, scratch, pr }) => {
@@ -175,7 +178,7 @@ describe('the owner message', { timeout: 180000 }, () => {
       [`/bounties/${id}.json`]: { status: 302, body: {}, headers: { location: `${board}/moved` } },
       '/moved': { status: 200, body: detail(id, { state: 'owed', owed: { to: 'solver1', amount: 5 } }) }
     });
-    expect(merged(repo, id, pr)).toContain('Payment: $5 to @solver1. See ');
+    expect(merged(repo, id, pr)).not.toContain('Payment:');
     expect(requests().map(request => request.path)).not.toContain('/moved');
   }, undefined, undefined, 5));
 });

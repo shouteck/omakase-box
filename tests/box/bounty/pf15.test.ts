@@ -57,7 +57,7 @@ describe('against a board', { timeout: 180000 }, () => {
     expect(body).toMatch(/^Or let the tool do both: `omakase-box take bt-[a-f\d]{12}`\. To install it: `npx -y omakase-box setup`\.$/m);
     expect(body).not.toContain('pay-to');
     const read = readFormat(body);
-    expect(read.kind === 'present' && read.value.schemaVersion).toBe(2);
+    expect(read.kind === 'present' && read.value.schemaVersion).toBe(4);
     expect(read.kind === 'present' && read.value.reward.amount).toBe(5);
   }));
 
