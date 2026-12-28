@@ -133,6 +133,7 @@ async function journey(after: (context: { id: string; workspace: string }) => vo
 }
 
 describe('P3: the tool stores nothing of its own', { timeout: 240000 }, () => {
+  // @guards O8
   it('post to accept and take to paid leave only the work folder; old settings, state and take files are never read or changed', async () => {
     oldFiles();
     const before = files(home);
@@ -163,13 +164,25 @@ describe('P3: the tool stores nothing of its own', { timeout: 240000 }, () => {
     expect(state().prs.filter(pr => pr.base.ref === `box-bounty/${id}` && pr.user.login === 'solver')).toHaveLength(1);
   }));
 
-  it('a pull request from the repository\'s own default or bounty branch is refused, and nothing is pushed onto it', () => taken(({ id, bare, state, update }) => {
-    for (const branch of ['main', `box-bounty/${id}`]) {
-      update({ prs: [...state().prs.filter(pr => pr.number !== 900), pull(900, 'solver', `box-bounty/${id}`, branch, 'owner/project')] });
-      const before = git(bare, ['for-each-ref']);
-      expect(() => submitTakenResult(id)).toThrow(expect.objectContaining({ reason: 'pull-request-head' }));
-      expect(git(bare, ['for-each-ref'])).toBe(before);
-    }
+  /** An open pull request of this account from `headRef` of `headRepo` is refused, and no ref moves. */
+  const refusedHead = (headRef: (id: string) => string, headRepo: string) => taken(({ id, bare, state, update }) => {
+    update({ prs: [...state().prs, pull(900, 'solver', `box-bounty/${id}`, headRef(id), headRepo)] });
+    const before = git(bare, ['for-each-ref']);
+    expect(() => submitTakenResult(id)).toThrow(expect.objectContaining({ reason: 'pull-request-head' }));
+    expect(git(bare, ['for-each-ref'])).toBe(before);
+  });
+
+  it('a pull request from the repository\'s own default branch is refused, and nothing is pushed onto it', () => refusedHead(() => 'main', 'owner/project'));
+
+  it('a pull request from a bounty branch of the repository is refused, and nothing is pushed onto it', () => refusedHead(id => `box-bounty/${id}`, 'owner/project'));
+
+  it('a pull request from a repository that is neither this one nor this account\'s fork is refused', () => refusedHead(() => 'their-branch', 'someone/project'));
+
+  it('a pull request from the default branch of this account\'s own fork is updated', () => taken(({ id, workspace, scratch, state, update }) => {
+    git(scratch, ['init', '--quiet', '--bare', join(scratch, 'fork.git')]);
+    update({ prs: [...state().prs, pull(900, 'solver', `box-bounty/${id}`, 'main', 'solver/project')] });
+    expect(submitTakenResult(id)).toMatchObject({ pullRequest: 900, branch: 'main', target: 'solver/project', outcome: 'updated' });
+    expect(git(join(scratch, 'fork.git'), ['rev-parse', 'refs/heads/main'])).toBe(git(workspace, ['rev-parse', 'HEAD']));
   }));
 
   it('another account\'s pull request into the bounty branch, and this account\'s into main, are not this one\'s', () => taken(({ id, state, update }) => {

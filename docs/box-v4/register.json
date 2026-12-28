@@ -252,10 +252,6 @@
    "surface",
    "exit-sites"
   ],
-  "packages/box-bounty/settings.ts": [
-   "surface",
-   "exit-sites"
-  ],
   "packages/box-bounty/setup.ts": [
    "surface",
    "exit-sites"

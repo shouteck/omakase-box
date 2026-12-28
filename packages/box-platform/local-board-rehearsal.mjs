@@ -58,7 +58,9 @@ const box = (actor, cwd, ...args) => {
   console.log(`${actor}> omakase-box ${args.join(' ')}`);
   const output = run(process.execPath, [cli, ...args], cwd, {
     NODE_OPTIONS: `--require "${shim.replaceAll('\\', '/')}"`,
-    REPLAY_ACTOR: actor, BOX_BOARD_DEFAULT: board
+    REPLAY_ACTOR: actor, BOX_BOARD_DEFAULT: board,
+    // Two computers: the solver's work folder is under the solver's home, so the owner's `status` is the poster's view.
+    HOME: join(directory, `${actor}-home`), USERPROFILE: join(directory, `${actor}-home`)
   });
   if (args.includes('--json')) return JSON.parse(output);
   console.log(output);
