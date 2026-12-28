@@ -572,17 +572,6 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
     expect(look.stdout + look.stderr).toContain(other);
     expect(look.stdout + look.stderr).not.toContain(world.id);
   }, solver));
-
-  it('a copy behind GitHub\'s main is told to pull, not that the solution is at fault', () => postedFixture(world => {
-    const copy = freshClone(world);
-    const main = planted(world, { '.env': 'NEWER=1\n' }, ['owner']);
-    git(world.bare, ['update-ref', 'refs/heads/main', main]);
-    const said = message(() => copy.on(() => lookBounty(copy.repo, world.id, 2)));
-    expect(said).toContain('git pull');
-    expect(said).not.toMatch(/omakase-box close|the pull request touches/);
-    git(copy.repo, ['pull', '-q', '--ff-only', world.bare, 'main']);
-    copy.on(() => expect(lookBounty(copy.repo, world.id, 2).solution.n).toBe(2));
-  }, solver));
 });
 
 describe('the payment line of a rebuilt bounty', { timeout: 180000 }, () => {

@@ -46,6 +46,7 @@ Horizon: long: one removal across the package, its tests and its documents; play
 - bt10.test.ts::pins the public v2 fields, exact work commit and fixed terms — and still reads v1 — post has no way to add uncommitted work (--with-changes and --include are removed) and builds no commit; the test now commits the work, so withChanges is false
 - bt102.test.ts::a pull request that carries a never-ship file is still refused on a rebuilt record — the list of forbidden files (never-ship and .boxignore) is removed
 - bt102.test.ts::a never-ship file under the bounty is refused, not asked about — the list of forbidden files (never-ship and .boxignore) is removed
+- bt102.test.ts::a copy behind GitHub's main is told to pull, not that the solution is at fault — the message was part of the never-ship refusal; with the list removed nothing refuses that copy
 - bt104.test.ts::a secret in a named untracked file still stops the post — the secret scanner is removed
 - bt11.test.ts::a project file claiming a reward is refused by name and grants nothing — checkProjectClaims and its refusals are removed
 - tests/box/bounty/bt110-boxignore.test.ts — the list of forbidden files (never-ship and .boxignore) is removed
