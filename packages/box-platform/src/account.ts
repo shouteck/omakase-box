@@ -8,7 +8,7 @@ import { finishOrder, openPayPalPage, paypalOffer } from './paypal-pay.js';
 import { loginAddress, payerFrom, paypalOn, PayPalUnavailable } from './paypal.js';
 import { errorWords, redact, stripe, stripeOn, StripeUnavailable } from './stripe.js';
 import { checkMethod, isLink, MAX_METHODS, type Method, parseStored, publicOnly } from './methods.js';
-import { STRIPE_COUNTRIES } from './pay-ways.js';
+import { STRIPE_COUNTRIES } from './stripe-countries.js';
 import { countsSql } from './merge-counts.js';
 import { type BountyPayment, emptyPayment, factsOf, landedOf, loadPayments, paymentOf } from './payments.js';
 import { dueNeeds } from './needs.js';
@@ -16,7 +16,6 @@ import { FROM_LISTED, readBounty, stateOf } from './query.js';
 import { LOGIN } from './refresh.js';
 import { GONE_TITLE, isGone, REWARD_CHANGED, rewardFact, SOLUTION } from './store.js';
 import { ownerOnlyAllowed, payeeOf, payeePull, roleOf, same } from './visibility.js';
-import { SETUP_KINDS } from './payment-setup.js';
 
 const SESSION_COOKIE = '__Host-board_session';
 const STATE_COOKIE = '__Host-board_oauth_state';
@@ -753,6 +752,7 @@ const paypalOf = async (env: Env, viewer: Viewer) => paypalOn(env)
   ? { set_up: true, connected: await env.DB.prepare('SELECT 1 FROM paypal_accounts WHERE github_id = ?').bind(viewer.github_id).first() !== null }
   : { set_up: false, connected: false };
 
+const SETUP_KINDS = ['stripe-card', 'stripe-payouts', 'paypal-payouts'];
 const PAY_ROUTES = ['/api/me/stripe/connect', '/api/me/stripe/read', '/api/me/card', '/api/me/card/saved', '/api/me/pay'];
 
 /** The routes that know who is asking, or null for every other address. */
@@ -767,7 +767,7 @@ export async function accountResponse(request: Request, env: Env, url: URL, now:
     return redirect(target !== null && /^\/b\/bt-[a-f\d]{12}\/$/.test(target) ? target : '/me/', [cookie(SETUP_RETURN_COOKIE, '', 0)]);
   }
   const setup = /^\/setup\/([^/]+)\/$/.exec(path);
-  if (method === 'GET' && setup !== null && SETUP_KINDS.some(kind => kind === setup[1])) {
+  if (method === 'GET' && setup !== null && SETUP_KINDS.includes(setup[1]!)) {
     const viewer = await viewerOf(request, env, now);
     const bounty = /^bt-[a-f\d]{12}$/.test(url.searchParams.get('bounty') ?? '') ? url.searchParams.get('bounty') : null;
     const carry = (response: Response) => { if (bounty !== null) response.headers.append('set-cookie', cookie(SETUP_RETURN_COOKIE, `/b/${bounty}/`, 3600)); return response; };

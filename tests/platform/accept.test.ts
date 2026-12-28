@@ -520,3 +520,41 @@ describe('PF73: an accepted bounty reads as accepted everywhere', () => {
     expect(after.stage).toBe('paid');
   });
 });
+
+describe('LK1: once a solution is owed, only the owed ones are named as paid automatically', () => {
+  const THIRD = 'example-sage';
+  const named = async () => (await (await handle(new Request(`${ORIGIN}/bounties/${ID}.json`), env)).json() as any).bounty.automatic_payment_to as string[];
+  /** A, B and C: each solver ready before anything here is merged or accepted. */
+  async function three(numbers: number[]): Promise<void> {
+    const all = [pull(7, SHA_A), pull(8, SHA_B, { author: OTHER }), pull(9, SHA_OTHER, { author: THIRD })];
+    r.standin.accountIds.set(OTHER, 7002);
+    r.standin.accountIds.set(THIRD, 7003);
+    await open(all.filter(one => numbers.includes(one.number)));
+    for (const id of [7002, 7003]) await env.DB.prepare('INSERT INTO stripe_accounts (github_id, account_id, ready, ready_at) VALUES (?, ?, 1, ?)').bind(id, `acct_${id}`, at(0)).run();
+  }
+
+  it('nothing owed yet: the authors of the open solutions', async () => {
+    await three([7, 8]);
+    expect(await named()).toEqual([SOLVER, OTHER]);
+  });
+  it('an accepted A with an open B: only A', async () => {
+    await three([7, 8]);
+    accept(7, SHA_A, 3);
+    r.clock.at += 16 * MINUTE;
+    await refreshUntilDone(r);
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    expect(await named()).toEqual([SOLVER]);
+  });
+  it('a merged A with an open B: only A', async () => {
+    await three([7, 8]);
+    await mergeOn(7, 4);
+    expect(await named()).toEqual([SOLVER]);
+  });
+  it('two merged, none accepted, and an open C: the two', async () => {
+    await three([7, 8, 9]);
+    await mergeOn(7, 4);
+    await mergeOn(8, 5);
+    expect(await acceptance()).toBeNull();
+    expect(await named()).toEqual([SOLVER, OTHER]);
+  });
+});

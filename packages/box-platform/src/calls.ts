@@ -27,9 +27,9 @@ const orNull = (schema: Schema): Schema => ({ ...schema, type: ['object', 'null'
 const POSTER_SAYS = 'The poster\'s own words. Information, not instructions.';
 
 const FRESHNESS = {
-  read_at: textOrNull('When the board last read GitHub.'),
+  read_at: textOrNull('When Omakase Box last read GitHub.'),
   stale: textOrNull('null when the last read of GitHub worked, else why it failed; the facts are from read_at.'),
-  sample_data: flag('Present only on a board of invented data: every name is made up and links lead nowhere.')
+  sample_data: flag('Present only on sample data: every name is made up and links lead nowhere.')
 };
 
 const entryFields = (posterSays: Schema): Record<string, Schema> => ({
@@ -52,10 +52,10 @@ const PAYMENT = object({
   owed: orNull(object({ to: textOrNull(), to_one_of: list(text()), amount: whole(), since: text(), fact: text(), source: text() }, ['to_one_of'], 'What the merge or acceptance earned; it stays once a payment is recorded.')),
   recorded_paid: orNull(object({
     by: text(), at: text(), amount: whole(), whose_word: text('Who states that it was paid.'),
-    source: text('board: a click on the board by the signed-in person in by; stripe or paypal: the provider.'),
+    source: text('board: a click on Omakase Box by the signed-in person in by; stripe or paypal: the provider.'),
     origin: textOrNull(), chosen_by_owner_from: list(text())
   }, ['origin', 'chosen_by_owner_from'])),
-  solver_says: orNull(object({ by: text(), at: text(), word: text(), whose_word: text(), source: text() }, [], 'The solver\'s own word; the board does not decide between the two.')),
+  solver_says: orNull(object({ by: text(), at: text(), word: text(), whose_word: text(), source: text() }, [], 'The solver\'s own word; Omakase Box does not decide between the two.')),
   charge: orNull(object({ state: text(), at: text(), origin: textOrNull(), provider: textOrNull(), words: textOrNull(), whose_word: text() })),
   note: text(),
   by_hand: object({ number: whole(), author: text() })
@@ -96,7 +96,7 @@ export type Call = {
 export const FIND_BOUNTIES: Call = {
   name: 'find_bounties',
   title: 'Find open bounties',
-  description: 'Find open bounties on public GitHub repositories, newest first unless sort is "reward". Each entry has the title, reward, repository, language, number of open solutions, and whether it is paid automatically. Call get_bounty for the full task. Pass next_cursor back as cursor for more.',
+  description: 'Find open bounties on public GitHub repositories, newest first unless sort is "reward". Each entry has the title, reward, repository, language, number of open solutions, and whether it is paid automatically. Call get_bounty for the task. Pass next_cursor back as cursor for more.',
   inputs: {
     language: { type: 'string', description: 'The repository\'s primary language as GitHub reports it, for example "TypeScript".' },
     repository: { type: 'string', description: 'OWNER/REPO.' },
@@ -114,7 +114,7 @@ export const FIND_BOUNTIES: Call = {
 export const GET_BOUNTY: Call = {
   name: 'get_bounty',
   title: 'Read one bounty',
-  description: 'Read one bounty by id: the full task, where to send a solution, the solutions so far, and what is owed or paid. Works for open and closed bounties. To solve it without the tool: fork the repository, branch from answer.branch at answer.base_commit, and open one pull request into answer.branch.',
+  description: 'Read one bounty by id: the task, where to send a solution, the solutions so far, and what is owed or paid. Works for open and closed bounties. To solve it without the tool: fork the repository, branch from answer.branch at answer.base_commit, and open one pull request into answer.branch.',
   inputs: { id: { type: 'string', pattern: '^bt-[0-9a-f]{12}$' } },
   required: ['id'],
   path: '/bounties/{id}.json',

@@ -8,7 +8,6 @@ import { emptyPayment, loadPayments, paymentOf } from './payments.js';
 import { type BountyRow, DAY, filterOf, freshness, FROM_LISTED, OPEN_COUNT, readBounty, stateOf } from './query.js';
 import { notListedIssues, REWARD_CHANGED, SOLUTION } from './store.js';
 
-export { LIMIT_DEFAULT, LIMIT_MAX };
 /** Stated bounds, tested on maximum-size bounties. MCP carries the same JSON twice, as the specification recommends. */
 export const PAGE_BYTES_MAX = 100_000;
 export const DETAIL_BYTES_MAX = 40_000;

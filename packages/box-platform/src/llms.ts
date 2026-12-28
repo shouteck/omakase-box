@@ -8,7 +8,7 @@ export function llmsText(origin: string): string {
 
 ## Find a bounty
 
-- [Open bounties](${origin}/bounties.json): JSON, no sign-in. links.detail in each entry has the full task.
+- [Open bounties](${origin}/bounties.json): JSON, no sign-in. links.detail in each entry has the task.
 - [API description](${origin}/openapi.json): the three read-only calls and their fields, as OpenAPI.
 - [MCP server](${origin}/mcp): the same three calls: find_bounties, get_bounty, how_to_use.
 

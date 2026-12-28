@@ -9,7 +9,7 @@ import { type Browser, chromium, type Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type LocalBoard, startLocal } from '../../packages/box-platform/src/local.js';
 import { CHARGE_WORDS } from '../../packages/box-platform/src/charge-words.js';
-import { STRIPE_COUNTRIES } from '../../packages/box-platform/src/pay-ways.js';
+import { STRIPE_COUNTRIES } from '../../packages/box-platform/src/stripe-countries.js';
 import { FIXED_HEADERS, inlineScriptHashes, NOT_A_PAGE_POLICY, pagePolicy } from '../../packages/box-platform/src/security-headers.js';
 import { seed120, seedStates, STATE_IDS } from '../../packages/box-platform/standin/standin.js';
 import { CLI, journeyWorld, wordsOf } from './commands.js';

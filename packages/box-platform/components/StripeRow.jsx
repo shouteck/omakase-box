@@ -3,7 +3,7 @@
 // that offers Disconnect; Disconnect asks first, as the drawing's window does (dc-stripe). Connect asks the country in a
 // small window first, then goes to Stripe.
 import { useEffect, useRef, useState } from 'react';
-import { countryName, STRIPE_COUNTRIES } from '../src/pay-ways.ts';
+import { countryName, STRIPE_COUNTRIES } from '../src/stripe-countries.ts';
 import { StripeMark } from './HowYouPay.jsx';
 import { usePayCall } from './usePayCall.js';
 

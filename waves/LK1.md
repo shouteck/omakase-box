@@ -36,13 +36,16 @@ exists once.
 - `calls.ts` defines the three calls; `mcp.ts` and `openapi.ts` are built from it. `how-to.ts` holds the how-to text
   once, for the skill and /llms.txt.
 - Feed, detail and the pages' own answer carry only what is read. Code left unused is deleted.
+- Descriptions, /llms.txt and the README say "the task", since a long one is cut. `payment-setup.ts` is gone,
+  `pay-ways.ts` is now `stripe-countries.ts`, and `feed.ts` no longer re-exports the page limits.
 - The tool reads `automatic_payment` and `automatic_payment_to`; `discover --json` is `@3`.
 - The listing page `docs/box-v4/launch/LISTING.md` replaces the per-channel drafts.
 
 ## Differences from the brief
 
 - `automatic_payment_to` asks the settle rule about each solution author, so a reward already paid or recorded names
-  nobody, and neither does a method that was already refused.
+  nobody, and neither does a method that was already refused. Once a solution is owed (accepted or counted as merged),
+  only the owed authors are asked (coordinator's correction, `tests/platform/accept.test.ts`).
 - The `limit` input also states its default.
 - `scripts/launch-skill.mjs` resolves the new import of the how-to module.
 - The tool's board read sends `cache-control: no-cache`.
@@ -107,8 +110,8 @@ exists once.
 ## Result
 
 - Sizes in bytes, before and after (stand-in seed of 120, Stripe and PayPal configured): 10-entry page 12135 → 6675,
-  one entry 833 → 648, one detail 3848 → 1033, tools/list 2640 → 9791 (it now carries the output schemas),
-  llms.txt 1952 → 2594 (it now carries the whole how-to text).
+  one entry 833 → 648, one detail 3848 → 1033, tools/list 2640 → 9763 (it now carries the output schemas),
+  llms.txt 1952 → 2589 (it now carries the whole how-to text).
 - Carried by: area bot, Claude Code / claude-sonnet-5-6
 - Checks: MCP against web, answers against schemas, CORS and cache headers, listing addresses · Level: test-verified
 - Lenses: security: headers tested on public and on other addresses, poster text searched for in both descriptions;

@@ -308,10 +308,8 @@
   "packages/box-platform/src/mcp.ts": "not pinned",
   "packages/box-platform/src/merge-counts.ts": "not pinned",
   "packages/box-platform/src/methods.ts": "not pinned",
-  "packages/box-platform/src/pay-ways.ts": "not pinned",
   "packages/box-platform/src/openapi.ts": "not pinned",
   "packages/box-platform/src/payment-comment.ts": "not pinned",
-  "packages/box-platform/src/payment-setup.ts": "not pinned",
   "packages/box-platform/src/payments.ts": "not pinned",
   "packages/box-platform/src/paypal-pay.ts": "not pinned",
   "packages/box-platform/src/paypal.ts": "not pinned",
@@ -321,6 +319,7 @@
   "packages/box-platform/src/security-headers.ts": "not pinned",
   "packages/box-platform/src/sitemap.ts": "not pinned",
   "packages/box-platform/src/store.ts": "not pinned",
+  "packages/box-platform/src/stripe-countries.ts": "not pinned",
   "packages/box-platform/src/stripe.ts": "not pinned",
   "packages/box-platform/src/visibility.ts": "not pinned",
   "packages/box-platform/src/worker.ts": "not pinned"

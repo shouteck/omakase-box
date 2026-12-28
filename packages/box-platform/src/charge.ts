@@ -710,7 +710,8 @@ export async function payingIds(env: Env, ids: readonly string[]): Promise<Reado
 
 /**
  * Whose solution would be paid automatically if it were accepted now, or is owed and will be: decide(), the run's own
- * rule, asked for each author. A solution already landed keeps its date; any other is taken as accepted now.
+ * rule, asked for each author. Once one is owed (landed), only the landed ones can still be paid, each with its date.
+ * Before that, every solution is taken as accepted now.
  */
 export async function automaticTo(env: Env, id: string, now: number): Promise<string[]> {
   // The card, the switch, the maximum, the reward still stated, no off marker and no ended solver.
@@ -722,13 +723,14 @@ export async function automaticTo(env: Env, id: string, now: number): Promise<st
   const since = (pull: Merged, from: string) => Date.parse(pull.merged_at) >= Date.parse(from);
   if (landed.length > 0 && (!landed.some(pull => since(pull, row.deployed_at!)) || !landed.some(pull => since(pull, row.on_at)))) return [];
   const held = await env.DB.prepare('SELECT state, payment_method, provider, at, solver FROM charges WHERE bounty_id = ?').bind(id).first<ChargeRow & { solver: string | null }>();
-  const candidates = (await env.DB.prepare(`SELECT p.author, p.author_id, p.number, t.account_id, t.ready, t.ready_at FROM pull_requests p
+  const solutions = (await env.DB.prepare(`SELECT p.author, p.author_id, p.number, t.account_id, t.ready, t.ready_at FROM pull_requests p
     JOIN stripe_accounts t ON t.github_id = p.author_id
     WHERE p.bounty_id = ? AND (p.state = 'open' OR (p.state = 'merged' AND p.pushed IS NOT 1) OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number))
     ORDER BY p.author, p.number`).bind(id).all<{ author: string; author_id: number; number: number; account_id: string; ready: number; ready_at: string | null }>()).results;
   const to = new Set<string>();
-  for (const one of candidates) {
-    const owed = landed.find(pull => pull.author.toLowerCase() === one.author.toLowerCase());
+  for (const one of solutions) {
+    const owed = landed.find(pull => pull.number === one.number);
+    if (landed.length > 0 && owed === undefined) continue;
     const pull = owed ?? { number: one.number, author: one.author, author_id: one.author_id, merged_at: new Date(now).toISOString() };
     // A charge under way is this solver's payment on its way.
     if (held?.state === 'charging' && held.provider === null && held.solver?.toLowerCase() === one.author.toLowerCase()) { to.add(one.author); continue; }
