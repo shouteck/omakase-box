@@ -469,13 +469,25 @@ export async function refresh(env: Env): Promise<RefreshResult> {
   for (const row of initial.results.filter(row => row.kind === 'settled')) await removeBounty(db, row.key, 'gone', now);
   const github = new GitHub(env, true);
   let searched = false;
+  // A search that could not be answered does not hold up what the board already holds. Nothing it did not finish is
+  // claimed, and the run ends naming this failure.
+  let failed: GitHubUnavailable | undefined;
+  const unavailable = async (error: GitHubUnavailable): Promise<RefreshResult> => {
+    await setMeta(db, 'last_error', error.message);
+    return { requests: github.used, state: 'github-unavailable', reason: error.message };
+  };
   try {
     let completeAt = Number(meta.get('search_complete_at') ?? 0);
     const full = now - Number(meta.get('search_tried_at') ?? 0) >= FULL_SEARCH_EVERY_MS;
     if (full) await setMeta(db, 'search_tried_at', String(now));
-    const { complete } = await search(env, github, now, !full, meta.get(CHANGED_KEY));
-    searched = true;
-    if (full && complete) { completeAt = now; await setMeta(db, 'search_complete_at', String(now)); }
+    try {
+      const { complete } = await search(env, github, now, !full, meta.get(CHANGED_KEY));
+      searched = true;
+      if (full && complete) { completeAt = now; await setMeta(db, 'search_complete_at', String(now)); }
+    } catch (error) {
+      if (!(error instanceof GitHubUnavailable) || error.endsRun) throw error;
+      failed = error;
+    }
     // PF9b: a repository the setting names is removed at the next run, not at its next scheduled read: one batched delete
     // per name (a no-op once gone), and no database call at all when the setting is empty.
     for (const name of unlistedNames(env)) await purgeRepository(db, name);
@@ -504,17 +516,16 @@ export async function refresh(env: Env): Promise<RefreshResult> {
       }
     }
     await readHeldLanguages(db, github);
+    if (failed) return await unavailable(failed);
     await markRead(db, now);
     return { requests: github.used, state: 'done' };
   } catch (error) {
     if (error instanceof BudgetSpent) {
       if (searched) await markRead(db, now);
+      if (failed) await setMeta(db, 'last_error', failed.message);
       return { requests: github.used, state: 'budget-spent' };
     }
-    if (error instanceof GitHubUnavailable) {
-      await setMeta(db, 'last_error', error.message);
-      return { requests: github.used, state: 'github-unavailable', reason: error.message };
-    }
+    if (error instanceof GitHubUnavailable) return await unavailable(failed ?? error);
     throw error;
   } finally {
     await github.settle();

@@ -215,7 +215,7 @@ describe('nothing is charged', () => {
   it('when the merge brought nothing the posted commit did not have', async () => {
     await ownerOn();
     await solverReady();
-    await merged(issue({ pulls: [{ number: 7, author: SOLVER, state: 'closed', merged_at: after, created_at: after, pushed: true, sinceWork: 'behind' }] }));
+    await merged(issue({ pulls: [{ number: 7, author: SOLVER, state: 'closed', merged_at: after, created_at: after, pushed: true }] }));
     await settle();
     expect(s.intents).toEqual([]);
   });

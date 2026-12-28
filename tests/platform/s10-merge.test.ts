@@ -297,8 +297,8 @@ describe('pf73 on a filled database', () => {
     { name: 'owner paying', pulls: [{}], charge: 'owner-paying' },
     { name: 'owner must authenticate', pulls: [{}], charge: 'owner-must-authenticate' },
     { name: 'recorded by hand', pulls: [{}], paidByHand: true },
-    { name: 'bounty branch only', pulls: [{ landed: false }] },
-    { name: 'two, left to the owner', pulls: [{}, { number: 42, author: OTHER.login, pushed: true, sinceWork: 'identical' }], charge: 'owner-decides' },
+    { name: 'bounty branch only', pulls: [{}] },
+    { name: 'two, left to the owner', pulls: [{}, { number: 42, author: OTHER.login, pushed: true }], charge: 'owner-decides' },
     { name: 'the poster\'s own beside a solver\'s', pulls: [{}, { number: 42, author: OWNER.login }], charge: 'owner-decides' },
     { name: 'picked by the old rule too', pulls: [{}] }
   ];
@@ -319,7 +319,7 @@ describe('pf73 on a filled database', () => {
       await run(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at) VALUES (?, ?, ?, 't', 't', 'owner', 8001, 'closed', 45, ?, ?, ?)`, id, REPO, 200 + index, at(-10), commitFor(id), NOW);
       for (const one of pulls) {
         await run(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, on_default, head_on_default_at_sight, head_sha) VALUES (?, ?, ?, ?, 'merged', ?, ?, ?, 0, ?)`,
-          id, one.number, one.author, r.standin.idOf(one.author), one.created_at, one.merged_at!, one.landed === false ? 0 : 1, one.number.toString(16).padStart(40, 'a'));
+          id, one.number, one.author, r.standin.idOf(one.author), one.created_at, one.merged_at!, entry.name === 'bounty branch only' ? 0 : 1, one.number.toString(16).padStart(40, 'a'));
       }
       if (entry.charge !== undefined) await run(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, payment_intent, at, origin) VALUES (?, ?, ?, 'solver', 'acct_solver', 45, 'pm_owner', 'pi_old', ?, 'merge')`, id, entry.charge, (index + 1) * 100, NOW);
       if (entry.paidByHand) await recordByHand(r.env.DB, id, SOLVER.login, at(8));

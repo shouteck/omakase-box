@@ -71,7 +71,7 @@ describe.each(['stripe'] as const)('PF52 migrated pre-PF52 data: %s scheduled wo
     r.standin.accountIds.set('owner', 8001); r.standin.accountIds.set('solver', 7001);
     const issue: StandinIssue = { id: ID, repository: REPO, number: 12, title: 'Old merge', task: 'A pre-PF52 bounty', poster: 'owner', amount: 45, createdAt: at(-120),
       state: 'closed', closedAt: at(-60),
-      pulls: [{ number: 41, author: 'solver', state: scenario.postDeployMerge ? 'open' : 'closed', ...(scenario.postDeployMerge ? {} : { merged_at: at(-60) }), created_at: at(-90), head: HEAD, landed: true }] };
+      pulls: [{ number: 41, author: 'solver', state: scenario.postDeployMerge ? 'open' : 'closed', ...(scenario.postDeployMerge ? {} : { merged_at: at(-60) }), created_at: at(-90), head: HEAD }] };
     r.standin.issues.push(issue);
     await r.env.DB.prepare("INSERT INTO repositories (name, default_branch, read_at) VALUES (?, 'main', ?)").bind(REPO, NOW).run();
     await r.env.DB.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, amount, created_at, work_commit, seen_at, listed_seq)
