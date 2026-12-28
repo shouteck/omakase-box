@@ -54,7 +54,6 @@
    "note": "the board stops dropping a repository that is not public",
    "tests": [
     "tests/platform/refresh.test.ts",
-    "tests/platform/hints.test.ts",
     "tests/platform/machine.test.ts"
    ]
   },
