@@ -79,15 +79,16 @@ describe('BT117: the rule table', { timeout: 180000 }, () => {
     expect(g.state().comments).toEqual([]);
   }));
 
-  it('a merged one beside one that may be: another solution is refused, and accept chooses', posted(g => {
+  it('a merged one beside one that may be: only the merged one can be accepted', posted(g => {
     solve(g, 'solver1'); solve(g, 'solver2'); solve(g, 'solver3'); mergeA(g, 1); mergeB(g, 2);
-    // The pushed-by-hand one does not count, so the one real merge is the accepted solution until the poster chooses.
+    // The pushed-by-hand one does not count, so the one real merge is the accepted solution and no other can be accepted over it.
     expect(renderStatus(g.repo, { id: g.id })).toContain('accepted: #1 by');
     expect(entry(g).notAccepted).toEqual([]);
     const before = writes(g);
     refused(() => acceptBounty(g.repo, g.id, 3, headOfPull(g, 3)!), 'already-accepted');
+    refused(() => acceptBounty(g.repo, g.id, 2, headOfPull(g, 2)!), 'already-accepted');
     expect(writes(g)).toEqual(before);
-    expect(acceptBounty(g.repo, g.id, 2, headOfPull(g, 2)!).posted).toBe(true);
+    expect(acceptBounty(g.repo, g.id, 1, headOfPull(g, 1)!).posted).toBe(true);
     expect(closeBounty(g.repo, g.id).outcome).toBe('accepted');
   }));
 
