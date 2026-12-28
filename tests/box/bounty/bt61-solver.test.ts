@@ -48,7 +48,7 @@ describe('BT61: the solver\'s half answers --json', { timeout: 300000 }, () => {
     update({ account: 'solver', prAuthor: 'solver' });
     setBoardAddress(board);
     route(`/bounties/${id}.json`, { bounty: {
-      id, poster_says: { title: 'Fix the parser' }, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, links: { issue: 'https://github.com/owner/project/issues/1' },
+      id, poster_says: { title: 'Fix the parser' }, state: 'open', reward: { amount: 45 }, automatic_payment: true, poster: 'owner', repository: { name: 'owner/project' }, links: { issue: 'https://github.com/owner/project/issues/1' },
       answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) }, solutions: { total: 1 }, payment: { state: 'nothing-owed' }, solution_list: []
     } });
     route('/api/solver/solver', { login: 'solver', methods: [], methods_more: 0, ways_set_up: { one_click: ['Stripe', 'PayPal'], on_merge: true }, takes: { stripe: false, paypal: false } });

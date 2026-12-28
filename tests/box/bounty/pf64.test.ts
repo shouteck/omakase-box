@@ -23,34 +23,33 @@ const SEE = `Payment: $5 to @solver1. See ${PAGE}`;
 const PAID = 'Payment: $5 to @solver1, paid.';
 const CHOOSE = `Payment: $5, you choose whom to pay: ${PAGE}`;
 
-/** The website's public detail, the fields the tool reads (feed.ts, charge.ts mergePaymentFact). */
-const detail = (paysOnMerge: unknown, more: { canReceive?: boolean; charge?: string; id?: string; state?: string; to?: string; owner?: string; over?: boolean } = {}) => ({ bounty: {
-  id: more.id ?? ID, owner: { login: more.owner ?? 'owner' }, pays_on_merge: paysOnMerge, payment: { state: more.state ?? 'nothing-owed', charge: more.charge === undefined ? null : { state: more.charge }, ...(more.to === undefined ? {} : { owed: { to: more.to } }) },
-  pay_on_merge: { automatic_charge_off: more.over === true, solvers: more.canReceive === undefined ? [] : [{ login: 'Solver1', can_receive: more.canReceive }] }
+/** The website's public detail, the fields the tool reads (feed.ts). `listed`: the solver is in automatic_payment_to; `read`: their pull request is in solution_list. */
+const detail = (automatic: unknown, more: { listed?: boolean; read?: boolean; charge?: string; id?: string; state?: string; to?: string; poster?: string } = {}) => ({ bounty: {
+  id: more.id ?? ID, poster: more.poster ?? 'owner', automatic_payment: automatic, payment: { state: more.state ?? 'nothing-owed', charge: more.charge === undefined ? null : { state: more.charge }, ...(more.to === undefined ? {} : { owed: { to: more.to } }) },
+  automatic_payment_to: more.listed === true ? ['Solver1'] : [], solution_list: more.listed === true || more.read === true ? [{ author: 'Solver1' }] : []
 } });
 const say = (paying: Paying | undefined, solver = 'solver1'): string[] => [paymentLine(ID, 5, solver, paying)];
 
 describe('after a merge, one line', () => {
   it.each([
-    ['automatic payment on', detail(true, { canReceive: true }), AUTOMATIC],
+    ['automatic payment on', detail(true, { listed: true }), AUTOMATIC],
     ['a charge under way', detail(false, { charge: 'charging' }), AUTOMATIC],
-    ['on, with no word on whether this solver can receive', detail(true), SEE],
-    ['off', detail(false, { canReceive: true }), OWNER],
-    ['off, with no word on this solver', detail(false), OWNER],
-    ['on, but this solver cannot receive', detail(true, { canReceive: false }), OWNER],
-    ['on, but the charge was declined', detail(true, { canReceive: true, charge: 'declined' }), OWNER],
-    ['on, but refused for having no maximum', detail(true, { canReceive: true, charge: 'no-maximum' }), OWNER],
-    ['on, but ruled out for this merge', detail(true, { canReceive: true, over: true }), OWNER],
+    ['on, with this solver\'s pull request not read yet', detail(true), SEE],
+    ['off', detail(false, { read: true }), OWNER],
+    ['off, with this solver\'s pull request not read yet', detail(false), OWNER],
+    ['on, but this solver is not among those paid automatically', detail(true, { read: true }), OWNER],
+    ['on, but the charge was declined', detail(true, { listed: true, charge: 'declined' }), OWNER],
+    ['on, but refused for having no maximum', detail(true, { listed: true, charge: 'no-maximum' }), OWNER],
     ['paid already', detail(false, { charge: 'paid', to: 'Solver1' }), PAID],
     ['recorded paid already', detail(true, { state: 'recorded', to: 'solver1' }), PAID],
     ['paid to someone else', detail(true, { charge: 'paid', to: 'fern' }), SEE],
-    ['the owner is paying', detail(true, { canReceive: true, charge: 'owner-paying' }), SEE],
+    ['the owner is paying', detail(true, { listed: true, charge: 'owner-paying' }), SEE],
     ['waiting for the owner to approve the charge', detail(true, { charge: 'owner-must-authenticate' }), SEE],
     ['refunded', detail(true, { charge: 'refunded', state: 'recorded' }), SEE],
     ['disputed', detail(true, { charge: 'disputed', state: 'recorded' }), SEE],
     ['not received, says the solver', detail(true, { state: 'says-not-received' }), SEE],
-    ['not counted', detail(true, { canReceive: true, charge: 'not-counted' }), SEE],
-    ['the poster\'s own work', detail(true, { canReceive: true, owner: 'solver1' }), SEE],
+    ['not counted', detail(true, { listed: true, charge: 'not-counted' }), SEE],
+    ['the poster\'s own work', detail(true, { listed: true, poster: 'solver1' }), SEE],
     ['owner decides between several', detail(false, { state: 'owner-decides' }), CHOOSE],
     ['not read', null, SEE], ['about another bounty', detail(false, { id: 'bt-000000000000' }), SEE], ['without the fact', detail('yes'), SEE]
   ])('%s', (_name, answer, line) => { expect(say(checkedPaying(answer, ID, 'solver1', BOARD))).toEqual([line]); });
@@ -80,7 +79,7 @@ describe('against a board', { timeout: 180000 }, () => {
     setBoardAddress(board);
     const sha = pr('solver1');
     lookBounty(repo, id, 1);
-    routes({ [`/bounties/${id}.json`]: detail(true, { id, canReceive: true }) });
+    routes({ [`/bounties/${id}.json`]: detail(true, { id, listed: true }) });
     git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', sha]);
     noticed.length = 0;
     const { lines: printed } = applyBounty(repo, id, 1, { commit: sha });
@@ -96,7 +95,7 @@ describe('against a board', { timeout: 180000 }, () => {
       [{ state: 'recorded', owed: { to: 'solver1', amount: 5 }, recorded_paid: { source: 'paypal' }, charge: { state: 'paid' } }, true, []]
     ];
     for (const [payment, on, lines] of states) {
-      const answer = detail(on, { id, canReceive: true }).bounty;
+      const answer = detail(on, { id, listed: on, read: true }).bounty;
       routes({ [`/bounties/${id}.json`]: { bounty: { ...answer, solutions: { total: 1 }, payment } } });
       metaSet(repo, `board_read:${id}`, null); // a kept answer is fresh for five minutes
       expect(renderStatus(repo, { id }).split('\n').filter(line => /^ *(?:payment:|board:|pay:)/i.test(line)).map(line => line.trim())).toEqual(lines);

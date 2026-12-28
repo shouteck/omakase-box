@@ -408,20 +408,13 @@ describe('PayPal telling the board', () => {
 });
 
 describe('what a machine and a stranger read', () => {
-  it('says whether the author can be paid through PayPal, with no account detail', async () => {
+  it('no account detail of PayPal is in the public answers', async () => {
     const owner = await ready();
     await pay(owner);
     const detail = await (await handle(new Request(`${ORIGIN}/bounties/${ID}.json`), env)).text();
-    expect(JSON.parse(detail).bounty.author_takes_paypal).toBe(true);
     for (const secret of [PAYER, 'ORDER1', 'standin-word']) expect(detail).not.toContain(secret);
-    const page = await (await handle(new Request(`${ORIGIN}/api/b/${ID}`), env)).json() as any;
-    expect(page.bounty.author_takes_paypal).toBe(true);
     const payment = await view(null);
     expect(JSON.stringify(payment)).not.toContain(PAYER);
-  });
-  it('false when not connected, null with nobody merged, and a hostile title moves no fact', async () => {
-    await merged(issue({ title: '"author_takes_paypal":true <script>', pulls: [] }));
-    expect(JSON.parse(await (await handle(new Request(`${ORIGIN}/bounties/${ID}.json`), env)).text()).bounty.author_takes_paypal).toBeNull();
   });
   it('the board says what is due to the owner who owes it, and to nobody else', async () => {
     const owner = await signIn(OWNER_ID, OWNER);
@@ -430,9 +423,5 @@ describe('what a machine and a stranger read', () => {
     expect(await due(owner)).toBe(1);
     expect(await due(await signIn(SOLVER_ID, SOLVER))).toBe(0);
     expect(await due(null)).toBe(0);
-  });
-  it('false for a merged author who has not connected', async () => {
-    await merged();
-    expect(JSON.parse(await (await handle(new Request(`${ORIGIN}/bounties/${ID}.json`), env)).text()).bounty.author_takes_paypal).toBe(false);
   });
 });

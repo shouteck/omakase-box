@@ -450,12 +450,8 @@ describe('a disputed payment, end to end', () => {
 });
 
 describe('the feed', () => {
-  it('the feed tells a solver how to be paid', async () => {
-    const detail = await (await send(null, `/bounties/${STATE_IDS.open}.json`)).json() as any;
-    expect(detail.bounty.how_to_get_paid.join(' ')).toContain(`${ORIGIN}/me/`);
-    // PF33 (owner, 10 November 2026): one plain line; the pull-request route is gone where a board is set.
-    expect(detail.bounty.how_to_get_paid.join(' ')).toContain(`To be paid: sign in with your GitHub account at ${ORIGIN}/me/ and set up how you get paid there.`);
-    expect(detail.bounty.how_to_get_paid.join(' ')).not.toContain('say how in your pull request');
+  it('the how-to text tells a solver where to connect a way to be paid, on the address asked', async () => {
+    expect(await (await send(null, '/llms.txt')).text()).toContain(`at ${ORIGIN}/me/.\n- Solving: the owner connects a way to get paid on the same page.`);
   });
 });
 

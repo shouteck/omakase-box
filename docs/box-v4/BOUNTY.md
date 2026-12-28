@@ -162,7 +162,7 @@ later without breaking `@1`.
 **Forward compatibility.** Inside one schema version a document may gain keys, and an open field may gain values; a reader written for `@1` must ignore keys it does not know and must not treat an unknown value in an open field as an error. A key disappearing or being renamed, a type changing, a closed field gaining a value, any listed value disappearing, or a meaning changing is breaking and belongs in `@2`. Before 1.0 the owner may approve removals inside `@1` (BT109 did, for the solver's permission switch); the wave file lists each one, value by value, as an owner-approved breaking change. The value-like fields are on record in `tests/box/bounty/SURFACE.txt` as `values <schema> <path> open|closed ...`; values are `|`-separated and percent-encoded where a character needs it. Every value-like field is open except `foreignFields[].source`, whose only values are `solver` and `other account`. The open fields are:
 
 - `box-bounty/close@2`: `outcome`
-- `box-bounty/discover@1`: `began`, `solving.mode`
+- `box-bounty/discover@3`: `began`, `solving.mode`
 - `box-bounty/look@2`: `files[].change`, `payTo`, `tooLarge.reason`
 - `box-bounty/post@2`: `outcome`
 - `box-bounty/refusal@1`: `refused`

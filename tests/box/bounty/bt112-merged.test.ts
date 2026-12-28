@@ -63,7 +63,7 @@ describe('BT112: status of a merged solution', { timeout: 60000 }, () => {
     const { repo, id } = g;
     setBoardAddress(board);
     writeFileSync(join(folder, 'routes.json'), JSON.stringify({
-      [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, pays_on_merge: false, solutions: { open: 0, total: 2 }, payment: { state: 'owed', owed: { to: 'solver', amount: 25 } }, solution_list: [], links: { page: board + '/b/' + id + '/' }, poster_says: { title: 'x' } } } }
+      [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, automatic_payment: false, solutions: { open: 0, total: 2 }, payment: { state: 'owed', owed: { to: 'solver', amount: 25 } }, solution_list: [], links: { page: board + '/b/' + id + '/' }, poster_says: { title: 'x' } } } }
     }));
     const sha = g.pr('solver');
     markMerged(g, 1, landOn(g, sha));

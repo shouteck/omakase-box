@@ -34,7 +34,7 @@ const SINCE = '2026-11-01T00:00:00.000Z';
 const PAID = '2026-11-02T00:00:00.000Z';
 /** The board's public detail: the fields take reads, and the payment facts status reads. */
 const detail = (bare: string, id: string, payment: Record<string, unknown> = { state: 'nothing-owed' }, accepted: number | null = null) => ({ bounty: {
-  id, poster_says: { title: 'Fix the parser' }, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, issue_number: 1,
+  id, poster_says: { title: 'Fix the parser' }, state: 'open', reward: { amount: 45 }, automatic_payment: true, poster: 'owner', repository: { name: 'owner/project' }, issue_number: 1,
   answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) }, solutions: { total: 1 }, payment, solution_list: [],
   accepted: accepted === null ? null : { pull_request: accepted }
 } });

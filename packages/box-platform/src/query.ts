@@ -8,7 +8,6 @@ import { type Db, getMeta, ON_GITHUB, REWARD_CHANGED, SOLUTION, SOLVER_SAID } fr
 
 const MAX_QUERY = 100;
 const RENDER_RECHECK_MS = 5 * 60000;
-const HISTORY_MAX = 50;
 export const DAY = 86400000;
 
 /** PF72: the repository's languages as the board shows them: the held list, or the main language alone when none is held. */
@@ -121,23 +120,9 @@ export function filterOf(q: URLSearchParams, wholes: readonly string[]): Filter 
   return { where, values };
 }
 
-export type BountyRow = { id: string; changed?: number | null; repository: string; issue_number: number; title: string; task: string; poster: string; issue_state: string; languages?: string | null; closed_at: string | null; amount: number; created_at: string; work_commit: string; language: string | null; default_branch: string; read_at: number };
+export type BountyRow = { id: string; changed?: number | null; repository: string; issue_number: number; title: string; task: string; poster: string; issue_state: string; languages?: string | null; closed_at: string | null; amount: number; created_at: string; work_commit: string; language: string | null; read_at: number };
 /** `state`: GitHub's, or `pushed-by-hand` for one marked merged that nobody merged and the poster has not accepted. `counts`: merge-counts.ts. */
 export type PullRow = { number: number; author: string; state: string; opened_at: string; merged_at: string | null; counts?: number };
-export type Line = { at: string; event: string; source: 'github' | 'board' };
-
-/** What the website knows about a bounty: posted, the solutions, accepted or merged, paid, closed. */
-export function historyOf(b: Pick<BountyRow, 'created_at' | 'issue_state' | 'closed_at'>, pulls: readonly PullRow[], accepted: AcceptedRow | null = null, paidAt: string | null = null): Line[] {
-  const lines: Line[] = [{ at: b.created_at, event: 'posted', source: 'github' }];
-  if (accepted !== null) lines.push({ at: accepted.accepted_at, event: `accepted: pull request #${accepted.pull_number}`, source: 'github' });
-  for (const pull of pulls) {
-    lines.push({ at: pull.opened_at, event: `solution: pull request #${pull.number}`, source: 'github' });
-    if (pull.merged_at !== null && pull.state !== 'pushed-by-hand') lines.push({ at: pull.merged_at, event: `merged: pull request #${pull.number}`, source: 'github' });
-  }
-  if (paidAt !== null) lines.push({ at: paidAt, event: 'paid', source: 'board' });
-  if (b.issue_state === 'closed' && b.closed_at !== null && !pulls.some(pull => pull.merged_at !== null && pull.state !== 'pushed-by-hand') && accepted === null) lines.push({ at: b.closed_at, event: 'closed without a merge', source: 'github' });
-  return lines.sort((x, y) => Date.parse(x.at) - Date.parse(y.at)).slice(-HISTORY_MAX);
-}
 
 export type AcceptedRow = { pull_number: number; commit_sha: string; accepted_at: string; author: string | null };
 export type BountyState = 'accepted' | 'open' | 'solutions-waiting' | 'merged' | 'merged-more-than-one' | 'closed-none';
@@ -152,7 +137,7 @@ export function stateOf(issueState: string, pulls: readonly Pick<PullRow, 'state
   return pulls.some(pull => pull.state === 'open') ? 'solutions-waiting' : 'open';
 }
 
-export type BountyFacts = { row: BountyRow; pulls: readonly PullRow[]; history: Line[]; accepted: AcceptedRow | null };
+export type BountyFacts = { row: BountyRow; pulls: readonly PullRow[]; accepted: AcceptedRow | null };
 
 /** The accepted solution, with its author as GitHub recorded them, or null. */
 export async function acceptedFact(db: Db, id: string): Promise<AcceptedRow | null> {
@@ -163,7 +148,7 @@ export async function acceptedFact(db: Db, id: string): Promise<AcceptedRow | nu
 /** One bounty, or null when the board may not say anything about it. */
 export async function readBounty(env: Env, id: string, now: number): Promise<BountyFacts | null> {
   if (!/^bt-[a-f\d]{12}$/.test(id)) return null;
-  const select = `SELECT b.*, ${REWARD_CHANGED} AS changed, r.language, r.languages, r.default_branch, r.read_at ${FROM_LISTED} WHERE b.id = ?`;
+  const select = `SELECT b.*, ${REWARD_CHANGED} AS changed, r.language, r.languages, r.read_at ${FROM_LISTED} WHERE b.id = ?`;
   const row = await env.DB.prepare(select).bind(id).first<BountyRow>();
   // PF9b: a repository the board never lists is not shown, even before the next run removes it.
   if (row === null || unlisted(env, row.repository)) return null;
@@ -178,7 +163,5 @@ export async function readBounty(env: Env, id: string, now: number): Promise<Bou
   }
   const pulls = (await env.DB.prepare(`SELECT number, author, CASE WHEN p.pushed IS 1 AND NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number) THEN 'pushed-by-hand' ELSE state END AS state, opened_at, merged_at, (${countsSql('p')}) AS counts FROM pull_requests p WHERE p.bounty_id = ? AND ${SOLUTION} ORDER BY number`).bind(id).all<PullRow>()).results;
   const accepted = await acceptedFact(env.DB, id);
-  const paid = await env.DB.prepare(`SELECT COALESCE((SELECT strftime('%Y-%m-%dT%H:%M:%fZ', at / 1000.0, 'unixepoch') FROM charges WHERE bounty_id = ? AND state = 'paid'),
-    (SELECT at FROM paid_clicks WHERE bounty_id = ? AND ${SOLVER_SAID()})) AS at`).bind(id, id).first<{ at: string | null }>();
-  return { row, pulls, history: historyOf(row, pulls, accepted, paid?.at ?? null), accepted };
+  return { row, pulls, accepted };
 }

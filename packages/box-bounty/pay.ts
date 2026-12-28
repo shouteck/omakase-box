@@ -59,18 +59,17 @@ export function checkedPaying(detail: unknown, id: string, solver: string | null
       const to = fieldsOf(payment['owed'])['to'] ?? null;
       return to === null || same(to) ? 'paid' : 'unknown';
     }
-    const paysOnMerge = bounty['pays_on_merge'];
-    if (typeof paysOnMerge !== 'boolean') return 'unknown';
-    if (payment['state'] === 'owner-decides' && (solver === null || !paysOnMerge)) return 'choose';
+    const automatic = bounty['automatic_payment'];
+    if (typeof automatic !== 'boolean') return 'unknown';
+    if (payment['state'] === 'owner-decides' && (solver === null || !automatic)) return 'choose';
     // The board pays nobody for work it does not count, such as the poster's own.
-    if (same(fieldsOf(bounty['owner'])['login']) || charge === 'not-counted') return 'unknown';
-    const facts = fieldsOf(bounty['pay_on_merge']);
-    const solvers = Array.isArray(facts['solvers']) ? facts['solvers'].map(fieldsOf) : [];
-    const canReceive = solvers.find(entry => same(entry['login']))?.['can_receive'];
-    // Tried or ruled out for this merge: the owner pays, though pay on merge is still turned on.
-    if (facts['automatic_charge_off'] === true || CHARGE_STOPPED.includes(charge)) return 'owner';
-    if (paysOnMerge && canReceive === true) return 'automatic';
-    return paysOnMerge && canReceive !== false ? 'unknown' : 'owner';
+    if (same(bounty['poster']) || charge === 'not-counted') return 'unknown';
+    // Tried for this merge: the owner pays, though automatic payment is still turned on.
+    if (CHARGE_STOPPED.includes(charge)) return 'owner';
+    const listed = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
+    if (listed(bounty['automatic_payment_to']).some(same)) return 'automatic';
+    // Read and not among them, or not set up at all: the owner pays. A pull request not read yet says neither.
+    return !automatic || listed(bounty['solution_list']).some(entry => same(fieldsOf(entry)['author'])) ? 'owner' : 'unknown';
   })();
   return { way, board };
 }

@@ -170,7 +170,7 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
 
       <div className="soft xs" style={{ marginTop: 16 }}>
         {view?.can_answer && view.receipt ? <p><Quiet onClick={() => post('receipt', { says: null })}>Withdraw my answer</Quiet></p> : null}
-        {b.pay_on_merge?.edited_comments_ignored && view?.role === 'owner' ? <p data-edited-ignored>An edited comment was ignored. Post a new one.</p> : null}
+        {b.accept_comment_edited && view?.role === 'owner' ? <p data-edited-ignored>An edited comment was ignored. Post a new one.</p> : null}
       </div>
 
       {answering && view !== null ? <GotPaidWindow rows={[{ id, amount, from: b.poster, title: view.title }]} onClose={() => setAnswering(false)} onPaid={(row, answer) => setView(answer)} onRefused={(row, message) => setError(message)} /> : null}

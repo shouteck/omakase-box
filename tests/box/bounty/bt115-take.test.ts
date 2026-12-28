@@ -29,7 +29,7 @@ afterAll(() => { server.kill(); });
 /** The board lists the posted bounty as it stands on the bare remote; the take reads the board for it. */
 function listed(bare: string, id: string, over: Record<string, unknown> = {}): string {
   const base = git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]);
-  const bounty = { id, poster_says: { title: 'Fix the parser' }, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' },
+  const bounty = { id, poster_says: { title: 'Fix the parser' }, state: 'open', reward: { amount: 45 }, automatic_payment: true, poster: 'owner', repository: { name: 'owner/project' },
     issue_number: 1, answer: { branch: `box-bounty/${id}`, base_commit: base }, ...over };
   writeFileSync(join(folder, 'routes.json'), JSON.stringify({ [`/bounties/${id}.json`]: { status: 200, body: { bounty } } }));
   setBoardAddress(board);

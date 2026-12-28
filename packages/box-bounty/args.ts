@@ -127,7 +127,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     example: 'omakase-box discover',
     positionals: 0,
     switches: {
-      '--json': { help: 'print one JSON document (schema box-bounty/discover@2) instead of text' }
+      '--json': { help: 'print one JSON document (schema box-bounty/discover@3) instead of text' }
     }
   },
   take: {

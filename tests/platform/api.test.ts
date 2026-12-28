@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
-import { historyOf, stateOf } from '../../packages/box-platform/src/query.js';
+import { stateOf } from '../../packages/box-platform/src/query.js';
 import { seed120 } from '../../packages/box-platform/standin/standin.js';
 import { askJson, NOW, refreshUntilDone, rig, type Rig } from './support.js';
 
@@ -108,11 +108,4 @@ describe('a bounty state from its facts', () => {
     expect(stateOf(issue, pulls)).toBe(expected);
   });
 
-  it('history falls back to GitHub where the memory is silent, and stays bounded', () => {
-    const pulls = Array.from({ length: 80 }, (_, i) => ({ number: i + 1, author: 'a', state: 'open', opened_at: new Date(NOW + i * 1000).toISOString(), merged_at: null }));
-    const lines = historyOf({ created_at: new Date(NOW - 1000).toISOString(), issue_state: 'open', closed_at: null }, pulls);
-    expect(lines).toHaveLength(50);
-    expect(lines.at(-1)?.event).toBe('solution: pull request #80');
-    expect(lines.every(line => line.source === 'github')).toBe(true);
-  });
 });

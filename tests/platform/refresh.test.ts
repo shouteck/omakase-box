@@ -140,7 +140,6 @@ describe('finding bounties', () => {
     expect((await askJson(r, handle, '/api/board')).body.count).toBe(0);
     const { body } = await askJson(r, handle, '/api/b/bt-aaaaaaaaaaaa');
     expect(body.bounty.state).toBe('closed-none');
-    expect(body.bounty.history.at(-1)).toEqual({ at: '2026-10-31T13:00:00Z', event: 'closed without a merge', source: 'github' });
   });
 
   it('reads the task out of the issue body, and undoes the poster tool escape', () => {

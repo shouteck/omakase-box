@@ -50,7 +50,7 @@ function serve(id: string, body: unknown): void {
 }
 /** The website lists the bounty as open, at the commit its branch holds. */
 function listed(bare: string, id: string): void {
-  serve(id, { bounty: { id, poster_says: { title: 'Fix the parser' }, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' },
+  serve(id, { bounty: { id, poster_says: { title: 'Fix the parser' }, state: 'open', reward: { amount: 45 }, automatic_payment: true, poster: 'owner',
     repository: { name: 'owner/project' }, issue_number: 1, answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) } } });
 }
 function take(id: string): string {
