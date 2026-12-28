@@ -217,9 +217,7 @@ describe('BT53: the manifest of the next release', () => {
     expect(packed['version']).toBe(JSON.parse(readFileSync(join(ROOT, 'packages/box-cli/package.json'), 'utf8')).version);
     expect(packed['version']).not.toBe('0.1.3');
     const description = String(packed['description']);
-    expect(description).toContain('solver');
-    expect(description).toContain('bounty');
-    expect(description).toContain('takes work');
+    expect(description).toBe('Hand off coding work your agent can\'t finish for a reward, or solve bounties and get paid, through GitHub.');
     for (const keyword of ['bounty', 'github', 'agent', 'delegation', 'bounties', 'coding-agent', 'agent-skills', 'mcp', 'paid-work', 'open-source']) expect(packed['keywords'], keyword).toContain(keyword);
     expect(bundle()).not.toContain('watching these issues');
   });

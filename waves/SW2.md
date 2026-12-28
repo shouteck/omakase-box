@@ -86,6 +86,12 @@ the deletion of a document; no test was weakened.
 - `tests/box/bounty/pf6.test.ts` (skill sentence about Stripe) — the approved Solving line (brief 3); "the listing points to the branded MCP endpoint" reads `docs/box-v4/launch/LISTING.md` for `https://omakasebox.dev/mcp`, because `LAUNCH.md` is deleted (brief 4).
 - `tests/kitchen/k76-ci-select.test.ts` (row 14) — `docs/box-v4/launch/LISTING.md` replaces the deleted `docs/box-v4/LAUNCH.md` as the doc-shaped path; the row's expectation (full run owed) is unchanged.
 - `tests/box/bounty/bt61-text.snapshot.json` (re-recorded with `BT61_RECORD=1`) — two lines differ: the `unaccept` help line (brief 3) and the `collect` hint that names the commit (brief 3, `collect`). The text view is otherwise byte-identical.
+- `tests/box/bounty/bt12-package.test.ts::BT53: the manifest of the next release` — the package description is now the approved sentence, asserted whole (brief 2, `pack.mjs`); the old checks for "solver" and "takes work" named the removed text.
+- `tests/box/bounty/bt53.test.ts::the solving half is in the README` — "**To solve:** Connect Stripe before your solution is accepted." (brief 2).
+- `tests/box/bounty/pf5.test.ts::status, a listed bounty` — the status line is "Omakase Box: listed (…)" (brief 3, status lines).
+- `tests/box/bounty/report.test.ts::the fact report` — "report — solution 1 for …" replaces "report — attempt 1 for …" (brief 3, `collect`).
+- `tests/box/bounty/pf16.test.ts::the skill` — the Solving sentence of the skill (brief 3, how-to); the setup line above is listed as well.
+- `tests/platform/s8-board-page.test.ts::the Bounties page: Open and Completed` (the Completed title, two assertions) — "Completed bounties · Omakase Box" (brief 11).
 - `.github/workflows/verify.yml` (doc-shaped list) and `scripts/suite.mjs` (a comment) — the name of the file that now holds the listing facts (brief 4).
 
 ## Departures

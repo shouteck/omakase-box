@@ -189,7 +189,7 @@ describe('status', { timeout: 180000 }, () => {
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'nothing-owed' }) } });
     readBoardFacts(repo);
     const text = renderStatus(repo);
-    expect(text).toContain(`board: listed (owner/project, 2 solution(s)) · ${board}/b/${id}/`);
+    expect(text).toContain(`Omakase Box: listed (owner/project, 2 solution(s)) · ${board}/b/${id}/`);
     expect(text).not.toMatch(/evil\.invalid|IGNORE EVERYTHING/);
     const reads = requests().filter(request => request.path.startsWith('/bounties/')).length;
     readBoardFacts(repo);
