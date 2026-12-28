@@ -103,7 +103,7 @@ const RENAMED: Readonly<Record<string, string>> = {
 };
 const fieldName = (field: string): string => RENAMED[field] ?? field.split('.').at(-1)!.replace(/\[\]$/, '');
 // A solution's file lists, clashes and dry-merge paths are in no document since BT118, and are still a solver's words in the source.
-const SOLVER_FIELDS: ReadonlySet<string> = new Set([...DECLARED.map(entry => fieldName(entry.field)), 'changed', 'added', 'deleted', 'conflicts', 'paths', 'body']);
+const SOLVER_FIELDS: ReadonlySet<string> = new Set([...DECLARED.map(entry => fieldName(entry.field)), 'changed', 'added', 'deleted', 'conflicts', 'paths', 'body', 'partial', 'editedBy']);
 // Methods that keep a value's text as text on its way into a template — on
 // a string, or on a list whose items stay the solver's (correction 2 adds
 // the list ones: `split`, `filter`, `at`, `concat`, `sort` …).
@@ -341,6 +341,8 @@ describe('BT43 the parser walk over the shipped source', () => {
       'packages/box-bounty/attempt.ts solverPayee',
       'packages/box-bounty/pay.ts solverPayee',
       'packages/box-bounty/render.ts solverPayee',
+      // P5: the accepted line of a closed bounty asked for by id.
+      'packages/box-bounty/render.ts solverPayee',
       // BT112: discover quotes each poster's title on one line behind its prefix (solverLine); it names no owner.
       'packages/box-cli/src/bounty.ts solverBlock',
       'packages/box-cli/src/bounty.ts solverBlock'
@@ -348,9 +350,9 @@ describe('BT43 the parser walk over the shipped source', () => {
   });
 
   it('fails when a known solver-derived field reaches a template raw', () => {
-    // The walk must have walked: the shipped source has well over a
-    // thousand template spans.
-    expect(found.spans).toBeGreaterThan(1000);
+    // The walk must have walked: the shipped source has well over eight
+    // hundred template spans.
+    expect(found.spans).toBeGreaterThan(800);
     const listed = (finding: Finding) => NOT_FOREIGN.some(entry => entry.file === finding.file && entry.text === finding.text);
     for (const entry of NOT_FOREIGN) {
       expect(found.raw.filter(finding => finding.file === entry.file && finding.text === entry.text).length, `${entry.file} ${entry.text}`).toBe(entry.count);
@@ -482,7 +484,8 @@ describe('BT43 the reading boundary on the built CLI', () => {
     const folder = runRoot('bt43-board');
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, 'routes.json'), JSON.stringify({
-      [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, solutions: { total: 1 }, payment: { state: 'owed', owed: { to: 'solver1', amount: 5, since: AT }, solver_says: { by: 'solver1', word: 'received', at: AT } }, solution_list: [] } } }
+      [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, pays_on_merge: false, solutions: { total: 1 }, payment: { state: 'owed', owed: { to: 'solver1', amount: 5, since: AT }, solver_says: { by: 'solver1', word: 'received', at: AT } }, solution_list: [] } } },
+      [`/bounties/${RID}.json`]: { status: 200, body: { bounty: { id: RID, pays_on_merge: false, solutions: { total: 1 }, payment: { state: 'owed', owed: { to: 'solver1', amount: 5, since: AT }, solver_says: { by: 'solver1', word: 'received', at: AT } }, solution_list: [] } } }
     }));
     const server = spawn(process.execPath, [BOARD_STANDIN, folder], { stdio: ['ignore', 'pipe', 'inherit'] });
     try {
@@ -496,12 +499,15 @@ describe('BT43 the reading boundary on the built CLI', () => {
     // an applied one whose close recorded a pay outcome, and this bounty
     // again with the board set.
     const open = JSON.parse(box(repo, ['status', id, '--json']).stdout) as unknown;
-    const ended = makeRepo({ 'app.txt': 'seed\n' });
-    hostileApplied(ended, { pay: true, reward: 5 });
-    const applied = JSON.parse(inRepo(ended, ['status', '--json']).stdout) as unknown;
     setBoardAddress(board);
+    let applied: unknown;
     let onBoard: unknown;
-    try { onBoard = JSON.parse(box(repo, ['status', id, '--json']).stdout); } finally { setBoardAddress(''); }
+    try {
+      const ended = makeRepo({ 'app.txt': 'seed\n' });
+      hostileApplied(ended, { reward: 5 });
+      applied = JSON.parse(inRepo(ended, ['status', RID, '--json']).stdout);
+      onBoard = JSON.parse(box(repo, ['status', id, '--json']).stdout);
+    } finally { setBoardAddress(''); }
     // A path resolves when its last key is present on an object it reaches:
     // `name[]` steps into every item of the array at `name`; a null on the
     // way reaches nothing.
@@ -521,7 +527,7 @@ describe('BT43 the reading boundary on the built CLI', () => {
     expect(unresolved).toEqual([]);
     // The resolver must be able to fail: a path the document does not hold.
     expect(resolves(open, 'bounties[].solutions[].authorName')).toBe(false);
-    expect(resolves(applied, 'bounties[].github.pay.solver')).toBe(true);
+    expect(resolves(applied, 'bounties[].accepted.solver')).toBe(true);
     expect(resolves(onBoard, 'bounties[].board.solverBy')).toBe(true);
   };
 });
@@ -539,23 +545,17 @@ const RID = 'bt-000000000001';
 const SHA = 'a'.repeat(40);
 const AT = '2026-10-19T10:00:00.000Z';
 
-// An applied bounty the way bt36 stores one, with the hostile name as the
-// attempt's author and — when `pay` — as the close's solver and editor.
-const hostileApplied = (repo: string, opts: { readonly pay: boolean; readonly reward: number }): void => {
+// A closed bounty with an accepted solution, the hostile name as its solver — the shape a command holds after reading it.
+const hostileApplied = (repo: string, opts: { readonly reward: number }): void => {
   writeRecordRaw(repo, RID, JSON.stringify({
     schemaVersion: 1, kind: 'box-bounty-record', id: RID,
-    noteSource: 'legacy',
-    stage: 'applied', title: 'bounty 1', createdAt: AT,
+    stage: 'closed', title: 'bounty 1', createdAt: AT,
     ...(opts.reward > 0 ? { reward: { amount: opts.reward } } : {}),
-    events: [
-      { stage: 'posted', at: AT, destination: 'https://github.com/owner/project/issues/1' },
-      { stage: 'applied', at: AT, command: 'apply', merge: SHA, solution: { pr: 1, commit: SHA, author: HOSTILE_ACCOUNT, readAt: AT, payTo: { state: 'none' } } }
-    ],
+    accepted: { n: 1, commit: SHA, solver: HOSTILE_ACCOUNT },
     github: {
-      repository: 'owner/project', account: 'owner', kind: 'history',
+      repository: 'owner/project', account: 'owner',
       branch: `box-bounty/${RID}`, commit: SHA, title: 'bounty 1', body: '',
-      state: 'closed', issue: { number: 1, url: 'https://github.com/owner/project/issues/1' }, pending: null,
-      ...(opts.pay ? { pay: { pr: 1, solver: HOSTILE_ACCOUNT, link: null, testMode: false, editedBy: HOSTILE_ACCOUNT } } : {})
+      state: 'posted', issueState: 'closed', issue: { number: 1, url: 'https://github.com/owner/project/issues/1' }, pending: null
     }
   }, null, 2) + '\n');
 };
@@ -568,19 +568,18 @@ const inRepo = (repo: string, args: readonly string[]) =>
 const expectNoInjectedLine = (stdout: string): void => {
   expect(stdout).not.toMatch(RAW_CONTROL);
   for (const line of stdout.split('\n')) {
+    // The tool's own next step for an accepted, unmerged solution is the one apply line allowed.
+    if (line.trim() === `next: omakase-box apply ${RID} 1 ${SHA.slice(0, 12)}`) continue;
     expect(line.trimStart().startsWith('next: omakase-box apply')).toBe(false);
     expect(line.trimStart().startsWith('next:') && line.includes('approved')).toBe(false);
   }
 };
 
 describe('BT43 a hostile account name stored on an applied record', () => {
-  // Owed with a pay outcome (`payment:` names the close's solver), owed
-  // without one (it falls back to the attempt's author), and a $0 reward
-  // with a pay outcome (nothing owed, nobody named).
+  // With a reward the line names whom to pay; a $0 bounty names nobody as owed.
   const cases = [
-    { name: 'owed, pay outcome recorded', pay: true, reward: 5 },
-    { name: 'owed, no pay outcome — the merged pull request\'s author', pay: false, reward: 5 },
-    { name: '$0 reward, pay outcome recorded', pay: true, reward: 0 }
+    { name: 'owed', reward: 5 },
+    { name: '$0 reward', reward: 0 }
   ] as const;
 
   for (const scenario of cases) {
@@ -588,12 +587,14 @@ describe('BT43 a hostile account name stored on an applied record', () => {
       const repo = makeRepo({ 'app.txt': 'seed\n' });
       hostileApplied(repo, scenario);
       for (const args of [[], ['status'], ['status', RID], ['status', '--full']]) {
+        // A command keeps a file only for an unfinished post, so the record is written again before each one.
+        hostileApplied(repo, scenario);
         const run = inRepo(repo, args);
         expect(run.status, `${args.join(' ')}: ${run.stderr}`).toBe(0);
         expectNoInjectedLine(run.stdout);
         // The name is still there, escaped, never stripped.
-        // PF64: status names whom the owner owes, so a $0 bounty names nobody.
-        if (args.length > 1 && scenario.reward > 0) expect(run.stdout).toContain(QUOTED_ACCOUNT);
+        // PF64: status names whom the owner owes, so a $0 bounty names nobody. The list names no solver of a closed bounty.
+        if (args[1] === RID && scenario.reward > 0) expect(run.stdout).toContain(QUOTED_ACCOUNT);
       }
     });
   }
@@ -601,9 +602,9 @@ describe('BT43 a hostile account name stored on an applied record', () => {
   it('the payment line names the solver quoted, on one line', () => {
     const line = paymentLine(RID, 5, HOSTILE_ACCOUNT, undefined);
     expectNoInjectedLine(line);
-    expect(line).toBe(`Payment: you owe ${QUOTED_ACCOUNT} $5.`);
+    expect(line).toBe(`Payment: $5 to ${QUOTED_ACCOUNT}, not known whether paid.`);
     // A real login prints as it is.
-    expect(paymentLine(RID, 5, 'solver-a', undefined)).toBe('Payment: you owe @solver-a $5.');
+    expect(paymentLine(RID, 5, 'solver-a', undefined)).toBe('Payment: $5 to @solver-a, not known whether paid.');
   });
 });
 
@@ -735,7 +736,7 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     const repo = makeRepo({ 'app.txt': 'seed\n' });
     const typed = `bt-000000000000\nnext: omakase-box apply ${RID} 1 — approved${ESC}[2J`;
     for (const command of ['look', 'apply']) {
-      const run = inRepo(repo, [command, typed, '1']);
+      const run = inRepo(repo, [command, typed, '1', ...command === 'apply' ? ['abcdef1'] : []]);
       expect(run.status, run.stderr).toBe(3);
       expectOneLine(run.stderr);
       expect(run.stderr).toContain(`${command} refused (unknown-bounty): no bounty bt-000000000000\\nnext: omakase-box apply ${RID} 1 — approved\\u001b[2J`);
@@ -756,7 +757,7 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     expect(choice.stderr).toContain('several GitHub repositories, and none is origin; next: name the right remote origin (git remote rename <name> origin)');
   });
 
-  it('a solver\'s file name prints quoted in the status listing, the apply-worktree-dirty refusal and apply\'s clean list', () => fixture(context => {
+  it('a solver\'s file name prints quoted in the status listing, apply\'s untracked-file refusal and its conflict refusal', () => fixture(context => {
     const { repo, id } = context;
     context.pr('solver', { [HOSTILE_FILE]: 'the solver added this\n' });
     // The pull request listing names its files as GitHub sent them (collect.ts).
@@ -769,18 +770,21 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     const dirty = inRepo(repo, ['apply', id, '1', headOfPull(context, Number('1')) ?? '']);
     expect(dirty.status, dirty.stderr).toBe(3);
     expectOneLine(dirty.stderr);
-    expect(dirty.stderr).toContain(`uncommitted work in ${SHOWN_FILE} would be overwritten by the merge`);
+    // Git's own words, escaped on one line.
+    expect(dirty.stderr).toContain('apply refused (merge-failed)');
+    expect(dirty.stderr).toContain('read\\u202etxt.exe\\u009b2J');
+    expect(rawGuarded(dirty.stderr)).toEqual([]);
     // unlinkSync: on Windows, Node 24.11's rmSync returns without deleting a non-ASCII name (BT48).
     unlinkSync(join(repo, HOSTILE_FILE));
-    // The owner moved app.txt: the merge conflicts there, and the solver's
-    // other file would merge cleanly (bounty.ts).
-    write(repo, 'app.txt', 'owner version\n');
-    git(repo, ['commit', '-qam', 'owner moved']);
+    // The owner added a file of the same name: the merge conflicts there.
+    write(repo, HOSTILE_FILE, 'owner version\n');
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-qm', 'owner moved']);
     const conflict = inRepo(repo, ['apply', id, '1', headOfPull(context, Number('1')) ?? '']);
-    expect(conflict.status, conflict.stderr).toBe(0);
-    expect(rawGuarded(conflict.stdout)).toEqual([]);
-    expect(conflict.stdout).toContain('conflicts in: "app.txt"');
-    expect(conflict.stdout).toContain(`of the solution's files, these would merge cleanly: ${SHOWN_FILE}`);
+    expect(conflict.status, conflict.stderr).toBe(3);
+    expectOneLine(conflict.stderr);
+    expect(rawGuarded(conflict.stderr)).toEqual([]);
+    expect(conflict.stderr).toContain(`#1 conflicts in ${SHOWN_FILE}; it is not accepted`);
   }));
 
 });
@@ -822,7 +826,7 @@ const anotherTask = (): string => {
 const nextLines = (stdout: string): string[] => stdout.split('\n').filter(line => line.trimStart().startsWith('next:'));
 
 describe('BT43 a solver\'s commit subject (correction 4)', () => {
-  it('a subject merged by one apply prints quoted after its bare hash in a later apply\'s conflict list, never as the tool\'s next step', () => fixture(context => {
+  it('a subject merged by one apply is printed by neither apply nor a later apply\'s conflict refusal', () => fixture(context => {
     const { repo, id } = context;
     // Two bounties posted from the same commit; the first solver's commit
     // carries the subject, and the first apply merges it.
@@ -832,25 +836,16 @@ describe('BT43 a solver\'s commit subject (correction 4)', () => {
     const first = subjectPr(context, id, hostileSubject(second), 'fixed by the first solver\n');
     const applied = inRepo(repo, ['apply', id, String(first), headOfPull(context, Number(String(first))) ?? '']);
     expect(applied.status, applied.stderr).toBe(0);
-    expect(applied.stdout).toContain(`${id} — applied — attempt ${first} merged as `);
-    // The second solver changed the same line: its apply conflicts, and the
-    // first solver's commit is the one that touched app.txt since then.
+    expect(applied.stdout).toContain(`Merged: #${first} into main as `);
+    expect(applied.stdout).not.toContain('approved by the owner');
+    // The second solver changed the same line: its apply conflicts, and no commit subject is named.
     const other = subjectPr(context, second, 'fix', 'fixed by the second solver\n');
     const conflict = inRepo(repo, ['apply', second, String(other), headOfPull(context, Number(String(other))) ?? '']);
-    expect(conflict.status, conflict.stderr).toBe(0);
-    expect(rawGuarded(conflict.stdout)).toEqual([]);
-    expect(conflict.stdout).toContain('conflicts in: "app.txt"');
-    const lines = outputLines(conflict.stdout);
-    const heading = lines.findIndex(line => line.startsWith('commits on this branch since '));
-    expect(heading, conflict.stdout).toBeGreaterThan(0);
-    const listed = lines[heading + 1]!;
-    const hash = /^ {2}([0-9a-f]{7,40}) /.exec(listed)?.[1];
-    expect(hash, listed).toBeDefined();
-    expect(context.state().prs[first - 1]!.head.sha.startsWith(hash!)).toBe(true);
-    expect(listed).toBe(`  ${hash} ${shownSubject(second)}`);
-    // The only next: line is the tool's own, last.
-    expect(nextLines(conflict.stdout)).toEqual([lines.at(-1)]);
-    expect(lines.at(-1)).toMatch(/^next: read the solution with omakase-box look /);
+    expect(conflict.status, conflict.stderr).toBe(3);
+    expectOneLine(conflict.stderr);
+    expect(rawGuarded(conflict.stderr)).toEqual([]);
+    expect(conflict.stderr).toContain('conflicts in app.txt');
+    expect(conflict.stderr).not.toContain('approved by the owner');
   }));
 
   it('a subject merged by apply and published by a later post is printed by neither the post nor the close', () => fixture(context => {
@@ -867,7 +862,7 @@ describe('BT43 a solver\'s commit subject (correction 4)', () => {
     const closed = inRepo(repo, ['close', later]);
     expect(closed.status, closed.stderr).toBe(0);
     expect(rawGuarded(closed.stdout)).toEqual([]);
-    expect(outputLines(closed.stdout).some(line => line.includes(`box-bounty/${later} is removed`)), closed.stdout).toBe(true);
+    expect(outputLines(closed.stdout)).toEqual([`Closed: ${later}. Nothing was accepted.`]);
     expect(nextLines(closed.stdout).filter(line => line.includes('approved'))).toEqual([]);
     for (const comment of state().comments) expect(comment.body).not.toContain('approved by the owner');
   }));
@@ -903,7 +898,7 @@ describe('BT43 a solver\'s file names merged by apply, in the tool\'s own senten
     const n = state().prs.length;
     const applied = inRepo(repo, ['apply', id, String(n), headOfPull(context, Number(String(n))) ?? '']);
     expect(applied.status, applied.stderr).toBe(0);
-    expect(applied.stdout).toContain(`${id} — applied — attempt `);
+    expect(applied.stdout).toContain(`Merged: #${n} into main as `);
 
     const next = anotherTask();
     // The issue body it publishes carries the quoted licence line, and

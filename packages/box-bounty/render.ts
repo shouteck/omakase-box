@@ -192,7 +192,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   const paying = closedPayLines(closed.slice(0, ENDED_OVERVIEW_LIMIT).map(entry => entry.id));
   for (const [id, line] of paying) lines.push(`  ${id} ${line}`);
   // A closed bounty that was asked for by id: how it stands.
-  for (const record of ended) {
+  for (const record of options.id === undefined ? [] : ended) {
     const accepted = record.accepted;
     lines.push(accepted === undefined ? '  closed, nothing accepted' : `  accepted: #${accepted.n} by ${solverPayee(accepted.solver)}`);
     const unchosen = record.merged ?? [];
