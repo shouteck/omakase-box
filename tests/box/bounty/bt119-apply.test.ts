@@ -4,10 +4,13 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { acceptText, unacceptText } from '../../../packages/box-bounty/accept.js';
-import { acceptBounty, applyBounty, closeBounty, loadRecord, renderStatus } from '../../../packages/box-bounty/index.js';
+import { FORMAT_MARKER, readFormat } from '../../../packages/box-bounty/format.js';
+import { acceptBounty, applyBounty, closeBounty, loadRecord, postBounty, renderStatus, statusDocument } from '../../../packages/box-bounty/index.js';
+import { renderBountyIssue } from '../../../packages/box-bounty/issue.js';
 import { setMarkPauseForTests } from '../../../packages/box-bounty/close.js';
-import { answerGhInProcess, fixture, refused, type GithubFixture } from './github-fixture.js';
-import { git, runRoot } from './support.js';
+import { forgetRecords } from '../../../packages/box-bounty/keep.js';
+import { answerGhInProcess, fixture, refused, unpostedFixture, type GithubFixture } from './github-fixture.js';
+import { git, recordFilePath, runRoot } from './support.js';
 
 answerGhInProcess(true);
 setMarkPauseForTests(() => {});
@@ -165,6 +168,21 @@ describe('BT119 — apply merges, accepts and finishes the branch', { timeout: 1
     expect(comments(g)).toHaveLength(1);
   }));
 
+  // The poster's own settings can keep `git merge` from making its commit. `--no-commit` exits 0; `--squash` Git itself
+  // refuses beside `--no-ff`.
+  it.each([['--no-commit', 'git merge made no merge commit; nothing was accepted; next: '], ['--squash', 'nothing was accepted; next: ']])('branch.main.mergeOptions=%s accepts nothing', (option, words) => fixture(g => {
+    asOwner(g);
+    git(g.repo, ['config', 'branch.main.mergeOptions', option]);
+    const sha = g.pr('solver');
+    const before = head(g);
+    expect(() => applyBounty(g.repo, g.id, 1, { commit: sha })).toThrow(words);
+    refused(() => applyBounty(g.repo, g.id, 1, { commit: sha }), 'merge-failed');
+    expect(head(g)).toBe(before);
+    expect(comments(g)).toEqual([]);
+    expect(issue(g).state).toBe('open');
+    expect(hasBranch(g)).toBe(true);
+  }));
+
   it('a reward another account may have edited: nothing is merged until the amount is stated', () => fixture(g => {
     asOwner(g);
     const sha = g.pr('solver');
@@ -188,6 +206,38 @@ describe('BT119 — apply merges, accepts and finishes the branch', { timeout: 1
     expect(closed.branchKept).toBeNull();
     expect(hasBranch(g)).toBe(false);
     expect(comments(g)).toHaveLength(1);
+  }));
+});
+
+// What master 1d860cfb kept of a post that stopped: events, kind `history` and a version 2 block.
+describe('BT119 — a post stopped by the earlier version still finishes', { timeout: 120000 }, () => {
+  it.each([['before the branch push', 'preparing'], ['after the branch push', 'branch-pushed']] as const)('stopped %s', (_when, state) => unpostedFixture(g => {
+    const id = 'bt-0123456789ab';
+    const branch = `box-bounty/${id}`;
+    const work = head(g);
+    const createdAt = '2026-12-20T10:00:00.000Z';
+    const text = readFileSync(join(g.repo, 'TASK.md'), 'utf8');
+    const reward = { amount: 5, currency: 'USD' as const };
+    const made = renderBountyIssue({ format: { schemaVersion: 4, kind: 'box-bounty', id, repository: 'owner/project', branch, workCommit: work, createdAt, reward }, title: 'Repair app', task: text, board: '', licence: { file: null, declared: null } });
+    const old = { schemaVersion: 2, kind: 'box-bounty', id, repository: 'owner/project', workCommit: work, branch, withChanges: false, createdAt, state: { kind: 'open' }, reward, terms: 'merged-solution-earns-whole' };
+    const body = `${made.body.slice(0, made.body.indexOf(FORMAT_MARKER))}${FORMAT_MARKER}\n${JSON.stringify(old)}\n-->\n`;
+    const record = {
+      schemaVersion: 1, kind: 'box-bounty-record', id, title: 'Repair app', createdAt, reward: { amount: 5 }, stage: 'posting',
+      content: { task: { file: 'TASK.md', text }, tool: 'omakase-box@0.0.0' }, events: [{ stage: 'posting', at: createdAt }],
+      github: { repository: 'owner/project', account: 'owner', kind: 'history', branch, title: made.title, body, commit: work, base: work, pushed: [], state, issue: null, pending: `post-incomplete: ${state}; issue not recorded; next: run the same omakase-box post again, or omakase-box close ${id}` }
+    };
+    git(g.repo, ['update-ref', `refs/box-bounty/${id}`, work]);
+    if (state === 'branch-pushed') git(g.repo, ['push', '-q', g.bare, `${work}:refs/heads/${branch}`]);
+    const file = recordFilePath(g.repo, id);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`);
+
+    expect(postBounty({ root: g.repo, taskPath: join(g.repo, 'TASK.md'), reward: '5' })).toMatchObject({ outcome: 'finished', record: { id } });
+    expect(g.state().issues).toHaveLength(1);
+    const read = readFormat(g.state().issues[0]!.body);
+    expect(read.kind === 'present' && [read.value.schemaVersion, read.value.id, read.value.workCommit, read.value.reward.amount]).toEqual([4, id, work, 5]);
+    expect(git(g.bare, ['rev-parse', `refs/heads/${branch}`])).toBe(work);
+    expect(existsSync(file)).toBe(false);
   }));
 });
 
@@ -265,6 +315,52 @@ describe('BT119 — how a bounty stands is read from GitHub', { timeout: 120000 
     expect(acceptBounty(g.repo, g.id, 1, sha).posted).toBe(true);
     expect(comments(g)).toEqual([acceptText(g.id, 1, sha)]);
     expect(statusOf(g)).toContain('accepted: #1 by');
+  }));
+
+  it('one pushed by hand cannot be accepted over a real merge', () => fixture(g => {
+    asOwner(g);
+    const first = g.pr('solver');
+    const second = g.pr('other');
+    mergeOnGitHub(g, 1, first, 'squash');
+    pushByHand(g, second);
+    const before = head(g);
+    for (const run of [() => acceptBounty(g.repo, g.id, 2, second), () => applyBounty(g.repo, g.id, 2, { commit: second })]) {
+      expect(run).toThrow(`#1 is merged; its solver is owed; nothing was sent; next: omakase-box status ${g.id}`);
+    }
+    expect(head(g)).toBe(before);
+    expect(comments(g)).toEqual([]);
+    expect(acceptBounty(g.repo, g.id, 1, first).posted).toBe(true);
+    expect(comments(g)).toEqual([acceptText(g.id, 1, first)]);
+  }));
+
+  it('an accept whose solver cannot be read is not closed over', () => fixture(g => {
+    asOwner(g);
+    const sha = g.pr('solver');
+    g.update({ comments: [{ body: acceptText(g.id, 1, sha), user: { login: 'owner' } }], prs: g.state().prs.map(pr => ({ ...pr, user: null as never })) });
+    refused(() => closeBounty(g.repo, g.id), 'github-response-invalid');
+    expect(issue(g).state).toBe('open');
+    expect(hasBranch(g)).toBe(true);
+    expect(comments(g)).toHaveLength(1);
+  }));
+
+  it.each([['comments', '/comments'], ['pull request list', '/pulls?']])('status with the %s unreadable states nothing about what is accepted or waiting', (_what, fail) => fixture(g => {
+    asOwner(g);
+    const view = () => JSON.stringify(statusDocument(g.repo, { id: g.id }, () => {}));
+    g.update({ fail });
+    expect(statusOf(g)).toContain('; solutions not read');
+    expect(statusOf(g)).not.toContain('no solution yet');
+    expect(view()).toContain('"accepted":null');
+    expect(view()).toMatch(/"unavailable":\{/);
+    g.update({ fail: undefined });
+    closeBounty(g.repo, g.id);
+    forgetRecords();
+    g.update({ fail });
+    const closed = statusOf(g);
+    expect(closed).toContain('the outside state could not be refreshed');
+    expect(closed).not.toContain('nothing accepted');
+    expect(closed).not.toContain('accepted:');
+    expect(view()).toMatch(/"unavailable":\{/);
+    expect(view()).toContain('"next":null');
   }));
 
   it('the poster\'s own merged pull request never counts', () => fixture(g => {

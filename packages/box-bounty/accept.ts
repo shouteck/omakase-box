@@ -60,8 +60,9 @@ export function acceptanceOf(root: string, id: string, repository: string, numbe
   }
   const pull = api(root, `repos/${repository}/pulls/${standing.n}`);
   const user = isObject(pull) && isObject(pull['user']) ? pull['user']['login'] : null;
-  const solver = typeof user === 'string' ? login(user) : null;
-  return solver === null ? null : { n: standing.n, commit: standing.commit, solver };
+  // An accept stands: a solver that cannot be read is no answer, never "nothing accepted".
+  if (typeof user !== 'string') throw new BountyRefused('github-response-invalid', 'GitHub returned unreadable pull request facts; nothing was written; next: check gh and run the same command again');
+  return { n: standing.n, commit: standing.commit, solver: login(user) };
 }
 
 /** The acceptance of a posted bounty's record, read from GitHub now. */
@@ -192,8 +193,9 @@ export function checkAccept(root: string, id: string, n: number, commit: string,
   }
   if (standing === null) {
     // BT116: with no accept comment, a merged solution is the accepted one. Another solution is refused, naming the merged one.
-    const merged = mergedSolutions(root, repository, branch, poster, record.github.commit);
-    if (merged.some(solution => !solution.unconfirmed) && !merged.some(solution => solution.n === n)) {
+    // One pushed by hand was merged by nobody: it cannot be accepted over a real merge.
+    const merged = mergedSolutions(root, repository, branch, poster, record.github.commit).filter(solution => !solution.unconfirmed);
+    if (merged.length > 0 && !merged.some(solution => solution.n === n)) {
       const next = merged.length === 1 ? `omakase-box status ${id}` : `omakase-box accept ${id} <number> <commit>, for one of the merged ones`;
       throw new BountyRefused('already-accepted', `${mergedWords(merged)}; nothing was sent; next: ${next}`);
     }

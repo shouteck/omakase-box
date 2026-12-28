@@ -43,7 +43,13 @@ function merge(root: string, id: string, n: number, title: string, head: string)
     throw new BountyRefused('ignored-file-in-the-way', `#${n} would overwrite ${ignored.map(named).join(', ')}, which Git ignores; nothing was merged or accepted; next: move ${ignored.length === 1 ? 'it' : 'them'} aside, then run the same command again`);
   }
   const outcome = ownerMerge(root, `Merge #${n} for ${id}: ${title}`, head);
-  if (outcome.status === 0) return stdoutOf(root, ['rev-parse', 'HEAD']);
+  if (outcome.status === 0) {
+    // The owner's settings can end a merge without a commit (`--squash`, `--no-commit`).
+    if (gitOutcome(root, ['merge-base', '--is-ancestor', head, 'HEAD']).status !== 0) {
+      throw new BountyRefused('merge-failed', 'git merge made no merge commit; nothing was accepted; next: git reset --merge, take --squash or --no-commit out of your Git merge settings, then run the same command again');
+    }
+    return stdoutOf(root, ['rev-parse', 'HEAD']);
+  }
   const conflicts = !midMerge && mergeHead() === head ? gitOutcome(root, ['diff', '--name-only', '-z', '--diff-filter=U']).stdout.split('\0').filter(Boolean) : [];
   if (conflicts.length > 0) {
     throw new BountyRefused('merge-conflict', `#${n} conflicts in ${conflicts.map(named).join(', ')}; it is not accepted; next: resolve and commit, then run omakase-box apply ${id} ${n} ${head.slice(0, 12)} again, or git merge --abort`);

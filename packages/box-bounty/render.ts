@@ -81,6 +81,9 @@ export const bountyAge = (record: BountyRecord): { readonly openedAt: string | n
   return { openedAt, lastActivityAt: latest };
 };
 
+// GitHub was not read and gave no acceptance: nothing is said of what is accepted or waiting.
+const unread = (record: BountyRecord): boolean => (record.github.unavailableAt ?? null) !== null && record.accepted === undefined;
+
 // The open line's age clause: `open 12 days; no solution yet`, or how many solutions wait.
 const ageClause = (record: BountyRecord): string => {
   const now = nowMs();
@@ -89,7 +92,7 @@ const ageClause = (record: BountyRecord): string => {
   const waiting = waitingPullRequests(record).length;
   const unchosen = notAccepted(record).length;
   const last = waiting > 0 ? `${waiting} solution(s) waiting` : record.accepted !== undefined ? 'one solution accepted' : unchosen > 0 ? `${unchosen} solution(s) waiting` : 'no solution yet';
-  return `${open}; ${last}`;
+  return `${open}; ${unread(record) ? 'solutions not read' : last}`;
 };
 
 
@@ -193,6 +196,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   for (const [id, line] of paying) lines.push(`  ${id} ${line}`);
   // A closed bounty that was asked for by id: how it stands.
   for (const record of options.id === undefined ? [] : ended) {
+    if (unread(record)) { lines.push(...unavailableLines(record)); continue; }
     const accepted = record.accepted;
     lines.push(accepted === undefined ? '  closed, nothing accepted' : `  accepted: #${accepted.n} by ${solverPayee(accepted.solver)}`);
     const unchosen = record.merged ?? [];
