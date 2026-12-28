@@ -108,7 +108,6 @@
  "tests/box/bounty/record.test.ts": 25.14,
  "tests/box/bounty/report.test.ts": 86.79,
  "tests/box/bounty/standalone.test.ts": 0.12,
- "tests/box/bounty/tell.test.ts": 7.7,
  "tests/box/bounty/unsafe-owner-config-layers.test.ts": 11.95,
  "tests/platform/accept.test.ts": 1.35,
  "tests/platform/account.test.ts": 1.88,

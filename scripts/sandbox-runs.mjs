@@ -8,7 +8,7 @@
 //   stopAfter?                     a step name: the run stops (throws Stopped) right after saving it; tests use it for restarts
 //   tool(actor, ...args) → parsed JSON (the tool's --json output), throws on a non-zero exit
 //   board(actor, method, path, body?) → { status, json }   the board's own HTTP routes, with the actor's session (actor undefined: none)
-//   hint(id, event)                the tool's own board hint, as the tool sends it after a change
+//   hint(id, event)                a hint the run sends so the board reads the bounty now
 //   solverSubmit(id) → { number, sha }   the solver takes the bounty and submits a pull request (tool commands and git)
 //   payments('stripe', id, since) → [{ state, amount }]   the solver's Stripe payment intents created since `since` (ms), every page, filtered by this bounty's id; every attempt is listed
 //   paypalCapture(id) → null | { status, customId, amount, currency }   the capture the board recorded for this bounty, asked from PayPal by its id (null: none)
@@ -194,6 +194,7 @@ async function openAndSubmit(ctx, d, state, title) {
     // Each run has its own task file (prepareTools): the same task twice would be the same bounty.
     const posted = await ctx.tool('owner', 'post', '--task', `TASK-${title.split(' ').at(-1)}.md`, '--reward', '1', '--json');
     state.bounty = posted.id;
+    await ctx.hint(posted.id, 'posted');
     await ctx.refresh();
   });
   const id = state.bounty;

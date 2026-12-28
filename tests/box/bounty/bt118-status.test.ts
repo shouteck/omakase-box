@@ -28,7 +28,7 @@ describe('BT118: the number of GitHub calls of status', { timeout: 300000 }, () 
     for (const title of ['two', 'three', 'four', 'five']) another(context, title);
     const five = { all: requests(context, () => renderStatus(repo)), asked: requests(context, () => renderStatus(repo, { id })) };
     expect(renderStatus(repo)).toContain('5 open bounties');
-    expect({ one, five }).toEqual({ one: { all: 5, asked: 6 }, five: { all: 13, asked: 6 } });
+    expect({ one, five }).toEqual({ one: { all: 4, asked: 5 }, five: { all: 8, asked: 5 } });
   }, 'Repair app', undefined, 5));
 });
 

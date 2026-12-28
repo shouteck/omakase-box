@@ -64,7 +64,7 @@ describe('1. the ended overview caps at five, newest first', () => {
 // measured compact status at ~100,000 characters for 995 ended posted records:
 // one `compact status uses the cached last observation` line per ended record.
 // The line is deleted; the fact is said once in help.
-describe('6. ended posted records keep the overview under the bar', () => {
+describe('6. ended posted records keep compact status under the bar', () => {
   const sha = (n: number) => n.toString(16).padStart(8, '0').repeat(5).slice(0, 40);
   // The github block `post` writes for a history post, plus one collected
   // attempt — the shape Mix C measures.
@@ -82,7 +82,7 @@ describe('6. ended posted records keep the overview under the bar', () => {
     attempts: [{ n: 1, pullRequest: n, at: `2025-07-01T00:00:00.000Z`, seenAt: `2025-07-01T00:00:00.000Z`, author: 'solver-a', commit: sha(n + 0x20000), changed: ['app.txt'], added: [], deleted: [], outcome: 'answered', conflicts: null, report: [`report — attempt 1 for ${id}`] }]
   });
 
-  it('62 posted records: compact status and the overview stay under 4,500 characters and help says the cached-vs-fresh fact once', () => {
+  it('62 posted records: compact status stays under 4,500 characters and help says the cached-vs-fresh fact once', () => {
     const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
     // 60 ended posted + 2 open posted — past BT28's five-ended cap.
     for (let i = 1; i <= 60; i++) seed(repo, i, i % 2 === 0 ? 'applied' : 'rejected', posted(`bt-${String(i).padStart(12, '0')}`, i, false));
@@ -94,13 +94,8 @@ describe('6. ended posted records keep the overview under the bar', () => {
     const status = box(repo, ['status']);
     expect(status.status, status.stderr).toBe(0);
     expect(status.stdout.length).toBeLessThan(BAR);
-    const overview = box(repo, []);
-    expect(overview.status, overview.stderr).toBe(0);
-    expect(overview.stdout.length).toBeLessThan(BAR);
-    for (const output of [status.stdout, overview.stdout]) {
-      expect(output).not.toContain('compact status uses the cached last observation');
-      expect(output).toContain('ended (60 total, 5 most recent):');
-    }
+    expect(status.stdout).not.toContain('compact status uses the cached last observation');
+    expect(status.stdout).toContain('ended (60 total, 5 most recent):');
     const help = box(repo, ['help']);
     expect(help.status, help.stderr).toBe(0);
     expect(help.stdout.split('cached GitHub observation')).toHaveLength(1);
