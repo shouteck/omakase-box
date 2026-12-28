@@ -363,8 +363,13 @@ export function buildContext(o) {
       // The website would read an open bounty within a minute; a run does not wait for it.
       await o.board.db.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run();
       await o.board.db.prepare('UPDATE bounties SET details_read_at = 0').run();
-      await o.board.refresh();
-      relayCheck();
+      // One run has a limited number of reads and takes bounties in turn: run again until none is left waiting.
+      for (let turn = 0; turn < 20; turn++) {
+        const result = await o.board.refresh();
+        relayCheck();
+        if (result?.state !== 'budget-spent') break;
+        await o.board.db.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run();
+      }
       await o.board.db.prepare("DELETE FROM meta WHERE key LIKE 'budget_%'").run();
     },
     /** The owner's automatic payment, as the board's Your page reads it: 'none', 'off' or 'on', and its maximum. */

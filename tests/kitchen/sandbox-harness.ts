@@ -96,7 +96,7 @@ export async function makeHarness(directory: string) {
     folder: directory, cli: CLI, env,
     ownerWorkspace: poster, solverWorkspace: solver,
     repository: 'owner/project', solverRepository: 'solver/project', solverPush: bare, land: bare,
-    board: { url: board.url, db: board.env.DB, refresh: async () => { await board.refresh(); await board.settle(); } },
+    board: { url: board.url, db: board.env.DB, refresh: async () => { const result = await board.refresh(); await board.settle(); return result; } },
     sessions, owner: OWNER, solver: SOLVER,
     stripe: { api: stripeUrl, key: 'sk_test_standin' }, paypal: { api: paypalUrl, clientId: 'standin', secret: 'standin' },
     now: () => Date.now(),
