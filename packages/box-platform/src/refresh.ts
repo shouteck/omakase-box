@@ -130,10 +130,9 @@ function issueStatement(db: Db, listed: Listed, now: number): Statement | null {
   const value = format.value;
   const posterId = (issue['user'] as Record<string, unknown>)['id'];
   // PF63: amount is written once. A bounty that left the board and came back takes the reward it was first listed at.
-  // listed_seq: one more than any yet, taken once when the board first lists the bounty (PF22's "new since").
-  return db.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, seen_at, listed_seq)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?), ?), ?, ?, ?, (SELECT COALESCE(MAX(listed_seq), 0) + 1 FROM bounties))
-    ON CONFLICT (id) DO UPDATE SET listed_seq = COALESCE(bounties.listed_seq, excluded.listed_seq), title = excluded.title, task = excluded.task, poster = excluded.poster, poster_id = excluded.poster_id, issue_state = excluded.issue_state, closed_at = excluded.closed_at, work_commit = excluded.work_commit, seen_at = excluded.seen_at`)
+  return db.prepare(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, poster_id, issue_state, closed_at, amount, created_at, work_commit, seen_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?), ?), ?, ?, ?)
+    ON CONFLICT (id) DO UPDATE SET title = excluded.title, task = excluded.task, poster = excluded.poster, poster_id = excluded.poster_id, issue_state = excluded.issue_state, closed_at = excluded.closed_at, work_commit = excluded.work_commit, seen_at = excluded.seen_at`)
     .bind(value.id, listed.repository, issue['number'] as number, titleOf(issue['title'] as string, value.id), taskOf(body, format.start),
       (issue['user'] as Record<string, string>)['login']!, Number.isSafeInteger(posterId) ? posterId as number : null, issue['state'] === 'closed' ? 'closed' : 'open',
       typeof issue['closed_at'] === 'string' ? issue['closed_at'] : null, promiseKey(listed.repository, value.id), value.reward.amount, value.createdAt, value.workCommit, now);
