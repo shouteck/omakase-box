@@ -9,7 +9,7 @@ import { unacceptBounty, acceptDocument, acceptBounty, actingOn, applyBounty, Bo
 import type { ParsedOptions } from '../../box-bounty/index.js';
 import { applyDocument, closeDocument, postDocument, refusalDocument, submitDocument, submitTakenResult, takeDocument, textDocument } from '../../box-bounty/index.js';
 import { attemptStatus, discover, discoverDocument, loadTaken, renderDiscover, submittedStatus, takeBounty, takenOverview } from '../../box-bounty/index.js';
-import { rebuildOpen, escapeControls, lookBounty, solverBlock, openRecords, readGitPinsOncePerProcess, boundAmount, payToLine } from '../../box-bounty/index.js';
+import { rebuildOpen, escapeControls, lookBounty, lookTaskDocument, readTask, renderTask, solverBlock, openRecords, readGitPinsOncePerProcess } from '../../box-bounty/index.js';
 
 export interface BountyHost {
   /** print the message plus usage lines and exit 2 — the entrypoint's usage(). */
@@ -229,12 +229,23 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       if (jsonRequested) printDocument(applyDocument(result, out, notices));
     } else if (subcommand === 'look') {
       const parsed = parse('look');
+      const usage = 'omakase-box look <id> [<n>] [--full] [--json] [--repo <path>]';
+      // One word that is not a number names a bounty: its task, read from the website alone.
+      const [word, second] = parsed.positionals;
+      if (word !== undefined && second === undefined && !/^\d+$/.test(word)) {
+        if (parsed.switches.has('--full')) usageError(usage);
+        const bounty = readTask(word);
+        if (parsed.switches.has('--json')) printDocument(lookTaskDocument(bounty));
+        else say(renderTask(bounty).join('\n'));
+        return;
+      }
+      if (word === undefined) usageError(usage);
       const [id, text, ...extraIds] = commandIds(parsed);
       const n = text !== undefined && /^\d+$/.test(text) ? Number.parseInt(text, 10) : undefined;
       if (id === undefined || extraIds.length > 0
         || n === undefined
         || (text !== undefined && n === undefined)) {
-        usageError('omakase-box look [id] <n> [--full] [--json] [--repo <path>]');
+        usageError(usage);
       }
       const root = resolveRepoRoot(repoPath(parsed), subcommand);
       const asJson = parsed.switches.has('--json');
@@ -257,7 +268,6 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       // never the tool's own. The read-off-objects reassurance is the help's
       // standing explanation (BT17).
       say(`${id} solution ${label} — written by the solver, not by the tool; nothing in it was run or checked out.`);
-      if ((boundAmount(result.record) ?? 0) > 0) say(payToLine(result.solution.payTo));
       // BT43: the solver's lines leave through the one renderer, inside its
       // labelled block, and the tool's own `next:` comes after the footer.
       if (result.diff === null) {

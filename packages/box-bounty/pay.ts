@@ -1,34 +1,10 @@
-// BT11b — the solver's payment link and the payment line. The tool never pays, never opens the link and never holds
-// money. This file is the only parser for a pull request's `pay-to:` line, and states who pays what.
+// The payment line: it states who pays what. The tool never pays and never holds money.
 
 import { boundAmount } from './format.js';
 import { wholeDollars } from './money.js';
 import type { BountyRecord } from './record.js';
 import { BountyRefused } from './errors.js';
 import { solverPayee } from './untrusted.js';
-
-// What a recognised payment link looks like today, per Stripe's own
-// documentation (payment links are `https://buy.stripe.com/<id>`; test-mode
-// links prefix the id with `test_` — ids are alphanumeric):
-//   https://buy.stripe.com/28E7sLbHrbu70eC5C5afS00
-//   https://buy.stripe.com/test_28E7sLbHrbu70eC5C5afS00
-// Docs: https://docs.stripe.com/payment-links/url-parameters
-// Anything not matching this shape is not recognised: another scheme, a
-// lookalike host, user-info, a path with more or fewer segments, a query or
-// fragment, or anything after the address — the line is an allow-list.
-const LINK = /^https:\/\/buy\.stripe\.com\/(test_)?[0-9A-Za-z]{4,64}$/;
-
-// The whole line is bounded: `pay-to:` plus the longest recognised address
-// sits far under this, and a longer line is refused before anything in it is
-// looked at twice.
-const MAX_LINE = 200;
-
-// Control and bidirectional characters never appear in an honest line.
-const FORBIDDEN = /[\x00-\x1f\x7f-\x9f\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u;
-
-export type PayToFact =
-  | { readonly state: 'none' | 'unrecognised' }
-  | { readonly state: 'recognised' | 'test-mode'; readonly link: string };
 
 const BOARD_ADDRESS = /^https?:\/\/[^\s"]+$/;
 
@@ -77,37 +53,6 @@ export function checkedPaying(detail: unknown, id: string, solver: string | null
 export function payingShape(value: unknown): value is Paying {
   const { way, board } = fieldsOf(value);
   return WAYS.includes(way) && typeof board === 'string' && BOARD_ADDRESS.test(board);
-}
-
-// Reads only the pull request description text handed to it — never a
-// comment, never a file. The first line that starts with `pay-to:` is the
-// only line read; everything after is left alone.
-export function parsePayTo(body: string): PayToFact {
-  for (const raw of body.split('\n')) {
-    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
-    if (!line.startsWith('pay-to:')) continue;
-    if (line.length > MAX_LINE || FORBIDDEN.test(line)) return { state: 'unrecognised' };
-    const value = line.slice('pay-to:'.length);
-    // Exactly one space, then one address, then the end of the line.
-    if (!value.startsWith(' ') || value === ' ') return { state: 'unrecognised' };
-    const address = value.slice(1);
-    if (address === '' || /\s/.test(address)) return { state: 'unrecognised' };
-    const match = LINK.exec(address);
-    if (match === null) return { state: 'unrecognised' };
-    return match[1] === 'test_' ? { state: 'test-mode', link: address } : { state: 'recognised', link: address };
-  }
-  return { state: 'none' };
-}
-
-// The four facts `look` and `status` may show next to a solution — the tool's
-// own words; unrecognised text is never echoed.
-export function payToLine(fact: PayToFact | undefined): string {
-  switch (fact?.state ?? 'none') {
-    case 'recognised': return 'pay-to: a recognised payment link was given';
-    case 'test-mode': return 'pay-to: a test-mode payment link was given — no real money moves through it';
-    case 'unrecognised': return 'pay-to: a line was given that is not a recognised payment link';
-    default: return 'pay-to: none given';
-  }
 }
 
 /**

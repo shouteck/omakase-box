@@ -102,7 +102,7 @@ describe('discover', () => {
       '  example-org/ledger · TypeScript · posted 3 days ago · 1 solution',
       `  ${board}/b/bt-${hex(3)}/`,
       '',
-      'next: omakase-box take <id>'
+      'next: omakase-box look <id>'
     ].join('\n'));
   });
 
@@ -111,7 +111,7 @@ describe('discover', () => {
     routes({ [FIRST]: page([entry(4)]) });
     const one = renderDiscover(discover());
     expect(one[0]).toBe('1 open bounty. Its title is written by the poster.');
-    expect(one.at(-1)).toBe('next: omakase-box take <id>');
+    expect(one.at(-1)).toBe('next: omakase-box look <id>');
     routes({ [FIRST]: page([]) });
     expect(renderDiscover(discover())).toEqual(['No open bounties.']);
   });
@@ -133,7 +133,7 @@ describe('discover', () => {
     const controlledLines = renderDiscover(discover());
     expect(controlledLines.some(line => /[\u0000-\u0008\u000b-\u001f\u007f]/.test(line))).toBe(false);
     expect(controlledLines.filter(line => line.startsWith('  "'))).toHaveLength(1);
-    expect(lines.slice(-2)).toEqual(['2 entries could not be read.', 'next: omakase-box take <id>']);
+    expect(lines.slice(-2)).toEqual(['2 entries could not be read.', 'next: omakase-box look <id>']);
     const document = fields.see(discoverDocument(result)) as any;
     expect(document.schema).toBe('box-bounty/discover@3');
     expect(document.foreignFields).toEqual(expect.arrayContaining([{ field: 'bounties[].title', source: 'other account' }]));

@@ -269,10 +269,10 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
       });
     }, 'Repair app', undefined, 5);
   }, 60000);
-  it('with a reward and no website, accept prints the first line only: no payment line is guessed', () => fixture(g => {
+  it('with a reward and no website, the payment line says it is not known whether paid', () => fixture(g => {
     const { repo, id } = g;
     const sha = g.pr('solver');
-    expect(acceptBounty(repo, id, 1, sha).lines).toEqual(['Accepted: #1 by @solver.']);
+    expect(acceptBounty(repo, id, 1, sha).lines).toEqual(['Accepted: #1 by @solver.', 'Payment: $5 to @solver, not known whether paid.']);
   }, 'Repair app', undefined, 5), 60000);
 
   it('accept and unaccept print one JSON document each with --json, and a refusal is one document too', () => fixture(g => {

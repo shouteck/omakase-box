@@ -65,7 +65,7 @@ describe('status --json', () => {
   it('reads the whole journey as one document that agrees with the text view — allowed, a pull request seen', () => journey.run(() => {
     // Nothing posted yet: the document is there and lists no bounty.
     const empty = document(box(repo, ['status', '--json']));
-    expect(empty['schema']).toBe('box-bounty/status@6');
+    expect(empty['schema']).toBe('box-bounty/status@7');
     expect(empty['repository']).toBe('owner/project');
     expect(empty['bounties']).toEqual([]);
     const posting = box(repo, ['post', '--task', 'TASK.md', '--reward', '10']);
@@ -100,7 +100,7 @@ describe('status --json', () => {
     // look reads the pull request — the text view's same facts.
     // `look` is hoisted: the next leg names the same commit.
     look = document(box(repo, ['look', id, '1', '--json']));
-    expect(look['schema']).toBe('box-bounty/look@2');
+    expect(look['schema']).toBe('box-bounty/look@3');
     expect(look['id']).toBe(id);
     expect(look['n']).toBe(1);
     expect(look['pullRequest']).toBe(1);
@@ -155,7 +155,7 @@ describe('look --json', () => {
     pr('solver-b', { 'big.txt': big });
     const run = box(repo, ['look', id, '2', '--json']);
     const doc = document(run);
-    expect(doc['schema']).toBe('box-bounty/look@2');
+    expect(doc['schema']).toBe('box-bounty/look@3');
     expect(doc['large']).toBe(true);
     expect(doc['diff']).toBeNull();
     // The seeded pull request carries no body: the description was read and

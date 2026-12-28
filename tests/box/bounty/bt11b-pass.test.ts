@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import './support.js';
-import { applyBounty, parsePayTo, postBounty, renderStatus, lookBounty } from '../../../packages/box-bounty/index.js';
+import { applyBounty, postBounty, renderStatus, lookBounty } from '../../../packages/box-bounty/index.js';
 import { readFormat } from '../../../packages/box-bounty/format.js';
 import { fixture, sharedFixture } from './github-fixture.js';
 // A fixture whose bounty names $5 from the start: the reward these tests used to write into the settings file.
@@ -12,9 +12,8 @@ const fixture5 = (run: Parameters<typeof fixture>[0], title?: string) => fixture
 import type { GhState } from './github-fixture.js';
 
 // BT11b — the pass's own probes, written by the reviewer on the branch. They
-// add negative cases the wave's tests do not pin and try to break the two
-// trust boundaries: a stranger's `pay-to:` line (the parser) and whom the pay
-// message names (the merged solution's solver, never another).
+// try to break whom the pay message names (the merged solution's solver, never
+// another) and what a solver's text can reach.
 
 const STRIPE_TEST = 'https://buy.stripe.com/test_28E7sLbHrbu70eC5C5afS00';
 const STRIPE_LIVE = 'https://buy.stripe.com/9AQ00deadbeef0000';
@@ -23,37 +22,6 @@ const STRIPE_LIVE = 'https://buy.stripe.com/9AQ00deadbeef0000';
 const body = (state: () => GhState, update: (change: Partial<GhState>) => void, n: number, text: string, editedBy?: string) => {
   update({ prs: state().prs.map(pr => pr.number === n ? { ...pr, body: text, ...(editedBy === undefined ? {} : { editedBy }) } : pr) });
 };
-
-describe('the parser, attacked further', () => {
-  it('rejects every off-list shape a solver could try', () => {
-    const bad = [
-      'pay-to: https://buy.stripe.com:443/9AQ00deadbeef0000',        // port
-      'pay-to: https://buy.stripe.com./9AQ00deadbeef0000',           // trailing-dot host
-      'pay-to: https://BUY.STRIPE.COM/9AQ00deadbeef0000',            // uppercase host
-      'pay-to: https://buy.stripe.com//9AQ00deadbeef0000',           // empty first segment
-      'pay-to: https://buy.stripe.com/9AQ00deadbeef0000 ',           // trailing space
-      'pay-to: https://buy.stripe.com/9AQ00deadbeef0000 ',     // NBSP after the address
-      'pay-to: https://buy.stripe.com/' + 'A'.repeat(65),            // id over 64
-      'pay-to: https://buy.stripe.com/AbC',                          // id under 4
-      'pay-to: https://buy.stripe.com/test_',                        // test_ with no id
-      'pay-to:\thttps://buy.stripe.com/9AQ00deadbeef0000',           // tab, not one space
-      `pay-to:  ${STRIPE_LIVE}`,                                     // two spaces
-      'pay-to: https://buу.stripe.com/9AQ00deadbeef0000',     // Cyrillic у in the host
-      'pay-to: https://buy.stripe.com/%39AQ00deadbeef0000',          // percent-encoding
-      'pay-to: https://buy%2estripe%2ecom/9AQ00deadbeef0000',        // encoded host
-      'pay-to: https://buy.stripe.com/9AQ00deadbeef0000?d=fake',     // url-parameter trick
-      'pay-to: see https://buy.stripe.com/9AQ00deadbeef0000',        // words before the address
-      'pay-to:' + ' '.repeat(400) + 'https://buy.stripe.com/9AQ00deadbeef0000', // over the line bound
-    ];
-    for (const text of bad) expect(parsePayTo(text), text).toEqual({ state: 'unrecognised' });
-  });
-  it('the prefix is literal — variants count as no line, and never echo', () => {
-    expect(parsePayTo(`PAY-TO: ${STRIPE_LIVE}`)).toEqual({ state: 'none' });
-    expect(parsePayTo(`Pay-To: ${STRIPE_LIVE}`)).toEqual({ state: 'none' });
-    expect(parsePayTo(`pay_to: ${STRIPE_LIVE}`)).toEqual({ state: 'none' });
-    expect(parsePayTo(`xpay-to: ${STRIPE_LIVE}`)).toEqual({ state: 'none' });
-  });
-});
 
 // The format block's key set is fixed: a version-2 block carrying `payment` is not a block this tool wrote.
 describe('the format block, wrongly versioned', () => {

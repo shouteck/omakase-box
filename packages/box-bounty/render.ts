@@ -104,10 +104,8 @@ export const nextStep = (record: BountyRecord): string | null => {
   if (record.stage === 'posting') return `omakase-box post --task ${record.content?.task.file === 'standard input' ? '-' : '<file>'} --reward ${record.reward?.amount}, or omakase-box close ${id}`;
   const open = record.github.issueState !== 'closed';
   const accepted = record.accepted;
-  if (accepted !== undefined) {
-    if (record.landed === true) return open ? `omakase-box close ${id}` : null;
-    return `omakase-box apply ${id} ${accepted.n} ${accepted.commit.slice(0, 12)}`;
-  }
+  // Once accepted, what is left is on the payment line; a merge on GitHub still leaves the issue to close.
+  if (accepted !== undefined) return record.landed === true && open ? `omakase-box close ${id}` : null;
   // What waits for the poster's choice leads: merged solutions nobody accepted, then solutions already in this copy's branch.
   const waiting = notAccepted(record);
   if (waiting.length > 0) return `omakase-box accept ${id} ${waiting.length === 1 ? `${waiting[0]!.n} ${waiting[0]!.commit.slice(0, 12)}` : '<number> <commit>'}`;
@@ -225,13 +223,14 @@ Post a bounty
                                Everything you commit and write in the task becomes public.
   status [<id>]                see your bounties and their solutions
   look <id> <n>                read a solution
-  accept <id> <n> <commit>     accept it, which starts the payment
+  accept <id> <n> <commit>     accept it; you then owe the reward
   unaccept <id>                undo that, until payment starts
   apply <id> <n> <commit>      merge it, which also accepts it
   close <id>                   end the bounty without a solution
 
 Solve a bounty
   discover                     list open bounties
+  look <id>                    read the task
   take <id>                    get a copy of the code
   submit <id>                  send your commits as a pull request
   status <id>                  follow it until it is paid

@@ -33,7 +33,7 @@ export const lookBounty = command(lookBountyCommand);
 // pin-window treatment. `lookDocument` is a pure map of the LookResult —
 // no reads — and rides unwrapped.
 export const statusDocument = command(statusDocumentCommand);
-export { acceptDocument, applyDocument, closeDocument, lookDocument, postDocument, refusalDocument, splitNext, submitDocument, takeDocument, textDocument } from './json.js';
+export { acceptDocument, applyDocument, closeDocument, lookDocument, lookTaskDocument, postDocument, refusalDocument, splitNext, submitDocument, takeDocument, textDocument } from './json.js';
 export type { StatusDocumentOptions } from './json.js';
 export type { LookResult } from './look.js';
 export { LOOK_BYTES_MAX, LOOK_DIFF_LIMIT } from './look.js';
@@ -71,13 +71,12 @@ export { setMergeNoticeListener } from './notice.js';
 export { BOARD_DEFAULT, boardAddress, boardFact, boardLine, payLine, readBoardFacts, readBountyFact } from './board.js';
 export type { BoardFact } from './board.js';
 export { runSetup, runSetupCommand, runSetupRemove, SETUP_USAGE } from './setup.js';
-export { discover, DISCOVER_PAGE, discoverDocument, renderDiscover } from './solving.js';
-export type { DiscoveredBounty, DiscoverResult } from './solving.js';
+export { discover, DISCOVER_PAGE, discoverDocument, readTask, renderDiscover, renderTask } from './solving.js';
+export type { BountyTask, DiscoveredBounty, DiscoverResult } from './solving.js';
 export { loadTaken, takeBounty } from './take.js';
 export { attemptStatus, submittedStatus, submitTaken, submitTakenResult, takenOverview } from './attempt.js';
 export type { Taken, TakeResult } from './take.js';
-export { parsePayTo, paymentOf, payToLine, paymentLine } from './pay.js';
-export type { PayToFact } from './pay.js';
+export { paymentOf, paymentLine } from './pay.js';
 export { GIT_LEAST } from './git.js';
 export { GH_LEAST } from './gh.js';
 export { metaGet, metaSet } from './board.js';

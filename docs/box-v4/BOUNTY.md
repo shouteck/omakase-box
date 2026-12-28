@@ -34,7 +34,7 @@ agent's or the owner's.
 omakase-box post --task <file|-> --reward <whole dollars> [--json] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty help
 node packages/box-cli/dist/cli.js bounty status [id] [--full] [--json] [--repo <path>]
-node packages/box-cli/dist/cli.js bounty look [id] <n> [--full] [--json] [--repo <path>]
+node packages/box-cli/dist/cli.js bounty look <id> [<n>] [--full] [--json] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty apply [id] <n> <commit> [--reward <dollars>] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty close [id] [--repo <path>]
 ```
@@ -149,7 +149,7 @@ description — appears only inside `fromOthers` objects,
 marked as theirs. The `status` and `look` documents end with
 `foreignFields`: one `{field, source}` entry for every field whose text a
 stranger wrote — the path in the document, `[]` stepping into each array
-item, and `source` either `"solver"` or `"other account"`. For `look` that
+item, and `source` either `"solver"` or `"other account"`. For `look <id> <n>` that
 is `author`, `files[].path`, `diff`, `fromOthers.from` and
 `fromOthers.text`, all `"solver"`. The list is additive: a reader that
 ignores it reads the same document as before.
@@ -163,11 +163,11 @@ later without breaking `@1`.
 
 - `box-bounty/close@2`: `outcome`
 - `box-bounty/discover@3`: `began`, `solving.mode`
-- `box-bounty/look@2`: `files[].change`, `payTo`, `tooLarge.reason`
+- `box-bounty/look@3`: `kind`, `files[].change`, `tooLarge.reason`
 - `box-bounty/post@2`: `outcome`
 - `box-bounty/refusal@1`: `refused`
 - `box-bounty/setup@1`: `action`
-- `box-bounty/status@6`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].github.lifecycle`, `bounties[].github.pullRequests[].firstSight.local`, `bounties[].github.pullRequests[].firstSight.remote`, `bounties[].github.pullRequests[].payTo`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].landingChecks[].state`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`, `owner.decision`, `owner.decisionLevel`
+- `box-bounty/status@7`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].github.lifecycle`, `bounties[].github.pullRequests[].firstSight.local`, `bounties[].github.pullRequests[].firstSight.remote`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].landingChecks[].state`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`, `owner.decision`, `owner.decisionLevel`
 - `box-bounty/submit@1`: `outcome`
 - `box-bounty/take@2`: `outcome`
 
@@ -213,7 +213,7 @@ quote, a newline, a control character, a bidi override and a forged-schema fragm
 text appears only under a listed field. A test (`bt61-agreement.test.ts`) maps every labelled line a mutating command prints
 (`next:`, `github:`, `reward:` ...) to a field the same document carries, and fails when one is missing.
 
-`status --json` (`status@6`) prints `{schema, repository, acting, board,
+`status --json` (`status@7`) prints `{schema, repository, acting, board,
 bounties, closed}` and each bounty carries `id, title, stage, createdAt,
 openedAt, lastActivityAt, baseCommit, reward, payment, board, owed_now,
 github, accepted, notAccepted, next, corrupt`.
@@ -228,11 +228,22 @@ repository, branch, bound commit, issue number and URL, the issue's `state`
 beside the publication's own `lifecycle`, waiting pull requests and any owed `pending` action.
 `next` is the text view's one next line, or `null`.
 
-`look <id> <n> --json` (`look@2`) prints `{schema, id, n, pullRequest, author,
-commit, files, report, payTo, large, diff, tooLarge, fromOthers}` — `files` is
+`look <id> <n> --json` (`look@3`, `kind: "solution"`) prints `{schema, kind, id, n, pullRequest, author,
+commit, files, report, large, diff, tooLarge, fromOthers}` — `files` is
 `{path, change}` pairs in Git's name order, `diff` is the unified diff or `null`
 on a large change without `--full`, and `fromOthers` is `{from, text}` — the pull
 request's own description.
+
+`look <id> --json` (`look@3`, `kind: "task"`) prints `{schema, kind, id, reward, paysOnMerge, repository, title, task,
+taskTruncated, issue, page, owner, open, next, foreignFields}`; `title`, `task` and `owner` are another account's words.
+
+## Read a bounty's task
+
+`look <id>` reads the bounty from the website and nothing else: no repository, no `gh`, no sign-in, nothing written. It
+prints the entry `discover` prints (and `No longer open.` when it takes no solutions), then the poster's task inside a
+labelled block like the one below (`[poster text begins — …]`, `poster task |`). A task the website cut ends
+`The rest is on the issue: <address>`. `next: omakase-box take <id>` follows only while the bounty is open and this
+computer has no work folder for it. An id the website cannot answer for refuses `board-unread`.
 
 ## Look at a solution
 
@@ -379,21 +390,13 @@ and the licence as a fact — and carries the
 number and branch are kept in the local record and shown by `status` and the
 open-bounties line.
 
-**Getting paid (reward above $0 only).** When the issue states a reward, its
-"How to answer" also asks for one line in the pull request description:
-`pay-to:` followed by the solver's Stripe payment link and nothing else, for
-example `pay-to: https://buy.stripe.com/test_0EXAMPLE00000000000000`. The tool
-reads the first line that starts with `pay-to:` and recognises exactly one
-shape — `https://buy.stripe.com/` followed by an alphanumeric id (test-mode
-ids start `test_`) — everything else is "not recognised" and the solver's
-text is never echoed. `look` and `status` state which of the four facts each
-solution carries: a recognised link, a recognised test-mode link, a `pay-to:`
-line the tool does not recognise, or no line at all. The tool never opens the
-link, never fetches it and cannot know the amount it asks for; when the
+**Getting paid (reward above $0 only).** The tool reads nothing about payment from a pull request. When the
 bounty closes on a merged solution, the command that closes it on GitHub
 (`accept`, `apply`, or the `close` of an accepted and merged bounty) prints one payment line, and
 `status <id>` prints the same line while money is owed. The line says
-whether the board charges the owner's saved method or the owner pays:
+whether the board charges the owner's saved method or the owner pays. `accept`, `apply` and `close` read the website
+once: a page that shows this acceptance says who pays; one that shows none yet is believed only when it says automatic
+or the owner; one that shows another solution, or cannot be read, gives the `See <page>` line.
 
 - `Payment: $N to @solver, automatic.`
 - `Payment: you owe @solver $N. Pay: <page>`
@@ -406,7 +409,7 @@ whether the board charges the owner's saved method or the owner pays:
 
 The page is named only where the owner has something to do there. It shows the
 ways the solver set up, some of them to the owner alone, and the owner picks one
-there: the line lists none, and does not print the `pay-to:` link.
+there: the line lists none.
 
 The tool does not pay, does not know whether payment was made, holds no money
 and does not protect the solver: posting a solution does not guarantee the

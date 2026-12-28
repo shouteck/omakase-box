@@ -344,6 +344,8 @@ describe('BT43 the parser walk over the shipped source', () => {
       // P5: the accepted line of a closed bounty asked for by id.
       'packages/box-bounty/render.ts solverPayee',
       // BT112: discover quotes each poster's title on one line behind its prefix (solverLine); it names no owner.
+      // FX1: `look <id>` prints the poster's task in the same labelled block.
+      'packages/box-bounty/solving.ts solverBlock',
       'packages/box-cli/src/bounty.ts solverBlock',
       'packages/box-cli/src/bounty.ts solverBlock'
     ]);
@@ -466,7 +468,7 @@ describe('BT43 the reading boundary on the built CLI', () => {
     expect(run.status, run.stderr).toBe(0);
     const doc = JSON.parse(run.stdout) as Record<string, unknown>;
     expect(Object.keys(doc)[0]).toBe('schema');
-    expect(doc['schema']).toBe('box-bounty/look@2');
+    expect(doc['schema']).toBe('box-bounty/look@3');
     const diff = doc['diff'] as string;
     for (const hostile of HOSTILE) expect(diff.split('\n')).toContain(`+${hostile}`);
     expect(doc['fromOthers']).toEqual({ from: 'solver-a', text: DESCRIPTION });
@@ -475,7 +477,7 @@ describe('BT43 the reading boundary on the built CLI', () => {
     expect(fields.map(entry => entry.field)).toEqual(['author', 'files[].path', 'diff', 'fromOthers.from', 'fromOthers.text']);
     expect(fields.every(entry => entry.source === 'solver')).toBe(true);
     // Additive only: every key the documented shape names is still there.
-    for (const key of ['schema', 'id', 'n', 'pullRequest', 'author', 'commit', 'files', 'report', 'payTo', 'large', 'diff', 'fromOthers']) expect(key in doc).toBe(true);
+    for (const key of ['schema', 'id', 'n', 'pullRequest', 'author', 'commit', 'files', 'report', 'large', 'diff', 'fromOthers']) expect(key in doc).toBe(true);
     expect(doc['files']).toEqual([{ path: 'app.txt', change: 'changed' }, { path: 'hostile.txt', change: 'added' }]);
   }));
 

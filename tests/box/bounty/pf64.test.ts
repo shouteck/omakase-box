@@ -5,7 +5,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { applyBounty, metaSet, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener, lookBounty } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, applyBounty, loadRecord, metaSet, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener, lookBounty, statusDocument } from '../../../packages/box-bounty/index.js';
+import { acceptedLines } from '../../../packages/box-bounty/accept.js';
 import { checkedPaying, paymentLine, type Paying } from '../../../packages/box-bounty/pay.js';
 import { fixture } from './github-fixture.js';
 
@@ -85,8 +86,8 @@ describe('against a board', { timeout: 180000 }, () => {
     const { lines: printed } = applyBounty(repo, id, 1, { commit: sha });
     const page = `${board}/b/${id}/`;
     const automatic = 'Payment: $5 to @solver1, automatic.';
-    // The fixture's website does not show this acceptance, so apply prints no payment line of its own.
-    expect(printed.filter(line => line.startsWith('Payment:'))).toEqual([]);
+    // The website answers without saying what is accepted, so apply says neither who pays.
+    expect(printed.filter(line => line.startsWith('Payment:'))).toEqual([`Payment: $5 to @solver1. See ${page}`]);
     const states: [Record<string, unknown>, boolean, string[]][] = [
       [{ state: 'nothing-owed' }, true, [automatic]],
       [{ state: 'owed', owed: { to: 'solver1', amount: 5 } }, true, [automatic]],
@@ -100,5 +101,48 @@ describe('against a board', { timeout: 180000 }, () => {
       metaSet(repo, `board_read:${id}`, null); // a kept answer is fresh for five minutes
       expect(renderStatus(repo, { id }).split('\n').filter(line => /^ *(?:payment:|board:|pay:)/i.test(line)).map(line => line.trim())).toEqual(lines);
     }
+  }));
+
+  it('accept and its payment line: only what one read of the website supports', () => fixture5(({ repo, id, pr }) => {
+    const sha = pr('solver1');
+    const page = `${board}/b/${id}/`;
+    const automatic = 'Payment: $5 to @solver1, automatic.';
+    const owner = `Payment: you owe @solver1 $5. Pay: ${page}`;
+    const see = `Payment: $5 to @solver1. See ${page}`;
+    const answer = (accepted: unknown, on: boolean, more: { listed?: boolean; read?: boolean; state?: string; to?: string } = {}) =>
+      ({ bounty: { ...detail(on, { ...more, id }).bounty, ...(accepted === undefined ? {} : { accepted }) } });
+    const website = (body: unknown) => routes(body === null ? {} : { [`/bounties/${id}.json`]: body });
+    setBoardAddress(board);
+
+    // The real command once, then status: no `next:` to apply, in text or in --json; the payment line carries what is left.
+    website(answer(null, true, { listed: true }));
+    expect(acceptBounty(repo, id, 1, sha).lines).toEqual(['Accepted: #1 by @solver1.', automatic]);
+    const status = renderStatus(repo, { id });
+    expect(status).toContain('accepted: #1 by @solver1');
+    expect(status).not.toContain('next: omakase-box apply');
+    expect((statusDocument(repo, { id }, () => {})['bounties'] as { next: unknown }[])[0]!.next).toBeNull();
+    // Another commit than the present one: both are named.
+    expect(() => acceptBounty(repo, id, 1, '0000000')).toThrow(`#1 is at ${sha.slice(0, 7)}, not 0000000; nothing was sent; next: omakase-box look ${id} 1`);
+
+    const record = loadRecord(repo, id);
+    const cases: [string, unknown, string][] = [
+      ['shows this acceptance', answer({ pull_request: 1 }, true, { listed: true }), automatic],
+      ['shows this acceptance, automatic on, solver not read', answer({ pull_request: 1 }, true), see],
+      ['not shown yet: automatic on, this solver among those paid', answer(null, true, { listed: true }), automatic],
+      ['not shown yet: automatic on, this solver read and not among them', answer(null, true, { read: true }), owner],
+      ['not shown yet: automatic off', answer(null, false), owner],
+      ['not shown yet: the pull request not read', answer(null, true), see],
+      ['not shown yet: the owner would choose', answer(null, false, { state: 'owner-decides' }), see],
+      ['not shown yet: reads as paid', answer(null, false, { state: 'recorded', to: 'solver1' }), see],
+      ['an old acceptance of another solver', answer({ pull_request: 2 }, true, { listed: true }), see],
+      ['no word on what is accepted', answer(undefined, false), see],
+      ['cannot be read', null, see]
+    ];
+    for (const [name, body, line] of cases) {
+      website(body);
+      expect(acceptedLines(record, 1, 'solver1'), name).toEqual(['Accepted: #1 by @solver1.', line]);
+    }
+    setBoardAddress('');
+    expect(acceptedLines(record, 1, 'solver1')).toEqual(['Accepted: #1 by @solver1.', 'Payment: $5 to @solver1, not known whether paid.']);
   }));
 });

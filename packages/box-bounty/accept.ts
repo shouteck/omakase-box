@@ -6,7 +6,7 @@ import { BountyRefused } from './errors.js';
 import { boardAddress, readBountyDetail } from './board.js';
 import { boundAmount } from './format.js';
 import { api, isObject, login, pagesOnce, remoteBranchSha, signedAccount } from './gh.js';
-import { checkedPaying, paymentLine, requireStatedReward } from './pay.js';
+import { checkedPaying, paymentLine, requireStatedReward, type Paying } from './pay.js';
 import { solverPayee } from './untrusted.js';
 import { mergedSolutions, mergedWords, soleMerged, type MergedSolution } from './merged-solutions.js';
 import { loadRecord, type Acceptance, type BountyRecord } from './record.js';
@@ -117,18 +117,28 @@ function postComment(root: string, repository: string, number: number, body: str
   if (!isObject(response) || response['body'] !== body) throw new BountyRefused('github-response-invalid', 'GitHub did not confirm the comment; next: run the same command again, which posts nothing twice');
 }
 
-/** The lines an acceptance prints: who was accepted, and the website's payment line once it shows this acceptance. */
+/**
+ * The lines an acceptance prints: who was accepted, and with a reward one payment line from one read of the website. A
+ * page that shows this acceptance says who pays. One that shows none yet is believed only when it says the payment is
+ * automatic or the owner's. One that shows another pull request, or cannot be read, says neither.
+ */
 export function acceptedLines(record: BountyRecord, n: number, solver: string): string[] {
   const id = record.id;
   const amount = boundAmount(record);
   const accepted = `Accepted: #${n} by ${solverPayee(solver)}.`;
   if (amount === undefined || amount <= 0) return [accepted];
-  const detail = readBountyDetail(id);
-  if ('failed' in detail) return [accepted];
-  // The page shows the acceptance once it has read the comment; until then nothing about payment is printed.
-  const shown = isObject(detail.detail['bounty']) ? detail.detail['bounty']['accepted'] : null;
-  if (!isObject(shown) || shown['pull_request'] !== n) return [accepted];
-  return [accepted, paymentLine(id, amount, solver, checkedPaying(detail.detail, id, solver, boardAddress()))];
+  const board = boardAddress();
+  return [accepted, paymentLine(id, amount, solver, board === '' ? undefined : payingAfterAccept(id, n, solver, board))];
+}
+
+function payingAfterAccept(id: string, n: number, solver: string, board: string): Paying {
+  const unknown: Paying = { way: 'unknown', board };
+  const read = readBountyDetail(id);
+  if ('failed' in read) return unknown;
+  const shown = isObject(read.detail['bounty']) ? read.detail['bounty']['accepted'] : undefined;
+  const paying = checkedPaying(read.detail, id, solver, board);
+  if (isObject(shown)) return shown['pull_request'] === n ? paying : unknown;
+  return shown === null && (paying.way === 'automatic' || paying.way === 'owner') ? paying : unknown;
 }
 
 /**
@@ -139,15 +149,15 @@ export function readSolution(root: string, id: string, record: BountyRecord, rep
   if (!Number.isSafeInteger(n) || n < 1) throw new BountyRefused('github-pr-missing', 'next: name an existing pull request number');
   let pull: unknown;
   try { pull = api(root, `repos/${repository}/pulls/${n}`); }
-  catch { throw new BountyRefused('github-pr-missing', `#${n} cannot be read in ${repository}; nothing was sent; next: omakase-box look ${id}`); }
+  catch { throw new BountyRefused('github-pr-missing', `#${n} cannot be read in ${repository}; nothing was sent; next: omakase-box status ${id}`); }
   if (!isObject(pull) || !isObject(pull['head']) || typeof pull['head']['sha'] !== 'string' || !isObject(pull['user'])) throw new BountyRefused('github-response-invalid', 'GitHub returned unreadable pull request facts; nothing was sent; next: check gh and run the same command again');
   if (!/^[a-f\d]{7,40}$/i.test(commit)) throw new BountyRefused('commit-missing', `name the commit ${id} #${n} shows in look, seven or more characters; nothing was sent; next: omakase-box look ${id} ${n}`);
   const head = pull['head']['sha'].toLowerCase();
-  if (!head.startsWith(commit.toLowerCase())) throw new BountyRefused('pull-request-moved', `#${n} changed; nothing was sent; next: omakase-box look ${id} ${n}`);
+  if (!head.startsWith(commit.toLowerCase())) throw new BountyRefused('pull-request-moved', `#${n} is at ${head.slice(0, 7)}, not ${commit.slice(0, 12)}; nothing was sent; next: omakase-box look ${id} ${n}`);
   const base = isObject(pull['base']) ? pull['base'] : {};
-  if (base['ref'] !== record.github.branch || !isObject(base['repo']) || base['repo']['full_name'] !== repository) throw new BountyRefused('pull-request-not-on-bounty', `#${n} is not a solution to ${id}; nothing was sent; next: omakase-box look ${id}`);
+  if (base['ref'] !== record.github.branch || !isObject(base['repo']) || base['repo']['full_name'] !== repository) throw new BountyRefused('pull-request-not-on-bounty', `#${n} is not a solution to ${id}; nothing was sent; next: omakase-box status ${id}`);
   const merged = pull['merged_at'] !== null && pull['merged_at'] !== undefined;
-  if (!merged && pull['state'] !== 'open') throw new BountyRefused('pull-request-not-open', `#${n} is closed without a merge; nothing was sent; next: omakase-box look ${id}`);
+  if (!merged && pull['state'] !== 'open') throw new BountyRefused('pull-request-not-open', `#${n} is closed without a merge; nothing was sent; next: omakase-box status ${id}`);
   return { head, solver: login(pull['user']['login']) };
 }
 

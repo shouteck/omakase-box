@@ -85,7 +85,7 @@ A fact no question needs is not memory (a removal candidate). A question no fact
 | F-outcome-at | when it ended | tool, decide | project | forever | `events[].at` |
 | F-mergecommit | the commit that carries the outcome in the code | tool, apply or merge recognition | public (in Git) | forever | `events[].merge`; K28 confirmed `answer.ts` already writes `box bounty <id>: <title>` plus attempt/solution in the merge message. **MISSING: the short delegation why in that message and cross-machine resolution of the id to the full record.** |
 | F-author | who solved it | GitHub | public | forever | `attempts[].author` |
-| F-payee | whom to pay and through what | solver's `pay-to:` line, read at collection | project | forever | `attempts[].payTo`, `github.pay` |
+| F-payee | whom to pay | the accepted pull request's author, read from GitHub | public | forever | `accepted.solver` |
 | F-paid | the owner says it is paid | owner | project | forever | **MISSING** (BT36) |
 | F-age | how long it has waited | derived | project | — | **MISSING** (BT35) |
 | F-told | what each agent has already been told | tool | machine | per machine | `hook-told.json`, `said` |
@@ -139,7 +139,7 @@ endings, reward and `allowedBy` are never acted on alone.
 | Event | Milestone | Fields (v: 1, beyond `v`/`type`/`at`/`actor`) |
 |---|---|---|
 | `posted` | `post` lands | id, title, task (text as published), why, partOf, followup (read on old events, no longer written), base, branch, issue{number,url}, published{pushed[{sha,subject}],wip}, reward{amount,currency}, allowedBy{decision,level} |
-| `solution` | a pull request is collected | n, pullRequest, author, commit, changed, added, deleted, payTo{state} |
+| `solution` | a pull request is collected | n, pullRequest, author, commit, changed, added, deleted |
 | `merged` | `apply` or outside-merge recognition | n, mergeCommit, unasked |
 | `closed` | `close` ends a bounty | kind (rejected/withdrawn), reason, unasked |
 | `paid` | reserved for BT36 | amount, by, withdrawn |

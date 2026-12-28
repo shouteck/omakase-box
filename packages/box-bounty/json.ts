@@ -24,6 +24,7 @@ import type { ApplyResult } from './answer.js';
 import type { CloseResult } from './close.js';
 import { refreshGitHubStatus } from './collect.js';
 import type { LookResult } from './look.js';
+import type { BountyTask } from './solving.js';
 import type { PostResult } from './post.js';
 import { readAccountBounties } from './rebuild.js';
 import { isOpenStage,listRecords,loadRecord } from './record.js';
@@ -31,7 +32,7 @@ import { boardAddress,boardFact,closedPayLines,payingOf,readBoardFacts } from '.
 import { paymentOf } from './pay.js';
 import { notAccepted } from './accept.js';
 import { bountyAge,nextStep } from './render.js';
-import { APPLY_FOREIGN_FIELDS,CLOSE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS } from './untrusted.js';
+import { APPLY_FOREIGN_FIELDS,CLOSE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS,TASK_FOREIGN_FIELDS } from './untrusted.js';
 import type { ForeignField } from './untrusted.js';
 import type { BountyRecord } from './record.js';
 import { actingOn, repositoryIdentity } from './repository.js';
@@ -43,8 +44,7 @@ type JsonObject = Record<string, unknown>;
 const pullRequestEntry = (pr: NonNullable<GitHubPublication['availablePullRequests']>[number]): JsonObject => ({
   n: pr.n,
   commit: pr.commit,
-  author: pr.author ?? null,
-  payTo: pr.payTo?.state ?? null
+  author: pr.author ?? null
 });
 
 const githubEntry = (publication: GitHubPublication): JsonObject => ({
@@ -148,7 +148,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   const closed = (account?.closed ?? []).filter(entry => !records.some(held => held.id === entry.id));
   const paying = closedPayLines(closed.slice(0, 5).map(entry => entry.id));
   return {
-    schema: 'box-bounty/status@6',
+    schema: 'box-bounty/status@7',
     repository,
     acting: actingOn(repoRoot),
     // PF5: the board's address, and what it has not been told yet and why.
@@ -163,6 +163,16 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
 
 // ---- look ----------------------------------------------------------------
 
+/** What a `look@3` document is about: one solution, or a bounty's task. */
+export type LookKind = 'solution' | 'task';
+
+/** `look <id>`: the task as the website states it. */
+export function lookTaskDocument(bounty: BountyTask): JsonObject {
+  const kind: LookKind = 'task';
+  const { id, reward, paysOnMerge, repository, title, task, taskTruncated, issue, page, owner, open, next } = bounty;
+  return { schema: 'box-bounty/look@3', kind, id, reward, paysOnMerge, repository, title, task, taskTruncated, issue, page, owner, open, next, foreignFields: TASK_FOREIGN_FIELDS };
+}
+
 // From the LookResult `lookBounty` returned — the same record, attempt and
 // diff the text view prints; nothing is recomputed here.
 export function lookDocument(result: LookResult): JsonObject {
@@ -172,8 +182,9 @@ export function lookDocument(result: LookResult): JsonObject {
       : attempt.added?.includes(path) ? 'added'
         : attempt.deleted?.includes(path) ? 'deleted'
           : 'changed';
+  const kind: LookKind = 'solution';
   return {
-    schema: 'box-bounty/look@2',
+    schema: 'box-bounty/look@3', kind,
     id: result.record.id,
     n: attempt.n,
     pullRequest: attempt.pr,
@@ -181,7 +192,6 @@ export function lookDocument(result: LookResult): JsonObject {
     commit: attempt.commit,
     files: result.files.map(path => ({ path, change: changeOf(path) })),
     report: [...attempt.report],
-    payTo: attempt.payTo.state,
     large: result.large,
     diff: result.diff,
     // BT49, additive: null, or why `diff` is null even under --full.

@@ -8,8 +8,6 @@ import { dryMergeOnto,git,gitOutcome } from './git.js';
 import type { DryMerge } from './git.js';
 import { loadRecord,saveRecord } from './record.js';
 import type { BountyRecord } from './record.js';
-import { boundAmount } from './format.js';
-import { parsePayTo,payToLine,type PayToFact } from './pay.js';
 import {mainBranch } from './github-bounty.js';
 import type { GitHubReadOptions } from './gh.js';
 
@@ -24,14 +22,14 @@ export function readOpenPullRequests(root: string, publication: Pick<GitHubPubli
   // per-request `pulls/<n>/files` reads do not run. Any new, re-pushed or
   // collected request — or a moved base — changes the key and pays the
   // full read.
-  const facts: { entry: unknown; n: number; commit: string; author: string; payTo: PayToFact; at: string }[] = [];
+  const facts: { entry: unknown; n: number; commit: string; author: string; at: string }[] = [];
   for (const entry of data) {
     if (!isObject(entry) || !isObject(entry['user'])) return invalid('github-response-invalid', 'GitHub returned an unreadable pull request; next: check gh and rerun the same command');
     if (entry['draft'] === true) continue;
     if (entry['state'] !== 'open') continue;
     const n = number(entry['number']);
     if (!isObject(entry['head']) || typeof entry['head']['sha'] !== 'string' || !/^[a-f\d]{40}$/.test(entry['head']['sha'])) return invalid('github-response-invalid', 'GitHub returned an unreadable solution commit; next: check gh and rerun the same command');
-    facts.push({ entry, n, commit: entry['head']['sha'], author: login(entry['user']['login']), payTo: parsePayTo(typeof entry['body'] === 'string' ? entry['body'] : ''), at: typeof entry['created_at'] === 'string' ? entry['created_at'] : '' });
+    facts.push({ entry, n, commit: entry['head']['sha'], author: login(entry['user']['login']), at: typeof entry['created_at'] === 'string' ? entry['created_at'] : '' });
   }
   return facts;
 }
@@ -39,18 +37,14 @@ export function readOpenPullRequests(root: string, publication: Pick<GitHubPubli
 export function listGitHubAnswers(root: string, id: string, record = loadRecord(root, id)): string {
   const { repository, branch } = record.github;
   const facts = readOpenPullRequests(root, record.github, {});
-  const pays = boundAmount(record) !== undefined && boundAmount(record)! > 0;
   const lines = [`GitHub answers for ${id} against ${branch}:`];
-  for (const { n, commit, author, payTo } of facts) {
+  for (const { n, commit, author } of facts) {
     const files = pages(root, `repos/${repository}/pulls/${n}/files`);
     const names = files.map(file => isObject(file) && typeof file['filename'] === 'string' ? redact(quoteForeign(file['filename'])) : invalid('github-response-invalid', 'GitHub returned unreadable changed files; next: check gh and rerun the same command'));
-    // The `pay-to:` line is read only from the pull request description — a
-    // comment or a changed file never carries it — and only the fact is kept.
-    const paid = pays ? `; ${payToLine(payTo)}` : '';
-    lines.push(`  #${n} by ${author}: ${names.join(', ')}; collect: omakase-box look ${id} ${n} or omakase-box apply ${id} ${n} ${commit}${paid}`);
+    lines.push(`  #${n} by ${author}: ${names.join(', ')}; collect: omakase-box look ${id} ${n} or omakase-box apply ${id} ${n} ${commit}`);
   }
   if (facts.length === 0) lines.push('  none open; wait for one or close the bounty');
-  record.github.availablePullRequests = facts.map(({ n, commit, at, author, payTo }) => ({ n, commit, at, author, payTo }));
+  record.github.availablePullRequests = facts.map(({ n, commit, at, author }) => ({ n, commit, at, author }));
   saveRecord(root, record);
   return lines.join('\n');
 }
@@ -153,11 +147,10 @@ function pullRequestFlags(change: { changed: readonly string[]; added: readonly 
   return flags;
 }
 
-function renderPullRequestReport(record: BountyRecord, n: number, headCommit: string, at: string, author: string, commits: number, change: { changed: readonly string[]; added: readonly string[]; deleted: readonly string[] }, merge: DryMerge, counts: { added: number; removed: number; binary: number }, payTo: PayToFact = { state: 'none' }): string[] {
+function renderPullRequestReport(record: BountyRecord, n: number, headCommit: string, at: string, author: string, commits: number, change: { changed: readonly string[]; added: readonly string[]; deleted: readonly string[] }, merge: DryMerge, counts: { added: number; removed: number; binary: number }): string[] {
   const lines: string[] = [];
   lines.push(`report — attempt ${n} for ${record.id}`);
   lines.push(`  from: GitHub account ${author} — arrived ${at}`);
-  if ((boundAmount(record) ?? 0) > 0) lines.push(`  ${payToLine(payTo)}`);
   lines.push(`  change: ${commits} commit(s) on the bounty branch — ${change.changed.length} changed, ${change.added.length} added, ${change.deleted.length} deleted — ${counts.added} lines added, ${counts.removed} removed${counts.binary > 0 ? ` (${counts.binary} binary file(s))` : ''}`);
   if (merge.kind === 'clean') {
     lines.push('  current code: the solution would merge cleanly onto the current branch');
@@ -202,7 +195,6 @@ export interface Solution {
   readonly commit: string;
   readonly author: string;
   readonly readAt: string;
-  readonly payTo: PayToFact;
   readonly changed: readonly string[];
   readonly added: readonly string[];
   readonly deleted: readonly string[];
@@ -231,8 +223,6 @@ export function checkedSolution(root: string, record: BountyRecord, pr: number, 
   remoteGit(root, repository, ['fetch', '--no-tags', '--no-recurse-submodules', `refs/pull/${pr}/head`]);
   const commit = git(root, ['rev-parse', 'FETCH_HEAD']);
   if (commit !== data['head']['sha']) return invalid('github-pr-changed', 'the pull request changed during collection; next: rerun the same command to collect its current version');
-  const body = typeof data['body'] === 'string' ? data['body'] : '';
-  const payTo = parsePayTo(body);
   if (gitOutcome(root, ['merge-base', '--is-ancestor', publication.commit, commit]).status !== 0) {
     return invalid('github-pr-not-descended', `the pull request's history does not descend from ${publication.branch}, the bounty branch — there is nothing sound to compare it with; nothing was collected; next: ask the solver to rebase the pull request on ${publication.branch}, or do not collect it`);
   }
@@ -244,6 +234,6 @@ export function checkedSolution(root: string, record: BountyRecord, pr: number, 
   }
   const readAt = new Date().toISOString();
   const merge = dryMergeOnto(root, commit);
-  const report = renderPullRequestReport(record, pr, commit, typeof data['created_at'] === 'string' ? data['created_at'] : readAt, author, newCommits.length, change, merge, pullRequestCounts(root, publication.commit, commit), payTo);
-  return { n: pr, pr, commit, author, readAt, payTo, changed: change.changed, added: change.added, deleted: change.deleted, conflicts: merge.kind === 'conflict' ? merge.paths : null, report, description: redact(body) };
+  const report = renderPullRequestReport(record, pr, commit, typeof data['created_at'] === 'string' ? data['created_at'] : readAt, author, newCommits.length, change, merge, pullRequestCounts(root, publication.commit, commit));
+  return { n: pr, pr, commit, author, readAt, changed: change.changed, added: change.added, deleted: change.deleted, conflicts: merge.kind === 'conflict' ? merge.paths : null, report, description: redact(typeof data['body'] === 'string' ? data['body'] : '') };
 }
