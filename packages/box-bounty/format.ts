@@ -72,17 +72,13 @@ export const publicText = (text: string): string => text.replaceAll('<', '&lt;')
 // of the body the tool posted — the artifact GitHub accepted — never in the
 // record's `reward` summary on its own: that file is agent-editable, so a
 // number re-read from it could reach a public write the posted body never
-// carried (BT11a fix round). A pre-wave approval (and a snapshot publication,
-// whose body holds no block) is bound to $0 — the listing it approved states
-// no other amount. A bounty with no GitHub publication is bound only by a
-// folder post, which wrote `reward` itself in the same write as the post.
+// carried (BT11a fix round). A body that holds no block is bound to the
+// record's amount, $0 when it names none.
 export function boundAmount(record: BountyRecord): number | undefined {
-  if (record.github === undefined) return record.reward?.amount;
   const posted = readFormat(record.github.body);
   return posted.kind === 'present' ? posted.value.reward.amount : record.reward?.amount ?? 0;
 }
-export function formatFor(record: BountyRecord, publication: Pick<GitHubPublication, 'repository' | 'commit' | 'branch'> | undefined = record.github, stating: number | undefined = boundAmount(record)): BountyFormat {
-  if (publication === undefined) throw new Error('a format needs a GitHub publication');
+export function formatFor(record: BountyRecord, publication: Pick<GitHubPublication, 'repository' | 'commit' | 'branch'> = record.github, stating: number | undefined = boundAmount(record)): BountyFormat {
   const decision = [...record.events].reverse().find(event => event.stage === 'applied');
   let state: FormatState = { kind: 'open' };
   if (decision !== undefined && decision.merge !== undefined) {
@@ -99,8 +95,8 @@ export function formatFor(record: BountyRecord, publication: Pick<GitHubPublicat
   // (PF15). A GitHub publication whose posted body holds no block at all
   // keeps version 1 (BT11a fix round).
   const amount = stating ?? 0;
-  const legacy = record.reward === undefined && record.github !== undefined;
-  const posted = record.github !== undefined ? readFormat(record.github.body) : { kind: 'absent' as const };
+  const legacy = record.reward === undefined;
+  const posted = readFormat(record.github.body);
   const schemaVersion = posted.kind === 'present' ? posted.value.schemaVersion : legacy ? 1 : 2;
   const format: BountyFormat = { schemaVersion, kind: 'box-bounty', id: record.id, repository: publication.repository, workCommit: publication.commit, branch: publication.branch, withChanges: posted.kind === 'present' && posted.value.withChanges, createdAt: record.createdAt, state, reward: { amount, currency: 'USD' }, terms: 'merged-solution-earns-whole' };
   return schemaVersion === 3 ? { ...format, payment: { method: 'stripe-link', where: 'pull-request-description', prefix: 'pay-to:' } } : format;

@@ -19,8 +19,6 @@ const visible = (text: string) => text.split('\n').filter(line => line.trim() !=
 // headroom for path lengths and timestamps — never for another paragraph.
 interface Budget { readonly lines: number; readonly characters: number }
 const BUDGETS: Record<string, Budget> = {
-  'create':            { lines: 6,  characters: 700 },
-  'status (drafted)':  { lines: 14, characters: 1000 },
   'post':              { lines: 20, characters: 1500 },
   // BT104: the journey no longer writes an owner setting, so the overview prints the not-set-up block (2,269 characters measured).
   'bounty (overview)': { lines: 22, characters: 2300 },
@@ -54,24 +52,23 @@ describe('every normal output on the journey stays inside its budget', () => {
   // One world for the whole journey, split into consecutive steps (K24):
   // the single budget `it` ran past half its limit. Same budgets, same
   // order — each leg its own `it` against the shared world.
-  const journey = sharedFixture();
-  const { repo, id, scratch, pr } = journey;
+  const journey = sharedFixture(undefined, undefined, 0, false);
+  const { repo, scratch, pr } = journey;
+  let id = '';
 
-  it('the posting and collecting journey, command by command — the draft and the post', () => journey.run(() => {
-    // Draft, then post: no owner word is asked (BT104) — the posting journey in one world.
+  it('the posting and collecting journey, command by command — the post', () => journey.run(() => {
+    // No owner word is asked (BT104) — the posting journey in one world.
     writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-    const created = budget('create', box(repo, ['create', '--reward', '1', '--task', 'TASK.md']));
+    const posted = budget('post', box(repo, ['post', '--reward', '1', '--task', 'TASK.md']));
     // The contract: the first line says what happened and names the bounty.
-    expect(visible(created)[0]).toMatch(/^bt-[a-f\d]{12} — drafted/);
-    expect(created).toContain('next: omakase-box post');
-    budget('status (drafted)', box(repo, ['status']));
-    const posted = budget('post', box(repo, ['post', id]));
-    expect(posted).toContain('posted');
+    expect(visible(posted)[0]).toMatch(/^bt-[a-f\d]{12} — posted/);
+    expect(posted).toContain('next: omakase-box status');
+    id = /bt-[a-f\d]{12}/.exec(posted)![0];
   }));
 
   it('the posting and collecting journey, command by command — the pull request, look and apply', () => journey.run(() => {
     // The collecting journey: one pull request waiting.
-    pr('solver-a');
+    pr('solver-a', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     budget('bounty (overview)', box(repo, []));
     const status = budget('status (posted)', box(repo, ['status']));
     expect(status).toContain(id);
@@ -84,12 +81,12 @@ describe('every normal output on the journey stays inside its budget', () => {
     budget('status (ended)', box(repo, ['status']));
   }));
 
-  it('the posting and collecting journey, command by command — the second draft, close and the reference commands', () => journey.run(() => {
-    // The second draft ends with a reason — `close` stays at two lines.
+  it('the posting and collecting journey, command by command — the second bounty, close and the reference commands', () => journey.run(() => {
+    // The second bounty ends with a reason — `close` stays at two lines.
     write(repo, 'TASK2.md', 'Something else.\n');
-    const second = box(repo, ['create', '--reward', '1', '--task', 'TASK2.md']);
+    const second = box(repo, ['post', '--reward', '1', '--task', 'TASK2.md']);
     const id2 = /bt-[a-f\d]{12}/.exec(second.stdout)?.[0];
-    expect(id2, `second create named no bounty: ${second.stdout}${second.stderr}`).toBeDefined();
+    expect(id2, `second post named no bounty: ${second.stdout}${second.stderr}`).toBeDefined();
     budget('close', box(repo, ['close', id2!, '--reason', 'no longer needed']));
     budget('help', box(repo, ['help']));
   }));

@@ -3,7 +3,8 @@
 // document must still round-trip through JSON unchanged, and the hostile text may appear only under a field the document's
 // closing `foreignFields` list names, never in the tool's own fields (`schema`, `outcome`, `next`, ...).
 import { describe, expect, it } from 'vitest';
-import { applyDocument, closeAttemptDocument, closeDocument, createDocument, postPreviewDocument, takeDocument } from '../../../packages/box-bounty/json.js';
+import { applyDocument, closeAttemptDocument, closeDocument, postPreviewDocument, takeDocument } from '../../../packages/box-bounty/json.js';
+import type { PostPreview } from '../../../packages/box-bounty/post.js';
 import type { BountyRecord } from '../../../packages/box-bounty/record.js';
 
 const HOSTILE = 'x"\ny}\u0007‮{"schema":"forged@1"}';
@@ -18,11 +19,9 @@ function hostilePaths(node: unknown, path = ''): string[] {
 }
 
 const documents: Record<string, Record<string, unknown>> = {
-  create: createDocument(
-    { id: 'bt-111111111111', plan: { repoRoot: '/tmp/repo', title: 'T', titleShortened: false, task: { file: 'TASK.md' } } },
-    { record: '/tmp/r', reward: 0, next: 'omakase-box post bt-111111111111' }, [HOSTILE], []),
-  'post-preview': postPreviewDocument('bt-111111111111',
-    { repository: 'owner/project', title: 'T', body: HOSTILE, base: 'a'.repeat(40), head: 'b'.repeat(40), tip: 'c'.repeat(40), pushed: [{ sha: 'd'.repeat(40), subject: HOSTILE }], notIncluded: 1 },
+  'post-preview': postPreviewDocument(
+    { outcome: 'new', id: null, repository: 'owner/project', issue: null, reward: 1, notIncluded: 1, lines: [], publication: {
+      title: 'T', body: HOSTILE, branch: 'box-bounty/<id>', base: 'a'.repeat(40), commit: 'b'.repeat(40), pushed: [{ sha: 'd'.repeat(40), subject: HOSTILE }] } } as unknown as PostPreview,
     [HOSTILE], []),
   apply: applyDocument(
     { outcome: 'conflict', record, attempt: 1, mergeCommit: null, conflicts: [HOSTILE], clean: [HOSTILE], commits: [HOSTILE], base: 'e'.repeat(40) },

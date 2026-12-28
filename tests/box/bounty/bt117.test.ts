@@ -1,15 +1,12 @@
-import { createBounty } from './owner-settings.js';
 // BT117 — GitHub is the only record two copies of a project share: no ref carries notes between them.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import {
-  acceptBounty, applyBounty, closeBounty, loadRecord, lookBounty, postBounty, renderHelp, renderStatus, statusDocument
-} from '../../../packages/box-bounty/index.js';
+import { acceptBounty, applyBounty, closeBounty, loadRecord, lookBounty, postBounty, renderHelp, renderStatus, statusDocument, previewPost } from '../../../packages/box-bounty/index.js';
 import { readFormat, renderFormat } from '../../../packages/box-bounty/format.js';
-import { fixture, headOfPull, postedFixture, refused, sharedFixture, type GithubFixture } from './github-fixture.js';
-import { git, readRecordRaw, runRoot, writeRecordRaw } from './support.js';
+import { fixture, headOfPull, postedFixture, refused, sharedFixture, type GithubFixture, unpostedFixture } from './github-fixture.js';
+import { git, readRecordRaw, runRoot, writeRecordRaw, unfinishedId } from './support.js';
 
 // A second computer: its own clone and owner settings.
 function otherCopy(world: GithubFixture) {
@@ -70,8 +67,8 @@ describe('BT117: two copies of one project', { timeout: 180000 }, () => {
   it('a copy with a bounty of its own also lists the one posted elsewhere', () => postedFixture(world => {
     const b = otherCopy(world);
     b.on(() => {
-      const own = createBounty({ repoPath: b.repo, taskPath: join(world.repo, 'TASK.md'), title: 'Second task' });
-      expect(listed(b.repo).sort()).toEqual([own.id, world.id].sort());
+      const own = post(b.repo, otherTask('Second task'));
+      expect(listed(b.repo).sort()).toEqual([own, world.id].sort());
     });
   }, solver));
 
@@ -88,20 +85,31 @@ describe('BT117: two copies of one project', { timeout: 180000 }, () => {
   }, { ...solver, reward: 5 }));
 });
 
+const post = (repo: string, taskPath = join(repo, 'TASK.md')): string => {
+  const result = postBounty({ root: repo, taskPath, reward: '1' });
+  if (result.outcome !== 'posted') throw new Error(result.outcome);
+  return result.record.id;
+};
+const otherTask = (name: string): string => {
+  const path = join(runRoot('bt117-task'), 'TASK.md');
+  writeFileSync(path, `${name}\n`);
+  return path;
+};
+
 describe('BT117: no command touches a ref of shared notes', { timeout: 180000 }, () => {
   it('post, look, status, accept, apply and close', () => {
     for (const end of ['apply', 'close'] as const) {
-      const world = sharedFixture();
+      const world = sharedFixture(undefined, undefined, 0, false);
       world.run(() => {
         const trace = traceGit(() => {
-          postBounty(world.repo, world.id, 'github');
-          world.pr('solver1');
-          lookBounty(world.repo, world.id, 1);
+          const id = post(world.repo);
+          world.pr('solver1', {}, `box-bounty/${id}`, `box-bounty/${id}`);
+          lookBounty(world.repo, id, 1);
           renderStatus(world.repo);
           statusDocument(world.repo, {}, () => {});
           const commit = headOfPull(world, 1)!;
-          if (end === 'apply') { acceptBounty(world.repo, world.id, 1, commit); applyBounty(world.repo, world.id, 1, { commit }); }
-          else closeBounty(world.repo, world.id, 'not wanted');
+          if (end === 'apply') { acceptBounty(world.repo, id, 1, commit); applyBounty(world.repo, id, 1, { commit }); }
+          else closeBounty(world.repo, id, 'not wanted');
         });
         expect(trace).toContain('git');
         expect(trace).not.toContain('box-bounty-records');
@@ -110,39 +118,42 @@ describe('BT117: no command touches a ref of shared notes', { timeout: 180000 },
     }
   });
 
-  it('create and help never fetch and never push', () => postedFixture(world => {
+  // A preview reads the repository's public commits as a post does, so it fetches; it sends nothing and keeps no ref.
+  it('a preview and help never push, and leave no ref', () => postedFixture(world => {
+    const refs = git(world.repo, ['for-each-ref']);
     const trace = traceGit(() => {
-      createBounty({ repoPath: world.repo, taskPath: join(world.repo, 'TASK.md'), title: 'Another task' });
+      previewPost({ root: world.repo, taskPath: otherTask('Another task'), reward: '1' });
       renderHelp();
     });
-    expect(trace).not.toMatch(/git (fetch|push)\b/);
+    expect(trace).not.toMatch(/git push\b/);
+    expect(git(world.repo, ['for-each-ref'])).toBe(refs);
   }));
 
-  it('a post leaves the worktree and the branches as they were', () => fixture(({ repo, id }) => {
+  it('a post leaves the worktree and the branches as they were', () => unpostedFixture(({ repo }) => {
     const before = [git(repo, ['status', '--porcelain']), git(repo, ['branch', '--list'])];
-    postBounty(repo, id, 'github');
+    post(repo);
     expect([git(repo, ['status', '--porcelain']), git(repo, ['branch', '--list'])]).toEqual(before);
   }));
 
 });
 
 describe('BT117: posting again after a stop makes no second issue', { timeout: 180000 }, () => {
-  it('a stop between the branch push and the issue', () => fixture(({ repo, id, bare, state, update }) => {
+  it('a stop between the branch push and the issue', () => unpostedFixture(({ repo, bare, state, update }) => {
     update({ fail: '/issues', failWritesOnly: true });
-    expect(() => postBounty(repo, id, 'github')).toThrow();
+    expect(() => post(repo)).toThrow();
     expect(git(bare, ['for-each-ref', 'refs/heads/box-bounty'])).not.toBe('');
     expect(state().issues).toEqual([]);
     update({ fail: undefined });
-    postBounty(repo, id, 'github');
+    expect(postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '1' }).outcome).toBe('finished');
     expect(state().issues).toHaveLength(1);
   }));
 
-  it('a stop between the issue and the record', () => fixture(({ repo, id, state, update }) => {
+  it('a stop between the issue and the record', () => unpostedFixture(({ repo, state, update }) => {
     update({ loseIssueResponse: true });
-    refused(() => postBounty(repo, id, 'github'), 'github-post-incomplete');
+    refused(() => post(repo), 'github-post-incomplete');
     expect(state().issues).toHaveLength(1);
-    expect(loadRecord(repo, id).github!.issue).toBeNull();
-    postBounty(repo, id, 'github');
+    expect(loadRecord(repo, unfinishedId(repo)!).github!.issue).toBeNull();
+    expect(postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '1' }).outcome).toBe('finished');
     expect(state().issues).toHaveLength(1);
   }));
 });

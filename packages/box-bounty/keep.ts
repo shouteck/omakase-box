@@ -31,20 +31,18 @@ const remembered = (folder: string): Map<string, string> => {
 export function forgetRecords(): void { memory.clear(); folders.clear(); }
 atCommandStart(forgetRecords);
 
-// The work is unfinished: a draft, a post that stopped, or an apply or close whose part on GitHub is not done.
+// The work is unfinished: a post that stopped, or an apply or close whose part on GitHub is not done.
 function unfinished(record: BountyRecord): boolean {
   const publication = record.github;
   const open = wired().isOpen(record.stage);
-  if (publication === undefined) return open;
   // A block that could not be rewritten is GitHub work still to do: `close` run again writes it.
   if (publication.pending !== null || publication.formatRepair === 'update-failed') return true;
-  return open ? publication.state !== 'posted' || record.stage === 'drafted' : publication.state !== 'closed';
+  return open ? publication.state !== 'posted' || record.stage === 'posting' : publication.state !== 'closed';
 }
 
 // What GitHub said about an open bounty is read again each time and never written.
 const READ_EACH_TIME = ['outside', 'questions', 'availablePullRequests', 'formatRead', 'formatReadAt', 'formatUnavailableAt', 'unavailableAt', 'unavailableReason'] as const;
 function kept(record: BountyRecord): Record<string, unknown> {
-  if (record.github === undefined) return record as unknown as Record<string, unknown>;
   const publication: Record<string, unknown> = { ...record.github };
   for (const name of READ_EACH_TIME) delete publication[name];
   return { ...record, github: publication };
@@ -94,7 +92,7 @@ export function writeStored(root: string, record: BountyRecord): void {
 }
 
 const wasAPost = (value: Record<string, unknown>): boolean =>
-  value['github'] !== undefined && Array.isArray(value['events']) && !value['events'].some(event => (event as { stage?: unknown }).stage === 'posted');
+  Array.isArray(value['events']) && !value['events'].some(event => (event as { stage?: unknown }).stage === 'posted');
 
 function dropPostedRef(root: string, id: string): void {
   if (gitOutcome(root, ['rev-parse', '-q', '--verify', publicationRef(id)]).status === 0) git(root, ['update-ref', '-d', publicationRef(id)]);
@@ -130,4 +128,4 @@ export function refuseUnreadable(root: string, id: string): void {
   if (read.state === 'corrupt') throw unreadable(read.path ?? `${id}.json`);
 }
 
-export const locked = <T>(root: string, id: string, work: () => T): T => /^bt-[a-f\d]{12}$/.test(id) ? withBountyLock(folderOf(root), id, work) : work();
+export const locked = <T>(root: string, id: string, work: () => T, what?: string): T => /^bt-[a-f\d]{12}$/.test(id) ? withBountyLock(folderOf(root), id, work, what) : work();

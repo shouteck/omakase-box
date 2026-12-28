@@ -43,7 +43,6 @@ describe('BT112: status of a merged solution', { timeout: 60000 }, () => {
 
   it('accepted and merged: status offers close and says no "wait for one"; after close it names the solver owed', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     markMerged(g, 1, landOn(g, sha));
     const before = status(repo, id);
@@ -57,7 +56,7 @@ describe('BT112: status of a merged solution', { timeout: 60000 }, () => {
     expect(after.status).toBe(0);
     // BT118: the ended bounty is read from GitHub, which does not say whether it was paid.
     expect(after.stdout).toContain('  Payment: $25 to @solver, not known whether paid.\n');
-  }, undefined, undefined, undefined, undefined, 25));
+  }, undefined, undefined, 25));
 
   it('with the board on, after close the owed line names the page to pay, the same line accept prints', () => fixture(g => {
     const { repo, id, scratch } = g;
@@ -68,10 +67,9 @@ describe('BT112: status of a merged solution', { timeout: 60000 }, () => {
     writeFileSync(join(folder, 'routes.json'), JSON.stringify({
       [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, pays_on_merge: false, solutions: { open: 0, total: 2 }, payment: { state: 'owed', owed: { to: 'solver', amount: 25 } }, solution_list: [], links: { page: board + '/b/' + id + '/' }, poster_says: { title: 'x' } } } }
     }));
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     markMerged(g, 1, landOn(g, sha));
     closeBounty(repo, id);
     expect(status(repo, id).stdout).toContain(`  Payment: you owe @solver $25. Pay: ${board}/b/${id}/\n`);
-  }, undefined, undefined, undefined, undefined, 25));
+  }, undefined, undefined, 25));
 });

@@ -5,6 +5,7 @@ import { applyBounty, closeBounty, gitOutcome, loadRecord, lookBounty, postBount
 import { gitBlobs, gitIndexWrite, gitWriteBlob } from '../../../packages/box-bounty/git.js';
 import type { IndexChange } from '../../../packages/box-bounty/git.js';
 import { commitFor, githubRepository, prHead } from './github-fixture.js';
+import { nextReward } from './owner-settings.js';
 
 // BT107: apply on a posted bounty names its pull request and commit. A call that names no number takes the one pull request.
 const appliedTo = (repo: string, n?: number): { n: number; commit: string } | undefined => {
@@ -18,17 +19,35 @@ import { CLI_DIST, git, ownerSays, runRoot } from './support.js';
 
 type World = ReturnType<typeof githubRepository>;
 const worlds = new Map<string, World>();
-const worldFor = (repo: string, id: string): World => {
+const worldFor = (repo: string): World => {
   let world = worlds.get(repo);
-  if (world === undefined) { world = githubRepository(repo, id); worlds.set(repo, world); }
+  if (world === undefined) { world = githubRepository(repo); worlds.set(repo, world); }
   return world;
 };
 
+export interface Posting {
+  /** The first line of the task; without one, TASK.md is the task as it stands. */
+  readonly title?: string;
+  readonly reward?: string;
+}
+
+/** Post a bounty from this repository through the real `post`, against its own stand-in. */
+export function post(repo: string, options: Posting = {}) {
+  let taskPath = join(repo, 'TASK.md');
+  if (options.title !== undefined) {
+    const file = join(runRoot('task'), 'TASK.md');
+    writeFileSync(file, `${options.title}\n\n${readFileSync(taskPath, 'utf8')}`);
+    taskPath = file;
+  }
+  const result = worldFor(repo).run(() => postBounty({ root: repo, taskPath, reward: options.reward ?? nextReward() }));
+  if (result.outcome !== 'posted') throw new Error(`post: ${result.outcome}`);
+  return { id: result.record.id, record: result.record, destination: result.record.github.issue!.url };
+}
+
 // These fixtures represent a contributor's plain working tree. Posting and
 // collecting always exercise the GitHub adapter, its publication and a PR.
-export function postToGitHub(repo: string, id: string) {
-  const world = worldFor(repo, id);
-  const result = world.run(() => postBounty(repo, id));
+export function postToGitHub(repo: string, options: Posting = {}) {
+  const result = post(repo, options);
   const tip = result.record.github!.commit;
   const destination = join(runRoot('BT15-solver'), 'working');
   mkdirSync(join(destination, 'repo'), { recursive: true });
@@ -51,7 +70,7 @@ export function postToGitHub(repo: string, id: string) {
 }
 
 export function pullRequestFor(repo: string, id: string, working: string): number {
-  const world = worldFor(repo, id);
+  const world = worldFor(repo);
   const changes: IndexChange[] = [];
   const walk = (dir: string, parent = ''): void => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -77,11 +96,11 @@ export function pullRequestFor(repo: string, id: string, working: string): numbe
 
 export function collectPullRequest(repo: string, id: string, working: string) {
   const n = pullRequestFor(repo, id, working);
-  return worldFor(repo, id).run(() => lookBounty(repo, id, n));
+  return worldFor(repo).run(() => lookBounty(repo, id, n));
 }
 export function applyPullRequest(repo: string, id: string, working: string) {
   const n = pullRequestFor(repo, id, working);
-  return worldFor(repo, id).run(() => applyBounty(repo, id, n));
+  return worldFor(repo).run(() => applyBounty(repo, id, n));
 }
 export const applyGitHub = (repo: string, id: string, n?: number) => {
   const world = worlds.get(repo);

@@ -96,7 +96,7 @@ describe('BT65: setup acts only on exactly what it was asked', () => {
     const w = world('every');
     // `overview` is the bare command's own table entry, not a word a person types.
     const commands = [...Object.keys(BOUNTY_COMMANDS).filter(name => name !== 'overview'), 'setup'];
-    expect(commands.length).toBeGreaterThan(12);
+    expect(commands.length).toBeGreaterThan(11);
     const before = snapshot(w.home, w.work, w.settings);
     for (const command of commands) {
       const ran = w.run(CLI_DIST, [command, '--help']);

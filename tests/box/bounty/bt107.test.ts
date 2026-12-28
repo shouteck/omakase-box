@@ -25,7 +25,6 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
   it('every refusal changes nothing: a moved or short commit, no commit, an accept of another pull request, a reward edited by another account', () => fixture(g => {
     const { repo, id } = g;
     /* BT110: config removed; the reward is named by the bounty (create --reward) */
-    postBounty(repo, id, 'github');
     const first = g.pr('solver');
     g.pr('other');
     const before = headOf(repo);
@@ -42,7 +41,6 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
 
   it('accept, then apply the same pull request: the accept stands, apply merges, and GitHub has one comment', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
     const result = applyBounty(repo, id, 1, { commit: sha });
@@ -53,7 +51,6 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
 
   it('accept 61, then apply 62: refused already-accepted with the accept words, and nothing is merged or posted', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const first = g.pr('solver');
     const second = g.pr('other');
     acceptBounty(repo, id, 1, first);
@@ -66,7 +63,6 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
 
   it('apply alone, with nothing accepted: the merge is the acceptance, and GitHub gets the same one comment accept would post', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     const result = applyBounty(repo, id, 1, { commit: sha });
     expect(result.outcome).toBe('applied');
@@ -76,7 +72,6 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
 
   it('a second computer that never made the bounty reads the accept from GitHub: the standing accept names the pull request and commit', () => fixture(g => {
     const { repo, id, bare } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
     const second = join(runRoot('bt107-second'), 'copy');
@@ -89,7 +84,6 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
   it('look ends with the line that says what merging means: both settle it with a reward owed; apply once one is accepted; unaccept first for another', () => fixture(g => {
     const { repo, id } = g;
     /* BT110: config removed; the reward is named by the bounty (create --reward) */
-    postBounty(repo, id, 'github');
     const first = g.pr('solver');
     const short = first.slice(0, 7);
     const nothing = box(repo, ['look', id, '1']);
@@ -102,11 +96,10 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
     g.pr('other');
     const other = box(repo, ['look', id, '2']);
     expect(other.stdout.trimEnd().split('\n').at(-1)).toBe(`next: #1 is accepted; omakase-box unaccept ${id} withdraws it first`);
-  }, undefined, undefined, undefined, undefined, 5), 120000);
+  }, undefined, undefined, 5), 120000);
 
   it('apply 2 names pull request 2 after pull request 1 moved: the old commit of 1 is refused, pull request 2 is merged and its accept names it', () => fixture(g => {
     const { repo, id, bare, scratch, state, update } = g;
-    postBounty(repo, id, 'github');
     const firstHead = g.pr('solver');
     lookBounty(repo, id, 1);
     // Pull request 1 gets a new commit after look showed it.
@@ -130,7 +123,6 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
 
   it('look with GitHub unreadable: the collected solution and its change print, the last line is the nothing-accepted line without the owed part, and exit is 0; --json asks GitHub for nothing', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     lookBounty(repo, id, 1);
     g.update({ fail: 'comments' });

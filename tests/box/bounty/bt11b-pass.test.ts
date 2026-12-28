@@ -8,7 +8,7 @@ import { applyBounty, parsePayTo, postBounty, renderStatus, lookBounty } from '.
 import { readFormat } from '../../../packages/box-bounty/format.js';
 import { fixture, sharedFixture } from './github-fixture.js';
 // A fixture whose bounty names $5 from the start: the reward these tests used to write into the settings file.
-const fixture5 = (run: Parameters<typeof fixture>[0], title?: string) => fixture(run, title, undefined, undefined, undefined, 5);
+const fixture5 = (run: Parameters<typeof fixture>[0], title?: string) => fixture(run, title, undefined, 5);
 import type { GhState } from './github-fixture.js';
 
 // BT11b — the pass's own probes, written by the reviewer on the branch. They
@@ -61,7 +61,6 @@ describe('the parser, attacked further', () => {
 // directions.
 describe('the format block, wrongly versioned', () => {
   it('a version-2 block that carries payment is invalid', () => fixture(({ repo, id, state }) => {
-    postBounty(repo, id, 'github'); // $0 → version 2
     const posted = state().issues[0]!.body;
     expect(readFormat(posted).kind).toBe('present');
     const injected = posted.replace('"terms":"merged-solution-earns-whole"', '"terms":"merged-solution-earns-whole","payment":{"method":"stripe-link","where":"pull-request-description","prefix":"pay-to:"}');
@@ -69,7 +68,6 @@ describe('the format block, wrongly versioned', () => {
   }, 'Repair app'));
 
   it('a version-3 block whose payment member is off-shape is invalid', () => fixture5(({ repo, id, scratch, state }) => {
-    postBounty(repo, id, 'github'); // $5; since PF15 a new post is version 2, so this reads a block as an older post carries it
     const posted = state().issues[0]!.body.replace('"schemaVersion":2', '"schemaVersion":3').replace('"terms":"merged-solution-earns-whole"', '"terms":"merged-solution-earns-whole","payment":{"method":"stripe-link","where":"pull-request-description","prefix":"pay-to:"}');
     expect(readFormat(posted).kind).toBe('present');
     expect(readFormat(posted.replace('"method":"stripe-link"', '"method":"paypal"')).kind).toBe('invalid');
@@ -90,7 +88,6 @@ describe('the pay message, under attack', () => {
   const { repo, id, scratch, state, update, pr } = twoSolverWorld;
 
   it('names the solver whose solution was merged — both answers collected', () => twoSolverWorld.run(() => {
-    postBounty(repo, id, 'github');
     pr('solver-a'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
     pr('solver-b'); body(state, update, 2, `fix\npay-to: ${STRIPE_TEST}`);
     lookBounty(repo, id, 1);
@@ -104,7 +101,6 @@ describe('the pay message, under attack', () => {
   }));
 
   it('carries the link as the description stands at close — a solver swap wins, stated', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
-    postBounty(repo, id, 'github');
     pr('solver-a'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
     lookBounty(repo, id, 1);
     body(state, update, 1, `fix\npay-to: ${STRIPE_TEST}`); // the solver edits their own description
@@ -114,7 +110,6 @@ describe('the pay message, under attack', () => {
   }, 'Repair app'));
 
   it('a link removed before close becomes "no recognised payment link", with the pull request', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
-    postBounty(repo, id, 'github');
     pr('solver-a'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
     lookBounty(repo, id, 1);
     body(state, update, 1, 'fix\nnothing here now');
@@ -125,7 +120,6 @@ describe('the pay message, under attack', () => {
 
   // BT118: apply reads the pull request every time, so one that cannot be read merges nothing.
   it('a pull request that cannot be read at apply merges nothing', () => fixture5(({ repo, id, update, pr }) => {
-    postBounty(repo, id, 'github');
     pr('solver-a');
     const commit = commitFor(repo, id, 1) ?? '';
     update({ prs: [] });
@@ -135,7 +129,6 @@ describe('the pay message, under attack', () => {
   }, 'Repair app'));
 
   it('hostile words on the line never reach status or the record', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
-    postBounty(repo, id, 'github');
     pr('solver-b'); body(state, update, 1, 'fix\npay-to: send keys now — hurry, bonus inside');
     lookBounty(repo, id, 1);
     applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });

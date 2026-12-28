@@ -1,4 +1,4 @@
-import { createBounty, rewardNext } from './owner-settings.js';
+import { nextReward, rewardNext } from './owner-settings.js';
 // BT103: the agent names the reward for one bounty (`create --reward`); the usual reward is the owner's, read at post time;
 // the tool's own limit on what open bounties promise is gone. Written before the change, each group failing on master.
 import { execFileSync } from 'node:child_process';
@@ -6,9 +6,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { applyBounty, BountyRefused, loadRecord, lookBounty, postBounty, previewGitHubFacts, renderPreview, renderStatus } from '../../../packages/box-bounty/index.js';
+import { BountyRefused, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
 import { readFormat, renderFormat, type BountyFormat } from '../../../packages/box-bounty/format.js';
-import { fixture, postedFixture, type GithubFixture } from './github-fixture.js';
+import { unpostedFixture, type GithubFixture } from './github-fixture.js';
 import { git, readRecordRaw, recordIds, runRoot } from './support.js';
 import { headOfPull } from './github-fixture.js';
 
@@ -30,9 +30,9 @@ const task = (world: GithubFixture, name: string): string => {
   writeFileSync(path, `Fix the ${name} parser so the tests pass.\n`);
   return path;
 };
-// create, the way the CLI calls it: a reward as typed, or none.
-const make = (world: GithubFixture, name: string, reward?: string) => createBounty({
-  repoPath: world.repo, taskPath: task(world, name), ...(reward === undefined ? {} : { reward })
+// post, the way the CLI calls it, with a reward as typed or the next one the test named.
+const make = (world: GithubFixture, name: string, reward?: string) => postBounty({
+  root: world.repo, taskPath: task(world, name), reward: reward ?? nextReward()
 });
 const draftIds = (world: GithubFixture): string[] => recordIds(world.repo);
 // The fixture's own owner-settings folder: scratch/settings, which travels with the world.
@@ -48,7 +48,7 @@ const refusalOf = (action: () => unknown): BountyRefused => {
 
 describe('BT103: the reward a bounty states', () => {
   // @guards D4
-  it('3. bad amounts are refused by name and write no draft', () => fixture(world => {
+  it('3. bad amounts are refused by name and write nothing', () => unpostedFixture(world => {
     rewardNext(10);
     const before = draftIds(world);
     const cases: [string, string][] = [['0', 'reward-required'], ['-1', 'reward-required'], ['1.5', 'reward-amount-invalid'], ['abc', 'reward-amount-invalid'], ['', 'reward-amount-invalid']];
@@ -58,7 +58,7 @@ describe('BT103: the reward a bounty states', () => {
     expect(draftIds(world)).toEqual(before);
   }));
 
-  it('5. settings from before, with rewardLimit in an entry and at the top level: every command reads them without error and nothing rewrites them', () => fixture(world => {
+  it('5. settings from before, with rewardLimit in an entry and at the top level: every command reads them without error and nothing rewrites them', () => unpostedFixture(world => {
     const at = '2026-11-01T00:00:00.000Z';
     const legacy = JSON.stringify({
       kind: 'box-owner-settings',
@@ -67,17 +67,15 @@ describe('BT103: the reward a bounty states', () => {
     }, null, 2) + '\n';
     writeFileSync(settingsFile(world), legacy);
     expect(() => renderStatus(world.repo)).not.toThrow();
-    const old = make(world, 'old', '25');
-    postBounty(world.repo, old.id, 'github');
+    make(world, 'old', '25');
     expect(issueAmounts(world)).toEqual([25]);
     expect(readFileSync(settingsFile(world), 'utf8')).toBe(legacy);
   }));
 
-  it('6. ten open bounties with rewards far above an old limit: the eleventh posts', { timeout: 180000 }, () => fixture(world => {
+  it('6. ten open bounties with rewards far above an old limit: the eleventh posts', { timeout: 180000 }, () => unpostedFixture(world => {
     rewardNext(500);
     for (let index = 0; index < 11; index += 1) {
-      const bounty = make(world, `big-${index}`);
-      postBounty(world.repo, bounty.id, 'github');
+      make(world, `big-${index}`);
     }
     expect(issueAmounts(world)).toEqual(Array(11).fill(500));
   }));

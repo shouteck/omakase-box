@@ -4,25 +4,28 @@
 // already went.
 import { syncGitHubDecision } from './close.js';
 import { BountyRefused } from './errors.js';
-import { api, ensureLabel, invalid, isObject, issueNumber, namesGitHubCause, publicationRef, pushOrRefuse, recoverIssue } from './gh.js';
+import { api, ensureLabel, invalid, isObject, issueNumber, namesGitHubCause, publicationRef, pushOrRefuse, recoverIssue, remoteBranchSha } from './gh.js';
 import { emitMergeNotice, inRead } from './notice.js';
 import { sentEarlierLine } from './wording.js';
 import { git } from './git.js';
 import { appendEvents, isOpenStage, type BountyRecord } from './record.js';
-import { readStored } from './keep.js';
+import { dropStored, readStored } from './keep.js';
 
 const folded = (root: string, id: string): BountyRecord | null => readStored(root, id).record;
 
 // The branch push and the issue: the recorded commit is the one object pushed, then the issue is found by its marker
-// or created. A failure leaves the publication's pending line for `post` to name.
+// or created. A push GitHub refuses before anything went out leaves nothing behind; every other stop keeps the file.
 export function sendIssue(root: string, id: string): void {
   const record = folded(root, id);
-  const publication = record?.github;
-  if (record === null || publication === undefined) throw new BountyRefused('nothing-owed', `${id} has no publication to send; nothing was posted; next: omakase-box status ${id}`);
+  if (record === null) throw new BountyRefused('nothing-owed', `${id} has no publication to send; nothing was posted; next: omakase-box status ${id}`);
   // An ending supersedes a post still owed: a closed bounty is never posted (its decision row closes up what went out).
   if (!isOpenStage(record.stage)) throw new BountyRefused('bounty-ended', `${record.id} is ${record.stage}; an ended bounty is not posted; nothing was posted; next: omakase-box status ${record.id}`);
+  const publication = record.github;
   const repository = publication.repository;
+  const again = `run the same omakase-box post again, or omakase-box close ${id}`;
   try {
+    const tip = remoteBranchSha(root, repository, publication.branch);
+    if (tip !== null && tip !== publication.commit) invalid('github-branch-changed', `${publication.branch} on the remote is ${tip}, not the ${publication.commit} this tool approved — it was changed outside the tool; nothing was posted; next: ${again}`);
     pushOrRefuse(root, repository, `${publication.commit}:refs/heads/${publication.branch}`);
     publication.state = 'branch-pushed';
     appendEvents(root, record);
@@ -38,19 +41,19 @@ export function sendIssue(root: string, id: string): void {
     publication.state = 'posted'; publication.pending = null;
     appendEvents(root, record);
   } catch (error) {
-    // A refused first push published nothing: the draft stands, so a rerun publishes the commit that is HEAD then.
+    // A refused first push published nothing: nothing is kept, so a rerun publishes the commit that is HEAD then.
     if (error instanceof BountyRefused && error.reason === 'github-push-refused' && publication.state === 'preparing' && publication.issue === null) {
-      delete record.github;
       git(root, ['update-ref', '-d', publicationRef(id)]);
-      appendEvents(root, record);
+      dropStored(root, id);
       throw error;
     }
-    publication.pending = `post-incomplete: ${publication.state}; issue ${publication.issue?.url ?? 'not recorded'}; retry omakase-box post ${id} or remove with omakase-box close ${id}`;
+    publication.pending = `post-incomplete: ${publication.state}; issue ${publication.issue?.url ?? 'not recorded'}; next: ${again}`;
     appendEvents(root, record);
+    if (error instanceof BountyRefused && error.reason === 'github-branch-changed') throw error;
     // A named GitHub cause travels with the refusal (BT50); its own next step is dropped, since this one says how to
     // resume the post.
     const cause = namesGitHubCause(error) ? `; ${error.reason}: ${error.message.split('; next:')[0]}` : '';
-    return invalid('github-post-incomplete', `${publication.pending}${cause}; next: retry omakase-box post ${id} or remove it with omakase-box close ${id}`);
+    return invalid('github-post-incomplete', `post-incomplete: ${publication.state}; issue ${publication.issue?.url ?? 'not recorded'}${cause}; next: ${again}`);
   }
 }
 

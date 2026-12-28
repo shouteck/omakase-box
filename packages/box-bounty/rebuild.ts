@@ -14,11 +14,6 @@ import type { BountyRecord,StageEvent } from './record.js';
 import { requireRepository } from './settings.js';
 import { readStored } from './keep.js';
 
-const currentBranch = (root: string): string => {
-  const name = gitOutcome(root, ['rev-parse', '--abbrev-ref', 'HEAD']).stdout.trim();
-  return name === '' || name === 'HEAD' ? '(detached HEAD)' : name;
-};
-
 // The commits a merge brings in that `look` does not show: beneath the posted one, on neither the current nor the main branch.
 const BENEATH_SHOWN = 20;
 export function beneath(root: string, record: BountyRecord): string | null {
@@ -88,7 +83,6 @@ export function saveBounty(root: string, found: GitHubBounty): BountyRecord {
     title: plainLine(found.title),
     stage: ending?.stage ?? 'posted',
     createdAt: found.createdAt,
-    resume: { kind: 'recorded', branch: currentBranch(root), commit },
     ...(found.reward === null ? {} : { reward: { amount: found.reward } }),
     events: [
       { stage: 'posted', at: found.postedAt, destination: issue.url },

@@ -4,11 +4,10 @@
 // The record is a state machine over the journey's stages, not scattered booleans: `stage` is the current state and
 // `events` appends one entry per transition.
 
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { basename,dirname,join,resolve } from 'node:path';
+
 import { BountyRefused } from './errors.js';
 import { allRecords,readStored,writeStored,setStoreCodec } from './keep.js';
-import { bountyFolder, unreadable } from './bounty-file.js';
+import { unreadable } from './bounty-file.js';
 import { gitOutcome,gitRefsWrite } from './git.js';
 import { payOutcomeShape,payToFactShape } from './pay.js';
 import type { PayToFact } from './pay.js';
@@ -31,11 +30,11 @@ setStoreCodec({ validate: parsed => asRecord(parsed), isOpen: stage => isOpenSta
 // carry it and status shows them as the old ended records they are. Every
 // other word retired designs wrote is converted or refused at load, inside
 // asRecord (BT23).
-export type OpenStage = 'drafted' | 'confirmed' | 'waiting' | 'posted' | 'taken' | 'answered';
+export type OpenStage = 'posting' | 'posted' | 'taken' | 'answered';
 export type EndedStage = 'applied' | 'rejected' | 'withdrawn' | 'undone';
 export type BountyStage = OpenStage | EndedStage;
 
-const OPEN_STAGES: ReadonlySet<BountyStage> = new Set(['drafted', 'confirmed', 'waiting', 'posted', 'taken', 'answered']);
+const OPEN_STAGES: ReadonlySet<BountyStage> = new Set(['posting', 'posted', 'taken', 'answered']);
 const ENDED_STAGES: ReadonlySet<BountyStage> = new Set(['applied', 'rejected', 'withdrawn', 'undone']);
 export const isOpenStage = (stage: BountyStage): stage is OpenStage => OPEN_STAGES.has(stage);
 
@@ -81,15 +80,12 @@ export interface AllowedBy {
 }
 
 export interface BountyRecord {
-  resume?: ResumeContext;
   readonly schemaVersion: 1;
   readonly kind: 'box-bounty-record';
   readonly id: string; // bt-<12 hex>, the same id bounty.json carries
   readonly title: string;
-  /** The reward this bounty states, in whole dollars (BT11a, BT103). Named
-      on the draft by `create --reward` and bound at posting. A bounty keeps
-      it for life. Absent on a draft that names none
-      and on records posted before BT11a, which read as $0. */
+  /** The reward this bounty states, in whole dollars (BT11a, BT103), bound at posting; a bounty keeps it for life.
+      Absent on records posted before BT11a, which read as $0. */
   reward?: { readonly amount: number };
   stage: BountyStage; // the latest event's stage, denormalized for a one-glance read
   readonly content?: { readonly task: { readonly file: string; readonly text: string }; readonly note: { readonly file: string; readonly text: string } | null; readonly tool: string };
@@ -97,7 +93,7 @@ export interface BountyRecord {
   events: StageEvent[];
   /** Recorded on the posted event: which answer of the owner's allowed it. */
   allowedBy?: AllowedBy;
-  github?: import('./gh.js').GitHubPublication;
+  github: import('./gh.js').GitHubPublication;
   /** Set when this record was rebuilt from GitHub on a machine that did not
       post it (BT52). It grants nothing: permission is
       this machine's owner settings, read at each action. `reward` (BT102) is
@@ -115,26 +111,7 @@ export interface ListedBounty {
   readonly file: string;
 }
 
-export interface RecordSeed {
-  readonly resume?: ResumeContext;
-  readonly id: string;
-  readonly title: string;
-  /** The reward the draft names (BT103); absent when it names none. */
-  readonly reward?: { readonly amount: number };
-  readonly content: { readonly task: { readonly file: string; readonly text: string }; readonly note: { readonly file: string; readonly text: string } | null; readonly tool: string };
-  readonly createdAt: string;
-}
-
-export type ResumeContext = { readonly kind: 'not-recorded' } | {
-  readonly kind: 'recorded'; readonly branch: string; readonly commit: string;
-};
 export const refName = (id: string): string => `refs/box-bounty/${id}`;
-
-// The commit a diff or document measures the bounty's solutions against: the resume context's recorded commit — and only
-// when it is a real hash, because the context's '(no commits yet)' sentinel is display text, never a commit (BT26; the
-// empty tree stands in for null).
-export const baseCommitOf = (record: BountyRecord): string | null =>
-  record.resume?.kind === 'recorded' && /^[0-9a-f]{40}$/.test(record.resume.commit) ? record.resume.commit : null;
 
 /** The one way a command saves a record: keep.ts writes or removes its file. */
 export const appendEvents = (repoRoot: string, record: BountyRecord): void => {
@@ -157,14 +134,10 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
   if (typeof record.stage !== 'string' || !Array.isArray(record.events)) return null;
   const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object';
   const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(entry => typeof entry === 'string');
-  if (record.resume !== undefined && (!object(record.resume) || record.resume.kind !== 'not-recorded' && (record.resume.kind !== 'recorded' || typeof record.resume.branch !== 'string' || typeof record.resume.commit !== 'string'))) return null;
   if (record.content !== undefined) {
     const text = (value: unknown): boolean => object(value) && typeof value['file'] === 'string' && typeof value['text'] === 'string';
     if (!object(record.content) || !text(record.content.task) || record.content.note !== null && !text(record.content.note) || typeof record.content.tool !== 'string') return null;
   }
-  record.resume ??= { kind: 'not-recorded' };
-  // BT113: the note a record kept before this wave is read past: the resume keeps only what the tool needs to reach the work.
-  if (record.resume.kind === 'recorded') record.resume = { kind: 'recorded', branch: record.resume.branch, commit: record.resume.commit };
   // Every field the tool prints back out of a record — the open-bounties
   // line, status headers, merge-recognition
   // notices — is a fixed-shape fact the tool itself wrote. A record file can
@@ -189,7 +162,6 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
     if (event.partial !== undefined && (!Array.isArray(event.partial) || !strings(event.partial))) return null;
   }
   if (!OPEN_STAGES.has(record.stage) && !ENDED_STAGES.has(record.stage)) return null;
-  if (record.resume.kind === 'recorded' && !safeBranch(record.resume.branch)) return null;
   if (record.reward !== undefined && (!object(record.reward) || typeof record.reward.amount !== 'number' || !Number.isSafeInteger(record.reward.amount) || record.reward.amount < 0 || Object.keys(record.reward).some(key => key !== 'amount'))) return null;
   delete record.answer;
   delete record.attempts;
@@ -197,34 +169,32 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
   delete record.replies;
   delete record.level;
   const github = record.github;
-  if (github !== undefined) {
-    if (github === null || typeof github !== 'object') return null;
-    if (typeof github.repository !== 'string' || !/^[A-Za-z\d_.-]+\/[A-Za-z\d_.-]+$/.test(github.repository) || typeof github.commit !== 'string' || !sha.test(github.commit)) return null;
-    // The bound reward lives inside the posted body's format block — a body
-    // that is not a string was never written by this tool, so nothing parses
-    // a number out of it (BT11a fix round).
-    if (typeof github.body !== 'string') return null;
-    if (github.formatRead !== undefined && !['absent', 'invalid', 'matches-record', 'differs-from-record'].includes(github.formatRead)) return null;
-    if (github.formatRepair !== undefined && !['updated', 'preserved-invalid', 'update-failed'].includes(github.formatRepair)) return null;
-    if (github.formatReadAt !== undefined && (typeof github.formatReadAt !== 'string' || !stamp.test(github.formatReadAt))) return null;
-    if (github.formatUnavailableAt !== undefined && github.formatUnavailableAt !== null && (typeof github.formatUnavailableAt !== 'string' || !stamp.test(github.formatUnavailableAt))) return null;
-    if (github.branch !== undefined && (typeof github.branch !== 'string' || !safeBranch(github.branch))) return null;
-    for (const list of [github.availablePullRequests]) {
-      if (list === undefined) continue;
-      if (!Array.isArray(list)) return null;
-      for (const pr of list) {
-        if (pr === null || typeof pr !== 'object' || !Number.isInteger(pr.n) || pr.n < 1 || typeof pr.commit !== 'string' || !sha.test(pr.commit) || typeof pr.at !== 'string') return null;
-        if (pr.payTo !== undefined && !payToFactShape(pr.payTo)) return null;
-      }
+  if (github === null || typeof github !== 'object') return null;
+  if (typeof github.repository !== 'string' || !/^[A-Za-z\d_.-]+\/[A-Za-z\d_.-]+$/.test(github.repository) || typeof github.commit !== 'string' || !sha.test(github.commit)) return null;
+  // The bound reward lives inside the posted body's format block — a body
+  // that is not a string was never written by this tool, so nothing parses
+  // a number out of it (BT11a fix round).
+  if (typeof github.body !== 'string') return null;
+  if (github.formatRead !== undefined && !['absent', 'invalid', 'matches-record', 'differs-from-record'].includes(github.formatRead)) return null;
+  if (github.formatRepair !== undefined && !['updated', 'preserved-invalid', 'update-failed'].includes(github.formatRepair)) return null;
+  if (github.formatReadAt !== undefined && (typeof github.formatReadAt !== 'string' || !stamp.test(github.formatReadAt))) return null;
+  if (github.formatUnavailableAt !== undefined && github.formatUnavailableAt !== null && (typeof github.formatUnavailableAt !== 'string' || !stamp.test(github.formatUnavailableAt))) return null;
+  if (github.branch !== undefined && (typeof github.branch !== 'string' || !safeBranch(github.branch))) return null;
+  for (const list of [github.availablePullRequests]) {
+    if (list === undefined) continue;
+    if (!Array.isArray(list)) return null;
+    for (const pr of list) {
+      if (pr === null || typeof pr !== 'object' || !Number.isInteger(pr.n) || pr.n < 1 || typeof pr.commit !== 'string' || !sha.test(pr.commit) || typeof pr.at !== 'string') return null;
+      if (pr.payTo !== undefined && !payToFactShape(pr.payTo)) return null;
     }
-    if (github.outside !== undefined && (github.outside === null || typeof github.outside !== 'object'
-      || github.outside.issueState !== 'open' && github.outside.issueState !== 'closed'
-      || typeof github.outside.at !== 'string' || !stamp.test(github.outside.at)
-      || typeof github.outside.answers !== 'string')) return null;
-    if (github.unavailableAt !== undefined && github.unavailableAt !== null && (typeof github.unavailableAt !== 'string' || !stamp.test(github.unavailableAt))) return null;
-    if (github.unavailableReason !== undefined && github.unavailableReason !== null && typeof github.unavailableReason !== 'string') return null;
-    if (github.pay !== undefined && !payOutcomeShape(github.pay)) return null;
   }
+  if (github.outside !== undefined && (github.outside === null || typeof github.outside !== 'object'
+    || github.outside.issueState !== 'open' && github.outside.issueState !== 'closed'
+    || typeof github.outside.at !== 'string' || !stamp.test(github.outside.at)
+    || typeof github.outside.answers !== 'string')) return null;
+  if (github.unavailableAt !== undefined && github.unavailableAt !== null && (typeof github.unavailableAt !== 'string' || !stamp.test(github.unavailableAt))) return null;
+  if (github.unavailableReason !== undefined && github.unavailableReason !== null && typeof github.unavailableReason !== 'string') return null;
+  if (github.pay !== undefined && !payOutcomeShape(github.pay)) return null;
   return record;
 };
 
@@ -241,27 +211,6 @@ export function loadRecord(repoRoot: string, id: string): BountyRecord {
     throw unreadable(stored.path ?? `${id}.json`);
   }
   return stored.record;
-}
-
-// `bounty create` calls this to write the record at stage `drafted`. Nothing
-// is pinned: the create-time capture serves the scan and the note while
-// `create` runs and nothing reads it after.
-export function writeNewRecord(repoRoot: string, seed: RecordSeed): { record: BountyRecord; path: string } {
-  const record: BountyRecord = {
-    schemaVersion: 1,
-    kind: 'box-bounty-record',
-    id: seed.id,
-    title: seed.title,
-    resume: seed.resume ?? { kind: 'not-recorded' },
-    ...(seed.reward !== undefined ? { reward: seed.reward } : {}),
-    stage: 'drafted',
-    content: seed.content,
-    createdAt: seed.createdAt,
-    events: [{ stage: 'drafted', at: seed.createdAt }]
-  };
-  writeStored(repoRoot, record);
-  const path = join(bountyFolder(repoRoot), `${seed.id}.json`);
-  return { record, path };
 }
 
 export function listRecords(repoRoot: string): ListedBounty[] {

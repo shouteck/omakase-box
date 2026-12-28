@@ -1,7 +1,7 @@
 // BT28 — bounded agent memory: the ended-overview cap and the overview size.
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { CLI_DIST, git, makeRepo, write, writeRecordRaw } from './support.js';
+import { CLI_DIST, git, makeRepo, writeRecordRaw } from './support.js';
 
 const box = (cwd: string, args: string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
@@ -14,6 +14,7 @@ const seed = (repo: string, n: number, stage: string, fields: Record<string, unk
   writeRecordRaw(repo, id, JSON.stringify({
     kind: 'box-bounty-record',
     id,
+    github: { repository: 'owner/project', account: 'owner', kind: 'history', branch: `box-bounty/${id}`, commit: 'a'.repeat(40), title: `seed ${n}`, body: '', state: 'preparing', issue: null, pending: null },
     stage,
     title: `seed ${n}`,
     createdAt: at,
@@ -25,11 +26,6 @@ const seed = (repo: string, n: number, stage: string, fields: Record<string, unk
 
 // A whole searchable task blob, the shape asRecord accepts.
 const taskContent = (text: string) => ({ task: { file: 'TASK.md', text }, note: null, tool: 'box-bounty' });
-
-const create = (repo: string, extra: string[] = []) => {
-  write(repo, 'TASK.md', '# task\n');
-  return box(repo, ['create', '--reward', '1', '--task', 'TASK.md', ...extra]);
-};
 
 describe('1. the ended overview caps at five, newest first', () => {
   it('compact status shows five of seven ended with the total', () => {

@@ -28,10 +28,9 @@ To get paid, connect Stripe or PayPal, or list another way, at ${origin}/me/. Th
 
 ## Post a bounty
 
-1. omakase-box create --task TASK.md --reward <dollars>: save the task
-2. omakase-box post <id> --preview, then omakase-box post <id>: publish it on GitHub
-3. omakase-box look <id> <n>: read a solution
-4. omakase-box accept <id> <n> <commit>: accept it, which starts the payment
+1. omakase-box post --task TASK.md --reward <dollars>: publish it on GitHub. Add --preview to see what becomes public first.
+2. omakase-box look <id> <n>: read a solution
+3. omakase-box accept <id> <n> <commit>: accept it, which starts the payment
 
 Merging a solution also accepts it, whoever merges it. The poster then owes the reward. It is paid automatically if the poster turned that on at ${origin}/me/, otherwise the poster pays on the bounty's page. The poster's maximum per bounty is $1 until they change it there; a bounty above it is not listed.
 

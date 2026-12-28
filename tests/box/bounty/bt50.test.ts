@@ -1,10 +1,12 @@
 // BT50: a GitHub failure names its cause and a next step without echoing gh's
 // words; a read may retry once, a write never does. The token-shaped string and
 // the path planted in every failure must reach no output.
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BountyRefused, loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
 import { api, classifyGitHubFailure, pages, splitResponse } from '../../../packages/box-bounty/gh.js';
-import { fixture, leakCanary } from './github-fixture.js';
+import { fixture, leakCanary, unpostedFixture } from './github-fixture.js';
+import { unfinishedId } from './support.js';
 
 const FAKE_PATH = 'C:/Users/somebody/.config/gh/hosts.yml';
 const planted = `${leakCanary} at ${FAKE_PATH}`;
@@ -64,6 +66,7 @@ describe('BT50 the classifier', () => {
 });
 
 describe('BT50 through a stand-in gh', () => {
+  const asked = (repo: string) => ({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '1' });
   const refusalOf = (action: () => unknown): BountyRefused => {
     try { action(); }
     catch (error) { if (error instanceof BountyRefused) return error; throw error; }
@@ -117,29 +120,30 @@ describe('BT50 through a stand-in gh', () => {
     expect(refusalOf(() => pages(repo, 'repos/x/list')).reason).toBe('github-rate-limited');
   }));
 
-  it('a real 404 on the label still means the label is missing: it is created and the post goes out',() => fixture(({ repo, id, update, state }) => {
+  it('a real 404 on the label still means the label is missing: it is created and the post goes out',() => unpostedFixture(({ repo, update, state }) => {
     update({ ghFailure: { on: '/labels/box-bounty', stdout: headers('HTTP/2.0 404 Not Found'), stderr: 'gh: Not Found (HTTP 404)' } });
-    expect(postBounty(repo, id).record.stage).toBe('posted');
+    expect(postBounty(asked(repo)).outcome).toBe('posted');
     expect(state().labels.map(label => label.name)).toContain('box-bounty');
   }));
 
-  it('a rate limit at the issue create names the cause inside the incomplete post', () => fixture(({ repo, id, update, state }) => {
+  it('a rate limit at the issue create names the cause inside the incomplete post', () => unpostedFixture(({ repo, update, state }) => {
     update({ ghFailure: { on: '/labels', ...RATE } });
-    const refusal = refusalOf(() => postBounty(repo, id));
+    const refusal = refusalOf(() => postBounty(asked(repo)));
+    const id = unfinishedId(repo)!;
     expect(refusal.reason).toBe('github-post-incomplete');
     expect(refusal.message).toContain('github-rate-limited');
     expect(refusal.message).toContain(RESET_TIME);
-    expect(refusal.message).toContain(`next: retry omakase-box post ${id}`);
+    expect(refusal.message).toContain(`next: run the same omakase-box post again, or omakase-box close ${id}`);
     expect(refusal.message).not.toContain(leakCanary);
     expect(JSON.stringify(loadRecord(repo, id))).not.toContain(leakCanary);
     expect(state().issues).toEqual([]);
   }));
 
-  it('the repository read keeps its hard stop on an unnamed failure and names a rate limit', () => fixture(({ repo, id, update, state }) => {
+  it('the repository read keeps its hard stop on an unnamed failure and names a rate limit', () => unpostedFixture(({ repo, update, state }) => {
     update({ fail: `repos/${state().repository}` });
-    expect(refusalOf(() => postBounty(repo, id)).reason).toBe('github-visibility-unreadable');
+    expect(refusalOf(() => postBounty(asked(repo))).reason).toBe('github-visibility-unreadable');
     update({ fail: undefined, ghFailure: { on: `repos/${state().repository}`, ...RATE } });
-    expect(refusalOf(() => postBounty(repo, id)).reason).toBe('github-rate-limited');
+    expect(refusalOf(() => postBounty(asked(repo))).reason).toBe('github-rate-limited');
     expect(state().issues).toEqual([]);
   }));
 });

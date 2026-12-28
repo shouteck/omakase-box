@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { BOUNTY_COMMANDS, SETUP_USAGE, SKILL_TEXT } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, ROOT, runRoot } from './support.js';
 
-const documents = ['docs/box-v4/launch/getting-started.md', 'docs/box-v4/launch/queue-handoff.md', 'docs/box-v4/LAUNCH.md'];
+const documents = ['docs/box-v4/LAUNCH.md'];
 const read = (path: string): string => {
   expect(existsSync(join(ROOT, path)), path).toBe(true);
   return readFileSync(join(ROOT, path), 'utf8');
@@ -39,20 +39,8 @@ describe('PF6 launch copy contract', () => {
     expect(commands(SKILL_TEXT).filter(command => !knownCommands.has(command))).toEqual([]);
     expect(SKILL_TEXT).not.toMatch(promises);
   });
-  it('onboarding puts the trust warning before layers and either path', () => {
-    const text = read(documents[0]!);
-    expect(text.trimStart().startsWith(trust)).toBe(true);
-    const layers = text.indexOf('## Layers');
-    const post = text.indexOf('## Hand off work');
-    const solve = text.indexOf('## Solve work');
-    expect(layers).toBeGreaterThan(text.indexOf(trust));
-    expect(post).toBeGreaterThan(layers);
-    expect(solve).toBeGreaterThan(post);
-  });
-  it('the launch plan and onboarding point to the branded MCP endpoint', () => {
-    for (const path of [documents[0]!, documents[2]!]) {
-      expect(read(path)).toContain('<https://omakasebox.dev/mcp>');
-    }
+  it('the launch plan points to the branded MCP endpoint', () => {
+    expect(read(documents[0]!)).toContain('<https://omakasebox.dev/mcp>');
   });
   it('setup installs exactly the skill bytes that the launch describes', () => {
     const home = runRoot('pf6-skill');

@@ -3,7 +3,7 @@
 // packed, installed with one command into an empty prefix, and the whole $0
 // bounty journey runs through the `box` on PATH — never against this
 // repository's build, never against real GitHub (the gh-standin and a bare
-// remote stand in, the same shape bt17-measure drives). On the hosted
+// remote stand in). On the hosted
 // runner the same file runs on Linux — the off-machine leg of the wave.
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -165,24 +165,19 @@ describe('one install command on an empty machine', () => {
     git(repo, ['remote', 'add', 'origin', REMOTE_URL]);
     git(repo, ['push', '-q', bare, 'main']);
 
-    const created = box(['bounty', 'create', '--reward', '1', '--task', 'TASK.md'], repo);
-    expect(created.status, `${created.stdout}\n${created.stderr}`).toBe(0);
-    const id = /bt-[a-f\d]{12}/.exec(created.stdout)?.[0];
-    expect(id, created.stdout).toBeDefined();
-
-    const preview = box(['bounty', 'post', id!, '--preview'], repo);
-    expect(preview.status).toBe(0);
+    const preview = box(['bounty', 'post', '--reward', '1', '--task', 'TASK.md', '--preview'], repo);
+    expect(preview.status, preview.stderr).toBe(0);
     expect(preview.stdout).toContain('preview only');
-
-    // BT110: the bounty names its reward at create (--reward 1 above); there is no usual reward to set.
 
     // BT110: nothing in the journey writes owner settings any more; the file this test checks survives removal, so write it here.
     mkdirSync(env['BOX_BOUNTY_SETTINGS_DIR']!, { recursive: true });
     writeFileSync(join(env['BOX_BOUNTY_SETTINGS_DIR']!, 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }) + '\n');
 
-    const posted = box(['bounty', 'post', id!], repo);
+    const posted = box(['bounty', 'post', '--reward', '1', '--task', 'TASK.md'], repo);
     expect(posted.status, `${posted.stdout}\n${posted.stderr}`).toBe(0);
     expect(posted.stdout).toContain('posted');
+    const id = /bt-[a-f\d]{12}/.exec(posted.stdout)?.[0];
+    expect(id, posted.stdout).toBeDefined();
     const issue = JSON.parse(readFileSync(state, 'utf8')).issues.at(-1);
     expect(issue.title).toContain('Repair the app.');
 
@@ -216,10 +211,10 @@ ${applied.stderr}`).toBe(0);
     expect(applied.stdout).toContain('applied');
     expect(readFileSync(join(repo, 'app.txt'), 'utf8').trim()).toBe('fixed');
 
-    // A second draft ends by close — then the tool comes off and the
+    // A second bounty ends by close — then the tool comes off and the
     // project's records are where it left them.
     writeFileSync(join(repo, 'TASK2.md'), 'Something else.\n');
-    const second = box(['bounty', 'create', '--reward', '1', '--task', 'TASK2.md'], repo);
+    const second = box(['bounty', 'post', '--reward', '1', '--task', 'TASK2.md'], repo);
     const id2 = /bt-[a-f\d]{12}/.exec(second.stdout)?.[0];
     const closed = box(['bounty', 'close', id2!, '--reason', 'no longer needed'], repo);
     expect(closed.status, `${closed.stdout}

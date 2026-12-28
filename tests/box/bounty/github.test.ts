@@ -1,14 +1,16 @@
-import { planBounty } from './owner-settings.js';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, closeBounty, finalizeBounty, listGitHubAnswers, loadRecord, lookBounty, postBounty, previewGitHub, renderHelp, renderStatus } from '../../../packages/box-bounty/index.js';
-import { CLI_DIST, fingerprint, git, readRecordRaw, recordFilePath, runRoot, write } from './support.js';
+import { applyBounty, closeBounty, listGitHubAnswers, loadRecord, lookBounty, postBounty, previewPost, renderStatus } from '../../../packages/box-bounty/index.js';
+import { CLI_DIST, fingerprint, git, readRecordRaw, recordFilePath, unfinishedId, runRoot, write } from './support.js';
 import { resolveProgram } from '../../../packages/box-bounty/program.js';
 import { git as objectGit, gitWriteBlob } from '../../../packages/box-bounty/git.js';
-import { fixture, headOfPull, leakCanary, postedFixture, refused, withoutGh } from './github-fixture.js';
+import { fixture, headOfPull, leakCanary, postedFixture, refused, unpostedFixture, withoutGh } from './github-fixture.js';
 import type { GhState } from './github-fixture.js';
+
+const asked = (repo: string) => ({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '1' });
+const post = (repo: string) => postBounty(asked(repo));
 
 describe('GitHub bounty destination, entirely offline', () => {
   it('isolates co-located runnable gh, git and node and restores lookup after failure', () => fixture(({ repo, state }) => {
@@ -42,16 +44,18 @@ describe('GitHub bounty destination, entirely offline', () => {
       }
     });
   }));
-  it('points the branch at the newest commit the repository already has — no file content is uploaded', () => fixture(({ repo, bare, id, state }) => {
+  it('points the branch at the newest commit the repository already has — no file content is uploaded', () => unpostedFixture(({ repo, bare, state }) => {
     const before = fingerprint(repo);
     const head = git(repo, ['rev-parse', 'HEAD']);
     const objects = git(bare, ['count-objects', '-v']);
-    const preview = previewGitHub(repo, id);
+    const preview = previewPost(asked(repo)).lines.join('\n');
     expect(preview).toContain('public. Anyone can read');
     expect(preview).toContain('nothing new is published');
     expect(preview).toContain(`Base: commit ${head}`);
-    const result = postBounty(repo, id, 'github');
-    const pub = result.record.github!;
+    const result = post(repo);
+    if (result.outcome !== 'posted') throw new Error(result.outcome);
+    const { id } = result.record;
+    const pub = result.record.github;
     expect(pub.kind).toBe('history');
     expect(pub.base).toBe(head);
     expect(pub.commit).toBe(head);
@@ -69,7 +73,7 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(issue.body).not.toContain('work in progress'); // nothing new was published
     expect(issue.body).toContain('Fork this repository');
     expect(issue.body).toContain('Open a pull request into that same branch');
-    expect(issue.body.split('\n')[0]).toBe('**No reward**');
+    expect(issue.body.split('\n')[0]).toContain('$1');
     expect(issue.body).toContain('Licence: no licence file');
     expect(issue.body).not.toContain('snapshot');
     expect(issue.body).not.toContain('NEVER_PUBLIC_SECRET');
@@ -77,8 +81,9 @@ describe('GitHub bounty destination, entirely offline', () => {
     // Every bounty issue carries the box-bounty label — created when missing.
     expect(issue.labels).toEqual([{ name: 'box-bounty' }]);
     expect(state().labels).toEqual([{ name: 'box-bounty' }]);
-    expect(preview).toContain(issue.body);
-    postBounty(repo, id, 'github');
+    // The same words, with `<id>` where no id existed yet; the two were rendered at different moments.
+    const undated = (text: string): string => text.replace(/"createdAt":"[^"]*"/, '"createdAt":""');
+    expect(undated(preview)).toContain(undated(issue.body.replaceAll(id, '<id>')));
     expect(state().issues).toHaveLength(1);
     expect(renderStatus(repo, { full: true })).toContain(pub.issue!.url);
     expect(renderStatus(repo, { full: true })).not.toContain('snapshot-posted');
@@ -91,43 +96,45 @@ describe('GitHub bounty destination, entirely offline', () => {
     ['unreadable visibility', 'github-visibility-unreadable', { malformed: true }],
     ['visibility error', 'github-visibility-unreadable', { fail: 'repos/owner/project' }],
     ['not signed in', 'github-not-signed-in', { auth: false }]
-  ])('refuses %s without changing anything', (_label, reason, mutation) => fixture(({ repo, bare, id, update, state }) => {
+  ])('refuses %s without changing anything', (_label, reason, mutation) => unpostedFixture(({ repo, bare, update, state }) => {
     update(mutation as Partial<GhState>);
     const before = fingerprint(repo);
-    const record = readRecordRaw(repo, id);
-    refused(() => postBounty(repo, id, 'github'), String(reason));
+    refused(() => post(repo), String(reason));
     expect(fingerprint(repo)).toEqual(before);
-    expect(readRecordRaw(repo, id)).toEqual(record);
+    expect(unfinishedId(repo)).toBeUndefined();
     expect(spawnSync('git', ['-C', bare, 'show-ref'], { encoding: 'utf8' }).stdout).not.toContain('box-bounty');
     expect(state().issues).toHaveLength(0);
   }));
 
-  it('refuses missing gh, a non-GitHub remote and mismatched pushurl', () => fixture(({ repo, bare, id, state }) => {
+  it('refuses missing gh, a non-GitHub remote and mismatched pushurl', () => unpostedFixture(({ repo, bare, state }) => {
     expect(resolveProgram('gh').path).toBeTruthy();
-    withoutGh(() => refused(() => postBounty(repo, id, 'github'), 'github-cli-missing'));
+    withoutGh(() => refused(() => post(repo), 'github-cli-missing'));
     git(repo, ['remote', 'set-url', 'origin', bare]);
-    refused(() => postBounty(repo, id, 'github'), 'github-remote-required');
+    refused(() => post(repo), 'github-remote-required');
     git(repo, ['remote', 'set-url', 'origin', 'git@github.com:owner/project.git']);
     git(repo, ['remote', 'set-url', '--push', 'origin', 'git@github.com:other/project.git']);
-    refused(() => postBounty(repo, id, 'github'), 'github-remote-mismatch');
+    refused(() => post(repo), 'github-remote-mismatch');
     expect(state().issues).toHaveLength(0);
   }));
 
-  it('binds the repository a post was started for, even when a new origin is public', () => fixture(({ repo, id, update }) => {
-    // A post that got as far as the pushed branch keeps its repository bound:
-    // retargeting origin cannot redirect the retry.
-    update({ fail: '/issues' });
-    refused(() => postBounty(repo, id, 'github'), 'github-post-incomplete');
+  it('does not finish an unfinished post towards another repository when origin changes', () => unpostedFixture(({ repo, update }) => {
+    // A post that got as far as the pushed branch belongs to its repository: after origin is retargeted the same task is
+    // a new post there (which the stand-in cannot serve: it holds one repository), and the held one is left as it was.
+    update({ fail: '/issues', failWritesOnly: true });
+    refused(() => post(repo), 'github-post-incomplete');
     git(repo, ['remote', 'set-url', 'origin', 'git@github.com:other/public.git']);
     update({ repository: 'other/public', fail: undefined });
+    const id = unfinishedId(repo)!;
     const before = readRecordRaw(repo, id);
-    refused(() => postBounty(repo, id, 'github'), 'github-repository-changed');
+    refused(() => post(repo), 'github-git-failed');
     expect(readRecordRaw(repo, id)).toEqual(before);
+    expect(unfinishedId(repo)).toBe(id);
   }));
 
-  it('recovers a branch-only post and an issue created with a lost response without duplicates', () => fixture(({ repo, bare, id, state, update }) => {
-    update({ fail: '/issues' });
-    refused(() => postBounty(repo, id, 'github'), 'github-post-incomplete');
+  it('recovers a branch-only post and an issue created with a lost response without duplicates', () => unpostedFixture(({ repo, bare, state, update }) => {
+    update({ fail: '/issues', failWritesOnly: true });
+    refused(() => post(repo), 'github-post-incomplete');
+    const id = unfinishedId(repo)!;
     expect(loadRecord(repo, id).github!.state).toBe('branch-pushed');
     expect(git(bare, ['show-ref'])).toContain(`refs/heads/box-bounty/${id}`);
     const publication = loadRecord(repo, id).github!;
@@ -135,23 +142,24 @@ describe('GitHub bounty destination, entirely offline', () => {
     git(repo, ['gc', '--prune=now', '-q']);
     expect(git(repo, ['cat-file', '-t', publication.commit])).toBe('commit');
     update({ fail: undefined, loseIssueResponse: true });
-    refused(() => postBounty(repo, id, 'github'), 'github-post-incomplete');
+    refused(() => post(repo), 'github-post-incomplete');
     expect(state().issues).toHaveLength(1);
-    postBounty(repo, id, 'github');
+    expect(post(repo)).toMatchObject({ outcome: 'finished', record: { id } });
     expect(state().issues).toHaveLength(1);
   }));
 
-  it('close removes a branch after a failed issue post', () => fixture(({ repo, bare, id, update }) => {
-    update({ fail: '/issues' });
-    refused(() => postBounty(repo, id, 'github'), 'github-post-incomplete');
-    update({ fail: undefined }); closeBounty(repo, id);
+  it('close removes a branch after a failed issue post', () => unpostedFixture(({ repo, bare, update }) => {
+    update({ fail: '/issues', failWritesOnly: true });
+    refused(() => post(repo), 'github-post-incomplete');
+    update({ fail: undefined }); closeBounty(repo, unfinishedId(repo)!);
     expect(spawnSync('git', ['-C', bare, 'show-ref'], { encoding: 'utf8' }).stdout).not.toContain('box-bounty');
     expect(spawnSync('git', ['-C', bare, 'show-ref'], { encoding: 'utf8' }).stdout).toContain('refs/heads/main');
   }));
 
-  it('close discovers and closes an issue after its successful creation response was lost', () => fixture(({ repo, bare, id, update, state }) => {
+  it('close discovers and closes an issue after its successful creation response was lost', () => unpostedFixture(({ repo, bare, update, state }) => {
     update({ loseIssueResponse: true });
-    refused(() => postBounty(repo, id, 'github'), 'github-post-incomplete');
+    refused(() => post(repo), 'github-post-incomplete');
+    const id = unfinishedId(repo)!;
     expect(loadRecord(repo, id).github!.issue).toBeNull();
     expect(state().issues).toHaveLength(1);
     const actual = state().issues[0]!;
@@ -188,7 +196,6 @@ describe('GitHub bounty destination, entirely offline', () => {
   }));
 
   it.each(['stranger', 'renovate[bot]'])('collects and applies an answer from outside author %s — nothing a solver wrote runs', author => fixture(({ repo, id, pr }) => {
-    postBounty(repo, id, 'github');
     const sentinel = join(runRoot('bt6-sentinel'), 'ran');
     const solution = pr(author, { 'check.cjs': `require('fs').writeFileSync(${JSON.stringify(sentinel)}, 'ran'); process.exit(0);` });
     const before = fingerprint(repo);
@@ -206,7 +213,6 @@ describe('GitHub bounty destination, entirely offline', () => {
   }));
 
   it('refuses a pull request with a Git symlink without materializing it or changing local state', () => fixture(({ repo, bare, id, update }) => {
-    postBounty(repo, id, 'github');
     const publication = loadRecord(repo, id).github!;
     const env = { GIT_INDEX_FILE: join(runRoot('bt6-link-index'), 'index') };
     objectGit(repo, ['read-tree', publication.commit], env);
@@ -223,7 +229,6 @@ describe('GitHub bounty destination, entirely offline', () => {
   }));
 
   it('keeps titles and hostile pull-request text out of shell command arguments', () => fixture(({ repo, id, state, update, pr }) => {
-    postBounty(repo, id, 'github');
     expect(state().issues[0]!.title).toContain('$(echo title)&');
     expect(state().calls.every(args => !args.some(arg => arg.includes('$(echo title)')))).toBe(true);
     pr();
@@ -233,7 +238,6 @@ describe('GitHub bounty destination, entirely offline', () => {
   }, 'Repair app $(echo title)&'));
 
   it('reads outside state each time, and says when GitHub was not read', () => fixture(({ repo, id, pr, update }) => {
-    postBounty(repo, id, 'github');
     expect(renderStatus(repo)).toContain('none open');
     pr();
     const refreshed = renderStatus(repo);
@@ -299,15 +303,17 @@ describe('GitHub bounty destination, entirely offline', () => {
   }, { collected: true }));
 
   
-  it('routes the built CLI preview, post, status and PR commands through the adapter', () => fixture(({ repo, id, state, pr }) => {
+  it('routes the built CLI preview, post, status and PR commands through the adapter', () => unpostedFixture(({ repo, state, pr }) => {
     const cli = (...args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args, '--repo', repo], { encoding: 'utf8' });
-    const before = readRecordRaw(repo, id);
-    const preview = cli('post', id, '--to', 'github', '--preview');
-    expect(preview.status).toBe(0);
+    const args = ['post', '--task', join(repo, 'TASK.md'), '--reward', '1'];
+    const preview = cli(...args, '--preview');
+    expect(preview.status, preview.stderr).toBe(0);
     expect(preview.stdout).toContain('Issue body:');
-    expect(readRecordRaw(repo, id)).toEqual(before);
-    expect(cli('post', id, '--to', 'github').status).toBe(0);
-    pr();
+    expect(state().issues).toHaveLength(0);
+    const posted = cli(...args);
+    expect(posted.status, posted.stderr).toBe(0);
+    const id = /^(bt-[a-f\d]{12}) — posted — /m.exec(posted.stdout)![1]!;
+    pr('owner', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     expect(cli('status').stdout).toContain('#1 by owner');
     // `answer` is gone: status carries the listing, and look reads the PR.
     expect(cli('answer', id).status).toBe(3);

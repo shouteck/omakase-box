@@ -123,7 +123,7 @@ for (const number of [1, 2, 3, 4, 5, 6]) {
 }
 
 it('a run stopped after each step continues from its record and makes one payment, never a second bounty', async () => {
-  for (const step of ['created', 'posted', 'submitted', 'looked', 'accepted', 'merged', 'asked', 'again']) {
+  for (const step of ['posted', 'submitted', 'looked', 'accepted', 'merged', 'asked', 'again']) {
     await expect(RUN(5)({ ...ctx, stopAfter: step }, fresh(5))).rejects.toBeInstanceOf(runs.Stopped);
     const stored = runs.readState(ctx.folder, 5)!;
     expect(stored.step).toBe(step);

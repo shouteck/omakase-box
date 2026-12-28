@@ -11,7 +11,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, expect, it, describe } from 'vitest';
 import { sharedFixture, prHead, commitFor } from './github-fixture.js';
-import { CLI_DIST, rewriteRecordRaw } from './support.js';
+import { CLI_DIST } from './support.js';
 import { watchFields } from './surface.js';
 
 // BT62: the fields of the status, config and look documents this file prints are checked against the surface record.
@@ -43,7 +43,6 @@ const LABELS: Record<string, Record<string, string | null>> = {
     // BT110: the usual reward is removed; a bounty's own reward is its record's (named on a draft, bound once posted).
     'reward': '/bounties/0/reward',
     'next': '/bounties/0/next',
-    'branch': '/bounties/0/resume/branch',
     'history': '/bounties/0/events',
     'ended': '/bounties',
     'comments from other accounts': '/bounties/0/github/comments',
@@ -95,8 +94,9 @@ describe('every label a --full text view prints is a document fact or a named no
   // One world, consecutive steps — the journey's six checkpoints were a
   // single `it` past half the suite's limit (K24). Same checks, same order.
   // BT110: the journey's bounty names $10 at create; config is removed, so its labels are not checked here.
-  const world = sharedFixture('Repair app', undefined, 10);
-  const { repo, id, scratch, pr } = world;
+  const world = sharedFixture('Repair app', undefined, 10, false);
+  const { repo, scratch, pr } = world;
+  let id = '';
   const failures: string[] = [];
   const documentOf = (args: string[]): Record<string, unknown> => {
     const run = box(repo, args);
@@ -126,16 +126,16 @@ describe('every label a --full text view prints is a document fact or a named no
     check(name, 'status --full', ['status', ...asked, '--full'], ['status', ...asked, '--json']);
     if (look) check(name, 'look --full', ['look', id, '1', '--full'], ['look', id, '1', '--json']);
   };
-  it('the drafted view, the held post and the waiting view', () => world.run(() => {
-  step('drafted', false);
+  it('the view before anything is posted', () => world.run(() => {
   writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-  box(repo, ['post', id]);
-  step('waiting', false);
+  const posting = box(repo, ['post', '--task', 'TASK.md', '--reward', '10']);
+  expect(posting.status, posting.stderr).toBe(0);
+  id = /bt-[a-f\d]{12}/.exec(posting.stdout)![0];
   }));
 
   it('the posted and pull-request-seen views', () => world.run(() => {
   step('posted', false);
-  pr('solver-a');
+  pr('solver-a', {}, `box-bounty/${id}`, `box-bounty/${id}`);
   step('pr-seen', false);
   }));
 
@@ -146,22 +146,4 @@ describe('every label a --full text view prints is a document fact or a named no
   step('applied', false, [id]);
   expect(failures).toEqual([]);
   }));
-});
-
-// A draft that names no reward: the text says so, and the JSON carries null for the same fact.
-// Posting needs a named reward, so this case is checked on the draft alone.
-describe('a draft that names no reward', () => {
-  it('status --full says none named and status --json bounties[0].reward is null', () => {
-    const world = sharedFixture('Repair app', undefined, 10);
-    rewriteRecordRaw(world.repo, world.id, raw => { delete raw['reward']; });
-    world.run(() => {
-      const text = box(world.repo, ['status', '--full']);
-      expect(text.status, `status --full: ${text.stderr}`).toBe(0);
-      expect(text.stdout).toMatch(/^\s*reward: none named/m);
-      const run = box(world.repo, ['status', '--json']);
-      expect(run.status, `status --json: ${run.stderr}`).toBe(0);
-      const doc = fields.see(JSON.parse(run.stdout) as Record<string, unknown>);
-      expect((doc['bounties'] as Array<{ reward?: unknown }>)[0]?.reward).toBeNull();
-    });
-  });
 });

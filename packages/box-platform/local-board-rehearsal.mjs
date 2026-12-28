@@ -89,11 +89,10 @@ const setBoard = (actor, address) => {
 setBoard('solver', board);
 
 setBoard('owner', board);
-const { id } = post('create', '--title', 'Fix the demo app', '--task', 'TASK.md', '--reward', '10', '--json');
+const posted = post('post', '--task', 'TASK.md', '--reward', '10', '--json');
+assert.equal(posted.outcome, 'posted');
+const { id } = posted;
 const pathname = `/bounties/${id}.json`;
-assert.equal((await request(pathname)).status, 404);
-const posted = post('post', id, '--json');
-assert.equal(posted.posted, true);
 const detail = async () => {
   const response = await request(pathname);
   assert.equal(response.status, 200, `${pathname}: ${await response.clone().text()}`);

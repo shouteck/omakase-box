@@ -88,7 +88,7 @@ const held = new Set<string>();
  * Runs `work` holding the bounty's lock. Each process writes its own lock file, named with its id, and only then looks for
  * others: of two that start together at least one sees the other. A lock whose process no longer runs is removed.
  */
-export function withBountyLock<T>(folder: string, id: string, work: () => T): T {
+export function withBountyLock<T>(folder: string, id: string, work: () => T, what = id): T {
   const own = `${fileOf(folder, id)}.lock-${process.pid}`;
   if (held.has(own)) return work();
   try {
@@ -101,7 +101,7 @@ export function withBountyLock<T>(folder: string, id: string, work: () => T): T 
       if (!name.startsWith(`${id}.json.lock-`)) continue;
       const pid = Number(name.slice(`${id}.json.lock-`.length));
       if (pid === process.pid || !Number.isSafeInteger(pid) || pid < 1) continue;
-      if (runs(pid)) throw new BountyRefused('bounty-busy', `another omakase-box command (process ${pid}) is changing ${id}; nothing was done; next: run the command again when it has finished. If no such command runs, remove ${join(folder, name)}`);
+      if (runs(pid)) throw new BountyRefused('bounty-busy', `another omakase-box command (process ${pid}) is changing ${what}; nothing was done; next: run the command again when it has finished. If no such command runs, remove ${join(folder, name)}`);
       rmSync(join(folder, name), { force: true });
     }
     return work();

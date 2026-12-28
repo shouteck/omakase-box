@@ -567,8 +567,9 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
     expect(github()).toBe(before);
     expect(slow.on(() => renderStatus(slow.repo))).toContain('no open bounties');
     write(slow.repo, 'OTHER.md', 'Another job.\n');
-    const other = /bt-[a-f\d]{12}/.exec(slow.cli('create', '--reward', '1', '--task', 'OTHER.md').stdout)![0];
-    const look = slow.cli('look', '1');
+    const other = /bt-[a-f\d]{12}/.exec(slow.cli('post', '--reward', '1', '--task', 'OTHER.md').stdout)![0];
+    world.pr('solver', { 'other.txt': 'done\n' }, `box-bounty/${other}`, `box-bounty/${other}`);
+    const look = slow.cli('look', String(world.state().prs.length)); // no id: the open bounty, not the ended one
     expect(look.stdout + look.stderr).toContain(other);
     expect(look.stdout + look.stderr).not.toContain(world.id);
   }, solver));

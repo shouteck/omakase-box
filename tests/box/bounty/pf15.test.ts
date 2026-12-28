@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { applyBounty, loadRecord, postBounty, readBoardFacts, renderHelp, renderOverview, renderStatus, lookBounty } from '../../../packages/box-bounty/index.js';
 import { readFormat } from '../../../packages/box-bounty/format.js';
-import { fixture } from './github-fixture.js';
-import { CLI_DIST, git, rewriteRecordRaw, runRoot } from './support.js';
+import { unpostedFixture } from './github-fixture.js';
+import { CLI_DIST, git, runRoot } from './support.js';
 
 const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
 
@@ -40,13 +40,17 @@ describe('against a board', { timeout: 180000 }, () => {
     settings.repositories = { ...(settings.repositories ?? {}), 'owner/project': { bounty: 'allowed', at: '2026-10-01T00:00:00.000Z', changes: [] } };
     writeFileSync(path, JSON.stringify(settings));
   };
+  const post = (repo: string): string => {
+    const result = postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '5' });
+    if (result.outcome !== 'posted') throw new Error(result.outcome);
+    return result.record.id;
+  };
   const detail = (id: string, payment: Record<string, unknown>) => ({ bounty: { id, solutions: { open: 0, total: 1 }, payment, solution_list: [{ number: 1, author: 'solver1', merged_at: '2026-10-15T00:00:00Z' }] } });
 
-  it('a new issue says: sign in at the board and set up how you get paid; its block has no pay-to', () => fixture(({ repo, id, scratch }) => {
+  it('a new issue says: sign in at the board and set up how you get paid; its block has no pay-to', () => unpostedFixture(({ repo, scratch }) => {
     rewarded(scratch, board);
     routes({});
-    rewriteRecordRaw(repo, id, raw => { raw['reward'] = { amount: 5 }; });
-    postBounty(repo, id, 'github');
+    const id = post(repo);
     const body = loadRecord(repo, id).github!.body;
     // PF33: one plain line, no provider named; the pull-request route is gone where a board is set.
     // BT114: the first line states the reward and links the bounty; the reward section links how to be paid.
@@ -62,12 +66,11 @@ describe('against a board', { timeout: 180000 }, () => {
     expect(read.kind === 'present' && read.value.reward.amount).toBe(5);
   }));
 
-  it('status says nothing once PayPal took the payment', () => fixture(({ repo, id, scratch, pr }) => {
+  it('status says nothing once PayPal took the payment', () => unpostedFixture(({ repo, scratch, pr }) => {
     rewarded(scratch, board);
     routes({});
-    rewriteRecordRaw(repo, id, raw => { raw['reward'] = { amount: 5 }; });
-    postBounty(repo, id, 'github');
-    const sha = pr('solver1');
+    const id = post(repo);
+    const sha = pr('solver1', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     lookBounty(repo, id, 1);
     git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', sha]);
     applyBounty(repo, id, 1, { commit: sha });
@@ -78,12 +81,11 @@ describe('against a board', { timeout: 180000 }, () => {
     expect(status).not.toContain('Payment:');
   }));
 
-  it('an owed payment shows in the overview and when asked about the bounty', () => fixture(({ repo, id, scratch, pr }) => {
+  it('an owed payment shows in the overview and when asked about the bounty', () => unpostedFixture(({ repo, scratch, pr }) => {
     rewarded(scratch, board);
     routes({});
-    rewriteRecordRaw(repo, id, raw => { raw['reward'] = { amount: 5 }; });
-    postBounty(repo, id, 'github');
-    const sha = pr('solver1');
+    const id = post(repo);
+    const sha = pr('solver1', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     lookBounty(repo, id, 1);
     git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', sha]);
     applyBounty(repo, id, 1, { commit: sha });

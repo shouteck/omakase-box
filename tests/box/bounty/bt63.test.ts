@@ -54,7 +54,7 @@ describe('1. nothing the tool prints names the old command', () => {
 describe('5. the form with `bounty` still works, silently', () => {
   it('`omakase-box bounty <x>` answers exactly as `omakase-box <x>`, with nothing on standard error', () => {
     const dir = runRoot('bt63-compat');
-    for (const args of [['help'], ['create', '--help'], ['describe', '--rules']]) {
+    for (const args of [['help'], ['post', '--help'], ['describe', '--rules']]) {
       const plain = run(dir, args);
       const spelled = run(dir, ['bounty', ...args]);
       expect(spelled.status, spelled.stderr).toBe(plain.status);
@@ -110,7 +110,6 @@ describe('6, 7. setup replaces an old skill and removes either; a file that is n
 
 describe('9. the posted issue: what stays, what says the new command, and a bounty posted by 0.1.3', () => {
   it('keeps the title prefix and the label, names the new command in its steps, and still reads and closes a body 0.1.3 wrote', () => fixture(({ repo, id, state, update }) => {
-    postBounty(repo, id, 'github');
     const issue = state().issues[0]!;
     // Data that bounties already posted carry: never renamed (a stranger's issue is found by them).
     expect(issue.title.startsWith(`[box bounty ${id}] `)).toBe(true);

@@ -10,7 +10,7 @@ import { checkedPaying, payOutcomeShape, type PayOutcome } from '../../../packag
 import { fixture } from './github-fixture.js';
 
 // BT110: the bounty names its reward at create; this fixture's record carries $5.
-const fixture5 = (run: Parameters<typeof fixture>[0]) => fixture(run, undefined, undefined, undefined, undefined, 5);
+const fixture5 = (run: Parameters<typeof fixture>[0]) => fixture(run, undefined, undefined, 5);
 import { git, runRoot } from './support.js';
 
 const BOARD = 'https://board.example';
@@ -89,7 +89,6 @@ describe('against a board', { timeout: 180000 }, () => {
     const path = join(scratch, 'settings', 'settings.json');
     const at = '2026-10-01T00:00:00.000Z';
     writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), board, repositories: { 'owner/project': { bounty: 'allowed', at, changes: [], reward: { amount: 5, at } } } }));
-    postBounty(repo, id, 'github');
     const sha = pr('solver1');
     lookBounty(repo, id, 1);
     routes({ [`/bounties/${id}.json`]: detail(true, { id, canReceive: true }) });

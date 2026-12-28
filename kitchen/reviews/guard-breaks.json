@@ -78,8 +78,8 @@
         "P4"
       ],
       "file": "packages/box-bounty/post.ts",
-      "find": "    const plan = planGitHub(root, repository, record.id);",
-      "replace": "  if (Boolean(1)) throw new BountyRefused('owner-answer-needed', 'a post waits for the owner; next: omakase-box config');\n    const plan = planGitHub(root, repository, record.id);",
+      "find": "  const plan: GitHubPlan = planGitHub(root, repository, id);",
+      "replace": "  if (Boolean(1)) throw new BountyRefused('owner-answer-needed', 'a post waits for the owner; next: omakase-box config');\n  const plan: GitHubPlan = planGitHub(root, repository, id);",
       "note": "a post waits for an owner answer again, which the removal of the permission step forbids",
       "tests": [
         "tests/box/bounty/bt106.test.ts"

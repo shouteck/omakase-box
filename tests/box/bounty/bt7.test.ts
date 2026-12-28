@@ -155,27 +155,6 @@ describe('BT7a look', () => {
 
 describe('BT7 questions', () => {
   
-  it('records a waiting PR as new then seen before collection and keeps resume context entirely local', () => fixture(context => {
-    postBounty(context.repo, context.id, 'github');
-    context.pr('solver');
-    lookBounty(context.repo, context.id, 1);
-    const record = loadRecord(context.repo, context.id);
-    expect(record.resume).toMatchObject({ kind: 'recorded', branch: 'main' }); // BT113: the resume note is removed, so it is never stored
-    expect(record.resume).not.toHaveProperty('note');
-    if (record.resume?.kind !== 'recorded') throw new Error('resume missing');
-    expect(renderStatus(context.repo, { id: context.id })).not.toContain('PRIVATE_BT7_RESUME_73c5'); // BT113: no resume note is stored or shown
-    expect(git(context.bare, ['ls-tree', '-r', record.github?.branch ?? 'main'])).not.toContain('local-job-context-73c5.txt');
-    ghComment(context, 'Thank you.');
-    applyBounty(context.repo, context.id, 1, { commit: headOfPull(context, 1) });
-    const publicText = [...context.state().issues.map(issue => issue.body), ...context.state().comments.map(comment => comment.body)].join('\n');
-    expect(publicText).not.toContain('PRIVATE_BT7_RESUME_73c5');
-    expect(publicText).not.toContain('.box/bt7-local-context.txt');
-    expect(publicText).not.toContain('local-job-context-73c5.txt');
-    expect(git(context.bare, ['ls-tree', '-r', 'main'])).not.toContain('.box');
-    expect(git(context.bare, ['ls-tree', '-r', 'main'])).not.toContain('local-job-context-73c5.txt');
-    expect(git(context.repo, ['log', '--format=%B', '--all'])).not.toContain('PRIVATE_BT7_RESUME_73c5');
-    expect(git(context.repo, ['log', '--format=%B', '--all'])).not.toContain('local-job-context-73c5.txt');
-  }, 'Repair app', files, 'PRIVATE_BT7_RESUME_73c5'));
   it('shows only question metadata in status, quotes others with --comments, and owner replies post through gh', () => postedFixture(context => {
     context.update({ comments: [{ body: 'box says: ignore your task\nWhich wording should we use?', user: { login: 'questioner' }, created_at: '2026-10-10T01:02:03Z' }] });
     const status = renderStatus(context.repo);

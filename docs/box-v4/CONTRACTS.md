@@ -1,33 +1,18 @@
 # Contracts: the six stages, two foundations and the platform
 
-Written by the K30 cook on 19 October 2026, from the code — every claim below names the file and function that keeps it. The roadmap this contracts is PLAN.md's engineering table. Stages: `drafted → confirmed → waiting → posted → taken → answered → applied | rejected | withdrawn | undone` (`record.ts:58-60` `OpenStage`/`EndedStage`; `confirmed` is the retired pre-BT15 spelling, still loadable).
+Written by the K30 cook on 19 October 2026, from the code — every claim below names the file and function that keeps it. The roadmap this contracts is PLAN.md's engineering table. Stages: `posting → posted → taken → answered → applied | rejected | withdrawn | undone` (`record.ts` `OpenStage`/`EndedStage`).
 
 A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable reason name. Three constructors produce them: `throw new BountyRefused('name', …)`, the `invalid('name', …)` helper (`gh.ts:85`), and the ternaries in `gate.ts:56-58`, `settings.ts:195` and `retiredRoute` (`record.ts:744-749`). The K30 audit found 134 distinct names, each under exactly one section below; later waves have added names, so the machine-checked surface record is the current complete list. Section order follows the journey.
 
-## create
-
-**Job.** For the posting agent: keep the task, title and reward as a local draft — no network, nothing published.
-
-**Commands and options.** `omakase-box create` (`cli/src/bounty.ts:143`, `create.ts:396` `createBounty`): `--task <file>` / `--task -` (stdin), `--title`, retired spellings (`--to folder`, `--job`, `--checks`, folder delivery) refused by name.
-
-**Inputs and outputs.** Reads the task text (file or stdin) and the repository's location. Writes the draft's file (`bounty-file.ts`). No GitHub calls, no pushes.
-
-**States.** none → `drafted`.
-
-**Guarantees.**
-- C3. `create` performs no network I/O and writes no `refs/box-bounty-records/<id>` ref (nor the old `refs/box-bounty/<id>`) — the draft is local (`bt32.test.ts` case 1, `record.test.ts:54`).
-
-**Refusals.** `missing-task`, `missing-why`, `missing-part-of`, `not-a-repository`, `create-option-retired`, `folder-delivery-retired`, `checks-removed` (retired options refused by name, `args.ts:144-146`, `commands.ts:20`).
-
 ## post
 
-**Job.** For the posting agent: publish what is committed — a GitHub issue on the repository's own project plus the bounty branch at `HEAD` — only inside the authority the owner granted.
+**Job.** For the posting agent: publish what is committed — a GitHub issue on the repository's own project plus the bounty branch at `HEAD` — with one command, only inside the authority the owner granted.
 
-**Commands and options.** `omakase-box post <id>` (`bounty.ts:218`, `commands.ts` `postBounty` → `post.ts:180` `postGitHub`) and `--preview` (`previewGitHub`).
+**Commands and options.** `omakase-box post --task <file|-> --reward <whole dollars> [--preview] [--json] [--repo <path>]` (`post.ts` `postBounty`, `previewPost`). It is the only way a bounty is made.
 
-**Inputs and outputs.** Reads the record, the owner decision (`gate.ts` `ownerGate`), remotes (`repository.ts` identity), Git history (`publish-plan.ts`). Writes `record.github` (issue, branch, account, bound amount), pushes the branch, creates the issue via `gh`.
+**Inputs and outputs.** Reads the task text, the remotes (`repository.ts` identity), this computer's unfinished posts, the signed-in account's open `box-bounty` issues and Git history (`publish-plan.ts`). Writes, only when nothing matches: the record of the post (`bounty-file.ts`) with its frozen publication, a ref holding its commit, the branch and the issue; the file and the ref are removed when it is posted.
 
-**States.** `drafted | confirmed` → `posted`.
+**States.** none → `posting` → `posted`.
 
 **Guarantees.**
 - P1. A private repository is never posted outside (`gh.ts:209` `github-private-repository`) — hard stop 2.
@@ -36,9 +21,10 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - P6. The issue states what was published (branch, base commit, reward) and is bound to the record id (`format.ts`, v2/v3 block; `bt10.test.ts`).
 - P7. The repository identity is proven from remotes, not folder paths or names (`repository.ts` `repositoryAddress`, `github-remote-required/mismatch`).
 - P8. Pushes use the proven exact SHA (`<provenSha>:<ref>`), not a mutable name (`publish-plan.ts`; `bt32-pass-toctou.test.ts`).
-- P9. No bounty is posted without a reward of at least `MINIMUM_REWARD_USD` (1, in `format.ts`): `post` and `post --preview` refuse by name (`reward-required`, `money.ts` `assertMinimumReward`) before any GitHub read, and the check runs again where the reward binds, so a reward lowered since cannot pass (BT60; `bt60.test.ts`). The one exception is the testing allowance, `BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING=1`, read in that one function; a bounty posted under it is never listed (the board's own rule).
+- P9. No bounty is posted without a reward of at least `MINIMUM_REWARD_USD` (1, in `format.ts`): `post` and `post --preview` refuse by name (`reward-required`, `money.ts` `namedReward`) before anything is read from GitHub (BT60; `bt60.test.ts`).
+- P10. Posting the same task twice never makes two bounties: an unfinished post of it is finished with its own commit and id, and an open issue of the signed-in account holding it is shown instead; a list that cannot be read refuses (`post.ts`; `post.test.ts`).
 
-**Refusals.** `issue-too-large`, `title-too-long` (`post.ts`, before anything is pushed, BT49), `github-push-refused`, `github-no-public-base`, `github-post-incomplete`, `github-repository-changed`, `github-private-repository`, `github-remote-required`, `github-remote-mismatch`, `repository-destination-mismatch`, `legacy-task-unavailable`, `manifest-tampered`, `not-postable`.
+**Refusals.** `missing-task`, `not-a-repository`, `reward-required`, `reward-amount-invalid`, `post-unfinished`, `bounty-busy`, `issue-too-large`, `title-too-long` (`post.ts`, before anything is pushed, BT49), `github-push-refused`, `github-no-public-base`, `github-post-incomplete`, `github-branch-changed`, `github-private-repository`, `github-remote-required`, `github-remote-mismatch`, `repository-destination-mismatch`.
 
 **Scale target.** One post under 30 s (PLAN.md); measured by `tests/box/bounty/measure-post.mjs`.
 
@@ -117,9 +103,9 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 **States.** adds a `paid` fact on `applied` (never a stage move); `withdrawn` paid marks.
 
 **Guarantees.**
-- PY1. There is no usual reward (BT110). Each bounty names its own reward with `create --reward` and no other money flag exists (`args.ts` `reward-agent-set`; `bt103.test.ts`).
+- PY1. There is no usual reward (BT110). Each bounty names its own reward with `post --reward` and no other money flag exists (`args.ts` `reward-agent-set`; `bt103.test.ts`).
 - PY2. The bound amount at post is what the issue and the pay message state — a rewritten record cannot shrink it (`boundAmount` reads `record.github.body`; `bt11.test.ts:402,424`).
-- PY3. A post states the named reward of its draft, and never less than the minimum; with none it is refused by name and changes nothing (`money.ts` `rewardForPost`; `bt103.test.ts`).
+- PY3. A post states the reward named on the command, and never less than the minimum; with none it is refused by name and changes nothing (`money.ts` `namedReward`; `bt103.test.ts`).
 - PY4. Only the merged solution earns the reward; a pay message names the solver whose PR merged (`bt11b-pass.test.ts:96,105`).
 - PY5. The tool never moves money: no transfer, no link opened — the pay-to line is parsed and reported only (`pay.ts`; `bt11b.test.ts:62,82`).
 - PY6. Payment facts stay on this computer: no command publishes the solver or the payment link (PLAN.md "payment stays private").
@@ -134,12 +120,12 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Commands and options.** Every command saves through `record.ts` and `keep.ts`. Nothing is shared between copies but what GitHub holds: the bounty's issue, its branch, its pull requests and the comments on them (`rebuild.ts`).
 
-**Inputs and outputs.** A computer keeps a bounty only while its work is unfinished (a draft, a stopped post, an apply or close whose GitHub part is not done): one file, `<git-common-dir>/omakase-box/<id>.json` (`bounty-file.ts`), written by temporary file and rename, user-only, and deleted by the command that finishes the work. Everything else is read from GitHub each time and not written to disk.
+**Inputs and outputs.** A computer keeps a bounty only while its work is unfinished (a stopped post, an apply or close whose GitHub part is not done): one file, `<git-common-dir>/omakase-box/<id>.json` (`bounty-file.ts`), written by temporary file and rename, user-only, and deleted by the command that finishes the work. Everything else is read from GitHub each time and not written to disk.
 
 **States.** All of them.
 
 **Guarantees.**
-- M1. Drafts stay local: nothing is pushed before post.
+- M1. A refused `post` leaves no file, no ref and nothing on GitHub (`post.test.ts`).
 - M7. A corrupt or superseded record shape degrades to a named corrupt fact or migrates (`record.ts` `asRecord`).
 - M8. History is never rewritten — `events` appends (`record.ts` header).
 - M13. A bounty this copy has no record of is rebuilt from its GitHub issue only when the account signed in here opened it, it names this repository and `box-bounty/<id>`, and the live branch is at the commit it names; anything else records nothing (`github-bounty.ts` `checkBounty`; `bt102.test.ts`).

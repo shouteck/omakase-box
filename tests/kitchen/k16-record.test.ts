@@ -116,7 +116,7 @@ describe('a stand-in run', () => {
     const shownCommands = screen.split('\n').filter(line => line.startsWith('$ omakase-box '));
     expect(shownCommands.length).toBeGreaterThanOrEqual(6);
     for (const line of shownCommands) expect(line).toMatch(/^\$ omakase-box /);
-    expect(transcript).toContain('cli.js bounty create');
+    expect(transcript).toContain('cli.js bounty post');
     expect(transcript).toContain('<tool>');
     // The tool's settings lived in the run's own folder, seen in `allow`'s
     // own output — and a run ends with no branch of its own left.

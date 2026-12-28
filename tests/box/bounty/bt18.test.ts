@@ -1,9 +1,10 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadRecord, settingsFile } from '../../../packages/box-bounty/index.js';
+import { settingsFile } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, ROOT, makeRepo, runRoot } from './support.js';
+import { unpostedFixture } from './github-fixture.js';
 
 // BT18: every command reads options through one parser driven by one table —
 // an option is understood or refused by name, --help/-h answers everywhere,
@@ -14,7 +15,7 @@ const bounty = (cwd: string, args: string[], input?: string) => cli(cwd, ['bount
 
 // Every command the option table lists; '' is the bare `omakase-box` overview.
 // BT110: `config` is removed (its option table entry went with it).
-const COMMANDS = ['', 'help', 'create', 'status', 'post', 'look', 'apply', 'close'];
+const COMMANDS = ['', 'help', 'status', 'post', 'look', 'apply', 'close'];
 const call = (dir: string, command: string, args: string[]) => bounty(dir, [...(command === '' ? [] : [command]), ...args]);
 
 describe('1. --help and -h on every command', () => {
@@ -43,18 +44,14 @@ it('2. status --repo=<path> is the same as status --repo <path>', () => {
   expect(equals.stdout).toBe(spaced.stdout);
 });
 
-it('3. create --task=TASK.md --reward=1 is the same as the spaced form', () => {
-  // Two identical repositories — the second create in one repository would
-  // see the first's .box record and report the never-ship removal.
-  const repoA = makeRepo({ 'TASK.md': 'Repair the app.\n', 'app.txt': 'owner bytes\n' });
-  const repoB = makeRepo({ 'TASK.md': 'Repair the app.\n', 'app.txt': 'owner bytes\n' });
-  const spaced = bounty(repoA, ['create', '--reward', '1', '--task', 'TASK.md']);
-  const equals = bounty(repoB, ['create', '--task=TASK.md', '--reward=1']);
+it('3. post --task=TASK.md --reward=1 is the same as the spaced form', () => unpostedFixture(({ repo }) => {
+  const spaced = bounty(repo, ['post', '--preview', '--reward', '1', '--task', 'TASK.md']);
+  const equals = bounty(repo, ['post', '--preview', '--task=TASK.md', '--reward=1']);
   expect(spaced.status, spaced.stderr).toBe(0);
   expect(equals.status, equals.stderr).toBe(0);
-  const norm = (text: string) => text.replace(/bt-[a-f0-9]{12}/g, 'bt-<id>').split(repoA).join('<repo>').split(realpathSync(repoA)).join('<repo>').split(repoB).join('<repo>').split(realpathSync(repoB)).join('<repo>').split(realpathSync.native(repoA)).join('<repo>').split(realpathSync.native(repoB)).join('<repo>');
+  const norm = (text: string) => text.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<time>');
   expect(norm(equals.stdout)).toBe(norm(spaced.stdout));
-});
+}));
 
 describe('4. an unknown option on every command is a usage error naming it', () => {
   for (const command of COMMANDS) {
@@ -70,8 +67,8 @@ describe('4. an unknown option on every command is a usage error naming it', () 
 
 it('5. --json is an ordinary option on every command (BT61 retired json-not-supported); the bare overview has none', () => {
   const dir = runRoot('bt18-json');
-  // BT61: post, apply and create take it now; outside a checkout each refuses by name, as one document and not as text.
-  for (const command of ['post', 'apply', 'create']) {
+  // BT61: post and apply take it now; outside a checkout each refuses by name, as one document and not as text.
+  for (const command of ['post', 'apply']) {
     const run = bounty(dir, [command, '--json']);
     expect([2, 3], `${command}: ${run.stdout}${run.stderr}`).toContain(run.status);
     expect(run.stderr, command).toBe('');
@@ -117,28 +114,11 @@ it('8. status -h is help; status -x is an unknown option, never an id', () => {
   expect(unknown.stderr).not.toContain('unknown-bounty');
 });
 
-it('9. create --task - still reads the task from standard input', () => {
-  const repo = makeRepo({ 'app.txt': 'owner bytes\n' });
-  const task = '# Repair the app.\nI tried the existing implementation twice.\n';
-  const run = bounty(repo, ['create', '--reward', '1', '--task', '-'], task);
-  expect(run.status, run.stderr).toBe(0);
-  const id = /bt-[a-f0-9]{12}/.exec(run.stdout)![0];
-  expect(loadRecord(repo, id).content?.task).toEqual({ file: 'standard input', text: task });
-});
-
 describe('10. the existing named refusals keep their reason names and exit codes', () => {
   // @guards D4
   it.each([
-    [['create', '--reward', '1', '--task', 'TASK.md', '--setup'], 'checks-removed'],
-    [['create', '--reward', '1', '--task', 'TASK.md', '--check'], 'checks-removed'],
-    [['create', '--reward', '1', '--task', 'TASK.md', '--guard'], 'checks-removed'],
-    [['create', '--reward', '1', '--task', 'TASK.md', '--amount', '5'], 'reward-agent-set'],
-    [['create', '--reward', '1', '--task', 'TASK.md', '--note', 'n'], 'create-option-retired'],
-    [['create', '--reward', '1', '--task', 'TASK.md', '--job', 'j'], 'create-option-retired'],
-    [['create', '--reward', '1', '--task', 'TASK.md', '--out', 'dir'], 'folder-delivery-retired'],
+    [['post', '--reward', '1', '--task', 'TASK.md', '--amount', '5'], 'reward-agent-set'],
     [['look', 'bt-000000000000', '1', '--from', 'dir'], 'folder-delivery-retired'],
-    [['post', 'bt-000000000000', '--to', 'dir'], 'folder-delivery-retired'],
-    [['post', 'bt-000000000000', '--reward', '5'], 'reward-agent-set'],
     [['apply', 'bt-000000000000', '1', '--yes'], 'merge-approval-agent'],
     [['answer'], 'command-removed'],
     [['owner', 'setup'], 'command-removed']
@@ -156,16 +136,4 @@ it('11. omakase-box --version and omakase-box --version print the package versio
     expect(run.status, run.stderr).toBe(0);
     expect(run.stdout.trim()).toBe(`omakase-box ${pkg.version}`);
   }
-});
-
-// BT113: the equals form of create's flags, with --reward in place of the removed --why.
-it('3. create --task=TASK.md --reward=1 is the same as the spaced form', () => {
-  const repoA = makeRepo({ 'TASK.md': 'Repair the app.\n', 'app.txt': 'owner bytes\n' });
-  const repoB = makeRepo({ 'TASK.md': 'Repair the app.\n', 'app.txt': 'owner bytes\n' });
-  const spaced = bounty(repoA, ['create', '--reward', '1', '--task', 'TASK.md']);
-  const equals = bounty(repoB, ['create', '--task=TASK.md', '--reward=1']);
-  expect(spaced.status, spaced.stderr).toBe(0);
-  expect(equals.status, equals.stderr).toBe(0);
-  const norm = (text: string) => text.replace(/bt-[a-f0-9]{12}/g, 'bt-<id>').split(repoA).join('<repo>').split(repoB).join('<repo>');
-  expect(norm(equals.stdout)).toBe(norm(spaced.stdout));
 });

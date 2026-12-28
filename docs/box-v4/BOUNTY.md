@@ -23,24 +23,21 @@ closure and branch removal continue. A failed block write is reported as
 write on an ended bounty. Compact ended `status` shows the cached last
 observation and names `status <id> --full` for a current issue-body comparison.
 A failed current read reports unavailable and labels any cached comparison.
-`post <id> --preview` shows the exact issue and
-publication plan before an owner has allowed posting and grants no authority.
+`post --preview` shows the exact issue and
+publication plan before anything is posted and grants no authority.
 
 A bounty is the task and the code — nothing else. **Nothing a solver wrote is ever run by the tool:** checks were
-removed on 11 October 2026, so `create` accepts no command flags at all —
-`--setup`, `--check` and `--guard` are each a named refusal (`checks-removed`)
-— and collecting, reporting and applying an answer runs no script,
+removed on 11 October 2026, so `post` accepts no command flags, and collecting, reporting and applying an answer runs no script,
 hook, filter, merge driver or submodule fetch the answer carries. An answer
 from any account can be listed, read and merged; choosing is always the
 agent's or the owner's.
 
 ```
-omakase-box create --task TASK.md --reward <dollars> [--title "<text>"] [--full] [--repo <path>]
+omakase-box post --task <file|-> --reward <whole dollars> [--preview] [--json] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty [--repo <path>]
 node packages/box-cli/dist/cli.js bounty help
 node packages/box-cli/dist/cli.js bounty status [id] [--full] [--comments] [--json] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty status <id> --wait [--timeout <seconds>] [--json] [--repo <path>]
-node packages/box-cli/dist/cli.js bounty post <id> [--preview] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty look [id] <n> [--full] [--export] [--json] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty apply [id] [<n>] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty close [id] [--reason "<text>"] [--repo <path>]
@@ -56,7 +53,7 @@ sits one option away behind `--full`. Standing explanations are said once
 the first time they apply, recorded in the owner's settings so they are
 never repeated, and live permanently in `help`.
 
-The owner's commands. Nothing asks permission; each bounty names its own reward with `create --reward` (BT110 removed `config`):
+The owner's commands. Nothing asks permission; each bounty names its own reward with `post --reward` (BT110 removed `config`):
 
 The commands folded away — `answer`, `questions`, `reply`, `undo`,
 `reject`, `withdraw`, `remind` (BT7c) and `confirm` (BT8) — each refuse by
@@ -67,7 +64,7 @@ hidden alias.
 
 `omakase-box status <id> --wait [--timeout <seconds>] [--json] [--repo <path>]`
 observes a posted bounty without changing it. It returns at once when an open
-solution is waiting (not a draft, not the poster's own), and otherwise as soon as
+solution is waiting (not a draft pull request, not the poster's own), and otherwise as soon as
 one arrives; an accepted or ended bounty returns at once and says so.
 
 The default timeout is 600 seconds, with integer values from 1 to 3600. Polls
@@ -80,7 +77,7 @@ because each poll reads GitHub's API, and always has a bounded timeout.
 solution arrived within the chosen seconds and nothing changed; both exit 0.
 SIGINT or SIGTERM returns `cancelled`, says nothing changed and exits 130.
 An unreadable upstream stops immediately with a named refusal (exit 3), never
-a retry or a successful empty result. Drafts refuse `wait-not-posted`; taken
+a retry or a successful empty result. Unfinished posts refuse `wait-not-posted`; taken
 bounties use `taken-status-options`. Unknown ids use `unknown-bounty`. `--wait`
 requires an id and cannot be combined with `--full` or `--comments`. `--timeout`
 needs `--wait`; invalid combinations or timeout values are usage errors (exit 2).
@@ -126,8 +123,8 @@ only in commands that would run that program anyway; presence checks are
 PATH lookups, never a spawned probe.
 
 Run inside a Git checkout (or pass `--repo`) — `help` works
-anywhere; `help` prints the whole journey on one screen. `create` writes the draft's file. Nothing leaves the
-machine until `post` publishes the GitHub issue and branch. Every outcome is a
+anywhere; `help` prints the whole journey on one screen. `post` publishes the GitHub issue and branch; with
+`--preview` nothing leaves the machine. Every outcome is a
 named state: refusals print
 `refused (<name>)` and exit 3; usage errors exit 2; operational failures
 exit 1. `--task` is embedded verbatim.
@@ -159,7 +156,7 @@ you can keep waiting or end it with `omakase-box close <id> --reason
 lines per command, the oldest first). Nothing happens automatically: the
 tool never closes, expires or changes a bounty on its own.
 
-`status` shows the drafts and unfinished work kept here, then the signed-in
+`status` shows the unfinished work kept here, then the signed-in
 account's open bounties read from GitHub, then the five bounties most recently
 closed, each on one short line from that same listing (`--full` lists all);
 `status <id>` reads any one of them, open or closed. When GitHub cannot be read,
@@ -218,16 +215,16 @@ later without breaking `@1`.
 
 **Forward compatibility.** Inside one schema version a document may gain keys, and an open field may gain values; a reader written for `@1` must ignore keys it does not know and must not treat an unknown value in an open field as an error. A key disappearing or being renamed, a type changing, a closed field gaining a value, any listed value disappearing, or a meaning changing is breaking and belongs in `@2`. Before 1.0 the owner may approve removals inside `@1` (BT109 did, for the solver's permission switch); the wave file lists each one, value by value, as an owner-approved breaking change. The value-like fields are on record in `tests/box/bounty/SURFACE.txt` as `values <schema> <path> open|closed ...`; values are `|`-separated and percent-encoded where a character needs it. Every value-like field is open except `foreignFields[].source`, whose only values are `solver` and `other account`. The open fields are:
 
-- `box-bounty/apply@2`: `outcome`, `stage`
+- `box-bounty/apply@3`: `outcome`, `stage`
 - `box-bounty/close@1`: `outcome`, `stage`
 - `box-bounty/discover@1`: `began`, `solving.mode`
 - `box-bounty/look-export@1`: `source`
 - `box-bounty/look@2`: `files[].change`, `payTo`, `tooLarge.reason`
-- `box-bounty/post@1`: `stage`
+- `box-bounty/post@2`: `outcome`
 - `box-bounty/refusal@1`: `refused`
 - `box-bounty/setup@1`: `action`
 - `box-bounty/status-wait@2`: `outcome`
-- `box-bounty/status@2`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].events[].stage`, `bounties[].github.formatRead`, `bounties[].github.formatRepair`, `bounties[].github.kind`, `bounties[].github.lifecycle`, `bounties[].github.pullRequests[].firstSight.local`, `bounties[].github.pullRequests[].firstSight.remote`, `bounties[].github.pullRequests[].payTo`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].landingChecks[].state`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`, `owner.decision`, `owner.decisionLevel`
+- `box-bounty/status@3`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].events[].stage`, `bounties[].github.formatRead`, `bounties[].github.formatRepair`, `bounties[].github.kind`, `bounties[].github.lifecycle`, `bounties[].github.pullRequests[].firstSight.local`, `bounties[].github.pullRequests[].firstSight.remote`, `bounties[].github.pullRequests[].payTo`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].landingChecks[].state`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`, `owner.decision`, `owner.decisionLevel`
 - `box-bounty/submit@1`: `outcome`
 - `box-bounty/take@1`: `outcome`, `stage`
 
@@ -263,10 +260,9 @@ these go here and not to standard output) and `foreignFields` (as above):
 
 | Command | Document | What it carries |
 |---|---|---|
-| `create` | `create@1` | `id`, `repoRoot`, `record`, `title`, `titleShortened`, `taskFile`, `reward`, `waitsForOwner`, `next` |
-| `post --preview` | `post-preview@1` | `id`, `posted: false`, `repository`, `branch`, `title`, `issueBody`, `base`, `head`, `tip`, `pushed`, `notIncluded` |
-| `post` | `post@1` | `id`, `posted: true`, `destination`, `repository`, `branch`, `base`, `commit`, `issue {number, url}`, `reward`, `notIncluded`, `stage`, `next` |
-| `apply` | `apply@2` | `id`, `outcome` (`applied` or `conflicts`), `pullRequest`, `mergeCommit`, `stage`, `conflicts`, `clean`, `commitsTouchingConflicts`, `base`, `pay`, `github {pending, closedNote}`, `notOnGitHub {upstream, ahead, publish}`, `resume`, `revert`, `job`, `next` |
+| `post --preview` | `post-preview@2` | `id` (`null` for a new post), `outcome` (`new`, `unfinished` or `already-open`), `repository`, `branch`, `title`, `issueBody`, `base`, `head`, `pushed`, `issue`, `reward`, `notIncluded` |
+| `post` | `post@2` | `id`, `outcome` (`posted`, `finished` or `already-open`), `destination`, `repository`, `branch`, `base`, `commit`, `issue {number, url}`, `reward`, `notIncluded`, `next` |
+| `apply` | `apply@3` | `id`, `outcome` (`applied` or `conflicts`), `pullRequest`, `mergeCommit`, `stage`, `conflicts`, `clean`, `commitsTouchingConflicts`, `base`, `pay`, `github {pending, closedNote}`, `notOnGitHub {upstream, ahead, publish}`, `revert`, `job`, `next` |
 | `close` | `close@1` | `id`, `outcome` (`closed`, `already-ended` or `attempt-withdrawn`), `stage`, `reason`, `pay`, `github {pending, closedNote}`, `job` |
 | `take` | `take@1` | `id`, `outcome`, `repository`, `stage`, `branch`, `bountyBranch`, `baseCommit`, `workspace`, `reward` |
 | `take --preview` | `take-preview@1` | `id`, `taken: false`, `repository`, `bountyBranch`, `branch`, `baseCommit`, `workspace`, `reward` |
@@ -275,23 +271,22 @@ these go here and not to standard output) and `foreignFields` (as above):
 | `setup` | `setup@1` | `action` (`setup`, `remove` or `help`) and `lines` |
 
 `foreignFields` lists, per document, the fields that can hold text a stranger chose: a solution's file names and commit
-subjects reach the working state after an `apply`, so `create`'s and `post --preview`'s paths and subjects are listed, as
+subjects reach the working state after an `apply`, so `post --preview`'s paths and subjects are listed, as
 are `apply`'s `conflicts`, `clean` and `pay`, and every `lines` that quotes them. A test (`bt61-boundary.test.ts`) puts a
 quote, a newline, a control character, a bidi override and a forged-schema fragment into each such field and checks that the
 text appears only under a listed field. A test (`bt61-agreement.test.ts`) maps every labelled line a mutating command prints
 (`next:`, `github:`, `reward:` ...) to a field the same document carries, and fails when one is missing.
 
-`status --json` (`status@2`) prints `{schema, repository, acting, board,
+`status --json` (`status@3`) prints `{schema, repository, acting, board,
 bounties, closed}` and each bounty carries `id, title, stage, createdAt,
-openedAt, lastActivityAt, baseCommit, reward, payment, board, owed_now, resume,
+openedAt, lastActivityAt, baseCommit, reward, payment, board, owed_now,
 github, notAccepted, events, next, corrupt, fromOthers`.
-`bounties` holds the drafts and unfinished work kept here and the open ones read
+`bounties` holds the unfinished work kept here and the open ones read
 from GitHub (with an id, that bounty, open or closed). `closed` lists the closed
 ones by `id, title, closedAt, issue, payment` from one listing, `payment` being
 the website's line while money is owed on one of the five most recent.
 `payment` on a bounty is `{owed, solver}` on a merged bounty whose bound
-reward is above $0, or `null`. `resume` is the saved job context (`{branch,
-commit}`) or `null`. A file that no longer reads is listed with
+reward is above $0, or `null`. A file that no longer reads is listed with
 `corrupt: true` and every fact `null`. `github`, when present, names the
 repository, branch, bound commit, issue number and URL, the issue's `state`
 beside the publication's own `lifecycle`, the issue-format comparison
@@ -496,11 +491,10 @@ When GitHub or Git refuses the push of a bounty branch or of a solution
 characters escaped — and does nothing after the push: fix what GitHub names,
 then run the same command again.
 
-For a prepared bounty, show exactly what becomes public before anything is
-published:
+Show exactly what becomes public before anything is published:
 
 ```
-node packages/box-cli/dist/cli.js bounty post <id> --preview
+node packages/box-cli/dist/cli.js bounty post --task TASK.md --reward <dollars> --preview
 ```
 
 This changes nothing. It asks the remote what it already has — fetched refs,
@@ -520,7 +514,7 @@ Posting is gated once by the owner's decision, not per bounty — see *The
 owner's one decision* below. With the tool allowed:
 
 ```
-node packages/box-cli/dist/cli.js bounty post <id>
+node packages/box-cli/dist/cli.js bounty post --task TASK.md --reward <dollars>
 ```
 
 The retired project limits file grants nothing and is no longer read.
@@ -699,18 +693,12 @@ that decision is not `allowed` the closing output says on one line that it
 closed up on GitHub without asking, naming the standing answer.
 
 If a push succeeds but the issue cannot be opened, the refusal is
-`github-post-incomplete`. The record states the known outside state. Repeat
-`post <id>` to finish; it recovers an issue whose response was lost
+`github-post-incomplete`. The record states the known outside state. Run the
+same `post` again to finish; it recovers an issue whose response was lost
 and never creates a second listing. To remove a partial post instead, run
 `close <id>`. Nothing here sends money or posts to a bounty site.
 Closing also finds and closes a successfully created issue whose response
 was lost, before it clears the outside work.
-
-Records from before this version still load. An unposted draft uses the
-GitHub journey. Old delivery records can be read with `status` and ended
-with `close`. Existing bounty folders beside
-projects are no longer used and may be deleted by hand. The tool leaves them
-alone.
 
 ## The owner's settings
 
@@ -744,28 +732,39 @@ reads it); else `origin` when it is a GitHub remote. Otherwise `post` refuses
 
 A reward another account may have edited is in doubt: `apply` refuses
 `reward-edited` until `--reward` states the amount it shows. A bounty
-states its own reward with `create --reward`, and `post` refuses one that states none.
+states its own reward with `post --reward`; without one `post` refuses (`reward-required`).
 
-`create` takes two required inputs and three optional ones:
+## `post`
 
-- `--task <file>` is a file describing what needs doing, written for the
-  solver. The project code is included automatically. Put what was tried in
-  that file. `--task -` reads the same text from standard input and creates no
-  task file. An empty file or empty standard input is `missing-task`.
-- Optional `--title "<text>"` follows the same shortening rule as the task's
-  first sentence: remove a leading Markdown heading marker, stop at the first
-  sentence and keep at most 80 characters before the ellipsis.
-- `--repo <path>` selects the checkout, as it does for other commands.
+One command makes a bounty. `--task <file>` describes what needs doing, written
+for the solver; `--task -` reads the same text from standard input. The project
+code is included automatically. The title is made from the first non-empty
+line: a leading Markdown heading marker is removed, it stops at the first
+sentence and keeps at most 80 characters before the ellipsis.
 
-`create --note`, `--job` and `--preview` refuse as `create-option-retired`
-without writing anything and name their replacement. None is an alias.
-`post --preview` shows the publication plan.
+Running the same post twice never makes two bounties. "The same task text" is
+the text with `\r\n` read as `\n`, trimmed, and exactly equal.
+
+- An unfinished post of the task on this computer, for the same repository and
+  account, is finished with its frozen commit, id, title, body and reward. A
+  different `--reward` refuses `post-unfinished`.
+- A task already open on GitHub (an open `box-bounty` issue of the signed-in
+  account, with a bounty marker, holding exactly this text) is shown and nothing
+  is posted, whatever `--reward` says. A closed issue does not count. If the
+  list cannot be read, nothing is posted.
+- Otherwise the record is written, the branch pushed, the issue created and the
+  board told. When posted, the file and its ref are removed. A first push GitHub
+  refuses removes both, so the next run starts from the new `HEAD`.
+
+Posts of one task on one computer run one at a time; a second one refuses
+`bounty-busy`. `--preview` reads the same things and writes nothing; where no id
+exists yet it prints `<id>`.
 
 ## What is kept — the bounty outlives the agent
 
 A computer keeps a bounty only while its work is unfinished: one plain JSON file,
 `<git-common-dir>/omakase-box/<id>.json`, so every worktree of a clone sees the
-same. There is a file only for a draft that is not posted, a post that stopped
+same. There is a file only for a post that stopped
 halfway, and an apply or close whose part on GitHub is not finished, including an
 acceptance still to be posted. The command that finishes the work deletes it. A
 posted open bounty and an ended bounty have no file: they are read from GitHub
@@ -780,21 +779,17 @@ again.
 Stages:
 
 ```
-drafted → posted → applied
+posting → posted → applied
 (ended early: rejected, withdrawn; an applied merge is reversed with ordinary
  git — the bounty stays applied)
 ```
 
-`status` lists open bounties first and names the next step. The public task is
-held in the draft until it is posted. A solution is named by its pull request
+`status` lists open bounties first and names the next step. A solution is named by its pull request
 number; `look <id> <n>` reads and checks that pull request, and `apply` runs
 every check again on the commit named.
 
-## The commands after create
+## The commands after post
 
-- `post <id>` publishes the issue and bounty branch on GitHub, after the
-  owner's standing decision and private-repository hard stop.
-  `post <id> --preview` publishes nothing and shows the same plan.
 - `look <id> <n>` reads and checks pull request `n` and shows the
   solver's diff inside a labelled block, marked as theirs. `--full` prints
   a large change; `--export` writes it to `.box/local/solutions/` and
@@ -843,14 +838,8 @@ revert is history you own, not a bounty transition, so the record stays
 
 `post --preview` is the only publication preview: the bounty branch commit,
 commits not yet pushed and how many uncommitted files are not included,
-computed at the moment that matters — a plan worked out at create could be
-stale by post time. No source copy or file count is written beside the
-project.
-
-Create drafts a local record only: it needs Git, starts no `gh` and makes
-no network call, and states nothing about what posting would publish —
-`post` works that out and shows the plan before anything becomes public.
-That holds when `gh` is missing, not signed in or GitHub cannot be reached.
+computed by the same reads the post makes. No source copy or file count is
+written beside the project.
 
 ## Checks were removed
 
@@ -868,6 +857,6 @@ dated history, not as anything about the current code.
 
 A bounty is its GitHub issue, its solutions are the pull requests into its
 branch, and accepting is the poster's comment. Another copy of the project
-reads those; the tool keeps no other shared history. Drafts, the working tree,
+reads those; the tool keeps no other shared history. Unfinished posts, the working tree,
 the local settings and every machine-only fact stay on the computer that made
 them.

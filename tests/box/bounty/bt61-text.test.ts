@@ -16,15 +16,15 @@ interface Entry { readonly args: readonly string[]; readonly stdout: string; rea
 
 describe('BT61: the text of every command is byte-identical to the snapshot', { timeout: 300000 }, () => {
   // BT110: the bounty names its reward at create (the fixture's record carries $10); config is removed.
-  const world = sharedFixture(undefined, undefined, 10);
-  const { repo, id, scratch, pr } = world;
+  const world = sharedFixture(undefined, undefined, 10, false);
+  const { repo, scratch, pr } = world;
+  let id = 'bt-000000000000';
   const seen: Entry[] = [];
   const dirs = (): string[] => [repo, scratch].flatMap(path => [path, path.replaceAll('\\', '/'), path.replaceAll('/', '\\')]).sort((a, b) => b.length - a.length);
   const normalise = (text: string): string => {
     let out = text;
     for (const path of dirs()) out = out.split(path).join('<dir>');
     return out
-      .replaceAll(id, '<id>')
       .replace(/bt-[a-f\d]{12}/g, '<id>')
       .replace(/\b[a-f\d]{40}\b/g, '<sha>')
       .replace(/\b[a-f\d]{12}\b/g, '<sha12>')
@@ -45,10 +45,11 @@ describe('BT61: the text of every command is byte-identical to the snapshot', { 
     run(['help']);
     run(['status']);
     run([id, '--help']);
-    run(['post', id, '--preview']);
-    run(['post', id]);
+    run(['post', '--task', 'TASK.md', '--reward', '10', '--preview']);
+    run(['post', '--task', 'TASK.md', '--reward', '10']);
+    id = (JSON.parse(spawnSync(process.execPath, [CLI_DIST, 'bounty', 'status', '--json'], { cwd: repo, encoding: 'utf8', env: process.env }).stdout) as { bounties: { id: string }[] }).bounties[0]!.id;
     run(['status']);
-    pr('solver-a');
+    pr('solver-a', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     run(['status']);
     run(['look', id, '1']);
     run(['apply', id, '1', prHead(Number(1)) ?? '']);

@@ -7,7 +7,7 @@
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { sharedFixture, prHead } from './github-fixture.js';
-import { CLI_DIST, makeRepo } from './support.js';
+import { CLI_DIST } from './support.js';
 
 type Doc = Record<string, unknown>;
 const box = (cwd: string, args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
@@ -39,12 +39,10 @@ const has = (document: unknown, pointer: string): boolean => {
 
 // Every label a command's text can print, mapped to the pointer that carries the same fact, or to null with the reason in NOT_FACT.
 const LABELS: Record<string, Record<string, string | null>> = {
-  create: { 'next': '/next', 'title': '/title', 'record': '/record' },
   'post --preview': { 'next': null },
   post: { 'next': '/next' },
-  // The owner's block after a merge (`bounty`, `merged solution`, `merged in`, `reward`) is the `pay` lines; the resume block
-  // (`branch`) is `resume`.
-  apply: { 'github': '/github/closedNote', 'next': '/next', 'not on github yet': '/notOnGitHub', 'bounty': '/pay', 'merged solution': '/pay', 'merged in': '/pay', 'reward': '/pay', 'branch': '/resume/branch' },
+  // The owner's block after a merge (`bounty`, `merged solution`, `merged in`, `reward`) is the `pay` lines.
+  apply: { 'github': '/github/closedNote', 'next': '/next', 'not on github yet': '/notOnGitHub', 'bounty': '/pay', 'merged solution': '/pay', 'merged in': '/pay', 'reward': '/pay' },
   close: { 'github': '/github/closedNote', 'bounty': '/pay', 'merged solution': '/pay', 'merged in': '/pay', 'reward': '/pay' }
 };
 const NOT_FACT: Record<string, Record<string, string>> = {
@@ -52,8 +50,8 @@ const NOT_FACT: Record<string, Record<string, string>> = {
 };
 
 describe('every label a mutating command prints is a document fact or a named non-fact', { timeout: 300000 }, () => {
-  const world = sharedFixture();
-  const { repo, id, pr } = world;
+  const world = sharedFixture(undefined, undefined, 0, false);
+  const { repo, pr } = world;
   const failures: string[] = [];
   const check = (command: string, cwd: string, args: string[]): Doc => {
     const ran = box(cwd, args);
@@ -69,13 +67,11 @@ describe('every label a mutating command prints is a document fact or a named no
     return document;
   };
 
-  it('the journey: create, preview, post, apply, close', () => world.run(() => {
-    const plain = makeRepo({ 'TASK.md': 'Fix it.\n' });
-    check('create', plain, ['create', '--reward', '1', '--task', 'TASK.md', '--json']);
-    check('post --preview', repo, ['post', id, '--preview', '--json']);
-    box(repo, ['allow', 'owner/project', '--reward', '10']);
-    check('post', repo, ['post', id, '--json']);
-    pr('solver-a');
+  it('the journey: preview, post, apply, close', () => world.run(() => {
+    const asked = ['post', '--task', 'TASK.md', '--reward', '10'];
+    check('post --preview', repo, [...asked, '--preview', '--json']);
+    const id = String(check('post', repo, [...asked, '--json'])['id']);
+    pr('solver-a', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     box(repo, ['look', id, '1']);
     check('apply', repo, ['apply', id, '1', prHead(Number(1)) ?? '', '--json']);
     check('close', repo, ['close', id, '--json']);

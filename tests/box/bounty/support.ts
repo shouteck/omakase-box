@@ -215,6 +215,8 @@ export const writeRecordRaw = (repo: string, id: string, text: string): void => 
   forgetRecord(repo, id);
 };
 export const recordIds = (repo: string): string[] => storeRecordIds(repo);
+/** The id of the post that stopped on this computer. */
+export const unfinishedId = (repo: string): string | undefined => storeRecordIds(repo)[0];
 export const recordExists = (repo: string, id: string): boolean => storeRecordExists(repo, id);
 export const removeRecord = (repo: string, id: string): void => dropStored(repo, id);
 export const openLine = (repo: string): string => readFileSync(boxFile(repo, 'OPEN'), 'utf8');

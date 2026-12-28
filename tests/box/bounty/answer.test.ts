@@ -1,11 +1,9 @@
-import { planBounty } from './owner-settings.js';
 import { postToGitHub, collectPullRequest, applyPullRequest, applyGitHub, closeGitHub, statusGitHub, pullRequestFor, solverCli } from './github-solver.js';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, BountyRefused, closeBounty, finalizeBounty, lookBounty, postBounty, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
-import type { CreateOptions } from '../../../packages/box-bounty/index.js';
+import { applyBounty, BountyRefused, closeBounty, lookBounty, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, fingerprint, git, listTree, makeRepo, ownerSays, readRecord, runRoot, write } from './support.js';
 
 // The return journey: a solver hands the bounty folder back; `look --from`
@@ -21,19 +19,14 @@ const refusalOf = (run: () => unknown): string => {
   return '';
 };
 
-function options(repo: string, extra: Partial<CreateOptions> = {}): CreateOptions {
-  write(repo, 'TASK.md', 'the task\n');
-  return { repoPath: repo, title: 'a task', taskPath: join(repo, 'TASK.md'), ...extra };
-}
-
 // create → post, the whole outbound half — the owner already allowed the
 // tool (BT8: one decision, not one per bounty). `delivered` is the copy a
 // solver edits and hands back through `look --from`.
-function posted(repo: string, extra: Partial<CreateOptions> = {}): { id: string; folder: string; delivered: string } {
-  const result = finalizeBounty(planBounty(options(repo, extra)));
+function posted(repo: string): { id: string; folder: string; delivered: string } {
+  write(repo, 'TASK.md', 'the task\n');
   ownerSays(repo, 'allowed');
-  const { destination } = postToGitHub(repo, result.id);
-  return { id: result.id, folder: destination, delivered: destination };
+  const { id, destination } = postToGitHub(repo, { title: 'a task' });
+  return { id, folder: destination, delivered: destination };
 }
 
 // The solver's return: the delivered folder copied to a scratch dir, with the
@@ -301,13 +294,9 @@ describe('apply and close — stage rules and the dirty-worktree boundary', () =
     expect(readRecord(repo, id).stage).toBe('posted');
   });
 
-  it('apply names wrong-stage and already-ended refusals; close ends any open stage', () => {
+  it('apply names already-ended refusals; close ends an open bounty', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
-    const drafted = finalizeBounty(planBounty(options(repo)));
-    expectRefusal(() => applyGitHub(repo, drafted.id), 'wrong-stage');
-    // close works where only withdraw once did — a draft ends as withdrawn.
-    expect(closeGitHub(repo, drafted.id).outcome).toBe('withdrawn');
-    const { id } = posted(repo, { });
+    const { id } = posted(repo);
     expectRefusal(() => applyGitHub(repo, id), 'commit-missing');
     expect(closeGitHub(repo, id, 'closed early').outcome).toBe('rejected');
     expect(readRecord(repo, id).stage).toBe('rejected');

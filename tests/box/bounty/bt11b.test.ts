@@ -7,7 +7,7 @@ import { applyBounty, closeBounty, loadRecord, lookBounty, parsePayTo, payToLine
 import { git, readRecordRaw, writeRecordRaw } from './support.js';
 import { fixture, postedFixture } from './github-fixture.js';
 // A fixture whose bounty names $5 from the start: the reward these tests used to write into the settings file.
-const fixture5 = (run: Parameters<typeof fixture>[0], title?: string) => fixture(run, title, undefined, undefined, undefined, 5);
+const fixture5 = (run: Parameters<typeof fixture>[0], title?: string) => fixture(run, title, undefined, 5);
 import type { GhState } from './github-fixture.js';
 
 // BT11b — the solver's payment link. A solver who wants paying puts `pay-to:`
@@ -93,7 +93,6 @@ describe('the pay-to parser', () => {
 // ---------------------------------------------------------------------------
 
 it('the posted issue asks how to be paid only when the bounty states a reward', () => fixture5(({ repo, id, scratch, state }) => {
-  postBounty(repo, id, 'github');
   const posted = state().issues[0]!.body;
   expect(posted).toContain('To be paid, say how in your pull request.');
   expect(posted).not.toContain('pay-to:');
@@ -103,7 +102,6 @@ it('the posted issue asks how to be paid only when the bounty states a reward', 
 }, 'Repair app'));
 
 it('a zero-reward bounty never mentions pay-to', () => fixture(({ repo, id, state }) => {
-  postBounty(repo, id, 'github');
   const posted = state().issues[0]!.body;
   expect(posted).not.toContain('pay-to');
   expect(posted).not.toContain('"payment"');
@@ -115,7 +113,6 @@ it('a zero-reward bounty never mentions pay-to', () => fixture(({ repo, id, stat
 // ---------------------------------------------------------------------------
 
 it('list and look state the pay fact next to each solution when a reward is stated', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
-  postBounty(repo, id, 'github');
   pr('solver1'); body(state, update, 1, `fix for the bounty\npay-to: ${STRIPE_TEST}`);
   pr('solver2'); body(state, update, 2, 'my fix\npay-to: https://buy.stripe.com.evil.invalid/abc123 pay me fast');
   const result = lookBounty(repo, id, 1);
@@ -145,7 +142,6 @@ it('at $0 the pay fact is never shown', () => postedFixture(({ repo, id, state, 
 // ---------------------------------------------------------------------------
 
 it('applying a solution with a recognised link tells the owner whom to pay, twice', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
-  postBounty(repo, id, 'github');
   pr('solver1'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
   lookBounty(repo, id, 1);
   const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
@@ -162,7 +158,6 @@ it('applying a solution with a recognised link tells the owner whom to pay, twic
 }, 'Repair app'));
 
 it('a merged solution without a recognised link is stated, with its pull request', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
-  postBounty(repo, id, 'github');
   pr('solver2'); body(state, update, 1, `fix\npay-to: hand it over at noon`);
   lookBounty(repo, id, 1);
   const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
@@ -183,7 +178,6 @@ it('a merged $0 bounty or a bounty closed without merge never mentions pay', () 
 }, { collected: false }));
 
 it('closing a rewarded bounty without a merge produces no pay message', () => fixture5(({ repo, id, scratch }) => {
-  postBounty(repo, id, 'github');
   const result = closeBounty(repo, id);
   expect(result.outcome).toBe('withdrawn');
   expect(result.payMessage).toBeUndefined();
@@ -195,7 +189,6 @@ it('closing a rewarded bounty without a merge produces no pay message', () => fi
 // ---------------------------------------------------------------------------
 
 it('records from before the wave load and carry no pay fields', () => fixture(({ repo, id }) => {
-  postBounty(repo, id, 'github');
   const record = JSON.parse(readRecordRaw(repo, id));
   delete record.github.seenPullRequests?.[0]?.payTo;
   writeRecordRaw(repo, id, JSON.stringify(record));
@@ -203,7 +196,6 @@ it('records from before the wave load and carry no pay fields', () => fixture(({
 }, 'Repair app'));
 
 it('the same-second solver commits now differ (the bt7b flake fix)', () => fixture(({ repo, id, pr }) => {
-  postBounty(repo, id, 'github');
   const first = pr('solver1');
   const second = pr('solver2');
   expect(first).not.toBe(second);

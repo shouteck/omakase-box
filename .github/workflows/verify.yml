@@ -77,13 +77,9 @@ on:
       # K76: doc-shaped files a product test or package names (suite.mjs productNames). A kitchen test
       # checks every tracked file against isInert, so this list cannot drift from it.
       - '.gitignore'
-      - 'CLAUDE.md'
       - 'CONTRIBUTING.md'
       - 'README.md'
-      - 'docs/box-v4/BOUNTY-FORMAT.md'
       - 'docs/box-v4/LAUNCH.md'
-      - 'docs/box-v4/launch/getting-started.md'
-      - 'docs/box-v4/launch/queue-handoff.md'
       - 'kitchen/memory/measure.mjs'
       - 'kitchen/scenarios/bt4.md'
 

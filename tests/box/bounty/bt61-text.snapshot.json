@@ -3,7 +3,7 @@
     "args": [
       "help"
     ],
-    "stdout": "omakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n  create --task <file> --reward <dollars>   save the task\n  post <id> --preview          show what becomes public\n  post <id>                    publish it on GitHub\n                               Everything you commit and write in the task becomes public.\n  status [<id>]                see your bounties and their solutions\n  look <id> <n>                read a solution\n  accept <id> <n> <commit>     accept it, which starts the payment\n  unaccept <id>                undo that, until payment starts\n  apply <id> <n> <commit>      merge it, which also accepts it\n  close <id>                   end the bounty without a solution\n\nSolve a bounty\n  discover                     list open bounties\n  take <id>                    get a copy of the code\n  submit <id>                  send your commits as a pull request\n  status <id>                  follow it until it is paid\n\nMore\n  <command> --help             every option of a command\n  setup [--remove]             add or remove the tool's skill\n  https://omakasebox.dev/start/\n\nNeeds git 2.40 and GitHub CLI 2.0, signed in (or GH_TOKEN).\n",
+    "stdout": "omakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n  post --task <file> --reward <dollars>\n                               publish a task on GitHub; --preview shows what becomes public\n                               Everything you commit and write in the task becomes public.\n  status [<id>]                see your bounties and their solutions\n  look <id> <n>                read a solution\n  accept <id> <n> <commit>     accept it, which starts the payment\n  unaccept <id>                undo that, until payment starts\n  apply <id> <n> <commit>      merge it, which also accepts it\n  close <id>                   end the bounty without a solution\n\nSolve a bounty\n  discover                     list open bounties\n  take <id>                    get a copy of the code\n  submit <id>                  send your commits as a pull request\n  status <id>                  follow it until it is paid\n\nMore\n  <command> --help             every option of a command\n  setup [--remove]             add or remove the tool's skill\n  https://omakasebox.dev/start/\n\nNeeds git 2.40 and GitHub CLI 2.0, signed in (or GH_TOKEN).\n",
     "stderr": "",
     "status": 0
   },
@@ -11,7 +11,7 @@
     "args": [
       "status"
     ],
-    "stdout": "omakase-box status — 1 open bounty in <dir>\n  <id>  drafted  \"Repair app\"  — open today; no solution yet\n      next: deliver it — omakase-box post <id> (preview first with --preview)\n      Saved job context (<id>) — where the work stood when the bounty was created\n        branch: \"main\"\nended: none\n",
+    "stdout": "omakase-box status — no open bounties in <dir>\nnext: omakase-box post --task <file> --reward <dollars>\nended: none\n",
     "stderr": "",
     "status": 0
   },
@@ -21,25 +21,31 @@
       "--help"
     ],
     "stdout": "",
-    "stderr": "omakase-box <id> is not a bounty command — run omakase-box help for the journey\nomakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n  create --task <file> --reward <dollars>   save the task\n  post <id> --preview          show what becomes public\n  post <id>                    publish it on GitHub\n                               Everything you commit and write in the task becomes public.\n  status [<id>]                see your bounties and their solutions\n  look <id> <n>                read a solution\n  accept <id> <n> <commit>     accept it, which starts the payment\n  unaccept <id>                undo that, until payment starts\n  apply <id> <n> <commit>      merge it, which also accepts it\n  close <id>                   end the bounty without a solution\n\nSolve a bounty\n  discover                     list open bounties\n  take <id>                    get a copy of the code\n  submit <id>                  send your commits as a pull request\n  status <id>                  follow it until it is paid\n\nMore\n  <command> --help             every option of a command\n  setup [--remove]             add or remove the tool's skill\n  https://omakasebox.dev/start/\n\nNeeds git 2.40 and GitHub CLI 2.0, signed in (or GH_TOKEN).\n",
+    "stderr": "omakase-box <id> is not a bounty command — run omakase-box help for the journey\nomakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n  post --task <file> --reward <dollars>\n                               publish a task on GitHub; --preview shows what becomes public\n                               Everything you commit and write in the task becomes public.\n  status [<id>]                see your bounties and their solutions\n  look <id> <n>                read a solution\n  accept <id> <n> <commit>     accept it, which starts the payment\n  unaccept <id>                undo that, until payment starts\n  apply <id> <n> <commit>      merge it, which also accepts it\n  close <id>                   end the bounty without a solution\n\nSolve a bounty\n  discover                     list open bounties\n  take <id>                    get a copy of the code\n  submit <id>                  send your commits as a pull request\n  status <id>                  follow it until it is paid\n\nMore\n  <command> --help             every option of a command\n  setup [--remove]             add or remove the tool's skill\n  https://omakasebox.dev/start/\n\nNeeds git 2.40 and GitHub CLI 2.0, signed in (or GH_TOKEN).\n",
     "status": 2
   },
   {
     "args": [
       "post",
-      "<id>",
+      "--task",
+      "TASK.md",
+      "--reward",
+      "10",
       "--preview"
     ],
-    "stdout": "GitHub preview: owner/project, public. Anyone can read the issue and branch.\nBranch: box-bounty/<id> → <sha>\nBase: commit <sha> — the newest commit on the current branch the repository already has\nWhat becomes public that was not:\n  nothing new is published\nIssue title: [box bounty <id>] Repair app\nIssue body:\n**$10 reward**\n\n## What is wanted\n\nRepair the app.\n\n## How to answer\n\n1. Fork this repository and start from the branch `box-bounty/<id>`.\n2. Open a pull request into that same branch, not the main branch.\n\nOr let the tool do both: `omakase-box take <id>`. To install it: `npx -y omakase-box setup`.\n\n## Reward\n\nOnce a solution is accepted or merged, its solver is owed the full $10. One solution earns it.\n\nTo be paid, say how in your pull request.\n\nLicence: no licence file was found at the branch root.\n\n<!-- box-bounty:<id> -->\n<!-- box-bounty-format\n{\"schemaVersion\":2,\"kind\":\"box-bounty\",\"id\":\"<id>\",\"repository\":\"owner/project\",\"workCommit\":\"<sha>\",\"branch\":\"box-bounty/<id>\",\"withChanges\":false,\"createdAt\":\"<time>\",\"state\":{\"kind\":\"open\"},\"reward\":{\"amount\":10,\"currency\":\"USD\"},\"terms\":\"merged-solution-earns-whole\"}\n-->\n\npreview only — nothing was posted. Run again without --preview to publish it.\n",
+    "stdout": "GitHub preview: owner/project, public. Anyone can read the issue and branch.\nBranch: box-bounty/<id> → <sha>\nBase: commit <sha> — the newest commit on the current branch the repository already has\nWhat becomes public that was not:\n  nothing new is published\nIssue title: [box bounty <id>] Repair app\nIssue body:\n**$10 reward**\n\n## What is wanted\n\nRepair app\n\nRepair the app.\n\n## How to answer\n\n1. Fork this repository and start from the branch `box-bounty/<id>`.\n2. Open a pull request into that same branch, not the main branch.\n\nOr let the tool do both: `omakase-box take <id>`. To install it: `npx -y omakase-box setup`.\n\n## Reward\n\nOnce a solution is accepted or merged, its solver is owed the full $10. One solution earns it.\n\nTo be paid, say how in your pull request.\n\nLicence: no licence file was found at the branch root.\n\n<!-- box-bounty:<id> -->\n<!-- box-bounty-format\n{\"schemaVersion\":2,\"kind\":\"box-bounty\",\"id\":\"<id>\",\"repository\":\"owner/project\",\"workCommit\":\"<sha>\",\"branch\":\"box-bounty/<id>\",\"withChanges\":false,\"createdAt\":\"<time>\",\"state\":{\"kind\":\"open\"},\"reward\":{\"amount\":10,\"currency\":\"USD\"},\"terms\":\"merged-solution-earns-whole\"}\n-->\n\npreview only — nothing was posted. Run again without --preview to publish it.\n",
     "stderr": "",
     "status": 0
   },
   {
     "args": [
       "post",
-      "<id>"
+      "--task",
+      "TASK.md",
+      "--reward",
+      "10"
     ],
-    "stdout": "<id> — posted — delivered to https://github.com/owner/project/issues/1\nnext: omakase-box status reads the pull requests; omakase-box look <id> <number> collects one and shows its change\n",
+    "stdout": "<id> — posted — https://github.com/owner/project/issues/1\nnext: omakase-box status <id>\n",
     "stderr": "",
     "status": 0
   },
@@ -84,7 +90,7 @@
     "args": [
       "status"
     ],
-    "stdout": "omakase-box status — no open bounties in <dir>\nended: <id> closed \"Repair app\"\nnext: create one with omakase-box create --task <file> --reward <dollars>\n",
+    "stdout": "omakase-box status — no open bounties in <dir>\nended: <id> closed \"Repair app\"\nnext: omakase-box post --task <file> --reward <dollars>\n",
     "stderr": "",
     "status": 0
   },
@@ -103,7 +109,7 @@
       "owner/project"
     ],
     "stdout": "",
-    "stderr": "deny refused (command-removed): omakase-box deny was removed; nothing asks permission now. next: omakase-box create --reward <whole dollars> names a reward on a bounty\n",
+    "stderr": "deny refused (command-removed): omakase-box deny was removed; nothing asks permission now. next: omakase-box post --task <file> --reward <dollars>\n",
     "status": 3
   },
   {

@@ -29,7 +29,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 
 export const AMOUNT_CENTS = 100;
-export const STEPS = ['created', 'posted', 'submitted', 'looked', 'accepted', 'unaccepted', 'merged', 'asked', 'again', 'done'];
+export const STEPS = ['posted', 'submitted', 'looked', 'accepted', 'unaccepted', 'merged', 'asked', 'again', 'done'];
 export const RUN_NAMES = [
   'Stripe, automatic',
   'PayPal, one click',
@@ -190,12 +190,13 @@ async function boardPayment(ctx, id) {
 
 /** The bounty, its pull request and the solver's commit, all through the tool and the solver's git. */
 async function openAndSubmit(ctx, d, state, title) {
-  await d.once('created', async () => {
-    const created = await ctx.tool('owner', 'create', '--title', title, '--task', 'TASK.md', '--reward', '1', '--json');
-    state.bounty = created.id;
+  await d.once('posted', async () => {
+    // Each run has its own task file (prepareTools): the same task twice would be the same bounty.
+    const posted = await ctx.tool('owner', 'post', '--task', `TASK-${title.split(' ').at(-1)}.md`, '--reward', '1', '--json');
+    state.bounty = posted.id;
+    await ctx.refresh();
   });
   const id = state.bounty;
-  await d.once('posted', async () => { await ctx.tool('owner', 'post', id, '--json'); await ctx.refresh(); });
   await d.once('submitted', async () => { const submitted = await ctx.solverSubmit(id); state.pull = submitted.number; state.sha = submitted.sha; });
   await d.once('looked', () => ctx.tool('owner', 'look', id, String(state.pull), '--json'));
 }

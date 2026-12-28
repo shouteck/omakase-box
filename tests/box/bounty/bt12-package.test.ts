@@ -116,7 +116,7 @@ describe('the artifact carries no machine paths', () => {
       expect(text, name).not.toContain('dist/cli.js');
     }
     // And the messages a user can actually print say `box …` only.
-    for (const argv of [['bounty', 'help'], ['bounty', 'create', '--help'], ['--help']]) {
+    for (const argv of [['bounty', 'help'], ['bounty', 'post', '--help'], ['--help']]) {
       const run = spawnSync(process.execPath, [join(out, 'package', 'dist', 'box.js'), ...argv], { encoding: 'utf8' });
       expect(run.status, argv.join(' ')).toBe(0);
       expect(run.stdout + run.stderr, argv.join(' ')).not.toMatch(/cli\.js|packages[\/]|node\b.*bounty/);

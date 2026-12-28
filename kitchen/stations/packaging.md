@@ -54,7 +54,6 @@ Each trap names the wave that taught it; that wave file has the story.
 - K14 counts Git process starts: new checks ride the pin layer's single `git config` read; pre-check `.git/index` bytes in Node before spawning `ls-files`; K14 measures the **built `dist`** — rebuild before trusting a start count.
 - **A copy of a stranger's tree is a second boundary** — what may run there (info/attributes, hooks), which byte form lives there, what is checked on the way back; `git worktree remove` deletes before registration and fails on Windows while a process sits in the folder (BT7, parked).
 - **Verify outside state independently** (`gh api`, `git ls-remote`), never the tool's word. `undone` is terminal; closed-by-base-deletion reads as rejection (BT6a). `allowedDestinations` gates both directions.
-- **Fresh-reader journeys reuse `bt8b-fixtures.mjs`** (per-case repos, isolated settings, the exact SHA's built CLI); cold ones reuse `bt17-measure.mjs` (evidence card).
 - Name negative candidates by the actual source mutation: a cosmetic change is not a probe. **A clean install proves nothing**; only loading the code shows a dangling link (A0).
 - **A produced artifact is not evidence of what it claims:** rebuild from the current commit first (K16). Read `package.json` lazily: tests relocate the bundle (BT72).
 - **Parseable is not the promised wire format** — validate or normalize at the boundary; test malformed *and* parseable-but-nonconforming (BT35).
