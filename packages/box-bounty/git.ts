@@ -99,9 +99,8 @@ function operationIndex(args: readonly string[]): number {
 //             driver — whatever the attributes select. A call added later
 //             lands here.
 //   'owner'   Only the owner's own content is in play, in the owner's own
-//             repository: reads of the owner's working tree and the dry merge.
-//             The owner's configured filters and merge drivers behave as in
-//             plain Git.
+//             repository: reads of the owner's working tree. The owner's
+//             configured filters behave as in plain Git.
 //
 // Said with ownerGit / ownerGitOutcome. An unmarked call that should have been
 // 'owner' gives wrong bytes, which a test can see; the opposite mistake could
@@ -307,9 +306,9 @@ export type DryMerge =
 // the base itself is foreign (undoing a merge), callers pass the pre-merge
 // parent instead.
 export function mergeTree(repo: string, base: string, ours: string, theirs: string, attrSource?: string): DryMerge {
-  // The owner's repository: the dry read answers what the landing merge there
-  // would do, so it runs as that merge does.
-  const run = ownerGitOutcome(repo, ['merge-tree', '--write-tree', '-z', '--name-only', `--merge-base=${base}`, ours, theirs], { GIT_ATTR_SOURCE: attrSource ?? base });
+  // A dry read runs nothing the configuration names: filters and merge drivers are pinned empty, so a path only a
+  // driver would settle reads as a conflict.
+  const run = gitOutcome(repo, ['merge-tree', '--write-tree', '-z', '--name-only', `--merge-base=${base}`, ours, theirs], { GIT_ATTR_SOURCE: attrSource ?? base });
   const oid = (run.stdout.split('\0')[0] ?? '').trim();
   if (!/^[0-9a-f]{40}$/.test(oid)) {
     return { kind: 'untestable', detail: `git merge-tree could not merge (exit ${run.status}): ${(run.stderr || run.stdout || run.error?.message || '').trim()}` };

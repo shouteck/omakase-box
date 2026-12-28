@@ -59,7 +59,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 **States.** Moves nothing; a solution is named by its pull request and nothing about it is kept.
 
 **Guarantees.**
-- R1. `look` runs nothing a solver wrote — collection and the dry merge read objects only, and diffs pin `GIT_ATTR_SOURCE` (`git.ts` header). `apply`'s one merge runs with hooks off (`git.ts` `ownerMerge`) and otherwise with the owner's own configuration, filters and merge drivers included.
+- R1. Nothing in a solution runs when it is looked at, checked or accepted: collection and the dry merges read objects, with configured filters and merge drivers pinned empty, and diffs pin `GIT_ATTR_SOURCE` (`git.ts` header). `apply`'s one merge is an ordinary Git merge with hooks off (`git.ts` `ownerMerge`) under the poster's own settings: a configured filter or merge driver that runs a script from this repository runs the solution's version.
 - R2. Facts, never a verdict — a solution that does not fix the task is shown like any other (`answer.test.ts`).
 - R4. A return that changes nothing is `answer-empty`, never a pass (`collect.ts:292`).
 - R5. A hostile link, submodule or unsafe path in the PR tree is refused (`collect.ts:265` `answer-unsafe-path`).

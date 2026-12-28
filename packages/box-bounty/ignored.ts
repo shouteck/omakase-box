@@ -2,7 +2,7 @@
 // merges, every path the merge would write that this branch does not track is looked for on disk.
 import { lstatSync, readdirSync, type Stats } from 'node:fs';
 import { join } from 'node:path';
-import { gitOutcome, ownerGitOutcome } from './git.js';
+import { gitOutcome } from './git.js';
 
 const nul = (text: string): string[] => text.split('\0').filter(Boolean);
 const fold = (name: string): string => name.normalize('NFC').toLowerCase();
@@ -22,7 +22,7 @@ function onDisk(folder: string, name: string): string {
  * Null when Git cannot say what the merge would write.
  */
 export function ignoredInTheWay(root: string, head: string): string[] | null {
-  const merged = ownerGitOutcome(root, ['merge-tree', '--write-tree', '-z', 'HEAD', head]);
+  const merged = gitOutcome(root, ['merge-tree', '--write-tree', '-z', 'HEAD', head]);
   const tree = merged.stdout.split('\0')[0]?.trim() ?? '';
   if (!/^[a-f\d]{40}$/.test(tree)) return null;
   const added = gitOutcome(root, ['diff-tree', '-r', '-z', '--name-only', '--no-renames', '--diff-filter=A', 'HEAD', tree]);

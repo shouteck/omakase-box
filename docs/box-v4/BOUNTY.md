@@ -24,9 +24,9 @@ write on an ended bounty. Compact ended `status` shows the cached last
 observation and names `status <id> --full` for a current issue-body comparison.
 A failed current read reports unavailable and labels any cached comparison.
 
-A bounty is the task and the code — nothing else. **Nothing a solver wrote is ever run by the tool:** checks were
-removed on 11 October 2026, so `post` accepts no command flags, and collecting, reporting and applying an answer runs no script,
-hook, filter, merge driver or submodule fetch the answer carries. An answer
+A bounty is the task and the code — nothing else. **Nothing in a solution runs when it is looked at, checked or accepted.** Checks were
+removed on 11 October 2026, so `post` accepts no command flags. `apply` is the poster's decision to use the work: an
+ordinary Git merge, under the poster's own Git settings. An answer
 from any account can be listed, read and merged; choosing is always the
 agent's or the owner's.
 
@@ -318,8 +318,9 @@ working tree.
    Then the solution is checked: it descends from the posted commit, holds no link, submodule or unsafe name, is not
    empty, and nobody else changed the bounty branch.
 2. The head is merged into the current branch: one `git merge --no-ff` with your identity and configuration, message
-   `Merge #<n> for <id>: <title>`. Hooks are off for this one call, so nothing in a solution runs before you run it.
-   Your filters and merge drivers run as in plain Git. When the branch already holds the head there is nothing to merge.
+   `Merge #<n> for <id>: <title>`. Hooks are off for this one call.
+   The merge uses your own Git settings. If a filter or merge driver you configured runs a script from this repository, it runs the version in the solution, so read the solution with look first.
+   When the branch already holds the head there is nothing to merge.
    - A conflict is left as Git leaves it and nothing is accepted (`merge-conflict`): resolve and commit, then run the
      same command again, or `git merge --abort`.
    - Git overwrites ignored files without a word, so a merge that would write over one here is refused first
@@ -626,7 +627,7 @@ change. It records facts without executing any solver program.
 
 **The tool states facts, never a verdict.** A wrong fact is a bug we can
 find; a wrong verdict misleads and cannot be traced. Nothing in a solution is
-run, and `look` says so. Nothing is merged until `apply` or a merge on GitHub; `close <id>`
+run by `look`, and it says so. Nothing is merged until `apply` or a merge on GitHub; `close <id>`
 ends the bounty without a solution.
 
 ## Checks were removed
