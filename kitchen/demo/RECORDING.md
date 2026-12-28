@@ -30,25 +30,22 @@ needs a screen, a browser and the recorder). It is the whole job.
 > 2. Clone `shouteck/box-bounty-sandbox` beside it.
 > 3. Sign `gh` in with the token the owner provides as a secret — it is scoped
 >    to the sandbox repository and used only there.
-> 4. On the owner's instruction, allow the sandbox repository for omakase-box on
->    this machine — and nothing else (`omakase-box allow`).
-> 5. Start recording with the terminal and a browser both visible.
-> 6. Run `node kitchen/demo/bt11b-replay.mjs --real --auto`. It prints one line
+> 4. Start recording with the terminal and a browser both visible.
+> 5. Run `node kitchen/demo/bt11b-replay.mjs --real --auto`. It prints one line
 >    before each step saying who is acting, and each public page it creates on
 >    its own `PAGE <url>` line — bring each of those pages on screen as it is
 >    printed (the issue, each pull request, the closed issue).
-> 7. Never open the payment link itself — no agent opens it, enters a payment
+> 6. Never open the payment link itself — no agent opens it, enters a payment
 >    detail, or completes a checkout.
-> 8. When the run ends, stop recording and send the recording plus the exact
+> 7. When the run ends, stop recording and send the recording plus the exact
 >    addresses of the pages the run created.
 
 ## Notes
 
 - The replay is `kitchen/demo/bt11b-replay.mjs`; its `--real` mode posts a
   fresh test bounty in the sandbox each run and cleans up what it opened,
-  including the solver branches it pushed. The demo's `allow` and its $1
-  reward are written to a settings folder of the run's own — the owner's real
-  settings file is only ever read, never written.
+  including the solver branches it pushed. The replay gives the tool no website
+  address, so nothing calls the live one.
 - On Linux run it in `--standin` mode instead (the transcript in
   `bt17-transcript.txt` is the current stand-in run — `bt11b-transcript.txt`
   is the pre-BT17 one kept for the before/after comparison); real mode on

@@ -58,7 +58,6 @@ describe('every normal output on the journey stays inside its budget', () => {
 
   it('the posting and collecting journey, command by command — the post', () => journey.run(() => {
     // No owner word is asked (BT104) — the posting journey in one world.
-    writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
     const posted = budget('post', box(repo, ['post', '--reward', '1', '--task', 'TASK.md']));
     // The contract: the first line says what happened and names the bounty.
     expect(visible(posted)[0]).toMatch(/^bt-[a-f\d]{12} — posted/);

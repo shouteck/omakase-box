@@ -1,6 +1,6 @@
 // BT61: take and submit answer --json with one document. The setup is BT57's: the stand-in GitHub, and a stand-in board for the
 // bounty's public detail; the commands run through the built tool, as a program would run them.
-import { setBoardAddress } from './owner-settings.js';
+import { setBoardAddress } from './test-env.js';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -44,7 +44,8 @@ const one = (cwd: string, args: string[], exit = 0): Doc => {
 };
 
 describe('BT61: the solver\'s half answers --json', { timeout: 300000 }, () => {
-  it('take and submit: one document each, with the pull request as a number and an address', () => postedFixture(({ bare, id, repo }) => {
+  it('take and submit: one document each, with the pull request as a number and an address', () => postedFixture(({ bare, id, repo, update }) => {
+    update({ account: 'solver', prAuthor: 'solver' });
     setBoardAddress(board);
     route(`/bounties/${id}.json`, { bounty: {
       id, poster_says: { title: 'Fix the parser' }, state: 'open', reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, links: { issue: 'https://github.com/owner/project/issues/1' },
@@ -52,14 +53,10 @@ describe('BT61: the solver\'s half answers --json', { timeout: 300000 }, () => {
     } });
     route('/api/solver/solver', { login: 'solver', methods: [], methods_more: 0, ways_set_up: { one_click: ['Stripe', 'PayPal'], on_merge: true }, takes: { stripe: false, paypal: false } });
 
-    // BT115: take writes nothing to GitHub; its preview says so and writes nothing either.
-    const preview = one(repo, ['take', id, '--preview', '--json']);
-    expect(preview).toMatchObject({ schema: 'box-bounty/take-preview@1', id, taken: false, repository: 'owner/project' });
-    expect(preview).not.toHaveProperty('pullRequest');
-
+    // BT115: take writes nothing to GitHub.
     const taken = one(repo, ['take', id, '--json']);
-    expect(taken['schema']).toBe('box-bounty/take@1');
-    expect(taken).toMatchObject({ id, outcome: 'taken', repository: 'owner/project', stage: 'taken' });
+    expect(taken['schema']).toBe('box-bounty/take@2');
+    expect(taken).toMatchObject({ id, outcome: 'taken', repository: 'owner/project' });
     expect(taken).not.toHaveProperty('pullRequest');
     expect(String(taken['baseCommit'])).toMatch(/^[0-9a-f]{40}$/);
     expect(String(taken['branch'])).toContain(id);

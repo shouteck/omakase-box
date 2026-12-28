@@ -1,6 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,8 @@ import { CLI_DIST, git, readRecord, runRoot, write, writeRecord } from './suppor
 import { watchFields } from './surface.js';
 import { renderWait, waitForSolutions } from '../../../packages/box-bounty/wait.js';
 import { GitHubReadDeadlineReached, pages, useGitHubTransportForTests } from '../../../packages/box-bounty/gh.js';
+import { setBoardAddress } from './test-env.js';
+import { workFolder } from '../../../packages/box-bounty/take.js';
 
 interface Solution { pullRequest: number; commit: string; url: string; author: string }
 type Result = Awaited<ReturnType<typeof waitForSolutions>>;
@@ -141,7 +143,6 @@ describe('PF6 moved-head next step', () => {
 const fields = watchFields('pf6-wait');
 afterAll(fields.check);
 const world = sharedPostedFixture({ prAuthor: 'solver' });
-const settings = join(world.scratch, 'settings');
 let api: ChildProcess; let board: ChildProcess; let apiFolder: string; let boardFolder: string; let apiBase: string; let boardBase: string;
 const start = async (script: string, folder: string) => {
   const child = spawn(process.execPath, [fileURLToPath(new URL(script, import.meta.url)), folder], { stdio: ['ignore', 'pipe', 'inherit'] });
@@ -187,13 +188,12 @@ const snapshot = (path: string): Record<string, string> => {
   };
   visit(path, ''); return result;
 };
-const localState = () => [snapshot(join(world.repo, '.box')), snapshot(join(world.repo, '.git')), snapshot(settings), snapshot(join(world.bare, 'refs'))];
+const localState = () => [snapshot(join(world.repo, '.box')), snapshot(join(world.repo, '.git')), snapshot(join(world.bare, 'refs'))];
 
 describe('PF6 built status --wait', () => {
   it('reads an open solution in one poll without any local, ref, board or GitHub write', () => {
     world.run(() => {
-      const path = join(settings, 'settings.json');
-      writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), board: boardBase }));
+      setBoardAddress(boardBase);
       bounty.closeStores();
     });
     configure();
@@ -294,9 +294,10 @@ describe('PF6 built status --wait', () => {
       expect(JSON.parse(box([world.id, '--wait', '--json']).stdout)).toMatchObject({ outcome: 'ended', polls: 0, solutions: [] });
       original.stage = 'applied'; writeRecord(world.repo, original);
       expect(JSON.parse(box([world.id, '--wait', '--json']).stdout)).toMatchObject({ outcome: 'accepted', polls: 0 });
-      mkdirSync(join(settings, 'taken'), { recursive: true });
-      writeFileSync(join(settings, 'taken', `${world.id}.json`), JSON.stringify({ id: world.id, repository: 'owner/project', stage: 'taken' }));
+      mkdirSync(join(workFolder(world.id), '.git', 'omakase-box'), { recursive: true });
+      writeFileSync(join(workFolder(world.id), '.git', 'omakase-box', 'take.json'), JSON.stringify({ id: world.id, repository: 'owner/project', baseCommit: 'a'.repeat(40), issue: 1, poster: 'owner' }));
       expect(JSON.parse(box([world.id, '--wait', '--json']).stdout)).toMatchObject({ refused: 'taken-status-options' });
+      rmSync(workFolder(world.id), { recursive: true, force: true });
     });
     expect(log(apiFolder)).toHaveLength(asked); expect(log(boardFolder)).toEqual([]);
   });

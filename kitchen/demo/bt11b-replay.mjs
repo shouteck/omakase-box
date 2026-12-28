@@ -16,14 +16,11 @@
 //              Nothing leaves the machine and no credential exists.
 //   --real     : real GitHub — needs Node, Git, `gh` signed in
 //              (`gh auth status`), and the sandbox repository
-//              shouteck/box-bounty-sandbox reachable and allowed on the
-//              machine. Each real run posts a fresh test bounty and cleans up
-//              what it opened.
+//              shouteck/box-bounty-sandbox reachable. Each real run posts a
+//              fresh test bounty and cleans up what it opened.
 //
-// In BOTH modes the tool reads and writes a settings folder of the replay's
-// own inside the run's scratch area (BOX_BOUNTY_SETTINGS_DIR) — the owner's
-// real settings file is never touched. Real mode still reads it once,
-// read-only, to confirm the owner allowed this repository on this machine.
+// In BOTH modes the tool is given no website address (BOX_BOARD_DEFAULT is
+// empty), so it never calls the live one.
 //
 // A viewer sees one line before each step saying who is acting; a public page
 // worth showing is printed on its own `PAGE <url>` line; no payment link is
@@ -38,7 +35,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -178,19 +175,7 @@ async function main() {
     if (auth.status !== 0) { console.log('!! gh is present but not signed in — real mode stops before doing anything'); process.exit(1); }
     const repo = spawnSync('gh', ['api', `repos/${REAL_REPO}`], { encoding: 'utf8' });
     if (repo.status !== 0) { console.log(`!! the sandbox ${REAL_REPO} is not reachable — real mode stops before doing anything`); process.exit(1); }
-    // Posting for real under the owner's account happens only where the
-    // owner allowed it — read their settings file, write to it never. The
-    // run's own permission lives in its scratch settings (below).
-    const settingsDir = process.platform === 'win32'
-      ? join(process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'), 'box')
-      : join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'box');
-    const ownerSettings = existsSync(join(settingsDir, 'settings.json'))
-      ? JSON.parse(readFileSync(join(settingsDir, 'settings.json'), 'utf8'))
-      : {};
-    if (ownerSettings?.repositories?.[REAL_REPO]?.bounty !== 'allowed' && ownerSettings?.default?.bounty !== 'allowed') {
-      console.log(`!! ${REAL_REPO} is not allowed for bounties in the owner's settings — real mode stops before doing anything`); process.exit(1);
-    }
-    console.log(`gh: signed in; ${REAL_REPO} reachable and allowed on this machine`);
+    console.log(`gh: signed in; ${REAL_REPO} reachable`);
   } else {
     console.log('stand-in mode: no sign-in and no network are needed');
   }
@@ -204,12 +189,9 @@ async function main() {
   const shim = join(scratch, 'box-replay-gh-shim.cjs');
   mkdirSync(owner, { recursive: true });
 
-  // The tool's settings for this run: a folder of the replay's own inside the
-  // scratch area, holding only what the demo writes into it. The owner's real
-  // settings file stays byte-for-byte the same before and after a run.
-  const env = { BOX_BOUNTY_SETTINGS_DIR: join(scratch, 'settings') };
-  mkdirSync(env.BOX_BOUNTY_SETTINGS_DIR, { recursive: true });
-  if (PATHS_FILE) writeFileSync(PATHS_FILE, JSON.stringify({ run: scratch, project: owner, settings: env.BOX_BOUNTY_SETTINGS_DIR }, null, 2));
+  // No website address for the run's tool: nothing calls the live one.
+  const env = { BOX_BOARD_DEFAULT: '' };
+  if (PATHS_FILE) writeFileSync(PATHS_FILE, JSON.stringify({ run: scratch, project: owner }, null, 2));
 
   if (!real) {
     // Interception is in-process, not on PATH: an extensionless `gh` shim is
@@ -234,10 +216,6 @@ async function main() {
   cleanup.env = env;
 
   await beat('the owner, once — before any agent acts', `names the reward on each bounty it posts ($${REWARD}); there is no usual-reward setting`);
-  // The one decision the product asks of the owner, in one command. It is
-  // written to the run's own settings folder — never the owner's real file.
-  // BT110: config is removed; the reward is named by the bounty (post --reward), not by a setting.
-
   await beat('the posting agent', 'prepares a repository with a broken app');
   run(scratch, 'git', ['init', '-q', '-b', 'main', owner], {}, { screen: false });
   writeFileSync(join(owner, 'app.txt'), 'broken\n');

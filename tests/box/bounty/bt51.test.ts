@@ -245,11 +245,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
   }));
 
   it('a rewarded bounty left pending still records whom to pay', () => fixture(world => {
-    const { repo, bare, id, pr, scratch } = world;
-    const path = join(scratch, 'settings', 'settings.json');
-    const settings = JSON.parse(readFileSync(path, 'utf8'));
-    settings.repositories = { 'owner/project': { bounty: 'allowed', at: '2026-10-01T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-01T00:00:00.000Z' } } };
-    writeFileSync(path, JSON.stringify(settings));
+    const { repo, bare, id, pr } = world;
     pr('solver1');
     refuseUpdates(bare);
     const result = applyBounty(repo, id, 1, { commit: headOfPull(world, 1) });

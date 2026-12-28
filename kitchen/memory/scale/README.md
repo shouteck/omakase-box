@@ -36,8 +36,8 @@ count, seeded record count.
 ## Fixture facts worth knowing
 
 - Scratch everything lives under one `%TEMP%\kitchen-k39-*` root, removed in
-  a `finally` (10 retries). Settings are `BOX_BOUNTY_SETTINGS_DIR` in
-  scratch — the owner's settings are never read.
+  a `finally` (10 retries). `BOX_BOARD_DEFAULT` is empty,
+  so no website is called.
 - Every git repository pins `gc.auto=0` and `maintenance.auto=false`
   (K38 rule).
 - `create` snapshots the worktree through a temp `GIT_INDEX_FILE` + `add -A`

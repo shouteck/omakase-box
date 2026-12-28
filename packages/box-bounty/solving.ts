@@ -5,7 +5,6 @@
 import { boardAddress, BOUNTY_FEED_PATH, readFeedPage } from './board.js';
 import { BountyRefused } from './errors.js';
 import { repositoryAddress } from './repository.js';
-import { settingsFile } from './settings.js';
 import { quotedForeign } from './untrusted.js';
 
 /** The feed's page size. */
@@ -54,7 +53,7 @@ function entryOf(raw: unknown): DiscoveredBounty | null {
 /** Every page of the feed, from its start, until none follows. Any page that cannot be read refuses the whole list. */
 export function discover(): DiscoverResult {
   const board = boardAddress();
-  if (board === '') throw new BountyRefused('board-off', `the board is turned off in ${settingsFile()}; nothing was read; next: remove the "board" line there`);
+  if (board === '') throw new BountyRefused('board-off', 'no website address is set; nothing was read; next: unset BOX_BOARD_DEFAULT');
   const feed = `${board}${BOUNTY_FEED_PATH}`;
   const entries: unknown[] = [];
   const cursors = new Set<string>();

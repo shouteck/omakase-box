@@ -32,6 +32,5 @@ export function setClearsLimits(on: boolean): void;
 export function journalOf(folder: string, repository: string): { branches: string[]; pulls: number[] };
 export const TASK_TEXT: string;
 export function redacted(text: string, values: (string | undefined)[]): string;
-export function writeSettings(directory: string, board: string): void;
 export function excludeFromGit(workspace: string, pattern: string): void;
 export function prepareTools(options: { tool: (actor: 'owner' | 'solver', ...args: string[]) => Promise<any>; ownerWorkspace: string; folder: string }): Promise<void>;

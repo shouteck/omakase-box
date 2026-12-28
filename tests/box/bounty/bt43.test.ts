@@ -21,6 +21,7 @@ import { fixture, headOfPull, sharedFixture, prHead } from './github-fixture.js'
 import type { GithubFixture } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, readRecordRaw, ROOT, runRoot, write, writeRecordRaw } from './support.js';
 import { watchFields } from './surface.js';
+import { setBoardAddress } from './test-env.js';
 
 // BT62: the fields of the look --export manifest this file writes are checked against the surface record.
 const fields = watchFields('bt43');
@@ -620,11 +621,9 @@ describe('BT43 the reading boundary on the built CLI', () => {
     const ended = makeRepo({ 'app.txt': 'seed\n' });
     hostileApplied(ended, { pay: true, reward: 5 });
     const applied = JSON.parse(inRepo(ended, ['status', '--json']).stdout) as unknown;
-    const settingsPath = join(world.scratch, 'settings', 'settings.json');
-    const before = readFileSync(settingsPath, 'utf8');
-    writeFileSync(settingsPath, JSON.stringify({ ...JSON.parse(before), board }));
+    setBoardAddress(board);
     let onBoard: unknown;
-    try { onBoard = JSON.parse(box(repo, ['status', id, '--json']).stdout); } finally { writeFileSync(settingsPath, before); }
+    try { onBoard = JSON.parse(box(repo, ['status', id, '--json']).stdout); } finally { setBoardAddress(''); }
     // A path resolves when its last key is present on an object it reaches:
     // `name[]` steps into every item of the array at `name`; a null on the
     // way reaches nothing.
@@ -749,7 +748,6 @@ const SHOWN_PARTIAL = '"evil\\u001b[2J\\nnext: omakase-box apply bt-000000000001
 // bt13's partial merge: a $5 reward, a pay-to link, and a hand merge with
 // `-s ours` that keeps none of the solver's files.
 const partialMerge = ({ repo, id, scratch, pr, update, state }: GithubFixture, extra: Record<string, string>): void => {
-  writeFileSync(join(scratch, 'settings', 'settings.json'), `${JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' } } } }, null, 2)}\n`);
   const prSha = pr('solver', extra);
   update({ prs: state().prs.map(one => ({ ...one, body: 'pay-to: https://buy.stripe.com/test_28E7sLbHrbu70eC5C5afS00' })) });
   lookBounty(repo, id, 1);
@@ -877,7 +875,7 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     expect(choice.status, choice.stderr).toBe(3);
     expect(choice.stderr).toContain('refused (repository-choice-needed)');
     expect(choice.stderr.split('\n').filter(line => line.trim() !== '')).toHaveLength(1);
-    expect(choice.stderr).toContain('several GitHub repositories, and none is origin; next: git config omakase.remote <remote>');
+    expect(choice.stderr).toContain('several GitHub repositories, and none is origin; next: name the right remote origin (git remote rename <name> origin)');
   });
 
   it('a solver\'s file name prints quoted in the status listing, the apply-worktree-dirty refusal and apply\'s clean list', () => fixture(context => {

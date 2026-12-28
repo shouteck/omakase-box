@@ -10,6 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { acceptBounty, applyBounty, BOARD_DEFAULT, boardAddress, closeBounty, hintOf, loadRecord, lookBounty, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener, unacceptBounty } from '../../../packages/box-bounty/index.js';
 import { fixture, postedFixture, sharedPostedFixture, unpostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, readRecord, rewriteRecordRaw, runRoot, write, writeRecord } from './support.js';
+import { setBoardAddress } from './test-env.js';
 
 const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
 const CLOSED_PORT = 'http://127.0.0.1:9'; // the discard port: nothing answers here
@@ -37,12 +38,7 @@ const noticed: string[] = [];
 setMergeNoticeListener(line => noticed.push(line));
 
 // The board address. A test that needs a $5 bounty takes a fixture posted with one.
-const rewarded = (scratch: string, address: string) => {
-  const path = join(scratch, 'settings', 'settings.json');
-  const settings = JSON.parse(readFileSync(path, 'utf8'));
-  settings.board = address;
-  writeFileSync(path, JSON.stringify(settings));
-};
+const rewarded = (_scratch: string, address: string) => setBoardAddress(address);
 const merged = (repo: string, id: string, pr: (author: string) => string) => {
   const sha = pr('solver1');
   lookBounty(repo, id, 1);
@@ -159,14 +155,10 @@ describe('the board unreachable or off', { timeout: 180000 }, () => {
     expect(BOARD_DEFAULT).toBe('https://omakasebox.dev');
     expect(process.env['BOX_BOARD_DEFAULT']).toBe('');
     expect(boardAddress()).toBe('');
-    // A fixture may build its own environment: settings kept elsewhere are enough.
-    delete process.env['BOX_BOARD_DEFAULT'];
-    process.env['BOX_BOUNTY_SETTINGS_DIR'] = 'settings-kept-elsewhere-absent';
-    try {
-      expect(boardAddress()).toBe('');
-    } finally {
-      process.env['BOX_BOARD_DEFAULT'] = '';
-      delete process.env['BOX_BOUNTY_SETTINGS_DIR'];
+    // Only an address this computer's environment names is called; one that is not an address counts as none.
+    for (const unusable of ['not an address', 'http://example.com', 'https://example.com/board']) {
+      process.env['BOX_BOARD_DEFAULT'] = unusable;
+      expect(boardAddress(), unusable).toBe('');
     }
   });
 

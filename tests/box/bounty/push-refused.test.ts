@@ -1,6 +1,6 @@
 // A push GitHub refuses: the remote's own reason is shown, and nothing after the push is done. The bare remote stands in
 // for github.com, with a pre-receive hook that answers with GitHub's push protection text.
-import { setBoardAddress } from './owner-settings.js';
+import { setBoardAddress } from './test-env.js';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -104,7 +104,7 @@ describe('a refused push', { timeout: 180000 }, () => {
     setBoardAddress(board);
     const taken = takeBounty(id);
     if (taken.kind !== 'taken') throw new Error('not taken');
-    const workspace = taken.taken.workspace!;
+    const workspace = taken.workspace;
     writeFileSync(join(workspace, 'app.txt'), 'fixed\n');
     git(workspace, ['commit', '-qam', 'Fix app.txt']);
     const prs = state().prs.length;

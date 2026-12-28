@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeEach } from 'vitest';
-import { resetRewardNext } from './owner-settings.js';
+import { resetRewardNext } from './test-env.js';
 import { bountyFolder, closeStores, dropStored, forgetRecord, recordExists as storeRecordExists, recordIds as storeRecordIds, loadRecord, repositoryIdentity, storedRaw } from '../../../packages/box-bounty/index.js';
 import type { BountyRecord } from '../../../packages/box-bounty/index.js';
 import { removeTree } from './remove-tree.js';
@@ -40,14 +40,14 @@ function cleanupOwned(): void {
 afterAll(cleanupOwned);
 process.once('exit', cleanupOwned);
 
-// BT8: the owner's decision lives in the owner's settings folder, outside
-// every repository. Tests never read or write the real one: every file that
-// imports this module gets the tool pointed at a temp folder, and each test
-// starts with nothing written — nothing written is never read as allowed.
-// Fixture worlds that travel with their own scratch carry their own
-// settings dir instead (github-fixture.ts rebinds the variable).
-export const ownerSettingsRoot = runRoot('bt8-owner-settings');
-process.env['BOX_BOUNTY_SETTINGS_DIR'] = ownerSettingsRoot;
+// No test run reads or tells the live website, and none reads or writes this computer's home folder: the tool keeps a take in
+// <home folder>/omakase-box and `status` lists it. Children a test starts inherit both.
+process.env['BOX_BOARD_DEFAULT'] = '';
+export const testHome = runRoot('home');
+process.env['HOME'] = testHome;
+process.env['USERPROFILE'] = testHome;
+process.env['XDG_CONFIG_HOME'] = join(testHome, '.config');
+process.env['APPDATA'] = join(testHome, 'AppData', 'Roaming');
 // Create's optional publication preview must never turn a standalone scratch
 // fixture into a real GitHub call. Owned stand-in executables live under the
 // test root and are registered only while their fixture context is active.
@@ -83,23 +83,12 @@ afterAll(() => {
   if (previousNodeOptions === undefined) delete process.env['NODE_OPTIONS'];
   else process.env['NODE_OPTIONS'] = previousNodeOptions;
 });
-// BT60: set at load as well, for a file that posts while it is being collected (a world built at module level).
-process.env['BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING'] = '1';
 beforeEach(() => {
   resetRewardNext();
-  // BT22: both files the folder holds — the owner's settings and the tool's
-  // own state beside it.
-  rmSync(join(ownerSettingsRoot, 'settings.json'), { force: true });
-  rmSync(join(ownerSettingsRoot, 'state.json'), { force: true });
-  // PF24: the agent's discover bookmark sits beside them.
-  rmSync(join(ownerSettingsRoot, 'discover.json'), { force: true, recursive: true });
-  if (process.env['BOX_BOUNTY_SETTINGS_DIR'] !== ownerSettingsRoot) process.env['BOX_BOUNTY_SETTINGS_DIR'] = ownerSettingsRoot;
-  // BT60: no bounty is posted without a reward. This one lever lets every test that posts at $0 run as before; the BT60
-  // tests remove it. Spawned tools inherit it with the rest of the environment.
-  process.env['BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING'] = '1';
+  process.env['BOX_BOARD_DEFAULT'] = '';
 });
 // BT106: nothing asks permission any more. A repository's entry holds its usual reward only, so "allowed" here sets a $0
-// usual reward (the test-only zero lever is on); any other word sets nothing.
+// usual reward; any other word sets nothing.
 export function ownerSays(repoRoot: string, decision: string, level: 'project' | 'default' = 'project'): void {
   void level;
   if (decision !== 'allowed') return;

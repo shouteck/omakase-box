@@ -35,7 +35,7 @@ export function checkBoardProviders(options: Record<string, any> | undefined): v
 export function boardOptions(options: { platform: string; folder: string; ownerToken: string; githubApi: string; stripe: { api: string; key: string }; paypal: { api: string; clientId: string; secret: string }; port?: number }): Record<string, any>;
 export function openBoard(options: any, start: (options: any) => Promise<any>): Promise<any>;
 export function checkPayPalLater(folder: string, options: { api: string; clientId: string; secret: string; now: number }): Promise<{ lines: string[]; code: number }>;
-export function childEnv(env: Record<string, any>, configDir: string | undefined, folder: string, settings?: string): Record<string, any>;
+export function childEnv(env: Record<string, any>, configDir: string | undefined, board?: string): Record<string, any>;
 export function newestIn(folder: string): number;
 export function isStale(output: string, sources: string[]): boolean;
 export function ensureBuilt(root: string, run?: (file: string, args: string[], cwd: string) => number | { status: number; line?: string }): string[];

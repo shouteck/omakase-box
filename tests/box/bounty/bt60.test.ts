@@ -13,13 +13,6 @@ let before: string | undefined;
 beforeEach(() => { before = process.env[ALLOW]; delete process.env[ALLOW]; });
 afterEach(() => { if (before === undefined) delete process.env[ALLOW]; else process.env[ALLOW] = before; });
 
-const settingsPath = (world: GithubFixture): string => join(world.scratch, 'settings', 'settings.json');
-// The owner's settings with one repository entry carrying the given reward, by hand (a hand-edited file).
-const writeReward = (world: GithubFixture, reward: number): void => {
-  const at = '2026-11-01T00:00:00.000Z';
-  mkdirSync(join(world.scratch, 'settings'), { recursive: true });
-  writeFileSync(settingsPath(world), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': { bounty: 'allowed', at, changes: [], reward: { amount: reward, at } } } }, null, 2) + '\n');
-};
 const asked = (world: GithubFixture, reward?: string) => ({ root: world.repo, taskPath: join(world.repo, 'TASK.md'), ...(reward === undefined ? {} : { reward }) });
 const nothingReached = (world: GithubFixture): void => {
   expect(world.state().issues, 'an issue reached GitHub').toEqual([]);
@@ -29,8 +22,7 @@ const nothingReached = (world: GithubFixture): void => {
 
 describe('BT60: no bounty is posted without a reward', () => {
   // @guards P9
-  it('1. no reward, or 0: refused by name, nothing written and nothing reaches GitHub; a settings reward stands in for neither', () => unpostedFixture(world => {
-    writeReward(world, 5);
+  it('1. no reward, or 0: refused by name, nothing written and nothing reaches GitHub', () => unpostedFixture(world => {
     for (const reward of [undefined, '0']) refused(() => postBounty(asked(world, reward)), 'reward-required');
     nothingReached(world);
   }));

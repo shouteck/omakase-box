@@ -7,7 +7,7 @@ import { expect, vi } from 'vitest';
 import { BountyRefused, closeStores, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
 import { removeTree } from './remove-tree.js';
 import { git, makeRepo, runRoot, write } from './support.js';
-import { requireRepository } from '../../../packages/box-bounty/settings.js';
+import { requireRepository } from '../../../packages/box-bounty/repository.js';
 import { resolveProgram } from '../../../packages/box-bounty/program.js';
 import { useGitHubTransportForTests } from '../../../packages/box-bounty/gh.js';
 import { inProcessGh } from './gh-inprocess.js';
@@ -105,7 +105,7 @@ export interface GhState {
   // Kept beside the comment, not on it: tests assert the stored comment as
   // exactly {body, user}. Seeded comments have no entry and show on every issue.
   commentIssue?: Record<string, number>;
-  prs: { number: number; fromCall?: number; user: { login: string }; base: { ref: string; repo: { full_name: string } }; head: { sha: string }; files: { filename: string }[]; body?: string; editedBy?: string; merged?: boolean; merged_at?: string; lag?: number; stale?: { headRefOid: string; changedFiles: number }; created_at?: string; draft?: boolean; state?: string; headRef?: string;
+  prs: { number: number; fromCall?: number; user: { login: string }; base: { ref: string; repo: { full_name: string } }; head: { sha: string }; files: { filename: string }[]; body?: string; editedBy?: string; merged?: boolean; merged_at?: string; lag?: number; stale?: { headRefOid: string; changedFiles: number }; created_at?: string; draft?: boolean; state?: string; headRef?: string; headRepo?: string;
     merge_commit_sha?: string;
     /** PF26: conversation comments and reviews (with their line comments), read only through the attempt's graphql. */
     notes?: { body: string; user: { login: string } | null; created_at?: string }[];
@@ -169,7 +169,7 @@ const onIssue = n => state.comments.filter((comment, index) => issueOf(comment, 
 // never leaves in a response (K22: the stand-ins must agree key-for-key).
 const publicIssue = issue => { const { editedBy, ...rest } = issue; return rest; };
 // Every pull request answers with its state, as GitHub does: open unless it was closed or merged.
-const publicPr = pr => { const { files, headRef, notes, reviews, lag, stale, fromCall, ...rest } = pr; return { state: 'open', ...rest }; };
+const publicPr = pr => { const { files, headRef, headRepo, notes, reviews, lag, stale, fromCall, ...rest } = pr; const sha = headRef && !/^[a-f0-9]{40}$/.test(String(rest.head.sha)) ? headOf(pr) : rest.head.sha; return { state: 'open', ...rest, head: { ...rest.head, sha, ...(headRef ? { repo: { full_name: headRepo ?? state.repository } } : {}) } }; };
 // GitHub's rule (BT51): a pull request is marked merged when its head reaches
 // its base branch, by another pull request or directly, and the mark stays
 // after the branch is gone. markDelay holds the mark back for that many reads.
@@ -195,7 +195,7 @@ if (endpoint === 'graphql' && input.query && input.query.includes('markPullReque
   if (typeof input.variables.body === 'string') pr.body = input.variables.body;
   result = { data: { ready: { pullRequest: { isDraft: false } }, ...(typeof input.variables.body === 'string' ? { described: { pullRequest: { body: pr.body } } } : {}) } };
 }
-else if (endpoint === 'graphql' && input.query && input.query.includes('changedFiles')) {
+else if (endpoint === 'graphql' && input.query && input.query.includes('reviews(')) {
   const pr = state.prs.find(entry => entry.number === input.variables.number);
   if (!pr) fail();
   markMerged(pr);
@@ -263,7 +263,7 @@ else if (resource.endsWith('/pulls') && input && state.refusePulls) { save(); pr
 else if (resource.endsWith('/pulls') && input) {
   const n = nextNumber();
   result = { number: n, html_url: 'https://github.com/' + state.repository + '/pull/' + n, state: 'open', draft: input.draft === true, title: input.title, body: input.body, user: { login: input.user ?? input.author ?? state.prAuthor ?? 'solver' }, head: { sha: input.head ?? '0'.repeat(40) }, base: { ref: input.base ?? 'main', repo: { full_name: state.repository } } };
-  state.prs.push({ ...result, files: [], ...(typeof input.head === 'string' ? { headRef: input.head.split(':').pop() } : {}) });
+  state.prs.push({ ...result, files: [], ...(typeof input.head === 'string' ? { headRef: input.head.split(':').pop(), headRepo: input.head.includes(':') ? input.head.split(':')[0] + '/' + state.repository.split('/')[1] : state.repository } : {}) });
 }
 else if (endpoint.includes('/pulls/')) {
   const n = Number(endpoint.split('/pulls/')[1].split('/')[0].split('?')[0]);
@@ -380,11 +380,6 @@ interface World {
   id: string;
   readonly stateFile: string;
   readonly bin: string;
-  /** The world's own owner-settings folder (BT8): created with the default
-      level already "allowed", so a fixture world's posts need nobody asked.
-      It travels inside scratch — cloneWorld copies it with everything else,
-      and withGhEnv binds BOX_BOUNTY_SETTINGS_DIR at it. */
-  readonly settings: string;
 }
 
 // The repo, bare "GitHub" remote and gh stand-in every fixture-style test
@@ -435,12 +430,7 @@ function makeWorld(title: string, files: Record<string, string>, reward = 0, exi
     linkGh(process.execPath, join(bin, 'gh.exe'));
   } else { write(bin, 'gh', `#!/bin/sh\nexec '${process.execPath}' '${join(bin, 'standin.cjs')}' "$@"\n`); chmodSync(join(bin, 'gh'), 0o755); }
   write(bin, 'gh-preload.cjs', GH_PRELOAD);
-  // The owner allowed the tool for all their projects — the world's own
-  // settings folder, carried inside scratch so a copy keeps its own answer.
-  const settings = join(scratch, 'settings');
-  mkdirSync(settings, { recursive: true });
-  writeFileSync(join(settings, 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', default: { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [] }, projects: {} }, null, 2) + '\n');
-  const world: World = { repository, repo, bare, scratch, id: '', stateFile, bin, settings };
+  const world: World = { repository, repo, bare, scratch, id: '', stateFile, bin };
   if (existing === undefined && posted) withGhEnv(world, () => { world.id = postInWorld(world, reward); });
   return world;
 }
@@ -464,9 +454,7 @@ function postInWorld(world: World, reward: number): string {
 // fixture. The caller drives real post/PR commands inside run, with no network.
 export function githubRepository(repo: string, repository?: string) {
   const world = makeWorld('Existing repository', {}, 0, { repo, repository });
-  const ownedSettings = process.env['BOX_BOUNTY_SETTINGS_DIR'];
-  const isolated = ownedSettings === undefined ? world : { ...world, settings: ownedSettings };
-  return { ...contextFor(isolated), run: <T>(action: () => T): T => withGhEnv(isolated, action) };
+  return { ...contextFor(world), run: <T>(action: () => T): T => withGhEnv(world, action) };
 }
 
 // The gh stand-in's environment for the length of `run`, restored after.
@@ -478,14 +466,12 @@ function withGhEnv<T>(world: World, run: () => T): T {
   const oldStandin = process.env['BT6_GH_STANDIN'];
   const oldGhProgram = process.env['BT15_GH_PROGRAM'];
   const oldNodeOptions = process.env['NODE_OPTIONS'];
-  const oldSettings = process.env['BOX_BOUNTY_SETTINGS_DIR'];
   const oldRemote = process.env['BT8A_GIT_REMOTE'];
   const oldRemoteUrl = process.env['BT6_GH_REMOTE_URL'];
   process.env.PATH = `${world.bin}${delimiter}${oldPath ?? ''}`;
   process.env['BT6_GH_STATE'] = world.stateFile;
   process.env['BT6_GH_STANDIN'] = join(world.bin, 'standin.cjs');
   process.env['BT15_GH_PROGRAM'] = join(world.bin, process.platform === 'win32' ? 'gh.exe' : 'gh');
-  process.env['BOX_BOUNTY_SETTINGS_DIR'] = world.settings;
   process.env['BT8A_GIT_REMOTE'] = world.bare;
   process.env['BT6_GH_REMOTE_URL'] = `https://github.com/${world.repository}.git`;
   {
@@ -517,7 +503,6 @@ function withGhEnv<T>(world: World, run: () => T): T {
     if (oldStandin === undefined) delete process.env['BT6_GH_STANDIN']; else process.env['BT6_GH_STANDIN'] = oldStandin;
     if (oldGhProgram === undefined) delete process.env['BT15_GH_PROGRAM']; else process.env['BT15_GH_PROGRAM'] = oldGhProgram;
     if (oldNodeOptions === undefined) delete process.env['NODE_OPTIONS']; else process.env['NODE_OPTIONS'] = oldNodeOptions;
-    if (oldSettings === undefined) delete process.env['BOX_BOUNTY_SETTINGS_DIR']; else process.env['BOX_BOUNTY_SETTINGS_DIR'] = oldSettings;
     if (oldRemoteUrl === undefined) delete process.env['BT6_GH_REMOTE_URL']; else process.env['BT6_GH_REMOTE_URL'] = oldRemoteUrl;
     if (oldRemote === undefined) delete process.env['BT8A_GIT_REMOTE']; else process.env['BT8A_GIT_REMOTE'] = oldRemote;
   }
@@ -651,10 +636,7 @@ function cloneWorld<M extends World & { readonly prSha?: string }>(master: M, sc
   // The posted world (issue, PRs, comments) is part of the copy; the call log
   // is each test's own observation, so it starts empty.
   writeFileSync(stateFile, JSON.stringify({ ...JSON.parse(readFileSync(stateFile, 'utf8')), calls: [] }));
-  // The world's own settings folder copied with the rest of scratch — the
-  // copy answers its own owner decision, never the master's and never the
-  // suite's shared one.
-  return { repository: master.repository, repo, bare, scratch, id: master.id, stateFile, bin, settings: join(scratch, 'settings'), prSha: master.prSha } as M;
+  return { repository: master.repository, repo, bare, scratch, id: master.id, stateFile, bin, prSha: master.prSha } as M;
 }
 
 export function postedFixture(run: (context: GithubFixture & { readonly waitingPr: string }) => void, options: PostedOptions = {}) {

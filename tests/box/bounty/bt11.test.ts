@@ -1,8 +1,7 @@
 import { postToGitHub, onGitHub } from './github-solver.js';
 // BT11a/BT11c — a bounty states the reward its own create named (BT110: no usual reward, no config). Amounts are whole
 // dollars through --reward; a project file claiming a reward is refused by name; the amount bound at posting lives on the
-// record — never taken from anything an agent wrote, nor from an old settings file.
-import { readFileSync, writeFileSync } from 'node:fs';
+// record — never taken from anything an agent wrote.
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
@@ -10,8 +9,6 @@ import { closeBounty, loadRecord, postBounty, previewPost } from '../../../packa
 import { readFormat } from '../../../packages/box-bounty/format.js';
 import { refused, unpostedFixture } from './github-fixture.js';
 import { CLI_DIST, makeRepo, ownerSays, readRecordRaw, recordIds, rewriteRecordRaw } from './support.js';
-import { writeOwnerSettings } from './owner-settings.js';
-import { settingsFile } from '../../../packages/box-bounty/settings.js';
 
 const cli = (cwd: string, args: string[]) => spawnSync(process.execPath, [CLI_DIST, ...args], { cwd, encoding: 'utf8', timeout: 60000 });
 const asked = (repo: string, reward: string) => ({ root: repo, taskPath: join(repo, 'TASK.md'), reward });
@@ -35,25 +32,11 @@ describe('BT11c — the reward a post names is a whole number of dollars', () =>
   });
 });
 
-describe('BT11c — an old settings file blocks nothing', () => {
-  it('a shared reward and a shared limit from before this wave are read without error and reach no bounty', () => {
-    const repo = makeRepo({ 'TASK.md': 'task\n' });
-    ownerSays(repo, 'allowed');
-    const legacy: Record<string, unknown> = { kind: 'box-owner-settings', reward: { amount: 5, at: '2026-10-14T00:00:00.000Z' }, rewardLimit: { amount: 50, at: '2026-10-14T00:00:00.000Z' } };
-    writeFileSync(settingsFile(), JSON.stringify(legacy, null, 2) + '\n');
-    const { id } = postToGitHub(repo, { reward: '7' });
-    onGitHub(repo, () => {
-      expect(loadRecord(repo, id).reward).toEqual({ amount: 7 });
-      expect(loadRecord(repo, id).github!.body).toContain('**$7 reward**');
-    });
-    expect(JSON.parse(readFileSync(settingsFile(), 'utf8'))).toEqual(legacy); // read, never rewritten
-  });
-
+describe('BT11c — each bounty keeps its own amount', () => {
   it('open bounties keep the amount they were posted with', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');
     const first = postToGitHub(repo, { title: 'one', reward: '12' });
-    writeOwnerSettings({ reward: { amount: 50, at: '2026-10-14T00:00:00.000Z' } });
     const second = postToGitHub(repo, { title: 'two', reward: '3' });
     expect(onGitHub(repo, () => loadRecord(repo, first.id).reward)).toEqual({ amount: 12 });
     expect(onGitHub(repo, () => loadRecord(repo, first.id).github!.body)).toContain('**$12 reward**');

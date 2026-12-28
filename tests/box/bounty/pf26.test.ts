@@ -1,12 +1,13 @@
 // PF26: `submit`, and the solver's `status` through review to merged and paid. Against the stand-in GitHub (its
 // graphql answers an attempt's pull request in one read) and PF5's stand-in board for the public answers.
-import { setBoardAddress } from './owner-settings.js';
+import { setBoardAddress } from './test-env.js';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { attemptStatus, loadTaken, submitTaken, takeBounty } from '../../../packages/box-bounty/index.js';
+import { workFolder } from '../../../packages/box-bounty/take.js';
 import { postedFixture, type GhState } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
 import { scratchHomePerTest } from './scratch-home.js';
@@ -40,14 +41,14 @@ const detail = (bare: string, id: string, payment: Record<string, unknown> = { s
 
 /** A taken bounty whose solver committed one change and submitted it: the pull request (BT115: submit opens it, ready for review). */
 function taken(bare: string, id: string, update: (change: Partial<GhState>) => void) {
-  // BT115: the attempt's pull request is made by the signed-in account (openPullFrom reads only this account's pull requests).
+  // BT115: the attempt's pull request is made by the signed-in account (ownPull reads only this account's pull requests).
   update({ account: 'solver' });
   setBoardAddress(board);
   route(`/bounties/${id}.json`, detail(bare, id));
   const result = takeBounty(id);
   if (result.kind !== 'taken') throw new Error('not taken');
-  writeFileSync(join(result.taken.workspace!, 'app.txt'), 'fixed\n');
-  git(result.taken.workspace!, ['commit', '-qam', 'Fix app.txt']);
+  writeFileSync(join(result.workspace, 'app.txt'), 'fixed\n');
+  git(result.workspace, ['commit', '-qam', 'Fix app.txt']);
   return Number(/^Submitted: #(\d+)/.exec(submitTaken(id))![1]);
 }
 type Pr = GhState['prs'][number];
@@ -55,16 +56,13 @@ const change = (state: () => GhState, update: (change: Partial<GhState>) => void
   update({ prs: state().prs.map(pr => pr.number === number ? edit(pr) : pr) });
 
 describe('submit', { timeout: 120000 }, () => {
-  it('a pull request retargeted by someone else, or a record pointing at another branch, is refused by name and nothing is written', () => postedFixture(({ bare, id, state, update }) => {
+  it('a pull request moved to another branch is not a solution: status says so, and submit opens one into the bounty branch', () => postedFixture(({ bare, id, state, update }) => {
     const number = taken(bare, id, update);
     change(state, update, number, pr => ({ ...pr, files: [{ filename: 'app.txt' }], base: { ...pr.base, ref: 'main' } }));
-    expect(() => submitTaken(id)).toThrow(expect.objectContaining({ reason: 'attempt-retargeted', message: expect.stringContaining(`now targets "main", not the bounty's branch box-bounty/${id} — someone changed it`) }));
-    expect(attemptStatus(id)).toBe(`${id} pull request #${number} now targets "main", not the bounty's branch box-bounty/${id} — someone changed it`);
-    // Back on the bounty's branch, the same pull request is used: nothing new to push, so it says so.
-    change(state, update, number, pr => ({ ...pr, base: { ...pr.base, ref: `box-bounty/${id}` } }));
-    expect(submitTaken(id).startsWith(`Already submitted: #${number} `)).toBe(true);
-    expect(state().prs.find(pr => pr.number === number)).toMatchObject({ draft: false });
-    expect(state().calls.some(call => call.join(' ').includes('mutation'))).toBe(false);
+    expect(attemptStatus(id)).toBe(`${id} in progress in ${workFolder(id)}; next: omakase-box submit ${id}`);
+    const again = Number(/^Submitted: #(\d+)/.exec(submitTaken(id))![1]);
+    expect(again).not.toBe(number);
+    expect(state().prs.find(pr => pr.number === again)).toMatchObject({ base: { ref: `box-bounty/${id}` } });
   }));
 });
 
@@ -143,7 +141,7 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
     const box = (...args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd: outside, encoding: 'utf8', env: process.env, timeout: 60000 });
     const list = box('status');
     expect(list.status).toBe(0);
-    expect(list.stdout).toContain(`bounties you took (1):\n  ${id} on owner/project — submitted, pull request #${number}`);
+    expect(list.stdout).toContain(`bounties you took (1):\n  ${id} on owner/project — ${workFolder(id)}\n`);
     const one = box('status', id);
     expect(one.status).toBe(0);
     expect(one.stdout).toContain(`${id} submitted #${number}, waiting for @owner`);

@@ -1,6 +1,6 @@
 // PF32: `take` answers a bounty on its bounty branch only. Against the stand-in GitHub (a bare remote) and PF5's
 // stand-in board.
-import { setBoardAddress } from './owner-settings.js';
+import { setBoardAddress } from './test-env.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

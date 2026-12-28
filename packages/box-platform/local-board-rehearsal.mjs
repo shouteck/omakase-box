@@ -45,7 +45,7 @@ const keep = Object.fromEntries(['SystemRoot', 'windir', 'COMSPEC', 'PATHEXT', '
 const env = {
   ...keep, PATH: [bin, dirname(process.execPath), gitDir].join(delimiter),
   HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local'),
-  GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: '1', GIT_ALLOW_PROTOCOL: 'file',
+  GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: '1', GIT_ALLOW_PROTOCOL: 'file', BOX_BOARD_DEFAULT: '',
   REPLAY_STATE: state, REPLAY_BARE: bare, REPLAY_REMOTE_URL: remote, REPLAY_GH_STANDIN: standin
 };
 const run = (file, args, cwd, extra = {}) => {
@@ -58,7 +58,9 @@ const box = (actor, cwd, ...args) => {
   console.log(`${actor}> omakase-box ${args.join(' ')}`);
   const output = run(process.execPath, [cli, ...args], cwd, {
     NODE_OPTIONS: `--require "${shim.replaceAll('\\', '/')}"`,
-    REPLAY_ACTOR: actor, BOX_BOUNTY_SETTINGS_DIR: join(directory, `${actor}-settings`)
+    REPLAY_ACTOR: actor, BOX_BOARD_DEFAULT: board,
+    // Two computers: the solver's work folder is under the solver's home, so the owner's `status` is the poster's view.
+    HOME: join(directory, `${actor}-home`), USERPROFILE: join(directory, `${actor}-home`)
   });
   if (args.includes('--json')) return JSON.parse(output);
   console.log(output);
@@ -80,15 +82,6 @@ git(poster, 'push', bare, 'main');
 
 const post = (...args) => box('owner', poster, ...args);
 const solve = (...args) => box('solver', solver, ...args);
-// BT110: config is removed; the board address is written to the actor's own settings file, the one the tool reads.
-const setBoard = (actor, address) => {
-  const dir = join(directory, `${actor}-settings`);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'settings.json'), `${JSON.stringify({ kind: 'box-owner-settings', board: address }, null, 2)}\n`);
-};
-setBoard('solver', board);
-
-setBoard('owner', board);
 const posted = post('post', '--task', 'TASK.md', '--reward', '10', '--json');
 assert.equal(posted.outcome, 'posted');
 const { id } = posted;
@@ -103,7 +96,7 @@ console.log(`Posted on the local board: ${board}${pathname}`);
 
 const found = solve('discover', '--json').bounties.find(entry => entry.id === id);
 assert(found, 'The solver did not discover the posted bounty');
-const taken = solve('take', found.id, '--into', join(solver, 'attempt'), '--json');
+const taken = solve('take', found.id, '--json');
 assert.equal(taken.outcome, 'taken');
 writeFileSync(join(taken.workspace, 'app.txt'), 'fixed\n');
 git(taken.workspace, 'add', 'app.txt');

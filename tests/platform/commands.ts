@@ -36,7 +36,7 @@ export function journeyWorld() {
   const bare = join(root, 'remote.git');
   const repo = join(root, 'project');
   const home = join(root, 'home');
-  for (const dir of [bin, repo, join(root, 'settings'), join(home, 'AppData', 'Roaming'), join(home, 'AppData', 'Local')]) mkdirSync(dir, { recursive: true });
+  for (const dir of [bin, repo, join(home, 'AppData', 'Roaming'), join(home, 'AppData', 'Local')]) mkdirSync(dir, { recursive: true });
   writeFileSync(state, JSON.stringify({ account: 'owner', issues: [], comments: [], prs: [], labels: [] }));
   writeFileSync(join(root, 'shim.cjs'), SHIM);
   if (process.platform === 'win32') copyFileSync(process.execPath, join(bin, 'gh.exe'));
@@ -48,7 +48,7 @@ export function journeyWorld() {
     ...keep,
     PATH: [bin, dirname(process.execPath), gitDir].join(delimiter),
     HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local'),
-    BOX_BOUNTY_SETTINGS_DIR: join(root, 'settings'),
+    BOX_BOARD_DEFAULT: '',
     NODE_OPTIONS: `--require ${join(root, 'shim.cjs').replaceAll('\\', '/')}`,
     REPLAY_STATE: state, REPLAY_BARE: bare, REPLAY_REMOTE_URL: REMOTE_URL, REPLAY_GH_STANDIN: STANDIN
   };

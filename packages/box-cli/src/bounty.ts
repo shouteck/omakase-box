@@ -6,13 +6,12 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { asWholeRun, mergeMeaningLine, type BountyRecord } from '../../box-bounty/index.js';
-import { unacceptBounty, acceptDocument, acceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, previewPost, alreadyOpenLines, renderHelp, renderStatus, requireRepository, resolveRepoRoot, setMergeNoticeListener, renderOverview, showPath, notIncludedLine, statusDocument, lookDocument, readOnlyProcess } from '../../box-bounty/index.js';
+import { unacceptBounty, acceptDocument, acceptBounty, actingOn, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, previewPost, alreadyOpenLines, renderHelp, renderStatus, requireRepository, resolveRepoRoot, setMergeNoticeListener, renderOverview, showPath, notIncludedLine, statusDocument, lookDocument, readOnlyProcess } from '../../box-bounty/index.js';
 import { waitBounty, renderWait } from '../../box-bounty/index.js';
 import type { ParsedOptions } from '../../box-bounty/index.js';
-import { appliedRevert, applyDocument, closeAttemptDocument, closeDocument, postDocument, postPreviewDocument, refusalDocument, submitDocument, submitTakenResult, takeDocument, textDocument, UNKNOWN_ROLLBACK } from '../../box-bounty/index.js';
-import { attemptStatus, closeTaken, discover, discoverDocument, loadTaken, renderDiscover, submitTaken, takeBounty, takenOverview } from '../../box-bounty/index.js';
+import { appliedRevert, applyDocument, closeDocument, postDocument, postPreviewDocument, refusalDocument, submitDocument, submitTakenResult, takeDocument, textDocument, UNKNOWN_ROLLBACK } from '../../box-bounty/index.js';
+import { attemptStatus, discover, discoverDocument, loadTaken, renderDiscover, submittedStatus, submitTaken, takeBounty, takenOverview } from '../../box-bounty/index.js';
 import { rebuildOpen, escapeControls, exportLook, lookBounty, solverBlock, SOLVER_WORDS, openRecords, endedRecords, readGitPinsOncePerProcess, boundAmount, payToLine, gitOutcome } from '../../box-bounty/index.js';
-import { previewTake, takePreviewDocument } from '../../box-bounty/index.js';
 
 // Does .git/config name this remote — read as bytes, so the apply output
 // costs no extra Git start. `.git` can be a linked worktree's `gitdir:`
@@ -212,15 +211,8 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       // The solver's half (PF25): no checkout needed; the workspace is a new folder outside every repository.
       const parsed = parse('take');
       const [id] = parsed.positionals;
-      if (id === undefined) usageError('omakase-box take <id> [--preview] [--into <new folder>]');
-      const into = parsed.values['--into'];
-      if (parsed.switches.has('--preview')) {
-        const result = previewTake(id, into === undefined ? {} : { into: resolve(into) });
-        if (jsonRequested) printDocument(takePreviewDocument(result, notices));
-        else say(result.lines.join('\n'));
-        return;
-      }
-      const result = takeBounty(id, into === undefined ? {} : { into: resolve(into) });
+      if (id === undefined) usageError('omakase-box take <id>');
+      const result = takeBounty(id);
       if (jsonRequested) printDocument(takeDocument(result, id, notices));
       else say(result.lines.join('\n'));
     } else if (subcommand === 'submit') {
@@ -239,19 +231,31 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       if (timeoutText !== undefined && !waiting) usageError('--timeout is valid only with --wait');
       if (waiting && (id === undefined || parsed.switches.has('--full') || parsed.switches.has('--comments'))) usageError('--wait needs an id and cannot be combined with --full or --comments');
       if (timeoutText !== undefined && (!/^\d+$/.test(timeoutText) || Number(timeoutText) < 1 || Number(timeoutText) > 3600)) usageError('--timeout must be an integer in 1..3600 seconds');
-      // PF26: a bounty this account took is read from GitHub and the board's public answers; it needs no checkout.
-      if (id !== undefined && loadTaken(id) !== null) {
+      // PF26: a bounty taken here is read from GitHub and the website's public answers; it needs no checkout.
+      const textOnly = (): void => {
         if (waiting || parsed.switches.has('--json') || parsed.switches.has('--full')) throw new BountyRefused('taken-status-options', `${id} is a bounty you took: its status prints text, and --comments adds what was written on its pull request; nothing was read; next: omakase-box status ${id} --comments`);
+      };
+      if (id !== undefined && loadTaken(id) !== null) {
+        textOnly();
         say(attemptStatus(id, { comments: parsed.switches.has('--comments') }));
         return;
       }
+      // Without the work folder, a pull request of this account still shows the solver's line, when no bounty of this id is
+      // known as a poster's here or there is no checkout.
+      const submitted = (error: unknown): void => {
+        const unknown = error instanceof BountyRefused && (error.reason === 'unknown-bounty' || error.reason === 'not-a-repository' && parsed.values['--repo'] === undefined);
+        const line = unknown && id !== undefined ? submittedStatus(id, { comments: parsed.switches.has('--comments') }) : null;
+        if (line === null) throw error;
+        textOnly();
+        say(line);
+      };
       let root: string;
       try { root = resolveRepoRoot(repoPath(parsed), 'status'); }
       catch (error) {
-        // Outside a checkout, the attempts this account took are still this command's to show.
+        // Outside a checkout, the takes on this computer are still this command's to show.
         const taken = takenOverview();
-        if (!(error instanceof BountyRefused) || error.reason !== 'not-a-repository' || parsed.values['--repo'] !== undefined || id !== undefined || taken.length === 0) throw error;
-        say(taken.join('\n'));
+        if (error instanceof BountyRefused && error.reason === 'not-a-repository' && parsed.values['--repo'] === undefined && id === undefined && taken.length > 0) say(taken.join('\n'));
+        else submitted(error);
         return;
       }
       if (waiting && id !== undefined) {
@@ -266,17 +270,19 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
         } finally { process.removeListener('SIGINT', cancel); process.removeListener('SIGTERM', cancel); }
         return;
       }
-      if (parsed.switches.has('--json')) {
-        // BT19: one document on standard output and nothing else. Everything
-        // the text view prints — the acting-on line, the once-only notices,
-        // a recognised merge — is stderr here.
-        setMergeNoticeListener(line => console.error(line));
-        printDocument(statusDocument(root, { ...(id === undefined ? {} : { id }), comments: parsed.switches.has('--comments') }, line => console.error(line)));
-      } else {
-        sayActingOn(root);
-        say(renderStatus(root, { ...(id === undefined ? {} : { id }), full: parsed.switches.has('--full'), comments: parsed.switches.has('--comments') }));
-        if (id === undefined) { const taken = takenOverview(); if (taken.length > 0) say(taken.join('\n')); }
-      }
+      try {
+        if (parsed.switches.has('--json')) {
+          // BT19: one document on standard output and nothing else. Everything
+          // the text view prints — the acting-on line, the once-only notices,
+          // a recognised merge — is stderr here.
+          setMergeNoticeListener(line => console.error(line));
+          printDocument(statusDocument(root, { ...(id === undefined ? {} : { id }), comments: parsed.switches.has('--comments') }, line => console.error(line)));
+        } else {
+          sayActingOn(root);
+          say(renderStatus(root, { ...(id === undefined ? {} : { id }), full: parsed.switches.has('--full'), comments: parsed.switches.has('--comments') }));
+          if (id === undefined) { const taken = takenOverview(); if (taken.length > 0) say(taken.join('\n')); }
+        }
+      } catch (error) { submitted(error); }
     } else if (subcommand === 'post') {
       const parsed = parse('post');
       const task = parsed.values['--task'];
@@ -449,13 +455,6 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
     } else if (subcommand === 'close') {
       const parsed = parse('close');
       const reason = parsed.values['--reason'];
-      // PF25: an id the solver took is withdrawn on GitHub; it needs no checkout.
-      const named = parsed.positionals[0];
-      if (named !== undefined && parsed.positionals.length === 1 && loadTaken(named) !== null) {
-        const withdrawn = closeTaken(named);
-        if (jsonRequested) printDocument(closeAttemptDocument(named, withdrawn, notices)); else console.log(withdrawn);
-        return;
-      }
       const [id, ...extraIds] = commandIds(parsed);
       if (id === undefined || extraIds.length > 0) usageError('omakase-box close [id] [--reason "<text>"] [--repo <path>]');
       const closeRoot = resolveRepoRoot(repoPath(parsed), 'close');

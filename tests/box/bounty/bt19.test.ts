@@ -68,7 +68,6 @@ describe('status --json', () => {
     expect(empty['schema']).toBe('box-bounty/status@3');
     expect(empty['repository']).toBe('owner/project');
     expect(empty['bounties']).toEqual([]);
-    writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
     const posting = box(repo, ['post', '--task', 'TASK.md', '--reward', '10']);
     expect(posting.status, posting.stderr).toBe(0);
     id = /bt-[a-f\d]{12}/.exec(posting.stdout)![0];

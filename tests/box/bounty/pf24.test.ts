@@ -1,14 +1,14 @@
-import { setBoardAddress } from './owner-settings.js';
+import { setBoardAddress } from './test-env.js';
 // PF24, BT112: `discover` lists every open bounty on the board, each time, newest first. It reads the feed page after page
 // by its cursor until none follows, saves nothing, and refuses the whole list when a page cannot be read. Against PF5's stand-in
 // board, which records every request.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { discover, discoverDocument, renderDiscover, type DiscoverResult } from '../../../packages/box-bounty/index.js';
-import { CLI_DIST, ownerSettingsRoot, runRoot } from './support.js';
+import { CLI_DIST, runRoot, testHome } from './support.js';
 import { watchFields } from './surface.js';
 
 // BT62: the fields of the discover document this file builds are checked against the surface record.
@@ -59,8 +59,8 @@ describe('discover', () => {
     const result = discover();
     expect(ids(result)).toEqual([12, 11, 10, 9].map(n => `bt-${hex(n)}`));
     expect(requested()).toEqual([FIRST, after('B1')]);
-    // Nothing is kept: no bookmark or filter file in the settings folder, and an old one is neither read nor changed.
-    expect(existsSync(join(ownerSettingsRoot, 'discover.json'))).toBe(false);
+    // Nothing is kept: no bookmark or filter file anywhere in the home folder.
+    expect(readdirSync(testHome)).toEqual([]);
     // The same listing again: from the start, not from a bookmark.
     expect(ids(discover())).toEqual(ids(result));
     expect(requested().slice(2)).toEqual([FIRST, after('B1')]);
@@ -155,7 +155,7 @@ describe('discover', () => {
       [after('B1')]: { status: 400, body: { error: 'cursor: not a cursor this board gave.' } }
     });
     expect(() => discover()).toThrow(expect.objectContaining({ reason: 'board-unread', message: expect.stringContaining('cursor: not a cursor this board gave.') }));
-    expect(existsSync(join(ownerSettingsRoot, 'discover.json'))).toBe(false);
+    expect(readdirSync(testHome)).toEqual([]);
   });
 
   it('the refused options: each one typed is refused in one line, and --json is the one option left', () => {

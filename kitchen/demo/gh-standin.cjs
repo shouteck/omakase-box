@@ -54,7 +54,7 @@ if (endpoint === 'graphql') {
   if ((input.query || '').includes('pullRequest')) {
     const pr = state.prs.find(pr => pr.number === input.variables.number);
     if (!pr) fail();
-    if (pr.head.ref && input.query.includes('headRefName')) {
+    if (pr.head.ref && input.query.includes('reviews(')) {
       syncPull(pr);
       const connection = { totalCount: 0, nodes: [] };
       // BT108: while pr.lag is above zero, each read answers the head and count from before the last push, and counts one down.

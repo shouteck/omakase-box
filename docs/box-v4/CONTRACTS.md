@@ -2,7 +2,7 @@
 
 Written by the K30 cook on 19 October 2026, from the code — every claim below names the file and function that keeps it. The roadmap this contracts is PLAN.md's engineering table. Stages: `posting → posted → taken → answered → applied | rejected | withdrawn | undone` (`record.ts` `OpenStage`/`EndedStage`).
 
-A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable reason name. Three constructors produce them: `throw new BountyRefused('name', …)`, the `invalid('name', …)` helper (`gh.ts:85`), and the ternaries in `gate.ts:56-58`, `settings.ts:195` and `retiredRoute` (`record.ts:744-749`). The K30 audit found 134 distinct names, each under exactly one section below; later waves have added names, so the machine-checked surface record is the current complete list. Section order follows the journey.
+A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable reason name. Three constructors produce them: `throw new BountyRefused('name', …)`, the `invalid('name', …)` helper (`gh.ts:85`), and the ternaries in `gate.ts:56-58` and `retiredRoute` (`record.ts:744-749`). The K30 audit found 134 distinct names, each under exactly one section below; later waves have added names, so the machine-checked surface record is the current complete list. Section order follows the journey.
 
 ## post
 
@@ -24,7 +24,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - P9. No bounty is posted without a reward of at least `MINIMUM_REWARD_USD` (1, in `format.ts`): `post` and `post --preview` refuse by name (`reward-required`, `money.ts` `namedReward`) before anything is read from GitHub (BT60; `bt60.test.ts`).
 - P10. Posting the same task twice never makes two bounties: an unfinished post of it is finished with its own commit and id, and an open issue of the signed-in account holding it is shown instead; a list that cannot be read refuses (`post.ts`; `post.test.ts`).
 
-**Refusals.** `missing-task`, `not-a-repository`, `reward-required`, `reward-amount-invalid`, `post-unfinished`, `bounty-busy`, `issue-too-large`, `title-too-long` (`post.ts`, before anything is pushed, BT49), `github-push-refused`, `github-no-public-base`, `github-post-incomplete`, `github-branch-changed`, `github-private-repository`, `github-remote-required`, `github-remote-mismatch`, `repository-destination-mismatch`.
+**Refusals.** `missing-task`, `not-a-repository`, `reward-required`, `reward-amount-invalid`, `post-unfinished`, `bounty-busy`, `issue-too-large`, `github-push-refused`, `github-no-public-base`, `github-post-incomplete`, `github-branch-changed`, `github-private-repository`, `github-remote-required`, `github-remote-mismatch`, `repository-destination-mismatch`.
 
 **Scale target.** One post under 30 s (PLAN.md); measured by `tests/box/bounty/measure-post.mjs`.
 
@@ -34,7 +34,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Commands and options.** `omakase-box` (overview), `status [--full|--json]`, `status <id>`, `look <id>` as a read (`look.ts`).
 
-**Inputs and outputs.** Reads records (`record.ts`, `keep.ts`), owner settings (`settings.ts`), GitHub when posted (comments, PR heads — `collect.ts`, `gh.ts`). Writes nothing shared; only `said`-once marks.
+**Inputs and outputs.** Reads records (`record.ts`, `keep.ts`), GitHub when posted (comments, PR heads — `collect.ts`, `gh.ts`). Writes nothing shared.
 
 **States.** Reads all stages; moves nothing.
 
@@ -98,7 +98,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Commands and options.** No command pays; `status`/`look` show the pay facts (`pay.ts`), the merged-close pay message (`pay.ts` `payNotice`).
 
-**Inputs and outputs.** Reads `record.reward` (bound at post), the PR description's `pay-to:` line (`pay.ts` parser), owner settings money (`settings.ts`, `money.ts`). Writes `paid` record fields.
+**Inputs and outputs.** Reads `record.reward` (bound at post), the PR description's `pay-to:` line (`pay.ts` parser), money (`money.ts`). Writes `paid` record fields.
 
 **States.** adds a `paid` fact on `applied` (never a stage move); `withdrawn` paid marks.
 
@@ -138,23 +138,22 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 ## the owner
 
-**Job.** For the owner: be involved once — the standing rules in their own settings outside the repository — then answer only what the rules hold.
+**Job.** For the owner: be involved once, through standing rules; the tool keeps no settings of its own.
 
+**Commands and options.** No command changes a setting. The website address is built in; `BOX_BOARD_DEFAULT` replaces it, empty meaning none (`board.ts` `boardAddress`).
 
-**Inputs and outputs.** Writes only the settings file outside the checkout (`settings.ts` `settingsDir`, `BOX_BOUNTY_SETTINGS_DIR`). No reward is written there (BT110 removed the usual reward) and nothing in it grants or refuses a post (O1).
+**Inputs and outputs.** Reads the checkout's remotes (`repository.ts`). Writes nothing outside the checkout but a solver's work folder (`take.ts`).
 
-**States.** Settings are not record states.
+**States.** None.
 
 **Guarantees.**
-- O1. The settings file holds no reward (BT110); old reward entries are read past. Nothing in it grants or refuses a post — hard stop 3.
+- O1. Nothing on this computer grants or refuses a post — hard stop 3 (`bt106.test.ts`).
 - O2. Owner answers live outside the repository — an edited record cannot mark anything approved (`bt13.test.ts:93`).
-- O3. Settings hold choices only — a hard-stop-shaped or unknown setting name is refused (`settings.ts:195` `settings-hard-stop`/`settings-unknown-name`).
-- O4. The settings file never sits inside the repository (`settings.ts:794` `settings-inside-repo`).
 - O5. Money is per bounty: each bounty's named reward is its own and reaches no other bounty.
 - O6. An answered hold releases exactly the shown state — a moved branch or stale answer re-asks (`owner.ts:180` `merge-approval-stale`; `bt13.test.ts:62,80`).
-- O7. Once-only notices: each standing explanation is said once (`settings.ts` `said` map; `bt17.test.ts:108`).
+- O8. The tool leaves on a computer only the installed skill, a solver's work folder and the file of an interrupted step in `.git/omakase-box/`; old files are never opened (`p3.test.ts`).
 
-**Refusals.** `repository-address-required`, `repository-address-invalid`, `repository-choice-needed`, `repository-not-listed`, `reward-repository-unlisted`, `reward-amount-invalid`, `settings-malformed`, `settings-hard-stop`, `settings-unknown-name`, `settings-inside-repo`, `settings-write-failed`, `first-merge-notice-malformed`, `first-merge-notice-unsafe-path`.
+**Refusals.** `repository-address-required`, `repository-address-invalid`, `repository-choice-needed`, `reward-amount-invalid`, `first-merge-notice-malformed`, `first-merge-notice-unsafe-path`.
 
 **Scale target.** — (none in PLAN.md).
 
@@ -170,10 +169,10 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Guarantees.**
 - PL1. Git and the way into GitHub are checked before use — missing, too old, unsafe or unsigned-in is a named refusal changing nothing (`git.ts:23-31`, `gh.ts`). With `gh` on PATH and no token, `gh` is used exactly as before (no extra start); with no `gh`, a token in `GH_TOKEN`, then `GITHUB_TOKEN`; with both, `gh` when it is signed in, else the token; with neither, `github-cli-missing` names both ways (`bt59.test.ts`).
-- PL7. A GitHub token from the environment is sent only to `https://api.github.com` (as a bearer, from a child that gets it on standard input and has no environment) and to Git for a call to `https://github.com/` (as its credential helper's answer, in that call's environment only, with every other helper cleared); it is never written to an argument, a record, the settings, `.git/config` or any output, and Git never inherits it as `GH_TOKEN` or `GITHUB_TOKEN`. A redirect is not followed and no other host is asked (`bt59.test.ts`; `gh-direct.ts`, `github-auth.ts`).
+- PL7. A GitHub token from the environment is sent only to `https://api.github.com` (as a bearer, from a child that gets it on standard input and has no environment) and to Git for a call to `https://github.com/` (as its credential helper's answer, in that call's environment only, with every other helper cleared); it is never written to an argument, a record, `.git/config` or any output, and Git never inherits it as `GH_TOKEN` or `GITHUB_TOKEN`. A redirect is not followed and no other host is asked (`bt59.test.ts`; `gh-direct.ts`, `github-auth.ts`).
 - PL2. One bundled file, no runtime dependencies, Node ≥22.13 (`bt12-package.test.ts:63,73,132`; `src/node-check.ts`).
 - PL3. Every outcome is a named state with a next step - no silent failure. BT40 makes refusal text carry literal `next: `: `bt40.test.ts` parses 246 sites (244 directly guarded, the forwarding definition excluded, removed-command table tested through the CLI), rejects nonexistent suggested commands and unexpanded interpolation, and exercises the eight refusal families. Held owner blocks retain exit 0 and append the agent's step; the Node floor is checked in `bt12-package.test.ts`. Usage messages retain their usage forms. Syntax checks do not prove a step is true: the independent pass reviewed site context and followed printed steps live; see `waves/BT40.md`.
-- PL4. A stranger's text is never shown as the tool's own (`json.ts` `fromOthers` and `foreignFields`; `untrusted.ts` the one renderer; `bt11b.test.ts:86`; `bt43.test.ts` enumerates the renderer's callers and fails on a template that prints a solver-derived field raw). Beneath the renderer, one output guard (`box-cli/src/bounty.ts` `guardOutput`, `notice.ts` `escapeControls`) escapes C0 except the line feed, the tab and a carriage return right before a line feed, C1, bidi, zero-width and the BOM on every write the bounty command makes to stdout and stderr, and on the hook envelope's strings; `--json` documents are excluded. Refusals and failures print on one line unless their reason is declared multi-line (`repository-choice-needed`). A commit's subject, which a solver wrote when apply merged its commits, prints quoted after a bare hash wherever a line names one: apply's clashing-commit list, and the post preview's first-published commits. `bt43.test.ts` plants raw prints inside the built command and shows them arrive escaped. Stated as three guarantees and a limit (BT43 amended outcome): (1) on every output line, whatever the source, no raw control and no line a stranger's text starts — the guard, plus one-line refusals and failures; (2) where an agent reads solver text (`look`, `status --comments`) it sits in the one labelled block, `look --export` is the quarantined path, and `--json` names the fields; (3) every file path and commit subject inside the tool's own sentences is quoted with `showPath`, the owner's and the solver's alike, because after `apply` the owner's tree and history hold what the solver wrote — the commits and files the preview lists, instruction-file names, the issue body's licence line and the refusals that name a path (`bt43.test.ts` correction 5); paths the tool builds itself under `.box/`, a hook's settings file, the owner settings file and the repository's location print bare. The limit: quoting marks provenance and never makes the words safe to act on.
+- PL4. A stranger's text is never shown as the tool's own (`json.ts` `fromOthers` and `foreignFields`; `untrusted.ts` the one renderer; `bt11b.test.ts:86`; `bt43.test.ts` enumerates the renderer's callers and fails on a template that prints a solver-derived field raw). Beneath the renderer, one output guard (`box-cli/src/bounty.ts` `guardOutput`, `notice.ts` `escapeControls`) escapes C0 except the line feed, the tab and a carriage return right before a line feed, C1, bidi, zero-width and the BOM on every write the bounty command makes to stdout and stderr, and on the hook envelope's strings; `--json` documents are excluded. Refusals and failures print on one line unless their reason is declared multi-line (`repository-choice-needed`). A commit's subject, which a solver wrote when apply merged its commits, prints quoted after a bare hash wherever a line names one: apply's clashing-commit list, and the post preview's first-published commits. `bt43.test.ts` plants raw prints inside the built command and shows them arrive escaped. Stated as three guarantees and a limit (BT43 amended outcome): (1) on every output line, whatever the source, no raw control and no line a stranger's text starts — the guard, plus one-line refusals and failures; (2) where an agent reads solver text (`look`, `status --comments`) it sits in the one labelled block, `look --export` is the quarantined path, and `--json` names the fields; (3) every file path and commit subject inside the tool's own sentences is quoted with `showPath`, the owner's and the solver's alike, because after `apply` the owner's tree and history hold what the solver wrote — the commits and files the preview lists, instruction-file names, the issue body's licence line and the refusals that name a path (`bt43.test.ts` correction 5); paths the tool builds itself under `.box/`, a hook's settings file and the repository's location print bare. The limit: quoting marks provenance and never makes the words safe to act on.
 - PL5. Every command but the bare overview takes `--json` and prints one document on standard output (BT61); a refusal or usage error under `--json` is `box-bounty/refusal@1` with the exit code it has without; text without `--json` is byte-identical (`bt61.test.ts`, `bt61-text.test.ts`, `bt61-journey.test.ts`, `bt61-agreement.test.ts`, `bt61-boundary.test.ts`). `json-not-supported` is retired.
 - PL6. Every refusal is named — `BountyRefused` carries a machine-readable reason (`errors.ts`; k29-arg-refusals checks names).
 

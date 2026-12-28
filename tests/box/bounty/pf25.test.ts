@@ -1,6 +1,6 @@
 // PF25: `take` starts an attempt safely, and says so to everyone. Against the stand-in GitHub (a bare remote for the
 // repository, a second one for the solver's fork) and PF5's stand-in board for the bounty's public detail.
-import { setBoardAddress } from './owner-settings.js';
+import { setBoardAddress } from './test-env.js';
 import childProcess, { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { closeTaken, loadTaken, submitTaken, takeBounty } from '../../../packages/box-bounty/index.js';
+import { loadTaken, takeBounty } from '../../../packages/box-bounty/index.js';
 import { postedFixture } from './github-fixture.js';
 import { git, runRoot } from './support.js';
 import { scratchHomePerTest } from './scratch-home.js';
@@ -65,7 +65,7 @@ describe('take', { timeout: 120000 }, () => {
       const result = takeBounty(id);
       expect(result.kind).toBe('taken');
       // The bytes as committed (line endings aside: the system's own Git may convert them, which runs no program).
-      if (result.kind === 'taken') expect(readFileSync(join(result.taken.workspace!, 'app.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe('broken\n');
+      if (result.kind === 'taken') expect(readFileSync(join(result.workspace, 'app.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe('broken\n');
     } finally {
       childProcess.spawnSync = original;
       syncBuiltinESMExports();
@@ -74,22 +74,6 @@ describe('take', { timeout: 120000 }, () => {
     expect(existsSync(marker)).toBe(false);
     // git, gh (the stand-in runs as node), the board's own reader (node), and cmd.exe for a gh command file on Windows.
     expect(started.filter(program => !/(?:^|[\\/])(?:git|gh|node|cmd)(?:\.exe)?$/i.test(program))).toEqual([]);
-  }));
-
-  it('close after submit closes the pull request and withdraws the attempt; taking it again is refused while the folder stands', () => postedFixture(({ bare, id, state }) => {
-    useBoard();
-    listed(bare, id);
-    const result = takeBounty(id);
-    if (result.kind !== 'taken') throw new Error('not taken');
-    expect(() => takeBounty(id)).toThrow(expect.objectContaining({ reason: 'already-taken' }));
-    writeFileSync(join(result.taken.workspace!, 'app.txt'), 'fixed\n');
-    git(result.taken.workspace!, ['commit', '-qam', 'Fix app.txt']);
-    const submitted = submitTaken(id);
-    const number = Number(/#(\d+)/.exec(submitted)![1]);
-    expect(closeTaken(id)).toContain(`pull request #${number} closed. The branch box-solve/${id}-owner on owner/project`);
-    expect(state().prs.find(pr => pr.number === number)).toMatchObject({ state: 'closed' });
-    expect(loadTaken(id)?.stage).toBe('withdrawn');
-    expect(closeTaken(id)).toContain('already withdrawn');
   }));
 
   it('a bounty the board no longer lists as open, or whose branch moved, is refused by name', () => postedFixture(({ bare, id }) => {

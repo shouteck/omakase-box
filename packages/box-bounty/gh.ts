@@ -8,7 +8,7 @@ import { BountyRefused } from './errors.js';
 import { directRequest } from './gh-direct.js';
 import { recordSignIn, signedInWith, tokenFromEnvironment, useTokenForGit } from './github-auth.js';
 import { forgetReads, gitOutcome, readOnce, atCommandStart } from './git.js';
-import { requireRepository } from './settings.js';
+import { requireRepository } from './repository.js';
 import { escapeControls } from './notice.js';
 import { type PayOutcome,type PayToFact } from './pay.js';
 

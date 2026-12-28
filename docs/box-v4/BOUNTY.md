@@ -49,9 +49,8 @@ something, the repository it acted on — then only the facts that need
 attention now, then one `next:` line holding the one command to run (or both
 real choices on that same line). Everything else — hashes, timestamps,
 record paths, format observations, cached readings, reports and history —
-sits one option away behind `--full`. Standing explanations are said once
-the first time they apply, recorded in the owner's settings so they are
-never repeated, and live permanently in `help`.
+sits one option away behind `--full`. Standing explanations live
+in `help`.
 
 The owner's commands. Nothing asks permission; each bounty names its own reward with `post --reward` (BT110 removed `config`):
 
@@ -149,11 +148,7 @@ and name a real calendar date and clock time; anything else is named `age
 unavailable` (`null` in JSON), never turned into a duration or republished as
 an ISO fact. When a waiting pull request's time is invalid, latest activity is
 explicitly unavailable rather than an older timestamp shown as the newest.
-When a posted bounty has had nothing new for 14 days the first `status` or `box
-bounty` to see it adds one line — that it has had no new solution, and that
-you can keep waiting or end it with `omakase-box close <id> --reason
-"<why>"` — said once for that bounty and never repeated (at most three such
-lines per command, the oldest first). Nothing happens automatically: the
+Nothing happens automatically: the
 tool never closes, expires or changes a bounty on its own.
 
 `status` shows the unfinished work kept here, then the signed-in
@@ -226,12 +221,12 @@ later without breaking `@1`.
 - `box-bounty/status-wait@2`: `outcome`
 - `box-bounty/status@3`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].events[].stage`, `bounties[].github.formatRead`, `bounties[].github.formatRepair`, `bounties[].github.kind`, `bounties[].github.lifecycle`, `bounties[].github.pullRequests[].firstSight.local`, `bounties[].github.pullRequests[].firstSight.remote`, `bounties[].github.pullRequests[].payTo`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].landingChecks[].state`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`, `owner.decision`, `owner.decisionLevel`
 - `box-bounty/submit@1`: `outcome`
-- `box-bounty/take@1`: `outcome`, `stage`
+- `box-bounty/take@2`: `outcome`
 
 `tests/box/bounty/SURFACE.txt` is the machine-readable record this contract is checked against. A compatible change updates it through `node scripts/surface.mjs --write`; the command refuses a breaking change unless the same change moves that document's schema to `@2`.
 
 What the text view prints as lines — an acting-on notice, a merge
-recognised, a said-once explanation — goes to standard error under
+recognised, an explanation — goes to standard error under
 `--json` for those four, unchanged; standard output carries the document alone. A refusal
 is one document, `box-bounty/refusal@1` (below), with the exit code it always had. `--full` adds
 nothing to a document — it already carries the full facts; `status --comments --json` fills each bounty's `fromOthers`
@@ -255,7 +250,7 @@ error is a document as well. A name or path a stranger chose reaches `message` a
 characters it had. `json-not-supported` is retired: `look --export --json` is a usage error that names the option to drop.
 
 **The success documents**, each `box-bounty/<command>@1`, each ending `lines` (the tool's own printed text, as data),
-`notices` (what the text view prints on the side: an acting-on line, a merge recognised, a said-once notice; under `--json`
+`notices` (what the text view prints on the side: an acting-on line, a merge recognised; under `--json`
 these go here and not to standard output) and `foreignFields` (as above):
 
 | Command | Document | What it carries |
@@ -264,8 +259,7 @@ these go here and not to standard output) and `foreignFields` (as above):
 | `post` | `post@2` | `id`, `outcome` (`posted`, `finished` or `already-open`), `destination`, `repository`, `branch`, `base`, `commit`, `issue {number, url}`, `reward`, `notIncluded`, `next` |
 | `apply` | `apply@3` | `id`, `outcome` (`applied` or `conflicts`), `pullRequest`, `mergeCommit`, `stage`, `conflicts`, `clean`, `commitsTouchingConflicts`, `base`, `pay`, `github {pending, closedNote}`, `notOnGitHub {upstream, ahead, publish}`, `revert`, `job`, `next` |
 | `close` | `close@1` | `id`, `outcome` (`closed`, `already-ended` or `attempt-withdrawn`), `stage`, `reason`, `pay`, `github {pending, closedNote}`, `job` |
-| `take` | `take@1` | `id`, `outcome`, `repository`, `stage`, `branch`, `bountyBranch`, `baseCommit`, `workspace`, `reward` |
-| `take --preview` | `take-preview@1` | `id`, `taken: false`, `repository`, `bountyBranch`, `branch`, `baseCommit`, `workspace`, `reward` |
+| `take` | `take@2` | `id`, `outcome`, `repository`, `branch`, `bountyBranch`, `baseCommit`, `workspace`, `reward` |
 | `submit` | `submit@1` | `id`, `outcome` (`submitted`, `updated` or `already-submitted`), `pullRequest {number, url}`, `changedFiles`, `target`, `branch` |
 | `help` | `help@1` | the text is the content: `lines` |
 | `setup` | `setup@1` | `action` (`setup`, `remove` or `help`) and `lines` |
@@ -377,7 +371,7 @@ limit:
    covers the commits and files `post --preview` lists, the licence line of the issue
    body (the licence file's name and the licence package.json declares), and
    the refusals that name a path. A path the tool builds itself (under
-   `.box/`, the owner settings file) and the
+   `.box/`) and the
    repository's own location print as they are.
 
 The limit: quoting marks where a stranger's words begin and end; it does not
@@ -569,10 +563,11 @@ tool records no payment; whether it was paid is the website's word where the boa
 is on, and otherwise not known. Nothing about it is posted to the issue, and the
 tool never moves or enforces money.
 
-**The board.** When the owner has set the open bounty board's address
-(the `board` address in the owner's settings file; empty, the default until the public board
-exists, means the tool makes no call to it at all), the tool does three
-things and needs no account or credential for any of them:
+**The board.** The website's address is built in; the environment variable
+`BOX_BOARD_DEFAULT` replaces it, and empty (or an unusable value) means no
+website: the tool makes no call to it, and `discover` refuses `board-off`. With
+a website the tool does three things and needs no account or credential for any
+of them:
 
 - **It tells the board to look.** At the end of `post`, `accept`, `unaccept`,
   `apply` and `close` the tool sends at most one `POST /api/hint`
@@ -602,13 +597,29 @@ only a bounty id or a login in the address. The board can be anyone's server, so
 field by field before it is kept, and the board's address is never taken
 from an answer.
 
-The solver's take clones the bounty branch into a folder and makes the branch
-`box-solve/<id>` there; take writes nothing to GitHub. `take <id> --preview`
-shows the repository, bounty branch, base commit, folder and reward, and says
-that nothing is written to GitHub. It checks the same eligibility as `take` and
-creates nothing: no clone, branch or local record. A successful preview exits 0;
-ineligible bounties are refused with exit 3. Run again without `--preview` to
-take it.
+**The solver.** `take <id>` clones the bounty branch into
+`<home>/omakase-box/<id>`, makes the branch `box-solve/<id>` there and writes
+one file once, `.git/omakase-box/take.json` (`id`, `repository`, `baseCommit`,
+`issue`, `poster`); it writes nothing to GitHub. A folder that already holds a
+take of this id refuses `already-taken`, any other folder `workspace-exists`.
+Deleting the folder is the only way to give up, and the bounty can then be
+taken again. A take file that does not read as one (or a `.git` that is not a
+real folder) refuses `taken-record-unreadable`.
+
+GitHub is the only record of what was submitted: the signed-in account's pull
+request into `box-bounty/<id>` (an open one, else a merged one, else the newest
+closed one). `submit` pushes to an open one's head branch — in this repository
+or this account's fork of it, and never this repository's default branch or a
+bounty branch (`pull-request-head`) — and otherwise opens one from
+`box-solve/<id>` in the fork, or `box-solve/<id>-<login>` in the repository.
+A merged or closed one refuses `pull-request-closed`. Nothing is force-pushed.
+
+`status <id>` with the folder there gives the solver's line. Without it, the
+poster's view; failing that, the bounty as the website names it and this
+account's pull request on it, so payment can still be followed. `status` with no
+id lists the folders under `<home>/omakase-box` that hold a take, with no
+GitHub read. `close` is for posters only.
+
 Collect from the project's record:
 
 ```
@@ -700,35 +711,20 @@ and never creates a second listing. To remove a partial post instead, run
 Closing also finds and closes a successfully created issue whose response
 was lost, before it clears the outside work.
 
-## The owner's settings
+## What this computer keeps
 
-Posting, merging and closing need no approval: the tool is for an agent to use
-without asking. No reward is set in the owner's settings (BT110). Nothing in them grants or refuses a
-post (O1, hard stop 3).
+The installed skill, a solver's work folder `<home>/omakase-box/<id>`, and the
+file of an interrupted step inside `.git/omakase-box/`. There is no settings
+folder. Posting, merging and closing need no approval: the tool is for an agent
+to use without asking.
 
-The settings live in the owner's own folder on this machine, outside every
-repository:
-
-- Windows: `%APPDATA%\box\settings.json`
-- elsewhere: `$XDG_CONFIG_HOME/box/settings.json`, or `~/.config/box/settings.json`
-- tests and fixtures point `BOX_BOUNTY_SETTINGS_DIR` at a temporary folder.
-
-`settings.json` holds only those choices; the owner edits it by hand.
-`state.json` beside it is the tool's own memory (what it already said once and
-the notices); a read command never rewrites the owner's file.
-An honest limit: an agent running as the owner's account can edit these files
-directly; the tool cannot prevent that.
-
-A repository entry is keyed by its GitHub address, owner/name, with letter case
-and a trailing .git normalized. Every copy on this machine is covered. A fork is a
-different entry. All fetch and push addresses must name one GitHub repository; a
+All fetch and push addresses of a remote must name one GitHub repository; a
 Git URL rewrite that changes that destination refuses before posting.
 
-Several remotes: non-GitHub remotes are ignored. When several remotes name
-different GitHub repositories, the checkout chooses in this order: the only GitHub
-remote; else the remote named by `git config --local omakase.remote` (the tool only
-reads it); else `origin` when it is a GitHub remote. Otherwise `post` refuses
-`repository-choice-needed` and names each candidate.
+Several remotes: non-GitHub remotes are ignored. One GitHub repository among the
+remotes: that one. Several: `origin` when it is a GitHub remote; otherwise
+`repository-choice-needed` ("several GitHub repositories, and none is origin;
+next: name the right remote origin (git remote rename <name> origin)").
 
 A reward another account may have edited is in doubt: `apply` refuses
 `reward-edited` until `--reward` states the amount it shows. A bounty
@@ -858,5 +854,5 @@ dated history, not as anything about the current code.
 A bounty is its GitHub issue, its solutions are the pull requests into its
 branch, and accepting is the poster's comment. Another copy of the project
 reads those; the tool keeps no other shared history. Unfinished posts, the working tree,
-the local settings and every machine-only fact stay on the computer that made
+and every machine-only fact stay on the computer that made
 them.

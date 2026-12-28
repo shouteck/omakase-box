@@ -13,7 +13,6 @@ import { join } from 'node:path';
 import * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { sharedPostedFixture } from './github-fixture.js';
-import { settingsFile } from '../../../packages/box-bounty/index.js';
 import { collectSites, ROOT } from './refusal-sites.js';
 import { CLI_DIST, git, makeRepo, runRoot } from './support.js';
 import { scratchHomePerTest } from './scratch-home.js';
@@ -37,7 +36,7 @@ describe('BT40 every refusal names its next step', () => {
       missing.map(site => `${site.file}:${site.line} ${site.reason}`).join('\n'),
       'refusal sites without `next: `').toBe('');
     // The count is asserted so a walker that finds nothing cannot pass.
-    expect(sites.length, 'the scan found far fewer refusal sites than the CTO count — the walker is broken').toBeGreaterThanOrEqual(220);
+    expect(sites.length, 'the scan found far fewer refusal sites than the CTO count — the walker is broken').toBeGreaterThanOrEqual(210);
     expect(sites.filter(site => site.excepted).length, 'expected exactly the forwarding definition and the removed-table lookup').toBe(2);
   });
 
@@ -115,14 +114,6 @@ describe('BT40 every refusal names its next step', () => {
       expect(out, `${entry.family}: expected ${entry.reason} —\n${out}`).toContain(`(${entry.reason})`);
       expect(out, `${entry.family}: refusal names no next step —\n${out}`).toContain('next: ');
     }
-    // Family: files and settings — the owner's settings file cannot be read (the family's refusal is not a command now).
-    writeFileSync(settingsFile(), '{unreadable');
-    const malformed = cli(repo, ['post', '--reward', '1', '--task', 'TASK.md']);
-    const malformedOut = `${malformed.stdout}\n${malformed.stderr}`;
-    expect(malformed.status, `files and settings: ${malformedOut}`).toBe(3);
-    expect(malformedOut, `files and settings: expected settings-malformed —\n${malformedOut}`).toContain('(settings-malformed)');
-    expect(malformedOut, `files and settings: refusal names no next step —\n${malformedOut}`).toContain('next: ');
-    writeFileSync(settingsFile(), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
     // Family: GitHub or Git answered badly — the posted world names a pull
     // request that does not exist on the fake remote.
     const world = sharedPostedFixture();

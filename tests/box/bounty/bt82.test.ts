@@ -19,13 +19,12 @@ const EXPECTED = [
   'github-write packages/box-bounty/close.ts syncGitHubDecision',
   'github-write packages/box-bounty/gh.ts ensureLabel',
   'github-write packages/box-bounty/reconcile.ts sendIssue',
-  'github-write packages/box-bounty/take.ts closeTaken',
   'github-write packages/box-bounty/attempt.ts forkOf', // BT115: submit makes the solver's fork when it cannot push
   'github-write packages/box-bounty/attempt.ts markReady', // BT115: a draft from the older tool becomes ready
   'github-write packages/box-bounty/attempt.ts openPullRequest', // BT115: submit opens the one pull request
   'git-push packages/box-bounty/attempt.ts pushBranch', // BT115: submit pushes the solver's branch, never forced
   // GraphQL queries: they pass a payload but only read; listed so the set-aside is visible
-  'graphql-read packages/box-bounty/attempt.ts readAttempt',
+  'graphql-read packages/box-bounty/attempt.ts readNotes',
   'graphql-read packages/box-bounty/close.ts closingIssue',
   'graphql-read packages/box-bounty/close.ts closingPullRequest',
   'graphql-read packages/box-bounty/github-bounty.ts askEdits', // BT118: the same question for all listed issues at once
@@ -42,8 +41,8 @@ describe('BT82: the exits', () => {
     expect(found, sites.map(s => `${s.kind} ${s.file}:${s.line} ${s.fn} — ${s.detail}`).join('\n')).toEqual(EXPECTED);
   });
 
-  it('finds at least the 18 outward sends the tool has, so a broken walker cannot pass empty', () => {
-    expect(sites.filter(s => s.kind !== 'graphql-read').length).toBeGreaterThanOrEqual(18);
+  it('finds at least the 17 outward sends the tool has, so a broken walker cannot pass empty', () => {
+    expect(sites.filter(s => s.kind !== 'graphql-read').length).toBeGreaterThanOrEqual(17);
   });
 
   it('finds no way out it cannot name', () => {

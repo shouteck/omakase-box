@@ -202,12 +202,11 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     refused: flag => DISCOVER_RETIRED.has(flag) ? new BountyRefused('discover-option-retired', 'discover lists every open bounty now; next: omakase-box discover') : undefined
   },
   take: {
-    label: 'omakase-box take', usage: 'omakase-box take <id> [--preview] [--into <new folder>]',
+    label: 'omakase-box take', usage: 'omakase-box take <id>',
     blurb: 'get a copy of the code in a new folder; nothing is written to GitHub',
     example: 'omakase-box take bt-a1b2c3d4e5f6',
     positionals: 1,
-    switches: { '--preview': { help: 'show the repository, branch, commit, folder and reward; nothing is written to GitHub or to this computer' } },
-    values: { '--into': { arg: '<new folder>', missing: 'a folder', help: 'clone here instead of <home folder>/omakase-box/<id>; it must not exist yet' } }
+    switches: { '--json': { help: 'print one JSON document (schema box-bounty/take@2) instead of text' } }
   },
   submit: {
     label: 'omakase-box submit', usage: 'omakase-box submit <id>',

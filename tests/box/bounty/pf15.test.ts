@@ -9,6 +9,7 @@ import { applyBounty, loadRecord, postBounty, readBoardFacts, renderHelp, render
 import { readFormat } from '../../../packages/box-bounty/format.js';
 import { unpostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
+import { setBoardAddress } from './test-env.js';
 
 const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
 
@@ -33,13 +34,7 @@ describe('against a board', { timeout: 180000 }, () => {
   });
   afterAll(() => { server.kill(); });
   const routes = (next: unknown) => writeFileSync(join(folder, 'routes.json'), JSON.stringify(next));
-  const rewarded = (scratch: string, address: string) => {
-    const path = join(scratch, 'settings', 'settings.json');
-    const settings = JSON.parse(readFileSync(path, 'utf8'));
-    settings.board = address;
-    settings.repositories = { ...(settings.repositories ?? {}), 'owner/project': { bounty: 'allowed', at: '2026-10-01T00:00:00.000Z', changes: [] } };
-    writeFileSync(path, JSON.stringify(settings));
-  };
+  const rewarded = (_scratch: string, address: string) => setBoardAddress(address);
   const post = (repo: string): string => {
     const result = postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '5' });
     if (result.outcome !== 'posted') throw new Error(result.outcome);

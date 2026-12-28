@@ -5,7 +5,7 @@ import { applyBounty, closeBounty, gitOutcome, loadRecord, lookBounty, postBount
 import { gitBlobs, gitIndexWrite, gitWriteBlob } from '../../../packages/box-bounty/git.js';
 import type { IndexChange } from '../../../packages/box-bounty/git.js';
 import { commitFor, githubRepository, prHead } from './github-fixture.js';
-import { nextReward } from './owner-settings.js';
+import { nextReward } from './test-env.js';
 
 // BT107: apply on a posted bounty names its pull request and commit. A call that names no number takes the one pull request.
 const appliedTo = (repo: string, n?: number): { n: number; commit: string } | undefined => {

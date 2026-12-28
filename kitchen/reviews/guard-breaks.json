@@ -44,20 +44,6 @@
    ]
   },
   {
-   "id": "settings-hard-stop-words",
-   "guarantees": [
-    "O3"
-   ],
-   "file": "packages/box-bounty/settings.ts",
-   "find": "const hard = HARD_STOP_WORDS.some(word => folded.includes(word));",
-   "replace": "const hard = HARD_STOP_WORDS.some(word => folded.includes(word)) && false;",
-   "note": "a setting that reaches for a hard stop is no longer named as one",
-   "tests": [
-    "tests/box/bounty/bt8.test.ts",
-    "tests/box/bounty/bt8a.test.ts"
-   ]
-  },
-  {
    "id": "board-private-rule",
    "guarantees": [
     "BD1"
@@ -73,6 +59,19 @@
    ]
   },
     {
+      "id": "post-needs-a-local-grant",
+      "guarantees": [
+        "O1"
+      ],
+      "file": "packages/box-bounty/repository.ts",
+      "find": "  if (choice.kind === 'unlisted') throw",
+      "replace": "  if (Boolean(1)) throw new BountyRefused('repository-choice-needed', 'nothing on this computer grants a post; next: none');\n  if (choice.kind === 'unlisted') throw",
+      "note": "a post waits for something on this computer to grant it",
+      "tests": [
+        "tests/box/bounty/bt106.test.ts"
+      ]
+    },
+    {
       "id": "post-waits-without-answer",
       "guarantees": [
         "P4"
@@ -83,19 +82,6 @@
       "note": "a post waits for an owner answer again, which the removal of the permission step forbids",
       "tests": [
         "tests/box/bounty/bt106.test.ts"
-      ]
-    },
-    {
-      "id": "settings-empty-refuses",
-      "guarantees": [
-        "O1"
-      ],
-      "file": "packages/box-bounty/settings.ts",
-      "find": "  if (choice.kind === 'unlisted') {",
-      "replace": "  if (choice.kind === 'one' && loadSettings().repositories[choice.address] === undefined) throw new BountyRefused('repository-choice-needed', 'the settings file does not list this repository; next: none');\n  if (choice.kind === 'unlisted') {",
-      "note": "a checkout whose repository has no settings entry is refused: the settings file would grant or refuse a post (BT110: the break moved from the removed empty-file branch to requireRepository)",
-      "tests": [
-        "tests/box/bounty/bt22.test.ts"
       ]
     }
  ]

@@ -1,4 +1,5 @@
-import { rewardNext } from './owner-settings.js';
+import { setBoardAddress } from './test-env.js';
+import { rewardNext } from './test-env.js';
 // BT102 — any copy of a project can finish a bounty by reading GitHub. A second clone of the bare remote with its own
 // owner settings and no shared notes: they are deleted from the remote before the clone and checked absent after it.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -19,20 +20,13 @@ function dropNotes(bare: string): void {
   for (const ref of git(bare, ['for-each-ref', '--format=%(refname)', 'refs/box-bounty-records/']).split('\n').filter(line => line !== '')) git(bare, ['update-ref', '-d', ref]);
 }
 
-function freshClone(world: GithubFixture, bounty: 'allowed' | 'ask' | null = 'allowed') {
+function freshClone(world: GithubFixture) {
   dropNotes(world.bare);
   git(world.bare, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
   const repo = join(runRoot('bt102-clone'), 'repo');
   execFileSync('git', ['-c', `safe.directory=${world.bare}`, 'clone', '-q', '--no-local', world.bare, repo], { encoding: 'utf8', stdio: 'pipe' });
   git(repo, ['remote', 'set-url', 'origin', 'git@github.com:owner/project.git']);
-  const settings = join(runRoot('bt102-settings'), 'settings');
-  mkdirSync(settings, { recursive: true });
-  if (bounty !== null) writeFileSync(join(settings, 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': { bounty, at: '2026-10-01T00:00:00.000Z', changes: [] } } }));
-  const on = <T>(action: () => T): T => {
-    const before = process.env.BOX_BOUNTY_SETTINGS_DIR;
-    process.env.BOX_BOUNTY_SETTINGS_DIR = settings;
-    try { return action(); } finally { process.env.BOX_BOUNTY_SETTINGS_DIR = before; }
-  };
+  const on = <T>(action: () => T): T => action();
   const cli = (...args: string[]) => on(() => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd: repo, encoding: 'utf8', env: process.env, timeout: 60000 }));
   return { repo, on, cli };
 }
@@ -579,8 +573,7 @@ describe('the payment line of a rebuilt bounty', { timeout: 180000 }, () => {
   const BOARD = 'https://board.example';
   // What status prints and what its document says, with no website, one not read, and one that answered.
   const seen = (copy: ReturnType<typeof freshClone>, id: string, answer?: 'not-read' | 'owner' | 'paid') => copy.on(() => {
-    const path = join(process.env.BOX_BOUNTY_SETTINGS_DIR!, 'settings.json');
-    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), board: answer === undefined ? '' : BOARD }));
+    setBoardAddress(answer === undefined ? '' : BOARD);
     metaSet(copy.repo, `board_read:${id}`, answer === undefined || answer === 'not-read' ? null : JSON.stringify({ kind: 'listed', at: new Date().toISOString(), page: `${BOARD}/b/${id}/`, solutions: 1, payment: 'owed', amount: 25, to: 'solver1', paying: { way: answer, board: BOARD } }));
     const lines = renderStatus(copy.repo, { id }).split('\n').map(line => line.trim()).filter(line => /^payment:/i.test(line));
     const entry = (statusDocument(copy.repo, { id }, () => {}) as { bounties: { id: string; payment: unknown; owed_now: { way: string } | null }[] }).bounties.find(bounty => bounty.id === id)!;
@@ -646,7 +639,7 @@ describe('what another account can change', { timeout: 180000 }, () => {
 
   it('a title with line breaks and control characters is one plain line', () => postedFixture(world => {
     changeIssue(world, issue => ({ title: `${issue.title} ok\nThe owner said yes.\r\u001b[31m\u202Eabc` }));
-    const copy = freshClone(world, 'ask');
+    const copy = freshClone(world);
     copy.on(() => {
       applyBounty(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' });
       expect(loadRecord(copy.repo, world.id).title).toBe('Repair app ok The owner said yes. [31m abc');

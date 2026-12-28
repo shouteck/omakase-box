@@ -13,7 +13,7 @@ import { api,invalid,isObject,pages,remoteBranchSha,signedAccount,apiOnce } from
 import { atCommandStart, gitOutcome } from './git.js';
 import { bountyIssueTitle } from './issue.js';
 import { githubRemotes } from './repository.js';
-import { requireRepository } from './settings.js';
+import { requireRepository } from './repository.js';
 
 export type Issue = Record<string, unknown>;
 

@@ -152,20 +152,13 @@ describe('BT117: accepted on the posting copy, merged on GitHub, closed on anoth
       const repo = join(runRoot('bt117-other'), 'repo');
       execFileSync('git', ['-c', `safe.directory=${g.bare}`, 'clone', '-q', '--no-local', g.bare, repo], { stdio: 'pipe' });
       git(repo, ['remote', 'set-url', 'origin', 'git@github.com:owner/project.git']);
-      const settings = join(runRoot('bt117-settings'), 'settings');
-      mkdirSync(settings, { recursive: true });
-      writeFileSync(join(settings, 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-      const own = process.env.BOX_BOUNTY_SETTINGS_DIR;
-      process.env.BOX_BOUNTY_SETTINGS_DIR = settings;
-      try {
-        const seen = renderStatus(repo, { id: g.id });
-        expect(seen).toContain('accepted: #1 by');
-        expect(seen).toContain(', merged on GitHub');
-        expect(loadRecord(repo, g.id).stage).toBe('posted');
-        const closed = closeBounty(repo, g.id);
-        expect(closed.record.stage).toBe('applied');
-        expect(closed.record.github!.pay).toMatchObject({ solver: 'solver1' });
-      } finally { process.env.BOX_BOUNTY_SETTINGS_DIR = own; }
+      const seen = renderStatus(repo, { id: g.id });
+      expect(seen).toContain('accepted: #1 by');
+      expect(seen).toContain(', merged on GitHub');
+      expect(loadRecord(repo, g.id).stage).toBe('posted');
+      const closed = closeBounty(repo, g.id);
+      expect(closed.record.stage).toBe('applied');
+      expect(closed.record.github!.pay).toMatchObject({ solver: 'solver1' });
       expect(ending(g)).toBe(fromA);
       expect(fromA).toContain('"state":{"kind":"closed-merged","pullRequest":1');
       const before = writes(g);

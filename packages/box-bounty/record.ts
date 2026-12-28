@@ -88,7 +88,7 @@ export interface BountyRecord {
       Absent on records posted before BT11a, which read as $0. */
   reward?: { readonly amount: number };
   stage: BountyStage; // the latest event's stage, denormalized for a one-glance read
-  readonly content?: { readonly task: { readonly file: string; readonly text: string }; readonly note: { readonly file: string; readonly text: string } | null; readonly tool: string };
+  readonly content?: { readonly task: { readonly file: string; readonly text: string }; readonly tool: string };
   readonly createdAt: string;
   events: StageEvent[];
   /** Recorded on the posted event: which answer of the owner's allowed it. */
@@ -136,7 +136,7 @@ const asRecord = (parsed: unknown): BountyRecord | null => {
   const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(entry => typeof entry === 'string');
   if (record.content !== undefined) {
     const text = (value: unknown): boolean => object(value) && typeof value['file'] === 'string' && typeof value['text'] === 'string';
-    if (!object(record.content) || !text(record.content.task) || record.content.note !== null && !text(record.content.note) || typeof record.content.tool !== 'string') return null;
+    if (!object(record.content) || !text(record.content.task) || typeof record.content.tool !== 'string') return null;
   }
   // Every field the tool prints back out of a record — the open-bounties
   // line, status headers, merge-recognition

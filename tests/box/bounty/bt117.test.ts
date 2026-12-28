@@ -14,14 +14,7 @@ function otherCopy(world: GithubFixture) {
   const repo = join(runRoot('bt117-other'), 'repo');
   execFileSync('git', ['-c', `safe.directory=${world.bare}`, 'clone', '-q', '--no-local', world.bare, repo], { stdio: 'pipe' });
   git(repo, ['remote', 'set-url', 'origin', 'git@github.com:owner/project.git']);
-  const settings = join(runRoot('bt117-settings'), 'settings');
-  mkdirSync(settings, { recursive: true });
-  writeFileSync(join(settings, 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-  const on = <T>(action: () => T): T => {
-    const before = process.env.BOX_BOUNTY_SETTINGS_DIR;
-    process.env.BOX_BOUNTY_SETTINGS_DIR = settings;
-    try { return action(); } finally { process.env.BOX_BOUNTY_SETTINGS_DIR = before; }
-  };
+  const on = <T>(action: () => T): T => action();
   return { repo, on };
 }
 

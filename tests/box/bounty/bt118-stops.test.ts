@@ -9,6 +9,7 @@ import { bountyFolder } from '../../../packages/box-bounty/index.js';
 import { postedFixture, unpostedFixture } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
+import { setBoardAddress } from './test-env.js';
 
 // Loaded into the command line only (the stand-in gh is a Node process too).
 const PRELOAD = String.raw`
@@ -59,8 +60,7 @@ beforeAll(async () => {
 let routes = '';
 afterAll(() => board.stop());
 const onBoard = (context: GithubFixture): void => {
-  const settings = join(context.scratch, 'settings', 'settings.json');
-  writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, 'utf8')), board: board.url }));
+  setBoardAddress(board.url);
   writeFileSync(routes, JSON.stringify({ [`/bounties/${context.id}.json`]: { status: 200, body: { bounty: { id: context.id, payment: { state: 'owner-decides' } } } } }));
 };
 const preload = join(scratch, 'preload.cjs');

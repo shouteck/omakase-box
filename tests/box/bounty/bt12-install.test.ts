@@ -60,12 +60,10 @@ beforeAll(() => {
   const summary = JSON.parse(pack.stdout.slice(pack.stdout.indexOf('{'))) as { tarball: string };
   copyFileSync(summary.tarball, tarball);
 
-  const settings = join(root, 'settings');
   const bin = join(root, 'bin');
   state = join(root, 'state.json');
   bare = join(root, 'remote.git');
   const shim = join(root, 'shim.cjs');
-  mkdirSync(settings, { recursive: true });
   mkdirSync(bin, { recursive: true });
   writeFileSync(state, JSON.stringify({ account: 'owner', issues: [], comments: [], prs: [], labels: [] }));
   writeFileSync(shim, `const cp = require('node:child_process');\nconst { syncBuiltinESMExports } = require('node:module');\nconst standin = process.env.REPLAY_GH_STANDIN;\nconst bare = process.env.REPLAY_BARE;\nconst remoteUrl = process.env.REPLAY_REMOTE_URL;\nconst original = cp.spawnSync;\ncp.spawnSync = function (file, args, options) {\n  const base = String(file).split(/[\\\\/]/).pop().toLowerCase();\n  if (standin && (base === 'gh' || base === 'gh.exe')) return original.call(this, process.execPath, [standin, ...(args ?? [])], options);\n  if (bare && remoteUrl && (base === 'git' || base === 'git.exe')) return original.call(this, file, (args ?? []).map(a => a === remoteUrl ? bare : a), options);\n  return original.call(this, file, args, options);\n};\ntry { syncBuiltinESMExports(); } catch {}\n`);
@@ -106,9 +104,8 @@ beforeAll(() => {
     USERPROFILE: home,
     APPDATA: join(home, 'AppData', 'Roaming'),
     LOCALAPPDATA: join(home, 'AppData', 'Local'),
-    BOX_BOUNTY_SETTINGS_DIR: settings,
-    // BT60: the scrubbed environment still carries the testing allowance, so this $0 journey posts as before.
-    BOX_BOUNTY_ALLOW_ZERO_FOR_TESTING: '1',
+    // The scrubbed environment names no website, so the installed tool never calls the live one.
+    BOX_BOARD_DEFAULT: '',
     NODE_OPTIONS: `--require ${shim.replaceAll(BS, '/')}`,
     REPLAY_STATE: state,
     REPLAY_BARE: bare,
@@ -169,10 +166,6 @@ describe('one install command on an empty machine', () => {
     expect(preview.status, preview.stderr).toBe(0);
     expect(preview.stdout).toContain('preview only');
 
-    // BT110: nothing in the journey writes owner settings any more; the file this test checks survives removal, so write it here.
-    mkdirSync(env['BOX_BOUNTY_SETTINGS_DIR']!, { recursive: true });
-    writeFileSync(join(env['BOX_BOUNTY_SETTINGS_DIR']!, 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }) + '\n');
-
     const posted = box(['bounty', 'post', '--reward', '1', '--task', 'TASK.md'], repo);
     expect(posted.status, `${posted.stdout}\n${posted.stderr}`).toBe(0);
     expect(posted.stdout).toContain('posted');
@@ -226,6 +219,5 @@ ${closed.stderr}`).toBe(0);
     expect(existsSync(join(prefix, 'node_modules', 'omakase-box'))).toBe(false);
     // Both bounties are finished, so this computer keeps nothing of them.
     expect(recordIds(repo)).toEqual([]);
-    expect(existsSync(join(env['BOX_BOUNTY_SETTINGS_DIR']!, 'settings.json'))).toBe(true);
   }, 280000);
 });

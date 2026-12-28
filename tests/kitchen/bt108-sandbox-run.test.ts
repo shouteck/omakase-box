@@ -109,7 +109,7 @@ describe.skipIf(WIN)('BT108 data folder', () => {
     expect(statSync(folder).mode & 0o077).toBe(0);
   });
 
-  it('--fresh removes the database and the tool settings; without it both are kept', () => {
+  it('--fresh removes the database; without it it is kept', () => {
     const folder = scratch();
     prepareDataFolder(folder, false);
     writeFileSync(join(folder, 'board.sqlite'), 'x');
