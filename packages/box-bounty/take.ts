@@ -70,6 +70,16 @@ export function takenBounties(): Taken[] {
 export interface Facts { readonly repository: string; readonly bountyBranch: string; readonly baseCommit: string; readonly reward: number; readonly paysOnMerge: boolean; readonly owner: string; readonly open: boolean;
   readonly title: string; readonly issueNumber: number | null }
 
+/** The bounty's `links.issue`, only as a github.com issue address of the bounty's own repository; else null. */
+export function issueLink(bounty: Record<string, unknown>): { readonly url: string; readonly number: number } | null {
+  const name = isObject(bounty['repository']) && typeof bounty['repository']['name'] === 'string' ? bounty['repository']['name'] : '';
+  const url = isObject(bounty['links']) && typeof bounty['links']['issue'] === 'string' ? bounty['links']['issue'] : '';
+  const start = `https://github.com/${name}/issues/`;
+  if (repositoryAddress(name) === null || !url.startsWith(start)) return null;
+  const digits = url.slice(start.length);
+  return /^[1-9]\d{0,8}$/.test(digits) ? { url, number: Number(digits) } : null;
+}
+
 export function bountyFacts(id: string): Facts {
   const read = readBountyDetail(id);
   if ('failed' in read) throw new BountyRefused('board-unread', `${id} could not be read from the board: ${read.failed}; nothing was taken; next: check the id with omakase-box discover`);
@@ -86,19 +96,11 @@ export function bountyFacts(id: string): Facts {
     throw new BountyRefused('board-unread', `the board's answer for ${id} did not read as a bounty; nothing was taken; next: check the id with omakase-box discover`);
   }
   const issue = b['issue_number'];
-  // The board's answer names the issue as a link (links.issue) on the bounty's repository; its number is read from there when no field carries it.
-  const linked = isObject(b['links']) && typeof b['links']['issue'] === 'string' ? b['links']['issue'] : '';
-  const fromLink = (): number | null => {
-    const name = isObject(b['repository']) && typeof b['repository']['name'] === 'string' ? b['repository']['name'] : '';
-    const start = `https://github.com/${name}/issues/`;
-    if (name === '' || !linked.startsWith(start)) return null;
-    const digits = linked.slice(start.length);
-    return /^[1-9]\d{0,8}$/.test(digits) ? Number(digits) : null;
-  };
   return {
     repository, bountyBranch: answer['branch'] as string, baseCommit: answer['base_commit'], reward, paysOnMerge: b['automatic_payment'], owner,
     open: b['state'] === 'open' || b['state'] === 'solutions-waiting', title,
-    issueNumber: typeof issue === 'number' && Number.isSafeInteger(issue) && issue > 0 ? issue : fromLink()
+    // The board's answer names the issue as a link; its number is read from there when no field carries it.
+    issueNumber: typeof issue === 'number' && Number.isSafeInteger(issue) && issue > 0 ? issue : issueLink(b)?.number ?? null
   };
 }
 

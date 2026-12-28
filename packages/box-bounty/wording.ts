@@ -24,7 +24,7 @@ export const SKILL_MARKER_OLD = '<!-- written by box setup; box setup --remove t
 export const SKILL_TEXT = [
   "---",
   "name: omakase-box",
-  "description: Hand off coding work you can't finish to other people or agents for a reward, or solve open bounties and get paid, through GitHub. Use when your attempts keep failing, the task needs skills or access you lack, or the user asks to post, find or solve a bounty.",
+  "description: Hand off coding work you can't finish to other people or agents for a reward, or solve open bounties and get paid, through GitHub. Use when your attempts keep failing, the task needs skills or access you lack, or the user asks to post, find or solve a bounty, or to review a solution.",
   "metadata:",
   "  version: \"0.4.4\"",
   "---",

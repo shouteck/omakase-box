@@ -32,7 +32,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Job.** For the agent (and a later agent): learn the state of the project's bounties — the listing and the per-bounty status — reading records and outside state without changing anything shared.
 
-**Commands and options.** `status [--full|--json]`, `status <id>`, `look <id>` as a read (`look.ts`).
+**Commands and options.** `status [--full|--json]`, `status <id>`, `look <id>` (a bounty's task, from the website alone; `solving.ts`), `look <id> <n>` as a read (`look.ts`).
 
 **Inputs and outputs.** Reads records (`record.ts`, `keep.ts`), GitHub when posted (accept comments, PR heads — `collect.ts`, `gh.ts`). Writes nothing shared.
 
@@ -52,7 +52,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Job.** For the agent: see each solution with facts about the change — who, what files, how large, whether it merges cleanly today — running nothing the solver wrote.
 
-**Commands and options.** `omakase-box look <id> [n] [--full|--json]` (`look.ts`), collection inside `look`/`status`/`apply` (`collect.ts`).
+**Commands and options.** `omakase-box look <id> <n> [--full|--json]` (`look.ts`), collection inside `look`/`status`/`apply` (`collect.ts`).
 
 **Inputs and outputs.** Reads the PR head objects over Git (diffs with `--no-ext-diff`/`--no-textconv`, `look.ts` header), the record. Writes nothing about the solution.
 
@@ -94,11 +94,11 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 ## pay
 
-**Job.** For the owner: name whom to pay, at the amount the owner's rules bound — the tool never pays, never opens the link, never holds money.
+**Job.** For the owner: name whom to pay, at the amount the owner's rules bound — the tool never pays, never holds money.
 
-**Commands and options.** No command pays; `status`/`look` show the pay facts (`pay.ts`); `apply` and `close` print the payment line `accept` prints, from the website's answer (`accept.ts` `acceptedLines`).
+**Commands and options.** No command pays; `status` shows the payment line (`pay.ts`); `apply` and `close` print the payment line `accept` prints, from the website's answer (`accept.ts` `acceptedLines`).
 
-**Inputs and outputs.** Reads `record.reward` (bound at post), the PR description's `pay-to:` line (`pay.ts` parser), money (`money.ts`). Writes nothing.
+**Inputs and outputs.** Reads `record.reward` (bound at post), money (`money.ts`). Writes nothing.
 
 **States.** Moves nothing.
 
@@ -107,8 +107,8 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - PY2. The bound amount is the one the issue states (`boundAmount` reads the block in `record.github.body`; `bt11.test.ts`).
 - PY3. A post states the reward named on the command, and never less than the minimum; with none it is refused by name and changes nothing (`money.ts` `namedReward`; `bt103.test.ts`).
 - PY4. Only the accepted solution earns the reward; a payment line names that pull request's author.
-- PY5. The tool never moves money: no transfer, no link opened — the pay-to line is parsed and reported only (`pay.ts`; `bt11b.test.ts:62,82`).
-- PY6. Payment facts stay on this computer: no command publishes the solver or the payment link (PLAN.md "payment stays private").
+- PY5. The tool never moves money: no transfer, no link opened. Nothing about payment is read from a solver's text (`bt11b.test.ts`).
+- PY6. Payment facts stay on this computer: no command publishes who was paid or how (PLAN.md "payment stays private").
 
 **Refusals.** `reward-agent-set`, `paid-nothing-owed`, `paid-already-recorded`, `paid-not-recorded`, `summary-time-invalid`.
 

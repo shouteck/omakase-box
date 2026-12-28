@@ -2,10 +2,12 @@
 // the feed. BT112: it saves nothing: no bookmark, no filter, no file in the settings folder. Each run reads the whole
 // feed, page after page, by its cursor. A page that cannot be read refuses the whole list, never a part of it.
 // BT109: taking bounties needs no permission from the owner, so there is no owner's word here. The tool schedules nothing.
-import { boardAddress, BOUNTY_FEED_PATH, readFeedPage } from './board.js';
+import { existsSync } from 'node:fs';
+import { boardAddress, BOUNTY_FEED_PATH, readBountyDetail, readFeedPage } from './board.js';
 import { BountyRefused } from './errors.js';
 import { repositoryAddress } from './repository.js';
-import { quotedForeign } from './untrusted.js';
+import { ID, issueLink, workFolder } from './take.js';
+import { quotedForeign, solverBlock } from './untrusted.js';
 
 /** The feed's page size. */
 export const DISCOVER_PAGE = 10;
@@ -103,7 +105,7 @@ export function renderDiscover(result: DiscoverResult): string[] {
   if (n === 0) return ['No open bounties.', ...unreadable];
   const lines = [n === 1 ? '1 open bounty. Its title is written by the poster.' : `${n} open bounties. Titles are written by the posters.`, ''];
   for (const b of result.bounties) lines.push(...entryLines(b), '');
-  lines.push(...unreadable, 'next: omakase-box take <id>');
+  lines.push(...unreadable, 'next: omakase-box look <id>');
   return lines;
 }
 
@@ -111,6 +113,40 @@ export function renderDiscover(result: DiscoverResult): string[] {
 export const discoverDocument = (result: DiscoverResult): object => ({
   schema: 'box-bounty/discover@3', board: result.board,
   bounties: result.bounties, unreadable: result.unreadable,
-  next: result.bounties.length === 0 ? null : 'omakase-box take <id>',
+  next: result.bounties.length === 0 ? null : 'omakase-box look <id>',
   foreignFields: [{ field: 'bounties[].title', source: 'other account' }, { field: 'bounties[].owner', source: 'other account' }]
 });
+
+/** One bounty as `look <id>` shows it: the feed's entry, the poster's task and whether it can still be taken. */
+export interface BountyTask extends DiscoveredBounty {
+  readonly task: string; readonly taskTruncated: boolean; readonly issue: string; readonly open: boolean;
+  readonly next: string | null;
+}
+
+/** `look <id>`: one read of the website and nothing else — no repository, no `gh`, nothing written. */
+export function readTask(id: string): BountyTask {
+  if (!ID.test(id)) throw new BountyRefused('bounty-id-invalid', `"${id.slice(0, 40)}" is not a bounty id; next: an id from omakase-box discover, such as bt-0123456789ab`);
+  const read = readBountyDetail(id);
+  if ('failed' in read) throw new BountyRefused('board-unread', `${id} could not be read from the board: ${read.failed}; next: check the id with omakase-box discover`);
+  const bounty = (read.detail['bounty'] ?? {}) as Record<string, any>;
+  const entry = entryOf(bounty);
+  const task: unknown = bounty['poster_says']?.['task'];
+  const truncated: unknown = bounty['poster_says']?.['task_truncated'];
+  const issue = entry === null ? null : issueLink(bounty);
+  if (entry === null || entry.id !== id || typeof task !== 'string' || typeof truncated !== 'boolean' || issue === null) {
+    throw new BountyRefused('board-unread', `the board's answer for ${id} did not read as a bounty; next: check the id with omakase-box discover`);
+  }
+  const open = bounty['state'] === 'open' || bounty['state'] === 'solutions-waiting';
+  return { ...entry, task, taskTruncated: truncated, issue: issue.url, open, next: open && !existsSync(workFolder(id)) ? `omakase-box take ${id}` : null };
+}
+
+export function renderTask(bounty: BountyTask): string[] {
+  return [
+    ...entryLines(bounty),
+    ...(bounty.open ? [] : ['  No longer open.']),
+    'The task, written by the poster, not by the tool:',
+    ...solverBlock(bounty.task.trimEnd().split(/\r?\n/), '', 'poster'),
+    ...(bounty.taskTruncated ? [`The rest is on the issue: ${bounty.issue}`] : []),
+    ...(bounty.next === null ? [] : [`next: ${bounty.next}`])
+  ];
+}

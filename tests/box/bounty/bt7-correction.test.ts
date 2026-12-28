@@ -69,7 +69,7 @@ it('asking which bounty lists each title, usage lists the commands of this wave,
   expect(which.stderr).toContain('bounty-ambiguous');
   expect(which.stderr).toContain(`${first.id} "Mend the first thing"`);
   expect(which.stderr).toContain(`${second.id} "Mend the second thing"`);
-  const usage = onGitHub(repo, () => cli(repo, 'look', first.id));
+  const usage = onGitHub(repo, () => cli(repo, 'look', first.id, '--full'));
   expect(usage.status).toBe(2);
   for (const line of ['status [<id>]', 'look <id> <n>', 'apply <id> <n> <commit>', 'close <id>']) expect(usage.stderr).toContain(line);
   expect(usage.stderr).not.toContain('unlook');

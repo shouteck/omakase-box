@@ -66,7 +66,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     values: { '--repo': REPO },
     switches: {
       '--full': { help: 'add the full reports' },
-      '--json': { help: 'print one JSON document (schema box-bounty/status@6) instead of text' }
+      '--json': { help: 'print one JSON document (schema box-bounty/status@7) instead of text' }
     }
   },
   post: {
@@ -82,19 +82,19 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     switches: { '--json': { help: 'print one JSON document (schema box-bounty/post@2) instead of text' } }
   },
   look: {
-    label: 'omakase-box look', usage: 'omakase-box look [<id>] <n> [--full] [--json] [--repo <path>]',
-    blurb: 'read a solution; nothing in it is run',
+    label: 'omakase-box look', usage: 'omakase-box look <id> [<n>] [--full] [--json] [--repo <path>]',
+    blurb: 'read a bounty\'s task, or a solution; nothing in it is run',
     example: 'omakase-box look bt-a1b2c3d4e5f6 2',
     positionals: 2,
     values: { '--repo': REPO },
     switches: {
       '--full': { help: 'print the whole change, however large' },
-      '--json': { help: 'print one JSON document (schema box-bounty/look@2) instead of text' }
+      '--json': { help: 'print one JSON document (schema box-bounty/look@3) instead of text' }
     }
   },
   apply: {
     label: 'omakase-box apply', usage: 'omakase-box apply [<id>] [<n> <commit>] [--reward <whole dollars>] [--repo <path>]',
-    blurb: 'merge a solution into your code; this also accepts it',
+    blurb: 'merge a solution into your current branch; this also accepts it',
     example: 'omakase-box apply bt-a1b2c3d4e5f6 62 3f2a9c1',
     positionals: 3,
     values: { '--repo': REPO, '--reward': { ...AMOUNT, help: 'the reward the bounty states as read now; needed when another account may have edited it' } }
@@ -108,7 +108,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   },
   accept: {
     label: 'omakase-box accept', usage: 'omakase-box accept <id> <n> <commit> [--reward <whole dollars>] [--repo <path>]',
-    blurb: 'accept a solution, which starts the payment; merging is separate',
+    blurb: 'accept a solution; you then owe the reward; merging is separate',
     example: 'omakase-box accept bt-a1b2c3d4e5f6 62 3f2a9c1',
     positionals: 3,
     values: { '--repo': REPO, '--reward': { ...AMOUNT, help: 'the reward the bounty states as read now; needed when another account may have edited it' } }

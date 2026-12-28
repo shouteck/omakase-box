@@ -56,12 +56,12 @@ describe('a failed refresh names the reason — and a hopeless one offers no ret
 });
 
 describe('the payment', () => {
-  it('a paid apply with no website says the acceptance and no payment line', () => fixture5(({ repo, id, scratch, pr }) => {
+  it('a paid apply with no website says the acceptance and that it is not known whether paid', () => fixture5(({ repo, id, scratch, pr }) => {
     pr('solver');
     const applied = cli(repo, ['bounty', 'apply', id, '1', prHead(Number('1')) ?? '']);
     expect(applied.status).toBe(0);
     const lines = applied.stdout.split('\n');
-    expect(lines.filter(line => line.startsWith('Payment:'))).toEqual([]);
+    expect(lines.filter(line => line.startsWith('Payment:'))).toEqual(['Payment: $5 to @solver, not known whether paid.']);
   }));
 });
 

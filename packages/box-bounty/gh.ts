@@ -9,7 +9,6 @@ import { GH_LEAST, ghMissing } from './github-auth.js';
 import { forgetReads, gitOutcome, readOnce, atCommandStart } from './git.js';
 import { requireRepository } from './repository.js';
 import { escapeControls } from './notice.js';
-import type { PayToFact } from './pay.js';
 
 // The bounty branch (BT6a): a name pointing at commits of the repository's real history — the newest commit GitHub
 // already had and the poster's unpushed commits as they are. Nothing else is uploaded; solvers fork and open pull
@@ -35,7 +34,7 @@ export interface GitHubPublication {
   pending: string | null;
   /** The issue's format block cannot be read, so nothing is merged or accepted. */
   noBlock?: true;
-  availablePullRequests?: { readonly n: number; readonly commit: string; readonly at: string; readonly author?: string; readonly payTo?: PayToFact }[];
+  availablePullRequests?: { readonly n: number; readonly commit: string; readonly at: string; readonly author?: string }[];
   answers?: { readonly at: string; readonly text: string };
   unavailableAt?: string | null;
   /** The last refresh failure's own reason name, so status can say what failed (F6). */

@@ -1,20 +1,15 @@
 import { commitFor } from './github-fixture.js';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import './support.js';
-import { applyBounty, closeBounty, loadRecord, lookBounty, parsePayTo, payToLine, postBounty, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
-import { git, readRecordRaw, writeRecordRaw } from './support.js';
+import { applyBounty, closeBounty, lookBounty, postBounty, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
+import { git } from './support.js';
 import { fixture, postedFixture } from './github-fixture.js';
 // A fixture whose bounty names $5 from the start: the reward these tests used to write into the settings file.
 const fixture5 = (run: Parameters<typeof fixture>[0], title?: string) => fixture(run, title, undefined, 5);
 import type { GhState } from './github-fixture.js';
 
-// BT11b — the solver's payment link. A solver who wants paying puts `pay-to:`
-// plus a Stripe payment link in their pull request description; the tool reads
-// the line as a fact, never opens the link, and when the bounty closes on a
-// merge it tells the owner whom to pay and where. Payment is the owner's to
-// make by hand.
+// BT11b — when a bounty closes on a merge the tool tells the owner whom to pay.
+// It reads nothing about payment from a solver's text.
 
 const STRIPE_TEST = 'https://buy.stripe.com/test_28E7sLbHrbu70eC5C5afS00';
 const STRIPE_LIVE = 'https://buy.stripe.com/9AQ00deadbeef0000';
@@ -38,57 +33,6 @@ const mergeSolution = (repo: string, sha: string): string => {
 };
 
 // ---------------------------------------------------------------------------
-// The parser — an allow-list at the pull-request-description boundary.
-// ---------------------------------------------------------------------------
-
-describe('the pay-to parser', () => {
-  it('reads exactly one recognised address on its own line', () => {
-    expect(parsePayTo(`please look\npay-to: ${STRIPE_LIVE}\nmore text`)).toEqual({ state: 'recognised', link: STRIPE_LIVE });
-    expect(parsePayTo(`pay-to: ${STRIPE_TEST}`)).toEqual({ state: 'test-mode', link: STRIPE_TEST });
-  });
-  it('the first line that starts with pay-to: wins; later lines are never seen', () => {
-    expect(parsePayTo(`pay-to: nonsense\npay-to: ${STRIPE_LIVE}`)).toEqual({ state: 'unrecognised' });
-    expect(parsePayTo(`pay-to: ${STRIPE_LIVE}\npay-to: https://evil.invalid/`)).toEqual({ state: 'recognised', link: STRIPE_LIVE });
-  });
-  it('a pull request without the line has none', () => {
-    expect(parsePayTo('no link here')).toEqual({ state: 'none' });
-    expect(parsePayTo('')).toEqual({ state: 'none' });
-    expect(parsePayTo('the prefix must start the line:\n  pay-to: x')).toEqual({ state: 'none' });
-    expect(parsePayTo('inside a sentence: pay-to: x')).toEqual({ state: 'none' });
-  });
-  it('rejects every shape outside the allow-list', () => {
-    const bad = [
-      `pay-to: ${STRIPE_LIVE} ${STRIPE_LIVE}`,          // a second address
-      `pay-to: ${STRIPE_LIVE} hurry`,                    // text after the address
-      `pay-to: http://buy.stripe.com/9AQ00deadbeef0000`, // not https
-      `pay-to: javascript:alert(1)`,                     // other scheme
-      `pay-to: https://buy.stripe.com.evil.invalid/9AQ00deadbeef0000`, // lookalike
-      `pay-to: https://buy.stripe.com@evil.invalid/9AQ00deadbeef0000`, // host trick
-      `pay-to: https://user:pw@buy.stripe.com/9AQ00deadbeef0000`,      // user-info
-      `pay-to: https://buy.stripe.com/`,                 // empty id
-      `pay-to: https://buy.stripe.com/9AQ00deadbeef0000?x=1`,          // query
-      `pay-to: https://buy.stripe.com/9AQ00deadbeef0000#frag`,         // fragment
-      `pay-to: https://buy.stripe.com/path/9AQ00deadbeef0000`,         // deeper path
-      `pay-to: https://buy.stripe.com/9AQ00deadbeef0000\u202Etxt`,     // bidi char
-      `pay-to: https://buy.stripe.com/abc`,                            // id too short
-      `pay-to: ${'x'.repeat(500)}`,                                    // very long line
-      `pay-to:${STRIPE_LIVE}`,                                         // no space
-    ];
-    for (const text of bad) expect(parsePayTo(text)).toEqual({ state: 'unrecognised' });
-  });
-  it('a pay-to line in a commit message or file is never the description', () => {
-    // The parser only ever receives the description string itself.
-    expect(parsePayTo('body text only')).toEqual({ state: 'none' });
-  });
-  it('the four facts are the tool\'s words; an unrecognised line is never echoed', () => {
-    expect(payToLine({ state: 'none' })).toBe('pay-to: none given');
-    expect(payToLine({ state: 'unrecognised' })).toBe('pay-to: a line was given that is not a recognised payment link');
-    expect(payToLine({ state: 'recognised', link: STRIPE_LIVE })).toBe('pay-to: a recognised payment link was given');
-    expect(payToLine({ state: 'test-mode', link: STRIPE_TEST })).toBe('pay-to: a test-mode payment link was given — no real money moves through it');
-  });
-});
-
-// ---------------------------------------------------------------------------
 // The issue text — asks for the line only when a reward is stated.
 // ---------------------------------------------------------------------------
 
@@ -109,33 +53,16 @@ it('a zero-reward bounty never mentions pay-to', () => fixture(({ repo, id, stat
 }, 'Repair app'));
 
 // ---------------------------------------------------------------------------
-// Facts beside each solution — list and collect.
+// A `pay-to:` line is text like any other.
 // ---------------------------------------------------------------------------
 
-it('list and look state the pay fact next to each solution when a reward is stated', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
+it('a pay-to line in a pull request is the solver\'s text and nothing more: no fact beside the solution', () => fixture5(({ repo, id, state, update, pr }) => {
   pr('solver1'); body(state, update, 1, `fix for the bounty\npay-to: ${STRIPE_TEST}`);
-  pr('solver2'); body(state, update, 2, 'my fix\npay-to: https://buy.stripe.com.evil.invalid/abc123 pay me fast');
   const result = lookBounty(repo, id, 1);
-  expect(result.solution.payTo).toEqual({ state: 'test-mode', link: STRIPE_TEST });
-  const second = lookBounty(repo, id, 2);
-  expect(second.solution.payTo).toEqual({ state: 'unrecognised' });
-  // The hostile text is never echoed — only the tool's own fact line.
-  const status = renderStatus(repo, { id });
-  expect(status).toContain('pay-to: a test-mode payment link was given');
-  expect(status).toContain('pay-to: a line was given that is not a recognised payment link');
-  expect(status).not.toContain('pay me fast');
-  expect(status).not.toContain('buy.stripe.com.evil.invalid');
-  // The tool never fetched the link — every gh call stayed on the API.
-  for (const call of state().calls) expect(call.join(' ')).not.toContain('buy.stripe.com');
+  expect(result.solution.description).toBe(`fix for the bounty\npay-to: ${STRIPE_TEST}`);
+  expect(result.solution.report.join('\n')).not.toContain('pay-to');
+  expect(renderStatus(repo, { id })).not.toContain('pay-to');
 }, 'Repair app'));
-
-it('at $0 the pay fact is never shown', () => postedFixture(({ repo, id, state, update }) => {
-  body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
-  const result = lookBounty(repo, id, 1);
-  const status = renderStatus(repo, { id });
-  expect(status).not.toContain('payment link');
-  expect(status).not.toContain('pay-to');
-}, { collected: false }));
 
 // ---------------------------------------------------------------------------
 // The pay message at close.
@@ -182,13 +109,6 @@ it('closing a rewarded bounty without a merge produces no pay message', () => fi
 // ---------------------------------------------------------------------------
 // Back-compat and boundaries.
 // ---------------------------------------------------------------------------
-
-it('records from before the wave load and carry no pay fields', () => fixture(({ repo, id }) => {
-  const record = JSON.parse(readRecordRaw(repo, id));
-  delete record.github.seenPullRequests?.[0]?.payTo;
-  writeRecordRaw(repo, id, JSON.stringify(record));
-  expect(() => loadRecord(repo, id)).not.toThrow();
-}, 'Repair app'));
 
 it('the same-second solver commits now differ (the bt7b flake fix)', () => fixture(({ repo, id, pr }) => {
   const first = pr('solver1');

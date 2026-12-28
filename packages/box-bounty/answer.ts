@@ -59,10 +59,10 @@ function merge(root: string, id: string, n: number, title: string, head: string)
 }
 
 export function applyBounty(root: string, id: string, n?: number, options: { readonly reward?: string | undefined; readonly commit?: string | undefined } = {}): ApplyResult {
-  if (n === undefined || options.commit === undefined) throw new BountyRefused('commit-missing', `name the pull request and commit ${id} shows in look: omakase-box apply ${id} <n> <commit>; nothing was merged; next: omakase-box look ${id}`);
+  if (n === undefined || options.commit === undefined) throw new BountyRefused('commit-missing', `name the pull request and commit ${id} shows in look: omakase-box apply ${id} <n> <commit>; nothing was merged; next: omakase-box status ${id}`);
   const { record, solver, pending } = checkAccept(root, id, n, options.commit, options.reward, `omakase-box apply ${id} ${n} ${options.commit}`);
   const solution = checkedSolution(root, record, n, 'nothing was merged', pending.standing === null ? undefined : pending.head);
-  if (solution.commit !== pending.head) throw new BountyRefused('pull-request-moved', `#${n} changed; nothing was merged; next: omakase-box look ${id} ${n}`);
+  if (solution.commit !== pending.head) throw new BountyRefused('pull-request-moved', `#${n} is at ${solution.commit.slice(0, 7)}, not ${options.commit.slice(0, 12)}; nothing was merged; next: omakase-box look ${id} ${n}`);
   sayBeneath(root, record);
   const branch = stdoutOf(root, ['branch', '--show-current']);
   const shown = branch === '' ? 'HEAD' : branch;
