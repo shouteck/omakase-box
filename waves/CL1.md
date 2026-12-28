@@ -38,6 +38,7 @@ Horizon: long: one removal across the package, its tests and its documents; play
 - `create` keeps the branch and commit of its context and no list of changed files.
 - The pushes `close` makes (advance and delete) keep the name `github-git-failed`.
 - A task file outside the repository is matched by the name the draft stores, so an untracked file of that name at the root would not be counted.
+- An unreadable settings file is still refused (`settings-malformed`) by `create`, `post`, `look` and `apply`: the removed lists were what read it there, and without the call it would be ignored in silence.
 - `PLAN.md` and `STATUS.md` still describe the removed behaviour; they are not this wave's text. `README.md` and the website are left to their author.
 
 ## Changed expectations
@@ -132,6 +133,11 @@ Horizon: long: one removal across the package, its tests and its documents; play
 - tests/box/bounty/snapshot.test.ts — create takes no snapshot of files
 
 ---
+- bt19.test.ts::reads the whole journey as one document that agrees with the text view — drafted — create takes no snapshot of files, so a draft has no list of changed files to show
+- bt40.test.ts::guard: every BountyRefused/invalid message argument contains literal `next: ` — the floor counts refusal sites and the removed code held some of them (233 remain)
+- tests/box/bounty/bt61-text.snapshot.json — the help sentence at post, no changed files in status, no scan, list or uncommitted-work lines in the preview, and the removed branch named after apply
+- k64-proof-map.test.ts::10. this repository: every hard-stop guarantee has at least one test, every id is real, the untagged list is exact — the never-ship and scan guarantees are removed; 6 hard stops remain
+- k66-guard-audit.test.ts::7. this repository: every hard-stop guarantee has a break, every break is current (find present once, test files exist and carry a tag for it) — the never-ship and scan guarantees are removed; 6 hard stops remain
 
 ## Result
 
