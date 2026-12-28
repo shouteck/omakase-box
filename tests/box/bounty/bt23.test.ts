@@ -42,13 +42,6 @@ describe('a stage this tool never wrote', () => {
       refused(() => loadRecord(repo, made.id), 'record-corrupt');
       expect(renderStatus(repo)).toContain(`${made.id}.json — not a readable record`);
     }
-    // The same rule applies inside history: an event stage from no design is
-    // not a record this tool wrote.
-    writeRaw(repo, made.id, raw => {
-      raw['stage'] = 'applied';
-      raw['events'] = [...(raw['events'] as unknown[]), { stage: 'expired', at: '2026-10-01T00:00:00.000Z' }];
-    });
-    refused(() => loadRecord(repo, made.id), 'record-corrupt');
   });
 });
 

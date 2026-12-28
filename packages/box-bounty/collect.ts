@@ -1,17 +1,16 @@
 import { parseNameStatus } from './publish-plan.js';
-import { acceptanceOf, mergedOf, shownAcceptance, shownInMain, shownLanded, shownMerged } from './accept.js';
+import { isMergedOnGitHub, mergedOf, readStanding } from './accept.js';
 import { invalid,isObject,type GitHubPublication,remoteGit,api,pages,number,redact,login,namesGitHubCause } from './gh.js';
 import { NOTHING_RUN,quoteForeign,showPath } from './notice.js';
 import { BountyRefused } from './errors.js';
 import { bountyPulls, requireBranchUnchanged } from './merged-solutions.js';
 import { dryMergeOnto,git,gitOutcome } from './git.js';
 import type { DryMerge } from './git.js';
-import { isOpenStage,loadRecord,appendEvents, } from './record.js';
-import type { BountyRecord,MergedPull } from './record.js';
-import { boundAmount,formatFact,formatFor } from './format.js';
+import { loadRecord,saveRecord } from './record.js';
+import type { BountyRecord } from './record.js';
+import { boundAmount } from './format.js';
 import { parsePayTo,payToLine,type PayToFact } from './pay.js';
 import {mainBranch } from './github-bounty.js';
-import { settleFromGitHub, listedIssue } from './rebuild.js';
 import type { GitHubReadOptions } from './gh.js';
 
 export function readOpenPullRequests(root: string, publication: Pick<GitHubPublication, 'repository' | 'branch'>, options: GitHubReadOptions = { readOnly: true }) {
@@ -38,7 +37,6 @@ export function readOpenPullRequests(root: string, publication: Pick<GitHubPubli
 }
 
 export function listGitHubAnswers(root: string, id: string, record = loadRecord(root, id)): string {
-  if (record.github === undefined) return invalid('not-github-posted', `this bounty has no GitHub post; next: post it with omakase-box post ${id}, or end it with omakase-box close ${id}`);
   const { repository, branch } = record.github;
   const facts = readOpenPullRequests(root, record.github, {});
   const pays = boundAmount(record) !== undefined && boundAmount(record)! > 0;
@@ -53,7 +51,7 @@ export function listGitHubAnswers(root: string, id: string, record = loadRecord(
   }
   if (facts.length === 0) lines.push('  none open; wait for one or close the bounty');
   record.github.availablePullRequests = facts.map(({ n, commit, at, author, payTo }) => ({ n, commit, at, author, payTo }));
-  appendEvents(root, record);
+  saveRecord(root, record);
   return lines.join('\n');
 }
 
@@ -68,37 +66,22 @@ function openInMain(root: string, publication: GitHubPublication): { n: number; 
   return open.filter(pr => beyond.has(pr.commit.toLowerCase())).map(pr => ({ n: pr.n, commit: pr.commit }));
 }
 
+/** What `status` shows of one posted bounty, read now: the open pull requests, the acceptance and what waits for one. */
 export function refreshGitHubStatus(root: string, record: BountyRecord): void {
   const publication = record.github;
-  if (publication?.state !== 'posted' || publication.issue === null) return;
-  shownAcceptance.delete(record.id);
-  shownMerged.delete(record.id);
-  shownLanded.delete(record.id);
-  shownInMain.delete(record.id);
+  if (publication.state !== 'posted' || publication.issue === null) return;
+  const closed = publication.issueState === 'closed';
   try {
-    const issue = listedIssue(root, publication.repository, publication.issue.number) ?? api(root, `repos/${publication.repository}/issues/${publication.issue.number}`);
-    if (!isObject(issue) || issue['state'] !== 'open' && issue['state'] !== 'closed') return invalid('github-response-invalid', 'GitHub returned an unreadable issue state; next: check gh and rerun the same command');
-    // A closed issue on an open record: it may have ended on another copy (BT52).
-    if (issue['state'] === 'closed') {
-      settleFromGitHub(root, record, 'merge', issue);
-      if (!isOpenStage(record.stage)) return;
-    }
-    observeIssueFormat(record, publication, issue);
-    if (!String((issue as { body?: unknown }).body).includes(`<!-- box-bounty:${record.id} -->`)) return invalid('github-issue-mismatch', `the issue is not this bounty's; nothing was read from it; next: omakase-box status`);
+    if (!publication.body.includes(`<!-- box-bounty:${record.id} -->`)) return invalid('github-issue-mismatch', `the issue is not this bounty's; nothing was read from it; next: omakase-box status`);
     const answers = listGitHubAnswers(root, record.id, record);
-    publication.outside = { at: new Date().toISOString(), issueState: issue['state'], answers };
-    // BT105: a closed issue with an accepted solution is open bounty, not an ending; status shows the acceptance it reads.
-    // BT116: the acceptance is read whatever the issue says, so a merged solution shows as accepted before anyone writes anything.
-    // An unreadable GitHub is said as such by the catch below; no acceptance is guessed.
-    // The comments are read only when they can matter: a closed issue, or a merged solution (the listing read is shared).
+    publication.answers = { at: new Date().toISOString(), text: answers };
     const merged = mergedOf(root, record);
-    const accepted = issue['state'] === 'closed' || merged.length > 0 ? acceptanceOf(root, record.id, publication.repository, publication.issue.number, publication.account, publication.branch, publication.commit) : null;
-    if (accepted === null) shownAcceptance.delete(record.id); else shownAcceptance.set(record.id, accepted);
-    if (accepted === null && merged.length > 0) shownMerged.set(record.id, merged); else shownMerged.delete(record.id);
-    const inMain = openInMain(root, publication);
-    if (inMain.length > 0) shownInMain.set(record.id, inMain);
-    // BT112: an accepted solution GitHub already shows merged: status offers close, not accept or merge.
-    if (accepted !== null && merged.some(solution => solution.n === accepted.n)) shownLanded.add(record.id); else shownLanded.delete(record.id);
+    // The comments are read only when they can matter: a closed issue, a merged pull request, or an issue with comments.
+    if (closed || merged.length > 0 || publication.comments !== 0) readStanding(root, record);
+    const accepted = record.accepted;
+    if (accepted === undefined) record.merged = merged;
+    record.inMain = openInMain(root, publication);
+    record.landed = accepted !== undefined && (merged.some(solution => solution.n === accepted.n) || isMergedOnGitHub(root, publication.repository, accepted.n));
     publication.unavailableAt = null;
     publication.unavailableReason = null;
   } catch (error) {
@@ -108,22 +91,7 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
     // apart from one it can (BT14, F6).
     publication.unavailableReason = error instanceof BountyRefused ? error.reason : 'github-status-unavailable';
   }
-  appendEvents(root, record);
-}
-
-function observeIssueFormat(record: BountyRecord, publication: GitHubPublication, issue: unknown): void {
-  if (!isObject(issue) || issue['number'] !== publication.issue?.number || typeof issue['body'] !== 'string' || !isObject(issue['user']) || issue['user']['login'] !== publication.account) return invalid('github-issue-mismatch', 'the issue body or author could not be bound to this bounty; next: check the issue on GitHub, then rerun the same command');
-  publication.formatRead = formatFact(issue['body'], formatFor(record));
-  publication.formatReadAt = new Date().toISOString();
-  publication.formatUnavailableAt = null;
-}
-
-export function refreshGitHubFormat(root: string, record: BountyRecord): void {
-  const publication = record.github;
-  if (publication === undefined || publication.issue === null) return;
-  try { observeIssueFormat(record, publication, api(root, `repos/${publication.repository}/issues/${publication.issue.number}`)); }
-  catch { publication.formatUnavailableAt = new Date().toISOString(); }
-  appendEvents(root, record);
+  saveRecord(root, record);
 }
 
 // A pull request's change on the real history: the diff against the bounty
@@ -202,7 +170,7 @@ function renderPullRequestReport(record: BountyRecord, n: number, headCommit: st
   if (flags.length === 0) lines.push('  flags: none');
   else for (const flag of flags) lines.push(`  flag: ${flag}`);
   lines.push(`  ${NOTHING_RUN}`);
-  lines.push(`  next: omakase-box look ${record.id} ${n} to read the change; omakase-box apply ${record.id} ${n} ${headCommit} to merge it; or omakase-box close ${record.id} --reason "<why>"`);
+  lines.push(`  next: omakase-box look ${record.id} ${n} to read the change; omakase-box apply ${record.id} ${n} ${headCommit} to merge it; or omakase-box close ${record.id}`);
   return lines;
 }
 
@@ -219,17 +187,22 @@ export function checkSolutionHistory(root: string, record: BountyRecord, publica
   for (const entry of tree.stdout.split('\0')) {
     if (entry === '') continue;
     const match = /^(100644|100755) blob ([a-f\d]{40})\t(.+)$/s.exec(entry);
-    if (match === null || match[3] === undefined || match[3].split('/').some(segment => segment === '' || segment === '.' || segment === '..' || segment.toLowerCase() === '.git') || /[\\:\x00-\x1f]/.test(match[3])) return invalid('answer-unsafe-path', `the pull request tree holds a link, a submodule or an unsafe path; ${consequence}; next: do not collect it, or end the bounty with omakase-box close ${record.id} --reason "<why>"`);
-    if (redact(match[3]) !== match[3]) return invalid('github-response-invalid', `a pull request path contains credential-shaped text; ${consequence}; next: do not collect it, or end the bounty with omakase-box close ${record.id} --reason "<why>"`);
+    if (match === null || match[3] === undefined || match[3].split('/').some(segment => segment === '' || segment === '.' || segment === '..' || segment.toLowerCase() === '.git') || /[\\:\x00-\x1f]/.test(match[3])) return invalid('answer-unsafe-path', `the pull request tree holds a link, a submodule or an unsafe path; ${consequence}; next: do not collect it, or end the bounty with omakase-box close ${record.id}`);
+    if (redact(match[3]) !== match[3]) return invalid('github-response-invalid', `a pull request path contains credential-shaped text; ${consequence}; next: do not collect it, or end the bounty with omakase-box close ${record.id}`);
   }
   const listed = gitOutcome(root, ['rev-list', '--topo-order', `${publication.commit}..${commit}`]);
-  if (listed.status !== 0 && record.adopted?.reward !== undefined) return invalid('github-pr-unreadable', `Git could not list the commits of the pull request; ${consequence}; next: check signed-in Git and rerun the same command`);
+  if (listed.status !== 0) return invalid('github-pr-unreadable', `Git could not list the commits of the pull request; ${consequence}; next: check signed-in Git and rerun the same command`);
   return listed.stdout.split('\n').map(line => line.trim()).filter(sha => /^[a-f\d]{40}$/.test(sha));
 }
 
 /** A pull request into the bounty branch, read and checked now. Nothing of it is kept. */
-export interface Solution extends MergedPull {
+export interface Solution {
   readonly n: number;
+  readonly pr: number;
+  readonly commit: string;
+  readonly author: string;
+  readonly readAt: string;
+  readonly payTo: PayToFact;
   readonly changed: readonly string[];
   readonly added: readonly string[];
   readonly deleted: readonly string[];
@@ -243,11 +216,9 @@ export interface Solution extends MergedPull {
 
 // The pull request's commits are the answer. Refusals, each changing nothing: its history does not descend from the bounty
 // branch; its tree holds a link, a submodule or an unsafe name; it changes nothing at all.
-export function checkedSolution(root: string, record: BountyRecord, pr: number, consequence: Consequence = 'nothing was collected', accepted = false): Solution {
+export function checkedSolution(root: string, record: BountyRecord, pr: number, consequence: Consequence = 'nothing was collected', accepted?: string): Solution {
   const publication = record.github;
-  if (!isOpenStage(record.stage)) return invalid('not-posted', `bounty ${record.id} is ${record.stage} — a solution can only come back to a bounty that is still open; next: omakase-box status ${record.id}`);
-  if (publication === undefined) return invalid('not-github-posted', `bounty ${record.id} has no GitHub post; next: post it with omakase-box post ${record.id}, or end it with omakase-box close ${record.id}`);
-  if (publication.state !== 'posted') return invalid('not-github-posted', 'this bounty is not posted to GitHub; next: omakase-box status');
+  if (record.stage === 'posting' || publication.state !== 'posted') return invalid('not-github-posted', 'this bounty is not posted to GitHub; next: omakase-box status');
   if (!Number.isSafeInteger(pr) || pr < 1) return invalid('github-pr-missing', 'next: name an existing pull request number');
   const { repository, branch } = publication;
   let data: unknown;
@@ -265,11 +236,11 @@ export function checkedSolution(root: string, record: BountyRecord, pr: number, 
   if (gitOutcome(root, ['merge-base', '--is-ancestor', publication.commit, commit]).status !== 0) {
     return invalid('github-pr-not-descended', `the pull request's history does not descend from ${publication.branch}, the bounty branch — there is nothing sound to compare it with; nothing was collected; next: ask the solver to rebase the pull request on ${publication.branch}, or do not collect it`);
   }
-  requireBranchUnchanged(root, publication, accepted, 'nothing was collected');
+  requireBranchUnchanged(root, publication, { accepted, closed: publication.issueState === 'closed' }, 'nothing was collected');
   const newCommits = checkSolutionHistory(root, record, publication, commit, consequence);
   const change = pullRequestChange(root, publication.commit, commit);
   if (change.changed.length === 0 && change.added.length === 0 && change.deleted.length === 0) {
-    return invalid('answer-empty', `the pull request changes nothing against the bounty branch — a return that changes nothing is no solution; next: ask for a pull request that changes something, or end the bounty with omakase-box close ${record.id} --reason "<why>"`);
+    return invalid('answer-empty', `the pull request changes nothing against the bounty branch — a return that changes nothing is no solution; next: ask for a pull request that changes something, or end the bounty with omakase-box close ${record.id}`);
   }
   const readAt = new Date().toISOString();
   const merge = dryMergeOnto(root, commit);

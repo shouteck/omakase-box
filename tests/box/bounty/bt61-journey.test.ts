@@ -60,26 +60,21 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     expect(String(posted['destination'])).toContain(issue.url.split('/issues/')[0]!.replace('https://github.com/', ''));
   }));
 
-  it('apply: the merge commit, the way to publish it and the way to undo it', () => world.run(() => {
+  it('apply: the merge, the accept and the push still to make', () => world.run(() => {
     pr('solver-a', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     box(repo, ['look', id, '1']);
     const applied = doc(repo, ['apply', id, '1', prHead(Number(1)) ?? '', '--json']);
-    expect(applied['schema']).toBe('box-bounty/apply@3');
-    expect(applied).toMatchObject({ id, outcome: 'applied', pullRequest: 1, stage: 'applied' });
-    expect(applied['mergeCommit']).toMatch(/^[a-f\d]{40}$/);
-    expect(applied['revert']).toBe(`git revert -m 1 ${String(applied['mergeCommit'])}`);
-    expect(applied['conflicts']).toBeNull();
-    expect(applied).toHaveProperty('notOnGitHub');
-    expect(applied).toHaveProperty('github');
+    expect(applied['schema']).toBe('box-bounty/apply@4');
+    expect(applied).toMatchObject({ id, n: 1, solver: 'solver-a', merged: { branch: 'main', already: false }, accepted: { posted: true, amount: 10 }, branchKept: null, next: 'git push -u origin main' });
+    expect((applied['merged'] as { commit: string }).commit).toMatch(/^[a-f\d]{40}$/);
+    expect(applied['commit']).toMatch(/^[a-f\d]{40}$/);
     expect(Array.isArray(applied['notices'])).toBe(true);
   }));
 
-  it('close: the ended bounty', () => world.run(() => {
+  it('close: the finished bounty', () => world.run(() => {
     const closed = doc(repo, ['close', id, '--json']);
-    expect(closed['schema']).toBe('box-bounty/close@1');
-    expect(closed).toMatchObject({ id, outcome: 'already-ended' });
-    expect(closed['stage']).toBe('applied');
-    expect(closed['reason']).toBeNull();
+    expect(closed['schema']).toBe('box-bounty/close@2');
+    expect(closed).toMatchObject({ id, outcome: 'accepted', accepted: { n: 1, solver: 'solver-a' }, branchKept: null });
   }));
 });
 

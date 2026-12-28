@@ -16,7 +16,7 @@ import { namedReward } from './money.js';
 import { showPath } from './notice.js';
 import { notIncluded, planGitHub, type GitHubPlan } from './publish-plan.js';
 import { sendIssue } from './reconcile.js';
-import { appendEvents, listRecords, loadRecord, transitionTo, type BountyRecord } from './record.js';
+import { listRecords, loadRecord, saveRecord, type BountyRecord } from './record.js';
 import { packageVersion } from '../box-cli/src/version.js';
 
 // BT72: the label stored on every new record (never published): the real package name and version, from the one place the
@@ -149,12 +149,12 @@ function newPost(request: Request, id: string): BountyRecord {
   const createdAt = new Date().toISOString();
   const branch = `box-bounty/${id}`;
   const publication: GitHubPublication = {
-    repository, account: request.account, kind: 'history', branch, title: '', body: '',
+    repository, account: request.account, branch, title: '', body: '',
     commit: plan.head, base: plan.base, pushed: plan.pushed, state: 'preparing', issue: null, pending: null
   };
   const record: BountyRecord = {
     schemaVersion: 1, kind: 'box-bounty-record', id, title: request.title, createdAt, reward: { amount: request.reward }, stage: 'posting',
-    content: { task: request.task, tool: toolVersion() }, events: [{ stage: 'posting', at: createdAt }], github: publication
+    content: { task: request.task, tool: toolVersion() }, github: publication
   };
   // The listing a stranger reads: the task, how to answer, the stated reward and the licence fact.
   const issue = renderBountyIssue({ format: formatFor(record), title: record.title, task: request.task.text, board: boardAddress(), licence: plan.licence });
@@ -170,7 +170,9 @@ function publish(root: string, id: string): BountyRecord {
   return locked(root, id, () => {
     sendIssue(root, id);
     const posted = loadRecord(root, id);
-    transitionTo(root, posted, 'posted', { destination: posted.github.issue!.url });
+    posted.stage = 'posted';
+    posted.github.issueState = 'open';
+    saveRecord(root, posted);
     return posted;
   });
 }
@@ -207,7 +209,7 @@ export function postBounty(options: PostOptions): PostResult {
     if (found !== undefined) return { outcome: 'already-open', repository: request.repository, found };
     const record = newPost(request, newId());
     git(root, ['update-ref', publicationRef(record.id), record.github.commit]);
-    appendEvents(root, record);
+    saveRecord(root, record);
     return { outcome: 'posted', record: publish(root, record.id), notIncluded: left };
   });
 }

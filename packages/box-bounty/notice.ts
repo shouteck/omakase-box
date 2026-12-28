@@ -4,30 +4,11 @@
 // recognised and closed on, or a close-up on GitHub the owner did not answer
 // for (merged.ts and github.ts emit through here). The CLI registers a
 // printer; library callers see the same truth in the record's events.
-import { sentEarlierLine } from './wording.js';
 let mergeNoticeListener: ((line: string) => void) | null = null;
 export function setMergeNoticeListener(next: ((line: string) => void) | null): void {
   mergeNoticeListener = next;
 }
 export const emitMergeNotice = (line: string): void => { mergeNoticeListener?.(line); };
-
-// BT101 stage 3: a read only observes. Inside asRead (and for the whole process of a CLI read: look, status) whatever a read notices is owed, not sent: every send is behind `if (!inRead())`, a guard K75's
-// read-writes-outward scanner models, and reconcile does nothing.
-let reading = 0;
-export function asRead<T>(run: () => T): T {
-  reading += 1;
-  try { return run(); } finally { reading -= 1; }
-}
-export const inRead = (): boolean => reading > 0;
-/** The CLI runs one command per process: a read command is a read for the whole process, `--wait`'s polling included. */
-export function readOnlyProcess(): void { reading += 1; }
-
-// BT101 stage 3: an outbox row an earlier command owed (a send that failed) is named as
-// it goes out; a row this command owed itself is told by the command's own output.
-const startedAt = new Date().toISOString();
-export const emitSentEarlier = (key: string, detail: string, owedAt: string | undefined): void => {
-  if (owedAt !== undefined && owedAt < startedAt) emitMergeNotice(sentEarlierLine(key, detail));
-};
 
 // A stranger's text — a solver's path, a line of a solver's change, a line of
 // another account's comment — is shown quoted and on one line: it can carry
@@ -43,11 +24,6 @@ export const quoteForeign = (text: string): string => escapeHidden(JSON.stringif
 export const showPath = quoteForeign;
 // A title read from GitHub is stored as one plain line (BT102): the characters above, and every control, become a space.
 export const plainLine = (text: string): string => text.replace(/[\u0000-\u001f]/g, ' ').replace(HIDDEN, ' ').replace(/ {2,}/g, ' ').trim();
-// The same escapes over a whole stored value printed on a text line: a
-// record's event under `status --full`, which can hold a solver's paths
-// (BT43). Those characters sit only inside the JSON's strings, so the line
-// stays valid JSON that decodes to the same value.
-export const foreignJson = (value: object): string => escapeHidden(JSON.stringify(value));
 // The CLI's output guard (BT43 correction 3) applies the same escapes to the
 // whole text it prints: each C0 control written as JSON writes it, except
 // the line feed that ends the tool's own lines, the tab, and a carriage

@@ -66,7 +66,7 @@ describe('the fact report', () => {
     expect(report).toContain('lines added');
     expect(report).toContain('current code: the solution would merge cleanly');
     expect(report).toContain('nothing in the solution was run and this report says nothing about whether it works');
-    expect(report).toContain(`next: omakase-box look ${id} 1 to read the change; omakase-box apply ${id} 1 ${result.solution.commit} to merge it; or omakase-box close ${id} --reason "<why>"`);
+    expect(report).toContain(`next: omakase-box look ${id} 1 to read the change; omakase-box apply ${id} 1 ${result.solution.commit} to merge it; or omakase-box close ${id}`);
     // No check path exists to report on.
     expect(report).not.toContain('check:');
     expect(report).not.toContain('guard:');
@@ -121,10 +121,9 @@ describe('several answers — each is its own attempt', () => {
     expectRefusal(() => applyGitHub(repo, id), 'commit-missing');
     expectRefusal(() => applyGitHub(repo, id, 9), 'github-pr-missing');
     const applied = applyGitHub(repo, id, 2);
-    expect(applied.outcome).toBe('applied');
-    expect(applied.attempt).toBe(2);
+    expect(applied.merged.already).toBe(false);
+    expect(applied.n).toBe(2);
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('fixed\n');
-    expect(readRecord(repo, id).events.at(-1)!.solution?.pr).toBe(2);
   }, 90000);
 });
 

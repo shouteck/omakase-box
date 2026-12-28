@@ -57,10 +57,10 @@ describe('the parser, attacked further', () => {
 
 // The format block's key set is fixed: a version-2 block carrying `payment` is not a block this tool wrote.
 describe('the format block, wrongly versioned', () => {
-  it('a version-2 block that carries payment is invalid', () => fixture(({ repo, id, state }) => {
+  it('a block that carries payment is invalid', () => fixture(({ repo, id, state }) => {
     const posted = state().issues[0]!.body;
     expect(readFormat(posted).kind).toBe('present');
-    const injected = posted.replace('"terms":"merged-solution-earns-whole"', '"terms":"merged-solution-earns-whole","payment":{"method":"stripe-link","where":"pull-request-description","prefix":"pay-to:"}');
+    const injected = posted.replace('"reward":', '"payment":{"method":"stripe-link","where":"pull-request-description","prefix":"pay-to:"},"reward":');
     expect(readFormat(injected).kind).toBe('invalid');
   }, 'Repair app'));
 
@@ -83,27 +83,10 @@ describe('the pay message, under attack', () => {
 
   it('names the solver whose solution was merged — the other solver never appears', () => twoSolverWorld.run(() => {
     const result = applyBounty(repo, id, 2, { commit: commitFor(repo, id, Number(2)) ?? '' }); // the second solution is the merged one
-    expect(result.payMessage).toEqual(['Payment: you owe @solver-b $5.']);
-    expect(result.record.github!.pay!.link).toBe(STRIPE_TEST);
+    expect(result.lines).toContain('Accepted: #2 by @solver-b.');
+    expect(renderStatus(repo, { id })).toContain('Payment: $5 to @solver-b, not known whether paid.');
+    expect(renderStatus(repo, { id })).not.toContain('@solver-a');
   }));
-
-  it('carries the link as the description stands at close — a solver swap wins, stated', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
-    pr('solver-a'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
-    lookBounty(repo, id, 1);
-    body(state, update, 1, `fix\npay-to: ${STRIPE_TEST}`); // the solver edits their own description
-    const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-    expect(result.payMessage).toEqual(['Payment: you owe @solver-a $5.']);
-    expect(result.record.github!.pay).toMatchObject({ link: STRIPE_TEST, testMode: true, editedBy: null }); // the solver editing their own is not flagged
-  }, 'Repair app'));
-
-  it('a link removed before close becomes "no recognised payment link", with the pull request', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
-    pr('solver-a'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
-    lookBounty(repo, id, 1);
-    body(state, update, 1, 'fix\nnothing here now');
-    const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-    expect(result.payMessage).toEqual(['Payment: you owe @solver-a $5.']);
-    expect(result.record.github!.pay!.link).toBeNull();
-  }, 'Repair app'));
 
   // BT118: apply reads the pull request every time, so one that cannot be read merges nothing.
   it('a pull request that cannot be read at apply merges nothing', () => fixture5(({ repo, id, update, pr }) => {

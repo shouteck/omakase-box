@@ -65,7 +65,7 @@ describe('status --json', () => {
   it('reads the whole journey as one document that agrees with the text view — allowed, a pull request seen', () => journey.run(() => {
     // Nothing posted yet: the document is there and lists no bounty.
     const empty = document(box(repo, ['status', '--json']));
-    expect(empty['schema']).toBe('box-bounty/status@4');
+    expect(empty['schema']).toBe('box-bounty/status@5');
     expect(empty['repository']).toBe('owner/project');
     expect(empty['bounties']).toEqual([]);
     const posting = box(repo, ['post', '--task', 'TASK.md', '--reward', '10']);
@@ -133,27 +133,13 @@ describe('status --json', () => {
     // BT118: without an id a closed bounty is named from the listing; its facts are read by id.
     expect((document(box(repo, ['status', '--json']))['closed'] as { id: string }[]).map(entry => entry.id)).toContain(id);
     const ended = bountyOf(document(box(repo, ['status', id, '--json'])), id);
-    expect(ended['stage']).toBe('applied');
-    expect(ended['next']).toContain('to reverse the merge');
-    expect(ended['next']).toContain('git revert -m 1');
-    // The pay outcome is not kept: whom to pay is read from the pull request the ending names.
-    expect(ended['github']['pay']).toBeNull();
-    expect(ended['github']).toHaveProperty('formatRead');
-    expect(ended['github']).toHaveProperty('formatReadAt');
-    expect(ended['github']).toHaveProperty('formatUnavailableAt');
-    expect(ended['github']).toHaveProperty('formatRepair');
-    expect(['absent', 'invalid', 'matches-record', 'differs-from-record']).toContain(ended['github']['formatRead']);
-    expect(typeof ended['github']['formatReadAt']).toBe('string');
-    expect(ended['github']['formatUnavailableAt']).toBeNull();
-    expect(ended['github']['formatRepair'] === null || typeof ended['github']['formatRepair'] === 'string').toBe(true);
-    expect((ended['events'] as Record<string, unknown>[]).at(-1)).toMatchObject({ stage: 'applied', command: 'shared', reason: 'pull request #1' });
+    expect(ended['stage']).toBe('accepted');
+    // A finished bounty has no next step.
+    expect(ended['next']).toBeNull();
     expect(box(repo, ['status']).stdout).toContain(`${id} closed "`);
     const text = box(repo, ['status', id]).stdout;
-    expect(text).toContain(`${id} applied`);
-    expect(text).toContain(`next: ${ended['next']}`);
-    // --full prints the format comparison the document refreshed on the
-    // ended record; the document's value is the same read.
-    expect(box(repo, ['status', id, '--full']).stdout).toContain(`GitHub format block: ${ended['github']['formatRead']}`);
+    expect(text).toContain(`${id} accepted`);
+    expect(text).not.toContain('next:');
 
     // --full under --json adds nothing: the same key set, the same facts.
     const full = bountyOf(document(box(repo, ['status', id, '--full', '--json'])), id);

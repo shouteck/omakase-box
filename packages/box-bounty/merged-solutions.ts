@@ -1,7 +1,7 @@
 // The one rule for a pull request into this bounty's own branch, in this bounty's repository, not by the poster.
 // GitHub says merged and the merge commit is not the head: a solution, accepted on its own when it is the only one.
-// GitHub says merged and the merge commit is the head: `unconfirmed` — only the poster's accept chooses it, and it is
-// never ignored. A head the posted commit already contains is never a solution. The poster's own merged pull request is
+// GitHub says merged and the merge commit is the head: `unconfirmed` — nobody merged it (its commits were pushed by hand),
+// so only the poster's accept chooses it. A head the posted commit already contains is never a solution. The poster's own merged pull request is
 // never a solution to accept. Every reader uses these functions, and they read the one list status reads.
 import { gitOutcome } from './git.js';
 import { apiOnce, invalid, isObject, login, pagesOnce, remoteBranchSha, type GitHubPublication, type GitHubReadOptions } from './gh.js';
@@ -54,8 +54,11 @@ export function mergedSolutions(root: string, repository: string, branch: string
   return readMerged(root, repository, branch, poster, posted).filter(pull => !pull.own);
 }
 
-/** The one solution merging alone accepts: a single one, and not an unconfirmed one. */
-export const soleMerged = (merged: readonly MergedPull[]): MergedPull | undefined => merged.length === 1 && !merged[0]!.unconfirmed ? merged[0] : undefined;
+/** The one solution merging alone accepts: a single merge. A pushed-by-hand one was merged by nobody and is not counted. */
+export const soleMerged = (merged: readonly MergedPull[]): MergedPull | undefined => {
+  const real = merged.filter(pull => !pull.unconfirmed);
+  return real.length === 1 ? real[0] : undefined;
+};
 
 /**
  * Whether the bounty branch's tip is explained by a merge GitHub recorded: the tip is the merge commit of a merged solution,
@@ -79,12 +82,12 @@ export function mergedWords(merged: readonly MergedPull[]): string {
 
 /**
  * The bounty branch still points at the posted commit, asked from the remote now. BT116: a tip that is the merge commit
- * of a pull request GitHub merged into this branch explains the change. An ended bounty's branch is removed: the poster's
- * standing accept of this head lets another copy still merge it.
+ * of a pull request GitHub merged into this branch explains the change. With the head accepted, a tip that is that head
+ * (this tool pushed it) or a removed branch is explained; a closed bounty's branch is removed.
  */
-export function requireBranchUnchanged(root: string, publication: GitHubPublication, accepted: boolean, consequence: string): void {
+export function requireBranchUnchanged(root: string, publication: GitHubPublication, allowed: { readonly accepted?: string | undefined; readonly closed: boolean }, consequence: string): void {
   const tip = remoteBranchSha(root, publication.repository, publication.branch);
-  if (tip !== publication.commit && !(accepted && tip === null) && !branchChangeExplained(root, publication.repository, publication.branch, publication.account, publication.commit, tip)) {
-    invalid('github-branch-changed', `${publication.branch} on the remote is ${tip ?? 'gone'}, not the ${publication.commit} this tool posted — it was changed outside the tool; ${consequence}; next: ask the owner — the remote branch was changed outside the tool`);
-  }
+  if (tip === publication.commit || (tip === null && (allowed.accepted !== undefined || allowed.closed)) || (tip !== null && tip === allowed.accepted)) return;
+  if (branchChangeExplained(root, publication.repository, publication.branch, publication.account, publication.commit, tip)) return;
+  invalid('github-branch-changed', `${publication.branch} on the remote is ${tip ?? 'gone'}, not the ${publication.commit} this tool posted — it was changed outside the tool; ${consequence}; next: ask the owner — the remote branch was changed outside the tool`);
 }

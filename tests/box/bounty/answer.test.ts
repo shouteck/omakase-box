@@ -68,10 +68,8 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     const dir = returned(delivered, root => write(root, 'repo/src/app.py', 'fixed\n'));
 
     const result = collectPullRequest(repo, id, dir);
-    const record = readRecord(repo, id);
     // Reading a solution changes nothing kept.
-    expect(record.events.map(event => event.stage)).toEqual(['posted']); // look records nothing
-    expect(record.stage).toBe('posted');
+    expect(readRecord(repo, id).stage).toBe('posted');
     // Nothing was applied: HEAD and the worktree are untouched.
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(headBefore);
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('x\n');
@@ -80,21 +78,12 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     expect(result.solution.report.join('\n')).toContain('nothing in the solution was run and this report says nothing about whether it works');
 
     const applied = applyGitHub(repo, id);
-    expect(applied.outcome).toBe('applied');
-    const after = readRecord(repo, id);
-    expect(after.stage).toBe('applied');
-    expect(after.events.map(event => event.stage)).toEqual(['posted', 'applied']);
-    // The decision is recorded: which command ended it, on which attempt.
-    const appliedEvent = after.events.at(-1)!;
-    expect(appliedEvent.command).toBe('apply');
-    expect(appliedEvent.solution?.pr).toBe(1);
-    expect(appliedEvent.merge).toMatch(/^[a-f0-9]{40}$/);
     // A real merge commit on the owner's branch, naming the bounty.
     const head = git(repo, ['rev-parse', 'HEAD']);
-    expect(applied.mergeCommit).toBe(head);
+    expect(applied.merged.commit).toBe(head);
     expect(head).not.toBe(headBefore);
     expect(git(repo, ['rev-list', '--parents', '-n', '1', 'HEAD']).trim().split(' ')).toHaveLength(3);
-    expect(git(repo, ['log', '-1', '--format=%s'])).toContain(`bounty ${id}`);
+    expect(git(repo, ['log', '-1', '--format=%s'])).toBe(`Merge #1 for ${id}: a task`);
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('fixed\n');
     expect(refGone(repo, id)).toBe(true);
     expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id} closed "a task"`);
@@ -107,9 +96,7 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     const dir = returned(delivered, root => write(root, 'repo/src/app.py', 'still broken\n'));
 
     const result = collectPullRequest(repo, id, dir);
-    const record = readRecord(repo, id);
-    expect(record.stage).toBe('posted');
-    expect(record.events.map(event => event.stage)).toEqual(['posted']); // look records nothing
+    expect(readRecord(repo, id).stage).toBe('posted');
     expect(result.solution.report.join('\n')).toContain('nothing in the solution was run');
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(headBefore); // nothing was applied
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('x\n');
@@ -147,17 +134,17 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     expect(status).toContain('src/app.py');
     expect(status).toContain(`omakase-box apply ${id}`);
 
-    // The real merge on apply still aborts byte-identical; close --reason still ends it.
-    expect(applyGitHub(repo, id).outcome).toBe('conflict');
+    // The real merge on apply is left as Git leaves it; after `git merge --abort`, close still ends the bounty.
+    expect(refusalOf(() => applyGitHub(repo, id))).toBe('merge-conflict');
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(before.head);
+    git(repo, ['merge', '--abort']);
     expect(git(repo, ['ls-files', '--stage'])).toBe(before.index);
     expect(fingerprint(repo).files).toEqual(before.files);
-    closeGitHub(repo, id, 'resolved by hand instead');
-    expect(readRecord(repo, id).stage).toBe('rejected');
+    expect(closeGitHub(repo, id).outcome).toBe('closed');
     expect(refGone(repo, id)).toBe(true);
   });
 
-  it('a conflict aborts clean with .box/ untracked — the default state — and the conflict survives on the record', () => {
+  it('a conflict with .box/ untracked — the default state — is left to Git, and the bounty stays open', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     const { id, delivered } = posted(repo);
     // The repository moved on — commit only the conflicting file. `.box/` and
@@ -176,11 +163,9 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     const record = readRecord(repo, id);
     expect(record.stage).toBe('posted');
 
-    const applied = applyGitHub(repo, id);
-    expect(applied.outcome).toBe('conflict'); // the untracked .box/ dir must not crash the abort
-    expect(applied.conflicts).toEqual(['src/app.py']);
-    const after = readRecord(repo, id);
-    expect(after.stage).toBe('posted');
+    expect(refusalOf(() => applyGitHub(repo, id))).toBe('merge-conflict');
+    git(repo, ['merge', '--abort']);
+    expect(readRecord(repo, id).stage).toBe('posted');
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('moved on\n'); // byte-identical
     expect(git(repo, ['status', '--porcelain'])).toContain('.box/'); // and .box/ itself is still there
 
@@ -192,12 +177,13 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     expect(statusGitHub(repo, { id, full: true })).toContain(`omakase-box look ${id}`);
 
     // Retry still conflicts; after the owner resolves the file by hand it lands.
-    expect(applyGitHub(repo, id).outcome).toBe('conflict');
+    expect(refusalOf(() => applyGitHub(repo, id))).toBe('merge-conflict');
+    git(repo, ['merge', '--abort']);
     write(repo, 'src/app.py', 'fixed\n');
     git(repo, ['add', 'src/app.py']);
     git(repo, ['-c', 'user.name=bt3', '-c', 'user.email=bt3@test.invalid', 'commit', '-qm', 'resolved by hand']);
-    expect(applyGitHub(repo, id).outcome).toBe('applied');
-    expect(readRecord(repo, id).stage).toBe('applied');
+    expect(applyGitHub(repo, id).merged.already).toBe(false);
+    expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id} closed "a task"`);
   });
 });
 
@@ -208,47 +194,24 @@ describe('collection — an answered bounty waits on a decision', () => {
     const dir = returned(delivered, root => write(root, 'repo/notes.md', 'the answer\n'));
 
     const result = collectPullRequest(repo, id, dir);
-    const record = readRecord(repo, id);
-    expect(record.stage).toBe('posted');
-    expect(record.events.map(event => event.stage)).toEqual(['posted']); // look records nothing
+    expect(readRecord(repo, id).stage).toBe('posted');
     expect(result.solution.added).toEqual(['notes.md']);
-    // No check-only stage ever exists: nothing claims a run that did not happen.
-    expect(record.events.some(event => (event.stage as string) === 'verified')).toBe(false);
     const status = statusGitHub(resolveRepoRoot(repo));
     expect(status).toContain(`omakase-box apply ${id}`);
 
-    const applied = applyGitHub(repo, id);
-    expect(applied.outcome).toBe('applied');
+    applyGitHub(repo, id);
     expect(readFileSync(join(repo, 'notes.md'), 'utf8')).toBe('the answer\n');
-    expect(git(repo, ['log', '-1', '--format=%s'])).toContain(`bounty ${id}`);
+    expect(git(repo, ['log', '-1', '--format=%s'])).toBe(`Merge #1 for ${id}: a task`);
     expect(refGone(repo, id)).toBe(true);
   });
 
-  // K24: one posted world, two legs — the single close journey ran past
-  // half its 30 s limit under load. Same assertions, same order; the suite
-  // wipes owner settings before each `it`, so the second leg re-states the
-  // same decision the first leg's post needed.
-  describe('close --reason ends an answered bounty with the reason kept on the event', () => {
-    let repo: string;
-    let id: string;
-
-    it('the answer is collected', () => {
-      repo = makeRepo({ 'src/app.py': 'x\n' });
-      const { id: bountyId, delivered } = posted(repo);
-      id = bountyId;
-      const dir = returned(delivered, root => write(root, 'repo/src/app.py', 'y\n'));
-      collectPullRequest(repo, id, dir);
-    });
-
-    it('the close keeps the reason on the event', () => {
-      ownerSays(repo, 'allowed');
-      closeGitHub(repo, id, 'not what was asked for');
-      const record = readRecord(repo, id);
-      expect(record.stage).toBe('rejected');
-      expect(record.events.at(-1)!.reason).toBe('not what was asked for');
-      expect(refGone(repo, id)).toBe(true);
-      expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id} closed "a task"`);
-    });
+  it('close ends an answered bounty, and nothing of the answer lands', () => {
+    const repo = makeRepo({ 'src/app.py': 'x\n' });
+    const { id, delivered } = posted(repo);
+    collectPullRequest(repo, id, returned(delivered, root => write(root, 'repo/src/app.py', 'y\n')));
+    expect(closeGitHub(repo, id).outcome).toBe('closed');
+    expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('x\n');
+    expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id} closed "a task"`);
   });
 });
 
@@ -275,7 +238,7 @@ describe('collection — the extracted change', () => {
     expect(result.solution.changed).toEqual(['src/app.py']);
     expect(result.solution.added).toEqual(['new/deep.txt']);
     expect(result.solution.deleted).toEqual(['stale.txt']);
-    expect(applyGitHub(repo, id).outcome).toBe('applied');
+    expect(applyGitHub(repo, id).merged.already).toBe(false);
     expect(existsSync(join(repo, 'stale.txt'))).toBe(false);
     expect(readFileSync(join(repo, 'new', 'deep.txt'), 'utf8')).toBe('added\n');
   });
@@ -288,37 +251,26 @@ describe('apply and close — stage rules and the dirty-worktree boundary', () =
     const dir = returned(delivered, root => write(root, 'repo/src/app.py', 'y\n'));
     collectPullRequest(repo, id, dir);
     write(repo, 'src/app.py', 'uncommitted local work\n');
-    const refusal = expectRefusal(() => applyGitHub(repo, id), 'apply-worktree-dirty');
+    const refusal = expectRefusal(() => applyGitHub(repo, id), 'merge-failed');
     expect(refusal.message).toContain('src/app.py');
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('uncommitted local work\n');
     expect(readRecord(repo, id).stage).toBe('posted');
   });
 
-  it('apply names already-ended refusals; close ends an open bounty', () => {
+  it('apply names what it lacks; close ends an open bounty once', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     const { id } = posted(repo);
     expectRefusal(() => applyGitHub(repo, id), 'commit-missing');
-    expect(closeGitHub(repo, id, 'closed early').outcome).toBe('rejected');
-    expect(readRecord(repo, id).stage).toBe('rejected');
-    expect(refGone(repo, id)).toBe(true);
-    expectRefusal(() => applyGitHub(repo, id), 'already-ended');
-    expect(closeGitHub(repo, id, 'again').outcome).toBe('already-ended');
-    expectRefusal(() => applyGitHub(repo, id, 1), 'already-ended');
-  });
-
-  it('close with an empty reason is refused; a posted bounty can be closed with one', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    const { id } = posted(repo);
-    expectRefusal(() => closeGitHub(repo, id, '   '), 'missing-reason');
-    expect(closeGitHub(repo, id, 'solver went quiet').outcome).toBe('rejected');
-    expect(readRecord(repo, id).stage).toBe('rejected');
+    expect(closeGitHub(repo, id).outcome).toBe('closed');
+    expect(closeGitHub(repo, id).outcome).toBe('already-closed');
   });
 });
 
 
 describe('the boundary the pass proved open', () => {
 
-  it('nothing a solver wrote runs — hostile attributes, a merge driver, a hook and a submodule declaration fire no sentinel through look or apply', () => {
+  // @guards R1
+  it('nothing a solver wrote runs — look fires no filter, driver or hook, and apply runs no hook', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     const marks = join(runRoot('sentinel'), 'marks');
     mkdirSync(marks, { recursive: true });
@@ -339,19 +291,12 @@ describe('the boundary the pass proved open', () => {
     });
 
     const result = collectPullRequest(repo, id, dir);
-    // Since BT6b the merge refuses before anything is touched: `node -e` is a
-    // wrapper whose payload the tool cannot place inside or outside the
-    // repository, and a configured command it cannot place is refused by
-    // name. The solver's files never land — and no sentinel can fire.
-    expect(refusalOf(() => applyGitHub(repo, id))).toBe('apply-unsafe-config');
-    expect(existsSync(join(repo, '.gitattributes'))).toBe(false);
     for (const name of ['filter', 'driver', 'hook']) {
-      expect(existsSync(join(marks, name)), `sentinel ${name} fired`).toBe(false);
+      expect(existsSync(join(marks, name)), `sentinel ${name} fired by look`).toBe(false);
     }
-    // Nothing landed, and nothing of the solver's ran anywhere in between.
-    for (const name of ['filter', 'driver', 'hook']) {
-      expect(existsSync(join(marks, name)), `sentinel ${name} fired`).toBe(false);
-    }
+    // apply merges with the owner's own configuration; hooks stay off.
+    applyGitHub(repo, id);
+    expect(existsSync(join(marks, 'hook')), 'sentinel hook fired').toBe(false);
   });
 
   it('an autocrlf=true checkout lands an existing-file change — a CRLF-clean file is not a false dirty refusal', () => {
@@ -367,7 +312,7 @@ describe('the boundary the pass proved open', () => {
     const { id, delivered } = posted(repo);
     const dir = returned(delivered, root => write(root, 'repo/src/app.py', 'y\n'));
     collectPullRequest(repo, id, dir);
-    expect(applyGitHub(repo, id).outcome).toBe('applied');
+    applyGitHub(repo, id);
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('y\r\n'); // landed under the repo's own convention
   });
 
@@ -378,7 +323,7 @@ describe('the boundary the pass proved open', () => {
     const { id, delivered } = posted(repo);
     const dir = returned(delivered, root => write(root, 'repo/precious.txt', 'FOREIGN\n'));
     collectPullRequest(repo, id, dir);
-    const refusal = expectRefusal(() => applyGitHub(repo, id), 'apply-worktree-dirty');
+    const refusal = expectRefusal(() => applyGitHub(repo, id), 'ignored-file-in-the-way');
     expect(refusal.message).toContain('precious.txt');
     expect(readFileSync(join(repo, 'precious.txt'), 'utf8')).toBe('PRECIOUS LOCAL BYTES\n');
     expect(readRecord(repo, id).stage).toBe('posted');

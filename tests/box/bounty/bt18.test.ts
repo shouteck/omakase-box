@@ -83,7 +83,7 @@ it('5. --json is an ordinary option on every command (BT61 retired json-not-supp
 
 describe('6. an option that takes a value, given without one', () => {
   it.each([
-    ['close', ['--reason'], '--reason']
+    ['post', ['--task'], '--task']
   ])('omakase-box %s %j exits 2 saying needs a value', (command, args, option) => {
     const run = bounty(runRoot('bt18-novalue'), [command, ...args]);
     expect(run.status, run.stderr).toBe(2);

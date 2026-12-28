@@ -75,7 +75,7 @@ it('a clean apply leaves the working-tree form and a clean status; look prints t
   expect(filter.log()).toEqual([]);
 
   filter.clear();
-  expect(applyBounty(context.repo, filter.id, 1, { commit: headOfPull(context, 1) }).outcome).toBe('applied');
+  expect(applyBounty(context.repo, filter.id, 1, { commit: headOfPull(context, 1) }).merged.already).toBe(false);
   expect(readFileSync(join(context.repo, 'new.dat'), 'utf8')).toBe('solver new\n');
   expect(readFileSync(join(context.repo, 'secret.dat'), 'utf8')).toBe('committed plaintext\n');
   expect(git(context.repo, ['cat-file', 'blob', 'HEAD:new.dat'])).toBe('ENC:solver new');

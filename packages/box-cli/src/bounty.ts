@@ -3,35 +3,13 @@
 // commands) and the published artifact (src/box.ts, the bounty tool alone).
 // One code path — the tool behaves identically installed and from this
 // repository.
-import { lstatSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { asWholeRun, mergeMeaningLine, type BountyRecord } from '../../box-bounty/index.js';
-import { unacceptBounty, acceptDocument, acceptBounty, actingOn, applyBounty, BountyRefused, BountyUsage, closeBounty, parseOptions, commandHelp, UNKNOWN_USAGE, BOUNTY_COMMANDS, postBounty, alreadyOpenLines, renderHelp, renderStatus, resolveRepoRoot, setMergeNoticeListener, showPath, notIncludedLine, statusDocument, lookDocument, readOnlyProcess } from '../../box-bounty/index.js';
+import { unacceptBounty, acceptDocument, acceptBounty, actingOn, applyBounty, BountyRefused, BountyUsage, closeBounty, parseOptions, commandHelp, UNKNOWN_USAGE, BOUNTY_COMMANDS, postBounty, alreadyOpenLines, renderHelp, renderStatus, resolveRepoRoot, setMergeNoticeListener, notIncludedLine, statusDocument, lookDocument } from '../../box-bounty/index.js';
 import type { ParsedOptions } from '../../box-bounty/index.js';
-import { appliedRevert, applyDocument, closeDocument, postDocument, refusalDocument, submitDocument, submitTakenResult, takeDocument, textDocument, UNKNOWN_ROLLBACK } from '../../box-bounty/index.js';
+import { applyDocument, closeDocument, postDocument, refusalDocument, submitDocument, submitTakenResult, takeDocument, textDocument } from '../../box-bounty/index.js';
 import { attemptStatus, discover, discoverDocument, loadTaken, renderDiscover, submittedStatus, takeBounty, takenOverview } from '../../box-bounty/index.js';
-import { rebuildOpen, escapeControls, lookBounty, solverBlock, openRecords, endedRecords, readGitPinsOncePerProcess, boundAmount, payToLine, gitOutcome } from '../../box-bounty/index.js';
-
-// Does .git/config name this remote — read as bytes, so the apply output
-// costs no extra Git start. `.git` can be a linked worktree's `gitdir:`
-// pointer; the shared config then sits in the common dir its `commondir`
-// file names. Anything unreadable answers false — the caller states the
-// local fact without naming a remote it cannot confirm.
-const remoteNamed = (repoRoot: string, name: string): boolean => {
-  try {
-    let dotGit = join(repoRoot, '.git');
-    const entry = lstatSync(dotGit, { throwIfNoEntry: false });
-    if (entry === undefined) return false;
-    if (entry.isFile()) {
-      const pointer = readFileSync(dotGit, 'utf8');
-      if (!pointer.startsWith('gitdir:')) return false;
-      const gitdir = resolve(repoRoot, pointer.slice('gitdir:'.length).trim());
-      const common = readFileSync(join(gitdir, 'commondir'), 'utf8').trim();
-      dotGit = resolve(gitdir, common);
-    }
-    return readFileSync(join(dotGit, 'config'), 'utf8').includes(`[remote "${name}"]`);
-  } catch { return false; }
-};
+import { rebuildOpen, escapeControls, lookBounty, solverBlock, openRecords, readGitPinsOncePerProcess, boundAmount, payToLine } from '../../box-bounty/index.js';
 
 export interface BountyHost {
   /** print the message plus usage lines and exit 2 — the entrypoint's usage(). */
@@ -107,10 +85,6 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
   readGitPinsOncePerProcess(); // this process runs one command and exits
   // A line one command has to say as it happens (an ending read from another copy, a branch kept).
   setMergeNoticeListener(aside);
-  // BT101 stage 3: a read only observes. What a read finds (a collected solution) is owed, and the next
-  // mutating command for that bounty sends it; inside a read, reconcile sends nothing. So every command that only shows
-  // something is a read.
-  if (subcommand === undefined || ['help', 'look', 'status', 'discover'].includes(subcommand)) readOnlyProcess();
   // BT18: every command reads its options through the one parser driven by
   // the table in box-bounty/args.ts — an option is understood or refused by
   // name; --help/-h anywhere answers with that command's usage, exit 0.
@@ -130,15 +104,9 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
     const positional = [...parsed.positionals];
     if (positional[0]?.startsWith('bt-')) return positional;
     const root = resolveRepoRoot(repoPath(parsed), subcommand);
-    // The bounties this command can act on: the open ones, plus for `close`
-    // an ended one whose outside work is still owed — close retries it.
-    const listed = () => [
-      ...openRecords(root),
-      ...(subcommand === 'close' ? endedRecords(root).filter(record => record.github?.pending !== null && record.github?.pending !== undefined) : [])
-    ];
     // BT102: GitHub is asked for bounties posted from another copy before this one chooses or says there is none.
     for (const line of rebuildOpen(root)) console.error(line);
-    const eligible = listed();
+    const eligible = openRecords(root);
     if (eligible.length !== 1) throw new BountyRefused('bounty-ambiguous', `name a bounty: ${eligible.map(record => `${record.id} ${JSON.stringify(record.title)}`).join(', ') || 'none open'}; next: omakase-box status`);
     return [eligible[0]!.id, ...positional];
   };
@@ -257,62 +225,8 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       const applyRoot = resolveRepoRoot(repoPath(parsed), 'apply');
       sayActingOn(applyRoot);
       const result = applyBounty(applyRoot, id, attempt, { ...(parsed.values['--reward'] === undefined ? {} : { reward: parsed.values['--reward'] }), ...(commitText === undefined ? {} : { commit: commitText }) });
-      const revert = appliedRevert(result.record);
-      let notOnGitHub: { upstream: string | null; ahead: number | null; publish: string | null } | null = null;
-      let nextLine: string | null = null;
-      if (result.payMessage !== undefined) for (const line of result.payMessage) say(line);
-      if (result.record.github?.pending !== null && result.record.github?.pending !== undefined) say(result.record.github.pending);
-      if (result.record.github?.closedNote !== undefined) say(`github: ${result.record.github.closedNote}`);
-      if (result.outcome === 'applied' && revert === null) {
-        say(`${result.record.id} — already applied${result.mergeCommit === undefined ? '' : ` — recorded at ${result.mergeCommit}`}`);
-        say(`ended — ${UNKNOWN_ROLLBACK}`);
-      } else if (result.outcome === 'applied') {
-        say(`${result.record.id} — applied — attempt ${result.attempt} merged as ${result.mergeCommit} on this branch`);
-        // BT37: the merge exists in this checkout only — say so and say the
-        // exact publish command, in git's own convention (`git status` says
-        // "Your branch is ahead of 'origin/main' by N commits. (use "git
-        // push" to publish your local commits)"). The tool never pushes.
-        // Two Git reads at most; a failed read or a detached HEAD states the
-        // local fact alone — a count or command git did not provide is never
-        // fabricated.
-        const upstream = gitOutcome(applyRoot, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']).stdout.trim();
-        if (upstream !== '') {
-          const ahead = gitOutcome(applyRoot, ['rev-list', '--count', '@{u}..HEAD']).stdout.trim();
-          notOnGitHub = { upstream, ahead: /^d+$/.test(ahead) ? Number(ahead) : null, publish: 'git push' };
-          say(/^\d+$/.test(ahead)
-            ? `not on GitHub yet: this branch is ${ahead} commit(s) ahead of ${upstream} — publish it with: git push`
-            : `not on GitHub yet: this branch's upstream is ${upstream} — publish it with: git push`);
-        } else {
-          const branch = gitOutcome(applyRoot, ['branch', '--show-current']).stdout.trim();
-          notOnGitHub = { upstream: null, ahead: null, publish: branch === '' ? null : remoteNamed(applyRoot, 'origin') ? `git push -u origin ${branch}` : null };
-          say(branch === '' ? 'not on GitHub yet: the merge is local to this checkout'
-            : remoteNamed(applyRoot, 'origin') ? `not on GitHub yet: this branch has no upstream — publish it with: git push -u origin ${branch}`
-            : `not on GitHub yet: this branch (${branch}) has no upstream and this checkout has no remote named origin — publish it by pushing ${branch} to the repository's remote`);
-        }
-        say(`ended — to reverse it: ${revert}`);
-      } else {
-        say(`${result.record.id} — merging attempt ${result.attempt} onto the current code conflicts in: ${(result.conflicts ?? []).map(showPath).join(', ')} — aborted; worktree and index are exactly as before`);
-        const clean = result.clean ?? [];
-        say(clean.length === 0
-          ? 'none of the solution\'s files would merge cleanly'
-          : `of the solution's files, these would merge cleanly: ${clean.map(showPath).join(', ')}`);
-        const commits = result.commits ?? [];
-        if (commits.length === 0) say(`no commit on this branch since ${result.base ?? 'the shared commit'} touches the clashing files`);
-        else {
-          say(`commits on this branch since ${result.base} that touch the clashing files:`);
-          for (const line of commits) say(`  ${line}`);
-        }
-        say('a merge the agent performs itself runs under the owner\'s own Git settings — the tool\'s pins are not part of it');
-        nextLine = `next: read the solution with omakase-box look ${result.record.id} ${result.attempt}; once the solution's commit is merged on this branch accept it with omakase-box accept ${result.record.id} ${result.attempt} <commit>, or end it with omakase-box close ${result.record.id} --reason "<why>"`;
-        say(nextLine);
-      }
-      if (jsonRequested) {
-        const github = result.record.github;
-        printDocument(applyDocument(result, {
-          notOnGitHub, pending: github?.pending ?? null, closedNote: github?.closedNote ?? null, payMessage: result.payMessage ?? [],
-          next: nextLine?.slice('next: '.length) ?? null
-        }, out.join(String.fromCharCode(10)).split(String.fromCharCode(10)), notices));
-      }
+      for (const line of result.lines) say(line);
+      if (jsonRequested) printDocument(applyDocument(result, out, notices));
     } else if (subcommand === 'look') {
       const parsed = parse('look');
       const [id, text, ...extraIds] = commandIds(parsed);
@@ -350,14 +264,14 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
         const tooLarge = result.tooLarge;
         if (tooLarge !== null) say(`${tooLarge.reason}: the change is ${tooLarge.bytes} bytes, over the ${tooLarge.limit} the tool prints; none of the diff is shown.`);
         say(`${tooLarge?.fileCount ?? result.files.length} file(s) changed:`);
-        for (const line of solverBlock('solver', result.files)) say(line);
+        for (const line of solverBlock(result.files)) say(line);
         if (tooLarge !== null && tooLarge.filesOmitted > 0) say(`${tooLarge.filesOmitted} more file name(s) are not listed; the list has the same limit.`);
         if (mergeLine !== null) {
           say(`next: ${tooLarge?.next ?? `omakase-box look ${id} ${label} --full prints the whole change`}`);
           say(mergeLine);
         } else say(`next: ${tooLarge?.next ?? `omakase-box look ${id} ${label} --full prints the whole change; omakase-box apply ${id} ${label} chooses this solution`}`);
       } else {
-        for (const line of solverBlock('solver', result.diff.split('\n'))) say(line);
+        for (const line of solverBlock(result.diff.split('\n'))) say(line);
         say(mergeLine ?? `next: omakase-box apply ${id} ${label} chooses this solution; omakase-box status ${id} shows what else waits`);
       }
       }
@@ -382,41 +296,21 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       }
     } else if (subcommand === 'close') {
       const parsed = parse('close');
-      const reason = parsed.values['--reason'];
       const [id, ...extraIds] = commandIds(parsed);
-      if (id === undefined || extraIds.length > 0) usageError('omakase-box close [id] [--reason "<text>"] [--repo <path>]');
+      if (id === undefined || extraIds.length > 0) usageError('omakase-box close [id] [--repo <path>]');
       const closeRoot = resolveRepoRoot(repoPath(parsed), 'close');
       sayActingOn(closeRoot);
-      const { record, outcome, payMessage, accepted } = closeBounty(closeRoot, id, reason);
-      if (payMessage !== undefined) for (const line of payMessage) say(line);
-      if (record.github?.pending !== null && record.github?.pending !== undefined) say(record.github.pending);
-      if (record.github?.closedNote !== undefined) say(`github: ${record.github.closedNote}`);
-      if (accepted !== undefined) {
-        say(`${record.id} — ${record.stage} — ended as accepted: #${accepted.n} is merged on GitHub; the issue is closed`);
-      } else if (outcome === 'already-ended') {
-        say(`${record.id} — already ended (${record.stage}) — nothing to do`);
-      } else {
-        say(`${record.id} — ${record.stage} — ${record.stage === 'rejected' ? 'the reason is recorded' : 'the bounty is withdrawn'}`);
-      }
-      if (jsonRequested) {
-        printDocument(closeDocument({ outcome, record }, {
-          reason: reason ?? null, pay: payMessage ?? [], pending: record.github?.pending ?? null, closedNote: record.github?.closedNote ?? null
-        }, out.join(String.fromCharCode(10)).split(String.fromCharCode(10)), notices));
-      }
+      const result = closeBounty(closeRoot, id);
+      for (const line of result.lines) say(line);
+      if (jsonRequested) printDocument(closeDocument(result, out, notices));
     }
   } catch (error) {
     if (error instanceof BountyUsage) usageError(error.message, error.lines);
     if (error instanceof BountyRefused) {
-      const held = ['merge-held'].includes(error.reason);
-      // BT61: under --json a refusal is one document on standard output (standard error stays empty) with the exit code it has
-      // today: 0 for a held answer, 3 for a refusal.
+      // BT61: under --json a refusal is one document on standard output (standard error stays empty), with exit code 3.
       if (jsonRequested) {
-        printDocument(refusalDocument(commandName, error.reason, error.message, held ? 0 : 3));
-        process.exit(held ? 0 : 3);
-      }
-      if (held) {
-        console.log(error.message);
-        process.exit(0);
+        printDocument(refusalDocument(commandName, error.reason, error.message, 3));
+        process.exit(3);
       }
       console.error(`${commandName} refused (${error.reason}): ${MULTI_LINE_REFUSALS.has(error.reason) ? error.message : oneLine(error.message)}`);
       process.exit(3);

@@ -68,7 +68,7 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
   });
 
   it('3. a usage error under --json is the same document, refused "usage", exit 2, with the usage lines', () => {
-    for (const args of [['status', '--nope', '--json'], ['post', '--nope', '--json'], ['take', '--json'], ['submit', '--json'], ['close', '--reason', '--json']]) {
+    for (const args of [['status', '--nope', '--json'], ['post', '--nope', '--json'], ['take', '--json'], ['submit', '--json'], ['close', '--reason', '--json'], ['close', '--repo', '--json']]) {
       const ran = box(repo, args);
       expect(ran.status, `${args.join(' ')}: ${ran.stdout}${ran.stderr}`).toBe(2);
       expect(ran.stderr).toBe('');

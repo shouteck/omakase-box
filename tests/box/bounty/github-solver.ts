@@ -108,9 +108,9 @@ export const applyGitHub = (repo: string, id: string, n?: number) => {
   const run = () => applyBounty(repo, id, target?.n, target === undefined ? undefined : { commit: target.commit });
   return world === undefined ? run() : world.run(run);
 };
-export const closeGitHub = (repo: string, id: string, reason?: string) => {
+export const closeGitHub = (repo: string, id: string) => {
   const world = worlds.get(repo);
-  return world === undefined ? closeBounty(repo, id, reason) : world.run(() => closeBounty(repo, id, reason));
+  return world === undefined ? closeBounty(repo, id) : world.run(() => closeBounty(repo, id));
 };
 /** A read of a posted bounty asks GitHub, so it runs where that bounty's stand-in answers. */
 export const onGitHub = <T>(repo: string, read: () => T): T => worlds.get(repo)!.run(read);

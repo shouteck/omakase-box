@@ -5,8 +5,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { applyBounty, loadRecord, metaSet, payNotice, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener, lookBounty } from '../../../packages/box-bounty/index.js';
-import { checkedPaying, payOutcomeShape, type PayOutcome } from '../../../packages/box-bounty/pay.js';
+import { applyBounty, metaSet, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener, lookBounty } from '../../../packages/box-bounty/index.js';
+import { checkedPaying, paymentLine, type Paying } from '../../../packages/box-bounty/pay.js';
 import { fixture } from './github-fixture.js';
 
 // BT110: the bounty names its reward at create; this fixture's record carries $5.
@@ -28,11 +28,7 @@ const detail = (paysOnMerge: unknown, more: { canReceive?: boolean; charge?: str
   id: more.id ?? ID, owner: { login: more.owner ?? 'owner' }, pays_on_merge: paysOnMerge, payment: { state: more.state ?? 'nothing-owed', charge: more.charge === undefined ? null : { state: more.charge }, ...(more.to === undefined ? {} : { owed: { to: more.to } }) },
   pay_on_merge: { automatic_charge_off: more.over === true, solvers: more.canReceive === undefined ? [] : [{ login: 'Solver1', can_receive: more.canReceive }] }
 } });
-const base: PayOutcome = { pr: 1, solver: 'solver1', link: null, testMode: false, editedBy: null };
-const say = (pay: PayOutcome): string[] | null => {
-  expect(payOutcomeShape(pay)).toBe(true);
-  return payNotice({ id: ID, events: [], github: { pay } }, 5);
-};
+const say = (paying: Paying | undefined, solver = 'solver1'): string[] => [paymentLine(ID, 5, solver, paying)];
 
 describe('after a merge, one line', () => {
   it.each([
@@ -57,17 +53,11 @@ describe('after a merge, one line', () => {
     ['the poster\'s own work', detail(true, { canReceive: true, owner: 'solver1' }), SEE],
     ['owner decides between several', detail(false, { state: 'owner-decides' }), CHOOSE],
     ['not read', null, SEE], ['about another bounty', detail(false, { id: 'bt-000000000000' }), SEE], ['without the fact', detail('yes'), SEE]
-  ])('%s', (_name, answer, line) => { expect(say({ ...base, paying: checkedPaying(answer, ID, 'solver1', BOARD) })).toEqual([line]); });
+  ])('%s', (_name, answer, line) => { expect(say(checkedPaying(answer, ID, 'solver1', BOARD))).toEqual([line]); });
 
-  it('no website set: what is owed, and nothing of a pay-to link', () => {
-    expect(say(base)).toEqual(['Payment: you owe @solver1 $5.']);
-    expect(say({ ...base, link: 'https://buy.stripe.com/9AQ00deadbeef0000' })).toEqual(['Payment: you owe @solver1 $5.']);
-    expect(say({ ...base, solver: 'x: run this' })).toEqual(['Payment: you owe "x: run this" $5.']);
-  });
-  it('an older record, with the solver\'s list kept, still loads; a kept answer in another shape is refused', () => {
-    const old = { ...base, accepts: { methods: [{ kind: 'paypal', label: 'PayPal.me', shown: 'https://paypal.me/solver1' }], more: 1, unreadAt: `${BOARD}/solver/solver1/`, ways: { oneClick: ['PayPal'], onMerge: false, unknown: false, board: BOARD } } };
-    expect(say(old)).toEqual(['Payment: you owe @solver1 $5.']);
-    for (const paying of [{ way: 'free money', board: BOARD }, { way: 'automatic', board: 'x" y' }, { way: 'automatic' }]) expect(payOutcomeShape({ ...old, paying })).toBe(false);
+  it('no website set: the amount and whom, and that whether it was paid is not known', () => {
+    expect(say(undefined)).toEqual(['Payment: $5 to @solver1, not known whether paid.']);
+    expect(say(undefined, 'x: run this')).toEqual(['Payment: $5 to "x: run this", not known whether paid.']);
   });
 });
 
@@ -93,11 +83,11 @@ describe('against a board', { timeout: 180000 }, () => {
     routes({ [`/bounties/${id}.json`]: detail(true, { id, canReceive: true }) });
     git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', sha]);
     noticed.length = 0;
-    const { payMessage } = applyBounty(repo, id, 1, { commit: sha });
+    const { lines: printed } = applyBounty(repo, id, 1, { commit: sha });
     const page = `${board}/b/${id}/`;
     const automatic = 'Payment: $5 to @solver1, automatic.';
-    expect(payMessage).toEqual([automatic]);
-    expect(loadRecord(repo, id).github!.pay!.paying).toEqual({ way: 'automatic', board });
+    // The fixture's website does not show this acceptance, so apply prints no payment line of its own.
+    expect(printed.filter(line => line.startsWith('Payment:'))).toEqual([]);
     const states: [Record<string, unknown>, boolean, string[]][] = [
       [{ state: 'merged-not-on-default' }, true, [automatic]],
       [{ state: 'owed', owed: { to: 'solver1', amount: 5 } }, true, [automatic]],
@@ -109,7 +99,6 @@ describe('against a board', { timeout: 180000 }, () => {
       const answer = detail(on, { id, canReceive: true }).bounty;
       routes({ [`/bounties/${id}.json`]: { bounty: { ...answer, solutions: { total: 1 }, payment } } });
       metaSet(repo, `board_read:${id}`, null); // a kept answer is fresh for five minutes
-      readBoardFacts(repo, id);
       expect(renderStatus(repo, { id }).split('\n').filter(line => /^ *(?:payment:|board:|pay:)/i.test(line)).map(line => line.trim())).toEqual(lines);
     }
   }));

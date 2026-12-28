@@ -64,7 +64,7 @@ describe('BT11a — posting binds the reward the bounty names', () => {
     const read = readFormat(body);
     if (read.kind !== 'present') throw new Error('format missing');
     // v2 since PF15: a new rewarded post's block no longer names one way to ask for payment.
-    expect(read.value.schemaVersion).toBe(2);
+    expect(read.value.schemaVersion).toBe(4);
     expect(read.value.reward).toEqual({ amount: 25, currency: 'USD' });
     expect(loadRecord(repo, id).reward).toEqual({ amount: 25 });
   }));
@@ -116,9 +116,7 @@ describe('BT11a fix round — the record file is never a render source', () => {
     expect(body).not.toContain('99999');
     const read = readFormat(body);
     if (read.kind !== 'present') throw new Error('format missing');
-    // v3 since BT11b: a rewarded post's block carries the payment member.
-    expect(read.value.schemaVersion).toBe(2);
+    expect(read.value.schemaVersion).toBe(4);
     expect(read.value.reward).toEqual({ amount: 50, currency: 'USD' });
-    expect(read.value.state).toEqual({ kind: 'closed-none' });
   }));
 });

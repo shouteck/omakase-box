@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyBounty, BountyRefused, closeBounty, loadRecord, lookBounty, postBounty, renderHelp, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
 import { postedFixture, sharedPostedFixture } from './github-fixture.js';
-import { CLI_DIST, git, makeRepo, readRecord, runRoot, write, writeRecord, writeRecordRaw } from './support.js';
+import { CLI_DIST, git, makeRepo, runRoot, write, writeRecordRaw } from './support.js';
 
 
 // The done-when asks for one test that searches every message the tool can
@@ -42,19 +42,12 @@ describe('no output names a removed command', () => {
   };
 
   it('scans every renderer and every stored-record path the tool can reach', () => world.run(() => {
-    // A corrupt record exercises the not-a-readable-record line, and ended
-    // records in stages only removed commands could leave cover the ended
-    // renderings and their next steps.
+    // A corrupt record exercises the not-a-readable-record line, and a closed bounty the ended rendering.
     writeRecordRaw(repo, 'bt-corrupt', 'not json {');
-    for (const [index, stage] of (['rejected', 'withdrawn', 'undone'] as const).entries()) {
-      write(repo, `${stage}.md`, `legacy ${stage}\n`);
-      const made = postBounty({ root: repo, taskPath: join(repo, `${stage}.md`), reward: '1' });
-      if (made.outcome !== 'posted') throw new Error(made.outcome);
-      const record = readRecord(repo, made.record.id);
-      record.stage = stage;
-      record.events = [...record.events, { stage, at: `2026-10-12T00:00:0${index}Z` }];
-      writeRecord(repo, record);
-    }
+    write(repo, 'ended.md', 'an ended one\n');
+    const made = postBounty({ root: repo, taskPath: join(repo, 'ended.md'), reward: '1' });
+    if (made.outcome !== 'posted') throw new Error(made.outcome);
+    closeGitHub(repo, made.record.id);
 
     context.update({ fail: '/issues' }); // GitHub cannot refresh — stored text is what prints
 
@@ -77,9 +70,8 @@ describe('no output names a removed command', () => {
     write(repo, 'close-me.md', 'close me\n');
     const ended = postBounty({ root: repo, taskPath: join(repo, 'close-me.md'), reward: '1' });
     if (ended.outcome !== 'posted') throw new Error(ended.outcome);
-    grab(() => closeGitHub(repo, ended.record.id, '   ')); // empty reason refused
     grab(() => closeGitHub(repo, ended.record.id));
-    grab(() => applyBounty(repo, ended.record.id)); // already-ended
+    grab(() => applyBounty(repo, ended.record.id)); // a closed bounty, no commit named
   }));
 
   it('scans the built CLI journey output', () => world.run(() => {

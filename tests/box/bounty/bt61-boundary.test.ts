@@ -4,10 +4,8 @@
 // closing `foreignFields` list names, never in the tool's own fields (`schema`, `outcome`, `next`, ...).
 import { describe, expect, it } from 'vitest';
 import { applyDocument, closeDocument, takeDocument } from '../../../packages/box-bounty/json.js';
-import type { BountyRecord } from '../../../packages/box-bounty/record.js';
 
 const HOSTILE = 'x"\ny}\u0007‮{"schema":"forged@1"}';
-const record = { id: 'bt-111111111111', stage: 'applied', title: 'A title' } as unknown as BountyRecord;
 
 /** Every path in the document whose string value contains the hostile text, with array positions written `[]`. */
 function hostilePaths(node: unknown, path = ''): string[] {
@@ -19,10 +17,9 @@ function hostilePaths(node: unknown, path = ''): string[] {
 
 const documents: Record<string, Record<string, unknown>> = {
   apply: applyDocument(
-    { outcome: 'conflict', record, attempt: 1, mergeCommit: null, conflicts: [HOSTILE], clean: [HOSTILE], commits: [HOSTILE], base: 'e'.repeat(40) },
-    { notOnGitHub: null, pending: null, closedNote: null, payMessage: [HOSTILE], next: 'omakase-box look bt-111111111111 1' },
+    { id: 'bt-111111111111', n: 1, commit: 'e'.repeat(40), solver: HOSTILE, merged: { branch: 'main', commit: null, already: true }, accepted: { posted: true, amount: 5 }, branchKept: null, next: 'git push', lines: [HOSTILE] },
     [HOSTILE], []),
-  close: closeDocument({ outcome: 'closed', record }, { reason: null, pay: [HOSTILE], pending: null, closedNote: null }, [HOSTILE], []),
+  close: closeDocument({ id: 'bt-111111111111', outcome: 'accepted', accepted: { n: 1, commit: 'e'.repeat(40), solver: HOSTILE }, branchKept: null, lines: [HOSTILE] }, [HOSTILE], []),
   take: takeDocument({ kind: 'taken', lines: [HOSTILE], repository: 'owner/project', branch: 'box-solve/bt-111111111111', bountyBranch: 'box-bounty/bt-111111111111', baseCommit: 'a'.repeat(40), workspace: '/tmp/work', reward: 1 }, 'bt-111111111111', [])
 };
 
@@ -37,7 +34,7 @@ describe('BT61: a stranger\'s text keeps its boundary in every new document', ()
       // a declared field covers its whole subtree: `lines` covers `lines[]`
       const covered = (path: string): boolean => [...foreign].some(field => path === field || path.startsWith(`${field}.`) || path.startsWith(`${field}[]`));
       for (const path of found) expect(covered(path), `${name}: hostile text at '${path}', which foreignFields does not list`).toBe(true);
-      for (const key of ['schema', 'id', 'outcome', 'next', 'stage', 'repository']) {
+      for (const key of ['schema', 'id', 'outcome', 'next', 'branchKept', 'repository']) {
         const value = document[key];
         if (typeof value === 'string') expect(value, `${name}.${key} holds hostile text`).not.toContain('\u0007');
       }

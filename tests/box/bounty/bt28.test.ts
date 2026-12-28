@@ -14,7 +14,7 @@ const seed = (repo: string, n: number, stage: string, fields: Record<string, unk
   writeRecordRaw(repo, id, JSON.stringify({
     kind: 'box-bounty-record',
     id,
-    github: { repository: 'owner/project', account: 'owner', kind: 'history', branch: `box-bounty/${id}`, commit: 'a'.repeat(40), title: `seed ${n}`, body: '', state: 'preparing', issue: null, pending: null },
+    github: { repository: 'owner/project', account: 'owner', kind: 'history', branch: `box-bounty/${id}`, commit: 'a'.repeat(40), title: `seed ${n}`, body: '', state: 'preparing', issue: null, issueState: stage === 'closed' ? 'closed' : 'open', pending: null },
     stage,
     title: `seed ${n}`,
     createdAt: at,
@@ -27,23 +27,23 @@ const seed = (repo: string, n: number, stage: string, fields: Record<string, unk
 // A whole searchable task blob, the shape asRecord accepts.
 const taskContent = (text: string) => ({ task: { file: 'TASK.md', text }, note: null, tool: 'box-bounty' });
 
-describe('1. the ended overview caps at five, newest first', () => {
+describe('1. the ended overview caps at five', () => {
   it('compact status shows five of seven ended with the total', () => {
     const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    for (let i = 1; i <= 7; i++) seed(repo, i, 'rejected');
+    for (let i = 1; i <= 7; i++) seed(repo, i, 'closed');
     const run = box(repo, ['status']);
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('ended (7 total, 5 most recent):');
     expect(run.stdout).toContain('all 7: omakase-box status --full');
-    // Newest five are records 3..7 — records 1 and 2 are off the line.
-    expect(run.stdout).toContain('seed 7');
-    expect(run.stdout).not.toContain('seed 1');
-    expect(run.stdout).not.toContain('seed 2');
+    // Five are named; records 6 and 7 are off the line.
+    expect(run.stdout).toContain('seed 5');
+    expect(run.stdout).not.toContain('seed 6');
+    expect(run.stdout).not.toContain('seed 7');
   });
 
   it('--full lists every ended record the way it always did', () => {
     const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    for (let i = 1; i <= 7; i++) seed(repo, i, 'rejected');
+    for (let i = 1; i <= 7; i++) seed(repo, i, 'closed');
     const run = box(repo, ['status', '--full']);
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('ended:');
@@ -52,7 +52,7 @@ describe('1. the ended overview caps at five, newest first', () => {
 
   it('five or fewer ended records keeps the old ended: line', () => {
     const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
-    for (let i = 1; i <= 3; i++) seed(repo, i, 'rejected');
+    for (let i = 1; i <= 3; i++) seed(repo, i, 'closed');
     const run = box(repo, ['status']);
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('ended:');
@@ -73,7 +73,7 @@ describe('6. ended posted records keep compact status under the bar', () => {
       repository: 'owner/project', account: 'owner', branch: `box-bounty/${id}`,
       commit: sha(n + 1), title: `[box bounty ${id}] seed ${n}`, body: `# Bounty\n\n<!-- box-bounty:${id} -->\n`,
       issue: { number: n, url: `https://github.com/owner/project/issues/${n}` },
-      state: open ? 'posted' : 'closed', kind: 'history', base: sha(n + 0x10000),
+      state: open ? 'posted' : 'closed', issueState: open ? 'open' : 'closed', kind: 'history', base: sha(n + 0x10000),
       pushed: [{ sha: sha(n + 1), subject: `omakase-box ${id}: work in progress` }],
       wipCommit: null, wip: null,
       outside: { at: `2025-07-01T00:00:00.000Z`, issueState: open ? 'open' : 'closed', answers: `GitHub answers for ${id} against box-bounty/${id}:\n  none open; wait for one or close the bounty` },
@@ -85,7 +85,7 @@ describe('6. ended posted records keep compact status under the bar', () => {
   it('62 posted records: compact status stays under 4,500 characters and help says the cached-vs-fresh fact once', () => {
     const repo = makeRepo({ 'app.txt': 'seed bytes\n' });
     // 60 ended posted + 2 open posted — past BT28's five-ended cap.
-    for (let i = 1; i <= 60; i++) seed(repo, i, i % 2 === 0 ? 'applied' : 'rejected', posted(`bt-${String(i).padStart(12, '0')}`, i, false));
+    for (let i = 1; i <= 60; i++) seed(repo, i, 'closed', posted(`bt-${String(i).padStart(12, '0')}`, i, false));
     for (let i = 61; i <= 62; i++) seed(repo, i, 'posted', posted(`bt-${String(i).padStart(12, '0')}`, i, true));
     // The bar: K25 measured ~4,000 characters for compact status in the
     // ended steady state; 4,500 gives headroom for the refresh-failure

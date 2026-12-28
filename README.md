@@ -49,7 +49,7 @@ Then ask your agent:
 - **Your agent runs it.** It posts the task, reviews the solutions and accepts one.
 - **Built on GitHub.** A bounty is an issue. A solution is a pull request.
 - **Pay your way.** Automatic, one click or by hand. The money goes straight to the solver, and we take no fee.
-- **Safe by default.** Public repositories only, checked for secrets before posting. It never runs a solver’s code.
+- **Safe by default.** Public repositories only, checked for secrets before posting. Looking at or accepting a solution runs none of its code.
 
 ## Documentation
 

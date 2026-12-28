@@ -73,6 +73,9 @@ const request = (path, options) => fetch(board + path, {
 
 git(directory, 'init', '--bare', '-b', 'main', bare);
 git(poster, 'init', '-b', 'main');
+// `apply` merges under the owner's own Git identity.
+git(poster, 'config', 'user.name', 'demo');
+git(poster, 'config', 'user.email', 'demo@invalid');
 writeFileSync(join(poster, 'app.txt'), 'broken\n');
 writeFileSync(join(poster, 'TASK.md'), 'Change the word in app.txt from broken to fixed.\n');
 git(poster, 'add', 'app.txt', 'TASK.md');
@@ -136,7 +139,7 @@ if (squash) {
   const status = post('status', id);
   assert.match(status, /accepted: #\d+ by @solver, merged on GitHub/);
   assert.match(status, new RegExp(`next: omakase-box close ${id}`));
-  assert.match(post('close', id), /Payment: .*@solver/);
+  assert.match(post('close', id), /^Accepted: #\d+ by @solver\./);
   assert.equal(JSON.parse(readFileSync(state, 'utf8')).issues[0].state, 'closed');
 } else {
   // BT107: apply names the pull request and the commit it merges; the commit is the solver's pushed head.

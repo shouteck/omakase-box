@@ -28,7 +28,7 @@ const bounty = (cwd: string, args: string[]) =>
 it('an apply merge message has no snapshot: line, for a new record and for one carrying a snapshot field', () => {
   postedFixture(({ repo, id }) => {
     const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-    expect(result.outcome).toBe('applied');
+    expect(result.merged.already).toBe(false);
     const message = git(repo, ['log', '-1', '--format=%B']);
     expect(message.split('\n').some(line => line.startsWith('snapshot:'))).toBe(false);
   }, { collected: true });
@@ -39,31 +39,22 @@ it('an apply merge message has no snapshot: line, for a new record and for one c
     record.snapshot = { commit: head, tree: head, baseCommit: head };
     writeRecordRaw(repo, id, JSON.stringify(record));
     const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-    expect(result.outcome).toBe('applied');
+    expect(result.merged.already).toBe(false);
     const message = git(repo, ['log', '-1', '--format=%B']);
     expect(message.split('\n').some(line => line.startsWith('snapshot:'))).toBe(false);
   }, { collected: true });
 });
 
 describe('a value is taken before help', () => {
-  it('close --reason -h records -h as the reason', () => fixture(({ repo, id }) => {
-    const run = bounty(repo, ['close', id, '--reason', '-h', '--json']);
+  it('close -h still prints help', () => {
+    const run = bounty(runRoot('bt26-help'), ['close', '-h']);
     expect(run.status, run.stderr).toBe(0);
-    // BT118: nothing of an ended bounty is kept, so the reason is read from the command's own answer.
-    expect(JSON.parse(run.stdout)).toMatchObject({ stage: 'rejected', reason: '-h' });
-  }));
-  it('close -h and close --reason x -h still print help', () => {
-    const dir = runRoot('bt26-help');
-    for (const args of [['close', '-h'], ['close', '--reason', 'x', '-h']]) {
-      const run = bounty(dir, args);
-      expect(run.status, run.stderr).toBe(0);
-      expect(run.stdout.startsWith('usage: omakase-box close')).toBe(true);
-    }
+    expect(run.stdout.startsWith('usage: omakase-box close')).toBe(true);
   });
   it('the parser reads the same: value position swallows -h and --help', () => {
-    expect(parseOptions('close', ['--reason', '-h']).values['--reason']).toBe('-h');
-    expect(parseOptions('close', ['--reason', '--help']).values['--reason']).toBe('--help');
+    expect(parseOptions('post', ['--task', '-h']).values['--task']).toBe('-h');
+    expect(parseOptions('post', ['--task', '--help']).values['--task']).toBe('--help');
     expect(parseOptions('close', ['-h']).help).toBe(true);
-    expect(parseOptions('close', ['--reason', 'x', '-h']).help).toBe(true);
+    expect(parseOptions('post', ['--task', 'x', '-h']).help).toBe(true);
   });
 });

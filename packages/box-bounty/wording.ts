@@ -89,6 +89,3 @@ export const SKILL_TEXT = [
 // the same name; the packaging test pins them equal. The notice does not
 // name it until the owner publishes it (see RULES_LINES).
 export const INSTALL_PACKAGE = 'omakase-box';
-
-// BT101: what a command says when it sends what an earlier command (a read, or a send that failed) left owed.
-export const sentEarlierLine = (key: string, detail: string): string => `sent ${key}: ${detail}`;

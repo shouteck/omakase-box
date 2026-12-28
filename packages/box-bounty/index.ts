@@ -4,7 +4,7 @@ export { asWholeRun } from './git.js';
 import { applyBounty as applyBountyCommand } from './answer.js';
 import { checkedSolution as checkedSolutionCommand,listGitHubAnswers as listGitHubAnswersCommand } from './collect.js';
 import { postBounty as postBountyCommand } from './post.js';
-import { closeBounty as closeBountyCommand } from './commands.js';
+import { closeBounty as closeBountyCommand } from './close.js';
 import { acceptBounty as acceptBountyCommand, unacceptBounty as unacceptBountyCommand } from './accept.js';
 import { renderStatus as renderStatusCommand } from './render.js';
 import { lookBounty as lookBountyCommand } from './look.js';
@@ -16,8 +16,6 @@ import { statusDocument as statusDocumentCommand } from './json.js';
 const command = <A extends unknown[], R>(run: (...args: A) => R) => (...args: A): R => asOneCommand(() => run(...args));
 // A command that changes a bounty holds its lock: a second one on the same bounty refuses at once.
 const holding = <A extends [string, string, ...unknown[]], R>(run: (...args: A) => R) => (...args: A): R => locked(args[0], args[1], () => run(...args));
-// Collection is not a command of its own: `look` and `apply` reach it through
-// returned folder), running every refusal it had before anything is written.
 // The collection primitives are library internals, not commands: `look` and
 // `apply` run them through their target, and tests and the GitHub fixture use
 // them to stand a solver's answer where the real network would.
@@ -46,7 +44,7 @@ export type { ForeignField, ForeignSource } from './untrusted.js';
 export type { GitHubPublication } from './gh.js';
 export { notIncludedLine } from './publish-plan.js';
 export type { GitHubPlan } from './publish-plan.js';
-export type { ApplyResult, ApplyTarget } from './answer.js';
+export type { ApplyResult } from './answer.js';
 export { BountyUsage, parseOptions, commandHelp, BOUNTY_COMMANDS, UNKNOWN_USAGE } from './args.js';
 export type { ParsedOptions } from './args.js';
 export { alreadyOpenLines, deriveTitle, resolveRepoRoot, TITLE_LIMIT, toolVersion } from './post.js';
@@ -56,21 +54,21 @@ export { GitFailed, git, gitOutcome, ownerGit, ownerGitOutcome } from './git.js'
 export { ProgramLaunchUnsupported, ProgramUnavailable, resolveProgram } from './program.js';
 export type { ResolvedProgram } from './program.js';
 export { NOTHING_RUN } from './notice.js';
-export { endedRecords, isOpenStage, listRecords, loadRecord, openRecords, appendEvents, refName, transitionTo } from './record.js';
+export { isOpenStage, listRecords, loadRecord, openRecords, saveRecord, refName } from './record.js';
 export { dropStored, forgetRecords as closeStores, recordExists, recordIds, readStored, storedRaw } from './keep.js';
 export { forgetRecord };
 export { bountyFolder } from './bounty-file.js';
-export { appliedRevert, ENDED_OVERVIEW_LIMIT, renderHelp, UNKNOWN_ROLLBACK } from './render.js';
+export { ENDED_OVERVIEW_LIMIT, renderHelp } from './render.js';
 export { boundAmount } from './format.js';
-export type { AllowedBy, BountyRecord, BountyStage, EndedStage, ListedBounty, MergedPull, OpenStage, StageEvent } from './record.js';
-export type { CloseOutcome } from './commands.js';
+export type { Acceptance, BountyRecord, BountyStage, ListedBounty } from './record.js';
+export type { CloseResult } from './close.js';
 export { actingOn, chooseRepository, githubRemotes, repositoryAddress, repositoryIdentity, requireRepository } from './repository.js';
 export type { RemoteCandidate, RepositoryChoice } from './repository.js';
 export { readGitPinsOncePerProcess } from './git.js';
 export { INSTALL_PACKAGE, SKILL_MARKER, SKILL_TEXT } from './wording.js';
 export { rebuildOpen } from './rebuild.js';
 export { setMergeNoticeListener } from './notice.js';
-export { BOARD_DEFAULT, boardAddress, boardFact, boardLine, payLine, readBoardFacts, readBountyFact, readPaying } from './board.js';
+export { BOARD_DEFAULT, boardAddress, boardFact, boardLine, payLine, readBoardFacts, readBountyFact } from './board.js';
 export type { BoardFact } from './board.js';
 export { runSetup, runSetupCommand, runSetupRemove, SETUP_USAGE } from './setup.js';
 export { discover, DISCOVER_PAGE, discoverDocument, renderDiscover } from './solving.js';
@@ -78,10 +76,8 @@ export type { DiscoveredBounty, DiscoverResult } from './solving.js';
 export { loadTaken, takeBounty } from './take.js';
 export { attemptStatus, submittedStatus, submitTaken, submitTakenResult, takenOverview } from './attempt.js';
 export type { Taken, TakeResult } from './take.js';
-export { parsePayTo, paymentOf, payToLine, paymentLine, payNotice } from './pay.js';
-export type { PaymentState, PayOutcome, PayToFact } from './pay.js';
+export { parsePayTo, paymentOf, payToLine, paymentLine } from './pay.js';
+export type { PayToFact } from './pay.js';
 export { GIT_LEAST } from './git.js';
 export { GH_LEAST } from './gh.js';
 export { metaGet, metaSet } from './board.js';
-// BT101 stage 3: a read only observes.
-export { asRead, readOnlyProcess } from './reconcile.js';

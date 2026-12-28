@@ -1,417 +1,144 @@
-import { invalid,isObject,signedAccount,type GitHubPublication,remoteBranchSha,remoteGit,recoverIssue,api,apiOnce,login,pullAuthor } from './gh.js';
-import { emitMergeNotice } from './notice.js';
+// `close` ends a bounty, and `finishBranch` is what `apply` and `close` do with its branch afterwards. Neither writes a
+// comment other than the accept comment, and neither rewrites the issue.
+import { acceptanceFor, acceptedLines, isMergedOnGitHub, mergedOf, recordAcceptance, setIssueState, standingAccept } from './accept.js';
 import { checkSolutionHistory } from './collect.js';
-import { branchChangeExplained, mergedSolutions, mergedWords } from './merged-solutions.js';
-import { acceptanceOf, acceptedMergeCommit, settleAcceptance } from './accept.js';
-import { readPaying } from './board.js';
 import { BountyRefused } from './errors.js';
-import { editedByOther,readEnding,type Ending } from './github-bounty.js';
+import { api, apiOnce, invalid, isObject, recoverIssue, remoteBranchSha, remoteGit, signedAccount } from './gh.js';
 import { gitOutcome } from './git.js';
-import { appendEvents,isOpenStage,transitionTo } from './record.js';
-import type { BountyRecord,MergedPull } from './record.js';
-
-import { boundAmount,formatFact,formatFor,readFormat,renderFormat } from './format.js';
-import { payUnsaid, parsePayTo,type PayOutcome } from './pay.js';
-
-// A local decision finishes outside: the decision comments, the issue close
-// and the bounty-branch removal — retried runs resume by stable comment
-// markers so nothing lands twice. The owner decided on 15 October 2026 that
-// this runs whatever the standing answer is; when the answer is not
-// 'allowed' and this run actually changed GitHub, one line says so through
-// the merge-notice listener.
-// Whether the poster's own "Applied as commit" comment for this bounty already follows its accept of the same pull request.
-function appliedSaid(record: BountyRecord, publication: GitHubPublication, comments: readonly unknown[], pr: number | undefined): boolean {
-  if (pr === undefined) return false;
-  const own = comments.flatMap(entry => isObject(entry) && typeof entry['body'] === 'string' && isObject(entry['user']) && entry['user']['login'] === publication.account ? [entry['body']] : []);
-  const accepted = own.findLastIndex(body => body.startsWith(`omakase accept ${record.id} #${pr} `));
-  return accepted >= 0 && own.slice(accepted + 1).some(body => /^Applied as commit [a-f\d]{40}\./i.test(body)
-    && ['apply', 'close'].some(command => body.endsWith(`<!-- box-bounty:${record.id}:${command} -->`)));
-}
-
-// BT101: called only by reconcile, as the `decision` row's sender.
-export function syncGitHubDecision(root: string, record: BountyRecord): void {
-  const publication = record.github;
-  if (publication === undefined) return;
-  // 'reject', 'withdraw' and 'undo' stay in the list for records written
-  // while those commands existed; 'close' carries the same work now.
-  // A taken or answered step of an apply is not a decision: only the events that end or change the bounty are sent (BT116).
-  const decisions = record.events.filter(entry => ['apply', 'reject', 'withdraw', 'undo', 'merged', 'close'].includes(entry.command ?? '') && !(['taken', 'answered', 'posted'] as readonly string[]).includes(entry.stage));
-  const event = decisions.at(-1);
-  // An ending taken from another copy, or made on this computer only, has nothing to send (BT102).
-  if (event === undefined || record.events.findLast(entry => !isOpenStage(entry.stage))?.command === 'shared') return;
-  // Whether this run touched GitHub at all — a posted comment, a closed
-  // issue or a removed branch. The line below fires only on change.
-  let changed = false;
-  // BT116/A: the branch-removed note, written only once the branch is really removed (or already gone).
-  let noteBranchRemoval: (() => void) | null = null;
-  let branchGone = false;
-  try {
-    if (signedAccount(root) !== publication.account) return invalid('github-account-changed', 'the account that started this post must finish outside work; next: sign in with gh auth login');
-    if (publication.issue === null) {
-      publication.issue = recoverIssue(root, publication);
-      appendEvents(root, record);
-    }
-    if (publication.issue !== null) {
-      const endpoint = `repos/${publication.repository}/issues/${publication.issue.number}`;
-      payUnsaid.add(record.id);
-      const snapshot = closingIssue(root, publication);
-      const comments = snapshot.comments;
-      payUnsaid.delete(record.id);
-      const other = mergedElsewhere(root, record, publication, publication.issue.number, snapshot.body);
-      if (other !== null) {
-        publication.state = 'closed';
-        publication.pending = null;
-        delete publication.pay;
-        const payee = other.pullRequest === null ? null : pullAuthor(root, publication.repository, other.pullRequest);
-        transitionTo(root, record, 'applied', { command: 'shared', merge: other.merge, ...(other.pullRequest === null ? {} : { reason: `pull request #${other.pullRequest}` }), ...(payee === null ? {} : { payee }) });
-        emitMergeNotice(`${record.id} — another copy finished it on GitHub (merged as ${other.merge.slice(0, 12)}); no comment and no payment request from here`);
-        return;
-      }
-      // BT116/E: a rejection or withdrawal is never written while GitHub says a solution is merged into this bounty's branch.
-      // A read that fails throws here, so the decision stays pending and nothing is written.
-      if (event.stage === 'rejected' || event.stage === 'withdrawn') {
-        const merged = mergedSolutions(root, publication.repository, publication.branch, publication.account, publication.commit);
-        // An accept comment decides over merges. With none and only unconfirmed merges, a stated reason is the poster's own word.
-        const accepted = merged.length === 0 ? null : acceptanceOf(root, record.id, publication.repository, publication.issue.number, publication.account, publication.branch, publication.commit);
-        if (merged.length > 0 && (accepted !== null || event.stage === 'withdrawn' || merged.some(solution => !solution.unconfirmed))) {
-          if (accepted === null) throw new BountyRefused('merged-unchosen', `${mergedWords(merged)}, and none is accepted; nothing was written; next: omakase-box accept ${record.id} <number> <commit>`);
-          const merge = merged.find(solution => solution.n === accepted.n)?.mergeCommit ?? acceptedMergeCommit(root, publication.repository, accepted.n);
-          if (merge === null) throw new BountyRefused('accepted', `${record.id} has an accepted solution (#${accepted.n}); nothing was written; next: omakase-box unaccept ${record.id}`);
-          settleAcceptance(root, record, accepted);
-          publication.state = 'closed';
-          publication.pending = null;
-          recordAcceptedPayee(root, record, accepted);
-          transitionTo(root, record, 'applied', { command: 'close', merge, reason: `pull request #${accepted.n}` });
-          appendEvents(root, record);
-          return;
-        }
-      }
-      for (const decision of decisions) {
-        const marker = `<!-- box-bounty:${record.id}:${decision.command} -->`;
-        const fact = decision.command === 'merged' ? `Solution${decision.solution !== undefined ? ` #${decision.solution.pr}` : ''} is merged on the bounty's branch as commit ${decision.merge} (${decision.reason ?? decision.merge}) — merged in the owner's checkout; it reaches this repository when the owner pushes it.`
-          : decision.stage === 'applied' ? `Applied as commit ${decision.merge}.`
-          : decision.stage === 'rejected' ? `Rejected. Recorded reason: ${decision.reason}`
-          : decision.stage === 'undone' ? `Undo recorded as commit ${decision.merge}.`
-          : 'Withdrawn.';
-        const body = `${fact}\n\n${marker}`;
-        // Another copy, or an earlier run, already said this solution is applied: no second comment and no second payment line.
-        if (decision.stage === 'applied' && decision.command !== 'merged' && appliedSaid(record, publication, comments, decision.solution?.pr)) { payUnsaid.add(record.id); continue; }
-        if (!comments.some(entry => isObject(entry) && entry['body'] === body && isObject(entry['user']) && entry['user']['login'] === publication.account)) {
-          const response = api(root, `${endpoint}/comments`, { body });
-          if (!isObject(response) || response['body'] !== body || !isObject(response['user']) || response['user']['login'] !== publication.account) return invalid('github-response-invalid', 'GitHub did not confirm the decision comment; next: run omakase-box close again; omakase-box status shows what is recorded');
-          comments.push(response);
-          changed = true;
-        }
-      }
-      noteBranchRemoval = () => {
-      // A bounty whose block says it carried the poster's own work tells the issue's reader the branch is gone. The marker
-      // keeps a retry from saying it twice.
-      const posted = readFormat(publication.body);
-      if (publication.kind === 'history' && posted.kind === 'present' && posted.value.withChanges) {
-        const marker = `<!-- box-bounty:${record.id}:branch-removed -->`;
-        const body = `The bounty branch \`${publication.branch}\` is removed.\n\n${marker}`;
-        if (!comments.some(entry => isObject(entry) && entry['body'] === body && isObject(entry['user']) && entry['user']['login'] === publication.account)) {
-          const response = api(root, `${endpoint}/comments`, { body });
-          if (!isObject(response) || response['body'] !== body || !isObject(response['user']) || response['user']['login'] !== publication.account) return invalid('github-response-invalid', 'GitHub did not confirm the branch-removal comment; next: run omakase-box close again; omakase-box status shows what is recorded');
-          changed = true;
-        }
-      }
-      };
-      const read = readFormat(snapshot.body);
-      publication.formatRead = read.kind === 'present' ? 'differs-from-record' : read.kind;
-      publication.formatReadAt = new Date().toISOString();
-      publication.formatUnavailableAt = null;
-      if (read.kind === 'invalid') publication.formatRepair = 'preserved-invalid';
-      let closed: unknown;
-      if (read.kind === 'present') {
-        try {
-          // The block already on the issue is the bound public artifact: at
-          // close only `state` may change — every other field, the reward
-          // among them, keeps the bytes it went public with. Nothing re-read
-          // from the record can reach the block here, so it can never be made
-          // to disagree with the listing text above it by an edited record
-          // (BT11a fix round).
-          const body = snapshot.body.slice(0, read.start) + renderFormat({ ...read.value, state: formatFor(record).state });
-          closed = api(root, endpoint, { state: 'closed', body }, 'PATCH');
-          if (!isObject(closed) || closed['body'] !== body) throw new Error('format update was not confirmed');
-          publication.formatRead = formatFact(body, formatFor(record));
-          publication.formatRepair = 'updated';
-        } catch { publication.formatRepair = 'update-failed'; closed = api(root, endpoint, { state: 'closed' }, 'PATCH'); }
-      } else closed = api(root, endpoint, { state: 'closed' }, 'PATCH');
-      if (!isObject(closed) || closed['state'] !== 'closed') return invalid('github-response-invalid', 'GitHub did not confirm issue closure; next: run omakase-box close again; omakase-box status shows what is recorded');
-      // The record not yet showing 'closed' means this run closed it; a
-      // body the PATCH rewrote (the format block) is a real change too.
-      if (publication.state !== 'closed' || closed['body'] !== snapshot.body) changed = true;
-    }
-    // A bounty that stated a reward and ends on a merged solution records
-    // whom to pay: the pull request description is re-read now — with the
-    // account that last edited it — so the pay message the agent relays says
-    // what the solver actually left there (BT11b). $0 and non-merged closes
-    // record nothing. Before the branch step, so a branch that cannot advance
-    // never holds the message back (BT51).
-    if (event.merge !== undefined && (boundAmount(record) ?? 0) > 0) {
-      const pay = readPay(root, publication, event);
-      const paying = readPaying(record.id, pay.solver);
-      publication.pay = paying === undefined ? pay : { ...pay, paying };
-    }
-    // A merge moves the bounty branch to the chosen head, so GitHub marks the
-    // pull request merged (BT51). A record already closed is finished: an
-    // ending from before this step stays as it ended.
-    const solution = (event.command === 'apply' || event.command === 'merged') && publication.state !== 'closed' ? decidedSolution(event) : null;
-    if (solution !== null) {
-      const advanced = advanceBountyBranch(root, record, publication, solution, event.merge, event.landing);
-      if (advanced.pushed) changed = true;
-      if (advanced.notAdvanced !== null) {
-        // A retry cannot change these: the head itself is the reason.
-        const next = /^head-/.test(advanced.notAdvanced)
-          ? 'next: ask the owner — this head will not be moved onto the bounty branch, so GitHub will not mark this pull request merged; whether to credit it and when to remove the branch are the owner\'s call'
-          : `next: omakase-box close ${record.id} retries this`;
-        publication.pending = `github-decision-pending (bounty-branch-not-advanced: ${advanced.notAdvanced}): local merged stands; ${publication.branch} stays as it is; ${next}`;
-        appendEvents(root, record);
-        return;
-      }
-      if (advanced.deleted) { changed = true; branchGone = true; }
-    } else {
-      const tip = remoteBranchSha(root, publication.repository, publication.branch);
-      if (tip === null) branchGone = true;
-      else if (removeBountyBranch(root, publication, tip)) { changed = true; branchGone = true; }
-    }
-    if (branchGone) noteBranchRemoval?.();
-    publication.state = 'closed';
-    // The note prints on close's and apply's output.
-    if (publication.kind === 'history' && branchGone) publication.closedNote = `${publication.branch} is removed`;
-    publication.pending = null;
-  } catch (error) {
-    const detail = error instanceof BountyRefused ? ` (${error.reason}: ${error.message})` : '';
-    // The retry is `close` whatever the local decision was — on an ended
-    // record it retries exactly this outside work. The local word names the
-    // recorded decision with today's vocabulary.
-    const local = ({ undo: 'revert', reject: 'close', withdraw: 'close' } as Record<string, string>)[event.command ?? ''] ?? event.command;
-    publication.pending = `github-decision-pending${detail}: local ${local} stands; retry omakase-box close ${record.id} to comment, close the issue and remove ${publication.branch}`;
-  }
-  appendEvents(root, record);
-}
-
-// The merge another copy finished this bounty with: only a closed issue whose block, never edited by another account, names
-// a merge this record does not hold. A comment is no evidence, and an open issue is finished here (BT102).
-function mergedElsewhere(root: string, record: BountyRecord, publication: GitHubPublication, number: number, body: string): Extract<Ending, { stage: 'applied' }> | null {
-  const said = readEnding(body, false);
-  if (said?.stage !== 'applied' || record.events.some(event => event.merge === said.merge)) return null;
-  const issue = api(root, `repos/${publication.repository}/issues/${number}`);
-  if (!isObject(issue) || issue['state'] !== 'closed' || issue['body'] !== body) return null;
-  return editedByOther(root, publication.repository, number, publication.account) ? null : said;
-}
-
-const branchChanged = (publication: GitHubPublication, tip: string): BountyRefused =>
-  new BountyRefused('github-branch-changed', `${publication.branch} on the remote is ${tip}, not the ${publication.commit} this tool posted — it was changed outside the tool; removing it is not this tool's call; next: ask the owner — the remote branch was changed outside the tool and removing it is not this tool's call`);
-
-// The solution a merge decision names: the collected attempt's commit and pull
-// request, or the commit and number an earlier version wrote on the event.
-// Null when the record names no pull request (records from before pull
-// requests were the only return), which keeps the plain tip check.
-function decidedSolution(event: { solution?: MergedPull; reason?: string }): { commit: string; pr: number; collectedAt?: string } | null {
-  const pr = event.solution?.pr ?? decidedPullRequest(event);
-  const commit = event.solution?.commit ?? /^commit ([a-f\d]{40})/.exec(event.reason ?? '')?.[1];
-  if (pr === null || commit === undefined) return null;
-  return event.solution === undefined ? { commit, pr } : { commit, pr, collectedAt: event.solution.readAt };
-}
-const decidedPullRequest = (event: { reason?: string }): number | null => {
-  const match = /pull request #(\d+)/.exec(event.reason ?? '');
-  return match !== null ? Number(match[1]) : null;
-};
-
-function readPull(root: string, publication: GitHubPublication, pr: number): { merged: boolean; createdAt: string } {
-  const data = api(root, `repos/${publication.repository}/pulls/${pr}`);
-  if (!isObject(data) || typeof data['created_at'] !== 'string') return invalid('github-response-invalid', 'GitHub returned unreadable pull request facts; next: check gh and rerun the same command');
-  return { merged: data['merged'] === true, createdAt: data['created_at'] };
-}
-
-// A stranger can open a pull request whose head is the owner's own commit,
-// already public. Moving the branch would have GitHub mark that stranger's pull
-// request merged. Two facts name it: what landed the head on the owner's branch
-// is older than the pull request, and the head was already on the default
-// branch on GitHub. A stranger cannot forge the first: that commit's date is
-// fixed by its id (BT51).
-// A commit date has whole seconds and the collected time has milliseconds, so
-// the second is what is compared (BT51-ci2).
-export const landedSinceCollected = (landed: number, collectedAt: number): boolean => landed >= Math.floor(collectedAt / 1000) * 1000;
-function landedBeforePull(root: string, publication: GitHubPublication, solution: { commit: string; pr: number; collectedAt?: string }, merge: string | undefined): boolean {
-  const head = solution.commit;
-  const landed = merge === undefined ? Number.NaN : Date.parse(gitOutcome(root, ['show', '-s', '--format=%cI', merge]).stdout.trim());
-  // Landed after this machine collected the pull request: it existed by then,
-  // so the answer is known without asking GitHub.
-  if (solution.collectedAt !== undefined && landedSinceCollected(landed, Date.parse(solution.collectedAt))) return false;
-  if (!(landed < Date.parse(readPull(root, publication, solution.pr).createdAt))) return false;
-  const info = api(root, `repos/${publication.repository}`);
-  if (!isObject(info) || typeof info['default_branch'] !== 'string') return invalid('github-response-invalid', 'GitHub returned an unreadable repository; next: check gh and rerun the same command');
-  const compared = api(root, `repos/${publication.repository}/compare/${encodeURIComponent(info['default_branch'])}...${head}`);
-  if (!isObject(compared)) return invalid('github-response-invalid', 'GitHub returned an unreadable comparison; next: check gh and rerun the same command');
-  return compared['status'] === 'behind' || compared['status'] === 'identical';
-}
+import { mainBranch, notYours } from './github-bounty.js';
+import { branchChangeExplained, mergedWords } from './merged-solutions.js';
+import { loadRecord, saveRecord, type Acceptance, type BountyRecord } from './record.js';
 
 // The shipped waits, in seconds, after a push before the mark is read.
 export const MARK_WAITS = [1, 2, 3, 4];
 const pauseRealSeconds = (seconds: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000); };
 let pauseSeconds: (seconds: number) => void = pauseRealSeconds;
-// Tests replace the pause (as setMergeNoticeListener replaces the notice); null restores the real wait.
+// Tests replace the pause; null restores the real wait.
 export function setMarkPauseForTests(pause: ((seconds: number) => void) | null): void { pauseSeconds = pause ?? pauseRealSeconds; }
 
-// PLATFORM.md 3.3 step 3. Move the bounty branch to the chosen head without
-// force, read the pull request back, and remove the branch only when GitHub
-// reports it merged — `gh pr merge`'s order. Every way this stops leaves the
-// branch and is a named reason; only a branch changed by someone else keeps
-// today's refusal.
+/** Why the branch stays, in a few words; `rerun`: whether running `close` again could remove it. */
+interface Kept { readonly reason: string; readonly rerun: boolean }
+
+function readPull(root: string, repository: string, n: number): { merged: boolean; open: boolean } {
+  const pull = api(root, `repos/${repository}/pulls/${n}`);
+  if (!isObject(pull)) return invalid('github-response-invalid', 'GitHub returned unreadable pull request facts; next: check gh and rerun the same command');
+  return { merged: typeof pull['merged_at'] === 'string', open: pull['state'] === 'open' };
+}
+
 /**
- * BT116/A: removes the bounty branch whose tip is `tip`. A tip that is the posted commit, one of `known`, or one this copy
- * already has is removed as before, with no GitHub read. Another tip that a GitHub merge explains is removed once GitHub's
- * default branch has it; until then the branch is kept, and one line says so. Any other tip refuses, and nothing is removed.
+ * BT116/A: whether the branch whose tip is `tip` may be removed: the posted commit, the accepted head, a tip this copy
+ * already has, or a GitHub merge the default branch has. Null when it may.
  */
-function removeBountyBranch(root: string, publication: GitHubPublication, tip: string, known: readonly string[] = []): boolean {
-  const here = tip === publication.commit || known.includes(tip) || gitOutcome(root, ['merge-base', '--is-ancestor', tip, 'HEAD']).status === 0;
-  if (!here) {
-    if (!branchChangeExplained(root, publication.repository, publication.branch, publication.account, publication.commit, tip, true)) throw branchChanged(publication, tip);
-    const info = apiOnce(root, `repos/${publication.repository}`);
-    const base = isObject(info) && typeof info['default_branch'] === 'string' ? info['default_branch'] : null;
-    if (base === null) throw new BountyRefused('github-response-invalid', 'GitHub returned an unreadable repository; nothing was removed; next: run omakase-box close again');
-    const compared = apiOnce(root, `repos/${publication.repository}/compare/${encodeURIComponent(base)}...${tip}`);
-    const status = isObject(compared) ? compared['status'] : undefined;
-    if (status !== 'behind' && status !== 'identical') {
-      emitMergeNotice(`${publication.branch} was kept: its tip ${tip.slice(0, 12)} is a merge that the default branch does not have yet`);
-      return false;
-    }
-  }
-  remoteGit(root, publication.repository, ['push', `:refs/heads/${publication.branch}`]);
-  return true;
+function keptBy(root: string, record: BountyRecord, tip: string, accepted: string | undefined): Kept | null {
+  const { repository, branch, account, commit } = record.github;
+  if (tip === commit || tip === accepted || gitOutcome(root, ['merge-base', '--is-ancestor', tip, 'HEAD']).status === 0) return null;
+  if (!branchChangeExplained(root, repository, branch, account, commit, tip, true)) return { reason: 'changed outside the tool', rerun: false };
+  const info = apiOnce(root, `repos/${repository}`);
+  if (!isObject(info) || typeof info['default_branch'] !== 'string') return { reason: 'the default branch could not be read', rerun: true };
+  const compared = apiOnce(root, `repos/${repository}/compare/${encodeURIComponent(info['default_branch'])}...${tip}`);
+  const status = isObject(compared) ? compared['status'] : undefined;
+  return status === 'behind' || status === 'identical' ? null : { reason: 'the default branch does not have its tip yet', rerun: true };
 }
-function advanceBountyBranch(root: string, record: BountyRecord, publication: GitHubPublication, solution: { commit: string; pr: number; collectedAt?: string }, merge: string | undefined, landing?: string): { notAdvanced: string | null; pushed: boolean; deleted: boolean } {
-  let pushed = false;
-  const stop = (notAdvanced: string) => ({ notAdvanced, pushed, deleted: false });
+
+/**
+ * Finishes the bounty branch. With a solution accepted and its pull request not yet marked merged, the head is pushed to
+ * the branch without force, so GitHub marks it; the branch is never removed before that mark, which would show the solver
+ * a rejected pull request. Returns the line saying the branch was kept, or null when it is gone. A stop is not a failure.
+ */
+export function finishBranch(root: string, record: BountyRecord, accepted: Acceptance | undefined): string | null {
+  const { repository, branch } = record.github;
+  const line = (kept: Kept): string => `Branch kept: ${branch} (${kept.reason})${kept.rerun ? `; next: omakase-box close ${record.id}` : ''}`;
   try {
-    if (landing !== undefined) {
-      if (!readPull(root, publication, solution.pr).merged) return stop('not-marked-merged');
-      const tip = remoteBranchSha(root, publication.repository, publication.branch);
-      if (tip === null) return { notAdvanced: null, pushed, deleted: false };
-      return { notAdvanced: null, pushed, deleted: removeBountyBranch(root, publication, tip, landing === undefined ? [] : [landing]) };
-    }
-    if (gitOutcome(root, ['merge-base', '--is-ancestor', publication.commit, solution.commit]).status !== 0) return stop('head-not-descended');
-    try { checkSolutionHistory(root, record, publication, solution.commit); }
-    catch (error) {
-      if (error instanceof BountyRefused) return stop(`head-refused, ${error.reason}`);
-      throw error;
-    }
-    const tip = remoteBranchSha(root, publication.repository, publication.branch);
-    if (tip === null) return readPull(root, publication, solution.pr).merged ? { notAdvanced: null, pushed, deleted: false } : stop('bounty-branch-missing');
-    // BT116: a tip GitHub made by merging into the branch is not moved; the removal rule judges it.
-    if (tip !== publication.commit && tip !== solution.commit) return { notAdvanced: null, pushed, deleted: removeBountyBranch(root, publication, tip) };
-    if (tip === publication.commit) {
-      if (landedBeforePull(root, publication, solution, merge)) return stop('head-predates-pull-request');
-      // Without force, so GitHub takes it only as a fast-forward; the proven
-      // commit, never a name that resolves again (BT32).
-      try { remoteGit(root, publication.repository, ['push', `${solution.commit}:refs/heads/${publication.branch}`]); }
-      catch (error) {
-        if (error instanceof BountyRefused) return stop('push-refused');
-        throw error;
+    let tip = remoteBranchSha(root, repository, branch);
+    if (tip === null) return null;
+    if (accepted !== undefined) {
+      let pull = readPull(root, repository, accepted.n);
+      if (!pull.merged) {
+        if (tip !== accepted.commit) {
+          if (gitOutcome(root, ['merge-base', '--is-ancestor', record.github.commit, accepted.commit]).status !== 0) return line({ reason: 'the accepted commit does not descend from the posted one', rerun: false });
+          checkSolutionHistory(root, record, record.github, accepted.commit);
+          try { remoteGit(root, repository, ['push', `${accepted.commit}:refs/heads/${branch}`]); }
+          catch (error) {
+            if (!(error instanceof BountyRefused)) throw error;
+            return line({ reason: 'the push was refused', rerun: true });
+          }
+          tip = accepted.commit;
+          // Real GitHub marks a moment after the push (seen in the sandbox, BT51).
+          pull = readPull(root, repository, accepted.n);
+          for (const seconds of MARK_WAITS) {
+            if (pull.merged) break;
+            pauseSeconds(seconds);
+            pull = readPull(root, repository, accepted.n);
+          }
+        }
+        if (!pull.merged) return line({ reason: 'its pull request is not marked merged', rerun: pull.open });
       }
-      pushed = true;
     }
-    // Real GitHub marks a moment after the push (seen in the sandbox, BT51), so
-    // a run that just pushed waits briefly; a late mark past that is the retry's.
-    let marked = readPull(root, publication, solution.pr).merged;
-    for (const seconds of pushed ? MARK_WAITS : []) {
-      if (marked) break;
-      pauseSeconds(seconds);
-      marked = readPull(root, publication, solution.pr).merged;
-    }
-    if (!marked) return stop('not-marked-merged');
-    return { notAdvanced: null, pushed, deleted: removeBountyBranch(root, publication, tip, [solution.commit]) };
+    const kept = keptBy(root, record, tip, accepted?.commit);
+    if (kept !== null) return line(kept);
+    remoteGit(root, repository, ['push', `:refs/heads/${branch}`]);
+    return null;
   } catch (error) {
-    if (error instanceof BountyRefused && error.reason !== 'github-branch-changed') return stop(error.reason);
-    throw error;
+    if (!(error instanceof BountyRefused)) throw error;
+    return line({ reason: error.reason, rerun: true });
   }
 }
 
-// Acquire the current issue body and every decision comment in one paginated
-// GitHub request per page. This replaces the comments-only REST read, so
-// preserving an edited visible body costs no extra process on the close path.
-function closingIssue(root: string, publication: GitHubPublication): { body: string; comments: unknown[] } {
-  const [owner, name] = publication.repository.split('/');
-  const comments: unknown[] = [];
-  let after: string | null = null;
-  let body: string | undefined;
-  const seenAfter = new Set<string>();
-  for (;;) {
-    const data = api(root, 'graphql', {
-      query: 'query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){issue(number:$number){body author{login} comments(first:100,after:$after){edges{cursor node{body author{login}}} pageInfo{hasNextPage}}}}}',
-      variables: { owner, name, number: publication.issue?.number, after }
-    });
-    if (!isObject(data) || !isObject(data['data']) || !isObject(data['data']['repository']) || !isObject(data['data']['repository']['issue'])) return invalid('github-response-invalid', 'GitHub returned an unreadable closing issue; next: run omakase-box close again; omakase-box status shows what is recorded');
-    const issue = data['data']['repository']['issue'];
-    if (typeof issue['body'] !== 'string' || !isObject(issue['author']) || issue['author']['login'] !== publication.account || !isObject(issue['comments'])) return invalid('github-issue-mismatch', 'the closing issue body or author did not match this bounty; next: check the issue on GitHub, then run omakase-box close again');
-    body ??= issue['body'];
-    if (body !== issue['body']) return invalid('github-issue-changed', 'the issue body changed while its comments were read; next: run omakase-box close again');
-    const connection = issue['comments'];
-    if (!Array.isArray(connection['edges']) || !isObject(connection['pageInfo'])) return invalid('github-response-invalid', 'GitHub returned unreadable closing comments; next: run omakase-box close again; omakase-box status shows what is recorded');
-    let last: string | null = null;
-    for (const edge of connection['edges']) {
-      if (!isObject(edge) || typeof edge['cursor'] !== 'string' || edge['cursor'] === '' || !isObject(edge['node']) || typeof edge['node']['body'] !== 'string') return invalid('github-response-invalid', 'GitHub returned an unreadable closing comment; next: run omakase-box close again; omakase-box status shows what is recorded');
-      const node = edge['node'];
-      comments.push({ body: node['body'], user: node['author'] });
-      last = edge['cursor'];
-    }
-    const page = connection['pageInfo'];
-    if (page['hasNextPage'] === false) return { body, comments };
-    if (page['hasNextPage'] !== true || last === null || seenAfter.has(last)) return invalid('github-response-invalid', 'GitHub returned an unreadable comment cursor; next: run omakase-box close again; omakase-box status shows what is recorded');
-    after = last; seenAfter.add(after);
-  }
+export interface CloseResult {
+  readonly id: string;
+  readonly outcome: 'closed' | 'already-closed' | 'accepted';
+  readonly accepted: Acceptance | null;
+  readonly branchKept: string | null;
+  readonly lines: readonly string[];
 }
 
-/** BT112: an accepted solution that ends the bounty names the solver owed, whatever this copy collected: the pay outcome the merge path records. */
-export function recordAcceptedPayee(root: string, record: BountyRecord, accepted: { readonly n: number; readonly solver: string }): void {
+const closed = (id: string, outcome: 'closed' | 'already-closed', branchKept: string | null): CloseResult => ({
+  id, outcome, accepted: null, branchKept,
+  lines: [outcome === 'closed' ? `Closed: ${id}. Nothing was accepted.` : `Closed already: ${id}.`, ...(branchKept === null ? [] : [branchKept])]
+});
+
+/** A post that never finished: the issue it may have made is closed and the branch removed; then its file goes. */
+function closeUnposted(root: string, record: BountyRecord): CloseResult {
   const publication = record.github;
-  if (publication === undefined || (boundAmount(record) ?? 0) <= 0) return;
-  const pay: PayOutcome = { ...readPay(root, publication, { reason: `pull request #${accepted.n}` }), solver: accepted.solver };
-  const paying = readPaying(record.id, accepted.solver);
-  publication.pay = paying === undefined ? pay : { ...pay, paying };
+  publication.issue ??= recoverIssue(root, publication);
+  if (publication.issue !== null) setIssueState(root, publication.repository, publication.issue.number, 'closed');
+  const kept = finishBranch(root, record, undefined);
+  // With no issue on GitHub, the file is the only way back to a branch that was kept.
+  if (kept === null || publication.issue !== null) {
+    record.stage = 'closed';
+    saveRecord(root, record);
+  }
+  return closed(record.id, 'closed', kept);
 }
 
-// BT11b — whom a merged solution pays. The description of the merged pull
-// request is read again at close, with the account that last edited it, so
-// the pay message reflects what the solver actually left there. When the
-// read fails, the fact recorded at collection stands and the message says
-// the description could not be read again.
-function readPay(root: string, publication: GitHubPublication, event: { solution?: MergedPull; reason?: string }): PayOutcome {
-  const pr = event.solution?.pr ?? decidedPullRequest(event);
-  const solver = event.solution?.author ?? (pr !== null && publication.pay?.pr === pr ? publication.pay.solver : null);
-  const recorded = event.solution?.payTo;
-  if (pr === null) return { pr: null, solver, link: null, testMode: false, editedBy: null };
-  try {
-    const fresh = closingPullRequest(root, publication, pr);
-    const fact = parsePayTo(fresh.body);
-    const link = fact.state === 'recognised' || fact.state === 'test-mode' ? fact.link : null;
-    return { pr, solver, link, testMode: fact.state === 'test-mode', editedBy: fresh.editor !== null && fresh.editor !== solver ? fresh.editor : null };
-  } catch {
-    const link = recorded?.state === 'recognised' || recorded?.state === 'test-mode' ? recorded.link : null;
-    return { pr, solver, link, testMode: recorded?.state === 'test-mode', editedBy: null, readFailed: true };
-  }
-}
+const held = (root: string, record: BountyRecord, commit: string): boolean => ['HEAD', ...mainBranch(root, record.github.repository)?.refs ?? []]
+  .some(ref => gitOutcome(root, ['merge-base', '--is-ancestor', commit, ref]).status === 0);
 
-// The pull request's description plus the account that last edited it — one
-// GraphQL read. `userContentEdits` is empty when the description was never
-// edited after opening, so a null editor means the solver's own text.
-function closingPullRequest(root: string, publication: GitHubPublication, pr: number): { body: string; editor: string | null } {
-  const [owner, name] = publication.repository.split('/');
-  const data = api(root, 'graphql', {
-    query: 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){body userContentEdits(last:1){nodes{editor{login}}}}}}',
-    variables: { owner, name, number: pr }
-  });
-  if (!isObject(data) || !isObject(data['data']) || !isObject(data['data']['repository']) || !isObject(data['data']['repository']['pullRequest'])) throw new Error('github-response-invalid: GitHub returned an unreadable pull request');
-  const pullRequest = data['data']['repository']['pullRequest'];
-  if (typeof pullRequest['body'] !== 'string') throw new Error('github-response-invalid: GitHub returned an unreadable pull request description');
-  const edits = pullRequest['userContentEdits'];
-  let editor: string | null = null;
-  if (isObject(edits) && Array.isArray(edits['nodes'])) {
-    const last = edits['nodes'].at(-1);
-    if (isObject(last) && isObject(last['editor']) && typeof last['editor']['login'] === 'string') editor = login(last['editor']['login']);
+export function closeBounty(root: string, id: string): CloseResult {
+  const record = loadRecord(root, id);
+  const publication = record.github;
+  const account = signedAccount(root);
+  if (record.stage === 'posting') {
+    if (account !== publication.account) return invalid('github-account-changed', 'the account that started this post must finish outside work; next: sign in with gh auth login');
+    return closeUnposted(root, record);
   }
-  return { body: pullRequest['body'], editor };
+  if (account !== publication.account) notYours(id, publication.issue?.number ?? 0, account);
+  const { repository } = publication;
+  const number = publication.issue!.number;
+  // A read that fails is no answer: it throws here, and nothing is written.
+  const accepted = acceptanceFor(root, record);
+  if (accepted !== null) {
+    if (!isMergedOnGitHub(root, repository, accepted.n) && !held(root, record, accepted.commit)) {
+      throw new BountyRefused('accepted', `${id} has an accepted solution (#${accepted.n}); nothing was closed; next: omakase-box unaccept ${id}`);
+    }
+    recordAcceptance(root, id, { repository, number, n: accepted.n, head: accepted.commit, standing: standingAccept(root, record) });
+    const kept = finishBranch(root, record, accepted);
+    return { id, outcome: 'accepted', accepted, branchKept: kept, lines: [...acceptedLines(record, accepted.n, accepted.solver), ...(kept === null ? [] : [kept])] };
+  }
+  // Two or more merged solutions and none accepted: nobody is chosen for the poster.
+  const merged = mergedOf(root, record).filter(solution => !solution.unconfirmed);
+  if (merged.length > 1) throw new BountyRefused('merged-unchosen', `${mergedWords(merged)}, and none is accepted; nothing was closed; next: omakase-box accept ${id} <number> <commit>`);
+  const already = publication.issueState === 'closed';
+  if (!already) setIssueState(root, repository, number, 'closed');
+  return closed(id, already ? 'already-closed' : 'closed', finishBranch(root, record, undefined));
 }

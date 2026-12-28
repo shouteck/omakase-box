@@ -1,5 +1,7 @@
-import { readBeforeAction,sayBeneath } from './rebuild.js';
+import { acceptanceFor } from './accept.js';
+import { sayBeneath } from './rebuild.js';
 import { BountyRefused } from './errors.js';
+import { remoteBranchSha } from './gh.js';
 import { gitOutcome } from './git.js';
 import { checkedSolution, type Solution } from './collect.js';
 import { loadRecord } from './record.js';
@@ -51,10 +53,16 @@ function namesWithinCap(files: readonly string[]): readonly string[] {
   return files.slice(0, kept);
 }
 
+function acceptedIfMoved(root: string, record: BountyRecord): string | undefined {
+  const { repository, branch, commit } = record.github;
+  return remoteBranchSha(root, repository, branch) === commit ? undefined : acceptanceFor(root, record)?.commit;
+}
+
 export function lookBounty(root: string, id: string, n: number, options: { readonly full?: boolean } = {}): LookResult {
-  readBeforeAction(root, id);
   const record = loadRecord(root, id);
-  const solution = checkedSolution(root, record, n);
+  // An accepted solution's branch is this tool's own doing, pushed or removed; the acceptance is read only then.
+  const accepted = record.stage === 'posting' ? undefined : acceptedIfMoved(root, record);
+  const solution = checkedSolution(root, record, n, 'nothing was collected', accepted);
   sayBeneath(root, record);
   // The diff runs against the commit the bounty was made on: the published commit.
   const from = record.github!.commit;

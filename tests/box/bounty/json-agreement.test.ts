@@ -43,7 +43,7 @@ const LABELS: Record<string, Record<string, string | null>> = {
     // BT110: the usual reward is removed; a bounty's own reward is its record's (named on a draft, bound once posted).
     'reward': '/bounties/0/reward',
     'next': '/bounties/0/next',
-    'history': '/bounties/0/events',
+    'accepted': '/bounties/0/accepted',
     'ended': '/bounties',
     'comments from other accounts': '/bounties/0/github/comments',
     'github': '/bounties/0/github/repository',

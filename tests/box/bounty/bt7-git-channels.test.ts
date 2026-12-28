@@ -70,9 +70,9 @@ it('keeps reference hooks disabled through look, apply and close', () => fixture
   program(hooks, 'reference-transaction', marker, 0);
   git(context.repo, ['config', 'core.hooksPath', hooks]);
   lookBounty(context.repo, context.id, 1);
-  expect(applyBounty(context.repo, context.id, 1, { commit: headOfPull(context, 1) }).outcome).toBe('applied');
+  expect(applyBounty(context.repo, context.id, 1, { commit: headOfPull(context, 1) }).merged.already).toBe(false);
   expect(existsSync(marker)).toBe(false);
-  expect(closeBounty(context.repo, context.id).outcome).toBe('already-ended');
+  expect(closeBounty(context.repo, context.id).outcome).toBe('accepted');
   expect(existsSync(marker)).toBe(false);
   expect(git(context.repo, ['config', '--get', 'core.hooksPath'])).toBe(hooks);
 }, 'Repair app', { 'app.txt': 'broken\n' }));

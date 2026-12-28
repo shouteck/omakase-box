@@ -26,23 +26,18 @@ describe('BT41 — a stranger reads what the tool does', () => {
       expect(body).not.toMatch(/by box-bounty@/);
       expect(body).toMatch(/^\*\*No reward\*\*$/m);
 
-      // The exact bytes master's formatFor produced for this record: a fresh
-      // $0 post is schemaVersion 2, open, no pushed work (BT11a/BT11b rules
-      // are unchanged). Written out here, never read back through format.ts.
+      // The exact bytes of a fresh $0 post: schemaVersion 4, written out here, never read back through format.ts.
       const record = loadRecord(repo, id);
       const publication = record.github!;
       const expectedBlock = `<!-- box-bounty-format\n${JSON.stringify({
-        schemaVersion: 2,
+        schemaVersion: 4,
         kind: 'box-bounty',
         id: record.id,
         repository: publication.repository,
-        workCommit: publication.commit,
         branch: publication.branch,
-        withChanges: false,
+        workCommit: publication.commit,
         createdAt: record.createdAt,
-        state: { kind: 'open' },
-        reward: { amount: 0, currency: 'USD' },
-        terms: 'merged-solution-earns-whole'
+        reward: { amount: 0, currency: 'USD' }
       })}\n-->\n`;
       const at = body.indexOf('<!-- box-bounty-format');
       expect(at, 'the posted body carries the format block').toBeGreaterThanOrEqual(0);

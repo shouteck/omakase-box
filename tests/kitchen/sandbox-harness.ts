@@ -52,7 +52,7 @@ export async function makeHarness(directory: string) {
   if (gitDir === undefined) throw new Error('Git is not on PATH');
   for (const path of [bin, poster, solver, join(home, 'AppData', 'Roaming'), join(home, 'AppData', 'Local')]) mkdirSync(path, { recursive: true });
   writeFileSync(state, JSON.stringify({ issues: [], comments: [], prs: [], labels: [] }));
-  writeFileSync(config, '');
+  writeFileSync(config, '[user]\n\tname = demo\n\temail = demo@invalid\n');
   writeFileSync(shim, SHIM);
   writeFileSync(join(bin, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   const baseEnv = {

@@ -71,7 +71,7 @@ describe('every normal output on the journey stays inside its budget', () => {
     // The stranger-text label is never shortened away.
     expect(look).toContain('solver change |');
     const applied = budget('apply', box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']));
-    expect(applied).toContain('applied');
+    expect(applied).toContain('Accepted: #1');
     budget('status (ended)', box(repo, ['status']));
   }));
 
@@ -81,7 +81,7 @@ describe('every normal output on the journey stays inside its budget', () => {
     const second = box(repo, ['post', '--reward', '1', '--task', 'TASK2.md']);
     const id2 = /bt-[a-f\d]{12}/.exec(second.stdout)?.[0];
     expect(id2, `second post named no bounty: ${second.stdout}${second.stderr}`).toBeDefined();
-    budget('close', box(repo, ['close', id2!, '--reason', 'no longer needed']));
+    budget('close', box(repo, ['close', id2!]));
     budget('help', box(repo, ['help']));
   }));
 });

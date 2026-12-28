@@ -25,7 +25,7 @@ const box = (cwd: string, args: string[]) =>
 // Matches the warning without naming the records folder — record-access
 // guard keeps that spelling out of test files (support.ts is the only
 // allowed reader).
-const PUBLISH_LINE = /not on GitHub yet:/;
+const PUBLISH_LINE = /^next: git push/;
 
 // What the apply run must NOT move: the remote's main and every pull ref.
 // (The bounty branch's removal is the designed close-up, not a publish.)
@@ -53,9 +53,9 @@ describe('1. an applied merge says it is local and how it reaches GitHub', () =>
     const remoteBefore = remoteSafeRefs(bare);
     const run = box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']);
     expect(run.status).toBe(0);
-    expect(run.stdout).toContain('applied');
+    expect(run.stdout).toContain('Merged: #1 into main as ');
     const line = run.stdout.split('\n').find(l => PUBLISH_LINE.test(l));
-    expect(line, `no publish line in:\n${run.stdout}`).toMatch(/this branch is \d+ commit\(s\) ahead of origin\/main — publish it with: git push$/);
+    expect(line, `no publish line in:\n${run.stdout}`).toBe('next: git push');
     expect(remoteSafeRefs(bare)).toBe(remoteBefore);
   }));
 
@@ -64,7 +64,7 @@ describe('1. an applied merge says it is local and how it reaches GitHub', () =>
     const run = box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']);
     expect(run.status).toBe(0);
     const line = run.stdout.split('\n').find(l => PUBLISH_LINE.test(l));
-    expect(line, `no publish line in:\n${run.stdout}`).toBe('not on GitHub yet: this branch has no upstream — publish it with: git push -u origin main');
+    expect(line, `no publish line in:\n${run.stdout}`).toBe('next: git push -u origin main');
     expect(remoteSafeRefs(bare)).toBe(remoteBefore);
   }));
 
@@ -73,9 +73,8 @@ describe('1. an applied merge says it is local and how it reaches GitHub', () =>
     const remoteBefore = remoteSafeRefs(bare);
     const run = box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']);
     expect(run.status).toBe(0);
-    const line = run.stdout.split('\n').find(l => PUBLISH_LINE.test(l));
-    expect(line, `no publish line in:\n${run.stdout}`).toBe('not on GitHub yet: the merge is local to this checkout');
-    expect(line).not.toContain('git push');
+    expect(run.stdout).toContain('Merged: #1 into HEAD as ');
+    expect(run.stdout).not.toContain('git push');
     expect(remoteSafeRefs(bare)).toBe(remoteBefore);
   }));
 

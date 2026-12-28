@@ -57,7 +57,7 @@ describe('against a board', { timeout: 180000 }, () => {
     expect(body).toMatch(/^Or let the tool do both: `omakase-box take bt-[a-f\d]{12}`\. To install it: `npx -y omakase-box setup`\.$/m);
     expect(body).not.toContain('pay-to');
     const read = readFormat(body);
-    expect(read.kind === 'present' && read.value.schemaVersion).toBe(2);
+    expect(read.kind === 'present' && read.value.schemaVersion).toBe(4);
     expect(read.kind === 'present' && read.value.reward.amount).toBe(5);
   }));
 
@@ -72,7 +72,7 @@ describe('against a board', { timeout: 180000 }, () => {
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'recorded', owed: { to: 'solver1', amount: 5 }, recorded_paid: { by: 'PayPal', at: '2026-10-16T00:00:00Z', source: 'paypal' }, charge: { state: 'paid', whose_word: 'the board\'s, from PayPal\'s answer' } }) } });
     readBoardFacts(repo);
     const status = renderStatus(repo, { id });
-    expect(status).toContain(`ended: ${id} applied`);
+    expect(status).toContain('accepted: #1 by @solver1');
     expect(status).not.toContain('Payment:');
   }));
 
@@ -88,6 +88,6 @@ describe('against a board', { timeout: 180000 }, () => {
     readBoardFacts(repo);
     // BT118: a closed bounty has no file, so the overview carries the debt itself.
     expect(renderStatus(repo)).toContain(`${id} Payment: $5 to @solver1. See ${board}/b/${id}/`);
-    expect(renderStatus(repo, { id })).toContain(`  Payment: $5 to @solver1. See ${board}/b/${id}/\n`);
+    expect(renderStatus(repo, { id })).toContain(`  Payment: $5 to @solver1. See ${board}/b/${id}/`);
   }));
 });

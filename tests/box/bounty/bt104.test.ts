@@ -15,7 +15,7 @@ describe('BT104 — no permission step', () => {
     expect(state().issues).toHaveLength(1);
     pr('solver', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-    expect(loadRecord(repo, id).stage).toBe('applied');
+    expect(state().issues[0]!['state']).toBe('closed');
   }));
 
 });

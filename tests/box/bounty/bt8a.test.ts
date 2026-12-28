@@ -24,7 +24,7 @@ describe('old owner verbs through the built CLI', () => {
 
 it('closing a bounty twice: nothing of it is kept, so a second close with GitHub out of reach refuses by name', () => {
   const root = repo(), { id } = post(root, { title: 'repair' });
-  expect(closeGitHub(root, id).outcome).toBe('withdrawn');
+  expect(closeGitHub(root, id).outcome).toBe('closed');
   const again = cli(root, 'close', id);
   expect(again.status).toBe(3);
   // With no gh on this machine the refusal is the failed read's own reason.

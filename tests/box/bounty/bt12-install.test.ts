@@ -155,6 +155,8 @@ describe('one install command on an empty machine', () => {
     const repo = join(root, 'project');
     mkdirSync(repo, { recursive: true });
     git(repo, ['init', '-b', 'main', '-q']);
+    git(repo, ['config', 'user.name', 'bt12']);
+    git(repo, ['config', 'user.email', 'bt12@invalid']);
     writeFileSync(join(repo, 'app.txt'), 'broken\n');
     writeFileSync(join(repo, 'TASK.md'), 'Repair the app.\n');
     git(repo, ['add', '-A']);
@@ -197,7 +199,7 @@ ${looked.stderr}`).toBe(0);
     const applied = box(['bounty', 'apply', id!, String(n), shown], repo);
     expect(applied.status, `${applied.stdout}
 ${applied.stderr}`).toBe(0);
-    expect(applied.stdout).toContain('applied');
+    expect(applied.stdout).toContain('Accepted:');
     expect(readFileSync(join(repo, 'app.txt'), 'utf8').trim()).toBe('fixed');
 
     // A second bounty ends by close — then the tool comes off and the
@@ -205,10 +207,10 @@ ${applied.stderr}`).toBe(0);
     writeFileSync(join(repo, 'TASK2.md'), 'Something else.\n');
     const second = box(['bounty', 'post', '--reward', '1', '--task', 'TASK2.md'], repo);
     const id2 = /bt-[a-f\d]{12}/.exec(second.stdout)?.[0];
-    const closed = box(['bounty', 'close', id2!, '--reason', 'no longer needed'], repo);
+    const closed = box(['bounty', 'close', id2!], repo);
     expect(closed.status, `${closed.stdout}
 ${closed.stderr}`).toBe(0);
-    expect(closed.stdout).toContain('rejected');
+    expect(closed.stdout).toContain(`Closed: ${id2}. Nothing was accepted.`);
 
     const remove = npm(['uninstall', '-g', '--prefix', prefix, 'omakase-box']);
     expect(remove.status).toBe(0);

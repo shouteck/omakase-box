@@ -56,7 +56,7 @@ describe('the age facts on every open bounty', () => {
 
   it('an ended bounty shows no age and earns no line — its JSON age facts are null', () => {
     const repo = makeRepo({ 'app.txt': 'seed\n' });
-    const rid = seedOpen(repo, 1, 'rejected', [{ stage: 'posting', at: iso(40) }, { stage: 'posted', at: iso(30) }, { stage: 'rejected', at: iso(5) }]);
+    const rid = seedOpen(repo, 1, 'closed', [{ stage: 'posting', at: iso(40) }, { stage: 'posted', at: iso(30) }, { stage: 'closed', at: iso(5) }]);
     const run = box(repo, ['status']);
     expect(run.status).toBe(0);
     expect(run.stdout).not.toContain('open 30 days');
@@ -98,7 +98,7 @@ describe('nothing changes the records', () => {
       posted(repo, 1, 14),
       posted(repo, 2, 30),
       seedOpen(repo, 3, 'posting', [{ stage: 'posting', at: iso(0) }]),
-      seedOpen(repo, 4, 'rejected', [{ stage: 'posting', at: iso(40) }, { stage: 'posted', at: iso(30) }, { stage: 'rejected', at: iso(5) }])
+      seedOpen(repo, 4, 'closed', [{ stage: 'posting', at: iso(40) }, { stage: 'posted', at: iso(30) }, { stage: 'closed', at: iso(5) }])
     ];
     const before = bytes(repo, ids);
     box(repo, ['status']);
@@ -111,7 +111,7 @@ describe('nothing changes the records', () => {
 describe('times outside the ISO timestamp contract are absent facts, never NaN or invented dates', () => {
   it.each(['junk', '2026/10/01', '1', '2026-02-30T00:00:00.000Z', '2026-10-01T24:00:00.000Z'])('a posted event at %s: the age is named unavailable, JSON fields are null, no reminder', (at) => {
     const repo = makeRepo({ 'app.txt': 'seed\n' });
-    const rid = seedOpen(repo, 1, 'posted', [{ stage: 'posting', at: iso(30) }, { stage: 'posted', at }]);
+    const rid = seedOpen(repo, 1, 'posted', [{ stage: 'posting', at: iso(30) }, { stage: 'posted', at }], { postedAt: at });
     const run = box(repo, ['status']);
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('age unavailable; no solution yet');

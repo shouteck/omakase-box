@@ -32,5 +32,5 @@ Licence: "LICENSE" (package.json declares "MIT")
 
 <!-- box-bounty:bt-0123456789ab -->
 <!-- box-bounty-format
-{"schemaVersion":2,"kind":"box-bounty","id":"bt-0123456789ab","repository":"owner/project","workCommit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","branch":"box-bounty/bt-0123456789ab","withChanges":true,"createdAt":"2026-12-20T10:00:00.000Z","state":{"kind":"open"},"reward":{"amount":5,"currency":"USD"},"terms":"merged-solution-earns-whole"}
+{"schemaVersion":4,"kind":"box-bounty","id":"bt-0123456789ab","repository":"owner/project","branch":"box-bounty/bt-0123456789ab","workCommit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","createdAt":"2026-12-20T10:00:00.000Z","reward":{"amount":5,"currency":"USD"}}
 -->

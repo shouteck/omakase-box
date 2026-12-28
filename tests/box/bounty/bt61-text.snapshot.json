@@ -69,7 +69,7 @@
       "1",
       "<sha>"
     ],
-    "stdout": "Payment: you owe @solver-a $10.\ngithub: box-bounty/<id> is removed\n<id> — applied — attempt 1 merged as <sha> on this branch\nnot on GitHub yet: this branch has no upstream — publish it with: git push -u origin main\nended — to reverse it: git revert -m 1 <sha>\n",
+    "stdout": "Merged: #1 into main as <sha12>.\nAccepted: #1 by @solver-a.\nnext: git push -u origin main\n",
     "stderr": "",
     "status": 0
   },
@@ -86,7 +86,7 @@
       "close",
       "<id>"
     ],
-    "stdout": "<id> — already ended (applied) — nothing to do\n",
+    "stdout": "Accepted: #1 by @solver-a.\n",
     "stderr": "",
     "status": 0
   },

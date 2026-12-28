@@ -101,8 +101,10 @@ const BUDGET: Record<string, { git: number; gh: number }> = {
   // BT80: Git +3 — the never-ship question again just before the merge, under the rules in force then: ls-tree tree safety,
   // rev-list new history, one never-ship read per new commit (this journey's head has one).
   'apply': { git: 52, gh: 17 }, // P2: +1 gh, the journey's bounty now names a reward. BT118: +6 git, apply fetches and checks the pull request again. BT117: the posting copy reads GitHub too; BT116: +1 gh, the pull request listing apply reads to refuse a second solution once one is merged (the only +1; no other read added). BT107: +6 gh — apply on a posted bounty reads the poster's accept comments, the pull request's head and the standing accept before it merges, and settles the accept after
-  'status-applied': { git: 8, gh: 5 }, // BT32: +6 — same refresh + import as status-posted
-  'close-ended': { git: 8, gh: 5 }, // BT104: +1, the acting-on line's read of the remote setting.
+  // P5: the record keeps no acceptance, so both read it from GitHub (status-applied gh 5 to 7; close-ended gh 5 to 8, which
+  // includes a second, fresh read of the pull request and of the issue before anything is finished).
+  'status-applied': { git: 8, gh: 7 }, // BT32: +6 — same refresh + import as status-posted
+  'close-ended': { git: 8, gh: 8 }, // BT104: +1, the acting-on line's read of the remote setting.
   'close-reason': { git: 11, gh: 10 }, // P2: the target is a posted bounty (there are no drafts), so the close reads and writes GitHub.
   'status-end': { git: 4, gh: 3 }, // BT117: the posting copy reads GitHub too; BT32: +6 — same refresh + import as status-posted
 };
@@ -166,7 +168,7 @@ it('every bounty command stays within its Git and gh start budget', () => fixtur
   const thirdPost = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'post', '--reward', '1', '--task', 'THIRD.md'], { cwd: repo, encoding: 'utf8', env });
   expect(thirdPost.status, thirdPost.stderr).toBe(0);
   const third = /bt-[a-f0-9]{12}/.exec(thirdPost.stdout)![0];
-  run('close-reason', 'close', third, '--reason', 'not landing');
+  run('close-reason', 'close', third);
   run('status-end', 'status');
 
   const overs: string[] = [];

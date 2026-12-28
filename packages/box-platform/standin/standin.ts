@@ -57,7 +57,7 @@ const headOf = (pull: StandinPull): string => pull.head ?? pull.number.toString(
 const mergeCommitOf = (pull: StandinPull): string | null => pull.pushed === true ? pull.merged_at === undefined ? null : headOf(pull) : pull.merge_commit_sha ?? (pull.merged_at === undefined ? null : '9'.repeat(40));
 
 export function bodyOf(issue: StandinIssue): string {
-  const value = { schemaVersion: 2 as const, kind: 'box-bounty' as const, id: issue.id, repository: issue.repository, workCommit: commitFor(issue.id), branch: `box-bounty/${issue.id}`, withChanges: false, createdAt: issue.createdAt, state: { kind: 'open' as const }, reward: { amount: issue.amount, currency: 'USD' as const }, terms: 'merged-solution-earns-whole' as const };
+  const value = { schemaVersion: 4 as const, kind: 'box-bounty' as const, id: issue.id, repository: issue.repository, branch: `box-bounty/${issue.id}`, workCommit: commitFor(issue.id), createdAt: issue.createdAt, reward: { amount: issue.amount, currency: 'USD' as const } };
   return [`# Bounty: ${issue.title}`, '', '## What is wanted', '', issue.task, '', '## What was already tried', '', 'No public note was supplied.', '', `<!-- box-bounty:${issue.id} -->`, '', renderFormat(value)].join('\n');
 }
 

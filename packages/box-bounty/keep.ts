@@ -1,12 +1,12 @@
-// What this computer keeps of a bounty: one file, only while its work is unfinished (bounty-file.ts). Every other bounty is
+// What this computer keeps of a bounty: one file, only while its post is unfinished (bounty-file.ts). Every other bounty is
 // read from GitHub each time and lives in this process's memory alone.
 import { atCommandStart, git, gitOutcome } from './git.js';
 import { bountyFileIds, bountyFolder, readBountyFile, removeBountyFile, unreadable, withBountyLock, writeBountyFile } from './bounty-file.js';
 import { publicationRef } from './refs.js';
 import type { BountyRecord, ListedBounty } from './record.js';
 
-let codec: { readonly validate: (parsed: unknown) => BountyRecord | null; readonly isOpen: (stage: string) => boolean } | undefined;
-export function setStoreCodec(next: { readonly validate: (parsed: unknown) => BountyRecord | null; readonly isOpen: (stage: string) => boolean }): void { codec = next; }
+let codec: ((parsed: unknown) => BountyRecord | null) | undefined;
+export function setStoreCodec(validate: (parsed: unknown) => BountyRecord | null): void { codec = validate; }
 const wired = (): NonNullable<typeof codec> => {
   if (codec === undefined) throw new Error('box-bounty wiring: kept records are checked through record.ts — import the package index');
   return codec;
@@ -31,23 +31,6 @@ const remembered = (folder: string): Map<string, string> => {
 export function forgetRecords(): void { memory.clear(); folders.clear(); }
 atCommandStart(forgetRecords);
 
-// The work is unfinished: a post that stopped, or an apply or close whose part on GitHub is not done.
-function unfinished(record: BountyRecord): boolean {
-  const publication = record.github;
-  const open = wired().isOpen(record.stage);
-  // A block that could not be rewritten is GitHub work still to do: `close` run again writes it.
-  if (publication.pending !== null || publication.formatRepair === 'update-failed') return true;
-  return open ? publication.state !== 'posted' || record.stage === 'posting' : publication.state !== 'closed';
-}
-
-// What GitHub said about an open bounty is read again each time and never written.
-const READ_EACH_TIME = ['outside', 'availablePullRequests', 'formatRead', 'formatReadAt', 'formatUnavailableAt', 'unavailableAt', 'unavailableReason'] as const;
-function kept(record: BountyRecord): Record<string, unknown> {
-  const publication: Record<string, unknown> = { ...record.github };
-  for (const name of READ_EACH_TIME) delete publication[name];
-  return { ...record, github: publication };
-}
-
 export interface StoredRead {
   readonly record: BountyRecord | null;
   readonly state: 'ok' | 'corrupt' | 'missing';
@@ -57,7 +40,7 @@ export interface StoredRead {
 
 const parse = (id: string, text: string): BountyRecord | null => {
   try {
-    const record = wired().validate(JSON.parse(text));
+    const record = wired()(JSON.parse(text));
     return record !== null && record.id === id ? record : null;
   } catch { return null; }
 };
@@ -78,21 +61,17 @@ export const storedRaw = (root: string, id: string): string | null => {
   return record === null ? null : `${JSON.stringify(record, null, 2)}\n`;
 };
 
-/** Memory always; the file while the work is unfinished, and no file once it is done. */
+/** Memory always; the file only while a post has not finished, and no file once it has. */
 export function writeStored(root: string, record: BountyRecord): void {
   const folder = folderOf(root);
-  const before = readBountyFile(folder, record.id);
-  if (unfinished(record)) writeBountyFile(folder, record.id, kept(record));
-  else if (before.state !== 'missing') {
+  if (record.stage === 'posting') writeBountyFile(folder, record.id, record as unknown as Record<string, unknown>);
+  else if (readBountyFile(folder, record.id).state !== 'missing') {
     removeBountyFile(folder, record.id);
-    // A ref held the commit of a post while there was a file to finish it from.
-    if (before.state === 'read' && wasAPost(before.value)) dropPostedRef(root, record.id);
+    // A ref held the commit of the post while there was a file to finish it from.
+    dropPostedRef(root, record.id);
   }
   remembered(folder).set(record.id, JSON.stringify(record));
 }
-
-const wasAPost = (value: Record<string, unknown>): boolean =>
-  Array.isArray(value['events']) && !value['events'].some(event => (event as { stage?: unknown }).stage === 'posted');
 
 function dropPostedRef(root: string, id: string): void {
   if (gitOutcome(root, ['rev-parse', '-q', '--verify', publicationRef(id)]).status === 0) git(root, ['update-ref', '-d', publicationRef(id)]);

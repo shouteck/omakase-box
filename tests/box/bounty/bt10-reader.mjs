@@ -30,9 +30,9 @@ function readBounty(issue) {
   if (end < 0) throw new Error('Missing final -->');
   if (body.slice(end + 3).trim()) throw new Error('Format block is not at the end of the body');
   const b = JSON.parse(body.slice(start, end).trim());
-  exactFields(b, ['schemaVersion', 'kind', 'id', 'repository', 'workCommit', 'branch', 'withChanges', 'createdAt', 'state', 'reward', 'terms'], 'Block');
-  if ((b.schemaVersion !== 1 && b.schemaVersion !== 2) || b.kind !== 'box-bounty') throw new Error('Unsupported schemaVersion or kind');
-  for (const field of ['id', 'repository', 'workCommit', 'branch', 'createdAt', 'terms']) {
+  exactFields(b, ['schemaVersion', 'kind', 'id', 'repository', 'workCommit', 'branch', 'createdAt', 'reward'], 'Block');
+  if (b.schemaVersion !== 4 || b.kind !== 'box-bounty') throw new Error('Unsupported schemaVersion or kind');
+  for (const field of ['id', 'repository', 'workCommit', 'branch', 'createdAt']) {
     if (typeof b[field] !== 'string' || !b[field].trim()) throw new Error(`${field} must be a nonempty string`);
   }
   if (!/^bt-[a-f0-9]{12}$/.test(b.id)) throw new Error('id must be bt- followed by 12 lowercase hexadecimal digits');
@@ -42,23 +42,15 @@ function readBounty(issue) {
   const expectedRepoUrl = `https://api.github.com/repos/${repo}`;
   if (typeof issue.repository_url !== 'string' || issue.repository_url.toLowerCase() !== expectedRepoUrl.toLowerCase()) throw new Error('Public search repository does not match requested repository');
   if (!/^[a-f0-9]{40}$/.test(b.workCommit)) throw new Error('workCommit must have exactly 40 lowercase hexadecimal digits');
-  if (typeof b.withChanges !== 'boolean') throw new Error('withChanges must be boolean');
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(b.createdAt) || !Number.isFinite(Date.parse(b.createdAt)) || new Date(b.createdAt).toISOString().slice(0, 19) !== b.createdAt.slice(0, 19)) throw new Error('createdAt must be a valid ISO 8601 UTC timestamp');
-  if (!b.state || !['open', 'closed-none', 'closed-merged'].includes(b.state.kind)) throw new Error('Invalid published state');
-  exactFields(b.state, b.state.kind === 'closed-merged' ? ['kind', 'pullRequest', 'commit'] : ['kind'], 'state');
-  if (b.state.kind === 'closed-merged' && (!Number.isSafeInteger(b.state.pullRequest) || b.state.pullRequest <= 0 || typeof b.state.commit !== 'string' || !/^[a-f0-9]{40}$/.test(b.state.commit))) throw new Error('Merged state needs a positive safe integer pull request number and 40 lowercase hexadecimal commit digits');
   exactFields(b.reward, ['amount', 'currency'], 'reward');
-  // Version 1 published a reward fixed at 0; version 2 (BT11a) carries the
-  // whole-dollar amount the owner had set at posting — and nothing more:
-  // the amount is a stated promise paid by hand, never moved by the tool.
-  if (!b.reward || !Number.isSafeInteger(b.reward.amount) || b.reward.amount < 0 || (b.schemaVersion === 1 && b.reward.amount !== 0) || b.reward.currency !== 'USD') throw new Error('reward must be a nonnegative whole-dollar USD amount (version 1 accepts only 0)');
-  if (b.terms !== 'merged-solution-earns-whole') throw new Error('Unsupported terms');
+  // The amount is a stated promise: the reader reports it and moves nothing.
+  if (!b.reward || !Number.isSafeInteger(b.reward.amount) || b.reward.amount < 0 || b.reward.currency !== 'USD') throw new Error('reward must be a nonnegative whole-dollar USD amount');
   return {
     status: 'parsed', issue: issue.html_url,
     id: b.id, repo: b.repository, workCommit: b.workCommit, branch: b.branch,
-    withChanges: b.withChanges, createdAt: b.createdAt, state: b.state,
-    reward: b.reward, terms: b.terms,
-    ...(issue.state !== 'open' || b.state.kind !== 'open' ? { warning: 'Public issue state or published state is not open' } : {}),
+    createdAt: b.createdAt, state: issue.state, reward: b.reward,
+    ...(issue.state !== 'open' ? { warning: 'Public issue state is not open' } : {}),
   };
 }
 
@@ -99,8 +91,8 @@ try {
     limitations: [
       'The issue body is an editable published statement, not proof of merge or payment. Comments are not read.',
       'createdAt uses a calendar UTC timestamp with seconds and Z; the page does not spell out every ISO 8601 variant it intends to allow.',
-      'Commit identifier syntax is checked, but branch existence, branch tip equality, commit availability, and withChanges truth are not independently verified.',
-      'There is no promise that anyone watches, uses an answer, or pays. Version 1 publishes a zero USD reward; version 2 carries the owner-set amount, which the poster still pays by hand.',
+      'Commit identifier syntax is checked, but branch existence, branch tip equality and commit availability are not independently verified.',
+      'There is no promise that anyone watches, uses an answer, or pays.',
     ],
   }, null, 2));
   if (results.some(result => result.status === 'invalid')) process.exitCode = 1;

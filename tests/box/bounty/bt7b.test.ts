@@ -22,7 +22,7 @@ const mergeSolution = (repo: string, sha: string, extra?: (repo: string) => void
   return git(repo, ['rev-parse', 'HEAD']);
 };
 
-it('a clashing apply states the facts, changes nothing, and offers no resolving command', () => postedFixture(({ repo, id }) => {
+it('a clashing apply names the files, accepts nothing, and leaves the merge to Git', () => postedFixture(({ repo, id }) => {
   // The owner moves the clashing file after the bounty was posted — the
   // solver's fix for the same line now conflicts.
   write(repo, 'app.txt', 'owner moved on\n');
@@ -31,11 +31,8 @@ it('a clashing apply states the facts, changes nothing, and offers no resolving 
   lookBounty(repo, id, 1);
   const head = git(repo, ['rev-parse', 'HEAD']);
   const pristine = git(repo, ['status', '--porcelain']);
-  const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-  expect(result.outcome).toBe('conflict');
-  expect(result.conflicts).toEqual(['app.txt']);
-  expect(result.clean).toEqual([]);
-  expect(result.commits?.join('\n')).toContain('owner moved app');
+  expect(() => applyBounty(repo, id, 1, { commit: commitFor(repo, id, 1) ?? '' })).toThrow('#1 conflicts in app.txt; it is not accepted');
+  git(repo, ['merge', '--abort']);
   // Nothing changed: branch unmoved, worktree and index exactly as before.
   expect(git(repo, ['rev-parse', 'HEAD'])).toBe(head);
   expect(git(repo, ['status', '--porcelain'])).toBe(pristine);

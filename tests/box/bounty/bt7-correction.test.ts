@@ -28,7 +28,7 @@ function collected(context: GithubFixture, extra: Record<string, string> = {}): 
   lookBounty(context.repo, context.id, 1);
 }
 
-it('an answer names look and apply; hidden characters are escaped in look output; a clashing apply names look as its one next step', () => fixture(context => {
+it('an answer names look and apply; hidden characters are escaped in look output; a clashing apply has one next step', () => fixture(context => {
   const hidden = 'right‮to-left \u009b[31m zero​width del\u007f';
   // The solver also adds a file with a reStructuredText heading and a file with hidden characters.
   collected(context, { 'README.rst': 'Title\n=======\n', 'notes.txt': `${hidden}\n` });
@@ -43,14 +43,12 @@ it('an answer names look and apply; hidden characters are escaped in look output
   expect(nexts(open)).toBe(1);
   expect(open).not.toContain('Saved job context');
 
-  // The clash keeps master's named refusal; its one next step names look.
-  // BT107: apply on a posted bounty names its pull request and commit.
+  // A clash is left as Git leaves it, with one next step. BT107: apply on a posted bounty names its pull request and commit.
   const apply = cli(context.repo, 'apply', context.id, '1', commitFor(context.repo, context.id, 1) ?? '');
-  expect(apply.status).toBe(0);
-  expect(apply.stdout).toContain('conflict');
-  expect(apply.stdout).toContain(`omakase-box look ${context.id} 1`);
-  expect(nexts(apply.stdout)).toBe(1);
-  // A clash writes nothing, so status says nothing new about it.
+  expect(apply.status).toBe(3);
+  expect(apply.stderr).toContain('#1 conflicts in app.txt; it is not accepted');
+  expect(apply.stderr.match(/next:/g)).toHaveLength(1);
+  // A clash accepts nothing, so status says nothing new about it.
   expect(nexts(renderStatus(context.repo))).toBe(1);
   const look = cli(context.repo, 'look', '1');
   expect(look.status).toBe(0);
