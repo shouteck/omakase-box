@@ -49,9 +49,7 @@ export const takenIds = (): string[] => existsSync(takenDir()) ? readdirSync(tak
 
 /** What the board says about a bounty, read once. `issueNumber` is the issue the bounty is posted on (null when the board names none). */
 export interface Facts { readonly repository: string; readonly bountyBranch: string; readonly baseCommit: string; readonly reward: number; readonly paysOnMerge: boolean; readonly owner: string; readonly open: boolean;
-  readonly title: string; readonly issueNumber: number | null;
-  /** PF32: a bounty an owner listed from the board on an existing issue: answered against the default branch, the pull request's description closing the issue. */
-  readonly closesIssue: string | null }
+  readonly title: string; readonly issueNumber: number | null }
 
 export function bountyFacts(id: string): Facts {
   const read = readBountyDetail(id);
@@ -63,8 +61,7 @@ export function bountyFacts(id: string): Facts {
   const owner = isObject(b['owner']) ? b['owner']['login'] : undefined;
   // The bounty's title is the poster's words on the board (poster_says), never a top-level field.
   const title = isObject(b['poster_says']) ? b['poster_says']['title'] : undefined;
-  const listed = b['way_in'] === 'listed' && typeof answer['closes_issue'] === 'string' && /^Fixes #\d{1,9}$/.test(answer['closes_issue']) && typeof answer['branch'] === 'string' && /^[\w./-]{1,255}$/.test(answer['branch']);
-  if (b['id'] !== id || repository === null || (!listed && answer['branch'] !== `box-bounty/${id}`) || typeof answer['base_commit'] !== 'string' || !/^[a-f\d]{40}$/.test(answer['base_commit'])
+  if (b['id'] !== id || repository === null || answer['branch'] !== `box-bounty/${id}` || typeof answer['base_commit'] !== 'string' || !/^[a-f\d]{40}$/.test(answer['base_commit'])
     || typeof reward !== 'number' || !Number.isSafeInteger(reward) || reward < 0 || typeof b['pays_on_merge'] !== 'boolean' || typeof owner !== 'string'
     || typeof title !== 'string' || title.trim() === '') {
     throw new BountyRefused('board-unread', `the board's answer for ${id} did not read as a bounty; nothing was taken; next: check the id with omakase-box discover`);
@@ -82,8 +79,7 @@ export function bountyFacts(id: string): Facts {
   return {
     repository, bountyBranch: answer['branch'] as string, baseCommit: answer['base_commit'], reward, paysOnMerge: b['pays_on_merge'], owner,
     open: b['state'] === 'open' || b['state'] === 'solutions-waiting', title,
-    issueNumber: typeof issue === 'number' && Number.isSafeInteger(issue) && issue > 0 ? issue : fromLink(),
-    closesIssue: listed ? answer['closes_issue'] as string : null
+    issueNumber: typeof issue === 'number' && Number.isSafeInteger(issue) && issue > 0 ? issue : fromLink()
   };
 }
 
@@ -154,7 +150,7 @@ export function takeBounty(id: string, options: TakeOptions = {}): TakeResult {
     // A public clone of the bounty branch only, in Git's foreign mode: no hook, filter or merge driver runs. Git clones into an empty folder.
     git(root, ['clone', '--quiet', '--no-tags', '--single-branch', '--branch', facts.bountyBranch, remoteUrl(facts.repository), workspace]);
     const base = git(workspace, ['rev-parse', 'HEAD']);
-    if (facts.closesIssue === null && base !== facts.baseCommit) throw new BountyRefused('bounty-branch-moved', `${facts.bountyBranch} is at ${base.slice(0, 12)} on GitHub, not the ${facts.baseCommit.slice(0, 12)} the board lists; nothing was taken; next: wait for the board to read the bounty again, then take it`);
+    if (base !== facts.baseCommit) throw new BountyRefused('bounty-branch-moved', `${facts.bountyBranch} is at ${base.slice(0, 12)} on GitHub, not the ${facts.baseCommit.slice(0, 12)} the board lists; nothing was taken; next: wait for the board to read the bounty again, then take it`);
     const branch = `box-solve/${id}`;
     git(workspace, ['switch', '--quiet', '-c', branch]);
     const taken: Taken = { id, repository: facts.repository, stage: 'taken', at: new Date().toISOString(), branch, bountyBranch: facts.bountyBranch, baseCommit: base, workspace, reward: facts.reward, poster: facts.owner,

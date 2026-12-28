@@ -117,6 +117,18 @@ describe('PF71: accepting starts a payment', () => {
     expect(await acceptance()).toEqual({ pull_number: 7 });
   });
 
+  // A draft is not shown as a solution, but the owner's accept of one stands: it is charged and it is shown.
+  it('accepting a draft pays it, and it is shown once accepted', async () => {
+    await open([pull(7, SHA_A, { draft: true })]);
+    const shown = async () => ((await (await handle(new Request(`${ORIGIN}/bounties/${ID}.json`), env)).json()) as any).bounty.solution_list.map((entry: any) => entry.number);
+    expect(await shown()).toEqual([]);
+    accept(7, SHA_A, 3);
+    await look(); await look();
+    expect(charged()).toMatchObject([{ amount: 4500 }]);
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    expect(await shown()).toEqual([7]);
+  });
+
   it('accept then merge of the same solution charges once', async () => {
     await open([pull(7, SHA_A)]);
     accept(7, SHA_A, 3);
@@ -394,18 +406,6 @@ describe('PF71: each accept and unaccept comment is handled once', () => {
     expect(charged()).toHaveLength(1);
   });
 
-  it('a look never pays a pay command; the regular run pays it once, and a later look does not pay again', async () => {
-    await open([pull(7, SHA_A)]);
-    // The regular run reads comments with the rig's own environment, which needs the Stripe stand-in to pay.
-    Object.assign(r.env, { STRIPE_SECRET_KEY: env.STRIPE_SECRET_KEY, STRIPE_API: env.STRIPE_API, STRIPE_WEBHOOK_SECRET: env.STRIPE_WEBHOOK_SECRET });
-    say(`omakase pay ${ID} $45 to @${SOLVER}`, 3);
-    await lookNow(env, REPOSITORY, 1, ID, r.clock.at);
-    expect(charged()).toHaveLength(0);
-    await refreshNow();
-    expect(charged()).toHaveLength(1);
-    await lookNow(env, REPOSITORY, 1, ID, r.clock.at); await refreshNow(); await settleCharges(env);
-    expect(charged()).toHaveLength(1);
-  });
 });
 
 describe('PF71: a handled comment read again, racing a second read, writes nothing', () => {

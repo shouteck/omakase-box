@@ -27,9 +27,8 @@ const ask = async (path: string, body?: unknown) => {
   return { status: response.status, body: await response.json() as any };
 };
 const click = (what: 'pay' | 'pay-paypal' | 'authenticate' | 'paid', body: object = {}) => ask(`/api/b/${ID}/${what}`, body);
-const comment = (body: string) => { (issue.comments ??= []).push({ login: OWNER.login, body, association: 'OWNER', created_at: new Date(r.clock.at).toISOString() }); };
-/** The owner's record made by hand, as the board kept it before S5: the owner's mark is gone, so the row is written here. */
-const markByHand = () => run("INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, ?, ?, 45, 0, ?)", ID, OWNER.login, SOLVER.login, new Date(r.clock.at).toISOString());
+/** A payment made by hand, as the solver's "I got paid" records it. */
+const markByHand = () => run("INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, ?, ?, 45, 0, ?)", ID, SOLVER.login, SOLVER.login, new Date(r.clock.at).toISOString());
 /** The board's minute: what the Worker's schedule does once GitHub has been read. */
 const minute = async () => { r.clock.at += MINUTE; await settleCharges(r.env); await settlePayPal(r.env); };
 const later = async (minutes: number) => { r.clock.at += minutes * MINUTE; };
@@ -96,16 +95,6 @@ describe.each(['stripe'] as const)('PF66 through %s: an automatic charge reads t
 });
 
 describe('PF66: recording a hand payment closes Stripe\'s open page', () => {
-  it.each(['the tool'])('recorded on %s', async where => {
-    await merged();
-    const page = pageOf((await click('pay')).body.url);
-    if (where === 'the tool') {
-      await run(`INSERT INTO events (bounty_id, sha, at, type, amount, withdrawn) VALUES (?, ?, ?, 'paid', 45, 0)`, ID, 'a'.repeat(40), at(21));
-      await minute();
-    }
-    expect(stripe.sessions.get(page)!.status).toBe('expired');
-    expect((await ask(`/api/b/${ID}/payment`)).body.recorded).toMatchObject({ amount: 45 });
-  });
   it('Stripe not answering at the click leaves the record, and the next minute closes the page; then nothing more is asked', async () => {
     await merged(); await click('pay');
     const api = r.env.STRIPE_API;
@@ -142,14 +131,6 @@ describe('PF66: recording a hand payment closes Stripe\'s open page', () => {
     expect(opened.status).toBe(409);
     expect(opened.body.error).toContain('already paid by hand');
     expect(openPages()).toEqual([]);
-  });
-  it('an “omakase pay” comment written while a page is open waits; it is not used up', async () => {
-    await saved('stripe'); await run('UPDATE automatic_payment SET on_at = NULL'); await merged();
-    await click('pay');
-    comment(`omakase pay ${ID} $45 to @${SOLVER.login}`);
-    await later(20); await refreshUntilDone(r);
-    expect(taken()).toBe(0);
-    expect(await r.env.DB.prepare(`SELECT 1 FROM meta WHERE key LIKE 'payment_command/%'`).first()).toBeNull();
   });
   it('an order approved at PayPal after the payment was recorded is never captured', async () => {
     await merged(); await click('pay-paypal');
@@ -219,25 +200,5 @@ describe('PF66: one page at Stripe at a time', () => {
     const refused = await click('pay', { to: SECOND.login });
     expect(refused).toMatchObject({ status: 409, body: { error: expect.stringContaining('could not be closed') } });
     expect(openPages()).toHaveLength(1);
-  });
-});
-
-describe.each(['stripe', 'paypal'] as const)('PF66 through %s: automatic payment off, a maximum saved, the one-click page open', rail => {
-  it('an “omakase pay” comment charges nothing to the saved method, and the open page still takes the payment once', async () => {
-    await saved(rail); await run('UPDATE automatic_payment SET on_at = NULL'); await merged();
-    expect((await click(rail === 'stripe' ? 'pay' : 'pay-paypal')).status).toBe(200);
-    const page = (await row())!.payment_intent!;
-    comment(`omakase pay ${ID} $45 to @${SOLVER.login}`);
-    await later(20); await refreshUntilDone(r); await minute(); await later(6); await minute();
-    expect(taken()).toBe(0);
-    expect(await row()).toEqual({ state: 'owner-paying', payment_intent: page });
-
-    if (rail === 'stripe') { expect(openPages()).toEqual([page]); stripe.payPage(page); await ask(`/api/b/${ID}/payment`); }
-    else { expect(paypal.orders.map(order => order.id)).toEqual([page]); paypal.approve(page); await minute(); }
-    expect((await row())!.state).toBe('paid');
-    await later(20); await refreshUntilDone(r); await minute(); await later(6); await minute();
-    expect(taken()).toBe(1);
-    expect((await row())!.state).toBe('paid');
-    expect(rail === 'stripe' ? stripe.sessions.size : paypal.orders.length).toBe(1);
   });
 });

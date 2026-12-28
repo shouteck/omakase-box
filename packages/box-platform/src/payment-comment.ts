@@ -1,5 +1,4 @@
 import type { Env, GitHub } from './github.js';
-import { paySaved } from './charge.js';
 import { acceptSaved, unacceptSaved, wasHandled } from './accept.js';
 import { paymentLandingVersion } from './payments.js';
 import { getMeta, setMeta } from './store.js';
@@ -8,10 +7,10 @@ import { getMeta, setMeta } from './store.js';
 export const unedited = (comment: { created_at?: unknown; updated_at?: unknown }): boolean => typeof comment.updated_at === 'string' && comment.updated_at === comment.created_at;
 
 /** The edited command ignored since the last unedited one (null: none), so the page can ask for a new comment. Only its number: a repository that leaves the board leaves no name here. */
-export async function noteEdited(env: Env, id: string, kind: 'approve' | 'pay', comment: number | null | undefined): Promise<void> {
+async function noteEdited(env: Env, id: string, comment: number | null | undefined): Promise<void> {
   if (comment === undefined) return;
-  if (comment === null) await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(`edited_comment/${kind}/${id}`).run();
-  else await setMeta(env.DB, `edited_comment/${kind}/${id}`, String(comment));
+  if (comment === null) await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(`edited_comment/accept/${id}`).run();
+  else await setMeta(env.DB, `edited_comment/accept/${id}`, String(comment));
 }
 
 function commentWindow(position: number) {
@@ -26,12 +25,11 @@ function commentWindow(position: number) {
 }
 
 /** True once every comment up to now has been read. `inFlight`: a charge was started and its answer never came, so a record made since still counts. */
-export async function readPaymentComments(env: Env, github: GitHub, id: string, repository: string, number: number, inFlight = false, look = false): Promise<boolean> {
-  const row = await env.DB.prepare(`SELECT b.amount, b.poster_id, b.created_at, b.approval_at, MAX(c.at) AS paid_at,
-    EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state IN ('charging', 'owner-paying', 'owner-must-authenticate')) AS busy,
+export async function readPaymentComments(env: Env, github: GitHub, id: string, repository: string, number: number, inFlight = false): Promise<boolean> {
+  const row = await env.DB.prepare(`SELECT b.poster_id, b.created_at, MAX(c.at) AS paid_at,
     EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state = 'charging') AS charging FROM bounties b
-    LEFT JOIN paid_clicks c ON c.bounty_id = b.id WHERE b.id = ? AND COALESCE(b.approval, '') != 'pending'
-    AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state IN ('paid', 'refunded', 'disputed')) GROUP BY b.id`).bind(id).first<{ amount: number; poster_id: number | null; created_at: string; approval_at: string | null; paid_at: string | null; busy: number; charging: number }>();
+    LEFT JOIN paid_clicks c ON c.bounty_id = b.id WHERE b.id = ?
+    AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state IN ('paid', 'refunded', 'disputed')) GROUP BY b.id`).bind(id).first<{ poster_id: number | null; created_at: string; paid_at: string | null; charging: number }>();
   if (row === null || row.poster_id === null) return false;
   const landing = await env.DB.prepare(`SELECT (${paymentLandingVersion}) AS version FROM bounties b WHERE b.id = ?`).bind(id).first<{ version: string }>();
   const key = `payment_comment_scan/${id}`;
@@ -70,25 +68,11 @@ export async function readPaymentComments(env: Env, github: GitHub, id: string, 
         if (outcome === 'retry') return false;
         continue;
       }
-      const match = new RegExp(`^omakase pay ${id} \\$${row.amount} to @([a-z\\d](?:[a-z\\d-]{0,37}[a-z\\d])?(?:\\[bot\\])?)(?: via stripe)?$`, 'i').exec(body);
-      if (match === null) continue;
-      if (!unedited(comment)) { if (Number.isSafeInteger(comment.id)) edited = comment.id as number; continue; }
-      edited = null;
-      if (look) return false; // A look only reads: the regular run makes the payment, and this comment is read again then.
-      if (row.busy === 1) continue; // Not handled, so not spent: it is read again once nothing is open.
-      if (!Number.isSafeInteger(comment.id) || Date.parse(comment.created_at) < Date.parse(row.approval_at ?? row.created_at)) continue;
-      const command = await env.DB.prepare(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING RETURNING key`)
-        .bind(`payment_command/${id}/${comment.id as number}`, comment.created_at).first();
-      if (command === null) continue;
-      await noteEdited(env, id, 'pay', null);
-      await paySaved(env, id, row.poster_id, row.amount, match[1]!);
-      return false;
     }
-    await noteEdited(env, id, 'pay', edited);
+    await noteEdited(env, id, edited);
     if (read.json.length < size) {
       // A charge is open: what was read is handled, but the read is not complete until it has ended, as before.
       if (row.charging === 1 && !inFlight) return false;
-      await setMeta(env.DB, `payment_comments/${id}`, landing!.version);
       await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run();
       return true;
     }

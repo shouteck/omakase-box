@@ -30,12 +30,12 @@ export async function websiteAnswer(id: string, seed: (run: Run) => Promise<void
 export async function postedRow(run: Run, id: string, workCommit: string, title = 'Fix the parser'): Promise<void> {
   // The repository the website has read (its default branch and when): the bounty's join needs it.
   await run(`INSERT OR IGNORE INTO repositories (name, language, default_branch, read_at) VALUES ('owner/project', 'TypeScript', 'main', ?)`, WEBSITE_NOW);
-  await run(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, issue_state, amount, created_at, work_commit, seen_at, source)
-    VALUES (?, 'owner/project', 1, ?, 'Make the parser accept x.', 'owner', 'open', 45, '2026-11-01T00:00:00.000Z', ?, ?, 'posted')`, id, title, workCommit, WEBSITE_NOW);
+  await run(`INSERT INTO bounties (id, repository, issue_number, title, task, poster, issue_state, amount, created_at, work_commit, seen_at)
+    VALUES (?, 'owner/project', 1, ?, 'Make the parser accept x.', 'owner', 'open', 45, '2026-11-01T00:00:00.000Z', ?, ?)`, id, title, workCommit, WEBSITE_NOW);
 }
 
 /** A pull request the website has read on the bounty. */
 export async function pullRow(run: Run, id: string, number: number, author: string, state: 'open' | 'closed' | 'merged', mergedAt: string | null = null): Promise<void> {
-  await run(`INSERT INTO pull_requests (bounty_id, number, author, state, opened_at, merged_at, head_sha, on_default, draft)
-    VALUES (?, ?, ?, ?, '2026-11-02T00:00:00.000Z', ?, ?, 0, 0)`, id, number, author, state, mergedAt, 'a'.repeat(40));
+  await run(`INSERT INTO pull_requests (bounty_id, number, author, state, opened_at, merged_at, head_sha, on_default)
+    VALUES (?, ?, ?, ?, '2026-11-02T00:00:00.000Z', ?, ?, 0)`, id, number, author, state, mergedAt, 'a'.repeat(40));
 }

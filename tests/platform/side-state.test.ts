@@ -5,7 +5,7 @@ import { sideState } from '../../packages/box-platform/components/side-state.js'
 const AT = '2026-12-25T00:00:00.000Z';
 const merged5000 = { number: 5000, state: 'merged', login: 'solver-a', methods: [] };
 const merged5001 = { number: 5001, state: 'merged', login: 'solver-b', methods: [] };
-const bounty = (approval: unknown = null) => ({ poster: 'poster-0', accepted: null, approval, solutions: [{ number: 5000, state: 'merged' }, { number: 5001, state: 'open' }] });
+const bounty = () => ({ poster: 'poster-0', accepted: null, solutions: [{ number: 5000, state: 'merged' }, { number: 5001, state: 'open' }] });
 const payment = (over: Record<string, unknown> = {}) => ({ state: 'owed', owed: { to: 'solver-a', amount: 45, since: AT }, recorded_paid: null, solver_says: null, charge: null, ...over });
 const view = (role: 'owner' | 'payee' | 'other', over: Record<string, unknown> = {}, pay: Record<string, unknown> = {}) => ({
   viewer: role === 'owner' ? 'poster-0' : role === 'payee' ? 'solver-a' : 'someone', role,
@@ -16,7 +16,6 @@ describe('the side card reads one state from the answer', () => {
   it.each([
     ['open, no answer yet', null, 'open', { label: 'Reward', sub: 'Paid when a solution is accepted.' }],
     ['no reward', view('other'), 'none', {}],
-    ['not approved yet', view('owner'), 'pending', { label: 'Reward', sub: 'Not promised until poster-0 approves it.' }],
     ['owed, owner', view('owner'), 'owe', { label: 'You owe solver-a', sub: 'Solution #5000 was accepted.' }],
     ['several merged, owner', view('owner', { payees: [merged5000, merged5001] }, { state: 'owner-decides', owed: { to: null, to_one_of: ['solver-a', 'solver-b'], amount: 45, since: AT } }), 'owe-several', { label: 'You owe one solver', sub: '#5000 and #5001 were merged. Choose one.' }],
     ['owed, others', view('other'), 'owed', { label: 'Owed to solver-a', sub: 'Solution #5000 was accepted.' }],
@@ -34,7 +33,7 @@ describe('the side card reads one state from the answer', () => {
   ])('%s', (_name, answer, kind, words, extra: Record<string, unknown> = {}) => {
     const state = _name.startsWith('closed') ? 'closed-none' : 'open';
     const amount = kind === 'none' ? 0 : 45;
-    const side = sideState(answer, { ...bounty(kind === 'pending' ? { state: 'pending' } : null), ...extra }, amount, state);
+    const side = sideState(answer, { ...bounty(), ...extra }, amount, state);
     expect(side.kind).toBe(kind);
     expect(side).toMatchObject(words);
   });

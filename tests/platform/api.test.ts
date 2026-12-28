@@ -38,11 +38,7 @@ describe('filters and paging on a seeded 120', () => {
     ['language', '?language=python', (b: (typeof all)[number]) => b.language === 'Python'],
     ['repository', '?repository=example-org/repo-3', (b: (typeof all)[number]) => b.repo === 'example-org/repo-3'],
     ['stated reward', '?min_reward=50', (b: (typeof all)[number]) => b.amount >= 50],
-    ['age', '?max_age_days=30', (b: (typeof all)[number]) => b.n <= 30],
-    ['solutions: some', '?solutions=some', (b: (typeof all)[number]) => b.n % 10 === 0],
     ['solutions: none', '?solutions=none', (b: (typeof all)[number]) => b.n % 10 !== 0],
-    ['approved for this bounty', '?approved_by=owner-this-bounty', (b: (typeof all)[number]) => b.n % 12 === 0],
-    ['approved by standing rule', '?approved_by=owner-standing-rule', (b: (typeof all)[number]) => b.n % 6 === 0 && b.n % 12 !== 0],
     ['query in a title', '?query=Fix', (b: (typeof all)[number]) => b.n % 2 === 0],
     ['query in a repository', '?query=repo-1', (b: (typeof all)[number]) => b.n % 8 === 1],
     ['two together', '?language=Go&min_reward=50', (b: (typeof all)[number]) => b.language === 'Go' && b.amount >= 50]
@@ -111,7 +107,7 @@ describe('a bounty state from its facts', () => {
 
   it('history falls back to GitHub where the memory is silent, and stays bounded', () => {
     const pulls = Array.from({ length: 80 }, (_, i) => ({ number: i + 1, author: 'a', state: 'open', opened_at: new Date(NOW + i * 1000).toISOString(), merged_at: null }));
-    const lines = historyOf({ created_at: new Date(NOW - 1000).toISOString(), issue_state: 'open', closed_at: null }, pulls, []);
+    const lines = historyOf({ created_at: new Date(NOW - 1000).toISOString(), issue_state: 'open', closed_at: null }, pulls);
     expect(lines).toHaveLength(50);
     expect(lines.at(-1)?.event).toBe('solution: pull request #80');
     expect(lines.every(line => line.source === 'github')).toBe(true);

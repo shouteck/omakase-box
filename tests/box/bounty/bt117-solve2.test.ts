@@ -357,7 +357,7 @@ describe('the payment line for each ending (BT117)', { timeout: 120000 }, () => 
       await pullRow(run, id, 2, 'solver', 'merged', '2026-11-05T00:00:00.000Z');
       await run('UPDATE pull_requests SET on_default = 1 WHERE bounty_id = ?', id);
       await run('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 2, ?, 1, ?)', id, SHA, '2026-11-05T01:00:00.000Z');
-      await run(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, 'owner', 'solver', 45, 0, '2026-11-06T00:00:00.000Z')`, id);
+      await run(`INSERT INTO paid_clicks (bounty_id, by_login, to_login, amount, withdrawn, at) VALUES (?, 'solver', 'solver', 45, 0, '2026-11-06T00:00:00.000Z')`, id);
       await run(`INSERT INTO receipts (bounty_id, payee, says, record_at, at) VALUES (?, 'solver', 'received', '2026-11-06T00:00:00.000Z', '2026-11-07T00:00:00.000Z')`, id);
     });
     withBoard(({ bare, state, update }) => {

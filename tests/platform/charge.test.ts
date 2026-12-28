@@ -11,7 +11,7 @@ import { decide, decidePay, payeeFacts, settleCharges, type ChargeFacts } from '
 import { redact } from '../../packages/box-platform/src/stripe.js';
 import { dueNeeds, needOf } from '../../packages/box-platform/src/needs.js';
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
-import { MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone } from './support.js';
+import { MINUTE, NOW, recordByHand, rig, type Rig, refreshUntilDone, schemaAt } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
 
 const ORIGIN = 'https://board.test';
@@ -183,27 +183,6 @@ describe('nothing is charged', () => {
     expect(s.charged().map(intent => intent.amount)).toEqual(Array(charged).fill(4500));
   });
 
-  // PF20: the owner's tool reads this to name the one step only the signed-in page takes. Logins only.
-  it('the public answer says whose bounties on a repository pay on merge, and nothing about the card or the amount', async () => {
-    const read = async (repository: string, keys: object = {}) => {
-      const response = await handle(new Request(`${ORIGIN}/api/pay-on-merge?repository=${encodeURIComponent(repository)}`), { ...env, ...keys });
-      return { status: response.status, body: await response.json() as any };
-    };
-    expect((await read(REPOSITORY)).body).toEqual({ repository: REPOSITORY, set_up: true, on_for: [] });
-    const token = await ownerOn(45);
-    // Named once they have posted there: one setup covers every repository, so the board lists no other (PF59).
-    expect((await read(REPOSITORY)).body.on_for).toEqual([]);
-    await merged();
-    const on = await read(REPOSITORY);
-    expect(on.body).toEqual({ repository: REPOSITORY, set_up: true, on_for: [OWNER] });
-    expect(JSON.stringify(on.body)).not.toMatch(/pm_|cus_|visa|45|limit/i);
-    expect((await read('example-org/other')).body.on_for).toEqual([]);
-    // Removing the card turns it off for every repository.
-    expect((await post('/api/me/pay', token, { remove_card: true })).status).toBe(200);
-    expect((await read(REPOSITORY)).body.on_for).toEqual([]);
-    expect((await read(REPOSITORY, { STRIPE_SECRET_KEY: '' })).body).toEqual({ repository: REPOSITORY, set_up: false, on_for: [] });
-    for (const bad of ['', 'no-slash', '../../etc', 'a/b/c', `${'x'.repeat(40)}/y`]) expect((await read(bad)).status, bad).toBe(400);
-  });
   it('a maximum that is not a whole number of dollars is refused, and nothing changes', async () => {
     const token = await ownerOn();
     for (const maximum of [0, -1, 1.5, 100001, '45', null]) {
@@ -265,7 +244,7 @@ describe('nothing is charged', () => {
     expect((await post('/api/me/pay', await ownerOn(100), { automatic: false })).status).toBe(200);
     const other = await signIn(8002, 'example-other');
     expect((await post('/api/me/pay', other, { maximum: 100 })).status).toBe(200);
-    await env.DB.prepare('INSERT INTO pay_settings (github_id, customer_id, payment_method, limit_per_bounty) VALUES (8002, ?, ?, 100)').bind('cus_other', 'pm_other').run();
+    await env.DB.prepare('INSERT INTO pay_settings (github_id, customer_id, payment_method) VALUES (8002, ?, ?)').bind('cus_other', 'pm_other').run();
     expect((await post('/api/me/pay', other, { maximum: 100 })).status).toBe(200);
     await solverReady();
     await merged();
@@ -353,7 +332,7 @@ describe('never twice', () => {
 describe('decide alone', () => {
   const facts = (row: ChargeFacts['row']): ChargeFacts => ({
     amount: 45, poster: OWNER, on_at: new Date(NOW).toISOString(), recorded: false, row,
-    landed: [{ number: 7, author: SOLVER, author_id: SOLVER_ID, merged_at: after, association: 'NONE', on_default: 1 }],
+    landed: [{ number: 7, author: SOLVER, author_id: SOLVER_ID, merged_at: after, on_default: 1 }],
     card: { payment_method: 'pm_saved', customer: 'cus_1', limit: 45 }, solver: { account_id: 'acct_1', ready: true }
   });
   const at = NOW + 10 * MINUTE;
@@ -483,7 +462,7 @@ describe('the live database', () => {
   const read = (name: string) => readFileSync(join(here, '../../packages/box-platform', name), 'utf8');
   const columns = (db: DatabaseSync, table: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(row => row.name).sort();
   it('an existing board, migrated, has the same columns as a new one', () => {
-    const schema = read('schema.sql');
+    const schema = schemaAt('78bd22e8');
     const old = schema.replace(/^\s*poster_id INTEGER,\r?\n/m, '').replace(/^\s*author_id INTEGER,\r?\n/m, '');
     expect(old).not.toBe(schema);
     const existing = new DatabaseSync(':memory:');
@@ -498,7 +477,7 @@ describe('the live database', () => {
     fresh.close();
   });
   it('a board from before PF19, migrated: each repository already on takes its owner\'s one limit', () => {
-    const schema = read('schema.sql');
+    const schema = schemaAt('78bd22e8');
     const old = schema.replace(/^\s*limit_per_bounty INTEGER,\r?\n/m, '');
     expect(old).not.toBe(schema);
     const existing = new DatabaseSync(':memory:');

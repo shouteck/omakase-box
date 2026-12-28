@@ -23,9 +23,9 @@ const PAID = 'Payment: $5 to @solver1, paid.';
 const CHOOSE = `Payment: $5, you choose whom to pay: ${PAGE}`;
 
 /** The website's public detail, the fields the tool reads (feed.ts, charge.ts mergePaymentFact). */
-const detail = (paysOnMerge: unknown, more: { canReceive?: boolean; needsChoice?: boolean; charge?: string; id?: string; state?: string; to?: string; owner?: string; over?: boolean } = {}) => ({ bounty: {
+const detail = (paysOnMerge: unknown, more: { canReceive?: boolean; charge?: string; id?: string; state?: string; to?: string; owner?: string; over?: boolean } = {}) => ({ bounty: {
   id: more.id ?? ID, owner: { login: more.owner ?? 'owner' }, pays_on_merge: paysOnMerge, payment: { state: more.state ?? 'nothing-owed', charge: more.charge === undefined ? null : { state: more.charge }, ...(more.to === undefined ? {} : { owed: { to: more.to } }) },
-  pay_on_merge: { automatic_charge_off: more.over === true, rail_choice: { needs_choice: more.needsChoice === true }, solvers: more.canReceive === undefined ? [] : [{ login: 'Solver1', can_receive: more.canReceive }] }
+  pay_on_merge: { automatic_charge_off: more.over === true, solvers: more.canReceive === undefined ? [] : [{ login: 'Solver1', can_receive: more.canReceive }] }
 } });
 const base: PayOutcome = { pr: 1, solver: 'solver1', link: null, testMode: false, editedBy: null };
 const say = (pay: PayOutcome): string[] | null => {
@@ -44,8 +44,6 @@ describe('after a merge, one line', () => {
     ['on, but the charge was declined', detail(true, { canReceive: true, charge: 'declined' }), OWNER],
     ['on, but refused for having no maximum', detail(true, { canReceive: true, charge: 'no-maximum' }), OWNER],
     ['on, but ruled out for this merge', detail(true, { canReceive: true, over: true }), OWNER],
-    ['two saved methods, none chosen', detail(false, { needsChoice: true, canReceive: false }), SEE],
-    ['two saved methods, none chosen, but ruled out for this merge', detail(false, { needsChoice: true, over: true }), OWNER],
     ['paid already', detail(false, { charge: 'paid', to: 'Solver1' }), PAID],
     ['recorded paid already', detail(true, { state: 'recorded', to: 'solver1' }), PAID],
     ['paid to someone else', detail(true, { charge: 'paid', to: 'fern' }), SEE],
@@ -56,9 +54,7 @@ describe('after a merge, one line', () => {
     ['not received, says the solver', detail(true, { state: 'says-not-received' }), SEE],
     ['not counted', detail(true, { canReceive: true, charge: 'not-counted' }), SEE],
     ['the poster\'s own work', detail(true, { canReceive: true, owner: 'solver1' }), SEE],
-    ['owner chooses', detail(false, { state: 'owner-chooses' }), CHOOSE],
     ['owner decides between several', detail(false, { state: 'owner-decides' }), CHOOSE],
-    ['owner chooses, automatic payment on', detail(true, { state: 'owner-chooses', canReceive: true }), AUTOMATIC],
     ['not read', null, SEE], ['about another bounty', detail(false, { id: 'bt-000000000000' }), SEE], ['without the fact', detail('yes'), SEE]
   ])('%s', (_name, answer, line) => { expect(say({ ...base, paying: checkedPaying(answer, ID, 'solver1', BOARD) })).toEqual([line]); });
 
@@ -107,7 +103,7 @@ describe('against a board', { timeout: 180000 }, () => {
       [{ state: 'merged-not-on-default' }, true, [automatic]],
       [{ state: 'owed', owed: { to: 'solver1', amount: 5 } }, true, [automatic]],
       [{ state: 'owed', owed: { to: 'solver1', amount: 5 } }, false, [`Payment: you owe @solver1 $5. Pay: ${page}`]],
-      [{ state: 'owner-chooses' }, false, [`Payment: $5, you choose whom to pay: ${page}`]],
+      [{ state: 'owner-decides' }, false, [`Payment: $5, you choose whom to pay: ${page}`]],
       [{ state: 'recorded', owed: { to: 'solver1', amount: 5 }, recorded_paid: { source: 'paypal' }, charge: { state: 'paid' } }, true, []]
     ];
     for (const [payment, on, lines] of states) {

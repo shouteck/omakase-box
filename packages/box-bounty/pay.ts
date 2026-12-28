@@ -65,17 +65,15 @@ export function checkedPaying(detail: unknown, id: string, solver: string | null
     }
     const paysOnMerge = bounty['pays_on_merge'];
     if (typeof paysOnMerge !== 'boolean') return 'unknown';
-    if ((payment['state'] === 'owner-chooses' || payment['state'] === 'owner-decides') && (solver === null || !paysOnMerge)) return 'choose';
+    if (payment['state'] === 'owner-decides' && (solver === null || !paysOnMerge)) return 'choose';
     // The board pays nobody for work it does not count, such as the poster's own.
-    if (same(fieldsOf(bounty['owner'])['login']) || (payment['excluded_from_counts'] ?? null) !== null || charge === 'not-counted') return 'unknown';
+    if (same(fieldsOf(bounty['owner'])['login']) || charge === 'not-counted') return 'unknown';
     const facts = fieldsOf(bounty['pay_on_merge']);
     const solvers = Array.isArray(facts['solvers']) ? facts['solvers'].map(fieldsOf) : [];
     const canReceive = solvers.find(entry => same(entry['login']))?.['can_receive'];
     // Tried or ruled out for this merge: the owner pays, though pay on merge is still turned on.
     if (facts['automatic_charge_off'] === true || CHARGE_STOPPED.includes(charge)) return 'owner';
     if (paysOnMerge && canReceive === true) return 'automatic';
-    // Two saved methods and no default: the board says "not on", and charges this merge once the owner picks one.
-    if (fieldsOf(facts['rail_choice'])['needs_choice'] === true) return 'unknown';
     return paysOnMerge && canReceive !== false ? 'unknown' : 'owner';
   })();
   return { way, board };

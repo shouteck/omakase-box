@@ -11,12 +11,6 @@ export type Viewer = { github_id: number; login: string };
 /** Names only: matching a shown or recorded name. Never a permission: a login can change hands (PF61). */
 export const same = (a: string | null, b: string | null): boolean => a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
 
-/** The latest `paid` event or click decides; a withdrawn one means no record stands. */
-export function standingRecord(events: readonly PaidEvent[]): PaidEvent | null {
-  const latest = [...events].sort((x, y) => Date.parse(x.at) - Date.parse(y.at)).at(-1);
-  return latest === undefined || latest.withdrawn ? null : latest;
-}
-
 /** An answer about an earlier record says nothing about this one. */
 export const currentReceipt = (record: PaidEvent | null, receipt: Receipt | null): Receipt | null =>
   record !== null && receipt !== null && receipt.says === 'received' && receipt.record_at === record.at ? receipt : null;
@@ -29,17 +23,17 @@ export type PaymentFacts = {
   merged: readonly MergedAuthor[];
   record: PaidEvent | null;
   receipt: Receipt | null;
-  /** PF32: a listed bounty, whose payee only a payment record names. */
-  listed?: boolean;
+  /** A solution only the poster can confirm: nobody is named before a record names them. */
+  unconfirmed?: boolean;
 };
 
 /** The one merged author of a rewarded bounty. More than one: the owner decides, and nobody is named until a record names one
     of them (the record names a login among this bounty's own merged authors: a name match, not a permission). */
-export function payeePull(facts: Pick<PaymentFacts, 'amount' | 'listed'> & { merged: readonly (Pick<MergedAuthor, 'number' | 'author'> & { author_id?: number | null })[]; record?: PaidEvent | null }) {
+export function payeePull(facts: Pick<PaymentFacts, 'amount' | 'unconfirmed'> & { merged: readonly (Pick<MergedAuthor, 'number' | 'author'> & { author_id?: number | null })[]; record?: PaidEvent | null }) {
   if (facts.amount === 0) return null;
   const recorded = facts.merged.find(pull => same(pull.author, facts.record?.to ?? null));
   if (recorded !== undefined) return recorded;
-  if (facts.merged.length === 1 && facts.listed !== true) return facts.merged[0]!;
+  if (facts.merged.length === 1 && facts.unconfirmed !== true) return facts.merged[0]!;
   return null;
 }
 export const payeeOf = (facts: Parameters<typeof payeePull>[0]): string | null => payeePull(facts)?.author ?? null;

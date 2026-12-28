@@ -11,7 +11,7 @@ const HIDDEN = 'example-org/sandbox';
 const SHOWN = 'example-org/ledger';
 const ask = async (env: Rig['env'], path: string) => handle(new Request(`${ORIGIN}${path}`), env);
 const json = async (env: Rig['env'], path: string): Promise<any> => (await ask(env, path)).json();
-const issue = (n: number, repository: string, over: Partial<StandinIssue> = {}): StandinIssue => ({ id: idOf(0xa900 + n), repository, number: 900 + n, title: `PF9b ${n}`, task: 't', poster: 'example-mara', amount: 5, createdAt: new Date(NOW - 86400000).toISOString(), pulls: [{ number: 950 + n, author: 'example-fern', state: 'open', created_at: new Date(NOW).toISOString() }], events: [], ...over });
+const issue = (n: number, repository: string, over: Partial<StandinIssue> = {}): StandinIssue => ({ id: idOf(0xa900 + n), repository, number: 900 + n, title: `PF9b ${n}`, task: 't', poster: 'example-mara', amount: 5, createdAt: new Date(NOW - 86400000).toISOString(), pulls: [{ number: 950 + n, author: 'example-fern', state: 'open', created_at: new Date(NOW).toISOString() }], ...over });
 
 let r: Rig;
 let unlistedEnv: Rig['env'];

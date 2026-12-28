@@ -4,42 +4,35 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const compareProviders = (input: unknown): { ok: boolean; facts: { ok: boolean; words: string }[]; unadvertised: string[] } => JSON.parse(execFileSync(process.execPath, [
+const compareProviders = (input: unknown): { ok: boolean; facts: { ok: boolean; words: string }[] } => JSON.parse(execFileSync(process.execPath, [
   '--input-type=module', '-e', `import { compareProviders } from './scripts/live-providers.mjs'; console.log(JSON.stringify(compareProviders({ webhooks: { Stripe: 'https://example.test/api/stripe/webhook', PayPal: 'https://example.test/api/paypal/webhook' }, ...${JSON.stringify(input)} })))`
 ], { cwd: root, encoding: 'utf8' }));
 
-const ways = { one_click: ['Stripe', 'PayPal'], on_merge: true };
 const secretNames = ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'PAYPAL_CLIENT_ID', 'PAYPAL_SECRET', 'PAYPAL_WEBHOOK_ID'];
 
 describe('live provider sign-off cannot rely on sandbox availability', () => {
   it('passes with every advertised provider and required binding', () => {
-    expect(compareProviders({ ways, secretNames }).ok).toBe(true);
-  });
-  it('fails for each missing advertised provider', () => {
-    for (const provider of ways.one_click) {
-      expect(compareProviders({ ways: { ...ways, one_click: ways.one_click.filter(name => name !== provider) }, secretNames }).ok).toBe(false);
-    }
+    expect(compareProviders({ secretNames }).ok).toBe(true);
   });
   it('fails for each missing binding, including webhooks', () => {
     for (const missing of secretNames) {
-      const result = compareProviders({ ways, secretNames: secretNames.filter(name => name !== missing) });
+      const result = compareProviders({ secretNames: secretNames.filter(name => name !== missing) });
       expect(result.ok).toBe(false);
       expect(result.facts).toContainEqual({ ok: false, words: `Worker secret name present: ${missing}` });
     }
   });
   it('fails when either check is not run, or data is empty or malformed', () => {
-    for (const input of [{}, { ways }, { secretNames }, { ways: {}, secretNames }, { ways, secretNames: [] }, { ways, secretNames, advertised: [] }]) {
+    for (const input of [{}, { secretNames: {} }, { secretNames: [] }, { secretNames, advertised: [] }]) {
       expect(compareProviders(input).ok).toBe(false);
     }
-    expect(compareProviders({ ways }).facts).toContainEqual({ ok: false, words: 'Worker secret names: NOT RUN' });
+    expect(compareProviders({}).facts).toContainEqual({ ok: false, words: 'Worker secret names: NOT RUN' });
   });
-  it('requires on_merge for Stripe and rejects unknown advertised names', () => {
-    expect(compareProviders({ ways: { ...ways, on_merge: false }, secretNames }).ok).toBe(false);
-    expect(compareProviders({ advertised: ['Other'], ways, secretNames }).ok).toBe(false);
+  it('rejects unknown advertised names', () => {
+    expect(compareProviders({ advertised: ['Other'], secretNames }).ok).toBe(false);
   });
   it('fails for missing, failed and not-run live webhook checks', () => {
     for (const webhooks of [{}, { Stripe: true }, { PayPal: true }, { Stripe: false, PayPal: true }, { Stripe: true, PayPal: false }]) {
-      expect(compareProviders({ ways, secretNames, webhooks }).ok).toBe(false);
+      expect(compareProviders({ secretNames, webhooks }).ok).toBe(false);
     }
   });
   it('looks up live registrations without payment calls and rejects wrong URLs, missing and disabled webhooks', () => {
@@ -76,9 +69,7 @@ describe('live provider sign-off cannot rely on sandbox availability', () => {
     expect(result.calls.filter((call: string[]) => call[1] === 'POST').every((call: string[]) => call[0] === 'https://api-m.paypal.com/v1/oauth2/token')).toBe(true);
     expect(result.calls.every((call: string[]) => !call[0]?.includes('example.test'))).toBe(true);
   });
-  it('reports additional live providers without failing and supports a PayPal-only expectation', () => {
-    const result = compareProviders({ advertised: ['PayPal'], ways: { ...ways, on_merge: false }, secretNames: secretNames.filter(name => name.startsWith('PAYPAL')) });
-    expect(result.ok).toBe(true);
-    expect(result.unadvertised).toEqual(['Stripe']);
+  it('supports a PayPal-only expectation', () => {
+    expect(compareProviders({ advertised: ['PayPal'], secretNames: secretNames.filter(name => name.startsWith('PAYPAL')) }).ok).toBe(true);
   });
 });

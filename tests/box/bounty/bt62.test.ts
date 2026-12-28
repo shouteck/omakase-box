@@ -53,7 +53,8 @@ describe('BT62: the surface is on record', () => {
     const lines = staticLines();
     // BT109: `allow` is removed, so the table has one command fewer than before.
     // BT110: 15 was 16; config, a command of the record, is removed. BT113: describe, find and hook are removed: 14.
-    expect(lines.filter(line => line.startsWith('command ')).length).toBeGreaterThanOrEqual(14);
+    // P2: create is removed: 13.
+    expect(lines.filter(line => line.startsWith('command ')).length).toBeGreaterThanOrEqual(13);
     expect(lines.filter(line => line.startsWith('refusal ')).length).toBeGreaterThanOrEqual(100);
     expect(lines.filter(line => line.startsWith('held ')).length).toBeGreaterThanOrEqual(1);
   });

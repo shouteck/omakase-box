@@ -80,14 +80,12 @@ INSERT INTO repositories (name, language, default_branch, read_at) VALUES ('samp
 INSERT INTO bounties (id, repository, issue_number, title, task, poster, issue_state, amount, created_at, work_commit, seen_at)
 VALUES ('sample-bounty', 'sample/repo', 1, 'Sample bounty', 'Sample task', 'sample-owner', 'open', 500, '2026-01-01', 'sample-commit', 1);
 INSERT INTO pull_requests (bounty_id, number, author, state, opened_at) VALUES ('sample-bounty', 1, 'sample-solver', 'open', '2026-01-01');
-INSERT INTO events (bounty_id, sha, type) VALUES ('sample-bounty', 'sample-event', 'paid');
 INSERT INTO sessions VALUES ('sample-hash', 45, 'sample-owner', 1);
 INSERT INTO methods VALUES (45, 'sample-solver', 0, 'sample', 'sample-address', NULL, 'public');
 INSERT INTO paid_clicks VALUES ('sample-bounty', 'sample-owner', 'sample-solver', 500, 0, '2026-01-01');
 INSERT INTO stripe_accounts (github_id, account_id, ready) VALUES (45, 'sample-stripe-account', 1);
 INSERT INTO paypal_accounts VALUES (45, 'sample-paypal-account', 1);
-INSERT INTO pay_settings VALUES (45, 'sample-customer', 'sample-method', 'sample card', 500);
-INSERT INTO pay_repositories VALUES (45, 'sample/repo', '2026-01-01', 500);
+INSERT INTO pay_settings VALUES (45, 'sample-customer', 'sample-method', 'sample card');
 INSERT INTO automatic_payment VALUES (45, 500, '2026-01-01');
 INSERT INTO charges (bounty_id, state, amount, at, provider) VALUES ('sample-bounty', 'paid', 500, 1, 'paypal');
 INSERT INTO receipts VALUES ('sample-bounty', 'sample-solver', 'received', '2026-01-01', '2026-01-01');

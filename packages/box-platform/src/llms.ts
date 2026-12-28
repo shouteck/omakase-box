@@ -7,8 +7,7 @@ export function llmsText(origin: string): string {
 ## Find a bounty
 
 - [Open bounties](${origin}/bounties.json): JSON, no sign-in. Filters include language, repository, ... Each entry's links.detail has the task and how payment works.
-- [Schema](${origin}/bounties.schema.json)
-- [MCP server](${origin}/mcp): read only. find_bounties, get_bounty, get_poster_payment_setup, get_solver_payment_setup.
+- [MCP server](${origin}/mcp): read only. find_bounties, get_bounty.
 
 ## Install the tool
 
@@ -23,7 +22,7 @@ It needs Git and GitHub CLI, signed in. \`omakase-box help\` lists every command
 3. omakase-box submit <id>: send your commits as one pull request
 4. omakase-box status <id>: follow it until it is paid
 
-Without the tool: branch from answer.branch at answer.base_commit, and open one pull request into answer.pull_request_base. If answer.closes_issue is set, put it in the pull request's description. Merged or accepted, it earns the reward.
+Without the tool: branch from answer.branch at answer.base_commit, and open one pull request into answer.pull_request_base. Merged or accepted, it earns the reward.
 
 To get paid, connect Stripe or PayPal, or list another way, at ${origin}/me/. The Stripe or PayPal fee comes out of the reward.
 

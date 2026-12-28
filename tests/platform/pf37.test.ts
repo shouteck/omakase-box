@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { startLocal } from '../../packages/box-platform/src/local.js';
-import { SCHEMA } from './support.js';
+import { SCHEMA, schemaAt } from './support.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const PACKAGE = join(ROOT, 'packages', 'box-platform');
@@ -22,16 +22,13 @@ afterAll(() => { for (const dir of temps) rmSync(dir, { recursive: true, force: 
 
 const files = () => readdirSync(MIGRATIONS).filter(name => name.endsWith('.sql')).sort();
 const recorded = (db: DatabaseSync) => (db.prepare('SELECT name FROM migrations ORDER BY name').all() as { name: string }[]).map(row => row.name);
-// The shape is each object's type, name and CREATE text, with all whitespace removed on both sides. A column added by ALTER
+// The shape is each object's type, name and CREATE text, with comments and all whitespace removed on both sides (a dropped
+// column leaves the comments around it in the stored text). A column added by ALTER
 // is appended at the end of the stored text, so a column that is last in schema.sql compares equal to the migrated database.
 const shape = (db: DatabaseSync) => (db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name").all() as { type: string; name: string; tbl_name: string; sql: string | null }[])
-  .map(object => ({ ...object, sql: object.sql === null ? null : object.sql.replace(/\s+/g, '') }));
-// The schema as it was before PF37: the live board's, with every older migration applied.
-const SCHEMA_BEFORE = (): string => {
-  const shown = spawnSync('git', ['-c', `safe.directory=${ROOT.replaceAll('\\', '/').replace(/\/$/, '')}`, '-C', ROOT, 'show', '4b86686e:packages/box-platform/schema.sql'], { encoding: 'utf8' });
-  expect(shown.status, shown.stderr).toBe(0);
-  return shown.stdout;
-};
+  .map(object => ({ ...object, sql: object.sql === null ? null : object.sql.replace(/--[^\n]*/g, '').replace(/\s+/g, '') }));
+// The schema before PF37. schemaAt('78bd22e8') is the live site's before pf75.sql; each has every older migration applied.
+const SCHEMA_BEFORE = (): string => schemaAt('4b86686e');
 
 describe('PF37: the database records which migrations ran', () => {
   it('a new board starts with one row per migration file', () => {
@@ -59,6 +56,34 @@ describe('PF37: the database records which migrations ran', () => {
     expect(older.every(row => row.note.includes('real date unknown'))).toBe(true);
     live.close();
     fresh.close();
+  });
+
+  it('the live site\'s database, given every migration it has not recorded, has the schema of a new board', () => {
+    const live = new DatabaseSync(':memory:');
+    live.exec(schemaAt('78bd22e8'));
+    const held = new Set(recorded(live));
+    for (const name of files().filter(name => !held.has(name))) live.exec(read(`migrations/${name}`));
+    const fresh = new DatabaseSync(':memory:');
+    fresh.exec(read('schema.sql'));
+    expect(recorded(live)).toEqual(files());
+    expect(shape(live)).toEqual(shape(fresh));
+    live.close();
+    fresh.close();
+  });
+
+  it('the read before pf75.sql finds nothing on an empty live database, and names each row the migration would lose', () => {
+    const live = new DatabaseSync(':memory:');
+    live.exec(schemaAt('78bd22e8'));
+    const check = () => live.prepare(read('checks/pf75.sql').replace(/^--.*$/gm, '')).all() as { found: string; id: string }[];
+    live.exec(`INSERT INTO paid_clicks VALUES ('own', 'solver', 'Solver', 1, 0, '2026-01-01')`);
+    expect(check()).toEqual([]);
+    live.exec(`INSERT INTO paid_clicks VALUES ('other', 'owner', 'solver', 1, 0, '2026-01-01');
+      INSERT INTO events (bounty_id, sha) VALUES ('event', 'abc');
+      INSERT INTO charges (bounty_id, state, at, origin) VALUES ('charge', 'paid', 1, 'agent');
+      INSERT INTO bounties (id, repository, issue_number, title, task, poster, issue_state, amount, created_at, work_commit, seen_at, source)
+      VALUES ('listed', 'a/b', 1, 't', 't', 'o', 'open', 1, '2026-01-01', 'c', 1, 'listed')`);
+    expect(check().map(row => row.id).sort()).toEqual(['charge', 'event', 'listed', 'other']);
+    live.close();
   });
 
   it('migrate.mjs, given what the board has recorded, names exactly the files still to run, in order, and changes nothing', () => {
@@ -128,9 +153,9 @@ describe('PF37: the watch', { timeout: 120000 }, () => {
 });
 
 describe('PF37: an export never enters the repository', () => {
-  it('no tracked file looks like an export, and the only .sql files are the schema and the migrations', () => {
+  it('no tracked file looks like an export, and the only .sql files are the schema, the migrations and the read before pf75.sql', () => {
     const tracked = spawnSync('git', ['-c', `safe.directory=${ROOT.replaceAll('\\', '/').replace(/\/$/, '')}`, '-C', ROOT, 'ls-files'], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
     expect(tracked.filter(path => /(^|\/)(open-bounty-board|board)[-_].*\d{4}.*\.sql$|export.*\.sql$/i.test(path))).toEqual([]);
-    expect(tracked.filter(path => path.endsWith('.sql') && !path.startsWith('packages/box-platform/migrations/') && path !== 'packages/box-platform/schema.sql')).toEqual([]);
+    expect(tracked.filter(path => path.endsWith('.sql') && !path.startsWith('packages/box-platform/migrations/') && path !== 'packages/box-platform/schema.sql' && path !== 'packages/box-platform/checks/pf75.sql')).toEqual([]);
   });
 });

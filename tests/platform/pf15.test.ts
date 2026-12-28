@@ -65,13 +65,11 @@ describe('what a machine reads', () => {
   const read = async (path: string, keys: object): Promise<any> => (await handle(new Request(`${ORIGIN}${path}`), { ...r.env, ...keys })).json();
 
   it.each([
-    ['no key', KEYS.none, [], false, ['by-hand'], 'by hand, by the owner'],
-    ['Stripe', KEYS.stripe, ['Stripe'], true, ['by-hand', 'one-click'], 'by hand, by the owner; one click, by the owner, through Stripe'],
-    ['PayPal', KEYS.paypal, ['PayPal'], false, ['by-hand', 'one-click'], 'by hand, by the owner; one click, by the owner, through PayPal']
-  ])('the feed, with %s', async (_name, keys, oneClick, onMerge, ways, paid) => {
+    ['no key', KEYS.none, 'by hand, by the owner'],
+    ['Stripe', KEYS.stripe, 'by hand, by the owner; one click, by the owner, through Stripe'],
+    ['PayPal', KEYS.paypal, 'by hand, by the owner; one click, by the owner, through PayPal']
+  ])('the feed, with %s', async (_name, keys, paid) => {
     const page = await read('/bounties.json', keys);
-    expect(page.ways_set_up).toEqual({ by_hand: true, one_click: oneClick, on_merge: onMerge });
-    expect(page.bounties[0].how_it_pays).toEqual({ ways });
     expect(page.bounties[0].reward.paid).toBe(paid);
     expect(page.legend.money).toContain('three ways');
   });
@@ -109,7 +107,7 @@ describe('what a machine reads', () => {
     const response = await handle(new Request(`${ORIGIN}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'pf15', version: '1' } } }) }), r.env);
     const text = await response.text();
     expect(text).toContain('by hand, with one click');
-    expect(text).toContain('how_it_pays');
+    expect(text).toContain('pays_on_merge says');
   });
 });
 

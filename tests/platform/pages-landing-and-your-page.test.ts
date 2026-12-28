@@ -116,7 +116,7 @@ describe('the pages', () => {
     const pay = (over: object = {}) => ({ set_up: true, solver: { connected: false, ready: false }, card: 'visa ending 1111', saved_paypal: false, automatic: { state: 'on', maximum: 100 }, ...over });
     const me = (list: object[], over: object = {}) => ({ signed_in: true, login: 'example-mara', sponsors_page: 'https://github.com/sponsors/example-mara', methods: [], paypal: { set_up: false, connected: false }, you_owe: [], owed_to_you: [], to_confirm: [], solutions: { list: [], more: false }, pay: pay(), bounties: { list, more: false }, ...over });
     const payee = (over: object = {}) => ({ login: 'example-quill', number: 4, state: 'merged', methods: [], can_pay: true, can_pay_paypal: false, next: null, url: null, ...over });
-    const view = (over: object = {}) => ({ viewer: 'example-mara', role: 'owner', title: 'Pay me', payee: null, payees: [payee()], payment: { state: 'owed', owed: { amount: 45, to: 'example-quill', since: day(2) }, charge: null }, paypal_action_url: null, ...over });
+    const view = (over: object = {}) => ({ viewer: 'example-mara', role: 'owner', title: 'Pay me', payee: null, payees: [payee()], payment: { state: 'owed', owed: { amount: 45, to: 'example-quill', since: day(2) }, charge: null }, ...over });
     const at = async (answer: object, answers: object | null, path = '/me/') => {
       const { page, close } = await fresh();
       await page.route('**/api/me', route => route.fulfill({ json: answer }));
@@ -170,6 +170,13 @@ describe('the pages', () => {
         await page.waitForSelector('[role=tablist]');
         expect(await selected(page)).toContain('Solver');
       }
+      await close();
+    });
+
+    it('a solver\'s open solution says In progress on its row', async () => {
+      const solution = { id: STATE_IDS.owed, title: 'Waiting task', repository: 'example-org/ledger', pull_number: 10, from: 'example-mara', reward: 45, stage: 'progress' };
+      const { page, close } = await open({ ...base, login: 'example-rook', solutions: { list: [solution], more: false }, pay: pay() }, '/me/');
+      expect(await page.locator(`[data-solution="${STATE_IDS.owed}"] .chip`).innerText()).toBe('In progress');
       await close();
     });
 
@@ -425,38 +432,6 @@ describe('the pages', () => {
       expect(await page.locator('[data-charge-why]').innerText()).toBe('Above your maximum.');
       expect(await page.locator('[data-payment]').innerText()).toContain('You owe');
       await page.screenshot({ path: join(SHOTS, 'pf59-above-maximum.png'), fullPage: false });
-      await close();
-    });
-
-    it('PF52: an agent PayPal payment before merge has a visible continuation without owed payees', async () => {
-      const { page, close } = await open({ ...base, login: 'example-mara', pay: pay() }, '/me/#pay');
-      const original = await (await fetch(`${board.url}/api/b/${STATE_IDS.owed}/payment`)).json() as any;
-      const action = 'https://www.sandbox.paypal.test/checkoutnow?token=EARLY';
-      await page.route(`**/api/b/${STATE_IDS.owed}/payment`, route => route.fulfill({ json: { ...original, role: 'owner', payees: [], can_authenticate: false, recorded: null, paypal_action_url: action,
-        payment: { ...original.payment, state: 'not-owed', recorded_paid: null, owed: null } } }));
-      await visit(page, `/b/${STATE_IDS.owed}/`);
-      const link = page.getByRole('link', { name: 'Continue on PayPal', exact: true });
-      await expect.poll(() => link.isVisible()).toBe(true);
-      expect(await link.getAttribute('href')).toBe(action);
-      expect(await page.locator('[data-pay]').count()).toBe(0);
-      await page.screenshot({ path: join(SHOTS, 'pf52-early-paypal-action.png'), fullPage: true });
-      await close();
-    });
-
-    it('PF52: a PayPal payer-action window offers the existing PayPal link, not Stripe authentication', async () => {
-      const { page, close } = await open({ ...base, login: 'example-mara', pay: pay() }, '/me/#pay');
-      const original = await (await fetch(`${board.url}/api/b/${STATE_IDS.owed}/payment`)).json() as any;
-      const action = 'https://www.sandbox.paypal.test/checkoutnow?token=EXISTING';
-      await page.route(`**/api/b/${STATE_IDS.owed}/payment`, route => route.fulfill({ json: { ...original, role: 'owner', payee: 'example-quill', can_record: true, can_authenticate: false, recorded: null, paypal_action_url: action,
-        payment: { ...original.payment, state: 'owed', recorded_paid: null, owed: { to: 'example-quill', amount: 45, since: new Date(NOW).toISOString(), fact: 'pull request #68 merged', source: 'github' } } } }));
-      await visit(page, `/b/${STATE_IDS.owed}/`);
-      await page.locator('[data-pay]').click();
-      const window = page.locator('[data-pay-window]');
-      // Restated (S12): the card's row has the solver, the title and "Finish ↗".
-      await expect.poll(() => window.getByRole('link', { name: 'Finish ↗' }).count()).toBe(1);
-      expect(await window.getByRole('link', { name: 'Finish ↗' }).getAttribute('href')).toBe(action);
-      expect(await window.innerText()).not.toContain('Authenticate');
-      await page.screenshot({ path: join(SHOTS, 'pf52-paypal-action.png'), fullPage: true });
       await close();
     });
 

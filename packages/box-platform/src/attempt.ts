@@ -1,13 +1,11 @@
 import type { BountyRow } from './query.js';
 
-export function attemptOf(row: Pick<BountyRow, 'id' | 'repository' | 'source' | 'default_branch' | 'issue_number'>) {
-  const listed = row.source === 'listed';
+export function attemptOf(row: Pick<BountyRow, 'id' | 'repository'>) {
   return {
     repository: row.repository,
-    pull_request_base: listed ? row.default_branch ?? 'main' : `box-bounty/${row.id}`,
-    body_must_include: listed ? `Fixes #${row.issue_number}` : null,
-    take: 'Open a draft pull request in this repository against pull_request_base, including body_must_include in its body when set; the board polls GitHub and shows it as an attempt in progress.',
+    pull_request_base: `box-bounty/${row.id}`,
+    take: 'Open a pull request in this repository against pull_request_base. A draft is not shown as a solution yet.',
     reserves: false,
-    submit: 'Mark the pull request ready for review on GitHub to submit the solution; the board polls its draft status. A draft reserves nothing.'
+    submit: 'Mark the pull request ready for review on GitHub to submit the solution. A draft reserves nothing.'
   };
 }

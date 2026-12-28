@@ -94,47 +94,8 @@ afterEach(async () => { await stripe.stop(); await paypal.stop(); await r.close(
 
 describe.each(['stripe'] as const)('PF68 off means off, through %s', provider => {
   // Must fail on c1b87c99: the comment is charged up to the maximum while automatic payment is off.
-  it('a: a saved method and a maximum saved without turning on; a pay comment charges nothing, and the reason says automatic payment is off', async () => {
-    await solver(provider); await leftover(provider);
-    expect((await post('/api/me/pay', { maximum: 200 })).status).toBe(200);
-    expect((await setup()).automatic).toMatchObject({ state: 'off', maximum: 200 });
-    const id = await posted(50);
-    await comment(id, payComment(id, 50));
-    expect(taken(), 'no request charges the saved method').toEqual([]);
-    expect(await stateOf(id)).toBe('no-maximum');
-    expect(await toolSays(id)).toBe('owner');
-    expect((await bounty(id)).pay_on_merge.reasons.join(' ')).toContain('Automatic payment is off. Nothing was charged.');
-  });
-
   // Must fail on c1b87c99: the same after automatic payment was on and turned off with the maximum of 200.
-  it('b: after being on and turned off with a maximum of 200, a pay comment charges nothing', async () => {
-    await solver(provider); await leftover(provider);
-    expect((await post('/api/me/pay', { automatic: true, maximum: 200 })).status).toBe(200);
-    expect((await post('/api/me/pay', { automatic: false })).status).toBe(200);
-    expect((await setup()).automatic).toMatchObject({ state: 'off', maximum: 200 });
-    const id = await posted(50);
-    await comment(id, payComment(id, 50));
-    expect(taken()).toEqual([]);
-    expect(await stateOf(id)).toBe('no-maximum');
-    expect(await toolSays(id)).toBe('owner');
-  });
-
   // Must fail on c1b87c99: the refused comment is charged on the next read, or the new one is charged twice.
-  it('c: turning automatic payment on, a NEW pay comment charges once; the refused one is never charged later', async () => {
-    await solver(provider); await leftover(provider);
-    expect((await post('/api/me/pay', { automatic: true, maximum: 200 })).status).toBe(200);
-    expect((await post('/api/me/pay', { automatic: false })).status).toBe(200);
-    const id = await posted(50);
-    await comment(id, payComment(id, 50));
-    expect(taken()).toEqual([]);
-    expect((await post('/api/me/pay', { automatic: true })).status).toBe(200);
-    await read(); await settle();
-    expect(taken(), 'the refused comment is not charged now').toEqual([]);
-    await comment(id, payComment(id, 50));
-    expect(taken(), 'the new comment charges once').toEqual([50]);
-    expect(await stateOf(id)).toBe('paid');
-  });
-
   // Passes on c1b87c99 already: one click never depended on automatic payment. Kept so it stays true.
   it('d: with automatic payment off, one click still opens the provider\'s page for the bounty', async () => {
     await solver(provider); await leftover(provider);
