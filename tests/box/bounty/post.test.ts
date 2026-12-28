@@ -204,6 +204,23 @@ describe('the record of a post', { timeout: 120000 }, () => {
     expect(held(repo)).toBe('');
   }));
 
+  it('is listed by status while unfinished, with the command that finishes it, and standard input finishes it', () => unpostedFixture(context => {
+    const { repo, state } = context;
+    const cli = (args: readonly string[], input = '') => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd: repo, input, encoding: 'utf8', env: process.env });
+    const args = ['post', '--task', '-', '--reward', '5'];
+    context.update({ fail: '/issues', failWritesOnly: true });
+    const failed = cli(args, 'Repair the greeting.\n');
+    expect(failed.status, failed.stdout).toBe(3);
+    context.update({ fail: undefined, failWritesOnly: false });
+    const id = unfinishedId(repo)!;
+    const status = cli(['status']).stdout;
+    expect(status).toContain(`${id} — not finished posting — "Repair the greeting."`);
+    expect(status).toContain(`next: omakase-box post --task - --reward 5, or omakase-box close ${id}`);
+    const finished = cli(args, 'Repair the greeting.\n');
+    expect(finished.stdout, finished.stderr).toContain(`${id} — posted — `);
+    expect(state().issues).toHaveLength(1);
+  }));
+
   it('takes its title from the first non-empty line and stores the tool that wrote it', () => unpostedFixture(context => {
     const { repo, state } = context;
     const task = taskFile('\n\n# Repair the greeting. Then more.\nbody\n');
