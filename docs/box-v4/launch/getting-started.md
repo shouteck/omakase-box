@@ -71,9 +71,8 @@ omakase-box apply <id> <pr-number> <commit>
 Use the id returned by create, the PR number from status for look, and the
 collected attempt number from look for apply.
 Preview shows the publication; post publishes within the owner's rules.
-`--with-changes` and repeated `--include <file>` on post are explicit choices
-when the task needs local changes or untracked files; inspect their preview
-before posting. The default wait is 600 seconds, capped at 3600 with
+A post contains exactly what is committed; commit what the task needs first.
+The default wait is 600 seconds, capped at 3600 with
 `--timeout <seconds>`, polling every 30 seconds. A timeout changes nothing;
 rerun it or use `omakase-box status <id>`. An upstream refusal is not an empty
 result. Wait leaves observations unseen; ordinary status shows and marks them.

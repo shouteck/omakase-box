@@ -129,7 +129,7 @@ export function postGitHub(root: string, id: string): { record: BountyRecord; de
   const reward = record.github === undefined ? rewardForPost(record) : null;
   if (reward !== null) assertTextFits(record);
   const repository = publicRepository(root);
-  if (record.github !== undefined && record.github.repository !== repository) return invalid('github-repository-changed', 'origin no longer names the repository approved for this bounty; nothing was posted; next: point origin back at the approved repository, or the owner allows the new one with omakase-box allow <owner/name>');
+  if (record.github !== undefined && record.github.repository !== repository) return invalid('github-repository-changed', 'origin no longer names the repository approved for this bounty; nothing was posted; next: point origin back at the approved repository');
   const account = signedAccount(root);
   if (record.github !== undefined && record.github.account !== account) return invalid('github-account-changed', 'sign in to the account that started this post before retrying; nothing was posted; next: sign in to that account with gh auth login, then run omakase-box post again');
   const left = notIncluded(root, record.content?.task.file);
