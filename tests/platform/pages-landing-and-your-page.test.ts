@@ -173,6 +173,13 @@ describe('the pages', () => {
       await close();
     });
 
+    it('a solver\'s open solution says In progress on its row', async () => {
+      const solution = { id: STATE_IDS.owed, title: 'Waiting task', repository: 'example-org/ledger', pull_number: 10, from: 'example-mara', reward: 45, stage: 'progress' };
+      const { page, close } = await open({ ...base, login: 'example-rook', solutions: { list: [solution], more: false }, pay: pay() }, '/me/');
+      expect(await page.locator(`[data-solution="${STATE_IDS.owed}"] .chip`).innerText()).toBe('In progress');
+      await close();
+    });
+
     it('PF51: a failed account read still gives a reload instruction rather than choosing a role', async () => {
       const { page, close } = await fresh();
       await page.route('**/api/me', route => route.abort());

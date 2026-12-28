@@ -32,7 +32,7 @@ function Chip({ s }) {
   if (s.stage === 'paid') return <span className="chip green"><Svg size={14}>{STAGES[2].icon}</Svg>Paid</span>;
   if (s.stage === 'closed') return <span className="chip"><Svg size={14}>{CROSS}</Svg>Not accepted</span>;
   if (s.stage === 'progress' && s.pr_merged) return <span className="chip"><Svg size={14}>{TICK}</Svg>Merged</span>;
-  return null;
+  return s.stage === 'progress' ? <span className="chip"><Svg size={14}>{CODE}</Svg>In progress</span> : null;
 }
 
 /** The repository, then the pull request, or the one fact the board gives instead. */
