@@ -2,7 +2,7 @@
 // BT108 (Part 1), kept under BT115: `submit` decides "nothing to submit" from Git alone, so a GitHub that lags cannot say it.
 // After the push, submit asks GitHub to open the pull request and waits (SUBMIT_WAITS) before it says github-behind. The waits
 // are replaced by a recorder; the stand-in GitHub counts its requests and can refuse the pull request create.
-import { setBoardAddress } from './owner-settings.js';
+import { setBoardAddress } from './test-env.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -39,7 +39,7 @@ function takeIt(bare: string, id: string): string {
   setBoardAddress(board);
   const result = takeBounty(id);
   if (result.kind !== 'taken') throw new Error('not taken');
-  return result.taken.workspace!;
+  return result.workspace;
 }
 /** The solver's own commit, changing app.txt; nothing is pushed by it. */
 function commit(workspace: string, id: string): void {

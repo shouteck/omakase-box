@@ -2,7 +2,6 @@ import { type BountyFormat, publicText, renderFormat } from './format.js';
 import { showPath } from './notice.js';
 
 export const ISSUE_BODY_MAX = 65_536;
-export const ISSUE_TITLE_MAX = 256;
 export const AGENT_PREPARE_MARKER = '<!-- box-bounty-agent-prepare -->';
 export const hasPrepareMarker = (body: string): boolean => body.includes('<!-- box-bounty-agent-prepare');
 // The task's own words in the issue stand between these two. `post` reads them back to tell whether a task is already open,

@@ -23,7 +23,6 @@ import type { GitHubPublication } from './gh.js';
 import { issueComments,refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
 import type { LookResult } from './look.js';
 import type { PostPreview, PostResult } from './post.js';
-import type { previewTake } from './take.js';
 import { readAccountBounties } from './rebuild.js';
 import { BountyRefused } from './errors.js';
 import { isOpenStage,listRecords,loadRecord,appendEvents } from './record.js';
@@ -34,7 +33,7 @@ import { appliedRevert,bountyAge,endedNextStep,nextStep,validAt } from './render
 import { APPLY_FOREIGN_FIELDS,CLOSE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,POST_PREVIEW_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS } from './untrusted.js';
 import type { ForeignField } from './untrusted.js';
 import type { BountyRecord,StageEvent } from './record.js';
-import { actingOn, loadSettings, repositoryIdentity, saidOnce, settingsFile } from './settings.js';
+import { actingOn, repositoryIdentity } from './repository.js';
 
 type JsonObject = Record<string, unknown>;
 
@@ -293,8 +292,8 @@ export function refusalDocument(command: string, refused: string, message: strin
 // which under --json go here and never to standard output. Text a stranger wrote appears nowhere in
 // these: a solution's pull request text is `look --json`'s `fromOthers`, and these documents hold only the tool's own words.
 
-// post and post-preview are @2, apply @3; every other command's is @1.
-const VERSIONS: Readonly<Record<string, number>> = { post: 2, 'post-preview': 2, apply: 3 };
+// post, post-preview and take are @2, apply @3; every other command's is @1.
+const VERSIONS: Readonly<Record<string, number>> = { post: 2, 'post-preview': 2, take: 2, apply: 3 };
 const commandDocument = (command: string, facts: JsonObject, lines: readonly string[], notices: readonly string[], foreign: readonly ForeignField[] = []): JsonObject =>
   ({ schema: `box-bounty/${command}@${VERSIONS[command] ?? 1}`, ...facts, lines: [...lines], notices: [...notices], foreignFields: [...foreign] });
 
@@ -368,28 +367,13 @@ export function acceptDocument(command: 'accept' | 'unaccept', facts: JsonObject
   return commandDocument(command, facts, lines, notices);
 }
 
-export function takePreviewDocument(facts: ReturnType<typeof previewTake>, notices: readonly string[]): JsonObject {
-  const { lines, ...data } = facts;
-  return commandDocument('take-preview', data, lines, notices, TAKE_FOREIGN_FIELDS);
-}
-
 /** `take`: the folder is ready; nothing was written to GitHub (BT115). */
 export function takeDocument(
-  result: {
-    readonly kind: string; readonly lines: readonly string[];
-    readonly taken?: {
-      readonly repository: string; readonly stage: string; readonly branch?: string; readonly bountyBranch?: string; readonly baseCommit?: string;
-      readonly workspace?: string; readonly reward?: number;
-    };
-  },
+  result: { readonly kind: string; readonly lines: readonly string[]; readonly repository: string; readonly branch: string; readonly bountyBranch: string; readonly baseCommit: string; readonly workspace: string; readonly reward: number },
   id: string, notices: readonly string[]
 ): JsonObject {
-  const taken = result.taken;
-  return commandDocument('take', {
-    id, outcome: result.kind, repository: taken?.repository ?? null, stage: taken?.stage ?? null, branch: taken?.branch ?? null,
-    bountyBranch: taken?.bountyBranch ?? null, baseCommit: taken?.baseCommit ?? null, workspace: taken?.workspace ?? null,
-    reward: taken?.reward ?? null
-  }, result.lines, notices, TAKE_FOREIGN_FIELDS);
+  const { kind, lines, repository, branch, bountyBranch, baseCommit, workspace, reward } = result;
+  return commandDocument('take', { id, outcome: kind, repository, branch, bountyBranch, baseCommit, workspace, reward }, lines, notices, TAKE_FOREIGN_FIELDS);
 }
 
 /** `submit`: the pull request is ready for the poster's review (BT115: submitted, updated or already submitted). */
@@ -405,9 +389,4 @@ export function submitDocument(
 /** The help text is the content. `facts` says which view and which action. */
 export function textDocument(command: 'help', facts: JsonObject, lines: readonly string[], notices: readonly string[]): JsonObject {
   return commandDocument(command, facts, lines, notices);
-}
-
-/** `close <id>` on a bounty this account took: the attempt withdrawn (on GitHub only once a pull request exists). */
-export function closeAttemptDocument(id: string, text: string, notices: readonly string[]): JsonObject {
-  return commandDocument('close', { id, outcome: 'attempt-withdrawn' }, text.split('\n'), notices, TAKE_FOREIGN_FIELDS);
 }

@@ -6,7 +6,6 @@ import { BountyRefused } from './errors.js';
 import { bountyPulls, requireBranchUnchanged } from './merged-solutions.js';
 import { dryMergeOnto,git,gitOutcome } from './git.js';
 import type { DryMerge } from './git.js';
-import { loadSettings } from './settings.js';
 import { isOpenStage,loadRecord,appendEvents, } from './record.js';
 import type { BountyRecord,MergedPull } from './record.js';
 import { boundAmount,formatFact,formatFor } from './format.js';
@@ -252,7 +251,6 @@ type Consequence = 'nothing was collected' | 'nothing was merged';
 // refusal left undone: "nothing was collected" or "nothing was merged".
 // Returns the new commits.
 export function checkSolutionHistory(root: string, record: BountyRecord, publication: GitHubPublication, commit: string, consequence: Consequence = 'nothing was collected'): string[] {
-  loadSettings(); // a settings file that cannot be read is refused before anything is taken, never ignored
   const tree = gitOutcome(root, ['ls-tree', '-rz', commit]);
   if (tree.status !== 0) return invalid('github-pr-unreadable', `Git could not read the pull request tree; ${consequence}; next: check signed-in Git and rerun the same command`);
   for (const entry of tree.stdout.split('\0')) {

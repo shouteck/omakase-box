@@ -17,7 +17,7 @@
 //
 // The screen shows a shortened view of the run: tool commands read `box
 // bounty …`, paths under the home folder and the run's scratch area read
-// `<project>`, `<settings>`, `<run>`, `<tool>` or `<home>`, git noise and API
+// `<project>`, `<run>`, `<tool>` or `<home>`, git noise and API
 // replies stay off screen, and a step's pause follows how much text it
 // showed. The transcript keeps every line — full commands included — with
 // only the path shortening applied and over-long API replies marked and
@@ -117,17 +117,6 @@ async function main() {
   if (real) {
     const auth = spawnSync('gh', ['auth', 'status', '--hostname', 'github.com'], { encoding: 'utf8' });
     if (auth.status !== 0) refuse('gh is not signed in — nothing was posted');
-    const settingsEnv = process.env.BOX_BOUNTY_SETTINGS_DIR;
-    const settingsDir = settingsEnv ?? (process.platform === 'win32'
-      ? join(process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'), 'box')
-      : join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'box'));
-    const settings = existsSync(join(settingsDir, 'settings.json'))
-      ? JSON.parse(readFileSync(join(settingsDir, 'settings.json'), 'utf8'))
-      : {};
-    const entry = settings?.repositories?.[REAL_REPO];
-    if (entry?.bounty !== 'allowed' && settings?.default?.bounty !== 'allowed') {
-      refuse(`${REAL_REPO} is not allowed for bounties on this machine — nothing was posted; the owner allows it with: omakase-box allow ${REAL_REPO}`);
-    }
     const repo = spawnSync('gh', ['api', `repos/${REAL_REPO}`], { encoding: 'utf8' });
     if (repo.status !== 0) refuse(`the sandbox ${REAL_REPO} is not reachable — nothing was posted`);
   }
@@ -187,12 +176,12 @@ async function main() {
       try {
         const paths = JSON.parse(readFileSync(pathsFile, 'utf8'));
         pathMap = [];
-        for (const [abs, ph] of [[paths.project, '<project>'], [paths.settings, '<settings>'], [paths.run, '<run>'], [REPO, '<tool>'], [homedir(), '<home>']]) {
+        for (const [abs, ph] of [[paths.project, '<project>'], [paths.run, '<run>'], [REPO, '<tool>'], [homedir(), '<home>']]) {
           if (!abs) continue;
           pathMap.push([abs, ph], [abs.replaceAll('\\', '/'), ph]);
         }
         pathMap.sort((a, b) => b[0].length - a[0].length);
-        lines.push('[recorder] path shorthand — <project> the run\'s example checkout, <settings> the run\'s own settings folder, <run> the scratch folder, <tool> the tool\'s checkout, <home> the home folder');
+        lines.push('[recorder] path shorthand — <project> the run\'s example checkout, <run> the scratch folder, <tool> the tool\'s checkout, <home> the home folder');
       } catch { /* not written yet — the next line tries again */ }
     }
     if (pathMap) for (const [abs, ph] of pathMap) line = line.split(abs).join(ph);

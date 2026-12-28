@@ -20,7 +20,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import {
   GITHUB_API, GITHUB_WEB, KEY_NAMES, PAYPAL_SANDBOX_API, PAYPAL_SANDBOX_WEB, Refusal, SANDBOX_REPOSITORY, STRIPE_API, STRIPE_VERSION, buildContext, checkAddress, closeOpened,
-  childRun, gitHelperEnv, ghAccount, ghToken, journalOf, loadKeys, paypalPayments, prepareTools, quiet, redacted, writeSettings,
+  childRun, gitHelperEnv, ghAccount, ghToken, journalOf, loadKeys, paypalPayments, prepareTools, quiet, redacted,
 } from './sandbox-live.mjs';
 import { PRETEND_SOLVER, startRelay } from './sandbox-relay.mjs';
 import { RUN_NAMES, RUNS as RUN_FUNCTIONS, exitCodeFor, factsNeeded, finishRun, readRuns, readState, repairAtStart, resultLine } from './sandbox-runs.mjs';
@@ -144,7 +144,7 @@ export function checkLocalAddress(url) {
   if (!/^http:\/\/(localhost|127\.0\.0\.1):\d{1,5}$/.test(url)) throw new Refusal('the board address is not on this computer; nothing was called');
 }
 
-/** The tool's own board address, read from its settings before any command, must be the local board. */
+/** The board address the tool's commands are given, checked before any command, must be the local board. */
 export function checkToolBoard(toolBoard, localUrl) {
   if (toolBoard !== localUrl) throw new Refusal(`the tool's board address is not the local board; the run stops before any command, so nothing can reach the live site`);
 }
@@ -299,7 +299,7 @@ export function prepareDataFolder(folder, fresh) {
   if (!existsSync(path)) mkdirSync(path, { recursive: true, mode: 0o700 });
   chmodSync(path, 0o700);
   if ((statSync(path).mode & 0o077) !== 0) throw new Refusal('the data folder must be readable by this user only; nothing was called');
-  if (fresh) for (const name of ['board.sqlite', 'tool-settings', 'solver-settings']) rmSync(join(path, name), { recursive: true, force: true });
+  if (fresh) rmSync(join(path, 'board.sqlite'), { force: true });
   return path;
 }
 
@@ -426,10 +426,7 @@ export async function main(argv = process.argv.slice(2), env = process.env, plat
     const boardUrl = `http://127.0.0.1:${BOARD_PORT}`;
     checkLocalAddress(boardUrl);
     say(`PayPal return address, to register in the sandbox app exactly as it is: ${PAYPAL_RETURN}`);
-    const ownerSettings = join(folder, 'tool-settings');
-    const solverSettings = join(folder, 'solver-settings');
-    for (const settings of [ownerSettings, solverSettings]) writeSettings(settings, boardUrl);
-    checkToolBoard(JSON.parse(readFileSync(join(ownerSettings, 'settings.json'), 'utf8')).board, boardUrl);
+    checkToolBoard(childEnv(env, undefined, boardUrl).BOX_BOARD_DEFAULT, boardUrl);
     const now = Date.now();
     const sessions = { owner: await newSession(board.env.DB, owner.id, owner.login, now), solver: await newSession(board.env.DB, solver.id, solver.login, now) };
     links = sessionLinkServer(boardUrl, sessions);
@@ -442,15 +439,15 @@ export async function main(argv = process.argv.slice(2), env = process.env, plat
     const workspaces = { owner: join(folder, 'owner-repo'), solver: join(folder, 'solver-repo') };
     if (!existsSync(workspaces.owner)) {
       checkAddress(`${GITHUB_WEB}/${SANDBOX_REPOSITORY}.git`);
-      await execute(...quiet('git', ['clone', '-q', `${GITHUB_WEB}/${SANDBOX_REPOSITORY}.git`, workspaces.owner]), { env: childEnv(env, undefined, folder) });
+      await execute(...quiet('git', ['clone', '-q', `${GITHUB_WEB}/${SANDBOX_REPOSITORY}.git`, workspaces.owner]), { env: childEnv(env, undefined) });
     }
     if (!existsSync(workspaces.solver)) {
-      await execute(...quiet('git', ['clone', '-q', `${GITHUB_WEB}/${SANDBOX_REPOSITORY}.git`, workspaces.solver]), { env: childEnv(env, undefined, folder) });
+      await execute(...quiet('git', ['clone', '-q', `${GITHUB_WEB}/${SANDBOX_REPOSITORY}.git`, workspaces.solver]), { env: childEnv(env, undefined) });
     }
     const ctx = buildContext({
       folder, cli: join(platform, '..', 'box-cli', 'dist', 'cli.js'),
-      env: actor => childEnv(env, undefined, folder, actor === 'solver' ? solverSettings : ownerSettings),
-      ownerWorkspace: workspaces.owner, solverWorkspace: workspaces.solver, solverRoot: join(folder, 'solver-attempts'),
+      env: () => childEnv(env, undefined, boardUrl),
+      ownerWorkspace: workspaces.owner, solverWorkspace: workspaces.solver,
       repository: SANDBOX_REPOSITORY, solverRepository: SANDBOX_REPOSITORY,
       solverPush: 'origin', land: 'origin',
       board: { url: boardUrl, db: board.env.DB, refresh: () => board.refresh() },
@@ -508,15 +505,15 @@ export async function main(argv = process.argv.slice(2), env = process.env, plat
   }
 }
 
-/** The environment a child process gets: the key names removed, the actor's gh configuration and tool settings set. */
-export function childEnv(env, configDir, folder, settings = join(folder, 'tool-settings')) {
+/** The environment a child process gets: the key names removed, the actor's gh configuration and the website address set ('' for none). */
+export function childEnv(env, configDir, board = '') {
   const next = { ...env };
   for (const name of [...KEY_NAMES, 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_CONFIG_DIR']) delete next[name];
   for (const name of Object.keys(next)) if (name.startsWith('GIT_CONFIG_')) delete next[name];
   if (configDir !== undefined) next.GH_CONFIG_DIR = configDir;
   // Git asks only this actor's gh for github.com (the empty helper first clears any saved by the machine), so the owner's sign-in is never used for the solver.
   Object.assign(next, gitHelperEnv());
-  next.BOX_BOUNTY_SETTINGS_DIR = settings;
+  next.BOX_BOARD_DEFAULT = board;
   return next;
 }
 

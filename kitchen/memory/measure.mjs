@@ -26,8 +26,7 @@
 //   node kitchen/memory/measure.mjs
 //
 // Everything happens under one %TEMP%\kitchen-K25-* root — scratch git repos
-// and a scratch BOX_BOUNTY_SETTINGS_DIR — which a finally block removes.
-// The owner's settings are never touched and nothing outside Git is left.
+// which a finally block removes. BOX_BOARD_DEFAULT is empty, so no website is called.
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -56,8 +55,6 @@ if (MIXES.length === 0) throw new Error(`no such mix: ${process.argv[2]}`);
 const postedMix = (mix) => mix === 'five-open-rest-ended-posted';
 
 const root = mkdtempSync(join(tmpdir(), 'kitchen-K25-'));
-const settings = join(root, 'settings');
-mkdirSync(settings, { recursive: true });
 // Mix C's posted records are genuine refresh targets — but a measurement must
 // never reach the real GitHub, and a real `gh` call that hangs on auth or the
 // network blows the per-command timeout. A first-on-PATH shim that exits 1
@@ -67,7 +64,7 @@ const shim = join(root, 'gh-shim');
 mkdirSync(shim, { recursive: true });
 writeFileSync(join(shim, 'gh.cmd'), '@echo off\r\nexit /b 1\r\n');
 writeFileSync(join(shim, 'gh'), '#!/bin/sh\nexit 1\n');
-const env = { ...process.env, BOX_BOUNTY_SETTINGS_DIR: settings, NO_COLOR: '1', PATH: `${shim}${delimiter}${process.env.PATH ?? ''}` };
+const env = { ...process.env, BOX_BOARD_DEFAULT: '', NO_COLOR: '1', PATH: `${shim}${delimiter}${process.env.PATH ?? ''}` };
 
 const git = (repo, args) => {
   const run = spawnSync('git', ['-c', `safe.directory=${repo.replaceAll('\\', '/')}`, '-c', 'user.name=k25-measure', '-c', 'user.email=k25@measure.invalid', '-C', repo, ...args], { encoding: 'utf8', env });

@@ -49,20 +49,10 @@ describe('the PAGE allowlist — the only address the recorder may open', () => 
 });
 
 describe('a stand-in run', () => {
-  it('produces the video, stills, transcript, screen and index; covers every step; visits nothing; touches nothing of the owner\'s', () => {
-    // A settings file the run is launched under stands in for the owner's:
-    // the tool must only ever see the run's own folder, so this file must be
-    // byte-for-byte the same after a run.
-    const ownerSettings = join(temp(), 'box');
-    mkdirSync(ownerSettings, { recursive: true });
-    const settingsFile = join(ownerSettings, 'settings.json');
-    const settingsBefore = '{\n  "kind": "box-owner-settings",\n  "repositories": {}\n}\n';
-    writeFileSync(settingsFile, settingsBefore);
-
+  it('produces the video, stills, transcript, screen and index; covers every step; visits nothing', () => {
     const out = join(temp(), 'standin-run');
-    const run = spawnSync(process.execPath, [record, '--standin', '--pause', '0.05', '--per-line', '0.005', '--max-pause', '0.3', '--url-pause', '0.1', '--out', out], { encoding: 'utf8', timeout: 280000, env: { ...process.env, BOX_BOUNTY_SETTINGS_DIR: ownerSettings } });
+    const run = spawnSync(process.execPath, [record, '--standin', '--pause', '0.05', '--per-line', '0.005', '--max-pause', '0.3', '--url-pause', '0.1', '--out', out], { encoding: 'utf8', timeout: 280000, env: process.env });
     expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(0);
-    expect(readFileSync(settingsFile, 'utf8')).toBe(settingsBefore);
 
     const video = join(out, 'demo.webm');
     expect(existsSync(video)).toBe(true);
@@ -118,9 +108,7 @@ describe('a stand-in run', () => {
     for (const line of shownCommands) expect(line).toMatch(/^\$ omakase-box /);
     expect(transcript).toContain('cli.js bounty post');
     expect(transcript).toContain('<tool>');
-    // The tool's settings lived in the run's own folder, seen in `allow`'s
-    // own output — and a run ends with no branch of its own left.
-    expect(transcript).toContain('<settings>');
+    // A run ends with no branch of its own left.
     expect(transcript).toContain('no branch of this run remains on the stand-in remote');
   }, 290000);
 });

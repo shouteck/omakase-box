@@ -6,9 +6,8 @@
 //
 // Default is all four targets. Requires `node scripts/workspace.mjs build`
 // first. Everything happens under one %TEMP%\kitchen-k39-* root — scratch
-// git repositories, bare remotes, owner settings and the gh stand-in — which
-// a finally block removes. The owner's settings are never touched and nothing
-// outside Git is left.
+// git repositories, bare remotes, the gh stand-in — which a finally
+// block removes. BOX_BOARD_DEFAULT is empty, so no website is called.
 //
 // Targets (PLAN.md):
 //   1. `create` under 1 s on a 10,000-file repository — measured at 1,000 /
@@ -55,14 +54,6 @@ if (TARGETS.length === 0) throw new Error(`no such --target: ${targetArg}`);
 const root = mkdtempSync(join(tmpdir(), 'kitchen-k39-'));
 const bin = join(root, 'bin');
 mkdirSync(bin, { recursive: true });
-const settings = join(root, 'settings');
-mkdirSync(settings, { recursive: true });
-writeFileSync(join(settings, 'settings.json'), JSON.stringify({
-  kind: 'box-owner-settings',
-  default: { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [] },
-  projects: {}
-}, null, 2) + '\n');
-
 // Extract the proven stand-in + preload from the bounty fixture source.
 const fixtureSrc = readFileSync(join(REPO, 'tests', 'box', 'bounty', 'github-fixture.ts'), 'utf8');
 const rawBlocks = [...fixtureSrc.matchAll(/String\.raw`([\s\S]*?)`/g)].map(m => m[1]);
@@ -88,7 +79,7 @@ const envFor = (world) => ({
   ...process.env,
   NO_COLOR: '1',
   PATH: `${bin}${delimiter}${process.env.PATH ?? ''}`,
-  BOX_BOUNTY_SETTINGS_DIR: settings,
+  BOX_BOARD_DEFAULT: '',
   BT6_GH_STATE: world.stateFile,
   BT6_GH_STANDIN: join(bin, 'standin.cjs'),
   BT15_GH_PROGRAM: join(bin, process.platform === 'win32' ? 'gh.exe' : 'gh'),

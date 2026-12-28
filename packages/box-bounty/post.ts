@@ -10,14 +10,13 @@ import { canonicalFolder } from './folder.js';
 import { formatFor, readFormat } from './format.js';
 import { invalid, isObject, issueNumber, pages, publicationRef, publicRepository, signedAccount, type GitHubPublication } from './gh.js';
 import { git, gitOutcome } from './git.js';
-import { bountyIssueTitle, ISSUE_BODY_MAX, ISSUE_TITLE_MAX, renderBountyIssue, taskWords, wantedIn } from './issue.js';
+import { bountyIssueTitle, ISSUE_BODY_MAX, renderBountyIssue, taskWords, wantedIn } from './issue.js';
 import { locked } from './keep.js';
 import { namedReward } from './money.js';
 import { showPath } from './notice.js';
 import { notIncluded, notIncludedLine, planGitHub, type GitHubPlan } from './publish-plan.js';
 import { sendIssue } from './reconcile.js';
 import { appendEvents, listRecords, loadRecord, transitionTo, type BountyRecord } from './record.js';
-import { loadSettings } from './settings.js';
 import { packageVersion } from '../box-cli/src/version.js';
 
 // BT72: the label stored on every new record (never published): the real package name and version, from the one place the
@@ -86,25 +85,19 @@ function readTask(root: string, path: string): { file: string; text: string } {
   return text.trim() === '' ? empty(`file ${showPath(path)} is empty`) : { file: inside ? offset : basename(real), text };
 }
 
-// GitHub's own ceilings, the tool's bar (BT49): its validation answers "body is too long (maximum is 65536 characters)" and
-// refuses a title over 256; both count Unicode code points, so a character here is one code point. Checked before anything
-// is pushed, so the size is named instead of a failed create.
+// GitHub's own ceiling, the tool's bar (BT49): its validation answers "body is too long (maximum is 65536 characters)",
+// counting Unicode code points, so a character here is one code point. Checked before anything is pushed, so the size is
+// named instead of a failed create.
 const characters = (text: string): number => [...text].length;
-function assertTitleFits(title: string): void {
-  const count = characters(title);
-  if (count > ISSUE_TITLE_MAX) invalid('title-too-long', `the issue title, with the tool's prefix, is ${count} characters and GitHub takes at most ${ISSUE_TITLE_MAX}; nothing was posted; next: shorten the first line of the task`);
-}
 function assertBodyFits(count: number, task: number): void {
   if (count > ISSUE_BODY_MAX) invalid('issue-too-large', `the issue body would be at least ${count} characters (the task text is ${task}) and GitHub takes at most ${ISSUE_BODY_MAX}; nothing was posted; next: split the task or shorten it`);
 }
 
 function readRequest(options: PostOptions): Request {
   const reward = namedReward(options.reward);
-  loadSettings(); // a settings file that cannot be read is refused before anything is written, never ignored
   const { root } = options;
   const task = readTask(root, options.taskPath);
   const title = deriveTitle(task.text.split('\n').map(line => line.trim()).find(line => line !== '')!);
-  assertTitleFits(bountyIssueTitle('bt-000000000000', title));
   const length = characters(task.text.trim());
   assertBodyFits(length, length);
   const repository = publicRepository(root);
@@ -161,11 +154,10 @@ function newPost(request: Request, id: string): { record: BountyRecord; files: G
   };
   const record: BountyRecord = {
     schemaVersion: 1, kind: 'box-bounty-record', id, title: request.title, createdAt, reward: { amount: request.reward }, stage: 'posting',
-    content: { task: request.task, note: null, tool: toolVersion() }, events: [{ stage: 'posting', at: createdAt }], github: publication
+    content: { task: request.task, tool: toolVersion() }, events: [{ stage: 'posting', at: createdAt }], github: publication
   };
   // The listing a stranger reads: the task, how to answer, the stated reward and the licence fact.
   const issue = renderBountyIssue({ format: formatFor(record), title: record.title, task: request.task.text, board: boardAddress(), licence: plan.licence });
-  assertTitleFits(issue.title);
   assertBodyFits(characters(issue.body), characters(request.task.text.trim()));
   record.github = { ...publication, title: issue.title, body: issue.body };
   return { record, files: plan.publishedFiles };

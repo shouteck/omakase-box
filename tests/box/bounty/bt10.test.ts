@@ -2,7 +2,7 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { expect, it } from 'vitest';
-import { closeBounty, applyBounty, loadRecord, postBounty, renderHelp, renderStatus, settingsFile, previewPost } from '../../../packages/box-bounty/index.js';
+import { closeBounty, applyBounty, loadRecord, postBounty, renderHelp, renderStatus, previewPost } from '../../../packages/box-bounty/index.js';
 import { FORMAT_MARKER, formatFor, readFormat, renderFormat } from '../../../packages/box-bounty/format.js';
 import { fixture, postedFixture, prHead, commitFor, unpostedFixture } from './github-fixture.js';
 import { CLI_DIST, ROOT, git, write, unfinishedId } from './support.js';
@@ -38,7 +38,6 @@ it('pins the public v2 fields, exact work commit and fixed terms — and still r
 }));
 
 it('the real CLI previews exact issue bytes before any owner authority and posts nothing', () => unpostedFixture(({ repo, state }) => {
-  rmSync(settingsFile(), { force: true });
   const result = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'post', '--task', 'TASK.md', '--reward', '1', '--preview'], { cwd: repo, encoding: 'utf8', timeout: 30000 });
   expect(result.status, result.stderr).toBe(0);
   expect(result.stdout).toContain('"id":"<id>"');

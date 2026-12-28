@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeBounty, postBounty } from '../../../packages/box-bounty/index.js';
 import { fixture, type GithubFixture } from './github-fixture.js';
 import { git, runRoot } from './support.js';
+import { setBoardAddress } from './test-env.js';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..');
 const BOARD_STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
@@ -59,11 +60,8 @@ describe('BT112: status of a merged solution', { timeout: 60000 }, () => {
   }, undefined, undefined, 25));
 
   it('with the board on, after close the owed line names the page to pay, the same line accept prints', () => fixture(g => {
-    const { repo, id, scratch } = g;
-    const path = join(scratch, 'settings', 'settings.json');
-    const settings = JSON.parse(readFileSync(path, 'utf8'));
-    settings.board = board;
-    writeFileSync(path, JSON.stringify(settings));
+    const { repo, id } = g;
+    setBoardAddress(board);
     writeFileSync(join(folder, 'routes.json'), JSON.stringify({
       [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, pays_on_merge: false, solutions: { open: 0, total: 2 }, payment: { state: 'owed', owed: { to: 'solver', amount: 25 } }, solution_list: [], links: { page: board + '/b/' + id + '/' }, poster_says: { title: 'x' } } } }
     }));

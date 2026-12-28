@@ -6,12 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { applyBounty, loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
 import { prHead, commitFor, unpostedFixture } from './github-fixture.js';
 
-// The fixture's owner settings folder is scratch/settings; no permission is written into it.
-const noOwnerWord = (scratch: string): void => rmSync(join(scratch, 'settings', 'settings.json'), { force: true });
-
 describe('BT104 — no permission step', () => {
   it('with no permission ever given, post and apply run without a prompt or a refusal', () => unpostedFixture(({ repo, scratch, state, pr }) => {
-    noOwnerWord(scratch);
     const posted = postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '1' });
     if (posted.outcome !== 'posted') throw new Error(posted.outcome);
     const { id } = posted.record;

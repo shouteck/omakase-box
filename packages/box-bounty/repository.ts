@@ -23,22 +23,11 @@ export interface RemoteCandidate {
   readonly urls: readonly string[];
 }
 
-/** The repository this checkout is, after the remotes and the owner's list
-    are read: `one` carries the chosen address; `unlisted` carries the
-    several candidates none of which is on the list. */
+/** The repository this checkout is, after its remotes are read: `one` carries the chosen address; `unlisted` carries the
+    several candidates when none of them is `origin`. */
 export type RepositoryChoice =
-  | { readonly kind: 'one'; readonly address: string; readonly candidates: readonly RemoteCandidate[]; readonly via: 'only' | 'setting' | 'origin' }
-  | { readonly kind: 'unlisted'; readonly candidates: readonly RemoteCandidate[]; readonly named: string | null };
-
-// The remote git's own setting names for this checkout's bounties (BT104): read locally, never written by the tool. Null
-// when it is unset. It comes from the configuration read the commands already make (commandConfig), and only the
-// checkout's own .git/config counts, so a global or command-line value never chooses. Only a checkout with several
-// GitHub repositories asks for it.
-function namedRemote(config: ConfigEntries): string | null {
-  const entry = config.filter(item => item.key === 'omakase.remote' && /^file:(.*\/)?\.git\/config$/.test(item.origin)).at(-1);
-  const name = entry?.value.trim() ?? '';
-  return name === '' ? null : name;
-}
+  | { readonly kind: 'one'; readonly address: string; readonly candidates: readonly RemoteCandidate[] }
+  | { readonly kind: 'unlisted'; readonly candidates: readonly RemoteCandidate[] };
 
 // Rules 1 to 4's reading of the remotes, nothing else: every remote's url and
 // pushurl is inspected; an entry that is not a GitHub address takes no part
@@ -77,33 +66,16 @@ export function githubRemotes(root: string): RemoteCandidate[] | null {
 }
 
 // The candidates and the chosen repository, in one read. One GitHub candidate
-// is the repository. With several, git's own setting `omakase.remote` names
-// the remote; unset, `origin` is chosen when it is a GitHub remote; otherwise
-// the checkout is unlisted and carries the name the setting gave (BT104: the
-// owner's allow entries play no part). The rewrite check runs for the chosen
+// is the repository. With several, `origin` is chosen when it is a GitHub
+// remote; otherwise the checkout is unlisted. The rewrite check runs for the chosen
 // address only: its canonical URL and every remote URL that names it.
 // Rewrites on other candidates are ignored — the tool never contacts them.
 export function chooseRepository(root: string): RepositoryChoice | null {
   const config = commandConfig(root);
   const candidates = remoteCandidates(config);
   if (candidates === null) return null;
-  let chosen: RemoteCandidate;
-  let via: 'only' | 'setting' | 'origin' = 'only';
-  if (candidates.length === 1) chosen = candidates[0]!;
-  else {
-    const named = namedRemote(config);
-    if (named !== null) {
-      const hit = candidates.find(candidate => candidate.remotes.includes(named));
-      if (hit === undefined) return { kind: 'unlisted', candidates, named };
-      chosen = hit;
-      via = 'setting';
-    } else {
-      const origin = candidates.find(candidate => candidate.remotes.includes('origin'));
-      if (origin === undefined) return { kind: 'unlisted', candidates, named: null };
-      chosen = origin;
-      via = 'origin';
-    }
-  }
+  const chosen = candidates.length === 1 ? candidates[0]! : candidates.find(candidate => candidate.remotes.includes('origin'));
+  if (chosen === undefined) return { kind: 'unlisted', candidates };
   for (const url of [`https://github.com/${chosen.address}.git`, ...chosen.urls]) {
     for (const push of [false, true]) {
       const pushMatches = push ? config.filter(entry => entry.key.startsWith('url.') && entry.key.endsWith('.pushinsteadof') && url.startsWith(entry.value)) : [];
@@ -118,5 +90,32 @@ export function chooseRepository(root: string): RepositoryChoice | null {
       }
     }
   }
-  return { kind: 'one', address: chosen.address, candidates, via };
+  return { kind: 'one', address: chosen.address, candidates };
+}
+
+/** This checkout's GitHub repository, or `null` for no remotes and for several of which none is `origin`. The remote
+    refusals still propagate: github-remote-required, github-remote-mismatch and repository-destination-mismatch. */
+export function repositoryIdentity(root: string): string | null {
+  const choice = chooseRepository(root);
+  return choice?.kind === 'one' ? choice.address : null;
+}
+
+/** The checkout's repository or the named refusal. */
+export function requireRepository(root: string): string {
+  const choice = chooseRepository(root);
+  if (choice === null) throw new BountyRefused('repository-address-required', 'this repository has no GitHub address, so it cannot be listed; next: add a GitHub remote');
+  if (choice.kind === 'unlisted') throw new BountyRefused('repository-choice-needed', 'several GitHub repositories, and none is origin; next: name the right remote origin (git remote rename <name> origin)');
+  return choice.address;
+}
+
+/** Rule 8's one line, built once here so the commands share the wording. Printed only when several GitHub remotes exist
+    and `origin` is chosen; with one candidate nothing prints. */
+export function actingOn(repoRoot: string): string | null {
+  try {
+    const choice = chooseRepository(repoRoot);
+    if (choice === null || choice.kind !== 'one' || choice.candidates.length < 2) return null;
+    return `acting on ${choice.address} (${choice.candidates.length} GitHub remotes; origin)`;
+  } catch {
+    return null;
+  }
 }

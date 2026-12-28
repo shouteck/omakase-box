@@ -1,4 +1,4 @@
-import { setBoardAddress } from './owner-settings.js';
+import { setBoardAddress } from './test-env.js';
 // PF29, BT112: `discover` says when the board's feed could not be read, and why (the listing itself: pf24).
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

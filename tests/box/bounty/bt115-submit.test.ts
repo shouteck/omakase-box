@@ -2,18 +2,17 @@
 // write; a stop after the fork, after the push or after the pull request is finished by running submit again, and the
 // end state has one fork, one branch and one pull request. Against the stand-in GitHub (its requests are counted) and the
 // stand-in board for the bounty's public answer.
-import { setBoardAddress } from './owner-settings.js';
+import { setBoardAddress } from './test-env.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { attemptStatus, loadTaken, submitTakenResult, takeBounty } from '../../../packages/box-bounty/index.js';
+import { attemptStatus, submitTakenResult, takeBounty } from '../../../packages/box-bounty/index.js';
 import { pullRequestText, setSubmitPauseForTests } from '../../../packages/box-bounty/attempt.js';
-import { saveTaken, type Taken } from '../../../packages/box-bounty/take.js';
 import { postedFixture, type GhState } from './github-fixture.js';
 import { git, runRoot } from './support.js';
-import { scratchHomePerTest } from './scratch-home.js';
+import { scratchHome, scratchHomePerTest } from './scratch-home.js';
 scratchHomePerTest('bt115-submit');
 
 const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
@@ -39,12 +38,12 @@ function listed(bare: string, id: string, over: Bounty = {}): string {
   setBoardAddress(board);
   return base;
 }
-/** A taken bounty: the folder, and the record's workspace. */
+/** A taken bounty: its work folder. */
 function takeIt(bare: string, id: string, over: Bounty = {}): string {
   listed(bare, id, over);
   const result = takeBounty(id);
   if (result.kind !== 'taken') throw new Error('not taken');
-  return result.taken.workspace!;
+  return result.workspace;
 }
 /** The solver's work: one commit that changes app.txt. */
 function work(workspace: string, text = 'fixed\n', message = 'Fix app.txt'): void {
@@ -77,7 +76,6 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     expect(pulls[0]!.body).toBe(bodyOf(board, id, 'solver1'));
     expect(result).toMatchObject({ outcome: 'submitted', pullRequest: pulls[0]!.number, url: `https://github.com/owner/project/pull/${pulls[0]!.number}`, target: 'solver1/project' });
     expect(result.text).toBe(`Submitted: #${pulls[0]!.number} https://github.com/owner/project/pull/${pulls[0]!.number}\nnext: omakase-box status ${id}`);
-    expect(loadTaken(id)).toMatchObject({ stage: 'submitted', target: 'solver1/project', pullRequest: { number: pulls[0]!.number } });
   }));
 
   it('with push access: no fork; the branch goes to the repository; one ready pull request', () => postedFixture(({ bare, id, state, update }) => {
@@ -136,19 +134,6 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     expect(attemptsOf(state, id)).toHaveLength(1);
   }));
 
-  it('a stop after the pull request, before the record is saved, is finished without a second pull request', () => postedFixture(({ bare, id, state, update }) => {
-    update({ account: 'solver' });
-    const workspace = takeIt(bare, id);
-    work(workspace);
-    const first = submitTakenResult(id);
-    const taken = loadTaken(id)!;
-    saveTaken({ ...taken, stage: 'taken', pullRequest: undefined } as unknown as Taken);
-    const again = submitTakenResult(id);
-    expect(again.pullRequest).toBe(first.pullRequest);
-    expect(attemptsOf(state, id)).toHaveLength(1);
-    expect(loadTaken(id)).toMatchObject({ stage: 'submitted' });
-  }));
-
   it('a second submit with new commits pushes them to the same pull request and says Updated', () => postedFixture(({ bare, id, state, update }) => {
     update({ account: 'solver' });
     const workspace = takeIt(bare, id);
@@ -181,7 +166,6 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     work(workspace, 'after the merge\n', 'After the merge');
     expect(() => submitTakenResult(id)).toThrow(`pull request #${first.pullRequest} from box-solve/${id}-solver is merged on GitHub, so nothing was pushed or opened; nothing changed; next: omakase-box status ${id}`);
     expect(git(bare, ['rev-parse', `refs/heads/box-solve/${id}-solver`])).toBe(before);
-    expect(loadTaken(id)).toMatchObject({ stage: 'submitted', pullRequest: { number: first.pullRequest } });
   }));
 
   it('two teammates with push access: each has its own branch and pull request, and a second submit updates only its own', () => postedFixture(({ bare, id, update, state, scratch }) => {
@@ -191,32 +175,29 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     work(first1);
     const first = submitTakenResult(id);
     expect(first.branch).toBe(`box-solve/${id}-solver1`);
-    // The second teammate takes the same bounty on their own folder: the record points there, as a take does.
-    const second1 = join(scratch, 'teammate2');
-    git(scratch, ['clone', '--quiet', '--branch', `box-bounty/${id}`, bare, second1]);
-    git(second1, ['checkout', '--quiet', '-b', `box-solve/${id}`]);
-    git(second1, ['config', 'user.email', 'solver2@example.com']);
-    git(second1, ['config', 'user.name', 'solver2']);
-    const { target: _target, pullRequest: _pull, ...rest } = loadTaken(id)!;
-    saveTaken({ ...rest, workspace: second1, stage: 'taken', branch: `box-solve/${id}` });
-    update({ account: 'solver2', prAuthor: 'solver2' });
-    work(second1, 'teammate fix\n', 'Teammate fix');
-    const second = submitTakenResult(id);
-    expect(second.branch).toBe(`box-solve/${id}-solver2`);
-    expect(second.pullRequest).not.toBe(first.pullRequest);
-    const attempts = () => state().prs.filter(pr => pr.headRef?.startsWith(`box-solve/${id}`)).map(pr => [pr.headRef, pr.user.login, pr.number]);
-    expect(attempts()).toEqual([[`box-solve/${id}-solver1`, 'solver1', first.pullRequest], [`box-solve/${id}-solver2`, 'solver2', second.pullRequest]]);
-    // The second teammate's next submit updates their own pull request and branch.
-    work(second1, 'teammate again\n', 'Teammate again');
-    expect(submitTakenResult(id).text.startsWith(`Updated: #${second.pullRequest} `)).toBe(true);
-    expect(git(bare, ['rev-parse', `refs/heads/box-solve/${id}-solver2`])).toBe(git(second1, ['rev-parse', 'HEAD']));
-    // The first teammate's record is put back: their next submit updates only their own branch.
-    saveTaken({ ...loadTaken(id)!, workspace: first1, branch: first.branch as string, target: first.target as string, pullRequest: { number: first.pullRequest, url: first.url } });
+    // The second teammate takes the same bounty on their own computer: another home folder.
+    const restore = scratchHome('bt115-submit-teammate');
+    let second1 = '';
+    try {
+      update({ account: 'solver' });
+      second1 = takeIt(bare, id);
+      update({ account: 'solver2', prAuthor: 'solver2' });
+      work(second1, 'teammate fix\n', 'Teammate fix');
+      const second = submitTakenResult(id);
+      expect(second.branch).toBe(`box-solve/${id}-solver2`);
+      expect(second.pullRequest).not.toBe(first.pullRequest);
+      // The second teammate's next submit updates their own pull request and branch.
+      work(second1, 'teammate again\n', 'Teammate again');
+      expect(submitTakenResult(id).text.startsWith(`Updated: #${second.pullRequest} `)).toBe(true);
+      expect(git(bare, ['rev-parse', `refs/heads/box-solve/${id}-solver2`])).toBe(git(second1, ['rev-parse', 'HEAD']));
+    } finally { restore(); }
+    // Back on the first computer: the next submit updates only the first teammate's branch.
     update({ account: 'solver1', prAuthor: 'solver1' });
     work(first1, 'solver1 again\n', 'Solver1 again');
     expect(submitTakenResult(id).text.startsWith(`Updated: #${first.pullRequest} `)).toBe(true);
     expect(git(bare, ['rev-parse', `refs/heads/box-solve/${id}-solver1`])).toBe(git(first1, ['rev-parse', 'HEAD']));
-    expect(attempts()).toHaveLength(2);
+    const attempts = state().prs.filter(pr => pr.headRef?.startsWith(`box-solve/${id}`)).map(pr => [pr.headRef, pr.user.login]);
+    expect(attempts).toEqual([[`box-solve/${id}-solver1`, 'solver1'], [`box-solve/${id}-solver2`, 'solver2']]);
   }));
 
   it('an attempt the older tool pushed into the repository, with this account\'s own open pull request, keeps box-solve/<id>', () => postedFixture(({ bare, id, update, state }) => {
@@ -230,7 +211,6 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     const result = submitTakenResult(id);
     expect(result).toMatchObject({ branch: `box-solve/${id}`, pullRequest: 900 });
     expect(state().prs.filter(pr => pr.headRef?.startsWith(`box-solve/${id}`))).toHaveLength(1);
-    expect(loadTaken(id)).toMatchObject({ branch: `box-solve/${id}`, pullRequest: { number: 900 } });
   }));
 
   it('a create GitHub refuses for another reason is thrown at once with its own reason, and a later submit ends with one branch and one pull request', () => postedFixture(({ bare, id, update, state }) => {
@@ -301,9 +281,9 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     git(workspace, ['push', '--quiet', 'origin', `HEAD:refs/heads/box-solve/${id}`]);
     update({ prs: [...state().prs, { number: 900, user: { login: 'solver' }, base: { ref: `box-bounty/${id}`, repo: { full_name: 'owner/project' } }, head: { sha: '0'.repeat(40) },
       files: [{ filename: 'app.txt' }], body: 'My own words.', draft: true, state: 'open', headRef: `box-solve/${id}`, title: 'Attempt on bounty', html_url: 'https://github.com/owner/project/pull/900', node_id: 'PR_900' } as unknown as GhState['prs'][number]] });
-    saveTaken({ ...loadTaken(id)!, stage: 'taken', target: 'owner/project', pullRequest: { number: 900, url: 'https://github.com/owner/project/pull/900' } });
     const result = submitTakenResult(id);
-    expect(result.text.startsWith('Submitted: #900 ')).toBe(true);
+    // An open pull request was already there and nothing was pushed, so the heading says so.
+    expect(result.text.startsWith('Already submitted: #900 ')).toBe(true);
     const pr = state().prs.find(entry => entry.number === 900)!;
     expect(pr).toMatchObject({ draft: false, body: 'My own words.', title: 'Attempt on bounty' });
     expect(attemptStatus(id)).toContain(`${id} submitted #900`);

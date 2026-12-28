@@ -30,8 +30,7 @@ export const OWNERS: Readonly<Record<string, string>> = {
   'box-bounty/close@1': 'bt61-journey',
   'box-bounty/setup@1': 'bt61-journey',
   'box-bounty/refusal@1': 'bt61',
-  'box-bounty/take@1': 'bt61-solver', 'box-bounty/submit@1': 'bt61-solver',
-  'box-bounty/take-preview@1': 'bt61-solver',
+  'box-bounty/take@2': 'bt61-solver', 'box-bounty/submit@1': 'bt61-solver',
   'box-bounty/discover@2': 'pf24',
   'box-bounty/look-export@1': 'bt43'
 };
@@ -304,7 +303,7 @@ const bountyStage = typeSource('packages/box-bounty/record.ts', 'BountyStage');
 
 /** The contract's open/closed table. Open is the default; `source` is closed because solver/other account is a fact of who wrote the text. */
 export const VALUE_FIELDS: readonly ValueField[] = [
-  ...['apply', 'close', 'discover', 'look', 'post-preview', 'status', 'submit', 'take', 'take-preview'].map(schema => foreign(`box-bounty/${schema}@${({ apply: 3, status: 3, look: 2, discover: 2, 'post-preview': 2 } as Record<string, number>)[schema] ?? 1}`)),
+  ...['apply', 'close', 'discover', 'look', 'post-preview', 'status', 'submit', 'take'].map(schema => foreign(`box-bounty/${schema}@${({ apply: 3, status: 3, look: 2, discover: 2, 'post-preview': 2, take: 2 } as Record<string, number>)[schema] ?? 1}`)),
   { schema: 'box-bounty/status@3', path: 'bounties[].stage', openness: 'open', source: bountyStage },
   { schema: 'box-bounty/status@3', path: 'bounties[].events[].stage', openness: 'open', source: typeSource('packages/box-bounty/record.ts', 'StageEvent', 'stage') },
   { schema: 'box-bounty/status@3', path: 'bounties[].github.pullRequests[].payTo', openness: 'open', source: typeSource('packages/box-bounty/pay.ts', 'PayToFact', 'state') },
@@ -321,10 +320,9 @@ export const VALUE_FIELDS: readonly ValueField[] = [
   { schema: 'box-bounty/apply@3', path: 'stage', openness: 'open', source: bountyStage },
   { schema: 'box-bounty/apply@3', path: 'outcome', openness: 'open', source: typeSource('packages/box-bounty/answer.ts', 'ApplyResult', 'outcome') },
   { schema: 'box-bounty/close@1', path: 'stage', openness: 'open', source: bountyStage },
-  { schema: 'box-bounty/close@1', path: 'outcome', openness: 'open', source: unionSource(typeSource('packages/box-bounty/commands.ts', 'CloseOutcome', 'outcome'), objectPropertySource('packages/box-bounty/json.ts', 'closeAttemptDocument', 'outcome')) },
+  { schema: 'box-bounty/close@1', path: 'outcome', openness: 'open', source: typeSource('packages/box-bounty/commands.ts', 'CloseOutcome', 'outcome') },
   { schema: 'box-bounty/status-wait@2', path: 'outcome', openness: 'open', source: typeSource('packages/box-bounty/wait.ts', 'WaitResult', 'outcome') },
-  { schema: 'box-bounty/take@1', path: 'stage', openness: 'open', source: typeSource('packages/box-bounty/take.ts', 'TakenStage') },
-  { schema: 'box-bounty/take@1', path: 'outcome', openness: 'open', source: typeSource('packages/box-bounty/take.ts', 'TakeResult', 'kind') },
+  { schema: 'box-bounty/take@2', path: 'outcome', openness: 'open', source: typeSource('packages/box-bounty/take.ts', 'TakeResult', 'kind') },
   { schema: 'box-bounty/submit@1', path: 'outcome', openness: 'open', source: typeSource('packages/box-bounty/attempt.ts', 'SubmitResult', 'outcome') },
   { schema: 'box-bounty/refusal@1', path: 'refused', openness: 'open', source: refusalSource },
   { schema: 'box-bounty/look@2', path: 'files[].change', openness: 'open', source: returnSource('packages/box-bounty/json.ts', 'changeOf') },

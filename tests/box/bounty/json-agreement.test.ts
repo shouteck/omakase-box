@@ -127,7 +127,6 @@ describe('every label a --full text view prints is a document fact or a named no
     if (look) check(name, 'look --full', ['look', id, '1', '--full'], ['look', id, '1', '--json']);
   };
   it('the view before anything is posted', () => world.run(() => {
-  writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
   const posting = box(repo, ['post', '--task', 'TASK.md', '--reward', '10']);
   expect(posting.status, posting.stderr).toBe(0);
   id = /bt-[a-f\d]{12}/.exec(posting.stdout)![0];

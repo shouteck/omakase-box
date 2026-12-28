@@ -1,43 +1,19 @@
-import { rewardNext } from './owner-settings.js';
-// BT106 — the permission commands are gone. An old settings file is read and ignored, a usual reward is set on any
-// repository, and apply refuses a reward another account may have edited until the amount is stated again.
+import { rewardNext } from './test-env.js';
+// BT106 — the permission commands are gone, and apply refuses a reward another account may have edited until the amount is stated again.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, BountyRefused, loadRecord, loadSettings, postBounty, settingsFile } from '../../../packages/box-bounty/index.js';
+import { applyBounty, BountyRefused, loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
 import { readFormat, renderFormat, type BountyFormat } from '../../../packages/box-bounty/format.js';
 import { postedFixture, unpostedFixture, type GhState, type GithubFixture, prHead, commitFor } from './github-fixture.js';
-import { post } from './github-solver.js';
-import { CLI_DIST, git, makeRepo, runRoot } from './support.js';
+import { CLI_DIST, git, runRoot } from './support.js';
 
-const OLD_SETTINGS = {
-  kind: 'box-owner-settings',
-  default: { bounty: 'off', at: '2026-10-01T00:00:00.000Z', changes: [] },
-  repositories: {
-    'owner/project': { bounty: 'allowed', at: '2026-10-02T00:00:00.000Z', changes: [{ bounty: 'allowed', at: '2026-10-02T00:00:00.000Z' }] },
-    'owner/asked': { bounty: 'ask', at: '2026-10-03T00:00:00.000Z', changes: [] },
-    'owner/off': { bounty: 'off', at: '2026-10-04T00:00:00.000Z', changes: [] },
-    'owner/denied': { bounty: null, at: '2026-10-05T00:00:00.000Z', changes: [] }
-  }
-};
-
-describe('an old settings file is read and blocks nothing', () => {
+describe('a post asks nothing first', () => {
   // @guards P4
-  it('reads without error, is not rewritten by reading, and post still works', () => unpostedFixture(({ repo }) => {
-    writeFileSync(settingsFile(), JSON.stringify(OLD_SETTINGS));
-    const before = readFileSync(settingsFile(), 'utf8');
-    expect(() => loadSettings()).not.toThrow();
-    expect(readFileSync(settingsFile(), 'utf8')).toBe(before);
+  // @guards O1
+  it('with nothing set on this computer, post makes the bounty', () => unpostedFixture(({ repo }) => {
     expect(postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '1' }).outcome).toBe('posted');
   }));
-
-  it('a denied or off entry for another repository blocks nothing here', () => {
-    const root = makeRepo({ 'app.txt': 'broken\n', 'TASK.md': 'repair it\n' });
-    git(root, ['remote', 'add', 'origin', 'https://github.com/owner/denied.git']);
-    writeFileSync(settingsFile(), JSON.stringify(OLD_SETTINGS));
-    expect(post(root).id).toMatch(/^bt-/);
-  });
 });
 
 // apply: a reward another account edited is not the owner's promise until its amount is stated again.

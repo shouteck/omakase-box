@@ -37,7 +37,7 @@ export const lookBounty = command(lookBountyCommand);
 // pin-window treatment. `lookDocument` is a pure map of the LookResult —
 // no reads — and rides unwrapped.
 export const statusDocument = command(statusDocumentCommand);
-export { acceptDocument, applyDocument, closeAttemptDocument, closeDocument, lookDocument, postDocument, postPreviewDocument, refusalDocument, splitNext, submitDocument, takeDocument, takePreviewDocument, textDocument } from './json.js';
+export { acceptDocument, applyDocument, closeDocument, lookDocument, postDocument, postPreviewDocument, refusalDocument, splitNext, submitDocument, takeDocument, textDocument } from './json.js';
 export type { StatusDocumentOptions } from './json.js';
 export type { LookResult } from './look.js';
 export { exportLook, LOOK_BYTES_MAX, LOOK_DIFF_LIMIT } from './look.js';
@@ -68,9 +68,7 @@ export { appliedRevert, ENDED_OVERVIEW_LIMIT, renderHelp, renderOverview, UNKNOW
 export { boundAmount } from './format.js';
 export type { AllowedBy, BountyRecord, BountyStage, EndedStage, ListedBounty, MergedPull, OpenStage, StageEvent } from './record.js';
 export type { CloseOutcome } from './commands.js';
-export { actingOn, loadSettings, loadState, projectKey, repositoryIdentity, requireRepository, saveState, settingsDir, settingsFile, stateFile, SETTINGS_ENV, STATE_FILE_NAME } from './settings.js';
-export type { OwnerSettings, SettingsLevel, ToolState } from './settings.js';
-export { chooseRepository, githubRemotes, repositoryAddress } from './repository.js';
+export { actingOn, chooseRepository, githubRemotes, repositoryAddress, repositoryIdentity, requireRepository } from './repository.js';
 export type { RemoteCandidate, RepositoryChoice } from './repository.js';
 export { readGitPinsOncePerProcess } from './git.js';
 export { INSTALL_PACKAGE, SKILL_MARKER, SKILL_TEXT } from './wording.js';
@@ -81,9 +79,9 @@ export type { BoardFact, Hint, HintEvent } from './board.js';
 export { runSetup, runSetupCommand, runSetupRemove, SETUP_USAGE } from './setup.js';
 export { discover, DISCOVER_PAGE, discoverDocument, renderDiscover } from './solving.js';
 export type { DiscoveredBounty, DiscoverResult } from './solving.js';
-export { closeTaken, loadTaken, previewTake, takeBounty, takenIds } from './take.js';
-export { attemptStatus, submitTaken, submitTakenResult, takenOverview } from './attempt.js';
-export type { Taken, TakenStage, TakeOptions, TakeResult } from './take.js';
+export { loadTaken, takeBounty } from './take.js';
+export { attemptStatus, submittedStatus, submitTaken, submitTakenResult, takenOverview } from './attempt.js';
+export type { Taken, TakeResult } from './take.js';
 export { parsePayTo, paymentOf, payToLine, paymentLine, payNotice } from './pay.js';
 export type { PaymentState, PayOutcome, PayToFact } from './pay.js';
 export { GIT_LEAST } from './git.js';

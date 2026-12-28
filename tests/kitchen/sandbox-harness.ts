@@ -10,7 +10,7 @@ import { StripeStandin } from '../platform/stripe-standin.js';
 import { GitHubRestStandin } from '../platform/github-rest-standin.js';
 import { startLocal } from '../../packages/box-platform/src/local.js';
 import { newSession, manualFactsOf } from '../../scripts/sandbox-run.mjs';
-import { buildContext, prepareTools, writeSettings } from '../../scripts/sandbox-live.mjs';
+import { buildContext, prepareTools } from '../../scripts/sandbox-live.mjs';
 
 export type Actor = 'owner' | 'solver';
 
@@ -59,10 +59,10 @@ export async function makeHarness(directory: string) {
     ...Object.fromEntries(['SystemRoot', 'windir', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP', 'TMPDIR'].flatMap(name => process.env[name] === undefined ? [] : [[name, process.env[name]]])),
     PATH: [bin, dirname(process.execPath), gitDir].join(delimiter), HOME: home, USERPROFILE: home,
     APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local'),
-    GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: '1', GIT_ALLOW_PROTOCOL: 'file',
+    GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: '1', GIT_ALLOW_PROTOCOL: 'file', BOX_BOARD_DEFAULT: '',
     REPLAY_STATE: state, REPLAY_BARE: bare, REPLAY_REMOTE_URL: 'https://github.com/owner/project.git', REPLAY_GH_STANDIN: GH_STANDIN,
   };
-  const env = (actor: Actor) => ({ ...baseEnv, NODE_OPTIONS: `--require "${shim.replaceAll('\\', '/')}"`, REPLAY_ACTOR: actor, BOX_BOUNTY_SETTINGS_DIR: join(directory, `${actor}-settings`) });
+  const env = (actor: Actor) => ({ ...baseEnv, NODE_OPTIONS: `--require "${shim.replaceAll('\\', '/')}"`, REPLAY_ACTOR: actor, BOX_BOARD_DEFAULT: board.url });
   const git = (cwd: string, ...args: string[]): string => {
     const result = spawnSync('git', ['-c', 'user.name=demo', '-c', 'user.email=demo@invalid', ...args], { cwd, env: baseEnv, encoding: 'utf8' });
     if (result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr}`);
@@ -88,16 +88,13 @@ export async function makeHarness(directory: string) {
     schema: SCHEMA, out: OUT, replayDir: directory, testing: false,
     providers: { stripe: { api: stripeUrl, key: 'sk_test_standin' }, paypal: { api: paypalUrl, clientId: 'standin', secret: 'standin' } },
   });
-  // The settings folders the tools read (the script's own writer): the board address only, as the script writes them.
-  writeSettings(join(directory, 'owner-settings'), board.url);
-  writeSettings(join(directory, 'solver-settings'), board.url);
   const sessions: Record<Actor, string> = {
     owner: await newSession(board.env.DB, OWNER.id, OWNER.login, Date.now()),
     solver: await newSession(board.env.DB, SOLVER.id, SOLVER.login, Date.now()),
   };
   const ctx: Record<string, any> = buildContext({
     folder: directory, cli: CLI, env,
-    ownerWorkspace: poster, solverWorkspace: solver, solverRoot: solver,
+    ownerWorkspace: poster, solverWorkspace: solver,
     repository: 'owner/project', solverRepository: 'solver/project', solverPush: bare, land: bare,
     board: { url: board.url, db: board.env.DB, refresh: () => board.refresh() },
     sessions, owner: OWNER, solver: SOLVER,

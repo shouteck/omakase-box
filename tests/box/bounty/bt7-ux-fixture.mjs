@@ -15,7 +15,6 @@ const repo = join(root, 'repo');
 const bin = join(root, 'bin');
 const ghProgram = join(bin, process.platform === 'win32' ? 'gh.exe' : 'gh');
 const stateFile = join(root, 'offline-github.json');
-const settingsDir = join(root, 'settings');
 const transportPreload = join(root, 'transport-preload.cjs');
 const write = (path, content) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, content); };
 const run = (program, args, cwd = root, env = process.env) => {
@@ -58,7 +57,7 @@ plainComponents(dirname(root));
 mkdirSync(repo, { recursive: true });
 write(marker, JSON.stringify({ root, kind: 'BT7-disposable-offline-fixture' }));
 write(transportPreload, `const cp = require('node:child_process');\nconst original = cp.spawnSync;\ncp.spawnSync = function(program, args, options) {\n  if (/(^|[\\\\/])git(?:\\.exe)?$/i.test(program) && Array.isArray(args)) args = args.map(arg => arg === 'https://github.com/owner/project.git' ? process.env.BT8A_GIT_REMOTE : arg);\n  return original.call(this, program, args, options);\n};\nrequire('node:module').syncBuiltinESMExports();\nif (process.platform === 'win32' && require('node:path').resolve(process.execPath).toLowerCase() === ${JSON.stringify(ghProgram.toLowerCase())}) {\n  const args = process.argv.slice(2);\n  if (process.argv[1] !== undefined) args.unshift(require('node:path').basename(process.argv[1]));\n  process.argv.splice(1, process.argv.length - 1, 'gh.exe', ...args);\n  require(${JSON.stringify(join(bin, 'gh.cjs'))});\n  process.exit(0);\n}\n`);
-write(join(root, 'invoke.cjs'), `const {spawnSync}=require('node:child_process');\nconst {delimiter}=require('node:path');\nconst env={...process.env,PATH:${JSON.stringify(bin)}+delimiter+(process.env.PATH||''),BT15_GH_PROGRAM:${JSON.stringify(ghProgram)},BT7_UX_STATE:${JSON.stringify(stateFile)},BOX_BOUNTY_SETTINGS_DIR:${JSON.stringify(settingsDir)},BT8A_GIT_REMOTE:${JSON.stringify(join(root, 'remote.git'))},NODE_OPTIONS:(process.env.NODE_OPTIONS||'')+' --require '+${JSON.stringify(transportPreload.replaceAll('\\', '/'))}};\nconst result=spawnSync(${JSON.stringify(process.execPath)},[${JSON.stringify(cli)},...process.argv.slice(2),'--repo',${JSON.stringify(repo)}],{cwd:${JSON.stringify(repo)},env,stdio:'inherit',windowsHide:true});\nprocess.exit(result.status??1);\n`);
+write(join(root, 'invoke.cjs'), `const {spawnSync}=require('node:child_process');\nconst {delimiter}=require('node:path');\nconst env={...process.env,PATH:${JSON.stringify(bin)}+delimiter+(process.env.PATH||''),BT15_GH_PROGRAM:${JSON.stringify(ghProgram)},BT7_UX_STATE:${JSON.stringify(stateFile)},BOX_BOARD_DEFAULT:'',BT8A_GIT_REMOTE:${JSON.stringify(join(root, 'remote.git'))},NODE_OPTIONS:(process.env.NODE_OPTIONS||'')+' --require '+${JSON.stringify(transportPreload.replaceAll('\\', '/'))}};\nconst result=spawnSync(${JSON.stringify(process.execPath)},[${JSON.stringify(cli)},...process.argv.slice(2),'--repo',${JSON.stringify(repo)}],{cwd:${JSON.stringify(repo)},env,stdio:'inherit',windowsHide:true});\nprocess.exit(result.status??1);\n`);
 write(join(bin, 'omakase-box.cmd'), `@"${process.execPath}" "${join(root, 'invoke.cjs')}" %*\r\n`);
 write(join(bin, 'omakase-box'), `#!/bin/sh\nexec '${process.execPath.replaceAll('\\', '/').replaceAll("'", "'\\''")}' '${join(root, 'invoke.cjs').replaceAll('\\', '/').replaceAll("'", "'\\''")}' "$@"\n`);
 chmodSync(join(bin, 'omakase-box'), 0o755);
@@ -115,9 +114,6 @@ else {
   chmodSync(join(bin, 'gh'), 0o755);
 }
 write(stateFile, JSON.stringify({ issues: [], comments: [], prs: [], labels: [] }));
-// The fixture owner allowed the tool once for every project — permission
-// lives outside the repository in BT8.
-write(join(settingsDir, 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', default: { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [] }, projects: {} }, null, 2));
 git(repo, ['init', '-b', 'main', '-q']);
 git(repo, ['config', 'core.autocrlf', 'false']);
 write(join(repo, 'greeting.txt'), 'Welcome.\n\nNew shoppers: browse products.\nReturning shoppers: start a new basket.\nGuest checkout: available.\n');

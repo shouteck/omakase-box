@@ -1,5 +1,5 @@
 // BT52 — a later agent on another machine can finish a bounty. A real second
-// clone of the bare remote with its own owner-settings folder; it reads the bounty from GitHub.
+// clone of the bare remote; it reads the bounty from GitHub.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,25 +8,13 @@ import { applyBounty, closeBounty, loadRecord, lookBounty, postBounty, renderSta
 import { fixture, headOfPull, postedFixture, refused, type GithubFixture } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
 
-const allowed = (bounty: 'allowed' | 'ask' | null | 'nothing-written'): string => {
-  const dir = join(runRoot('bt52-settings'), 'settings');
-  mkdirSync(dir, { recursive: true });
-  if (bounty !== 'nothing-written') writeFileSync(join(dir, 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': { bounty, at: '2026-10-01T00:00:00.000Z', changes: [] } } }));
-  return dir;
-};
-
-// Run on the other machine: its own clone and its own owner settings.
-function machineB(world: GithubFixture, bounty: 'allowed' | 'ask' | null | 'nothing-written' = 'allowed') {
+// Run on the other machine: its own clone.
+function machineB(world: GithubFixture) {
   git(world.bare, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
   const repo = join(runRoot('bt52-machine-b'), 'repo');
   execFileSync('git', ['-c', `safe.directory=${world.bare}`, 'clone', '--no-local', world.bare, repo], { encoding: 'utf8', stdio: 'pipe' });
   git(repo, ['remote', 'set-url', 'origin', 'git@github.com:owner/project.git']);
-  const settings = allowed(bounty);
-  const on = <T>(action: () => T): T => {
-    const before = process.env.BOX_BOUNTY_SETTINGS_DIR;
-    process.env.BOX_BOUNTY_SETTINGS_DIR = settings;
-    try { return action(); } finally { process.env.BOX_BOUNTY_SETTINGS_DIR = before; }
-  };
+  const on = <T>(action: () => T): T => action();
   return { repo, on };
 }
 

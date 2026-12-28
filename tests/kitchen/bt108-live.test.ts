@@ -235,7 +235,7 @@ describe.skipIf(WIN)('git signs in as the actor only', () => {
     const fill = (env: Record<string, string>) => spawnSync('git', ['credential', 'fill'], { input: 'protocol=https\nhost=github.com\n\n', env, encoding: 'utf8', cwd: dir });
     // Control: without the script's environment, the saved helpers answer.
     expect(fill(base).stdout).toMatch(/HELPER-VALUE/);
-    const solver = fill(childEnv(base, join(dir, 'solver-gh'), join(dir, 'data')));
+    const solver = fill(childEnv(base, join(dir, 'solver-gh')));
     expect(solver.stdout).toContain('password=SIGN-IN-solver-gh');
     expect(solver.stdout).not.toContain('OTHER-HELPER-VALUE');
     expect(solver.stdout).not.toContain('SYSTEM-HELPER-VALUE');

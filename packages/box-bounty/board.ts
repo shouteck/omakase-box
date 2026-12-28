@@ -9,8 +9,8 @@ import { CHARGE_WORDS } from '../box-platform/src/charge-words.js';
 import { checkedPaying, payingShape, paymentLine, paymentOf, rewardDoubts, unsureOf, type Paying } from './pay.js';
 import { boundAmount } from './format.js';
 import { isOpenStage, listRecords, type BountyRecord } from './record.js';
-import { loadSettings } from './settings.js';
 import { readStored } from './keep.js';
+import { repositoryAddress } from './repository.js';
 import { quoteForeign } from './notice.js';
 
 // What the website answered, for this process only: nothing read is written.
@@ -20,7 +20,7 @@ export function metaSet(root: string, key: string, value: string | null): void {
   if (value === null) answered.delete(`${root}\0${key}`); else answered.set(`${root}\0${key}`, value);
 }
 
-/** The public deployment's address. Settings choose another or none; no test run may reach it (boardAddress). */
+/** The public deployment's address. BOX_BOARD_DEFAULT chooses another or none; the shared test setup always sets it. */
 export const BOARD_DEFAULT = 'https://omakasebox.dev';
 
 const DEADLINE_MS = 2500;
@@ -31,10 +31,20 @@ const READ_FRESH_MS = 300000; // The board itself says polling faster gains noth
 
 const readKey = (id: string): string => `board_read:${id}`;
 
+/** The address in one spelling, or null: https anywhere, http only on this machine; nothing but the host. */
+export function boardAddressOf(value: string): string | null {
+  if (value === '') return '';
+  let url: URL;
+  try { url = new URL(value); } catch { return null; }
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return null;
+  if (url.username !== '' || url.password !== '' || url.pathname !== '/' || url.search !== '' || url.hash !== '') return null;
+  return url.origin;
+}
+
+/** The website's address; '' (also for a value that is not an address) turns every call to it off. */
 export function boardAddress(): string {
-  // Settings kept elsewhere mean a test or a trial: the live board is only ever named, not assumed.
-  const fallback = process.env['BOX_BOARD_DEFAULT'] ?? (process.env['BOX_BOUNTY_SETTINGS_DIR'] === undefined ? BOARD_DEFAULT : '');
-  try { return loadSettings().board ?? fallback; } catch { return ''; }
+  return boardAddressOf(process.env['BOX_BOARD_DEFAULT'] ?? BOARD_DEFAULT) ?? '';
 }
 const boardOn = (): boolean => boardAddress() !== '';
 
@@ -219,17 +229,18 @@ function factFrom(id: string, detail: Record<string, unknown>, at: string, payee
 
 /** BT109: one public read of a bounty for a solver's one-line status: the payment fact, the poster, the bounty's state, and the
     solution number the owner accepted (null when none, or when the board does not say). Never kept; never signed in. */
-export function readBountyView(id: string): { readonly fact: BoardFact; readonly poster: string | null; readonly state: string | null; readonly accepted: number | null } | null {
+export function readBountyView(id: string): { readonly fact: BoardFact; readonly poster: string | null; readonly state: string | null; readonly accepted: number | null; readonly repository: string | null } | null {
   if (boardAddress() === '') return null;
   const at = new Date().toISOString();
   const read = readBountyDetail(id);
-  if ('failed' in read) return { fact: read.failed === 'the board does not list it' ? { kind: 'not-listed', at } : { kind: 'unreachable', at, reason: read.failed }, poster: null, state: null, accepted: null };
+  if ('failed' in read) return { fact: read.failed === 'the board does not list it' ? { kind: 'not-listed', at } : { kind: 'unreachable', at, reason: read.failed }, poster: null, state: null, accepted: null, repository: null };
   const bounty = isObject(read.detail['bounty']) ? read.detail['bounty'] : {};
   const accepted = isObject(bounty['accepted']) ? countOr(bounty['accepted']['pull_request']) : null;
   return {
     fact: factFrom(id, read.detail, at) ?? { kind: 'unreachable', at, reason: 'its answer could not be read' },
     poster: isObject(bounty['owner']) ? loginOr(bounty['owner']['login']) : null,
     state: typeof bounty['state'] === 'string' ? bounty['state'] : null,
+    repository: isObject(bounty['repository']) && typeof bounty['repository']['name'] === 'string' ? repositoryAddress(bounty['repository']['name']) : null,
     accepted: accepted !== null && accepted > 0 ? accepted : null
   };
 }

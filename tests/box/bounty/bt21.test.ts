@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { applyBounty, closeBounty, loadRecord, renderStatus, resolveRepoRoot, setMergeNoticeListener, settingsFile } from '../../../packages/box-bounty/index.js';
+import { applyBounty, closeBounty, loadRecord, renderStatus, resolveRepoRoot, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
 import { postedFixture, refused, prHead, commitFor } from './github-fixture.js';
 import { RECORDS_DIR_REL, boxFile, git, makeRepo, recordsDir, runRoot, write } from './support.js';
 

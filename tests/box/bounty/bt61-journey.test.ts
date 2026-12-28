@@ -88,7 +88,6 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     expect(closed).toMatchObject({ id, outcome: 'already-ended' });
     expect(closed['stage']).toBe('applied');
     expect(closed['reason']).toBeNull();
-    writeFileSync(join(scratch, 'settings', 'unused.txt'), 'x');
   }));
 });
 

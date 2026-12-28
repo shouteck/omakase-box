@@ -14,6 +14,7 @@ import { git } from './support.js';
 import { fixture, refused, type GithubFixture } from './github-fixture.js';
 import { runRoot } from './support.js';
 import { scratchHome } from './scratch-home.js';
+import { setBoardAddress } from './test-env.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..', '..');
 const BOARD_STANDIN = join(ROOT, 'tests', 'box', 'bounty', 'board-standin.cjs');
@@ -31,14 +32,11 @@ async function startBoard(): Promise<{ readonly url: string; readonly folder: st
   return { url, folder, stop: () => server.kill() };
 }
 
-/** Points the tool at the stand-in board for the duration of `run` (the settings file names the board). */
-function withBoard(scratch: string, url: string, routes: Record<string, unknown>, run: () => void): void {
-  const folder = join(scratch, 'settings');
-  const settings = join(folder, 'settings.json');
-  const before = readFileSync(settings, 'utf8');
-  writeFileSync(settings, JSON.stringify({ ...JSON.parse(before), board: url }));
+/** Points the tool at the stand-in board for the duration of `run`. */
+function withBoard(url: string, routes: Record<string, unknown>, run: () => void): void {
+  setBoardAddress(url);
   writeFileSync(join(board.folder, 'routes.json'), JSON.stringify(routes));
-  try { run(); } finally { writeFileSync(settings, before); }
+  try { run(); } finally { setBoardAddress(''); }
 }
 let board: Awaited<ReturnType<typeof startBoard>>;
 afterAll(() => board?.stop());
@@ -117,7 +115,7 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
         const { repo, id, scratch } = g;
         const first = g.pr('solver');
         acceptBounty(repo, id, 1, first);
-        withBoard(scratch, board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, payment: { state: 'owner-decides' } } } } }, () => {
+        withBoard(board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, payment: { state: 'owner-decides' } } } } }, () => {
           expect(unacceptBounty(repo, id).lines).toEqual(['Withdrawn: #1. The bounty is open again.']);
         });
         expect(commentsOf(g)).toEqual([acceptText(id, 1, first), unacceptText(id)]);
@@ -145,7 +143,7 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
       const { repo, id, scratch } = g;
       const sha = g.pr('solver');
       acceptBounty(repo, id, 1, sha);
-      withBoard(scratch, board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, payment: { state: 'owed', charge: { state: 'charging' } } } } } }, () => {
+      withBoard(board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, payment: { state: 'owed', charge: { state: 'charging' } } } } } }, () => {
         refused(() => unacceptBounty(repo, id), 'payment-started');
       });
       expect(commentsOf(g)).toEqual([acceptText(id, 1, sha)]);
@@ -172,7 +170,7 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
         ['a payment that says it was not received', { state: 'says-not-received' }, true],
       ];
       for (const [label, payment, refuse] of cases) {
-        withBoard(scratch, board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, payment } } } }, () => {
+        withBoard(board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, payment } } } }, () => {
           if (refuse) {
             refused(() => unacceptBounty(repo, id), 'payment-started');
             expect(commentsOf(g).at(-1), `${label}: nothing sent`).toBe(acceptText(id, 1, sha));
@@ -199,7 +197,7 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
       // The website shows the bounty closed once the accept hint has been sent; a bounty closed with no solution shows the same state.
       const reasons = ['closed', 'closed-none'].map(state => {
         let reason = '';
-        withBoard(scratch, board.url, detail(state), () => {
+        withBoard(board.url, detail(state), () => {
           try { takeBounty(id); } catch (error) { reason = String((error as { reason?: string }).reason); }
         });
         return reason;
@@ -254,7 +252,7 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
       const websiteEvents = (/const EVENTS[^=]*= \[([^\]]*)\]/.exec(readFileSync(join(ROOT, 'packages', 'box-platform', 'src', 'hint.ts'), 'utf8'))?.[1] ?? '')
         .split(',').map(word => word.trim().replace(/'/g, '')).filter(Boolean);
       for (const event of ['closed', 'posted'] as const) {
-        withBoard(scratch, board.url, {}, () => sendHint('owner/project', 12, id, event));
+        withBoard(board.url, {}, () => sendHint('owner/project', 12, id, event));
         const hint = readFileSync(join(board.folder, 'requests.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(entry => entry.path === '/api/hint').at(-1);
         const sent = JSON.parse(hint.body);
         expect(sent.repository).toBe('owner/project');
@@ -287,7 +285,7 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     fixture(g => {
       const { repo, id, scratch } = g;
       const sha = g.pr('solver');
-      withBoard(scratch, board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, owner: { login: 'owner' }, accepted: { pull_request: 1 }, payment: { state: 'owed', owed: { to: 'solver', amount: 5 } }, pays_on_merge: true, pay_on_merge: { automatic_charge_off: false, solvers: [{ login: 'solver', can_receive: true }] } } } } }, () => {
+      withBoard(board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, owner: { login: 'owner' }, accepted: { pull_request: 1 }, payment: { state: 'owed', owed: { to: 'solver', amount: 5 } }, pays_on_merge: true, pay_on_merge: { automatic_charge_off: false, solvers: [{ login: 'solver', can_receive: true }] } } } } }, () => {
         const result = acceptBounty(repo, id, 1, sha);
         expect(result.lines[0]).toBe('Accepted: #1 by @solver.');
         expect(result.lines[1]).toMatch(/^Payment: \$\d+ to @solver, automatic\.$/);

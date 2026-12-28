@@ -3,7 +3,7 @@
 // document must still round-trip through JSON unchanged, and the hostile text may appear only under a field the document's
 // closing `foreignFields` list names, never in the tool's own fields (`schema`, `outcome`, `next`, ...).
 import { describe, expect, it } from 'vitest';
-import { applyDocument, closeAttemptDocument, closeDocument, postPreviewDocument, takeDocument } from '../../../packages/box-bounty/json.js';
+import { applyDocument, closeDocument, postPreviewDocument, takeDocument } from '../../../packages/box-bounty/json.js';
 import type { PostPreview } from '../../../packages/box-bounty/post.js';
 import type { BountyRecord } from '../../../packages/box-bounty/record.js';
 
@@ -28,8 +28,7 @@ const documents: Record<string, Record<string, unknown>> = {
     { notOnGitHub: null, pending: null, closedNote: null, payMessage: [HOSTILE], next: 'omakase-box look bt-111111111111 1' },
     [HOSTILE], []),
   close: closeDocument({ outcome: 'closed', record }, { reason: null, pay: [HOSTILE], pending: null, closedNote: null }, [HOSTILE], []),
-  take: takeDocument({ kind: 'taken', lines: [HOSTILE], taken: { repository: 'owner/project', stage: 'taken', workspace: '/tmp/work' } }, 'bt-111111111111', []),
-  'close-attempt': closeAttemptDocument('bt-111111111111', HOSTILE, [])
+  take: takeDocument({ kind: 'taken', lines: [HOSTILE], repository: 'owner/project', branch: 'box-solve/bt-111111111111', bountyBranch: 'box-bounty/bt-111111111111', baseCommit: 'a'.repeat(40), workspace: '/tmp/work', reward: 1 }, 'bt-111111111111', [])
 };
 
 describe('BT61: a stranger\'s text keeps its boundary in every new document', () => {

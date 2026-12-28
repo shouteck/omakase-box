@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { attemptStatus, submitTakenResult, takenOverview } from '../../../packages/box-bounty/attempt.js';
 import { BountyRefused } from '../../../packages/box-bounty/errors.js';
-import { defaultWorkspace, loadTaken, takeBounty } from '../../../packages/box-bounty/take.js';
-import { setBoardAddress } from './owner-settings.js';
+import { loadTaken, takeBounty, workFolder } from '../../../packages/box-bounty/take.js';
+import { setBoardAddress } from './test-env.js';
 import { postedFixture, type GhState } from './github-fixture.js';
 import { postedRow, pullRow, websiteAnswer, type Run } from './website-answer.js';
 import { git, runRoot } from './support.js';
@@ -52,9 +52,9 @@ function takeAndCommit(update: (change: Partial<GhState>) => void, id: string): 
   update({ account: 'solver' });
   const taken = takeBounty(id);
   if (taken.kind !== 'taken') throw new Error('not taken');
-  writeFileSync(join(taken.taken.workspace!, 'app.txt'), 'fixed\n');
-  git(taken.taken.workspace!, ['commit', '-qam', 'Fix app.txt']);
-  return { workspace: taken.taken.workspace! };
+  writeFileSync(join(taken.workspace, 'app.txt'), 'fixed\n');
+  git(taken.workspace, ['commit', '-qam', 'Fix app.txt']);
+  return { workspace: taken.workspace };
 }
 const prsOf = (state: () => GhState): GhState['prs'] => state().prs;
 const githubReads = (calls: string[][], since: number): string[] => calls.slice(since).map(call => call.join(' '));
@@ -77,7 +77,7 @@ describe('take (BT117)', { timeout: 120000 }, () => {
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base, ''); }));
     withBoard(() => {
       expect(() => takeBounty(id)).toThrow(expect.objectContaining({ reason: 'board-unread' }));
-      expect(existsSync(defaultWorkspace(id))).toBe(false);
+      expect(existsSync(workFolder(id))).toBe(false);
       expect(loadTaken(id)).toBeNull();
     });
   });
@@ -88,15 +88,15 @@ describe('take (BT117)', { timeout: 120000 }, () => {
     withBoard(() => {
       const taken = takeBounty(id);
       if (taken.kind !== 'taken') throw new Error('not taken');
-      expect(taken.taken.workspace).toBe(join(process.env['HOME']!, 'omakase-box', id));
-      expect(existsSync(join(taken.taken.workspace!, '.git'))).toBe(true);
-      expect(existsSync(join(taken.taken.workspace!, 'work'))).toBe(false);
+      expect(taken.workspace).toBe(join(process.env['HOME']!, 'omakase-box', id));
+      expect(existsSync(join(taken.workspace, '.git'))).toBe(true);
+      expect(existsSync(join(taken.workspace, 'work'))).toBe(false);
     });
   });
 
   it('a folder that appears between the board read and the checkout is refused as workspace-exists, and a file in it is kept', async () => {
     const { id, base } = postedWorld();
-    const place = defaultWorkspace(id);
+    const place = workFolder(id);
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }), { folder: place, file: 'keep.txt', text: 'theirs\n' });
     withBoard(() => {
       expect(() => takeBounty(id)).toThrow(expect.objectContaining({ reason: 'workspace-exists', message: expect.stringContaining(place) }));
@@ -106,28 +106,6 @@ describe('take (BT117)', { timeout: 120000 }, () => {
     });
   });
 
-  it('--into a relative folder makes the checkout in that folder itself, recorded as a full path, with no work folder inside', async () => {
-    const { id, base } = postedWorld();
-    serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
-    const before = process.cwd();
-    const scratch = runRoot('bt117-into');
-    mkdirSync(scratch, { recursive: true });
-    process.chdir(scratch);
-    try {
-      withBoard(() => {
-        const taken = takeBounty(id, { into: 'mine' });
-        if (taken.kind !== 'taken') throw new Error('not taken');
-        const expected = join(process.cwd(), 'mine');
-        expect(taken.taken.workspace).toBe(expected);
-        expect(existsSync(join(expected, '.git'))).toBe(true);
-        expect(existsSync(join(expected, 'work'))).toBe(false);
-        expect(loadTaken(id)?.workspace).toBe(expected);
-      });
-    } finally {
-      process.chdir(before);
-    }
-  });
-
   it('a take that fails halfway leaves nothing it made: the home folder stays as it was', async () => {
     const { id, base } = postedWorld();
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
@@ -135,7 +113,7 @@ describe('take (BT117)', { timeout: 120000 }, () => {
       // The bounty's branch is gone from GitHub: the clone fails before any checkout exists.
       git(bare, ['update-ref', '-d', `refs/heads/box-bounty/${id}`]);
       expect(() => takeBounty(id)).toThrow();
-      expect(existsSync(defaultWorkspace(id))).toBe(false);
+      expect(existsSync(workFolder(id))).toBe(false);
       expect(existsSync(join(process.env['HOME']!, 'omakase-box'))).toBe(false);
       expect(loadTaken(id)).toBeNull();
     });
@@ -145,12 +123,12 @@ describe('take (BT117)', { timeout: 120000 }, () => {
     const { id, base } = postedWorld();
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
     withBoard(() => {
-      mkdirSync(defaultWorkspace(id), { recursive: true });
-      writeFileSync(join(defaultWorkspace(id), 'keep.txt'), 'mine\n');
-      expect(() => takeBounty(id)).toThrow(expect.objectContaining({ reason: 'workspace-exists', message: expect.stringContaining(defaultWorkspace(id)) }));
-      expect(readFileSync(join(defaultWorkspace(id), 'keep.txt'), 'utf8')).toBe('mine\n');
+      mkdirSync(workFolder(id), { recursive: true });
+      writeFileSync(join(workFolder(id), 'keep.txt'), 'mine\n');
+      expect(() => takeBounty(id)).toThrow(expect.objectContaining({ reason: 'workspace-exists', message: expect.stringContaining(workFolder(id)) }));
+      expect(readFileSync(join(workFolder(id), 'keep.txt'), 'utf8')).toBe('mine\n');
       expect(loadTaken(id)).toBeNull();
-      rmSync(defaultWorkspace(id), { recursive: true, force: true });
+      rmSync(workFolder(id), { recursive: true, force: true });
     });
   });
 
@@ -164,7 +142,7 @@ describe('take (BT117)', { timeout: 120000 }, () => {
       expect(takenOverview()).toEqual([]);
       expect(() => attemptStatus(id)).toThrow(expect.objectContaining({ reason: 'not-taken' }));
       expect(() => submitTakenResult(id)).toThrow(expect.objectContaining({ reason: 'not-taken' }));
-      // Reading deletes nothing, and a take writes over the record and makes the folder again.
+      // The folder was the whole record: a take makes it again.
       expect(loadTaken(id)).toBeNull();
       const again = takeBounty(id);
       expect(again.kind).toBe('taken');
@@ -301,8 +279,8 @@ describe('the payment line for each ending (BT117)', { timeout: 120000 }, () => 
       update({ account: 'solver' });
       const taken = takeBounty(id);
       if (taken.kind !== 'taken') throw new Error('not taken');
-      writeFileSync(join(taken.taken.workspace!, 'app.txt'), 'fixed\n');
-      git(taken.taken.workspace!, ['commit', '-qam', 'Fix app.txt']);
+      writeFileSync(join(taken.workspace, 'app.txt'), 'fixed\n');
+      git(taken.workspace, ['commit', '-qam', 'Fix app.txt']);
       const number = Number(/^Submitted: #(\d+)/.exec(submitTakenResult(id).text)![1]);
       git(bare, ['update-ref', `refs/heads/box-bounty/${id}`, `refs/heads/box-solve/${id}-solver`]);
       expect(number).toBeGreaterThan(0);

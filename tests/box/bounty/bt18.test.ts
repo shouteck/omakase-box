@@ -2,8 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { settingsFile } from '../../../packages/box-bounty/index.js';
-import { CLI_DIST, ROOT, makeRepo, runRoot } from './support.js';
+import { CLI_DIST, ROOT, makeRepo, runRoot, testHome } from './support.js';
 import { unpostedFixture } from './github-fixture.js';
 
 // BT18: every command reads options through one parser driven by one table —
@@ -28,7 +27,8 @@ describe('1. --help and -h on every command', () => {
         expect(run.stdout.startsWith(`usage: omakase-box${command === '' ? ' ' : ` ${command}`}`)).toBe(true);
         expect(run.stderr).toBe('');
         expect(readdirSync(dir)).toEqual([]);
-        expect(existsSync(settingsFile())).toBe(false);
+        expect(existsSync(testHome)).toBe(true);
+        expect(readdirSync(testHome)).toEqual([]);
       });
     }
   }

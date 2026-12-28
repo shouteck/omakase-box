@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadRecord, loadSettings, loadState, postBounty, renderStatus, repositoryIdentity, settingsFile } from '../../../packages/box-bounty/index.js';
+import { loadRecord, postBounty, renderStatus, repositoryIdentity } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, git, makeRepo, readRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
 import { postedFixture, unpostedFixture, refused, withoutGh, prHead, commitFor } from './github-fixture.js';
 
@@ -13,25 +13,19 @@ function repo(address = 'owner/project'): string {
   return root;
 }
 const cli = (root: string, ...args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd: root, encoding: 'utf8', env: process.env, timeout: 30000 });
-const saved = () => existsSync(settingsFile()) ? readFileSync(settingsFile(), 'utf8') : null;
-const oldLevel = (bounty: string) => ({ bounty, at: '2026-10-13T00:00:00.000Z', changes: [] });
 
 describe('old owner verbs through the built CLI', () => {
-  it.each(['setup', 'allow', 'ask', 'off', 'on', 'answer', 'summary'])('old owner %s is refused before settings or GitHub calls', verb => {
+  it.each(['setup', 'allow', 'ask', 'off', 'on', 'answer', 'summary'])('old owner %s is refused before GitHub calls', verb => {
     const root = repo();
-    const before = saved();
     const run = cli(root, 'owner', verb);
     expect(run.status).toBe(3);
     expect(run.stderr).toContain('command-removed');
     expect(run.stderr).toContain('next: omakase-box');
-    expect(saved()).toBe(before);
   });
-  // @guards O3
-  it('stray arguments and unknown or hard-stop settings are named refusals with no write', () => {
+  it('stray arguments and removed commands are named refusals', () => {
     const root = repo();
     // BT18: unknown options and extra words are usage errors (exit 2) that
-    // name what was wrong; bad addresses and unknown or hard-stop settings
-    // stay named refusals (exit 3). Every case writes nothing.
+    // name what was wrong; removed commands stay named refusals (exit 3).
     for (const [args, status, needle] of [
       [['allow', 'owner/project', 'stray'], 3, 'command-removed'],
       [['allow', '--yes'], 3, 'command-removed'],
@@ -42,7 +36,6 @@ describe('old owner verbs through the built CLI', () => {
       const run = cli(root, ...args);
       expect(run.status).toBe(status);
       expect(run.stderr).toContain(needle);
-      expect(saved()).toBeNull();
     }
   });
 });

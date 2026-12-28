@@ -11,7 +11,7 @@ import { readFormat } from './format.js';
 import { emitMergeNotice,plainLine,showPath } from './notice.js';
 import { appendEvents,isOpenStage,setRecordRebuilder,transitionTo } from './record.js';
 import type { BountyRecord,StageEvent } from './record.js';
-import { requireRepository } from './settings.js';
+import { requireRepository } from './repository.js';
 import { readStored } from './keep.js';
 
 // The commits a merge brings in that `look` does not show: beneath the posted one, on neither the current nor the main branch.

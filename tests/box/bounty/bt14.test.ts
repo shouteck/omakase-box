@@ -57,7 +57,6 @@ describe('a failed refresh names the reason — and a hopeless one offers no ret
 
 describe('the payment', () => {
   it('a paid apply says the payment once, on its own line', () => fixture5(({ repo, id, scratch, pr }) => {
-    writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' } } } }));
     pr('solver');
     const applied = cli(repo, ['bounty', 'apply', id, '1', prHead(Number('1')) ?? '']);
     expect(applied.status).toBe(0);

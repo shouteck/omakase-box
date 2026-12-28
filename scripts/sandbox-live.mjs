@@ -347,7 +347,7 @@ export function buildContext(o) {
         console.error(`the solver did not discover the bounty ${id}; ${said}`);
         throw new Error(`the solver did not discover the bounty ${id}; ${said}`);
       }
-      const taken = await ctx.tool('solver', 'take', id, '--into', join(o.solverRoot, `attempt-${id}`), '--json');
+      const taken = await ctx.tool('solver', 'take', id, '--json');
       // Each fix differs from the last one, since earlier fixes are already on the default branch.
       writeFileSync(join(taken.workspace, 'app.txt'), `fixed for ${id}\n`);
       gitRun(taken.workspace, o.env('solver'), 'add', 'app.txt');
@@ -355,6 +355,8 @@ export function buildContext(o) {
       record({ kind: 'branch', repository: o.solverRepository, ref: taken.branch, as: 'solver' });
       gitRun(taken.workspace, o.env('solver'), 'push', o.solverPush, taken.branch);
       const submitted = await ctx.tool('solver', 'submit', id, '--json');
+      // submit pushes its own branch; the run closes that one too.
+      record({ kind: 'branch', repository: o.solverRepository, ref: submitted.branch, as: 'solver' });
       record({ kind: 'pull', repository: o.repository, number: submitted.pullRequest.number, as: 'solver' });
       return { number: submitted.pullRequest.number, sha: gitRun(taken.workspace, o.env('solver'), 'rev-parse', 'HEAD') };
     },
@@ -445,15 +447,6 @@ export function redacted(text, values) {
   let out = String(text);
   for (const value of values) if (typeof value === 'string' && value.length >= 4) out = out.split(value).join('<hidden>');
   return out;
-}
-
-/** One settings folder: the board address changes; everything a tool command or an earlier start saved stays. */
-export function writeSettings(directory, board) {
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const file = join(directory, 'settings.json');
-  let saved = {};
-  if (existsSync(file)) { try { saved = JSON.parse(readFileSync(file, 'utf8')) ?? {}; } catch { saved = {}; } }
-  writeFileSync(file, JSON.stringify({ kind: 'box-owner-settings', repositories: {}, ...saved, board }));
 }
 
 /** Adds one pattern to a clone's .git/info/exclude (once), so git ignores it without a commit. */

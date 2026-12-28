@@ -15,17 +15,16 @@ function world(label: string) {
   const root = runRoot(`bt65-${label}`);
   const home = join(root, 'home');
   const work = join(root, 'work');
-  const settings = join(root, 'settings');
   const stub = join(root, 'stub');
   const calls = join(root, 'npm-calls.txt');
-  for (const dir of [join(home, '.claude'), join(home, '.agents'), work, settings, stub]) mkdirSync(dir, { recursive: true });
+  for (const dir of [join(home, '.claude'), join(home, '.agents'), work, stub]) mkdirSync(dir, { recursive: true });
   git(work, ['init', '-q', '.']);
   if (process.platform === 'win32') writeFileSync(join(stub, 'npm.cmd'), `@echo off\r\necho %* >> "${calls}"\r\nexit /b 1\r\n`);
   else { writeFileSync(join(stub, 'npm'), `#!/bin/sh\necho "$@" >> "${calls}"\nexit 1\n`); chmodSync(join(stub, 'npm'), 0o755); }
-  const env = { ...process.env, HOME: home, USERPROFILE: home, BOX_BOUNTY_SETTINGS_DIR: settings, PATH: `${stub}${delimiter}${process.env['PATH'] ?? ''}` };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, PATH: `${stub}${delimiter}${process.env['PATH'] ?? ''}` };
   const run = (entry: string, args: string[]) => spawnSync(process.execPath, [entry, ...args], { cwd: work, encoding: 'utf8', env, timeout: 60000 });
   const npmCalls = (): string => (existsSync(calls) ? readFileSync(calls, 'utf8') : '');
-  return { home, work, settings, run, npmCalls };
+  return { home, work, run, npmCalls };
 }
 
 /** Every file under the given folders, by relative path and size, so any write shows. `.git` is left out. */
@@ -47,7 +46,7 @@ function snapshot(...roots: string[]): string[] {
 describe('BT65: setup acts only on exactly what it was asked', () => {
   it('1. --help and -h print what setup does and write nothing', () => {
     const w = world('help');
-    const before = snapshot(w.home, w.work, w.settings);
+    const before = snapshot(w.home, w.work);
     for (const flag of ['--help', '-h']) {
       const ran = w.run(CLI_DIST, ['setup', flag]);
       expect(ran.status, `${flag}: ${ran.stdout}${ran.stderr}`).toBe(0);
@@ -57,13 +56,13 @@ describe('BT65: setup acts only on exactly what it was asked', () => {
       expect(text.toLowerCase()).toContain('edits to it are replaced');
       expect(text).toContain('own folder');
     }
-    expect(snapshot(w.home, w.work, w.settings)).toEqual(before);
+    expect(snapshot(w.home, w.work)).toEqual(before);
     expect(w.npmCalls(), 'help tried an install').toBe('');
   });
 
   it('2. a typo, a stray word or an extra word is refused with exit 2 and nothing is written', () => {
     const w = world('refuse');
-    const before = snapshot(w.home, w.work, w.settings);
+    const before = snapshot(w.home, w.work);
     for (const args of [['--remov'], ['--help', 'extra'], ['foo'], ['--remove', 'extra'], ['--dry-run']]) {
       const ran = w.run(CLI_DIST, ['setup', ...args]);
       expect(ran.status, `setup ${args.join(' ')}: ${ran.stdout}${ran.stderr}`).toBe(2);
@@ -72,7 +71,7 @@ describe('BT65: setup acts only on exactly what it was asked', () => {
     }
     const typo = w.run(CLI_DIST, ['setup', '--remov']);
     expect(typo.stderr).toContain('did you mean --remove?');
-    expect(snapshot(w.home, w.work, w.settings)).toEqual(before);
+    expect(snapshot(w.home, w.work)).toEqual(before);
     expect(w.npmCalls(), 'a refused setup tried an install').toBe('');
   });
 
@@ -97,13 +96,13 @@ describe('BT65: setup acts only on exactly what it was asked', () => {
     // `overview` is the bare command's own table entry, not a word a person types.
     const commands = [...Object.keys(BOUNTY_COMMANDS).filter(name => name !== 'overview'), 'setup'];
     expect(commands.length).toBeGreaterThan(11);
-    const before = snapshot(w.home, w.work, w.settings);
+    const before = snapshot(w.home, w.work);
     for (const command of commands) {
       const ran = w.run(CLI_DIST, [command, '--help']);
       expect(ran.status, `${command} --help: ${ran.stdout}${ran.stderr}`).toBe(0);
       expect((ran.stdout + ran.stderr).trim().length, `${command} --help printed nothing`).toBeGreaterThan(0);
     }
-    expect(snapshot(w.home, w.work, w.settings)).toEqual(before);
+    expect(snapshot(w.home, w.work)).toEqual(before);
     expect(w.npmCalls()).toBe('');
   });
 });
