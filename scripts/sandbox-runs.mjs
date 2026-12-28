@@ -29,7 +29,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 
 export const AMOUNT_CENTS = 100;
-export const STEPS = ['created', 'posted', 'submitted', 'looked', 'accepted', 'unaccepted', 'merged', 'asked', 'again', 'done'];
+export const STEPS = ['posted', 'submitted', 'looked', 'accepted', 'unaccepted', 'merged', 'asked', 'again', 'done'];
 export const RUN_NAMES = [
   'Stripe, automatic',
   'PayPal, one click',

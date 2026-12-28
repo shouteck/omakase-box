@@ -14,6 +14,7 @@ const seed = (repo: string, n: number, stage: string, fields: Record<string, unk
   writeRecordRaw(repo, id, JSON.stringify({
     kind: 'box-bounty-record',
     id,
+    github: { repository: 'owner/project', account: 'owner', kind: 'history', branch: `box-bounty/${id}`, commit: 'a'.repeat(40), title: `seed ${n}`, body: '', state: 'preparing', issue: null, pending: null },
     stage,
     title: `seed ${n}`,
     createdAt: at,

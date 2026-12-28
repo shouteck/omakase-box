@@ -41,15 +41,17 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
 
 // @guards O1
   it('1: no command on the journey rewrites settings.json; the said-once records land in state.json — the reads up to the first post', () => journey.run(() => {
-    const { repo, id, scratch, pr } = journey;
+    const { scratch, pr } = journey;
     writeFileSync(settings, JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
     // The journey's read commands, each for the first time.
     reads(['status']);
     reads(['status', '--full']);
-    const posted = reads(['post', id, '--to', 'github']);
+    const task = join(scratch, 'SECOND.md');
+    writeFileSync(task, 'Repair the other thing\n');
+    const posted = reads(['post', '--task', task, '--reward', '10']);
     expect(posted.stdout).toContain('— posted');
     pr('solver');
-    // `omakase-box` — the overview. The journey's bounty names its reward at create (BT103): no owner command writes the file.
+    // `omakase-box` — the overview. The journey's bounty names its reward at post (BT103): no owner command writes the file.
     reads([]);
   }));
 

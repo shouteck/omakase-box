@@ -152,10 +152,6 @@
    "surface",
    "exit-sites"
   ],
-  "packages/box-bounty/create.ts": [
-   "surface",
-   "exit-sites"
-  ],
   "packages/box-bounty/errors.ts": [
    "surface",
    "exit-sites"
@@ -185,10 +181,6 @@
    "exit-sites"
   ],
   "packages/box-bounty/github-bounty.ts": [
-   "surface",
-   "exit-sites"
-  ],
-  "packages/box-bounty/github.ts": [
    "surface",
    "exit-sites"
   ],

@@ -5,7 +5,7 @@ import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { closeStores, loadRecord, postBounty, previewPost } from '../../../packages/box-bounty/index.js';
-import { fixture, refused, unpostedFixture, type GithubFixture } from './github-fixture.js';
+import { fixture, refused, sharedFixture, unpostedFixture, type GithubFixture } from './github-fixture.js';
 import { CLI_DIST, git, recordFilePath, ROOT, runRoot, unfinishedId, write } from './support.js';
 
 const taskFile = (text: string): string => {
@@ -66,26 +66,22 @@ describe('posting the same task again', { timeout: 120000 }, () => {
 
   // @guards P10
   it('two posts at the same time make one bounty', async () => {
-    let running: Promise<{ status: number | null; stdout: string; stderr: string }[]> | undefined;
-    let context: GithubFixture | undefined;
-    unpostedFixture(world => {
-      context = world;
-      // Both children start here, with the stand-in's environment.
-      running = Promise.all([0, 1].map(() => new Promise<{ status: number | null; stdout: string; stderr: string }>(done => {
-        const child = spawn(process.execPath, [CLI_DIST, 'bounty', 'post', '--task', 'TASK.md', '--reward', '5'], { cwd: world.repo, env: process.env });
-        let stdout = ''; let stderr = '';
-        child.stdout.on('data', chunk => { stdout += String(chunk); });
-        child.stderr.on('data', chunk => { stderr += String(chunk); });
-        child.on('close', status => done({ status, stdout, stderr }));
-      })));
-    });
-    const runs = await running!;
+    // A world that stays on disk: both children outlive the synchronous call that starts them with the stand-in's environment.
+    const context = sharedFixture('Repair app', undefined, 0, false);
+    const running = context.run(() => Promise.all([0, 1].map(() => new Promise<{ status: number | null; stdout: string; stderr: string }>(done => {
+      const child = spawn(process.execPath, [CLI_DIST, 'bounty', 'post', '--task', 'TASK.md', '--reward', '5'], { cwd: context.repo, env: process.env });
+      let stdout = ''; let stderr = '';
+      child.stdout.on('data', chunk => { stdout += String(chunk); });
+      child.stderr.on('data', chunk => { stderr += String(chunk); });
+      child.on('close', status => done({ status, stdout, stderr }));
+    }))));
+    const runs = await running;
     // The second waits its turn and finds the first one's bounty.
     expect(runs.map(run => run.status), JSON.stringify(runs)).toEqual([0, 0]);
     expect(runs.filter(run => run.stdout.includes('— posted —'))).toHaveLength(1);
     expect(runs.filter(run => run.stdout.includes('— already open for $5 —'))).toHaveLength(1);
-    expect(context!.state().issues).toHaveLength(1);
-    expect(branches(context!.bare)).toHaveLength(1);
+    expect(context.state().issues).toHaveLength(1);
+    expect(branches(context.bare)).toHaveLength(1);
   });
 
   // @guards P10

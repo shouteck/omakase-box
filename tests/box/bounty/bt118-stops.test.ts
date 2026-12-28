@@ -6,7 +6,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync, rmSync
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bountyFolder } from '../../../packages/box-bounty/index.js';
-import { fixture, postedFixture } from './github-fixture.js';
+import { postedFixture, unpostedFixture } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
 
@@ -101,9 +101,9 @@ const once = (context: GithubFixture): void => {
 const ROWS: readonly Row[] = [
   {
     command: 'post',
-    world: go => fixture(context => go(context, ['post', context.id])),
+    world: go => unpostedFixture(context => go(context, ['post', '--task', 'TASK.md', '--reward', '5'])),
     done: context => { once(context); expect(context.state().issues[0]!.state).toBe('open'); },
-    calls: ['GET repos/owner/project', 'GET user', 'git fetch', 'git ls-remote', 'git push', 'GET repos/owner/project/issues', 'GET repos/owner/project/labels/box-bounty', 'POST repos/owner/project/labels', 'POST repos/owner/project/issues']
+    calls: ['GET repos/owner/project', 'GET user', 'GET repos/owner/project/issues', 'git fetch', 'git ls-remote', 'git push', 'GET repos/owner/project/issues', 'GET repos/owner/project/labels/box-bounty', 'POST repos/owner/project/labels', 'POST repos/owner/project/issues']
   },
   {
     command: 'accept',
