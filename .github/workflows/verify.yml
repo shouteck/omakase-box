@@ -82,8 +82,6 @@ on:
       - 'README.md'
       - 'docs/box-v4/BOUNTY-FORMAT.md'
       - 'docs/box-v4/LAUNCH.md'
-      - 'docs/box-v4/launch/getting-started.md'
-      - 'docs/box-v4/launch/queue-handoff.md'
       - 'kitchen/memory/measure.mjs'
       - 'kitchen/scenarios/bt4.md'
 

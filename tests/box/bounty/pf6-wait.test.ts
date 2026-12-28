@@ -280,7 +280,7 @@ describe('PF6 built status --wait', () => {
     }
     expect(log(apiFolder)).toEqual([]); expect(log(boardFolder)).toEqual([]);
   });
-  it('names unknown, draft, ended, accepted and taken bounties; only the unknown id asks GitHub', () => {
+  it('names unknown, unfinished, ended, accepted and taken bounties; only the unknown id asks GitHub', () => {
     configure();
     expect(JSON.parse(box(['bt-000000000000', '--wait', '--json']).stdout)).toMatchObject({ refused: 'unknown-bounty' });
     // BT118: an id this computer does not keep is looked for on GitHub.
@@ -288,7 +288,7 @@ describe('PF6 built status --wait', () => {
     world.run(() => {
       const record = readRecord(world.repo, world.id);
       const original = structuredClone(record);
-      record.stage = 'drafted'; delete record.github; delete record.reward; writeRecord(world.repo, record);
+      record.stage = 'posting'; Object.assign(record.github!, { state: 'branch-pushed', issue: null }); writeRecord(world.repo, record);
       expect(JSON.parse(box([world.id, '--wait', '--json']).stdout)).toMatchObject({ refused: 'wait-not-posted' });
       original.stage = 'withdrawn'; writeRecord(world.repo, original);
       expect(JSON.parse(box([world.id, '--wait', '--json']).stdout)).toMatchObject({ outcome: 'ended', polls: 0, solutions: [] });

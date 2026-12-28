@@ -31,7 +31,6 @@
 // there are the same usage error as everywhere else.
 
 import { BountyRefused } from './errors.js';
-import { PRICING_LINE } from './wording.js';
 
 export class BountyUsage extends Error {
   /** The usage lines printed after the message; undefined means the whole list. */
@@ -82,23 +81,10 @@ export interface CommandSpec {
 const REPO: OptionRule = { arg: '<path>', missing: 'a path', help: 'the checkout to work in, instead of the current folder' };
 const AMOUNT: OptionRule = { arg: '<whole dollars>', missing: 'a whole dollar amount', help: '' };
 
-// Checks were removed on 11 October 2026: a bounty is the task, the note and
-// the code, and nothing a solver wrote is ever run. The old command flags —
-// --setup, --check and --guard — are not accepted at all: each is a NAMED
-// refusal (`checks-removed`), so an agent reusing an old command line gets a
-// reason that says checks were removed, never a silent drop.
-const RETIRED_FLAGS: Readonly<Record<string, string>> = { '--note': 'put what you tried in the task file', '--job': 'put the unfinished work in the task file', '--preview': 'create a private draft; post --preview shows what would become public' };
-const REMOVED_FLAGS = new Set(['--setup', '--check', '--guard']);
-// Money is named in one place only (BT11a, BT103): `create --reward` states the reward of the bounty it makes; post takes no
-// amount, and every other spelling an agent might try is a named refusal, not a silent drop.
+// Money is named in one place only (BT11a, BT103): `post --reward`; every other spelling an agent might try is a named
+// refusal, not a silent drop.
 const AMOUNT_FLAGS = new Set(['--reward', '--amount', '--price', '--pay', '--payment', '--limit', '--budget', '--dollars']);
-const amountRefusal = (flag: string, command: string): BountyRefused | undefined =>
-  AMOUNT_FLAGS.has(flag) && !(command === 'create' && flag === '--reward')
-    ? new BountyRefused('reward-agent-set', `${flag} names money; ${command} takes no amount; next: omakase-box create --reward <whole dollars>`)
-    : undefined;
 const DISCOVER_RETIRED = new Set(['--language', '--any-language', '--min-reward', '--from']);
-// BT113: the tool keeps no memory for agents: why, a part-of link and a resume note are not taken.
-const CREATE_REMOVED = new Set(['--why', '--resume', '--part-of']);
 // BT113: status no longer keeps or shows history, and find and describe are gone.
 const STATUS_REMOVED = new Set(['--history', '--since']);
 const folderRefusal = (flag: string): BountyRefused | undefined =>
@@ -120,26 +106,6 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     example: 'omakase-box help',
     positionals: 0
   },
-  create: {
-    label: 'omakase-box create', usage: 'omakase-box create --task <file|-> [--title "<one line>"] [--reward <whole dollars>] [--repo <path>]',
-    blurb: 'save the task and the code it needs, as a draft',
-    example: 'omakase-box create --task TASK.md --reward 25',
-    positionals: 0,
-    values: {
-      '--task': { arg: '<file|->', help: 'the task file written for the solver; "-" reads standard input' },
-      '--title': { arg: '"<one line>"', help: 'the bounty title; derived from the task when omitted' },
-      '--reward': { ...AMOUNT, help: 'the reward this bounty states, in whole dollars; post needs it' },
-      '--repo': REPO
-    },
-    switches: { '--full': { help: 'print the draft preview' } },
-    refused: (flag) => {
-      if (RETIRED_FLAGS[flag] !== undefined) return new BountyRefused('create-option-retired', `${flag} was retired. Nothing changed; next: ${RETIRED_FLAGS[flag]}`);
-      if (CREATE_REMOVED.has(flag)) return new BountyRefused('create-option-removed', `${flag} was removed: put what the solver needs in the task file; next: omakase-box create --task <file> --reward <dollars>`);
-      if (flag === '--out') return new BountyRefused('folder-delivery-retired', 'create writes a local record only; next: post to GitHub with omakase-box post <id>. A private repository cannot be handed off with this tool');
-      if (REMOVED_FLAGS.has(flag)) return new BountyRefused('checks-removed', `${flag} names a check — checks were removed on 11 October 2026. A bounty carries no command and the tool runs nothing a solver wrote; next: omakase-box create --task <file> --reward <dollars>`);
-      return amountRefusal(flag, 'create');
-    }
-  },
   status: {
     label: 'omakase-box status', usage: 'omakase-box status [<id>] [--full] [--comments] [--wait [--timeout <seconds>]] [--json] [--repo <path>]',
     blurb: 'your bounties, their solutions and the next step',
@@ -153,26 +119,27 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       '--full': { help: 'add the full reports' },
       '--comments': { help: 'print comments written by others, marked as theirs' },
       '--wait': { help: 'with an id: returns when a solution from someone else is open (at once if one is), or the bounty is accepted or ended; polls every 30 seconds, bounded by --timeout' },
-      '--json': { help: 'print one JSON document (schema box-bounty/status@2, or box-bounty/status-wait@2 with --wait) instead of text' }
+      '--json': { help: 'print one JSON document (schema box-bounty/status@3, or box-bounty/status-wait@2 with --wait) instead of text' }
     },
     refused: flag => STATUS_REMOVED.has(flag) ? new BountyRefused('status-option-removed', `${flag} was removed; next: omakase-box status <id>`) : undefined
   },
   post: {
-    label: 'omakase-box post', usage: 'omakase-box post [<id>] [--preview] [--repo <path>]',
-    blurb: 'publish the bounty on GitHub: an issue and a branch',
-    example: 'omakase-box post bt-a1b2c3d4e5f6 --preview',
-    positionals: 1,
+    label: 'omakase-box post', usage: 'omakase-box post --task <file|-> --reward <whole dollars> [--preview] [--json] [--repo <path>]',
+    blurb: 'publish a task on GitHub: an issue and a branch',
+    example: 'omakase-box post --task TASK.md --reward 25',
+    positionals: 0,
     values: {
-      '--to': { arg: 'github', help: 'the destination — github is the only one' },
+      '--task': { arg: '<file|->', help: 'the task file written for the solver; "-" reads standard input' },
+      '--reward': { ...AMOUNT, help: 'the reward the bounty states, in whole dollars, at least 1' },
       '--repo': REPO
     },
     switches: {
-      '--preview': { help: 'show exactly what becomes public; posts nothing' }
+      '--preview': { help: 'show exactly what becomes public; posts nothing' },
+      '--json': { help: 'print one JSON document (schema box-bounty/post@2, or box-bounty/post-preview@2 with --preview) instead of text' }
     },
-    refused: (flag, value) => {
-      if (flag === '--to' && value !== 'github') return new BountyRefused('folder-delivery-retired', 'folder delivery was retired; next: post to GitHub with omakase-box post <id>. A private repository cannot be handed off with this tool');
-      return amountRefusal(flag, 'post');
-    }
+    refused: flag => flag !== '--reward' && AMOUNT_FLAGS.has(flag)
+      ? new BountyRefused('reward-agent-set', `${flag} names money; post takes --reward; next: omakase-box post --task <file> --reward <dollars>`)
+      : undefined
   },
   look: {
     label: 'omakase-box look', usage: 'omakase-box look [<id>] <n> [--full] [--export] [--json] [--repo <path>]',
@@ -390,29 +357,4 @@ export function parseOptions(command: string, argv: readonly string[]): ParsedOp
     fail(`unknown option ${flag} for ${spec.label}${nearest === undefined ? '' : ` — did you mean ${nearest}?`}`);
   }
   return { help: false, positionals, values, switches };
-}
-
-export interface CreateArgs {
-  /** --help or -h was given: the caller prints commandHelp('create') and exits 0. */
-  readonly help?: true;
-  readonly title?: string;
-  readonly task?: string;
-  /** `--reward <whole dollars>`: the reward this bounty states, as typed (BT103). */
-  readonly reward?: string;
-  readonly repo?: string;
-  /** `--full` prints the draft preview — the normal form is the
-      three-line contract (BT17). */
-  readonly full?: boolean;
-}
-
-export function parseCreateArgs(argv: readonly string[]): CreateArgs {
-  const parsed = parseOptions('create', argv);
-  if (parsed.help) return { help: true };
-  return {
-    ...(parsed.values['--title'] !== undefined ? { title: parsed.values['--title'] } : {}),
-    ...(parsed.values['--task'] !== undefined ? { task: parsed.values['--task'] } : {}),
-    ...(parsed.values['--reward'] !== undefined ? { reward: parsed.values['--reward'] } : {}),
-    ...(parsed.values['--repo'] !== undefined ? { repo: parsed.values['--repo'] } : {}),
-    ...(parsed.switches.has('--full') ? { full: true } : {})
-  };
 }

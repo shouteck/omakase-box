@@ -1,11 +1,9 @@
-import { planBounty } from './owner-settings.js';
 import { postToGitHub, collectPullRequest, applyPullRequest, applyGitHub, closeGitHub, statusGitHub, pullRequestFor, solverCli } from './github-solver.js';
 import { spawnSync } from 'node:child_process';
 import { cpSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, BountyRefused, finalizeBounty, lookBounty, postBounty, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
-import type { CreateOptions } from '../../../packages/box-bounty/index.js';
+import { applyBounty, BountyRefused, lookBounty, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
 import { git, makeRepo, ownerSays, readRecord, runRoot, write, writeRecord, writeRecordRaw } from './support.js';
 
 // Report, do not judge. `look` binds the returned folder and writes a report
@@ -15,16 +13,11 @@ import { git, makeRepo, ownerSays, readRecord, runRoot, write, writeRecord, writ
 // `apply` names the attempt, and ordinary git reverts an applied merge.
 // Nothing in the report is a verdict.
 
-function options(repo: string, extra: Partial<CreateOptions> = {}): CreateOptions {
+function posted(repo: string): { id: string; delivered: string } {
   write(repo, 'TASK.md', 'the task\n');
-  return { repoPath: repo, title: 'a task', taskPath: join(repo, 'TASK.md'), ...extra };
-}
-
-function posted(repo: string, extra: Partial<CreateOptions> = {}): { id: string; delivered: string } {
-  const result = finalizeBounty(planBounty(options(repo, extra)));
   ownerSays(repo, 'allowed');
-  const { destination } = postToGitHub(repo, result.id);
-  return { id: result.id, delivered: destination };
+  const { id, destination } = postToGitHub(repo, { title: 'a task' });
+  return { id, delivered: destination };
 }
 
 function returned(delivered: string, mutate?: (dir: string) => void): string {

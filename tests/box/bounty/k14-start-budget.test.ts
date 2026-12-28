@@ -8,7 +8,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync
 import { basename, join } from 'node:path';
 import { expect, it } from 'vitest';
 import { commitFor, fixture } from './github-fixture.js';
-import { CLI_DIST, git, recordIds, runRoot, write } from './support.js';
+import { CLI_DIST, git, runRoot, write } from './support.js';
 
 // The spy, loaded into each CLI process (and inherited by its children):
 // append one JSON line per child_process start to <K14_BUDGET_DIR>/<pid>.jsonl.
@@ -77,24 +77,14 @@ function tally(dir: string): Starts {
 // the account's issue, its edits and `gh --version` again; an ended bounty is read from GitHub like an open one.
 const BUDGET: Record<string, { git: number; gh: number }> = {
   'help': { git: 0, gh: 0 },
-  // BT14: the preview's `posting permission:` line reads the repository's
-  // GitHub address once — one `git remote` start the fact costs.
-  // BT20: a draft never contacts GitHub — the create-time publication plan
-  // is gone, so gh is 0 and Git drops to the measured count.
-  // BT24: the snapshot pin went with the record field — one `update-ref`
-  // start fewer than BT20's 15.
-  'create': { git: 14, gh: 0 }, // BT32: create is not a fetching surface and writes no chain — count unchanged.
-  // BT32: `status` refreshes shared memory once a minute — one config read
-  // and one `fetch +refs/box-bounty-records/*`; an empty shared memory skips the
-  // ref listings entirely (measured +2 over BT16's count).
-  'status-drafted': { git: 5, gh: 2 }, // BT117: the posting copy reads GitHub too
-  'close-draft': { git: 4, gh: 0 }, // BT104: +1 — with two GitHub remotes the acting-on line reads the remote setting once (the same config read, one process). // K73: -1, the end stage no longer reads refs/box-bounty/<id>. BT32: +1 — the withdrawn milestone appends a chain event (object write); nothing is pushed while unposted.
-  'post-preview': { git: 17, gh: 3 },
+  // P2: post is one command. It asks GitHub whether the task is already open (+1 gh over the old post) and the preview
+  // resolves the repository and account itself, as the post does.
+  'post-preview': { git: 14, gh: 5 },
   // BT32: +6 — posting appends the `posted` event (hash-object, mktree,
   // commit-tree, update-ref) and pushes the chain ref.
   // BT69: +3 — the sink's own never-ship read before the push: ls-remote,
   // cat-file --batch-check and rev-list (diff-tree only when commits go out).
-  'post-github': { git: 28, gh: 8 },
+  'post-github': { git: 19, gh: 9 },
   // BT32: +6 — refresh (fetch + for-each-ref) plus adopting/importing the
   // returned chain tips for the posted bounty.
   'status-posted': { git: 14, gh: 8 }, // BT117: status asks local Git whether an open solution is already in this copy's main branch
@@ -114,10 +104,10 @@ const BUDGET: Record<string, { git: number; gh: number }> = {
   // pushed after collection is never merged unseen.
   // BT80: Git +3 — the never-ship question again just before the merge, under the rules in force then: ls-tree tree safety,
   // rev-list new history, one never-ship read per new commit (this journey's head has one).
-  'apply': { git: 52, gh: 16 }, // BT118: +6 git, apply fetches and checks the pull request again. BT117: the posting copy reads GitHub too; BT116: +1 gh, the pull request listing apply reads to refuse a second solution once one is merged (the only +1; no other read added). BT107: +6 gh — apply on a posted bounty reads the poster's accept comments, the pull request's head and the standing accept before it merges, and settles the accept after
+  'apply': { git: 52, gh: 17 }, // P2: +1 gh, the journey's bounty now names a reward. BT118: +6 git, apply fetches and checks the pull request again. BT117: the posting copy reads GitHub too; BT116: +1 gh, the pull request listing apply reads to refuse a second solution once one is merged (the only +1; no other read added). BT107: +6 gh — apply on a posted bounty reads the poster's accept comments, the pull request's head and the standing accept before it merges, and settles the accept after
   'status-applied': { git: 8, gh: 5 }, // BT32: +6 — same refresh + import as status-posted
-  'close-ended': { git: 8, gh: 5 }, // BT104: +1, the acting-on line's read of the remote setting, as close-draft.
-  'close-reason': { git: 4, gh: 0 }, // BT104: +1, the acting-on line's read of the remote setting, as close-draft.
+  'close-ended': { git: 8, gh: 5 }, // BT104: +1, the acting-on line's read of the remote setting.
+  'close-reason': { git: 11, gh: 10 }, // P2: the target is a posted bounty (there are no drafts), so the close reads and writes GitHub.
   'status-end': { git: 4, gh: 3 }, // BT117: the posting copy reads GitHub too; BT32: +6 — same refresh + import as status-posted
 };
 
@@ -139,7 +129,7 @@ it('the spy counts a start in the tool and none inside the gh stand-in', () => {
 });
 
 it('every bounty command stays within its Git and gh start budget', () => fixture(context => {
-  const { repo, scratch, id } = context;
+  const { repo, scratch } = context;
   const spy = join(runRoot('k14-spy'), 'spy.cjs');
   writeFileSync(spy, SPY);
   const env = {
@@ -162,19 +152,14 @@ it('every bounty command stays within its Git and gh start budget', () => fixtur
     return r;
   };
 
-  // A second drafted bounty gives close its own target; every later call
-  // carries an explicit id so nothing is ambiguous.
+  // Every later call carries an explicit id so nothing is ambiguous.
   run('help', 'help');
-  run('create', 'create', '--reward', '1', '--task', 'TASK.md', '--title', 'Second');
-  const second = recordIds(repo).find(name => name.startsWith('bt-') && name !== id)!;
-  run('status-drafted', 'status');
-  run('close-draft', 'close', second);
   // BT8: `confirm` is gone — the preview moved to `post --preview`, and the
   // post itself does the plan, the owner-decision read, the pre-publish
   // scan and the push in one command.
-  run('post-preview', 'post', id, '--to', 'github', '--preview');
-  run('post-github', 'post', id, '--to', 'github');
-  context.pr('solver');
+  run('post-preview', 'post', '--task', 'TASK.md', '--reward', '1', '--preview');
+  const id = /bt-[a-f0-9]{12}/.exec(run('post-github', 'post', '--task', 'TASK.md', '--reward', '1').stdout)![0];
+  context.pr('solver', {}, `box-bounty/${id}`, `box-bounty/${id}`);
   run('status-posted', 'status', id);
   run('status-comments', 'status', id, '--comments');
   // `look <n>` collects the pull request itself — what `answer --pr` did —
@@ -186,11 +171,10 @@ it('every bounty command stays within its Git and gh start budget', () => fixtur
   run('status-applied', 'status', id);
   run('close-ended', 'close', id);
 
-  // Close-with-reason retains its local draft transition; there is no
-  // retired delivery/collection leg to measure.
-  const thirdCreate = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', 'TASK.md', '--title', 'Third'], { cwd: repo, encoding: 'utf8', env });
-  expect(thirdCreate.status).toBe(0);
-  const third = /bt-[a-f0-9]{12}/.exec(thirdCreate.stdout)![0];
+  write(repo, 'THIRD.md', 'Third\n');
+  const thirdPost = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'post', '--reward', '1', '--task', 'THIRD.md'], { cwd: repo, encoding: 'utf8', env });
+  expect(thirdPost.status, thirdPost.stderr).toBe(0);
+  const third = /bt-[a-f0-9]{12}/.exec(thirdPost.stdout)![0];
   run('close-reason', 'close', third, '--reason', 'not landing');
   run('status-end', 'status');
 
@@ -211,4 +195,4 @@ it('every bounty command stays within its Git and gh start budget', () => fixtur
     if (step.gh > budget.gh) overs.push(`${step.label} gh starts ${step.gh} (budget ${budget.gh})`);
   }
   expect(overs).toEqual([]);
-}, 'Repair app'), 180000);
+}, 'Repair app', undefined, 0, false), 180000);

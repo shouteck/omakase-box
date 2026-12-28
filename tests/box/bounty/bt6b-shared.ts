@@ -63,17 +63,11 @@ export const inTreeFilter = (repo: string): void => {
 export const readLog = (logFile: string): string[] =>
   existsSync(logFile) ? readFileSync(logFile, 'utf8').split('\n').filter(line => line !== '') : [];
 
-// The outbound journey through the CLI: create, post to a folder — the
-// owner already allowed the tool (BT8). The returned value is the delivered
-// bounty folder a solver edits.
+// The outbound journey: post, then a plain working folder a solver edits.
 export function delivered(repo: string): { id: string; folder: string } {
   write(repo, 'TASK.md', 'the task\n');
-  const out = join(runRoot('bt6b-out'), 'bounty');
-  const created = cli(repo, 'create', '--reward', '1', '--task', join(repo, 'TASK.md'));
-  expect(created.status).toBe(0);
-  const id = /bt-[a-f0-9]{12}/.exec(created.stdout)![0];
   ownerSays(repo, 'allowed');
-  const { destination } = postToGitHub(repo, id);
+  const { id, destination } = postToGitHub(repo);
   return { id, folder: destination };
 }
 

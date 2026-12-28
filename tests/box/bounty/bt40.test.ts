@@ -1,4 +1,3 @@
-import { createBounty } from './owner-settings.js';
 // BT40 — every refusal the tool can print carries a true `next:` step, and a
 // parser-based guard fails on any new refusal without one. The walker mirrors
 // the CTO's master scan: `new BountyRefused(a, b)` and `invalid(a, b)` calls
@@ -26,7 +25,7 @@ const cli = (cwd: string, args: readonly string[]) =>
 // The dispatcher's real branches in packages/box-cli/src/bounty.ts — a `next:`
 // that names a `omakase-box <word>` outside this list sends the reader to a
 // command that does not exist.
-const COMMANDS = new Set(['accept', 'allow', 'apply', 'close', 'config', 'create', 'deny', 'discover', 'take', 'submit', 'help', 'look', 'post', 'status', 'unaccept']); // BT105: accept and unaccept
+const COMMANDS = new Set(['accept', 'allow', 'apply', 'close', 'config', 'deny', 'discover', 'take', 'submit', 'help', 'look', 'post', 'status', 'unaccept']); // BT105: accept and unaccept
 
 
 describe('BT40 every refusal names its next step', () => {
@@ -38,7 +37,7 @@ describe('BT40 every refusal names its next step', () => {
       missing.map(site => `${site.file}:${site.line} ${site.reason}`).join('\n'),
       'refusal sites without `next: `').toBe('');
     // The count is asserted so a walker that finds nothing cannot pass.
-    expect(sites.length, 'the scan found far fewer refusal sites than the CTO count — the walker is broken').toBeGreaterThanOrEqual(230);
+    expect(sites.length, 'the scan found far fewer refusal sites than the CTO count — the walker is broken').toBeGreaterThanOrEqual(220);
     expect(sites.filter(site => site.excepted).length, 'expected exactly the forwarding definition and the removed-table lookup').toBe(2);
   });
 
@@ -98,17 +97,15 @@ describe('BT40 every refusal names its next step', () => {
 
   it('one refusal per family runs through the built CLI and prints its reason and next step', { timeout: 180000 }, () => {
     const repo = makeRepo({ 'TASK.md': 'Fix the sum.\n', 'secrets/TASK2.md': 'hidden\n' });
-    const draft = createBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md') });
     const notARepo = runRoot('bt40-norepo');
     // Family: two GitHub remotes and none is origin, so the checkout cannot choose (BT104).
     const repoTwoRemotes = makeRepo({ 'TASK.md': 'Fix the sum.\n' });
     git(repoTwoRemotes, ['remote', 'add', 'fork', 'git@github.com:a/one.git']);
     git(repoTwoRemotes, ['remote', 'add', 'upstream', 'git@github.com:b/two.git']);
-    const draftTwo = createBounty({ repoPath: repoTwoRemotes, taskPath: join(repoTwoRemotes, 'TASK.md') });
     const cases: readonly { family: string; cwd: string; args: readonly string[]; reason: string }[] = [
       // Each of the eight families in the brief, with the reason asserted by name.
-      { family: 'missing tool or sign-in', cwd: notARepo, args: ['create', '--reward', '1', '--task', join(repo, 'TASK.md')], reason: 'not-a-repository' },
-      { family: 'owner authority', cwd: repoTwoRemotes, args: ['post', draftTwo.id], reason: 'repository-choice-needed' },
+      { family: 'missing tool or sign-in', cwd: notARepo, args: ['post', '--reward', '1', '--task', join(repo, 'TASK.md')], reason: 'not-a-repository' },
+      { family: 'owner authority', cwd: repoTwoRemotes, args: ['post', '--reward', '1', '--task', 'TASK.md'], reason: 'repository-choice-needed' },
       { family: 'retired or removed', cwd: repo, args: ['undo'], reason: 'command-removed' },
     ];
     for (const entry of cases) {
@@ -120,7 +117,7 @@ describe('BT40 every refusal names its next step', () => {
     }
     // Family: files and settings — the owner's settings file cannot be read (the family's refusal is not a command now).
     writeFileSync(settingsFile(), '{unreadable');
-    const malformed = cli(repo, ['create', '--reward', '1', '--task', 'TASK.md']);
+    const malformed = cli(repo, ['post', '--reward', '1', '--task', 'TASK.md']);
     const malformedOut = `${malformed.stdout}\n${malformed.stderr}`;
     expect(malformed.status, `files and settings: ${malformedOut}`).toBe(3);
     expect(malformedOut, `files and settings: expected settings-malformed —\n${malformedOut}`).toContain('(settings-malformed)');
@@ -136,14 +133,15 @@ describe('BT40 every refusal names its next step', () => {
       expect(out).toContain('(github-pr-missing)');
       expect(out).toContain('next: ');
     });
-    // Held: a fresh draft in the posted world waits for the owner (exit 0).
+    // A post from the posted world succeeds and names its next step.
     world.run(() => {
-      const second = createBounty({ repoPath: world.repo, taskPath: join(world.repo, 'TASK.md'), title: 'Second task' });
-      const result = cli(world.repo, ['post', second.id]);
+      const second = join(runRoot('bt40-task'), 'TASK.md');
+      writeFileSync(second, 'Second task\n');
+      const result = cli(world.repo, ['post', '--task', second, '--reward', '1']);
       const out = `${result.stdout}\n${result.stderr}`;
-      expect(result.status, `held post exited ${result.status} —\n${out}`).toBe(0);
-      expect(out, `held post carries no owner block —\n${out}`).toContain('owner');
-      expect(out, `held post names no next step —\n${out}`).toContain('next: ');
+      expect(result.status, `post exited ${result.status} —\n${out}`).toBe(0);
+      expect(out).toContain('— posted —');
+      expect(out, `post names no next step —\n${out}`).toContain('next: ');
     });
   });
 });

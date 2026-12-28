@@ -1,12 +1,10 @@
-import { planBounty } from './owner-settings.js';
-import { spawnSync } from 'node:child_process';
 
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { finalizeBounty, loadRecord, loadSettings, loadState, postBounty, renderStatus, settingsFile } from '../../../packages/box-bounty/index.js';
+import { loadRecord, loadSettings, loadState, postBounty, renderStatus, settingsFile } from '../../../packages/box-bounty/index.js';
 import { repositoryIdentity, requireRepository } from '../../../packages/box-bounty/settings.js';
-import { CLI_DIST, git, makeRepo } from './support.js';
+import { git, makeRepo, unfinishedId } from './support.js';
 import { githubRepository, refused } from './github-fixture.js';
 
 // BT16: a checkout with several GitHub remotes — the fork workflow and the
@@ -19,10 +17,13 @@ function fork(): string {
   git(root, ['remote', 'add', 'upstream', 'https://github.com/owner/project.git']);
   return root;
 }
-function draft(root: string) {
-  return finalizeBounty(planBounty({ repoPath: root, taskPath: join(root, 'TASK.md'), title: 'repair' }));
+const asked = (root: string) => ({ root, taskPath: join(root, 'TASK.md'), reward: '1' });
+function post(root: string) {
+  const world = githubRepository(root);
+  const result = world.run(() => postBounty(asked(root)));
+  if (result.outcome !== 'posted') throw new Error(result.outcome);
+  return { id: result.record.id, record: result.record, world };
 }
-const cli = (root: string, ...args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd: root, encoding: 'utf8', env: process.env, timeout: 30000 });
 const saved = () => existsSync(settingsFile()) ? readFileSync(settingsFile(), 'utf8') : null;
 const oldLevel = (bounty: string) => ({ bounty, at: '2026-10-13T00:00:00.000Z', changes: [] });
 const ACTING = 'acting on me/project (2 GitHub remotes; the one on your list)';
@@ -35,12 +36,10 @@ describe('a checkout with several remotes: the cases that do not choose the repo
     git(root, ['remote', 'set-url', '--push', '--add', 'origin', 'https://gitlab.com/me/project-push.git']);
     expect(repositoryIdentity(root)).toBe('owner/project');
     expect(renderStatus(root)).not.toContain('the first post will wait for the owner'); // BT104: no wait for a first post
-    const { id } = draft(root);
-    const world = githubRepository(root, id);
-    const posted = world.run(() => postBounty(root, id));
+    const { record, world } = post(root);
     // The post reached GitHub's canonical URL only — a fetch or push aimed
     // at gitlab.com would have died on the network guard, not posted.
-    expect(posted.destination).toContain('github.com/owner/project/issues/');
+    expect(record.github.issue!.url).toContain('github.com/owner/project/issues/');
     expect(world.state().issues).toHaveLength(1);
   });
   it('case 6: one remote naming two different GitHub addresses still refuses github-remote-mismatch', () => {
@@ -75,12 +74,11 @@ describe('a checkout with several remotes: the cases that do not choose the repo
   it('case 12: the GitHub sign-in without push permission refuses github-push-denied before anything is published', () => {
     const root = makeRepo({ 'app.txt': 'broken\n', 'TASK.md': 'repair it\n' });
     git(root, ['remote', 'add', 'origin', 'https://github.com/owner/project.git']);
-    const { id } = draft(root);
-    const world = githubRepository(root, id);
+    const world = githubRepository(root);
     world.update({ push: false });
     const before = saved();
     try {
-      world.run(() => postBounty(root, id));
+      world.run(() => postBounty(asked(root)));
       expect.unreachable('expected a refusal');
     } catch (error) {
       expect(error).toMatchObject({ reason: 'github-push-denied' });
@@ -112,48 +110,40 @@ describe('a checkout with several remotes: the cases that do not choose the repo
 describe('the repository of a checkout with several GitHub remotes: origin, or the setting git config names', () => {
   it('origin is posted to when git config names no remote', () => {
     const root = fork();
-    const { id } = draft(root);
-    const world = githubRepository(root, id);
-    world.run(() => postBounty(root, id, 'github'));
+    const { id, world } = post(root);
     expect(world.state().issues[0]?.html_url).toContain('github.com/me/project/issues/');
-    expect(loadRecord(root, id).github?.repository).toBe('me/project');
+    expect(world.run(() => loadRecord(root, id).github?.repository)).toBe('me/project');
   });
 
   it('git config omakase.remote wins over origin', () => {
     const root = fork();
     git(root, ['config', '--local', 'omakase.remote', 'upstream']);
-    const { id } = draft(root);
-    const world = githubRepository(root, id);
-    world.run(() => postBounty(root, id, 'github'));
+    const { world } = post(root);
     expect(world.state().issues[0]?.html_url).toContain('github.com/owner/project/issues/');
   });
 
   it('a setting that names a missing remote is refused by name, and nothing changes', () => {
     const root = fork();
     git(root, ['config', '--local', 'omakase.remote', 'nosuch']);
-    const { id } = draft(root);
     let message = '';
-    try { postBounty(root, id); expect.unreachable('expected a refusal'); }
+    try { postBounty(asked(root)); expect.unreachable('expected a refusal'); }
     catch (error) { expect(error).toMatchObject({ reason: 'repository-choice-needed' }); message = String(error); }
     expect(message).toContain('nosuch');
     expect(message).toContain('next: git config omakase.remote <remote>');
-    expect(loadRecord(root, id).stage).toBe('drafted');
+    expect(unfinishedId(root)).toBeUndefined();
   });
 
   it('several GitHub remotes and no origin: refused, nothing changes', () => {
     const root = makeRepo({ 'app.txt': 'broken\n', 'TASK.md': 'repair it\n' });
     git(root, ['remote', 'add', 'upstream', 'https://github.com/owner/project.git']);
     git(root, ['remote', 'add', 'backup', 'https://github.com/me/project.git']);
-    const { id } = draft(root);
-    refused(() => postBounty(root, id), 'repository-choice-needed');
-    expect(loadRecord(root, id).stage).toBe('drafted');
+    refused(() => postBounty(asked(root)), 'repository-choice-needed');
+    expect(unfinishedId(root)).toBeUndefined();
   });
 
   it('a posted bounty keeps its repository: origin changed afterwards is refused, nothing changes', () => {
     const root = fork();
-    const { id } = draft(root);
-    const world = githubRepository(root, id);
-    world.run(() => postBounty(root, id, 'github'));
+    const { id, world } = post(root);
     const before = git(root, ['remote', 'get-url', 'origin']);
     git(root, ['remote', 'set-url', 'origin', 'https://github.com/owner/project.git']);
     const issues = world.state().issues.length;
@@ -161,7 +151,7 @@ describe('the repository of a checkout with several GitHub remotes: origin, or t
     // before the repository check runs; the record's repository is never moved either way.
     world.run(() => {
       let reason = '';
-      try { postBounty(root, id, 'github'); expect.unreachable('expected a refusal'); }
+      try { postBounty(asked(root)); expect.unreachable('expected a refusal'); }
       catch (error) { reason = (error as { reason: string }).reason; }
       // master's gh.ts names the 404 as github-repository-missing; still a refusal with nothing posted.
       expect(reason).toMatch(/^github-(visibility-unreadable|private-repository|repository-missing|bounty-mismatch)$/);
@@ -175,9 +165,7 @@ describe('the repository of a checkout with several GitHub remotes: origin, or t
   it('an old allow entry for the other remote changes nothing', () => {
     const root = fork();
     writeFileSync(settingsFile(), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': oldLevel('allowed') } }));
-    const { id } = draft(root);
-    const world = githubRepository(root, id);
-    world.run(() => postBounty(root, id, 'github'));
+    const { world } = post(root);
     expect(world.state().issues[0]?.html_url).toContain('github.com/me/project/issues/');
   });
 });

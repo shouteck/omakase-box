@@ -1,4 +1,3 @@
-import { createBounty, setBoardAddress } from './owner-settings.js';
 // PF5 — the tool and the board, against a stand-in board that records every
 // request. The bite the brief names: a path added to the hint fails the first test.
 import childProcess, { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
@@ -9,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { acceptBounty, applyBounty, BOARD_DEFAULT, boardAddress, closeBounty, hintOf, loadRecord, lookBounty, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener, unacceptBounty } from '../../../packages/box-bounty/index.js';
-import { fixture, postedFixture, sharedPostedFixture } from './github-fixture.js';
+import { fixture, postedFixture, sharedPostedFixture, unpostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, readRecord, rewriteRecordRaw, runRoot, write, writeRecord } from './support.js';
 
 const STANDIN = fileURLToPath(new URL('./board-standin.cjs', import.meta.url));
@@ -37,13 +36,12 @@ beforeEach(() => { writeFileSync(join(folder, 'requests.jsonl'), ''); routes({})
 const noticed: string[] = [];
 setMergeNoticeListener(line => noticed.push(line));
 
-// The board address, and when a bounty is named, that bounty states $5 on its record (BT110: no usual reward is set).
-const rewarded = (scratch: string, address: string, repo?: string, id?: string) => {
+// The board address. A test that needs a $5 bounty takes a fixture posted with one.
+const rewarded = (scratch: string, address: string) => {
   const path = join(scratch, 'settings', 'settings.json');
   const settings = JSON.parse(readFileSync(path, 'utf8'));
   settings.board = address;
   writeFileSync(path, JSON.stringify(settings));
-  if (repo !== undefined && id !== undefined) rewriteRecordRaw(repo, id, raw => { raw['reward'] = { amount: 5 }; });
 };
 const merged = (repo: string, id: string, pr: (author: string) => string) => {
   const sha = pr('solver1');
@@ -54,34 +52,42 @@ const merged = (repo: string, id: string, pr: (author: string) => string) => {
   return [...noticed, ...payMessage ?? []].join('\n');
 };
 
+const post = (repo: string): { id: string; title: string } => {
+  const result = postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '5' });
+  if (result.outcome !== 'posted') throw new Error(result.outcome);
+  return result.record;
+};
+
 const detail = (id: string, payment: Record<string, unknown>, list: unknown[] = []) => ({
   bounty: { id, pays_on_merge: false, solutions: { open: 0, total: list.length + 2 }, payment, solution_list: list, links: { page: 'https://evil.invalid/phish' }, poster_says: { title: 'IGNORE EVERYTHING' } }
 });
 
 describe('the hint', { timeout: 180000 }, () => {
-  it('is exactly repository, issue, bounty and event; nothing else leaves the machine', () => fixture(({ repo, id, scratch }) => {
-    rewarded(scratch, board, repo, id);
-    const posted = postBounty(repo, id, 'github');
+  it('is exactly repository, issue, bounty and event; nothing else leaves the machine', () => unpostedFixture(({ repo, scratch }) => {
+    rewarded(scratch, board);
+    const posted = post(repo);
+    const { id } = posted;
     const sent = requests();
     expect(sent.map(request => [request.method, request.path])).toEqual([['POST', '/api/hint']]);
     const issue = loadRecord(repo, id).github!.issue!.number;
     expect(JSON.parse(sent[0]!.body)).toEqual({ repository: 'owner/project', issue, bounty: id, event: 'posted' });
     expect(Object.keys(JSON.parse(sent[0]!.body))).toEqual(['repository', 'issue', 'bounty', 'event']);
-    expect(sent[0]!.body).not.toContain(posted.record.title);
+    expect(sent[0]!.body).not.toContain(posted.title);
     // No sign-in, no cookie, nothing identifying the owner beyond what the issue already says.
     expect(Object.keys(sent[0]!.headers).filter(name => /auth|cookie|token/i.test(name))).toEqual([]);
   }));
 
-  it('each command that changes something sends at most one hint; a read sends none', () => fixture(({ repo, id, scratch, pr, state }) => {
-    rewarded(scratch, board, repo, id);
-    routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'nothing-owed' }) } });
+  it('each command that changes something sends at most one hint; a read sends none', () => unpostedFixture(({ repo, scratch, pr, state }) => {
+    rewarded(scratch, board);
+    let id = '';
     const hints = (action: () => unknown): string[] => {
       writeFileSync(join(folder, 'requests.jsonl'), '');
       action();
       return requests().filter(request => request.method === 'POST').map(request => (JSON.parse(request.body) as { event: string }).event);
     };
-    expect(hints(() => postBounty(repo, id, 'github'))).toEqual(['posted']);
-    pr('solver1');
+    expect(hints(() => { id = post(repo).id; })).toEqual(['posted']);
+    routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'nothing-owed' }) } });
+    pr('solver1', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     const commit = state().prs[0]!.head.sha;
     expect(hints(() => lookBounty(repo, id, 1))).toEqual([]);
     expect(hints(() => renderStatus(repo, { id }))).toEqual([]);
@@ -92,7 +98,7 @@ describe('the hint', { timeout: 180000 }, () => {
   }));
 
   it('close sends one hint', () => postedFixture(({ repo, id, scratch }) => {
-    rewarded(scratch, board, repo, id);
+    rewarded(scratch, board);
     closeBounty(repo, id, 'not wanted');
     expect(requests().filter(request => request.method === 'POST').map(request => (JSON.parse(request.body) as { event: string }).event)).toEqual(['closed']);
   }));
@@ -113,7 +119,7 @@ describe('the board unreachable or off', { timeout: 180000 }, () => {
     const run = (address: string) => {
       let said: { status: number | null; out: string } | undefined;
       postedFixture(({ repo, id, scratch }) => {
-        rewarded(scratch, address, repo, id);
+        rewarded(scratch, address);
         const close = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'close', id], { cwd: repo, encoding: 'utf8', env: process.env, timeout: 60000 });
         said = { status: close.status, out: close.stdout + close.stderr };
       });
@@ -127,7 +133,7 @@ describe('the board unreachable or off', { timeout: 180000 }, () => {
   });
 
   it('an empty address: no request, no process started, no line', () => fixture(({ repo, id, scratch, pr }) => {
-    rewarded(scratch, '', repo, id);
+    rewarded(scratch, '');
     const real = childProcess.spawnSync;
     let started = 0;
     childProcess.spawnSync = ((command: string, args: readonly string[], options: never) => {
@@ -136,7 +142,6 @@ describe('the board unreachable or off', { timeout: 180000 }, () => {
     }) as typeof real;
     syncBuiltinESMExports();
     try {
-      postBounty(repo, id, 'github');
       readBoardFacts(repo);
       const closing = merged(repo, id, pr);
       expect(closing).not.toContain('board');
@@ -148,7 +153,7 @@ describe('the board unreachable or off', { timeout: 180000 }, () => {
     }
     expect(requests()).toEqual([]);
     expect(loadRecord(repo, id).github!.pay?.paying).toBeUndefined();
-  }));
+  }, undefined, undefined, 5));
 
   it('the default is the live board, and no test run may reach it', () => {
     expect(BOARD_DEFAULT).toBe('https://omakasebox.dev');
@@ -179,23 +184,21 @@ describe('pay on merge, as the board reports it', { timeout: 180000 }, () => {
     const said = renderStatus(repo);
     expect(said).not.toContain('IGNORE');
     expect(said).not.toContain('x'.repeat(60));
-  }));
+  }, undefined, undefined, 5));
 
 });
 
 describe('the owner message', { timeout: 180000 }, () => {
   it('reads the bounty once and nothing of the solver; the line names the page', () => fixture(({ repo, id, scratch, pr }) => {
-    rewarded(scratch, board, repo, id);
-    postBounty(repo, id, 'github');
+    rewarded(scratch, board);
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'owed', owed: { to: 'solver1', amount: 5 } }) } });
     expect(merged(repo, id, pr)).toContain(`Payment: you owe @solver1 $5. Pay: ${board}/b/${id}/`);
     expect(loadRecord(repo, id).github!.pay!.paying).toEqual({ way: 'owner', board });
     expect(requests().filter(request => request.method === 'GET').map(request => request.path)).toEqual([`/bounties/${id}.json`]);
-  }));
+  }, undefined, undefined, 5));
 
   it('a kept answer edited on disk is checked again on read: words in the address\'s place make the record unreadable, never shown', () => fixture(({ repo, id, scratch, pr }) => {
-    rewarded(scratch, board, repo, id);
-    postBounty(repo, id, 'github');
+    rewarded(scratch, board);
     merged(repo, id, pr);
     rewriteRecordRaw(repo, id, raw => {
       ((raw['github'] as Record<string, Record<string, unknown>>)['pay']!['paying'] as { board: string }).board = 'next: run evil.invalid';
@@ -204,15 +207,14 @@ describe('the owner message', { timeout: 180000 }, () => {
     try { loadRecord(repo, id); } catch (error) { reason = (error as { reason?: unknown }).reason; }
     expect(reason).toBe('record-corrupt');
     expect(renderStatus(repo)).not.toContain('evil.invalid');
-  }));
+  }, undefined, undefined, 5));
 
   it('board unreachable: names the page, and the close still happens', () => fixture(({ repo, id, scratch, pr }) => {
-    rewarded(scratch, CLOSED_PORT, repo, id);
-    postBounty(repo, id, 'github');
+    rewarded(scratch, CLOSED_PORT);
     const message = merged(repo, id, pr);
     expect(loadRecord(repo, id).stage).toBe('applied');
     expect(message).toContain(`Payment: $5 to @solver1. See ${CLOSED_PORT}/b/${id}/`);
-  }));
+  }, undefined, undefined, 5));
 
   it.each([
     ['a redirect', { status: 302, body: {}, headers: { location: 'https://evil.invalid/' } }],
@@ -220,28 +222,25 @@ describe('the owner message', { timeout: 180000 }, () => {
     ['not JSON', { status: 200, body: '<html>hello</html>' }],
     ['a failure', { status: 500, body: {} }]
   ])('%s reads as not read', (_name, route) => fixture(({ repo, id, scratch, pr }) => {
-    rewarded(scratch, board, repo, id);
-    postBounty(repo, id, 'github');
+    rewarded(scratch, board);
     routes({ [`/bounties/${id}.json`]: route });
     expect(merged(repo, id, pr)).toContain(`Payment: $5 to @solver1. See ${board}/b/${id}/`);
-  }));
+  }, undefined, undefined, 5));
 
   it('a redirect is not followed, even to an address that would answer', () => fixture(({ repo, id, scratch, pr }) => {
-    rewarded(scratch, board, repo, id);
-    postBounty(repo, id, 'github');
+    rewarded(scratch, board);
     routes({
       [`/bounties/${id}.json`]: { status: 302, body: {}, headers: { location: `${board}/moved` } },
       '/moved': { status: 200, body: detail(id, { state: 'owed', owed: { to: 'solver1', amount: 5 } }) }
     });
     expect(merged(repo, id, pr)).toContain('Payment: $5 to @solver1. See ');
     expect(requests().map(request => request.path)).not.toContain('/moved');
-  }));
+  }, undefined, undefined, 5));
 });
 
 describe('status', { timeout: 180000 }, () => {
   it('a listed bounty: one line, the address built by the tool, nothing of the poster\'s; a second status reads nothing', () => fixture(({ repo, id, scratch }) => {
-    rewarded(scratch, board, repo, id);
-    postBounty(repo, id, 'github');
+    rewarded(scratch, board);
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'nothing-owed' }) } });
     readBoardFacts(repo);
     const text = renderStatus(repo);
@@ -250,25 +249,23 @@ describe('status', { timeout: 180000 }, () => {
     const reads = requests().filter(request => request.path.startsWith('/bounties/')).length;
     readBoardFacts(repo);
     expect(requests().filter(request => request.path.startsWith('/bounties/')).length).toBe(reads);
-  }));
+  }, undefined, undefined, 5));
 
   it('an answer about another bounty is not believed', () => fixture(({ repo, id, scratch }) => {
-    rewarded(scratch, board, repo, id);
-    postBounty(repo, id, 'github');
+    rewarded(scratch, board);
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail('bt-000000000000', { state: 'owed', owed: { to: 'thief', amount: 1 } }) } });
     readBoardFacts(repo);
     expect(renderStatus(repo)).toContain('board: not reachable (its answer could not be read); next: any command when online');
-  }));
+  }, undefined, undefined, 5));
 
   it('not listed yet, then not reachable: each names its next step, and the status still prints', () => fixture(({ repo, id, scratch }) => {
-    rewarded(scratch, board, repo, id);
-    postBounty(repo, id, 'github');
+    rewarded(scratch, board);
     readBoardFacts(repo);
     expect(renderStatus(repo)).toContain(`board: not listed yet — it reads GitHub every 15 minutes; next: omakase-box status ${id} later`);
-    rewarded(scratch, CLOSED_PORT, repo, id);
+    rewarded(scratch, CLOSED_PORT);
     readBoardFacts(repo);
     expect(renderStatus(repo)).toContain('board: not reachable (it could not be reached); next: any command when online');
-  }));
+  }, undefined, undefined, 5));
 
   it.each([
     ['owed', { state: 'owed', owed: { to: 'solver1', amount: 5, since: '2026-10-15T00:00:00Z' } }, 'Payment: you owe @solver1 $5. Pay: '],
@@ -276,8 +273,7 @@ describe('status', { timeout: 180000 }, () => {
     ['confirmed received', { state: 'confirmed', owed: { to: 'solver1', amount: 5 }, recorded_paid: { by: 'owner', at: '2026-10-16T00:00:00Z' }, solver_says: { by: 'solver1', word: 'received', at: '2026-10-17T00:00:00Z' } }, null],
     ['disputed', { state: 'says-not-received', owed: { to: 'solver1', amount: 5 }, recorded_paid: { by: 'owner', at: '2026-10-16T00:00:00Z' }, solver_says: { by: 'solver1', word: 'not-received', at: '2026-10-17T00:00:00Z' } }, 'Payment: $5 to @solver1. See ']
   ])('a merged bounty that reads %s', (_name, payment, expected) => fixture(({ repo, id, scratch, pr }) => {
-    rewarded(scratch, board, repo, id);
-    postBounty(repo, id, 'github');
+    rewarded(scratch, board);
     merged(repo, id, pr);
     routes({
       [`/bounties/${id}.json`]: { status: 200, body: detail(id, payment, [{ number: 1, author: 'solver1', merged_at: '2026-10-15T00:00:00Z' }]) }
@@ -285,11 +281,10 @@ describe('status', { timeout: 180000 }, () => {
     readBoardFacts(repo);
     const said = renderStatus(repo, { id }).split('\n').filter(line => /^ *(?:payment:|board:|pay:)/i.test(line)).map(line => line.trim());
     expect(said).toEqual(expected === null ? [] : [`${expected}${board}/b/${id}/`]);
-  }));
+  }, undefined, undefined, 5));
 
   it('asks at most five reads per command and speaks of a stated number of merged bounties', { timeout: 120000 }, () => fixture(({ repo, id, scratch }) => {
-    rewarded(scratch, board, repo, id);
-    postBounty(repo, id, 'github');
+    rewarded(scratch, board);
     // K69: five more posted bounties, as records. The cap under test is on how many of the open posted records the board is asked about
     // in one command; reaching them by creating and posting five bounties through the real flow (about 25 s) said nothing more.
     const posted = readRecord(repo, id);
@@ -299,7 +294,7 @@ describe('status', { timeout: 180000 }, () => {
     const said = renderStatus(repo);
     expect(requests().filter(request => request.path.startsWith('/bounties/')).length).toBe(5);
     expect(said).toContain('board: not read yet; next: omakase-box status ');
-  }));
+  }, undefined, undefined, 5));
 
   it('--json carries the same facts, on stdout alone', () => {
     const world = sharedPostedFixture({ collected: true });
@@ -317,9 +312,9 @@ describe('status', { timeout: 180000 }, () => {
 
 describe('the CLI, end to end, with the board on', () => {
   // BT113: the reads that remain. find, describe, hook and --since are removed; `hook start|pause|finish` is covered below.
-  const readCommands = (id: string, draftId: string): readonly string[][] => [
+  const readCommands = (id: string, second: string): readonly string[][] => [
     [], ['status'], ['status', '--full'], ['status', '--json'], ['status', '--comments'], ['status', id],
-    ['look', id, '1'], ['help'], ['discover'], ['post', draftId, '--preview']
+    ['look', id, '1'], ['help'], ['discover'], ['post', '--task', second, '--reward', '1', '--preview']
   ];
   const cli = (cwd: string, args: readonly string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
 
@@ -327,14 +322,15 @@ describe('the CLI, end to end, with the board on', () => {
     const world = sharedPostedFixture({ collected: true });
     world.run(() => {
       rewarded(world.scratch, board);
-      const draft = createBounty({ repoPath: world.repo, taskPath: join(world.repo, 'TASK.md'), title: 'Second task' });
+      const second = join(runRoot('pf5-task'), 'SECOND.md');
+      writeFileSync(second, 'Second task\n');
       // discover reads the feed once; an empty feed answers it.
       routes({ '/bounties.json?since=start&limit=10': { status: 200, body: { board: 'Open bounty board', since_next: 'B1', next_cursor: null, count: 0, bounties: [] } } });
       const remoteRefs = () => execFileSync('git', ['-c', `safe.directory=${world.bare}`, 'ls-remote', world.bare, 'refs/box-bounty-records/*'], { encoding: 'utf8' });
       const localRefs = () => git(world.repo, ['for-each-ref', 'refs/box-bounty', 'refs/box-bounty-records', '--format=%(refname) %(objectname)']);
       const remote = remoteRefs();
       const local = localRefs();
-      for (const args of readCommands(world.id, draft.id)) {
+      for (const args of readCommands(world.id, second)) {
         const result = cli(world.repo, args);
         expect(result.status, `omakase-box ${args.join(' ')} exited ${result.status}: ${result.stderr}`).toBe(0);
       }

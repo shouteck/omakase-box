@@ -14,9 +14,9 @@ import { chooseTransport, signedAccount, useGitHubTransportForTests } from '../.
 import { gitCredentialEnvironment, tokenFromEnvironment, useTokenForGit, recordSignIn } from '../../../packages/box-bounty/github-auth.js';
 import { bountyFolder, closeStores } from '../../../packages/box-bounty/index.js';
 import { resolveProgram } from '../../../packages/box-bounty/program.js';
-import { fixture, refused, STANDIN, type GithubFixture } from './github-fixture.js';
+import { fixture, refused, STANDIN, type GithubFixture, unpostedFixture } from './github-fixture.js';
 import { inProcessGh } from './gh-inprocess.js';
-import { git, makeRepo, runRoot } from './support.js';
+import { git, makeRepo, runRoot, unfinishedId } from './support.js';
 import { headOfPull } from './github-fixture.js';
 
 const MARK = ['ghp', 'bt59marker000000000000000000000000'].join('_');
@@ -174,31 +174,39 @@ describe('BT59: Git gets the token in its environment, for github.com only', () 
   });
 });
 
+const post = (ctx: { repo: string }) => {
+  const result = postBounty({ root: ctx.repo, taskPath: join(ctx.repo, 'TASK.md'), reward: '1' });
+  if (result.outcome !== 'posted') throw new Error(result.outcome);
+  return result.record;
+};
+const solve = (ctx: Parameters<Parameters<typeof fixture>[0]>[0], id: string) => ctx.pr('owner', {}, `box-bounty/${id}`, `box-bounty/${id}`);
+
 describe('BT59: the token on a real journey, against the stand-ins', { timeout: 300000 }, () => {
   // Row 1. @guards PL1
-  it('gh present and signed in, a token also set: gh is used and the API stand-in is asked nothing', () => fixture(ctx => {
+  it('gh present and signed in, a token also set: gh is used and the API stand-in is asked nothing', () => unpostedFixture(ctx => {
     serve(ctx);
-    withEnv(token(), () => { postBounty(ctx.repo, ctx.id, 'github'); });
+    const { id } = withEnv(token(), () => post(ctx));
     expect(requests()).toEqual([]);
-    expect(loadRecord(ctx.repo, ctx.id).github?.state).toBe('posted');
+    expect(loadRecord(ctx.repo, id).github?.state).toBe('posted');
   }));
 
   // Rows 2, 6, 7, 8. @guards PL7
-  it('no gh, GH_TOKEN set: post, status, apply and close work; the token is sent as a bearer only to the API, and is in no argument, record, setting, chain event, output or config', () => fixture(ctx => {
+  it('no gh, GH_TOKEN set: post, status, apply and close work; the token is sent as a bearer only to the API, and is in no argument, record, setting, chain event, output or config', () => unpostedFixture(ctx => {
     serve(ctx);
     const out: string[] = [];
+    let id = '';
     // Only the tool's own children are watched: the fixture's helper that opens the solver's pull request runs between.
-    const first = spawned(() => withoutGh(() => withEnv(token(), () => { out.push(JSON.stringify(postBounty(ctx.repo, ctx.id, 'github').record)); })));
-    ctx.pr();
+    const first = spawned(() => withoutGh(() => withEnv(token(), () => { const record = post(ctx); id = record.id; out.push(JSON.stringify(record)); })));
+    solve(ctx, id);
     const second = spawned(() => withoutGh(() => withEnv(token(), () => {
-      listGitHubAnswers(ctx.repo, ctx.id);
+      listGitHubAnswers(ctx.repo, id);
       out.push(renderStatus(ctx.repo, { full: true }));
-      out.push(JSON.stringify(applyBounty(ctx.repo, ctx.id, 1, { commit: headOfPull(ctx, 1) })));
+      out.push(JSON.stringify(applyBounty(ctx.repo, id, 1, { commit: headOfPull(ctx, 1) })));
       out.push(renderStatus(ctx.repo, { full: true }));
     })));
     const printed = out.join('\n');
     const children = [...first.children, ...second.children];
-    expect(loadRecord(ctx.repo, ctx.id).github?.state).toBe('closed');
+    expect(loadRecord(ctx.repo, id).github?.state).toBe('closed');
     const seen = requests();
     expect(seen.length).toBeGreaterThan(3);
     expect(seen.every(request => request.authorization === `Bearer ${MARK}`), 'every request carries the bearer').toBe(true);
@@ -229,26 +237,26 @@ describe('BT59: the token on a real journey, against the stand-ins', { timeout: 
   }));
 
   // Row 4. @guards PL1
-  it('gh present but signed out, a token set: the token is used', () => fixture(ctx => {
+  it('gh present but signed out, a token set: the token is used', () => unpostedFixture(ctx => {
     serve(ctx);
     ctx.update({ auth: false });
-    withEnv(token(), () => { postBounty(ctx.repo, ctx.id, 'github'); });
-    expect(loadRecord(ctx.repo, ctx.id).github?.state).toBe('posted');
+    const { id } = withEnv(token(), () => post(ctx));
+    expect(loadRecord(ctx.repo, id).github?.state).toBe('posted');
     expect(requests().length).toBeGreaterThan(0);
   }));
 
   // Row 5. @guards PL1
-  it('neither gh nor a token: one refusal naming both ways in; nothing sent, nothing posted', () => fixture(ctx => {
+  it('neither gh nor a token: one refusal naming both ways in; nothing sent, nothing posted', () => unpostedFixture(ctx => {
     serve(ctx);
     withoutGh(() => withEnv({ GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, () => {
-      refused(() => postBounty(ctx.repo, ctx.id, 'github'), 'github-cli-missing');
+      refused(() => post(ctx), 'github-cli-missing');
       let message = '';
-      try { postBounty(ctx.repo, ctx.id, 'github'); } catch (error) { message = String((error as Error).message); }
+      try { post(ctx); } catch (error) { message = String((error as Error).message); }
       expect(message).toContain('gh auth login');
       expect(message).toContain('GH_TOKEN');
     }));
     expect(requests()).toEqual([]);
-    expect(loadRecord(ctx.repo, ctx.id).github ?? null).toBeNull();
+    expect(unfinishedId(ctx.repo)).toBeUndefined();
   }));
 
   // Row 9. @guards PL7
@@ -290,7 +298,7 @@ describe('BT59: the in-process stand-in answers as the program does', { timeout:
     fixture(ctx => {
       if (inProcess) useGitHubTransportForTests(inProcessGh(STANDIN));
       try {
-        const { children } = spawned(() => { postBounty(ctx.repo, ctx.id, 'github'); ctx.pr(); listGitHubAnswers(ctx.repo, ctx.id); });
+        const { children } = spawned(() => { ctx.pr(); listGitHubAnswers(ctx.repo, ctx.id); });
         ghStarts = children.filter(child => /(^|[\\/])gh(\.exe|\.cmd)?$/i.test(child.program)).length;
       } finally { useGitHubTransportForTests(null); }
       // The version probe is the gh program's own (one per program per process); the stand-in answers every other call.
@@ -316,24 +324,25 @@ describe('BT59: one journey, two transports, the same outcome', { timeout: 30000
   const normal = (text: string) => text.replace(/\b[0-9a-f]{40}\b/g, '<sha>').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<time>').replace(/\b\d+ (?:seconds?|minutes?|hours?|days?) ago\b/g, '<age>');
   const run = (via: 'gh' | 'token') => {
     let out = '';
-    fixture(ctx => {
+    unpostedFixture(ctx => {
       serve(ctx);
+      let id = '';
       const steps = () => {
         const lines: string[] = [];
-        postBounty(ctx.repo, ctx.id, 'github');
+        id = post(ctx).id;
         lines.push(renderStatus(ctx.repo, { full: true }));
-        ctx.pr();
-        listGitHubAnswers(ctx.repo, ctx.id);
+        solve(ctx, id);
+        listGitHubAnswers(ctx.repo, id);
         lines.push(renderStatus(ctx.repo, { full: true }));
-        lines.push(JSON.stringify(applyBounty(ctx.repo, ctx.id, 1, { commit: headOfPull(ctx, 1) }).outcome));
+        lines.push(JSON.stringify(applyBounty(ctx.repo, id, 1, { commit: headOfPull(ctx, 1) }).outcome));
         lines.push(renderStatus(ctx.repo, { full: true }));
-        const record = loadRecord(ctx.repo, ctx.id);
+        const record = loadRecord(ctx.repo, id);
         lines.push(JSON.stringify({ stage: record.stage, github: { state: record.github?.state, issue: record.github?.issue, pending: record.github?.pending } }));
         return lines.join('\n---\n');
       };
       if (via === 'gh') out = steps();
       else withoutGh(() => { out = withEnv(token(), steps); });
-      out = out.split(ctx.repo).join('<repo>'); // each fixture is its own scratch folder
+      out = out.split(ctx.repo).join('<repo>').split(id).join('<id>'); // each fixture is its own scratch folder
     });
     return normal(out);
   };
@@ -349,7 +358,6 @@ describe('BT59: one journey, two transports, the same outcome', { timeout: 30000
   it('close works on the token transport too', () => fixture(ctx => {
     serve(ctx);
     withoutGh(() => withEnv(token(), () => {
-      postBounty(ctx.repo, ctx.id, 'github');
       closeBounty(ctx.repo, ctx.id, 'not needed any more');
     }));
     expect(loadRecord(ctx.repo, ctx.id).github?.state).toBe('closed');

@@ -50,7 +50,6 @@ const reopen = (g: GithubFixture) => g.update({ issues: g.state().issues.map(iss
 describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
   it('accept posts the exact comment, closes the issue, keeps the bounty open, and prints the acceptance', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     const result = acceptBounty(repo, id, 1, sha.slice(0, 7));
     expect(result.lines[0]).toBe('Accepted: #1 by @solver.');
@@ -61,7 +60,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
 
   it('a repeat of the same accept sends nothing; a stop after the comment finishes the close and never posts twice', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
     acceptBounty(repo, id, 1, sha);
@@ -74,7 +72,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
 
   it('every refusal sends nothing: a moved commit, a short commit, an unknown pull request, a closed pull request', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     refused(() => acceptBounty(repo, id, 1, '0000000'), 'pull-request-moved');
     refused(() => acceptBounty(repo, id, 1, 'abc'), 'commit-missing');
@@ -87,7 +84,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
 
   it('a second solution is refused while the first stands; the refusal names unaccept', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const first = g.pr('solver');
     const second = g.pr('other');
     acceptBounty(repo, id, 1, first);
@@ -119,7 +115,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     try {
       fixture(g => {
         const { repo, id, scratch } = g;
-        postBounty(repo, id, 'github');
         const first = g.pr('solver');
         acceptBounty(repo, id, 1, first);
         withBoard(scratch, board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, payment: { state: 'owner-decides' } } } } }, () => {
@@ -136,7 +131,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
 
   it('unaccept refuses when the board cannot be read, and when nothing is accepted; nothing is sent', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     refused(() => unacceptBounty(repo, id), 'not-accepted');
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
@@ -149,7 +143,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     board ??= await startBoard();
     fixture(g => {
       const { repo, id, scratch } = g;
-      postBounty(repo, id, 'github');
       const sha = g.pr('solver');
       acceptBounty(repo, id, 1, sha);
       withBoard(scratch, board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, payment: { state: 'owed', charge: { state: 'charging' } } } } } }, () => {
@@ -163,7 +156,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     board ??= await startBoard();
     fixture(g => {
       const { repo, id, scratch } = g;
-      postBounty(repo, id, 'github');
       const sha = g.pr('solver');
       acceptBounty(repo, id, 1, sha);
       // Every ChargeState has an answer here: the type makes a missing state a compile error.
@@ -200,7 +192,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     onTestFinished(scratchHome('bt105-take'));
     fixture(g => {
       const { repo, id, scratch, bare } = g;
-      postBounty(repo, id, 'github');
       acceptBounty(repo, id, 1, g.pr('solver'));
       const base = git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]);
       const detail = (state: string) => ({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, poster_says: { title: 'Fix the parser' }, state, reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, answer: { branch: `box-bounty/${id}`, base_commit: base } } } } });
@@ -220,7 +211,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
 
   it('a stop halfway through unaccept (comment posted, issue still closed) is finished by the rerun, with no second comment', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
     g.update({ comments: [...g.state().comments, { body: unacceptText(id), user: { login: 'owner' }, created_at: new Date().toISOString() }] });
@@ -231,7 +221,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
 
   it('apply still merges the accepted solution while the issue is closed', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
     applyBounty(repo, id, 1, { commit: sha });
@@ -240,7 +229,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
 
   it('close refuses while a solution is accepted and names unaccept', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
     refused(() => closeBounty(repo, id), 'accepted');
@@ -249,7 +237,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
 
   it('status on the same computer shows the acceptance read from GitHub, and no ending', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
     const text = renderStatus(repo, { id });
@@ -262,7 +249,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     board ??= await startBoard();
     fixture(g => {
       const { repo, id, scratch } = g;
-      postBounty(repo, id, 'github');
       const before = loadRecord(repo, id).events.length;
       // The website's own allow-list for hint kinds (packages/box-platform/src/hint.ts): each hint sent must be one of them.
       const websiteEvents = (/const EVENTS[^=]*= \[([^\]]*)\]/.exec(readFileSync(join(ROOT, 'packages', 'box-platform', 'src', 'hint.ts'), 'utf8'))?.[1] ?? '')
@@ -283,7 +269,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
   }, 60000);
   it('a second computer that never made the bounty reads the acceptance from GitHub: open with the solution named, no ending', () => fixture(g => {
     const { repo, id, bare } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
     const second = join(runRoot('bt105-second'), 'copy');
@@ -301,25 +286,22 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     board ??= await startBoard();
     fixture(g => {
       const { repo, id, scratch } = g;
-      postBounty(repo, id, 'github');
       const sha = g.pr('solver');
       withBoard(scratch, board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, owner: { login: 'owner' }, accepted: { pull_request: 1 }, payment: { state: 'owed', owed: { to: 'solver', amount: 5 } }, pays_on_merge: true, pay_on_merge: { automatic_charge_off: false, solvers: [{ login: 'solver', can_receive: true }] } } } } }, () => {
         const result = acceptBounty(repo, id, 1, sha);
         expect(result.lines[0]).toBe('Accepted: #1 by @solver.');
         expect(result.lines[1]).toMatch(/^Payment: \$\d+ to @solver, automatic\.$/);
       });
-    }, 'Repair app', undefined, undefined, undefined, 5);
+    }, 'Repair app', undefined, 5);
   }, 60000);
   it('with a reward and no website, accept prints the first line only: no payment line is guessed', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     expect(acceptBounty(repo, id, 1, sha).lines).toEqual(['Accepted: #1 by @solver.']);
-  }, 'Repair app', undefined, undefined, undefined, 5), 60000);
+  }, 'Repair app', undefined, 5), 60000);
 
   it('accept and unaccept print one JSON document each with --json, and a refusal is one document too', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     const accepted = box(repo, ['accept', id, '1', sha.slice(0, 7), '--json']);
     expect(accepted.status).toBe(0);

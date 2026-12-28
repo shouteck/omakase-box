@@ -317,7 +317,7 @@ export function buildContext(o) {
       }
       const output = result.stdout.trim();
       const parsed = args.includes('--json') ? JSON.parse(output) : output;
-      if (actor === 'owner' && args[0] === 'post' && args[1] !== undefined) posted.set(args[1], parsed);
+      if (actor === 'owner' && args[0] === 'post' && typeof parsed?.id === 'string') posted.set(parsed.id, parsed);
       if (actor === 'owner' && args[0] === 'post' && typeof parsed?.issue?.number === 'number') record({ kind: 'issue', repository: o.repository, number: parsed.issue.number, as: 'owner' });
       return parsed;
     },
@@ -437,9 +437,9 @@ function execFileSyncGit(cwd, env, args) {
 
 // ---- What the six runs need from the tool, prepared once before run 1 (BT108) ----------------------------------------------------------
 
-/** The task text the runs give `create --task TASK.md`. Written into the owner's clone and excluded from git: nothing is committed to the sandbox repository. */
+/** The task text the runs give `post --task`, one file per run. Written into the owner's clone and excluded from git: nothing is committed to the sandbox repository. */
 export const TASK_TEXT = 'Change app.txt so it says fixed.\n';
-const TASK_FILE = 'TASK.md';
+const RUNS = 6;
 /** The values in a text, removed. Short values are not secrets and are left alone. */
 export function redacted(text, values) {
   let out = String(text);
@@ -471,6 +471,6 @@ export function excludeFromGit(workspace, pattern) {
  * kitchen harness both call this one function: nothing a run needs is prepared anywhere else.
  */
 export async function prepareTools({ tool, ownerWorkspace, folder }) {
-  writeFileSync(join(ownerWorkspace, TASK_FILE), TASK_TEXT);
-  excludeFromGit(ownerWorkspace, `/${TASK_FILE}`);
+  for (let run = 1; run <= RUNS; run += 1) writeFileSync(join(ownerWorkspace, `TASK-${run}.md`), `Sandbox run ${run}\n\n${TASK_TEXT}`);
+  excludeFromGit(ownerWorkspace, '/TASK-*.md');
 }

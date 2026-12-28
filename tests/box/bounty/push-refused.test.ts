@@ -6,9 +6,9 @@ import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { BountyRefused, loadRecord, postBounty, submitTakenResult, takeBounty } from '../../../packages/box-bounty/index.js';
-import { fixture, postedFixture } from './github-fixture.js';
-import { CLI_DIST, git, runRoot, write } from './support.js';
+import { BountyRefused, postBounty, submitTakenResult, takeBounty } from '../../../packages/box-bounty/index.js';
+import { postedFixture, unpostedFixture } from './github-fixture.js';
+import { CLI_DIST, git, runRoot, write, recordIds } from './support.js';
 import { scratchHomePerTest } from './scratch-home.js';
 scratchHomePerTest('push-refused');
 
@@ -68,25 +68,27 @@ const expectGitHubsReason = (message: string): void => {
 };
 
 describe('a refused push', { timeout: 180000 }, () => {
-  it('post shows GitHub\'s reason, publishes nothing, and the same command goes through once the cause is gone', () => fixture(({ repo, bare, id, state }) => {
+  it('post shows GitHub\'s reason, publishes nothing, and the same command goes through once the cause is gone', () => unpostedFixture(({ repo, bare, state }) => {
     const lift = refusePushes(bare, PROTECTION);
-    const ran = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'post', id], { cwd: repo, encoding: 'utf8', env: process.env, timeout: 60000 });
+    const ran = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'post', '--task', 'TASK.md', '--reward', '1'], { cwd: repo, encoding: 'utf8', env: process.env, timeout: 60000 });
     expect(ran.status, ran.stdout + ran.stderr).toBe(3);
     expect(ran.stderr).toContain('(github-push-refused)');
     expectGitHubsReason(ran.stderr);
     expect(state().issues).toEqual([]);
     expect(git(bare, ['for-each-ref', 'refs/heads/box-bounty'])).toBe('');
-    expect(loadRecord(repo, id).stage).toBe('drafted');
+    expect(recordIds(repo)).toEqual([]);
+    expect(git(repo, ['for-each-ref', 'refs/box-bounty'])).toBe('');
     // The fix is a new commit: the next post publishes the new HEAD.
     write(repo, 'app.txt', 'fixed up\n');
     git(repo, ['commit', '-qam', 'remove the value']);
     lift();
-    expect(postBounty(repo, id, 'github').record.github!.commit).toBe(git(repo, ['rev-parse', 'HEAD']));
+    const posted = postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '1' });
+    expect(posted.outcome === 'posted' ? posted.record.github.commit : posted.outcome).toBe(git(repo, ['rev-parse', 'HEAD']));
   }));
 
-  it('shows at most 40 lines of the remote\'s reason, with control characters escaped', () => fixture(({ repo, bare, id }) => {
+  it('shows at most 40 lines of the remote\'s reason, with control characters escaped', () => unpostedFixture(({ repo, bare }) => {
     refusePushes(bare, [`colour \u001b[31mred`, ...Array.from({ length: 60 }, (_, n) => `line ${n}`)]);
-    const { reason, message } = refusal(() => postBounty(repo, id, 'github'));
+    const { reason, message } = refusal(() => postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '1' }));
     expect(reason).toBe('github-push-refused');
     expect(message.split('\n').filter(line => line.startsWith('remote:'))).toHaveLength(40);
     expect(message).toContain('remote: colour \\u001b[31mred');

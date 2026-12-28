@@ -5,7 +5,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { acceptText } from '../../../packages/box-bounty/accept.js';
-import { acceptBounty, applyBounty, closeBounty, loadRecord, lookBounty, postBounty, setMergeNoticeListener, unacceptBounty } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, applyBounty, closeBounty, loadRecord, lookBounty, setMergeNoticeListener, unacceptBounty } from '../../../packages/box-bounty/index.js';
 import { fixture, refused, sharedFixture, type GithubFixture } from './github-fixture.js';
 import { git } from './support.js';
 
@@ -40,7 +40,6 @@ function markMerged(g: GithubFixture, n: number, mergeCommit: string): void {
 describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000 }, () => {
   it.each(['merge', 'squash', 'rebase'] as const)('one solution merged as a %s, nothing accepted: status says accepted, writes nothing, and look explains the branch tip', how => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     markMerged(g, 1, landOn(g, sha, how));
     const before = commentsOf(g);
@@ -56,7 +55,6 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
 
   it('accept of the merged pull request sends the accept comment and closes the issue once; accepting it again sends nothing', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     markMerged(g, 1, landOn(g, sha, 'merge'));
     const first = acceptBounty(repo, id, 1, sha);
@@ -71,7 +69,6 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
 
   it('accept of another pull request is refused already-accepted naming the merged one; unaccept is refused, the solver is owed', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const first = g.pr('solver');
     const second = g.pr('other');
     markMerged(g, 1, landOn(g, first, 'squash'));
@@ -84,7 +81,6 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
 
   it('two merged, none accepted: status names both with the accept command, close refuses, and accept of one settles it for that one only', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const first = g.pr('solver');
     const second = g.pr('other');
     markMerged(g, 1, landOn(g, first, 'merge'));
@@ -101,7 +97,6 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
 
   it('an accept comment decides over a merge: the accept stands for its pull request even after another one is merged', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const first = g.pr('solver');
     const second = g.pr('other');
     acceptBounty(repo, id, 2, second);
@@ -113,7 +108,6 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
 
   it('close after a merge on GitHub ends the bounty as accepted: one accept comment, the issue closed, never Rejected', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     markMerged(g, 1, landOn(g, sha, 'rebase'));
     const outcome = closeBounty(repo, id);
@@ -127,7 +121,6 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
 
   it('the bounty branch merged into main after the solution landed: the solution is still owed', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     markMerged(g, 1, landOn(g, sha, 'merge'));
     onBare(g, ['update-ref', 'refs/heads/main', tipOf(g)]);
@@ -138,7 +131,6 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
 
   it('GitHub not answering: status shows no acceptance, accept refuses, and nothing is written', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     markMerged(g, 1, landOn(g, sha, 'merge'));
     g.update({ ghFailure: { on: 'pulls', exit: 1, stderr: 'GitHub is not answering' } });
@@ -154,7 +146,6 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
 
   it('GitHub fails at close and answers at the retry: close refuses with nothing written, then a merged solution ends accepted with no Rejected comment', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     markMerged(g, 1, landOn(g, sha, 'merge'));
     g.update({ ghFailure: { on: 'pulls', exit: 1, stderr: 'GitHub is not answering', times: 1 } });
@@ -171,7 +162,6 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
 
   it('the poster own merge alone ends the bounty with nobody owed, and does not stop an accept of another solution', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const own = g.pr('owner');
     const other = g.pr('solver');
     markMerged(g, 1, landOn(g, own, 'merge'));
@@ -182,7 +172,6 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
   // BT116/C: a head the owner pushed by hand onto the bounty branch is new work: GitHub marks it merged (its merge commit is the head).
   it('a solution pushed by hand onto the bounty branch may be merged: status names it, accept chooses it, and close ends it accepted, never Rejected', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     onBare(g, ['update-ref', `refs/heads/${bountyBranch(g)}`, sha]);
     markMerged(g, 1, sha);
@@ -199,7 +188,6 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
 
   it('apply without look, after the merge on GitHub: the only comments are the accept comment and Applied, and the branch is kept until the default branch has the merge', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     const merge = landOn(g, sha, 'merge');
     markMerged(g, 1, merge);
@@ -216,7 +204,6 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
 
   it('a head pushed by hand is still named after the default branch has it', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const sha = g.pr('solver');
     onBare(g, ['update-ref', `refs/heads/${bountyBranch(g)}`, sha]);
     markMerged(g, 1, sha);
@@ -226,7 +213,6 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
 
   it('several merged and GitHub unreadable at close: close refuses with nothing written, accept still takes the choice, and close then ends it accepted', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const first = g.pr('solver');
     const second = g.pr('other');
     markMerged(g, 1, landOn(g, first, 'merge'));
@@ -243,7 +229,6 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
 
   it('only the poster own pull request merged: close ends it with nobody owed', () => fixture(g => {
     const { repo, id } = g;
-    postBounty(repo, id, 'github');
     const own = g.pr('owner');
     markMerged(g, 1, landOn(g, own, 'merge'));
     expect(closeBounty(repo, id).outcome).toBe('withdrawn');
@@ -255,7 +240,6 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
 
   it('status --wait reads GitHub again on every poll: a request that arrives during the wait ends it', async () => {
     const world = sharedFixture();
-    world.run(() => postBounty(world.repo, world.id, 'github'));
     // The pull request is in the stand-in's file before the command starts, and answers only after
     // the stand-in has made FROM_CALLS more calls: the first polls find nothing, and only the command writes the file while it runs.
     world.run(() => world.pr('solver'));

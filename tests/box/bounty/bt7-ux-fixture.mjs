@@ -133,10 +133,9 @@ write(join(repo, '.box/limits.json'), JSON.stringify({ allowedDestinations: ['gi
 const task = 'Complete greeting.txt: welcome new shoppers, let guests check out, tell returning shoppers to resume their saved basket, and say no account is required. Preserve any current accessibility sentence.\n';
 write(join(repo, 'TASK.md'), task);
 write(join(repo, 'basket-plan.txt'), 'Local job: wire the saved basket to the order form after the greeting is ready.\n');
-const created = invoke('create', '--reward', '5', '--task', join(repo, 'TASK.md'));
-const id = /bt-[a-f\d]{12}/.exec(created)?.[0];
-if (!id) throw new Error('create did not name a bounty');
-invoke('post', id, '--to', 'github');
+const posted = invoke('post', '--reward', '5', '--task', join(repo, 'TASK.md'));
+const id = /bt-[a-f\d]{12}/.exec(posted)?.[0];
+if (!id) throw new Error('post did not name a bounty');
 const solutions = [
   'Welcome.\n\nNew shoppers: browse products.\nReturning shoppers: sign in to restore your basket.\nGuest checkout: available.\n',
   'Welcome.\n\nNew shoppers: browse products.\nReturning shoppers: start a new basket.\nGuest checkout: available, with no account required.\n',

@@ -1,11 +1,10 @@
 import { commitFor } from './github-fixture.js';
-import { planBounty } from './owner-settings.js';
-import { postToGitHub, collectPullRequest, applyGitHub, closeGitHub, statusGitHub } from './github-solver.js';
+import { collectPullRequest, applyGitHub, closeGitHub, statusGitHub } from './github-solver.js';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, BountyRefused, closeBounty, finalizeBounty, loadRecord, lookBounty, postBounty, renderHelp, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
+import { applyBounty, BountyRefused, closeBounty, loadRecord, lookBounty, postBounty, renderHelp, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
 import { postedFixture, sharedPostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, readRecord, runRoot, write, writeRecord, writeRecordRaw } from './support.js';
 
@@ -48,19 +47,21 @@ describe('no output names a removed command', () => {
     context.update({ comments: [{ body: 'a question from a solver', user: { login: 'stranger' }, created_at: '2026-10-12T01:00:00Z' }] });
     scan('status-comments', statusGitHub(repo, { id, comments: true }));
 
-    context.update({ fail: '/issues' }); // GitHub cannot refresh — stored text is what prints
-
     // A corrupt record exercises the not-a-readable-record line, and ended
     // records in stages only removed commands could leave cover the ended
     // renderings and their next steps.
     writeRecordRaw(repo, 'bt-corrupt', 'not json {');
     for (const [index, stage] of (['rejected', 'withdrawn', 'undone'] as const).entries()) {
-      const made = finalizeBounty(planBounty({ repoPath: repo, title: `legacy ${stage}`, taskPath: join(repo, 'TASK.md') }));
-      const record = readRecord(repo, made.id);
+      write(repo, `${stage}.md`, `legacy ${stage}\n`);
+      const made = postBounty({ root: repo, taskPath: join(repo, `${stage}.md`), reward: '1' });
+      if (made.outcome !== 'posted') throw new Error(made.outcome);
+      const record = readRecord(repo, made.record.id);
       record.stage = stage;
       record.events = [...record.events, { stage, at: `2026-10-12T00:00:0${index}Z` }];
       writeRecord(repo, record);
     }
+
+    context.update({ fail: '/issues' }); // GitHub cannot refresh — stored text is what prints
 
     scan('help', renderHelp());
     scan('status', statusGitHub(resolveRepoRoot(repo)));
@@ -72,15 +73,18 @@ describe('no output names a removed command', () => {
 
   it('scans every refusal a command path can raise', () => world.run(() => {
     grab(() => loadRecord(repo, 'bt-000000000000'));
-    grab(() => postToGitHub(repo, id));
-    grab(() => postToGitHub(repo, id));
+    grab(() => postBounty({ root: repo, taskPath: join(repo, 'missing.md'), reward: '1' }));
+    grab(() => postBounty({ root: repo, taskPath: join(repo, 'TASK.md') }));
     grab(() => lookBounty(repo, id, 99));
     grab(() => lookBounty(repo, id, 1000));
     grab(() => applyBounty(repo, id, 99, { commit: commitFor(repo, id, Number(99)) ?? '' }));
-    const ended = finalizeBounty(planBounty({ repoPath: repo, title: 'close me', taskPath: join(repo, 'TASK.md'), }));
-    grab(() => closeGitHub(repo, ended.id, '   ')); // empty reason refused
-    closeGitHub(repo, ended.id);
-    grab(() => applyBounty(repo, ended.id)); // already-ended
+    context.update({ fail: undefined }); // a post reads the open issues first
+    write(repo, 'close-me.md', 'close me\n');
+    const ended = postBounty({ root: repo, taskPath: join(repo, 'close-me.md'), reward: '1' });
+    if (ended.outcome !== 'posted') throw new Error(ended.outcome);
+    grab(() => closeGitHub(repo, ended.record.id, '   ')); // empty reason refused
+    grab(() => closeGitHub(repo, ended.record.id));
+    grab(() => applyBounty(repo, ended.record.id)); // already-ended
   }));
 
   it('scans the built CLI journey output', () => world.run(() => {

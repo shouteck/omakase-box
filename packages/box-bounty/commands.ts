@@ -1,11 +1,5 @@
-// The omakase-box commands that live one level above the store: post and
-// close. They compose record writes and outside sync — nothing here is read
-// by record.ts. Moved out of record.ts unchanged (BT25); postBounty stays
-// the two-line forwarder to postGitHub it was. (retiredRoute and
-// requireCurrentDelivery are record-reading predicates with callers in
-// github.ts and four other modules — they stayed in record.ts per the
-// brief's lower-level-module rule, since moving them here would have closed
-// a github.ts <-> commands.ts import cycle.)
+// The omakase-box command that lives one level above the store: close. It composes record writes and outside sync —
+// nothing here is read by record.ts.
 
 import { acceptanceOf, acceptedMergeCommit, mergedOf, settleAcceptance } from './accept.js';
 import { mergedWords } from './merged-solutions.js';
@@ -13,18 +7,12 @@ import { readBeforeAction } from './rebuild.js';
 import { tellBoard } from './board.js';
 import { BountyRefused } from './errors.js';
 import { boundAmount } from './format.js';
-import { postGitHub } from './post.js';
 import { sendDecision } from './reconcile.js';
 import { recordAcceptedPayee } from './close.js';
 import { emitMergeNotice } from './notice.js';
 import { payNotice } from './pay.js';
 import { isOpenStage,loadRecord,transitionTo } from './record.js';
 import type { BountyRecord } from './record.js';
-
-export function postBounty(repoRoot: string, id: string, to = 'github'): { record: BountyRecord; destination: string; notIncluded: number } {
-  if (to !== 'github') throw new BountyRefused('folder-delivery-retired', 'folder delivery was retired; next: post to GitHub with omakase-box post <id>. A private repository cannot be handed off with this tool');
-  return postGitHub(repoRoot, id);
-}
 
 export interface CloseOutcome {
   /** A bounty with a reward that closed on a merge carries the message for
@@ -49,7 +37,7 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
   }
   const hereOnly = readBeforeAction(repoRoot, id, 'close');
   const record = loadRecord(repoRoot, id);
-  if (isOpenStage(record.stage) && record.github?.state === 'posted' && record.github.issue != null) {
+  if (isOpenStage(record.stage) && record.github.state === 'posted' && record.github.issue != null) {
     // A read that fails is no answer: it throws here, and nothing is written.
     const pub = record.github;
     const accepted = acceptanceOf(repoRoot, id, pub.repository, pub.issue!.number, pub.account, pub.branch, pub.commit);
@@ -81,14 +69,14 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
     }
   }
   if (!isOpenStage(record.stage)) {
-    const owing = record.github !== undefined && (record.github.pending !== null || record.github.state !== 'closed');
-    const settled = record.github === undefined ? record : sendDecision(repoRoot, id, { owedEarlier: true });
+    const owing = record.github.pending !== null || record.github.state !== 'closed';
+    const settled = sendDecision(repoRoot, id, { owedEarlier: true });
     if (owing) tellBoard(settled, settled.stage === 'applied' ? 'merged' : 'closed');
     const retryPay = payNotice(settled, boundAmount(settled));
     return { record: settled, outcome: 'already-ended', ...(retryPay === null ? {} : { payMessage: retryPay }) };
   }
   const outcome = text !== '' ? 'rejected' : 'withdrawn';
-  if (hereOnly && record.github !== undefined) {
+  if (hereOnly) {
     record.github.state = 'closed';
     record.github.pending = null;
   }
@@ -97,7 +85,7 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
     emitMergeNotice(`${id} — closed on GitHub, and this copy cannot confirm how it ended; nothing was written`);
     return { record, outcome };
   }
-  const ended = record.github === undefined ? record : sendDecision(repoRoot, id);
+  const ended = sendDecision(repoRoot, id);
   tellBoard(ended, ended.stage === 'applied' ? 'merged' : 'closed');
   const payMessage = payNotice(ended, boundAmount(ended));
   // BT116/E: the decision step found a merged solution and ended the bounty as accepted instead.

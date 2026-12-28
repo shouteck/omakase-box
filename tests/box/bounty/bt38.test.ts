@@ -1,10 +1,10 @@
-import { createBounty } from './owner-settings.js';
 // BT38 — direct tests for four CONTRACTS.md guarantees that were only ever
 // proven as side effects: T1 (unasked text stays constant per state), T4
 // (reads change nothing shared), and PL3
 // (every outcome is a named state with a next step). Each of T1, T4 and PL3
 // was broken once in a scratch build and the failure recorded in waves/BT38.md.
 import { execFileSync, spawnSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { sharedPostedFixture } from './github-fixture.js';
@@ -18,7 +18,7 @@ const cli = (cwd: string, args: readonly string[]) =>
 // instruction-file sync each command performs, `look` as a read — plus the
 // reads the brief adds: describe (--rules), help, config (--full/--json) and
 // `post --preview`, which only computes what a post would publish.
-const readCommands = (id: string, draftId: string): readonly string[][] => [
+const readCommands = (id: string, second: string): readonly string[][] => [
   [], // `omakase-box` overview
   ['status'],
   ['status', '--full'],
@@ -27,7 +27,7 @@ const readCommands = (id: string, draftId: string): readonly string[][] => [
   ['status', id],
   ['help'],
   ['look', id, '1'],
-  ['post', draftId, '--preview'],
+  ['post', '--task', second, '--reward', '1', '--preview'],
 ];
 
 describe('BT38 contract guarantees proven directly', () => {
@@ -36,13 +36,14 @@ describe('BT38 contract guarantees proven directly', () => {
   it('T4: every reading command leaves the local and remote refs exactly as they were', { timeout: 180000 }, () => {
     const world = sharedPostedFixture({ collected: true });
     world.run(() => {
-      // A drafted second bounty gives `post --preview` a postable record.
-      const draft = createBounty({ repoPath: world.repo, taskPath: join(world.repo, 'TASK.md'), title: 'Second task' });
+      // A second task, outside the repository, for `post --preview` to plan.
+      const second = join(runRoot('bt38-task'), 'TASK.md');
+      writeFileSync(second, 'Second task\n');
       const remoteRefs = () => execFileSync('git', ['-c', `safe.directory=${world.bare}`, 'ls-remote', world.bare], { encoding: 'utf8' });
       const localRefs = () => git(world.repo, ['for-each-ref', 'refs/box-bounty', '--format=%(refname) %(objectname)']);
       const remoteBefore = remoteRefs();
       const localBefore = localRefs();
-      for (const args of readCommands(world.id, draft.id)) {
+      for (const args of readCommands(world.id, second)) {
         const result = cli(world.repo, args);
         expect(result.status, `omakase-box ${args.join(' ')} exited ${result.status}: ${result.stderr}`).toBe(0);
         expect(localRefs(), `omakase-box ${args.join(' ')} appended a chain event or moved a chain tip`).toBe(localBefore);
@@ -53,7 +54,6 @@ describe('BT38 contract guarantees proven directly', () => {
 
   it('PL3: a refusal from every CONTRACTS.md section names a state and a next step', { timeout: 120000 }, () => {
     const repo = makeRepo({ 'TASK.md': 'Fix the sum.\n' });
-    const draft = createBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md') });
     const notARepo = runRoot('bt38-norepo');
     // One representative refusal per CONTRACTS.md section, driven through the
     // built CLI. Expected reason names are asserted in the output so a moved
@@ -63,12 +63,10 @@ describe('BT38 contract guarantees proven directly', () => {
     const repoTwoRemotes = makeRepo({ 'TASK.md': 'Fix the sum.\n' });
     git(repoTwoRemotes, ['remote', 'add', 'fork', 'git@github.com:a/one.git']);
     git(repoTwoRemotes, ['remote', 'add', 'upstream', 'git@github.com:b/two.git']);
-    const draftTwo = createBounty({ repoPath: repoTwoRemotes, taskPath: join(repoTwoRemotes, 'TASK.md') });
     const cases: readonly { section: string; cwd: string; args: readonly string[]; reason: string }[] = [
-      { section: 'create', cwd: notARepo, args: ['create', '--reward', '1', '--task', join(repo, 'TASK.md')], reason: 'not-a-repository' },
-      { section: 'post', cwd: repoTwoRemotes, args: ['post', draftTwo.id], reason: 'repository-choice-needed' },
-      { section: 'review', cwd: repo, args: ['look', draft.id, '1'], reason: 'not-github-posted' },
-      { section: 'pay', cwd: repo, args: ['create', '--reward', '1', '--task', 'TASK.md', '--amount', '5'], reason: 'reward-agent-set' },
+      { section: 'post outside a checkout', cwd: notARepo, args: ['post', '--reward', '1', '--task', join(repo, 'TASK.md')], reason: 'not-a-repository' },
+      { section: 'post', cwd: repoTwoRemotes, args: ['post', '--reward', '1', '--task', 'TASK.md'], reason: 'repository-choice-needed' },
+      { section: 'pay', cwd: repo, args: ['post', '--reward', '1', '--task', 'TASK.md', '--amount', '5'], reason: 'reward-agent-set' },
       { section: 'memory', cwd: repo, args: ['status', 'bt-000000000000'], reason: 'unknown-bounty' },
       { section: 'the platform', cwd: repo, args: ['undo'], reason: 'command-removed' },
     ];
@@ -81,7 +79,7 @@ describe('BT38 contract guarantees proven directly', () => {
     }
   });
 
-  it('PL3 (decide): a decide-stage refusal names a next step', { timeout: 120000 }, () => {
+  it('PL3 (review and decide): their refusals name a next step', { timeout: 120000 }, () => {
     const world = sharedPostedFixture();
     world.run(() => {
       const result = cli(world.repo, ['apply', world.id]);
@@ -89,6 +87,10 @@ describe('BT38 contract guarantees proven directly', () => {
       expect(result.status, `apply that names no pull request exited 0 —\n${out}`).not.toBe(0);
       expect(out).toContain('(commit-missing)');
       expect(out).toMatch(/next: /);
+      const review = cli(world.repo, ['look', world.id, '999']);
+      expect(review.status).not.toBe(0);
+      expect(review.stderr).toContain('(github-pr-missing)');
+      expect(review.stderr).toMatch(/next: /);
     });
   });
 });

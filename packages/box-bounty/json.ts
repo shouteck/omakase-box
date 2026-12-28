@@ -22,15 +22,16 @@ import { boundAmount } from './format.js';
 import type { GitHubPublication } from './gh.js';
 import { issueComments,refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
 import type { LookResult } from './look.js';
+import type { PostPreview, PostResult } from './post.js';
 import type { previewTake } from './take.js';
 import { readAccountBounties } from './rebuild.js';
 import { BountyRefused } from './errors.js';
-import { baseCommitOf,isOpenStage,listRecords,loadRecord,appendEvents } from './record.js';
+import { isOpenStage,listRecords,loadRecord,appendEvents } from './record.js';
 import { boardAddress,boardFact,closedPayLines,payingOf,readBoardFacts } from './board.js';
 import { endedElsewhere,paymentOf,unsureOf } from './pay.js';
 import { notAccepted } from './accept.js';
 import { appliedRevert,bountyAge,endedNextStep,nextStep,validAt } from './render.js';
-import { APPLY_FOREIGN_FIELDS,CLOSE_FOREIGN_FIELDS,CREATE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,POST_PREVIEW_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS } from './untrusted.js';
+import { APPLY_FOREIGN_FIELDS,CLOSE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,POST_PREVIEW_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS } from './untrusted.js';
 import type { ForeignField } from './untrusted.js';
 import type { BountyRecord,StageEvent } from './record.js';
 import { actingOn, loadSettings, repositoryIdentity, saidOnce, settingsFile } from './settings.js';
@@ -100,14 +101,6 @@ const githubEntry = (publication: GitHubPublication): JsonObject => ({
   }
 });
 
-// The saved job context `renderResume` prints: the branch and the commit the
-// work stood on.
-// A record from before contexts existed carries `not-recorded` — null here.
-const resumeEntry = (record: BountyRecord): JsonObject | null =>
-  record.resume?.kind === 'recorded'
-    ? { branch: record.resume.branch, commit: record.resume.commit }
-    : null;
-
 // One bounty entry — the full fact set either view knows, so `status --json`
 // is `status --full`'s facts without the prose. `next` is decided by the
 // caller: open bounties take `nextStep`, the asked-for or last-ended record
@@ -126,11 +119,8 @@ const bountyEntry = (repoRoot: string, record: BountyRecord, next: string | null
     createdAt: record.createdAt,
     openedAt: age.openedAt,
     lastActivityAt: age.lastActivityAt,
-    // Old records carry the snapshot's base commit; records made now keep no
-    // snapshot, so the resume context's recorded commit stands in — it is the
-    // same HEAD `create` captured. baseCommitOf is the one read: the
-    // '(no commits yet)' display sentinel is not a commit.
-    baseCommit: baseCommitOf(record),
+    // The commit the bounty branch was posted at.
+    baseCommit: record.github.commit,
     reward: boundAmount(record) ?? null,
     // The payment fact (BT36): null when nothing is owed, or when this copy cannot say it is owed (BT102) — `owed` is
     // the amount, `solver` whom the record names to pay.
@@ -148,8 +138,7 @@ const bountyEntry = (repoRoot: string, record: BountyRecord, next: string | null
       record_payment: null,
       note: 'The tool records no payment. Payment shown here is the board’s word, not provider verification.'
     },
-    resume: resumeEntry(record),
-    github: record.github === undefined ? null : githubEntry(record.github),
+    github: githubEntry(record.github),
     notAccepted: notAccepted(record.id).map(waiting => ({ ...waiting })),
     events: record.events.map(eventEntry),
     next,
@@ -170,7 +159,6 @@ const corruptEntry = (file: string): JsonObject => ({
   reward: null,
   payment: null,
   board: null,
-  resume: null,
   github: null,
   events: [],
   next: null,
@@ -213,7 +201,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
       // --comments reads what other accounts wrote, bound to this bounty's
       // own issue first — the same read the text view makes, kept under
       // `fromOthers` so their words are never the tool's.
-      data['fromOthers'] = record.github !== undefined && record.github.issue !== null
+      data['fromOthers'] = record.github.issue !== null
         ? issueComments(repoRoot, record).map(comment => ({ from: comment.author, fromPoster: comment.fromPoster, at: comment.at, text: comment.body }))
         : [];
     } else {
@@ -233,7 +221,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   const closed = (account?.closed ?? []).filter(entry => !ended.some(held => held.record!.id === entry.id));
   const paying = closedPayLines(closed.slice(0, 5).map(entry => entry.id));
   return {
-    schema: 'box-bounty/status@2',
+    schema: 'box-bounty/status@3',
     repository,
     acting: actingOn(repoRoot),
     // PF5: the board's address, and what it has not been told yet and why.
@@ -298,56 +286,44 @@ export function refusalDocument(command: string, refused: string, message: strin
 
 // ---- BT61: one document per command ---------------------------------------
 //
-// `box-bounty/<command>@1` for create, post, apply, close, take, submit and help (setup's is in
+// `box-bounty/<command>@1` for apply, close, take, submit and help (setup's is in
 // setup.ts). Each carries `schema` first, the bounty `id` where there is one, the facts the command's text states (built from
 // the value the command's function returned, never by parsing the printed text), the tool's own `lines` (so a program has the
 // text as data too) and `notices`: the lines the text view prints on the side (a merge recognised, an acting-on line),
 // which under --json go here and never to standard output. Text a stranger wrote appears nowhere in
 // these: a solution's pull request text is `look --json`'s `fromOthers`, and these documents hold only the tool's own words.
 
+// post and post-preview are @2, apply @3; every other command's is @1.
+const VERSIONS: Readonly<Record<string, number>> = { post: 2, 'post-preview': 2, apply: 3 };
 const commandDocument = (command: string, facts: JsonObject, lines: readonly string[], notices: readonly string[], foreign: readonly ForeignField[] = []): JsonObject =>
-  ({ schema: `box-bounty/${command}@${command === 'apply' ? 2 : 1}`, ...facts, lines: [...lines], notices: [...notices], foreignFields: [...foreign] });
+  ({ schema: `box-bounty/${command}@${VERSIONS[command] ?? 1}`, ...facts, lines: [...lines], notices: [...notices], foreignFields: [...foreign] });
 
-/** `create`: what was drafted. */
-export function createDocument(
-  result: {
-    readonly id: string;
-    readonly plan: { readonly repoRoot: string; readonly title: string; readonly titleShortened: boolean; readonly task: { readonly file: string } };
-  },
-  facts: { readonly record: string; readonly reward: number; readonly next: string },
-  lines: readonly string[], notices: readonly string[]
-): JsonObject {
-  const { plan } = result;
-  return commandDocument('create', {
-    id: result.id, repoRoot: plan.repoRoot, record: facts.record, title: plan.title, titleShortened: plan.titleShortened, taskFile: plan.task.file,
-    reward: facts.reward, next: facts.next
-  }, lines, notices, CREATE_FOREIGN_FIELDS);
-}
-
-/** `post --preview`: what a post would publish, nothing posted. */
-export function postPreviewDocument(
-  id: string,
-  facts: {
-    readonly repository: string; readonly title: string; readonly body: string; readonly base: string; readonly head: string; readonly tip: string;
-    readonly pushed: readonly { readonly sha: string; readonly subject: string }[]; readonly notIncluded: number;
-  },
-  lines: readonly string[], notices: readonly string[]
-): JsonObject {
+/** `post --preview`: what a post would publish, nothing posted. `id` is null when no bounty of this task exists. */
+export function postPreviewDocument(preview: PostPreview, lines: readonly string[], notices: readonly string[]): JsonObject {
+  const publication = preview.publication;
   return commandDocument('post-preview', {
-    id, posted: false, repository: facts.repository, branch: `box-bounty/${id}`, title: facts.title, issueBody: facts.body, base: facts.base, head: facts.head, tip: facts.tip,
-    pushed: facts.pushed.map(commit => ({ sha: commit.sha, subject: commit.subject })), notIncluded: facts.notIncluded
+    id: preview.id, outcome: preview.outcome, repository: preview.repository,
+    branch: publication?.branch ?? `box-bounty/${preview.id}`, title: publication?.title ?? null, issueBody: publication?.body ?? null,
+    base: publication?.base ?? null, head: publication?.commit ?? null,
+    pushed: (publication?.pushed ?? []).map(commit => ({ sha: commit.sha, subject: commit.subject })),
+    issue: preview.issue === null ? null : { number: preview.issue.number, url: preview.issue.url },
+    reward: preview.reward, notIncluded: preview.notIncluded
   }, lines, notices, POST_PREVIEW_FOREIGN_FIELDS);
 }
 
-/** `post`: the issue and the branch now public. */
-export function postDocument(record: BountyRecord, destination: string, notIncluded: number, lines: readonly string[], notices: readonly string[]): JsonObject {
-  const github = record.github;
+/** `post`: the bounty of this task, now public or already open. */
+export function postDocument(result: PostResult, lines: readonly string[], notices: readonly string[]): JsonObject {
+  const record = result.outcome === 'already-open' ? null : result.record;
+  const id = result.outcome === 'already-open' ? result.found.id : result.record.id;
+  const issue = result.outcome === 'already-open' ? result.found.issue : result.record.github.issue!;
   return commandDocument('post', {
-    id: record.id, posted: true, destination, repository: github?.repository ?? null, branch: github?.branch ?? null,
-    base: github?.base ?? github?.commit ?? null, commit: github?.commit ?? null,
-    issue: github?.issue === null || github?.issue === undefined ? null : { number: github.issue.number, url: github.issue.url },
-    reward: boundAmount(record) ?? null, notIncluded, stage: record.stage,
-    next: `omakase-box status reads the pull requests; omakase-box look ${record.id} <number> shows one pull request's change`
+    id, outcome: result.outcome, destination: issue.url,
+    repository: result.outcome === 'already-open' ? result.repository : result.record.github.repository, branch: `box-bounty/${id}`,
+    base: record?.github.base ?? null, commit: record?.github.commit ?? (result.outcome === 'already-open' ? result.found.commit : null),
+    issue: { number: issue.number, url: issue.url },
+    reward: result.outcome === 'already-open' ? result.found.reward : boundAmount(result.record) ?? null,
+    notIncluded: result.outcome === 'already-open' ? null : result.notIncluded,
+    next: `omakase-box status ${id}`
   }, lines, notices);
 }
 
@@ -369,7 +345,7 @@ export function applyDocument(
     id: result.record.id, outcome: result.outcome, pullRequest: result.attempt, mergeCommit: result.mergeCommit ?? null, stage: result.record.stage,
     conflicts: list(result.conflicts), clean: list(result.clean), commitsTouchingConflicts: list(result.commits), base: result.base ?? null,
     pay: [...facts.payMessage], github: { pending: facts.pending, closedNote: facts.closedNote },
-    notOnGitHub: facts.notOnGitHub, resume: resumeEntry(result.record),
+    notOnGitHub: facts.notOnGitHub,
     revert: result.outcome === 'applied' ? appliedRevert(result.record) : null,
     next: facts.next
   }, lines, notices, APPLY_FOREIGN_FIELDS);

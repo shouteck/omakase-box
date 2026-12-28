@@ -3,11 +3,12 @@
 // lists its files and says so, under --full and --json alike; no part of a
 // diff ever passes for the whole.
 import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BountyRefused, loadRecord, LOOK_BYTES_MAX, lookBounty, postBounty, previewGitHub } from '../../../packages/box-bounty/index.js';
-import { ISSUE_BODY_MAX, ISSUE_TITLE_MAX } from '../../../packages/box-bounty/post.js';
-import { fixture, postedFixture } from './github-fixture.js';
-import { CLI_DIST, git, ownerSays, writeRecord } from './support.js';
+import { BountyRefused, LOOK_BYTES_MAX, lookBounty, postBounty, previewPost } from '../../../packages/box-bounty/index.js';
+import { ISSUE_BODY_MAX } from '../../../packages/box-bounty/issue.js';
+import { postedFixture, unpostedFixture } from './github-fixture.js';
+import { CLI_DIST, git, ownerSays, unfinishedId, write } from './support.js';
 
 const refusal = (action: () => unknown): BountyRefused => {
   try { action(); }
@@ -15,78 +16,58 @@ const refusal = (action: () => unknown): BountyRefused => {
   throw new Error('expected a refusal');
 };
 const box = (repo: string, ...args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args, '--repo', repo], { encoding: 'utf8', env: process.env, maxBuffer: 64 * 1024 * 1024 });
-const setTask = (repo: string, id: string, text: string): void => {
-  const record = loadRecord(repo, id);
-  writeRecord(repo, { ...record, content: { ...record.content!, task: { ...record.content!.task, text } } });
-};
-// The listing's own text around the task, read from the preview.
-const bodyAround = (repo: string, id: string): number => {
-  setTask(repo, id, 'x');
-  const preview = previewGitHub(repo, id);
-  return [...preview.slice(preview.indexOf('Issue body:\n') + 'Issue body:\n'.length)].length;
+const asked = (repo: string) => ({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '1' });
+const setTask = (repo: string, text: string): void => write(repo, 'TASK.md', text);
+// The listing's own text around the task, read from the preview, which prints <id> where a post puts its 15-character id.
+const bodyAround = (repo: string): number => {
+  setTask(repo, 'x');
+  return [...previewPost(asked(repo)).publication!.body.replaceAll('<id>', 'bt-000000000000')].length - 1;
 };
 
 describe('BT49 an issue over GitHub\'s size is refused before anything goes out', () => {
-  const unchanged = (repo: string, bare: string, id: string, issues: number) => {
-    expect(loadRecord(repo, id).github).toBeUndefined();
-    expect(loadRecord(repo, id).stage).toBe('drafted');
-    expect(git(bare, ['for-each-ref', `refs/heads/box-bounty/${id}`])).toBe('');
+  const unchanged = (repo: string, bare: string, issues: number) => {
+    expect(unfinishedId(repo)).toBeUndefined();
+    expect(git(bare, ['for-each-ref', 'refs/heads/box-bounty'])).toBe('');
     expect(issues).toBe(0);
   };
 
-  it('a 65,537-character task is refused with its count; no branch, issue or record', () => fixture(({ repo, bare, id, state }) => {
-    setTask(repo, id, 'y'.repeat(ISSUE_BODY_MAX + 1));
-    const error = refusal(() => postBounty(repo, id));
+  it('a 65,537-character task is refused with its count; no branch, issue or record', () => unpostedFixture(({ repo, bare, state }) => {
+    setTask(repo, 'y'.repeat(ISSUE_BODY_MAX + 1));
+    const error = refusal(() => postBounty(asked(repo)));
     expect(error.reason).toBe('issue-too-large');
     expect(error.message).toContain(`the task text is ${ISSUE_BODY_MAX + 1}`);
     expect(error.message).toContain(`at most ${ISSUE_BODY_MAX}`);
-    expect(error.message).toContain('split the task or shorten it');
-    expect(error.message).toContain(`omakase-box close ${id}`);
-    unchanged(repo, bare, id, state().issues.length);
+    expect(error.message).toContain('next: split the task or shorten it');
+    unchanged(repo, bare, state().issues.length);
   }));
 
-  it('a body that crosses the limit only with the template is refused at its exact count', () => fixture(({ repo, bare, id, state }) => {
-    const around = bodyAround(repo, id) - 1;
-    setTask(repo, id, 'y'.repeat(ISSUE_BODY_MAX - around + 1));
-    const error = refusal(() => postBounty(repo, id));
+  it('a body that crosses the limit only with the template is refused at its exact count', () => unpostedFixture(({ repo, bare, state }) => {
+    const around = bodyAround(repo);
+    setTask(repo, 'y'.repeat(ISSUE_BODY_MAX - around + 1));
+    const error = refusal(() => postBounty(asked(repo)));
     expect(error.reason).toBe('issue-too-large');
     expect(error.message).toContain(`at least ${ISSUE_BODY_MAX + 1} characters`);
-    unchanged(repo, bare, id, state().issues.length);
+    unchanged(repo, bare, state().issues.length);
   }));
 
-  it('a body at exactly the limit goes out, counted in code points', () => fixture(({ repo, id, state }) => {
-    const around = bodyAround(repo, id) - 1;
+  it('a body at exactly the limit goes out, counted in code points', () => unpostedFixture(({ repo, state }) => {
+    const around = bodyAround(repo);
     // Two UTF-16 units each: counting units would refuse this one.
-    setTask(repo, id, '\u{1F600}'.repeat(ISSUE_BODY_MAX - around));
-    expect(postBounty(repo, id).record.stage).toBe('posted');
+    setTask(repo, '\u{1F600}'.repeat(ISSUE_BODY_MAX - around));
+    expect(postBounty(asked(repo)).outcome).toBe('posted');
     expect([...state().issues[0]!.body].length).toBe(ISSUE_BODY_MAX);
   }));
 
-  it('a 257-character title is refused with its count, and at a preview too', () => fixture(({ repo, bare, id, state }) => {
-    const record = loadRecord(repo, id);
-    const title = 't'.repeat(ISSUE_TITLE_MAX + 1 - `[box bounty ${id}] `.length);
-    writeRecord(repo, { ...record, title });
-    for (const action of [() => postBounty(repo, id), () => previewGitHub(repo, id)]) {
-      const error = refusal(action);
-      expect(error.reason).toBe('title-too-long');
-      expect(error.message).toContain(`is ${ISSUE_TITLE_MAX + 1} characters`);
-      expect(error.message).toContain(`at most ${ISSUE_TITLE_MAX}`);
-    }
-    unchanged(repo, bare, id, state().issues.length);
-    writeRecord(repo, { ...record, title: title.slice(1) });
-    expect(postBounty(repo, id).record.stage).toBe('posted');
-  }));
-
-  it('an owner set to be asked each time is not asked about a post that cannot go', () => fixture(({ repo, bare, id, state }) => {
+  it('an owner set to be asked each time is not asked about a post that cannot go', () => unpostedFixture(({ repo, bare, state }) => {
     ownerSays(repo, 'ask');
-    setTask(repo, id, 'y'.repeat(ISSUE_BODY_MAX + 1));
-    expect(refusal(() => postBounty(repo, id)).reason).toBe('issue-too-large');
-    unchanged(repo, bare, id, state().issues.length);
+    setTask(repo, 'y'.repeat(ISSUE_BODY_MAX + 1));
+    expect(refusal(() => postBounty(asked(repo))).reason).toBe('issue-too-large');
+    unchanged(repo, bare, state().issues.length);
   }));
 
-  it('the preview refuses an over-size task before the owner approves anything', () => fixture(({ repo, id }) => {
-    setTask(repo, id, 'y'.repeat(ISSUE_BODY_MAX + 1));
-    expect(refusal(() => previewGitHub(repo, id)).reason).toBe('issue-too-large');
+  it('the preview refuses an over-size task before anything goes out', () => unpostedFixture(({ repo }) => {
+    setTask(repo, 'y'.repeat(ISSUE_BODY_MAX + 1));
+    expect(refusal(() => previewPost(asked(repo))).reason).toBe('issue-too-large');
   }));
 });
 

@@ -5,6 +5,19 @@ export const ISSUE_BODY_MAX = 65_536;
 export const ISSUE_TITLE_MAX = 256;
 export const AGENT_PREPARE_MARKER = '<!-- box-bounty-agent-prepare -->';
 export const hasPrepareMarker = (body: string): boolean => body.includes('<!-- box-bounty-agent-prepare');
+// The task's own words in the issue stand between these two. `post` reads them back to tell whether a task is already open,
+// so the words and the reading are here, together.
+const WANTED = '## What is wanted\n\n';
+const ANSWER = '\n\n## How to answer';
+export const taskWords = (task: string): string => publicText(task.replace(/\r\n/g, '\n').trim());
+/** The task's words in an issue body, or null. A task may hold either heading itself: the first opens and the last closes. */
+export function wantedIn(body: string): string | null {
+  const text = body.replace(/\r\n/g, '\n');
+  const from = text.indexOf(WANTED);
+  const to = text.lastIndexOf(ANSWER);
+  return from < 0 || to < from + WANTED.length ? null : text.slice(from + WANTED.length, to);
+}
+
 export const bountyIssueTitle = (id: string, title: string): string => `[box bounty ${id}] ${publicText(title)}`;
 
 export function renderBountyIssue(input: {
@@ -19,11 +32,7 @@ export function renderBountyIssue(input: {
   const body = [
     board === '' ? headline : `${headline} · [See it on Omakase Box](${board}/b/${format.id}/)`,
     '',
-    '## What is wanted',
-    '',
-    publicText(task.trim()),
-    '',
-    '## How to answer',
+    `${WANTED}${publicText(task.trim())}${ANSWER}`,
     '',
     `1. Fork this repository and start from the branch \`${branch}\`.`,
     `2. Open a pull request into that same branch, not the main branch.`,

@@ -4,10 +4,9 @@ import { syncBuiltinESMExports } from 'node:module';
 import { chmodSync, copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { expect, vi } from 'vitest';
-import { BountyRefused, finalizeBounty, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
-import { planBounty } from './owner-settings.js';
+import { BountyRefused, closeStores, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
 import { removeTree } from './remove-tree.js';
-import { git, makeRepo, readRecordRaw, recordFilePath, rewriteRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
+import { git, makeRepo, runRoot, write } from './support.js';
 import { requireRepository } from '../../../packages/box-bounty/settings.js';
 import { resolveProgram } from '../../../packages/box-bounty/program.js';
 import { useGitHubTransportForTests } from '../../../packages/box-bounty/gh.js';
@@ -378,7 +377,7 @@ interface World {
   readonly repo: string;
   readonly bare: string;
   readonly scratch: string;
-  readonly id: string;
+  id: string;
   readonly stateFile: string;
   readonly bin: string;
   /** The world's own owner-settings folder (BT8): created with the default
@@ -388,9 +387,9 @@ interface World {
   readonly settings: string;
 }
 
-// The repo, bare "GitHub" remote, gh stand-in and drafted bounty every
-// fixture-style test starts from — one helper, so `fixture` and the shared
-// posted world build exactly the same thing.
+// The repo, bare "GitHub" remote and gh stand-in every fixture-style test
+// starts from, with its bounty posted through the real `post` — one helper, so
+// `fixture` and the shared posted world build exactly the same thing.
 // K38: a world is a master template copied with cpSync once per test — no
 // git process may keep running inside it. Pushes make receive-pack spawn
 // `git maintenance run --auto` (detached on newer git via maintenance.autoDetach
@@ -405,7 +404,7 @@ function silenceGitHousekeeping(path: string): void {
   git(path, ['config', 'maintenance.auto', 'false']);
 }
 
-function makeWorld(title: string, files: Record<string, string>, resumeNote?: string, publicNote?: string, existing?: { repo: string; id: string; repository?: string | undefined }, reward = 0): World {
+function makeWorld(title: string, files: Record<string, string>, reward = 0, existing?: { repo: string; repository?: string | undefined }, posted = true): World {
   const repo = existing?.repo ?? makeRepo(files);
   const scratch = runRoot('bt6a');
   const bare = join(scratch, 'remote.git');
@@ -426,30 +425,7 @@ function makeWorld(title: string, files: Record<string, string>, resumeNote?: st
   git(repo, ['push', bare, 'main']);
   // A caller's own TASK.md is kept as committed: overwriting it after the commit
   // left the index stale (update-index --refresh fails in cloneWorld).
-  if (existing === undefined && files['TASK.md'] === undefined) write(repo, 'TASK.md', 'Repair the app.\n');
-  if (resumeNote !== undefined) {
-    write(repo, '.box/bt7-local-context.txt', resumeNote);
-    write(repo, 'local-job-context-73c5.txt', 'unfinished local work\n');
-  }
-  if (publicNote !== undefined) write(repo, 'PUBLIC_NOTE.md', publicNote);
-  const created = existing === undefined ? finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title, ...(resumeNote === undefined ? {} : { resumeNote }),  })) : { id: existing.id, };
-  // The fixture's bounty names the reward its test asks for (default $0: every default bounty is a $0 bounty, as at BT109; create refuses $0 and the test lever allows it).
-  if (existing === undefined) rewriteRecordRaw(repo, created.id, raw => { raw['reward'] = { amount: reward }; });
-  if (publicNote !== undefined) {
-    // A note from the removed input is a pre-BT15 draft fixture. Its original
-    // manifest remains on disk solely to prove read-only draft migration.
-    const recordFile = recordFilePath(repo, created.id);
-    const record = JSON.parse(readRecordRaw(repo, created.id));
-    const folder = join(scratch, 'legacy-draft');
-    mkdirSync(folder);
-    const bytes = JSON.stringify({ ...record.content, id: record.id, title: record.title, createdAt: record.createdAt, snapshot: record.snapshot, note: { file: 'PUBLIC_NOTE.md', text: publicNote } });
-    writeFileSync(join(folder, 'bounty.json'), bytes);
-    delete record.content;
-    record.folder = folder;
-    record.manifestSha256 = createHash('sha256').update(bytes).digest('hex');
-    record.noteSource = 'authored';
-    writeFileSync(recordFile, JSON.stringify(record));
-  }
+  if (existing === undefined && files['TASK.md'] === undefined) write(repo, 'TASK.md', `${title}\n\nRepair the app.\n`);
   const stateFile = join(scratch, 'state.json');
   const initial: GhState = { visibility: 'public', private: false, auth: true, account: 'owner', repository, issues: [], comments: [], prs: [], labels: [], calls: [] };
   writeFileSync(stateFile, JSON.stringify(initial));
@@ -464,13 +440,30 @@ function makeWorld(title: string, files: Record<string, string>, resumeNote?: st
   const settings = join(scratch, 'settings');
   mkdirSync(settings, { recursive: true });
   writeFileSync(join(settings, 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', default: { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [] }, projects: {} }, null, 2) + '\n');
-  return { repository, repo, bare, scratch, id: created.id, stateFile, bin, settings };
+  const world: World = { repository, repo, bare, scratch, id: '', stateFile, bin, settings };
+  if (existing === undefined && posted) withGhEnv(world, () => { world.id = postInWorld(world, reward); });
+  return world;
+}
+
+// The world's bounty, posted for real. A reward of 0 is an older listing (BT60: none is posted now), made by editing the
+// issue a $1 post created; every read takes it from there.
+function postInWorld(world: World, reward: number): string {
+  const result = postBounty({ root: world.repo, taskPath: join(world.repo, 'TASK.md'), reward: String(reward || 1) });
+  if (result.outcome !== 'posted') throw new Error(`fixture post: ${result.outcome}`);
+  const state = JSON.parse(readFileSync(world.stateFile, 'utf8')) as GhState;
+  if (reward === 0) for (const issue of state.issues) issue.body = issue.body
+    .replace('**$1 reward**', '**No reward**')
+    .replace(/## Reward\n\n[\s\S]*?\n\nLicence/, '## Reward\n\nNo reward is stated.\n\nLicence')
+    .replace('"reward":{"amount":1,', '"reward":{"amount":0,');
+  writeFileSync(world.stateFile, JSON.stringify({ ...state, calls: [] }));
+  closeStores();
+  return result.record.id;
 }
 
 // An existing owner repository can use the same K19 stand-in as the ordinary
 // fixture. The caller drives real post/PR commands inside run, with no network.
-export function githubRepository(repo: string, id: string, repository?: string) {
-  const world = makeWorld('Existing repository', {}, undefined, undefined, { repo, id, repository });
+export function githubRepository(repo: string, repository?: string) {
+  const world = makeWorld('Existing repository', {}, 0, { repo, repository });
   const ownedSettings = process.env['BOX_BOUNTY_SETTINGS_DIR'];
   const isolated = ownedSettings === undefined ? world : { ...world, settings: ownedSettings };
   return { ...contextFor(isolated), run: <T>(action: () => T): T => withGhEnv(isolated, action) };
@@ -531,7 +524,7 @@ function withGhEnv<T>(world: World, run: () => T): T {
 }
 
 function contextFor(world: World): GithubFixture {
-  const { repo, bare, scratch, id, stateFile, bin } = world;
+  const { repo, bare, scratch, stateFile, bin } = world;
   const state = (): GhState => JSON.parse(readFileSync(stateFile, 'utf8')) as GhState;
   // Replacing the comments drops the old index -> issue map with them.
   // BT116: a pull request whose head moved loses the merge facts carried over from before, unless this change sets them.
@@ -540,12 +533,12 @@ function contextFor(world: World): GithubFixture {
     writeFileSync(stateFile, JSON.stringify({ ...state(), ...(change.comments === undefined ? {} : { commentIssue: {} }), ...change, ...(prs === undefined ? {} : { prs }) }));
   };
   /** Register a pull request head already reachable on the remote. */
-  const prCommit = (sha: string, author = 'solver', files = ['app.txt'], base = `box-bounty/${id}`) => {
+  const prCommit = (sha: string, author = 'solver', files = ['app.txt'], base = `box-bounty/${world.id}`) => {
     const n = state().prs.length + 1;
     git(repo, ['push', bare, `+${sha}:refs/pull/${n}/head`]);
     update({ prs: [...state().prs, { number: n, user: { login: author }, base: { ref: base, repo: { full_name: world.repository } }, head: { sha }, created_at: new Date().toISOString(), files: files.map(filename => ({ filename })) }] });
   };
-  const pr = (author = 'owner', extra: Record<string, string> = {}, base = `box-bounty/${id}`, history = `box-bounty/${id}`): string => {
+  const pr = (author = 'owner', extra: Record<string, string> = {}, base = `box-bounty/${world.id}`, history = `box-bounty/${world.id}`): string => {
     const solver = join(scratch, `solver-${state().prs.length}`);
     // Cloned from the bare remote's path — the solver's own origin — so a
     // pull request is pushed exactly like a fork or a branch in-repository.
@@ -564,23 +557,25 @@ function contextFor(world: World): GithubFixture {
     update({ prs: [...state().prs, { number: n, user: { login: author }, base: { ref: base, repo: { full_name: 'owner/project' } }, head: { sha }, created_at: new Date().toISOString(), files: ['app.txt', ...Object.keys(extra)].map(filename => ({ filename })) }] });
     return sha;
   };
-  return { repo, bare, scratch, id, state, update, pr, prCommit, bin };
+  return { repo, bare, scratch, get id() { return world.id; }, state, update, pr, prCommit, bin };
 }
 
-// The drafted world every fixture test starts from is built once per file
-// and copied per test, exactly like the posted world below: makeWorld's
-// clone, push and draft are the same forty Git starts whether the test looks
-// at them or not. The copy carries its own repo, remote and state — a test
-// mutating it cannot touch the master or another copy.
+// The posted world every fixture test starts from is built once per file
+// and copied per test: makeWorld's clone, push and post are many Git starts
+// whether the test looks at them or not. The copy carries its own repo, remote
+// and state — a test mutating it cannot touch the master or another copy.
 const fixtureMasters = new Map<string, World>();
 
-export function fixture(run: (context: GithubFixture) => void, title = 'Repair app', files: Record<string, string> = DEFAULT_FILES, resumeNote?: string, publicNote?: string, reward = 0) {
-  const key = JSON.stringify({ title, files, resumeNote: resumeNote ?? null, publicNote: publicNote ?? null, reward });
+export function fixture(run: (context: GithubFixture) => void, title = 'Repair app', files: Record<string, string> = DEFAULT_FILES, reward = 0, posted = true) {
+  const key = JSON.stringify({ title, files, reward, posted });
   let master = fixtureMasters.get(key);
-  if (master === undefined) { master = makeWorld(title, files, resumeNote, publicNote, undefined, reward); fixtureMasters.set(key, master); }
+  if (master === undefined) { master = makeWorld(title, files, reward, undefined, posted); fixtureMasters.set(key, master); }
   const world = cloneWorld(master, runRoot('bt6a'), join(runRoot('bt6a-repo'), 'repo'));
   withGhEnv(world, () => run(contextFor(world)));
 }
+
+/** The same world with nothing posted yet, for tests about `post` itself. `id` is empty. */
+export const unpostedFixture = (run: (context: GithubFixture) => void, files: Record<string, string> = DEFAULT_FILES) => fixture(run, 'Repair app', files, 0, false);
 
 // A posted bounty with a pull request waiting, built ONCE per test file and
 // copied per test: the clone, post, solver branch and collection —
@@ -606,10 +601,9 @@ interface PostedWorld extends World {
 const postedMasters = new Map<string, PostedWorld>();
 
 function buildPostedMaster(options: Required<PostedOptions>): PostedWorld {
-  const world = makeWorld('Repair app', options.files, undefined, undefined, undefined, options.reward);
+  const world = makeWorld('Repair app', options.files, options.reward);
   const context = contextFor(world);
   const prSha = withGhEnv(world, () => {
-    postBounty(world.repo, world.id, 'github');
     const sha = context.pr(options.prAuthor);
     if (options.collected) lookBounty(world.repo, world.id, 1);
     return sha;
@@ -679,8 +673,8 @@ export function postedFixture(run: (context: GithubFixture & { readonly waitingP
 // copy stays the default for anything that stands alone). `run` wraps a
 // step's body in the stand-in environment exactly as fixture() does, so
 // each step is still a real `it` whose own time the runner measures.
-export function sharedFixture(title = 'Repair app', files: Record<string, string> = DEFAULT_FILES, reward = 0) {
-  const world = makeWorld(title, files, undefined, undefined, undefined, reward);
+export function sharedFixture(title = 'Repair app', files: Record<string, string> = DEFAULT_FILES, reward = 0, posted = true) {
+  const world = makeWorld(title, files, reward, undefined, posted);
   return { ...contextFor(world), run: <T>(action: () => T): T => withGhEnv(world, action) };
 }
 

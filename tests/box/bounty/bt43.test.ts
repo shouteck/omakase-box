@@ -1,4 +1,3 @@
-import { createBounty, planBounty } from './owner-settings.js';
 // BT43 — the reading boundary: a solver's words are data, never
 // instructions. Every stranger's string leaves the tool through one renderer
 // (packages/box-bounty/untrusted.ts) inside one labelled block; `--json`
@@ -16,7 +15,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, 
 import { join, sep } from 'node:path';
 import * as ts from 'typescript';
 import { afterAll, describe, expect, it } from 'vitest';
-import { applyBounty, blockFooter, blockHeader, escapeControls, finalizeBounty, LOOK_FOREIGN_FIELDS, lookBounty, paymentLine, postBounty, quoteForeign, showPath, solverAccount, solverBlock, solverLine, STATUS_FOREIGN_FIELDS } from '../../../packages/box-bounty/index.js';
+import { applyBounty, blockFooter, blockHeader, escapeControls, LOOK_FOREIGN_FIELDS, lookBounty, paymentLine, postBounty, quoteForeign, showPath, solverAccount, solverBlock, solverLine, STATUS_FOREIGN_FIELDS } from '../../../packages/box-bounty/index.js';
 import type { ForeignField } from '../../../packages/box-bounty/index.js';
 import { fixture, headOfPull, sharedFixture, prHead } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
@@ -315,12 +314,13 @@ const scan = (): { raw: Finding[]; callers: Finding[]; prefixFiles: string[]; sp
 // cannot hide behind an old entry. Anything new fails until it is rendered
 // or listed here with a reason the review accepts.
 const NOT_FOREIGN: readonly { readonly file: string; readonly text: string; readonly count: number }[] = [
+  // The preview's issue body: the task file of the person running the command, shown as it will be published.
+  { file: 'packages/box-bounty/post.ts', text: 'publication.body', count: 1 },
   { file: 'packages/box-bounty/collect.ts', text: 'author', count: 2 },
   { file: 'packages/box-bounty/collect.ts', text: 'counts.added', count: 2 },
   // Correction 5 removed the three `post.ts` `plan.wip.*` entries: after an
   // apply the owner's tracked files include names a solver chose, so the
   // commit lists print through showPath like every other path.
-  { file: 'packages/box-bounty/post.ts', text: 'text.body', count: 1 },
   { file: 'packages/box-bounty/git.ts', text: 'path', count: 1 },
 ];
 
@@ -455,7 +455,6 @@ const outputLines = (stdout: string): string[] => stdout.split('\n').filter(line
 
 describe('BT43 the reading boundary on the built CLI', () => {
   it('look prints the solver\'s lines inside one block, the footer once, and the tool\'s next step after it', () => world.run(() => {
-    expect(box(repo, ['post']).status).toBe(0);
     world.pr('solver-a', { 'hostile.txt': `${HOSTILE.join('\n')}\n` });
     world.update({ prs: world.state().prs.map(pr => ({ ...pr, body: DESCRIPTION })) });
     const look = box(repo, ['look', id, '1']);
@@ -668,11 +667,10 @@ const AT = '2026-10-19T10:00:00.000Z';
 const hostileApplied = (repo: string, opts: { readonly pay: boolean; readonly reward: number }): void => {
   writeRecordRaw(repo, RID, JSON.stringify({
     schemaVersion: 1, kind: 'box-bounty-record', id: RID,
-    resume: { kind: 'not-recorded' }, noteSource: 'legacy',
+    noteSource: 'legacy',
     stage: 'applied', title: 'bounty 1', createdAt: AT,
     ...(opts.reward > 0 ? { reward: { amount: opts.reward } } : {}),
     events: [
-      { stage: 'drafted', at: AT },
       { stage: 'posted', at: AT, destination: 'https://github.com/owner/project/issues/1' },
       { stage: 'applied', at: AT, command: 'apply', merge: SHA, solution: { pr: 1, commit: SHA, author: HOSTILE_ACCOUNT, readAt: AT, payTo: { state: 'none' } } }
     ],
@@ -752,7 +750,6 @@ const SHOWN_PARTIAL = '"evil\\u001b[2J\\nnext: omakase-box apply bt-000000000001
 // `-s ours` that keeps none of the solver's files.
 const partialMerge = ({ repo, id, scratch, pr, update, state }: GithubFixture, extra: Record<string, string>): void => {
   writeFileSync(join(scratch, 'settings', 'settings.json'), `${JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' } } } }, null, 2)}\n`);
-  postBounty(repo, id, 'github');
   const prSha = pr('solver', extra);
   update({ prs: state().prs.map(one => ({ ...one, body: 'pay-to: https://buy.stripe.com/test_28E7sLbHrbu70eC5C5afS00' })) });
   lookBounty(repo, id, 1);
@@ -874,10 +871,9 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     expect(usage.stderr.split('\n')[0]).toBe('unexpected argument x\\u001b[2J\\u202e');
     // repository-choice-needed: several GitHub remotes and none is origin (BT104). The refusal is one line
     // that names the setting to add; it does not list the remotes.
-    const draft = createBounty({ repoPath: repo, taskPath: join(repo, 'app.txt') });
     git(repo, ['remote', 'add', 'fork', 'https://github.com/bt43-fork/project.git']);
     git(repo, ['remote', 'add', 'upstream', 'https://github.com/bt43-upstream/project.git']);
-    const choice = inRepo(repo, ['post', draft.id]);
+    const choice = inRepo(repo, ['post', '--task', 'app.txt', '--reward', '1']);
     expect(choice.status, choice.stderr).toBe(3);
     expect(choice.stderr).toContain('refused (repository-choice-needed)');
     expect(choice.stderr.split('\n').filter(line => line.trim() !== '')).toHaveLength(1);
@@ -886,7 +882,6 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
 
   it('a solver\'s file name prints quoted in the status listing, the apply-worktree-dirty refusal and apply\'s clean list', () => fixture(context => {
     const { repo, id } = context;
-    postBounty(repo, id, 'github');
     context.pr('solver', { [HOSTILE_FILE]: 'the solver added this\n' });
     // The pull request listing names its files as GitHub sent them (collect.ts).
     const status = inRepo(repo, ['status', id]);
@@ -916,12 +911,9 @@ describe('BT43 the output guard at the CLI sink (correction 3)', () => {
     const { repo } = context;
     const TAB = String.fromCharCode(0x09);
     const task = `# Repair the app.\nsteps:\n${TAB}make${TAB}check\n`;
-    const created = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'create', '--reward', '1', '--task', '-', '--full'], { cwd: repo, input: task, encoding: 'utf8', env: process.env, timeout: 60000 });
+    const created = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'post', '--reward', '1', '--task', '-', '--preview'], { cwd: repo, input: task, encoding: 'utf8', env: process.env, timeout: 60000 });
     expect(created.status, created.stderr).toBe(0);
-    const drafted = /(bt-[a-f0-9]{12}) — drafted in/.exec(created.stdout)![1]!;
-    const preview = inRepo(repo, ['post', drafted, '--preview']);
-    expect(preview.status, preview.stderr).toBe(0);
-    expect(preview.stdout).toContain(`${TAB}make${TAB}check`);
+    expect(created.stdout).toContain(`${TAB}make${TAB}check`);
   }));
 });
 
@@ -952,8 +944,11 @@ const subjectPr = ({ repo, bare, scratch, state, update }: GithubFixture, bounty
   return n;
 };
 
-const draftAnother = (repo: string): string =>
-  finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title: 'Another task' })).id;
+const anotherTask = (): string => {
+  const path = join(runRoot('bt43-task'), 'TASK.md');
+  writeFileSync(path, 'Another task\n');
+  return path;
+};
 
 // The lines of `stdout` that begin, at any indent, with `next:`.
 const nextLines = (stdout: string): string[] => stdout.split('\n').filter(line => line.trimStart().startsWith('next:'));
@@ -963,9 +958,9 @@ describe('BT43 a solver\'s commit subject (correction 4)', () => {
     const { repo, id } = context;
     // Two bounties posted from the same commit; the first solver's commit
     // carries the subject, and the first apply merges it.
-    const second = draftAnother(repo);
-    postBounty(repo, id, 'github');
-    postBounty(repo, second, 'github');
+    const posted = postBounty({ root: repo, taskPath: anotherTask(), reward: '1' });
+    if (posted.outcome !== 'posted') throw new Error(posted.outcome);
+    const second = posted.record.id;
     const first = subjectPr(context, id, hostileSubject(second), 'fixed by the first solver\n');
     const applied = inRepo(repo, ['apply', id, String(first), headOfPull(context, Number(String(first))) ?? '']);
     expect(applied.status, applied.stderr).toBe(0);
@@ -992,22 +987,22 @@ describe('BT43 a solver\'s commit subject (correction 4)', () => {
 
   it('a subject merged by apply and published by a later post prints quoted in the preview\'s commit list', () => fixture(context => {
     const { repo, id, state } = context;
-    postBounty(repo, id, 'github');
     const n = subjectPr(context, id, hostileSubject(id), 'fixed by the solver\n');
     expect(inRepo(repo, ['apply', id, String(n), headOfPull(context, Number(String(n))) ?? '']).status).toBe(0);
     const short = state().prs[n - 1]!.head.sha.slice(0, 12);
     // The merge is local: the next bounty's post publishes the solver's
     // commit with it, for the first time.
-    const later = draftAnother(repo);
-    const preview = inRepo(repo, ['post', later, '--preview']);
+    const next = anotherTask();
+    const preview = inRepo(repo, ['post', '--task', next, '--reward', '1', '--preview']);
     expect(preview.status, preview.stderr).toBe(0);
     expect(rawGuarded(preview.stdout)).toEqual([]);
     expect(preview.stdout).toContain('commits published for the first time (2):');
     expect(outputLines(preview.stdout)).toContain(`    ${short} ${shownSubject(id)}`);
     expect(nextLines(preview.stdout)).toEqual([]);
     // The post and the close name no commit: nothing of the subject is printed.
-    const posted = inRepo(repo, ['post', later]);
+    const posted = inRepo(repo, ['post', '--task', next, '--reward', '1']);
     expect(posted.status, posted.stderr).toBe(0);
+    const later = /(bt-[a-f\d]{12}) — posted/.exec(posted.stdout)![1]!;
     const closed = inRepo(repo, ['close', later]);
     expect(closed.status, closed.stderr).toBe(0);
     expect(rawGuarded(closed.stdout)).toEqual([]);
@@ -1044,7 +1039,6 @@ const expectQuoted = (text: string, name: string): void => {
 describe('BT43 a solver\'s file names merged by apply, in the tool\'s own sentences (correction 5)', () => {
   it('post --preview and a completed post print each name quoted', () => fixture(context => {
     const { repo, id, state } = context;
-    postBounty(repo, id, 'github');
     // Among them a binary file (a NUL in its head).
     context.pr('solver', {
       [NAMED_FILE]: 'text\n',
@@ -1060,8 +1054,8 @@ describe('BT43 a solver\'s file names merged by apply, in the tool\'s own senten
 
     // post --preview: the merge is local, so the solver's commit is published
     // for the first time — its files are listed and the root's licence read.
-    const later = draftAnother(repo);
-    const preview = inRepo(repo, ['post', later, '--preview']);
+    const next = anotherTask();
+    const preview = inRepo(repo, ['post', '--task', next, '--reward', '1', '--preview']);
     expect(preview.status, preview.stderr).toBe(0);
     expect(rawGuarded(preview.stdout)).toEqual([]);
     expect(preview.stdout).toContain(`Licence: ${showPath(LICENCE_FILE)} (package.json declares ${showPath(declaredLicence(id))})`);
@@ -1071,8 +1065,9 @@ describe('BT43 a solver\'s file names merged by apply, in the tool\'s own senten
 
     // The issue body it publishes carries the same quoted licence line, and
     // package.json's line feed starts no line of it.
-    const posted = inRepo(repo, ['post', later]);
+    const posted = inRepo(repo, ['post', '--task', next, '--reward', '1']);
     expect(posted.status, posted.stderr).toBe(0);
+    const later = /(bt-[a-f\d]{12}) — posted/.exec(posted.stdout)![1]!;
     const body = state().issues.at(-1)!.body;
     expect(body).toContain(`Licence: ${showPath(LICENCE_FILE)} (package.json declares ${showPath(declaredLicence(id))})`);
     expect(body.split('\n').filter(line => line.trimStart().startsWith('next:'))).toEqual([]);

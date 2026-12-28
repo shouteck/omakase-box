@@ -2,18 +2,26 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, closeBounty, closeStores, loadRecord, lookBounty, postBounty, previewGitHub, renderStatus } from '../../../packages/box-bounty/index.js';
+import { applyBounty, closeBounty, closeStores, loadRecord, lookBounty, postBounty, previewPost, renderStatus } from '../../../packages/box-bounty/index.js';
 import { fingerprint, git, runRoot, write } from './support.js';
 import { git as objectGit, gitWriteBlob } from '../../../packages/box-bounty/git.js';
-import { fixture, postedFixture, refused } from './github-fixture.js';
+import { fixture, postedFixture, refused, unpostedFixture } from './github-fixture.js';
 import { headOfPull } from './github-fixture.js';
 
 // BT6a: the bounty branch is real history — the newest commit GitHub already
 // had and the poster's unpushed commits, so the branch points at HEAD itself. These tests stand on the shared offline fixture: the
 // bare remote is github.com, the stand-in gh is the API.
 
+const asked = (repo: string) => ({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '1' });
+const previewed = (repo: string): string => previewPost(asked(repo)).lines.join('\n');
+const posted = (repo: string) => {
+  const result = postBounty(asked(repo));
+  if (result.outcome !== 'posted') throw new Error(result.outcome);
+  return result;
+};
+
 describe('the GitHub bounty as an issue on the code that is already there', () => {
-  it('publishes unpushed commits unchanged — count, identifiers and order preserved', () => fixture(({ repo, bare, id, state }) => {
+  it('publishes unpushed commits unchanged — count, identifiers and order preserved', () => unpostedFixture(({ repo, bare, state }) => {
     write(repo, 'one.txt', 'one\n'); git(repo, ['add', 'one.txt']);
     git(repo, ['-c', 'user.name=poster', '-c', 'user.email=poster@test.invalid', 'commit', '-qm', 'first local']);
     write(repo, 'two.txt', 'two\n'); git(repo, ['add', 'two.txt']);
@@ -21,12 +29,12 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     const [c1, c2] = git(repo, ['rev-list', '--topo-order', 'HEAD']).split('\n');
     const base = git(repo, ['rev-parse', 'HEAD~2']);
     const head = git(repo, ['rev-parse', 'HEAD']);
-    const preview = previewGitHub(repo, id);
+    const preview = previewed(repo);
     expect(preview).toContain('commits published for the first time (2)');
     expect(preview).toContain(`${c2!.slice(0, 12)} "first local"`);
     expect(preview).toContain(`${c1!.slice(0, 12)} "second local"`);
     expect(preview).toContain(`Base: commit ${base}`);
-    const result = postBounty(repo, id, 'github');
+    const result = posted(repo);
     const pub = result.record.github!;
     expect(pub.base).toBe(base);
     expect(pub.commit).toBe(head);
@@ -38,14 +46,14 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
   }));
 
   // @guards P3
-  it('uncommitted changes and untracked files stay home, and post and its preview count them', () => fixture(({ repo, id, bare }) => {
+  it('uncommitted changes and untracked files stay home, and post and its preview count them', () => unpostedFixture(({ repo, bare }) => {
     write(repo, 'app.txt', 'uncommitted\n');
     write(repo, 'notes/untracked.txt', 'untracked\n');
     const head = git(repo, ['rev-parse', 'HEAD']);
-    const preview = previewGitHub(repo, id);
+    const preview = previewed(repo);
     expect(preview.split('\n')).toContain('Not included: 2 uncommitted file(s).');
     expect(preview).not.toContain('untracked.txt');
-    const result = postBounty(repo, id, 'github');
+    const result = posted(repo);
     expect(result.record.github!.commit).toBe(head);
     expect(result.notIncluded).toBe(2);
     // The branch is the public commit only; the worktree keeps its change.
@@ -55,12 +63,12 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('uncommitted\n');
   }));
 
-  it('refuses a branch with no commit the remote has', () => fixture(({ repo, id }) => {
+  it('refuses a branch with no commit the remote has', () => unpostedFixture(({ repo }) => {
     git(repo, ['checkout', '--orphan', 'unrelated', '-q']);
     git(repo, ['rm', '-rf', '.', '-q']);
     write(repo, 'orphan.txt', 'unrelated\n'); git(repo, ['add', '-A']);
     git(repo, ['-c', 'user.name=poster', '-c', 'user.email=poster@test.invalid', 'commit', '-qm', 'unrelated history']);
-    refused(() => previewGitHub(repo, id), 'github-no-public-base');
+    refused(() => previewed(repo), 'github-no-public-base');
     git(repo, ['checkout', 'main', '-q']);
   }));
 
@@ -163,7 +171,6 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
   it('close names the branch it removes, and no commit of it', () => fixture(({ repo, bare, id, state }) => {
     write(repo, 'app.txt', 'committed work\n');
     git(repo, ['commit', '-qam', 'local work']);
-    postBounty(repo, id, 'github');
     const pub = loadRecord(repo, id).github!;
     const closed = closeBounty(repo, id);
     expect(git(bare, ['branch', '--list', 'box-bounty/*'])).toBe('');
@@ -172,7 +179,6 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
   }));
 
   it('a bounty posted with withChanges true is still read, and its removal comment names the branch without commits', () => fixture(({ repo, id, state, update }) => {
-    postBounty(repo, id, 'github');
     const pub = loadRecord(repo, id).github!;
     update({ issues: [{ ...state().issues[0]!, body: state().issues[0]!.body.replace('"withChanges":false', '"withChanges":true') }] });
     closeStores();

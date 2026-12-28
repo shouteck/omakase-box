@@ -1,28 +1,17 @@
-import { commitFor } from './github-fixture.js';
-import { planBounty } from './owner-settings.js';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, it } from 'vitest';
-import { applyBounty, closeBounty, finalizeBounty, loadRecord, lookBounty, postBounty, renderHelp, renderStatus, settingsFile } from '../../../packages/box-bounty/index.js';
-import { fixture, postedFixture, refused, withoutGh } from './github-fixture.js';
-import { CLI_DIST, fingerprint, git, makeRepo, ownerSays, readRecordRaw, recordIds, runRoot, write } from './support.js';
+import { fixture, unpostedFixture } from './github-fixture.js';
+import { CLI_DIST, fingerprint, recordIds, runRoot, write } from './support.js';
 
 const cli = (repo: string, args: string[], input?: string) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd: repo, encoding: 'utf8', env: process.env, ...(input === undefined ? {} : { input }) });
-const state = (repo: string) => ({
-  files: fingerprint(repo),
-  refs: git(repo, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/box-bounty-records/']),
-  settings: existsSync(settingsFile()) ? readFileSync(settingsFile(), 'utf8') : null,
-  records: recordIds(repo).map(id => [`${id}.json`, readRecordRaw(repo, id)])
-});
-const draft = (repo: string) => finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md') }));
-
-it('global help advertises only supported create options and retains post preview', () => {
+it('global help advertises the post options and its preview', () => {
   const result = spawnSync(process.execPath, [CLI_DIST, '--help'], { encoding: 'utf8', env: process.env });
   expect(result.status, result.stderr).toBe(0);
   const lines = result.stdout.split('\n');
-  expect(lines.find(line => line.includes('create --task <file> --reward <dollars>'))).toContain('--reward <dollars>');
-  expect(lines.find(line => line.includes('post <id> --preview'))).toBeDefined();
+  expect(lines.find(line => line.includes('post --task <file> --reward <dollars>'))).toBeDefined();
+  expect(lines.find(line => line.includes('--preview shows what becomes public'))).toBeDefined();
 });
 
 it('the network guard refuses an unregistered gh executable even inside a fixture-shaped path', () => {
@@ -71,143 +60,49 @@ it('only the active fixture gh path is registered, including inherited children 
   expect(blocked.stderr).toBe('real GitHub disabled in bounty tests');
 });
 
-it.each([
-  ['--out', 'folder-delivery-retired', 'GitHub'],
-  ['--note', 'create-option-retired', 'task file'],
-  ['--job', 'create-option-retired', 'put the unfinished work in the task file'],
-  ['--preview', 'create-option-retired', 'post --preview'],
-  ['--out=unused', 'folder-delivery-retired', 'GitHub'],
-  ['--note=unused', 'create-option-retired', 'task file'],
-  ['--job=unused', 'create-option-retired', 'put the unfinished work in the task file'],
-  ['--preview=true', 'create-option-retired', 'post --preview']
-])('create %s refuses before any draft or input mutation', (option, reason, next) => {
-  const repo = makeRepo({ 'TASK.md': 'Repair the app.\n', 'app.txt': 'owner bytes\n' });
-  draft(repo);
-  const legacy = join(dirname(repo), 'bounties/repair-the-app');
-  write(legacy, 'keep.txt', 'an existing owner folder\n');
-  const before = state(repo);
-  const result = cli(repo, ['create', '--reward', '1', '--task', 'TASK.md', option, legacy]);
-  expect(result.status).toBe(3);
-  expect(result.stderr).toContain(`(${reason})`);
-  expect(result.stderr).toContain(next);
-  expect(state(repo)).toEqual(before);
-  expect(readFileSync(join(legacy, 'keep.txt'), 'utf8')).toBe('an existing owner folder\n');
-});
-
-it.each(['post', 'look', 'apply'])('%s refuses its retired folder spelling without changing the record or folder', command => {
-  const repo = makeRepo({ 'TASK.md': 'Repair the app.\n', 'app.txt': 'owner bytes\n' });
-  const made = draft(repo);
+it.each(['look', 'apply'])('%s refuses its retired folder spelling without changing anything on GitHub or the folder', command => fixture(({ repo, id, state: remote }) => {
   const old = join(runRoot('BT15-old-folder'), 'existing');
   write(old, 'keep.txt', 'owner folder stays\n');
-  const before = state(repo);
-  const result = cli(repo, [command, made.id, command === 'post' ? '--to' : '--from', old]);
-  expect(result.status).toBe(3);
-  expect(result.stderr).toContain('(folder-delivery-retired)');
-  expect(state(repo)).toEqual(before);
+  const before = fingerprint(repo);
+  for (const args of [[command, id, '--from', old], [command, id, `--from=${old}`]]) {
+    const result = cli(repo, args);
+    expect(result.status).toBe(3);
+    expect(result.stderr).toContain('(folder-delivery-retired)');
+  }
+  expect(fingerprint(repo)).toEqual(before);
+  expect(remote().issues[0]!.state).toBe('open');
   expect(readFileSync(join(old, 'keep.txt'), 'utf8')).toBe('owner folder stays\n');
-  const equals = cli(repo, [command, made.id, `${command === 'post' ? '--to' : '--from'}=${old}`]);
-  expect(equals.status).toBe(3);
-  expect(equals.stderr).toContain('(folder-delivery-retired)');
-  expect(state(repo)).toEqual(before);
-});
+}));
 
-it('standard input keeps the exact task in the record, creates no task file and leaves an existing sibling untouched', () => {
-  const repo = makeRepo({ 'app.txt': 'owner bytes\n' });
+it('a task on standard input is posted as it was given, creates no task file and leaves an existing sibling untouched', () => unpostedFixture(({ repo, state: remote }) => {
   const old = join(dirname(repo), 'bounties/repair-the-app');
   write(old, 'keep.txt', 'owner folder stays\n');
   const before = fingerprint(repo);
-  const task = '# Repair the app. More detail for the solver.\nI tried the existing implementation twice.\n';
-  // The stdin/task-file facts are create's detail — named in the --full
-  // output (BT17); the record itself is checked either way.
-  const result = cli(repo, ['create', '--reward', '1', '--task', '-', '--full'], task);
+  const task = '# Repair the input flow. More detail for the solver.\nI tried the <guest> route twice.\n';
+  const result = cli(repo, ['post', '--reward', '1', '--task', '-'], task);
   expect(result.status, result.stderr).toBe(0);
-  const id = /bt-[a-f0-9]{12}/.exec(result.stdout)![0];
-  const record = loadRecord(repo, id);
-  expect(record.content?.task).toEqual({ file: 'standard input', text: task });
-  expect(record.title).toBe('Repair the app.');
-  expect(record).not.toHaveProperty('folder');
-  expect(record).not.toHaveProperty('manifestSha256');
-  expect(result.stdout).toContain('task: standard input');
-  expect(result.stdout).toContain('creates no task file');
-  expect(result.stdout).not.toContain('would ship:');
+  expect(remote().issues[0]!.title).toContain('Repair the input flow.');
+  expect(remote().issues[0]!.body).toContain('I tried the &lt;guest> route twice.');
+  expect(remote().issues[0]!.body).not.toContain('need another view');
   expect(fingerprint(repo)).toEqual(before);
   expect(readFileSync(join(old, 'keep.txt'), 'utf8')).toBe('owner folder stays\n');
   expect(readdirSync(old)).toEqual(['keep.txt']);
-  expect(record).not.toHaveProperty('snapshot'); // a draft made now keeps no snapshot
-  expect(git(repo, ['for-each-ref', '--format=%(refname)', `refs/box-bounty-records/${id}`])).toBe('');
-});
+}));
 
-it('empty standard input is missing-task and writes no new draft or bookmark', () => {
-  const repo = makeRepo({ 'TASK.md': 'Existing task.\n' });
-  draft(repo);
-  const before = state(repo);
-  const result = cli(repo, ['create', '--reward', '1', '--task', '-'], ' \n');
+it('empty standard input is missing-task: no file and nothing on GitHub', () => unpostedFixture(({ repo, state: remote }) => {
+  const result = cli(repo, ['post', '--reward', '1', '--task', '-'], ' \n');
   expect(result.status).toBe(3);
   expect(result.stderr).toContain('(missing-task)');
   expect(result.stderr).toContain('standard input');
-  expect(state(repo)).toEqual(before);
-});
-
-it('standard input reaches the same issue formatter', () => fixture(({ repo, state: remote }) => {
-  const task = 'Repair the input flow.\nI tried the <guest> route twice.\n';
-  const created = cli(repo, ['create', '--reward', '1', '--task', '-'], task);
-  expect(created.status, created.stderr).toBe(0);
-  const id = /(bt-[a-f0-9]{12}) — drafted/.exec(created.stdout)![1]!;
-  const posted = cli(repo, ['post', id]);
-  expect(posted.status, posted.stderr).toBe(0);
-  expect(remote().issues[0]!.body).toContain('Repair the input flow.\nI tried the &lt;guest> route twice.');
-  expect(remote().issues[0]!.body).not.toContain('need another view');
+  expect(recordIds(repo)).toEqual([]);
+  expect(remote().issues).toEqual([]);
 }));
 
-
-it.each([
-  'missing',
-  'not-signed-in',
-  'unreachable'
-])('create drafts with GitHub %s, and never contacts it', (cause) => fixture(({ repo, id, state, update }) => {
-  if (cause === 'not-signed-in') update({ auth: false });
-  if (cause === 'unreachable') update({ fail: 'repos/' });
-  const run = () => {
-    const calls = state().calls.length;
-    const result = cli(repo, ['create', '--reward', '1', '--task', 'TASK.md']);
-    expect(result.status, result.stderr).toBe(0);
-    // BT20: a draft is local — no publication plan, and no gh start at all.
-    expect(result.stdout).not.toContain('Publication plan');
-    expect(state().calls).toHaveLength(calls);
-    const created = /(bt-[a-f0-9]{12}) — drafted/.exec(result.stdout)![1]!;
-    expect(created).not.toBe(id);
-    expect(loadRecord(repo, created).stage).toBe('drafted');
-  };
-  if (cause === 'missing') withoutGh(run); else run();
-}));
-
-it('create shows no publication plan; post --preview describes it and counts uncommitted work as not included', () => fixture(({ repo }) => {
+it('post --preview describes the publication and counts uncommitted work as not included', () => unpostedFixture(({ repo }) => {
   write(repo, 'app.txt', 'uncommitted owner progress\n');
-  // The draft preview is create's detail view (--full, BT17); the
-  // publication plan is `post --preview`'s alone (BT20) — the draft names
-  // `post <id> --preview` and shows none of the plan itself.
-  const created = cli(repo, ['create', '--reward', '1', '--task', 'TASK.md', '--full']);
-  expect(created.status, created.stderr).toBe(0);
-  const id = /(bt-[a-f0-9]{12}) — drafted/.exec(created.stdout)![1]!;
-  expect(created.stdout).not.toContain('Publication plan');
-  expect(created.stdout).not.toContain('Not included');
-  expect(created.stdout).not.toContain('would ship:');
-  expect(created.stdout).toContain(`next: omakase-box post ${id} (--preview shows what becomes public)`);
-  const posted = cli(repo, ['post', id, '--preview']);
-  expect(posted.status, posted.stderr).toBe(0);
-  expect(posted.stdout).toContain('Issue title:');
-  expect(posted.stdout.split('\n')).toContain('Not included: 1 uncommitted file(s).');
-  expect(posted.stdout).not.toContain('would ship:');
-}));
-
-
-it('the accepted --to github spelling posts normally and is absent from output and help', () => fixture(({ repo, id }) => {
-  const result = cli(repo, ['post', id, '--to', 'github']);
+  const result = cli(repo, ['post', '--task', 'TASK.md', '--reward', '1', '--preview']);
   expect(result.status, result.stderr).toBe(0);
-  expect(loadRecord(repo, id).stage).toBe('posted');
-  expect(result.stdout).not.toContain('--to github');
-  const help = renderHelp();
-  for (const spelling of ['--out', '--from', '--note', '--job', '--to']) expect(help).not.toContain(spelling);
-  expect(help).toContain('create --task <file> --reward <dollars>');
-  expect(help).toContain('save the task');
+  expect(result.stdout).toContain('Issue title:');
+  expect(result.stdout.split('\n')).toContain('Not included: 1 uncommitted file(s).');
+  expect(result.stdout).not.toContain('would ship:');
 }));

@@ -1,4 +1,3 @@
-import { planBounty } from './owner-settings.js';
 // BT41 — what a new user reads is true and complete. Five assertions over the
 // real surfaces (README, allow, help plus the promise cap, the posted issue
 // body and format block, shared status) and the manual bite recorded in
@@ -9,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { finalizeBounty, loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
+import { loadRecord } from '../../../packages/box-bounty/index.js';
 import { fixture, refused } from './github-fixture.js';
 import { CLI_DIST, ROOT, git, makeRepo, recordExists, runRoot, write } from './support.js';
 
@@ -19,7 +18,6 @@ const box = (cwd: string, args: string[]) =>
 describe('BT41 — a stranger reads what the tool does', () => {
   it('the public issue with no note has no tried section, and its format block is byte-identical to master\'s shape', () => {
     fixture(({ repo, id, state }) => {
-      postBounty(repo, id, 'github');
       const body = state().issues[0]!.body;
       expect(body).not.toContain('is not published');
       // PF33: with no note written, there is no such section; the tool does not talk about itself to a stranger.

@@ -1,13 +1,14 @@
-import { planBounty, rewardNext } from './owner-settings.js';
+import { rewardNext } from './owner-settings.js';
 // BT106 — the permission commands are gone. An old settings file is read and ignored, a usual reward is set on any
 // repository, and apply refuses a reward another account may have edited until the amount is stated again.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, BountyRefused, finalizeBounty, loadRecord, loadSettings, postBounty, settingsFile } from '../../../packages/box-bounty/index.js';
+import { applyBounty, BountyRefused, loadRecord, loadSettings, postBounty, settingsFile } from '../../../packages/box-bounty/index.js';
 import { readFormat, renderFormat, type BountyFormat } from '../../../packages/box-bounty/format.js';
-import { fixture, postedFixture, type GhState, type GithubFixture, prHead, commitFor } from './github-fixture.js';
+import { postedFixture, unpostedFixture, type GhState, type GithubFixture, prHead, commitFor } from './github-fixture.js';
+import { post } from './github-solver.js';
 import { CLI_DIST, git, makeRepo, runRoot } from './support.js';
 
 const OLD_SETTINGS = {
@@ -23,20 +24,19 @@ const OLD_SETTINGS = {
 
 describe('an old settings file is read and blocks nothing', () => {
   // @guards P4
-  it('reads without error, is not rewritten by reading, and create and post still work', () => fixture(({ repo, id }) => {
+  it('reads without error, is not rewritten by reading, and post still works', () => unpostedFixture(({ repo }) => {
     writeFileSync(settingsFile(), JSON.stringify(OLD_SETTINGS));
     const before = readFileSync(settingsFile(), 'utf8');
     expect(() => loadSettings()).not.toThrow();
     expect(readFileSync(settingsFile(), 'utf8')).toBe(before);
-    expect(postBounty(repo, id, 'github').record.stage).toBe('posted');
+    expect(postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '1' }).outcome).toBe('posted');
   }));
 
   it('a denied or off entry for another repository blocks nothing here', () => {
     const root = makeRepo({ 'app.txt': 'broken\n', 'TASK.md': 'repair it\n' });
     git(root, ['remote', 'add', 'origin', 'https://github.com/owner/denied.git']);
     writeFileSync(settingsFile(), JSON.stringify(OLD_SETTINGS));
-    const draft = finalizeBounty(planBounty({ repoPath: root, taskPath: join(root, 'TASK.md'), title: 'repair' }));
-    expect(draft.id).toMatch(/^bt-/);
+    expect(post(root).id).toMatch(/^bt-/);
   });
 });
 

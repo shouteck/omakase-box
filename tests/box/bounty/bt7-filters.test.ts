@@ -48,17 +48,19 @@ const trackedChanges = (repo: string): string[] =>
 
 // The owner commits a filtered file, the bounty is posted, and a solver — whose
 // clone has no such filter — adds `new.dat` in the stored form and fixes app.txt.
-function filteredBounty(context: GithubFixture): Armed {
+function filteredBounty(context: GithubFixture): Armed & { readonly id: string } {
   const filter = arm(context.repo);
   write(context.repo, '.gitattributes', '*.dat filter=crypt\n');
   write(context.repo, 'secret.dat', 'committed plaintext\n');
   git(context.repo, ['add', '.gitattributes', 'secret.dat']);
   git(context.repo, ['-c', 'user.name=owner', '-c', 'user.email=owner@example.invalid', 'commit', '-qm', 'a filtered file']);
   git(context.repo, ['push', 'https://github.com/owner/project.git', 'main']);
-  postBounty(context.repo, context.id, 'github');
-  context.pr('solver', { 'new.dat': 'ENC:solver new\n' });
-  lookBounty(context.repo, context.id, 1);
-  return filter;
+  const posted = postBounty({ root: context.repo, taskPath: join(context.repo, 'TASK.md'), reward: '1' });
+  if (posted.outcome !== 'posted') throw new Error(posted.outcome);
+  const branch = `box-bounty/${posted.record.id}`;
+  context.pr('solver', { 'new.dat': 'ENC:solver new\n' }, branch, branch);
+  lookBounty(context.repo, posted.record.id, 1);
+  return { ...filter, id: posted.record.id };
 }
 
 const files = { 'app.txt': 'broken\n', 'untouched.txt': 'owner bytes\n' };
@@ -68,12 +70,12 @@ it('a clean apply leaves the working-tree form and a clean status; look prints t
   filter.clear();
   // `look` reads the change off objects: the printed diff shows the stored
   // form (ENC:), and no filter runs to produce it.
-  const looked = lookBounty(context.repo, context.id, 1);
+  const looked = lookBounty(context.repo, filter.id, 1);
   expect(looked.diff).toContain('+ENC:solver new');
   expect(filter.log()).toEqual([]);
 
   filter.clear();
-  expect(applyBounty(context.repo, context.id, 1, { commit: headOfPull(context, 1) }).outcome).toBe('applied');
+  expect(applyBounty(context.repo, filter.id, 1, { commit: headOfPull(context, 1) }).outcome).toBe('applied');
   expect(readFileSync(join(context.repo, 'new.dat'), 'utf8')).toBe('solver new\n');
   expect(readFileSync(join(context.repo, 'secret.dat'), 'utf8')).toBe('committed plaintext\n');
   expect(git(context.repo, ['cat-file', 'blob', 'HEAD:new.dat'])).toBe('ENC:solver new');
@@ -87,4 +89,4 @@ it('a clean apply leaves the working-tree form and a clean status; look prints t
   expect(existsSync(join(context.repo, 'new.dat'))).toBe(false);
   expect(readFileSync(join(context.repo, 'secret.dat'), 'utf8')).toBe('committed plaintext\n');
   expect(trackedChanges(context.repo)).toEqual([]);
-}, 'Repair app', files));
+}, 'Repair app', files, 0, false));

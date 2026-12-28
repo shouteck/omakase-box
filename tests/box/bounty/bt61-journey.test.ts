@@ -1,5 +1,5 @@
 // BT61: every command answers --json with one document on standard output, built from what the command did. The journey is
-// the stand-in world of bt19 and bt61-text: describe, help, create, the preview, allow, post, apply, close, hook, deny.
+// the stand-in world of bt19 and bt61-text: describe, help, the preview, allow, post, apply, close, hook, deny.
 // Take and submit (the solver's half, which needs the board's stand-in) are in bt61-solver.test.ts.
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -28,8 +28,9 @@ const keys = (document: Doc): string[] => Object.keys(document);
 
 describe('BT61: a document per command', { timeout: 300000 }, () => {
   // BT110: the bounty names its reward at create; the fixture's record carries $10.
-  const world = sharedFixture(undefined, undefined, 10);
-  const { repo, id, scratch, pr } = world;
+  const world = sharedFixture(undefined, undefined, 10, false);
+  const { repo, scratch, pr } = world;
+  let id = '';
 
   it('help: the text is the content, as lines', () => world.run(() => {
     const help = doc(repo, ['help', '--json']);
@@ -46,36 +47,21 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     expect(Array.isArray(help['notices'])).toBe(true);
   }));
 
-  it('create: the id, the drafted facts and the next step', () => {
-    const plain = makeRepo({ 'TASK.md': 'Fix the thing.\n' });
-    const created = doc(plain, ['create', '--reward', '1', '--task', 'TASK.md', '--json']);
-    expect(created['schema']).toBe('box-bounty/create@1');
-    expect(created['id']).toMatch(/^bt-[a-f\d]{12}$/);
-    expect(typeof created['record']).toBe('string');
-    expect(created['reward']).toBe(1); // BT110: the reward the create named (--reward 1); was 0 when a usual reward applied at posting
-    expect(created['next']).toBe(`omakase-box post ${String(created['id'])} (--preview shows what becomes public)`);
-    expect(keys(created)[0]).toBe('schema');
-    expect((created['lines'] as string[])[0]).toContain('drafted in');
-    // the same command without --json prints the lines the document carries
-    const text = box(plain, ['create', '--reward', '1', '--task', 'TASK.md']);
-    expect(text.stdout).toContain('drafted in');
-    expect(text.stdout).not.toContain('"schema"');
-  });
-
   it('the preview and post: facts a program reads instead of sentences', () => world.run(() => {
-    const preview = doc(repo, ['post', id, '--preview', '--json']);
-    expect(preview['schema']).toBe('box-bounty/post-preview@1');
-    expect(preview['posted']).toBe(false);
-    expect(preview['id']).toBe(id);
-    expect(preview['branch']).toBe(`box-bounty/${id}`);
+    const asked = ['post', '--task', 'TASK.md', '--reward', '10'];
+    const preview = doc(repo, [...asked, '--preview', '--json']);
+    expect(preview['schema']).toBe('box-bounty/post-preview@2');
+    expect(preview).toMatchObject({ id: null, outcome: 'new', reward: 10, branch: expect.stringContaining('<id>') });
     expect(String(preview['head'])).toMatch(/^[0-9a-f]{40}$/);
     expect(typeof preview['issueBody']).toBe('string');
     expect(Array.isArray(preview['pushed'])).toBe(true);
     expect((preview['lines'] as string[]).join('\n')).toContain('preview only — nothing was posted');
 
-    const posted = doc(repo, ['post', id, '--json']);
-    expect(posted['schema']).toBe('box-bounty/post@1');
-    expect(posted).toMatchObject({ id, posted: true, reward: 10, branch: `box-bounty/${id}` });
+    const posted = doc(repo, [...asked, '--json']);
+    expect(posted['schema']).toBe('box-bounty/post@2');
+    id = String(posted['id']);
+    expect(id).toMatch(/^bt-[a-f\d]{12}$/);
+    expect(posted).toMatchObject({ outcome: 'posted', reward: 10, branch: `box-bounty/${id}`, next: `omakase-box status ${id}` });
     const issue = posted['issue'] as { number: number; url: string };
     expect(Number.isInteger(issue.number)).toBe(true);
     expect(issue.url).toContain('/issues/');
@@ -83,10 +69,10 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
   }));
 
   it('apply: the merge commit, the way to publish it and the way to undo it', () => world.run(() => {
-    pr('solver-a');
+    pr('solver-a', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     box(repo, ['look', id, '1']);
     const applied = doc(repo, ['apply', id, '1', prHead(Number(1)) ?? '', '--json']);
-    expect(applied['schema']).toBe('box-bounty/apply@2');
+    expect(applied['schema']).toBe('box-bounty/apply@3');
     expect(applied).toMatchObject({ id, outcome: 'applied', pullRequest: 1, stage: 'applied' });
     expect(applied['mergeCommit']).toMatch(/^[a-f\d]{40}$/);
     expect(applied['revert']).toBe(`git revert -m 1 ${String(applied['mergeCommit'])}`);

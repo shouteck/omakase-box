@@ -1,11 +1,11 @@
 import { commitFor } from './github-fixture.js';
-import { planBounty } from './owner-settings.js';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
-import { finalizeBounty, loadRecord, lookBounty, postBounty, quoteForeign, renderStatus } from '../../../packages/box-bounty/index.js';
+import { loadRecord, lookBounty, quoteForeign, renderStatus } from '../../../packages/box-bounty/index.js';
+import { onGitHub, post } from './github-solver.js';
 import { fixture } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, runRoot, write } from './support.js';
@@ -24,7 +24,6 @@ function ownerCommits(context: GithubFixture, path: string, content: string): vo
 }
 
 function collected(context: GithubFixture, extra: Record<string, string> = {}): void {
-  postBounty(context.repo, context.id, 'github');
   context.pr('outside-solver', extra);
   lookBounty(context.repo, context.id, 1);
 }
@@ -72,14 +71,14 @@ it('asking which bounty lists each title, usage lists the commands of this wave,
   const repo = makeRepo({ 'app.txt': 'x\n' });
   write(repo, 'TASK.md', 'the task\n');
   const out = runRoot('bt7-two');
-  const first = finalizeBounty(planBounty({ repoPath: repo, title: 'Mend the first thing', taskPath: join(repo, 'TASK.md'), }));
-  const second = finalizeBounty(planBounty({ repoPath: repo, title: 'Mend the second thing', taskPath: join(repo, 'TASK.md'), }));
-  const which = cli(repo, 'look', '1');
+  const first = post(repo, { title: 'Mend the first thing' });
+  const second = post(repo, { title: 'Mend the second thing' });
+  const which = onGitHub(repo, () => cli(repo, 'look', '1'));
   expect(which.status).toBe(3);
   expect(which.stderr).toContain('bounty-ambiguous');
   expect(which.stderr).toContain(`${first.id} "Mend the first thing"`);
   expect(which.stderr).toContain(`${second.id} "Mend the second thing"`);
-  const usage = cli(repo, 'look', first.id);
+  const usage = onGitHub(repo, () => cli(repo, 'look', first.id));
   expect(usage.status).toBe(2);
   for (const line of ['status [<id>]', 'look <id> <n>', 'apply <id> <n> <commit>', 'close <id>']) expect(usage.stderr).toContain(line);
   expect(usage.stderr).not.toContain('unlook');

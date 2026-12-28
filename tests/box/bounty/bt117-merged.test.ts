@@ -32,7 +32,7 @@ function mergeB(g: GithubFixture, n: number): void {
 }
 
 const solve = (g: GithubFixture, author: string, file = `${author}.txt`) => g.pr(author, { [file]: `${author}\n` });
-const posted = (run: (g: GithubFixture) => void, reward = 0) => () => fixture(g => { postBounty(g.repo, g.id, 'github'); run(g); }, undefined, undefined, undefined, undefined, reward);
+const posted = (run: (g: GithubFixture) => void, reward = 0) => () => fixture(g => { run(g); }, undefined, undefined, reward);
 const entry = (g: GithubFixture) => (statusDocument(g.repo, { id: g.id }, () => {})['bounties'] as { next: string | null; notAccepted: { n: number; state: string }[] }[])[0]!;
 const texts = (g: GithubFixture) => [renderStatus(g.repo), renderStatus(g.repo, { id: g.id })];
 const writes = (g: GithubFixture) => ({ comments: g.state().comments.length, body: g.state().issues[0]!.body, state: g.state().issues[0]!.state, tip: tipOf(g) });

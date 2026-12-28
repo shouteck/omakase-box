@@ -16,25 +16,10 @@ import { boundAmount } from './format.js';
 import { GIT_LEAST } from './git.js';
 import { GH_LEAST } from './gh.js';
 import { issueComments,refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
-import { rewardAmountFor } from './money.js';
 import { boardAddress,boardLine,closedPayLines,payLine,readBoardFacts } from './board.js';
-import { isOpenStage,listRecords,loadRecord,appendEvents } from './record.js';
+import { isOpenStage,listRecords,loadRecord } from './record.js';
 import { readAccountBounties,type ClosedBounty } from './rebuild.js';
 import type { BountyRecord,ListedBounty,StageEvent } from './record.js';
-
-// The saved job context, under the bounty it belongs to: `indent` places it
-// inside that bounty's lines. The commit hash is the full form's detail —
-// the compact form names the branch and the work in flight (BT17).
-export function renderResume(record: BountyRecord, indent = '', full = false): string {
-  // A bounty read from GitHub: where the work stood stayed with the command that created it.
-  if (record.adopted !== undefined) return '';
-  const context = record.resume;
-  if (context?.kind !== 'recorded') return [`${indent}Return to your job`, `${indent}  The branch and commit were not recorded for this older bounty.`].join('\n');
-  return [`${indent}Saved job context (${record.id}) — where the work stood when the bounty was created`, `${indent}  branch: ${showPath(context.branch)}${full ? `; commit: ${context.commit}` : ''}`].join('\n');
-}
-
-
-
 
 // The compact status's ended list names at most this many records (BT28):
 // past it, the five most recently ended are joined and the rest are one
@@ -91,7 +76,7 @@ export const validAt = (at: string | null | undefined): string | null => {
 export const waitingPullRequests = (record: BountyRecord): readonly { readonly n: number; readonly commit: string; readonly at: string }[] =>
   record.github?.availablePullRequests ?? [];
 
-/** The two age facts (BT35): when the bounty opened — its `posted` event, a draft's create — and when anything last
+/** The two age facts (BT35): when the bounty opened — its `posted` event, else its creation — and when anything last
     happened: the posted event or the newest waiting pull request. Both ISO times or null. A time that does not parse stays
     unknown: no other time is shown in its place, because that would state a date nothing carries. */
 export const bountyAge = (record: BountyRecord): { readonly openedAt: string | null; readonly lastActivityAt: string | null } => {
@@ -130,9 +115,7 @@ export const nextStep = (record: BountyRecord): string => {
   const waiting = notAccepted(record.id);
   if (isOpenStage(record.stage) && waiting.length > 0) return `omakase-box accept ${record.id} ${waiting.length === 1 ? `${waiting[0]!.n} ${waiting[0]!.commit.slice(0, 12)}` : '<number> <commit>'}`;
   switch (record.stage) {
-    case 'drafted':
-    case 'confirmed':
-    case 'waiting': return `deliver it — omakase-box post ${record.id} (preview first with --preview)`;
+    case 'posting': return `omakase-box post --task ${record.content?.task.file === 'standard input' ? '-' : '<file>'} --reward ${record.reward?.amount}, or omakase-box close ${record.id}`;
     case 'posted':
     case 'taken':
     case 'answered': return record.github?.availablePullRequests?.length === 0 && shownAcceptance.has(record.id)
@@ -159,7 +142,7 @@ export function appliedRevert(record: BountyRecord): string | null {
 export const endedNextStep = (record: BountyRecord): string => {
   const revert = appliedRevert(record);
   const head = record.stage === 'applied' ? [revert === null ? UNKNOWN_ROLLBACK : `to reverse the merge: ${revert}`] : [];
-  return [...head, `inspect: omakase-box status ${record.id} --full`, 'or create another with omakase-box create --task <file> --reward <dollars>'].join('; ');
+  return [...head, `inspect: omakase-box status ${record.id} --full`, 'or post another with omakase-box post --task <file> --reward <dollars>'].join('; ');
 };
 
 // History events record the command that drove them, and records written
@@ -190,7 +173,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   const lines: string[] = [...account?.lines ?? []];
   for (const entry of listed) {
     const record = entry.record;
-    if (record?.github === undefined) continue;
+    if (record === null) continue;
     const publication = record.github;
     // Format reads and repairs are cache details — the long form's only
     // (BT14); the compact form carries one pointer on a closed record.
@@ -205,17 +188,17 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   const closed: readonly ClosedBounty[] = (account?.closed ?? []).filter(entry => !ended.some(held => held.record!.id === entry.id));
   const endedTotal = ended.length + closed.length;
   if (open.length === 0) {
-    lines.push(read ? `omakase-box status — no open bounties in ${repoRoot}` : `omakase-box status — no drafts or unfinished bounties on this computer in ${repoRoot}`);
-    if (options.id === undefined && endedTotal === 0 && read) lines.push('next: create one with omakase-box create --task <file> --reward <dollars>');
+    lines.push(read ? `omakase-box status — no open bounties in ${repoRoot}` : `omakase-box status — no unfinished bounties on this computer in ${repoRoot}`);
+    if (options.id === undefined && endedTotal === 0 && read) lines.push('next: omakase-box post --task <file> --reward <dollars>');
   } else {
     lines.push(`omakase-box status — ${open.length} open ${open.length === 1 ? 'bounty' : 'bounties'} in ${repoRoot}`);
     for (const entry of open) {
       const record = entry.record!;
-      lines.push(`  ${record.id}  ${record.stage}  "${record.title}"  — ${ageClause(record)}`);
-      // What an unposted bounty states when posted (BT103): the reward it names (BT110: there is no usual reward).
-      if ((options.id !== undefined || options.full === true) && record.github === undefined) {
-        lines.push(`      reward: ${record.reward !== undefined ? `$${rewardAmountFor(record)}, named for this bounty` : 'none named — post needs --reward'}`);
+      if (record.stage === 'posting') {
+        lines.push(`  ${record.id} — not finished posting — "${record.title}"`, `      next: ${nextStep(record)}`);
+        continue;
       }
+      lines.push(`  ${record.id}  ${record.stage}  "${record.title}"  — ${ageClause(record)}`);
       if (unconfirmed(record)) {
         lines.push(`      ${endingUnknown(record.id)}`);
         continue;
@@ -224,14 +207,14 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
       // then each waiting solution with its pay fact and the collect
       // command beside it. `0 collected` beside waiting pull requests read
       // as "nothing waiting" — the count now only prints when there is one.
-      if (!options.full && record.github?.pending !== null && record.github?.pending !== undefined) lines.push(`      github: ${record.github.pending}`);
+      if (!options.full && record.github.pending !== null) lines.push(`      github: ${record.github.pending}`);
       // BT116: a merged solution is accepted whatever the issue says, so the acceptance is shown from what collect read.
       const accepted = shownAcceptance.get(record.id);
       if (accepted !== undefined) lines.push(`      accepted: #${accepted.n} by ${solverPayee(accepted.solver)}${shownLanded.has(record.id) ? ', merged on GitHub' : ''}`);
       const unchosen = accepted === undefined ? (shownMerged.get(record.id) ?? []) : [];
       if (unchosen.length > 0) lines.push(`      ${mergedWords(unchosen)}`);
       for (const held of accepted === undefined ? shownInMain.get(record.id) ?? [] : []) if (!unchosen.some(solution => solution.n === held.n)) lines.push(`      #${held.n} is in main, not accepted`);
-      if (record.github?.outside !== undefined) {
+      if (record.github.outside !== undefined) {
         if (options.full) lines.push(`      outside state recorded ${record.github.outside.at}: issue ${record.github.outside.issueState}`);
         // The recorded listing embeds a collect/look command per pull
         // request — in the compact view that is this bounty's one `next:`
@@ -260,7 +243,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
       // `--comments` prints the issue's comments, each line marked as written
       // by another account — the issue is bound to this bounty first, so a
       // record pointed at the wrong issue is a named refusal, not a leak.
-      if (options.comments === true && record.github !== undefined && record.github.issue !== null) {
+      if (options.comments === true && record.github.issue !== null) {
         const comments = issueComments(repoRoot, record);
         lines.push(`      ${comments.length} comment(s) written by others, not by the tool:`);
         for (const comment of comments) {
@@ -269,16 +252,13 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
         }
         lines.push(`      next: answer on issue ${record.github.issue.number} in your own words with your own gh — gh issue comment ${record.github.issue.number} --body "<your own words>"; or omakase-box status ${record.id}`);
       }
-      // Saved context follows the work it explains (BT14).
-      const resume = renderResume(record, '      ', options.full === true);
-      if (resume !== '') lines.push(resume);
       const board = boardLine(repoRoot, record);
       if (board !== null) lines.push(`      ${board}`);
       const owed = payLine(repoRoot, record);
       if (owed !== null) lines.push(`      ${owed}`);
       // The github: facts are the long form's — reviews found agents never
       // used them in the short one.
-      if (options.full && record.github !== undefined) lines.push(`      github: ${record.github.repository} ${record.github.branch} ${record.github.issue?.url ?? 'issue pending'} (${record.github.state})${record.github.pending !== null ? `; ${record.github.pending}` : ''}`);
+      if (options.full) lines.push(`      github: ${record.github.repository} ${record.github.branch} ${record.github.issue?.url ?? 'issue pending'} (${record.github.state})${record.github.pending !== null ? `; ${record.github.pending}` : ''}`);
       if (options.full) for (const event of record.events) lines.push(`      history: ${historyJson(event)}`);
     }
   }
@@ -297,8 +277,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   else lines.push(`ended: ${shown.join(', ')}`);
   const paying = closedPayLines(closed.slice(0, ENDED_OVERVIEW_LIMIT).map(entry => entry.id));
   for (const [id, line] of paying) lines.push(`  ${id} ${line}`);
-  // The job to go back to stays on show after a bounty ends: for the bounty that
-  // was asked for by id, or else for the one that ended last.
+  // The next step after a bounty ends: for the bounty that was asked for by id, or else for the one that ended last.
   const lastEnded = ended[0]?.record ?? null;
   for (const entry of ended) {
     if (entry.record === null) continue;
@@ -308,36 +287,31 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     const owed = !asked ? null : payLine(repoRoot, entry.record);
     if (owed !== null) lines.push(options.id !== undefined ? `  ${owed}` : `  ${entry.record.id} ${owed}`);
     const merged = options.id === undefined ? undefined : entry.record.events.findLast(event => event.stage === 'applied')?.merge;
-    if (merged !== undefined && entry.record.github !== undefined) lines.push(`  applied as ${merged}${entry.record.github.notHere === true ? ', not in this copy' : ''}`);
+    if (merged !== undefined) lines.push(`  applied as ${merged}${entry.record.github.notHere === true ? ', not in this copy' : ''}`);
     // The website's word on a debt this copy cannot confirm from Git.
     if (entry.record.github?.notHere === true && asked) { const line = closedPayLines([entry.record.id]).get(entry.record.id); if (line !== undefined) lines.push(`  ${line}`); }
-    if (detailed) {
-      const resume = renderResume(entry.record, '  ', options.full === true);
-      if (resume !== '') lines.push(resume);
-      // With a bounty still open, that bounty's line above is the next step.
-      if (open.length === 0) lines.push(`  next: ${endedNextStep(entry.record)}`);
-    }
+    // With a bounty still open, that bounty's line above is the next step.
+    if (detailed && open.length === 0) lines.push(`  next: ${endedNextStep(entry.record)}`);
     if (options.full && entry.record !== null) {
       for (const event of entry.record.events) lines.push(`  history: ${historyJson(event)}`);
     }
     if (entry.record?.github?.pending !== null && entry.record?.github?.pending !== undefined) lines.push(`  ${entry.record.id}: ${entry.record.github.pending}`);
   }
-  if (open.length === 0 && ended.length === 0 && endedTotal > 0 && read) lines.push('next: create one with omakase-box create --task <file> --reward <dollars>');
+  if (open.length === 0 && ended.length === 0 && endedTotal > 0 && read) lines.push('next: omakase-box post --task <file> --reward <dollars>');
   for (const entry of corrupt) lines.push(`  ! ${entry.file} — not a readable record`);
   return lines.join('\n');
 }
 
 // `omakase-box help` — the whole journey on one screen, for an agent that has
 // never seen the tool: what each command does and the stage it leaves, what
-// ends a bounty, and the minimum create needs. It reads no repository, so it
+// ends a bounty, and the minimum post needs. It reads no repository, so it
 // works outside a checkout too. Keep it in step with BOUNTY.md.
 export function renderHelp(): string {
   return `omakase-box: hand off coding work for a reward, or solve bounties and get paid
 
 Post a bounty
-  create --task <file> --reward <dollars>   save the task
-  post <id> --preview          show what becomes public
-  post <id>                    publish it on GitHub
+  post --task <file> --reward <dollars>
+                               publish a task on GitHub; --preview shows what becomes public
                                Everything you commit and write in the task becomes public.
   status [<id>]                see your bounties and their solutions
   look <id> <n>                read a solution

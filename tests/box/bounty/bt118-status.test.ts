@@ -3,12 +3,16 @@
 import { chmodSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BountyRefused, bountyFolder, closeBounty, createBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
+import { BountyRefused, bountyFolder, closeBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
 import { fixture, type GithubFixture } from './github-fixture.js';
-import { git } from './support.js';
+import { git, write } from './support.js';
 
-const another = (context: GithubFixture, title: string): string =>
-  createBounty({ repoPath: context.repo, taskPath: join(context.repo, 'TASK.md'), title, reward: '1' }).id;
+const another = (context: GithubFixture, title: string): string => {
+  write(context.scratch, `${title}.md`, `${title}\n`);
+  const result = postBounty({ root: context.repo, taskPath: join(context.scratch, `${title}.md`), reward: '1' });
+  if (result.outcome !== 'posted') throw new Error(result.outcome);
+  return result.record.id;
+};
 
 /** The GitHub requests one command made: `gh version` is a process, not a request. */
 const requests = (context: GithubFixture, command: () => unknown): number => {
@@ -20,26 +24,25 @@ const requests = (context: GithubFixture, command: () => unknown): number => {
 describe('BT118: the number of GitHub calls of status', { timeout: 300000 }, () => {
   it('is pinned for 1 and 5 open bounties, and status <id> does not grow with the number open', () => fixture(context => {
     const { repo, id } = context;
-    postBounty(repo, id, 'github');
     const one = { all: requests(context, () => renderStatus(repo)), asked: requests(context, () => renderStatus(repo, { id })) };
-    for (const title of ['two', 'three', 'four', 'five']) postBounty(repo, another(context, title), 'github');
+    for (const title of ['two', 'three', 'four', 'five']) another(context, title);
     const five = { all: requests(context, () => renderStatus(repo)), asked: requests(context, () => renderStatus(repo, { id })) };
     expect(renderStatus(repo)).toContain('5 open bounties');
     expect({ one, five }).toEqual({ one: { all: 5, asked: 6 }, five: { all: 13, asked: 6 } });
-  }, 'Repair app', undefined, undefined, undefined, 5));
+  }, 'Repair app', undefined, 5));
 });
 
 describe('BT118: status and the files of this computer', () => {
   it('shows the files with one line when GitHub cannot be read', () => fixture(context => {
     const { repo, id, update } = context;
-    postBounty(repo, id, 'github');
-    const draft = another(context, 'kept here');
-    update({ fail: '/issues' });
+    update({ fail: '/issues', failWritesOnly: true });
+    expect(() => another(context, 'kept here')).toThrow();
+    update({ fail: '/issues', failWritesOnly: false });
     const said = renderStatus(repo);
-    expect(said).toContain(draft);
+    expect(said).toContain('— not finished posting — "kept here"');
     expect(said).not.toContain(id);
     expect(said.split('\n').filter(line => line.includes('GitHub was not read'))).toHaveLength(1);
-  }, 'Repair app', undefined, undefined, undefined, 5));
+  }, 'Repair app', undefined, 5));
 
   it('leaves an old box.db as it was, byte for byte', () => fixture(context => {
     const { repo, id } = context;
@@ -48,26 +51,27 @@ describe('BT118: status and the files of this computer', () => {
     const old = Buffer.from('SQLite format 3\0 — an older version wrote this\n');
     writeFileSync(join(folder, 'box.db'), old);
     renderStatus(repo);
-    postBounty(repo, id, 'github');
     const said = renderStatus(repo);
     closeBounty(repo, id);
     expect(readFileSync(join(folder, 'box.db'))).toEqual(old);
     expect(readdirSync(folder)).toEqual(['box.db']);
     expect(said).not.toContain('box.db');
-  }, 'Repair app', undefined, undefined, undefined, 5));
+  }, 'Repair app', undefined, 5));
 
   // A folder's write permission is not a thing chmod takes away on Windows.
   it.skipIf(process.platform === 'win32')('a folder that cannot be written refuses before anything leaves the computer', () => fixture(context => {
     const { repo, bare, id, state } = context;
     const folder = bountyFolder(repo);
+    mkdirSync(folder, { recursive: true });
     chmodSync(folder, 0o500);
+    const before = state().issues.length;
     try {
       let refused: unknown;
-      try { postBounty(repo, id, 'github'); } catch (error) { refused = error; }
+      try { another(context, 'never leaves'); } catch (error) { refused = error; }
       expect(refused).toBeInstanceOf(BountyRefused);
       expect((refused as BountyRefused).reason).toBe('record-write-failed');
-      expect(state().issues).toEqual([]);
-      expect(git(bare, ['for-each-ref', 'refs/heads/box-bounty'])).toBe('');
+      expect(state().issues).toHaveLength(before);
+      expect(git(bare, ['for-each-ref', `refs/heads/box-bounty/*`, '--format=%(refname)'])).toBe(`refs/heads/box-bounty/${id}`);
     } finally { chmodSync(folder, 0o700); }
-  }, 'Repair app', undefined, undefined, undefined, 5));
+  }, 'Repair app', undefined, 5));
 });

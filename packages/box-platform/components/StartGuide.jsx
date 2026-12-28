@@ -680,15 +680,9 @@ export default function StartGuide() {
 <b className="b">Posting</b>
 </div>
 <div className="ln ">
-<span className="mono">omakase-box create</span>
-<span className="r" style={{display: 'flex', alignItems: 'center', gap: '8px'}}>
-<span className="soft sm">write the task</span>
-</span>
-</div>
-<div className="ln ">
 <span className="mono">omakase-box post</span>
 <span className="r" style={{display: 'flex', alignItems: 'center', gap: '8px'}}>
-<span className="soft sm">put it on GitHub</span>
+<span className="soft sm">put your task on GitHub</span>
 </span>
 </div>
 <div className="ln ">

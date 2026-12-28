@@ -5,10 +5,8 @@ the product discoverable; it does not grant authority to post, merge, list
 somebody else's work or pay. This document prepares copy and owner actions,
 not submissions or a paid campaign.
 
-Read [getting started](launch/getting-started.md) for the two working paths and
-[queue hand-off](launch/queue-handoff.md) for task recipes.
-These are repository documents; hosting the onboarding at a public URL remains
-an owner's deployment action, not an outcome claimed by this change.
+The two working paths are described on the website, under Get started
+(<https://omakasebox.dev/start/>).
 
 ## Live provider sign-off
 

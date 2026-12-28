@@ -25,8 +25,8 @@ const seedOpen = (repo: string, n: number, stage: string, events: { stage: strin
     schemaVersion: 1,
     kind: 'box-bounty-record',
     id: rid,
-    resume: { kind: 'not-recorded' },
     noteSource: 'legacy',
+    github: { repository: 'owner/project', account: 'owner', kind: 'history', branch: `box-bounty/${rid}`, commit: 'a'.repeat(40), title: `seed ${n}`, body: '', state: 'preparing', issue: null, pending: null },
     stage,
     title: `seed ${n}`,
     createdAt: events[0]!.at,
@@ -37,7 +37,7 @@ const seedOpen = (repo: string, n: number, stage: string, events: { stage: strin
 };
 
 const posted = (repo: string, n: number, postedDaysAgo: number, fields: Record<string, unknown> = {}) =>
-  seedOpen(repo, n, 'posted', [{ stage: 'drafted', at: iso(postedDaysAgo) }, { stage: 'posted', at: iso(postedDaysAgo) }], fields);
+  seedOpen(repo, n, 'posted', [{ stage: 'posting', at: iso(postedDaysAgo) }, { stage: 'posted', at: iso(postedDaysAgo) }], fields);
 
 const bytes = (repo: string, ids: string[]) => ids.map(rid => readRecordRaw(repo, rid));
 
@@ -45,15 +45,6 @@ const bytes = (repo: string, ids: string[]) => ids.map(rid => readRecordRaw(repo
 const REMINDER = /has had no new solution for/;
 
 describe('the age facts on every open bounty', () => {
-  it('a draft created now reads open today; no solution yet — and no reminder', () => {
-    const repo = makeRepo({ 'app.txt': 'seed\n' });
-    seedOpen(repo, 1, 'drafted', [{ stage: 'drafted', at: iso(0) }]);
-    const run = box(repo, ['status']);
-    expect(run.status).toBe(0);
-    expect(run.stdout).toContain('open today; no solution yet');
-    expect(run.stdout).not.toMatch(REMINDER);
-  });
-
   it('posted 13 days ago reads open 13 days — under the line, no reminder', () => {
     const repo = makeRepo({ 'app.txt': 'seed\n' });
     posted(repo, 1, 13);
@@ -65,7 +56,7 @@ describe('the age facts on every open bounty', () => {
 
   it('an ended bounty shows no age and earns no line — its JSON age facts are null', () => {
     const repo = makeRepo({ 'app.txt': 'seed\n' });
-    const rid = seedOpen(repo, 1, 'rejected', [{ stage: 'drafted', at: iso(40) }, { stage: 'posted', at: iso(30) }, { stage: 'rejected', at: iso(5) }]);
+    const rid = seedOpen(repo, 1, 'rejected', [{ stage: 'posting', at: iso(40) }, { stage: 'posted', at: iso(30) }, { stage: 'rejected', at: iso(5) }]);
     const run = box(repo, ['status']);
     expect(run.status).toBe(0);
     expect(run.stdout).not.toContain('open 30 days');
@@ -81,7 +72,7 @@ describe('status --json carries the facts and keeps the document alone', () => {
   it('openedAt and lastActivityAt are ISO strings on every open bounty; the document stands alone on stdout', () => {
     const repo = makeRepo({ 'app.txt': 'seed\n' });
     posted(repo, 1, 30);
-    seedOpen(repo, 2, 'drafted', [{ stage: 'drafted', at: iso(0) }]);
+    posted(repo, 2, 0);
     const run = box(repo, ['status', '--json']);
     expect(run.status).toBe(0);
     const doc = JSON.parse(run.stdout) as { bounties: { id: string; openedAt: string; lastActivityAt: string }[] };
@@ -93,8 +84,8 @@ describe('status --json carries the facts and keeps the document alone', () => {
     const stale = doc.bounties.find(entry => entry.id === id(1))!;
     expect(stale.openedAt).toBe(iso(30));
     expect(stale.lastActivityAt).toBe(iso(30));
-    const draft = doc.bounties.find(entry => entry.id === id(2))!;
-    expect(draft.openedAt).toBe(iso(0));
+    const fresh = doc.bounties.find(entry => entry.id === id(2))!;
+    expect(fresh.openedAt).toBe(iso(0));
     // The document is one object on stdout.
     expect(run.stdout.trimStart().startsWith('{')).toBe(true);
   });
@@ -106,8 +97,8 @@ describe('nothing changes the records', () => {
     const ids = [
       posted(repo, 1, 14),
       posted(repo, 2, 30),
-      seedOpen(repo, 3, 'drafted', [{ stage: 'drafted', at: iso(0) }]),
-      seedOpen(repo, 4, 'rejected', [{ stage: 'drafted', at: iso(40) }, { stage: 'posted', at: iso(30) }, { stage: 'rejected', at: iso(5) }])
+      seedOpen(repo, 3, 'posting', [{ stage: 'posting', at: iso(0) }]),
+      seedOpen(repo, 4, 'rejected', [{ stage: 'posting', at: iso(40) }, { stage: 'posted', at: iso(30) }, { stage: 'rejected', at: iso(5) }])
     ];
     const before = bytes(repo, ids);
     box(repo, ['status']);
@@ -120,7 +111,7 @@ describe('nothing changes the records', () => {
 describe('times outside the ISO timestamp contract are absent facts, never NaN or invented dates', () => {
   it.each(['junk', '2026/10/01', '1', '2026-02-30T00:00:00.000Z', '2026-10-01T24:00:00.000Z'])('a posted event at %s: the age is named unavailable, JSON fields are null, no reminder', (at) => {
     const repo = makeRepo({ 'app.txt': 'seed\n' });
-    const rid = seedOpen(repo, 1, 'posted', [{ stage: 'drafted', at: iso(30) }, { stage: 'posted', at }]);
+    const rid = seedOpen(repo, 1, 'posted', [{ stage: 'posting', at: iso(30) }, { stage: 'posted', at }]);
     const run = box(repo, ['status']);
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('age unavailable; no solution yet');
@@ -130,18 +121,6 @@ describe('times outside the ISO timestamp contract are absent facts, never NaN o
     const entry = doc.bounties.find(row => row.id === rid)!;
     // A posted event's broken time is not republished, and the draft's
     // createdAt is never stood in as a posting date the record does not carry.
-    expect(entry.openedAt).toBeNull();
-    expect(entry.lastActivityAt).toBeNull();
-  });
-
-  it.each(['9999-99-99T99:99', '2026-02-30T00:00:00.000Z'])('a draft createdAt %s passes the broad record shape but is outside the contract: age unavailable, JSON nulls', (at) => {
-    const repo = makeRepo({ 'app.txt': 'seed\n' });
-    const rid = seedOpen(repo, 1, 'drafted', [{ stage: 'drafted', at }]);
-    const run = box(repo, ['status']);
-    expect(run.stdout).toContain('age unavailable; no solution yet');
-    expect(run.stdout).not.toContain('NaN');
-    const doc = JSON.parse(box(repo, ['status', '--json']).stdout) as { bounties: { id: string; openedAt: unknown; lastActivityAt: unknown }[] };
-    const entry = doc.bounties.find(row => row.id === rid)!;
     expect(entry.openedAt).toBeNull();
     expect(entry.lastActivityAt).toBeNull();
   });

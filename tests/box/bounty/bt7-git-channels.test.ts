@@ -15,7 +15,6 @@ const CLI_DIST = fileURLToPath(new URL('../../../packages/box-cli/dist/cli.js', 
 // Host-only (K50): only Windows finds an executable in the current directory
 // before PATH, so only there can the CLI's cwd carry a replacement.
 it.skipIf(process.platform !== 'win32')('uses pinned Git and command interpreter when the CLI cwd carries replacement executables', () => fixture(context => {
-  postBounty(context.repo, context.id, 'github');
   copyFileSync(process.execPath, join(context.repo, 'git.exe'));
   copyFileSync(process.execPath, join(context.repo, 'cmd.exe'));
   const result = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'status', context.id], { cwd: context.repo, encoding: 'utf8' });
@@ -64,7 +63,6 @@ it('does not invoke a repository-relative signing program for a tool commit', ()
 });
 
 it('keeps reference hooks disabled through look, apply and close', () => fixture(context => {
-  postBounty(context.repo, context.id, 'github');
   context.pr('solver'); lookBounty(context.repo, context.id, 1);
   const marker = join(context.scratch, 'reference-ran');
   const hooks = join(context.scratch, 'reference-hooks'); mkdirSync(hooks);

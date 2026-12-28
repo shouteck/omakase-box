@@ -1,5 +1,4 @@
 import { prHead } from './github-fixture.js';
-import { planBounty } from './owner-settings.js';
 // BT14 — agent-facing clarity: what an agent needs leads every surface,
 // every command it is told to run exists, and nothing it is told cannot
 // work.
@@ -8,26 +7,15 @@ import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { deriveTitle, postBounty, renderPreview, renderStatus, TITLE_LIMIT } from '../../../packages/box-bounty/index.js';
+import { deriveTitle, renderStatus, TITLE_LIMIT } from '../../../packages/box-bounty/index.js';
 import { fixture, postedFixture, refused } from './github-fixture.js';
 
 // BT110: the bounty names its reward at create; this fixture's record carries $5.
-const fixture5 = (run: Parameters<typeof fixture>[0]) => fixture(run, undefined, undefined, undefined, undefined, 5);
+const fixture5 = (run: Parameters<typeof fixture>[0]) => fixture(run, undefined, undefined, 5);
 import { CLI_DIST, git, makeRepo, runRoot } from './support.js';
 
 const cli = (root: string, args: string[]) => spawnSync(process.execPath, [CLI_DIST, ...args], { cwd: root, encoding: 'utf8', env: process.env, timeout: 60000 });
 
-
-describe('create explains placement', () => {
-  it('the preview states where the inputs live', () => {
-    const repo = makeRepo({ 'TASK.md': 'Fix the sum.\n' });
-    git(repo, ['remote', 'add', 'origin', 'https://github.com/owner/notallowed.git']);
-    const plan = planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), });
-    const preview = renderPreview(plan);
-    expect(preview).toContain('the task file stays where it is');
-    expect(preview).toContain('never commits or removes it');
-  });
-});
 
 describe('the title rule — a leading #, the first sentence, a stated length', () => {
   it.each([
@@ -35,16 +23,7 @@ describe('the title rule — a leading #, the first sentence, a stated length', 
     ['Make the check pass. With more detail following.', 'Make the check pass.'],
     [`${'a'.repeat(TITLE_LIMIT + 20)} and more`, `${'a'.repeat(TITLE_LIMIT)}…`]
   ])('derives %s → %s', (raw, expected) => {
-    expect(deriveTitle(raw).title).toBe(expected);
-    expect(deriveTitle(raw).shortened).toBe(expected !== raw);
-  });
-  it('the preview states the rule when the title was shortened, and stays quiet otherwise', () => {
-    const repo = makeRepo({ 'TASK.md': '# Repair the app\n' });
-    const shortened = planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), });
-    expect(shortened.title).toBe('Repair the app');
-    expect(renderPreview(shortened)).toContain(`past the first sentence or ${TITLE_LIMIT} characters are dropped`);
-    const clean = planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title: 'Repair the app', });
-    expect(renderPreview(clean)).not.toContain('are dropped');
+    expect(deriveTitle(raw)).toBe(expected);
   });
 });
 
@@ -79,7 +58,6 @@ describe('a failed refresh names the reason — and a hopeless one offers no ret
 describe('the payment', () => {
   it('a paid apply says the payment once, on its own line', () => fixture5(({ repo, id, scratch, pr }) => {
     writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: { 'owner/project': { bounty: 'allowed', at: '2026-10-13T00:00:00.000Z', changes: [], reward: { amount: 5, at: '2026-10-13T00:00:00.000Z' } } } }));
-    postBounty(repo, id, 'github');
     pr('solver');
     const applied = cli(repo, ['bounty', 'apply', id, '1', prHead(Number('1')) ?? '']);
     expect(applied.status).toBe(0);
@@ -93,7 +71,7 @@ describe('omakase-box --help exits 0 and lists omakase-box first', () => {
     const run = cli('.', ['--help']);
     expect(run.status).toBe(0);
     expect(run.stdout.startsWith('omakase-box: hand off coding work')).toBe(true);
-    expect(run.stdout.indexOf('create --task <file> --reward <dollars>')).toBeGreaterThan(-1);
+    expect(run.stdout.indexOf('post --task <file> --reward <dollars>')).toBeGreaterThan(-1);
     // K29: the older-platform commands' help lines are gone with the commands
     // themselves — the ordering assertion they anchored is replaced by their
     // absence, which is the same "bounty is the product" pin post-removal.

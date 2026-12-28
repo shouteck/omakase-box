@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyBounty, closeBounty, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
 import { fixture, headOfPull, postedFixture, refused, type GithubFixture } from './github-fixture.js';
-import { CLI_DIST, git, rewriteRecordRaw, runRoot } from './support.js';
+import { CLI_DIST, git, runRoot } from './support.js';
 
 const allowed = (bounty: 'allowed' | 'ask' | null | 'nothing-written'): string => {
   const dir = join(runRoot('bt52-settings'), 'settings');
@@ -108,10 +108,3 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
   }, { prAuthor: 'solver1' }));
 
 });
-
-// BT113: a legacy resume note on an old record never reaches the issue; --resume is removed.
-it('a legacy resume note never enters the issue', () => fixture(world => {
-  rewriteRecordRaw(world.repo, world.id, record => { record['resume'] = { kind: 'recorded', branch: 'main', commit: 'a'.repeat(40), changed: [], note: 'PRIVATE-NOTE-TEXT' }; });
-  postBounty(world.repo, world.id, 'github');
-  expect(JSON.stringify(world.state().issues)).not.toContain('PRIVATE-NOTE-TEXT');
-}));

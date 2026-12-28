@@ -1,5 +1,4 @@
 import { commitFor } from './github-fixture.js';
-import { planBounty } from './owner-settings.js';
 // BT26 — the run's leftovers closed: every .git/.box segment anywhere in an
 // instruction-file path is tool-owned (not the first segment only); one
 // reader — baseCommitOf — decides a record's base commit, so `look` never
@@ -10,8 +9,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, finalizeBounty, loadRecord, parseOptions, settingsFile } from '../../../packages/box-bounty/index.js';
-import { postedFixture, refused } from './github-fixture.js';
+import { applyBounty, loadRecord, parseOptions, settingsFile } from '../../../packages/box-bounty/index.js';
+import { fixture, postedFixture, refused } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, readRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
 
 const bounty = (cwd: string, args: string[]) =>
@@ -47,14 +46,12 @@ it('an apply merge message has no snapshot: line, for a new record and for one c
 });
 
 describe('a value is taken before help', () => {
-  it('close --reason -h records -h as the reason', () => {
-    const repo = makeRepo({ 'TASK.md': 'Repair the app.\n', 'app.txt': 'broken\n' });
-    const created = finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md'), title: 'Repair app' }));
-    const run = bounty(repo, ['close', created.id, '--reason', '-h', '--json']);
+  it('close --reason -h records -h as the reason', () => fixture(({ repo, id }) => {
+    const run = bounty(repo, ['close', id, '--reason', '-h', '--json']);
     expect(run.status, run.stderr).toBe(0);
-    // BT118: a closed draft is not kept, so the reason is read from the command's own answer.
+    // BT118: nothing of an ended bounty is kept, so the reason is read from the command's own answer.
     expect(JSON.parse(run.stdout)).toMatchObject({ stage: 'rejected', reason: '-h' });
-  });
+  }));
   it('close -h and close --reason x -h still print help', () => {
     const dir = runRoot('bt26-help');
     for (const args of [['close', '-h'], ['close', '--reason', 'x', '-h']]) {

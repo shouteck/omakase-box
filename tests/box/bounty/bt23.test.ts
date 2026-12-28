@@ -1,16 +1,16 @@
-import { planBounty } from './owner-settings.js';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, BountyRefused, closeBounty, finalizeBounty, loadRecord, renderStatus } from '../../../packages/box-bounty/index.js';
+import { applyBounty, BountyRefused, closeBounty, loadRecord, renderStatus } from '../../../packages/box-bounty/index.js';
 import type { BountyRecord } from '../../../packages/box-bounty/index.js';
 
 import { ROOT, git, makeRepo, readRecordRaw, recordFilePath, recordsDir, rewriteRecordRaw, runRoot } from './support.js';
 import { withoutGh } from './github-fixture.js';
+import { post } from './github-solver.js';
 
 // BT23: a file that names a stage this tool never wrote is not a record. BT118 removed the conversions of older shapes.
 
-const created = (repo: string) => finalizeBounty(planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md') }));
+const created = (repo: string) => post(repo);
 
 // Rewrite a created record on disk in an older shape — the way the record
 // files actually sit. `rewrite` then reads it through the load
@@ -31,7 +31,7 @@ const refused = (fn: () => unknown, reason: string): BountyRefused => {
   throw new Error('unreachable');
 };
 
-const TODAY_STAGES = new Set(['drafted', 'confirmed', 'waiting', 'posted', 'taken', 'answered', 'applied', 'rejected', 'withdrawn', 'undone']);
+const TODAY_STAGES = new Set(['posting', 'posted', 'taken', 'answered', 'applied', 'rejected', 'withdrawn', 'undone']);
 
 describe('a stage this tool never wrote', () => {
   it('a stage that never existed — `expired` or any other unknown word — fails to load as corrupt', () => {

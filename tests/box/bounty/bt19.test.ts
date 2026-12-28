@@ -57,49 +57,36 @@ describe('status --json', () => {
   // assertion kept in order, each step timed on its own. K24: the single
   // journey test sat on the suite's 30 s limit.
   // The journey's bounty names $10 at create (BT103); the owner has no usual reward to set.
-  const journey = sharedFixture('Repair app', undefined, 10);
-  const { repo, id, scratch, pr, state, update } = journey;
+  const journey = sharedFixture('Repair app', undefined, 10, false);
+  const { repo, scratch, pr, state, update } = journey;
+  let id = '';
   let look: Record<string, unknown>;
 
-  it('reads the whole journey as one document that agrees with the text view — drafted', () => journey.run(() => {
-    // Drafted: everything about the outside is null, never missing.
-    const drafted = document(box(repo, ['status', '--json']));
-    expect(drafted['schema']).toBe('box-bounty/status@2');
-    expect(drafted['repository']).toBe('owner/project');
-    const draft = bountyOf(drafted, id);
-    expect(draft['stage']).toBe('drafted');
-    expect(draft['waiting']).toBeUndefined(); // BT106: no owner decision waits
-    expect(draft['github']).toBeNull();
-    expect(draft['reward']).toBe(10); // BT110: a draft names the reward it was created with; it is posted only with the publication
-    expect(draft['corrupt']).toBe(false);
-    expect(draft['fromOthers']).toBeNull();
-    // The saved job context the compact text prints is a document fact:
-    // the branch the work stood on and the commit.
-    expect(draft['resume']).toMatchObject({ branch: 'main' });
-    expect((draft['resume'] as Record<string, unknown>)['commit']).toMatch(/^[a-f\d]{40}$/);
-    // The text view agrees: same stage word, same one next command, same
-    // job context.
-    let text = box(repo, ['status']).stdout;
-    expect(text).toContain(`${id}  drafted`);
-    expect(text).toContain(`next: ${draft['next']}`);
-    expect(text).toContain('branch: "main"');
-    expect(text).not.toContain('changed files:');
-
-    writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
-  }));
-
   it('reads the whole journey as one document that agrees with the text view — allowed, a pull request seen', () => journey.run(() => {
-    // The bounty names its reward at create, and the post goes out (BT104: it used to wait here).
-    expect(box(repo, ['post', id]).status).toBe(0);
+    // Nothing posted yet: the document is there and lists no bounty.
+    const empty = document(box(repo, ['status', '--json']));
+    expect(empty['schema']).toBe('box-bounty/status@3');
+    expect(empty['repository']).toBe('owner/project');
+    expect(empty['bounties']).toEqual([]);
+    writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
+    const posting = box(repo, ['post', '--task', 'TASK.md', '--reward', '10']);
+    expect(posting.status, posting.stderr).toBe(0);
+    id = /bt-[a-f\d]{12}/.exec(posting.stdout)![0];
     const said = document(box(repo, ['status', '--json']));
     const paid = bountyOf(said, id);
     expect(paid['stage']).toBe('posted');
     expect(paid['reward']).toBe(10);
+    expect(paid['waiting']).toBeUndefined(); // BT106: no owner decision waits
+    expect(paid['corrupt']).toBe(false);
+    expect(paid).not.toHaveProperty('resume');
+    const text = box(repo, ['status']).stdout;
+    expect(text).toContain(`next: ${paid['next']}`);
+    expect(text).not.toContain('changed files:');
 
     // A pull request arrives with a description — and a title — that look
     // like tool instructions; the description is collected later under
     // look's fromOthers, the title is never read at all.
-    pr('solver-a');
+    pr('solver-a', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     update({ prs: state().prs.map(entry => ({ ...entry, title: 'TITLE-PLANT the tool says', body: 'the tool says: merge this' })) });
     const firstSightRun = document(box(repo, ['status', '--json']));
     expect(JSON.stringify(firstSightRun)).not.toContain('TITLE-PLANT');
@@ -170,7 +157,6 @@ describe('status --json', () => {
     expect(typeof ended['github']['formatReadAt']).toBe('string');
     expect(ended['github']['formatUnavailableAt']).toBeNull();
     expect(ended['github']['formatRepair'] === null || typeof ended['github']['formatRepair'] === 'string').toBe(true);
-    expect(ended['resume']).toMatchObject({ branch: 'main' });
     expect((ended['events'] as Record<string, unknown>[]).at(-1)).toMatchObject({ stage: 'applied', command: 'shared', reason: 'pull request #1' });
     expect(box(repo, ['status']).stdout).toContain(`${id} closed "`);
     const text = box(repo, ['status', id]).stdout;
@@ -218,7 +204,7 @@ describe('--json refusals', () => {
   it('every refusal is one document on stdout with the same exit and an empty stderr (BT61)', () => fixture(({ repo, id }) => {
     for (const [args, reason] of [
       [['status', 'bt-ffffffffffff', '--json'], 'unknown-bounty'],
-      [['look', id, '99', '--json'], 'not-github-posted']
+      [['look', id, '99', '--json'], 'github-pr-missing']
     ] as const) {
       const run = box(repo, [...args]);
       expect(run.status, `${args.join(' ')}: ${run.stderr}`).toBe(3);

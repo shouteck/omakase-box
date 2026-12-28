@@ -149,7 +149,7 @@ describe('the owner\'s settings file holds only the owner\'s choices', () => {
   it('5: a malformed settings.json still refuses settings-malformed on a write', () => {
     const root = repo();
     writeFileSync(settingsFile(), '{unreadable');
-    const run = box(root, ['create', '--reward', '1', '--task', 'TASK.md']);
+    const run = box(root, ['post', '--reward', '1', '--task', 'TASK.md']);
     expect(run.status).toBe(3);
     expect(run.stderr).toContain('settings-malformed');
   });

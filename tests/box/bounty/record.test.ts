@@ -1,13 +1,12 @@
-import { planBounty } from './owner-settings.js';
-import { refused } from './github-fixture.js';
-import { postToGitHub, collectPullRequest, applyGitHub, closeGitHub, statusGitHub } from './github-solver.js';
+import { refused, unpostedFixture } from './github-fixture.js';
+import { post, postToGitHub, onGitHub, collectPullRequest, applyGitHub, closeGitHub, statusGitHub } from './github-solver.js';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BountyRefused, closeBounty, finalizeBounty, loadRecord, postBounty, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
-import type { BountyRecord, CreateOptions } from '../../../packages/box-bounty/index.js';
-import { CLI_DIST, RECORDS_DIR_REL, git, recordFilePath, listTree, makeRepo, ownerSays, readRecord, recordExists, runRoot, write, writeRecord } from './support.js';
+import { BountyRefused, closeBounty, loadRecord, postBounty, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
+import type { BountyRecord } from '../../../packages/box-bounty/index.js';
+import { CLI_DIST, RECORDS_DIR_REL, git, recordFilePath, listTree, makeRepo, ownerSays, readRecord, recordExists, runRoot, write, writeRecord, unfinishedId } from './support.js';
 
 // The record and the lifecycle: the record file is written at create
 // and the bounty moves drafted → posted through recorded events — or ends as
@@ -16,13 +15,11 @@ import { CLI_DIST, RECORDS_DIR_REL, git, recordFilePath, listTree, makeRepo, own
 // and a `refs/box-bounty/<id>` pin and still load and close. Every wrong move
 // is a named refusal, never a crash and never silence.
 
-function options(repo: string, extra: Partial<CreateOptions> = {}): CreateOptions {
-  write(repo, 'TASK.md', 'the task\n');
-  return { repoPath: repo, title: 'a task', taskPath: join(repo, 'TASK.md'), ...extra };
-}
-
+let nth = 0;
+/** A posted bounty; each call is its own task, since the same task is one bounty. */
 function created(repo: string) {
-  return finalizeBounty(planBounty(options(repo)));
+  write(repo, 'TASK.md', 'the task\n');
+  return post(repo, { title: `a task ${++nth}` });
 }
 
 const expectRefusal = (fn: () => unknown, reason: string): BountyRefused => {
@@ -38,46 +35,41 @@ const expectRefusal = (fn: () => unknown, reason: string): BountyRefused => {
 };
 
 describe('the bounty record', () => {
-  it(`create writes ${RECORDS_DIR_REL}/<id>.json at stage drafted and pins nothing — no snapshot field, no ref`, () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    const result = created(repo);
-    const record = readRecord(repo, result.id);
+  it(`a post that stops keeps ${RECORDS_DIR_REL}/<id>.json at stage posting — no snapshot field`, () => unpostedFixture(({ repo, update }) => {
+    update({ fail: '/issues', failWritesOnly: true });
+    refused(() => postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '1' }), 'github-post-incomplete');
+    const record = readRecord(repo, unfinishedId(repo)!);
     expect(record.kind).toBe('box-bounty-record');
-    expect(record.stage).toBe('drafted');
-    expect(record.title).toBe('a task');
+    expect(record.stage).toBe('posting');
     expect('level' in record).toBe(false); // records written now carry no level
     expect(record.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect('snapshot' in record).toBe(false); // records written now keep no snapshot
     expect('folder' in record).toBe(false);
-    expect(record.content?.task.text).toBe('the task\n');
-    expect(record.events).toEqual([{ stage: 'drafted', at: record.createdAt }]);
-    // Nothing is pinned, so the draft leaves no refs/box-bounty/<id> behind.
-    expect(git(repo, ['for-each-ref', '--format=%(refname)', 'refs/box-bounty/'])).toBe('');
-  });
+    expect(record.events).toEqual([{ stage: 'posting', at: record.createdAt }]);
+  }));
 
   it('status says what to do on an empty project — never nothing', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     const status = statusGitHub(resolveRepoRoot(repo));
     expect(status).toContain('no open bounties');
-    expect(status).toContain('omakase-box create');
+    expect(status).toContain('omakase-box post --task <file> --reward <dollars>');
     expect(status).toContain('ended: none');
   });
 
   it('status lists every open bounty with id, stage and next step; ended are a compact line', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     const open = created(repo);
-    const second = finalizeBounty(planBounty(options(repo, { })));
-    const closed = finalizeBounty(planBounty(options(repo, { })));
+    const second = created(repo);
+    const closed = created(repo);
     closeGitHub(repo, closed.id);
     const status = statusGitHub(resolveRepoRoot(repo));
     expect(status).toContain('2 open');
-    expect(status).toContain(`${open.id}  drafted`);
-    expect(status).toContain(`${second.id}  drafted`);
-    expect(status).toContain(`omakase-box post ${open.id}`);
+    expect(status).toContain(`${open.id}  posted`);
+    expect(status).toContain(`${second.id}  posted`);
     expect(status).not.toContain('the first post will wait for the owner'); // BT104: no wait for a first post
-    // BT118: a closed draft is finished; nothing of it is kept.
-    expect(status).toContain('ended: none');
-    expect(status).not.toContain(closed.id);
+    // BT118: a closed bounty is finished; it is read from its closed issue and listed as ended.
+    expect(status).toContain(`ended: ${closed.id} closed`);
+    expect(status).not.toContain(`${closed.id}  posted`);
   });
 
   it('a record left `undone` by the removed command still loads, shows what it is, and names a next step that exists', () => {
@@ -85,14 +77,14 @@ describe('the bounty record', () => {
     const { id } = created(repo);
     // Only `undo` could leave this stage; the file is rewritten the way an
     // old record sits on disk, never produced through a live command.
-    const older = readRecord(repo, id);
+    const older = onGitHub(repo, () => readRecord(repo, id));
     older.stage = 'undone';
     older.events = [...older.events, { stage: 'undone' as BountyRecord['stage'], at: new Date().toISOString() }];
     writeRecord(repo, older);
     const status = statusGitHub(resolveRepoRoot(repo));
     expect(status).toContain(`ended: ${id} undone`);
     expect(status).toContain(`omakase-box status ${id} --full`);
-    expect(status).toContain('omakase-box create --task <file>');
+    expect(status).toContain('omakase-box post --task <file> --reward <dollars>');
     for (const gone of ['answer', 'questions', 'reply', 'undo', 'reject', 'withdraw', 'remind', 'confirm']) {
       expect(status).not.toContain(`bounty ${gone}`);
       expect(status).not.toContain(`omakase-box ${gone}`); // BT63: and in the new spelling
@@ -100,49 +92,17 @@ describe('the bounty record', () => {
   });
 });
 
-describe('the owner\'s written yes — the gate every post passes once', () => {
-  it('a pre-BT8 record at stage `confirmed` still loads and posts — the yes written on the record stands', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    const { id } = created(repo);
-    // The file is rewritten the way a record from before the owner decision
-    // moved to the settings folder sits on disk — `confirm` wrote this stage
-    // and its event; nothing writes it today.
-    const older = readRecord(repo, id);
-    older.stage = 'confirmed';
-    older.events = [...older.events, { stage: 'confirmed' as BountyRecord['stage'], at: new Date().toISOString(), command: 'confirm' }];
-    writeRecord(repo, older);
-    const { record } = postToGitHub(repo, id);
-    expect(record.stage).toBe('posted');
-    expect(readRecord(repo, id).events.map(event => event.stage)).toEqual(['drafted', 'confirmed', 'posted']);
-  });
-
-  it('refuses an unknown id by name, whatever the owner wrote', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    ownerSays(repo, 'allowed');
-    expectRefusal(() => postToGitHub(repo, 'bt-000000000000'), 'unknown-bounty');
-  });
-});
-
 describe('close — ends an open bounty cleanly', () => {
-  it('ends a draft, keeps nothing of it, and refuses a second close by name', () => {
+  it('ends a bounty and keeps nothing of it', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     const { id } = created(repo);
     const first = closeGitHub(repo, id);
     expect(first.outcome).toBe('withdrawn');
-    expect(first.record.events.map(event => event.stage)).toEqual(['drafted', 'withdrawn']);
-    const ref = spawnSync('git', ['-C', repo, 'rev-parse', '--verify', '-q', `refs/box-bounty/${id}`], { encoding: 'utf8' });
-    expect(ref.status).not.toBe(0); // the ref is gone; gc may now prune the snapshot
+    expect(first.record.events.map(event => event.stage).at(-1)).toBe('withdrawn');
+    const ref = spawnSync('git', ['-C', repo, 'rev-parse', '--verify', '-q', `refs/box-bounty/${id}-github`], { encoding: 'utf8' });
+    expect(ref.status).not.toBe(0);
     expect(existsSync(recordFilePath(repo, id))).toBe(false);
-    refused(() => closeGitHub(repo, id), 'unknown-bounty');
-  });
-
-  it('closes a posted bounty too', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    const { id } = created(repo);
-    ownerSays(repo, 'allowed');
-    postToGitHub(repo, id);
-    expect(closeGitHub(repo, id).outcome).toBe('withdrawn');
-    expect(loadRecord(repo, id).stage).toBe('withdrawn');
+    onGitHub(repo, () => refused(() => closeBounty(repo, 'bt-000000000000'), 'unknown-bounty'));
   });
 });
 
@@ -160,7 +120,7 @@ describe('omakase-box lifecycle (built cli)', () => {
     const run = cli(repo, ['bounty', 'status']);
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('no open bounties');
-    expect(run.stdout).toContain('omakase-box create');
+    expect(run.stdout).toContain('omakase-box post --task <file> --reward <dollars>');
   });
 });
 
