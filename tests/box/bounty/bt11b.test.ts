@@ -152,7 +152,7 @@ it('applying a solution with a recognised link tells the owner whom to pay, twic
   expect(said).not.toContain(STRIPE_LIVE);
   expect(said).not.toContain('pay');
   // BT118: status reads the ended bounty from GitHub, which does not say whether it was paid.
-  expect(renderStatus(repo, { id })).toContain('  Payment: $5 to @solver1, not known whether paid.\n');
+  expect(renderStatus(repo, { id })).toContain('  Payment: $5 to @solver1, not known whether paid.');
 }, 'Repair app'));
 
 it('a merged solution without a recognised link is stated, with its pull request', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
@@ -161,7 +161,7 @@ it('a merged solution without a recognised link is stated, with its pull request
   const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
   expect(result.lines).toContain('Accepted: #1 by @solver2.');
   closeBounty(repo, id);
-  expect(renderStatus(repo, { id })).toContain('  Payment: $5 to @solver2, not known whether paid.\n');
+  expect(renderStatus(repo, { id })).toContain('  Payment: $5 to @solver2, not known whether paid.');
 }, 'Repair app'));
 
 it('a merged $0 bounty or a bounty closed without merge never mentions pay', () => postedFixture(({ repo, id, waitingPr }) => {

@@ -99,7 +99,6 @@ describe('against a board', { timeout: 180000 }, () => {
       const answer = detail(on, { id, canReceive: true }).bounty;
       routes({ [`/bounties/${id}.json`]: { bounty: { ...answer, solutions: { total: 1 }, payment } } });
       metaSet(repo, `board_read:${id}`, null); // a kept answer is fresh for five minutes
-      readBoardFacts(repo, id);
       expect(renderStatus(repo, { id }).split('\n').filter(line => /^ *(?:payment:|board:|pay:)/i.test(line)).map(line => line.trim())).toEqual(lines);
     }
   }));

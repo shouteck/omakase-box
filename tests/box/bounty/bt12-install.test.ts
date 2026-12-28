@@ -207,10 +207,10 @@ ${applied.stderr}`).toBe(0);
     writeFileSync(join(repo, 'TASK2.md'), 'Something else.\n');
     const second = box(['bounty', 'post', '--reward', '1', '--task', 'TASK2.md'], repo);
     const id2 = /bt-[a-f\d]{12}/.exec(second.stdout)?.[0];
-    const closed = box(['bounty', 'close', id2!, '--reason', 'no longer needed'], repo);
+    const closed = box(['bounty', 'close', id2!], repo);
     expect(closed.status, `${closed.stdout}
 ${closed.stderr}`).toBe(0);
-    expect(closed.stdout).toContain('rejected');
+    expect(closed.stdout).toContain(`Closed: ${id2}. Nothing was accepted.`);
 
     const remove = npm(['uninstall', '-g', '--prefix', prefix, 'omakase-box']);
     expect(remove.status).toBe(0);

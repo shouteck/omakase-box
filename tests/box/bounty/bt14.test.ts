@@ -29,7 +29,7 @@ describe('the title rule — a leading #, the first sentence, a stated length', 
 
 
 describe('compact status leads with what waits', () => {
-  it('waiting solutions and pay facts come first; the collected count is dropped; format lives under --full', () => postedFixture(({ repo, id }) => {
+  it('waiting solutions and pay facts come first; the collected count is dropped; no format line is printed', () => postedFixture(({ repo, id }) => {
     const status = renderStatus(repo);
     const waiting = status.indexOf(`#1 by owner:`);
     expect(waiting).toBeGreaterThan(-1);
@@ -40,8 +40,8 @@ describe('compact status leads with what waits', () => {
     // it names the pull request's number.
     expect(status).toContain(`next: omakase-box look ${id} <number>`);
     expect(status).not.toContain('GitHub format block:');
-    const full = renderStatus(repo, { full: true });
-    expect(full).toContain('GitHub format block:');
+    // The block is written once by `post`: there is no comparison to print, long form or not.
+    expect(renderStatus(repo, { full: true })).not.toContain('GitHub format block:');
   }));
 });
 
@@ -56,12 +56,12 @@ describe('a failed refresh names the reason — and a hopeless one offers no ret
 });
 
 describe('the payment', () => {
-  it('a paid apply says the payment once, on its own line', () => fixture5(({ repo, id, scratch, pr }) => {
+  it('a paid apply with no website says the acceptance and no payment line', () => fixture5(({ repo, id, scratch, pr }) => {
     pr('solver');
     const applied = cli(repo, ['bounty', 'apply', id, '1', prHead(Number('1')) ?? '']);
     expect(applied.status).toBe(0);
     const lines = applied.stdout.split('\n');
-    expect(lines.filter(line => line.startsWith('Payment:'))).toEqual(['Payment: you owe @solver $5.']);
+    expect(lines.filter(line => line.startsWith('Payment:'))).toEqual([]);
   }));
 });
 

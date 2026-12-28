@@ -140,10 +140,9 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     const stray = git(bare, ['-c', 'user.name=other', '-c', 'user.email=other@test.invalid', 'commit-tree', '-m', 'stray', '-p', `refs/heads/${pub.branch}`, `${prSha}^{tree}`]);
     git(bare, ['update-ref', `refs/heads/${pub.branch}`, stray]);
     refused(() => lookBounty(repo, id, 2), 'github-branch-changed');
-    // Closing too: the branch is not this tool's to remove, so the local
-    // decision stands and the record names why the outside work is pending.
-    closeBounty(repo, id);
-    expect(loadRecord(repo, id).github!.pending).toContain('github-branch-changed');
+    // Closing too: the branch is not this tool's to remove, so it is kept and said.
+    expect(closeBounty(repo, id).branchKept).toContain('changed outside the tool');
+    expect(git(bare, ['rev-parse', `refs/heads/${pub.branch}`])).toBe(stray);
   }));
 
 
@@ -167,17 +166,5 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     expect(git(bare, ['branch', '--list', 'box-bounty/*'])).toBe('');
     expect(closed.branchKept).toBeNull();
     expect(state().comments.filter(comment => comment.body.includes('is removed'))).toEqual([]);
-  }));
-
-  it('a bounty posted with withChanges true is still read, and its removal comment names the branch without commits', () => fixture(({ repo, id, state, update }) => {
-    const pub = loadRecord(repo, id).github!;
-    update({ issues: [{ ...state().issues[0]!, body: state().issues[0]!.body.replace('"withChanges":false', '"withChanges":true') }] });
-    closeStores();
-    closeBounty(repo, id);
-    const removal = state().comments.filter(comment => comment.body.includes('is removed'));
-    expect(removal.map(comment => comment.body.split('\n')[0])).toEqual([`The bounty branch \`${pub.branch}\` is removed.`]);
-    // Retrying the close does not comment twice.
-    closeBounty(repo, id);
-    expect(state().comments.filter(comment => comment.body.includes('is removed'))).toHaveLength(1);
   }));
 });

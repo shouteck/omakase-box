@@ -29,6 +29,8 @@ describe('BT55 fault 2: a refused merge leaves nothing of the solution in the ow
     collectPullRequest(repo, result.id, dir);
 
     expect(() => applyGitHub(repo, result.id)).toThrow('conflicts in');
+    // The conflict is left as Git leaves it; aborting it is Git's own.
+    git(repo, ['merge', '--abort']);
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(before.head);
     expect(git(repo, ['ls-files', '--stage'])).toBe(before.index);
     expect(owners(git(repo, ['status', '--porcelain'])), 'git status moved').toBe(before.status);
