@@ -193,7 +193,7 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     markMerged(g, 1, merge);
     const notices: string[] = [];
     setMergeNoticeListener(line => notices.push(line));
-    try { expect(applyBounty(repo, id, 1, { commit: sha }).outcome).toBe('applied'); }
+    try { expect(applyBounty(repo, id, 1, { commit: sha }).merged.already).toBe(false); }
     finally { setMergeNoticeListener(() => {}); }
     expect(commentsOf(g).map(body => body.split('\n')[0]!.replace(/[a-f\d]{40}/, '<sha>'))).toEqual([`omakase accept ${id} #1 <sha>`, 'Applied as commit <sha>.']);
     expect(loadRecord(repo, id).github?.pending).toBeNull();

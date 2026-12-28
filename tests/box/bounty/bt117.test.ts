@@ -49,7 +49,7 @@ describe('BT117: two copies of one project', { timeout: 180000 }, () => {
 
   it('post on A; B closes it; A shows it ended and sends nothing', () => postedFixture(world => {
     const b = otherCopy(world);
-    b.on(() => expect(closeBounty(b.repo, world.id, 'not wanted').outcome).toBe('rejected'));
+    b.on(() => expect(closeBounty(b.repo, world.id).outcome).toBe('closed'));
     const comments = world.state().comments.length;
     expect(renderStatus(world.repo)).toContain('no open bounties');
     expect(loadRecord(world.repo, world.id).stage).toBe('withdrawn');
@@ -102,7 +102,7 @@ describe('BT117: no command touches a ref of shared notes', { timeout: 180000 },
           statusDocument(world.repo, {}, () => {});
           const commit = headOfPull(world, 1)!;
           if (end === 'apply') { acceptBounty(world.repo, id, 1, commit); applyBounty(world.repo, id, 1, { commit }); }
-          else closeBounty(world.repo, id, 'not wanted');
+          else closeBounty(world.repo, id);
         });
         expect(trace).toContain('git');
         expect(trace).not.toContain('box-bounty-records');

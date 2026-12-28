@@ -2,7 +2,7 @@ import { post } from './github-solver.js';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { applyBounty, loadRecord, appendEvents, renderStatus, lookBounty } from '../../../packages/box-bounty/index.js';
+import { applyBounty, loadRecord, renderStatus, lookBounty } from '../../../packages/box-bounty/index.js';
 import { fixture, refused } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
 import { CLI_DIST, fingerprint, git, makeRepo, readRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
@@ -20,15 +20,14 @@ function arrived(context: GithubFixture): void {
 const files = { 'app.txt': 'broken\n', 'untouched.txt': 'owner bytes\n' };
 
 
-it('a clashing apply aborts the merge, keeps the worktree and index byte-identical, and names look', () => fixture(context => {
+it('a clashing apply is left as Git leaves it, and after `git merge --abort` the worktree and index are as before', () => fixture(context => {
   arrived(context);
   write(context.repo, 'app.txt', 'owner version\n');
   git(context.repo, ['add', 'app.txt']);
   git(context.repo, ['-c', 'user.name=owner', '-c', 'user.email=owner@example.invalid', 'commit', '-qm', 'owner moved']);
   const bytes = fingerprint(context.repo);
-  const result = applyBounty(context.repo, context.id, 1, { commit: headOfPull(context, 1) });
-  expect(result.outcome).toBe('conflict');
-  expect(result.conflicts).toEqual(['app.txt']);
+  refused(() => applyBounty(context.repo, context.id, 1, { commit: headOfPull(context, 1) }), 'merge-conflict');
+  git(context.repo, ['merge', '--abort']);
   // `git merge --abort` rewrites the index file's bookkeeping even when its
   // staged content is identical — what survives intact is the state it means:
   // the same tree, the same HEAD, the same staged content, the same status.
@@ -37,8 +36,8 @@ it('a clashing apply aborts the merge, keeps the worktree and index byte-identic
   expect(after.head).toEqual(bytes.head);
   expect(after.status).toEqual(bytes.status);
   const output = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'apply', context.id, '1', headOfPull({ state: context.state }, 1) ?? '', '--repo', context.repo], { encoding: 'utf8' });
-  expect(output.status).toBe(0);
-  expect(output.stdout).toContain(`omakase-box look ${context.id} 1`);
+  expect(output.status).toBe(3);
+  expect(output.stderr).toContain('#1 conflicts in app.txt; it is not accepted');
 }, 'Repair app', files));
 
 it('a record written before BT113 loads: its why, job, part-of and resume note are ignored and never printed', () => {

@@ -145,14 +145,12 @@ it('applying a solution with a recognised link tells the owner whom to pay, twic
   pr('solver1'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
   lookBounty(repo, id, 1);
   const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-  expect(result.outcome).toBe('applied');
-  expect(result.payMessage).toEqual(['Payment: you owe @solver1 $5.']);
-  expect(result.record.github!.pay!.link).toBe(STRIPE_LIVE);
-  // The issue's closing comment states only which solution merged — never pay.
-  const closing = state().comments.filter(comment => comment.body.includes('<!-- box-bounty')).at(-1)!.body;
-  expect(closing).toContain('Applied as commit');
-  expect(closing).not.toContain(STRIPE_LIVE);
-  expect(closing).not.toContain('pay');
+  expect(result.merged.already).toBe(false);
+  expect(result.lines).toContain('Accepted: #1 by @solver1.');
+  // The issue's accept comment names only the solution — never pay.
+  const said = state().comments.map(comment => comment.body).join('\n');
+  expect(said).not.toContain(STRIPE_LIVE);
+  expect(said).not.toContain('pay');
   // BT118: status reads the ended bounty from GitHub, which does not say whether it was paid.
   expect(renderStatus(repo, { id })).toContain('  Payment: $5 to @solver1, not known whether paid.\n');
 }, 'Repair app'));
@@ -161,27 +159,24 @@ it('a merged solution without a recognised link is stated, with its pull request
   pr('solver2'); body(state, update, 1, `fix\npay-to: hand it over at noon`);
   lookBounty(repo, id, 1);
   const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-  expect(result.payMessage).toEqual(['Payment: you owe @solver2 $5.']);
-  // BT118: a later close reads an ended bounty and does not repeat the line; status <id> states the debt.
-  expect(closeBounty(repo, id).payMessage).toBeUndefined();
+  expect(result.lines).toContain('Accepted: #1 by @solver2.');
+  closeBounty(repo, id);
   expect(renderStatus(repo, { id })).toContain('  Payment: $5 to @solver2, not known whether paid.\n');
 }, 'Repair app'));
 
 it('a merged $0 bounty or a bounty closed without merge never mentions pay', () => postedFixture(({ repo, id, waitingPr }) => {
   lookBounty(repo, id, 1);
   const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-  expect(result.outcome).toBe('applied');
-  expect(result.payMessage).toBeUndefined();
-  expect(loadRecord(repo, id).github!.pay).toBeUndefined();
+  expect(result.merged.already).toBe(false);
+  expect(result.lines.filter(line => line.startsWith('Payment:'))).toEqual([]);
   const status = renderStatus(repo, { id });
   expect(status).not.toContain('pay $');
 }, { collected: false }));
 
 it('closing a rewarded bounty without a merge produces no pay message', () => fixture5(({ repo, id, scratch }) => {
   const result = closeBounty(repo, id);
-  expect(result.outcome).toBe('withdrawn');
-  expect(result.payMessage).toBeUndefined();
-  expect(loadRecord(repo, id).github!.pay).toBeUndefined();
+  expect(result.outcome).toBe('closed');
+  expect(result.lines.filter(line => line.startsWith('Payment:'))).toEqual([]);
 }, 'Repair app'));
 
 // ---------------------------------------------------------------------------

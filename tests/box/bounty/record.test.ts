@@ -5,8 +5,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BountyRefused, closeBounty, loadRecord, postBounty, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
-import type { BountyRecord } from '../../../packages/box-bounty/index.js';
-import { CLI_DIST, RECORDS_DIR_REL, git, recordFilePath, listTree, makeRepo, ownerSays, readRecord, recordExists, runRoot, write, writeRecord, unfinishedId } from './support.js';
+import { CLI_DIST, RECORDS_DIR_REL, git, recordFilePath, listTree, makeRepo, ownerSays, readRecord, recordExists, runRoot, write, unfinishedId } from './support.js';
 
 // The record and the lifecycle: the record file is written at create
 // and the bounty moves drafted → posted through recorded events — or ends as
@@ -45,7 +44,7 @@ describe('the bounty record', () => {
     expect(record.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect('snapshot' in record).toBe(false); // records written now keep no snapshot
     expect('folder' in record).toBe(false);
-    expect(record.events).toEqual([{ stage: 'posting', at: record.createdAt }]);
+    expect('events' in record).toBe(false);
   }));
 
   it('status says what to do on an empty project — never nothing', () => {
@@ -72,24 +71,6 @@ describe('the bounty record', () => {
     expect(status).not.toContain(`${closed.id}  posted`);
   });
 
-  it('a record left `undone` by the removed command still loads, shows what it is, and names a next step that exists', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    const { id } = created(repo);
-    // Only `undo` could leave this stage; the file is rewritten the way an
-    // old record sits on disk, never produced through a live command.
-    const older = onGitHub(repo, () => readRecord(repo, id));
-    older.stage = 'undone';
-    older.events = [...older.events, { stage: 'undone' as BountyRecord['stage'], at: new Date().toISOString() }];
-    writeRecord(repo, older);
-    const status = statusGitHub(resolveRepoRoot(repo));
-    expect(status).toContain(`ended: ${id} undone`);
-    expect(status).toContain(`omakase-box status ${id} --full`);
-    expect(status).toContain('omakase-box post --task <file> --reward <dollars>');
-    for (const gone of ['answer', 'questions', 'reply', 'undo', 'reject', 'withdraw', 'remind', 'confirm']) {
-      expect(status).not.toContain(`bounty ${gone}`);
-      expect(status).not.toContain(`omakase-box ${gone}`); // BT63: and in the new spelling
-    }
-  });
 });
 
 describe('close — ends an open bounty cleanly', () => {
@@ -97,8 +78,7 @@ describe('close — ends an open bounty cleanly', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });
     const { id } = created(repo);
     const first = closeGitHub(repo, id);
-    expect(first.outcome).toBe('withdrawn');
-    expect(first.record.events.map(event => event.stage).at(-1)).toBe('withdrawn');
+    expect(first.outcome).toBe('closed');
     const ref = spawnSync('git', ['-C', repo, 'rev-parse', '--verify', '-q', `refs/box-bounty/${id}-github`], { encoding: 'utf8' });
     expect(ref.status).not.toBe(0);
     expect(existsSync(recordFilePath(repo, id))).toBe(false);

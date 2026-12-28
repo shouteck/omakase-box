@@ -116,9 +116,7 @@ describe('BT11a fix round — the record file is never a render source', () => {
     expect(body).not.toContain('99999');
     const read = readFormat(body);
     if (read.kind !== 'present') throw new Error('format missing');
-    // v3 since BT11b: a rewarded post's block carries the payment member.
-    expect(read.value.schemaVersion).toBe(2);
+    expect(read.value.schemaVersion).toBe(4);
     expect(read.value.reward).toEqual({ amount: 50, currency: 'USD' });
-    expect(read.value.state).toEqual({ kind: 'closed-none' });
   }));
 });

@@ -20,37 +20,25 @@
 import { basename } from 'node:path';
 import { boundAmount } from './format.js';
 import type { GitHubPublication } from './gh.js';
-import { refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
+import type { ApplyResult } from './answer.js';
+import type { CloseResult } from './close.js';
+import { refreshGitHubStatus } from './collect.js';
 import type { LookResult } from './look.js';
 import type { PostResult } from './post.js';
 import { readAccountBounties } from './rebuild.js';
 import { isOpenStage,listRecords,loadRecord } from './record.js';
 import { boardAddress,boardFact,closedPayLines,payingOf,readBoardFacts } from './board.js';
-import { paymentOf,unsureOf } from './pay.js';
+import { paymentOf } from './pay.js';
 import { notAccepted } from './accept.js';
-import { appliedRevert,bountyAge,endedNextStep,nextStep } from './render.js';
+import { bountyAge,nextStep } from './render.js';
 import { APPLY_FOREIGN_FIELDS,CLOSE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS } from './untrusted.js';
 import type { ForeignField } from './untrusted.js';
-import type { BountyRecord,StageEvent } from './record.js';
+import type { BountyRecord } from './record.js';
 import { actingOn, repositoryIdentity } from './repository.js';
 
 type JsonObject = Record<string, unknown>;
 
 // ---- shared field builders ----------------------------------------------
-
-// Every event field rides one object shape, so a reader can walk the
-// history without knowing which transitions carry which facts.
-const eventEntry = (event: StageEvent): JsonObject => ({
-  stage: event.stage,
-  at: event.at,
-  command: event.command ?? null,
-  pullRequest: event.solution?.pr ?? null,
-  destination: event.destination ?? null,
-  reason: event.reason ?? null,
-  merge: event.merge ?? null,
-  landing: event.landing ?? null,
-  partial: event.partial ?? null
-});
 
 const pullRequestEntry = (pr: NonNullable<GitHubPublication['availablePullRequests']>[number]): JsonObject => ({
   n: pr.n,
@@ -64,45 +52,25 @@ const githubEntry = (publication: GitHubPublication): JsonObject => ({
   account: publication.account,
   branch: publication.branch,
   commit: publication.commit,
-  kind: publication.kind ?? null,
-  // `state` is the issue's recorded state, open or closed, as the shape
-  // names it; `lifecycle` is the publication's own stage.
-  state: publication.issue === null ? null : publication.outside?.issueState ?? null,
+  // `state` is the issue's state, open or closed; `lifecycle` is how far the post got.
+  state: publication.issueState ?? null,
   lifecycle: publication.state,
   issue: publication.issue === null ? null : { number: publication.issue.number, url: publication.issue.url },
-  // The issue-format comparison cache — what `status --full` prints as the
-  // "GitHub format block" lines; the document carries the recorded facts.
-  formatRead: publication.formatRead ?? null,
-  formatReadAt: publication.formatReadAt ?? null,
-  formatUnavailableAt: publication.formatUnavailableAt ?? null,
-  formatRepair: publication.formatRepair ?? null,
   pending: publication.pending,
   pullRequests: publication.availablePullRequests?.map(pullRequestEntry) ?? null,
   unavailable: publication.unavailableAt === undefined || publication.unavailableAt === null ? null : {
     at: publication.unavailableAt,
     reason: publication.unavailableReason ?? null
-  },
-  closedNote: publication.closedNote ?? null,
-  pay: publication.pay === undefined ? null : {
-    pr: publication.pay.pr,
-    solver: publication.pay.solver,
-    link: publication.pay.link,
-    testMode: publication.pay.testMode,
-    editedBy: publication.pay.editedBy,
-    readFailed: publication.pay.readFailed === true
   }
 });
 
-// One bounty entry — the full fact set either view knows, so `status --json`
-// is `status --full`'s facts without the prose. `next` is decided by the
-// caller: open bounties take `nextStep`, the asked-for or last-ended record
-// takes the saved-job line when nothing is open — the text view's own rule.
-const bountyEntry = (repoRoot: string, record: BountyRecord, next: string | null): JsonObject => {
+// One bounty entry — the full fact set either view knows, so `status --json` is `status --full`'s facts without the prose.
+const bountyEntry = (repoRoot: string, record: BountyRecord): JsonObject => {
   const payment = paymentOf(record);
+  const way = payingOf(repoRoot, record)?.way ?? 'unknown';
   const board = boardFact(repoRoot, record);
-  // The two age facts (BT35) belong to open bounties — an ended record's
-  // wait is over, so both stay null there; on an open record a source time
-  // that does not parse also reads null, never a non-ISO echo.
+  // The two age facts (BT35) belong to open bounties — a closed one's wait is over, so both stay null there; on an open
+  // record a source time that does not parse also reads null, never a non-ISO echo.
   const age = isOpenStage(record.stage) ? bountyAge(record) : { openedAt: null, lastActivityAt: null };
   return {
     id: record.id,
@@ -114,26 +82,24 @@ const bountyEntry = (repoRoot: string, record: BountyRecord, next: string | null
     // The commit the bounty branch was posted at.
     baseCommit: record.github.commit,
     reward: boundAmount(record) ?? null,
-    // The payment fact (BT36): null when nothing is owed, or when this copy cannot say it is owed (BT102) — `owed` is
-    // the amount, `solver` whom the record names to pay.
-    payment: payment === null || unsureOf(record) !== null ? null : { owed: payment.amount, solver: payment.solver },
-    // What the board says (PF5): null with the board off or outside what
-    // status speaks about.
+    accepted: record.accepted === undefined ? null : { ...record.accepted },
+    // The payment fact (BT36): null unless the website says this is owed; the tool keeps no payment record — `owed` is the amount,
+    // `solver` whom to pay.
+    payment: payment !== null && ['automatic', 'owner', 'choose'].includes(way) ? { owed: payment.amount, solver: payment.solver } : null,
+    // What the board says (PF5): null with the board off or outside what status speaks about.
     board: board as unknown as JsonObject | null,
     owed_now: payment === null ? null : {
       amount: payment.amount,
       currency: 'USD',
       solver: payment.solver,
       // PF64: who pays, as the payment line says it.
-      way: payingOf(repoRoot, record)?.way ?? (unsureOf(record) === null ? 'owner' : 'unknown'),
-      payment_link: record.github?.pay?.link ?? null,
+      way,
       record_payment: null,
       note: 'The tool records no payment. Payment shown here is the board’s word, not provider verification.'
     },
     github: githubEntry(record.github),
-    notAccepted: notAccepted(record.id).map(waiting => ({ ...waiting })),
-    events: record.events.map(eventEntry),
-    next,
+    notAccepted: notAccepted(record).map(waiting => ({ ...waiting })),
+    next: nextStep(record),
     corrupt: false
   };
 };
@@ -149,10 +115,12 @@ const corruptEntry = (file: string): JsonObject => ({
   lastActivityAt: null,
   baseCommit: null,
   reward: null,
+  accepted: null,
   payment: null,
   board: null,
+  owed_now: null,
   github: null,
-  events: [],
+  notAccepted: [],
   next: null,
   corrupt: true
 });
@@ -169,39 +137,18 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   const account = options.id === undefined ? readAccountBounties(repoRoot) : undefined;
   account?.lines.forEach(notice);
   const listed = options.id === undefined ? listRecords(repoRoot) : [{ record: loadRecord(repoRoot, options.id), file: `${options.id}.json` }];
-  for (const entry of listed) {
-    if (entry.record !== null && isOpenStage(entry.record.stage)) refreshGitHubStatus(repoRoot, entry.record);
-    // The document always carries the --full fact set, so an ended record's
-    // issue-format comparison is refreshed here exactly as --full does.
-    else if (entry.record !== null) refreshGitHubFormat(repoRoot, entry.record);
-  }
+  for (const entry of listed) if (entry.record !== null && entry.record.stage !== 'posting') refreshGitHubStatus(repoRoot, entry.record);
   readBoardFacts(repoRoot, options.id);
-  const open = listed.filter(entry => entry.record !== null && isOpenStage(entry.record.stage));
-  const ended = listed.filter(entry => entry.record !== null && !isOpenStage(entry.record.stage));
-  const corrupt = listed.filter(entry => entry.record === null);
-  // The job to go back to stays on show after a bounty ends — for the
-  // bounty asked for by id, or else the one that ended last, and only when
-  // nothing is open: the text view's own rule, same words.
-  const lastEnded = [...ended].sort((a, b) => (a.record!.events.at(-1)?.at ?? '').localeCompare(b.record!.events.at(-1)?.at ?? '')).at(-1)?.record ?? null;
-
-  const bounties: JsonObject[] = [];
-  for (const entry of open) {
-    const record = entry.record!;
-    bounties.push(bountyEntry(repoRoot, record, nextStep(record)));
-  }
-  for (const entry of ended) {
-    const record = entry.record!;
-    const detailed = options.id !== undefined || record === lastEnded;
-    bounties.push(bountyEntry(repoRoot, record, detailed && open.length === 0 ? endedNextStep(record) : null));
-  }
-  for (const entry of corrupt) bounties.push(corruptEntry(entry.file));
+  const records = listed.flatMap(entry => entry.record ?? []);
+  const bounties: JsonObject[] = records.map(record => bountyEntry(repoRoot, record));
+  for (const entry of listed) if (entry.record === null) bounties.push(corruptEntry(entry.file));
 
   let repository: string | null = null;
   try { repository = repositoryIdentity(repoRoot); } catch { /* an unreadable remote set is null, not a refusal — the decision above already read what it could */ }
-  const closed = (account?.closed ?? []).filter(entry => !ended.some(held => held.record!.id === entry.id));
+  const closed = (account?.closed ?? []).filter(entry => !records.some(held => held.id === entry.id));
   const paying = closedPayLines(closed.slice(0, 5).map(entry => entry.id));
   return {
-    schema: 'box-bounty/status@4',
+    schema: 'box-bounty/status@5',
     repository,
     acting: actingOn(repoRoot),
     // PF5: the board's address, and what it has not been told yet and why.
@@ -273,8 +220,8 @@ export function refusalDocument(command: string, refused: string, message: strin
 // which under --json go here and never to standard output. Text a stranger wrote appears nowhere in
 // these: a solution's pull request text is `look --json`'s `fromOthers`, and these documents hold only the tool's own words.
 
-// post and take are @2, apply @3; every other command's is @1.
-const VERSIONS: Readonly<Record<string, number>> = { post: 2, take: 2, apply: 3 };
+// post, take and close are @2, apply @4; every other command's is @1.
+const VERSIONS: Readonly<Record<string, number>> = { post: 2, take: 2, apply: 4, close: 2 };
 const commandDocument = (command: string, facts: JsonObject, lines: readonly string[], notices: readonly string[], foreign: readonly ForeignField[] = []): JsonObject =>
   ({ schema: `box-bounty/${command}@${VERSIONS[command] ?? 1}`, ...facts, lines: [...lines], notices: [...notices], foreignFields: [...foreign] });
 
@@ -294,40 +241,16 @@ export function postDocument(result: PostResult, lines: readonly string[], notic
   }, lines, notices);
 }
 
-/** `apply`: a solution merged, or a refusal to merge it because it conflicts. */
-export function applyDocument(
-  result: {
-    readonly outcome: string; readonly record: BountyRecord; readonly attempt: number; readonly mergeCommit?: string | null | undefined;
-    readonly conflicts?: readonly string[] | null | undefined; readonly clean?: readonly string[] | null | undefined; readonly commits?: readonly string[] | null | undefined; readonly base?: string | null | undefined;
-  },
-  facts: {
-    readonly notOnGitHub: { readonly upstream: string | null; readonly ahead: number | null; readonly publish: string | null } | null;
-    readonly pending: string | null; readonly closedNote: string | null; readonly payMessage: readonly string[];
-    readonly next: string | null;
-  },
-  lines: readonly string[], notices: readonly string[]
-): JsonObject {
-  const list = (value: readonly string[] | null | undefined): string[] | null => (value === null || value === undefined ? null : [...value]);
-  return commandDocument('apply', {
-    id: result.record.id, outcome: result.outcome, pullRequest: result.attempt, mergeCommit: result.mergeCommit ?? null, stage: result.record.stage,
-    conflicts: list(result.conflicts), clean: list(result.clean), commitsTouchingConflicts: list(result.commits), base: result.base ?? null,
-    pay: [...facts.payMessage], github: { pending: facts.pending, closedNote: facts.closedNote },
-    notOnGitHub: facts.notOnGitHub,
-    revert: result.outcome === 'applied' ? appliedRevert(result.record) : null,
-    next: facts.next
-  }, lines, notices, APPLY_FOREIGN_FIELDS);
+/** `apply`: a solution merged and accepted. */
+export function applyDocument(result: ApplyResult, lines: readonly string[], notices: readonly string[]): JsonObject {
+  const { id, n, commit, solver, merged, accepted, branchKept, next } = result;
+  return commandDocument('apply', { id, n, commit, solver, merged: { ...merged }, accepted: { ...accepted }, branchKept, next }, lines, notices, APPLY_FOREIGN_FIELDS);
 }
 
-/** `close`: a bounty ended with nothing merged (or already ended). */
-export function closeDocument(
-  result: { readonly outcome: string; readonly record: BountyRecord },
-  facts: { readonly reason: string | null; readonly pay: readonly string[]; readonly pending: string | null; readonly closedNote: string | null },
-  lines: readonly string[], notices: readonly string[]
-): JsonObject {
-  return commandDocument('close', {
-    id: result.record.id, outcome: result.outcome, stage: result.record.stage, reason: facts.reason, pay: [...facts.pay],
-    github: { pending: facts.pending, closedNote: facts.closedNote }
-  }, lines, notices, CLOSE_FOREIGN_FIELDS);
+/** `close`: a bounty ended, with the accepted solution when there was one. */
+export function closeDocument(result: CloseResult, lines: readonly string[], notices: readonly string[]): JsonObject {
+  const { id, outcome, accepted, branchKept } = result;
+  return commandDocument('close', { id, outcome, accepted: accepted === null ? null : { ...accepted }, branchKept }, lines, notices, CLOSE_FOREIGN_FIELDS);
 }
 
 /** BT105: `accept` and `unaccept`: the bounty, the solution it names, and the lines the command printed. */

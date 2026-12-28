@@ -66,7 +66,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     values: { '--repo': REPO },
     switches: {
       '--full': { help: 'add the full reports' },
-      '--json': { help: 'print one JSON document (schema box-bounty/status@4) instead of text' }
+      '--json': { help: 'print one JSON document (schema box-bounty/status@5) instead of text' }
     }
   },
   post: {
@@ -100,14 +100,11 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     values: { '--repo': REPO, '--reward': { ...AMOUNT, help: 'the reward the bounty states as read now; needed when another account may have edited it' } }
   },
   close: {
-    label: 'omakase-box close', usage: 'omakase-box close [<id>] [--reason "<text>"] [--repo <path>]',
+    label: 'omakase-box close', usage: 'omakase-box close [<id>] [--repo <path>]',
     blurb: 'end a bounty without a solution',
-    example: 'omakase-box close bt-a1b2c3d4e5f6 --reason "solved it myself"',
+    example: 'omakase-box close bt-a1b2c3d4e5f6',
     positionals: 1,
-    values: {
-      '--reason': { arg: '"<text>"', help: 'why it ends; shown publicly in the closing comment' },
-      '--repo': REPO
-    }
+    values: { '--repo': REPO }
   },
   accept: {
     label: 'omakase-box accept', usage: 'omakase-box accept <id> <n> <commit> [--reward <whole dollars>] [--repo <path>]',
@@ -148,12 +145,12 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   }
 };
 
-// BT61: every command takes --json and prints one document (box-bounty/<command>@1). A command
+// BT61: every command takes --json and prints one document (box-bounty/<command>@<n>). A command
 // whose entry already lists it (status, look, discover: BT19) keeps its own entry.
 export const BOUNTY_COMMANDS: Readonly<Record<string, CommandSpec>> = Object.fromEntries(Object.entries(BASE_COMMANDS).map(([name, spec]) =>
   spec.switches?.['--json'] !== undefined ? [name, spec] : [name, {
     ...spec, // the usage string is left as it was: the entry points print it in the top-level listing (BT61: text is byte-identical)
-    switches: { ...(spec.switches ?? {}), '--json': { help: `print one JSON document (schema box-bounty/${name}@1) instead of text` } }
+    switches: { ...(spec.switches ?? {}), '--json': { help: `print one JSON document (schema box-bounty/${name}@${({ apply: 4, close: 2 } as Record<string, number>)[name] ?? 1}) instead of text` } }
   }]));
 
 export interface ParsedOptions {
@@ -183,8 +180,8 @@ export function parseOptions(command: string, argv: readonly string[]): ParsedOp
   // 1. Help where an option name or a positional is expected wins over
   //    everything — the command does nothing else. The word after an option
   //    that takes a value is its value and is skipped here (a `--name=`
-  //    word carries its value inside itself), so `--reason -h` is a value
-  //    while `close --reason x -h` still prints help.
+  //    word carries its value inside itself), so `--task -h` is a value
+  //    while `post --task x -h` still prints help.
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i]!;
     if (token === '--help' || token === '-h') return empty;

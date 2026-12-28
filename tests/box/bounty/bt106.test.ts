@@ -23,7 +23,7 @@ const changeIssue = (world: GithubFixture, change: (issue: Issue) => Partial<Iss
 const withReward = (body: string, amount: number): string => {
   const read = readFormat(body);
   if (read.kind !== 'present') throw new Error('the fixture issue has no format block');
-  const change: Partial<BountyFormat> = { schemaVersion: 2, reward: { amount, currency: 'USD' } };
+  const change: Partial<BountyFormat> = { reward: { amount, currency: 'USD' } };
   return body.slice(0, read.start) + renderFormat({ ...read.value, ...change });
 };
 const refusalOf = (action: () => unknown): BountyRefused => {
@@ -52,7 +52,7 @@ describe('apply refuses a reward another account edited, before anything moves',
     const other = refusalOf(() => applyBounty(copy.repo, world.id, 1, { reward: '25', commit: commitFor(copy.repo, world.id, 1) ?? '' }));
     expect(other.reason).toBe('reward-edited');
     expect(other.message).toContain('$900');
-    expect(loadRecord(copy.repo, world.id).stage).not.toBe('applied');
+    expect(loadRecord(copy.repo, world.id).stage).not.toBe('accepted');
     expect(world.state().prs[0]!.merged).not.toBe(true);
   }, { prAuthor: 'solver1' }));
 });

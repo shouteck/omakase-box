@@ -9,59 +9,37 @@ import { GH_LEAST, ghMissing } from './github-auth.js';
 import { forgetReads, gitOutcome, readOnce, atCommandStart } from './git.js';
 import { requireRepository } from './repository.js';
 import { escapeControls } from './notice.js';
-import { type PayOutcome,type PayToFact } from './pay.js';
+import type { PayToFact } from './pay.js';
 
-// The bounty branch as it is posted now (BT6a): a name pointing at commits of
-// the repository's real history — the newest commit GitHub already had and the
-// poster's unpushed commits as they are. Nothing else is uploaded;
-// solvers fork and open pull requests against the branch like any project.
-// Publications written before this wave carry no `kind`: they were one
-// parentless commit of a whole-repository snapshot. Those records still load,
-// collect and close through the snapshot code kept below; `status` marks them.
+// The bounty branch (BT6a): a name pointing at commits of the repository's real history — the newest commit GitHub
+// already had and the poster's unpushed commits as they are. Nothing else is uploaded; solvers fork and open pull
+// requests against the branch like any project.
 export interface GitHubPublication {
-  /** A bounty posted here whose issue body changed: whether another account may have made the change. */
-  editedByOther?: boolean;
   readonly repository: string;
   readonly account: string;
   readonly branch: string;
   readonly commit: string;
   readonly title: string;
   readonly body: string;
-  availablePullRequests?: { readonly n: number; readonly commit: string; readonly at: string; readonly author?: string; readonly payTo?: PayToFact }[];
-  /** Recorded at close when a bounty with a reward ended on a merged
-      solution: whom to pay and where, for `status` and the hook's finish
-      slot — a record, not a reminder (BT11b). */
-  pay?: PayOutcome;
-  /** 'history' on posts made since the bounty became an issue on the code that
-      is already there; absent on snapshot posts made before. */
-  readonly kind?: 'history';
-  /** The newest commit on the poster's branch the GitHub repository already
-      had — the commit the bounty branch is based on. History posts. */
+  /** The newest commit on the poster's branch the GitHub repository already had. Set by `post`. */
   readonly base?: string;
-  /** Commits the branch carries that GitHub did not have — the poster's
-      unpushed commits, oldest first. */
+  /** The poster's unpushed commits the branch carries, oldest first. Set by `post`. */
   readonly pushed?: readonly { readonly sha: string; readonly subject: string }[];
-  state: 'preparing' | 'branch-pushed' | 'posted' | 'closed';
+  /** How far the post got. */
+  state: 'preparing' | 'branch-pushed' | 'posted';
   issue: { readonly number: number; readonly url: string } | null;
+  issueState?: 'open' | 'closed';
+  /** How many comments the issue listing names; null when it does not say. */
+  comments?: number | null;
+  /** What an unfinished post still owes. */
   pending: string | null;
-  /** Set when closing removed a branch that carried first-published commits,
-      so nothing the agent published is lost by surprise. */
-  closedNote?: string;
-  outside?: { readonly at: string; readonly issueState: 'open' | 'closed'; readonly answers: string };
-  unavailableAt?: string | null;
-  /** The last refresh failure's own reason name — 'github-command-failed',
-      'github-issue-mismatch', ... — so status can say what failed (F6). */
-  unavailableReason?: string | null;
-  /** Read from a poster's block: the merge it names is not one this copy or GitHub confirms. */
-  notHere?: true;
   /** The issue's format block cannot be read, so nothing is merged or accepted. */
   noBlock?: true;
-  /** The ending's merge is here and is the one `apply` writes for this bounty, so it can be reversed by name. */
-  ownMerge?: true;
-  formatRead?: 'absent' | 'invalid' | 'matches-record' | 'differs-from-record';
-  formatReadAt?: string;
-  formatUnavailableAt?: string | null;
-  formatRepair?: 'updated' | 'preserved-invalid' | 'update-failed';
+  availablePullRequests?: { readonly n: number; readonly commit: string; readonly at: string; readonly author?: string; readonly payTo?: PayToFact }[];
+  answers?: { readonly at: string; readonly text: string };
+  unavailableAt?: string | null;
+  /** The last refresh failure's own reason name, so status can say what failed (F6). */
+  unavailableReason?: string | null;
 }
 
 const PUBLIC_ONLY = 'posting outside would publish the code, so GitHub posting is only for repositories already public';
@@ -72,13 +50,6 @@ export { publicationRef } from './refs.js';
 export const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 export const READABLE_LOGIN = /^[a-z\d][a-z\d-]{0,38}(?:\[bot\])?$/i;
 export const login = (value: unknown): string => typeof value === 'string' && READABLE_LOGIN.test(value) ? value : invalid('github-response-invalid', 'GitHub returned an unreadable account name; nothing was executed; next: check gh and rerun the same command');
-/** Who opened pull request n, or null when that cannot be read: whom a reward is for on an ending read from GitHub. */
-export function pullAuthor(root: string, repository: string, n: number): string | null {
-  try {
-    const pull = api(root, `repos/${repository}/pulls/${n}`);
-    return isObject(pull) && isObject(pull['user']) ? login(pull['user']['login']) : null;
-  } catch { return null; }
-}
 export const number = (value: unknown): number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : invalid('github-response-invalid', 'GitHub returned an unreadable number; next: check gh and rerun the same command');
 
 // The least GitHub CLI the tool runs on (GH_LEAST) — every GitHub call is `gh api` or

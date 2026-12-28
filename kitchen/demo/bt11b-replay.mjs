@@ -116,7 +116,7 @@ async function cleanupAndExit(code) {
     // exact name what is left.
     if (real && cleanup.bountyOpen && cleanup.id) {
       say('\n=== cleanup — closing the bounty that is still open');
-      run(cleanup.repo, process.execPath, [CLI, 'bounty', 'close', cleanup.id, '--reason', '"replay ended early"'], cleanup.env);
+      run(cleanup.repo, process.execPath, [CLI, 'bounty', 'close', cleanup.id], cleanup.env);
     }
     // A pull request still open (the solver that was not chosen, or a run
     // cut short) is closed before its branch is deleted.

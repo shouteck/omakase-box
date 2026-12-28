@@ -1,15 +1,14 @@
 // BT102: reads one bounty from GitHub and checks it. Nothing here writes: no record, no Git ref, nothing on GitHub. What it
-// returns stands on its own; `rebuild.ts` is the thin part that saves it as a private record.
+// returns stands on its own; `rebuild.ts` is the thin part that makes it a record.
 //
 // Anyone can open an issue and copy the marker and the format block into it, so a bounty is refused unless its issue was
 // opened by the account now signed in. `look` and `apply` check the live bounty branch before they use it. What GitHub is never
 // trusted for: the owner's permission (this machine's settings decide), a solution (each pull request is collected through
 // `answerGitHub`, with every check), and a reward another account may have touched (`editedByOther`: the owner confirms).
 
-import { acceptanceOf } from './accept.js';
 import { BountyRefused } from './errors.js';
 import { readFormat } from './format.js';
-import { api,invalid,isObject,pages,remoteBranchSha,signedAccount,apiOnce } from './gh.js';
+import { api,invalid,isObject,pages,remoteBranchSha,signedAccount } from './gh.js';
 import { atCommandStart, gitOutcome } from './git.js';
 import { bountyIssueTitle } from './issue.js';
 import { githubRemotes } from './repository.js';
@@ -17,7 +16,7 @@ import { requireRepository } from './repository.js';
 
 export type Issue = Record<string, unknown>;
 
-/** One bounty as GitHub states it, every check passed. `ending` is null while it is open. */
+/** One bounty as GitHub states it, every check passed. How it stands on acceptance is read apart (accept.ts). */
 export interface GitHubBounty {
   readonly id: string;
   readonly title: string;
@@ -25,7 +24,6 @@ export interface GitHubBounty {
   readonly account: string;
   readonly branch: string;
   readonly commit: string;
-  readonly withChanges: boolean;
   /** The issue's format block cannot be read: closing and unaccepting work from the issue's marker and branch; nothing is merged. */
   readonly noBlock?: true;
   readonly createdAt: string;
@@ -34,14 +32,8 @@ export interface GitHubBounty {
   readonly reward: number | null;
   /** An account other than the poster's edited the issue, or may have. */
   readonly editedByOther: boolean;
-  readonly issue: { readonly number: number; readonly url: string; readonly title: string; readonly body: string };
-  /** Null while it is open, or closed with nothing that counts as an ending (`unknown`). */
-  readonly ending: Ending & { readonly at: string; readonly notHere?: true } | null;
-  readonly unknown?: true;
+  readonly issue: { readonly number: number; readonly url: string; readonly title: string; readonly body: string; readonly state: 'open' | 'closed'; readonly comments: number | null };
 }
-
-const isAncestor = (root: string, older: string, newer: string): boolean =>
-  gitOutcome(root, ['merge-base', '--is-ancestor', older, newer]).status === 0;
 
 // This copy's main branch: the default branch its remote named when it was cloned, the local one before the tracked one.
 export function mainBranch(root: string, repository: string): { readonly name: string; readonly refs: readonly string[] } | null {
@@ -97,46 +89,6 @@ export function editedByOther(root: string, repository: string, number: number, 
     || edits['nodes'].some(edit => !isObject(edit) || !isObject(edit['editor']) || edit['editor']['login'] !== account);
 }
 
-export type Ending = { readonly stage: 'withdrawn' } | { readonly stage: 'applied'; readonly merge: string; readonly pullRequest: number | null };
-
-export const endingUnknown = (id: string, url: string): never =>
-  invalid('github-ending-unconfirmed', `the issue of ${id} is closed on GitHub, and nothing there this tool can count says how it ended; nothing was merged; next: ask the owner, ${url}`);
-
-// How a closed issue says its bounty ended: the state in its format block, counted only while no other account edited it.
-export function readEnding(body: string, edited: boolean): Ending | null {
-  const block = edited ? null : readFormat(body);
-  const state = block?.kind === 'present' ? block.value.state : null;
-  return state?.kind === 'closed-merged' ? { stage: 'applied', merge: state.commit, pullRequest: state.pullRequest } : state?.kind === 'closed-none' ? { stage: 'withdrawn' } : null;
-}
-
-// A merge an ending names counts when it is on a local branch here or on main, above the posted commit, or when GitHub
-// itself says the named pull request into the bounty's branch was merged as that commit.
-function confirmMerge(root: string, id: string, repository: string, posted: string, ending: Ending): void {
-  if (ending.stage !== 'applied') return;
-  const { merge, pullRequest } = ending;
-  const held = (): boolean => gitOutcome(root, ['for-each-ref', '--count=1', '--contains', merge, 'refs/heads/']).stdout.trim() !== ''
-    || ['HEAD', ...mainBranch(root, repository)?.refs ?? []].some(ref => isAncestor(root, merge, ref));
-  if (merge !== posted && (isAncestor(root, posted, merge) && held() || mergedOnGitHub(root, id, repository, pullRequest, merge))) return;
-  invalid('github-ending-unconfirmed', `${id} was merged on another copy as ${merge}, which is not on any branch of this copy: not pulled here, or squashed; nothing was merged; next: git pull if it was not pulled`);
-}
-
-function mergedOnGitHub(root: string, id: string, repository: string, pullRequest: number | null, merge: string): boolean {
-  if (pullRequest === null) return false;
-  const pull = apiOnce(root, `repos/${repository}/pulls/${pullRequest}`);
-  if (!isObject(pull) || typeof pull['merged_at'] !== 'string' || !isObject(pull['base']) || !isObject(pull['base']['repo'])) return false;
-  return pull['base']['ref'] === `box-bounty/${id}` && pull['base']['repo']['full_name'] === repository
-    && typeof pull['merge_commit_sha'] === 'string' && pull['merge_commit_sha'].toLowerCase() === merge.toLowerCase();
-}
-
-/** The ending a closed issue states, its merge confirmed in Git here; null when no closing word counts. */
-export function endingOf(root: string, id: string, repository: string, account: string, posted: string, issue: Issue, edited?: boolean): Ending & { readonly at: string } | null {
-  const ending = readEnding(String(issue['body']), edited ?? editedByOther(root, repository, Number(issue['number']), account));
-  if (ending === null) return null;
-  confirmMerge(root, id, repository, posted, ending);
-  return { ...ending, at: closedAt(issue) };
-}
-// GitHub always gives a closed issue its time; without one the ending is dated as the issue, never as this read.
-const closedAt = (issue: Issue): string => time(issue['closed_at']) ?? time(issue['created_at']) ?? new Date(0).toISOString();
 const time = (value: unknown): string | undefined => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : undefined;
 
 /** Every check on one issue that says it is this bounty's; refuses by name, and never records. */
@@ -157,32 +109,17 @@ export function checkBounty(root: string, id: string, issue: Issue): GitHubBount
   const url = `https://github.com/${repository}/issues/${number}`;
   if (repository.toLowerCase() !== requireRepository(root).toLowerCase() || issue['html_url'] !== url) return refuse(`issue ${number} names another repository than this copy's remote`);
   const edited = editedByOther(root, repository, number, account);
-  // BT105: a closed issue whose block names no ending is open bounty when the poster accepted a solution.
-  // A read never refuses for how a closed bounty ended: a command about to write reads it again and confirms.
-  const issueOpen = issue['state'] === 'open';
-  let ending: GitHubBounty['ending'] = null;
-  if (!issueOpen) {
-    try { ending = endingOf(root, id, repository, account, commit, issue, edited); }
-    catch (error) {
-      if (!(error instanceof BountyRefused) || error.reason !== 'github-ending-unconfirmed') throw error;
-      ending = { ...readEnding(body, edited)!, at: closedAt(issue), notHere: true };
-    }
-  }
-  const accepted = !issueOpen && ending === null && acceptanceOf(root, id, repository, number, account, branch, commit) !== null;
-  const unknown = !issueOpen && ending === null && !accepted;
   const prefix = bountyIssueTitle(id, '');
   const issueTitle = typeof issue['title'] === 'string' ? issue['title'] : id;
   return {
     id,
     title: (issueTitle.startsWith(prefix) ? issueTitle.slice(prefix.length) : issueTitle).replaceAll('&lt;', '<'),
     repository, account, branch, commit,
-    ...(format.kind === 'present' ? { withChanges: format.value.withChanges, createdAt: format.value.createdAt, reward: format.value.reward.amount }
-      : { withChanges: false, createdAt: time(issue['created_at']) ?? new Date(0).toISOString(), reward: null, noBlock: true as const }),
+    ...(format.kind === 'present' ? { createdAt: format.value.createdAt, reward: format.value.reward.amount }
+      : { createdAt: time(issue['created_at']) ?? new Date(0).toISOString(), reward: null, noBlock: true as const }),
     postedAt: time(issue['created_at']) ?? (format.kind === 'present' ? format.value.createdAt : new Date(0).toISOString()),
     editedByOther: edited,
-    issue: { number, url, title: issueTitle, body },
-    ending,
-    ...(unknown ? { unknown: true as const } : {})
+    issue: { number, url, title: issueTitle, body, state: issue['state'] === 'open' ? 'open' : 'closed', comments: typeof issue['comments'] === 'number' ? issue['comments'] : null }
   };
 }
 

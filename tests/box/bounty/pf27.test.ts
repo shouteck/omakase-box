@@ -32,8 +32,8 @@ describe('a pull request that moved after it was collected', { timeout: 120000 }
     const current = lookBounty(repo, id, 1);
     expect(current.solution).toMatchObject({ pr: 1, commit: second });
     const applied = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-    expect(applied.outcome).toBe('applied');
-    expect(applied.attempt).toBe(1);
+    expect(applied.merged.already).toBe(false);
+    expect(applied.n).toBe(1);
     expect(readFileSync(join(repo, 'app.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe('fixed after review\n');
   }));
 });

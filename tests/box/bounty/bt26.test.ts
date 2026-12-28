@@ -28,7 +28,7 @@ const bounty = (cwd: string, args: string[]) =>
 it('an apply merge message has no snapshot: line, for a new record and for one carrying a snapshot field', () => {
   postedFixture(({ repo, id }) => {
     const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-    expect(result.outcome).toBe('applied');
+    expect(result.merged.already).toBe(false);
     const message = git(repo, ['log', '-1', '--format=%B']);
     expect(message.split('\n').some(line => line.startsWith('snapshot:'))).toBe(false);
   }, { collected: true });
@@ -39,7 +39,7 @@ it('an apply merge message has no snapshot: line, for a new record and for one c
     record.snapshot = { commit: head, tree: head, baseCommit: head };
     writeRecordRaw(repo, id, JSON.stringify(record));
     const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-    expect(result.outcome).toBe('applied');
+    expect(result.merged.already).toBe(false);
     const message = git(repo, ['log', '-1', '--format=%B']);
     expect(message.split('\n').some(line => line.startsWith('snapshot:'))).toBe(false);
   }, { collected: true });

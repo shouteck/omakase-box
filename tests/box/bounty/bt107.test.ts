@@ -44,7 +44,7 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
     const result = applyBounty(repo, id, 1, { commit: sha });
-    expect(result.outcome).toBe('applied');
+    expect(result.merged.already).toBe(false);
     expect(loadRecord(repo, id).stage).toBe('applied');
     expect(acceptCommentsOf(g)).toEqual([acceptText(id, 1, sha)]);
   }));
@@ -65,7 +65,7 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
     const { repo, id } = g;
     const sha = g.pr('solver');
     const result = applyBounty(repo, id, 1, { commit: sha });
-    expect(result.outcome).toBe('applied');
+    expect(result.merged.already).toBe(false);
     expect(acceptCommentsOf(g)).toEqual([acceptText(id, 1, sha)]);
     expect(issueState(g)).toBe('closed');
   }));
@@ -116,7 +116,7 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
     expect(lookBounty(repo, id, 1).solution).toMatchObject({ n: 1, commit: movedHead });
     const second = g.pr('other', { 'second.txt': 'from solution two\n' });
     const result = applyBounty(repo, id, 2, { commit: second });
-    expect(result.outcome).toBe('applied');
+    expect(result.merged.already).toBe(false);
     expect(readFileSync(join(repo, 'second.txt'), 'utf8')).toBe('from solution two\n');
     expect(acceptCommentsOf(g)).toEqual([acceptText(id, 2, second)]);
   }), 120000);

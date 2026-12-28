@@ -4,17 +4,16 @@
 // it reads records — none of it is read BY the record store. Moved out of
 // record.ts unchanged (BT25).
 
-import { notAccepted, shownAcceptance, shownInMain, shownLanded, shownMerged } from './accept.js';
+import { notAccepted } from './accept.js';
 import { mergedWords } from './merged-solutions.js';
 import { solverPayee } from './untrusted.js';
-import { foreignJson } from './notice.js';
 import { GIT_LEAST } from './git.js';
 import { GH_LEAST } from './gh.js';
-import { refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
+import { refreshGitHubStatus } from './collect.js';
 import { boardLine,closedPayLines,payLine,readBoardFacts } from './board.js';
-import { isOpenStage,listRecords,loadRecord } from './record.js';
+import { listRecords,loadRecord } from './record.js';
 import { readAccountBounties,type ClosedBounty } from './rebuild.js';
-import type { BountyRecord,ListedBounty,StageEvent } from './record.js';
+import type { BountyRecord,ListedBounty } from './record.js';
 
 // The compact status's ended list names at most this many records (BT28):
 // past it, the five most recently ended are joined and the rest are one
@@ -71,14 +70,13 @@ export const validAt = (at: string | null | undefined): string | null => {
 export const waitingPullRequests = (record: BountyRecord): readonly { readonly n: number; readonly commit: string; readonly at: string }[] =>
   record.github?.availablePullRequests ?? [];
 
-/** The two age facts (BT35): when the bounty opened — its `posted` event, else its creation — and when anything last
-    happened: the posted event or the newest waiting pull request. Both ISO times or null. A time that does not parse stays
+/** The two age facts (BT35): when the bounty opened — when its issue did, else its creation — and when anything last
+    happened: that or the newest waiting pull request. Both ISO times or null. A time that does not parse stays
     unknown: no other time is shown in its place, because that would state a date nothing carries. */
 export const bountyAge = (record: BountyRecord): { readonly openedAt: string | null; readonly lastActivityAt: string | null } => {
-  const postedEvent = record.events.find(event => event.stage === 'posted');
-  const openedAt = postedEvent === undefined ? validAt(record.createdAt) : validAt(postedEvent.at);
+  const openedAt = validAt(record.postedAt ?? record.createdAt);
   const waitingTimes = waitingPullRequests(record).map(pr => validAt(pr.at));
-  const times = [postedEvent === undefined ? null : validAt(postedEvent.at), ...waitingTimes].filter((at): at is string => at !== null);
+  const times = [record.postedAt === undefined ? null : openedAt, ...waitingTimes].filter((at): at is string => at !== null);
   const latest = waitingTimes.some(at => at === null) ? null : times.sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? openedAt;
   return { openedAt, lastActivityAt: latest };
 };
@@ -89,166 +87,103 @@ const ageClause = (record: BountyRecord): string => {
   const { openedAt } = bountyAge(record);
   const open = openedAt === null ? 'age unavailable' : daysSince(openedAt, now) === 0 ? 'open today' : `open ${dayWord(daysSince(openedAt, now))}`;
   const waiting = waitingPullRequests(record).length;
-  const last = waiting > 0 ? `${waiting} solution(s) waiting` : shownAcceptance.has(record.id) ? 'one solution accepted' : notAccepted(record.id).length > 0 ? `${notAccepted(record.id).length} solution(s) waiting` : 'no solution yet';
+  const unchosen = notAccepted(record).length;
+  const last = waiting > 0 ? `${waiting} solution(s) waiting` : record.accepted !== undefined ? 'one solution accepted' : unchosen > 0 ? `${unchosen} solution(s) waiting` : 'no solution yet';
   return `${open}; ${last}`;
 };
 
 
 
-// Closed on GitHub, and this copy cannot tell how (a merge squashed onto main, an issue closed by hand): only
-// `close` goes on from here (BT102).
-const endingUnknown = (id: string): string => `closed on GitHub; this copy cannot confirm how it ended; omakase-box close ${id} ends it here`;
-const unconfirmed = (record: BountyRecord): boolean => record.github?.unavailableReason === 'github-ending-unconfirmed';
-
-// The one `next:` command a bounty prints, shared by the text status and
-// the status --json document (BT19).
-export const nextStep = (record: BountyRecord): string => {
-  if (unconfirmed(record)) return endingUnknown(record.id);
-  // What waits for the poster's choice leads: merged solutions nobody accepted, then solutions already in this copy's branch.
-  if (isOpenStage(record.stage) && shownLanded.has(record.id)) return `omakase-box close ${record.id}`;
-  const waiting = notAccepted(record.id);
-  if (isOpenStage(record.stage) && waiting.length > 0) return `omakase-box accept ${record.id} ${waiting.length === 1 ? `${waiting[0]!.n} ${waiting[0]!.commit.slice(0, 12)}` : '<number> <commit>'}`;
-  switch (record.stage) {
-    case 'posting': return `omakase-box post --task ${record.content?.task.file === 'standard input' ? '-' : '<file>'} --reward ${record.reward?.amount}, or omakase-box close ${record.id}`;
-    case 'posted':
-    case 'taken':
-    case 'answered': return record.github?.availablePullRequests?.length === 0 && shownAcceptance.has(record.id)
-      ? shownLanded.has(record.id) ? `omakase-box close ${record.id}` : `#${shownAcceptance.get(record.id)!.n} is accepted — omakase-box look ${record.id} ${shownAcceptance.get(record.id)!.n} shows it; omakase-box close ${record.id} ends the bounty once it is merged on GitHub`
-      : record.github?.availablePullRequests?.length === 0
-      ? `wait for a submitted solution — omakase-box status ${record.id} reads GitHub again`
-      : `omakase-box look ${record.id} <number> shows a pull request's change; omakase-box apply ${record.id} <number> <commit> merges it`;
-    default: return 'ended — nothing to do';
+// The one `next:` command a bounty prints, shared by the text status and the status --json document (BT19); null when
+// the bounty is finished.
+export const nextStep = (record: BountyRecord): string | null => {
+  const id = record.id;
+  if (record.stage === 'posting') return `omakase-box post --task ${record.content?.task.file === 'standard input' ? '-' : '<file>'} --reward ${record.reward?.amount}, or omakase-box close ${id}`;
+  const open = record.github.issueState !== 'closed';
+  const accepted = record.accepted;
+  if (accepted !== undefined) {
+    if (record.landed === true) return open ? `omakase-box close ${id}` : null;
+    return `omakase-box apply ${id} ${accepted.n} ${accepted.commit.slice(0, 12)}`;
   }
+  // What waits for the poster's choice leads: merged solutions nobody accepted, then solutions already in this copy's branch.
+  const waiting = notAccepted(record);
+  if (waiting.length > 0) return `omakase-box accept ${id} ${waiting.length === 1 ? `${waiting[0]!.n} ${waiting[0]!.commit.slice(0, 12)}` : '<number> <commit>'}`;
+  if (!open) return null;
+  return record.github.availablePullRequests?.length === 0
+    ? `wait for a submitted solution — omakase-box status ${id} reads GitHub again`
+    : `omakase-box look ${id} <number> shows a pull request's change; omakase-box apply ${id} <number> <commit> merges it`;
 };
 
-export const UNKNOWN_ROLLBACK = 'rollback range unknown; inspect the landed commits before choosing what to revert';
-
-export function appliedRevert(record: BountyRecord): string | null {
-  const applied = record.events.findLast(event => event.stage === 'applied' && (event.command !== 'shared' || record.github?.ownMerge === true));
-  return record.stage === 'applied' && (applied?.command === 'apply' || record.github?.ownMerge === true) && applied?.merge !== undefined
-    ? `git revert -m 1 ${applied.merge}`
-    : null;
-}
-
-// The one `next:` an ended bounty prints — the job to go back to, the
-// revert when its merge landed, and the ways to look again or start fresh.
-// Shared by the text status and the status --json document (BT19).
-export const endedNextStep = (record: BountyRecord): string => {
-  const revert = appliedRevert(record);
-  const head = record.stage === 'applied' ? [revert === null ? UNKNOWN_ROLLBACK : `to reverse the merge: ${revert}`] : [];
-  return [...head, `inspect: omakase-box status ${record.id} --full`, 'or post another with omakase-box post --task <file> --reward <dollars>'].join('; ');
+// A failed refresh names its reason (BT14); a retry is offered only where a rerun could read a different answer.
+const unavailableLines = (record: BountyRecord): string[] => {
+  const { unavailableAt, unavailableReason, answers } = record.github;
+  if (unavailableAt === null || unavailableAt === undefined) return [];
+  const reason = unavailableReason ?? 'github-status-unavailable';
+  return [`      the outside state could not be refreshed — ${reason} at ${unavailableAt}; last recorded outside state ${answers?.at ?? 'not yet read'}`,
+    reason === 'github-issue-mismatch'
+      ? `      rerunning omakase-box status reads the same answer — if the recorded issue is not this bounty's, end it with omakase-box close ${record.id}`
+      : '      retry omakase-box status'];
 };
 
-// History events record the command that drove them, and records written
-// while older commands existed keep those names on disk — history is never
-// rewritten. Status prints the vocabulary the agent can act on, so the view
-// maps each removed name to what replaced it ('revert' reads as plain Git —
-// undo has no replacement command).
-const EVENT_COMMAND_VIEW: Record<string, string> = { answer: 'look', reject: 'close', withdraw: 'close', undo: 'revert', confirm: 'post', 'owner answer': 'allow', 'owner allow': 'allow', 'owner ask': 'allow --ask', 'owner off': 'deny', 'owner on': 'allow', 'owner setup': 'config' };
-const historyJson = (event: StageEvent): string =>
-  foreignJson(event.command === undefined || EVENT_COMMAND_VIEW[event.command] === undefined ? event : { ...event, command: EVENT_COMMAND_VIEW[event.command] });
 // Cold-read surface for a fresh agent: every open bounty with id, stage, its
 // waiting solutions and the next step; closed ones one line; an empty project says
 // so and says what to do. Never prints nothing.
 export function renderStatus(repoRoot: string, options: { readonly id?: string; readonly full?: boolean } = {}): string {
   const account = options.id === undefined ? readAccountBounties(repoRoot) : undefined;
   const listed: ListedBounty[] = options.id === undefined ? listRecords(repoRoot) : [{ record: loadRecord(repoRoot, options.id), file: `${options.id}.json` }];
-  for (const entry of listed) {
-    if (entry.record !== null && isOpenStage(entry.record.stage)) refreshGitHubStatus(repoRoot, entry.record);
-    else if (entry.record !== null && options.full) refreshGitHubFormat(repoRoot, entry.record);
-  }
-  const open = listed.filter(entry => entry.record !== null && isOpenStage(entry.record.stage));
+  for (const entry of listed) if (entry.record !== null && entry.record.stage !== 'posting') refreshGitHubStatus(repoRoot, entry.record);
   readBoardFacts(repoRoot, options.id);
-  // Newest first: the compact list names the five that ended last.
-  const endedAt = (entry: ListedBounty): string => entry.record!.events.at(-1)?.at ?? '';
-  const ended = listed.filter(entry => entry.record !== null && !isOpenStage(entry.record.stage)).sort((a, b) => endedAt(b).localeCompare(endedAt(a)));
+  const records = listed.flatMap(entry => entry.record ?? []);
+  const open = records.filter(record => record.github.issueState !== 'closed');
+  const ended = records.filter(record => record.github.issueState === 'closed');
   const corrupt = listed.filter(entry => entry.record === null);
   const lines: string[] = [...account?.lines ?? []];
-  for (const entry of listed) {
-    const record = entry.record;
-    if (record === null) continue;
-    const publication = record.github;
-    // Format reads and repairs are cache details — the long form's only
-    // (BT14); the compact form carries one pointer on a closed record.
-    if (options.full) {
-      if (publication.formatUnavailableAt !== undefined && publication.formatUnavailableAt !== null) lines.push(`${record.id} current GitHub format read unavailable at ${publication.formatUnavailableAt}; cached last comparison ${publication.formatRead ?? 'not read'} at ${publication.formatReadAt ?? 'time not recorded'}; local record governs`);
-      else if (publication.formatRead !== undefined) lines.push(`${record.id} GitHub format block: ${publication.formatRead} (last issue-body observation ${publication.formatReadAt ?? 'time not recorded'}; local record governs)`);
-      if (publication.formatRepair !== undefined) lines.push(`${record.id} GitHub format update: ${publication.formatRepair}`);
-    }
-  }
   const read = account?.read !== false;
-  // A held record that has ended is not named again from the listing.
-  const closed: readonly ClosedBounty[] = (account?.closed ?? []).filter(entry => !ended.some(held => held.record!.id === entry.id));
+  // A record held here is not named again from the listing.
+  const closed: readonly ClosedBounty[] = (account?.closed ?? []).filter(entry => !records.some(held => held.id === entry.id));
   const endedTotal = ended.length + closed.length;
   if (open.length === 0) {
     lines.push(read ? `omakase-box status — no open bounties in ${repoRoot}` : `omakase-box status — no unfinished bounties on this computer in ${repoRoot}`);
     if (options.id === undefined && endedTotal === 0 && read) lines.push('next: omakase-box post --task <file> --reward <dollars>');
   } else {
     lines.push(`omakase-box status — ${open.length} open ${open.length === 1 ? 'bounty' : 'bounties'} in ${repoRoot}`);
-    for (const entry of open) {
-      const record = entry.record!;
+    for (const record of open) {
       if (record.stage === 'posting') {
         lines.push(`  ${record.id} — not finished posting — "${record.title}"`, `      next: ${nextStep(record)}`);
         continue;
       }
       lines.push(`  ${record.id}  ${record.stage}  "${record.title}"  — ${ageClause(record)}`);
-      if (unconfirmed(record)) {
-        lines.push(`      ${endingUnknown(record.id)}`);
-        continue;
-      }
-      // What waits for the agent leads (BT14): a pending outside action,
-      // then each waiting solution with its pay fact and the collect
-      // command beside it. `0 collected` beside waiting pull requests read
-      // as "nothing waiting" — the count now only prints when there is one.
-      if (!options.full && record.github.pending !== null) lines.push(`      github: ${record.github.pending}`);
-      // BT116: a merged solution is accepted whatever the issue says, so the acceptance is shown from what collect read.
-      const accepted = shownAcceptance.get(record.id);
-      if (accepted !== undefined) lines.push(`      accepted: #${accepted.n} by ${solverPayee(accepted.solver)}${shownLanded.has(record.id) ? ', merged on GitHub' : ''}`);
-      const unchosen = accepted === undefined ? (shownMerged.get(record.id) ?? []) : [];
+      // What waits for the agent leads (BT14): each waiting solution with its pay fact and the command beside it.
+      const accepted = record.accepted;
+      if (accepted !== undefined) lines.push(`      accepted: #${accepted.n} by ${solverPayee(accepted.solver)}${record.landed === true ? ', merged on GitHub' : ''}`);
+      const unchosen = record.merged ?? [];
       if (unchosen.length > 0) lines.push(`      ${mergedWords(unchosen)}`);
-      for (const held of accepted === undefined ? shownInMain.get(record.id) ?? [] : []) if (!unchosen.some(solution => solution.n === held.n)) lines.push(`      #${held.n} is in main, not accepted`);
-      if (record.github.outside !== undefined) {
-        if (options.full) lines.push(`      outside state recorded ${record.github.outside.at}: issue ${record.github.outside.issueState}`);
-        // The recorded listing embeds a collect/look command per pull
-        // request — in the compact view that is this bounty's one `next:`
-        // line below, so the commands are dropped from the listed lines and
-        // kept in the record (BT17).
+      for (const held of accepted === undefined ? record.inMain ?? [] : []) if (!unchosen.some(solution => solution.n === held.n)) lines.push(`      #${held.n} is in main, not accepted`);
+      const answers = record.github.answers;
+      if (answers !== undefined) {
+        if (options.full) lines.push(`      outside state recorded ${answers.at}: issue ${record.github.issueState}`);
+        // The listing embeds a collect/look command per pull request — in the compact view that is this bounty's one
+        // `next:` line below, so the commands are dropped from the listed lines (BT17).
         const noCommands = (line: string): string => line.replace(/; (?:collect|look): (?:box bounty|omakase-box) [^;]+/g, '');
-        for (const line of record.github.outside.answers.split('\n')) {
+        for (const line of answers.text.split('\n')) {
           if (!options.full && line.startsWith('GitHub answers for ')) continue;
           // BT112: with a solution accepted, nothing is open to wait for: the line is not said.
-          if ((shownAcceptance.has(record.id) || notAccepted(record.id).length > 0) && line.trim() === 'none open; wait for one or close the bounty') continue;
+          if ((accepted !== undefined || notAccepted(record).length > 0) && line.trim() === 'none open; wait for one or close the bounty') continue;
           lines.push(`      ${options.full ? line : noCommands(line)}`);
         }
       }
-      lines.push(`      next: ${nextStep(record)}`);
-      // A failed refresh names its reason (BT14); a retry is offered only
-      // where a rerun could read a different answer.
-      if (record.github?.unavailableAt !== null && record.github?.unavailableAt !== undefined) {
-        const reason = record.github.unavailableReason ?? 'github-status-unavailable';
-        lines.push(`      the outside state could not be refreshed — ${reason} at ${record.github.unavailableAt}; last recorded outside state ${record.github.outside?.at ?? 'not yet read'}`);
-        lines.push(reason === 'github-issue-mismatch'
-          ? `      rerunning omakase-box status reads the same answer — if the recorded issue is not this bounty's, end it with omakase-box close ${record.id}`
-          : '      retry omakase-box status');
-      }
+      const next = nextStep(record);
+      if (next !== null) lines.push(`      next: ${next}`);
+      lines.push(...unavailableLines(record));
       const board = boardLine(repoRoot, record);
       if (board !== null) lines.push(`      ${board}`);
       const owed = payLine(repoRoot, record);
       if (owed !== null) lines.push(`      ${owed}`);
-      // The github: facts are the long form's — reviews found agents never
-      // used them in the short one.
-      if (options.full) lines.push(`      github: ${record.github.repository} ${record.github.branch} ${record.github.issue?.url ?? 'issue pending'} (${record.github.state})${record.github.pending !== null ? `; ${record.github.pending}` : ''}`);
-      if (options.full) for (const event of record.events) lines.push(`      history: ${historyJson(event)}`);
+      // The github: facts are the long form's — reviews found agents never used them in the short one.
+      if (options.full) lines.push(`      github: ${record.github.repository} ${record.github.branch} ${record.github.issue?.url ?? 'issue pending'} (${record.github.state})`);
     }
   }
-  const asked = options.id !== undefined || options.full === true;
-  const endedItem = (entry: ListedBounty): string => {
-    const record = entry.record!;
-    // The title is the only human name left on the line once the job label is gone.
-    return `${record.id} ${record.stage} "${record.title}"`;
-  };
-  const closedItem = (entry: ClosedBounty): string => `${entry.id} closed "${entry.title}"`;
-  const items = [...ended.map(endedItem), ...closed.map(closedItem)];
+  const items = [...ended.map(record => `${record.id} ${record.stage} "${record.title}"`), ...closed.map(entry => `${entry.id} closed "${entry.title}"`)];
   const shown = options.full ? items : items.slice(0, ENDED_OVERVIEW_LIMIT);
   if (endedTotal === 0) { if (read) lines.push('ended: none'); }
   // Past the limit the compact view names only the most recently closed — `status --full` keeps the whole list.
@@ -256,25 +191,17 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   else lines.push(`ended: ${shown.join(', ')}`);
   const paying = closedPayLines(closed.slice(0, ENDED_OVERVIEW_LIMIT).map(entry => entry.id));
   for (const [id, line] of paying) lines.push(`  ${id} ${line}`);
-  // The next step after a bounty ends: for the bounty that was asked for by id, or else for the one that ended last.
-  const lastEnded = ended[0]?.record ?? null;
-  for (const entry of ended) {
-    if (entry.record === null) continue;
-    const detailed = options.id !== undefined || entry.record === lastEnded;
-    // Asked about, a merged bounty says what is owed, and nothing once it is paid. Unasked it says nothing: an agent is
-    // never reminded of an owner's payment (PF15).
-    const owed = !asked ? null : payLine(repoRoot, entry.record);
-    if (owed !== null) lines.push(options.id !== undefined ? `  ${owed}` : `  ${entry.record.id} ${owed}`);
-    const merged = options.id === undefined ? undefined : entry.record.events.findLast(event => event.stage === 'applied')?.merge;
-    if (merged !== undefined) lines.push(`  applied as ${merged}${entry.record.github.notHere === true ? ', not in this copy' : ''}`);
-    // The website's word on a debt this copy cannot confirm from Git.
-    if (entry.record.github?.notHere === true && asked) { const line = closedPayLines([entry.record.id]).get(entry.record.id); if (line !== undefined) lines.push(`  ${line}`); }
-    // With a bounty still open, that bounty's line above is the next step.
-    if (detailed && open.length === 0) lines.push(`  next: ${endedNextStep(entry.record)}`);
-    if (options.full && entry.record !== null) {
-      for (const event of entry.record.events) lines.push(`  history: ${historyJson(event)}`);
-    }
-    if (entry.record?.github?.pending !== null && entry.record?.github?.pending !== undefined) lines.push(`  ${entry.record.id}: ${entry.record.github.pending}`);
+  // A closed bounty that was asked for by id: how it stands.
+  for (const record of ended) {
+    const accepted = record.accepted;
+    lines.push(accepted === undefined ? '  closed, nothing accepted' : `  accepted: #${accepted.n} by ${solverPayee(accepted.solver)}`);
+    const unchosen = record.merged ?? [];
+    if (unchosen.length > 0) lines.push(`  ${mergedWords(unchosen)}`);
+    const owed = payLine(repoRoot, record);
+    if (owed !== null) lines.push(`  ${owed}`);
+    const next = nextStep(record);
+    if (next !== null) lines.push(`  next: ${next}`);
+    lines.push(...unavailableLines(record));
   }
   if (open.length === 0 && ended.length === 0 && endedTotal > 0 && read) lines.push('next: omakase-box post --task <file> --reward <dollars>');
   for (const entry of corrupt) lines.push(`  ! ${entry.file} — not a readable record`);
@@ -312,9 +239,3 @@ More
 
 Needs git ${GIT_LEAST} and GitHub CLI ${GH_LEAST}, signed in.`;
 }
-
-
-// The write side of the surfaces: every record write re-renders them. The
-// store calls this through a registered trigger — record.ts cannot import
-// this module without a cycle (this module needs the store's functions), so
-// it is registered at load (BT25; the setMergeNoticeListener seam's shape).

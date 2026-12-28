@@ -129,6 +129,18 @@ describe('PF71: accepting starts a payment', () => {
     expect(await shown()).toEqual([7]);
   });
 
+  it('accept on an issue already closed with nothing accepted is counted and charges once', async () => {
+    await open([pull(7, SHA_A)]);
+    board().state = 'closed'; board().closedAt = at(3);
+    await look();
+    expect(await acceptance()).toBeNull();
+    accept(7, SHA_A, 5);
+    await look();
+    await look();
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    expect(charged()).toHaveLength(1);
+  });
+
   it('accept then merge of the same solution charges once', async () => {
     await open([pull(7, SHA_A)]);
     accept(7, SHA_A, 3);

@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync, mkdirSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, loadRecord, lookBounty, appendEvents, postBounty, renderStatus, listGitHubAnswers } from '../../../packages/box-bounty/index.js';
+import { applyBounty, loadRecord, lookBounty, postBounty, renderStatus, listGitHubAnswers } from '../../../packages/box-bounty/index.js';
 import { BountyRefused } from '../../../packages/box-bounty/errors.js';
 import { fixture, postedFixture } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';

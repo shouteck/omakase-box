@@ -125,7 +125,7 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     const before = fingerprint(repo);
     const result = lookBounty(repo, id, 2);
     expect(existsSync(sentinel)).toBe(false);
-    expect(applyBounty(repo, id, 2, { commit: headOfPull({ state }, 2) }).outcome).toBe('applied');
+    expect(applyBounty(repo, id, 2, { commit: headOfPull({ state }, 2) }).merged.already).toBe(false);
     expect(existsSync(sentinel)).toBe(false);
     // It landed as ordinary bytes — it never ran anywhere in between.
     expect(readFileSync(join(repo, '.gitattributes'), 'utf8')).toBe('* filter=hostile\n');
@@ -142,7 +142,7 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     refused(() => lookBounty(repo, id, 2), 'github-branch-changed');
     // Closing too: the branch is not this tool's to remove, so the local
     // decision stands and the record names why the outside work is pending.
-    closeBounty(repo, id, 'not wanted');
+    closeBounty(repo, id);
     expect(loadRecord(repo, id).github!.pending).toContain('github-branch-changed');
   }));
 
@@ -165,7 +165,7 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     const pub = loadRecord(repo, id).github!;
     const closed = closeBounty(repo, id);
     expect(git(bare, ['branch', '--list', 'box-bounty/*'])).toBe('');
-    expect(closed.record.github!.closedNote).toBe(`${pub.branch} is removed`);
+    expect(closed.branchKept).toBeNull();
     expect(state().comments.filter(comment => comment.body.includes('is removed'))).toEqual([]);
   }));
 

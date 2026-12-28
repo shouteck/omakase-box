@@ -1,6 +1,6 @@
 # Contracts: the six stages, two foundations and the platform
 
-Written by the K30 cook on 19 October 2026, from the code — every claim below names the file and function that keeps it. The roadmap this contracts is PLAN.md's engineering table. Stages: `posting → posted → taken → answered → applied | rejected | withdrawn | undone` (`record.ts` `OpenStage`/`EndedStage`).
+Written by the K30 cook on 19 October 2026, from the code — every claim below names the file and function that keeps it. The roadmap this contracts is PLAN.md's engineering table. Stages: `posting → posted → accepted → closed` (`record.ts` `BountyStage`). A bounty is one GitHub issue and one branch; how it stands is read from GitHub, and no copy of it is written anywhere.
 
 A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable reason name. Three constructors produce them: `throw new BountyRefused('name', …)`, the `invalid('name', …)` helper (`gh.ts:85`), and the ternaries in `gate.ts:56-58` and `retiredRoute` (`record.ts:744-749`). The K30 audit found 134 distinct names, each under exactly one section below; later waves have added names, so the machine-checked surface record is the current complete list. Section order follows the journey.
 
@@ -18,7 +18,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - P1. A private repository is never posted outside (`gh.ts:209` `github-private-repository`) — hard stop 2.
 - P3. A bounty contains exactly what is committed: the branch points at `HEAD`, the tool builds no commit, and uncommitted changes and untracked files stay behind, counted in one line (`publish-plan.ts` `notIncluded`). A push GitHub or Git refuses shows the remote's own reason and nothing after it is done (`gh.ts` `pushOrRefuse`, `github-push-refused`).
 - P4. Nothing asks permission: a post is made when the agent posts it, within the hard stops — hard stop 3 is the authority the owner granted.
-- P6. The issue states what was published (branch, base commit, reward) and is bound to the record id (`format.ts`, v2/v3 block; `bt10.test.ts`).
+- P6. The issue states what was published (branch, base commit, reward) and is bound to the record id (`format.ts`, the v4 block, written once by `post` and never rewritten; `bt10.test.ts`).
 - P7. The repository identity is proven from remotes, not folder paths or names (`repository.ts` `repositoryAddress`, `github-remote-required/mismatch`).
 - P8. Pushes use the proven exact SHA (`<provenSha>:<ref>`), not a mutable name (`publish-plan.ts`; `bt32-pass-toctou.test.ts`).
 - P9. No bounty is posted without a reward of at least `MINIMUM_REWARD_USD` (1, in `format.ts`): `post` refuses by name (`reward-required`, `money.ts` `namedReward`) before anything is read from GitHub (BT60; `bt60.test.ts`).
@@ -36,7 +36,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Inputs and outputs.** Reads records (`record.ts`, `keep.ts`), GitHub when posted (accept comments, PR heads — `collect.ts`, `gh.ts`). Writes nothing shared.
 
-**States.** Reads all stages; moves nothing.
+**States.** open (the issue is open), accepted (the poster's accept comment stands, or with none exactly one solution was merged on GitHub into the bounty branch), closed (the issue is closed with nothing accepted). Moves nothing.
 
 **Guarantees.**
 - T2. The overview is bounded regardless of record count (`render.ts`; `bt28.test.ts`).
@@ -56,10 +56,10 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Inputs and outputs.** Reads the PR head objects over Git (diffs with `--no-ext-diff`/`--no-textconv`, `look.ts` header), the record. Writes nothing about the solution.
 
-**States.** `posted` until an accept, apply or close; a solution is named by its pull request and nothing about it is kept.
+**States.** Moves nothing; a solution is named by its pull request and nothing about it is kept.
 
 **Guarantees.**
-- R1. Nothing a solver wrote is ever run — collection and the dry merge read objects only; `unsafeOwnerCommands` (`git.ts:550`) makes in-repo config that would execute a named refusal, and diffs pin `GIT_ATTR_SOURCE` (`git.ts` header).
+- R1. `look` runs nothing a solver wrote — collection and the dry merge read objects only, and diffs pin `GIT_ATTR_SOURCE` (`git.ts` header). `apply`'s one merge runs with hooks off (`git.ts` `ownerMerge`) and otherwise with the owner's own configuration, filters and merge drivers included.
 - R2. Facts, never a verdict — a solution that does not fix the task is shown like any other (`answer.test.ts`).
 - R4. A return that changes nothing is `answer-empty`, never a pass (`collect.ts:292`).
 - R5. A hostile link, submodule or unsafe path in the PR tree is refused (`collect.ts:265` `answer-unsafe-path`).
@@ -72,23 +72,23 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 ## decide
 
-**Job.** For the agent (or owner): land the chosen solution as one ordinary merge commit on current code — or end the bounty — and let the tool close the loop outside, whatever way the merge happened.
+**Job.** For the agent (or owner): merge the chosen solution into current code and accept it, or end the bounty.
 
-**Commands and options.** `omakase-box apply <id> [<n> <commit>]` (`bounty.ts`, `answer.ts` `applyBounty`; on a posted bounty the commit is required and checked by `accept.ts` `readSolution`, and the merge settles the acceptance unless an accept stands for another pull request, `checkApplyAcceptance`; `bt107.test.ts`), `omakase-box close <id> [--reason]` (`commands.ts:38` `closeBounty`), the merge rule (`merged-solutions.ts`), `close.ts` `syncGitHubDecision` (sent by `reconcile.ts` `sendDecision`).
+**Commands and options.** `omakase-box apply [<id>] <n> <commit> [--reward]` (`answer.ts` `applyBounty`), `accept` and `unaccept` (`accept.ts`), `omakase-box close [<id>]` (`close.ts` `closeBounty`), the merge rule (`merged-solutions.ts`), the branch rule (`close.ts` `finishBranch`).
 
-**Inputs and outputs.** Reads the record, owner decision, the worktree state, Git ancestry, GitHub's pull requests. Writes the merge commit, `applied`/`rejected`/`withdrawn` stage, GitHub decision comment, issue close, branch removal (`close.ts`).
+**Inputs and outputs.** Reads the issue, the poster's comments, the pull requests, the branch and the current checkout. Writes one merge commit, the accept comment (the only comment `apply` or `close` writes), the issue's open or closed state, and the bounty branch.
 
-**States.** `answered|taken|posted` → `applied | rejected | withdrawn`.
+**States.** open → accepted (`accept`, `apply`, a merge on GitHub) → open again (`unaccept`); open → closed (`close`); closed with nothing accepted → accepted (`accept`, `apply`).
 
 **Guarantees.**
-- D1. The merge lands as one ordinary commit naming the bounty — ordinary `git revert` undoes it (`answer.test.ts:70`).
-- D2. A clash stops: named conflict paths, abort boundary proven byte-clean (`answer.test.ts:134,173`).
-- D3. Merges are read from GitHub (`merged-solutions.ts`; `bt117-merged.test.ts`, `bt116.test.ts`): a merged pull request into the bounty branch whose merge commit is not its head is a solution; one whose merge commit is the head waits for `accept`; a head the posted commit contains and the poster's own pull request are never solutions. A solution in this copy's branch and not accepted is named by `status`, and nothing changes until `accept`. A read GitHub does not answer writes nothing and refuses by name.
-- D4. A reward another account edited is not merged on the record's word: `apply` refuses `reward-edited` until `--reward` states the amount it shows (`answer.ts` `applyBounty`; `bt102.test.ts`, `bt103.test.ts`) — hard stop 3.
-- D5. A dirty worktree path the merge would touch is a named refusal, not damage (`answer.ts:245` `apply-worktree-dirty`).
-- D6. Closing never waits and always finishes outside work — comment, close, branch removal — even when the standing answer changed (`close.ts`; `bt13.test.ts:161`).
+- D1. `apply` lands a solution as one ordinary `git merge --no-ff`, `Merge #<n> for <id>: <title>`, with the owner's identity (`answer.ts`; `bt119-apply.test.ts`).
+- D2. A clash is left as Git leaves it: nothing is accepted, the refusal names the files, and the same command accepts after the owner resolves and commits (`merge-conflict`; `bt119-apply.test.ts`).
+- D3. Merges are read from GitHub (`merged-solutions.ts`; `bt117-merged.test.ts`, `bt116.test.ts`): a merged pull request into the bounty branch whose merge commit is not its head is a solution; one whose merge commit is the head counts only when the poster accepts it; a head the posted commit contains and the poster's own pull request are never solutions. A read GitHub does not answer writes nothing and refuses by name.
+- D4. A reward another account edited is not merged on the record's word: `apply` refuses `reward-edited` until `--reward` states the amount it shows (`accept.ts` `checkAccept`; `bt102.test.ts`, `bt103.test.ts`) — hard stop 3.
+- D5. Git refuses uncommitted or untracked files the merge would overwrite (`merge-failed`). Git overwrites ignored files without a word, so `apply` first refuses `ignored-file-in-the-way` when a path the merge would write is an ignored file here (`ignored.ts`; `bt119-apply.test.ts`).
+- D6. The bounty branch is never removed while the accepted pull request is not marked merged, and is removed only when its tip is the posted commit, the accepted head, already here, or a GitHub merge the default branch has; otherwise it is kept with one line (`close.ts` `finishBranch`; `bt51.test.ts`, `bt119-apply.test.ts`).
 
-**Refusals.** `wrong-stage`, `already-ended`, `apply-unsafe-config`, `apply-worktree-dirty`, `merge-held`, `merge-in-progress`, `merge-failed`, `merge-approval-agent` (an agent flag cannot approve), `missing-reason` (`commands.ts:41`), `github-issue-changed`, `github-account-changed`.
+**Refusals.** `commit-missing`, `pull-request-moved`, `pull-request-not-on-bounty`, `pull-request-not-open`, `accept-not-yours`, `already-accepted`, `not-accepted`, `merged-not-withdrawn`, `merged-unchosen`, `accepted`, `payment-started`, `merge-conflict`, `merge-failed`, `accept-incomplete`, `ignored-file-in-the-way`.
 
 **Scale target.** Cheap at 1,000 records (PLAN.md); see proof map.
 
@@ -96,17 +96,17 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Job.** For the owner: name whom to pay, at the amount the owner's rules bound — the tool never pays, never opens the link, never holds money.
 
-**Commands and options.** No command pays; `status`/`look` show the pay facts (`pay.ts`), the merged-close pay message (`pay.ts` `payNotice`).
+**Commands and options.** No command pays; `status`/`look` show the pay facts (`pay.ts`); `apply` and `close` print the payment line `accept` prints, from the website's answer (`accept.ts` `acceptedLines`).
 
-**Inputs and outputs.** Reads `record.reward` (bound at post), the PR description's `pay-to:` line (`pay.ts` parser), money (`money.ts`). Writes `paid` record fields.
+**Inputs and outputs.** Reads `record.reward` (bound at post), the PR description's `pay-to:` line (`pay.ts` parser), money (`money.ts`). Writes nothing.
 
-**States.** adds a `paid` fact on `applied` (never a stage move); `withdrawn` paid marks.
+**States.** Moves nothing.
 
 **Guarantees.**
 - PY1. There is no usual reward (BT110). Each bounty names its own reward with `post --reward` and no other money flag exists (`args.ts` `reward-agent-set`; `bt103.test.ts`).
-- PY2. The bound amount at post is what the issue and the pay message state — a rewritten record cannot shrink it (`boundAmount` reads `record.github.body`; `bt11.test.ts:402,424`).
+- PY2. The bound amount is the one the issue states (`boundAmount` reads the block in `record.github.body`; `bt11.test.ts`).
 - PY3. A post states the reward named on the command, and never less than the minimum; with none it is refused by name and changes nothing (`money.ts` `namedReward`; `bt103.test.ts`).
-- PY4. Only the merged solution earns the reward; a pay message names the solver whose PR merged (`bt11b-pass.test.ts:96,105`).
+- PY4. Only the accepted solution earns the reward; a payment line names that pull request's author.
 - PY5. The tool never moves money: no transfer, no link opened — the pay-to line is parsed and reported only (`pay.ts`; `bt11b.test.ts:62,82`).
 - PY6. Payment facts stay on this computer: no command publishes the solver or the payment link (PLAN.md "payment stays private").
 
@@ -120,20 +120,20 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Commands and options.** Every command saves through `record.ts` and `keep.ts`. Nothing is shared between copies but what GitHub holds: the bounty's issue, its branch, its pull requests and the comments on them (`rebuild.ts`).
 
-**Inputs and outputs.** A computer keeps a bounty only while its work is unfinished (a stopped post, an apply or close whose GitHub part is not done): one file, `<git-common-dir>/omakase-box/<id>.json` (`bounty-file.ts`), written by temporary file and rename, user-only, and deleted by the command that finishes the work. Everything else is read from GitHub each time and not written to disk.
+**Inputs and outputs.** A computer keeps a bounty only while its post is unfinished: one file, `<git-common-dir>/omakase-box/<id>.json` (`bounty-file.ts`), written by temporary file and rename, user-only, and deleted by the command that finishes the work. Everything else is read from GitHub each time and not written to disk.
 
 **States.** All of them.
 
 **Guarantees.**
 - M1. A refused `post` leaves no file, no ref and nothing on GitHub (`post.test.ts`).
-- M7. A corrupt or superseded record shape degrades to a named corrupt fact or migrates (`record.ts` `asRecord`).
-- M8. History is never rewritten — `events` appends (`record.ts` header).
+- M7. A file that does not read as a record is a named corrupt fact (`record.ts` `asRecord`); a stopped post written by an earlier version still finishes (`bt119-apply.test.ts`).
+- M8. The issue's format block is written once, by `post`, and never rewritten.
 - M13. A bounty this copy has no record of is rebuilt from its GitHub issue only when the account signed in here opened it, it names this repository and `box-bounty/<id>`, and the live branch is at the commit it names; anything else records nothing (`github-bounty.ts` `checkBounty`; `bt102.test.ts`).
-- M14. `apply` and `accept` refuse `reward-edited` when another account may have edited a rebuilt bounty's issue or reward, until `--reward` states the amount it shows (`pay.ts` `rewardDoubts`, `rebuild.ts` `refreshTerms`, `answer.ts` `applyBounty`; `bt102.test.ts`) — hard stop 3. A usual reward on this machine that differs from the issue is no reason to wait (BT103).
-- M15. A closed issue ends a rebuilt bounty only by its format block's state while no other account edited it, and a command writes on a merge only when Git here holds that commit on a branch or main, or GitHub says so; `apply` and `allow` merge nothing while the issue or its ending cannot be read or counted (`github-bounty.ts` `readEnding`, `confirmMerge`, `rebuild.ts` `settleFromGitHub`; `bt102.test.ts`).
-- M17. A retried decision writes no comment and asks for no payment only when the issue is closed and its format block, never edited by another account, names a merge this record does not hold; a comment is no evidence (`close.ts` `mergedElsewhere`; `bt102.test.ts`).
+- M14. `apply` and `accept` refuse `reward-edited` when another account may have edited the issue or reward, until `--reward` states the amount it shows (`pay.ts` `rewardDoubts`, `accept.ts` `checkAccept`; `bt102.test.ts`) — hard stop 3. A usual reward on this machine that differs from the issue is no reason to wait (BT103).
+- M15. A closed issue with nothing accepted is `closed`; no comment or block says otherwise, and `accept` and `apply` still work on it with every other check (`rebuild.ts`, `accept.ts`; `bt102.test.ts`).
+- M17. Running `apply` or `close` again posts no second accept comment (`accept.ts` `recordAcceptance`; `bt102.test.ts`).
 
-**Refusals.** `github-bounty.ts`: `github-bounty-not-yours`, `github-bounty-mismatch`, `github-branch-changed`, `github-ending-unconfirmed`; `owner-permission-needed` (`commands.ts`); `unknown-bounty`, `record-corrupt`, `record-write-failed`, `bounty-busy` (`bounty-file.ts`).
+**Refusals.** `github-bounty.ts`: `github-bounty-not-yours`, `github-bounty-mismatch`, `github-branch-changed`; `unknown-bounty`, `record-corrupt`, `record-write-failed`, `bounty-busy` (`bounty-file.ts`).
 
 
 ## the owner

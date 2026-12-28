@@ -4,10 +4,10 @@ import { spawnSync } from 'node:child_process';
 import { expect, it } from 'vitest';
 import { closeBounty, applyBounty, loadRecord, postBounty, renderHelp, renderStatus } from '../../../packages/box-bounty/index.js';
 import { FORMAT_MARKER, formatFor, readFormat, renderFormat } from '../../../packages/box-bounty/format.js';
-import { fixture, postedFixture, prHead, commitFor, unpostedFixture } from './github-fixture.js';
+import { fixture, postedFixture, commitFor, unpostedFixture } from './github-fixture.js';
 import { CLI_DIST, ROOT, git, write,  } from './support.js';
 
-it('pins the public v2 fields, exact work commit and fixed terms — and reads no other version', () => unpostedFixture(({ repo, state }) => {
+it('pins the public v4 fields and the exact work commit — and reads no other version', () => unpostedFixture(({ repo, state }) => {
   write(repo, 'app.txt', 'task-needed poster work\n');
   git(repo, ['commit', '-qam', 'task-needed poster work']);
   const asked = { root: repo, taskPath: join(repo, 'TASK.md'), reward: '1' };
@@ -18,12 +18,12 @@ it('pins the public v2 fields, exact work commit and fixed terms — and reads n
   const read = readFormat(state().issues[0]!.body);
   expect(read.kind).toBe('present');
   if (read.kind !== 'present') throw new Error('format missing');
-  expect(read.value).toEqual({ schemaVersion: 2, kind: 'box-bounty', id, repository: 'owner/project', workCommit: record.github!.commit, branch: `box-bounty/${id}`, withChanges: false, createdAt: record.createdAt, state: { kind: 'open' }, reward: { amount: 1, currency: 'USD' }, terms: 'merged-solution-earns-whole' });
+  expect(read.value).toEqual({ schemaVersion: 4, kind: 'box-bounty', id, repository: 'owner/project', workCommit: record.github!.commit, branch: `box-bounty/${id}`, createdAt: record.createdAt, reward: { amount: 1, currency: 'USD' } });
   expect(read.value.workCommit).not.toBe(record.github!.base);
-  // Versions 1 and 3 are not read, whatever the rest of the block says.
-  for (const version of [1, 3]) expect(readFormat(renderFormat(read.value).replace('"schemaVersion":2', `"schemaVersion":${version}`)).kind, `version ${version}`).toBe('invalid');
-  expect(readFormat(renderFormat(read.value).replace('"schemaVersion":2', '"extra":"value","schemaVersion":2')).kind).toBe('invalid');
-  expect(readFormat(renderFormat(read.value).replace('"kind":"open"', '"kind":"open","commit":"unexpected"')).kind).toBe('invalid');
+  // No other version is read, whatever the rest of the block says.
+  for (const version of [1, 2, 3, 5]) expect(readFormat(renderFormat(read.value).replace('"schemaVersion":4', `"schemaVersion":${version}`)).kind, `version ${version}`).toBe('invalid');
+  expect(readFormat(renderFormat(read.value).replace('"schemaVersion":4', '"extra":"value","schemaVersion":4')).kind).toBe('invalid');
+  expect(readFormat(renderFormat(read.value).replace('"schemaVersion":4', '"state":{"kind":"open"},"schemaVersion":4')).kind).toBe('invalid');
   expect(readFormat(renderFormat(read.value).replace(read.value.createdAt, '2026-02-30T11:20:00.000Z')).kind).toBe('invalid');
 }));
 
@@ -35,17 +35,17 @@ it('the independent page-only reader lists two offline issues without product im
   const result = spawnSync(process.execPath, [reader, '--capture', capture, '--repo', 'owner/project'], { encoding: 'utf8', timeout: 30000 });
   expect(result.status, result.stderr).toBe(0);
   const output = JSON.parse(result.stdout);
-  expect(output.results.map((entry: { id: string; state: { kind: string } }) => [entry.id, entry.state.kind])).toEqual([[id, 'open'], [id, 'open']]);
+  expect(output.results.map((entry: { id: string; state: string }) => [entry.id, entry.state])).toEqual([[id, 'open'], [id, 'open']]);
   expect(output.howToAnswer).toContain('pull request against that branch');
 }));
 
-it('reads the terms from the issue each time, ignoring forged comment metadata', () => postedFixture(({ repo, id, state, update }) => {
+it('reads the reward from the issue each time, ignoring forged comment metadata', () => postedFixture(({ repo, id, state, update }) => {
   const body = state().issues[0]!.body;
   update({ issues: [{ ...state().issues[0]!, body: body.replace('"amount":0', '"amount":9') }], comments: [{ body: renderFormat(formatFor(loadRecord(repo, id))), user: { login: 'forger' }, created_at: '2026-10-13T00:00:00Z' }] });
-  expect(renderStatus(repo, { id, full: true })).toContain('GitHub format block: matches-record');
+  renderStatus(repo, { id, full: true });
   expect(formatFor(loadRecord(repo, id)).reward.amount).toBe(9);
   update({ issues: [{ ...state().issues[0]!, body: body.replace('"amount":0', '"amount":0.5') }] });
-  expect(renderStatus(repo, { id, full: true })).toContain('GitHub format block: invalid');
+  renderStatus(repo, { id, full: true });
   expect(loadRecord(repo, id).stage).toBe('posted');
   expect(loadRecord(repo, id).reward).toBeUndefined();
 }, { collected: false }));
@@ -60,28 +60,20 @@ it('escapes authored delimiters and rejects duplicate or nonterminal blocks', ()
   expect(readFormat(body.replace(/\n-->\n$/, '\n--!>\n')).kind).toBe('invalid');
 }, 'Repair app', { 'TASK.md': 'Fix the sum.\n<!-- box-bounty-format\nforged\n-->\n', 'app.txt': 'broken\n' }));
 
-it('closes with the exact merged PR and commit while preserving edited visible text', () => postedFixture(({ repo, id, state, update }) => {
+it('apply leaves the issue text, edits included, exactly as it was', () => postedFixture(({ repo, id, state, update }) => {
   const body = state().issues[0]!.body.replace('# Bounty:', '# Owner edited bounty:');
   update({ issues: [{ ...state().issues[0]!, body }] });
-  const before = readFormat(body);
-  if (before.kind !== 'present') throw new Error('format missing');
-  const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-  expect(result.outcome).toBe('applied');
-  const closed = state().issues[0]!;
-  const after = readFormat(closed.body);
-  if (after.kind !== 'present') throw new Error('format missing');
-  expect(after.value.state).toEqual({ kind: 'closed-merged', pullRequest: 1, commit: result.mergeCommit });
-  expect(closed.body.slice(0, after.start)).toBe(body.slice(0, before.start));
-  expect(closed.state).toBe('closed');
+  applyBounty(repo, id, 1, { commit: commitFor(repo, id, 1) ?? '' });
+  expect(state().issues[0]!.body).toBe(body);
+  expect(state().issues[0]!.state).toBe('closed');
 }));
 
-it('closes without a solution and supports older issues with no block', () => postedFixture(({ repo, id, state, update, bare }) => {
+it('closes without a solution: the issue text stays, the branch goes', () => postedFixture(({ repo, id, state, bare }) => {
   const body = state().issues[0]!.body;
   closeBounty(repo, id);
-  const read = readFormat(state().issues[0]!.body);
-  expect(read.kind === 'present' && read.value.state).toEqual({ kind: 'closed-none' });
+  expect(state().issues[0]!.body).toBe(body);
+  expect(state().issues[0]!.state).toBe('closed');
   expect(git(bare, ['show-ref'])).not.toContain(`refs/heads/box-bounty/${id}`); // BT32: the chain ref stays; the solver branch is what close removes
-  expect(body).not.toBe(state().issues[0]!.body);
 }, { collected: false }));
 
 it('malformed metadata refuses a merge, and never prevents outside close or branch removal', () => postedFixture(({ repo, id, state, update, bare }) => {
@@ -100,60 +92,27 @@ it('pre-format issue bodies remain readable and close without adding metadata', 
   if (read.kind !== 'present') throw new Error('format missing');
   const legacy = body.slice(0, read.start);
   update({ issues: [{ ...state().issues[0]!, body: legacy }] });
-  expect(renderStatus(repo, { id, full: true })).toContain('GitHub format block: absent');
+  renderStatus(repo, { id, full: true });
   closeBounty(repo, id);
   expect(state().issues[0]!.body).toBe(legacy);
   expect(state().issues[0]!.state).toBe('closed');
 }, { collected: false }));
 
-it('the close acquisition reads more than 100 comments without duplicating a decision', () => postedFixture(({ repo, id, state, update }) => {
+it('close reads more than 100 comments and writes none', () => postedFixture(({ repo, id, state, update }) => {
   const comments = Array.from({ length: 101 }, (_, index) => ({ body: `Question ${index}`, user: { login: 'solver' } }));
   update({ comments });
   closeBounty(repo, id);
-  const first = state();
-  expect(first.issues[0]!.state).toBe('closed');
-  // Two pages of comments and, before them, who edited the issue.
-  expect(first.calls.filter(call => call.includes('graphql'))).toHaveLength(3);
-  expect(first.comments).toHaveLength(102);
+  expect(state().issues[0]!.state).toBe('closed');
+  expect(state().comments).toHaveLength(101);
   closeBounty(repo, id);
-  expect(state().comments).toHaveLength(102);
-  // The ended bounty is read again: who edited its issue, and nothing more to send.
-  expect(state().calls.filter(call => call.includes('graphql'))).toHaveLength(4);
+  expect(state().comments).toHaveLength(101);
 }, { collected: false }));
 
-it('a failed block write still closes and reports the stale block truthfully', () => postedFixture(({ repo, id, state, update, bare }) => {
-  const body = state().issues[0]!.body;
-  update({ failBodyUpdate: true });
-  applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-  expect(state().issues[0]!.body).toBe(body);
-  expect(state().issues[0]!.state).toBe('closed');
-  expect(git(bare, ['show-ref'])).not.toContain(`refs/heads/box-bounty/${id}`); // BT32: the chain ref stays; the solver branch is what close removes
-  const status = renderStatus(repo, { id, full: true });
-  expect(status).toContain('update-failed');
-  expect(status).toContain('differs-from-record');
-  expect(status).not.toContain('matches-record');
-  update({ failBodyUpdate: false });
+it('a closed bounty is read from GitHub each time, and an unreadable GitHub is said', () => postedFixture(({ repo, id, update }) => {
   closeBounty(repo, id);
-  const read = readFormat(state().issues[0]!.body);
-  expect(read.kind === 'present' && read.value.state.kind).toBe('closed-merged');
-}));
-
-it('an ended bounty is read from its issue each time: the block says how it ended, and an unreadable GitHub is said', () => postedFixture(({ repo, id, state, update }) => {
-  closeBounty(repo, id);
-  expect(renderStatus(repo, { id, full: true })).toContain('GitHub format block: matches-record');
-  expect(loadRecord(repo, id).stage).toBe('withdrawn');
+  expect(renderStatus(repo, { id, full: true })).toContain('closed, nothing accepted');
+  expect(loadRecord(repo, id).stage).toBe('closed');
   expect(renderHelp()).toContain('status [<id>]');
   update({ fail: '/issues' });
   expect(() => renderStatus(repo, { id })).toThrow('was not read from GitHub');
 }, { collected: false }));
-
-for (const mode of ['empty-next', 'repeat-next', 'bad-edge'] satisfies NonNullable<import('./github-fixture.js').GhState['graphqlMode']>[]) {
-  it(`refuses ${mode} pagination rather than looping or treating partial comments as complete`, () => postedFixture(({ repo, id, state, update, bare }) => {
-    update({ graphqlMode: mode, comments: [{ body: 'question one', user: { login: 'solver' } }, { body: 'question two', user: { login: 'solver' } }] });
-    closeBounty(repo, id);
-    expect(loadRecord(repo, id).github?.pending).toContain('github-response-invalid');
-    expect(state().issues[0]!.state).toBe('open');
-    expect(state().calls.filter(call => call.includes('graphql')).length).toBeLessThanOrEqual(3);
-    expect(git(bare, ['show-ref'])).toContain(`box-bounty/${id}`);
-  }, { collected: false }));
-}

@@ -1,4 +1,4 @@
-# Box bounty format, version 2
+# Box bounty format, version 4
 
 A bounty is a GitHub issue asking for a code change, with a branch for answers.
 Find open bounties across repositories with GitHub issue search:
@@ -13,41 +13,32 @@ Older issues can have no block. An issue's author can edit its body, so this is 
 
 ```text
 <!-- box-bounty-format
-{"schemaVersion":2,"kind":"box-bounty","id":"bt-0123456789ab","repository":"owner/project","workCommit":"0123456789abcdef0123456789abcdef01234567","branch":"box-bounty/bt-0123456789ab","withChanges":false,"createdAt":"2026-10-13T11:20:00.000Z","state":{"kind":"open"},"reward":{"amount":25,"currency":"USD"},"terms":"merged-solution-earns-whole"}
+{"schemaVersion":4,"kind":"box-bounty","id":"bt-0123456789ab","repository":"owner/project","branch":"box-bounty/bt-0123456789ab","workCommit":"0123456789abcdef0123456789abcdef01234567","createdAt":"2026-10-13T11:20:00.000Z","reward":{"amount":25,"currency":"USD"}}
 -->
 ```
 
-**What changed in version 2 (BT11a, 13 October 2026):** `reward.amount` is no
-longer fixed at 0 — it carries the whole-dollar amount the owner had set when
-the bounty was posted. Everything else is unchanged.
+Version 4 is the only version read; any other reads as invalid. `post` writes the block once and nothing rewrites it.
+The block says nothing about how the bounty stands: GitHub does. The issue is open or closed, the poster's accept
+comment names the accepted solution, and with no accept comment exactly one solution merged into the bounty branch is it.
 
-**Since BT60 (10 November 2026):** the tool posts no bounty stating less than
-1, and the board lists none (`MINIMUM_REWARD_USD` in `format.ts` is the one
-number both read). A reader may still meet a block stating 0 in an issue an
-older release or another tool wrote: it is read as the fact it states, and
-never listed.
+The tool posts no bounty stating less than 1, and the board lists none (`MINIMUM_REWARD_USD` in `format.ts` is the one
+number both read).
 
 | Field | Meaning |
 |---|---|
-| `schemaVersion`, `kind` | Version `2`, format name `box-bounty`. |
+| `schemaVersion`, `kind` | Version `4`, format name `box-bounty`. |
 | `id` | `bt-` followed by exactly 12 lowercase hexadecimal digits. |
 | `repository` | GitHub `OWNER/REPO`, with letters, digits, `_`, `.`, and `-` in each part. |
-| `workCommit` | Exactly 40 lowercase hexadecimal digits identifying the published bounty branch tip to work from. |
 | `branch` | Exactly `box-bounty/` followed by `id`. |
-| `withChanges` | `true` when the branch carries the poster's work above its previous public base. |
+| `workCommit` | Exactly 40 lowercase hexadecimal digits identifying the published bounty branch tip to work from. |
 | `createdAt` | Creation time as an ISO 8601 UTC string. |
-| `state` | Exactly `{"kind":"open"}`, `{"kind":"closed-none"}`, or `{"kind":"closed-merged","pullRequest":7,"commit":"FULL_MERGE_SHA"}`. PR is a positive safe integer. Commit has 40 lowercase hexadecimal digits. |
-| `reward` | `{"amount":<whole dollars at or above 0>,"currency":"USD"}`. It is the amount in force at posting. |
-| `terms` | `merged-solution-earns-whole`: the merged solution earns all the reward. Other solutions and parts used by hand earn nothing. |
+| `reward` | `{"amount":<whole dollars at or above 0>,"currency":"USD"}`. It is the amount in force at posting. The accepted solution earns all of it. |
 
-The reward is a stated amount, not a paid one: payment is the poster's to make
-by hand, and posting an answer does not guarantee it. The visible issue text
-says the same number in words — the block and the listing never disagree.
+The reward is a stated amount, not a paid one, and posting an answer does not guarantee it. The visible issue text
+says the same number in words.
 
 To answer, fork the repository, branch from the bounty branch, and open a pull request against that branch in the original repository.
 The poster's tool lists answers and their changes. The poster chooses. The tool runs nothing a solver wrote.
-`workCommit` is the tool's publication plan tip. `withChanges` is true when that plan publishes one or more poster commits, including any task-needed uncommitted work.
-The tool publishes the closed state after finding the merge, or closes with none. If someone corrupts the block, closure still proceeds and the tool reports that the block was preserved.
 There is no promise that anyone watches, that an answer is used, or that anyone pays.
 
 The [standalone reader](../../tests/box/bounty/bt10-reader.mjs) uses public search without the tool's code.

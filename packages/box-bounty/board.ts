@@ -5,10 +5,9 @@
 
 import { spawnSync } from 'node:child_process';
 import { CHARGE_WORDS } from '../box-platform/src/charge-words.js';
-import { checkedPaying, payingShape, paymentLine, paymentOf, rewardDoubts, unsureOf, type Paying } from './pay.js';
+import { checkedPaying, paymentLine, paymentOf, rewardDoubts, unsureOf, type Paying } from './pay.js';
 import { boundAmount } from './format.js';
 import { isOpenStage, listRecords, type BountyRecord } from './record.js';
-import { readStored } from './keep.js';
 import { repositoryAddress } from './repository.js';
 import { quoteForeign } from './notice.js';
 
@@ -25,7 +24,6 @@ export const BOARD_DEFAULT = 'https://omakasebox.dev';
 const DEADLINE_MS = 2500;
 const ANSWER_BYTES_MAX = 65536;
 const READS_PER_COMMAND = 5;
-const ENDED_SHOWN = 5;
 const READ_FRESH_MS = 300000; // The board itself says polling faster gains nothing.
 
 const readKey = (id: string): string => `board_read:${id}`;
@@ -134,14 +132,6 @@ export function readBountyDetail(id: string): { readonly detail: Record<string, 
 const LOGIN = /^[a-z\d][a-z\d-]{0,38}(?:\[bot\])?$/i;
 const pagePath = (id: string): string => `/b/${id}/`;
 
-// The pay outcome's read, once, at close: who pays, from the bounty's own public answer (PF64). Undefined: the board is off.
-export function readPaying(id: string, solver: string | null): Paying | undefined {
-  const board = boardAddress();
-  if (solver === null || !LOGIN.test(solver) || board === '') return undefined;
-  const reply = boardCalls([{ path: `/bounties/${id}.json` }])[0];
-  return checkedPaying(reply === undefined ? null : jsonOf(reply), id, solver, board);
-}
-
 // ---- what the board says about a bounty -------------------------------------
 
 const PAYMENT_STATES = ['no-reward', 'nothing-owed', 'merged-not-on-default', 'owed', 'owner-decides', 'owner-chooses', 'recorded', 'confirmed', 'says-not-received'] as const;
@@ -226,18 +216,11 @@ export function readBountyFact(id: string): { readonly fact: BoardFact; readonly
   };
 }
 
-// What was read before the record's last change is out of date.
-function storedFact(root: string, id: string, record: BountyRecord | null = readStored(root, id).record): BoardFact | null {
-  try {
-    const value: unknown = JSON.parse(metaGet(root, readKey(id)) ?? 'null');
-    // A kept copy is read like an answer: one whose way of paying fails its shape, or from before it, reads as not read.
-    if (!isObject(value) || typeof value['kind'] !== 'string' || (value['kind'] === 'listed' && !payingShape(value['paying']))) return null;
-    const changed = record?.events.at(-1)?.at;
-    return changed !== undefined && typeof value['at'] === 'string' && value['at'] < changed ? null : value as unknown as BoardFact;
-  } catch { return null; }
+function storedFact(root: string, id: string): BoardFact | null {
+  return JSON.parse(metaGet(root, readKey(id)) ?? 'null') as BoardFact | null;
 }
 
-const postedOnGitHub = (record: BountyRecord): boolean => record.github !== undefined && record.github.issue !== null;
+const postedOnGitHub = (record: BountyRecord): boolean => record.stage !== 'posting' && record.github.issue !== null;
 
 // The website's 404 answer names the issues it does not list for the owner's maximum, as `owner/repo#number`. Another
 // issue of the same bounty id is not this one.
@@ -251,16 +234,9 @@ function aboveMaximumOf(text: string, github: BountyRecord['github']): boolean {
   } catch { return false; }
 }
 
-// Which bounties `status` speaks about: every open posted one, and the most
-// recently merged rewarded ones. A stated bound on unasked text.
-export function boardScope(root: string): readonly BountyRecord[] {
-  const all = listRecords(root).flatMap(entry => entry.record === null ? [] : [entry.record]);
-  const open = all.filter(record => isOpenStage(record.stage) && postedOnGitHub(record));
-  const merged = all.filter(record => paymentOf(record) !== null)
-    .sort((a, b) => (b.events.at(-1)?.at ?? '').localeCompare(a.events.at(-1)?.at ?? ''))
-    .slice(0, ENDED_SHOWN);
-  return [...open, ...merged];
-}
+// Which bounties `status` speaks about: every posted one it holds.
+export const boardScope = (root: string): readonly BountyRecord[] =>
+  listRecords(root).flatMap(entry => entry.record !== null && postedOnGitHub(entry.record) ? [entry.record] : []);
 
 /** The payment line of closed bounties `status` names without reading them: the website's word, and nothing unless it says money is owed. */
 export function closedPayLines(ids: readonly string[]): ReadonlyMap<string, string> {
@@ -305,29 +281,29 @@ export function readBoardFacts(root: string, onlyId?: string): void {
 }
 
 export function boardFact(root: string, record: BountyRecord): BoardFact | null {
-  if (boardAddress() === '') return null;
-  try { return boardScope(root).some(entry => entry.id === record.id) ? storedFact(root, record.id) : null; } catch { return null; }
+  if (boardAddress() === '' || !postedOnGitHub(record)) return null;
+  try { return storedFact(root, record.id); } catch { return null; }
 }
 
 // One line per open bounty: where it stands on the board. What is owed is payLine's, below.
 export function boardLine(root: string, record: BountyRecord): string | null {
-  if (boardAddress() === '' || !boardScope(root).some(entry => entry.id === record.id)) return null;
-  const fact = storedFact(root, record.id);
+  const fact = boardFact(root, record);
+  if (boardAddress() === '' || !postedOnGitHub(record)) return null;
   if (fact === null) return `board: not read yet; next: omakase-box status ${record.id}`;
   if (fact.kind === 'unreachable') return `board: not reachable (${fact.reason}); next: any command when online`;
   if (fact.kind === 'not-listed' && fact.aboveMaximum === true) return 'Not listed: above your maximum';
   if (fact.kind === 'not-listed') return `board: not listed yet — it reads GitHub every 15 minutes; next: omakase-box status ${record.id} later`;
-  return `board: listed (${record.github?.repository ?? 'this repository'}, ${fact.solutions} solution(s)) · ${fact.page}`;
+  return `board: listed (${record.github.repository}, ${fact.solutions} solution(s)) · ${fact.page}`;
 }
 
-/** Which way of paying applies to a merged bounty: the board's kept answer, else the one read at close. Undefined: no board. */
+/** Which way of paying applies: the board's answer, else not known. Undefined: no board. */
 export function payingOf(root: string, record: BountyRecord): Paying | undefined {
   const board = boardAddress();
   if (board === '') return undefined;
   // A reward in doubt is not the owner's promise yet, whatever the website says (BT102).
   if (rewardDoubts(record).length > 0) return { way: 'unknown', board };
   const fact = boardFact(root, record);
-  return (fact?.kind === 'listed' ? fact.paying : undefined) ?? record.github?.pay?.paying ?? { way: 'unknown', board };
+  return (fact?.kind === 'listed' ? fact.paying : undefined) ?? { way: 'unknown', board };
 }
 
 /** The one payment line of `status`, while money is owed; null when nothing is, or once it is paid (PF64). */
@@ -338,9 +314,9 @@ export function payLine(root: string, record: BountyRecord): string | null {
   if (payment !== null) {
     const paying = payingOf(root, record);
     if (paying?.way === 'paid') return null;
-    return paymentLine(record.id, payment.amount, payment.solver ?? fact?.to ?? null, paying, unsureOf(record));
+    return paymentLine(record.id, payment.amount, payment.solver, paying, unsureOf(record));
   }
-  // Open here, though the board already saw a merge, or leaves the choice to the owner.
+  // Nothing accepted here, though the board already saw a merge, or leaves the choice to the owner.
   const amount = fact?.amount ?? boundAmount(record);
   if (fact === null || amount === undefined || !isOpenStage(record.stage) || !['owed', 'owner-decides', 'owner-chooses'].includes(fact.payment)) return null;
   return paymentLine(record.id, amount, fact.to, rewardDoubts(record).length > 0 ? { ...fact.paying, way: 'unknown' } : fact.paying);

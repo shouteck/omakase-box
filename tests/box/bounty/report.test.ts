@@ -121,10 +121,9 @@ describe('several answers — each is its own attempt', () => {
     expectRefusal(() => applyGitHub(repo, id), 'commit-missing');
     expectRefusal(() => applyGitHub(repo, id, 9), 'github-pr-missing');
     const applied = applyGitHub(repo, id, 2);
-    expect(applied.outcome).toBe('applied');
-    expect(applied.attempt).toBe(2);
+    expect(applied.merged.already).toBe(false);
+    expect(applied.n).toBe(2);
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('fixed\n');
-    expect(readRecord(repo, id).events.at(-1)!.solution?.pr).toBe(2);
   }, 90000);
 });
 

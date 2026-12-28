@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyBounty, closeBounty, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
-import { fixture, headOfPull, postedFixture, refused, type GithubFixture } from './github-fixture.js';
+import { fixture, headOfPull, postedFixture, type GithubFixture } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
 
 // Run on the other machine: its own clone.
@@ -40,7 +40,7 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
     const b = machineB(world);
     b.on(() => {
       const result = applyBounty(b.repo, world.id, 1, { commit: headOfPull(world, 1) });
-      expect(result.outcome).toBe('applied');
+      expect(result.merged.already).toBe(false);
       expect(git(b.repo, ['merge-base', '--is-ancestor', world.waitingPr, 'HEAD'])).toBe('');
       expect(loadRecord(b.repo, world.id).github!.pending).toBeNull();
       const ended = renderStatus(b.repo);
@@ -64,34 +64,25 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
     const head = git(world.repo, ['rev-parse', 'HEAD']);
     const status = renderStatus(world.repo);
     expect(status).toContain('no open bounties');
-    expect(loadRecord(world.repo, world.id).stage).toBe('applied');
-    expect(loadRecord(world.repo, world.id).events.at(-1)?.command).toBe('shared');
-    expect(applyBounty(world.repo, world.id, 1, { commit: headOfPull(world, 1) }).outcome).toBe('applied');
+    expect(applyBounty(world.repo, world.id, 1, { commit: headOfPull(world, 1) }).merged.already).toBe(true);
     closeBounty(world.repo, world.id);
     expect(world.state().comments.length).toBe(comments);
     expect(git(world.repo, ['rev-parse', 'HEAD'])).toBe(head);
   }, { prAuthor: 'solver1' }));
 
-  it('two machines racing: the second has already collected, sees the first\'s merge, and merges nothing', () => postedFixture(world => {
+  it('two machines racing: the second has already looked, merges the accepted solution itself and posts nothing', () => postedFixture(world => {
     const b = machineB(world);
     b.on(() => lookBounty(b.repo, world.id, 1));
     const c = machineB(world);
     c.on(() => applyBounty(c.repo, world.id, 1, { commit: headOfPull(world, 1) }));
-    const before = git(b.repo, ['rev-parse', 'HEAD']);
-    b.on(() => refused(() => applyBounty(b.repo, world.id, 1, { commit: headOfPull(world, 1) }), 'github-ending-unconfirmed'));
-    expect(git(b.repo, ['rev-parse', 'HEAD'])).toBe(before);
-    git(b.repo, ['pull', '-q', '--no-rebase', c.repo, 'main']);
-    const head = git(b.repo, ['rev-parse', 'HEAD']);
-    b.on(() => {
-      expect(applyBounty(b.repo, world.id, 1, { commit: headOfPull(world, 1) }).outcome).toBe('applied');
-      expect(loadRecord(b.repo, world.id).events.at(-1)?.command).toBe('shared');
-    });
-    expect(git(b.repo, ['rev-parse', 'HEAD'])).toBe(head);
+    const comments = world.state().comments.length;
+    b.on(() => expect(applyBounty(b.repo, world.id, 1, { commit: headOfPull(world, 1) })).toMatchObject({ merged: { already: false }, accepted: { posted: false } }));
+    expect(world.state().comments).toHaveLength(comments);
   }, { prAuthor: 'solver1' }));
 
   it('close on a second machine ends it on GitHub', () => postedFixture(world => {
     const b = machineB(world);
-    b.on(() => expect(closeBounty(b.repo, world.id, 'not wanted').outcome).toBe('rejected'));
+    b.on(() => expect(closeBounty(b.repo, world.id).outcome).toBe('closed'));
     expect(world.state().issues[0]!.state).toBe('closed');
   }, { prAuthor: 'solver1' }));
 
