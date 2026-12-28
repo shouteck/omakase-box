@@ -52,7 +52,7 @@ describe('BT117: two copies of one project', { timeout: 180000 }, () => {
     b.on(() => expect(closeBounty(b.repo, world.id).outcome).toBe('closed'));
     const comments = world.state().comments.length;
     expect(renderStatus(world.repo)).toContain('no open bounties');
-    expect(loadRecord(world.repo, world.id).stage).toBe('withdrawn');
+    expect(loadRecord(world.repo, world.id).stage).toBe('closed');
     closeBounty(world.repo, world.id);
     expect(world.state().comments).toHaveLength(comments);
   }, solver));

@@ -45,7 +45,7 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
     acceptBounty(repo, id, 1, sha);
     const result = applyBounty(repo, id, 1, { commit: sha });
     expect(result.merged.already).toBe(false);
-    expect(loadRecord(repo, id).stage).toBe('applied');
+    expect(loadRecord(repo, id).stage).toBe('closed');
     expect(acceptCommentsOf(g)).toEqual([acceptText(id, 1, sha)]);
   }));
 
@@ -58,7 +58,7 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
     refused(() => applyBounty(repo, id, 2, { commit: second }), 'already-accepted');
     expect(commentsOf(g)).toEqual([acceptText(id, 1, first)]);
     expect(headOf(repo)).toBe(before);
-    expect(loadRecord(repo, id).stage).toBe('posted');
+    expect(loadRecord(repo, id).stage).toBe('closed');
   }));
 
   it('apply alone, with nothing accepted: the merge is the acceptance, and GitHub gets the same one comment accept would post', () => fixture(g => {

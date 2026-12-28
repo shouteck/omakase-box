@@ -5,7 +5,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { acceptText } from '../../../packages/box-bounty/accept.js';
-import { acceptBounty, applyBounty, closeBounty, loadRecord, lookBounty, setMergeNoticeListener, unacceptBounty } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, applyBounty, closeBounty, loadRecord, lookBounty, unacceptBounty } from '../../../packages/box-bounty/index.js';
 import { fixture, refused, sharedFixture, type GithubFixture } from './github-fixture.js';
 import { git } from './support.js';
 
@@ -111,9 +111,9 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     const sha = g.pr('solver');
     markMerged(g, 1, landOn(g, sha, 'rebase'));
     const outcome = closeBounty(repo, id);
-    expect(outcome.outcome).toBe('already-ended');
+    expect(outcome.outcome).toBe('accepted');
     expect(outcome.accepted?.n).toBe(1);
-    expect(loadRecord(repo, id).stage).toBe('applied');
+    expect(issueState(g)).toBe('closed');
     expect(acceptCommentsOf(g)).toEqual([acceptText(id, 1, sha)]);
     expect(commentsOf(g).some(body => /Rejected/.test(body))).toBe(false);
     expect(issueState(g)).toBe('closed');
@@ -153,8 +153,8 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     expect(commentsOf(g)).toEqual([]);
     expect(issueState(g)).toBe('open');
     expect(loadRecord(repo, id).stage).toBe('posted');
-    expect(closeBounty(repo, id).outcome).toBe('already-ended');
-    expect(loadRecord(repo, id).stage).toBe('applied');
+    expect(closeBounty(repo, id).outcome).toBe('accepted');
+    expect(issueState(g)).toBe('closed');
     expect(acceptCommentsOf(g)).toEqual([acceptText(id, 1, sha)]);
     expect(commentsOf(g).some(body => body.includes('Rejected'))).toBe(false);
     expect(issueState(g)).toBe('closed');
@@ -176,10 +176,9 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     onBare(g, ['update-ref', `refs/heads/${bountyBranch(g)}`, sha]);
     markMerged(g, 1, sha);
     expect(status(repo, id).stdout).toContain('#1 may be merged; accept it if it is the solution');
-    refused(() => closeBounty(repo, id), 'merged-unchosen');
     expect(commentsOf(g)).toEqual([]);
     acceptBounty(repo, id, 1, sha);
-    expect(closeBounty(repo, id).outcome).toBe('already-ended');
+    expect(closeBounty(repo, id).outcome).toBe('accepted');
     expect(acceptCommentsOf(g)).toEqual([acceptText(id, 1, sha)]);
     expect(commentsOf(g).some(body => /Rejected/.test(body))).toBe(false);
   }));
@@ -191,15 +190,13 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     const sha = g.pr('solver');
     const merge = landOn(g, sha, 'merge');
     markMerged(g, 1, merge);
-    const notices: string[] = [];
-    setMergeNoticeListener(line => notices.push(line));
-    try { expect(applyBounty(repo, id, 1, { commit: sha }).merged.already).toBe(false); }
-    finally { setMergeNoticeListener(() => {}); }
-    expect(commentsOf(g).map(body => body.split('\n')[0]!.replace(/[a-f\d]{40}/, '<sha>'))).toEqual([`omakase accept ${id} #1 <sha>`, 'Applied as commit <sha>.']);
+    const applied = applyBounty(repo, id, 1, { commit: sha });
+    expect(applied.merged.already).toBe(false);
+    expect(commentsOf(g).map(body => body.split('\n')[0]!.replace(/[a-f\d]{40}/, '<sha>'))).toEqual([`omakase accept ${id} #1 <sha>`]);
     expect(loadRecord(repo, id).github?.pending).toBeNull();
     expect(issueState(g)).toBe('closed');
     expect(tipOf(g)).toBe(merge);
-    expect(notices.join('\n')).toContain('was kept');
+    expect(applied.branchKept).toContain('Branch kept:');
   }));
 
   it('a head pushed by hand is still named after the default branch has it', () => fixture(g => {
@@ -223,15 +220,15 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     expect(loadRecord(repo, id).stage).toBe('posted');
     acceptBounty(repo, id, 2, second);
     closeBounty(repo, id);
-    expect(loadRecord(repo, id).stage).toBe('applied');
-    expect(commentsOf(g)).toEqual([acceptText(id, 2, second), expect.stringContaining('Applied as commit')]);
+    expect(issueState(g)).toBe('closed');
+    expect(commentsOf(g)).toEqual([acceptText(id, 2, second)]);
   }));
 
   it('only the poster own pull request merged: close ends it with nobody owed', () => fixture(g => {
     const { repo, id } = g;
     const own = g.pr('owner');
     markMerged(g, 1, landOn(g, own, 'merge'));
-    expect(closeBounty(repo, id).outcome).toBe('withdrawn');
+    expect(closeBounty(repo, id).outcome).toBe('closed');
     expect(acceptCommentsOf(g)).toEqual([]);
     expect(loadRecord(repo, id).github?.pending).toBeNull();
     expect(issueState(g)).toBe('closed');

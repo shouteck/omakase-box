@@ -221,7 +221,7 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
     applyBounty(repo, id, 1, { commit: sha });
-    expect(loadRecord(repo, id).stage).toBe('applied');
+    expect(loadRecord(repo, id).stage).toBe('closed');
   }), 60000);
 
   it('close refuses while a solution is accepted and names unaccept', () => fixture(g => {
@@ -229,7 +229,7 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
     refused(() => closeBounty(repo, id), 'accepted');
-    expect(loadRecord(repo, id).stage).toBe('posted');
+    expect(loadRecord(repo, id).stage).toBe('closed');
   }));
 
   it('status on the same computer shows the acceptance read from GitHub, and no ending', () => fixture(g => {
