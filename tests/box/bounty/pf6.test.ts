@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { BOUNTY_COMMANDS, SETUP_USAGE, SKILL_TEXT } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, ROOT, runRoot } from './support.js';
 
-const documents = ['docs/box-v4/LAUNCH.md'];
+const documents = ['docs/box-v4/launch/LISTING.md'];
 const read = (path: string): string => {
   expect(existsSync(join(ROOT, path)), path).toBe(true);
   return readFileSync(join(ROOT, path), 'utf8');
@@ -35,12 +35,12 @@ describe('PF6 launch copy contract', () => {
     expect(SKILL_TEXT).toMatch(/omakase-box discover[\s\S]*omakase-box take <id>[\s\S]*omakase-box submit <id>[\s\S]*omakase-box status <id>/);
     expect(SKILL_TEXT).toContain('For every command and option, run `omakase-box help`.');
     expect(SKILL_TEXT).toContain('Public GitHub repositories only.');
-    expect(SKILL_TEXT).toContain('Stripe is paid automatically when the poster has it on.');
+    expect(SKILL_TEXT).toContain('With Stripe, payment is automatic if the poster has turned it on.');
     expect(commands(SKILL_TEXT).filter(command => !knownCommands.has(command))).toEqual([]);
     expect(SKILL_TEXT).not.toMatch(promises);
   });
-  it('the launch plan points to the branded MCP endpoint', () => {
-    expect(read(documents[0]!)).toContain('<https://omakasebox.dev/mcp>');
+  it('the listing points to the branded MCP endpoint', () => {
+    expect(read(documents[0]!)).toContain('https://omakasebox.dev/mcp');
   });
   it('setup installs exactly the skill bytes that the launch describes', () => {
     const home = runRoot('pf6-skill');

@@ -50,7 +50,7 @@ describe('omakase-box setup', { timeout: 60000 }, () => {
     expect(run.stdout.split('\n')).toEqual([
       'omakase-box: up to date',
       'Skill added for your agents',
-      'Maximum per bounty: $1. To change it, or to pay or get paid automatically: omakasebox.dev/me',
+      'Default maximum per bounty: $1. To change it, or to pay or get paid automatically: omakasebox.dev/me',
       'Start a new agent session to use it.',
       'Undo: omakase-box setup --remove',
       ''

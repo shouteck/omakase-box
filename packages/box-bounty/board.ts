@@ -106,25 +106,25 @@ export const BOUNTY_FEED_PATH = '/bounties.json';
 const FEED_PAGE_BYTES_MAX = 100_000;
 /** One page of the board's feed (PF24's discover): its answer, or why it was not read. A page is at most 100 KB, the board's own stated bound. */
 export function readFeedPage(query: string): { readonly page: Record<string, unknown> } | { readonly failed: string } {
-  if (boardAddress() === '') return { failed: 'the board is off' };
+  if (boardAddress() === '') return { failed: 'Omakase Box is off' };
   const reply = boardCalls([{ path: `${BOUNTY_FEED_PATH}?${query}` }], FEED_PAGE_BYTES_MAX)[0]!;
   if ('failed' in reply) return { failed: reply.failed };
   const page = jsonOf(reply);
   if (page !== null) return { page };
   if (reply.status === 400) {
-    try { const error = (JSON.parse(reply.text) as { error?: unknown }).error; if (typeof error === 'string') return { failed: `the board refused: ${quoteForeign(error.slice(0, 200))}` }; } catch { /* unreadable: said below */ }
+    try { const error = (JSON.parse(reply.text) as { error?: unknown }).error; if (typeof error === 'string') return { failed: `Omakase Box refused: ${quoteForeign(error.slice(0, 200))}` }; } catch { /* unreadable: said below */ }
   }
-  return { failed: reply.status !== 200 ? `the board answered ${reply.status}` : 'its answer was unreadable' };
+  return { failed: reply.status !== 200 ? `Omakase Box answered ${reply.status}` : 'its answer was unreadable' };
 }
 
 /** One bounty's public detail (PF25's take): its answer, or why it was not read. */
-export function readBountyDetail(id: string): { readonly detail: Record<string, unknown> } | { readonly failed: string } {
-  if (boardAddress() === '') return { failed: 'the board is off' };
+export function readBountyDetail(id: string): { readonly detail: Record<string, unknown> } | { readonly failed: string; readonly notListed?: true } {
+  if (boardAddress() === '') return { failed: 'Omakase Box is off' };
   const reply = boardCalls([{ path: `/bounties/${id}.json` }])[0]!;
   if ('failed' in reply) return { failed: reply.failed };
-  if (reply.status === 404) return { failed: 'the board does not list it' };
+  if (reply.status === 404) return { failed: 'Omakase Box does not list it', notListed: true };
   const detail = jsonOf(reply);
-  return detail === null ? { failed: reply.status !== 200 ? `the board answered ${reply.status}` : 'its answer was unreadable' } : { detail };
+  return detail === null ? { failed: reply.status !== 200 ? `Omakase Box answered ${reply.status}` : 'its answer was unreadable' } : { detail };
 }
 
 // ---- what the board says about a person ------------------------------------
@@ -181,7 +181,7 @@ function factFrom(id: string, detail: Record<string, unknown>, at: string, payee
     charge: isObject(payment['charge']) && typeof payment['charge']['state'] === 'string' && Object.hasOwn(CHARGE_WORDS, payment['charge']['state']) ? payment['charge']['state'] : null,
     stripe: recorded['source'] === 'stripe',
     paypal: recorded['source'] === 'paypal',
-    paypalCharge: isObject(payment['charge']) && payment['charge']['whose_word'] === 'the board\'s, from PayPal\'s answer'
+    paypalCharge: isObject(payment['charge']) && payment['charge']['whose_word'] === 'Omakase Box\'s, from PayPal\'s answer'
   };
 }
 
@@ -191,7 +191,7 @@ export function readBountyView(id: string): { readonly fact: BoardFact; readonly
   if (boardAddress() === '') return null;
   const at = new Date().toISOString();
   const read = readBountyDetail(id);
-  if ('failed' in read) return { fact: read.failed === 'the board does not list it' ? { kind: 'not-listed', at } : { kind: 'unreachable', at, reason: read.failed }, poster: null, state: null, accepted: null, repository: null };
+  if ('failed' in read) return { fact: read.notListed === true ? { kind: 'not-listed', at } : { kind: 'unreachable', at, reason: read.failed }, poster: null, state: null, accepted: null, repository: null };
   const bounty = isObject(read.detail['bounty']) ? read.detail['bounty'] : {};
   const accepted = isObject(bounty['accepted']) ? countOr(bounty['accepted']['pull_request']) : null;
   return {
@@ -208,7 +208,7 @@ export function readBountyFact(id: string): { readonly fact: BoardFact; readonly
   if (boardAddress() === '') return null;
   const at = new Date().toISOString();
   const read = readBountyDetail(id);
-  if ('failed' in read) return { fact: read.failed === 'the board does not list it' ? { kind: 'not-listed', at } : { kind: 'unreachable', at, reason: read.failed }, poster: null };
+  if ('failed' in read) return { fact: read.notListed === true ? { kind: 'not-listed', at } : { kind: 'unreachable', at, reason: read.failed }, poster: null };
   const bounty = isObject(read.detail['bounty']) ? read.detail['bounty'] : {};
   return {
     fact: factFrom(id, read.detail, at) ?? { kind: 'unreachable', at, reason: 'its answer could not be read' },
@@ -289,11 +289,11 @@ export function boardFact(root: string, record: BountyRecord): BoardFact | null 
 export function boardLine(root: string, record: BountyRecord): string | null {
   const fact = boardFact(root, record);
   if (boardAddress() === '' || !postedOnGitHub(record)) return null;
-  if (fact === null) return `board: not read yet; next: omakase-box status ${record.id}`;
-  if (fact.kind === 'unreachable') return `board: not reachable (${fact.reason}); next: any command when online`;
+  if (fact === null) return `Omakase Box: not read yet; next: omakase-box status ${record.id}`;
+  if (fact.kind === 'unreachable') return `Omakase Box: not reachable (${fact.reason}); next: any command when online`;
   if (fact.kind === 'not-listed' && fact.aboveMaximum === true) return 'Not listed: above your maximum';
-  if (fact.kind === 'not-listed') return 'board: not listed yet; it checks GitHub every minute';
-  return `board: listed (${record.github.repository}, ${fact.solutions} solution(s)) · ${fact.page}`;
+  if (fact.kind === 'not-listed') return 'Omakase Box: not listed yet; it checks GitHub every minute';
+  return `Omakase Box: listed (${record.github.repository}, ${fact.solutions} solution(s)) · ${fact.page}`;
 }
 
 /** Which way of paying applies: the board's answer, else not known. Undefined: no board. */

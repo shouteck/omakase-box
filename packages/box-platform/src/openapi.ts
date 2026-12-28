@@ -7,7 +7,7 @@ const NOT_FOUND: Schema = { type: 'object', properties: { error: { type: 'string
 const content = (type: string, schema: Schema, description: string) => ({ description, content: { [type]: { schema } } });
 const refusals: Readonly<Record<string, object>> = {
   [FIND_BOUNTIES.name]: { 400: content('application/json', ERROR, 'What is wrong with the request, and the next step.') },
-  [GET_BOUNTY.name]: { 404: content('application/json', NOT_FOUND, 'Not on the board, and the next step.') }
+  [GET_BOUNTY.name]: { 404: content('application/json', NOT_FOUND, 'Not on Omakase Box, and the next step.') }
 };
 
 const operation = (call: Call) => ({

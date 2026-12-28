@@ -91,14 +91,14 @@ export async function startLocal(options: { schema: string; out: string; port?: 
       response.end(Buffer.from(await answer.arrayBuffer()));
     } catch (error) {
       thrown = error instanceof Error ? { name: error.name, message: error.message } : { name: 'Error', message: String(error) };
-      response.writeHead(500, { 'content-type': 'text/plain' }).end(`The board failed: ${String(error)}`);
+      response.writeHead(500, { 'content-type': 'text/plain' }).end(`Omakase Box failed: ${String(error)}`);
     } finally {
       boardRequestListener?.({ method, path, status, ms: Math.round(performance.now() - started), ...(thrown === undefined ? {} : { error: thrown }) });
     }
   });
   await new Promise<void>(done => server.listen(options.port ?? 0, '127.0.0.1', done));
   const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('the board has no port');
+  if (address === null || typeof address === 'string') throw new Error('Omakase Box has no port');
   return {
     url: `http://localhost:${address.port}`, standin, env,
     refresh: () => refresh(env),

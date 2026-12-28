@@ -108,7 +108,7 @@ describe('the Bounties page: Open and Completed', () => {
       expect(await tabs.nth(1).getAttribute('aria-current')).toBeNull();
       expect(await page.locator('main h1').innerText()).toBe('Bounties');
       expect(await page.locator('main h1').evaluate(node => getComputedStyle(node).position)).toBe('absolute');
-      expect(await page.locator('main').innerText()).toContain('Solve one on GitHub. If yours is accepted, you get paid.');
+      expect(await page.locator('main').innerText()).toContain('Solve one on GitHub. If yours is accepted, you earn the reward.');
     } finally { await close(); }
   });
 
@@ -135,7 +135,7 @@ describe('the Bounties page: Open and Completed', () => {
       expect(await page.locator('main nav[aria-label="Bounties"] a[aria-current="page"]').innerText()).toContain('Completed');
       await page.goBack();
       await page.waitForURL(url => !url.toString().includes('show='));
-      expect(await page.title()).toBe('Open bounties, omakase-box');
+      expect(await page.title()).toBe('Open bounties · Omakase Box');
     } finally { await close(); }
   });
 

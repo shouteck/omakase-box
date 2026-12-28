@@ -1,6 +1,6 @@
 import Scene from '../components/Scene.jsx';
 import CopyCommand from '../components/CopyCommand.jsx';
-import { ArrowIcon, MessageIcon, CodeIcon, KeyIcon, LockIcon, ShieldIcon, ZapIcon, ClickIcon, HandIcon, CheckIcon, ClaudeMark, TerminalIcon, CursorMark, GeminiMark, Avatar, BoxMark } from '../components/icons.jsx';
+import { ArrowIcon, MessageIcon, CodeIcon, KeyIcon, ShieldIcon, ZapIcon, ClickIcon, HandIcon, CheckIcon, ClaudeMark, TerminalIcon, CursorMark, GeminiMark, Avatar, BoxMark } from '../components/icons.jsx';
 
 // The home page, as the owner approved it (design: home.html). Its words and layout are not to be changed here.
 
@@ -32,13 +32,12 @@ export default function Page() {
               <div className="scan box">
                 <div className="ln"><MessageIcon /><span className="mono">TASK.md</span><span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8 }}><CheckIcon /></span></div>
                 <div className="ln"><CodeIcon /><span className="mono">src/schedule.ts</span><span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8 }}><CheckIcon /></span></div>
-                <div className="ln env"><KeyIcon /><span className="mono">.env</span><span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8 }}><span className="chip amber"><LockIcon />stays here</span></span></div>
-                <i className="beam" />
+                <div className="ln env"><KeyIcon /><span className="mono">.env</span><span className="r" style={{ display: 'flex', alignItems: 'center', gap: 8 }}><span className="chip amber">not committed</span></span></div>
               </div>
             </div>
             <div>
-              <h3>Keeps secrets back.</h3>
-              <p className="soft">Files like .env stay out. The rest is scanned first.</p>
+              <h3>You choose what to share.</h3>
+              <p className="soft">Only your task and what you commit go public.</p>
             </div>
           </div>
           <div className="bn rv w2">

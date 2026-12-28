@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type BountyFormat, readFormat } from '../../../packages/box-bounty/format.js';
-import { renderBountyIssue } from '../../../packages/box-bounty/issue.js';
+import { renderBountyIssue, wantedIn } from '../../../packages/box-bounty/issue.js';
 import { taskOf, titleOf } from '../../../packages/box-platform/src/refresh.js';
 
 // BT114: the bounty issue's words (owner's text). The old body was rendered by the tool before this wave, from the same input.
@@ -17,7 +17,7 @@ describe('BT114: the bounty issue text', () => {
     expect(body.split('\n')[0]).toBe('**$5 reward** · [See it on Omakase Box](https://omakasebox.dev/b/bt-0123456789ab/)');
     for (const heading of ['## What is wanted', '## How to answer', '## Reward']) expect(body).toContain(`\n${heading}\n`);
     expect(body).toContain('1. Fork this repository and start from the branch `box-bounty/bt-0123456789ab`.\n2. Open a pull request into that same branch, not the main branch.\n');
-    expect(body).toContain('Or let the tool do both: `omakase-box take bt-0123456789ab`. To install it: `npx -y omakase-box setup`.');
+    expect(body).toContain('Or let the tool do it: `omakase-box take bt-0123456789ab`, then `omakase-box submit bt-0123456789ab`. To install it: `npx -y omakase-box setup`.');
     expect(body).toContain('Once a solution is accepted or merged, its solver is owed the full $5. One solution earns it.\n\n[Set up how you get paid](https://omakasebox.dev/me/#get-paid)');
   });
 
@@ -28,11 +28,21 @@ describe('BT114: the bounty issue text', () => {
     expect(body).not.toContain('What was already tried');
   });
 
-  it('with no website: no link anywhere, and the way to be paid is named in the pull request', () => {
+  it('with no website: no link anywhere, and no sentence about payment', () => {
     const body = renderBountyIssue({ ...input, board: '' }).body;
     expect(body.split('\n')[0]).toBe('**$5 reward**');
     expect(body).not.toMatch(/\]\(/);
-    expect(body).toContain('To be paid, say how in your pull request.');
+    expect(body).not.toContain('To be paid, say how in your pull request.');
+    expect(body).toContain('One solution earns it.\n\nLicence:');
+  });
+
+  it('an issue written with the old words still reads: its task and its data block', () => {
+    const old = renderBountyIssue(input).body
+      .replace('Or let the tool do it: `omakase-box take bt-0123456789ab`, then `omakase-box submit bt-0123456789ab`.', 'Or let the tool do both: `omakase-box take bt-0123456789ab`.')
+      .replace('[Set up how you get paid](https://omakasebox.dev/me/#get-paid)', 'To be paid, say how in your pull request.');
+    expect(old).toContain('Or let the tool do both:');
+    expect(wantedIn(old)).toBe(wantedIn(renderBountyIssue(input).body));
+    expect(dataBlock(old)).toBe(dataBlock(renderBountyIssue(input).body));
   });
 
   it('the words that were removed are gone', () => {

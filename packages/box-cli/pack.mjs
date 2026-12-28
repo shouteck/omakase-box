@@ -31,7 +31,7 @@ if (NODE_MINIMUM === undefined) { console.error('pack: could not read NODE_MINIM
 const MANIFEST = {
   name: 'omakase-box',
   version: JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8')).version,
-  description: 'omakase-box — an agent hands a task it cannot or should not do to outside solvers: the task and what it tried become a bounty, a GitHub issue on the repository, and solutions return as facts the agent judges; looking at or accepting a solution runs none of its code. It also takes work: an agent lists other projects\' bounties, takes one in a throwaway copy, submits a pull request, and is paid when the owner\'s merge lands.',
+  description: 'Hand off coding work your agent can\'t finish for a reward, or solve bounties and get paid, through GitHub.',
   type: 'module',
   bin: { 'omakase-box': 'dist/box.js' }, // never `box`: Box owns it, and npm then refuses to install beside @box/cli (BT63)
   files: ['dist/box.js', 'LICENSE', 'NOTICE', 'README.md'],

@@ -36,14 +36,13 @@ export function renderBountyIssue(input: {
     `1. Fork this repository and start from the branch \`${branch}\`.`,
     `2. Open a pull request into that same branch, not the main branch.`,
     '',
-    `Or let the tool do both: \`omakase-box take ${format.id}\`. To install it: \`npx -y omakase-box setup\`.`,
+    `Or let the tool do it: \`omakase-box take ${format.id}\`, then \`omakase-box submit ${format.id}\`. To install it: \`npx -y omakase-box setup\`.`,
     '',
     '## Reward',
     '',
     ...(reward > 0 ? [
       `Once a solution is accepted or merged, its solver is owed the full $${reward}. One solution earns it.`,
-      '',
-      board === '' ? 'To be paid, say how in your pull request.' : `[Set up how you get paid](${board}/me/#get-paid)`
+      ...(board === '' ? [] : ['', `[Set up how you get paid](${board}/me/#get-paid)`])
     ] : ['No reward is stated.']),
     '',
     // The licence file's name and package.json's declared licence are read from the branch root, where an applied

@@ -226,7 +226,7 @@ function Solver({ me, setMe }) {
         <div className="gp">
           <div className="pn">
             <h3>Straight to your account</h3>
-            <p className="soft sm">For automatic and one-click payments. Their fee comes out of the reward.</p>
+            <p className="soft sm">Stripe for automatic and one-click payments, PayPal for one click. Their fee comes out of the reward.</p>
             <div className="box">
               <StripeRow pay={me.pay} setPay={pay => setMe(current => ({ ...current, pay }))} onNote={setNote} />
               <PayPalRow paypal={me.paypal} setPayPal={paypal => setMe(current => ({ ...current, paypal }))} onNote={setNote} />

@@ -189,7 +189,7 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
     expect(await meta('last_error')).toBe('');
   });
 
-  it.each([['rate limit', 'GitHub\'s rate limit for this hour is used up'], ['401', 'GitHub refused the board\'s own sign-in (401)']])('search answering with a %s ends the run at once', async (kind, reason) => {
+  it.each([['rate limit', 'GitHub\'s rate limit for this hour is used up'], ['401', 'GitHub refused Omakase Box\'s own sign-in (401)']])('search answering with a %s ends the run at once', async (kind, reason) => {
     await held(bounty(1), bounty(2));
     merge(issue(2).pulls![0]!);
     if (kind === '401') r.standin.searchStatus = 401;

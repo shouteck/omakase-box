@@ -145,7 +145,7 @@ export default function BountyView() {
   return (
     <div className="btop">
       <h1>Not on Omakase Box</h1>
-      <p className="soft">It may be closed, private or above its owner&apos;s maximum.</p>
+      <p className="soft">If you just posted it, wait a minute. It may also be private or above its poster’s maximum.</p>
       <div style={{ marginTop: 20 }}><a className="btn s" href="/board/"><span>Browse bounties</span></a></div>
     </div>
   );

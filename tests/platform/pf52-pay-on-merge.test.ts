@@ -253,7 +253,7 @@ describe('PF52: payout connection after a refused payment', () => {
     const after = await fact();
     expect(after).toMatchObject({ automatic_payment: false, automatic_payment_to: [] });
     expect(after.payment.charge.words).toContain('Automatic payment is off for this bounty');
-    expect(after.payment.charge.words).toContain('pay from the bounty page');
+    expect(after.payment.charge.words).toContain('pay with one click or by hand');
     await recordByHand(r.env.DB, id, SOLVER, at(3));
     expect((await (await get(`/bounties/${id}.json`)).json() as any).bounty.payment.recorded_paid.source).toBe('board');
     await settleTwice(); expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);

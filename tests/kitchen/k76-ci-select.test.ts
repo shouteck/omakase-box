@@ -55,7 +55,7 @@ describe('K76: ci-select answers from the changed paths', () => {
     [12, ['docs/box-v4/KITCHEN.md'], false],
     // Files a kitchen test reads that product tests read too: the full run owes them.
     [13, ['kitchen/demo/gh-standin.cjs'], true],
-    [14, ['waves/BT80.md', 'docs/box-v4/LAUNCH.md'], true]
+    [14, ['waves/BT80.md', 'docs/box-v4/launch/LISTING.md'], true]
   ];
   it.each(TABLE)('row %i: %j -> full=%s', (_row, paths, full) => {
     const { repo, before, after } = pushOf(paths);

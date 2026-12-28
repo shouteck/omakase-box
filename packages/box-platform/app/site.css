@@ -70,8 +70,6 @@
 .om .vis{height:220px;display:grid;place-items:center;min-width:0}
 .om .vis>*{width:100%}
 .om .scan{position:relative;max-width:440px;overflow:hidden}
-.om .beam{position:absolute;left:0;right:0;top:0;height:56px;background:linear-gradient(transparent,color-mix(in srgb,var(--link) 26%,transparent));border-bottom:2px solid var(--link);animation:om-scan 3.2s ease-in-out infinite}
-@keyframes om-scan{0%{transform:translateY(-60px)}70%,100%{transform:translateY(190px)}}
 .om .shield{position:relative;height:200px;display:grid;place-items:center;color:var(--ok)}
 .om .shield i{position:absolute;width:88px;height:88px;border-radius:50%;border:1.5px solid var(--ok);animation:om-pulse 3.6s linear infinite}
 .om .shield i:nth-child(2){animation-delay:1.2s}
@@ -265,7 +263,6 @@
 }
 @media(prefers-reduced-motion:reduce){
   .om *,.om *::after{animation:none!important;transition:none!important}
-  .om .beam{display:none}
 }
 @media(min-width:681px) and (max-width:1000px){
   .om .move{gap:4px}
@@ -821,3 +818,8 @@
 .om dialog.pw .pc .mc{flex:none}
 .om dialog.pw .pc .go{width:auto;margin:0 0 0 auto;padding:14px 30px}
 .om dialog.pw .pc button:focus-visible,.om dialog.pw .pc a:focus-visible,.om dialog.pw .pc input:focus-visible{outline:2px solid #9dbfec;outline-offset:2px}
+/* SW2: "Rather type it yourself?": command left, words right; under 640 px the words go under the command, left aligned, 4 px apart. */
+.om .cmdrows .ln{flex-wrap:wrap;row-gap:4px}
+.om .cmdrows .mono{min-width:0;overflow-wrap:anywhere}
+.om .cmdrows .r{display:flex;align-items:center}
+@media(max-width:639px){.om .cmdrows .r{flex-basis:100%;margin-left:0}}

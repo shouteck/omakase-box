@@ -93,7 +93,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     }
   },
   apply: {
-    label: 'omakase-box apply', usage: 'omakase-box apply [<id>] [<n> <commit>] [--reward <whole dollars>] [--repo <path>]',
+    label: 'omakase-box apply', usage: 'omakase-box apply <id> <n> <commit> [--reward <whole dollars>] [--repo <path>]',
     blurb: 'merge a solution into your current branch; this also accepts it',
     example: 'omakase-box apply bt-a1b2c3d4e5f6 62 3f2a9c1',
     positionals: 3,

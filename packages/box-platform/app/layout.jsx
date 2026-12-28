@@ -6,10 +6,10 @@ import { REPOSITORY } from '../components/repository.js';
 
 const DESCRIPTION = 'Work your agent can\'t finish, finished. Your agent\'s task goes out as a GitHub issue; solutions come back as pull requests. Omakase Box never holds money.';
 export const metadata = {
-  title: 'omakase-box',
+  title: 'Omakase Box',
   description: DESCRIPTION,
-  openGraph: { title: 'omakase-box', description: DESCRIPTION, type: 'website' },
-  twitter: { card: 'summary', title: 'omakase-box', description: DESCRIPTION }
+  openGraph: { title: 'Omakase Box', description: DESCRIPTION, type: 'website' },
+  twitter: { card: 'summary', title: 'Omakase Box', description: DESCRIPTION }
 };
 export const viewport = { width: 'device-width', initialScale: 1 };
 

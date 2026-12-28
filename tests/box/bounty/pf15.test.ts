@@ -54,7 +54,7 @@ describe('against a board', { timeout: 180000 }, () => {
     expect(body).not.toContain('say how in your pull request');
     expect(body).not.toContain('On the board:');
     expect(body).toMatch(/owed the full \$5\. One solution earns it\.\n\n\[Set up how you get paid\]/);
-    expect(body).toMatch(/^Or let the tool do both: `omakase-box take bt-[a-f\d]{12}`\. To install it: `npx -y omakase-box setup`\.$/m);
+    expect(body).toMatch(/^Or let the tool do it: `omakase-box take bt-[a-f\d]{12}`, then `omakase-box submit bt-[a-f\d]{12}`\. To install it: `npx -y omakase-box setup`\.$/m);
     expect(body).not.toContain('pay-to');
     const read = readFormat(body);
     expect(read.kind === 'present' && read.value.schemaVersion).toBe(4);

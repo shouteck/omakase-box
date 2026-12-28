@@ -9,14 +9,14 @@ const join = names => (names.length <= 1 ? names.join('') : `${names.slice(0, -1
 export function sideState(view, b, amount, state) {
   if (amount === 0) return { kind: 'none' };
   const p = view?.payment ?? null;
-  if (view === null || p === null) return { kind: 'open', label: 'Reward', sub: 'Paid when a solution is accepted.' };
+  if (view === null || p === null) return { kind: 'open', label: 'Reward', sub: 'For the solution that is accepted.' };
   const accepted = b.accepted?.pull_request ?? ((b.solutions.find(s => (s.state === 'merged' || s.state === 'pushed-by-hand') && s.author === p.owed?.to) ?? b.solutions.find(s => s.state === 'merged'))?.number ?? null);
   const sentence = accepted === null ? 'The solution was accepted.' : `Solution #${accepted} was accepted.`;
   // Pushed by hand, and nobody has accepted it: only the poster and that solver are told why nothing is owed yet.
   if (p.by_hand !== undefined && (view.role === 'owner' || view.viewer?.toLowerCase() === p.by_hand.author.toLowerCase())) return { kind: state === 'closed-none' ? 'closed' : 'open', label: 'Reward', sub: p.note };
   if (p.owed === null) {
     if (state === 'closed-none') return { kind: 'closed', label: 'Reward', sub: 'Closed. Nothing is owed.' };
-    return { kind: 'open', label: 'Reward', sub: 'Paid when a solution is accepted.' };
+    return { kind: 'open', label: 'Reward', sub: 'For the solution that is accepted.' };
   }
   const { owed, recorded_paid: recorded, solver_says: says } = p;
   const to = owed.to ?? 'one solver';
