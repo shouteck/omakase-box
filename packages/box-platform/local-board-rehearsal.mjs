@@ -73,6 +73,9 @@ const request = (path, options) => fetch(board + path, {
 
 git(directory, 'init', '--bare', '-b', 'main', bare);
 git(poster, 'init', '-b', 'main');
+// `apply` merges under the owner's own Git identity.
+git(poster, 'config', 'user.name', 'demo');
+git(poster, 'config', 'user.email', 'demo@invalid');
 writeFileSync(join(poster, 'app.txt'), 'broken\n');
 writeFileSync(join(poster, 'TASK.md'), 'Change the word in app.txt from broken to fixed.\n');
 git(poster, 'add', 'app.txt', 'TASK.md');
