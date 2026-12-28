@@ -153,9 +153,9 @@ describe('PF37: the watch', { timeout: 120000 }, () => {
 });
 
 describe('PF37: an export never enters the repository', () => {
-  it('no tracked file looks like an export, and the only .sql files are the schema and the migrations', () => {
+  it('no tracked file looks like an export, and the only .sql files are the schema, the migrations and the read before pf75.sql', () => {
     const tracked = spawnSync('git', ['-c', `safe.directory=${ROOT.replaceAll('\\', '/').replace(/\/$/, '')}`, '-C', ROOT, 'ls-files'], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
     expect(tracked.filter(path => /(^|\/)(open-bounty-board|board)[-_].*\d{4}.*\.sql$|export.*\.sql$/i.test(path))).toEqual([]);
-    expect(tracked.filter(path => path.endsWith('.sql') && !path.startsWith('packages/box-platform/migrations/') && path !== 'packages/box-platform/schema.sql')).toEqual([]);
+    expect(tracked.filter(path => path.endsWith('.sql') && !path.startsWith('packages/box-platform/migrations/') && path !== 'packages/box-platform/schema.sql' && path !== 'packages/box-platform/checks/pf75.sql')).toEqual([]);
   });
 });
