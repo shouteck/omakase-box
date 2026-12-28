@@ -119,6 +119,10 @@
  ],
  "files": {
   "packages/box-bounty/accept.ts": "not pinned",
+  "packages/box-bounty/how-to.ts": [
+   "surface",
+   "exit-sites"
+  ],
   "packages/box-bounty/merged-solutions.ts": "not pinned",
   "packages/box-bounty/answer.ts": [
    "surface",
@@ -291,7 +295,7 @@
   "packages/box-platform/src/account.ts": "not pinned",
   "packages/box-platform/src/accept.ts": "not pinned",
   "packages/box-platform/src/api.ts": "not pinned",
-  "packages/box-platform/src/attempt.ts": "not pinned",
+  "packages/box-platform/src/calls.ts": "not pinned",
   "packages/box-platform/src/automatic.ts": "not pinned",
   "packages/box-platform/src/charge-words.ts": "not pinned",
   "packages/box-platform/src/charge.ts": "not pinned",
@@ -305,7 +309,7 @@
   "packages/box-platform/src/merge-counts.ts": "not pinned",
   "packages/box-platform/src/methods.ts": "not pinned",
   "packages/box-platform/src/pay-ways.ts": "not pinned",
-  "packages/box-platform/src/payment-agent.ts": "not pinned",
+  "packages/box-platform/src/openapi.ts": "not pinned",
   "packages/box-platform/src/payment-comment.ts": "not pinned",
   "packages/box-platform/src/payment-setup.ts": "not pinned",
   "packages/box-platform/src/payments.ts": "not pinned",
