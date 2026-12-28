@@ -2,7 +2,7 @@
 // nothing of it from GitHub. Each case first shows the other repository's bounty really is listed.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
-import { lookNow, refresh } from '../../packages/box-platform/src/refresh.js';
+import { refresh } from '../../packages/box-platform/src/refresh.js';
 import { idOf, type StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
 
@@ -48,12 +48,13 @@ describe('a repository the board never lists', () => {
     expect((await unlistedEnv.DB.prepare('SELECT COUNT(*) AS n FROM pull_requests WHERE bounty_id = ?').bind(idOf(0xa901)).first<{ n: number }>())!.n).toBe(0);
   });
 
-  it('a bounty page refuses at once, before the next run; a notice stores nothing', async () => {
+  it('a bounty page refuses at once, before the next run; a run stores nothing', async () => {
     await refreshUntilDone(r);
     expect((await ask(r.env, `/bounties/${idOf(0xa901)}.json`)).status).toBe(200);
     expect((await ask(unlistedEnv, `/bounties/${idOf(0xa901)}.json`)).status).toBe(404);
     await unlistedEnv.DB.prepare('DELETE FROM bounties').run();
-    expect(await lookNow(unlistedEnv, HIDDEN, 901, idOf(0xa901), r.clock.at)).toBe('not-public');
-    expect((await unlistedEnv.DB.prepare('SELECT COUNT(*) AS n FROM bounties').first<{ n: number }>())!.n).toBe(0);
+    r.clock.at += 20 * MINUTE;
+    await refresh(unlistedEnv);
+    expect((await unlistedEnv.DB.prepare('SELECT COUNT(*) AS n FROM bounties WHERE repository = ?').bind(HIDDEN).first<{ n: number }>())!.n).toBe(0);
   });
 });

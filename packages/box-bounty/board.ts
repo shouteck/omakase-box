@@ -134,7 +134,7 @@ const pagePath = (id: string): string => `/b/${id}/`;
 
 // ---- what the board says about a bounty -------------------------------------
 
-const PAYMENT_STATES = ['no-reward', 'nothing-owed', 'merged-not-on-default', 'owed', 'owner-decides', 'owner-chooses', 'recorded', 'confirmed', 'says-not-received'] as const;
+const PAYMENT_STATES = ['no-reward', 'nothing-owed', 'owed', 'owner-decides', 'recorded', 'confirmed', 'says-not-received'] as const;
 type PaymentState = typeof PAYMENT_STATES[number];
 
 export type BoardFact =
@@ -247,7 +247,7 @@ export function closedPayLines(ids: readonly string[]): ReadonlyMap<string, stri
   ids.forEach((id, index) => {
     const detail = jsonOf(replies[index]!);
     const fact = detail === null ? null : factFrom(id, detail, at);
-    if (fact?.kind !== 'listed' || fact.amount === null || fact.paying.way === 'paid' || !['owed', 'owner-decides', 'owner-chooses'].includes(fact.payment)) return;
+    if (fact?.kind !== 'listed' || fact.amount === null || fact.paying.way === 'paid' || !['owed', 'owner-decides'].includes(fact.payment)) return;
     lines.set(id, paymentLine(id, fact.amount, fact.to, fact.paying));
   });
   return lines;
@@ -292,7 +292,7 @@ export function boardLine(root: string, record: BountyRecord): string | null {
   if (fact === null) return `board: not read yet; next: omakase-box status ${record.id}`;
   if (fact.kind === 'unreachable') return `board: not reachable (${fact.reason}); next: any command when online`;
   if (fact.kind === 'not-listed' && fact.aboveMaximum === true) return 'Not listed: above your maximum';
-  if (fact.kind === 'not-listed') return `board: not listed yet — it reads GitHub every 15 minutes; next: omakase-box status ${record.id} later`;
+  if (fact.kind === 'not-listed') return 'board: not listed yet; it checks GitHub every minute';
   return `board: listed (${record.github.repository}, ${fact.solutions} solution(s)) · ${fact.page}`;
 }
 
@@ -318,6 +318,6 @@ export function payLine(root: string, record: BountyRecord): string | null {
   }
   // Nothing accepted here, though the board already saw a merge, or leaves the choice to the owner.
   const amount = fact?.amount ?? boundAmount(record);
-  if (fact === null || amount === undefined || !isOpenStage(record.stage) || !['owed', 'owner-decides', 'owner-chooses'].includes(fact.payment)) return null;
+  if (fact === null || amount === undefined || !isOpenStage(record.stage) || !['owed', 'owner-decides'].includes(fact.payment)) return null;
   return paymentLine(record.id, amount, fact.to, rewardDoubts(record).length > 0 ? { ...fact.paying, way: 'unknown' } : fact.paying);
 }

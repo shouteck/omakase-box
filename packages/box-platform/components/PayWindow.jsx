@@ -20,15 +20,14 @@ const postJson = (path, body) => timedFetch(path, { method: 'POST', headers: { '
 function windowState(view, chosen) {
   if (view === null) return { kind: 'reading' };
   const owner = view.role === 'owner' && view.recorded === null;
-  const known = view.payee ?? view.payment.owed?.to ?? view.payment.confirm?.author ?? null;
+  const known = view.payee ?? view.payment.owed?.to ?? null;
   // A provider waits for the owner: the one thing left to do is to finish there.
   if (owner && view.can_authenticate) return { kind: 'finish', who: known };
-  if (view.role !== 'owner' || (view.payment.owed === null && view.payment.confirm === undefined)) return { kind: 'nothing' };
+  if (view.role !== 'owner' || view.payment.owed === null) return { kind: 'nothing' };
   // On its way: the run charges it by itself. No window, no pay button.
   if (view.needs === 'coming') return { kind: 'on-its-way' };
   if (view.recorded !== null) return { kind: 'done' };
-  // With one solution only the poster can confirm, there is nothing to choose.
-  const payee = view.payee ?? chosen ?? view.payment.confirm?.author;
+  const payee = view.payee ?? chosen;
   if (payee === null || payee === undefined) return { kind: 'choose' };
   const person = view.payees.find(entry => entry.login === payee);
   return { kind: 'pay', person: person ?? { login: payee, methods: [] } };

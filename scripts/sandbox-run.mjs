@@ -450,7 +450,7 @@ export async function main(argv = process.argv.slice(2), env = process.env, plat
       ownerWorkspace: workspaces.owner, solverWorkspace: workspaces.solver,
       repository: SANDBOX_REPOSITORY, solverRepository: SANDBOX_REPOSITORY,
       solverPush: 'origin', land: 'origin',
-      board: { url: boardUrl, db: board.env.DB, refresh: () => board.refresh() },
+      board: { url: boardUrl, db: board.env.DB, refresh: async () => { const result = await board.refresh(); await board.settle(); return result; } },
       sessions: { owner: sessions.owner, solver: sessions.solver }, owner, solver,
       stripe: { api: stripeApi, key: values.STRIPE_SECRET_KEY }, paypal: { api: paypalApi, clientId: values.PAYPAL_CLIENT_ID, secret: values.PAYPAL_SECRET },
       now: () => Date.now(), relay,

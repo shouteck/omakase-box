@@ -40,9 +40,9 @@ function insertBounty(db: Db, row: { id: string; repo: string; language: string;
     VALUES (?, ?, 1, ?, ?, 'example-mara', 900, 'open', NULL, ?, ?, ?, ?, ?)`)
     .bind(row.id, row.repo, row.title, `${row.title}.`, row.amount, row.created, '0'.repeat(40), NOW, NOW).run();
 }
-/** A merged solution by a solver: it is the one the reward goes to, and it is on the default branch. */
+/** A merged solution by a solver: it is the one the reward goes to,. */
 const merged = (db: Db, id: string, login: string, at: string) =>
-  db.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, on_default, pushed) VALUES (?, 1, ?, 77, 'merged', ?, ?, 1, 0)`).bind(id, login, ago(20), at).run();
+  db.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, pushed) VALUES (?, 1, ?, 77, 'merged', ?, ?, 0)`).bind(id, login, ago(20), at).run();
 const paid = (db: Db, id: string, login: string, amount: number) =>
   db.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, payment_method, payment_intent, at, provider, origin) VALUES (?, 'paid', 1, ?, 'acct_s8', ?, 'card', 'pi_s8', ?, NULL, 'merge')`).bind(id, login, amount, NOW).run();
 
@@ -58,7 +58,7 @@ function doneRows(db: Db) {
 function openRows(db: Db) {
   for (const row of DRAWN_OPEN) {
     insertBounty(db, { id: row.id, repo: row.repo, language: row.language, title: row.title, amount: row.amount, created: row.created });
-    row.solutions.forEach((login, index) => db.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, on_default) VALUES (?, ?, ?, 88, 'open', ?, NULL, NULL)`).bind(row.id, index + 1, login, ago(0.5)).run());
+    row.solutions.forEach((login, index) => db.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at) VALUES (?, ?, ?, 88, 'open', ?, NULL)`).bind(row.id, index + 1, login, ago(0.5)).run());
   }
 }
 

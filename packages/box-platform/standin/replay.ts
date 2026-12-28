@@ -64,8 +64,6 @@ export function replayReads(directory: string) {
       const shas = listed.stdout.trim().split('\n').filter(Boolean);
       return ok(shas.slice((page - 1) * perPage, page * perPage).map(sha => ({ sha })));
     }
-    const compare = /^compare\/([a-f\d]{40})\.\.\.main$/.exec(route);
-    if (compare !== null) return ok({ status: onBranch(compare[1]!, 'main') ? 'ahead' : 'diverged' });
     if (route === 'commits') {
       const ref = query.get('sha') ?? '';
       if (!/^refs\/box-bounty(?:-records)?\/bt-[a-f\d]{12}$/.test(ref)) return missing;

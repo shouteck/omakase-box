@@ -105,41 +105,36 @@ describe('a merge that should be paid', () => {
   });
 });
 
-describe('BT68: provider selectors use verified landings', () => {
-  const rewritten = (verified: boolean) => {
+describe('BT68: provider selectors take a merge GitHub made', () => {
+  const seededIssue = (over: Partial<NonNullable<StandinIssue['pulls']>[number]>) => {
     const seeded = issue();
-    Object.assign(seeded.pulls![0]!, { landed: false, merged: true, merge_commit_sha: 'e'.repeat(40), landingLanded: verified });
+    Object.assign(seeded.pulls![0]!, over);
     return seeded;
   };
-  it.each(['Stripe', 'PayPal'] as const)('%s: a squash-landed author can be paid', async provider => {
+  it.each(['Stripe', 'PayPal'] as const)('%s: a squash-merged author can be paid', async provider => {
     await solverReady();
-    await merged(rewritten(true));
+    await merged(seededIssue({ merge_commit_sha: 'e'.repeat(40) }));
     const facts = await payeeFacts(env, ID);
     expect(facts.landed).toMatchObject([{ number: 7, author: SOLVER }]);
     expect(decidePay({ ...facts, amount: 45, poster: OWNER, state: null, provider })).toMatchObject({ act: 'open', pull: { author: SOLVER } });
   });
-  it.each(['Stripe', 'PayPal'] as const)('%s: a merge into the bounty branch counts before the default branch has it', async provider => {
-    await solverReady();
-    await merged(rewritten(false));
-    const facts = await payeeFacts(env, ID);
-    expect(facts.landed).toMatchObject([{ number: 7, author: SOLVER }]);
-    expect(decidePay({ ...facts, amount: 45, poster: OWNER, state: null, provider })).toMatchObject({ act: 'open', pull: { author: SOLVER } });
-  });
-  it('Stripe pay on merge picks a verified squash landing from the due query', async () => {
+  it('Stripe pay on merge picks a squash merge from the due query', async () => {
     await ownerOn();
     const account = await solverReady();
-    await merged(rewritten(true));
+    await merged(seededIssue({ merge_commit_sha: 'e'.repeat(40) }));
     await settle();
     expect(s.charged(account)).toMatchObject([{ amount: 4500, metadata: { bounty: ID } }]);
     expect(await stateOf()).toBe('paid');
   });
-  it('BT67: verified landing never pays an owner-work head', async () => {
-    await solverReady();
-    await merged(rewritten(true));
-    await env.DB.prepare('UPDATE pull_requests SET head_on_default_at_sight = 1 WHERE bounty_id = ?').bind(ID).run();
+  it('a pull request pushed by hand never pays', async () => {
+    await ownerOn();
+    const account = await solverReady();
+    await merged(seededIssue({ pushed: true }));
+    await settle();
     const facts = await payeeFacts(env, ID);
     expect(facts.landed).toEqual([]);
     expect(decidePay({ ...facts, amount: 45, poster: OWNER, state: null })).toMatchObject({ act: 'refuse', words: expect.stringContaining('Nothing is owed') });
+    expect(s.charged(account)).toEqual([]);
   });
 });
 
@@ -220,7 +215,7 @@ describe('nothing is charged', () => {
   it('when the merge brought nothing the posted commit did not have', async () => {
     await ownerOn();
     await solverReady();
-    await merged(issue({ pulls: [{ number: 7, author: SOLVER, state: 'closed', merged_at: after, created_at: after, pushed: true, sinceWork: 'behind' }] }));
+    await merged(issue({ pulls: [{ number: 7, author: SOLVER, state: 'closed', merged_at: after, created_at: after, pushed: true }] }));
     await settle();
     expect(s.intents).toEqual([]);
   });
@@ -332,7 +327,7 @@ describe('never twice', () => {
 describe('decide alone', () => {
   const facts = (row: ChargeFacts['row']): ChargeFacts => ({
     amount: 45, poster: OWNER, on_at: new Date(NOW).toISOString(), recorded: false, row,
-    landed: [{ number: 7, author: SOLVER, author_id: SOLVER_ID, merged_at: after, on_default: 1 }],
+    landed: [{ number: 7, author: SOLVER, author_id: SOLVER_ID, merged_at: after }],
     card: { payment_method: 'pm_saved', customer: 'cus_1', limit: 45 }, solver: { account_id: 'acct_1', ready: true }
   });
   const at = NOW + 10 * MINUTE;

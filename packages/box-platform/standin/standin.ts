@@ -11,16 +11,11 @@ export type StandinPull = {
   draft?: boolean; updated_at?: string;
   /** GitHub's word for how the author relates to the repository. Absent: NONE. */
   association?: string;
-  /** Is the head on the default branch? Absent: yes once merged or closed, no while open (BT67). Null: the compare API does not answer. */
-  landed?: boolean | null;
   merged?: boolean;
   merge_commit_sha?: string;
   /** A merged one whose merge commit is its head. */
   pushed?: boolean;
-  /** What comparing the posted commit with the head answers: GitHub's word, or the status it refuses with. Absent: ahead. */
-  sinceWork?: 'ahead' | 'identical' | 'behind' | 'diverged' | number;
   base?: { ref: string; repo: { full_name: string } };
-  landingLanded?: boolean | null;
   pullStatus?: number;
   pullHead?: string;
   /** PF29: the head's sha, when a test moves it (a push). Absent: derived from the number. */
@@ -37,6 +32,9 @@ export type StandinIssue = {
   amount: number; createdAt: string; state?: 'open' | 'closed'; closedAt?: string;
   /** Replaces the whole body: for malformed and missing blocks. */
   rawBody?: string;
+  /** GitHub's last change to the issue: comments, state and edits move it, a merge does not. Absent: the latest of
+   *  its creation, its close and its comments. */
+  updatedAt?: string;
   /** CLI fixtures are repository owners by default; null omits GitHub's association. */
   association?: string | null;
   pulls?: StandinPull[];
@@ -77,6 +75,8 @@ export class Standin {
   /** Requests left before GitHub answers 403 with x-ratelimit-remaining: 0. */
   rateLimitAfter: number | null = null;
   resetAt = 0;
+  /** P6: when set, search answers this status instead. */
+  searchStatus: number | null = null;
   /** PF74: this page of a list of pull requests is answered 404. */
   failPage: number | null = null;
   /** Who the next person signing in at the stand-in is; a test changes it. */
@@ -136,6 +136,7 @@ export class Standin {
 
   private answer(path: string, query: URLSearchParams, token = ''): { status: number; json?: unknown } {
     if (path === '/search/issues') {
+      if (this.searchStatus !== null) return { status: this.searchStatus };
       const q = query.get('q') ?? '';
       if (!q.includes('label:box-bounty')) return { status: 422 };
       const page = Number(query.get('page') ?? 1);
@@ -143,7 +144,9 @@ export class Standin {
       // Real search returns public and, for a token that can see them, private
       // issues alike; serving private ones here makes the board's own check count.
       const issues = [...this.issues.map(issue => this.issueJson(issue)), ...(this.replay?.issues() ?? [])];
-      const open = issues.filter(issue => !q.includes('is:open') || issue.state === 'open');
+      const since = /updated:>=(\S+)/.exec(q)?.[1];
+      const open = issues.filter(issue => (!q.includes('is:open') || issue.state === 'open')
+        && (since === undefined || !('updated_at' in issue) || Date.parse(issue.updated_at as string) >= Date.parse(since)));
       return { status: 200, json: { total_count: open.length, incomplete_results: false, items: open.slice((page - 1) * perPage, page * perPage) } };
     }
     const replay = this.replay?.answer(path, query);
@@ -198,18 +201,6 @@ export class Standin {
       if (!pull || !issue) return { status: 404 };
       return { status: pull.pullStatus ?? 200, json: { number: pull.number, state: pull.state, merged_at: pull.merged_at ?? null, created_at: pull.created_at, draft: pull.draft ?? false, updated_at: pull.updated_at ?? pull.created_at, user: { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', merged: pull.merged ?? typeof pull.merged_at === 'string', merge_commit_sha: mergeCommitOf(pull), head: { sha: pull.pullHead ?? headOf(pull) }, base: pull.base ?? { ref: `box-bounty/${issue.id}`, repo: { full_name: issue.repository } } } };
     }
-    match = /^\/repos\/([^/]+\/[^/]+)\/compare\/([a-f\d]{40})\.\.\.([^/]+)$/.exec(path);
-    if (match) {
-      const posted = this.issues.find(entry => entry.repository === match![1] && commitFor(entry.id) === match![2]);
-      const since = posted?.pulls?.find(entry => headOf(entry) === match![3]);
-      if (since !== undefined) return typeof since.sinceWork === 'number' ? { status: since.sinceWork } : { status: 200, json: { status: since.sinceWork ?? 'ahead' } };
-      const landing = this.issues.filter(entry => entry.repository === match![1]).flatMap(entry => entry.pulls ?? []).find(entry => entry.merge_commit_sha === match![2]);
-      if (landing) return landing.landingLanded === null ? { status: 404 } : { status: 200, json: { status: landing.landingLanded === true ? 'ahead' : 'diverged' } };
-      const pull = this.issues.filter(entry => entry.repository === match![1]).flatMap(entry => entry.pulls ?? []).find(entry => headOf(entry) === match![2]);
-      if (pull === undefined || pull.landed === null) return { status: 404 };
-      const landed = pull.landed ?? pull.state !== 'open';
-      return { status: 200, json: { status: landed ? 'ahead' : 'diverged' } };
-    }
     // PF29: check runs and the combined status on one commit: answered for an attempt's current head only.
     match = /^\/repos\/([^/]+\/[^/]+)\/commits\/([a-f\d]{40})\/(check-runs|status)$/.exec(path);
     if (match) {
@@ -231,6 +222,8 @@ export class Standin {
       node_id: `I_${issue.repository}#${issue.number}`,
       author_association: issue.association === null ? undefined : issue.association ?? 'OWNER',
       number: issue.number, title: `[box bounty ${issue.id}] ${issue.title}`, body: issue.rawBody ?? bodyOf(issue),
+      updated_at: issue.updatedAt ?? [issue.createdAt, issue.closedAt, ...(issue.comments ?? []).map(comment => comment.updated_at ?? comment.created_at)]
+        .reduce<string>((latest, at) => at !== undefined && Date.parse(at) > Date.parse(latest) ? at : latest, issue.createdAt),
       state: issue.state ?? 'open', closed_at: issue.closedAt ?? null, user: { login: issue.poster, id: this.idOf(issue.poster) }
     };
   }

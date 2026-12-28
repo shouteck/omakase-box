@@ -305,7 +305,7 @@ describe('both providers on one bounty', () => {
   it('a claim lost to the other provider\'s page is no claim', async () => {
     const owner = await ready();
     await pay(owner);
-    const pull = { number: 7, author: SOLVER, author_id: SOLVER_ID, merged_at: after, association: 'NONE', on_default: 1 };
+    const pull = { number: 7, author: SOLVER, author_id: SOLVER_ID, merged_at: after, association: 'NONE' };
     expect(await claimPage(env, ID, { at: -5, state: 'looked' }, pull, 'acct_x', 45, null, null, NOW)).toBeNull();
     expect(await claimPage(env, ID, { at: -5, state: 'looked' }, pull, PAYER, 45, 'paypal', null, NOW)).not.toBeNull();
   });

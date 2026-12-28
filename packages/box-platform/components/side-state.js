@@ -10,16 +10,10 @@ export function sideState(view, b, amount, state) {
   if (amount === 0) return { kind: 'none' };
   const p = view?.payment ?? null;
   if (view === null || p === null) return { kind: 'open', label: 'Reward', sub: 'Paid when a solution is accepted.' };
-  const accepted = b.accepted?.pull_request ?? ((b.solutions.find(s => s.state === 'merged' && s.author === p.owed?.to) ?? b.solutions.find(s => s.state === 'merged'))?.number ?? null);
+  const accepted = b.accepted?.pull_request ?? ((b.solutions.find(s => (s.state === 'merged' || s.state === 'pushed-by-hand') && s.author === p.owed?.to) ?? b.solutions.find(s => s.state === 'merged'))?.number ?? null);
   const sentence = accepted === null ? 'The solution was accepted.' : `Solution #${accepted} was accepted.`;
-  // One merged solution that only the poster can confirm.
-  if (p.confirm !== undefined) return view.role === 'owner'
-    ? { kind: 'confirm', label: `Did you use #${p.confirm.number}?`, sub: 'GitHub shows it as merged, but nobody merged it there. Pay if it is the solution you used.' }
-    : { kind: 'confirm', label: 'Waiting for the poster', sub: `${b.poster} has to confirm #${p.confirm.number}.` };
-  // Merged, and not yet read far enough to say who is owed: someone may already have won it.
-  if (p.checking !== undefined) return { kind: 'checking', label: 'Reward', sub: p.note };
-  // Still open. Only the poster and that solver are told why the merge owes nothing.
-  if (p.no_new_work !== undefined && (view.role === 'owner' || view.viewer?.toLowerCase() === p.no_new_work.author.toLowerCase())) return { kind: 'open', label: 'Reward', sub: p.note };
+  // Pushed by hand, and nobody has accepted it: only the poster and that solver are told why nothing is owed yet.
+  if (p.by_hand !== undefined && (view.role === 'owner' || view.viewer?.toLowerCase() === p.by_hand.author.toLowerCase())) return { kind: state === 'closed-none' ? 'closed' : 'open', label: 'Reward', sub: p.note };
   if (p.owed === null) {
     if (state === 'closed-none') return { kind: 'closed', label: 'Reward', sub: 'Closed. Nothing is owed.' };
     return { kind: 'open', label: 'Reward', sub: 'Paid when a solution is accepted.' };
@@ -61,7 +55,6 @@ export const DUE = ['owe', 'owe-several', 'owed', 'owed-several', 'owed-unpayabl
  */
 export function chipFor(kind) {
   if (kind === 'closed') return { text: 'Closed', tone: '' };
-  if (kind === 'confirm' || kind === 'checking') return { text: 'Merged', tone: '' };
   if (kind === 'paid' || kind === 'confirmed') return { text: 'Paid', tone: 'green' };
   if (MARKED.includes(kind)) return { text: 'Paid by hand', tone: 'blue' };
   if (DUE.includes(kind)) return { text: 'Payment due', tone: 'blue' };

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
-import { lookNow, refresh } from '../../packages/box-platform/src/refresh.js';
+import { refresh } from '../../packages/box-platform/src/refresh.js';
 import { idOf, type StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { replayReads } from '../../packages/box-platform/standin/replay.js';
 import { MINUTE, NOW, refreshUntilDone, rig, type Rig } from './support.js';
@@ -37,16 +37,12 @@ afterEach(async () => { vi.restoreAllMocks(); await r.close(); });
 
 const row = () => r.env.DB.prepare('SELECT title FROM bounties WHERE id = ?').bind(ID).first<{ title: string }>();
 const reasons = async () => (await r.env.DB.prepare('SELECT reason FROM log').all<{ reason: string }>()).results.map(one => one.reason);
-async function discover(mode: string) {
-  if (mode === 'search') { await refreshUntilDone(r); return; }
-  const response = await handle(new Request('https://board.test/api/hint', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repository: REPO, issue: 54, bounty: ID, event: 'posted' }) }), r.env);
-  expect(response.status).toBe(202);
-}
+async function discover() { await refreshUntilDone(r); }
 
-for (const mode of ['search', 'hint']) describe(`PF54 ${mode} CLI authority`, () => {
+describe('PF54 search CLI authority', () => {
   it.each(['OWNER', 'COLLABORATOR', 'MEMBER', 'CONTRIBUTOR', 'FIRST_TIME_CONTRIBUTOR', 'FIRST_TIMER', 'MANNEQUIN', 'NONE', null])('admits only authorized new issue association %s', async association => {
     issue.association = association;
-    await discover(mode);
+    await discover();
     const allowed = association === 'OWNER' || association === 'COLLABORATOR' || association === 'MEMBER';
     expect(await row()).toEqual(allowed ? { title: issue.title } : null);
     expect(branchReads).toEqual(association === 'MEMBER' ? [BRANCH] : []);
@@ -60,31 +56,30 @@ for (const mode of ['search', 'hint']) describe(`PF54 ${mode} CLI authority`, ()
   it.each([404, 403, 500])('holds MEMBER admission when branch proof answers %s, and retries later', async status => {
     issue.association = 'MEMBER';
     branchStatus = status;
-    if (mode === 'search') await refresh(r.env);
-    else await discover(mode);
+    await refresh(r.env);
     expect(await row()).toBeNull();
     expect(branchReads).toEqual([BRANCH]);
     branchStatus = 200;
     r.clock.at += 80 * MINUTE;
-    await discover(mode);
+    await discover();
     expect(await row()).toEqual({ title: issue.title });
     expect(branchReads).toEqual([BRANCH, BRANCH]);
   });
 
   it('checks a MEMBER branch once, then refreshes an already-held row without rechecking authority', async () => {
     issue.association = 'MEMBER';
-    await discover(mode);
+    await discover();
     expect(await row()).not.toBeNull();
     branchStatus = 404;
     issue.title = 'Updated while still a MEMBER';
     r.clock.at += 20 * MINUTE;
-    await discover(mode);
+    await discover();
     expect(await row()).toEqual({ title: issue.title });
     expect(branchReads).toEqual([BRANCH]);
     issue.association = 'NONE';
     issue.title = 'Updated by the existing poster';
     r.clock.at += 20 * MINUTE;
-    await discover(mode);
+    await discover();
     expect(await row()).toEqual({ title: issue.title });
     expect(branchReads).toEqual([BRANCH]);
     expect(await reasons()).not.toContain('poster-lacks-repository-authority');
@@ -92,19 +87,18 @@ for (const mode of ['search', 'hint']) describe(`PF54 ${mode} CLI authority`, ()
 
   it('waits for a budgeted branch proof instead of listing MEMBER on the two-read budget', async () => {
     issue.association = 'MEMBER';
-    if (mode === 'search') await refresh({ ...r.env, tickReads: 2 });
-    else expect(await lookNow({ ...r.env, tickReads: 2 }, REPO, 54, ID, r.clock.at)).toBe('budget-spent');
+    await refresh({ ...r.env, tickReads: 2 });
     expect(await row()).toBeNull();
     expect(branchReads).toEqual([]);
     r.clock.at += 20 * MINUTE;
-    await discover(mode);
+    await discover();
     expect(await row()).toEqual({ title: issue.title });
     expect(branchReads).toEqual([BRANCH]);
   });
 
   it('keeps an ordinary CLI owner post unchanged with no branch proof read', async () => {
     branchStatus = 404;
-    await discover(mode);
+    await discover();
     expect(await row()).toEqual({ title: issue.title });
     expect(branchReads).toEqual([]);
   });
@@ -147,19 +141,19 @@ it('PF54 search keeps an OWNER after a missing MEMBER when a later MEMBER exhaus
   expect(branchReads).toHaveLength(2);
 });
 
-for (const mode of ['search', 'hint']) it(`PF54 ${mode} remembers a branch miss for an hour, then admits a later push`, async () => {
+it(`PF54 search remembers a branch miss for an hour, then admits a later push`, async () => {
   issue.association = 'MEMBER';
   branchStatus = 404;
-  await discover(mode);
+  await discover();
   expect(await row()).toBeNull();
   expect(branchReads).toEqual([BRANCH]);
   branchStatus = 200;
   r.clock.at += 20 * MINUTE;
-  await discover(mode);
+  await discover();
   expect(await row()).toBeNull();
   expect(branchReads).toEqual([BRANCH]);
   r.clock.at += 60 * MINUTE;
-  await discover(mode);
+  await discover();
   expect(await row()).toEqual({ title: issue.title });
   expect(branchReads).toEqual([BRANCH, BRANCH]);
 });

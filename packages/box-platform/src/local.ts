@@ -6,6 +6,8 @@ import { extname, join, resolve, sep } from 'node:path';
 import { handle } from './api.js';
 import type { Env } from './github.js';
 import { localDb } from './local-db.js';
+import { settleCharges } from './charge.js';
+import { settlePayPal } from './paypal-pay.js';
 import { refresh } from './refresh.js';
 import { seedDemo, Standin } from '../standin/standin.js';
 import { replayReads } from '../standin/replay.js';
@@ -39,7 +41,7 @@ export type BoardRequest = { method: string; path: string; status: number; ms: n
 let boardRequestListener: ((entry: BoardRequest) => void) | undefined;
 export function onBoardRequest(listener: ((entry: BoardRequest) => void) | undefined): void { boardRequestListener = listener; }
 
-export type LocalBoard = { url: string; standin: Standin; env: Env; refresh(): ReturnType<typeof refresh>; stop(): Promise<void> };
+export type LocalBoard = { url: string; standin: Standin; env: Env; refresh(): ReturnType<typeof refresh>; settle(): Promise<void>; stop(): Promise<void> };
 
 export async function startLocal(options: { schema: string; out: string; port?: number; now?: () => number; seed?: (standin: Standin) => void; replayDir?: string;
   /** BT108: a database file that survives between runs (default: in memory, as before). */
@@ -69,7 +71,7 @@ export async function startLocal(options: { schema: string; out: string; port?: 
     ...(options.providers?.stripe === undefined ? {} : { STRIPE_API: options.providers.stripe.api, STRIPE_SECRET_KEY: options.providers.stripe.key }),
     ...(options.providers?.paypal === undefined ? {} : { PAYPAL_API: options.providers.paypal.api, ...(options.providers.paypal.web === undefined ? {} : { PAYPAL_WEB: options.providers.paypal.web }), PAYPAL_CLIENT_ID: options.providers.paypal.clientId, PAYPAL_SECRET: options.providers.paypal.secret }),
     ...(options.now ? { now: options.now } : {}),
-    ...(replay === undefined ? {} : { hintGapMs: 0 }), ...(options.env ?? {}) };
+    ...(options.env ?? {}) };
   // eslint-disable-next-line @typescript-eslint/no-misused-promises -- Node ignores the listener return; this handler sends the response and catches request failures.
   const server = createServer(async (request, response) => {
     const started = performance.now();
@@ -100,6 +102,8 @@ export async function startLocal(options: { schema: string; out: string; port?: 
   return {
     url: `http://localhost:${address.port}`, standin, env,
     refresh: () => refresh(env),
+    // What the Worker's run does after its read.
+    settle: async () => { await settleCharges(env); await settlePayPal(env); },
     stop: async () => {
       server.closeAllConnections();
       await new Promise(done => server.close(done));

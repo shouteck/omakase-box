@@ -1,7 +1,6 @@
 // Records of money outlive a bounty's place on the board: whatever takes it off, its return finds them, and nothing is
 // taken twice. Only GitHub's 404, or its word that a repository is private, takes a repository off. Both stand-ins.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
@@ -106,8 +105,6 @@ describe.each(['stripe'] as const)('payment history: %s', rail => {
     const copy = { ...issue, repository: 'other/copy', number: 1, poster: 'other' };
     r.standin.repositories.set('other/copy', { visibility: 'public', language: 'Go' }); r.standin.accountIds.set('other', 9001); r.standin.issues.push(copy);
     await ticks(40);
-    // The notice asks for the same issue by name, and is refused as the search is.
-    await handle(new Request('https://board.example/api/hint', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ issue: 'https://github.com/other/copy/issues/1' }) }), r.env);
     await ticks(5); expect(await held()).toBe(false); expect(count()).toBe(taken);
     expect(await r.env.DB.prepare(`SELECT COUNT(*) AS n FROM log WHERE reason = 'id-claimed-by-another-issue'`).first()).not.toEqual({ n: 0 });
     mend(); await ticks(40);

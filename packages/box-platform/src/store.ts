@@ -1,5 +1,7 @@
 // The part of D1 the board uses. The local shim (local-db.ts) implements the same
 // shape on node:sqlite, so the same SQL runs in both places.
+import { countsSql } from './merge-counts.js';
+
 export interface Statement {
   bind(...values: readonly (string | number | null)[]): Statement;
   all<T>(): Promise<{ readonly results: readonly T[] }>;
@@ -66,7 +68,7 @@ export const GONE_TITLE = 'Bounty no longer on GitHub';
 export const OWED = `(EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('charging', 'owner-paying', 'owner-must-authenticate'))
   OR (b.amount > 0
     AND (EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)
-      OR EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'merged' AND NOT (COALESCE(p.author_id = b.poster_id, 0) OR p.author = b.poster COLLATE NOCASE)))
+      OR EXISTS (SELECT 1 FROM pull_requests p WHERE p.bounty_id = b.id AND ${countsSql('p')}))
     AND NOT EXISTS (SELECT 1 FROM paid_clicks k WHERE k.bounty_id = b.id AND ${SOLVER_SAID('k')})
     AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('paid', 'refunded', 'disputed'))))`;
 
@@ -86,8 +88,7 @@ const hidden = (db: Db, where: string, value: string, now: number): Statement[] 
   db.prepare(`UPDATE bounties AS b SET gone_at = ?, title = '', task = '', repository = '', issue_number = 0, work_commit = '', issue_state = 'closed', closed_at = NULL WHERE ${where} AND b.gone_at IS NULL AND ${OWED}`).bind(new Date(now).toISOString(), value),
   db.prepare(`DELETE FROM pull_requests WHERE bounty_id IN (SELECT id FROM bounties WHERE gone_at IS NOT NULL) AND state != 'merged'
     AND NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = pull_requests.bounty_id AND a.pull_number = pull_requests.number)`),
-  db.prepare(`UPDATE pull_requests SET head_sha = NULL, landing_sha = CASE WHEN landing_sha IS NULL THEN NULL ELSE '' END
-    WHERE bounty_id IN (SELECT id FROM bounties WHERE gone_at IS NOT NULL)`)
+  db.prepare(`UPDATE pull_requests SET head_sha = NULL WHERE bounty_id IN (SELECT id FROM bounties WHERE gone_at IS NOT NULL)`)
 ];
 
 const removal = (db: Db, where: string, value: string): Statement[] => [

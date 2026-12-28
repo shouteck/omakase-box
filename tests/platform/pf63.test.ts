@@ -64,14 +64,13 @@ beforeEach(async () => {
   delete (r.env as unknown as Record<string, unknown>)['ALLOW_ZERO_FOR_TESTING']; // The live board's rule on low rewards.
   r.standin.repositories.set(REPO, { visibility: 'public', language: 'TypeScript' });
   r.standin.accountIds.set(OWNER.login, OWNER.github_id); r.standin.accountIds.set(SOLVER.login, SOLVER.github_id);
-  issue = { id: ID, repository: REPO, number: 1, title: 'Fix it', task: 'Fix it.', poster: OWNER.login, amount: PROMISED, createdAt: at(-1), pulls: [{ number: 7, author: SOLVER.login, state: 'open', created_at: at(1), landed: false }] };
+  issue = { id: ID, repository: REPO, number: 1, title: 'Fix it', task: 'Fix it.', poster: OWNER.login, amount: PROMISED, createdAt: at(-1), pulls: [{ number: 7, author: SOLVER.login, state: 'open', created_at: at(1) }] };
   r.standin.issues.push(issue);
   owner = 'session-owner';
   const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(owner)))].map(byte => byte.toString(16).padStart(2, '0')).join('');
   await r.env.DB.prepare('INSERT INTO sessions (token_hash, github_id, login, expires_at) VALUES (?, ?, ?, ?)').bind(digest, OWNER.github_id, OWNER.login, NOW + 86400000 * 10).run();
   await read();
   expect(await stored()).toBe(PROMISED);
-  issue.pulls![0]!.landed = true;
 });
 afterEach(async () => { await stripe.stop(); await paypal.stop(); await r.close(); });
 

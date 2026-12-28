@@ -105,8 +105,6 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
   const owed = view?.payment.owed ?? null;
   const owes = view !== null && view.role === 'owner' && owed !== null && view.payment.recorded_paid === null && amount > 0;
   const side = sideState(view, b, amount, state);
-  // Not owed until the poster says so, and they may pay it from here.
-  const confirms = view !== null && view.role === 'owner' && view.payment.confirm !== undefined && amount > 0;
   // A payment on its way (the run will charge it, no one clicks): no Pay button, and the amount says so.
   const coming = view?.needs === 'coming';
   const note = coming ? null : chargeNote(view);
@@ -146,9 +144,9 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
         {note ? <p data-charge-why className="soft sm" style={{ marginTop: 12 }}>{note}</p> : null}
 
         {coming ? <p data-on-its-way className="soft sm" style={{ marginTop: 12 }}>{`$${amount} on its way`}</p> : null}
-        {(owes || confirms) && !coming ? (
+        {owes && !coming ? (
           <button type="button" data-pay onClick={openWindow} className="btn w f">
-            <span>{side.kind === 'owe' || side.kind === 'confirm' ? `Pay $${amount}` : 'Choose who to pay'}</span>
+            <span>{side.kind === 'owe' ? `Pay $${amount}` : 'Choose who to pay'}</span>
           </button>
         ) : null}
         {side.kind === 'open' || side.kind === 'none' ? (

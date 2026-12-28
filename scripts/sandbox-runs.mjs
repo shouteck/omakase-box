@@ -8,12 +8,11 @@
 //   stopAfter?                     a step name: the run stops (throws Stopped) right after saving it; tests use it for restarts
 //   tool(actor, ...args) → parsed JSON (the tool's --json output), throws on a non-zero exit
 //   board(actor, method, path, body?) → { status, json }   the board's own HTTP routes, with the actor's session (actor undefined: none)
-//   hint(id, event)                a hint the run sends so the board reads the bounty now
 //   solverSubmit(id) → { number, sha }   the solver takes the bounty and submits a pull request (tool commands and git)
 //   payments('stripe', id, since) → [{ state, amount }]   the solver's Stripe payment intents created since `since` (ms), every page, filtered by this bounty's id; every attempt is listed
 //   paypalCapture(id) → null | { status, customId, amount, currency }   the capture the board recorded for this bounty, asked from PayPal by its id (null: none)
 //   land()                         the default branch reaches GitHub after a merge
-//   refresh()                      the board reads GitHub once, as its own refresh does
+//   refresh()                      the board reads GitHub now, every bounty it holds, then settles what is owed
 //   automaticNow() → { state, maximum }   the owner's automatic payment: 'none' (no method), 'off' or 'on'
 //   setAutomatic(on, maximum?)     the owner's automatic payment on or off, through the board's own pay route
 //   bountyPage(id) → string        the address of the bounty's page on the board, where the owner pays by hand
@@ -194,8 +193,8 @@ async function openAndSubmit(ctx, d, state, title) {
     // Each run has its own task file (prepareTools): the same task twice would be the same bounty.
     const posted = await ctx.tool('owner', 'post', '--task', `TASK-${title.split(' ').at(-1)}.md`, '--reward', '1', '--json');
     state.bounty = posted.id;
-    await ctx.hint(posted.id, 'posted');
-    await ctx.refresh();
+    // The website's search can list a new issue a little late.
+    await readUntil(ctx, async () => (await ctx.board(undefined, 'GET', `/api/b/${posted.id}`)).status === 200);
   });
   const id = state.bounty;
   await d.once('submitted', async () => { const submitted = await ctx.solverSubmit(id); state.pull = submitted.number; state.sha = submitted.sha; });
@@ -208,7 +207,7 @@ async function accept(ctx, d, state) {
 
 async function merge(ctx, d, state) {
   await d.once('merged', async () => { await ctx.tool('owner', 'apply', state.bounty, String(state.pull), state.sha, '--json'); await ctx.land(); });
-  await d.once('asked', () => ctx.hint(state.bounty, 'merged'));
+  await d.once('asked', () => ctx.refresh());
 }
 
 const result = (number, expected, happened, pass) => ({ number, expected, happened, pass });
@@ -354,16 +353,16 @@ export async function runNotConnected(ctx, state) {
   return result(4, 'nothing charged, the issue open, and the bounty open on the board', `${stripe.words}; ${paypal.words}; bounty ${open ? 'open' : 'not open'}`, stripe.ok && paypal.ok && open);
 }
 
-/** Run 5: accept, then merge. Expects exactly one Stripe payment, and still one after a second hint. */
+/** Run 5: accept, then merge. Expects exactly one Stripe payment, and still one after a second read. */
 export async function runAcceptThenMerge(ctx, state) {
   const d = await drive(ctx, state);
   await openAndSubmit(ctx, d, state, 'Sandbox run 5');
   await accept(ctx, d, state);
   await merge(ctx, d, state);
-  await d.once('again', () => ctx.hint(state.bounty, 'merged'));
+  await d.once('again', () => ctx.refresh());
   const check = paymentCheck(await ctx.payments('stripe', state.bounty, state.started), 1);
   d.save('done');
-  return result(5, 'exactly one succeeded Stripe test payment of $1, still one after a second hint', check.words, check.ok);
+  return result(5, 'exactly one succeeded Stripe test payment of $1, still one after a second read', check.words, check.ok);
 }
 
 /** Run 6: merge without accept. Expects exactly one Stripe payment. */

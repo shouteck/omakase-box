@@ -121,7 +121,7 @@ Press "Generate token" and copy it; GitHub shows it only once. Do not use a clas
 node node_modules/wrangler/bin/wrangler.js secret put GITHUB_TOKEN
 ```
 
-Paste the token when asked. No redeploy is needed. To check: within about 15 minutes the board lists open bounties and `/bounties.json` shows `"stale":null`. **If it has an expiry date, the board stops updating when it passes:** GitHub then answers 401, the board keeps everything it holds, shows what it last read, and `/bounties.json` gives the reason in `"stale"`. (Versions before this one took that answer to mean every repository had gone private, and deleted their bounties and payment records.) Before that date, make a new token and run this command again, or remove the secret to go back to unauthenticated reads: `node node_modules/wrangler/bin/wrangler.js secret delete GITHUB_TOKEN`.
+Paste the token when asked. No redeploy is needed. To check: within a few minutes the board lists open bounties and `/bounties.json` shows `"stale":null`. **If it has an expiry date, the board stops updating when it passes:** GitHub then answers 401, the board keeps everything it holds, shows what it last read, and `/bounties.json` gives the reason in `"stale"`. (Versions before this one took that answer to mean every repository had gone private, and deleted their bounties and payment records.) Before that date, make a new token and run this command again, or remove the secret to go back to unauthenticated reads: `node node_modules/wrangler/bin/wrangler.js secret delete GITHUB_TOKEN`.
 
 ## Applying a migration
 
@@ -148,6 +148,12 @@ A migration is a file in `migrations/` that changes the database's shape. It alw
 
 ```bash
 node node_modules/wrangler/bin/wrangler.js d1 execute open-bounty-board --remote --file checks/pf75.sql
+```
+
+**`migrations/pf76.sql` too: run it after the deploy, and after `pf75.sql`.** It drops the columns, the table and the keys of the older merge rule and of the "look now" hint; the newer code works with and without them. Run `checks/pf76.sql` (read only) before **any** migration of that release, on the database as it is then. It must return no rows: each row is a rewarded bounty with a merged pull request that is not the poster's own, with no payment the solver recorded and no charge paid, refunded or disputed. Any row stops the release until a person has looked at it:
+
+```bash
+node node_modules/wrangler/bin/wrangler.js d1 execute open-bounty-board --remote --file checks/pf76.sql
 ```
 
 A new migration file ends with its own `INSERT OR IGNORE INTO migrations (name, applied_at, note) VALUES ('<its name>', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), '<what it does>');`, and its name is added to the record at the end of `schema.sql`, so a new board starts with it.

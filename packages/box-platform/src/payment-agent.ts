@@ -7,7 +7,7 @@ export async function owedNow(env: Env, id: string, origin = '') {
   if (bounty === null || bounty.amount <= 0) return null;
   const { landed, recorded } = await payeeFacts(env, id);
   const settled = await env.DB.prepare(`SELECT 1 FROM charges WHERE bounty_id = ? AND state IN ('paid', 'refunded', 'disputed')`).bind(id).first();
-  if (recorded || settled !== null || landed.length === 0 || landed[0]!.confirm === true) return null;
+  if (recorded || settled !== null || landed.length === 0) return null;
   const authors = [...new Set(landed.map(pull => pull.author))];
   const payees = authors.map(login => ({ login }));
   return { state: authors.length === 1 ? 'owed' : 'owner-decides', amount: bounty.amount, currency: 'USD', payees,

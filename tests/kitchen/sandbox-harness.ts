@@ -96,7 +96,7 @@ export async function makeHarness(directory: string) {
     folder: directory, cli: CLI, env,
     ownerWorkspace: poster, solverWorkspace: solver,
     repository: 'owner/project', solverRepository: 'solver/project', solverPush: bare, land: bare,
-    board: { url: board.url, db: board.env.DB, refresh: () => board.refresh() },
+    board: { url: board.url, db: board.env.DB, refresh: async () => { const result = await board.refresh(); await board.settle(); return result; } },
     sessions, owner: OWNER, solver: SOLVER,
     stripe: { api: stripeUrl, key: 'sk_test_standin' }, paypal: { api: paypalUrl, clientId: 'standin', secret: 'standin' },
     now: () => Date.now(),
@@ -112,7 +112,7 @@ export async function makeHarness(directory: string) {
   const lastPage = (): string | null => { const line = announced.findLast(entry => entry.startsWith('Bounty page: ')); return line === undefined ? null : (/\/b\/(bt-[a-f\d]{12})\//.exec(line)?.[1] ?? null); };
   /** The owner's PayPal payment, as the bounty page makes it: the order is approved on PayPal's page, then the board reads it and records the capture. */
   const ownerPaysWithPayPal = async (id: string) => {
-    const started = await boardCall('owner', 'POST', `/api/b/${id}/pay-paypal`, { to: SOLVER.login, reward: 1 });
+    const started = await boardCall('owner', 'POST', `/api/b/${id}/pay-paypal`, { reward: 1 }); // As the page: it names a solver only when the poster has to choose.
     if (started.status !== 200) throw new Error(`pay-paypal: ${started.status} ${JSON.stringify(started.json)}`);
     paypal.approve(new URL(started.json.url).searchParams.get('token')!);
     const seen = await boardCall('owner', 'GET', `/api/b/${id}/payment`);

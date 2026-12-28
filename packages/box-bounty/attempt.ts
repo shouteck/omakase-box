@@ -302,8 +302,8 @@ function acceptedLine(id: string, view: BountyView | null, poster: string | null
       return `${owed}${notReady ? '; next: omakasebox.dev/me/#get-paid' : ''}`;
     }
     case 'no-reward': return `${id} accepted; no reward, so nothing is owed`;
-    case 'nothing-owed': case 'merged-not-on-default': return `${id} accepted; the website has not read it yet`;
-    case 'owner-decides': case 'owner-chooses': return `${id} accepted; ${who} chooses whom to pay`;
+    case 'nothing-owed': return `${id} accepted; the website has not read it yet`;
+    case 'owner-decides': return `${id} accepted; ${who} chooses whom to pay`;
   }
 }
 

@@ -1,7 +1,8 @@
 // The board's reads, shared by the pages' API and the machine interface: the
 // filters, the private rule at render, and what a state or a history line says.
 import { type Env, GitHub, GitHubUnavailable, BudgetSpent } from './github.js';
-import { type BountyPayment, emptyPayment, landedOf, landedWhere, loadPayments, paymentOf } from './payments.js';
+import { countsSql } from './merge-counts.js';
+import { type BountyPayment, emptyPayment, landedOf, loadPayments, paymentOf } from './payments.js';
 import { readRepository, unlisted } from './refresh.js';
 import { type Db, getMeta, ON_GITHUB, REWARD_CHANGED, SOLUTION, SOLVER_SAID } from './store.js';
 
@@ -54,15 +55,15 @@ const WHOLE = /^\d{1,9}$/;
 export const UNSETTLED_WHERE = [`NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state = 'paid')`,
   `NOT EXISTS (SELECT 1 FROM paid_clicks k WHERE k.bounty_id = b.id AND ${SOLVER_SAID('k')})`];
 /** PF73: an accepted bounty is not open: the owner chose its solution (acceptance), until it is unaccepted or paid. */
-export const OPEN_WHERE = [`b.issue_state = 'open'`, `NOT EXISTS (SELECT 1 FROM pull_requests m WHERE m.bounty_id = b.id AND m.state = 'merged')`, `NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)`, ...UNSETTLED_WHERE];
+export const OPEN_WHERE = [`b.issue_state = 'open'`, `NOT EXISTS (SELECT 1 FROM pull_requests m WHERE m.bounty_id = b.id AND ${countsSql('m')})`, `NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)`, ...UNSETTLED_WHERE];
 export const OPEN_COUNT = `(SELECT COUNT(*) FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'open')`;
 export const FROM_LISTED = `FROM bounties b JOIN repositories r ON r.name = b.repository AND ${ON_GITHUB}`;
 
 /** S8: completed is accepted, or settled (a provider's paid, or the solver's "I got paid"), or has a merged solution that counts. Disjoint from OPEN_WHERE. */
-export const COMPLETED_WHERE = [`(EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id) OR NOT (${UNSETTLED_WHERE.join(' AND ')}) OR EXISTS (SELECT 1 FROM pull_requests m WHERE m.bounty_id = b.id AND ${landedWhere('m', 'counts')}))`];
+export const COMPLETED_WHERE = [`(EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id) OR NOT (${UNSETTLED_WHERE.join(' AND ')}) OR EXISTS (SELECT 1 FROM pull_requests m WHERE m.bounty_id = b.id AND ${countsSql('m')}))`];
 /** S8: when it completed: the acceptance, else the first merge that counts, else the paid record's time. */
 export const COMPLETED_AT = `COALESCE((SELECT a.accepted_at FROM acceptances a WHERE a.bounty_id = b.id),
-  (SELECT MIN(m.merged_at) FROM pull_requests m WHERE m.bounty_id = b.id AND ${landedWhere('m', 'counts')}),
+  (SELECT MIN(m.merged_at) FROM pull_requests m WHERE m.bounty_id = b.id AND ${countsSql('m')}),
   (SELECT MAX(k.at) FROM paid_clicks k WHERE k.bounty_id = b.id AND ${SOLVER_SAID('k')}),
   (SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(c.at) / 1000.0, 'unixepoch') FROM charges c WHERE c.bounty_id = b.id AND c.state = 'paid'),
   b.created_at)`;
@@ -121,7 +122,8 @@ export function filterOf(q: URLSearchParams, wholes: readonly string[]): Filter 
 }
 
 export type BountyRow = { id: string; changed?: number | null; repository: string; issue_number: number; title: string; task: string; poster: string; issue_state: string; languages?: string | null; closed_at: string | null; amount: number; created_at: string; work_commit: string; language: string | null; default_branch: string; read_at: number };
-export type PullRow = { number: number; author: string; state: string; opened_at: string; merged_at: string | null };
+/** `state`: GitHub's, or `pushed-by-hand` for one marked merged that nobody merged and the poster has not accepted. `counts`: merge-counts.ts. */
+export type PullRow = { number: number; author: string; state: string; opened_at: string; merged_at: string | null; counts?: number };
 export type Line = { at: string; event: string; source: 'github' | 'board' };
 
 /** What the website knows about a bounty: posted, the solutions, accepted or merged, paid, closed. */
@@ -130,10 +132,10 @@ export function historyOf(b: Pick<BountyRow, 'created_at' | 'issue_state' | 'clo
   if (accepted !== null) lines.push({ at: accepted.accepted_at, event: `accepted: pull request #${accepted.pull_number}`, source: 'github' });
   for (const pull of pulls) {
     lines.push({ at: pull.opened_at, event: `solution: pull request #${pull.number}`, source: 'github' });
-    if (pull.merged_at !== null) lines.push({ at: pull.merged_at, event: `merged: pull request #${pull.number}`, source: 'github' });
+    if (pull.merged_at !== null && pull.state !== 'pushed-by-hand') lines.push({ at: pull.merged_at, event: `merged: pull request #${pull.number}`, source: 'github' });
   }
   if (paidAt !== null) lines.push({ at: paidAt, event: 'paid', source: 'board' });
-  if (b.issue_state === 'closed' && b.closed_at !== null && !pulls.some(pull => pull.merged_at !== null) && accepted === null) lines.push({ at: b.closed_at, event: 'closed without a merge', source: 'github' });
+  if (b.issue_state === 'closed' && b.closed_at !== null && !pulls.some(pull => pull.merged_at !== null && pull.state !== 'pushed-by-hand') && accepted === null) lines.push({ at: b.closed_at, event: 'closed without a merge', source: 'github' });
   return lines.sort((x, y) => Date.parse(x.at) - Date.parse(y.at)).slice(-HISTORY_MAX);
 }
 
@@ -141,9 +143,9 @@ export type AcceptedRow = { pull_number: number; commit_sha: string; accepted_at
 export type BountyState = 'accepted' | 'open' | 'solutions-waiting' | 'merged' | 'merged-more-than-one' | 'closed-none';
 
 /** PF73: an accepted bounty is `accepted` before any merged or closed state. A bounty with one merge and no acceptance is `merged`. */
-export function stateOf(issueState: string, pulls: readonly Pick<PullRow, 'state'>[], accepted: Pick<AcceptedRow, 'pull_number'> | null = null): BountyState {
+export function stateOf(issueState: string, pulls: readonly Pick<PullRow, 'state' | 'counts'>[], accepted: Pick<AcceptedRow, 'pull_number'> | null = null): BountyState {
   if (accepted !== null) return 'accepted';
-  const merged = pulls.filter(pull => pull.state === 'merged').length;
+  const merged = pulls.filter(pull => pull.counts).length;
   if (merged > 1) return 'merged-more-than-one';
   if (merged === 1) return 'merged';
   if (issueState === 'closed') return 'closed-none';
@@ -174,7 +176,7 @@ export async function readBounty(env: Env, id: string, now: number): Promise<Bou
       if (!(error instanceof GitHubUnavailable || error instanceof BudgetSpent)) throw error;
     }
   }
-  const pulls = (await env.DB.prepare(`SELECT number, author, state, opened_at, merged_at FROM pull_requests p WHERE p.bounty_id = ? AND ${SOLUTION} ORDER BY number`).bind(id).all<PullRow>()).results;
+  const pulls = (await env.DB.prepare(`SELECT number, author, CASE WHEN p.pushed IS 1 AND NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = p.bounty_id AND a.pull_number = p.number) THEN 'pushed-by-hand' ELSE state END AS state, opened_at, merged_at, (${countsSql('p')}) AS counts FROM pull_requests p WHERE p.bounty_id = ? AND ${SOLUTION} ORDER BY number`).bind(id).all<PullRow>()).results;
   const accepted = await acceptedFact(env.DB, id);
   const paid = await env.DB.prepare(`SELECT COALESCE((SELECT strftime('%Y-%m-%dT%H:%M:%fZ', at / 1000.0, 'unixepoch') FROM charges WHERE bounty_id = ? AND state = 'paid'),
     (SELECT at FROM paid_clicks WHERE bounty_id = ? AND ${SOLVER_SAID()})) AS at`).bind(id, id).first<{ at: string | null }>();

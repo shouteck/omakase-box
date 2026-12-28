@@ -9,7 +9,6 @@ import { PayPalUnavailable, webhookHolds } from './paypal.js';
 import { signatureHolds } from './stripe.js';
 import { feedResponse, detailResponse } from './feed.js';
 import type { Env } from './github.js';
-import { hintResponse } from './hint.js';
 import { llmsResponse } from './llms.js';
 import { sitemapResponse } from './sitemap.js';
 import { mcpResponse } from './mcp.js';
@@ -251,7 +250,6 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (url.pathname === '/mcp') return mcpResponse(request, env, now);
   const account = await accountResponse(request, env, url, now);
   if (account !== null) return account;
-  if (url.pathname === '/api/hint' && request.method === 'POST') return hintResponse(request, env, now);
   if (url.pathname === '/api/stripe/webhook' && request.method === 'POST') return webhook(request, env, now);
   if (url.pathname === '/api/paypal/webhook' && request.method === 'POST') return paypalWebhook(request, env, now);
   if (request.method !== 'GET' && request.method !== 'HEAD') return json(405, { error: 'Read-only. Next: use GET.' });

@@ -99,8 +99,11 @@ describe('a bounty state from its facts', () => {
     ['open', [{ state: 'open' }], 'solutions-waiting'],
     ['open', [{ state: 'closed' }], 'open'],
     ['closed', [{ state: 'closed' }], 'closed-none'],
-    ['closed', [{ state: 'merged' }, { state: 'open' }], 'merged'],
-    ['closed', [{ state: 'merged' }, { state: 'merged' }], 'merged-more-than-one']
+    ['closed', [{ state: 'merged', counts: 1 }, { state: 'open' }], 'merged'],
+    ['closed', [{ state: 'merged', counts: 1 }, { state: 'merged', counts: 1 }], 'merged-more-than-one'],
+    // Marked merged but pushed by hand, or the poster's own: it does not solve the bounty.
+    ['open', [{ state: 'merged', counts: 0 }], 'open'],
+    ['closed', [{ state: 'pushed-by-hand', counts: 0 }], 'closed-none']
   ])('issue %s, pulls %j: %s', (issue, pulls, expected) => {
     expect(stateOf(issue, pulls)).toBe(expected);
   });

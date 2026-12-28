@@ -7,7 +7,6 @@ import type { PayPalEnv } from './paypal.js';
 import { getMetas, metaStatement, setMeta } from './store.js';
 import type { Db } from './store.js';
 
-export const TICK_MINUTES = 15;
 export const LIMITS = {
   anonymous: { hour: 60, tick: 15 },
   token: { hour: 5000, tick: 45 }
@@ -30,12 +29,8 @@ export interface Env extends PayPalEnv {
   readonly SAMPLE?: boolean;
   /** Work that outlives the answer (Workers' waitUntil). Absent: it is awaited. */
   readonly defer?: (work: Promise<unknown>) => void;
-  /** Reads a refresh or a look may spend, when less than the stated budget. */
+  /** Reads a refresh may spend, when less than the stated budget. */
   readonly tickReads?: number;
-  /** How long a closed bounty's details may stand, when longer than an open one's. A hint reads it sooner. */
-  readonly closedStaleMs?: number;
-  /** The local CLI rehearsal can read consecutive actions without waiting a minute. */
-  readonly hintGapMs?: number;
   /** PF9b: repositories this board never lists, comma-separated (the kitchen's sandbox). Set only by whoever deploys the board. */
   readonly UNLISTED_REPOSITORIES?: string;
   /** BT60: set only by the test board (tests/platform/support.ts): with it the board lists a bounty whose reward is below the minimum. Never in wrangler.toml. */
@@ -52,7 +47,10 @@ export interface Env extends PayPalEnv {
 /** The budget for this refresh is spent; the next one resumes. Not a failure. */
 export class BudgetSpent extends Error {}
 /** GitHub could not answer: its rate limit, or the network. Named, never swallowed. */
-export class GitHubUnavailable extends Error {}
+export class GitHubUnavailable extends Error {
+  /** A rate limit or a refused sign-in: every further request would get the same, so the run ends at once. */
+  constructor(message: string, readonly endsRun = false) { super(message); }
+}
 /** GitHub answered about one repository, but not whether it is public. The others can still be read. */
 export class RepositoryUnanswered extends GitHubUnavailable {}
 
@@ -88,7 +86,7 @@ export class GitHub {
   private async reserve(): Promise<void> {
     const db = this.env.DB;
     const meta = await getMetas(db, ['paused_until', 'budget_hour', 'budget_used']);
-    if (Number(meta.get('paused_until') ?? 0) > this.now()) throw new GitHubUnavailable(`GitHub's rate limit for this hour is used up`);
+    if (Number(meta.get('paused_until') ?? 0) > this.now()) throw new GitHubUnavailable(`GitHub's rate limit for this hour is used up`, true);
     const hour = String(Math.floor(this.now() / HOUR));
     const used = meta.get('budget_hour') === hour ? Number(meta.get('budget_used') ?? 0) : 0;
     const room = this.limit.hour - used;
@@ -125,9 +123,9 @@ export class GitHub {
       const reset = Number(response.headers.get('x-ratelimit-reset') ?? 0) * 1000;
       const retry = Number(response.headers.get('retry-after') ?? 0) * 1000;
       await setMeta(this.env.DB, 'paused_until', String(Math.max(reset, this.now() + retry)));
-      throw new GitHubUnavailable(`GitHub's rate limit for this hour is used up`);
+      throw new GitHubUnavailable(`GitHub's rate limit for this hour is used up`, true);
     }
-    if (response.status === 401) throw new GitHubUnavailable('GitHub refused the board\'s own sign-in (401)');
+    if (response.status === 401) throw new GitHubUnavailable('GitHub refused the board\'s own sign-in (401)', true);
     if (response.status >= 500) throw new GitHubUnavailable(`GitHub answered ${response.status}`);
     if (!response.ok) return { status: response.status, json: null };
     try {

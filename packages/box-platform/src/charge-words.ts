@@ -33,10 +33,8 @@ export const PAYPAL_WORDS: Partial<typeof CHARGE_WORDS> = {
   disputed: 'The payer is disputing this payment. The dispute is on the solver\'s PayPal account.'
 };
 
-/** `pull`: the one pull request an `owner-decides` row names, when only the poster can say it is a solution. */
-export function chargeWords(state: string, provider: string | null, pull?: number | null): string | null {
+export function chargeWords(state: string, provider: string | null): string | null {
   if (!Object.hasOwn(CHARGE_WORDS, state)) return null;
-  if (state === 'owner-decides' && pull != null) return `#${pull} was not merged on GitHub itself, so nothing was charged. The poster decides.`;
   const key = state as keyof typeof CHARGE_WORDS;
   return (provider === 'paypal' ? PAYPAL_WORDS[key] : undefined) ?? CHARGE_WORDS[key] ?? null;
 }

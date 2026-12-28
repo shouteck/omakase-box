@@ -171,13 +171,14 @@ describe('the provider lists read every page', () => {
     expect((await checkPayPalLater(scratch(), args)).code).toBe(2);
   });
 
-  it('the live functions answer through the stand-ins: the board, the tool, a refresh, a hint', async () => {
+  it('the live functions answer through the stand-ins: the board, the tool, a refresh that lists a new bounty', async () => {
     const me = await harness.ctx.board('owner', 'GET', '/api/me');
     expect(me.json).toMatchObject({ signed_in: true, login: 'owner' });
     expect((await harness.ctx.tool('solver', 'discover', '--json')).bounties).toBeDefined();
     await harness.ctx.refresh();
     const created = await harness.ctx.tool('owner', 'post', '--task', 'TASK-1.md', '--reward', '1', '--json');
-    expect(await harness.ctx.hint(created.id, 'posted')).toBe(202);
+    await harness.ctx.refresh();
+    expect((await harness.ctx.board(undefined, 'GET', `/api/b/${created.id}`)).status).toBe(200);
   }, 300000);
 });
 

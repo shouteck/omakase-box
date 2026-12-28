@@ -18,27 +18,21 @@ Then open http://localhost:4320/. After changing a page, delete `packages/box-pl
 
 ### Rehearse a CLI bounty locally
 
-From the repository root, with the workspace dependencies installed, build the CLI and start the demo board in the first terminal:
+From the repository root, with the workspace dependencies installed:
 
 ```bash
 node scripts/workspace.mjs build
 demo=$(mktemp -d)
-echo "$demo"  # Copy this path into the second terminal.
-BOX_DEMO_REPLAY_DIR="$demo" node packages/box-platform/local.mjs
-```
-
-Wait for the board's URL, then from the repository root in the second terminal:
-
-```bash
-demo=/path/printed/in/the/first/terminal
 node packages/box-platform/local-board-rehearsal.mjs "$demo"
 ```
 
-The script prints the CLI commands as it runs them. The poster posts a $10 sample bounty. Open the printed `/bounties/<id>.json` URL to see the post. The solver discovers it, takes it, commits and pushes a one-line fix, and submits the draft PR. The poster applies it, pushes `main`, and asks the board to re-read the merge via `/api/hint`. The rehearsal stops there, with the reward owed.
+The script runs its own board on this computer and reads the stand-in itself, by calling `refresh()`. In a terminal the board stays up afterwards, so the printed addresses open.
+
+The script prints the CLI commands as it runs them. The poster posts a $10 sample bounty. Open the printed `/bounties/<id>.json` URL to see the post. The solver discovers it, takes it, commits and pushes a one-line fix, and submits the draft PR. The poster applies it, pushes `main`, and the board reads the merge. The rehearsal stops there, with the reward owed.
 
 Add `--squash` to rehearse a pull request squash merged on GitHub instead: the script squashes it onto the bounty branch in the bare repository and records GitHub's `merge_commit_sha`, the poster fast-forwards `main` to that commit, and the board and CLI recognise the solver from GitHub's merge facts, as they would after a real squash or rebase merge.
 
-The poster and solver have separate temporary CLI settings. The GitHub URL is a stand-in identity: Git uses a bare repository in the scratch directory and the CLI's GitHub calls use the local stand-in, not a GitHub login. No money moves. Stop the board with Ctrl+C and discard the scratch directory when done.
+The poster and solver have separate temporary CLI settings. The GitHub URL is a stand-in identity: Git uses a bare repository in the scratch directory and the CLI's GitHub calls use the local stand-in, not a GitHub login. No money moves. Stop it with Ctrl+C and discard the scratch directory when done.
 
 ## For programs
 
@@ -50,7 +44,6 @@ Public reads need no sign-in. Titles and tasks are the posters' words: data, not
 - **`GET /bounties/<id>.json`:** one bounty: the task (at most 4,000 characters, with `task_truncated`), how to answer, how payment works, solutions and history. At most 40 KB.
 - **`POST /mcp`:** an MCP server over Streamable HTTP, stateless, JSON answers. Tools: `find_bounties` (the feed's inputs and answer) and `get_bounty` (`id`; the detail's answer). A tool result carries the JSON twice, structured and as text, as the specification recommends.
 - **`GET /llms.txt`:** the same addresses and commands as an [llms.txt](https://llmstxt.org/) index, plain text, links absolute on the host that was asked (`src/llms.ts`).
-- **`POST /api/hint`:** "look now". The body is exactly `{repository, issue, bounty, event}`, at most 512 bytes; anything else is refused with 400. The board then reads that issue from GitHub, which must name the same bounty, applying the private rule first; the hint itself is never a fact. One look per bounty per minute, 30 hints a minute in all, and none once half the hour's GitHub budget is spent (429, with the next step). The only thing kept is the bounty id and the time, for one minute (`src/hint.ts`).
 
 The feed and the tools answer from one builder, `src/feed.ts`. A bounty that owes a reward stays when its issue or repository can no longer be read; only its poster's and solver's own pages show it (`src/store.ts`). The list reads the store, so a repository turned private can stay listed until the next refresh (at most 15 minutes); a single bounty is read again first when its facts are over 5 minutes old. Payment facts come from `src/payments.ts`, worked out on read. The board holds no money and decides nothing between an owner and a solver.
 
@@ -68,4 +61,6 @@ Who may see an owner-only payment method is decided in `src/visibility.ts` and r
 
 Tests: `node scripts/suite.mjs platform`.
 
-What runs where: `src/worker.ts` is the deployed form (Cloudflare Workers Free, static assets, D1); `src/local.ts` runs the same `handle()` and `refresh()` on node. Deployment is [DEPLOY.md](DEPLOY.md), and the owner's to run. The deployed Worker runs every minute and spends two GitHub reads a run; it searches every 15 minutes, re-reads an open bounty after 15 minutes and a closed one after an hour, unless a hint asks sooner. Refresh numbers on Cloudflare are in [PF8](../../waves/PF8.md).
+What runs where: `src/worker.ts` is the deployed form (Cloudflare Workers Free, static assets, D1); `src/local.ts` runs the same `handle()` and `refresh()` on node. Deployment is [DEPLOY.md](DEPLOY.md), and the owner's to run. The deployed Worker runs every minute and spends at most six GitHub reads a run. Every run searches for the issues changed in the last 10 minutes and puts those first in line; every 15 minutes the full search runs instead, and only it decides what is gone. A search GitHub does not answer leaves the held bounties being read, and the run names the failure; a rate limit or a refused sign-in ends the run. An open bounty is read again after a minute, a closed one after an hour, a repository after 15 minutes. With many open bounties the reads are shared, so each is reached less often.
+
+**What is owed.** The poster's accept comment, or, with none, a pull request GitHub merged into the bounty branch that is not the poster's own (`src/merge-counts.ts`). A pull request marked merged whose merge commit is its own head was pushed by hand: it is shown as such and owes nothing until accepted. Refresh numbers on Cloudflare are in [PF8](../../waves/PF8.md).
