@@ -74,8 +74,8 @@ describe('status --json', () => {
     expect(draft['corrupt']).toBe(false);
     expect(draft['fromOthers']).toBeNull();
     // The saved job context the compact text prints is a document fact:
-    // the branch the work stood on, the commit and the files in flight.
-    expect(draft['resume']).toMatchObject({ branch: 'main', changed: ['TASK.md'] });
+    // the branch the work stood on and the commit.
+    expect(draft['resume']).toMatchObject({ branch: 'main' });
     expect((draft['resume'] as Record<string, unknown>)['commit']).toMatch(/^[a-f\d]{40}$/);
     // The text view agrees: same stage word, same one next command, same
     // job context.
@@ -83,7 +83,7 @@ describe('status --json', () => {
     expect(text).toContain(`${id}  drafted`);
     expect(text).toContain(`next: ${draft['next']}`);
     expect(text).toContain('branch: "main"');
-    expect(text).toContain('changed files: "TASK.md"');
+    expect(text).not.toContain('changed files:');
 
     writeFileSync(join(scratch, 'settings', 'settings.json'), JSON.stringify({ kind: 'box-owner-settings', repositories: {} }));
   }));

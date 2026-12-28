@@ -7,6 +7,7 @@ import { gitOutcome } from './git.js';
 import { showPath } from './notice.js';
 import { writeNewRecord } from './record.js';
 import { namedReward, rewardAmountFor } from './money.js';
+import { loadSettings } from './settings.js';
 import { packageVersion } from '../box-cli/src/version.js';
 
 // BT72: the label stored on every new record (never published): the real package name and version, from the one place the
@@ -96,6 +97,7 @@ export function planBounty(options: CreateOptions): BountyPlan {
   if (options.reward === undefined) throw new BountyRefused('reward-required', '--reward is missing: a bounty states the reward it names; nothing was written; next: omakase-box create --reward <whole dollars> <options as before>');
   const reward = namedReward(options.reward);
   const repoRoot = resolveRepoRoot(options.repoPath, 'create');
+  loadSettings(); // a settings file that cannot be read is refused before anything is written, never ignored
   const task = options.taskPath === '-'
     ? { file: 'standard input', text: readFileSync(0, 'utf8') }
     : readTextFile(options.taskPath, 'missing-task', repoRoot);

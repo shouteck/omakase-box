@@ -9,6 +9,7 @@ import { assertMinimumReward, rewardAmountFor, rewardForPost } from './money.js'
 import type { BountyRecord } from './record.js';
 import { boundAmount,formatFor } from './format.js';
 import { showPath } from './notice.js';
+import { loadSettings } from './settings.js';
 
 // GitHub's own ceilings, the tool's bar (BT49): its validation answers "body is
 // too long (maximum is 65536 characters)" and refuses a title over 256; both
@@ -87,6 +88,7 @@ function renderPlanPreview(repository: string, plan: GitHubPlan, left: number, t
 
 /** The preview and the facts it states (BT61): `previewGitHub` is this one's `preview`. */
 export function previewGitHubFacts(root: string, id: string) {
+  loadSettings(); // a settings file that cannot be read is refused, never ignored
   const record = loadRecord(root, id);
   // BT60: a preview of a post that would be refused is refused the same way, before GitHub is asked anything.
   if (record.github === undefined) assertMinimumReward(rewardAmountFor(record));
@@ -115,6 +117,7 @@ export function previewGitHub(root: string, id: string): string {
 }
 
 export function postGitHub(root: string, id: string): { record: BountyRecord; destination: string; notIncluded: number } {
+  loadSettings(); // as in the preview
   const record = loadRecord(root, id);
   const resumable = record.github !== undefined && record.stage === 'posted';
   if (record.stage !== 'confirmed' && record.stage !== 'drafted' && record.stage !== 'waiting' && !resumable) {

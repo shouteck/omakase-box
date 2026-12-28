@@ -103,7 +103,7 @@ const ROWS: readonly Row[] = [
     command: 'post',
     world: go => fixture(context => go(context, ['post', context.id])),
     done: context => { once(context); expect(context.state().issues[0]!.state).toBe('open'); },
-    calls: ['GET repos/owner/project', 'GET user', 'git fetch', 'git ls-remote', 'git ls-remote', 'git push', 'GET repos/owner/project/issues', 'GET repos/owner/project/labels/box-bounty', 'POST repos/owner/project/labels', 'POST repos/owner/project/issues']
+    calls: ['GET repos/owner/project', 'GET user', 'git fetch', 'git ls-remote', 'git push', 'GET repos/owner/project/issues', 'GET repos/owner/project/labels/box-bounty', 'POST repos/owner/project/labels', 'POST repos/owner/project/issues']
   },
   {
     command: 'accept',

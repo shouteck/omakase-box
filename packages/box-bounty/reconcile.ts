@@ -18,9 +18,9 @@ const folded = (root: string, id: string): BountyRecord | null => readStored(roo
 export function sendIssue(root: string, id: string): void {
   const record = folded(root, id);
   const publication = record?.github;
-  if (record === null || publication === undefined) throw new BountyRefused('nothing-owed', `${id} has no publication to send; nothing was posted`);
+  if (record === null || publication === undefined) throw new BountyRefused('nothing-owed', `${id} has no publication to send; nothing was posted; next: omakase-box status ${id}`);
   // An ending supersedes a post still owed: a closed bounty is never posted (its decision row closes up what went out).
-  if (!isOpenStage(record.stage)) throw new BountyRefused('bounty-ended', `${record.id} is ${record.stage}; an ended bounty is not posted; nothing was posted`);
+  if (!isOpenStage(record.stage)) throw new BountyRefused('bounty-ended', `${record.id} is ${record.stage}; an ended bounty is not posted; nothing was posted; next: omakase-box status ${record.id}`);
   const repository = publication.repository;
   try {
     pushOrRefuse(root, repository, `${publication.commit}:refs/heads/${publication.branch}`);

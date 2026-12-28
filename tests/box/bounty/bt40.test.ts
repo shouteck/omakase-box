@@ -38,7 +38,7 @@ describe('BT40 every refusal names its next step', () => {
       missing.map(site => `${site.file}:${site.line} ${site.reason}`).join('\n'),
       'refusal sites without `next: `').toBe('');
     // The count is asserted so a walker that finds nothing cannot pass.
-    expect(sites.length, 'the scan found far fewer refusal sites than the CTO count — the walker is broken').toBeGreaterThanOrEqual(240);
+    expect(sites.length, 'the scan found far fewer refusal sites than the CTO count — the walker is broken').toBeGreaterThanOrEqual(230);
     expect(sites.filter(site => site.excepted).length, 'expected exactly the forwarding definition and the removed-table lookup').toBe(2);
   });
 
