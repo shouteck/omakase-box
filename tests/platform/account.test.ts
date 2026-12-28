@@ -451,7 +451,7 @@ describe('a disputed payment, end to end', () => {
 
 describe('the feed', () => {
   it('the how-to text tells a solver where to connect a way to be paid, on the address asked', async () => {
-    expect(await (await send(null, '/llms.txt')).text()).toContain(`at ${ORIGIN}/me/.\n- Solving: the owner connects a way to get paid on the same page.`);
+    expect(await (await send(null, '/llms.txt')).text()).toContain(`at ${ORIGIN}/me/. They can also add a card and turn on automatic payment there.\n- Solving: the owner connects a way to get paid on the same page.`);
   });
 });
 

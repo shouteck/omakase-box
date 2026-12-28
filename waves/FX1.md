@@ -70,6 +70,10 @@ lines printed after `accept` say only what one read of the website supports.
 - pf5.test.ts::a redirect is not followed, even to an address that would answer — an unread website now gives the payment line that names only the page
 - pf5.test.ts::board unreachable: the acceptance is printed with no payment line, and the close still happens — renamed and asserts the payment line that names only the page
 - pf64.test.ts::the owner: the close reads the bounty's answer, keeps it, and status says the same line until it is paid — apply now prints a payment line where the website says nothing of the acceptance
+- bt7-correction.test.ts::asking which bounty lists each title, usage lists the commands of this wave, and hidden characters are escaped — `look <id>` now reads the task; the usage error it needs is asked for with --full
+- pf27.test.ts::apply of the commit look showed merges nothing; look shows the new commit; apply then takes it — the refusal names the pull request's commit and the one given
+- bt14.test.ts::a paid apply with no website says the acceptance and no payment line — renamed; apply now prints the payment line that says it is not known whether paid
+- account.test.ts::the how-to text tells a solver where to connect a way to be paid, on the address asked — the approved Posting line has a second sentence
 
 ## Differences from the brief
 
