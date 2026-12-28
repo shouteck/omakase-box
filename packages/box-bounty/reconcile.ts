@@ -1,28 +1,29 @@
 // The two sends a command makes outside: the post (the branch and the issue) and the decision (comments, the issue's state,
-// the branch's removal). Each runs from the record as saved, is checked through the door (outbound.ts), and a rerun of the
+// the branch's removal). Each runs from the record as saved, and a rerun of the
 // same command finishes one that stopped. GitHub takes no idempotency key: the markers and recoverIssue say whether it
 // already went.
 import { syncGitHubDecision } from './close.js';
 import { BountyRefused } from './errors.js';
-import { api, ensureLabel, invalid, isObject, issueNumber, namesGitHubCause, recoverIssue, remoteGit } from './gh.js';
+import { api, ensureLabel, invalid, isObject, issueNumber, namesGitHubCause, publicationRef, pushOrRefuse, recoverIssue } from './gh.js';
 import { emitMergeNotice, inRead } from './notice.js';
 import { sentEarlierLine } from './wording.js';
-import { checkedForIssue, DoorRefused } from './outbound.js';
-import { appendEvents, type BountyRecord } from './record.js';
+import { git } from './git.js';
+import { appendEvents, isOpenStage, type BountyRecord } from './record.js';
 import { readStored } from './keep.js';
 
 const folded = (root: string, id: string): BountyRecord | null => readStored(root, id).record;
 
-// The branch push and the issue: BT69's checked commit is the one object pushed, then the issue is found by its marker
+// The branch push and the issue: the recorded commit is the one object pushed, then the issue is found by its marker
 // or created. A failure leaves the publication's pending line for `post` to name.
 export function sendIssue(root: string, id: string): void {
   const record = folded(root, id);
-  if (record === null) throw new DoorRefused('nothing-owed', `${id} has no record; nothing was posted`);
-  const checked = checkedForIssue(root, record);
-  const publication = record.github!;
+  const publication = record?.github;
+  if (record === null || publication === undefined) throw new BountyRefused('nothing-owed', `${id} has no publication to send; nothing was posted; next: omakase-box status ${id}`);
+  // An ending supersedes a post still owed: a closed bounty is never posted (its decision row closes up what went out).
+  if (!isOpenStage(record.stage)) throw new BountyRefused('bounty-ended', `${record.id} is ${record.stage}; an ended bounty is not posted; nothing was posted; next: omakase-box status ${record.id}`);
   const repository = publication.repository;
   try {
-    remoteGit(root, repository, ['push', `${checked}:refs/heads/${publication.branch}`]);
+    pushOrRefuse(root, repository, `${publication.commit}:refs/heads/${publication.branch}`);
     publication.state = 'branch-pushed';
     appendEvents(root, record);
     if (publication.issue === null) {
@@ -37,6 +38,13 @@ export function sendIssue(root: string, id: string): void {
     publication.state = 'posted'; publication.pending = null;
     appendEvents(root, record);
   } catch (error) {
+    // A refused first push published nothing: the draft stands, so a rerun publishes the commit that is HEAD then.
+    if (error instanceof BountyRefused && error.reason === 'github-push-refused' && publication.state === 'preparing' && publication.issue === null) {
+      delete record.github;
+      git(root, ['update-ref', '-d', publicationRef(id)]);
+      appendEvents(root, record);
+      throw error;
+    }
     publication.pending = `post-incomplete: ${publication.state}; issue ${publication.issue?.url ?? 'not recorded'}; retry omakase-box post ${id} or remove with omakase-box close ${id}`;
     appendEvents(root, record);
     // A named GitHub cause travels with the refusal (BT50); its own next step is dropped, since this one says how to

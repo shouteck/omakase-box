@@ -9,13 +9,14 @@ import { CLI_DIST, ROOT, git, readRecordRaw, write } from './support.js';
 
 it('pins the public v2 fields, exact work commit and fixed terms — and still reads v1', () => fixture(({ repo, id, state }) => {
   write(repo, 'app.txt', 'task-needed poster work\n');
-  const preview = previewGitHub(repo, id, { withChanges: true, include: [] });
-  postBounty(repo, id, 'github', { choice: { withChanges: true, include: [] } });
+  git(repo, ['commit', '-qam', 'task-needed poster work']);
+  const preview = previewGitHub(repo, id);
+  postBounty(repo, id, 'github');
   const record = loadRecord(repo, id);
   const read = readFormat(state().issues[0]!.body);
   expect(read.kind).toBe('present');
   if (read.kind !== 'present') throw new Error('format missing');
-  expect(read.value).toEqual({ schemaVersion: 2, kind: 'box-bounty', id, repository: 'owner/project', workCommit: record.github!.commit, branch: `box-bounty/${id}`, withChanges: true, createdAt: record.createdAt, state: { kind: 'open' }, reward: { amount: 0, currency: 'USD' }, terms: 'merged-solution-earns-whole' });
+  expect(read.value).toEqual({ schemaVersion: 2, kind: 'box-bounty', id, repository: 'owner/project', workCommit: record.github!.commit, branch: `box-bounty/${id}`, withChanges: false, createdAt: record.createdAt, state: { kind: 'open' }, reward: { amount: 0, currency: 'USD' }, terms: 'merged-solution-earns-whole' });
   expect(read.value.workCommit).not.toBe(record.github!.base);
   expect(preview).toContain(renderFormat(read.value));
   expect(preview).toContain('M "app.txt"');

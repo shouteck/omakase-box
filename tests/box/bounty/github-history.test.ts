@@ -1,46 +1,16 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, closeBounty, loadRecord, lookBounty, postBounty, previewGitHub, renderStatus } from '../../../packages/box-bounty/index.js';
-import { approveGitHub } from '../../../packages/box-bounty/github.js';
-import { fingerprint, git, readRecordRaw, runRoot, write, writeRecord, writeRecordRaw } from './support.js';
+import { applyBounty, closeBounty, closeStores, loadRecord, lookBounty, postBounty, previewGitHub, renderStatus } from '../../../packages/box-bounty/index.js';
+import { fingerprint, git, runRoot, write } from './support.js';
 import { git as objectGit, gitWriteBlob } from '../../../packages/box-bounty/git.js';
 import { fixture, postedFixture, refused } from './github-fixture.js';
-import type { GithubFixture } from './github-fixture.js';
 import { headOfPull } from './github-fixture.js';
 
 // BT6a: the bounty branch is real history — the newest commit GitHub already
-// had, the poster's unpushed commits, and at most one tool-built commit of
-// work the agent named. These tests stand on the shared offline fixture: the
+// had and the poster's unpushed commits, so the branch points at HEAD itself. These tests stand on the shared offline fixture: the
 // bare remote is github.com, the stand-in gh is the API.
-
-const choice = (withChanges: boolean, include: readonly string[] = []) => ({ withChanges, include });
-
-// A pre-BT8 record: stage 'confirmed' with the githubApproval the removed
-// `confirm` command wrote. approveGitHub computes the plan as it did then;
-// the rest is the exact on-disk shape — the post path must still publish
-// exactly what was approved, or refuse the drift by name.
-function legacyConfirmed(repo: string, id: string, githubChoice: { withChanges: boolean; include: readonly string[] }): void {
-  const record = loadRecord(repo, id);
-  record.stage = 'confirmed';
-  record.events.push({ stage: 'confirmed', at: '2026-10-11T00:00:00.000Z', command: 'confirm' });
-  // A pre-wave approval predates rewards (BT11a): its record carries no reward field. The fixture's draft names one, so it is
-  // dropped here; a record with both reads corrupt by design.
-  delete record.reward;
-  record.githubApproval = approveGitHub(repo, record, githubChoice);
-  writeRecord(repo, record);
-}
-
-// Whether this host can make file symlinks — Windows needs developer mode or
-// an elevated account; the link-at-tracked-path test skips where it cannot.
-const linkCapable = (() => {
-  const probe = runRoot('bt6a-link-capable');
-  const target = join(probe, 'target.txt');
-  writeFileSync(target, 'x');
-  try { symlinkSync(target, join(probe, 'link.txt'), 'file'); return lstatSync(join(probe, 'link.txt')).isSymbolicLink(); }
-  catch { return false; }
-})();
 
 describe('the GitHub bounty as an issue on the code that is already there', () => {
   it('publishes unpushed commits unchanged — count, identifiers and order preserved', () => fixture(({ repo, bare, id, state }) => {
@@ -64,141 +34,25 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     // Identical history on the remote: same shas, same parents, same order.
     expect(git(bare, ['rev-list', '--topo-order', `refs/heads/${pub.branch}`])).toBe(git(repo, ['rev-list', '--topo-order', 'HEAD']));
     const issue = state().issues[0]!;
-    expect(issue.body).toContain(`work in progress, 2 commit(s):`);
-    expect(issue.body).toContain(`\`${c2!.slice(0, 12)}\` "first local"`);
+    expect(issue.body).not.toContain('work in progress');
   }));
 
-  it('uncommitted changes stay home unless the task is said to need them', () => fixture(({ repo, id, bare }) => {
+  // @guards P3
+  it('uncommitted changes and untracked files stay home, and post and its preview count them', () => fixture(({ repo, id, bare }) => {
     write(repo, 'app.txt', 'uncommitted\n');
+    write(repo, 'notes/untracked.txt', 'untracked\n');
     const head = git(repo, ['rev-parse', 'HEAD']);
     const preview = previewGitHub(repo, id);
-    expect(preview).toContain('1 file(s) stay home');
+    expect(preview.split('\n')).toContain('Not included: 2 uncommitted file(s).');
+    expect(preview).not.toContain('untracked.txt');
     const result = postBounty(repo, id, 'github');
     expect(result.record.github!.commit).toBe(head);
-    expect(result.record.github!.wipCommit).toBeUndefined();
+    expect(result.notIncluded).toBe(2);
     // The branch is the public commit only; the worktree keeps its change.
     // refs/heads/ is spelled out: BT32's chain ref `refs/box-bounty-records/<id>` (BT58)
     // makes the bare `box-bounty/<id>` shorthand ambiguous to rev-parse.
     expect(git(bare, ['show', `refs/heads/${result.record.github!.branch}:app.txt`])).toBe('broken');
     expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('uncommitted\n');
-  }));
-
-  it('--with-changes lands every tracked change as one named tool commit, built without touching worktree, index or HEAD', () => fixture(({ repo, bare, id, scratch }) => {
-    write(repo, 'app.txt', 'work in progress\n');
-    write(repo, 'new.txt', 'added but tracked\n'); git(repo, ['add', 'new.txt']);
-    const before = fingerprint(repo);
-    const head = git(repo, ['rev-parse', 'HEAD']);
-    const preview = previewGitHub(repo, id, choice(true));
-    expect(preview).toContain('the tool\'s work-in-progress commit');
-    expect(preview).toContain('files changed in the work-in-progress commit: "app.txt"');
-    expect(preview).toContain('files added in the work-in-progress commit: "new.txt"');
-    const result = postBounty(repo, id, 'github', { choice: choice(true) });
-    const pub = result.record.github!;
-    expect(pub.wipCommit).toMatch(/^[a-f\d]{40}$/);
-    expect(pub.wip!.changed).toEqual(['app.txt']);
-    expect(pub.wip!.added).toEqual(['new.txt']);
-    expect(pub.commit).toBe(pub.wipCommit);
-    expect(pub.pushed!.map(commit => commit.sha)).toEqual([pub.wipCommit]);
-    expect(git(repo, ['rev-parse', `${pub.commit}^`])).toBe(head);
-    expect(git(repo, ['log', '-1', '--format=%an', pub.commit])).toBe('box-bounty');
-    // Solvers cloning the branch see the work in progress as ordinary history.
-    const clone = join(scratch, 'solver');
-    git(repo, ['clone', '--single-branch', '--branch', pub.branch, bare, clone]);
-    // The blob bytes are the real invariant — the clone's checkout may fold
-    // line endings under its own autocrlf.
-    expect(git(bare, ['show', `refs/heads/${pub.branch}:app.txt`])).toBe('work in progress');
-    expect(git(bare, ['show', `refs/heads/${pub.branch}:new.txt`])).toBe('added but tracked');
-    // The owner's worktree, index and HEAD never moved.
-    expect(git(repo, ['rev-parse', 'HEAD'])).toBe(head);
-    expect(fingerprint(repo)).toEqual(before);
-    expect(git(repo, ['status', '--porcelain'])).toContain('M app.txt');
-  }));
-
-  // @guards P3 P2
-  it('--include publishes only the untracked files named, and refuses the rest of the family', () => fixture(({ repo, id, bare }) => {
-    write(repo, 'notes/hint.txt', 'look here\n');
-    write(repo, 'notes/stay.txt', 'stays home\n');
-    write(repo, 'stray.log', 'home too\n');
-    const preview = previewGitHub(repo, id, choice(false, ['notes/hint.txt']));
-    expect(preview).toContain('published by name: "notes/hint.txt"');
-    refused(() => previewGitHub(repo, id, choice(false, ['notes/no-such.txt'])), 'github-include-invalid');
-    refused(() => previewGitHub(repo, id, choice(false, ['.env.local'])), 'github-include-invalid'); // missing first — existence is checked before rules
-    write(repo, '.env.local', 'SECRET\n');
-    refused(() => previewGitHub(repo, id, choice(false, ['.env.local'])), 'github-include-never-ship');
-    refused(() => previewGitHub(repo, id, choice(false, ['app.txt'])), 'github-include-invalid'); // tracked, not untracked
-    refused(() => previewGitHub(repo, id, choice(false, ['notes'])), 'github-include-invalid'); // a directory, not a file
-    refused(() => previewGitHub(repo, id, choice(false, ['../outside.txt'])), 'github-include-invalid');
-    // Naming an untracked file for publishing posts it: no owner hold (BT104).
-    postBounty(repo, id, 'github', { choice: choice(false, ['notes/hint.txt']) });
-    const pub = loadRecord(repo, id).github!;
-    expect(pub.wip!.added).toEqual(['notes/hint.txt']);
-    expect(git(bare, ['show', `refs/heads/${pub.branch}:notes/hint.txt`])).toBe('look here');
-    expect(git(bare, ['ls-tree', '-r', '--name-only', `refs/heads/${pub.branch}`])).not.toContain('stay.txt');
-    expect(git(bare, ['ls-tree', '-r', '--name-only', `refs/heads/${pub.branch}`])).not.toContain('stray.log');
-    expect(git(bare, ['ls-tree', '-r', '--name-only', `refs/heads/${pub.branch}`])).not.toContain('.env.local');
-  }), 120000);
-
-  // @guards P2
-  it('refuses work the task needs when it touches a never-ship path — worktree or staged, it publishes nothing', () => fixture(({ repo, id }) => {
-    write(repo, '.env', 'CHANGED\n');
-    write(repo, 'key.pem', 'x\n'); git(repo, ['add', '-f', 'key.pem']);
-    refused(() => previewGitHub(repo, id, choice(true)), 'github-never-ship');
-    refused(() => postBounty(repo, id, 'github', { choice: choice(true) }), 'github-never-ship');
-    expect(loadRecord(repo, id).github).toBeUndefined();
-  }));
-
-  // @guards P2
-  it('refuses an unpushed commit that touches a never-ship path', () => fixture(({ repo, id }) => {
-    write(repo, 'app.txt', 'legit\n'); git(repo, ['add', '-A']);
-    git(repo, ['-c', 'user.name=poster', '-c', 'user.email=poster@test.invalid', 'commit', '-qm', 'legit']);
-    write(repo, '.env', 'CHANGED\n'); git(repo, ['add', '-f', '.env']);
-    git(repo, ['-c', 'user.name=poster', '-c', 'user.email=poster@test.invalid', 'commit', '-qm', 'touches env']);
-    refused(() => previewGitHub(repo, id), 'github-never-ship');
-    expect(git(repo, ['rev-list', '--count', 'HEAD'])).toBe('3');
-  }));
-
-  // @guards P2
-  it('refuses a pushed range that hides a never-ship path inside a root commit', () => fixture(({ repo, id }) => {
-    // An orphan root plants payload/.env; a merge pulls it into the branch
-    // but drops the file in the merge's own tree — no 'A' survives anywhere
-    // and no 'D' ever exists. Only diffing the root against the empty tree
-    // sees it; the failed `sha^` a root has used to scan as "no paths".
-    const env = { GIT_INDEX_FILE: join(runRoot('bt6a-root-plant'), 'index') };
-    objectGit(repo, ['read-tree', '--empty'], env);
-    const secret = gitWriteBlob(repo, Buffer.from('LEAKED_SECRET_BYTES\n'));
-    objectGit(repo, ['update-index', '--add', '--cacheinfo', `100644,${secret},payload/.env`], env);
-    const orphan = objectGit(repo, ['-c', 'user.name=poster', '-c', 'user.email=poster@test.invalid', 'commit-tree', objectGit(repo, ['write-tree'], env), '-m', 'orphan plant'], env);
-    const head = git(repo, ['rev-parse', 'HEAD']);
-    const headTree = git(repo, ['rev-parse', 'HEAD^{tree}']);
-    const merge = objectGit(repo, ['-c', 'user.name=poster', '-c', 'user.email=poster@test.invalid', 'commit-tree', headTree, '-p', head, '-p', orphan, '-m', 'pull in the orphan'], env);
-    git(repo, ['update-ref', 'refs/heads/main', merge]);
-    refused(() => previewGitHub(repo, id), 'github-never-ship');
-    refused(() => postBounty(repo, id, 'github'), 'github-never-ship');
-    expect(loadRecord(repo, id).github).toBeUndefined();
-  }));
-
-  it('refuses to post when the recorded approval carries only some plan fields', () => fixture(({ repo, id }) => {
-    legacyConfirmed(repo, id, choice(false));
-    // Delete one plan field — some-but-not-all is a corrupt record, not a
-    // pre-wave approval; falling back would post a snapshot never approved.
-    const parsed = JSON.parse(readRecordRaw(repo, id)) as { githubApproval: Record<string, unknown> };
-    delete parsed.githubApproval['tip'];
-    writeRecordRaw(repo, id, JSON.stringify(parsed));
-    refused(() => postBounty(repo, id, 'github'), 'record-corrupt');
-    expect(loadRecord(repo, id).github).toBeUndefined();
-  }));
-
-  it.runIf(linkCapable)('refuses a link at a tracked path — file contents are published, never links', () => fixture(({ repo, id, scratch }) => {
-    // A link where a tracked file should be: placing it through stat/readFile
-    // would hash the TARGET's bytes under the clean name. lstat refuses it.
-    const target = join(scratch, '.env.local');
-    writeFileSync(target, 'LINKED_SECRET\n');
-    rmSync(join(repo, 'app.txt'));
-    symlinkSync(target, join(repo, 'app.txt'), 'file');
-    expect(git(repo, ['status', '--porcelain'])).toContain('T app.txt');
-    refused(() => previewGitHub(repo, id, choice(true)), 'github-non-plain-path');
-    refused(() => postBounty(repo, id, 'github', { choice: choice(true) }), 'github-non-plain-path');
-    expect(loadRecord(repo, id).github).toBeUndefined();
   }));
 
   it('refuses a branch with no commit the remote has', () => fixture(({ repo, id }) => {
@@ -208,33 +62,6 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     git(repo, ['-c', 'user.name=poster', '-c', 'user.email=poster@test.invalid', 'commit', '-qm', 'unrelated history']);
     refused(() => previewGitHub(repo, id), 'github-no-public-base');
     git(repo, ['checkout', 'main', '-q']);
-  }));
-
-  it.each([
-    ['an untracked file appears', 'github-preview-stale', (context: GithubFixture) => write(context.repo, 'stray.txt', 'new\n')],
-    ['a tracked file changes that was never selected', 'github-preview-stale', (context: GithubFixture) => write(context.repo, 'app.txt', 'drifted\n')],
-    ['the branch gains a commit', 'github-preview-stale', (context: GithubFixture) => { write(context.repo, 'drift.txt', 'x\n'); git(context.repo, ['add', 'drift.txt']); git(context.repo, ['-c', 'user.name=p', '-c', 'user.email=p@t', 'commit', '-qm', 'moved']); }],
-    ['the remote loses its only ref', 'github-no-public-base', (context: GithubFixture) => {
-      // git refuses to delete the branch its remote's HEAD names; HEAD moves off main first, so the ref itself is what goes.
-      git(context.bare, ['symbolic-ref', 'HEAD', 'refs/heads/unused']);
-      git(context.repo, ['push', 'https://github.com/owner/project.git', ':refs/heads/main']);
-    }]
-  ])('refuses a post that would disagree with the approved preview when %s', (_label, reason, drift) => fixture(context => {
-    const { repo, id } = context;
-    legacyConfirmed(repo, id, choice(false));
-    const approved = readRecordRaw(repo, id);
-    drift(context);
-    refused(() => postBounty(repo, id, 'github'), reason);
-    expect(readRecordRaw(repo, id)).toEqual(approved);
-  }));
-
-  it('refuses when the remote gained the approved tip between preview and post', () => fixture(({ repo, id }) => {
-    write(repo, 'local.txt', 'x\n'); git(repo, ['add', 'local.txt']);
-    git(repo, ['-c', 'user.name=p', '-c', 'user.email=p@t', 'commit', '-qm', 'local work']);
-    legacyConfirmed(repo, id, choice(false));
-    // Someone pushed the same commits meanwhile — what was new is not anymore.
-    git(repo, ['push', 'https://github.com/owner/project.git', 'main']);
-    refused(() => postBounty(repo, id, 'github'), 'github-preview-stale');
   }));
 
   it('refuses a pull request whose history does not descend from the bounty branch', () => postedFixture(({ repo, id, prCommit }) => {
@@ -248,49 +75,6 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     const sha = objectGit(repo, ['-c', 'user.name=solver', '-c', 'user.email=solver@test.invalid', 'commit-tree', tree, '-m', 'unrelated']);
     prCommit(sha);
     refused(() => lookBounty(repo, id, 2), 'github-pr-not-descended');
-  }));
-
-  // @guards R3
-  it('refuses a pull request that hides a never-ship path deep in its history but not in its final tree', () => postedFixture(({ repo, id, prCommit }) => {
-    const pub = loadRecord(repo, id).github!;
-    // Commit 1 plants a never-ship path; commit 2 removes it and fixes the
-    // app. The union over the whole new history still refuses it.
-    const env = { GIT_INDEX_FILE: join(runRoot('bt6a-sneak'), 'index') };
-    objectGit(repo, ['read-tree', pub.commit], env);
-    const secret = gitWriteBlob(repo, Buffer.from('SECRET\n'));
-    objectGit(repo, ['update-index', '--add', '--cacheinfo', `100644,${secret},deep/.envrc`], env);
-    const t1 = objectGit(repo, ['write-tree'], env);
-    const c1 = objectGit(repo, ['-c', 'user.name=solver', '-c', 'user.email=solver@test.invalid', 'commit-tree', t1, '-p', pub.commit, '-m', 'plant'], env);
-    objectGit(repo, ['read-tree', c1], env);
-    objectGit(repo, ['update-index', '--force-remove', '--', 'deep/.envrc'], env);
-    const fixed = gitWriteBlob(repo, Buffer.from('fixed\n'));
-    objectGit(repo, ['update-index', '--add', '--cacheinfo', `100644,${fixed},app.txt`], env);
-    const t2 = objectGit(repo, ['write-tree'], env);
-    const c2 = objectGit(repo, ['-c', 'user.name=solver', '-c', 'user.email=solver@test.invalid', 'commit-tree', t2, '-p', c1, '-m', 'fix'], env);
-    prCommit(c2, 'solver', ['app.txt']);
-    refused(() => lookBounty(repo, id, 2), 'answer-never-ship');
-    // The refusal changed nothing: no attempt was pinned.
-  }));
-
-  // @guards R3
-  it('refuses a pull request that drops a never-ship path planted inside a root commit it merges', () => postedFixture(({ repo, id, prCommit }) => {
-    const pub = loadRecord(repo, id).github!;
-    // A solver merges an orphan root carrying payload/.env, dropped in the
-    // merge's own tree: no 'D' exists anywhere in the inbound range, so the
-    // planted path can only be seen by diffing the root against the empty
-    // tree — the same hole the outward scan had.
-    const env = { GIT_INDEX_FILE: join(runRoot('bt6a-pr-root'), 'index') };
-    objectGit(repo, ['read-tree', '--empty'], env);
-    const secret = gitWriteBlob(repo, Buffer.from('LEAKED_SECRET_BYTES\n'));
-    objectGit(repo, ['update-index', '--add', '--cacheinfo', `100644,${secret},payload/.env`], env);
-    const orphan = objectGit(repo, ['-c', 'user.name=solver', '-c', 'user.email=solver@test.invalid', 'commit-tree', objectGit(repo, ['write-tree'], env), '-m', 'orphan plant'], env);
-    objectGit(repo, ['read-tree', pub.commit], env);
-    const fixed = gitWriteBlob(repo, Buffer.from('fixed\n'));
-    objectGit(repo, ['update-index', '--add', '--cacheinfo', `100644,${fixed},app.txt`], env);
-    const tree = objectGit(repo, ['write-tree'], env);
-    const head = objectGit(repo, ['-c', 'user.name=solver', '-c', 'user.email=solver@test.invalid', 'commit-tree', tree, '-p', pub.commit, '-p', orphan, '-m', 'fix with a hitchhiker'], env);
-    prCommit(head);
-    refused(() => lookBounty(repo, id, 2), 'answer-never-ship');
   }));
 
   it('refuses a pull request that changes nothing and one whose tree holds a submodule', () => postedFixture(({ repo, id, prCommit }) => {
@@ -363,19 +147,38 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     expect(loadRecord(repo, id).github!.pending).toContain('github-branch-changed');
   }));
 
-  it('closing a branch that carried work in progress names the commits before removing it', () => fixture(({ repo, bare, id, state }) => {
-    write(repo, 'app.txt', 'work in progress\n');
-    postBounty(repo, id, 'github', { choice: choice(true) });
+
+  // @guards R5
+  it('refuses a pull request whose tree holds a .git path', () => postedFixture(({ repo, id, prCommit }) => {
     const pub = loadRecord(repo, id).github!;
-    expect(pub.wipCommit).toBeDefined();
+    // Git's index refuses the name, so the tree is written entry by entry.
+    const mktree = (input: string): string => spawnSync('git', ['-C', repo, 'mktree'], { input, encoding: 'utf8' }).stdout.trim();
+    const blob = gitWriteBlob(repo, Buffer.from('planted\n'));
+    const listing = spawnSync('git', ['-C', repo, 'ls-tree', pub.commit], { encoding: 'utf8' }).stdout;
+    const tree = mktree(`${listing}040000 tree ${mktree(`100644 blob ${blob}\tconfig\n`)}\t.git\n`);
+    prCommit(objectGit(repo, ['-c', 'user.name=solver', '-c', 'user.email=solver@test.invalid', 'commit-tree', tree, '-p', pub.commit, '-m', 'plant']), 'solver', ['app.txt']);
+    refused(() => lookBounty(repo, id, 2), 'answer-unsafe-path');
+  }));
+
+  it('close names the branch it removes, and no commit of it', () => fixture(({ repo, bare, id, state }) => {
+    write(repo, 'app.txt', 'committed work\n');
+    git(repo, ['commit', '-qam', 'local work']);
+    postBounty(repo, id, 'github');
+    const pub = loadRecord(repo, id).github!;
     const closed = closeBounty(repo, id);
-    // The removal comment names every commit that existed only on that branch.
-    const removal = state().comments.find(comment => comment.body.includes('is removed'));
-    expect(removal).toBeDefined();
-    expect(removal!.body).toContain(pub.wipCommit!);
-    expect(removal!.body).toContain('box bounty ' + id + ': work in progress') // the stored subject of a pushed commit: not renamed (BT63);
     expect(git(bare, ['branch', '--list', 'box-bounty/*'])).toBe('');
-    expect(closed.record.github!.closedNote).toContain(pub.wipCommit!.slice(0, 12));
+    expect(closed.record.github!.closedNote).toBe(`${pub.branch} is removed`);
+    expect(state().comments.filter(comment => comment.body.includes('is removed'))).toEqual([]);
+  }));
+
+  it('a bounty posted with withChanges true is still read, and its removal comment names the branch without commits', () => fixture(({ repo, id, state, update }) => {
+    postBounty(repo, id, 'github');
+    const pub = loadRecord(repo, id).github!;
+    update({ issues: [{ ...state().issues[0]!, body: state().issues[0]!.body.replace('"withChanges":false', '"withChanges":true') }] });
+    closeStores();
+    closeBounty(repo, id);
+    const removal = state().comments.filter(comment => comment.body.includes('is removed'));
+    expect(removal.map(comment => comment.body.split('\n')[0])).toEqual([`The bounty branch \`${pub.branch}\` is removed.`]);
     // Retrying the close does not comment twice.
     closeBounty(repo, id);
     expect(state().comments.filter(comment => comment.body.includes('is removed'))).toHaveLength(1);

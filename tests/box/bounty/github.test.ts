@@ -50,9 +50,6 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(preview).toContain('public. Anyone can read');
     expect(preview).toContain('nothing new is published');
     expect(preview).toContain(`Base: commit ${head}`);
-    // A never-ship-named file in the public history is a fact, not a refusal.
-    expect(preview).toContain('Already public');
-    expect(preview).toContain('.env');
     const result = postBounty(repo, id, 'github');
     const pub = result.record.github!;
     expect(pub.kind).toBe('history');
@@ -252,10 +249,8 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(stale).not.toContain('#1 by owner');
   }));
 
-  // @guards R3
   it.each([
     ['wrong base', 'github-pr-wrong-branch', {}, 'main'],
-    ['never-ship addition', 'answer-never-ship', { '.env': 'bad' }, undefined],
     ['hostile author', 'github-response-invalid', {}, undefined]
   ])('refuses %s without changing the record or worktree', (label, reason, extra, base) => postedFixture(({ repo, id, pr }) => {
     // A second pull request carries the shape under test; the master's own PR

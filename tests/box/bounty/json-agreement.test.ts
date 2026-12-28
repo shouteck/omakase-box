@@ -44,7 +44,6 @@ const LABELS: Record<string, Record<string, string | null>> = {
     'reward': '/bounties/0/reward',
     'next': '/bounties/0/next',
     'branch': '/bounties/0/resume/branch',
-    'changed files': '/bounties/0/resume/changed',
     'history': '/bounties/0/events',
     'ended': '/bounties',
     'comments from other accounts': '/bounties/0/github/comments',

@@ -7,8 +7,7 @@ import { fingerprint, git, makeRepo, runRoot, write } from './support.js';
 import { cli, delivered, filteredRepo, inTreeFilter, loggingFilter, readLog, withLog } from './bt6b-shared.js';
 
 // BT6b: "nothing a solver wrote runs" holds for the tool's own merge whatever
-// the owner's Git configuration is, and a work-in-progress commit holds the
-// same filtered bytes `create` would ship. Both defects were reproduced on
+// the owner's Git configuration is. The defect was reproduced on
 // master through the built CLI; every run below is `node dist/cli.js bounty`.
 //
 // Defect 1: owner configuration `filter.own.clean/smudge = node
@@ -20,11 +19,6 @@ import { cli, delivered, filteredRepo, inTreeFilter, loggingFilter, readLog, wit
 // be placed, before the working tree, index or branch is touched. Reversing
 // a landed merge is plain `git revert` — the owner's own Git on the owner's
 // own configuration — so there is no tool-side undo to guard.
-//
-// Defect 2: `post --to github --with-changes` pushed raw working-tree bytes
-// of a clean-filtered file. The fix hashes each placed file exactly as `git
-// add` would — clean filter applied — and refuses the post when the filtered
-// form cannot be produced.
 
 describe('defect 1 — a merge must never run a program the solution can supply or change', () => {
   it('refuses apply when the filter program lives inside the repository and the solution replaces it — before anything is touched', () => withLog(logFile => {
@@ -72,67 +66,4 @@ describe('defect 1 — a merge must never run a program the solution can supply 
     expect(readLog(logFile).some(line => line.startsWith('EXTERNAL smudge'))).toBe(true);
     expect(readFileSync(join(repo, 'new.dat'), 'utf8')).toBe('solver new\n');
   }));
-});
-
-describe('defect 2 — a work-in-progress commit holds the filtered bytes create would ship', () => {
-  // The encrypting filter of bt7-filters: clean stores `ENC:` + text, smudge
-  // strips it, and the program lives outside the repository.
-  function cryptFilter(): (mode: string) => string {
-    const script = join(runRoot('bt6b-crypt'), 'crypt.cjs');
-    writeFileSync(script, [
-      "const fs = require('node:fs');",
-      'const mode = process.argv[2];',
-      'const input = fs.readFileSync(0);',
-      "const stored = input.subarray(0, 4).toString() === 'ENC:';",
-      "process.stdout.write(mode === 'clean' ? (stored ? input : Buffer.concat([Buffer.from('ENC:'), input])) : (stored ? input.subarray(4) : input));"
-    ].join('\n'));
-    const command = (mode: string): string => `"${process.execPath.replaceAll('\\', '/')}" "${script.replaceAll('\\', '/')}" ${mode}`;
-    return command;
-  }
-
-  function armCrypt(repo: string): void {
-    const command = cryptFilter();
-    git(repo, ['config', 'filter.crypt.clean', command('clean')]);
-    git(repo, ['config', 'filter.crypt.smudge', command('smudge')]);
-    git(repo, ['config', 'filter.crypt.required', 'true']);
-    write(repo, '.gitattributes', '*.dat filter=crypt\n');
-    write(repo, 'secret.dat', 'committed plaintext\n');
-    git(repo, ['add', '.gitattributes', 'secret.dat']);
-    git(repo, ['-c', 'user.name=owner', '-c', 'user.email=owner@example.invalid', 'commit', '-qm', 'a filtered file']);
-    git(repo, ['push', 'https://github.com/owner/project.git', 'main']);
-  }
-
-  it('pushes the stored form of a clean-filtered file, never the working-tree bytes', () => fixture(context => {
-    armCrypt(context.repo);
-    write(context.repo, 'secret.dat', 'edited plaintext\n');
-    expect(cli(context.repo, 'post', context.id, '--to', 'github', '--with-changes').status).toBe(0);
-    const remote = 'https://github.com/owner/project.git';
-    // refs/heads/ spelled out: ls-remote's `box-bounty/<id>` pattern also
-    // matches BT32's chain ref `refs/box-bounty-records/<id>` (BT58) — the branch tip is
-    // what this test reads the wip blob from.
-    const tip = git(context.repo, ['ls-remote', remote, `refs/heads/box-bounty/${context.id}`]).split(/\s/)[0];
-    expect(tip).toMatch(/^[a-f0-9]{40}$/);
-    // The pushed work-in-progress commit carries the filtered bytes — the
-    // same form `create` ships — never the plaintext working-tree form.
-    expect(git(context.repo, ['cat-file', 'blob', `${tip}:secret.dat`])).toBe('ENC:edited plaintext');
-  }, 'Repair app', { 'app.txt': 'broken\n' }));
-
-  it('refuses the post by name when the filtered form cannot be produced — nothing is pushed', () => fixture(context => {
-    armCrypt(context.repo);
-    // An untracked .dat file named --include: it reaches the work-in-progress
-    // build, where its blob is hashed through the clean filter. The filter
-    // breaks on this file's bytes only — the refusal lands exactly where the
-    // filtered form is built, before the publish or the owner hold.
-    write(context.repo, 'new.dat', 'FAIL this\n');
-    const picky = join(runRoot('bt6b-picky'), 'picky.cjs');
-    writeFileSync(picky, `let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{if(d.startsWith('FAIL'))process.exit(1);process.stdout.write('ENC:'+d)});\n`);
-    git(context.repo, ['config', 'filter.crypt.clean', `"${process.execPath.replaceAll('\\', '/')}" "${picky.replaceAll('\\', '/')}"`]);
-    const posted = cli(context.repo, 'post', context.id, '--to', 'github', '--include', 'new.dat');
-    expect(posted.status).toBe(3);
-    expect(posted.stderr).toContain('github-filter-failed');
-    expect(posted.stderr).toContain('new.dat');
-    const remote = 'https://github.com/owner/project.git';
-    expect(git(context.repo, ['ls-remote', remote, 'box-bounty/*'])).toBe('');
-    expect(readFileSync(join(context.repo, 'new.dat'), 'utf8')).toBe('FAIL this\n');
-  }, 'Repair app', { 'app.txt': 'broken\n' }));
 });

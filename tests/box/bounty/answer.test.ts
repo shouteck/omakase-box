@@ -328,16 +328,6 @@ describe('apply and close — stage rules and the dirty-worktree boundary', () =
 
 
 describe('the boundary the pass proved open', () => {
-  // @guards R3
-  it("a solver-added path the owner's .boxignore names is refused by name — the return enforces the same table create did", () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n', '.boxignore': 'credentials.json\n' });
-    const { id, delivered } = posted(repo);
-    const dir = returned(delivered, root => write(root, 'repo/credentials.json', 'password=hunter2\n'));
-    const refusal = expectRefusal(() => collectPullRequest(repo, id, dir), 'answer-never-ship');
-    expect(refusal.message).toContain('credentials.json');
-    expect(readRecord(repo, id).stage).toBe('posted');
-    expect(existsSync(join(repo, 'credentials.json'))).toBe(false);
-  });
 
   it('nothing a solver wrote runs — hostile attributes, a merge driver, a hook and a submodule declaration fire no sentinel through look or apply', () => {
     const repo = makeRepo({ 'src/app.py': 'x\n' });

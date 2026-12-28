@@ -51,22 +51,8 @@ describe('the bounty record', () => {
     expect('folder' in record).toBe(false);
     expect(record.content?.task.text).toBe('the task\n');
     expect(record.events).toEqual([{ stage: 'drafted', at: record.createdAt }]);
-    // The capture serves the scan and the note while create runs; nothing is
-    // pinned afterwards, so the draft leaves no refs/box-bounty/<id> behind.
+    // Nothing is pinned, so the draft leaves no refs/box-bounty/<id> behind.
     expect(git(repo, ['for-each-ref', '--format=%(refname)', 'refs/box-bounty/'])).toBe('');
-  });
-
-  it('never ships .box records inside a later bounty', () => {
-    const repo = makeRepo({ 'src/app.py': 'x\n' });
-    // BT118: this version writes no record into the working tree; a file an older one left there stays out of a bounty.
-    const left = `${RECORDS_DIR_REL}/bt-000000000001.json`;
-    write(repo, left, '{}\n');
-    const second = finalizeBounty(planBounty(options(repo, { })));
-    expect(second.plan.files.map(file => file.path).some(path => path.startsWith('.box/'))).toBe(false);
-    // The removal is accounted under the built-in rule (names shown only in the local preview, never inside the bounty).
-    const dotBox = second.plan.ruleRemovals.find(entry => entry.rule === 'dot-box');
-    expect(dotBox?.removed).toBe(1);
-    expect(dotBox?.paths).toEqual([left]);
   });
 
   it('status says what to do on an empty project — never nothing', () => {

@@ -86,8 +86,7 @@ export function lookBounty(root: string, id: string, n: number, options: { reado
 // the bounty, the solution, its commit and the file's sha256, and nothing
 // of the change is printed — so the session that holds merge authority need
 // not read the solver's words at all. `.box/local/` is this checkout's own
-// (its `.gitignore` is `*`) and every `.box` path is never-ship, so the file
-// never enters a bounty or comes back in a solution.
+// (its `.gitignore` is `*`), so Git does not commit the file and it never enters a bounty.
 export interface LookExport {
   /** Repository-relative, forward slashes: `.box/local/solutions/<id>-<n>.diff`. */
   readonly diffPath: string;

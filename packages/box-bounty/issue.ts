@@ -8,13 +8,12 @@ export const hasPrepareMarker = (body: string): boolean => body.includes('<!-- b
 export const bountyIssueTitle = (id: string, title: string): string => `[box bounty ${id}] ${publicText(title)}`;
 
 export function renderBountyIssue(input: {
-  format: BountyFormat; title: string; task: string; board: string; base: string;
-  pushed: readonly { sha: string; subject: string }[]; licence: { file: string | null; declared: string | null }; prepared?: boolean;
+  format: BountyFormat; title: string; task: string; board: string;
+  licence: { file: string | null; declared: string | null }; prepared?: boolean;
 }): { branch: string; title: string; body: string } {
-  const { format, title, task, board, pushed, licence, prepared = false } = input;
+  const { format, title, task, board, licence, prepared = false } = input;
   const branch = format.branch;
   const reward = format.reward.amount;
-  const work = pushed.length === 0 ? [] : [publicText(`   It also carries the poster's work in progress, ${pushed.length} commit(s): ${pushed.map(c => `\`${c.sha.slice(0, 12)}\` ${showPath(c.subject)}`).join(', ')}.`)];
   // BT114 (owner's text): the first line states the reward and links the bounty on the board; with no board, no link.
   const headline = reward > 0 ? `**$${reward} reward**` : '**No reward**';
   const body = [
@@ -27,7 +26,6 @@ export function renderBountyIssue(input: {
     '## How to answer',
     '',
     `1. Fork this repository and start from the branch \`${branch}\`.`,
-    ...work,
     `2. Open a pull request into that same branch, not the main branch.`,
     '',
     `Or let the tool do both: \`omakase-box take ${format.id}\`. To install it: \`npx -y omakase-box setup\`.`,

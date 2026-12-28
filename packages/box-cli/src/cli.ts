@@ -3,7 +3,7 @@
 //   bounty create --task <file|-> [--title "<one line>"] [--reward <dollars>] [--repo <path>]
 //   bounty help
 //   bounty status [<id>] [--full] [--comments] [--repo <path>]
-//   bounty post [<id>] [--with-changes] [--include <file>] [--preview] [--repo <path>]
+//   bounty post [<id>] [--preview] [--repo <path>]
 //   bounty look [<id>] <n> [--full] [--repo <path>]
 //   bounty apply [<id>] [<n> <commit>] [--reward <whole dollars>] [--repo <path>]
 //   bounty close [<id>] [--reason "<text>"] [--repo <path>]

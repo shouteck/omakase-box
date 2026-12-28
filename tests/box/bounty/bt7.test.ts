@@ -163,8 +163,6 @@ describe('BT7 questions', () => {
     expect(record.resume).toMatchObject({ kind: 'recorded', branch: 'main' }); // BT113: the resume note is removed, so it is never stored
     expect(record.resume).not.toHaveProperty('note');
     if (record.resume?.kind !== 'recorded') throw new Error('resume missing');
-    // BT118: a posted bounty is read from GitHub, which holds none of the local job context.
-    expect(record.resume.changed).toEqual([]);
     expect(renderStatus(context.repo, { id: context.id })).not.toContain('PRIVATE_BT7_RESUME_73c5'); // BT113: no resume note is stored or shown
     expect(git(context.bare, ['ls-tree', '-r', record.github?.branch ?? 'main'])).not.toContain('local-job-context-73c5.txt');
     ghComment(context, 'Thank you.');

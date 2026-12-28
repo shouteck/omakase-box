@@ -106,25 +106,6 @@ describe('BT61: a refusal or a usage error under --json is one document', { time
     expect(String(doc['message'])).toContain(hostile);
   });
 
-  // @guards D4 P4 O1
-  it('a held post that exits 0 today (the secret scan holds it) is the same document with exitCode 0', () => {
-    const world = sharedFixture();
-    world.run(() => {
-      // A secret in a new commit is held by the scan (BT104: no owner permission is asked any more).
-      write(world.repo, 'config/creds.txt', 'api_key = "AKIA' + 'IOSFODNN7EXAMPLE' + '"\n');
-      git(world.repo, ['add', 'config/creds.txt']);
-      git(world.repo, ['commit', '-qm', 'add config']);
-      const { id } = finalizeBounty(planBounty({ repoPath: world.repo, title: 'a task', taskPath: join(world.repo, 'TASK.md') }));
-      const ran = box(world.repo, ['post', id, '--json']);
-      expect(ran.status, ran.stdout + ran.stderr).toBe(0);
-      expect(ran.stderr).toBe('');
-      const doc = one(ran.stdout);
-      expect(doc['schema']).toBe('box-bounty/refusal@1');
-      expect(doc['exitCode']).toBe(0);
-      expect(doc['refused']).toBe('publish-held');
-    });
-  });
-
   it('every command table entry takes --json, except the bare overview', () => {
     const scratch = runRoot('bt61-help');
     for (const command of ['help', 'create', 'post', 'apply', 'close', 'take', 'submit', 'status', 'look', 'discover']) {

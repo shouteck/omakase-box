@@ -1,7 +1,7 @@
 // BT61 — the documents of the commands BT26 did not cover cannot fall behind their text. For each command that changes
 // something (create, the preview, post, apply, close) the journey runs once with --json; the document's `lines` are the
 // text the command printed (bt61-text.test.ts proves the text path prints exactly those lines), and every label in them
-// (`next:`, `github:`, `scan hit:` ...) must be a fact the same document carries under a named pointer, or a named non-fact.
+// (`next:`, `github:`, `reward:` ...) must be a fact the same document carries under a named pointer, or a named non-fact.
 // The table below is the agreement: a label the text prints that it does not list fails, and so does a pointer missing from
 // the document. `lines` itself is never an answer: a label mapped to it would make the test vacuous.
 import { spawnSync } from 'node:child_process';
@@ -39,12 +39,12 @@ const has = (document: unknown, pointer: string): boolean => {
 
 // Every label a command's text can print, mapped to the pointer that carries the same fact, or to null with the reason in NOT_FACT.
 const LABELS: Record<string, Record<string, string | null>> = {
-  create: { 'next': '/next', 'scan hit': '/scan/hits', 'title': '/title', 'record': '/record', 'not scanned': '/scan/notScanned' },
+  create: { 'next': '/next', 'title': '/title', 'record': '/record' },
   'post --preview': { 'next': null },
-  post: { 'next': '/next', 'scan': '/scanBinary' },
+  post: { 'next': '/next' },
   // The owner's block after a merge (`bounty`, `merged solution`, `merged in`, `reward`) is the `pay` lines; the resume block
-  // (`branch`, `changed files`) is `resume`.
-  apply: { 'github': '/github/closedNote', 'next': '/next', 'not on github yet': '/notOnGitHub', 'bounty': '/pay', 'merged solution': '/pay', 'merged in': '/pay', 'reward': '/pay', 'branch': '/resume/branch', 'changed files': '/resume/changed' },
+  // (`branch`) is `resume`.
+  apply: { 'github': '/github/closedNote', 'next': '/next', 'not on github yet': '/notOnGitHub', 'bounty': '/pay', 'merged solution': '/pay', 'merged in': '/pay', 'reward': '/pay', 'branch': '/resume/branch' },
   close: { 'github': '/github/closedNote', 'bounty': '/pay', 'merged solution': '/pay', 'merged in': '/pay', 'reward': '/pay' }
 };
 const NOT_FACT: Record<string, Record<string, string>> = {

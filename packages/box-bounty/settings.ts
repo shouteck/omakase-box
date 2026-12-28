@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { canonicalFolder, folderEntry } from './folder.js';
+import { basename, dirname, join, resolve } from 'node:path';
+import { canonicalFolder } from './folder.js';
 import { BountyRefused } from './errors.js';
 import { gitOutcome } from './git.js';
 import { chooseRepository, repositoryAddress } from './repository.js';
@@ -39,16 +39,6 @@ export interface OwnerSettings {
   readonly repositories: Readonly<Record<string, SettingsLevel>>;
   /** The board's address (PF5). Empty: every call to it is off. Absent: the default. */
   readonly board?: string;
-  /** The owner's two publish lists (BT8c), keyed by the repository's real
-      folder path — they are about the working files in this checkout, not
-      the public repository: `never` paths are kept out of every bounty like
-      a never-ship rule; `safe` paths are the ones the pre-publish scan does
-      not hold a bounty over. Both live here and never in the project. */
-  readonly publishing?: Readonly<Record<string, { readonly never: readonly string[]; readonly safe: readonly string[] }>>;
-  /** BT77: the owner's `never publish` entries for a repository, keyed by its GitHub address, so they hold in every checkout of
-      it on this machine. A separate key on purpose: an entry under `repositories` is a posting decision. Folder-keyed `never`
-      entries in `publishing` (written before BT77, or for a checkout with no single address) still hold in their folder. */
-  readonly neverPublish?: Readonly<Record<string, readonly string[]>>;
 }
 /** The tool's own bookkeeping — the whole content of state.json (BT22).
     Nothing here carries authority: no decision, reward or answer is
@@ -170,17 +160,7 @@ function writeAtomic(path: string, text: string): void {
   }
 }
 
-// The one write path to the owner's file — reached only when the owner
-// changed something: `allow`, `deny`, the merge
-// answers `allow <id>` records and `apply` releases, and the two one-time
-// migrations on load (legacy `projects`, and the bookkeeping keys moving to
-// state.json). A read command never reaches it. Exported for the publish
-// lists, which are validated in never-ship.ts before they land here.
-function persist(settings: OwnerSettings): void {
-  writeAtomic(settingsFile(), `${JSON.stringify({ kind: 'box-owner-settings', ...settings }, null, 2)}\n`);
-}
-export const saveSettings = persist;
-/** The same atomic write, for the tool's other files in the settings folder. */
+/** The atomic write, for the tool's other files in the settings folder. */
 export const writeToolFile = writeAtomic;
 
 /** The write path for the tool's own file — any command may land here; the
@@ -332,30 +312,6 @@ export function loadSettings(): OwnerSettings {
       repositories[address] = level(value, `repositories[${JSON.stringify(key)}]`);
     }
   }
-  const publishing: Record<string, { readonly never: readonly string[]; readonly safe: readonly string[] }> = {};
-  const rawPublishing = parsed['publishing'];
-  if (rawPublishing !== undefined) {
-    if (!isObject(rawPublishing)) return bad('publishing must hold an object keyed by repository folder');
-    for (const [key, value] of Object.entries(rawPublishing)) {
-      if (!isAbsolute(key) || !isObject(value)) return bad('a publishing entry is unreadable');
-      for (const name of Object.keys(value)) if (!['never', 'safe'].includes(name)) unknownSetting(name);
-      const lists = (list: unknown): string[] => {
-        if (!Array.isArray(list) || list.some(entry => typeof entry !== 'string')) return bad('a publishing entry list is unreadable');
-        return list;
-      };
-      publishing[key] = { never: lists(value['never'] ?? []), safe: lists(value['safe'] ?? []) };
-    }
-  }
-  const neverPublish: Record<string, readonly string[]> = {};
-  const rawNeverPublish = parsed['neverPublish'];
-  if (rawNeverPublish !== undefined) {
-    if (!isObject(rawNeverPublish)) return bad('neverPublish must hold an object keyed by GitHub address');
-    for (const [key, list] of Object.entries(rawNeverPublish)) {
-      if (repositoryAddress(key) !== key) return bad(`neverPublish key ${JSON.stringify(key)} is not a GitHub address`);
-      if (!Array.isArray(list) || list.some(entry => typeof entry !== 'string')) return bad('a neverPublish list is unreadable');
-      neverPublish[key] = list as string[];
-    }
-  }
   // BT106: the all-projects extra (`default`) and the pre-BT8 `projects` list are read past and never applied.
   // What the tool once wrote into the owner's file is still read — and a
   // bad shape still fails loudly — but it is never the owner's again: the
@@ -380,8 +336,9 @@ export function loadSettings(): OwnerSettings {
       retiredReward: { reward: moneySetting(parsed['reward'], 'reward'), at: new Date().toISOString() }
     };
   }
+  // `publishing` and `neverPublish`, the lists an older version kept, are read past too.
   // BT109: an old `solving` entry is read past and ignored: taking bounties needs no permission, so nothing reads it.
-  const settings: OwnerSettings = { ...(parsed['board'] === undefined ? {} : { board: parsed['board'] as string }), repositories, ...(rawPublishing === undefined ? {} : { publishing }), ...(rawNeverPublish === undefined ? {} : { neverPublish }) };
+  const settings: OwnerSettings = { ...(parsed['board'] === undefined ? {} : { board: parsed['board'] as string }), repositories };
   const carried = STATE_KEYS.some(key => parsed[key] !== undefined);
   // BT110: an old settings file is read, never rewritten or deleted; what it moves goes to the tool's own state file.
   if (carried || retiring) saveState(mergeState(loadState(), moved));

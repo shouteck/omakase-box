@@ -1,10 +1,10 @@
 import { planBounty } from './owner-settings.js';
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BountyRefused, finalizeBounty, loadRecord, renderPreview } from '../../../packages/box-bounty/index.js';
-import type { BountyResult, CreateOptions } from '../../../packages/box-bounty/index.js';
-import { git, listTree, makeRepo, runRoot, write } from './support.js';
+import { finalizeBounty } from '../../../packages/box-bounty/index.js';
+import type { CreateOptions } from '../../../packages/box-bounty/index.js';
+import { makeRepo, readRecord, ROOT, write } from './support.js';
 
 // The create flow end to end: preview first, the folder written or a named
 // refusal. Checks were removed on 11 October 2026 — create neither accepts nor
@@ -25,22 +25,6 @@ function options(repo: string, extra: Partial<CreateOptions> = {}): CreateOption
   };
 }
 
-const readDraft = (result: BountyResult) => ({ ...result.plan, ...loadRecord(result.plan.repoRoot, result.id).content });
-
-describe('bounty create end to end', () => {
-
-  // @guards C1
-  it('refuses a negation line in .boxignore instead of silently ignoring it', () => {
-    const repo = repoWithTask({ 'src/x.py': 'x\n', '.boxignore': '!keep-this.txt\n' });
-    try {
-      planBounty(options(repo));
-      expect.unreachable('expected refusal');
-    } catch (error) {
-      expect(error).toBeInstanceOf(BountyRefused);
-      expect((error as BountyRefused).reason).toBe('invalid-boxignore');
-    }
-  });
-});
 
 describe('BT3b — fewer things to supply', () => {
   
@@ -53,5 +37,14 @@ describe('BT3b — fewer things to supply', () => {
     expect(blank.title).toBe('Make the check pass.');
     const given = planBounty({ repoPath: repo, title: 'given title', taskPath: join(repo, 'TASK.md'), });
     expect(given.title).toBe('given title');
+  });
+});
+
+describe('BT72: the stored tool label', () => {
+  it("a new record's content.tool is the real package name and version, not the old hard-coded label", () => {
+    const repo = repoWithTask({ 'src/app.py': 'x\n' });
+    const result = finalizeBounty(planBounty(options(repo)));
+    const packageVersion = (JSON.parse(readFileSync(join(ROOT, 'packages', 'box-cli', 'package.json'), 'utf8')) as { version: string }).version;
+    expect(readRecord(repo, result.id).content?.tool).toBe(`omakase-box@${packageVersion}`);
   });
 });

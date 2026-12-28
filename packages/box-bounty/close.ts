@@ -1,6 +1,5 @@
 import { invalid,isObject,signedAccount,type GitHubPublication,remoteBranchSha,remoteGit,recoverIssue,api,apiOnce,login,pullAuthor } from './gh.js';
-import { DoorRefused, scanOutgoing } from './outbound.js';
-import { emitMergeNotice, showPath } from './notice.js';
+import { emitMergeNotice } from './notice.js';
 import { checkSolutionHistory } from './collect.js';
 import { branchChangeExplained, mergedSolutions, mergedWords } from './merged-solutions.js';
 import { acceptanceOf, acceptedMergeCommit, settleAcceptance } from './accept.js';
@@ -29,8 +28,7 @@ function appliedSaid(record: BountyRecord, publication: GitHubPublication, comme
     && ['apply', 'close'].some(command => body.endsWith(`<!-- box-bounty:${record.id}:${command} -->`)));
 }
 
-// BT101: called only by reconcile, as the `decision` row's sender, past the door: the owner's word for a bounty picked
-// up from another machine (BT52) is checked there, and each decision comment meets the scan here before it is sent.
+// BT101: called only by reconcile, as the `decision` row's sender.
 export function syncGitHubDecision(root: string, record: BountyRecord): void {
   const publication = record.github;
   if (publication === undefined) return;
@@ -99,8 +97,6 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
         // Another copy, or an earlier run, already said this solution is applied: no second comment and no second payment line.
         if (decision.stage === 'applied' && decision.command !== 'merged' && appliedSaid(record, publication, comments, decision.solution?.pr)) { payUnsaid.add(record.id); continue; }
         if (!comments.some(entry => isObject(entry) && entry['body'] === body && isObject(entry['user']) && entry['user']['login'] === publication.account)) {
-          // A recorded reason is the agent's own text: it meets the scan as it goes out (BT101's door).
-          scanOutgoing(record.id, [['(decision comment)', fact]]);
           const response = api(root, `${endpoint}/comments`, { body });
           if (!isObject(response) || response['body'] !== body || !isObject(response['user']) || response['user']['login'] !== publication.account) return invalid('github-response-invalid', 'GitHub did not confirm the decision comment; next: run omakase-box close again; omakase-box status shows what is recorded');
           comments.push(response);
@@ -108,17 +104,12 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
         }
       }
       noteBranchRemoval = () => {
-      // Before the branch goes, name what removing it loses: a history post's
-      // branch can carry commits that exist nowhere else — the poster's
-      // unpushed commits and the tool's work-in-progress commit. Their shas
-      // stay reachable through the record, but a reader of the issue is owed
-      // the names. The marker keeps a retry from naming them twice.
-      const pushed = publication.pushed ?? [];
-      if (publication.kind === 'history' && pushed.length > 0) {
+      // A bounty whose block says it carried the poster's own work tells the issue's reader the branch is gone. The marker
+      // keeps a retry from saying it twice.
+      const posted = readFormat(publication.body);
+      if (publication.kind === 'history' && posted.kind === 'present' && posted.value.withChanges) {
         const marker = `<!-- box-bounty:${record.id}:branch-removed -->`;
-        // Each subject quoted, as the note below: a solver's commit, merged
-        // by apply and published by a later post, can be among them (BT43).
-        const body = `The bounty branch \`${publication.branch}\` is removed. It carried ${pushed.length} commit(s) that existed only there — their identifiers stay valid in any clone that fetched them: ${pushed.map(commit => `\`${commit.sha}\` ${showPath(commit.subject)}`).join(', ')}.\n\n${marker}`;
+        const body = `The bounty branch \`${publication.branch}\` is removed.\n\n${marker}`;
         if (!comments.some(entry => isObject(entry) && entry['body'] === body && isObject(entry['user']) && entry['user']['login'] === publication.account)) {
           const response = api(root, `${endpoint}/comments`, { body });
           if (!isObject(response) || response['body'] !== body || !isObject(response['user']) || response['user']['login'] !== publication.account) return invalid('github-response-invalid', 'GitHub did not confirm the branch-removal comment; next: run omakase-box close again; omakase-box status shows what is recorded');
@@ -187,13 +178,9 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
     }
     if (branchGone) noteBranchRemoval?.();
     publication.state = 'closed';
-    // The note prints on close's and apply's output, each subject quoted as
-    // in the comment above (BT43 correction 4).
-    if (publication.kind === 'history' && (publication.pushed?.length ?? 0) > 0) {
-      publication.closedNote = `${publication.branch} carried ${publication.pushed!.length} commit(s) published only there — ${publication.pushed!.map(commit => `${commit.sha.slice(0, 12)} ${showPath(commit.subject)}`).join(', ')} — and is now removed`;
-    }
+    // The note prints on close's and apply's output.
+    if (publication.kind === 'history' && branchGone) publication.closedNote = `${publication.branch} is removed`;
     publication.pending = null;
-    delete record.waiting; // the held outside close is done
   } catch (error) {
     const detail = error instanceof BountyRefused ? ` (${error.reason}: ${error.message})` : '';
     // The retry is `close` whatever the local decision was — on an ended
@@ -201,7 +188,6 @@ export function syncGitHubDecision(root: string, record: BountyRecord): void {
     // recorded decision with today's vocabulary.
     const local = ({ undo: 'revert', reject: 'close', withdraw: 'close' } as Record<string, string>)[event.command ?? ''] ?? event.command;
     publication.pending = `github-decision-pending${detail}: local ${local} stands; retry omakase-box close ${record.id} to comment, close the issue and remove ${publication.branch}`;
-    if (error instanceof DoorRefused) { appendEvents(root, record); throw error; }
   }
   appendEvents(root, record);
 }

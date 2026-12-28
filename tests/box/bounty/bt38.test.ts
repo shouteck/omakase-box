@@ -1,16 +1,14 @@
-import { createBounty, planBounty } from './owner-settings.js';
+import { createBounty } from './owner-settings.js';
 // BT38 — direct tests for four CONTRACTS.md guarantees that were only ever
 // proven as side effects: T1 (unasked text stays constant per state), T4
-// (reads change nothing shared), C5 (the snapshot commit form resolves —
-// post-BT24 it is created during `create` but no longer pinned), and PL3
+// (reads change nothing shared), and PL3
 // (every outcome is a named state with a next step). Each of T1, T4 and PL3
 // was broken once in a scratch build and the failure recorded in waves/BT38.md.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { finalizeBounty } from '../../../packages/box-bounty/index.js';
 import { sharedPostedFixture } from './github-fixture.js';
-import { CLI_DIST, git, makeRepo, readRecord, runRoot, write } from './support.js';
+import { CLI_DIST, git, makeRepo, runRoot } from './support.js';
 
 const cli = (cwd: string, args: readonly string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
@@ -51,30 +49,6 @@ describe('BT38 contract guarantees proven directly', () => {
         expect(remoteRefs(), `omakase-box ${args.join(' ')} pushed to the shared bounty memory`).toBe(remoteBefore);
       }
     });
-  });
-
-  it('C5: the snapshot object create makes resolves and rebuilds the captured state (post-BT24: unpinned)', () => {
-    const repo = makeRepo({ 'TASK.md': 'Fix the sum.\n', 'app.txt': 'broken\n' }, current => {
-      write(current, 'app.txt', 'changed while drafting\n');
-      write(current, 'extra.txt', 'untracked work\n');
-    });
-    const plan = planBounty({ repoPath: repo, taskPath: join(repo, 'TASK.md') });
-    // The capture is a real commit object Git itself resolves, and its tree
-    // is the captured working state — committed files, uncommitted edits and
-    // untracked files alike.
-    expect(git(repo, ['cat-file', '-t', plan.snapshot.commit])).toBe('commit');
-    expect(git(repo, ['cat-file', '-t', plan.snapshot.tree])).toBe('tree');
-    expect(git(repo, ['ls-tree', '-r', '--name-only', plan.snapshot.commit]).split('\n')).toEqual(
-      expect.arrayContaining(['TASK.md', 'app.txt', 'extra.txt']));
-    // The tree's bytes are the captured working bytes, not the base commit's.
-    expect(git(repo, ['show', `${plan.snapshot.commit}:app.txt`]).trim()).toBe('changed while drafting');
-    // Post-BT24 contract state: finalizing pins no ref and stores no
-    // `snapshot` field — the object stays resolvable but unreferenced, so it
-    // is a cache of the capture, not a guaranteed rebuild point.
-    const { id } = finalizeBounty(plan);
-    expect('snapshot' in readRecord(repo, id)).toBe(false);
-    expect(git(repo, ['for-each-ref', `refs/box-bounty-records/${id}`])).toBe('');
-    expect(git(repo, ['cat-file', '-t', plan.snapshot.commit])).toBe('commit');
   });
 
   it('PL3: a refusal from every CONTRACTS.md section names a state and a next step', { timeout: 120000 }, () => {

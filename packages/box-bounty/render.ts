@@ -11,7 +11,6 @@ import { existsSync,mkdirSync,readFileSync,writeFileSync } from 'node:fs';
 import { BountyRefused } from './errors.js';
 import { basename,join,resolve } from 'node:path';
 import { foreignJson,quoteForeign,showPath } from './notice.js';
-import { hitPlace } from './scan.js';
 import { solverBlock } from './untrusted.js';
 import { boundAmount } from './format.js';
 import { GIT_LEAST } from './git.js';
@@ -30,8 +29,8 @@ export function renderResume(record: BountyRecord, indent = '', full = false): s
   // A bounty read from GitHub: where the work stood stayed with the command that created it.
   if (record.adopted !== undefined) return '';
   const context = record.resume;
-  if (context?.kind !== 'recorded') return [`${indent}Return to your job`, `${indent}  The branch, commit and changed files were not recorded for this older bounty.`].join('\n');
-  return [`${indent}Saved job context (${record.id}) — where the work stood when the bounty was created`, `${indent}  branch: ${showPath(context.branch)}${full ? `; commit: ${context.commit}` : ''}`, `${indent}  changed files: ${context.changed.length === 0 ? 'none' : context.changed.map(showPath).join(', ')}`].join('\n');
+  if (context?.kind !== 'recorded') return [`${indent}Return to your job`, `${indent}  The branch and commit were not recorded for this older bounty.`].join('\n');
+  return [`${indent}Saved job context (${record.id}) — where the work stood when the bounty was created`, `${indent}  branch: ${showPath(context.branch)}${full ? `; commit: ${context.commit}` : ''}`].join('\n');
 }
 
 
@@ -132,8 +131,8 @@ export const nextStep = (record: BountyRecord): string => {
   if (isOpenStage(record.stage) && waiting.length > 0) return `omakase-box accept ${record.id} ${waiting.length === 1 ? `${waiting[0]!.n} ${waiting[0]!.commit.slice(0, 12)}` : '<number> <commit>'}`;
   switch (record.stage) {
     case 'drafted':
-    case 'confirmed': return `deliver it — omakase-box post ${record.id} (preview first with --preview)`;
-    case 'waiting': return 'held — see its scan finding';
+    case 'confirmed':
+    case 'waiting': return `deliver it — omakase-box post ${record.id} (preview first with --preview)`;
     case 'posted':
     case 'taken':
     case 'answered': return record.github?.availablePullRequests?.length === 0 && shownAcceptance.has(record.id)
@@ -171,21 +170,6 @@ export const endedNextStep = (record: BountyRecord): string => {
 const EVENT_COMMAND_VIEW: Record<string, string> = { answer: 'look', reject: 'close', withdraw: 'close', undo: 'revert', confirm: 'post', 'owner answer': 'allow', 'owner allow': 'allow', 'owner ask': 'allow --ask', 'owner off': 'deny', 'owner on': 'allow', 'owner setup': 'config' };
 const historyJson = (event: StageEvent): string =>
   foreignJson(event.command === undefined || EVENT_COMMAND_VIEW[event.command] === undefined ? event : { ...event, command: EVENT_COMMAND_VIEW[event.command] });
-// Every scan finding on the record, one line per hit — what was flagged and
-// what happened. Open bounties print these inside their block; ended ones
-// print them on the asked-for or last-ended detail (every one under --full),
-// so a settled hit stays visible for as long as the record does.
-const scanFindingLines = (record: BountyRecord, indent: string): string[] => {
-  const out: string[] = [];
-  for (const finding of record.scanFindings ?? []) {
-    for (const hit of finding.hits) {
-      out.push(`${indent}scan finding${finding.where === 'create' ? ' (recorded at create)' : ''}: ${hitPlace(hit)} (${hit.rule}) — ${finding.settled ?? 'flagged — unsettled'}`);
-    }
-  }
-  return out;
-};
-
-
 // Cold-read surface for a fresh agent: every open bounty with id, stage, its
 // waiting solutions and the next step; closed ones one line; an empty project says
 // so and says what to do. `--comments` prints the issue's comments marked as
@@ -261,7 +245,6 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
           lines.push(`      ${options.full ? line : noCommands(line)}`);
         }
       }
-      lines.push(...scanFindingLines(record, '      '));
       lines.push(`      next: ${nextStep(record)}`);
       // A failed refresh names its reason (BT14); a retry is offered only
       // where a rerun could read a different answer.
@@ -302,12 +285,8 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   const asked = options.id !== undefined || options.full === true;
   const endedItem = (entry: ListedBounty): string => {
     const record = entry.record!;
-    // A bounty that once flagged secret-shaped content keeps the fact on this
-    // line, so the compact list still tells the owner to look — the finding
-    // itself prints on the detail below (or under status <id> / --full).
-    const finding = (record.scanFindings ?? []).length > 0 ? ' — scan finding recorded' : '';
     // The title is the only human name left on the line once the job label is gone.
-    return `${record.id} ${record.stage}${finding} "${record.title}"`;
+    return `${record.id} ${record.stage} "${record.title}"`;
   };
   const closedItem = (entry: ClosedBounty): string => `${entry.id} closed "${entry.title}"`;
   const items = [...ended.map(endedItem), ...closed.map(closedItem)];
@@ -335,13 +314,8 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     if (detailed) {
       const resume = renderResume(entry.record, '  ', options.full === true);
       if (resume !== '') lines.push(resume);
-      // The finding stays visible after the bounty ends — the owner learns a
-      // flagged file sat in their working tree even when the agent stopped it.
-      lines.push(...scanFindingLines(entry.record, '  '));
       // With a bounty still open, that bounty's line above is the next step.
       if (open.length === 0) lines.push(`  next: ${endedNextStep(entry.record)}`);
-    } else if (options.full) {
-      lines.push(...scanFindingLines(entry.record, '  '));
     }
     if (options.full && entry.record !== null) {
       for (const event of entry.record.events) lines.push(`  history: ${historyJson(event)}`);
@@ -364,6 +338,7 @@ Post a bounty
   create --task <file> --reward <dollars>   save the task
   post <id> --preview          show what becomes public
   post <id>                    publish it on GitHub
+                               Everything you commit and write in the task becomes public.
   status [<id>]                see your bounties and their solutions
   look <id> <n>                read a solution
   accept <id> <n> <commit>     accept it, which starts the payment

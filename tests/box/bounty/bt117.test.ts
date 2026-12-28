@@ -124,15 +124,6 @@ describe('BT117: no command touches a ref of shared notes', { timeout: 180000 },
     expect([git(repo, ['status', '--porcelain']), git(repo, ['branch', '--list'])]).toEqual(before);
   }));
 
-  it('a secret-shaped field holds the post before anything reaches GitHub', () => fixture(({ repo, id, bare, state }) => {
-    const record = JSON.parse(readRecordRaw(repo, id));
-    // BT118: `why`, a retired field, is neither kept nor published; the task text is what a post publishes.
-    record.content.task.text = `token is ghp_${'A'.repeat(36)}`;
-    writeRecordRaw(repo, id, JSON.stringify(record));
-    refused(() => postBounty(repo, id, 'github'), 'publish-held');
-    expect(state().issues).toEqual([]);
-    expect(git(bare, ['for-each-ref', 'refs/heads/box-bounty'])).toBe('');
-  }));
 });
 
 describe('BT117: posting again after a stop makes no second issue', { timeout: 180000 }, () => {

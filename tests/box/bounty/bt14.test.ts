@@ -13,7 +13,7 @@ import { fixture, postedFixture, refused } from './github-fixture.js';
 
 // BT110: the bounty names its reward at create; this fixture's record carries $5.
 const fixture5 = (run: Parameters<typeof fixture>[0]) => fixture(run, undefined, undefined, undefined, undefined, 5);
-import { CLI_DIST, git, makeRepo, runRoot, write } from './support.js';
+import { CLI_DIST, git, makeRepo, runRoot } from './support.js';
 
 const cli = (root: string, args: string[]) => spawnSync(process.execPath, [CLI_DIST, ...args], { cwd: root, encoding: 'utf8', env: process.env, timeout: 60000 });
 
@@ -73,23 +73,6 @@ describe('a failed refresh names the reason — and a hopeless one offers no ret
     expect(stale).toContain('github-issue-mismatch');
     expect(stale).toContain('next: restore its text at ');
     expect(stale).not.toContain('retry omakase-box status');
-  }));
-});
-
-describe('the secret scan never tells an agent to rewrite history', () => {
-  it('a hit inside an unpushed commit says a new commit does not help and history is the owner\'s call', () => fixture(({ repo, id }) => {
-    write(repo, 'config/creds.txt', `api_key = "${'aB3' + 'q'.repeat(30)}"\n`);
-    git(repo, ['add', 'config/creds.txt']);
-    git(repo, ['commit', '-qm', 'add config']);
-    try { postBounty(repo, id, 'github', { choice: { withChanges: false, include: [] } }); expect.unreachable('expected a refusal'); }
-    catch (error) {
-      const message = String((error as Error).message);
-      expect((error as { reason: string }).reason).toBe('publish-held');
-      expect(message).toContain('in unpushed commit');
-      expect(message).toContain('a new commit removing the content does not help');
-      expect(message).toContain('the owner\'s call');
-      expect(message).not.toContain('rewrite history');
-    }
   }));
 });
 

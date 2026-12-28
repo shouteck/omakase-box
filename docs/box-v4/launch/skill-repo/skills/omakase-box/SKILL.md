@@ -35,6 +35,7 @@ omakase-box apply <id> <n> <commit>
 omakase-box close <id>
 ```
 
+- Everything you commit and write in the task becomes public.
 - The solver sees only TASK.md and the code. Say what is wrong, what you tried, and how to check that it works.
 - Accept only work worth paying for. The owner then owes the reward.
 - Merging is optional, and it also counts as accepting.
