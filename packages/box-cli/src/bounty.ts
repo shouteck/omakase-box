@@ -78,6 +78,8 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
   // A leading option names no command.
   const subcommand = requested !== undefined && !requested.startsWith('-') ? requested : undefined;
   const bountyArgs = subcommand === undefined ? rest : commandArgs;
+  // Versions 0.1 to 0.4.3 could write these into a host's settings, and an exit of 2 there blocks the agent.
+  if (subcommand === 'hook' && ['start', 'pause', 'finish'].includes(bountyArgs[0] ?? '')) process.exit(0);
   // BT61: whether a document was asked for is decided from the raw arguments, before anything is parsed: a usage error happens
   // before parsing succeeds, and under --json it is one document too.
   const jsonRequested = bountyArgs.includes('--json');

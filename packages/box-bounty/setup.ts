@@ -7,7 +7,6 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, rmdirSync, unlinkSync, 
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { UNKNOWN_USAGE } from './args.js';
-import { removeOldHooks } from './old-hooks.js';
 import { refusalDocument } from './json.js';
 import { INSTALL_SPEC, PACKAGE_REMOVE, SKILL_MARKER, SKILL_MARKER_OLD, SKILL_TEXT } from './wording.js';
 
@@ -98,7 +97,6 @@ export function runSetup(): string[] {
   const lines = [tool.line];
   // The skill is written beside a tool that did not fail to update: an update that failed leaves everything as it was.
   if (!tool.updateFailed) {
-    lines.push(...removeOldHooks(home, process.cwd()));
     const written: string[] = [];
     for (const folder of writeFolders(home)) {
       if (holder(folder) === 'foreign') { lines.push(`Skill not added: ${folder.startsWith(join(home, '.claude')) ? CLAUDE : SHARED} is not ours, so it was left as it is`); continue; }
@@ -150,6 +148,5 @@ export function runSetupRemove(): string[] {
     rmdirSync(folder);
     return [`removed ${shown}.`];
   });
-  const hooks = removeOldHooks(home, process.cwd());
-  return [...(lines.length === 0 && hooks.length === 0 ? ['no skill of ours was found; nothing changed.'] : [...lines, ...hooks]), `omakase-box itself stays; next: ${PACKAGE_REMOVE} takes it off this machine.`];
+  return [...(lines.length === 0 ? ['no skill of ours was found; nothing changed.'] : lines), `omakase-box itself stays; next: ${PACKAGE_REMOVE} takes it off this machine.`];
 }

@@ -208,10 +208,6 @@
    "surface",
    "exit-sites"
   ],
-  "packages/box-bounty/old-hooks.ts": [
-   "surface",
-   "exit-sites"
-  ],
   "packages/box-bounty/pay.ts": [
    "surface",
    "exit-sites"
