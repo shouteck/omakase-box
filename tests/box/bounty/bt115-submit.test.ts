@@ -282,22 +282,6 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     expect(git(bare, ['for-each-ref', '--format=%(refname)', 'refs/heads/box-solve/'])).toBe('');
   }));
 
-  it('a commit with a secret is refused by the scan before any fork, push or pull request', () => postedFixture(({ bare, id, update, state, scratch }) => {
-    update({ account: 'solver' });
-    const workspace = takeIt(bare, id);
-    update({ push: false, account: 'solver1' });
-    git(scratch, ['init', '--quiet', '--bare', fork(scratch)]);
-    work(workspace, 'const key = "' + 'AKIA' + 'IOSFODNN7EXAMPLE' + '";\n', 'Add the key');
-    const before = state().calls.length;
-    expect(() => submitTakenResult(id)).toThrow(expect.objectContaining({ reason: 'submit-held' }));
-    expect(state().calls.slice(before)).toEqual([]);
-    expect(git(fork(scratch), ['for-each-ref', '--format=%(refname)'])).toBe('');
-    expect(attemptsOf(state, id)).toHaveLength(0);
-    const message = (() => { try { submitTakenResult(id); return ''; } catch (error) { return String((error as Error).message); } })();
-    expect(message).not.toContain('already pushed');
-    expect(message).toContain('nothing was sent');
-  }));
-
   it('no commit that changes a file: nothing-to-submit; uncommitted changes: refused, and the commit or discard is named', () => postedFixture(({ bare, id, state, update }) => {
     update({ account: 'solver' });
     const workspace = takeIt(bare, id);

@@ -184,18 +184,6 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     expect(tipOf(bare, id)).toBe(posted);
   }));
 
-  // @guards P2
-  it('a hand-merged head never collected, carrying a never-ship path in its history, is not pushed', () => posted(world => {
-    const { repo, bare, id, pr } = world;
-    const head = pr('solver1', { '.env': 'PLANTED\n' });
-    const posted = tipOf(bare, id);
-    git(repo, ['fetch', bare, 'refs/pull/1/head']);
-    recordSeen(world, 1, head);
-    refused(() => handMerge(world, head), 'answer-never-ship');
-    expect(tipOf(bare, id)).toBe(posted);
-    expect(merged(world, 1)).toBe(false);
-  }));
-
   // PF27 changed this expectation: apply used to merge the head collected before the push. PF27's proof showed that
   // merges a version the poster had already rejected in review, so apply now merges nothing, collects the current
   // head as a new solution, and names look. Nothing unreviewed reaches the bounty branch either way.

@@ -5,18 +5,6 @@ import { applyBounty, lookBounty, postBounty } from '../../../packages/box-bount
 import { fixture, postedFixture, refused, prHead, commitFor } from './github-fixture.js';
 import { fingerprint, git, readRecordRaw, runRoot, write } from './support.js';
 
-// @guards P2
-it('the GitHub publication refuses newly committed never-ship content without changing owner bytes', () => fixture(({ repo, id, state }) => {
-  write(repo, '.env.local', 'private fixture content\n');
-  write(repo, 'app.txt', 'owner progress\n');
-  git(repo, ['add', '.env.local', 'app.txt']);
-  git(repo, ['commit', '-qm', 'owner progress and local settings']);
-  const before = fingerprint(repo);
-  refused(() => postBounty(repo, id, 'github'), 'github-never-ship');
-  expect(state().issues).toEqual([]);
-  expect(fingerprint(repo)).toEqual(before);
-}));
-
 // @guards P1
 it('private GitHub publication refuses by name and preserves the draft', () => fixture(({ repo, id, update, state }) => {
   update({ visibility: 'private', private: true });
@@ -24,14 +12,6 @@ it('private GitHub publication refuses by name and preserves the draft', () => f
   refused(() => postBounty(repo, id, 'github'), 'github-private-repository');
   expect(readRecordRaw(repo, id)).toEqual(before);
   expect(state().issues).toEqual([]);
-}));
-
-// @guards R3
-it('a solver-added never-ship path is refused before recording or writing owner files', () => postedFixture(({ repo, id, pr }) => {
-  pr('solver', { '.box/hostile.txt': 'outside content\n' });
-  const before = fingerprint(repo);
-  refused(() => lookBounty(repo, id, 2), 'answer-never-ship');
-  expect(fingerprint(repo)).toEqual(before);
 }));
 
 it('foreign attributes and executable source run no sentinel during collection or merge', () => fixture(({ repo, id, pr }) => {

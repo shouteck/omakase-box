@@ -6,8 +6,7 @@ import { dirname, join } from 'node:path';
 import { expect, it } from 'vitest';
 import { applyBounty, closeBounty, finalizeBounty, loadRecord, lookBounty, postBounty, renderHelp, renderStatus, settingsFile } from '../../../packages/box-bounty/index.js';
 import { fixture, postedFixture, refused, withoutGh } from './github-fixture.js';
-import { CLI_DIST, fingerprint, git, makeRepo, ownerSays, readRecordRaw, recordIds, runRoot, write, writeRecordRaw } from './support.js';
-import { settleScanFindings } from '../../../packages/box-bounty/record.js';
+import { CLI_DIST, fingerprint, git, makeRepo, ownerSays, readRecordRaw, recordIds, runRoot, write } from './support.js';
 
 const cli = (repo: string, args: string[], input?: string) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd: repo, encoding: 'utf8', env: process.env, ...(input === undefined ? {} : { input }) });
 const state = (repo: string) => ({
@@ -24,21 +23,6 @@ it('global help advertises only supported create options and retains post previe
   const lines = result.stdout.split('\n');
   expect(lines.find(line => line.includes('create --task <file> --reward <dollars>'))).toContain('--reward <dollars>');
   expect(lines.find(line => line.includes('post <id> --preview'))).toBeDefined();
-});
-
-it('new scan settlements name GitHub publication while old folder settlement text still loads', () => {
-  const repo = makeRepo({ 'TASK.md': 'Legacy task.\n' });
-  const made = draft(repo);
-  const record = loadRecord(repo, made.id);
-  const legacy = 'the bounty went out to a folder — the scan does not run on a folder post, so the flagged content was not re-checked';
-  record.scanFindings = [
-    { at: record.createdAt, where: 'post', hits: [{ path: 'app.txt', line: 1, rule: 'test' }], settled: legacy },
-    { at: record.createdAt, where: 'post', hits: [{ path: 'app.txt', line: 1, rule: 'test' }], settled: null }
-  ];
-  settleScanFindings(repo, record, 'went-out');
-  expect(record.scanFindings.map(finding => finding.settled)).toEqual([legacy, 'the flagged content changed — the bounty went out']);
-  writeRecordRaw(repo, made.id, JSON.stringify(record));
-  expect(loadRecord(repo, made.id).scanFindings?.[0]?.settled).toBe(legacy);
 });
 
 it('the network guard refuses an unregistered gh executable even inside a fixture-shaped path', () => {
@@ -197,7 +181,7 @@ it.each([
   if (cause === 'missing') withoutGh(run); else run();
 }));
 
-it('create shows no publication plan; post --preview describes it and keeps uncommitted work home', () => fixture(({ repo }) => {
+it('create shows no publication plan; post --preview describes it and counts uncommitted work as not included', () => fixture(({ repo }) => {
   write(repo, 'app.txt', 'uncommitted owner progress\n');
   // The draft preview is create's detail view (--full, BT17); the
   // publication plan is `post --preview`'s alone (BT20) — the draft names
@@ -206,13 +190,13 @@ it('create shows no publication plan; post --preview describes it and keeps unco
   expect(created.status, created.stderr).toBe(0);
   const id = /(bt-[a-f0-9]{12}) — drafted/.exec(created.stdout)![1]!;
   expect(created.stdout).not.toContain('Publication plan');
-  expect(created.stdout).not.toContain('stay home');
+  expect(created.stdout).not.toContain('Not included');
   expect(created.stdout).not.toContain('would ship:');
   expect(created.stdout).toContain(`next: omakase-box post ${id} (--preview shows what becomes public)`);
   const posted = cli(repo, ['post', id, '--preview']);
   expect(posted.status, posted.stderr).toBe(0);
   expect(posted.stdout).toContain('Issue title:');
-  expect(posted.stdout).toContain('stay home');
+  expect(posted.stdout.split('\n')).toContain('Not included: 1 uncommitted file(s).');
   expect(posted.stdout).not.toContain('would ship:');
 }));
 

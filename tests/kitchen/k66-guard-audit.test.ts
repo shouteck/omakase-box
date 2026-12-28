@@ -104,7 +104,7 @@ describe('K66: the guard audit', () => {
     const report = JSON.parse(run.stdout) as { ok: boolean; problems: { kind: string; detail: string }[]; breaks: number; hardStops: string[] };
     expect(report.problems, run.stdout).toEqual([]);
     expect(run.status).toBe(0);
-    expect(report.hardStops.length).toBeGreaterThanOrEqual(8);
+    expect(report.hardStops.length).toBeGreaterThanOrEqual(6);
     expect(report.breaks).toBeGreaterThanOrEqual(report.hardStops.length);
   });
 });

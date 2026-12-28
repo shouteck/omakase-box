@@ -46,18 +46,16 @@ The solver sees the task, not an implied grant of access to the parent system.
 ## 3. Vercel Board: a task that needs a local reproduction change
 
 Prepare a task file explaining the reproduction and a tracked change that the
-solver needs. Explicitly include only the untracked reproduction file needed
-for the task; preview the same choices used to post:
+solver needs. Commit the reproduction the solver needs; a post contains exactly what
+is committed.
 
 ```sh
 omakase-box create --task TASK.md --reward <whole-dollars>
-omakase-box post <id> --with-changes --include fixtures/repro.json --preview
-omakase-box post <id> --with-changes --include fixtures/repro.json
+omakase-box post <id> --preview
+omakase-box post <id>
 ```
 
-`--with-changes` selects tracked local changes, not just the reproduction.
-Check the whole preview and the tool's disclosure limits before publishing.
-The never-ship rules and owner's authority still apply.
+Check the whole preview before publishing.
 
 For any recipe, observe and review a returned solution locally:
 

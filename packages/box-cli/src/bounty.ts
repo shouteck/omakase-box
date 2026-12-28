@@ -6,7 +6,7 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { asWholeRun, mergeMeaningLine, type BountyRecord } from '../../box-bounty/index.js';
-import { unacceptBounty, acceptDocument, acceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderHelp, renderPreview, renderStatus, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, renderOverview, showPath, statusDocument, lookDocument, readOnlyProcess } from '../../box-bounty/index.js';
+import { unacceptBounty, acceptDocument, acceptBounty, actingOn, loadSettings, repositoryIdentity, applyBounty, BountyRefused, BountyUsage, closeBounty, createBounty, parseCreateArgs, parseOptions, commandHelp, OPTIONS_NOTE, postBounty, renderHelp, renderPreview, renderStatus, rewardAmountFor, requireRepository, resolveRepoRoot, setMergeNoticeListener, renderOverview, showPath, notIncludedLine, statusDocument, lookDocument, readOnlyProcess } from '../../box-bounty/index.js';
 import { waitBounty, renderWait } from '../../box-bounty/index.js';
 import type { ParsedOptions } from '../../box-bounty/index.js';
 import { appliedRevert, applyDocument, closeAttemptDocument, closeDocument, createDocument, postDocument, postPreviewDocument, previewGitHub, previewGitHubFacts, refusalDocument, submitDocument, submitTakenResult, takeDocument, textDocument, UNKNOWN_ROLLBACK } from '../../box-bounty/index.js';
@@ -66,7 +66,7 @@ const guardOutput = (): ((document: object) => void) => {
 // of its own (BT43 correction 3). The tool's own multi-line refusals are
 // declared here by reason; the held ones (owner blocks) print on their own
 // branch, unchanged.
-const MULTI_LINE_REFUSALS: ReadonlySet<string> = new Set(['repository-choice-needed']);
+const MULTI_LINE_REFUSALS: ReadonlySet<string> = new Set(['repository-choice-needed', 'github-push-refused']);
 const oneLine = (message: string): string => message.replaceAll('\n', '\\n');
 
 export async function runBounty(rest: readonly string[], host: BountyHost): Promise<void> {
@@ -172,8 +172,8 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       withdraw: 'ending a bounty with nothing merged is one command now; next: omakase-box close <id>',
       remind: 'the tool no longer supplies reminders; next: omakase-box status shows the current overview',
       deny: 'omakase-box deny was removed; nothing asks permission now. next: omakase-box create --reward <whole dollars> names a reward on a bounty',
-      config: 'omakase-box config was removed; nothing changed. next: list a path you never want published in .boxignore (add <path> to .boxignore); omakase-box help lists the rest',
-      'never-publish': 'omakase-box never-publish was removed; nothing changed. next: add <path> to .boxignore in the project; it holds on every bounty',
+      config: 'omakase-box config was removed; nothing changed. next: omakase-box help lists the commands',
+      'never-publish': 'omakase-box never-publish was removed; nothing changed. next: omakase-box help lists the commands',
       allow: 'omakase-box allow was removed; nothing asks permission now, so taking a bounty needs no yes. next: omakase-box discover, then omakase-box take <id>',
       confirm: 'the tool asks nothing once per bounty; next: preview with omakase-box post <id> --preview, publish with omakase-box post <id>'
     };
@@ -223,11 +223,6 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       if (full) say(renderPreview(result.plan));
       const plan = result.plan;
       const lines = [`${result.id} — drafted in ${plan.repoRoot}`];
-      // Each path quoted (BT43 correction 5): after an apply the working
-      // state holds file names a solver chose.
-      for (const hit of plan.scan.hits) lines.push(`  scan hit: ${showPath(hit.path)}:${hit.line} — ${hit.rule}`);
-      if (plan.scan.binary.length > 0) lines.push(`  not scanned — Git would treat them as binary: ${plan.scan.binary.map(showPath).join(', ')}`);
-      for (const entry of plan.ruleRemovals) lines.push(`  never-ship removed (${entry.rule}): ${entry.removed}`);
       if (plan.titleShortened) lines.push(`  title: ${plan.title} (shortened)`);
       const amount = rewardAmountFor(plan);
       if (amount > 0) lines.push(`  states $${amount} when posted, named for this bounty`); // a draft with no reward named states none: rewardAmountFor reads the named one only
@@ -323,30 +318,23 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       const parsed = parse('post');
       const to = parsed.values['--to'] ?? 'github';
       const [id, ...extraIds] = commandIds(parsed);
-      // The two publication choices, moved from the removed `confirm`:
-      // --with-changes says the task needs every uncommitted change to
-      // tracked files (one tool-built commit on the bounty branch);
-      // --include names an untracked file to publish, once per file. Both
-      // show in --preview, and each makes the post wait for the owner.
-      const withChanges = parsed.switches.has('--with-changes');
-      const include = [...(parsed.repeated['--include'] ?? [])];
-      if (id === undefined || extraIds.length > 0) usageError('omakase-box post <id> [--with-changes] [--include <file>] [--preview] [--repo <path>]');
+      if (id === undefined || extraIds.length > 0) usageError('omakase-box post <id> [--preview] [--repo <path>]');
       const repoRoot = resolveRepoRoot(repoPath(parsed), 'post');
       sayActingOn(repoRoot);
       if (parsed.switches.has('--preview')) {
-        const facts = previewGitHubFacts(repoRoot, id, { withChanges, include });
+        const facts = previewGitHubFacts(repoRoot, id);
         say(facts.preview);
         say('preview only — nothing was posted. Run again without --preview to publish it.');
         if (jsonRequested) printDocument(postPreviewDocument(id, facts, out.join('\n').split('\n'), notices));
         process.exit(0);
       }
-      const { record, destination } = postBounty(repoRoot, id, to, { choice: { withChanges, include } });
+      const { record, destination, notIncluded } = postBounty(repoRoot, id, to);
       say(`${record.id} — posted — delivered to ${destination}`);
-      if (record.github?.scanBinary !== undefined && record.github.scanBinary.length > 0) say(`scan: not scanned — Git treats them as binary: ${record.github.scanBinary.map(showPath).join(', ')}`);
+      if (notIncluded > 0) say(notIncludedLine(notIncluded));
       // Which written owner answer allowed the post is an audit fact —
       // `status <id> --full` carries it; the compact post stays at three lines.
       say(`next: omakase-box status reads the pull requests; omakase-box look ${record.id} <number> collects one and shows its change`);
-      if (jsonRequested) printDocument(postDocument(record, destination, out, notices));
+      if (jsonRequested) printDocument(postDocument(record, destination, notIncluded, out, notices));
     } else if (subcommand === 'apply') {
       // Approval is the owner's, never the agent's (BT13): a flag that tries
       // to mark a merge as asked-for or approved is a named refusal that
@@ -535,7 +523,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
   } catch (error) {
     if (error instanceof BountyUsage) usageError(error.message, error.lines);
     if (error instanceof BountyRefused) {
-      const held = ['publish-held', 'merge-held'].includes(error.reason);
+      const held = ['merge-held'].includes(error.reason);
       // BT61: under --json a refusal is one document on standard output (standard error stays empty) with the exit code it has
       // today: 0 for a held answer, 3 for a refusal.
       if (jsonRequested) {

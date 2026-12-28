@@ -94,17 +94,6 @@
    "references": []
   },
   {
-   "id": "secret-rules",
-   "table": "packages/box-bounty/secret-rules.json",
-   "tests": [
-    "gitleaks-rules.mjs --check"
-   ],
-   "holds": "the scan's rules",
-   "wave": "BT78",
-   "built": false,
-   "references": []
-  },
-  {
    "id": "proof-map",
    "table": "docs/box-v4/CONTRACTS.md guard ids",
    "tests": [
@@ -160,10 +149,6 @@
    "exit-sites"
   ],
   "packages/box-bounty/commands.ts": [
-   "surface",
-   "exit-sites"
-  ],
-  "packages/box-bounty/commit-scan.ts": [
    "surface",
    "exit-sites"
   ],
@@ -231,19 +216,7 @@
    "surface",
    "exit-sites"
   ],
-  "packages/box-bounty/never-ship-paths.ts": [
-   "surface",
-   "exit-sites"
-  ],
-  "packages/box-bounty/never-ship.ts": [
-   "surface",
-   "exit-sites"
-  ],
   "packages/box-bounty/notice.ts": [
-   "surface",
-   "exit-sites"
-  ],
-  "packages/box-bounty/outbound.ts": [
    "surface",
    "exit-sites"
   ],
@@ -260,14 +233,6 @@
    "exit-sites"
   ],
   "packages/box-bounty/publish-plan.ts": [
-   "surface",
-   "exit-sites"
-  ],
-  "packages/box-bounty/publish-sink.ts": [
-   "surface",
-   "exit-sites"
-  ],
-  "packages/box-bounty/read-many.ts": [
    "surface",
    "exit-sites"
   ],
@@ -295,23 +260,11 @@
    "surface",
    "exit-sites"
   ],
-  "packages/box-bounty/scan.ts": [
-   "surface",
-   "exit-sites"
-  ],
-  "packages/box-bounty/secret-rules.ts": [
-   "surface",
-   "exit-sites"
-  ],
   "packages/box-bounty/settings.ts": [
    "surface",
    "exit-sites"
   ],
   "packages/box-bounty/setup.ts": [
-   "surface",
-   "exit-sites"
-  ],
-  "packages/box-bounty/snapshot.ts": [
    "surface",
    "exit-sites"
   ],

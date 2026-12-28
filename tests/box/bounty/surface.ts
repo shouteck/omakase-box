@@ -315,7 +315,6 @@ export const VALUE_FIELDS: readonly ValueField[] = [
   { schema: 'box-bounty/status@2', path: 'bounties[].github.state', openness: 'open', source: typeSource('packages/box-bounty/gh.ts', 'GitHubPublication', 'outside.issueState') },
   { schema: 'box-bounty/status@2', path: 'bounties[].github.lifecycle', openness: 'open', source: typeSource('packages/box-bounty/gh.ts', 'GitHubPublication', 'state') },
   { schema: 'box-bounty/status@2', path: 'bounties[].github.unavailable.reason', openness: 'open', source: unionSource(refusalSource, assignmentSource('packages/box-bounty/collect.ts', 'refreshGitHubStatus', 'unavailableReason')) },
-  { schema: 'box-bounty/status@2', path: 'bounties[].scanFindings[].where', openness: 'open', source: typeSource('packages/box-bounty/record.ts', 'ScanFinding', 'where') },
   { schema: 'box-bounty/look@2', path: 'tooLarge.reason', openness: 'open', source: typeSource('packages/box-bounty/look.ts', 'LookResult', 'tooLarge.reason') },
   { schema: 'box-bounty/status@2', path: 'bounties[].board.kind', openness: 'open', source: typeSource('packages/box-bounty/board.ts', 'BoardFact', 'kind') },
   { schema: 'box-bounty/status@2', path: 'bounties[].board.payment', openness: 'open', source: constantSource('packages/box-bounty/board.ts', 'PAYMENT_STATES') },
@@ -388,7 +387,7 @@ export const staticLines = (): string[] => {
   const lines: string[] = [];
   for (const [name, spec] of Object.entries(BOUNTY_COMMANDS)) {
     lines.push(`command ${name}`, `positionals ${name} ${spec.positionals}`);
-    for (const [flag, rule] of Object.entries(spec.values ?? {})) lines.push(`option ${name} ${flag} value${rule.repeatable === true ? ' repeatable' : ''}`);
+    for (const flag of Object.keys(spec.values ?? {})) lines.push(`option ${name} ${flag} value`);
     for (const flag of Object.keys(spec.switches ?? {})) lines.push(`option ${name} ${flag} switch`);
     lines.push(`option ${name} --help switch`, `option ${name} -h switch`);
   }

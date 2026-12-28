@@ -18,12 +18,12 @@ import { sendDecision } from './reconcile.js';
 import { recordAcceptedPayee } from './close.js';
 import { emitMergeNotice } from './notice.js';
 import { payNotice } from './pay.js';
-import { isOpenStage,loadRecord,settleScanFindings,transitionTo } from './record.js';
+import { isOpenStage,loadRecord,transitionTo } from './record.js';
 import type { BountyRecord } from './record.js';
 
-export function postBounty(repoRoot: string, id: string, to = 'github', opts?: { choice?: import('./gh.js').GitHubChoice }): { record: BountyRecord; destination: string } {
+export function postBounty(repoRoot: string, id: string, to = 'github'): { record: BountyRecord; destination: string; notIncluded: number } {
   if (to !== 'github') throw new BountyRefused('folder-delivery-retired', 'folder delivery was retired; next: post to GitHub with omakase-box post <id>. A private repository cannot be handed off with this tool');
-  return postGitHub(repoRoot, id, opts);
+  return postGitHub(repoRoot, id);
 }
 
 export interface CloseOutcome {
@@ -87,7 +87,6 @@ export function closeBounty(repoRoot: string, id: string, reason?: string): Clos
     const retryPay = payNotice(settled, boundAmount(settled));
     return { record: settled, outcome: 'already-ended', ...(retryPay === null ? {} : { payMessage: retryPay }) };
   }
-  settleScanFindings(repoRoot, record, 'ended');
   const outcome = text !== '' ? 'rejected' : 'withdrawn';
   if (hereOnly && record.github !== undefined) {
     record.github.state = 'closed';

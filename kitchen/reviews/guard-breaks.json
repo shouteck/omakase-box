@@ -2,174 +2,6 @@
  "about": "K66: one-place breaks of the code behind each hard stop. node scripts/guard-audit.mjs applies each in a throwaway worktree and runs its tests: every break must turn a test red. node scripts/guard-audit.mjs --check-breaks (in every verify) checks the table is current.",
  "breaks": [
   {
-   "id": "never-ship-env-rule",
-   "guarantees": [
-    "C1",
-    "P2",
-    "R3"
-   ],
-   "file": "packages/box-bounty/never-ship-paths.ts",
-   "find": "ENV_FILE.test(basename(path)) && !ENV_TEMPLATE.test(basename(path))",
-   "replace": "false",
-   "note": "the .env rule stops naming .env files: create, publish and return all stop removing them",
-   "tests": [
-    "tests/box/bounty/answer.test.ts",
-    "tests/box/bounty/bt15-guarantees.test.ts",
-    "tests/box/bounty/bt40.test.ts",
-    "tests/box/bounty/bt48.test.ts",
-    "tests/box/bounty/bt51.test.ts",
-    "tests/box/bounty/bt8c.test.ts",
-    "tests/box/bounty/create.test.ts",
-    "tests/box/bounty/github-history.test.ts",
-    "tests/box/bounty/github.test.ts",
-    "tests/box/bounty/never-ship-layers.test.ts",
-    "tests/box/bounty/never-ship.test.ts"
-   ]
-  },
-  {
-   "id": "never-ship-fold",
-   "guarantees": [
-    "C1",
-    "P2",
-    "R3"
-   ],
-   "file": "packages/box-bounty/never-ship-paths.ts",
-   "find": ".normalize('NFKC').toLowerCase()",
-   "replace": ".normalize('NFKC')",
-   "note": "paths stop being case-folded before the rules see them",
-   "tests": [
-    "tests/box/bounty/answer.test.ts",
-    "tests/box/bounty/bt15-guarantees.test.ts",
-    "tests/box/bounty/bt40.test.ts",
-    "tests/box/bounty/bt48.test.ts",
-    "tests/box/bounty/bt51.test.ts",
-    "tests/box/bounty/bt8c.test.ts",
-    "tests/box/bounty/create.test.ts",
-    "tests/box/bounty/github-history.test.ts",
-    "tests/box/bounty/github.test.ts",
-    "tests/box/bounty/never-ship-layers.test.ts",
-    "tests/box/bounty/never-ship.test.ts"
-   ]
-  },
-  {
-   "id": "never-ship-bt72-stores",
-   "guarantees": [
-    "C1",
-    "R3"
-   ],
-   "file": "packages/box-bounty/never-ship-paths.ts",
-   "find": "      CREDENTIAL_PATHS.some(tail => path === tail || path.endsWith(`/${tail}`)) ||\n      CREDENTIAL_ENDINGS.test(basename(path))",
-   "replace": "      path.endsWith('/.aws/credentials') || path === '.aws/credentials' ||\n      path.endsWith('/.docker/config.json') || path === '.docker/config.json'",
-   "note": "BT72's path endings and basename endings stop matching (kubeconfigs, Terraform state and variables, gh's hosts.yml, password databases): create stops removing them and the return stops refusing them",
-   "tests": [
-    "tests/box/bounty/never-ship-layers.test.ts"
-   ]
-  },
-  {
-   "id": "create-filter",
-   "guarantees": [
-    "C1"
-   ],
-   "file": "packages/box-bounty/snapshot.ts",
-   "find": "rules.find(entry => entry.match(key))",
-   "replace": "rules.find(entry => entry.match(key) && Boolean(0))",
-   "note": "the snapshot stops applying the rules to the files it lists",
-   "nth": 0,
-   "tests": [
-    "tests/box/bounty/bt40.test.ts",
-    "tests/box/bounty/bt48.test.ts",
-    "tests/box/bounty/bt8c.test.ts",
-    "tests/box/bounty/create.test.ts",
-    "tests/box/bounty/never-ship-layers.test.ts",
-    "tests/box/bounty/never-ship.test.ts"
-   ]
-  },
-  {
-   "id": "publish-wip-never-ship",
-   "guarantees": [
-    "P2"
-   ],
-   "file": "packages/box-bounty/publish-plan.ts",
-   "find": "violations.push(...neverShipViolations(statuses, rules));",
-   "replace": "void statuses;",
-   "note": "a change published for the first time is no longer checked for never-ship paths",
-   "tests": [
-    "tests/box/bounty/bt15-guarantees.test.ts",
-    "tests/box/bounty/bt48.test.ts",
-    "tests/box/bounty/bt51.test.ts",
-    "tests/box/bounty/bt8c.test.ts",
-    "tests/box/bounty/github-history.test.ts"
-   ]
-  },
-  {
-   "id": "publish-sink-never-ship",
-   "guarantees": [
-    "P2"
-   ],
-   "file": "packages/box-bounty/publish-sink.ts",
-   "find": "if (rule !== undefined) hits.set(path, rule.name);",
-   "replace": "void rule;",
-   "note": "the sink no longer matches the commits a first publish sends against the never-ship rules",
-   "tests": [
-    "tests/box/bounty/bt69.test.ts"
-   ]
-  },
-  {
-   "id": "publish-sink-first-parent",
-   "guarantees": [
-    "P2"
-   ],
-   "file": "packages/box-bounty/publish-sink.ts",
-   "find": "['rev-list', '--stdin', '--parents']",
-   "replace": "['rev-list', '--stdin', '--parents', '--first-parent']",
-   "note": "the sink reads only the first-parent chain, not merged side histories or roots",
-   "tests": [
-    "tests/box/bounty/bt69.test.ts"
-   ]
-  },
-  {
-   "id": "publish-sink-call",
-   "guarantees": [
-    "P2"
-   ],
-   "file": "packages/box-bounty/outbound.ts",
-   "find": "return checkOutbound(root, publication.repository, publication.commit, shipRules(root), record.id);",
-   "replace": "return publication.commit;",
-   "note": "the first-publication push no longer passes through the sink check",
-   "tests": [
-    "tests/box/bounty/bt69.test.ts"
-   ]
-  },
-  {
-   "id": "return-history-never-ship",
-   "guarantees": [
-    "R3"
-   ],
-   "file": "packages/box-bounty/collect.ts",
-   "find": "violations.push(...neverShipViolations(commitStatuses(root, sha, consequence, firstParents.get(sha) ?? EMPTY_TREE), rules));",
-   "replace": "void rules;",
-   "note": "a solver's pull request is no longer checked for never-ship paths in its history",
-   "tests": [
-    "tests/box/bounty/answer.test.ts",
-    "tests/box/bounty/bt15-guarantees.test.ts",
-    "tests/box/bounty/github-history.test.ts",
-    "tests/box/bounty/github.test.ts"
-   ]
-  },
-  {
-   "id": "apply-recheck-never-ship",
-   "guarantees": [
-    "R3"
-   ],
-   "file": "packages/box-bounty/collect.ts",
-   "find": "const newCommits = checkSolutionHistory(root, record, publication, commit, consequence);",
-   "replace": "const newCommits = consequence === 'nothing was merged' ? [] : checkSolutionHistory(root, record, publication, commit, consequence);",
-   "note": "apply stops asking the never-ship question again at the merge: a path the rules came to name after look is merged",
-   "tests": [
-    "tests/box/bounty/bt80.test.ts"
-   ]
-  },
-  {
    "id": "private-repository-check",
    "guarantees": [
     "P1"
@@ -212,19 +44,6 @@
    ]
   },
   {
-   "id": "beneath-never-ship-disabled",
-   "guarantees": [
-    "M16"
-   ],
-   "file": "packages/box-bounty/collect.ts",
-   "find": "for (const sha of [...newCommits, ...beneath]) {",
-   "replace": "for (const sha of newCommits) {",
-   "note": "commits beneath the posted commit of a rebuilt bounty no longer meet the never-ship rules",
-   "tests": [
-    "tests/box/bounty/bt102.test.ts"
-   ]
-  },
-  {
    "id": "settings-hard-stop-words",
    "guarantees": [
     "O3"
@@ -259,8 +78,8 @@
         "P4"
       ],
       "file": "packages/box-bounty/post.ts",
-      "find": "  const plan = planGitHub(root, repository, record, shipRules(root), choice);",
-      "replace": "  if (Boolean(1)) throw new BountyRefused('owner-answer-needed', 'a post waits for the owner; next: omakase-box config');\n  const plan = planGitHub(root, repository, record, shipRules(root), choice);",
+      "find": "    const plan = planGitHub(root, repository, record.id);",
+      "replace": "  if (Boolean(1)) throw new BountyRefused('owner-answer-needed', 'a post waits for the owner; next: omakase-box config');\n    const plan = planGitHub(root, repository, record.id);",
       "note": "a post waits for an owner answer again, which the removal of the permission step forbids",
       "tests": [
         "tests/box/bounty/bt106.test.ts"
@@ -279,5 +98,5 @@
         "tests/box/bounty/bt22.test.ts"
       ]
     }
-  ]
+ ]
 }

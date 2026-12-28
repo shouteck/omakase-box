@@ -40,7 +40,7 @@ node packages/box-cli/dist/cli.js bounty [--repo <path>]
 node packages/box-cli/dist/cli.js bounty help
 node packages/box-cli/dist/cli.js bounty status [id] [--full] [--comments] [--json] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty status <id> --wait [--timeout <seconds>] [--json] [--repo <path>]
-node packages/box-cli/dist/cli.js bounty post <id> [--with-changes] [--include <file>] [--preview] [--repo <path>]
+node packages/box-cli/dist/cli.js bounty post <id> [--preview] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty look [id] <n> [--full] [--export] [--json] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty apply [id] [<n>] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty close [id] [--reason "<text>"] [--repo <path>]
@@ -130,8 +130,7 @@ anywhere; `help` prints the whole journey on one screen. `create` writes the dra
 machine until `post` publishes the GitHub issue and branch. Every outcome is a
 named state: refusals print
 `refused (<name>)` and exit 3; usage errors exit 2; operational failures
-exit 1. `--task` is embedded verbatim, so a path the never-ship
-rules would remove is refused (`never-ship-input`).
+exit 1. `--task` is embedded verbatim.
 
 Every command reads options the same way: `--help` (or `-h`) prints that
 command's own usage on standard output and exits 0, `--name=value` is the
@@ -171,11 +170,7 @@ requests. Any clone of the project signed in as the poster works the same way.
 The read is refused unless the issue names this copy's own repository and
 `box-bounty/<id>` (`github-bounty-mismatch`). `look` and `apply` refuse
 unless the live branch is at the commit the issue names, or at a merge of a
-solution into it (`github-branch-changed`). Commits beneath the posted commit that this copy's main branch lacks
-are listed, because `look` shows only what comes after it, and each meets the
-never-ship rules (`answer-never-ship`).
-
-Only the GitHub account that posted a bounty can finish it: signed in as another
+solution into it (`github-branch-changed`). Only the GitHub account that posted a bounty can finish it: signed in as another
 one, it is `unknown-bounty` or `github-bounty-not-yours`.
 
 When another account may have changed the issue (its task, commit or reward), `apply` refuses
@@ -232,7 +227,7 @@ later without breaking `@1`.
 - `box-bounty/refusal@1`: `refused`
 - `box-bounty/setup@1`: `action`
 - `box-bounty/status-wait@2`: `outcome`
-- `box-bounty/status@2`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].events[].stage`, `bounties[].github.formatRead`, `bounties[].github.formatRepair`, `bounties[].github.kind`, `bounties[].github.lifecycle`, `bounties[].github.pullRequests[].firstSight.local`, `bounties[].github.pullRequests[].firstSight.remote`, `bounties[].github.pullRequests[].payTo`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].landingChecks[].state`, `bounties[].scanFindings[].where`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`, `owner.decision`, `owner.decisionLevel`
+- `box-bounty/status@2`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].events[].stage`, `bounties[].github.formatRead`, `bounties[].github.formatRepair`, `bounties[].github.kind`, `bounties[].github.lifecycle`, `bounties[].github.pullRequests[].firstSight.local`, `bounties[].github.pullRequests[].firstSight.remote`, `bounties[].github.pullRequests[].payTo`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].landingChecks[].state`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`, `owner.decision`, `owner.decisionLevel`
 - `box-bounty/submit@1`: `outcome`
 - `box-bounty/take@1`: `outcome`, `stage`
 
@@ -257,7 +252,7 @@ character of any command's output changes (a snapshot test pins it). Exit codes 
 (`<command> refused (<name>)`), `"usage"` for a usage error (exit 2) or `"failed"` for an unexpected failure (exit 1).
 `message` and `next` are split mechanically at the last `; next: ` every refusal carries (BT40), so a program reads the
 next step as a field; `next` is `null` when there is none. `usage` holds a usage error's usage lines and is `null` otherwise.
-The answers that exit 0 today (`publish-held`, `merge-held`) are the same
+The answer that exits 0 today (`merge-held`) is the same
 document with `exitCode` 0. Whether `--json` was asked for is read from the raw arguments, before parsing, so a usage
 error is a document as well. A name or path a stranger chose reaches `message` as a JSON string and holds exactly the
 characters it had. `json-not-supported` is retired: `look --export --json` is a usage error that names the option to drop.
@@ -268,9 +263,9 @@ these go here and not to standard output) and `foreignFields` (as above):
 
 | Command | Document | What it carries |
 |---|---|---|
-| `create` | `create@1` | `id`, `repoRoot`, `record`, `title`, `titleShortened`, `taskFile`, `scan {hits, notScanned}`, `neverShipRemoved`, `reward`, `waitsForOwner`, `next` |
-| `post --preview` | `post-preview@1` | `id`, `posted: false`, `repository`, `branch`, `title`, `issueBody`, `base`, `head`, `tip`, `pushed`, `wip`, `include`, `withChanges`, `untracked` |
-| `post` | `post@1` | `id`, `posted: true`, `destination`, `repository`, `branch`, `base`, `commit`, `issue {number, url}`, `reward`, `scanBinary`, `stage`, `next` |
+| `create` | `create@1` | `id`, `repoRoot`, `record`, `title`, `titleShortened`, `taskFile`, `reward`, `waitsForOwner`, `next` |
+| `post --preview` | `post-preview@1` | `id`, `posted: false`, `repository`, `branch`, `title`, `issueBody`, `base`, `head`, `tip`, `pushed`, `notIncluded` |
+| `post` | `post@1` | `id`, `posted: true`, `destination`, `repository`, `branch`, `base`, `commit`, `issue {number, url}`, `reward`, `notIncluded`, `stage`, `next` |
 | `apply` | `apply@2` | `id`, `outcome` (`applied` or `conflicts`), `pullRequest`, `mergeCommit`, `stage`, `conflicts`, `clean`, `commitsTouchingConflicts`, `base`, `pay`, `github {pending, closedNote}`, `notOnGitHub {upstream, ahead, publish}`, `resume`, `revert`, `job`, `next` |
 | `close` | `close@1` | `id`, `outcome` (`closed`, `already-ended` or `attempt-withdrawn`), `stage`, `reason`, `pay`, `github {pending, closedNote}`, `job` |
 | `take` | `take@1` | `id`, `outcome`, `repository`, `stage`, `branch`, `bountyBranch`, `baseCommit`, `workspace`, `reward` |
@@ -284,19 +279,19 @@ subjects reach the working state after an `apply`, so `create`'s and `post --pre
 are `apply`'s `conflicts`, `clean` and `pay`, and every `lines` that quotes them. A test (`bt61-boundary.test.ts`) puts a
 quote, a newline, a control character, a bidi override and a forged-schema fragment into each such field and checks that the
 text appears only under a listed field. A test (`bt61-agreement.test.ts`) maps every labelled line a mutating command prints
-(`next:`, `github:`, `scan hit:` ...) to a field the same document carries, and fails when one is missing.
+(`next:`, `github:`, `reward:` ...) to a field the same document carries, and fails when one is missing.
 
 `status --json` (`status@2`) prints `{schema, repository, acting, board,
 bounties, closed}` and each bounty carries `id, title, stage, createdAt,
 openedAt, lastActivityAt, baseCommit, reward, payment, board, owed_now, resume,
-github, scanFindings, notAccepted, events, next, corrupt, fromOthers`.
+github, notAccepted, events, next, corrupt, fromOthers`.
 `bounties` holds the drafts and unfinished work kept here and the open ones read
 from GitHub (with an id, that bounty, open or closed). `closed` lists the closed
 ones by `id, title, closedAt, issue, payment` from one listing, `payment` being
 the website's line while money is owed on one of the five most recent.
 `payment` on a bounty is `{owed, solver}` on a merged bounty whose bound
 reward is above $0, or `null`. `resume` is the saved job context (`{branch,
-commit, changed}`) or `null`. A file that no longer reads is listed with
+commit}`) or `null`. A file that no longer reads is listed with
 `corrupt: true` and every fact `null`. `github`, when present, names the
 repository, branch, bound commit, issue number and URL, the issue's `state`
 beside the publication's own `lifecycle`, the issue-format comparison
@@ -384,10 +379,7 @@ limit:
    is quoted, the owner's and the solver's alike: once `apply` merges a
    solution, the owner's tree and history hold the names, subjects and
    contents the solver wrote, and the tool cannot tell whose a name is. That
-   covers the scan's hits and its not-scanned list (create, `status`,
-   `post --preview`, the held post's owner block, a
-   completed post), the work-in-progress and `--include` lists, the publish
-   lists the owner's settings name, the licence line of the issue
+   covers the commits and files `post --preview` lists, the licence line of the issue
    body (the licence file's name and the licence package.json declares), and
    the refusals that name a path. A path the tool builds itself (under
    `.box/`, the owner settings file) and the
@@ -414,12 +406,6 @@ the tool never pushes, and a merge comment posted to the issue says the merge
 reaches the repository when the owner pushes. On your
 own working tree your filters apply as in plain Git: after a clean `apply`,
 filtered files are in their working-tree form and `git status` is clean.
-Just before the merge, after the owner's merge gate, `apply` reads the
-solution's whole new history again under the never-ship rules in force at
-that moment, so a path the owner listed, or a release added, after the
-solution was collected is refused (`answer-never-ship`, "nothing was
-merged") with the working tree, index, branch and record untouched.
-
 That same plain-Git behaviour is the one place your own configuration can
 betray the boundary. A filter or merge driver whose command resolves inside
 the repository is replaced by whatever the merge lands and then run; what a
@@ -494,6 +480,22 @@ destination and one push destination, both naming the same GitHub repository.
 Before any push, the tool reads that exact repository's visibility and refuses
 private or unreadable visibility.
 
+### What a bounty contains
+
+A bounty contains exactly what is committed. `post` publishes `HEAD`: the
+bounty branch points at that commit itself, and the tool builds no commit and
+reads no file to decide what goes out. Uncommitted changes and untracked files
+stay on this computer; when there are any (ignored files and the task file do
+not count), `post` and its preview print `Not included: <n> uncommitted
+file(s).` and go on. A solver's `submit` pushes the solver's commits as they
+are. Everything you commit and write in the task becomes public.
+
+When GitHub or Git refuses the push of a bounty branch or of a solution
+(`github-push-refused`), the tool shows the remote's own reason — the
+`remote:` lines of `git push`, at most 40, credentials redacted and control
+characters escaped — and does nothing after the push: fix what GitHub names,
+then run the same command again.
+
 For a prepared bounty, show exactly what becomes public before anything is
 published:
 
@@ -506,62 +508,27 @@ never a possibly-stale local tracking name — and prints:
 
 - the commit the bounty branch is based on: the **newest commit on the current
   branch the GitHub repository already has**;
-- what becomes public that was not: each unpushed commit with its identifier
-  and its subject quoted (a solver's commit merged by `apply` and not yet
-  pushed is among them), and — when the task is said to need uncommitted work — the
-  tool's work-in-progress commit with the files it changes, adds and deletes;
-  or `nothing new is published`;
-- what stays home: uncommitted changes to tracked files that were not said to
-  be needed, and every untracked file not named;
-- never-ship-named paths that are already in the public history, as a fact —
-  this tool cannot take back what is already public;
+- what becomes public that was not: each unpushed commit with its identifier,
+  its subject quoted (a solver's commit merged by `apply` and not yet pushed is
+  among them) and its files; or `nothing new is published`;
 - the exact issue title and body a stranger will read.
 
-Two choices, part of saying what the task is, and both visible in the preview:
-
-- `--with-changes` — the task needs every uncommitted change to tracked files.
-  They become **one** commit on the bounty branch, built by the tool through
-  Git plumbing (`read-tree` + `update-index` + `write-tree` + `commit-tree`
-  on a temporary index): the working tree, the index and the current branch
-  never move, and the commit is deterministic — the preview, the record and
-  the push name the same commit. Each file goes into the commit through the
-  same clean filter a real `git add` would apply, so what publishes is the
-  filtered form `create` would ship, never the working-tree bytes; a filter
-  that cannot produce it is `github-filter-failed` and nothing is pushed.
-  Without the flag they stay home; nothing
-  publishes uncommitted work silently.
-- `--include <file>` — an untracked file the task needs, named one flag per
-  file. A name that resolves to a tracked file, a directory, a link, a path
-  outside the repository, a missing file, a `.box/bounties/` record, or a
-  never-ship path is a named refusal — untracked files are otherwise never
-  published.
-
-Never-ship holds on what is new: a change being published for the first time —
-an unpushed commit or the work-in-progress commit — that touches a never-ship
-path is refused (`github-never-ship`) and publishes nothing. Immediately before
-the push, and on every retry of a frozen post, the tool reads again which
-commits the push would send that GitHub does not already have, under the
-never-ship rules as they are then; any never-ship path among them is refused
-(`github-publish-never-ship`) before anything is pushed or posted. A branch sharing
-no commit with the remote has nothing public to point solvers at
-(`github-no-public-base`).
+A branch sharing no commit with the remote has nothing public to point solvers
+at (`github-no-public-base`).
 
 Posting is gated once by the owner's decision, not per bounty — see *The
 owner's one decision* below. With the tool allowed:
 
 ```
-node packages/box-cli/dist/cli.js bounty post <id> [--with-changes] [--include <file>]
+node packages/box-cli/dist/cli.js bounty post <id>
 ```
 
-Before the push, the pre-publish scan reads everything that would be
-published for the first time — see *The pre-publish scan* below.
 The retired project limits file grants nothing and is no longer read.
 When nothing local was needed,
 the branch is a name pointing at the existing commit and **zero file content
 is uploaded**; otherwise only the new commits go up, identifiers unchanged.
 The issue says the task, what was tried, the branch to branch from and the
-commit it is based on, whether the branch carries the poster's work in progress
-and how and how many commits, how to answer (fork, branch from the bounty branch,
+commit it is based on, how to answer (fork, branch from the bounty branch,
 pull request against it), the reward (the owner's amount in force at posting)
 and the licence as a fact — and carries the
 `box-bounty` label, created on the repository when missing. The issue address,
@@ -670,9 +637,7 @@ working tree, index or current branch (`--no-recurse-submodules`, so a carried
 tip (`github-pr-not-descended`) — there is nothing sound to compare it with
 otherwise — the remote branch must still be where the tool left it, or at a merge
 of a solution into it (`github-branch-changed`), its tree must hold no link, submodule or unsafe
-name (`answer-unsafe-path`), and no commit it introduces may touch a
-never-ship path (`answer-never-ship`) — a path planted deep in the history and
-removed in the last commit still cannot land. A pull request that changes
+name (`answer-unsafe-path`). A pull request that changes
 nothing is `answer-empty`.
 
 The report is computed with Git from the real history: the account and the
@@ -721,10 +686,8 @@ GitHub, `close` on any copy writes the format block, names the payee, closes
 the issue and removes the branch. When the posting account's "Applied as
 commit" comment for the accepted pull request is already on the issue, `apply`
 writes no second one and prints no payment line. A send an earlier command owes is named when
-it goes out (`sent decision:<id>: …`). What is owed is listed by `status <id>`. If the branch carried work published only there —
-the poster's unpushed commits or the work-in-progress commit — the issue names
-those commits before the branch is removed, so nothing the agent published is
-lost by surprise; the local work was never touched. If an outside step fails, the local decision stands and the record
+it goes out (`sent decision:<id>: …`). What is owed is listed by `status <id>`. `close` names the branch it
+removes; the local work is never touched. If an outside step fails, the local decision stands and the record
 names `github-decision-pending` and `close` as the command to retry. That retry resumes
 outside work without repeating the local merge. `status` shows pending
 work even after a bounty has ended. A `close` after an unfinished apply update
@@ -745,15 +708,14 @@ was lost, before it clears the outside work.
 
 Records from before this version still load. An unposted draft uses the
 GitHub journey. Old delivery records can be read with `status` and ended
-with `close`; collection on those records refuses as
-`legacy-delivery-retired` and names `close`. Existing bounty folders beside
+with `close`. Existing bounty folders beside
 projects are no longer used and may be deleted by hand. The tool leaves them
 alone.
 
 ## The owner's settings
 
 Posting, merging and closing need no approval: the tool is for an agent to use
-without asking. The owner's settings are the publish lists; no reward is set there (BT110). Nothing in them grants or refuses a
+without asking. No reward is set in the owner's settings (BT110). Nothing in them grants or refuses a
 post (O1, hard stop 3).
 
 The settings live in the owner's own folder on this machine, outside every
@@ -784,88 +746,12 @@ A reward another account may have edited is in doubt: `apply` refuses
 `reward-edited` until `--reward` states the amount it shows. A bounty
 states its own reward with `create --reward`, and `post` refuses one that states none.
 
-## The pre-publish scan
-
-Because nobody sees a preview any more, everything a GitHub post would
-publish **for the first time** is scanned for secret-shaped content before
-it goes out: for each commit not yet pushed, and the tool's work-in-progress
-commit when `--with-changes` is chosen, the lines it adds, its message and the
-names of its files; every untracked file `--include` names; and the bounty's
-own text: the issue title, the rendered issue body and the why the shared
-memory carries. The same scan reads the same commits again just before the push
-(BT78), so the repeat of an older post meets today's rules, and a decision
-comment is read before it is sent. `create` also scans the working-state
-snapshot and the title, why and task text so the agent can fix a hit before
-`post`; a hit at `create` holds nothing and is recorded the same way. A hit in
-the bounty's text has no path for the owner's lists to settle: the agent
-removes it and creates the bounty again, or stops. Nor has one in a commit's
-message or a file's name: the unpushed commit is rewritten, which is the
-owner's call, or the bounty ends.
-
-A solver's `submit` reads the workspace's commits the same way before it asks
-GitHub anything, and refuses `submit-held`; the solver's own `git push` is not
-the tool's and is not scanned, so run `submit` before the first push to hear of
-a secret while it is still here.
-
-The shapes, which are not proof of absence:
-
-- **gitleaks' published rules** (MIT), 219 of the 222 in release v8.30.1, for
-  more than 100 providers: `packages/box-bounty/secret-rules.json`, a pinned copy
-  built into the tool and never fetched by it. `node scripts/gitleaks-rules.mjs
-  --check` compares it with that release; to update, change the version and
-  hash in that script, run `--write`, read the diff and run the bounty suite.
-  The three left out are named in the file with the reason;
-- the tool's own, for what those lack in this form: private key blocks; a
-  password in any address (`https://user:password@host`, a database URL);
-  `Authorization` headers; Discord webhooks; a long random-looking string given
-  to a name such as `key`, `secret`, `token` or `password`, whether `NAME=value`,
-  `name: "value"`, JSON's `"name": "value"` or `name: str = "value"`; and a
-  shorter value of three kinds of character given to a password's name.
-
-Ordinary code that uses the words `token` or `key` — short values, obvious
-placeholders, `${REFERENCES}`, a getter call — does not match. Stated limits: a
-token split across lines, base64 of a key, a Kubernetes `Secret` whose values
-say nothing on their own line, a plain-word password (`PASSWORD=hunter2`), a
-commit's author name, and **a file Git treats as binary is not scanned at
-all** — the preview and the post name such files as not
-scanned, which is a fact, never a hold; the owner's `never publish` list is
-how such a path is kept out.
-
-A hit holds **that one post**: nothing is published, and the hold names the file and
-line of every hit (and the commit when the content sits in one not yet pushed,
-since an ordinary push would publish it too), **never printing the value**. The
-hold is recorded on the record as a scan finding and stays in `status` (bare,
-`status <id>` and `--full`) until it is settled. The record claims only what was
-verified: a GitHub post ran the scan again, so it can say the flagged content
-changed or sits on `safe to publish`. A finding on a legacy delivery records that
-it was not re-checked. The agent's own moves are to remove the flagged content
-and post again, or to stop the bounty. No owner answer releases a scan hold; the
-owner decides on the lists below, which live only in the owner's settings
-outside the repository:
-
-- **`safe to publish`** — not in this build; it returns in BT111 as `post --allow-file`.
-  A safe-listed path still cannot carry a never-ship file (`publish-list-never-ship`).
-- **`never publish`** — now `.boxignore` (BT110): a path listed there is never shipped.
-  Entries the owner saved under the old list are still read.
-
-Entries are repository-relative paths validated before the write: a path
-resolving outside the repository or through a link is refused
-(`publish-list-outside`, `publish-list-link`), and a project file that
-claims either list is refused by name and grants nothing
-(`project-claims-list`) — a solution must never widen what a bounty can
-carry.
-
-The owner is told every time, in `status`, and can read what was published.
-An owner's answer does not release a scan hold. No setting switches the scan off — it is a protection of the owner's,
-like never-ship, not a judgement on the agent.
-
 `create` takes two required inputs and three optional ones:
 
 - `--task <file>` is a file describing what needs doing, written for the
   solver. The project code is included automatically. Put what was tried in
   that file. `--task -` reads the same text from standard input and creates no
-  task file. An empty file or empty standard input is `missing-task`; an
-  input file under a never-ship path is `never-ship-input`.
+  task file. An empty file or empty standard input is `missing-task`.
 - Optional `--title "<text>"` follows the same shortening rule as the task's
   first sentence: remove a leading Markdown heading marker, stop at the first
   sentence and keep at most 80 characters before the ellipsis.
@@ -895,7 +781,6 @@ Stages:
 
 ```
 drafted → posted → applied
-    ↘ held — a post the pre-publish scan or a named untracked file holds (see status)
 (ended early: rejected, withdrawn; an applied merge is reversed with ordinary
  git — the bounty stays applied)
 ```
@@ -908,7 +793,7 @@ every check again on the commit named.
 ## The commands after create
 
 - `post <id>` publishes the issue and bounty branch on GitHub, after the
-  owner's standing decision, private-repository hard stop and secret scan.
+  owner's standing decision and private-repository hard stop.
   `post <id> --preview` publishes nothing and shows the same plan.
 - `look <id> <n>` reads and checks pull request `n` and shows the
   solver's diff inside a labelled block, marked as theirs. `--full` prints
@@ -924,7 +809,7 @@ every check again on the commit named.
 
 The solver opens a pull request against the bounty branch. The tool reads
 fetched objects, checks descent from the published commit, refuses hostile
-paths and never-ship content throughout the new history, and refuses an empty
+paths, and refuses an empty
 change. It records facts without executing any solver program.
 
 **The tool states facts, never a verdict.** A wrong fact is a bug we can
@@ -933,7 +818,7 @@ run, and `look` says so. Nothing is merged until `apply` runs; `close <id>
 --reason "<why>"` ends the bounty without a solution.
 
 **Applying is a real git merge, never a file write.** The change becomes a
-commit on the snapshot's base commit — the base tree plus the extracted delta
+commit on the base commit — the base tree plus the extracted delta
 (built on a temporary index — the worktree and real index are never touched),
 so the incoming side of the merge is the solver's change alone — and
 `git merge` brings it onto the current branch as a merge commit whose message
@@ -957,10 +842,10 @@ revert is history you own, not a bounty transition, so the record stays
 ## The publication preview
 
 `post --preview` is the only publication preview: the bounty branch commit,
-commits not yet pushed and which uncommitted work stays home, computed at
-the moment that matters — a plan worked out at create could be stale by
-post time. Never-ship removals are stated. No source copy or file count is
-written beside the project.
+commits not yet pushed and how many uncommitted files are not included,
+computed at the moment that matters — a plan worked out at create could be
+stale by post time. No source copy or file count is written beside the
+project.
 
 Create drafts a local record only: it needs Git, starts no `gh` and makes
 no network call, and states nothing about what posting would publish —
@@ -978,77 +863,6 @@ them, from new records and issues. Old records
 written before that day keep their keys on disk and still load — readers
 ignore what no longer exists, and an old record's check outcome is printed as
 dated history, not as anything about the current code.
-
-## The snapshot identifier
-
-`create` builds the capture as a real commit object parented on HEAD,
-recording the full working state. A temporary index records it with
-`read-tree`, `add -A`, `write-tree` and `commit-tree`; the real index,
-working tree and branch remain unchanged. Owner clean filters run as they do
-for an ordinary commit, so this snapshot holds Git's stored byte form.
-
-The commit's tree is the shipped set the pre-publish scan reads, and the note
-names what changed against `snapshot.baseCommit` — the original HEAD. Both
-uses finish inside `create`: a draft written now stores no `snapshot` field
-on its record and pins no `refs/box-bounty/<id>` ref, so the object is
-unreferenced afterwards and `gc` may take it whenever it runs. Removed
-never-ship bytes sit in the local object store while it lives; publication
-independently enforces the boundary on what goes to GitHub. Records written
-before 15 October 2026 still carry `snapshot.commit`, `snapshot.tree` and
-`snapshot.baseCommit`, and their `refs/box-bounty/<id>` bookmark survives
-until the bounty closes.
-
-## Never-ship
-
-Built in, not overridable in this wave, checked on each file's **real path**
-(realpath-resolved, then folded: invisible characters removed, NFKC, lower case,
-and a small named table of look-alike letters, `CONFUSABLES` in `never-ship.ts`,
-not Unicode's whole confusables list) so case, width, composition, the named
-look-alikes and links cannot bypass it. `.boxignore` and the never-publish list
-match the same way; the safe list folds case only, so a look-alike of a safe path
-gets no exception:
-
-- `dot-git` — any `.git` path segment
-- `dot-env` — `.env` and `.envrc`, with anything after a `.`, `-` or `_`
-  (`.env.local`, `.env-production`), `env.production` and its like, and
-  spellings ending in `.env` (`prod.env`). A template ships (BT78): `.env.example`,
-  `.sample`, `.template`, `.dist`, `example.env`; the secret scan still reads it.
-- `secrets-dir` — any path segment containing `secrets` (`secrets/`,
-  `secrets-backup/`, `mysecrets/`); deliberately plural so `secretary/` and
-  `secretariat/` do not match
-- `runtime-dir` — any `.runtime/` segment
-- `dot-box` — any `.box` path segment: the tool's own records under
-  `.box/bounties/` never ship inside a later bounty. Exact segment only, so
-  `.boxignore` itself still ships (and still means nothing to this rule).
-- `private-key` — `*.key *.pem *.p12 *.pfx *.jks *.keystore *.ppk *.gpg *.p8 *.pkcs12`,
-  and any basename starting `id_rsa`/`id_dsa`/`id_ecdsa`/`id_ed25519`
-  (`id_rsa.pub`, `id_rsa_backup`, `id_rsa.old` all count)
-- `certificate` — `*.crt *.cer *.der *.cert *.p7b *.p7c *.asc`
-- `credentials-file` — `.netrc _netrc .pgpass .htpasswd .git-credentials .npmrc .pypirc .dockercfg .yarnrc .yarnrc.yml`,
-  `kubeconfig kubeconfig.yaml kubeconfig.yml application_default_credentials.json .terraformrc terraform.rc .s3cfg`
-  `sftp-config.json .ftpconfig .remote-sync.json`, `*.kubeconfig *.tfstate *.tfstate.* *.tfvars *.tfvars.json`,
-  `*.kdbx *.keychain *.psafe3 *.agilekeychain *.kwallet`; since BT78 `credentials.json credentials.toml .boto .passwd-s3fs rclone.conf`
-  `.vault_pass .vault_pass.txt vault_pass.txt .vault-token .my.cnf .mylogin.cnf .databrickscfg .clasprc.json .sentryclirc .dev.vars`
-  `local.settings.json wp-config.php`, a service account's key file (`*service-account*.json`, `*firebase-adminsdk*.json`,
-  `client_secret*.json`) and `auth.json` at the root; and under any folder `.aws/credentials`, `.docker/config.json`,
-  `.kube/config`, `.config/gh/hosts.yml`, `.gem/credentials`, `.vscode/sftp.json`, `.aws/config`, `.cargo/credentials`,
-  `.azure/accessTokens.json`, `.terraform.d/credentials.tfrc.json`, `.composer/auth.json`, `.codex/auth.json`, `.m2/settings.xml`. These stores' contents have no fixed
-  shape for the secret scan, so the name keeps them out; a harmless file of one of these names is kept out too (rename it to ship it)
-- `owner-list` — patterns from `.boxignore` at the repository root:
-  `name` (file or dir, any depth), `name/` (dir contents), `*.ext` (basename
-  glob), `dir/*.ext` (root-anchored glob), `/exact/path`. `#` comments, no `!`
-  negation — patterns can only remove, never re-include. Like every other rule,
-  patterns match case-folded on the canonical path.
-
-A link or junction inside the repository that resolves **outside** it is refused
-by name (`link-escape`) — never followed. A snapshot path that cannot be read
-(broken link, link to a directory, vanished mid-scan) is `unreadable-path`.
-
-**Limit:** never-ship matches names, not contents — a secret inside an
-ordinary-looking file name still ships. The pre-publish scan (above) catches
-secret-shaped content only in what a GitHub post publishes for the first
-time. `.boxignore` is the catch-all for paths, plus the owner's `never publish` settings list,
-which joins this same table from outside the repository.
 
 ## GitHub is the only shared record
 

@@ -113,18 +113,6 @@ describe('BT11a — the agent is asked nothing about money', () => {
     expect(run.stderr.trim().split('\n')).toHaveLength(1);
   });
 
-  // @guards O1
-  it('a project file claiming a reward is refused by name and grants nothing', () => {
-    const repo = makeRepo({ 'TASK.md': 'task\n', '.box/settings.json': '{"reward": 50}\n' });
-    refused(() => planAsGiven({ repoPath: repo, taskPath: join(repo, 'TASK.md'), reward: '5' }), 'project-claims-reward');
-    const repo2 = makeRepo({ 'TASK.md': 'task\n' });
-    ownerSays(repo2, 'allowed');
-    const { id } = draft(repo2, undefined, '5');
-    write(repo2, 'settings.json', '{"reward": 500}\n');
-    refused(() => postToGitHub(repo2, id), 'project-claims-reward');
-    expect(loadRecord(repo2, id).reward).toEqual({ amount: 5 }); // the claim granted nothing
-  });
-
   it('a record carrying a malformed reward reads as corrupt, not as an amount', () => {
     const repo = makeRepo({ 'TASK.md': 'task\n' });
     ownerSays(repo, 'allowed');

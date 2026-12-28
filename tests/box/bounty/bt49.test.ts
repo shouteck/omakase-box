@@ -81,7 +81,6 @@ describe('BT49 an issue over GitHub\'s size is refused before anything goes out'
     ownerSays(repo, 'ask');
     setTask(repo, id, 'y'.repeat(ISSUE_BODY_MAX + 1));
     expect(refusal(() => postBounty(repo, id)).reason).toBe('issue-too-large');
-    expect(loadRecord(repo, id).waiting).toBeUndefined();
     unchanged(repo, bare, id, state().issues.length);
   }));
 

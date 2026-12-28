@@ -4,20 +4,13 @@
 // session and needs none. Connecting a way to be paid is a person's step on the board; status names it once.
 import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { acceptanceOf } from './accept.js';
 import { boardAddress, readBountyView } from './board.js';
-import { scanCommits } from './commit-scan.js';
 import { BountyRefused } from './errors.js';
-import { api, invalid, isObject, READABLE_LOGIN, readOnlyApi, redact, remoteGit, remoteUrl, signedAccount } from './gh.js';
+import { api, invalid, isObject, pushOrRefuse, READABLE_LOGIN, readOnlyApi, redact, remoteUrl, signedAccount } from './gh.js';
 import { git, gitOutcome } from './git.js';
-import { scanOutgoing } from './outbound.js';
 import { repositoryAddress } from './repository.js';
-import { BUILTIN_RULES, safePublishList } from './never-ship.js';
-import { showPath } from './notice.js';
-import { commitStatuses, EMPTY_TREE, neverShipViolations } from './publish-plan.js';
 import { publicText } from './format.js';
-import { hitPlace } from './scan.js';
 import { settingsDir, writeToolFile } from './settings.js';
 import { bountyFacts, loadTaken, saveTaken, takenIds, type Facts, type Taken } from './take.js';
 import { solverAccount, solverBlock, solverPayee } from './untrusted.js';
@@ -119,25 +112,6 @@ export interface SubmitResult {
   readonly target: string | null;
   readonly branch: string | null;
   readonly text: string;
-}
-
-// BT78: the solver's commits meet the same scan as a poster's, read from the workspace before GitHub is asked anything, so
-// `submit` run before a push says so while the secret is still here. A push is the agent's own `git push`, which the tool
-// does not see: what was already pushed is public, and the refusal says what to do then.
-// Returns what was not read, for the agent to know; a hit refuses.
-function scanWorkspace(taken: Taken): string | null {
-  if (taken.workspace === undefined || !existsSync(join(taken.workspace, '.git')) || taken.baseCommit === undefined) return 'the workspace is gone, so its commits were not scanned for secrets';
-  const unread = (): never => { throw new BountyRefused('github-git-failed', `Git could not read the commits in ${taken.workspace} for the secret scan; nothing changed; next: check that folder with git status, then omakase-box submit ${taken.id} again`); };
-  // Everything the bounty's branch has was public before this attempt.
-  const walk = gitOutcome(taken.workspace, ['rev-list', '--parents', 'HEAD', '--branches', '--not', taken.baseCommit, `--glob=refs/remotes/origin/${taken.bountyBranch}`]);
-  if (walk.status !== 0) return unread();
-  const commits = walk.stdout.split('\n').filter(line => line !== '').map(line => line.trim().split(' ')).map(([sha, parent]) => ({ sha: sha!, parent, files: commitStatuses(taken.workspace!, sha!, 'nothing changed', parent ?? EMPTY_TREE).map(file => file.path) }));
-  const scanned = scanCommits(taken.workspace, commits, safePublishList(taken.workspace));
-  if (scanned === null) return unread();
-  const refused = neverShipViolations(commits.flatMap(commit => commit.files.map(path => ({ status: 'A', path }))), BUILTIN_RULES);
-  if (scanned.hits.length === 0 && refused.length === 0) return null;
-  const found = [...scanned.hits.map(hit => `${hitPlace(hit)} — ${hit.rule} in commit ${hit.commit?.slice(0, 12)}`), ...[...new Map(refused.map(each => [each.path, each])).values()].map(({ path, rule }) => `${showPath(path)} — a file never published ('${rule}')`)];
-  throw new BountyRefused('submit-held', `${taken.id} held: ${found.join('; ')}; nothing was sent; next: remove it from the commits themselves (deleting it in a later commit is not enough), then omakase-box submit ${taken.id} again`);
 }
 
 /** `submit` (BT115): the solver's work goes to GitHub and becomes one pull request, ready for review. Each refusal comes before
@@ -260,27 +234,24 @@ export function submitTakenResult(id: string): SubmitResult {
   if (workspace === undefined || !existsSync(workspace)) throw new BountyRefused('nothing-to-submit', `the folder of ${id} is gone, so there is nothing to submit; nothing changed; next: omakase-box take ${id} takes it again, then commit your work there`);
   if (committedWork(taken).commits === 0) throw new BountyRefused('nothing-to-submit', `${id} has no commit after ${taken.baseCommit!.slice(0, 12)} that changes a file in ${workspace}; nothing changed; next: commit your work there, then omakase-box submit ${id}`);
   if (uncommittedChanges(workspace)) throw new BountyRefused('uncommitted-changes', `${workspace} has uncommitted changes; nothing changed; next: commit or discard them first, then omakase-box submit ${id}`);
-  // 2. The secret and never-ship scan of the commits, before anything has left this computer.
-  const unscanned = scanWorkspace(taken);
-  // 3. GitHub first (BT117): the bounty's issue is read there before anything is pushed, and a closed one is refused here.
+  // 2. GitHub first (BT117): the bounty's issue is read there before anything is pushed, and a closed one is refused here.
   let board: Facts | null = null;
   const issue = taken.issue ?? (board = bountyFacts(id)).issueNumber;
   if (issue !== null && issueStateOf(workspace, taken.repository, issue) === 'closed') throw new BountyRefused('bounty-not-open', `${id} is closed on GitHub; nothing changed; next: omakase-box status ${id}`);
-  // 3b. The bounty is still open on the website.
+  // 2b. The bounty is still open on the website.
   const facts = board ?? bountyFacts(id);
   if (!facts.open) throw new BountyRefused('bounty-not-open', `${id} is no longer open on the board; nothing changed; next: omakase-box status ${id}`);
   if (facts.issueNumber === null) throw new BountyRefused('board-unread', `the board's answer for ${id} names no issue number, so the pull request cannot say which bounty it answers; nothing changed; next: the owner checks the bounty on the board, then submit again`);
   const login = signedAccount(workspace);
   const text = pullRequestText(id, facts, login, boardAddress());
-  scanOutgoing(id, [['(pull request title)', text.title], ['(pull request description)', text.body]]);
-  // 4. Push access to the repository, or the solver's fork (the existing one, or a new one).
+  // 3. Push access to the repository, or the solver's fork (the existing one, or a new one).
   const info = readOnlyApi(workspace, `repos/${facts.repository}`);
   const canPush = isObject(info) && isObject(info['permissions']) && info['permissions']['push'] === true;
   const target = canPush ? facts.repository : existingFork(workspace, facts.repository, login) ?? forkOf(workspace, facts.repository, login);
-  // 4b. A pull request already opened from this branch is read before anything is pushed: a closed or merged one is refused here.
+  // 3b. A pull request already opened from this branch is read before anything is pushed: a closed or merged one is refused here.
   const branch = remoteBranchFor(taken, id, workspace, facts.repository, target, login);
   const existing = openPullFrom(workspace, id, facts.repository, target, branch, facts.bountyBranch, login);
-  // 5. The push. Never forced: a branch with commits this folder does not have is refused.
+  // 4. The push. Never forced: a branch with commits this folder does not have is refused.
   const local = git(workspace, ['rev-parse', 'HEAD']);
   const remote = remoteHead(workspace, target, branch);
   let pushed = false;
@@ -297,7 +268,7 @@ export function submitTakenResult(id: string): SubmitResult {
     pushBranch(workspace, target, branch, canPush);
     pushed = true;
   }
-  // 6. One pull request from the branch into the bounty branch, ready for review.
+  // 5. One pull request from the branch into the bounty branch, ready for review.
   const pr = existing ?? openPullRequest(workspace, id, facts, target, branch, text, login);
   if (existing?.draft === true) markReady(workspace, id, existing);
   const outcome: SubmitResult['outcome'] = taken.stage !== 'submitted' ? 'submitted' : pushed ? 'updated' : 'already-submitted';
@@ -306,16 +277,16 @@ export function submitTakenResult(id: string): SubmitResult {
   const heading = outcome === 'submitted' ? 'Submitted' : outcome === 'updated' ? 'Updated' : 'Already submitted';
   return {
     id, outcome, pullRequest: pr.number, url: pr.url, changedFiles, target, branch,
-    text: [`${heading}: #${pr.number} ${pr.url}`, ...(unscanned === null ? [] : [unscanned]), `next: omakase-box status ${id}`].join('\n')
+    text: [`${heading}: #${pr.number} ${pr.url}`, `next: omakase-box status ${id}`].join('\n')
   };
 }
 
 /** Pushes the solver branch with the solver's own sign-in. A fork GitHub has only just made is tried again briefly. */
 function pushBranch(workspace: string, target: string, branch: string, canPush: boolean): void {
   for (let attempt = 1; ; attempt += 1) {
-    try { remoteGit(workspace, target, ['push', `HEAD:refs/heads/${branch}`]); return; }
+    try { pushOrRefuse(workspace, target, `HEAD:refs/heads/${branch}`); return; }
     catch (error) {
-      if (attempt >= 5 || canPush) throw error;
+      if (attempt >= 5 || canPush || error instanceof BountyRefused && error.reason === 'github-push-refused') throw error;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
     }
   }

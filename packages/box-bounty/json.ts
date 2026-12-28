@@ -23,7 +23,6 @@ import type { GitHubPublication } from './gh.js';
 import { issueComments,refreshGitHubFormat,refreshGitHubStatus } from './collect.js';
 import type { LookResult } from './look.js';
 import type { previewTake } from './take.js';
-import { publishLists } from './never-ship.js';
 import { readAccountBounties } from './rebuild.js';
 import { BountyRefused } from './errors.js';
 import { baseCommitOf,isOpenStage,listRecords,loadRecord,appendEvents } from './record.js';
@@ -33,28 +32,12 @@ import { notAccepted } from './accept.js';
 import { appliedRevert,bountyAge,endedNextStep,nextStep,validAt } from './render.js';
 import { APPLY_FOREIGN_FIELDS,CLOSE_FOREIGN_FIELDS,CREATE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,POST_PREVIEW_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS } from './untrusted.js';
 import type { ForeignField } from './untrusted.js';
-import type { BountyRecord,ScanFinding,StageEvent } from './record.js';
+import type { BountyRecord,StageEvent } from './record.js';
 import { actingOn, loadSettings, repositoryIdentity, saidOnce, settingsFile } from './settings.js';
 
 type JsonObject = Record<string, unknown>;
 
 // ---- shared field builders ----------------------------------------------
-
-// A scan hit names file, line and rule — never the flagged text itself.
-const scanHit = (hit: { readonly path: string; readonly line: number; readonly rule: string; readonly commit?: string }): JsonObject => ({
-  path: hit.path,
-  line: hit.line,
-  rule: hit.rule,
-  commit: hit.commit ?? null
-});
-
-
-const scanFindingEntry = (finding: ScanFinding): JsonObject => ({
-  at: finding.at,
-  where: finding.where,
-  hits: finding.hits.map(scanHit),
-  settled: finding.settled
-});
 
 // Every event field rides one object shape, so a reader can walk the
 // history without knowing which transitions carry which facts.
@@ -117,12 +100,12 @@ const githubEntry = (publication: GitHubPublication): JsonObject => ({
   }
 });
 
-// The saved job context `renderResume` prints: the branch, the commit the
-// work stood on and the files still in flight.
+// The saved job context `renderResume` prints: the branch and the commit the
+// work stood on.
 // A record from before contexts existed carries `not-recorded` — null here.
 const resumeEntry = (record: BountyRecord): JsonObject | null =>
   record.resume?.kind === 'recorded'
-    ? { branch: record.resume.branch, commit: record.resume.commit, changed: [...record.resume.changed] }
+    ? { branch: record.resume.branch, commit: record.resume.commit }
     : null;
 
 // One bounty entry — the full fact set either view knows, so `status --json`
@@ -167,7 +150,6 @@ const bountyEntry = (repoRoot: string, record: BountyRecord, next: string | null
     },
     resume: resumeEntry(record),
     github: record.github === undefined ? null : githubEntry(record.github),
-    scanFindings: (record.scanFindings ?? []).map(scanFindingEntry),
     notAccepted: notAccepted(record.id).map(waiting => ({ ...waiting })),
     events: record.events.map(eventEntry),
     next,
@@ -190,7 +172,6 @@ const corruptEntry = (file: string): JsonObject => ({
   board: null,
   resume: null,
   github: null,
-  scanFindings: [],
   events: [],
   next: null,
   corrupt: true
@@ -327,17 +308,11 @@ export function refusalDocument(command: string, refused: string, message: strin
 const commandDocument = (command: string, facts: JsonObject, lines: readonly string[], notices: readonly string[], foreign: readonly ForeignField[] = []): JsonObject =>
   ({ schema: `box-bounty/${command}@${command === 'apply' ? 2 : 1}`, ...facts, lines: [...lines], notices: [...notices], foreignFields: [...foreign] });
 
-interface ScanHitLike { readonly path: string; readonly line: number; readonly rule: string; readonly commit?: string }
-
 /** `create`: what was drafted. */
 export function createDocument(
   result: {
     readonly id: string;
-    readonly plan: {
-      readonly repoRoot: string; readonly title: string; readonly titleShortened: boolean; readonly task: { readonly file: string };
-      readonly scan: { readonly hits: readonly ScanHitLike[]; readonly binary: readonly string[] };
-      readonly ruleRemovals: readonly { readonly rule: string; readonly removed: unknown }[];
-    };
+    readonly plan: { readonly repoRoot: string; readonly title: string; readonly titleShortened: boolean; readonly task: { readonly file: string } };
   },
   facts: { readonly record: string; readonly reward: number; readonly next: string },
   lines: readonly string[], notices: readonly string[]
@@ -345,8 +320,6 @@ export function createDocument(
   const { plan } = result;
   return commandDocument('create', {
     id: result.id, repoRoot: plan.repoRoot, record: facts.record, title: plan.title, titleShortened: plan.titleShortened, taskFile: plan.task.file,
-    scan: { hits: plan.scan.hits.map(scanHit), notScanned: [...plan.scan.binary] },
-    neverShipRemoved: plan.ruleRemovals.map(entry => ({ rule: entry.rule, removed: entry.removed })),
     reward: facts.reward, next: facts.next
   }, lines, notices, CREATE_FOREIGN_FIELDS);
 }
@@ -356,26 +329,24 @@ export function postPreviewDocument(
   id: string,
   facts: {
     readonly repository: string; readonly title: string; readonly body: string; readonly base: string; readonly head: string; readonly tip: string;
-    readonly pushed: readonly { readonly sha: string; readonly subject: string }[]; readonly wip: unknown; readonly include: readonly string[];
-    readonly withChanges: boolean; readonly untracked: unknown;
+    readonly pushed: readonly { readonly sha: string; readonly subject: string }[]; readonly notIncluded: number;
   },
   lines: readonly string[], notices: readonly string[]
 ): JsonObject {
   return commandDocument('post-preview', {
     id, posted: false, repository: facts.repository, branch: `box-bounty/${id}`, title: facts.title, issueBody: facts.body, base: facts.base, head: facts.head, tip: facts.tip,
-    pushed: facts.pushed.map(commit => ({ sha: commit.sha, subject: commit.subject })), wip: facts.wip ?? null, include: [...facts.include],
-    withChanges: facts.withChanges, untracked: facts.untracked ?? null
+    pushed: facts.pushed.map(commit => ({ sha: commit.sha, subject: commit.subject })), notIncluded: facts.notIncluded
   }, lines, notices, POST_PREVIEW_FOREIGN_FIELDS);
 }
 
 /** `post`: the issue and the branch now public. */
-export function postDocument(record: BountyRecord, destination: string, lines: readonly string[], notices: readonly string[]): JsonObject {
+export function postDocument(record: BountyRecord, destination: string, notIncluded: number, lines: readonly string[], notices: readonly string[]): JsonObject {
   const github = record.github;
   return commandDocument('post', {
     id: record.id, posted: true, destination, repository: github?.repository ?? null, branch: github?.branch ?? null,
     base: github?.base ?? github?.commit ?? null, commit: github?.commit ?? null,
     issue: github?.issue === null || github?.issue === undefined ? null : { number: github.issue.number, url: github.issue.url },
-    reward: boundAmount(record) ?? null, scanBinary: github?.scanBinary === undefined ? [] : [...github.scanBinary], stage: record.stage,
+    reward: boundAmount(record) ?? null, notIncluded, stage: record.stage,
     next: `omakase-box status reads the pull requests; omakase-box look ${record.id} <number> shows one pull request's change`
   }, lines, notices);
 }
