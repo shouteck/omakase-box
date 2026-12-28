@@ -1,7 +1,6 @@
-// PF5 — the tool and the board. No command and no credential: after a change
-// the tool says "look now" with identifiers only, and `status` and the pay
-// message read the board's public answers. An empty address starts nothing,
-// and nothing here can stop or fail a command: the board is never the record.
+// PF5 — the tool and the board. No command and no credential: `status` and the pay
+// message read the board's public answers, and nothing is sent to it. An empty address
+// starts nothing, and nothing here can stop or fail a command: the board is never the record.
 // A stranger can run a board, so every answer is checked before it is kept.
 
 import { spawnSync } from 'node:child_process';
@@ -50,7 +49,7 @@ const boardOn = (): boolean => boardAddress() !== '';
 
 // ---- the one way out -------------------------------------------------------
 
-type Call = { readonly path: string; readonly body?: string };
+type Call = { readonly path: string };
 type Reply = { readonly status: number; readonly text: string } | { readonly failed: string };
 
 // One child for a batch, like every other outside call here (gh, git): the
@@ -69,9 +68,8 @@ process.stdin.on('end', async () => {
     if (left <= 0) { replies.push({ failed: 'it took too long' }); continue; }
     try {
       const response = await fetch(call.url, {
-        method: call.body === undefined ? 'GET' : 'POST', redirect: 'error', signal: AbortSignal.timeout(left),
-        headers: { accept: 'application/json', 'user-agent': 'box-bounty', ...(call.body === undefined ? {} : { 'content-type': 'application/json' }) },
-        ...(call.body === undefined ? {} : { body: call.body })
+        redirect: 'error', signal: AbortSignal.timeout(left),
+        headers: { accept: 'application/json', 'user-agent': 'box-bounty' }
       });
       const bytes = new Uint8Array(await response.arrayBuffer());
       replies.push(bytes.length > max ? { failed: 'its answer was too large' } : { status: response.status, text: new TextDecoder().decode(bytes) });
@@ -88,7 +86,7 @@ function boardCalls(calls: readonly Call[], max = ANSWER_BYTES_MAX): readonly Re
   const unreachable = (): Reply[] => calls.map(() => ({ failed: 'it could not be reached' }));
   try {
     const run = spawnSync(process.execPath, ['-e', CHILD], {
-      input: JSON.stringify({ calls: calls.map(call => ({ url: `${origin}${call.path}`, body: call.body })), deadline: DEADLINE_MS, max }),
+      input: JSON.stringify({ calls: calls.map(call => ({ url: `${origin}${call.path}` })), deadline: DEADLINE_MS, max }),
       encoding: 'utf8', timeout: DEADLINE_MS + 1500, windowsHide: true, maxBuffer: max * (calls.length + 1) * 7,
       env: process.platform === 'win32' && process.env['SYSTEMROOT'] !== undefined ? { SYSTEMROOT: process.env['SYSTEMROOT'] } : {}
     });
@@ -131,37 +129,6 @@ export function readBountyDetail(id: string): { readonly detail: Record<string, 
   return detail === null ? { failed: reply.status !== 200 ? `the board answered ${reply.status}` : 'its answer was unreadable' } : { detail };
 }
 
-// ---- hints -----------------------------------------------------------------
-
-export type HintEvent = 'posted' | 'merged' | 'closed' | 'paid';
-export interface Hint { readonly repository: string; readonly issue: number; readonly bounty: string; readonly event: HintEvent }
-
-const ID = /^bt-[a-f\d]{12}$/;
-const REPOSITORY = /^[A-Za-z\d-]{1,39}\/[A-Za-z\d._-]{1,100}$/;
-const EVENTS: readonly unknown[] = ['posted', 'merged', 'closed', 'paid'];
-
-// The whole of what a hint may say, field by field: this is the allow-list,
-// and everything sent or kept passes through it.
-export function hintOf(repository: unknown, issue: unknown, bounty: unknown, event: unknown): Hint | null {
-  if (typeof repository !== 'string' || !REPOSITORY.test(repository)) return null;
-  if (typeof issue !== 'number' || !Number.isSafeInteger(issue) || issue < 1) return null;
-  if (typeof bounty !== 'string' || !ID.test(bounty) || !EVENTS.includes(event)) return null;
-  return { repository, issue, bounty, event: event as HintEvent };
-}
-
-// Sent once, at the end of a command that changed the bounty, from what the command holds: nothing is kept and nothing is
-// sent again. A failed send says nothing; the website reads GitHub itself within about fifteen minutes. It has no accept
-// kinds: accept sends `closed` (the issue closed), unaccept sends `posted` (it is open again).
-export function sendHint(repository: unknown, issue: unknown, bounty: string, event: HintEvent): void {
-  if (!boardOn()) return;
-  try {
-    const hint = hintOf(repository, issue, bounty, event);
-    if (hint !== null) boardCalls([{ path: '/api/hint', body: JSON.stringify(hint) }]);
-  } catch { /* the board is never a reason a command fails */ }
-}
-
-export const tellBoard = (record: BountyRecord, event: HintEvent): void => sendHint(record.github?.repository, record.github?.issue?.number, record.id, event);
-
 // ---- what the board says about a person ------------------------------------
 
 const LOGIN = /^[a-z\d][a-z\d-]{0,38}(?:\[bot\])?$/i;
@@ -182,7 +149,8 @@ type PaymentState = typeof PAYMENT_STATES[number];
 
 export type BoardFact =
   | { readonly kind: 'unreachable'; readonly at: string; readonly reason: string }
-  | { readonly kind: 'not-listed'; readonly at: string }
+  /** `aboveMaximum`: this bounty's own issue is one the website does not list because of the owner's maximum. */
+  | { readonly kind: 'not-listed'; readonly at: string; readonly aboveMaximum?: true }
   | {
     readonly kind: 'listed'; readonly at: string; readonly page: string; readonly solutions: number; readonly payment: PaymentState;
     readonly amount: number | null; readonly to: string | null; readonly toOneOf: readonly string[]; readonly since: string | null; readonly pullRequest: number | null;
@@ -271,6 +239,18 @@ function storedFact(root: string, id: string, record: BountyRecord | null = read
 
 const postedOnGitHub = (record: BountyRecord): boolean => record.github !== undefined && record.github.issue !== null;
 
+// The website's 404 answer names the issues it does not list for the owner's maximum, as `owner/repo#number`. Another
+// issue of the same bounty id is not this one.
+function aboveMaximumOf(text: string, github: BountyRecord['github']): boolean {
+  try {
+    const answer: unknown = JSON.parse(text);
+    const notListed = isObject(answer) && isObject(answer['not_listed']) ? answer['not_listed'] : {};
+    const own = `${github.repository}#${github.issue?.number}`.toLowerCase();
+    return notListed['reason'] === 'above-maximum' && Array.isArray(notListed['issues'])
+      && notListed['issues'].some(issue => typeof issue === 'string' && issue.toLowerCase() === own);
+  } catch { return false; }
+}
+
 // Which bounties `status` speaks about: every open posted one, and the most
 // recently merged rewarded ones. A stated bound on unasked text.
 export function boardScope(root: string): readonly BountyRecord[] {
@@ -305,17 +285,17 @@ export function readBoardFacts(root: string, onlyId?: string): void {
     const now = Date.now();
     const stale = boardScope(root)
       .filter(record => onlyId === undefined || record.id === onlyId)
-      .map(record => ({ id: record.id, payee: paymentOf(record)?.solver ?? null, fact: storedFact(root, record.id) }))
+      .map(record => ({ id: record.id, github: record.github, payee: paymentOf(record)?.solver ?? null, fact: storedFact(root, record.id) }))
       .filter(({ fact }) => fact === null || fact.kind !== 'listed' || now - Date.parse(fact.at) >= READ_FRESH_MS)
       .sort((a, b) => (a.fact?.at ?? '').localeCompare(b.fact?.at ?? ''))
       .slice(0, READS_PER_COMMAND);
     if (stale.length === 0) return;
     const at = new Date(now).toISOString();
     const replies = boardCalls(stale.map(({ id }) => ({ path: `/bounties/${id}.json` })));
-    const facts = stale.map(({ id, payee }, index): { id: string; fact: BoardFact } => {
+    const facts = stale.map(({ id, github, payee }, index): { id: string; fact: BoardFact } => {
       const reply = replies[index]!;
       if ('failed' in reply) return { id, fact: { kind: 'unreachable', at, reason: reply.failed } };
-      if (reply.status === 404) return { id, fact: { kind: 'not-listed', at } };
+      if (reply.status === 404) return { id, fact: { kind: 'not-listed', at, ...(aboveMaximumOf(reply.text, github) ? { aboveMaximum: true as const } : {}) } };
       const detail = jsonOf(reply);
       const fact = detail === null ? null : factFrom(id, detail, at, payee);
       return { id, fact: fact ?? { kind: 'unreachable', at, reason: reply.status === 200 ? 'its answer could not be read' : `it answered ${reply.status}` } };
@@ -335,6 +315,7 @@ export function boardLine(root: string, record: BountyRecord): string | null {
   const fact = storedFact(root, record.id);
   if (fact === null) return `board: not read yet; next: omakase-box status ${record.id}`;
   if (fact.kind === 'unreachable') return `board: not reachable (${fact.reason}); next: any command when online`;
+  if (fact.kind === 'not-listed' && fact.aboveMaximum === true) return 'Not listed: above your maximum';
   if (fact.kind === 'not-listed') return `board: not listed yet — it reads GitHub every 15 minutes; next: omakase-box status ${record.id} later`;
   return `board: listed (${record.github?.repository ?? 'this repository'}, ${fact.solutions} solution(s)) · ${fact.page}`;
 }

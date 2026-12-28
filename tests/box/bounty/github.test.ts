@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, closeBounty, listGitHubAnswers, loadRecord, lookBounty, postBounty, previewPost, renderStatus } from '../../../packages/box-bounty/index.js';
+import { applyBounty, closeBounty, listGitHubAnswers, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
 import { CLI_DIST, fingerprint, git, readRecordRaw, recordFilePath, unfinishedId, runRoot, write } from './support.js';
 import { resolveProgram } from '../../../packages/box-bounty/program.js';
 import { git as objectGit, gitWriteBlob } from '../../../packages/box-bounty/git.js';
@@ -48,10 +48,6 @@ describe('GitHub bounty destination, entirely offline', () => {
     const before = fingerprint(repo);
     const head = git(repo, ['rev-parse', 'HEAD']);
     const objects = git(bare, ['count-objects', '-v']);
-    const preview = previewPost(asked(repo)).lines.join('\n');
-    expect(preview).toContain('public. Anyone can read');
-    expect(preview).toContain('nothing new is published');
-    expect(preview).toContain(`Base: commit ${head}`);
     const result = post(repo);
     if (result.outcome !== 'posted') throw new Error(result.outcome);
     const { id } = result.record;
@@ -81,9 +77,6 @@ describe('GitHub bounty destination, entirely offline', () => {
     // Every bounty issue carries the box-bounty label — created when missing.
     expect(issue.labels).toEqual([{ name: 'box-bounty' }]);
     expect(state().labels).toEqual([{ name: 'box-bounty' }]);
-    // The same words, with `<id>` where no id existed yet; the two were rendered at different moments.
-    const undated = (text: string): string => text.replace(/"createdAt":"[^"]*"/, '"createdAt":""');
-    expect(undated(preview)).toContain(undated(issue.body.replaceAll(id, '<id>')));
     expect(state().issues).toHaveLength(1);
     expect(renderStatus(repo, { full: true })).toContain(pub.issue!.url);
     expect(renderStatus(repo, { full: true })).not.toContain('snapshot-posted');
@@ -303,25 +296,21 @@ describe('GitHub bounty destination, entirely offline', () => {
   }, { collected: true }));
 
   
-  it('routes the built CLI preview, post, status and PR commands through the adapter', () => unpostedFixture(({ repo, state, pr }) => {
+  it('routes the built CLI post, status and PR commands through the adapter', () => unpostedFixture(({ repo, state, pr }) => {
     const cli = (...args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args, '--repo', repo], { encoding: 'utf8' });
     const args = ['post', '--task', join(repo, 'TASK.md'), '--reward', '1'];
-    const preview = cli(...args, '--preview');
-    expect(preview.status, preview.stderr).toBe(0);
-    expect(preview.stdout).toContain('Issue body:');
-    expect(state().issues).toHaveLength(0);
     const posted = cli(...args);
     expect(posted.status, posted.stderr).toBe(0);
     const id = /^(bt-[a-f\d]{12}) — posted — /m.exec(posted.stdout)![1]!;
     pr('owner', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     expect(cli('status').stdout).toContain('#1 by owner');
     // `answer` is gone: status carries the listing, and look reads the PR.
-    expect(cli('answer', id).status).toBe(3);
+    expect(cli('answer', id).status).toBe(2);
     const collected = cli('look', id, '1');
     expect(collected.status).toBe(0); expect(collected.stdout).toContain('solution 1');
     expect(cli('apply', id, '1', headOfPull({ state }, 1) ?? '').status).toBe(0);
     expect(state().issues[0]!.state).toBe('closed');
     // `undo` is gone: the agent's own git revert reverses the merge it named.
-    expect(cli('undo', id).status).toBe(3);
+    expect(cli('undo', id).status).toBe(2);
   }));
 });

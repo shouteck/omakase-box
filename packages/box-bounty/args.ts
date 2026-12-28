@@ -1,36 +1,20 @@
 // Argument parsing for `omakase-box`, pure and testable (BT18).
 //
-// One table — BOUNTY_COMMANDS — is every option each command accepts: an
-// option is either listed there and understood, or refused by name. One
-// function — parseOptions — applies the same rules to every command:
+// One table — BOUNTY_COMMANDS — is every option each command accepts. One function — parseOptions — applies the same rules
+// to every command:
 //
-//   1. --help or -h where an option name or a positional is expected: the
-//      command prints its usage and does nothing else (parseOptions returns
-//      { help: true }). The word after an option that takes a value is that
-//      value, whatever it looks like — `close --reason -h` records `-h` as
-//      the reason, as git and gh do (BT26).
-//   2. --name=value is read exactly as --name value; a switch given a value
-//      is a usage error ("--full takes no value").
-//   3. The named refusals run before the unknown-option rule: retired,
-//      removed and money spellings each keep their own reason.
-//   4. --json is an ordinary option: every command but the bare overview
-//      takes it (BT61 added the rest to BT19's status, look and config),
-//      and the name json-not-supported is retired.
-//   5. Any other option is a usage error naming it and the command.
-//   6. An option that takes a value, given none, is a usage error — none
-//      means the line ends or the next word is another option the command
-//      lists; every other word is the value, dashes and all.
-//   7. An option given twice is a usage error.
-//   8. More positionals than the command takes is a usage error naming the
-//      extra word.
-//   9. "-" alone is a positional (standard input), never an option; any
-//      other dash word that names nothing is an unknown option.
-//
-// allow/deny/config keep their authority-arguments refusal (exit 3) where it
-// is about values — a repeated option, a missing amount; unknown options
-// there are the same usage error as everywhere else.
+//   1. --help or -h where an option name or a positional is expected: the command prints its usage and does nothing else.
+//      The word after an option that takes a value is that value, whatever it looks like (BT26).
+//   2. --name=value is read exactly as --name value; a switch given a value is a usage error.
+//   3. An option the command does not list is the one generic usage error, as an unknown command is.
+//   4. An option that takes a value, given none, is a usage error — none means the line ends or the next word is another
+//      option the command lists; every other word is the value, dashes and all.
+//   5. An option given twice is a usage error.
+//   6. More positionals than the command takes is a usage error naming the extra word.
+//   7. "-" alone is a positional (standard input), never an option.
 
-import { BountyRefused } from './errors.js';
+/** The whole answer to a command or an option that does not exist. */
+export const UNKNOWN_USAGE = 'omakase-box help lists the commands';
 
 export class BountyUsage extends Error {
   /** The usage lines printed after the message; undefined means the whole list. */
@@ -42,17 +26,11 @@ export class BountyUsage extends Error {
   }
 }
 
-// Said once on the help screen — the parser keeps it true. (No removed
-// command's name may appear here — the help test forbids them.)
-export const OPTIONS_NOTE = '--help works on every command, printing that command\'s usage; --name=value is the same as --name value.';
-
 export interface OptionRule {
   /** How the value shows in usage and help, e.g. '<path>' — value options only. */
   readonly arg?: string;
   /** One line on what it does, printed by --help. */
   readonly help: string;
-  /** allow/deny/config word a missing value with this phrase ("a path"). */
-  readonly missing?: string;
 }
 
 export interface CommandSpec {
@@ -68,38 +46,12 @@ export interface CommandSpec {
   readonly positionals: number;
   readonly values?: Readonly<Record<string, OptionRule>>;
   readonly switches?: Readonly<Record<string, OptionRule>>;
-  /** keep authority-arguments (exit 3) for repeated options and missing values. */
-  readonly authority?: boolean;
-  /**
-   * The named refusals that outrank the unknown-option rule, called per
-   * option token before the table lookup; `value` is the `--name=value`
-   * part or the next word. Return a refusal, or undefined to keep parsing.
-   */
-  readonly refused?: (flag: string, value: string | undefined) => BountyRefused | undefined;
 }
 
-const REPO: OptionRule = { arg: '<path>', missing: 'a path', help: 'the checkout to work in, instead of the current folder' };
-const AMOUNT: OptionRule = { arg: '<whole dollars>', missing: 'a whole dollar amount', help: '' };
-
-// Money is named in one place only (BT11a, BT103): `post --reward`; every other spelling an agent might try is a named
-// refusal, not a silent drop.
-const AMOUNT_FLAGS = new Set(['--reward', '--amount', '--price', '--pay', '--payment', '--limit', '--budget', '--dollars']);
-const DISCOVER_RETIRED = new Set(['--language', '--any-language', '--min-reward', '--from']);
-// BT113: status no longer keeps or shows history, and find and describe are gone.
-const STATUS_REMOVED = new Set(['--history', '--since']);
-const folderRefusal = (flag: string): BountyRefused | undefined =>
-  flag === '--from'
-    ? new BountyRefused('folder-delivery-retired', 'folder solutions were retired; next: collect a pull request with omakase-box look <id> <number> or omakase-box apply <id> <number>. Nothing changed')
-    : undefined;
+const REPO: OptionRule = { arg: '<path>', help: 'the checkout to work in, instead of the current folder' };
+const AMOUNT: OptionRule = { arg: '<whole dollars>', help: '' };
 
 const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
-  overview: {
-    label: 'omakase-box', usage: 'omakase-box [--repo <path>]',
-    blurb: 'the standing picture — every open bounty, what each waits on, and the next step',
-    example: 'omakase-box',
-    positionals: 0,
-    values: { '--repo': REPO }
-  },
   help: {
     label: 'omakase-box help', usage: 'omakase-box help',
     blurb: 'the whole journey on one screen — what each command does and the stage it leaves',
@@ -107,24 +59,18 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     positionals: 0
   },
   status: {
-    label: 'omakase-box status', usage: 'omakase-box status [<id>] [--full] [--comments] [--wait [--timeout <seconds>]] [--json] [--repo <path>]',
+    label: 'omakase-box status', usage: 'omakase-box status [<id>] [--full] [--json] [--repo <path>]',
     blurb: 'your bounties, their solutions and the next step',
-    example: 'omakase-box status bt-a1b2c3d4e5f6 --comments',
+    example: 'omakase-box status bt-a1b2c3d4e5f6',
     positionals: 1,
-    values: {
-      '--timeout': { arg: '<seconds>', help: 'with --wait only: integer seconds, 1..3600 (default 600)' },
-      '--repo': REPO
-    },
+    values: { '--repo': REPO },
     switches: {
       '--full': { help: 'add the full reports' },
-      '--comments': { help: 'print comments written by others, marked as theirs' },
-      '--wait': { help: 'with an id: returns when a solution from someone else is open (at once if one is), or the bounty is accepted or ended; polls every 30 seconds, bounded by --timeout' },
-      '--json': { help: 'print one JSON document (schema box-bounty/status@3, or box-bounty/status-wait@2 with --wait) instead of text' }
-    },
-    refused: flag => STATUS_REMOVED.has(flag) ? new BountyRefused('status-option-removed', `${flag} was removed; next: omakase-box status <id>`) : undefined
+      '--json': { help: 'print one JSON document (schema box-bounty/status@4) instead of text' }
+    }
   },
   post: {
-    label: 'omakase-box post', usage: 'omakase-box post --task <file|-> --reward <whole dollars> [--preview] [--json] [--repo <path>]',
+    label: 'omakase-box post', usage: 'omakase-box post --task <file|-> --reward <whole dollars> [--json] [--repo <path>]',
     blurb: 'publish a task on GitHub: an issue and a branch',
     example: 'omakase-box post --task TASK.md --reward 25',
     positionals: 0,
@@ -133,37 +79,25 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       '--reward': { ...AMOUNT, help: 'the reward the bounty states, in whole dollars, at least 1' },
       '--repo': REPO
     },
-    switches: {
-      '--preview': { help: 'show exactly what becomes public; posts nothing' },
-      '--json': { help: 'print one JSON document (schema box-bounty/post@2, or box-bounty/post-preview@2 with --preview) instead of text' }
-    },
-    refused: flag => flag !== '--reward' && AMOUNT_FLAGS.has(flag)
-      ? new BountyRefused('reward-agent-set', `${flag} names money; post takes --reward; next: omakase-box post --task <file> --reward <dollars>`)
-      : undefined
+    switches: { '--json': { help: 'print one JSON document (schema box-bounty/post@2) instead of text' } }
   },
   look: {
-    label: 'omakase-box look', usage: 'omakase-box look [<id>] <n> [--full] [--export] [--json] [--repo <path>]',
+    label: 'omakase-box look', usage: 'omakase-box look [<id>] <n> [--full] [--json] [--repo <path>]',
     blurb: 'read a solution; nothing in it is run',
     example: 'omakase-box look bt-a1b2c3d4e5f6 2',
     positionals: 2,
     values: { '--repo': REPO },
     switches: {
       '--full': { help: 'print the whole change, however large' },
-      '--export': { help: 'write the whole change and a manifest under .box/local/solutions/ and print none of it' },
       '--json': { help: 'print one JSON document (schema box-bounty/look@2) instead of text' }
-    },
-    refused: folderRefusal
+    }
   },
   apply: {
     label: 'omakase-box apply', usage: 'omakase-box apply [<id>] [<n> <commit>] [--reward <whole dollars>] [--repo <path>]',
     blurb: 'merge a solution into your code; this also accepts it',
     example: 'omakase-box apply bt-a1b2c3d4e5f6 62 3f2a9c1',
     positionals: 3,
-    values: { '--repo': REPO, '--reward': { ...AMOUNT, help: 'the reward the bounty states as read now; needed when another account may have edited it' } },
-    refused: (flag) => folderRefusal(flag)
-      ?? (/^--(yes|ok|approve|approved|allow|allowed|owner|force|confirm|answered|permit|accept|asked|skip-ask|no-ask|without-ask|i-asked)/.test(flag)
-        ? new BountyRefused('merge-approval-agent', `${flag} tries to mark a merge approved — an agent cannot approve a merge. Nothing changed; next: omakase-box apply <id> <n> <commit>`)
-        : undefined)
+    values: { '--repo': REPO, '--reward': { ...AMOUNT, help: 'the reward the bounty states as read now; needed when another account may have edited it' } }
   },
   close: {
     label: 'omakase-box close', usage: 'omakase-box close [<id>] [--reason "<text>"] [--repo <path>]',
@@ -189,8 +123,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     positionals: 1,
     values: { '--repo': REPO }
   },
-  // The solver's half (PF24); BT112: every open bounty, each time, and nothing is saved. The four options of the old filter are
-  // named refusals, so an agent reusing one gets the one-line reason.
+  // The solver's half (PF24); BT112: every open bounty, each time, and nothing is saved.
   discover: {
     label: 'omakase-box discover', usage: 'omakase-box discover [--json]',
     blurb: 'list every open bounty',
@@ -198,8 +131,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     positionals: 0,
     switches: {
       '--json': { help: 'print one JSON document (schema box-bounty/discover@2) instead of text' }
-    },
-    refused: flag => DISCOVER_RETIRED.has(flag) ? new BountyRefused('discover-option-retired', 'discover lists every open bounty now; next: omakase-box discover') : undefined
+    }
   },
   take: {
     label: 'omakase-box take', usage: 'omakase-box take <id>',
@@ -216,10 +148,10 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   }
 };
 
-// BT61: every command takes --json and prints one document (box-bounty/<command>@1); the bare overview has none. A command
+// BT61: every command takes --json and prints one document (box-bounty/<command>@1). A command
 // whose entry already lists it (status, look, discover: BT19) keeps its own entry.
 export const BOUNTY_COMMANDS: Readonly<Record<string, CommandSpec>> = Object.fromEntries(Object.entries(BASE_COMMANDS).map(([name, spec]) =>
-  name === 'overview' || spec.switches?.['--json'] !== undefined ? [name, spec] : [name, {
+  spec.switches?.['--json'] !== undefined ? [name, spec] : [name, {
     ...spec, // the usage string is left as it was: the entry points print it in the top-level listing (BT61: text is byte-identical)
     switches: { ...(spec.switches ?? {}), '--json': { help: `print one JSON document (schema box-bounty/${name}@1) instead of text` } }
   }]));
@@ -244,32 +176,6 @@ export function commandHelp(command: string): string {
   return lines.join('\n');
 }
 
-// Edit distance for the did-you-mean on an unknown option — small, exact, no
-// library. The nearest listed option is named however far away it is: the
-// refusal's job is to point at a real spelling, not to guess well (BT12).
-function nearestOption(flag: string, spec: CommandSpec): string | undefined {
-  return nearestOf(flag, [...Object.keys(spec.values ?? {}), ...Object.keys(spec.switches ?? {})]);
-}
-
-// The same, for a list of spellings (BT65: `setup` has two and no table entry).
-export function nearestOf(flag: string, known: readonly string[]): string | undefined {
-  if (known.length === 0) return undefined;
-  const distance = (a: string, b: string): number => {
-    const row = Array.from({ length: b.length + 1 }, (_, i) => i);
-    for (let i = 1; i <= a.length; i += 1) {
-      let diagonal = row[0]!;
-      row[0] = i;
-      for (let j = 1; j <= b.length; j += 1) {
-        const next = row[j]!;
-        row[j] = Math.min(row[j]! + 1, row[j - 1]! + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1));
-        diagonal = next;
-      }
-    }
-    return row[b.length]!;
-  };
-  return known.reduce((best, option) => distance(flag, option) < distance(flag, best) ? option : best);
-}
-
 export function parseOptions(command: string, argv: readonly string[]): ParsedOptions {
   const spec = BOUNTY_COMMANDS[command];
   if (spec === undefined) throw new Error(`no option table for ${command}`);
@@ -284,27 +190,16 @@ export function parseOptions(command: string, argv: readonly string[]): ParsedOp
     if (token === '--help' || token === '-h') return empty;
     if (token.startsWith('-') && token !== '-' && !token.includes('=') && spec.values?.[token] !== undefined) i += 1;
   }
-  // 3. The named refusals scan the whole line before any option can be
-  //    unknown (5).
-  for (let i = 0; i < argv.length; i += 1) {
-    const token = argv[i]!;
-    if (!token.startsWith('-') || token === '-') continue;
-    const equals = token.indexOf('=');
-    const flag = equals < 0 ? token : token.slice(0, equals);
-    const refusal = spec.refused?.(flag, equals < 0 ? argv[i + 1] : token.slice(equals + 1));
-    if (refusal !== undefined) throw refusal;
-  }
   const positionals: string[] = [];
   const values: Record<string, string> = {};
   const switches = new Set<string>();
   const fail = (message: string): never => { throw new BountyUsage(message, [`usage: ${spec.usage}`]); };
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i]!;
-    // 9. "-" alone is a positional; any other dash word that names nothing
-    //    is an unknown option — it can never read as an id.
+    // 7. "-" alone is a positional; any other dash word that names nothing is an unknown option — it can never read as an id.
     if (!token.startsWith('-') || token === '-') {
       positionals.push(token);
-      // 8. More positionals than the command takes names the extra word.
+      // 6. More positionals than the command takes names the extra word.
       if (positionals.length > spec.positionals) fail(`unexpected argument ${token}`);
       continue;
     }
@@ -315,11 +210,7 @@ export function parseOptions(command: string, argv: readonly string[]): ParsedOp
     if (switchRule !== undefined) {
       // 2. A switch takes no value — not even through "=".
       if (inline !== undefined) fail(`${flag} takes no value`);
-      if (switches.has(flag)) {
-        // 7. allow/deny/config keep authority-arguments for a repeated option.
-        if (spec.authority === true) throw new BountyRefused('authority-arguments', `${flag} was repeated; nothing changed; next: pass ${flag} once`);
-        fail(`${flag} was given twice`);
-      }
+      if (switches.has(flag)) fail(`${flag} was given twice`);
       switches.add(flag);
       continue;
     }
@@ -327,7 +218,7 @@ export function parseOptions(command: string, argv: readonly string[]): ParsedOp
     if (rule !== undefined) {
       let value: string | undefined = inline;
       if (value === undefined) {
-        // 6. A value option with none — end of arguments, or a next word
+        // 4. A value option with none — end of arguments, or a next word
         //    that names an option the command lists. Every other word is
         //    the value, whatever it looks like: `-`, `-h`, `--help`, an
         //    unknown option — the git rule for an option needing a value.
@@ -337,23 +228,15 @@ export function parseOptions(command: string, argv: readonly string[]): ParsedOp
           const name = word.includes('=') ? word.slice(0, word.indexOf('=')) : word;
           return spec.values?.[name] !== undefined || spec.switches?.[name] !== undefined;
         };
-        if (next === undefined || namesOption(next)) {
-          if (spec.authority === true) throw new BountyRefused('authority-arguments', `${flag} needs ${rule.missing ?? 'a value'}; nothing changed; next: give ${flag} ${rule.missing ?? 'a value'}`);
-          throw new BountyUsage(`${flag} needs a value`, [`usage: ${spec.usage}`]);
-        }
+        if (next === undefined || namesOption(next)) fail(`${flag} needs a value`);
         value = next;
         i += 1;
       }
-      if (values[flag] !== undefined) {
-        if (spec.authority === true) throw new BountyRefused('authority-arguments', `${flag} was repeated; nothing changed; next: pass ${flag} once`);
-        fail(`${flag} was given twice`);
-      } else values[flag] = value;
+      if (values[flag] !== undefined) fail(`${flag} was given twice`);
+      values[flag] = value!;
       continue;
     }
-    // 5. An option the command does not list is a usage error naming it and
-    //    the nearest option the command does list — never silently ignored.
-    const nearest = nearestOption(flag, spec);
-    fail(`unknown option ${flag} for ${spec.label}${nearest === undefined ? '' : ` — did you mean ${nearest}?`}`);
+    throw new BountyUsage(UNKNOWN_USAGE, []); // 3.
   }
   return { help: false, positionals, values, switches };
 }

@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { closeStores, loadRecord, postBounty, previewPost } from '../../../packages/box-bounty/index.js';
+import { closeStores, loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
 import { fixture, refused, sharedFixture, unpostedFixture, type GithubFixture } from './github-fixture.js';
 import { CLI_DIST, git, recordFilePath, ROOT, runRoot, unfinishedId, write } from './support.js';
 
@@ -16,10 +16,6 @@ const taskFile = (text: string): string => {
 const post = (repo: string, options: { readonly task?: string; readonly reward?: string } = {}) => {
   closeStores(); // each post is its own command
   return postBounty({ root: repo, taskPath: options.task ?? join(repo, 'TASK.md'), reward: options.reward ?? '5' });
-};
-const preview = (repo: string, options: { readonly task?: string; readonly reward?: string } = {}) => {
-  closeStores();
-  return previewPost({ root: repo, taskPath: options.task ?? join(repo, 'TASK.md'), reward: options.reward ?? '5' });
 };
 const posted = (repo: string, options: { readonly task?: string; readonly reward?: string } = {}) => {
   const result = post(repo, options);
@@ -34,7 +30,7 @@ const commit = (repo: string, name: string): string => {
   git(repo, ['-c', 'user.name=owner', '-c', 'user.email=owner@example.invalid', 'commit', '-qm', name]);
   return git(repo, ['rev-parse', 'HEAD']);
 };
-/** What a refusal or a preview must leave as it found it: GitHub, the remote's branches, this clone's refs and files. */
+/** What a refusal must leave as it found it: GitHub, the remote's branches, this clone's refs and files. */
 const world = ({ repo, bare, state }: GithubFixture): unknown => {
   const { issues, comments, labels } = state();
   closeStores(); // the files alone, not what this process remembers
@@ -105,7 +101,6 @@ describe('posting the same task again', { timeout: 120000 }, () => {
     const id = stopped(context, { fail: '/issues', failWritesOnly: true });
     const before = [world(context), readFileSync(recordFilePath(repo, id), 'utf8')];
     expect(() => post(repo, { reward: '9' })).toThrow(`This task has an unfinished post for $5; nothing was posted; next: omakase-box post --task <file> --reward 5, or omakase-box close ${id}`);
-    refused(() => preview(repo, { reward: '9' }), 'post-unfinished');
     expect([world(context), readFileSync(recordFilePath(repo, id), 'utf8')]).toEqual(before);
   }));
 
@@ -164,34 +159,6 @@ describe('what counts as already open', { timeout: 120000 }, () => {
 });
 
 type Issue = ReturnType<GithubFixture['state']>['issues'][number];
-
-describe('post --preview', { timeout: 120000 }, () => {
-  it('writes nothing and prints <id> where the id would stand', () => unpostedFixture(context => {
-    const { repo } = context;
-    const before = world(context);
-    const shown = preview(repo);
-    expect(shown).toMatchObject({ outcome: 'new', id: null, publication: { branch: 'box-bounty/<id>' } });
-    const text = shown.lines.join('\n');
-    expect(text).toContain('<!-- box-bounty:<id> -->');
-    expect(text).not.toMatch(/bt-[a-f\d]{12}/);
-    expect(shown.lines.at(-1)).toBe('preview only — nothing was posted. Run again without --preview to publish it.');
-    expect(world(context)).toEqual(before);
-  }));
-
-  it('says an unfinished post and an open bounty as post would, and does nothing', () => unpostedFixture(context => {
-    const { repo } = context;
-    const id = stopped(context, { fail: '/issues', failWritesOnly: true });
-    let before = world(context);
-    expect(preview(repo)).toMatchObject({ outcome: 'unfinished', id });
-    expect(world(context)).toEqual(before);
-    post(repo);
-    before = world(context);
-    const shown = preview(repo, { reward: '9' });
-    expect(shown).toMatchObject({ outcome: 'already-open', id, reward: 5 });
-    expect(shown.lines).toEqual([`${id} — already open for $5 — ${context.state().issues[0]!.html_url}`, `next: omakase-box status ${id}`]);
-    expect(world(context)).toEqual(before);
-  }));
-});
 
 describe('the record of a post', { timeout: 120000 }, () => {
   it('leaves no file and no ref once posted', () => unpostedFixture(({ repo }) => {

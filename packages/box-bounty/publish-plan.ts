@@ -77,19 +77,6 @@ export function parseNameStatus(output: string): NamedStatus[] {
   return parsed;
 }
 
-// The empty tree — what a root commit is diffed against, so every path it
-// plants appears as 'A' instead of disappearing behind the failed `<sha>^` a
-// root has no answer for.
-const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
-
-// `git diff --name-status` of a commit against its first parent, or against
-// the empty tree when it has none. A failed diff is a refusal, never "no paths".
-function commitStatuses(root: string, sha: string, parent: string): NamedStatus[] {
-  const diff = gitOutcome(root, ['diff', '--name-status', '-z', '--no-renames', parent, sha]);
-  if (diff.status !== 0) return invalid('github-git-failed', `Git could not read commit ${sha.slice(0, 12)}; nothing was posted; next: check signed-in Git and rerun the same command`);
-  return parseNameStatus(diff.stdout);
-}
-
 /** How many uncommitted changes and untracked files a post leaves behind. Ignored files and the task file do not count. */
 export function notIncluded(root: string, taskFile: string | undefined): number {
   const status = ownerGitOutcome(root, ['status', '--porcelain', '-z', '--untracked-files=all']);
@@ -114,7 +101,6 @@ export interface GitHubPlan {
   readonly head: string;
   /** Commits the branch would publish that GitHub lacks, oldest first. */
   readonly pushed: readonly { readonly sha: string; readonly subject: string }[];
-  readonly publishedFiles: readonly { readonly commit: string; readonly files: readonly NamedStatus[] }[];
   readonly licence: { readonly file: string | null; readonly declared: string | null };
 }
 
@@ -132,16 +118,9 @@ export function planGitHub(root: string, repository: string, id: string): GitHub
     }
     // The commits on the current branch the remote lacks, newest first — read
     // from what the remote itself reports, never a local tracking name.
-    // --parents rides the same walk: each line's second field is the commit's
-    // first parent, so no per-commit `rev-list --parents` is needed below.
     const stdin = `HEAD\n${tips.map(sha => `^${sha}`).join('\n')}\n`;
-    const firstParents = new Map<string, string>();
-    const unpushed = gitStdin(root, ['rev-list', '--stdin', '--topo-order', '--parents'], stdin)
-      .split('\n').map(line => line.trim().split(/\s+/)).filter(fields => /^[a-f\d]{40}$/.test(fields[0] ?? ''))
-      .map(fields => {
-        if (fields[1] !== undefined) firstParents.set(fields[0]!, fields[1]!);
-        return fields[0]!;
-      });
+    const unpushed = gitStdin(root, ['rev-list', '--stdin', '--topo-order'], stdin)
+      .split('\n').map(line => line.trim()).filter(sha => /^[a-f\d]{40}$/.test(sha));
     const unpushedSet = new Set(unpushed);
     // The newest commit the repository already has: the first commit in
     // topological order on the current branch that is not in the unpushed set.
@@ -150,7 +129,6 @@ export function planGitHub(root: string, repository: string, id: string): GitHub
     if (base === undefined) {
       return invalid('github-no-public-base', 'the current branch shares no commit with the GitHub repository — there is nothing public to point solvers at; next: fetch from the GitHub repository so the branches share a commit, or check origin');
     }
-    const publishedFiles = unpushed.map(sha => ({ commit: sha, files: commitStatuses(root, sha, firstParents.get(sha) ?? EMPTY_TREE) }));
     // The licence fact, from the tree solvers will see: a licence file at the
     // branch root, plus the licence a package.json there declares.
     const rootEntries = gitOutcome(root, ['-c', 'core.quotepath=false', 'ls-tree', '-z', '--name-only', head]).stdout.split('\0');
@@ -172,7 +150,7 @@ export function planGitHub(root: string, repository: string, id: string): GitHub
       ? []
       : git(root, ['log', '--no-walk=unsorted', '--format=%s', ...subjectShas]).split('\n');
     const pushed = subjectShas.map((sha, index) => ({ sha, subject: subjects[index] ?? '' }));
-    return { base, head, pushed, publishedFiles, licence: { file: licenceFile, declared } };
+    return { base, head, pushed, licence: { file: licenceFile, declared } };
   } finally {
     dropTipRefs(root, id);
   }

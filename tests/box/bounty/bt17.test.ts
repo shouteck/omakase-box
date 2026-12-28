@@ -20,10 +20,7 @@ const visible = (text: string) => text.split('\n').filter(line => line.trim() !=
 interface Budget { readonly lines: number; readonly characters: number }
 const BUDGETS: Record<string, Budget> = {
   'post':              { lines: 20, characters: 1500 },
-  // BT104: the journey no longer writes an owner setting, so the overview prints the not-set-up block (2,269 characters measured).
-  'bounty (overview)': { lines: 22, characters: 2300 },
   'status (posted)':   { lines: 24, characters: 2200 },
-  'status --comments': { lines: 18, characters: 1800 },
   'look':              { lines: 16, characters: 1200 },
   'apply':             { lines: 20, characters: 1800 },
   'status (ended)':    { lines: 22, characters: 1600 },
@@ -68,10 +65,8 @@ describe('every normal output on the journey stays inside its budget', () => {
   it('the posting and collecting journey, command by command — the pull request, look and apply', () => journey.run(() => {
     // The collecting journey: one pull request waiting.
     pr('solver-a', {}, `box-bounty/${id}`, `box-bounty/${id}`);
-    budget('bounty (overview)', box(repo, []));
     const status = budget('status (posted)', box(repo, ['status']));
     expect(status).toContain(id);
-    budget('status --comments', box(repo, ['status', id, '--comments']));
     const look = budget('look', box(repo, ['look', id, '1']));
     // The stranger-text label is never shortened away.
     expect(look).toContain('solver change |');

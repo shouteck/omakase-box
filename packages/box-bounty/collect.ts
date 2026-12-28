@@ -1,6 +1,6 @@
 import { parseNameStatus } from './publish-plan.js';
 import { acceptanceOf, mergedOf, shownAcceptance, shownInMain, shownLanded, shownMerged } from './accept.js';
-import { invalid,isObject,type GitHubPublication,remoteGit,api,pages,pagesOnce,number,redact,login,READABLE_LOGIN,namesGitHubCause } from './gh.js';
+import { invalid,isObject,type GitHubPublication,remoteGit,api,pages,number,redact,login,namesGitHubCause } from './gh.js';
 import { NOTHING_RUN,quoteForeign,showPath } from './notice.js';
 import { BountyRefused } from './errors.js';
 import { bountyPulls, requireBranchUnchanged } from './merged-solutions.js';
@@ -84,11 +84,8 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
       if (!isOpenStage(record.stage)) return;
     }
     observeIssueFormat(record, publication, issue);
+    if (!String((issue as { body?: unknown }).body).includes(`<!-- box-bounty:${record.id} -->`)) return invalid('github-issue-mismatch', `the issue is not this bounty's; nothing was read from it; next: omakase-box status`);
     const answers = listGitHubAnswers(root, record.id, record);
-    const comments = issueComments(root, record, issue); // the issue read above — status asks GitHub for it once
-    const unnamed = comments.filter(comment => comment.author === null).length;
-    const fromPoster = comments.filter(comment => comment.fromPoster).length;
-    publication.questions = { count: comments.length, latestAt: comments.map(comment => comment.at).sort().at(-1) ?? null, ...(unnamed > 0 ? { unnamed } : {}), ...(fromPoster > 0 ? { fromPoster } : {}) };
     publication.outside = { at: new Date().toISOString(), issueState: issue['state'], answers };
     // BT105: a closed issue with an accepted solution is open bounty, not an ending; status shows the acceptance it reads.
     // BT116: the acceptance is read whatever the issue says, so a merged solution shows as accepted before anyone writes anything.
@@ -114,8 +111,6 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
   appendEvents(root, record);
 }
 
-// `author` is null when GitHub returned an account name the tool will not
-// print: the comment still counts and is still shown, marked as such.
 function observeIssueFormat(record: BountyRecord, publication: GitHubPublication, issue: unknown): void {
   if (!isObject(issue) || issue['number'] !== publication.issue?.number || typeof issue['body'] !== 'string' || !isObject(issue['user']) || issue['user']['login'] !== publication.account) return invalid('github-issue-mismatch', 'the issue body or author could not be bound to this bounty; next: check the issue on GitHub, then rerun the same command');
   publication.formatRead = formatFact(issue['body'], formatFor(record));
@@ -130,38 +125,6 @@ export function refreshGitHubFormat(root: string, record: BountyRecord): void {
   catch { publication.formatUnavailableAt = new Date().toISOString(); }
   appendEvents(root, record);
 }
-
-// `fromPoster`: written under the account that posted the bounty, which may be
-// a solver or the agent itself, so its words are still another's, never the tool's.
-export type IssueComment = { readonly author: string | null; readonly body: string; readonly at: string; readonly fromPoster: boolean };
-
-function boundIssue(root: string, record: BountyRecord, fetched?: unknown): { repository: string; number: number; account: string } {
-  const publication = record.github;
-  if (publication === undefined || publication.issue === null) return invalid('not-github-posted', `this bounty has no GitHub issue; next: omakase-box status`);
-  const issue = fetched ?? api(root, `repos/${publication.repository}/issues/${publication.issue.number}`);
-  if (!isObject(issue) || issue['number'] !== publication.issue.number || typeof issue['body'] !== 'string' || !issue['body'].includes(`<!-- box-bounty:${record.id} -->`) || !isObject(issue['user']) || issue['user']['login'] !== publication.account) return invalid('github-issue-mismatch', `the issue is not this bounty's; nothing was read from it; next: omakase-box status`);
-  return { repository: publication.repository, number: publication.issue.number, account: publication.account };
-}
-
-export function issueComments(root: string, record: BountyRecord, fetched?: unknown): IssueComment[] {
-  const issue = boundIssue(root, record, fetched);
-  // The tool's own comments end in its marker and come from the posting
-  // account (`close.ts`). Both are required: anyone can type the marker.
-  const toolMarker = `<!-- box-bounty:${record.id}:`;
-  const fromTool = (body: unknown, fromPoster: boolean): boolean => fromPoster && typeof body === 'string' && body.slice(body.lastIndexOf('\n') + 1).startsWith(toolMarker);
-  return pagesOnce(root, `repos/${issue.repository}/issues/${issue.number}/comments`).flatMap(entry => {
-    if (!isObject(entry) || !isObject(entry['user'])) return [];
-    const fromPoster = entry['user']['login'] === issue.account;
-    if (fromTool(entry['body'], fromPoster)) return [];
-    if (typeof entry['body'] !== 'string' || typeof entry['created_at'] !== 'string' || !Number.isFinite(Date.parse(entry['created_at']))) return invalid('github-response-invalid', 'GitHub returned an unreadable comment; next: omakase-box status');
-    const author = entry['user']['login'];
-    return [{ author: typeof author === 'string' && READABLE_LOGIN.test(author) ? author : null, body: redact(entry['body']), at: entry['created_at'], fromPoster }];
-  });
-}
-
-// Reading what other accounts wrote is folded into `status --comments` —
-// issueComments above is what it renders, bound to this bounty's own issue
-// first, so a record pointed at the wrong issue refuses by name.
 
 // A pull request's change on the real history: the diff against the bounty
 // branch tip it descends from, classified changed/added/deleted.

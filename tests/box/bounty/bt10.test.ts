@@ -2,16 +2,15 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { expect, it } from 'vitest';
-import { closeBounty, applyBounty, loadRecord, postBounty, renderHelp, renderStatus, previewPost } from '../../../packages/box-bounty/index.js';
+import { closeBounty, applyBounty, loadRecord, postBounty, renderHelp, renderStatus } from '../../../packages/box-bounty/index.js';
 import { FORMAT_MARKER, formatFor, readFormat, renderFormat } from '../../../packages/box-bounty/format.js';
 import { fixture, postedFixture, prHead, commitFor, unpostedFixture } from './github-fixture.js';
-import { CLI_DIST, ROOT, git, write, unfinishedId } from './support.js';
+import { CLI_DIST, ROOT, git, write,  } from './support.js';
 
-it('pins the public v2 fields, exact work commit and fixed terms — and still reads v1', () => unpostedFixture(({ repo, state }) => {
+it('pins the public v2 fields, exact work commit and fixed terms — and reads no other version', () => unpostedFixture(({ repo, state }) => {
   write(repo, 'app.txt', 'task-needed poster work\n');
   git(repo, ['commit', '-qam', 'task-needed poster work']);
   const asked = { root: repo, taskPath: join(repo, 'TASK.md'), reward: '1' };
-  const previewed = previewPost(asked).lines.join('\n');
   const posted = postBounty(asked);
   if (posted.outcome !== 'posted') throw new Error(posted.outcome);
   const { id } = posted.record;
@@ -21,30 +20,11 @@ it('pins the public v2 fields, exact work commit and fixed terms — and still r
   if (read.kind !== 'present') throw new Error('format missing');
   expect(read.value).toEqual({ schemaVersion: 2, kind: 'box-bounty', id, repository: 'owner/project', workCommit: record.github!.commit, branch: `box-bounty/${id}`, withChanges: false, createdAt: record.createdAt, state: { kind: 'open' }, reward: { amount: 1, currency: 'USD' }, terms: 'merged-solution-earns-whole' });
   expect(read.value.workCommit).not.toBe(record.github!.base);
-  // The preview has no id yet, and is written a moment before the post.
-  const preview = previewed.replaceAll('<id>', id).replace(/"createdAt":"[^"]+"/, `"createdAt":"${read.value.createdAt}"`);
-  expect(preview).toContain(renderFormat(read.value));
-  expect(preview).toContain('M "app.txt"');
-  // Version 1 (pre-BT11a) stays readable: same fields, reward fixed at 0.
-  const unpaid = renderFormat(read.value).replace('"amount":1', '"amount":0');
-  const v1 = readFormat(unpaid.replace('"schemaVersion":2', '"schemaVersion":1'));
-  expect(v1.kind).toBe('present');
-  if (v1.kind === 'present') expect(v1.value).toEqual({ ...read.value, schemaVersion: 1, reward: { amount: 0, currency: 'USD' } });
-  expect(readFormat(renderFormat(read.value).replace('"schemaVersion":2', '"schemaVersion":1')).kind).toBe('invalid');
-  expect(readFormat(renderFormat(read.value).replace('"schemaVersion":2', '"schemaVersion":3')).kind).toBe('invalid');
+  // Versions 1 and 3 are not read, whatever the rest of the block says.
+  for (const version of [1, 3]) expect(readFormat(renderFormat(read.value).replace('"schemaVersion":2', `"schemaVersion":${version}`)).kind, `version ${version}`).toBe('invalid');
   expect(readFormat(renderFormat(read.value).replace('"schemaVersion":2', '"extra":"value","schemaVersion":2')).kind).toBe('invalid');
   expect(readFormat(renderFormat(read.value).replace('"kind":"open"', '"kind":"open","commit":"unexpected"')).kind).toBe('invalid');
   expect(readFormat(renderFormat(read.value).replace(read.value.createdAt, '2026-02-30T11:20:00.000Z')).kind).toBe('invalid');
-}));
-
-it('the real CLI previews exact issue bytes before any owner authority and posts nothing', () => unpostedFixture(({ repo, state }) => {
-  const result = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'post', '--task', 'TASK.md', '--reward', '1', '--preview'], { cwd: repo, encoding: 'utf8', timeout: 30000 });
-  expect(result.status, result.stderr).toBe(0);
-  expect(result.stdout).toContain('"id":"<id>"');
-  expect(result.stdout).toContain(`"workCommit":"${git(repo, ['rev-parse', 'HEAD'])}"`);
-  expect(result.stdout).toContain('preview only');
-  expect(state().issues).toEqual([]);
-  expect(unfinishedId(repo)).toBeUndefined();
 }));
 
 it('the independent page-only reader lists two offline issues without product imports', () => fixture(({ repo, id, state }) => {

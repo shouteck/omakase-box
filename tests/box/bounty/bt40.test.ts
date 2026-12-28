@@ -2,11 +2,8 @@
 // parser-based guard fails on any new refusal without one. The walker mirrors
 // the CTO's master scan: `new BountyRefused(a, b)` and `invalid(a, b)` calls
 // in packages/box-bounty and packages/box-cli/src, excluding `invalid`'s own
-// forwarding definition (gh.ts) and the one `command-removed` throw whose
-// message is the removed-name table lookup (bounty.ts) — the table's values
-// are checked directly through the built CLI instead. getText() proves the
-// message text contains `next:`; it does not prove the step is true — the
-// review reads sites for that.
+// forwarding definition (gh.ts). getText() proves the message text contains
+// `next:`; it does not prove the step is true — the review reads sites for that.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -24,7 +21,7 @@ const cli = (cwd: string, args: readonly string[]) =>
 // The dispatcher's real branches in packages/box-cli/src/bounty.ts — a `next:`
 // that names a `omakase-box <word>` outside this list sends the reader to a
 // command that does not exist.
-const COMMANDS = new Set(['accept', 'allow', 'apply', 'close', 'config', 'deny', 'discover', 'take', 'submit', 'help', 'look', 'post', 'status', 'unaccept']); // BT105: accept and unaccept
+const COMMANDS = new Set(['accept', 'apply', 'close', 'discover', 'take', 'submit', 'help', 'look', 'post', 'status', 'unaccept']); // BT105: accept and unaccept
 
 
 describe('BT40 every refusal names its next step', () => {
@@ -36,8 +33,8 @@ describe('BT40 every refusal names its next step', () => {
       missing.map(site => `${site.file}:${site.line} ${site.reason}`).join('\n'),
       'refusal sites without `next: `').toBe('');
     // The count is asserted so a walker that finds nothing cannot pass.
-    expect(sites.length, 'the scan found far fewer refusal sites than the CTO count — the walker is broken').toBeGreaterThanOrEqual(210);
-    expect(sites.filter(site => site.excepted).length, 'expected exactly the forwarding definition and the removed-table lookup').toBe(2);
+    expect(sites.length, 'the scan found far fewer refusal sites than the CTO count — the walker is broken').toBeGreaterThanOrEqual(190);
+    expect(sites.filter(site => site.excepted).length, 'expected exactly the forwarding definition').toBe(1);
   });
 
   it('guard: no refusal message is a literal that leaves ${...} unexpanded', () => {
@@ -62,20 +59,6 @@ describe('BT40 every refusal names its next step', () => {
       visit(sf);
     }
     expect(bad.join('\n'), 'refusal messages with unexpanded ${…} placeholders').toBe('');
-  });
-
-  it('removed command names still answer with a next step through the built CLI', () => {
-    const repo = makeRepo({ 'TASK.md': 'Fix the sum.\n' });
-    const removed: readonly (readonly string[])[] = [
-      ['answer'], ['questions'], ['reply'], ['undo'], ['reject'], ['withdraw'], ['remind'], ['confirm'], ['owner', 'setup'],
-    ];
-    for (const args of removed) {
-      const result = cli(repo, args);
-      const out = `${result.stdout}\n${result.stderr}`;
-      expect(result.status, `omakase-box ${args.join(' ')} exited ${result.status} —\n${out}`).toBe(3);
-      expect(out, `omakase-box ${args.join(' ')} —\n${out}`).toContain('(command-removed)');
-      expect(out, `omakase-box ${args.join(' ')} names no next step —\n${out}`).toContain('next: ');
-    }
   });
 
   it('every `omakase-box <word>` written after `next:` is a real command', () => {
@@ -105,7 +88,6 @@ describe('BT40 every refusal names its next step', () => {
       // Each of the eight families in the brief, with the reason asserted by name.
       { family: 'missing tool or sign-in', cwd: notARepo, args: ['post', '--reward', '1', '--task', join(repo, 'TASK.md')], reason: 'not-a-repository' },
       { family: 'owner authority', cwd: repoTwoRemotes, args: ['post', '--reward', '1', '--task', 'TASK.md'], reason: 'repository-choice-needed' },
-      { family: 'retired or removed', cwd: repo, args: ['undo'], reason: 'command-removed' },
     ];
     for (const entry of cases) {
       const result = cli(entry.cwd, entry.args);

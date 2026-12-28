@@ -13,21 +13,14 @@ import { CLI_DIST, git, makeRepo, runRoot } from './support.js';
 const cli = (cwd: string, args: readonly string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
 
-// Every reading command the track stage of docs/box-v4/CONTRACTS.md names —
-// the overview, status in every listed form, find, the hook reads, the
-// instruction-file sync each command performs, `look` as a read — plus the
-// reads the brief adds: describe (--rules), help, config (--full/--json) and
-// `post --preview`, which only computes what a post would publish.
-const readCommands = (id: string, second: string): readonly string[][] => [
-  [], // `omakase-box` overview
+// The reading commands: status in every listed form, help and `look` as a read.
+const readCommands = (id: string): readonly string[][] => [
   ['status'],
   ['status', '--full'],
   ['status', '--json'],
-  ['status', '--comments'],
   ['status', id],
   ['help'],
   ['look', id, '1'],
-  ['post', '--task', second, '--reward', '1', '--preview'],
 ];
 
 describe('BT38 contract guarantees proven directly', () => {
@@ -36,14 +29,11 @@ describe('BT38 contract guarantees proven directly', () => {
   it('T4: every reading command leaves the local and remote refs exactly as they were', { timeout: 180000 }, () => {
     const world = sharedPostedFixture({ collected: true });
     world.run(() => {
-      // A second task, outside the repository, for `post --preview` to plan.
-      const second = join(runRoot('bt38-task'), 'TASK.md');
-      writeFileSync(second, 'Second task\n');
       const remoteRefs = () => execFileSync('git', ['-c', `safe.directory=${world.bare}`, 'ls-remote', world.bare], { encoding: 'utf8' });
       const localRefs = () => git(world.repo, ['for-each-ref', 'refs/box-bounty', '--format=%(refname) %(objectname)']);
       const remoteBefore = remoteRefs();
       const localBefore = localRefs();
-      for (const args of readCommands(world.id, second)) {
+      for (const args of readCommands(world.id)) {
         const result = cli(world.repo, args);
         expect(result.status, `omakase-box ${args.join(' ')} exited ${result.status}: ${result.stderr}`).toBe(0);
         expect(localRefs(), `omakase-box ${args.join(' ')} appended a chain event or moved a chain tip`).toBe(localBefore);
@@ -66,9 +56,7 @@ describe('BT38 contract guarantees proven directly', () => {
     const cases: readonly { section: string; cwd: string; args: readonly string[]; reason: string }[] = [
       { section: 'post outside a checkout', cwd: notARepo, args: ['post', '--reward', '1', '--task', join(repo, 'TASK.md')], reason: 'not-a-repository' },
       { section: 'post', cwd: repoTwoRemotes, args: ['post', '--reward', '1', '--task', 'TASK.md'], reason: 'repository-choice-needed' },
-      { section: 'pay', cwd: repo, args: ['post', '--reward', '1', '--task', 'TASK.md', '--amount', '5'], reason: 'reward-agent-set' },
       { section: 'memory', cwd: repo, args: ['status', 'bt-000000000000'], reason: 'unknown-bounty' },
-      { section: 'the platform', cwd: repo, args: ['undo'], reason: 'command-removed' },
     ];
     for (const entry of cases) {
       const result = cli(entry.cwd, entry.args);

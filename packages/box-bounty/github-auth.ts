@@ -1,67 +1,50 @@
-// BT59: a GitHub token in the environment, for an agent that has one and no `gh` program. This module holds the one fact
-// the rest of the tool asks — which token, if any, this process signs in to GitHub with — and how Git is given it for a call
-// that reaches github.com. It imports nothing of gh.ts, so git.ts can ask it without a cycle.
+// Git and gh are always the same account: a Git call that reaches github.com is given, in its environment only, exactly one
+// credential helper, gh's own, so no other helper, header or password prompt answers for it. This module imports nothing of
+// gh.ts, so git.ts can ask it without a cycle.
 //
-// The token is read from GH_TOKEN, then GITHUB_TOKEN (the names gh itself reads). It is never written anywhere: not to an
-// argument, a file, a record, the settings or any output. It travels to the API child on standard input
-// (gh-direct.ts) and to Git in the environment of the one call that needs it, as BOX_BOUNTY_GIT_TOKEN.
+// A GH_TOKEN or GITHUB_TOKEN in the environment is gh's to read: it is withheld from every other Git call, and it is never
+// put in an argument, a file or output.
 import { BountyRefused } from './errors.js';
 import { resolveProgram } from './program.js';
 
-/** The token GH_TOKEN, then GITHUB_TOKEN, holds; null when neither holds one. A value with whitespace inside is refused by
-    name rather than sent, since a token never holds any. The value is never put into the message. */
-export function tokenFromEnvironment(env: NodeJS.ProcessEnv = process.env): string | null {
-  for (const name of ['GH_TOKEN', 'GITHUB_TOKEN'] as const) {
-    const value = env[name]?.trim();
-    if (value === undefined || value === '') continue;
-    if (/\s/.test(value)) throw new BountyRefused('github-not-signed-in', `${name} holds whitespace inside it, so it is not a GitHub token; nothing was sent; next: set ${name} to the token alone, or sign in with gh auth login, then rerun the same command`);
-    return value;
-  }
-  return null;
-}
+const TOKENS = ['GH_TOKEN', 'GITHUB_TOKEN'] as const;
 
-/** An environment for a child that must not see the token under its own names: Git, which never needs it there. */
+export const GH_LEAST = '2.0';
+/** The one refusal when there is no gh. */
+export const ghMissing = (): BountyRefused => new BountyRefused('github-cli-missing', `GitHub CLI gh ${GH_LEAST} or later, signed in, is required and none was found on PATH (https://cli.github.com); nothing was sent; next: install gh from https://cli.github.com and sign in with gh auth login, then rerun the same command`);
+
+/** An environment for a child that must not see a token. */
 export function withoutTokens(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const kept = { ...env };
-  delete kept['GH_TOKEN'];
-  delete kept['GITHUB_TOKEN'];
+  for (const name of TOKENS) delete kept[name];
   return kept;
 }
 
-// The token this process chose for GitHub (set by gh.ts when the token transport is chosen), so later Git calls use it too.
-let chosen: string | null = null;
-export function useTokenForGit(token: string | null): void { chosen = token; }
-
-/** Which way this process signs in to GitHub, once gh.ts has chosen; null before. */
-let signIn: 'gh' | 'token' | null = null;
-export function recordSignIn(way: 'gh' | 'token' | null): void { signIn = way; }
-export const signedInWith = (): 'gh' | 'token' | null => signIn;
-
-/** The token Git should use: the one already chosen, or, before any GitHub API call, the environment's when no gh is on
-    PATH. With gh on PATH and nothing chosen yet, Git keeps its own sign-in. */
-function tokenForGit(): string | null {
-  if (chosen !== null) return chosen;
-  try { resolveProgram('gh'); return null; } catch { /* no gh: the environment's token, if any */ }
-  try { return tokenFromEnvironment(); } catch { return null; }
-}
-
-// Git's credential helper for github.com, given in the environment only (`git help config`: GIT_CONFIG_COUNT,
-// GIT_CONFIG_KEY_<n>, GIT_CONFIG_VALUE_<n>; `git help credential`). The empty first value clears every helper configured
-// elsewhere for the call, so no other helper is ever handed the token when Git approves it; the second answers `get` from
-// the environment and ignores `store` and `erase`. Nothing reaches Git's arguments or any configuration file.
-const HELPER = '!f() { test "$1" = get && printf \'username=x-access-token\\npassword=%s\\n\' "$BOX_BOUNTY_GIT_TOKEN"; }; f';
 export const GITHUB_HTTPS = 'https://github.com/';
 
-/** The environment a Git call adds when its arguments reach github.com over HTTPS and a token is in use; {} otherwise. */
-export function gitCredentialEnvironment(args: readonly string[]): Record<string, string> {
+/** `!<command>` is run by Git's shell, which gets the path inside single quotes: spaces and backslashes stay as they are. */
+export const helperCommand = (program: string, platform: NodeJS.Platform = process.platform): string =>
+  `!'${(platform === 'win32' ? program.replaceAll('\\', '/') : program).replaceAll("'", "'\\''")}' auth git-credential`;
+
+/** What a Git call adds to its environment when its arguments reach github.com over HTTPS; {} otherwise. The empty values
+    clear every helper and Authorization header configured elsewhere (`git help config`, `git help credential`). The pairs
+    follow any the environment already gives. */
+export function gitCredentialEnvironment(args: readonly string[], env: NodeJS.ProcessEnv = process.env): Record<string, string> {
   if (!args.some(arg => arg.startsWith(GITHUB_HTTPS))) return {};
-  const token = tokenForGit();
-  if (token === null) return {};
+  let gh: string;
+  try { gh = resolveProgram('gh').path; } catch { throw ghMissing(); }
+  const pairs = [
+    ['credential.https://github.com.helper', ''],
+    ['credential.https://github.com.helper', helperCommand(gh)],
+    ['http.https://github.com/.extraheader', '']
+  ] as const;
+  const given = Number(env['GIT_CONFIG_COUNT'] ?? 0) || 0;
   return {
-    GIT_CONFIG_COUNT: '2',
-    GIT_CONFIG_KEY_0: 'credential.https://github.com.helper', GIT_CONFIG_VALUE_0: '',
-    GIT_CONFIG_KEY_1: 'credential.https://github.com.helper', GIT_CONFIG_VALUE_1: HELPER,
-    GIT_TERMINAL_PROMPT: '0',
-    BOX_BOUNTY_GIT_TOKEN: token
+    ...Object.fromEntries(TOKENS.flatMap(name => env[name] === undefined ? [] : [[name, env[name]!]])),
+    ...Object.fromEntries(pairs.flatMap(([key, value], index) => [[`GIT_CONFIG_KEY_${given + index}`, key], [`GIT_CONFIG_VALUE_${given + index}`, value]])),
+    GIT_CONFIG_COUNT: String(given + pairs.length),
+    GIT_CONFIG_PARAMETERS: '', // read after the pairs above: a helper given there would be a second one
+    GIT_ASKPASS: '',
+    GIT_TERMINAL_PROMPT: '0'
   };
 }

@@ -1,13 +1,12 @@
 // BT105: accept and unaccept, against the GitHub stand-in and the stand-in board. The state is the poster's comment on the
 // issue; a refusal sends nothing; a repeat or a stop halfway never posts twice; a closed issue with an accepted solution is
-// read as open bounty, never as an ending; the hint carries the id, repository and issue only.
+// read as open bounty, never as an ending.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it, onTestFinished } from 'vitest';
 import { acceptBounty, applyBounty, closeBounty, loadRecord, postBounty, renderStatus, unacceptBounty } from '../../../packages/box-bounty/index.js';
 import { acceptText, standingOf, unacceptText } from '../../../packages/box-bounty/accept.js';
-import { sendHint } from '../../../packages/box-bounty/board.js';
 import { takeBounty } from '../../../packages/box-bounty/index.js';
 import { CHARGE_WORDS, type ChargeState } from '../../../packages/box-platform/src/charge-words.js';
 import { git } from './support.js';
@@ -243,28 +242,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     expect(text).not.toContain('closed by hand');
   }), 60000);
 
-  it('the hint carries only the id, repository, issue and event, and writes no record event', async () => {
-    board ??= await startBoard();
-    fixture(g => {
-      const { repo, id, scratch } = g;
-      const before = loadRecord(repo, id).events.length;
-      // The website's own allow-list for hint kinds (packages/box-platform/src/hint.ts): each hint sent must be one of them.
-      const websiteEvents = (/const EVENTS[^=]*= \[([^\]]*)\]/.exec(readFileSync(join(ROOT, 'packages', 'box-platform', 'src', 'hint.ts'), 'utf8'))?.[1] ?? '')
-        .split(',').map(word => word.trim().replace(/'/g, '')).filter(Boolean);
-      for (const event of ['closed', 'posted'] as const) {
-        withBoard(board.url, {}, () => sendHint('owner/project', 12, id, event));
-        const hint = readFileSync(join(board.folder, 'requests.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(entry => entry.path === '/api/hint').at(-1);
-        const sent = JSON.parse(hint.body);
-        expect(sent.repository).toBe('owner/project');
-        expect(sent.issue).toBe(12);
-        expect(sent.bounty).toBe(id);
-        expect(sent.event).toBe(event);
-        expect(websiteEvents, `the website reads ${event}`).toContain(event);
-        expect(Object.keys(sent).sort()).toEqual(['bounty', 'event', 'issue', 'repository']);
-      }
-      expect(loadRecord(repo, id).events.length).toBe(before);
-    });
-  }, 60000);
   it('a second computer that never made the bounty reads the acceptance from GitHub: open with the solution named, no ending', () => fixture(g => {
     const { repo, id, bare } = g;
     const sha = g.pr('solver');

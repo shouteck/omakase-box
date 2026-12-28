@@ -17,11 +17,12 @@ const CLI_DIST = fileURLToPath(new URL('../../../packages/box-cli/dist/cli.js', 
 it.skipIf(process.platform !== 'win32')('uses pinned Git and command interpreter when the CLI cwd carries replacement executables', () => fixture(context => {
   copyFileSync(process.execPath, join(context.repo, 'git.exe'));
   copyFileSync(process.execPath, join(context.repo, 'cmd.exe'));
+  context.pr('solver');
   const result = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'status', context.id], { cwd: context.repo, encoding: 'utf8' });
   expect(result.status).toBe(0);
   expect(result.stdout).toContain(context.id);
   expect(result.stderr).not.toContain('MODULE_NOT_FOUND');
-  const questions = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'status', context.id, '--comments'], { cwd: context.repo, encoding: 'utf8' });
+  const questions = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'look', context.id, '1'], { cwd: context.repo, encoding: 'utf8' });
   expect(questions.status).toBe(0);
   expect(questions.stdout).toContain('next:');
 }));

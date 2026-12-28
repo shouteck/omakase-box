@@ -86,6 +86,15 @@ const posted = post('post', '--task', 'TASK.md', '--reward', '10', '--json');
 assert.equal(posted.outcome, 'posted');
 const { id } = posted;
 const pathname = `/bounties/${id}.json`;
+/** Asks the board to read this bounty now, rather than at its next scheduled read. */
+const hint = async event => {
+  const look = await request('/api/hint', {
+    method: 'POST', body: JSON.stringify({ repository: posted.repository, issue: posted.issue.number, bounty: id, event })
+  });
+  assert.equal(look.status, 202);
+  assert.deepEqual(await look.json(), { looked: 'read' });
+};
+await hint('posted');
 const detail = async () => {
   const response = await request(pathname);
   assert.equal(response.status, 200, `${pathname}: ${await response.clone().text()}`);
@@ -136,11 +145,7 @@ if (squash) {
 }
 assert.equal(readFileSync(join(poster, 'app.txt'), 'utf8'), 'fixed\n');
 git(poster, 'push', bare, 'main');
-const look = await request('/api/hint', {
-  method: 'POST', body: JSON.stringify({ repository: posted.repository, issue: posted.issue.number, bounty: id, event: 'merged' })
-});
-assert.equal(look.status, 202);
-assert.deepEqual(await look.json(), { looked: 'read' });
+await hint('merged');
 const merged = (await detail()).bounty;
 assert(merged.solution_list.some(pr => pr.number === submitted.pullRequest.number && pr.author === 'solver' && pr.state === 'merged'), 'The board did not see the solver PR merge');
 assert.equal(merged.payment.state, 'owed');

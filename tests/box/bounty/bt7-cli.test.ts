@@ -19,13 +19,11 @@ const context = journey;
 
 it('names and runs the whole CLI journey with omitted ids, preserving unrelated dirty and staged owner files — posting and the folded-away commands', () => journey.run(() => {
   context.pr('solver', { 'extra.txt': 'solver added\n' });
-  // The commands BT7c and BT8 folded away each refuse by name and say what
-  // took the place — never a silent drop, never an alias that runs the old
-  // operation.
+  // The commands BT7c and BT8 folded away are unknown commands: one usage error.
   for (const gone of [['answer', '--pr', '1'], ['questions'], ['reply', '--text', 'hi'], ['undo'], ['reject', '--reason', 'x'], ['withdraw'], ['remind'], ['confirm']]) {
     const result = cli(context.repo, ...gone);
-    expect(result.status).toBe(3);
-    expect(result.stderr).toContain('command-removed');
+    expect(result.status).toBe(2);
+    expect(result.stderr).toBe('omakase-box help lists the commands\n');
   }
 }));
 

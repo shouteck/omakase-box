@@ -8,7 +8,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Job.** For the posting agent: publish what is committed — a GitHub issue on the repository's own project plus the bounty branch at `HEAD` — with one command, only inside the authority the owner granted.
 
-**Commands and options.** `omakase-box post --task <file|-> --reward <whole dollars> [--preview] [--json] [--repo <path>]` (`post.ts` `postBounty`, `previewPost`). It is the only way a bounty is made.
+**Commands and options.** `omakase-box post --task <file|-> --reward <whole dollars> [--json] [--repo <path>]` (`post.ts` `postBounty`). It is the only way a bounty is made.
 
 **Inputs and outputs.** Reads the task text, the remotes (`repository.ts` identity), this computer's unfinished posts, the signed-in account's open `box-bounty` issues and Git history (`publish-plan.ts`). Writes, only when nothing matches: the record of the post (`bounty-file.ts`) with its frozen publication, a ref holding its commit, the branch and the issue; the file and the ref are removed when it is posted.
 
@@ -21,7 +21,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - P6. The issue states what was published (branch, base commit, reward) and is bound to the record id (`format.ts`, v2/v3 block; `bt10.test.ts`).
 - P7. The repository identity is proven from remotes, not folder paths or names (`repository.ts` `repositoryAddress`, `github-remote-required/mismatch`).
 - P8. Pushes use the proven exact SHA (`<provenSha>:<ref>`), not a mutable name (`publish-plan.ts`; `bt32-pass-toctou.test.ts`).
-- P9. No bounty is posted without a reward of at least `MINIMUM_REWARD_USD` (1, in `format.ts`): `post` and `post --preview` refuse by name (`reward-required`, `money.ts` `namedReward`) before anything is read from GitHub (BT60; `bt60.test.ts`).
+- P9. No bounty is posted without a reward of at least `MINIMUM_REWARD_USD` (1, in `format.ts`): `post` refuses by name (`reward-required`, `money.ts` `namedReward`) before anything is read from GitHub (BT60; `bt60.test.ts`).
 - P10. Posting the same task twice never makes two bounties: an unfinished post of it is finished with its own commit and id, and an open issue of the signed-in account holding it is shown instead; a list that cannot be read refuses (`post.ts`; `post.test.ts`).
 
 **Refusals.** `missing-task`, `not-a-repository`, `reward-required`, `reward-amount-invalid`, `post-unfinished`, `bounty-busy`, `issue-too-large`, `github-push-refused`, `github-no-public-base`, `github-post-incomplete`, `github-branch-changed`, `github-private-repository`, `github-remote-required`, `github-remote-mismatch`, `repository-destination-mismatch`.
@@ -30,31 +30,31 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 ## track
 
-**Job.** For the agent (and a later agent): learn the state of the project's bounties — the overview and the per-bounty status — reading records and outside state without changing anything shared.
+**Job.** For the agent (and a later agent): learn the state of the project's bounties — the listing and the per-bounty status — reading records and outside state without changing anything shared.
 
-**Commands and options.** `omakase-box` (overview), `status [--full|--json]`, `status <id>`, `look <id>` as a read (`look.ts`).
+**Commands and options.** `status [--full|--json]`, `status <id>`, `look <id>` as a read (`look.ts`).
 
-**Inputs and outputs.** Reads records (`record.ts`, `keep.ts`), GitHub when posted (comments, PR heads — `collect.ts`, `gh.ts`). Writes nothing shared.
+**Inputs and outputs.** Reads records (`record.ts`, `keep.ts`), GitHub when posted (accept comments, PR heads — `collect.ts`, `gh.ts`). Writes nothing shared.
 
 **States.** Reads all stages; moves nothing.
 
 **Guarantees.**
-- T2. The overview is bounded regardless of record count (`render.ts`, K25 `kitchen/memory/measure.mjs`).
+- T2. The overview is bounded regardless of record count (`render.ts`; `bt28.test.ts`).
 - T3. Others' text is marked as theirs — `fromOthers` in JSON and every stranger-written field named in `foreignFields`, quoted inside a labelled block in text (`json.ts`, `untrusted.ts`, `render.ts`; `bt11b-pass.test.ts:153` hostile words never reach status/record; `bt43.test.ts`).
-- T4. Reads change nothing shared — a read pushes nothing. With a board set (PF5), a read sends no hint, and `status` may GET the board's public answers; neither carries anything but the repository, issue number, bounty id, event name or a login (`board.ts` `hintOf`; `pf5.test.ts`).
+- T4. Reads change nothing shared — a read pushes nothing. With a board set (PF5), the tool sends the board nothing but reads: `status` may GET the board's public answers, naming only a bounty id or a login (`board.ts`; `pf5.test.ts`).
 - T5. A malformed stored field degrades to a named corrupt fact, never a silent wrong answer (`record.ts` `asRecord`, `record-corrupt`).
 - T6. Outside state is shown with the time it was read, never kept as a pretend-current copy (`collect.ts`, `bt10.test.ts` ended-status reads).
 
 
-**Scale target.** Flat from 100 to 1,000 bounties - met (PLAN.md); pinned by `bt32.test.ts` scale-gate test and `kitchen/memory/measure.mjs`. BT39 adds local stand-in median goals at 100 waiting PRs: 2 s for unchanged listing facts, 15 s for changed facts. Five mixed observations had median 0.863 s (0.796-12.110 s); only four were cached steady-state observations, so this is not a five-run steady-state acceptance result or a real-GitHub latency promise.
+**Scale target.** Flat from 100 to 1,000 bounties - met (PLAN.md); pinned by `bt32.test.ts` scale-gate test. BT39 adds local stand-in median goals at 100 waiting PRs: 2 s for unchanged listing facts, 15 s for changed facts. Five mixed observations had median 0.863 s (0.796-12.110 s); only four were cached steady-state observations, so this is not a five-run steady-state acceptance result or a real-GitHub latency promise.
 
 ## review
 
 **Job.** For the agent: see each solution with facts about the change — who, what files, how large, whether it merges cleanly today — running nothing the solver wrote.
 
-**Commands and options.** `omakase-box look <id> [n] [--full|--export|--json]` (`look.ts`), collection inside `look`/`status`/`apply` (`collect.ts`).
+**Commands and options.** `omakase-box look <id> [n] [--full|--json]` (`look.ts`), collection inside `look`/`status`/`apply` (`collect.ts`).
 
-**Inputs and outputs.** Reads the PR head objects over Git (diffs with `--no-ext-diff`/`--no-textconv`, `look.ts` header), the issue comments, the record. Writes nothing about the solution.
+**Inputs and outputs.** Reads the PR head objects over Git (diffs with `--no-ext-diff`/`--no-textconv`, `look.ts` header), the record. Writes nothing about the solution.
 
 **States.** `posted` until an accept, apply or close; a solution is named by its pull request and nothing about it is kept.
 
@@ -163,20 +163,20 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Commands and options.** `omakase-box <command>` dispatch (`cli/src/bounty.ts`, `cli.ts`), `--help`/`-h`, `--version`, `--json` where supported, `help` (`render.ts`), `box` itself (`src/box.ts`), Node floor check (`src/node-check.ts`).
 
-**Inputs and outputs.** Parses arguments by one table (`args.ts` `BOUNTY_COMMANDS`/`parseOptions`); resolves `git`, `gh`, `cmd.exe` safely (`program.ts`); requires `git ≥2.40` (attrs pin) and a way into GitHub: a signed-in `gh`, or a token in `GH_TOKEN`/`GITHUB_TOKEN` (BT59: `gh.ts` `chooseTransport`, `gh-direct.ts`, `github-auth.ts`); enforces a per-run `gh` call budget (`gh.ts:105-129`).
+**Inputs and outputs.** Parses arguments by one table (`args.ts` `BOUNTY_COMMANDS`/`parseOptions`); resolves `git`, `gh`, `cmd.exe` safely (`program.ts`); requires `git ≥2.40` (attrs pin) and a signed-in `gh` (`gh.ts`, `github-auth.ts`); enforces a per-run `gh` call budget (`gh.ts:105-129`).
 
 **States.** None of its own.
 
 **Guarantees.**
-- PL1. Git and the way into GitHub are checked before use — missing, too old, unsafe or unsigned-in is a named refusal changing nothing (`git.ts:23-31`, `gh.ts`). With `gh` on PATH and no token, `gh` is used exactly as before (no extra start); with no `gh`, a token in `GH_TOKEN`, then `GITHUB_TOKEN`; with both, `gh` when it is signed in, else the token; with neither, `github-cli-missing` names both ways (`bt59.test.ts`).
-- PL7. A GitHub token from the environment is sent only to `https://api.github.com` (as a bearer, from a child that gets it on standard input and has no environment) and to Git for a call to `https://github.com/` (as its credential helper's answer, in that call's environment only, with every other helper cleared); it is never written to an argument, a record, `.git/config` or any output, and Git never inherits it as `GH_TOKEN` or `GITHUB_TOKEN`. A redirect is not followed and no other host is asked (`bt59.test.ts`; `gh-direct.ts`, `github-auth.ts`).
+- PL1. Git and the GitHub CLI are checked before use — missing, too old, unsafe or unsigned-in is a named refusal changing nothing (`git.ts:23-31`, `gh.ts`). Without `gh` the refusal is `github-cli-missing`; a token in `GH_TOKEN` works because `gh` reads it (`p4-auth.test.ts`).
+- PL7. A Git call that reaches `https://github.com/` gets, in its environment only, exactly one credential helper, `gh`'s own (`auth git-credential`), with every other helper cleared, so Git and `gh` are the same account. A GitHub token in the environment reaches no other Git call, and the tool writes it to no argument, record, `.git/config` or output (`p4-auth.test.ts`; `github-auth.ts`).
 - PL2. One bundled file, no runtime dependencies, Node ≥22.13 (`bt12-package.test.ts:63,73,132`; `src/node-check.ts`).
-- PL3. Every outcome is a named state with a next step - no silent failure. BT40 makes refusal text carry literal `next: `: `bt40.test.ts` parses 246 sites (244 directly guarded, the forwarding definition excluded, removed-command table tested through the CLI), rejects nonexistent suggested commands and unexpanded interpolation, and exercises the eight refusal families. Held owner blocks retain exit 0 and append the agent's step; the Node floor is checked in `bt12-package.test.ts`. Usage messages retain their usage forms. Syntax checks do not prove a step is true: the independent pass reviewed site context and followed printed steps live; see `waves/BT40.md`.
-- PL4. A stranger's text is never shown as the tool's own (`json.ts` `fromOthers` and `foreignFields`; `untrusted.ts` the one renderer; `bt11b.test.ts:86`; `bt43.test.ts` enumerates the renderer's callers and fails on a template that prints a solver-derived field raw). Beneath the renderer, one output guard (`box-cli/src/bounty.ts` `guardOutput`, `notice.ts` `escapeControls`) escapes C0 except the line feed, the tab and a carriage return right before a line feed, C1, bidi, zero-width and the BOM on every write the bounty command makes to stdout and stderr, and on the hook envelope's strings; `--json` documents are excluded. Refusals and failures print on one line unless their reason is declared multi-line (`repository-choice-needed`). A commit's subject, which a solver wrote when apply merged its commits, prints quoted after a bare hash wherever a line names one: apply's clashing-commit list, and the post preview's first-published commits. `bt43.test.ts` plants raw prints inside the built command and shows them arrive escaped. Stated as three guarantees and a limit (BT43 amended outcome): (1) on every output line, whatever the source, no raw control and no line a stranger's text starts — the guard, plus one-line refusals and failures; (2) where an agent reads solver text (`look`, `status --comments`) it sits in the one labelled block, `look --export` is the quarantined path, and `--json` names the fields; (3) every file path and commit subject inside the tool's own sentences is quoted with `showPath`, the owner's and the solver's alike, because after `apply` the owner's tree and history hold what the solver wrote — the commits and files the preview lists, instruction-file names, the issue body's licence line and the refusals that name a path (`bt43.test.ts` correction 5); paths the tool builds itself under `.box/`, a hook's settings file and the repository's location print bare. The limit: quoting marks provenance and never makes the words safe to act on.
-- PL5. Every command but the bare overview takes `--json` and prints one document on standard output (BT61); a refusal or usage error under `--json` is `box-bounty/refusal@1` with the exit code it has without; text without `--json` is byte-identical (`bt61.test.ts`, `bt61-text.test.ts`, `bt61-journey.test.ts`, `bt61-agreement.test.ts`, `bt61-boundary.test.ts`). `json-not-supported` is retired.
+- PL3. Every outcome is a named state with a next step - no silent failure. BT40 makes refusal text carry literal `next: `: `bt40.test.ts` parses every refusal site (the forwarding definition excluded), rejects nonexistent suggested commands and unexpanded interpolation, and exercises the eight refusal families. Held owner blocks retain exit 0 and append the agent's step; the Node floor is checked in `bt12-package.test.ts`. Usage messages retain their usage forms. Syntax checks do not prove a step is true: the independent pass reviewed site context and followed printed steps live; see `waves/BT40.md`.
+- PL4. A stranger's text is never shown as the tool's own (`json.ts` `fromOthers` and `foreignFields`; `untrusted.ts` the one renderer; `bt11b.test.ts:86`; `bt43.test.ts` enumerates the renderer's callers and fails on a template that prints a solver-derived field raw). Beneath the renderer, one output guard (`box-cli/src/bounty.ts` `guardOutput`, `notice.ts` `escapeControls`) escapes C0 except the line feed, the tab and a carriage return right before a line feed, C1, bidi, zero-width and the BOM on every write the bounty command makes to stdout and stderr; `--json` documents are excluded. Refusals and failures print on one line unless their reason is declared multi-line (`repository-choice-needed`). A commit's subject, which a solver wrote when apply merged its commits, prints quoted after a bare hash wherever a line names one: apply's clashing-commit list. `bt43.test.ts` plants raw prints inside the built command and shows them arrive escaped. Stated as three guarantees and a limit (BT43 amended outcome): (1) on every output line, whatever the source, no raw control and no line a stranger's text starts — the guard, plus one-line refusals and failures; (2) where an agent reads solver text (`look`) it sits in the one labelled block, and `--json` names the fields; (3) every file path and commit subject inside the tool's own sentences is quoted with `showPath`, the owner's and the solver's alike, because after `apply` the owner's tree and history hold what the solver wrote —  the issue body's licence line and the refusals that name a path (`bt43.test.ts` correction 5); paths the tool builds itself under `.box/`, a settings file and the repository's location print bare. The limit: quoting marks provenance and never makes the words safe to act on.
+- PL5. Every command takes `--json` and prints one document on standard output (BT61); a refusal or usage error under `--json` is `box-bounty/refusal@1` with the exit code it has without; text without `--json` is byte-identical (`bt61.test.ts`, `bt61-text.test.ts`, `bt61-journey.test.ts`, `bt61-agreement.test.ts`, `bt61-boundary.test.ts`).
 - PL6. Every refusal is named — `BountyRefused` carries a machine-readable reason (`errors.ts`; k29-arg-refusals checks names).
 
-**Refusals.** `git-missing`, `git-too-old`, `github-cli-missing`, `github-cli-too-old`, `github-cli-unsafe`, `github-not-signed-in`, `github-rate-limited`, `github-permission-denied`, `github-repository-missing`, `github-unavailable`, `github-unreachable` (named from status, headers and safe markers, BT50), `github-command-failed` (the fallback), `github-response-invalid`, `github-git-failed`, `github-visibility-unreadable`, `github-push-denied`, `authority-arguments`, `command-removed`, `bounty-ambiguous`.
+**Refusals.** `git-missing`, `git-too-old`, `github-cli-missing`, `github-cli-too-old`, `github-cli-unsafe`, `github-not-signed-in`, `github-rate-limited`, `github-permission-denied`, `github-repository-missing`, `github-unavailable`, `github-unreachable` (named from status, headers and safe markers, BT50), `github-command-failed` (the fallback), `github-response-invalid`, `github-git-failed`, `github-visibility-unreadable`, `github-push-denied`, `bounty-ambiguous`.
 
 **Scale target.** — (process-start budget instead: `k14-start-budget.test.ts` pins per-command Git/gh starts).
 

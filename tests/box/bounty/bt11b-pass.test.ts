@@ -55,10 +55,7 @@ describe('the parser, attacked further', () => {
   });
 });
 
-// The format block's version member is tied to its key set: a block claiming
-// v3 without `payment`, or any older version carrying it, is not a block this
-// tool wrote. bt10's pins cover v3-without-payment; these are the other two
-// directions.
+// The format block's key set is fixed: a version-2 block carrying `payment` is not a block this tool wrote.
 describe('the format block, wrongly versioned', () => {
   it('a version-2 block that carries payment is invalid', () => fixture(({ repo, id, state }) => {
     const posted = state().issues[0]!.body;
@@ -67,16 +64,6 @@ describe('the format block, wrongly versioned', () => {
     expect(readFormat(injected).kind).toBe('invalid');
   }, 'Repair app'));
 
-  it('a version-3 block whose payment member is off-shape is invalid', () => fixture5(({ repo, id, scratch, state }) => {
-    const posted = state().issues[0]!.body.replace('"schemaVersion":2', '"schemaVersion":3').replace('"terms":"merged-solution-earns-whole"', '"terms":"merged-solution-earns-whole","payment":{"method":"stripe-link","where":"pull-request-description","prefix":"pay-to:"}');
-    expect(readFormat(posted).kind).toBe('present');
-    expect(readFormat(posted.replace('"method":"stripe-link"', '"method":"paypal"')).kind).toBe('invalid');
-    expect(readFormat(posted.replace('"where":"pull-request-description"', '"where":"issue-comment"')).kind).toBe('invalid');
-    expect(readFormat(posted.replace('"prefix":"pay-to:"', '"prefix":"pay_to:"')).kind).toBe('invalid');
-    expect(readFormat(posted.replace('"prefix":"pay-to:"', '"prefix":"pay-to:","extra":1')).kind).toBe('invalid');
-    // and v3 with the member deleted outright — the missing case from bt10's direction
-    expect(readFormat(posted.replace(',"payment":{"method":"stripe-link","where":"pull-request-description","prefix":"pay-to:"}', '')).kind).toBe('invalid');
-  }, 'Repair app'));
 });
 
 // Whom the message names: the merged solution's solver and pull request,

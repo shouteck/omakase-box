@@ -164,10 +164,6 @@
    "surface",
    "exit-sites"
   ],
-  "packages/box-bounty/gh-direct.ts": [
-   "surface",
-   "exit-sites"
-  ],
   "packages/box-bounty/gh.ts": [
    "surface",
    "exit-sites"
@@ -265,10 +261,6 @@
    "exit-sites"
   ],
   "packages/box-bounty/untrusted.ts": [
-   "surface",
-   "exit-sites"
-  ],
-  "packages/box-bounty/wait.ts": [
    "surface",
    "exit-sites"
   ],

@@ -5,7 +5,7 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BountyRefused, LOOK_BYTES_MAX, lookBounty, postBounty, previewPost } from '../../../packages/box-bounty/index.js';
+import { BountyRefused, LOOK_BYTES_MAX, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
 import { ISSUE_BODY_MAX } from '../../../packages/box-bounty/issue.js';
 import { postedFixture, unpostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, ownerSays, unfinishedId, write } from './support.js';
@@ -18,10 +18,15 @@ const refusal = (action: () => unknown): BountyRefused => {
 const box = (repo: string, ...args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args, '--repo', repo], { encoding: 'utf8', env: process.env, maxBuffer: 64 * 1024 * 1024 });
 const asked = (repo: string) => ({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '1' });
 const setTask = (repo: string, text: string): void => write(repo, 'TASK.md', text);
-// The listing's own text around the task, read from the preview, which prints <id> where a post puts its 15-character id.
-const bodyAround = (repo: string): number => {
-  setTask(repo, 'x');
-  return [...previewPost(asked(repo)).publication!.body.replaceAll('<id>', 'bt-000000000000')].length - 1;
+// The listing's own text around the task, read from the issue a one-character task posts in a world of its own.
+const bodyAround = (): number => {
+  let around = 0;
+  unpostedFixture(({ repo, state }) => {
+    setTask(repo, 'x');
+    postBounty(asked(repo));
+    around = [...state().issues[0]!.body].length - 1;
+  });
+  return around;
 };
 
 describe('BT49 an issue over GitHub\'s size is refused before anything goes out', () => {
@@ -42,7 +47,7 @@ describe('BT49 an issue over GitHub\'s size is refused before anything goes out'
   }));
 
   it('a body that crosses the limit only with the template is refused at its exact count', () => unpostedFixture(({ repo, bare, state }) => {
-    const around = bodyAround(repo);
+    const around = bodyAround();
     setTask(repo, 'y'.repeat(ISSUE_BODY_MAX - around + 1));
     const error = refusal(() => postBounty(asked(repo)));
     expect(error.reason).toBe('issue-too-large');
@@ -51,7 +56,7 @@ describe('BT49 an issue over GitHub\'s size is refused before anything goes out'
   }));
 
   it('a body at exactly the limit goes out, counted in code points', () => unpostedFixture(({ repo, state }) => {
-    const around = bodyAround(repo);
+    const around = bodyAround();
     // Two UTF-16 units each: counting units would refuse this one.
     setTask(repo, '\u{1F600}'.repeat(ISSUE_BODY_MAX - around));
     expect(postBounty(asked(repo)).outcome).toBe('posted');
@@ -65,10 +70,6 @@ describe('BT49 an issue over GitHub\'s size is refused before anything goes out'
     unchanged(repo, bare, state().issues.length);
   }));
 
-  it('the preview refuses an over-size task before anything goes out', () => unpostedFixture(({ repo }) => {
-    setTask(repo, 'y'.repeat(ISSUE_BODY_MAX + 1));
-    expect(refusal(() => previewPost(asked(repo))).reason).toBe('issue-too-large');
-  }));
 });
 
 describe('BT49 a change too large to show says so', () => {
@@ -122,12 +123,4 @@ describe('BT49 a change too large to show says so', () => {
     expect(doc['diff']).toBe(result.diff);
   }));
 
-  it('--export still writes the whole change', () => postedFixture(({ repo, id, pr }) => {
-    pr('solver', { 'huge.txt': sized(OVER) });
-    const run = box(repo, 'look', id, '2', '--export');
-    expect(run.status).toBe(0);
-    expect(run.stdout).toContain('exported, not printed');
-    expect(run.stdout).not.toContain('solver line of exactly');
-    expect(Number(/(\d+) byte\(s\)/.exec(run.stdout)![1])).toBeGreaterThan(OVER);
-  }));
 });

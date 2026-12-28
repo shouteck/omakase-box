@@ -31,12 +31,6 @@ if (command === 'setup') {
   else for (const line of result.lines) (result.code === 0 ? console.log : console.error)(line);
   process.exit(result.code);
 }
-if (command === 'export' || command === 'verify' || command === 'trace') {
-  // Removed with the older Box platform, not silently: the refusal names
-  // `command-removed` like every other retired command.
-  console.error(`omakase-box ${command}: command-removed — this command belonged to the older Box platform, retired on 18 October 2026; omakase-box is the product`);
-  process.exit(2);
-}
 // BT63: the command is the product's name, so the words after it are the bounty commands. `omakase-box bounty <x>`
 // stays accepted, silently: a script or an instruction block written against the old form keeps working.
 // No top-level await: the artifact's build target stays parseable well below the declared Node floor so a

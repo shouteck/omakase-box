@@ -29,9 +29,8 @@ describe('the bounty and platform reads are derived from the tests', () => {
   const bountyReads = repoReads(root, 'tests/box');
   const platformReads = repoReads(root, 'tests/platform');
 
-  it('the real bounty tests read the website files they name (charge-words through a .js import, and hint.ts)', () => {
+  it('the real bounty tests read the website files they name (charge-words through a .js import)', () => {
     expect(bountyReads.has('packages/box-platform/src/charge-words.ts')).toBe(true);
-    expect(bountyReads.has('packages/box-platform/src/hint.ts')).toBe(true);
   });
 
   it('every literal packages/box-platform path a bounty test names is a derived read (the scan misses none)', () => {

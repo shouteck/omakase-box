@@ -28,7 +28,7 @@ To get paid, connect Stripe or PayPal, or list another way, at ${origin}/me/. Th
 
 ## Post a bounty
 
-1. omakase-box post --task TASK.md --reward <dollars>: publish it on GitHub. Add --preview to see what becomes public first.
+1. omakase-box post --task TASK.md --reward <dollars>: publish it on GitHub.
 2. omakase-box look <id> <n>: read a solution
 3. omakase-box accept <id> <n> <commit>: accept it, which starts the payment
 

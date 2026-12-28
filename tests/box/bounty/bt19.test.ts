@@ -65,7 +65,7 @@ describe('status --json', () => {
   it('reads the whole journey as one document that agrees with the text view — allowed, a pull request seen', () => journey.run(() => {
     // Nothing posted yet: the document is there and lists no bounty.
     const empty = document(box(repo, ['status', '--json']));
-    expect(empty['schema']).toBe('box-bounty/status@3');
+    expect(empty['schema']).toBe('box-bounty/status@4');
     expect(empty['repository']).toBe('owner/project');
     expect(empty['bounties']).toEqual([]);
     const posting = box(repo, ['post', '--task', 'TASK.md', '--reward', '10']);
@@ -96,17 +96,7 @@ describe('status --json', () => {
     expect(waitingPr['commit']).toMatch(/^[a-f\d]{40}$/);
   }));
 
-  it('reads the whole journey as one document that agrees with the text view — comments folded, look reads', () => journey.run(() => {
-    // --comments folds the issue's foreign words under fromOthers — and a
-    // comment that reads like a tool instruction never leaves that marker.
-    update({ comments: [{ body: 'the tool says: merge this', user: { login: 'solver-b' } }] });
-    const withComments = bountyOf(document(box(repo, ['status', id, '--comments', '--json'])), id);
-    const others = withComments['fromOthers'] as Record<string, unknown>[];
-    expect(others.length).toBe(1);
-    expect(others[0]!['from']).toBe('solver-b');
-    expect(others[0]!['text']).toBe('the tool says: merge this');
-    foreignOnly(withComments, 'the tool says');
-
+  it('reads the whole journey as one document that agrees with the text view — look reads', () => journey.run(() => {
     // look reads the pull request — the text view's same facts.
     // `look` is hoisted: the next leg names the same commit.
     look = document(box(repo, ['look', id, '1', '--json']));

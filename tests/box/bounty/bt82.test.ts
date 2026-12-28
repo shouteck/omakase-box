@@ -24,13 +24,10 @@ const EXPECTED = [
   'github-write packages/box-bounty/attempt.ts openPullRequest', // BT115: submit opens the one pull request
   'git-push packages/box-bounty/attempt.ts pushBranch', // BT115: submit pushes the solver's branch, never forced
   // GraphQL queries: they pass a payload but only read; listed so the set-aside is visible
-  'graphql-read packages/box-bounty/attempt.ts readNotes',
   'graphql-read packages/box-bounty/close.ts closingIssue',
   'graphql-read packages/box-bounty/close.ts closingPullRequest',
   'graphql-read packages/box-bounty/github-bounty.ts askEdits', // BT118: the same question for all listed issues at once
-  'graphql-read packages/box-bounty/github-bounty.ts editedByOther',
-  // The board's one send
-  'board-send packages/box-bounty/board.ts sendHint'
+  'graphql-read packages/box-bounty/github-bounty.ts editedByOther'
 ].sort();
 
 describe('BT82: the exits', () => {
@@ -41,8 +38,8 @@ describe('BT82: the exits', () => {
     expect(found, sites.map(s => `${s.kind} ${s.file}:${s.line} ${s.fn} — ${s.detail}`).join('\n')).toEqual(EXPECTED);
   });
 
-  it('finds at least the 17 outward sends the tool has, so a broken walker cannot pass empty', () => {
-    expect(sites.filter(s => s.kind !== 'graphql-read').length).toBeGreaterThanOrEqual(17);
+  it('finds at least the 16 outward sends the tool has, so a broken walker cannot pass empty', () => {
+    expect(sites.filter(s => s.kind !== 'graphql-read').length).toBeGreaterThanOrEqual(16);
   });
 
   it('finds no way out it cannot name', () => {

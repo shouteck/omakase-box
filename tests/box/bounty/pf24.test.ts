@@ -158,11 +158,11 @@ describe('discover', () => {
     expect(readdirSync(testHome)).toEqual([]);
   });
 
-  it('the refused options: each one typed is refused in one line, and --json is the one option left', () => {
+  it('the removed options: each one typed is the one usage error, and --json is the one option left', () => {
     for (const flag of ['--language', '--any-language', '--min-reward', '--from']) {
       const refused = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'discover', flag, 'x'], { encoding: 'utf8', env: process.env, timeout: 60000 });
-      expect(refused.status).not.toBe(0);
-      expect(refused.stderr).toContain('discover lists every open bounty now; next: omakase-box discover');
+      expect(refused.status).toBe(2);
+      expect(refused.stderr).toBe('omakase-box help lists the commands\n');
     }
   });
 
@@ -170,7 +170,7 @@ describe('discover', () => {
     const help = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'help'], { encoding: 'utf8', env: process.env, timeout: 60000 });
     expect(help.stdout.startsWith('omakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n')).toBe(true);
     expect(help.stdout).toContain('  discover                     list open bounties\n');
-    expect(help.stdout).toContain('Needs git 2.40 and GitHub CLI 2.0, signed in (or GH_TOKEN).\n');
+    expect(help.stdout).toContain('Needs git 2.40 and GitHub CLI 2.0, signed in.\n');
     expect(help.stdout).not.toContain('once the owner allows solving');
     const own = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'discover', '--help'], { encoding: 'utf8', env: process.env, timeout: 60000 });
     expect(own.stdout.split('\n')[0]).toBe('usage: omakase-box discover [--json]');

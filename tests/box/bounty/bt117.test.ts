@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { acceptBounty, applyBounty, closeBounty, loadRecord, lookBounty, postBounty, renderHelp, renderStatus, statusDocument, previewPost } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, applyBounty, closeBounty, loadRecord, lookBounty, postBounty, renderHelp, renderStatus, statusDocument } from '../../../packages/box-bounty/index.js';
 import { readFormat, renderFormat } from '../../../packages/box-bounty/format.js';
 import { fixture, headOfPull, postedFixture, refused, sharedFixture, type GithubFixture, unpostedFixture } from './github-fixture.js';
 import { git, readRecordRaw, runRoot, writeRecordRaw, unfinishedId } from './support.js';
@@ -110,17 +110,6 @@ describe('BT117: no command touches a ref of shared notes', { timeout: 180000 },
       });
     }
   });
-
-  // A preview reads the repository's public commits as a post does, so it fetches; it sends nothing and keeps no ref.
-  it('a preview and help never push, and leave no ref', () => postedFixture(world => {
-    const refs = git(world.repo, ['for-each-ref']);
-    const trace = traceGit(() => {
-      previewPost({ root: world.repo, taskPath: otherTask('Another task'), reward: '1' });
-      renderHelp();
-    });
-    expect(trace).not.toMatch(/git push\b/);
-    expect(git(world.repo, ['for-each-ref'])).toBe(refs);
-  }));
 
   it('a post leaves the worktree and the branches as they were', () => unpostedFixture(({ repo }) => {
     const before = [git(repo, ['status', '--porcelain']), git(repo, ['branch', '--list'])];

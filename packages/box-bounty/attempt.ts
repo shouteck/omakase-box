@@ -1,65 +1,21 @@
 // A taken attempt, followed to its end (PF26): `submit` marks the draft ready for the poster's review, and `status`
-// says where it stands — the pull request on GitHub, what others wrote on it (marked as theirs), merged or closed,
+// says where it stands — the pull request on GitHub, merged or closed,
 // and whether it is paid and how. GitHub is the only record of what was submitted. Payment is read from the website's
 // public answers only: the tool holds no session and needs none. Connecting a way to be paid is a person's step there.
 import { tmpdir } from 'node:os';
 import { acceptanceOf } from './accept.js';
 import { boardAddress, readBountyView } from './board.js';
 import { BountyRefused } from './errors.js';
-import { api, invalid, isObject, pages, pushOrRefuse, READABLE_LOGIN, readOnlyApi, redact, remoteUrl, signedAccount } from './gh.js';
+import { api, invalid, isObject, pages, pushOrRefuse, readOnlyApi, remoteUrl, signedAccount } from './gh.js';
 import { git, gitOutcome } from './git.js';
 import { repositoryAddress } from './repository.js';
 import { publicText } from './format.js';
 import { bountyFacts, ID, loadTaken, takenBounties, type Facts, type Taken } from './take.js';
-import { solverAccount, solverBlock, solverPayee } from './untrusted.js';
+import { solverPayee } from './untrusted.js';
 
 type BountyView = NonNullable<ReturnType<typeof readBountyView>>;
 
-/** What someone wrote on the pull request: a comment, a review, or a review's comment on a line. */
-interface Note { readonly author: string | null; readonly at: string; readonly kind: 'comment' | 'review' | 'line comment'; readonly verdict: string | null; readonly path: string | null; readonly body: string }
-interface Notes { readonly notes: readonly Note[]; readonly notShown: number }
-
-const SHOWN = 50;
-const QUERY = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){
-comments(last:${SHOWN}){totalCount nodes{author{login} body createdAt}}
-reviews(last:${SHOWN}){totalCount nodes{author{login} body state submittedAt comments(first:${SHOWN}){totalCount nodes{author{login} body path createdAt}}}}}}}`;
-
-const loginOf = (value: unknown): string | null => isObject(value) && typeof value['login'] === 'string' && READABLE_LOGIN.test(value['login']) ? value['login'] : null;
 const unreadable = (): never => invalid('github-response-invalid', 'GitHub returned an unreadable pull request; nothing changed; next: check gh auth status, then run the same command again');
-
-/** What others wrote on a pull request, in one read. */
-function readNotes(root: string, repository: string, number: number): Notes {
-  const [owner, name] = repository.split('/');
-  const data = api(root, 'graphql', { query: QUERY, variables: { owner, name, number } });
-  const pr = isObject(data) && isObject(data['data']) && isObject(data['data']['repository']) ? data['data']['repository']['pullRequest'] : undefined;
-  if (!isObject(pr) || !isObject(pr['comments']) || !isObject(pr['reviews'])) return unreadable();
-  const notes: Note[] = [];
-  let total = 0;
-  const list = (connection: unknown): unknown[] => {
-    if (!isObject(connection) || !Array.isArray(connection['nodes']) || !Number.isSafeInteger(connection['totalCount'])) return unreadable();
-    total += connection['totalCount'] as number;
-    return connection['nodes'];
-  };
-  const at = (value: unknown): string => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : unreadable();
-  const text = (value: unknown): string => typeof value === 'string' ? redact(value) : unreadable();
-  for (const node of list(pr['comments'])) {
-    if (!isObject(node)) return unreadable();
-    notes.push({ author: loginOf(node['author']), at: at(node['createdAt']), kind: 'comment', verdict: null, path: null, body: text(node['body']) });
-  }
-  for (const review of list(pr['reviews'])) {
-    if (!isObject(review) || typeof review['state'] !== 'string') return unreadable();
-    // A review with no words of its own still says something when it approves or asks for changes.
-    const verdict = review['state'] === 'APPROVED' ? 'approved' : review['state'] === 'CHANGES_REQUESTED' ? 'asked for changes' : null;
-    if (text(review['body']) !== '' || verdict !== null) notes.push({ author: loginOf(review['author']), at: at(review['submittedAt']), kind: 'review', verdict, path: null, body: text(review['body']) });
-    else total -= 1;
-    for (const line of list(review['comments'])) {
-      if (!isObject(line)) return unreadable();
-      notes.push({ author: loginOf(line['author']), at: at(line['createdAt']), kind: 'line comment', verdict: null, path: typeof line['path'] === 'string' ? line['path'] : null, body: text(line['body']) });
-    }
-  }
-  notes.sort((a, b) => a.at.localeCompare(b.at));
-  return { notes, notShown: Math.max(0, total - notes.length) };
-}
 
 function takenOrRefuse(id: string): Taken {
   const taken = loadTaken(id);
@@ -351,23 +307,6 @@ function acceptedLine(id: string, view: BountyView | null, poster: string | null
   }
 }
 
-/** The notes a `status --comments` shows after its line: what others wrote, marked as theirs (PF26). */
-function commentLines(attempt: Notes, poster: string | null, solver: string | null): string[] {
-  const same = (a: string | null, b: string | null): boolean => a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
-  const fromPoster = attempt.notes.filter(note => same(note.author, poster)).length;
-  const yours = attempt.notes.filter(note => same(note.author, solver) && !same(note.author, poster)).length;
-  const lines = [`  on the pull request: ${attempt.notes.length} comment(s) and review(s)${poster === null ? '' : `, ${fromPoster} from the account that posted this bounty`}${yours === 0 ? '' : `, ${yours} of your own`}; latest ${attempt.notes.at(-1)?.at ?? 'none'}${attempt.notShown > 0 ? `; ${attempt.notShown} more on GitHub, not shown` : ''}`];
-  lines.push(`  ${attempt.notes.length} written on GitHub, not by the tool:`);
-  for (const note of attempt.notes) {
-    const who = note.author === null ? 'an account whose name could not be read' : solverAccount(note.author);
-    const role = same(note.author, poster) && same(note.author, solver) ? ' (you; you also posted this bounty)' : same(note.author, poster) ? ' (the account that posted this bounty)' : same(note.author, solver) ? ' (you)' : '';
-    const what = note.kind === 'review' ? `review${note.verdict === null ? '' : `, ${note.verdict}`}` : note.kind === 'line comment' ? `comment on ${note.path === null ? 'a line' : JSON.stringify(note.path.slice(0, 200))}` : 'comment';
-    lines.push(`    ${who}${role}, ${what}, at ${note.at}:`);
-    if (note.body !== '') lines.push(...solverBlock('other account', note.body.split('\n'), '      '));
-  }
-  return lines;
-}
-
 // ---- status ----
 
 /** A closed issue whose website answer names no accepted solution (BT117): the acceptance GitHub shows for the bounty, read from the
@@ -392,29 +331,26 @@ function takenStatus(taken: Taken, view: BountyView | null): string {
   return shown === null ? `${id} closed, nothing accepted` : `${id} closed, #${shown.n} was accepted`;
 }
 
-/** The solver's line for a pull request, and with --comments what others wrote on it. `taken` is null without the work folder. */
-function pullStatus(id: string, root: string, repository: string, pull: OwnPull, view: BountyView | null, login: string, taken: Taken | null, comments: boolean): string {
+/** The solver's line for a pull request. `taken` is null without the work folder. */
+function pullStatus(id: string, pull: OwnPull, view: BountyView | null, login: string, taken: Taken | null): string {
   const poster = view?.poster ?? taken?.poster ?? null;
   const who = poster === null ? 'the poster' : `@${poster}`;
   // A merge into the bounty branch counts as accepted, with or without an accept (BT109).
   const accepted = pull.state === 'merged' || view?.accepted === pull.number;
   // BT117: the issue is closed on GitHub, and the website names no accepted solution: GitHub says who, if anyone, was accepted.
   const closed = !accepted && view?.accepted == null && taken !== null && poster !== null && issueNow(taken) === 'closed' ? closedLine(taken, poster, view, login) : null;
-  const line = accepted ? acceptedLine(id, view, poster, login)
+  return accepted ? acceptedLine(id, view, poster, login)
     : closed !== null ? closed
     : view !== null && view.accepted !== null ? `${id} not accepted, #${view.accepted} was`
     : view?.state === 'closed' ? `${id} closed, nothing accepted`
     : pull.state === 'closed' ? `${id} pull request #${pull.number} closed on GitHub without a merge; nothing accepted`
     : pull.draft ? `${id} draft #${pull.number}; next: omakase-box submit ${id}`
     : `${id} submitted #${pull.number}, waiting for ${who}`;
-  return comments ? [line, ...commentLines(readNotes(root, repository, pull.number), poster, login)].join('\n') : line;
 }
 
-// ---- status ----
-
 /** `status <id>` with the work folder there (BT109): one line that says how it stands, read from GitHub and the website's
-    public answer; with --comments, what others wrote follows it. */
-export function attemptStatus(id: string, options: { readonly comments?: boolean } = {}): string {
+    public answer. Without GitHub, a solution the website names as accepted is still said. */
+export function attemptStatus(id: string): string {
   const taken = takenOrRefuse(id);
   let login: string;
   let pull: OwnPull | null;
@@ -422,22 +358,23 @@ export function attemptStatus(id: string, options: { readonly comments?: boolean
     login = signedAccount(taken.workspace);
     pull = ownPull(taken.workspace, taken.repository, id, login);
   } catch (error) {
-    if (error instanceof BountyRefused) return `${id} in progress in ${taken.workspace}; GitHub could not be read`;
-    throw error;
+    if (!(error instanceof BountyRefused)) throw error;
+    const view = readBountyView(id);
+    return view?.accepted != null ? takenStatus(taken, view) : `${id} in progress in ${taken.workspace}; GitHub could not be read`;
   }
   const view = readBountyView(id);
-  return pull === null ? takenStatus(taken, view) : pullStatus(id, taken.workspace, taken.repository, pull, view, login, taken, options.comments === true);
+  return pull === null ? takenStatus(taken, view) : pullStatus(id, pull, view, login, taken);
 }
 
 /** `status <id>` without the work folder: the bounty as the website names it, and this account's pull request on it, so a
     solver who deleted the folder still follows payment. Null: the website names no such bounty, or there is no pull request. */
-export function submittedStatus(id: string, options: { readonly comments?: boolean } = {}): string | null {
+export function submittedStatus(id: string): string | null {
   if (!ID.test(id)) return null;
   const view = readBountyView(id);
   if (view === null || view.repository === null) return null;
   const login = signedAccount(tmpdir());
   const pull = ownPull(tmpdir(), view.repository, id, login);
-  return pull === null ? null : pullStatus(id, tmpdir(), view.repository, pull, view, login, null, options.comments === true);
+  return pull === null ? null : pullStatus(id, pull, view, login, null);
 }
 
 /** The takes on this computer, from their folders alone: no GitHub read. */

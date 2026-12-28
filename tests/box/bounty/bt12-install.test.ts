@@ -162,10 +162,6 @@ describe('one install command on an empty machine', () => {
     git(repo, ['remote', 'add', 'origin', REMOTE_URL]);
     git(repo, ['push', '-q', bare, 'main']);
 
-    const preview = box(['bounty', 'post', '--reward', '1', '--task', 'TASK.md', '--preview'], repo);
-    expect(preview.status, preview.stderr).toBe(0);
-    expect(preview.stdout).toContain('preview only');
-
     const posted = box(['bounty', 'post', '--reward', '1', '--task', 'TASK.md'], repo);
     expect(posted.status, `${posted.stdout}\n${posted.stderr}`).toBe(0);
     expect(posted.stdout).toContain('posted');

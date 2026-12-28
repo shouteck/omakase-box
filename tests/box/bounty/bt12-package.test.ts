@@ -240,7 +240,7 @@ describe('BT65: the packed setup acts only on exactly what it was asked', () => 
     expect(help.stdout).toContain('if you installed the skill with npx skills add shouteck/omakase-skills, just run npm install -g omakase-box');
     const typo = spawnSync(process.execPath, [entry, 'setup', '--remov'], { encoding: 'utf8', env });
     expect(typo.status, typo.stdout + typo.stderr).toBe(2);
-    expect(typo.stderr).toContain('did you mean --remove?');
+    expect(typo.stderr).toBe('omakase-box help lists the commands\n');
     expect(readdirSync(join(home, '.claude'))).toEqual([]);
     expect(readdirSync(join(home, '.agents'))).toEqual([]);
   });

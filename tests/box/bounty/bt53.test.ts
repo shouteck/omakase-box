@@ -6,9 +6,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { BOUNTY_COMMANDS, renderHelp, renderOverview } from '../../../packages/box-bounty/index.js';
+import { BOUNTY_COMMANDS, renderHelp } from '../../../packages/box-bounty/index.js';
 import { BOARD_DEFAULT } from '../../../packages/box-bounty/board.js';
-import { makeRepo } from './support.js';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const README = readFileSync(join(ROOT, 'README.md'), 'utf8');
@@ -36,9 +35,8 @@ describe('BT53: the README names only commands this build has', () => {
     expect(README).not.toMatch(/npm (?:i|install|uninstall)(?: -g)? box-bounty/);
   });
 
-  it('3. nothing says nobody is known to be watching: help, a bare run and the README', () => {
-    const repo = makeRepo({ 'TASK.md': 'task\n' });
-    for (const [name, text] of Object.entries({ help: renderHelp(), bare: renderOverview(repo), readme: README })) {
+  it('3. nothing says nobody is known to be watching: help and the README', () => {
+    for (const [name, text] of Object.entries({ help: renderHelp(), readme: README })) {
       expect(text.toLowerCase(), name).not.toContain('watching');
     }
   });
@@ -57,12 +55,4 @@ describe('BT53: the README names only commands this build has', () => {
     expect(README.split(BOARD_DEFAULT).length - 1).toBeGreaterThanOrEqual(1);
     for (const way of ['automatic', 'one click', 'by hand']) expect(README.toLowerCase(), way).toContain(way);
   });
-});
-
-// BT113: help, the bare run and the README remain; describe is removed.
-it('3. nothing says nobody is known to be watching: help, a bare run and the README', () => {
-  const repo = makeRepo({ 'TASK.md': 'task\n' });
-  for (const [name, text] of Object.entries({ help: renderHelp(), bare: renderOverview(repo), readme: README })) {
-    expect(text.toLowerCase(), name).not.toContain('watching');
-  }
 });
