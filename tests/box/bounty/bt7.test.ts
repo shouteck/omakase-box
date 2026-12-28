@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync, mkdirSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, loadRecord, lookBounty, postBounty, renderStatus, listGitHubAnswers } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, applyBounty, loadRecord, lookBounty, postBounty, renderStatus, listGitHubAnswers } from '../../../packages/box-bounty/index.js';
 import { BountyRefused } from '../../../packages/box-bounty/errors.js';
 import { fixture, postedFixture } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
@@ -93,7 +93,7 @@ describe('BT7a look', () => {
   it.each([
     ['the solver alone supplies the attributes', false],
     ['the owner committed the attributes too, and the solution replaces the program they run', true]
-  ] as const)('runs nothing a solver wrote or selected — hooks, filters, text conversion, merge drivers, a submodule, checkout-time attributes — through look and apply (%s)', (_name, ownerSelects) => postedFixture(context => {
+  ] as const)('runs nothing a solver wrote or selected — hooks, filters, text conversion, merge drivers, a submodule, checkout-time attributes — through look and accept (%s)', (_name, ownerSelects) => postedFixture(context => {
     const sentinel = join(context.scratch, 'solver-ran');
     const script = `require('node:fs').writeFileSync(${JSON.stringify(sentinel)}, 'EXECUTED');\n`;
     // Everything here is the solver's: the attributes that select the programs,
@@ -130,25 +130,9 @@ describe('BT7a look', () => {
       spawnSync('git', ['-c', 'core.hooksPath=/dev/null', '-C', ordinary.path, 'diff'], { encoding: 'utf8' });
       expect(existsSync(sentinel)).toBe(true);
     } finally { ordinary.remove(); rmSync(sentinel, { force: true }); }
-    if (ownerSelects) {
-      // Landing the merge is where the carried exposure lived: the owner's
-      // program is inside the owner's tree and the solution replaces it —
-      // once such a merge ran, the owner's own filter command ran the file
-      // the solution replaced. Since BT6b the tool refuses that merge by
-      // name, before the working tree, index or branch is touched.
-      expect(readFileSync(join(context.repo, 'trip.cjs'), 'utf8')).toBe(ownerScript);
-      expect(refusalOf(() => applyBounty(context.repo, context.id, 2, { commit: headOfPull(context, 2) }))).toBe('apply-unsafe-config');
-      expect(existsSync(sentinel)).toBe(false);
-      return;
-    }
-    // The solver supplies the attributes AND the program every configured
-    // command names — `node trip.cjs` resolves inside the tree the merge
-    // fills — so apply refuses by name before it can land anything.
-    expect(refusalOf(() => applyBounty(context.repo, context.id, 2, { commit: headOfPull(context, 2) }))).toBe('apply-unsafe-config');
+    // Accepting reads GitHub and Git objects only. The merge itself is `apply`'s, under the poster's own settings (bt6b).
+    acceptBounty(context.repo, context.id, 2, headOfPull(context, 2)!);
     expect(existsSync(sentinel)).toBe(false);
-    // Nothing landed: the solver's files never reached the working tree and
-    // the bounty is still posted.
-    expect(existsSync(join(context.repo, 'trip.cjs'))).toBe(false);
-    expect(loadRecord(context.repo, context.id).stage).toBe('posted');
+    if (ownerSelects) expect(readFileSync(join(context.repo, 'trip.cjs'), 'utf8')).toBe(ownerScript);
   }, { files: ownerSelects ? { ...files, '.gitattributes': '*.txt filter=trip merge=trip diff=trip\n', 'trip.cjs': ownerScript } : files }));
 });

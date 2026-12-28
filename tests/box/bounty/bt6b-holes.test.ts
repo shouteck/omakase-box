@@ -25,7 +25,7 @@ describe('pass holes — configured commands that still reached a solver program
 
     const applied = cli(repo, 'apply', id, String(n), shownCommit(repo, n));
     expect(applied.status).toBe(0);
-    expect(applied.stdout).toContain('applied');
+    expect(applied.stdout).toContain('Merged:');
     expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('fixed\n');
   });
 
@@ -62,7 +62,7 @@ describe('pass holes — configured commands that still reached a solver program
 
     const applied = cli(repo, 'apply', id, String(n), shownCommit(repo, n));
     expect(applied.status).toBe(0);
-    expect(applied.stdout).toContain('applied');
+    expect(applied.stdout).toContain('Merged:');
     expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('fixed\n');
   });
 });

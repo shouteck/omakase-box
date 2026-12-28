@@ -14,6 +14,8 @@ function machineB(world: GithubFixture) {
   const repo = join(runRoot('bt52-machine-b'), 'repo');
   execFileSync('git', ['-c', `safe.directory=${world.bare}`, 'clone', '--no-local', world.bare, repo], { encoding: 'utf8', stdio: 'pipe' });
   git(repo, ['remote', 'set-url', 'origin', 'git@github.com:owner/project.git']);
+  git(repo, ['config', 'user.name', 'Owner']);
+  git(repo, ['config', 'user.email', 'owner@test.invalid']);
   const on = <T>(action: () => T): T => action();
   return { repo, on };
 }

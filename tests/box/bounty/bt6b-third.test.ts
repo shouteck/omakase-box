@@ -25,7 +25,7 @@ describe('third pass — operand-level exec, option values and quoted data', () 
 
     const applied = cli(repo, 'apply', id, String(n), shownCommit(repo, n));
     expect(applied.status).toBe(0);
-    expect(applied.stdout).toContain('applied');
+    expect(applied.stdout).toContain('Merged:');
     expect(readFileSync(join(repo, 'zz.dat'), 'utf8')).toContain('a;b');
   });
 
@@ -42,6 +42,6 @@ describe('third pass — operand-level exec, option values and quoted data', () 
 
     const applied = cli(repo, 'apply', id, String(n), shownCommit(repo, n));
     expect(applied.status).toBe(0);
-    expect(applied.stdout).toContain('applied');
+    expect(applied.stdout).toContain('Merged:');
   });
 });
