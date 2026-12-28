@@ -190,6 +190,25 @@ describe('PF71: accepting starts a payment', () => {
     expect(await acceptance()).toBeNull();
   });
 
+  it('an edited comment is said on the page\'s answer, and only then', async () => {
+    const page = async () => (await (await handle(new Request(`${ORIGIN}/api/b/${ID}`), env)).json() as any).bounty;
+    await open([pull(7, SHA_A)]);
+    expect(await page()).not.toHaveProperty('accept_comment_edited');
+    say(`omakase accept ${ID} #7 ${SHA_A}`, 3, OWNER, true);
+    await look();
+    expect((await page()).accept_comment_edited).toBe(true);
+  });
+
+  it('an accept dated before automatic payment was on: nobody is named, and nothing is charged', async () => {
+    await open([pull(7, SHA_A)]);
+    accept(7, SHA_A, 3);
+    await env.DB.prepare('UPDATE automatic_payment SET on_at = ?').bind(at(10)).run();
+    await look(); await look();
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    expect((await (await handle(new Request(`${ORIGIN}/bounties/${ID}.json`), env)).json() as any).bounty.automatic_payment_to).toEqual([]);
+    expect(charged()).toHaveLength(0);
+  });
+
   it('unaccept before a charge: nothing is charged, and accepting B then pays B', async () => {
     await open([pull(7, SHA_A), pull(8, SHA_B)]);
     accept(7, SHA_A, 3); unaccept(4);
@@ -454,9 +473,8 @@ describe('PF73: an accepted bounty reads as accepted everywhere', () => {
     await refreshNow();
     const bounty = await detail();
     expect(bounty.state).toBe('accepted');
-    expect(bounty.accepted).toEqual({ pull_request: 8, commit: SHA_B, author: SOLVER, at: at(3) });
-    expect(bounty.open_to_answers).toBe(false);
-    expect(bounty.history).toContainEqual({ at: at(3), event: 'accepted: pull request #8', source: 'github' });
+    expect(bounty.accepted).toEqual({ pull_request: 8 });
+    expect((await read(`/bounties/${ID}.json`)).body.bounty.accepted).toEqual({ pull_request: 8, commit: SHA_B, author: SOLVER, at: at(3) });
     const feedIds = (body: any) => body.bounties.map((entry: { id: string }) => entry.id);
     expect(feedIds((await read('/bounties.json')).body)).not.toContain(ID);
     unaccept(6);
@@ -464,8 +482,6 @@ describe('PF73: an accepted bounty reads as accepted everywhere', () => {
     const again = await detail();
     expect(again.state).toBe('solutions-waiting');
     expect(again.accepted).toBeNull();
-    expect(again.open_to_answers).toBe(true);
-    expect(again.history.some((line: { event: string }) => line.event.startsWith('accepted'))).toBe(false);
     expect(feedIds((await read('/bounties.json')).body)).toContain(ID);
   });
 
@@ -481,9 +497,9 @@ describe('PF73: an accepted bounty reads as accepted everywhere', () => {
     await autoOff();
     accept(7, SHA_A, 3);
     await refreshNow();
-    const bounty = await detail();
-    expect(bounty.owed_now).toMatchObject({ state: 'owed', amount: 45, payees: [{ login: SOLVER }] });
-    expect(bounty.author_takes_stripe).toBe(true);
+    const { bounty } = (await read(`/bounties/${ID}.json`)).body;
+    expect(bounty.payment).toMatchObject({ state: 'owed', owed: { to: SOLVER, amount: 45 } });
+    expect(bounty.solution_list).toMatchObject([{ number: 7, author: SOLVER }]);
   });
 
   it('the poster sees it as due and the solver as owed; after payment the poster sees paid', async () => {

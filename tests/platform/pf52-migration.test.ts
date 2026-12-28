@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../../packages/box-platform/src/worker.js';
-import { mergePaymentFact } from '../../packages/box-platform/src/charge.js';
+import { automaticTo } from '../../packages/box-platform/src/charge.js';
 import { commitFor, type StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { MINUTE, rig, schemaFileAt, type Rig } from './support.js';
 import { StripeStandin } from './stripe-standin.js';
@@ -124,7 +124,7 @@ describe.each(['stripe'] as const)('PF52 migrated pre-PF52 data: %s scheduled wo
     expect(stripe.charged()).toHaveLength(scenario.postDeployMerge ? 1 : 0);
     expect(stripe.calls.filter(call => call.startsWith('POST /v1/payment_intents'))).toHaveLength(scenario.postDeployMerge ? 1 : 0);
     expect(await r.env.DB.prepare("SELECT COUNT(*) AS n FROM charges WHERE state = 'paid'").first()).toEqual({ n: scenario.postDeployMerge ? 1 : 0 });
-    if (!scenario.postDeployMerge) expect(await mergePaymentFact(r.env, ID, 'http://localhost')).toMatchObject({ will_pay: false, automatic_charge_off: true, reasons: expect.arrayContaining([expect.stringContaining('pre-deployment merges')]) });
+    if (!scenario.postDeployMerge) expect(await automaticTo(r.env, ID, r.clock.at)).toEqual([]);
     if (scenario.refused) expect(await r.env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ state: 'solver-not-ready' });
     if (scenario.inFlight) expect(await r.env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ state: 'looked' });
   });

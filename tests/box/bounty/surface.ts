@@ -30,7 +30,7 @@ export const OWNERS: Readonly<Record<string, string>> = {
   'box-bounty/setup@1': 'bt61-journey',
   'box-bounty/refusal@1': 'bt61',
   'box-bounty/take@2': 'bt61-solver', 'box-bounty/submit@1': 'bt61-solver',
-  'box-bounty/discover@2': 'pf24'
+  'box-bounty/discover@3': 'pf24'
 };
 
 const recordLines = (): string[] => readFileSync(SURFACE_FILE, 'utf8').split('\n').filter(line => line !== '');
@@ -286,7 +286,7 @@ const bountyStage = typeSource('packages/box-bounty/record.ts', 'BountyStage');
 
 /** The contract's open/closed table. Open is the default; `source` is closed because solver/other account is a fact of who wrote the text. */
 export const VALUE_FIELDS: readonly ValueField[] = [
-  ...['apply', 'close', 'discover', 'look', 'status', 'submit', 'take'].map(schema => foreign(`box-bounty/${schema}@${({ apply: 4, close: 2, status: 6, look: 2, discover: 2, take: 2 } as Record<string, number>)[schema] ?? 1}`)),
+  ...['apply', 'close', 'discover', 'look', 'status', 'submit', 'take'].map(schema => foreign(`box-bounty/${schema}@${({ apply: 4, close: 2, status: 6, look: 2, discover: 3, take: 2 } as Record<string, number>)[schema] ?? 1}`)),
   { schema: 'box-bounty/status@6', path: 'bounties[].stage', openness: 'open', source: bountyStage },
   { schema: 'box-bounty/status@6', path: 'bounties[].github.pullRequests[].payTo', openness: 'open', source: typeSource('packages/box-bounty/pay.ts', 'PayToFact', 'state') },
   { schema: 'box-bounty/status@6', path: 'bounties[].notAccepted[].state', openness: 'open', source: typeSource('packages/box-bounty/accept.ts', 'NotAccepted', 'state') },

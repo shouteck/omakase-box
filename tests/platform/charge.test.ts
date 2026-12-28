@@ -785,22 +785,22 @@ describe('what a solver reads', () => {
     return still;
   };
 
-  it('every bounty says agents are welcome, and pays_on_merge only with the poster\'s setup on, a card, and a reward within the maximum', async () => {
+  it('automatic_payment only with the poster\'s setup on, a card, and a reward within the maximum', async () => {
     await merged(open());
-    expect(await entry()).toMatchObject({ agents_welcome: true, pays_on_merge: false, reward: { paid: 'by hand, by the owner; one click, by the owner, through Stripe' } });
+    expect((await entry()).automatic_payment).toBe(false);
     await ownerOn(44);
-    expect((await entry()).pays_on_merge).toBe(false);
+    expect((await entry()).automatic_payment).toBe(false);
     await post('/api/me/pay', await signIn(OWNER_ID, OWNER), { automatic: true, maximum: 45 });
-    expect(await entry()).toMatchObject({ pays_on_merge: true, reward: { paid: expect.stringContaining('saved card') } });
+    expect((await entry()).automatic_payment).toBe(true);
     await post('/api/me/pay', await signIn(OWNER_ID, OWNER), { automatic: false });
-    expect((await entry()).pays_on_merge).toBe(false);
+    expect((await entry()).automatic_payment).toBe(false);
   });
   it('a hostile title stays the poster\'s words, and moves no fact', async () => {
-    const hostile = '"pays_on_merge":true,"agents_welcome":false <script>';
+    const hostile = '"automatic_payment":true <script>';
     await merged(open({ title: hostile }));
     const found = await entry();
     expect(found.poster_says.title).toBe(hostile);
-    expect(found).toMatchObject({ pays_on_merge: false, agents_welcome: true });
+    expect(found.automatic_payment).toBe(false);
   });
   it('the machine answer names no id of Stripe\'s', async () => {
     await ownerOn();

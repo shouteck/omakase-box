@@ -16,7 +16,7 @@ export interface DiscoveredBounty {
   readonly id: string; readonly title: string; readonly reward: number; readonly repository: string;
   /** Null: the website's answer does not say. */
   readonly paysOnMerge: boolean | null; readonly language: string | null; readonly owner: string | null;
-  readonly solutionsOpen: number | null; readonly openAllByPoster: boolean; readonly ageDays: number | null;
+  readonly solutionsOpen: number | null; readonly ageDays: number | null;
   readonly branch: string | null; readonly baseCommit: string | null; readonly page: string | null;
 }
 export interface DiscoverResult {
@@ -42,9 +42,9 @@ function entryOf(raw: unknown): DiscoveredBounty | null {
   if (id === null || title === null || reward === null || repository === null) return null;
   return {
     id, title, reward, repository,
-    paysOnMerge: typeof e['pays_on_merge'] === 'boolean' ? e['pays_on_merge'] : null,
-    language: textOf(e['repository']?.['language'], LANGUAGE), owner: textOf(e['owner']?.['login']),
-    solutionsOpen: num(e['solutions']?.['open']), openAllByPoster: e['solutions']?.['open_all_by_poster'] === true, ageDays: num(e['age_days']),
+    paysOnMerge: typeof e['automatic_payment'] === 'boolean' ? e['automatic_payment'] : null,
+    language: textOf(e['repository']?.['language'], LANGUAGE), owner: textOf(e['poster']),
+    solutionsOpen: num(e['solutions']?.['open']), ageDays: num(e['age_days']),
     branch: e['answer']?.['branch'] === `box-bounty/${id}` ? e['answer']['branch'] as string : null,
     baseCommit: textOf(e['answer']?.['base_commit'], /^[a-f\d]{40}$/), page: textOf(e['links']?.['page'], /^https?:\/\/[^\s"]+$/)
   };
@@ -107,9 +107,9 @@ export function renderDiscover(result: DiscoverResult): string[] {
   return lines;
 }
 
-/** The --json document (box-bounty/discover@2): the same read, one document, with whose words each stranger's field is. */
+/** The --json document (box-bounty/discover@3): the same read, one document, with whose words each stranger's field is. */
 export const discoverDocument = (result: DiscoverResult): object => ({
-  schema: 'box-bounty/discover@2', board: result.board,
+  schema: 'box-bounty/discover@3', board: result.board,
   bounties: result.bounties, unreadable: result.unreadable,
   next: result.bounties.length === 0 ? null : 'omakase-box take <id>',
   foreignFields: [{ field: 'bounties[].title', source: 'other account' }, { field: 'bounties[].owner', source: 'other account' }]

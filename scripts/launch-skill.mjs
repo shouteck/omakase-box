@@ -1,6 +1,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { SKILL_TEXT } from '../packages/box-bounty/wording.ts';
+
+// The sources name their imports .js, as the build does; Node reads the .ts beside them.
+registerHooks({ resolve: (specifier, context, next) => next(context.parentURL?.endsWith('.ts') && specifier.startsWith('./') ? specifier.replace(/\.js$/, '.ts') : specifier, context) });
+const { SKILL_TEXT } = await import('../packages/box-bounty/wording.ts');
 
 const target = new URL('../docs/box-v4/launch/skill-repo/skills/omakase-box/SKILL.md', import.meta.url);
 const args = process.argv.slice(2);

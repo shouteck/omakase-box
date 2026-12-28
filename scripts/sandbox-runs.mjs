@@ -348,7 +348,8 @@ export async function runNotConnected(ctx, state) {
   const stripe = attemptCheck(await ctx.payments('stripe', state.bounty, state.started));
   const paypal = noPaymentCheck(await ctx.paypalCapture(state.bounty));
   const detail = await ctx.board(undefined, 'GET', `/api/b/${state.bounty}`);
-  const open = detail.json?.bounty?.open_to_answers === true;
+  const bounty = detail.json?.bounty;
+  const open = ['open', 'solutions-waiting'].includes(bounty?.state) && bounty.accepted === null;
   d.save('done');
   return result(4, 'nothing charged, the issue open, and the bounty open on the board', `${stripe.words}; ${paypal.words}; bounty ${open ? 'open' : 'not open'}`, stripe.ok && paypal.ok && open);
 }

@@ -109,7 +109,7 @@ const taken = () => [...stripe.charged().map(intent => intent.amount / 100), ...
 const stateOf = async (id: string) => (await r.env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(id).first<{ state: string }>())?.state ?? null;
 /** Who pays, as the owner's tool reads this website's public answer. */
 const toolSays = async (id: string) => checkedPaying(await get(`/bounties/${id}.json`), id, SOLVER.login, ORIGIN).way;
-const bounty = async (id: string) => (await get(`/api/b/${id}`)).bounty;
+const bounty = async (id: string) => (await get(`/bounties/${id}.json`)).bounty;
 
 beforeEach(async () => {
   r = await rig('standin-read');
@@ -140,7 +140,7 @@ describe.each(['stripe'] as const)('PF59 through %s: one saved method and one ma
     const view = await get(`/api/b/${id}/payment`, owner);
     expect(view.payment).toMatchObject({ state: 'owed', owed: { to: SOLVER.login, amount: 60 }, recorded_paid: null });
     expect(view.payment.charge.words).toContain('above the most the owner lets one bounty be paid automatically');
-    expect((await bounty(id)).pay_on_merge.reasons).toContain(view.payment.charge.words);
+    expect((await bounty(id)).payment.charge.words).toBe(view.payment.charge.words);
     expect(JSON.stringify(await bounty(id)), 'the maximum itself is private').not.toMatch(/\$25|"maximum"/);
     expect(view[provider === 'stripe' ? 'can_pay' : 'can_pay_paypal']).toBe(true);
     const click = await post(`/api/b/${id}/${provider === 'stripe' ? 'pay' : 'pay-paypal'}`, {});
@@ -152,7 +152,7 @@ describe.each(['stripe'] as const)('PF59 through %s: one saved method and one ma
     await saveOn(provider, 25);
     const open = { state: 'open', closedAt: undefined, pulls: [] } as unknown as Partial<StandinIssue>;
     const [covered, over] = [await merged(25, open), await merged(26, open)];
-    expect([(await bounty(covered)).pays_on_merge, (await bounty(over)).pays_on_merge]).toEqual([true, false]);
+    expect([(await bounty(covered)).automatic_payment, (await bounty(over)).automatic_payment]).toEqual([true, false]);
   });
 
   // Must fail: a method is never saved without its maximum.
@@ -186,7 +186,7 @@ describe.each(['stripe'] as const)('PF59 through %s: one saved method and one ma
     expect(off.body.pay.automatic).toMatchObject({ state: 'off', maximum: 25 });
     const meanwhile = await merged(10); await settle();
     expect(taken()).toEqual([]);
-    expect((await bounty(meanwhile)).pays_on_merge).toBe(false);
+    expect((await bounty(meanwhile)).automatic_payment).toBe(false);
     expect((await post('/api/me/pay', { automatic: true, maximum: 25 })).body.pay.automatic).toMatchObject({ state: 'on', maximum: 25 });
     await settle(); expect(taken()).toEqual([]);
     await merged(12); await settle();
@@ -209,7 +209,7 @@ describe.each(['stripe'] as const)('PF59 through %s: one saved method and one ma
     const refused = await merged(30); await settle();
     expect((await post('/api/me/pay', { maximum: 50 })).status).toBe(200);
     await settle(); expect(taken()).toEqual([]);
-    expect((await bounty(refused)).pay_on_merge).toMatchObject({ automatic_charge_off: true, will_pay: false });
+    expect(await bounty(refused)).toMatchObject({ automatic_payment: false, automatic_payment_to: [] });
     await merged(30); await settle();
     expect(taken()).toEqual([30]);
   });
@@ -247,16 +247,13 @@ describe.each(['stripe'] as const)('PF59 through %s: one saved method and one ma
 });
 
 describe.each(['stripe'] as const)('PF59 through %s: a method saved with no maximum', provider => {
-  const NONE = 'Automatic payment is off. Nothing was charged.';
 
   it('a merge is never charged, and setting the maximum pays later merges only', async () => {
     await solver(provider); await leftover();
     expect((await setup()).automatic).toEqual({ state: 'off', maximum: 100000 });
     const early = await merged(20); await settle();
     expect(taken()).toEqual([]);
-    const fact = await bounty(early);
-    expect(fact.pays_on_merge).toBe(false);
-    expect(fact.pay_on_merge.reasons.join(' ')).toContain(NONE);
+    expect(await bounty(early)).toMatchObject({ automatic_payment: false, automatic_payment_to: [] });
     expect((await get('/api/me', owner)).bounties.list[0]).toMatchObject({ stage: 'due', note: null });
     expect((await post('/api/me/pay', { automatic: true, maximum: 50 })).body.pay.automatic).toEqual({ state: 'on', maximum: 50 });
     await settle(); expect(taken(), 'merged before the maximum was set').toEqual([]);

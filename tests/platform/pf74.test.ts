@@ -458,32 +458,23 @@ describe('the pay page asked for twice', () => {
 });
 
 describe('the former rule, in words', () => {
-  const WORDS = 'Not paid automatically: this reward was owed before the current payment rules.';
+  const listed = async () => JSON.parse((await get(`/bounties/${ID}.json`)).text).bounty;
 
-  it('a marked bounty says why while it is owed, and no longer once it is paid', async () => {
+  it('a marked bounty is not paid automatically, and one click still pays it', async () => {
     const owner = await ownerOn();
     await solverReady();
     await merged();
     await env.DB.prepare(`INSERT INTO meta (key, value) VALUES (?, 'former-rule')`).bind(`merge_payment_off/${ID}`).run();
-    expect((await get(`/api/b/${ID}`)).text).toContain(WORDS);
+    expect(await listed()).toMatchObject({ automatic_payment: false, automatic_payment_to: [] });
     expect((await post(`/api/b/${ID}/pay-saved`, owner, { amount: 45 })).body.state).toBe('paid');
-    expect((await get(`/api/b/${ID}`)).text).not.toContain(WORDS);
   });
 
-  it('the poster is not named as the solver before the merge has been read', async () => {
-    await merged(issue({ state: 'open', pulls: [{ number: 7, author: SOLVER, state: 'open', created_at: new Date(NOW).toISOString() }] }));
-    await env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, amount, at) VALUES (?, 'not-counted', 7, ?, 45, ?)`).bind(ID, SOLVER, NOW).run();
-    expect((await get(`/api/b/${ID}`)).text).not.toContain('the solver is the poster');
-  });
-
-  it('a row not counted under the former rule is shown as owed with the reason', async () => {
+  it('a row not counted under the former rule is shown as owed', async () => {
     const owner = await ownerOn();
     await solverReady();
     await merged();
     await env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, amount, at) VALUES (?, 'not-counted', 7, ?, 45, ?)`).bind(ID, SOLVER, NOW).run();
-    const view = await get(`/api/b/${ID}`, owner);
-    expect(view.text).toContain(WORDS);
-    expect(view.text).not.toContain('the solver is the poster');
+    expect(await listed()).toMatchObject({ payment: { state: 'owed', owed: { to: SOLVER } }, automatic_payment_to: [] });
     expect((await me(owner)).you_owe).toMatchObject([{ id: ID, amount: 45 }]);
   });
 });

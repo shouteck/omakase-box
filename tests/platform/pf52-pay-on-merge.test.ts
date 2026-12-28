@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
 import worker from '../../packages/box-platform/src/worker.js';
-import { applyEvent, decidePay, payeeFacts, settleCharges, setStripeReady } from '../../packages/box-platform/src/charge.js';
+import { applyEvent, automaticTo, decidePay, payeeFacts, settleCharges, setStripeReady } from '../../packages/box-platform/src/charge.js';
 import { applyPayPalEvent, settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import { payFromSavedCard } from '../../packages/box-platform/src/saved-card.js';
 import { refreshUntilDone, rig, MINUTE, NOW, type Rig, recordByHand } from './support.js';
@@ -57,7 +57,7 @@ async function seen() {
   await refreshUntilDone(r);
 }
 async function state() { return (await r.env.DB.prepare('SELECT state, provider FROM charges WHERE bounty_id = ?').bind(id).first<{ state: string; provider: string | null }>()) ?? null; }
-async function fact() { return (await (await get(`/api/b/${id}`)).json() as any).bounty; }
+async function fact() { return (await (await get(`/bounties/${id}.json`)).json() as any).bounty; }
 async function settleTwice() { await settleCharges(r.env); r.clock.at += 10 * MINUTE; await settleCharges(r.env); }
 
 beforeEach(async () => {
@@ -247,17 +247,13 @@ describe('PF52: payout connection after a refused payment', () => {
   it.each(['stripe'] as const)('never auto-retries a %s-unready merge after connection, retains explicit fallback facts, and accepts an outside record', async rail => {
     await unconnected(rail);
     const before = await fact();
-    expect(before.pay_on_merge.automatic_charge_off).toBe(true);
-    expect(before.pay_on_merge.solvers[0].setup_urls).toMatchObject({ stripe: expect.stringContaining('/setup/stripe-payouts/') });
-    expect(before.owed_now).toMatchObject({ amount: 45 });
-    expect(before.owed_now).not.toHaveProperty('pay_now');
-    expect(before.owed_now.payout_setup_urls).toEqual(before.pay_on_merge.solvers[0].setup_urls);
+    expect(before).toMatchObject({ automatic_payment: false, automatic_payment_to: [], payment: { owed: { to: SOLVER, amount: 45 }, charge: { state: 'solver-not-ready' } } });
     await connect(rail); r.clock.at += 10 * MINUTE; await settleTwice();
     expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
     const after = await fact();
-    expect(after.pays_on_merge).toBe(false); expect(after.pay_on_merge.will_pay).toBe(false);
-    expect(after.pay_on_merge.reasons.join(' ')).toContain('Automatic payment is off for this bounty');
-    expect(after.pay_on_merge.reasons.join(' ')).toContain('pay from the bounty page');
+    expect(after).toMatchObject({ automatic_payment: false, automatic_payment_to: [] });
+    expect(after.payment.charge.words).toContain('Automatic payment is off for this bounty');
+    expect(after.payment.charge.words).toContain('pay from the bounty page');
     await recordByHand(r.env.DB, id, SOLVER, at(3));
     expect((await (await get(`/bounties/${id}.json`)).json() as any).bounty.payment.recorded_paid.source).toBe('board');
     await settleTwice(); expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
@@ -291,7 +287,7 @@ describe('PF52: approved listed pay on merge', () => {
     expect(stripe.charged()).toHaveLength(1);
     expect(stripe.charged()[0]).toMatchObject({ account: 'acct_solver', amount: 4500 });
     expect(await state()).toMatchObject({ state: 'paid' });
-    expect((await fact()).pays_on_merge).toBe(true);
+    expect(await fact()).toMatchObject({ automatic_payment: true, automatic_payment_to: [] });
   });
   it.each(['two', 'self', 'not-ready', 'recorded', 'over-limit'])( 'does not charge: %s', async mode => {
     await card(); await connectedStripe(mode !== 'not-ready');
@@ -304,7 +300,7 @@ describe('PF52: approved listed pay on merge', () => {
     await settleTwice(); expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
     if (mode === 'not-ready') expect(await state()).toMatchObject({ state: 'solver-not-ready' });
     if (mode === 'two') expect(await state()).toMatchObject({ state: 'owner-decides' });
-    if (mode === 'over-limit') expect((await fact()).pay_on_merge.reasons.join(' ')).toContain('above the most the owner lets one bounty be paid automatically');
+    if (mode === 'over-limit') expect((await fact()).payment.charge.words).toContain('above the most the owner lets one bounty be paid automatically');
   });
   it('refuses the renamed poster by numeric id across payment paths', async () => {
     await card(45); await connectedStripe(); await seen();
@@ -312,7 +308,7 @@ describe('PF52: approved listed pay on merge', () => {
     await r.env.DB.prepare('UPDATE stripe_accounts SET github_id = ?').bind(OWNER.github_id).run();
     await settleTwice();
     expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
-    expect((await fact()).pay_on_merge.will_pay).toBe(false);
+    expect((await fact()).automatic_payment_to).toEqual([]);
     const chosen = await payeeFacts(r.env, id, SOLVER);
     expect(decidePay({ amount: 45, poster: OWNER.login, ...chosen, state: null })).toMatchObject({ act: 'refuse', words: expect.stringContaining('the solver is the poster') });
     await payFromSavedCard(r.env, id, OWNER.github_id, 45, r.clock.at);
@@ -323,18 +319,15 @@ describe('PF52: approved listed pay on merge', () => {
   ] as const)('caps a posted %s bounty at the one maximum of %s', async (rail, limit, pays) => {
     await card(); await connectedStripe();
     await seen(); await lower(limit);
-    expect((await fact()).pays_on_merge).toBe(pays);
+    expect((await fact()).automatic_payment).toBe(pays);
     await settleTwice();
     expect(stripe.charged()).toHaveLength(pays ? 1 : 0);
     expect(await state()).toMatchObject({ state: pays ? 'paid' : 'refused-over-limit' });
   });
-  it('no saved method reports both human setup URLs and solver payout setup for an open or merged PR', async () => {
+  it('with no saved method nobody is listed to be paid automatically, for an open solution', async () => {
     issue.pulls![0]!.state = 'open'; delete issue.pulls![0]!.merged_at;
     await seen(); await settleTwice();
-    const view = await fact();
-    expect(view.pay_on_merge).toMatchObject({ configured: false, will_pay: false, setup_urls: { stripe: `${ORIGIN}/setup/stripe-card/?bounty=${id}` } });
-    expect(view.pay_on_merge.reasons.join(' ')).toContain('no saved card');
-    expect(view.pay_on_merge.solvers[0]).toMatchObject({ login: SOLVER, can_receive: false, reason: 'No ready Stripe payout account.', setup_urls: { stripe: `${ORIGIN}/setup/stripe-payouts/?bounty=${id}` } });
+    expect(await fact()).toMatchObject({ automatic_payment: false, automatic_payment_to: [], solution_list: [{ author: SOLVER, state: 'open' }] });
     expect(stripe.charged()).toHaveLength(0);
   });
 });
@@ -421,15 +414,58 @@ describe('PF52: credential-free agent facts', () => {
     await r.env.DB.prepare(`INSERT INTO methods (github_id, login, position, kind, value, chain, visibility) VALUES (7001, 'solver', 0, 'paypal', 'https://paypal.me/solver', NULL, 'everyone')`).run();
     await r.env.DB.prepare(`INSERT INTO methods (github_id, login, position, kind, value, chain, visibility) VALUES (7001, 'solver', 1, 'wise-email', 'private@example.com', NULL, 'owner-only')`).run();
     const view = await fact();
-    expect(view.owed_now).toMatchObject({ amount: 45, currency: 'USD', payees: [{ login: SOLVER }] });
-    expect(view.owed_now.payees).toEqual([{ login: SOLVER }]);
+    expect(view.payment).toMatchObject({ state: 'owed', owed: { to: SOLVER, amount: 45 } });
     expect(JSON.stringify(view)).not.toContain('paypal.me/solver');
     expect(JSON.stringify(view)).not.toContain('private@example.com');
     const mcp = await post('/mcp', { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'get_bounty', arguments: { id } } });
-    expect(await mcp.json()).toMatchObject({ result: { structuredContent: { bounty: { owed_now: { amount: 45 } } } } });
+    expect(await mcp.json()).toMatchObject({ result: { structuredContent: { bounty: { payment: { owed: { amount: 45 } } } } } });
     await recordByHand(r.env.DB, id, SOLVER, at(25));
     r.clock.at += 20 * MINUTE; await refreshUntilDone(r);
-    expect((await fact()).owed_now).toBeNull();
+    expect((await fact()).payment.state).toBe('recorded');
     expect(await r.env.DB.prepare('SELECT to_login, amount FROM paid_clicks WHERE bounty_id = ?').bind(id).first()).toEqual({ to_login: SOLVER, amount: 45 });
+  });
+});
+
+describe('LK1: who the public answer says would be paid is who the settle run pays', () => {
+  const named = () => automaticTo(r.env, id, r.clock.at);
+  const merged = () => ({ pulls: [...issue.pulls!] });
+  const nobody = async () => {
+    expect(await named()).toEqual([]);
+    await settleTwice();
+    expect(stripe.charged()).toHaveLength(0);
+  };
+
+  it('names the merged solver it then pays, and nobody once paid', async () => {
+    await card(); await connectedStripe(); await seen();
+    expect((await fact()).automatic_payment_to).toEqual([SOLVER]);
+    expect(await named()).toEqual([SOLVER]);
+    await settleTwice();
+    expect(stripe.charged()).toHaveLength(1);
+    expect(await named()).toEqual([]);
+  });
+  it('names an open solver before the merge', async () => {
+    await card(); await connectedStripe();
+    const [pull] = merged().pulls;
+    Object.assign(pull!, { state: 'open', merged_at: undefined });
+    await seen();
+    expect(await named()).toEqual([SOLVER]);
+  });
+  it.each([
+    ['a solver whose Stripe account is not ready', async () => { await card(); await connectedStripe(false); }],
+    ['a maximum under the reward', async () => { await card(44); await connectedStripe(); }],
+    ['a merge dated before automatic payment was on', async () => { await card(); await connectedStripe(); await r.env.DB.prepare('UPDATE automatic_payment SET on_at = ?').bind(at(6)).run(); }],
+    ['a merge dated before the PF52 date', async () => { await card(); await connectedStripe(); await r.env.DB.prepare("UPDATE meta SET value = ? WHERE key = 'pf52_deployed_at'").bind(at(6)).run(); }],
+    ['an off marker', async () => { await card(); await connectedStripe(); await r.env.DB.prepare("INSERT INTO meta (key, value) VALUES (?, 'former-rule')").bind(`merge_payment_off/${id}`).run(); }],
+    ['the poster as the author', async () => { await card(); await connectedStripe(); r.standin.accountIds.set(SOLVER, OWNER.github_id); issue.pulls![0]!.author = OWNER.login; r.standin.accountIds.set(OWNER.login, OWNER.github_id); }]
+  ])('names nobody, and pays nobody: %s', async (_name, arrange) => {
+    await arrange(); await seen();
+    await nobody();
+  });
+  it('names nobody after a solver state that ends automatic payment, though the account is ready by then', async () => {
+    await card(); await connectedStripe(false); await seen(); await settleTwice();
+    expect(await state()).toMatchObject({ state: 'solver-not-ready' });
+    stripe.accounts.set('acct_solver', { charges_enabled: true });
+    await setStripeReady(r.env, 'acct_solver', true, NOW + MINUTE);
+    await nobody();
   });
 });

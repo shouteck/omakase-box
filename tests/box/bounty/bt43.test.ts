@@ -484,8 +484,8 @@ describe('BT43 the reading boundary on the built CLI', () => {
     const folder = runRoot('bt43-board');
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, 'routes.json'), JSON.stringify({
-      [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, pays_on_merge: false, solutions: { total: 1 }, payment: { state: 'owed', owed: { to: 'solver1', amount: 5, since: AT }, solver_says: { by: 'solver1', word: 'received', at: AT } }, solution_list: [] } } },
-      [`/bounties/${RID}.json`]: { status: 200, body: { bounty: { id: RID, pays_on_merge: false, solutions: { total: 1 }, payment: { state: 'owed', owed: { to: 'solver1', amount: 5, since: AT }, solver_says: { by: 'solver1', word: 'received', at: AT } }, solution_list: [] } } }
+      [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, automatic_payment: false, solutions: { total: 1 }, payment: { state: 'owed', owed: { to: 'solver1', amount: 5, since: AT }, solver_says: { by: 'solver1', word: 'received', at: AT } }, solution_list: [] } } },
+      [`/bounties/${RID}.json`]: { status: 200, body: { bounty: { id: RID, automatic_payment: false, solutions: { total: 1 }, payment: { state: 'owed', owed: { to: 'solver1', amount: 5, since: AT }, solver_says: { by: 'solver1', word: 'received', at: AT } }, solution_list: [] } } }
     }));
     const server = spawn(process.execPath, [BOARD_STANDIN, folder], { stdio: ['ignore', 'pipe', 'inherit'] });
     try {

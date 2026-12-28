@@ -46,7 +46,6 @@ describe('the facts to weigh a bounty', () => {
     const one = await entry(idOf(0xe000 + 10));
     expect(one.solutions).toMatchObject({ open: 1, total: 1 });
     expect(one.solution_list.map((s: { author: string }) => s.author)).toEqual(['agent-b']);
-    expect(one.history.map((line: { event: string }) => line.event)).not.toContain('solution: pull request #1');
     // Only drafts: the bounty is open, not waiting on solutions.
     expect(await entry(idOf(0xe000 + 13))).toMatchObject({ state: 'open', solutions: { open: 0, total: 0 }, solution_list: [] });
     r.standin.issues.find(entry => entry.id === idOf(0xe000 + 10))!.pulls![0]!.draft = false;
@@ -54,20 +53,4 @@ describe('the facts to weigh a bounty', () => {
     expect((await entry(idOf(0xe000 + 10))).solutions).toMatchObject({ open: 2, total: 2 });
   });
 
-  it('the poster answering its own bounty is said; another author makes it false', async () => {
-    const own = { number: 1, author: 'pf22-poster', state: 'open' as const, created_at: ago(1) };
-    r.standin.issues.push(issue(11, { pulls: [own] }), issue(12));
-    await reread();
-    expect((await entry(idOf(0xe000 + 11))).solutions.open_all_by_poster).toBe(true);
-    expect((await entry(idOf(0xe000 + 12))).solutions.open_all_by_poster).toBe(false);
-    r.standin.issues.find(entry => entry.id === idOf(0xe000 + 11))!.pulls!.push({ number: 2, author: 'someone-else', state: 'open', created_at: ago(1) });
-    await rereadBounty(idOf(0xe000 + 11));
-    expect((await entry(idOf(0xe000 + 11))).solutions.open_all_by_poster).toBe(false);
-  });
-
-  it('pays_on_merge says the reward must be at or below the poster\'s one maximum', async () => {
-    const page: any = await askJson(r, '/bounties.json');
-    expect(page.legend.pays_on_merge).toContain('a reward at or below that maximum');
-    expect(JSON.stringify(page.legend)).not.toMatch(/within their limit|equals the reward they approved/);
-  });
 });

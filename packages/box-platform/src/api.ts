@@ -1,19 +1,19 @@
 // What a browser may have: only facts about bounties on public repositories,
 // filtered here on the server. No unfiltered record ever leaves this file.
 import { accountResponse } from './account.js';
-import { attemptOf } from './attempt.js';
-import { applyEvent, payingIds, mergePaymentFact } from './charge.js';
-import { owedNow } from './payment-agent.js';
-import { applyPayPalEvent, authorTakes } from './paypal-pay.js';
+import { applyEvent, payingIds } from './charge.js';
+import { applyPayPalEvent } from './paypal-pay.js';
 import { PayPalUnavailable, webhookHolds } from './paypal.js';
 import { signatureHolds } from './stripe.js';
 import { feedResponse, detailResponse } from './feed.js';
 import type { Env } from './github.js';
 import { llmsResponse } from './llms.js';
+import { openapiResponse } from './openapi.js';
 import { sitemapResponse } from './sitemap.js';
 import { mcpResponse } from './mcp.js';
 import { secured } from './security-headers.js';
-import { chipFactsOf, COMPLETED_AT, COMPLETED_WHERE, DAY, filterOf, freshness, FROM_LISTED, languagesOf, OPEN_COUNT, OPEN_WHERE, paymentsOf, solverOf, summaryOf, UNSETTLED_WHERE, readBounty, stateOf } from './query.js';
+import { chipFactsOf, COMPLETED_AT, COMPLETED_WHERE, DAY, filterOf, freshness, FROM_LISTED, languagesOf, OPEN_COUNT, OPEN_WHERE, paymentsOf, solverOf, summaryOf, readBounty, stateOf } from './query.js';
+import { getMeta } from './store.js';
 
 const PAGE_SIZE = 20;
 const SOLUTIONS_MAX = 50;
@@ -161,14 +161,14 @@ async function completedBoard(env: Env, url: URL, now: number): Promise<Response
   });
 }
 
-async function bounty(env: Env, id: string, now: number, origin: string): Promise<Response> {
+async function bounty(env: Env, id: string, now: number): Promise<Response> {
   const facts = await readBounty(env, id, now);
   if (facts === null) return json(404, { error: NOT_ON_BOARD });
-  const { row, pulls, history, accepted } = facts;
+  const { row, pulls, accepted } = facts;
   const base = `https://github.com/${row.repository}`;
   const paying = (await payingIds(env, [row.id])).has(row.id);
-  const settled = (await env.DB.prepare(`SELECT NOT (${UNSETTLED_WHERE.join(' AND ')}) AS settled FROM bounties b WHERE b.id = ?`).bind(row.id).first<{ settled: number }>())?.settled === 1;
-  const state = stateOf(row.issue_state, pulls, accepted);
+  // An edited accept comment was ignored: the page tells its owner to post a new one.
+  const edited = await getMeta(env.DB, `edited_comment/accept/${row.id}`) !== null;
   return json(200, {
     ...await freshness(env),
     bounty: {
@@ -178,29 +178,17 @@ async function bounty(env: Env, id: string, now: number, origin: string): Promis
       poster: row.poster,
       amount: row.amount,
       reward_changed: row.changed == null ? null : { promised: row.amount, issue: row.changed },
-      state,
+      state: stateOf(row.issue_state, pulls, accepted),
       issue_number: row.issue_number,
-      open_to_answers: !settled && accepted === null && (state === 'open' || state === 'solutions-waiting'),
-      closed_at: row.closed_at,
       repository: row.repository,
-      language: row.language,
       languages: languagesOf(row.language, row.languages),
       automatic_with: paying ? ['stripe'] : [],
-      default_branch: row.default_branch,
       posted_at: row.created_at,
-      work_commit: row.work_commit,
-      branch: `box-bounty/${row.id}`,
-      links: { issue: `${base}/issues/${row.issue_number}`, branch: `${base}/tree/box-bounty/${row.id}` },
-      solutions: pulls.slice(0, SOLUTIONS_MAX).map(pull => ({ number: pull.number, author: pull.author, state: pull.state, opened_at: pull.opened_at, merged_at: pull.merged_at, url: `${base}/pull/${pull.number}` })),
-      history,
+      links: { issue: `${base}/issues/${row.issue_number}` },
+      solutions: pulls.slice(0, SOLUTIONS_MAX).map(pull => ({ number: pull.number, author: pull.author, state: pull.state, url: `${base}/pull/${pull.number}` })),
       // PF73: the solution the owner accepted, or null. Accepting is not merging; its author is owed the full reward.
-      accepted: accepted === null ? null : { pull_request: accepted.pull_number, commit: accepted.commit_sha, author: accepted.author, at: accepted.accepted_at },
-      pays_on_merge: paying,
-      pay_on_merge: await mergePaymentFact(env, row.id, origin),
-      owed_now: await owedNow(env, row.id, origin),
-      ...await authorTakes(env, row.id),
-      agents_welcome: true,
-      attempt: attemptOf(row)
+      accepted: accepted === null ? null : { pull_request: accepted.pull_number },
+      ...(edited ? { accept_comment_edited: true } : {})
     }
   });
 }
@@ -234,8 +222,23 @@ async function paypalWebhook(request: Request, env: Env, now: number): Promise<R
 /** Routes: the machine interface, the two data answers, the one shell for every bounty address, then the static export. */
 // PF38: every answer, the pages included, leaves with the security headers (security-headers.ts).
 export async function handle(request: Request, env: Env): Promise<Response> {
-  return secured(await route(request, env));
+  const path = new URL(request.url).pathname;
+  if (!anyOrigin(path)) return secured(await route(request, env));
+  if (request.method === 'OPTIONS') return secured(preflight(path));
+  const answer = await secured(await route(request, env));
+  answer.headers.set('access-control-allow-origin', '*');
+  answer.headers.set('access-control-expose-headers', 'etag');
+  return answer;
 }
+
+// The public read-only addresses, which a page on any origin may call. Never with credentials: they read none.
+const anyOrigin = (path: string): boolean => ['/bounties.json', '/llms.txt', '/openapi.json', '/mcp'].includes(path) || /^\/bounties\/[^/]+\.json$/.test(path);
+const preflight = (path: string): Response => new Response(null, { status: 204, headers: {
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': path === '/mcp' ? 'POST, OPTIONS' : 'GET, HEAD, OPTIONS',
+  'access-control-allow-headers': 'content-type, if-none-match, mcp-protocol-version, mcp-session-id',
+  'access-control-max-age': '86400'
+} });
 
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
@@ -255,12 +258,13 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') return json(405, { error: 'Read-only. Next: use GET.' });
   if (url.pathname === '/bounties.json') return feedResponse(request, env, now);
   if (url.pathname === '/llms.txt') return llmsResponse(request);
+  if (url.pathname === '/openapi.json') return openapiResponse(request);
   if (url.pathname === '/sitemap.xml') return sitemapResponse();
   const file = /^\/bounties\/([^/]+)\.json$/.exec(url.pathname);
   if (file !== null) return detailResponse(request, env, decodeURIComponent(file[1]!), now);
   if (url.pathname === '/api/board') return board(env, url, now);
   const detail = /^\/api\/b\/([^/]+)$/.exec(url.pathname);
-  if (detail !== null) return bounty(env, decodeURIComponent(detail[1]!), now, url.origin);
+  if (detail !== null) return bounty(env, decodeURIComponent(detail[1]!), now);
   if (url.pathname.startsWith('/api/')) return json(404, { error: 'No such address. Next: /api/board.' });
   if (env.ASSETS === undefined) return json(503, { error: 'The pages are not built. Next: node packages/box-platform/local.mjs.' });
   // Any /b/<something>/ gets the same shell, so the shell says nothing about whether it exists.

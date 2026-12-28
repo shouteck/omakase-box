@@ -103,7 +103,7 @@ describe('P4: the GitHub CLI is required', { timeout: 120000 }, () => {
       const { id } = posted.record;
       update({ account: 'solver' });
       setBoardAddress(board);
-      writeFileSync(join(folder, 'routes.json'), JSON.stringify({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, poster_says: { title: 'Repair app' }, state: 'open', reward: { amount: 1 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, issue_number: 1, answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) }, solutions: { total: 0 }, payment: { state: 'nothing-owed' }, solution_list: [], accepted: null } } } }));
+      writeFileSync(join(folder, 'routes.json'), JSON.stringify({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, poster_says: { title: 'Repair app' }, state: 'open', reward: { amount: 1 }, automatic_payment: true, poster: 'owner', repository: { name: 'owner/project' }, issue_number: 1, answer: { branch: `box-bounty/${id}`, base_commit: git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]) }, solutions: { total: 0 }, payment: { state: 'nothing-owed' }, solution_list: [], accepted: null } } } }));
       const taken = tool(() => takeBounty(id));
       if (taken.kind !== 'taken') throw new Error(taken.kind);
       write(taken.workspace, 'app.txt', 'fixed\n');

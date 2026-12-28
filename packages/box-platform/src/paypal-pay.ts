@@ -123,15 +123,6 @@ export async function paypalOffer(env: Env, id: string, githubId: number, chosen
   return { can_pay_paypal: decision.act === 'open', note: decision.act === 'refuse' && decision.shown ? decision.words : null };
 }
 
-/** For a machine: whether this bounty's one merged author can be paid through PayPal. Null: no one merged yet, or not one. A fact; no account detail. */
-export async function authorTakes(env: Env, id: string): Promise<{ author_takes_stripe: boolean | null; author_takes_paypal: boolean | null }> {
-  const { landed, solver } = await payeeFacts(env, id);
-  if (landed.length !== 1) return { author_takes_stripe: null, author_takes_paypal: null };
-  const author_takes_stripe = stripeOn(env) && solver?.ready === true;
-  if (!paypalOn(env) || landed[0]!.author_id === null) return { author_takes_stripe, author_takes_paypal: false };
-  return { author_takes_stripe, author_takes_paypal: await env.DB.prepare('SELECT 1 FROM paypal_accounts WHERE github_id = ?').bind(landed[0]!.author_id).first() !== null };
-}
-
 const SWEEP_MS = 6 * 3600000; // An owner who approved and closed the page is finished by the next run; after this, by their own next look.
 
 const WATCH_MS = 180 * 86400000; // How long a paid capture is re-read for refunds. Our choice: after this the record stays as it stands.

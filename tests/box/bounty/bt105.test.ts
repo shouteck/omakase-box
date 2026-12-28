@@ -191,7 +191,7 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
       const { repo, id, scratch, bare } = g;
       acceptBounty(repo, id, 1, g.pr('solver'));
       const base = git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]);
-      const detail = (state: string) => ({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, poster_says: { title: 'Fix the parser' }, state, reward: { amount: 45 }, pays_on_merge: true, owner: { login: 'owner' }, repository: { name: 'owner/project' }, answer: { branch: `box-bounty/${id}`, base_commit: base } } } } });
+      const detail = (state: string) => ({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, poster_says: { title: 'Fix the parser' }, state, reward: { amount: 45 }, automatic_payment: true, poster: 'owner', repository: { name: 'owner/project' }, answer: { branch: `box-bounty/${id}`, base_commit: base } } } } });
       const pulls = g.state().prs.length;
       // The website shows the bounty closed once the accept hint has been sent; a bounty closed with no solution shows the same state.
       const reasons = ['closed', 'closed-none'].map(state => {
@@ -262,7 +262,7 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     fixture(g => {
       const { repo, id, scratch } = g;
       const sha = g.pr('solver');
-      withBoard(board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, owner: { login: 'owner' }, accepted: { pull_request: 1 }, payment: { state: 'owed', owed: { to: 'solver', amount: 5 } }, pays_on_merge: true, pay_on_merge: { automatic_charge_off: false, solvers: [{ login: 'solver', can_receive: true }] } } } } }, () => {
+      withBoard(board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, poster: 'owner', accepted: { pull_request: 1 }, payment: { state: 'owed', owed: { to: 'solver', amount: 5 } }, automatic_payment: true, automatic_payment_to: ['solver'] } } } }, () => {
         const result = acceptBounty(repo, id, 1, sha);
         expect(result.lines[0]).toBe('Accepted: #1 by @solver.');
         expect(result.lines[1]).toMatch(/^Payment: \$\d+ to @solver, automatic\.$/);

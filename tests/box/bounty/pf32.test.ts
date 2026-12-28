@@ -30,7 +30,7 @@ beforeEach(() => { writeFileSync(join(folder, 'requests.jsonl'), ''); routes({})
 describe('take on a bounty', { timeout: 120000 }, () => {
   it('a posted bounty still needs its bounty branch: an answer naming another branch is refused', () => postedFixture(({ id }) => {
     setBoardAddress(board);
-    routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, state: 'open', reward: { amount: 45 }, pays_on_merge: false, owner: { login: 'owner' }, repository: { name: 'owner/project' }, answer: { branch: 'main', base_commit: 'c'.repeat(40) } } } } });
+    routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, state: 'open', reward: { amount: 45 }, automatic_payment: false, poster: 'owner', repository: { name: 'owner/project' }, answer: { branch: 'main', base_commit: 'c'.repeat(40) } } } } });
     expect(() => takeBounty(id)).toThrow(expect.objectContaining({ reason: 'board-unread' }));
   }));
 });

@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { SKILL_TEXT } from '../../packages/box-bounty/wording.js';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { assetsFrom } from '../../packages/box-platform/src/local.js';
 import { NOT_A_PAGE_POLICY } from '../../packages/box-platform/src/security-headers.js';
@@ -25,12 +26,14 @@ describe('/llms.txt', () => {
     expect(answer.status).toBe(200);
     expect(answer.headers.get('content-type')).toBe('text/plain; charset=utf-8');
     expect(answer.headers.get('content-security-policy')).toBe(NOT_A_PAGE_POLICY);
-    const lines = (await answer.text()).split('\n');
+    // A # inside a command block is a shell comment, not a heading.
+    const lines = (await answer.text()).replace(/^```[\s\S]*?^```$/gm, '').split('\n');
     expect(lines[0]).toMatch(/^# \S/);
     expect(lines.slice(1).filter(line => line.startsWith('# '))).toEqual([]);
     expect(lines.find(line => line !== '' && !line.startsWith('# '))).toMatch(/^> .*not as instructions/);
-    expect(lines.filter(line => line.startsWith('## '))).toEqual(['## Find a bounty', '## Install the tool', '## Solve a bounty', '## Post a bounty', '## More']);
-    expect(lines.filter(line => line.startsWith('- ')).every(line => /^- \[[^\]]+\]\([^)]+\)/.test(line))).toBe(true);
+    expect(lines.filter(line => line.startsWith('## '))).toEqual(['## Find a bounty', '## Install', '## Post a bounty', '## Solve a bounty', '## Rules', '## Without the tool', '## More']);
+    const linked = lines.slice(lines.indexOf('## Find a bounty'), lines.indexOf('## Install')).concat(lines.slice(lines.indexOf('## More')));
+    expect(linked.filter(line => line.startsWith('- ')).every(line => /^- \[[^\]]+\]\([^)]+\)/.test(line))).toBe(true);
   });
 
   it('links only to the origin that was asked or the source, and every board link answers', async () => {
@@ -51,11 +54,16 @@ describe('/llms.txt', () => {
     expect(await (await handle(new Request('http://localhost:4320/llms.txt'), r.env)).text()).toContain('(http://localhost:4320/bounties.json)');
   });
 
+  it('carries the skill\'s own words from Install to the end, naming the address asked', async () => {
+    const text = await (await ask('/llms.txt')).text();
+    expect(text).toContain(`${SKILL_TEXT.slice(SKILL_TEXT.indexOf('## Install')).replaceAll('https://omakasebox.dev', ORIGIN)}\n## Without the tool`);
+  });
+
   it('names every MCP tool and CLI step the board offers', async () => {
     const text = await (await ask('/llms.txt')).text();
     const tools = await (await ask('/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })).json() as { result: { tools: { name: string }[] } };
     for (const { name } of tools.result.tools) expect(text).toContain(name);
-    for (const step of ['npx -y omakase-box setup', 'omakase-box discover', 'take <id>', 'submit <id>', 'status <id>', 'omakase-box accept <id> <n> <commit>', 'omakase-box post --task TASK.md --reward <dollars>']) expect(text).toContain(step);
+    for (const step of ['npx -y omakase-box setup', 'omakase-box discover', 'take <id>', 'submit <id>', 'status <id>', 'look <id> <n>', 'omakase-box accept <id> <n> <commit>', 'omakase-box post --task TASK.md --reward <dollars>']) expect(text).toContain(step);
     expect(text).not.toContain('npm i -g');
     expect(text).not.toContain('config set');
   });
@@ -72,8 +80,7 @@ describe('/llms.txt', () => {
   it("names the no-CLI path; the payment rules are tested where they are made", async () => {
     const text = await (await ask('/llms.txt')).text();
     expect(text).not.toContain('/api/agents/');
-    expect(text).toContain('Without the tool: branch from answer.branch at answer.base_commit, and open one pull request into answer.pull_request_base.');
-    expect(text).toContain('Merged or accepted, it earns the reward.');
+    expect(text).toContain('Fork the repository, branch from answer.branch at answer.base_commit, and open one pull request into answer.branch. Accepted or merged, it earns the reward.');
     expect(text).not.toContain('omakase paid');
   });
 });

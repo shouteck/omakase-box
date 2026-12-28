@@ -103,9 +103,8 @@ describe.each(['stripe'] as const)('PF63 through %s', provider => {
     await edit(EDITED); merge(); await read(); await settle();
     expect(asked()).toEqual([]);
     const seen = await bounty();
-    expect(seen).toMatchObject({ amount: PROMISED, reward_changed: { promised: PROMISED, issue: EDITED }, pays_on_merge: false });
-    expect(seen.pay_on_merge.will_pay).toBe(false);
-    expect(seen.pay_on_merge.reasons.join(' ')).toContain(`$${EDITED}`);
+    expect(seen).toMatchObject({ amount: PROMISED, reward_changed: { promised: PROMISED, issue: EDITED }, automatic_with: [] });
+    expect((await get(`/bounties/${ID}.json`)).bounty.automatic_payment_to).toEqual([]);
     await edit(PROMISED);
     expect((await bounty()).reward_changed).toBeNull();
     await settle();
@@ -201,7 +200,7 @@ describe.each(['stripe'] as const)('PF63 through %s', provider => {
 
 describe('PF63: what is said and kept', () => {
   it('the feed and the detail state both amounts while they differ, and only then', async () => {
-    expect((await get('/bounties.json')).bounties[0].reward).toEqual({ amount: PROMISED, currency: 'USD', paid: expect.any(String) });
+    expect((await get('/bounties.json')).bounties[0].reward).toEqual({ amount: PROMISED, currency: 'USD' });
     await edit(EDITED);
     expect((await get('/bounties.json')).bounties[0].reward).toMatchObject({ amount: PROMISED, issue_amount: EDITED });
     expect((await get(`/bounties/${ID}.json`)).bounty.reward).toMatchObject({ amount: PROMISED, issue_amount: EDITED });

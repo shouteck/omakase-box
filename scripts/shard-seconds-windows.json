@@ -126,7 +126,6 @@
  "tests/platform/payment-history.test.ts": 3.95,
  "tests/platform/payments.test.ts": 1.08,
  "tests/platform/paypal.test.ts": 0.94,
- "tests/platform/pf15.test.ts": 0.09,
  "tests/platform/pf22.test.ts": 6.27,
  "tests/platform/pf28.test.ts": 0.45,
  "tests/platform/pf29.test.ts": 0.34,

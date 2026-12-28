@@ -24,7 +24,7 @@ export const BOARD_DEFAULT = 'https://omakasebox.dev';
 const DEADLINE_MS = 2500;
 const ANSWER_BYTES_MAX = 65536;
 const READS_PER_COMMAND = 5;
-const READ_FRESH_MS = 300000; // The board itself says polling faster gains nothing.
+const READ_FRESH_MS = 300000; // A kept read is not asked again for five minutes.
 
 const readKey = (id: string): string => `board_read:${id}`;
 
@@ -67,7 +67,7 @@ process.stdin.on('end', async () => {
     try {
       const response = await fetch(call.url, {
         redirect: 'error', signal: AbortSignal.timeout(left),
-        headers: { accept: 'application/json', 'user-agent': 'box-bounty' }
+        headers: { accept: 'application/json', 'cache-control': 'no-cache', 'user-agent': 'box-bounty' }
       });
       const bytes = new Uint8Array(await response.arrayBuffer());
       replies.push(bytes.length > max ? { failed: 'its answer was too large' } : { status: response.status, text: new TextDecoder().decode(bytes) });
@@ -196,7 +196,7 @@ export function readBountyView(id: string): { readonly fact: BoardFact; readonly
   const accepted = isObject(bounty['accepted']) ? countOr(bounty['accepted']['pull_request']) : null;
   return {
     fact: factFrom(id, read.detail, at) ?? { kind: 'unreachable', at, reason: 'its answer could not be read' },
-    poster: isObject(bounty['owner']) ? loginOr(bounty['owner']['login']) : null,
+    poster: loginOr(bounty['poster']),
     state: typeof bounty['state'] === 'string' ? bounty['state'] : null,
     repository: isObject(bounty['repository']) && typeof bounty['repository']['name'] === 'string' ? repositoryAddress(bounty['repository']['name']) : null,
     accepted: accepted !== null && accepted > 0 ? accepted : null
@@ -212,7 +212,7 @@ export function readBountyFact(id: string): { readonly fact: BoardFact; readonly
   const bounty = isObject(read.detail['bounty']) ? read.detail['bounty'] : {};
   return {
     fact: factFrom(id, read.detail, at) ?? { kind: 'unreachable', at, reason: 'its answer could not be read' },
-    poster: isObject(bounty['owner']) ? loginOr(bounty['owner']['login']) : null
+    poster: loginOr(bounty['poster'])
   };
 }
 

@@ -14,8 +14,6 @@ const promises = /\b(?:must|waiting)\b|\bguarantee(?:d|s)? (?:income|payment|rew
 const currentControl = /humans approve listings and payments|hand off what it can't finish, or solve bounties and get paid|Hand off coding work you can't finish to other people or agents for a reward, or solve open bounties and get paid/i;
 const staleBoard = /open-bounty-board\.box-platform\.workers\.dev/;
 const autonomyNow = /no human involvement|without (?:any )?humans?\b|end to end with no human/i;
-const listing = read('listings/LISTINGS.md');
-const copies = [...listing.matchAll(/```(?:text|markdown)\n([\s\S]*?)\n```/g)].map(match => match[1]!);
 const checkCopy = (text: string): void => {
   expect(text.trim().length).toBeGreaterThan(0);
   expect(text).not.toMatch(promises);
@@ -32,7 +30,7 @@ const checkCopy = (text: string): void => {
   }
 };
 
-describe('PF6 listing drafts', () => {
+describe('PF6 skill, plugin and marketplace drafts', () => {
   it('ships generated skill bytes without changing the approved source', () => {
     expect(readFileSync(join(ROOT, base, 'skill-repo/skills/omakase-box/SKILL.md'))).toEqual(Buffer.from(SKILL_TEXT));
     const run = spawnSync(process.execPath, ['scripts/launch-skill.mjs', '--check'], { cwd: ROOT, encoding: 'utf8' });
@@ -64,19 +62,6 @@ describe('PF6 listing drafts', () => {
     checkCopy(marketplace.plugins[0].description);
     checkCopy(plugin.description);
   });
-  it('every channel has fit, intent, paste copy and numbered owner steps', () => {
-    const sections = listing.split(/^## /m).slice(1).filter(section => !section.startsWith('Proposed for') && !section.startsWith('Owner-only'));
-    expect(sections).toHaveLength(11);
-    for (const section of sections) {
-      expect(section).toMatch(/Fit: (?:fits|optional|does not fit)/);
-      expect(section).toContain('FORMATS.md');
-      expect(section).toContain('Intent:');
-      expect(section).toMatch(/```text\nTitle: .+\nShort: .+\nLong: .+/);
-      expect(section).toMatch(/^1\. /m);
-    }
-    expect(copies.length).toBeGreaterThanOrEqual(12);
-  });
-  it.each(copies.map((copy, index) => [index + 1, copy] as const))('paste block %s uses known commands and the approved hierarchy without promises', (_index, copy) => checkCopy(copy));
   it('the README stays within five lines and covers both needs', () => {
     const text = read('skill-repo/README.md');
     expect(text.trimEnd().split('\n').length).toBeLessThanOrEqual(30); // BT111: the approved README is longer than five lines

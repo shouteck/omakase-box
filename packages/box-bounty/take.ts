@@ -77,11 +77,11 @@ export function bountyFacts(id: string): Facts {
   const repository = isObject(b['repository']) && typeof b['repository']['name'] === 'string' ? repositoryAddress(b['repository']['name']) : null;
   const answer = isObject(b['answer']) ? b['answer'] : {};
   const reward = isObject(b['reward']) ? b['reward']['amount'] : undefined;
-  const owner = isObject(b['owner']) ? b['owner']['login'] : undefined;
+  const owner = b['poster'];
   // The bounty's title is the poster's words on the board (poster_says), never a top-level field.
   const title = isObject(b['poster_says']) ? b['poster_says']['title'] : undefined;
   if (b['id'] !== id || repository === null || answer['branch'] !== `box-bounty/${id}` || typeof answer['base_commit'] !== 'string' || !/^[a-f\d]{40}$/.test(answer['base_commit'])
-    || typeof reward !== 'number' || !Number.isSafeInteger(reward) || reward < 0 || typeof b['pays_on_merge'] !== 'boolean' || typeof owner !== 'string'
+    || typeof reward !== 'number' || !Number.isSafeInteger(reward) || reward < 0 || typeof b['automatic_payment'] !== 'boolean' || typeof owner !== 'string'
     || typeof title !== 'string' || title.trim() === '') {
     throw new BountyRefused('board-unread', `the board's answer for ${id} did not read as a bounty; nothing was taken; next: check the id with omakase-box discover`);
   }
@@ -96,7 +96,7 @@ export function bountyFacts(id: string): Facts {
     return /^[1-9]\d{0,8}$/.test(digits) ? Number(digits) : null;
   };
   return {
-    repository, bountyBranch: answer['branch'] as string, baseCommit: answer['base_commit'], reward, paysOnMerge: b['pays_on_merge'], owner,
+    repository, bountyBranch: answer['branch'] as string, baseCommit: answer['base_commit'], reward, paysOnMerge: b['automatic_payment'], owner,
     open: b['state'] === 'open' || b['state'] === 'solutions-waiting', title,
     issueNumber: typeof issue === 'number' && Number.isSafeInteger(issue) && issue > 0 ? issue : fromLink()
   };

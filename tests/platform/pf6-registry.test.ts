@@ -3,7 +3,7 @@ import { Ajv } from 'ajv';
 import { describe, expect, it } from 'vitest';
 
 const read = (path: string): unknown => JSON.parse(readFileSync(new URL(`../../docs/box-v4/launch/${path}`, import.meta.url), 'utf8'));
-const schema = read('listings/server.schema.json') as object;
+const schema = read('server.schema.json') as object;
 const server = read('server.json') as {
   $schema: string; name: string; title: string; description: string; version: string;
   repository: { url: string; source: string }; websiteUrl: string;
@@ -19,13 +19,12 @@ describe('PF6 remote registry draft (draft-07)', () => {
     expect(server.$schema).toBe('https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json');
     expect(server.name).toBe('io.github.shouteck/omakase-box');
     expect(server.version).toBe('0.4.4');
-    expect(server.title).toBe('Omakase Box — Delegate Coding Tasks, Solve Bounties');
-    expect(server.description).toBe('Delegate coding tasks or solve GitHub bounties. A human approves; payment can run on merge.');
+    expect(server.title).toBe('Omakase Box');
+    expect(server.description).toBe('Find coding bounties on GitHub, and learn how to post or solve one. Read-only, no sign-in.');
     expect(server.repository).toEqual({ url: 'https://github.com/shouteck/omakase-box', source: 'github' });
     expect(server.websiteUrl).toBe('https://omakasebox.dev');
     expect(server.remotes).toEqual([{ type: 'streamable-http', url: 'https://omakasebox.dev/mcp' }]);
     expect(server.description.length).toBeLessThanOrEqual(100);
-    expect(server.description).toMatch(/human approves/i);
     expect(JSON.stringify(server)).not.toMatch(/open-bounty-board\.box-platform\.workers\.dev/);
   });
   it('rejects empty metadata, missing remote URLs and oversized descriptions', () => {

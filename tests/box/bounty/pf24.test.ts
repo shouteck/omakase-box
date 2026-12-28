@@ -27,16 +27,16 @@ const requested = (): string[] => {
 };
 const hex = (n: number) => n.toString(16).padStart(12, '0');
 const entry = (n: number, over: Record<string, unknown> = {}) => ({
-  id: `bt-${hex(n)}`, poster_says: { title: `Fix thing ${n}` }, reward: { amount: 45, currency: 'USD', paid: 'by hand' }, pays_on_merge: true, agents_welcome: true,
-  owner: { login: 'example-mara' },
+  id: `bt-${hex(n)}`, poster_says: { title: `Fix thing ${n}` }, reward: { amount: 45, currency: 'USD' }, automatic_payment: true,
+  poster: 'example-mara',
   repository: { name: 'example-org/ledger', language: 'TypeScript', url: 'https://github.com/example-org/ledger' },
-  state: 'open', solutions: { open: 1, total: 1, open_all_by_poster: false },
+  state: 'open', solutions: { open: 1, total: 1 },
   posted_at: '2026-10-30T00:00:00Z', age_days: 3,
-  answer: { branch: `box-bounty/bt-${hex(n)}`, base_commit: 'a'.repeat(40), pull_request_base: `box-bounty/bt-${hex(n)}` },
+  answer: { branch: `box-bounty/bt-${hex(n)}`, base_commit: 'a'.repeat(40) },
   links: { page: `${board}/b/bt-${hex(n)}/`, issue: 'https://github.com/example-org/ledger/issues/1', detail: `${board}/bounties/bt-${hex(n)}.json` },
   ...over
 });
-const page = (bounties: unknown[], next: string | null = null) => ({ status: 200, body: { board: 'Open bounty board', next_cursor: next, count: bounties.length, bounties } });
+const page = (bounties: unknown[], next: string | null = null) => ({ status: 200, body: { next_cursor: next, count: bounties.length, bounties } });
 const FIRST = '/bounties.json?limit=10';
 const after = (cursor: string) => `${FIRST}&cursor=${cursor}`;
 const ids = (result: DiscoverResult) => result.bounties.map(b => b.id);
@@ -74,14 +74,14 @@ describe('discover', () => {
     expect(ids(result)).toEqual([`bt-${hex(1)}`, `bt-${hex(2)}`]);
     expect(result.unreadable).toBe(1);
     expect(renderDiscover(result).join('\n')).toContain(`bt-${hex(1)}  $45\n  "Fix it"\n  example-org/ledger\n\nbt-`);
-    expect((fields.see(discoverDocument(result)) as any).bounties[0]).toMatchObject({ paysOnMerge: null, language: null, owner: null, solutionsOpen: null, openAllByPoster: false, ageDays: null, branch: null, baseCommit: null, page: null });
+    expect((fields.see(discoverDocument(result)) as any).bounties[0]).toMatchObject({ paysOnMerge: null, language: null, owner: null, solutionsOpen: null, ageDays: null, branch: null, baseCommit: null, page: null });
   });
 
   it('prints three open bounties in the layout: the count, each bounty, one next command', () => {
     useBoard();
     routes({ [FIRST]: page([
-      entry(1, { age_days: 0, solutions: { open: 2, total: 2, open_all_by_poster: false } }),
-      entry(2, { age_days: 1, pays_on_merge: false, repository: { name: 'example-org/ledger', url: 'x' }, solutions: { open: 0, total: 0, open_all_by_poster: false } }),
+      entry(1, { age_days: 0, solutions: { open: 2, total: 2 } }),
+      entry(2, { age_days: 1, automatic_payment: false, repository: { name: 'example-org/ledger', url: 'x' }, solutions: { open: 0, total: 0 } }),
       entry(3, { age_days: 3 })
     ]) });
     expect(renderDiscover(discover()).join('\n')).toBe([
@@ -135,7 +135,7 @@ describe('discover', () => {
     expect(controlledLines.filter(line => line.startsWith('  "'))).toHaveLength(1);
     expect(lines.slice(-2)).toEqual(['2 entries could not be read.', 'next: omakase-box take <id>']);
     const document = fields.see(discoverDocument(result)) as any;
-    expect(document.schema).toBe('box-bounty/discover@2');
+    expect(document.schema).toBe('box-bounty/discover@3');
     expect(document.foreignFields).toEqual(expect.arrayContaining([{ field: 'bounties[].title', source: 'other account' }]));
     expect(Object.keys(document).sort()).toEqual(['board', 'bounties', 'foreignFields', 'next', 'schema', 'unreadable']);
   });
