@@ -127,6 +127,22 @@ export const STANDIN = String.raw`
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 const path = process.env.BT6_GH_STATE;
+// One call at a time on this state: a lock folder beside the state file, held from the read until the process ends, so no
+// call reads a file another is writing and no change is lost. A folder older than 10 seconds is a lock a killed call left.
+const lock = path + '.lock';
+const pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const unlock = () => { try { fs.rmdirSync(lock); } catch (error) { /* already released */ } };
+for (const started = Date.now(); ;) {
+  try { fs.mkdirSync(lock); break; }
+  catch (error) {
+    if (error.code !== 'EEXIST' && error.code !== 'EPERM') throw error;
+    try { if (Date.now() - fs.statSync(lock).mtimeMs > 10000) fs.rmdirSync(lock); } catch (stale) { /* released meanwhile */ }
+    if (Date.now() - started > 10000) { console.error('gh stand-in: the state lock ' + lock + ' stayed held for 10 seconds'); process.exit(1); }
+    pause(5);
+  }
+}
+// The in-process stand-in (gh-inprocess.ts) gives the script an on() that runs its exit listeners when the call ends.
+if (typeof process.on === 'function') process.on('exit', unlock);
 const state = JSON.parse(fs.readFileSync(path, 'utf8'));
 state.calls.push(args);
 const save = () => fs.writeFileSync(path, JSON.stringify(state));

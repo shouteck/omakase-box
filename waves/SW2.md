@@ -67,6 +67,15 @@ changes. Outdated documents that carry no rule still in force are gone.
   keeps its base line endings: its diff against `afb107f2` is the one comment line.
 - New test: `bt114.test.ts` "an issue written with the old words still reads" (the task and the data block of an issue
   with the previous lines are read as before).
+- Test support, not an expectation: the fixture's gh stand-in (`tests/box/bounty/github-fixture.ts`, STANDIN) and its in-process
+  runner (`gh-inprocess.ts`). Cause of the flaky "two posts at the same time make one bounty": every stand-in call read the
+  state file at its start and wrote it in place, so a call that ran while another wrote it read an empty or half file, failed
+  `JSON.parse` and exited 1. The tool then reported the failure as a missing, unsigned-in or unreadable gh. The stand-in now
+  holds a lock folder beside the state file from its read until its process ends (10 s stale rule, 10 s give-up with a message);
+  the in-process runner runs the exit listeners when a call ends. Proof on this computer: `post.test.ts` alone, 20 runs with
+  `--maxWorkers=1`: before, 16 passed and 4 failed (runs 4, 7, 11, 13); after, 20 passed. Parallel fault test (20 processes on
+  one state file, 20 rounds, 400 calls): before, 8 failed, all `SyntaxError` from `JSON.parse`; after, 0 failed.
+  `k19-github-standin.test.ts`, which extracts this stand-in, passes (4 tests).
 
 ## Changed expectations
 
