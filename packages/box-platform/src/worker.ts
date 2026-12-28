@@ -1,5 +1,5 @@
-// The deployed form: Cloudflare Workers Free, static assets and D1 (PLATFORM-UX
-// section 8). The owner deploys it (DEPLOY.md); nothing here needs an account to build.
+// The deployed form: Cloudflare Workers Free, static assets and D1
+// The owner deploys it (DEPLOY.md); nothing here needs an account to build.
 import { handle } from './api.js';
 import { settleCharges } from './charge.js';
 import { settlePayPal } from './paypal-pay.js';

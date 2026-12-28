@@ -39,11 +39,15 @@ changes. Outdated documents that carry no rule still in force are gone.
 - Website: home's first card (words, chip without the lock icon, the moving beam removed with its CSS and the unused
   imports); Get started: the two command lists (approved commands and words, one new CSS block for the phone layout,
   `cmdrows`), the maximum line, the solving intro, the three Good to know answers; Board, side state, bounty not-found
-  text, Your page's PayPal row, Terms, Privacy (the `.env` line, the last line of "Bounties and payments"); page
+  text, Your page's PayPal row, Terms, Privacy (the `.env` line; and the last item of "Bounties and payments", "When the tool asks us to look at a bounty…", removed: `migrations/pf76.sql` drops the `hints` table it describes); page
   titles and their social titles.
 - Server texts: the two payment-charge endings (`charge-words.ts`), the not-found text (`feed.ts`), the OpenAPI
   not-found description, the wording of the one "board" text in server code (`github.ts`, `paypal.ts`, `local.ts`),
-  and the PayPal `whose_word` value (`payments.ts`) which the tool compares by its exact text.
+  The PayPal `whose_word` value (`payments.ts`) is not changed: another program compares it, so the three values stay as on
+  the base. The tool's `paypalCharge` (`board.ts`) reads `charge.provider === 'paypal'` instead of that sentence.
+  Printed charge words, by state and provider (`paypal`, `stripe`, none): 46 identical; 5 differ, all in the two approved
+  endings (`solver-not-ready` for all three providers, `solver-disconnected` for Stripe and none; the PayPal ending of
+  `solver-disconnected` is its own text and is unchanged).
 - Tool: the how-to (llms and MCP copies follow it), the skill copy, the setup maximum line, the issue text (`Or let the
   tool do it`; with no website, the payment line is absent), the help line for `unaccept`, the `apply` usage in the tool
   and the CLI, every hint that names `apply <id> <n>` now also names the commit (`look.ts`, `bounty.ts`), `collect`
@@ -52,12 +56,15 @@ changes. Outdated documents that carry no rule still in force are gone.
 - README and skill-repo README: the post and solve lines, the prompt names $1, two highlights in place of "Safe by
   default"; `packages/box-cli/pack.mjs` description.
 - Documents: deleted `LAUNCH.md`, `PLATFORM.md`, `PLATFORM-MONEY-SG.md`, `PAY-ON-MERGE.md`, `GTM.md`, `SOLVER-CLI.md`,
-  `SOLVER-SIDE.md`, `SOLVER-DISTRIBUTION.md`, `K50-measurements.md`. Kept, see "Departures": `PUBLISH.md`,
-  `MEMORY-SPEC.md`, `LESSONS-W002.md`, `PLATFORM-UX.md`. Links to the deleted files are removed (PLAN and STATUS
+  `SOLVER-SIDE.md`, `SOLVER-DISTRIBUTION.md`, `K50-measurements.md`, and on the owner's decision `PUBLISH.md`, `MEMORY-SPEC.md`,
+  `LESSONS-W002.md`, `PLATFORM-UX.md` (their rules in force moved: the Mac run rule into `KITCHEN.md`, the visual rules are
+  `site.css` and `docs/box-v4/design/`; `MEMORY-SPEC`'s row and sentences are out of `register.json`, `WALKTHROUGH.md`,
+  `CONTRACTS.md`, `evidence.md`). Links to the deleted files are removed (PLAN and STATUS
   keep the plain names of their history rows). `BOUNTY.md`: the zero-dollar line, the accept and unaccept rows of the
   JSON table, the discover and status open-field lists without the fields the code no longer has, the apply usage.
 - `pf6.test.ts` reads `docs/box-v4/launch/LISTING.md` (it has the commands and the MCP address); `verify.yml`'s list
-  and `k76-ci-select.test.ts` name that file in place of `LAUNCH.md`; `scripts/suite.mjs` comment says the same.
+  and `k76-ci-select.test.ts` name that file in place of `LAUNCH.md`; `scripts/suite.mjs` comment says the same. That file
+  keeps its base line endings: its diff against `afb107f2` is the one comment line.
 - New test: `bt114.test.ts` "an issue written with the old words still reads" (the task and the data block of an issue
   with the previous lines are read as before).
 
@@ -91,11 +98,8 @@ Each line: test file, exact test title, and why the expectation changed. All fol
 
 ## Departures
 
-- **Not changed, with the words as asked:** `MEMORY-SPEC.md`, `PUBLISH.md`, `LESSONS-W002.md` and `PLATFORM-UX.md` are not deleted.
-  `MEMORY-SPEC.md` is cited as the contract for the memory facts (`CONTRACTS.md`, `register.json`); `PUBLISH.md` is the
-  owner's publish procedure, named by `release.yml`; `LESSONS-W002.md` is linked from `KITCHEN.md`; `PLATFORM-UX.md`
-  holds the site's visual rules (section 7.2), which nothing else states. Each may still hold a rule in force, so the owner
-  decides (the brief says to tell first).
+- **Documents, decided by the owner:** the four kept documents are deleted (see "Documents" above). Their rules in force
+  moved to `KITCHEN.md`, `site.css` and `docs/box-v4/design/`; nothing else they held was in force.
 - **Good to know:** the brief speaks of four answers; the section has six. All six were opened and the three changed
   answers are in the screenshots.
 - **Not-found texts** that the brief asked to keep: `api.ts` ("This bounty is not on Omakase Box. The address may be

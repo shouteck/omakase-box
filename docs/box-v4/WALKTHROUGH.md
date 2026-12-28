@@ -52,7 +52,6 @@ Each pinned table, its test, and what it holds. A table not yet built names its 
 |---|---|---|---|
 | `tests/box/bounty/SURFACE.txt` | `bt62*.test.ts`, `surface.mjs` | every command, option, refusal, `--json` field | BT62; values lines BT99 |
 | `tests/box/bounty/exit-sites.ts` | `bt82.test.ts` | every place data leaves | BT82; the door BT83 |
-| `docs/box-v4/MEMORY-SPEC.md` section 3 | `bt75.test.ts` | where each fact lives | BT75 |
 | `docs/box-v4/OWNER-SURFACE.md` | `owner-surface.test.ts` | every owner decision, its owner, tighten or loosen | BT89 |
 | `docs/box-v4/CLAIMS.md` | `claims.test.ts` | every claim made to agents, with its guards | BT92 |
 | `docs/box-v4/GIT-DEFENCES.md` | `git-defences.test.ts` | every Git defence, on every call | BT97 |

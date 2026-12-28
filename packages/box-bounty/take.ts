@@ -142,7 +142,7 @@ export function takeBounty(id: string): TakeResult {
     // A public clone of the bounty branch only, in Git's foreign mode: no hook, filter or merge driver runs. Git clones into an empty folder.
     git(root, ['clone', '--quiet', '--no-tags', '--single-branch', '--branch', facts.bountyBranch, remoteUrl(facts.repository), workspace]);
     const base = git(workspace, ['rev-parse', 'HEAD']);
-    if (base !== facts.baseCommit) throw new BountyRefused('bounty-branch-moved', `${facts.bountyBranch} is at ${base.slice(0, 12)} on GitHub, not the ${facts.baseCommit.slice(0, 12)} the board lists; nothing was taken; next: wait for the board to read the bounty again, then take it`);
+    if (base !== facts.baseCommit) throw new BountyRefused('bounty-branch-moved', `${facts.bountyBranch} is at ${base.slice(0, 12)} on GitHub, not the ${facts.baseCommit.slice(0, 12)} Omakase Box lists; nothing was taken; next: wait for Omakase Box to read the bounty again, then take it`);
     const branch = `box-solve/${id}`;
     git(workspace, ['switch', '--quiet', '-c', branch]);
     mkdirSync(join(workspace, '.git', 'omakase-box'), { recursive: true });

@@ -1,4 +1,4 @@
-// The machine interface's facts (PLATFORM-UX section 2): one entry and one detail,
+// The machine interface's facts: one entry and one detail,
 // built here and only here, for the feed, the detail file and MCP. A stranger's
 // text is only ever under poster_says.
 import { automaticTo, payingIds } from './charge.js';

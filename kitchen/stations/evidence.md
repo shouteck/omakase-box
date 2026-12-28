@@ -4,7 +4,7 @@ Measurements, comparisons and what the kitchen is allowed to claim. Runs through
 
 ## What this station knows
 
-- Current outcomes and contracts are in `PLAN.md` and `docs/box-v4/MEMORY-SPEC.md`; the retired platform's validation plan is not an acceptance contract.
+- Current outcomes and contracts are in `PLAN.md`; the retired platform's validation plan is not an acceptance contract.
 - Record for every attempt: owner preparation, recipient onboarding, implementation, owner acceptance, elapsed time, quality, the share of owner source disclosed, and for agent recipients the same agent with the Box and with the full repository: success, tokens, time, owner interventions.
 - Four conclusions are always reported separately: software capability, measured effort, actual repeat use, commercial commitment. A good result in one says nothing about the next.
 - The kitchen's own waves delivered as Boxes are real repeat use by one team. Label them internal; they are not customer evidence.

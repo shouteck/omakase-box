@@ -257,7 +257,7 @@ export function unacceptBounty(root: string, id: string): UnacceptResult {
     throw new BountyRefused('not-accepted', `${id} has no accepted solution; nothing was sent; next: omakase-box status ${id}`);
   }
   const detail = readBountyDetail(id);
-  if ('failed' in detail) throw new BountyRefused('board-unreachable', `Omakase Box cannot be read, so payment cannot be checked; nothing was sent; next: run the same command again when the board answers`);
+  if ('failed' in detail) throw new BountyRefused('board-unreachable', `Omakase Box cannot be read, so payment cannot be checked; nothing was sent; next: run the same command again later`);
   if (paymentStarted(detail.detail)) throw new BountyRefused('payment-started', `payment has started for ${id}; nothing was sent; next: omakase-box status ${id}`);
   postComment(root, repository, number, unacceptText(id));
   // With one merged solution left, that merge stands as the acceptance: the issue stays closed.

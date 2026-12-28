@@ -181,7 +181,7 @@ function factFrom(id: string, detail: Record<string, unknown>, at: string, payee
     charge: isObject(payment['charge']) && typeof payment['charge']['state'] === 'string' && Object.hasOwn(CHARGE_WORDS, payment['charge']['state']) ? payment['charge']['state'] : null,
     stripe: recorded['source'] === 'stripe',
     paypal: recorded['source'] === 'paypal',
-    paypalCharge: isObject(payment['charge']) && payment['charge']['whose_word'] === 'Omakase Box\'s, from PayPal\'s answer'
+    paypalCharge: isObject(payment['charge']) && payment['charge']['provider'] === 'paypal'
   };
 }
 

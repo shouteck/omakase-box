@@ -178,7 +178,7 @@ export function submitTakenResult(id: string): SubmitResult {
   // 2b. The bounty is still open on the website.
   const facts = bountyFacts(id);
   if (!facts.open) throw new BountyRefused('bounty-not-open', `${id} is no longer open on Omakase Box; nothing changed; next: omakase-box status ${id}`);
-  if (facts.issueNumber === null) throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} names no issue number, so the pull request cannot say which bounty it answers; nothing changed; next: the owner checks the bounty on the board, then submit again`);
+  if (facts.issueNumber === null) throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} names no issue number, so the pull request cannot say which bounty it answers; nothing changed; next: the owner checks the bounty on Omakase Box, then submit again`);
   const login = signedAccount(workspace);
   const text = pullRequestText(id, facts, login, boardAddress());
   const info = readOnlyApi(workspace, `repos/${facts.repository}`);
