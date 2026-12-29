@@ -228,13 +228,13 @@ describe('status of a taken bounty with nothing submitted (BT117)', { timeout: 1
     });
   });
 
-  it('neither the website nor GitHub can be read: "in progress in <folder>; GitHub could not be read"', async () => {
+  it('neither the website nor GitHub can be read: "GitHub could not be read", with no stage', async () => {
     const { id, base } = postedWorld();
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
     withBoard(({ state, update }) => {
-      const { workspace } = takeAndCommit(update, id);
+      takeAndCommit(update, id);
       update({ ghFailure: { on: 'issues/1', stderr: 'HTTP 503: Service Unavailable', exit: 1 } });
-      expect(attemptStatus(id)).toBe(`${id} in progress in ${workspace}; GitHub could not be read`);
+      expect(attemptStatus(id)).toBe(`${id}: GitHub could not be read; next: omakase-box status ${id}`);
     });
   });
 });

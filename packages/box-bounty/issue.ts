@@ -36,7 +36,7 @@ export function renderBountyIssue(input: {
     `1. Fork this repository and start from the branch \`${branch}\`.`,
     `2. Open a pull request into that same branch, not the main branch.`,
     '',
-    `Or let the tool do it: \`omakase-box take ${format.id}\`, then \`omakase-box submit ${format.id}\`. To install it: \`npx -y omakase-box setup\`.`,
+    `Or let the tool do it: \`omakase-box take ${format.id}\`, then \`omakase-box submit ${format.id}\`. To install it: \`npx -y omakase-box@latest setup\`.`,
     '',
     '## Reward',
     '',

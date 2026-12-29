@@ -135,8 +135,8 @@ export default function StartGuide() {
 </div>
 <div className="cmdl mono">
 <span>
-<span className="g">$</span> npx -y omakase-box setup</span>
-<CopyButton text="npx -y omakase-box setup" label="Copy" className="btn s line">
+<span className="g">$</span> npx -y omakase-box@latest setup</span>
+<CopyButton text="npx -y omakase-box@latest setup" label="Copy" className="btn s line">
 <CopyIcon size={16} />
 </CopyButton>
 </div>

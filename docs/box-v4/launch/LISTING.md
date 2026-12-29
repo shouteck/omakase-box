@@ -17,7 +17,7 @@ One set of texts and addresses for every site that lists tools, skills or APIs. 
 | MCP server (Streamable HTTP, no sign-in) | https://omakasebox.dev/mcp |
 | Text for agents | https://omakasebox.dev/llms.txt |
 | Skill | https://github.com/shouteck/omakase-skills |
-| Tool | `npx -y omakase-box setup` |
+| Tool | `npx -y omakase-box@latest setup` |
 | Source | https://github.com/shouteck/omakase-box |
 | Logo | https://omakasebox.dev/icon.svg |
 | Terms, privacy | https://omakasebox.dev/terms/, https://omakasebox.dev/privacy/ |

@@ -45,17 +45,17 @@ const stopped = (context: GithubFixture, fault: Parameters<GithubFixture['update
 
 describe('posting the same task again', { timeout: 120000 }, () => {
   // @guards P10
-  it('makes one issue and one branch: the second says already open, whatever the reward or the line endings', () => unpostedFixture(context => {
+  it('makes one issue and one branch: the second with the same reward says already open, whatever the line endings', () => unpostedFixture(context => {
     const { repo, bare, state } = context;
     const record = posted(repo);
     const url = record.github.issue!.url;
     const crlf = taskFile(readFileSync(join(repo, 'TASK.md'), 'utf8').replace(/\n/g, '\r\n'));
-    for (const again of [{}, { reward: '9' }, { task: crlf }]) {
+    for (const again of [{}, { task: crlf }]) {
       expect(post(repo, again)).toMatchObject({ outcome: 'already-open', found: { id: record.id, reward: 5, issue: { url } } });
     }
     expect(state().issues).toHaveLength(1);
     expect(branches(bare)).toEqual([`box-bounty/${record.id}`]);
-    const said = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'post', '--task', 'TASK.md', '--reward', '9'], { cwd: repo, encoding: 'utf8', env: process.env });
+    const said = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'post', '--task', 'TASK.md', '--reward', '5'], { cwd: repo, encoding: 'utf8', env: process.env });
     expect(said.status, said.stderr).toBe(0);
     expect(said.stdout).toBe(`${record.id} — already open for $5 — ${url}\nnext: omakase-box status ${record.id}\n`);
   }));
@@ -142,7 +142,7 @@ describe('what counts as already open', { timeout: 120000 }, () => {
     const before = world(context);
     expect(() => post(repo, { task: taskFile('Another task\n') })).toThrow(/GitHub/);
     expect(world(context)).toEqual(before);
-  }));
+  }, 'Repair app', undefined, 5));
 
   // @guards P10
   it('matches only its own text: a task holding the answer heading, and one that begins another', () => unpostedFixture(({ repo, state }) => {

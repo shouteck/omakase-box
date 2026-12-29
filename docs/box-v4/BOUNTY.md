@@ -241,7 +241,10 @@ taskTruncated, issue, page, owner, open, next, foreignFields}`; `title`, `task` 
 prints the entry `discover` prints (and `No longer open.` when it takes no solutions), then the poster's task inside a
 labelled block like the one below (`[poster text begins — …]`, `poster task |`). A task the website cut ends
 `The rest is on the issue: <address>`. `next: omakase-box take <id>` follows only while the bounty is open and this
-computer has no work folder for it. An id the website cannot answer for refuses `board-unread`.
+computer has no work folder for it. An id the website does not know refuses `board-unread`.
+
+When the website cannot be reached or answers with a server error, `look <id>`, `take`, `submit` and `discover` refuse
+`board-unread`: `Omakase Box could not be reached; nothing changed; next: run the same command again later`.
 
 ## Look at a solution
 
@@ -264,7 +267,9 @@ bidirectional overrides and zero-width characters escaped, never stripped —
 and a copy of the header or footer inside the solver's text is escaped too,
 so the footer appears once. The frame follows RFC 7468's begin/end armour
 and mail's per-line quote prefix, at one line each. A large change prints its list of changed files first,
-in the same block; `look <n> --full` prints the whole diff. A solver's
+in the same block; `look <n> --full` prints the whole diff. When the solution conflicts with your current branch, one
+line directly above the last `next:` names the files, quoted as the solver's text, at most five:
+`Conflicts with your current branch: "part6.txt"` (then `and N more`). A solver's
 account name, wherever a line names it (a solution, a payment owed or
 recorded, the payment line), prints as it is in
 GitHub's login shape and quoted like any other stranger's text otherwise,
@@ -418,8 +423,9 @@ of them:
   five most recently merged rewarded ones, `status` reads
   `/bounties/<id>.json` (at most five reads a command, stalest first, kept
   five minutes) and prints one line each: `board: listed (…) · <page>`, `board:
-  not listed yet`, `Not listed: above your maximum` (the website names this
-  bounty's issue as over the owner's maximum), or `board: not reachable (<reason>); next: any command when
+  not listed yet`, `Not listed: above your maximum per bounty. Change it: omakasebox.dev/me` (the website names this
+  bounty's issue as over the owner's maximum; no `next:` then says to wait for a solution, and `--json` `next` is null
+  while no pull request is there), or `board: not reachable (<reason>); next: any command when
   online`; for a merged one, the payment line. `status --json` carries the
   board's facts under each bounty's `board` and who pays as
   `owed_now.way` (`automatic`, `owner`, `choose`, `paid` or `unknown`), and the document's `board` names the address.
@@ -452,6 +458,9 @@ from an answer.
 branch's present tip and writes
 one file once, `.git/omakase-box/take.json` (`id`, `repository`, `baseCommit`,
 `issue`, `poster`), where `baseCommit` is that tip; it writes nothing to GitHub.
+When the signed-in account has an open pull request into the bounty branch, the folder's `box-solve/<id>` starts at that
+pull request's head instead, so `submit` updates it; `baseCommit` is where it left the bounty branch, and `take` prints
+`Continues your pull request #<n>.` With no open one, or without a usable sign-in, `take` starts at the bounty branch.
 A folder that already holds a
 take of this id refuses `already-taken`, any other folder `workspace-exists`.
 Deleting the folder is the only way to give up, and the bounty can then be
@@ -469,8 +478,9 @@ A solver may merge a newer bounty branch into the work: the commits and files
 `submit` counts start where the work left the bounty branch as the folder last
 fetched it, or at `baseCommit`, whichever is closer to `HEAD`.
 
-`status <id>` with the folder there gives the solver's line; when GitHub cannot
-be read and the website answers that a solution is accepted, the line says so. Without it, the
+`status <id>` with the folder there gives the solver's line. When GitHub cannot be read it is
+`<id>: GitHub could not be read; next: omakase-box status <id>` (signed out, the sign-in step instead); when the website
+answers that a solution is accepted, the line says so. Without it, the
 poster's view; failing that, the bounty as the website names it and this
 account's pull request on it, so payment can still be followed. `status` with no
 id lists the folders under `<home>/omakase-box` that hold a take, with no
@@ -607,8 +617,12 @@ the text with `\r\n` read as `\n`, trimmed, and exactly equal.
   different `--reward` refuses `post-unfinished`.
 - A task already open on GitHub (an open `box-bounty` issue of the signed-in
   account, with a bounty marker, holding exactly this text) is shown and nothing
-  is posted, whatever `--reward` says. A closed issue does not count. If the
-  list cannot be read, nothing is posted.
+  is posted, when `--reward` is the one it states (or it states none that reads).
+  Another reward refuses `already-open`: `<id> is already open for $<n>`, then
+  ` with 2 solutions waiting` for its open pull requests or ` and has an accepted
+  solution` (left out when it cannot be read), and `next: to change the reward,
+  run omakase-box close <id>, then post again`. A closed issue does not count. If
+  the list cannot be read, nothing is posted.
 - Otherwise the record is written, the branch pushed, the issue created and the
   When posted, the file and its ref are removed. A first push GitHub
   refuses removes both, so the next run starts from the new `HEAD`.

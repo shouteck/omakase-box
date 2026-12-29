@@ -27,7 +27,7 @@ import type { BountyTask } from './solving.js';
 import type { PostResult } from './post.js';
 import { readAccountBounties } from './rebuild.js';
 import { isOpenStage,listRecords,loadRecord } from './record.js';
-import { boardAddress,boardFact,closedPayLines,payingOf,readBoardFacts } from './board.js';
+import { aboveMaximum,boardAddress,boardFact,closedPayLines,payingOf,readBoardFacts } from './board.js';
 import { paymentOf } from './pay.js';
 import { notAccepted } from './accept.js';
 import { bountyAge,nextStep } from './render.js';
@@ -98,7 +98,7 @@ const bountyEntry = (repoRoot: string, record: BountyRecord): JsonObject => {
     },
     github: githubEntry(record.github),
     notAccepted: notAccepted(record).map(waiting => ({ ...waiting })),
-    next: nextStep(record),
+    next: nextStep(record, aboveMaximum(repoRoot, record)),
     corrupt: false
   };
 };

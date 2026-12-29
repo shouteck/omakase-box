@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { acceptanceOf, type Place } from './accept.js';
 import { boardAddress, readBountyView } from './board.js';
 import { BountyRefused } from './errors.js';
-import { api, invalid, isObject, pages, pushOrRefuse, readOnlyApi, remoteUrl, signedAccount } from './gh.js';
+import { api, gitFromGitHub, invalid, isObject, pages, pushOrRefuse, readOnlyApi, refuseIfUnreachable, remoteUrl, signedAccount } from './gh.js';
 import { git, gitOutcome, mergeBase } from './git.js';
 import { repositoryAddress } from './repository.js';
 import { publicText } from './format.js';
@@ -114,6 +114,7 @@ function missingOr<T>(read: () => T): T | null {
 /** The commit the solver branch points to on a repository, or null when that branch is not there (`git ls-remote`, no write). */
 function remoteHead(root: string, target: string, branch: string): string | null {
   const remote = gitOutcome(root, ['ls-remote', remoteUrl(target), `refs/heads/${branch}`]);
+  if (remote.status !== 0 || remote.error !== undefined) refuseIfUnreachable(remote.stderr);
   if (remote.status !== 0 || remote.error !== undefined) throw new BountyRefused('github-git-failed', `Git could not read ${branch} on ${target}; nothing was sent; next: check the sign-in with git, then omakase-box submit again`);
   const sha = remote.stdout.trim().split(/\s+/)[0] ?? '';
   return /^[a-f\d]{40}$/.test(sha) ? sha : null;
@@ -208,7 +209,7 @@ export function submitTakenResult(id: string): SubmitResult {
   let pushed = false;
   if (remote !== local) {
     if (remote !== null) {
-      git(workspace, ['fetch', '--quiet', remoteUrl(target), `refs/heads/${branch}`]);
+      gitFromGitHub(workspace, ['fetch', '--quiet', remoteUrl(target), `refs/heads/${branch}`]);
       const fetched = git(workspace, ['rev-parse', 'FETCH_HEAD']);
       const ahead = fetched === remote && gitOutcome(workspace, ['merge-base', '--is-ancestor', fetched, 'HEAD']).status === 0;
       if (!ahead) {
@@ -358,9 +359,15 @@ function takenStatus(taken: Taken, view: BountyView | null): string {
   if (view?.accepted != null) return `${id} closed, #${view.accepted} was accepted`;
   const issue = issueNow(taken);
   if (issue === 'open') return `${id} in progress in ${workspace}; next: omakase-box submit ${id}`;
-  if (issue === null) return `${id} in progress in ${workspace}; GitHub could not be read`;
+  if (issue === null) return unreadStatus(id);
   const shown = acceptanceOf(workspace, placeTaken(taken, view?.poster ?? taken.poster));
   return shown === null ? `${id} closed, nothing accepted` : `${id} closed, #${shown.n} was accepted`;
+}
+
+/** `status <id>` when GitHub could not be read: no claim about the stage. A sign-in refusal keeps its own next step. */
+function unreadStatus(id: string, error?: BountyRefused): string {
+  const signIn = error !== undefined && (error.reason === 'github-not-signed-in' || error.reason.startsWith('github-cli-'));
+  return `${id}: GitHub could not be read; next: ${signIn ? error.message.slice(error.message.lastIndexOf('; next: ') + '; next: '.length) : `omakase-box status ${id}`}`;
 }
 
 /** The solver's line for a pull request. */
@@ -393,7 +400,7 @@ export function attemptStatus(id: string): string {
   } catch (error) {
     if (!(error instanceof BountyRefused)) throw error;
     const view = readBountyView(id);
-    return view?.accepted != null ? takenStatus(taken, view) : `${id} in progress in ${taken.workspace}; GitHub could not be read`;
+    return view?.accepted != null ? takenStatus(taken, view) : unreadStatus(id, error);
   }
   const view = readBountyView(id);
   return pull === null ? takenStatus(taken, view) : pullStatus(id, pull, view, login, { root: taken.workspace, place: placeTaken(taken, view?.poster ?? taken.poster) });

@@ -9,7 +9,7 @@ import { acceptDocument, acceptBounty, actingOn, BountyRefused, BountyUsage, clo
 import type { ParsedOptions } from '../../box-bounty/index.js';
 import { closeDocument, postDocument, refusalDocument, submitDocument, submitTakenResult, takeDocument, textDocument } from '../../box-bounty/index.js';
 import { attemptStatus, discover, discoverDocument, loadTaken, renderDiscover, submittedStatus, takeBounty, takenOverview } from '../../box-bounty/index.js';
-import { rebuildOpen, escapeControls, lookBounty, lookTaskDocument, readTask, renderTask, solverBlock, openRecords, readGitPinsOncePerProcess } from '../../box-bounty/index.js';
+import { rebuildOpen, conflictLine, escapeControls, lookBounty, lookTaskDocument, readTask, renderTask, solverBlock, openRecords, readGitPinsOncePerProcess } from '../../box-bounty/index.js';
 
 export interface BountyHost {
   /** print the message plus usage lines and exit 2 — the entrypoint's usage(). */
@@ -251,6 +251,9 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
         printDocument(lookDocument(result));
       } else {
       const label = result.solution.n;
+      // A conflict with the poster's branch is said directly above the last `next:` line.
+      const conflict = conflictLine(result.solution.conflicts);
+      const last = (line: string): void => { if (conflict !== null) say(conflict); say(line); };
       // The stranger-text label stays every time — the solver's words are
       // never the tool's own. The read-off-objects reassurance is the help's
       // standing explanation (BT17).
@@ -265,11 +268,11 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
         if (tooLarge !== null && tooLarge.filesOmitted > 0) say(`${tooLarge.filesOmitted} more file name(s) are not listed; the list has the same limit.`);
         if (mergeLine !== null) {
           say(`next: ${tooLarge?.next ?? `omakase-box look ${id} ${label} --full prints the whole change`}`);
-          say(mergeLine);
-        } else say(`next: ${tooLarge?.next ?? `omakase-box look ${id} ${label} --full prints the whole change; omakase-box accept ${id} ${label} ${result.solution.commit.slice(0, 12)} chooses this solution`}`);
+          last(mergeLine);
+        } else last(`next: ${tooLarge?.next ?? `omakase-box look ${id} ${label} --full prints the whole change; omakase-box accept ${id} ${label} ${result.solution.commit.slice(0, 12)} chooses this solution`}`);
       } else {
         for (const line of solverBlock(result.diff.split('\n'))) say(line);
-        say(mergeLine ?? `next: omakase-box accept ${id} ${label} ${result.solution.commit.slice(0, 12)} chooses this solution; omakase-box status ${id} shows what else waits`);
+        last(mergeLine ?? `next: omakase-box accept ${id} ${label} ${result.solution.commit.slice(0, 12)} chooses this solution; omakase-box status ${id} shows what else waits`);
       }
       }
     } else if (subcommand === 'accept') {

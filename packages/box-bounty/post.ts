@@ -1,6 +1,9 @@
 // `omakase-box post`: the one way a bounty is made. The task is read, GitHub is asked whether it is already open there, and
 // only then is anything written: the record of a post that is not finished, the ref that holds its commit, the branch and
 // the issue. Posting the same task again finishes it or shows it, and never makes a second bounty.
+import { acceptanceOf } from './accept.js';
+import { readOpenPullRequests } from './collect.js';
+import { mergedSolutions } from './merged-solutions.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { basename, isAbsolute, relative, resolve } from 'node:path';
@@ -137,6 +140,19 @@ function openBounty(request: Request): OpenBounty | undefined {
   return open.sort((a, b) => b.issue.number - a.issue.number)[0];
 }
 
+/** The same task at another reward: posting again changes nothing, so it is refused, with what stands on the bounty. A
+    count or an acceptance that cannot be read is left out. */
+function refuseOtherReward(request: Request, found: OpenBounty, standing: number): never {
+  const { root, repository, account } = request;
+  const branch = `box-bounty/${found.id}`;
+  const read = <T>(what: () => T, unread: T): T => { try { return what(); } catch { return unread; } };
+  const accepted = read(() => acceptanceOf(root, { id: found.id, repository, number: found.issue.number, poster: { login: account }, branch }) !== null, false)
+    || read(() => mergedSolutions(root, repository, branch, { login: account, id: undefined }, found.commit ?? undefined).some(solution => !solution.unconfirmed), false);
+  const waiting = accepted ? 0 : read(() => readOpenPullRequests(root, { repository, branch }).length, 0);
+  const also = accepted ? ' and has an accepted solution' : waiting === 0 ? '' : ` with ${waiting} ${waiting === 1 ? 'solution' : 'solutions'} waiting`;
+  throw new BountyRefused('already-open', `${found.id} is already open for $${standing}${also}; nothing was posted; next: to change the reward, run omakase-box close ${found.id}, then post again`);
+}
+
 export const alreadyOpenLines = (found: OpenBounty): string[] => [
   `${found.id} — already open${found.reward === null ? '' : ` for $${found.reward}`} — ${found.issue.url}`,
   `next: omakase-box status ${found.id}`
@@ -206,6 +222,7 @@ export function postBounty(options: PostOptions): PostResult {
     const held = unfinishedPost(request);
     if (held !== undefined) return { outcome: 'finished', record: publish(root, held.id), notIncluded: left };
     const found = openBounty(request);
+    if (found !== undefined && found.reward !== null && found.reward !== request.reward) refuseOtherReward(request, found, found.reward);
     if (found !== undefined) return { outcome: 'already-open', repository: request.repository, found };
     const record = newPost(request, newId());
     git(root, ['update-ref', publicationRef(record.id), record.github.commit]);

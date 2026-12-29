@@ -2,6 +2,7 @@ import { asOneCommand } from './git.js';
 import { forgetRecord, locked } from './keep.js';
 export { asWholeRun } from './git.js';
 import { checkedSolution as checkedSolutionCommand,listGitHubAnswers as listGitHubAnswersCommand } from './collect.js';
+import { takeBounty as takeBountyCommand } from './take.js';
 import { postBounty as postBountyCommand } from './post.js';
 import { acceptBounty as acceptBountyCommand, closeBounty as closeBountyCommand } from './close.js';
 import { renderStatus as renderStatusCommand } from './render.js';
@@ -25,6 +26,8 @@ export const acceptBounty = command(holding(acceptBountyCommand));
 export { mergeMeaningLine, standingAccept } from './accept.js';
 export const renderStatus = command(renderStatusCommand);
 export const lookBounty = command(lookBountyCommand);
+// `take` reads who is signed in, so it too forgets what an earlier command of the process read.
+export const takeBounty = command(takeBountyCommand);
 // The --json documents (BT19): same reads the text views make, so the same
 // pin-window treatment. `lookDocument` is a pure map of the LookResult —
 // no reads — and rides unwrapped.
@@ -35,7 +38,7 @@ export type { LookResult } from './look.js';
 export { LOOK_BYTES_MAX, LOOK_DIFF_LIMIT } from './look.js';
 export { escapeControls, quoteForeign, showPath } from './notice.js';
 // The reading boundary (BT43): the one renderer for a stranger's text.
-export { blockFooter, blockHeader, LOOK_FOREIGN_FIELDS, solverAccount, solverBlock, solverLine, SOLVER_WORDS, STATUS_FOREIGN_FIELDS } from './untrusted.js';
+export { blockFooter, blockHeader, LOOK_FOREIGN_FIELDS, solverAccount, solverBlock, solverLine, SOLVER_WORDS, STATUS_FOREIGN_FIELDS, conflictLine } from './untrusted.js';
 export type { ForeignField, ForeignSource } from './untrusted.js';
 export type { GitHubPublication } from './gh.js';
 export { notIncludedLine } from './publish-plan.js';
@@ -68,7 +71,7 @@ export type { BoardFact } from './board.js';
 export { runSetup, runSetupCommand, runSetupRemove, SETUP_USAGE } from './setup.js';
 export { discover, DISCOVER_PAGE, discoverDocument, readTask, renderDiscover, renderTask } from './solving.js';
 export type { BountyTask, DiscoveredBounty, DiscoverResult } from './solving.js';
-export { loadTaken, takeBounty } from './take.js';
+export { loadTaken } from './take.js';
 export { attemptStatus, submittedStatus, submitTaken, submitTakenResult, takenOverview } from './attempt.js';
 export type { Taken, TakeResult } from './take.js';
 export { paymentOf, paymentLine } from './pay.js';

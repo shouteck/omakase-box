@@ -74,7 +74,7 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
     update({ fail: '/pulls' });
     expect(attemptStatus(id)).toBe(`${id} closed, #${number} was accepted`);
     route(`/bounties/${id}.json`, detail(bare, id));
-    expect(attemptStatus(id)).toBe(`${id} in progress in ${workFolder(id)}; GitHub could not be read`);
+    expect(attemptStatus(id)).toBe(`${id}: GitHub could not be read; next: omakase-box status ${id}`);
   }));
 
   it('prints nothing others wrote on the pull request, one line only', () => postedFixture(({ bare, id, state, update }) => {
