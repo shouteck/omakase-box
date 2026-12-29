@@ -45,14 +45,14 @@ describe('omakase-box setup', { timeout: 60000 }, () => {
     expect(existsSync(join(home, '.claude'))).toBe(false);
   });
 
-  it('prints the five lines, the maximum and the next step, and no agent list', () => {
+  it('prints the five lines, the payment line and the next step, and no agent list', () => {
     const run = box([]);
     expect(run.stdout.split('\n')).toEqual([
       'omakase-box: up to date',
       'Skill added for your agents',
-      'Default maximum per bounty: $1. To change it, or to pay or get paid automatically: omakasebox.dev/me',
+      'Set up how you pay or get paid: omakasebox.dev/me',
       'Start a new agent session to use it.',
-      'Undo: omakase-box setup --remove',
+      'Remove the skill: omakase-box setup --remove',
       ''
     ]);
   });

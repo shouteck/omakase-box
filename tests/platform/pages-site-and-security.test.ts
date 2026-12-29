@@ -349,6 +349,9 @@ describe('the pages', () => {
       const page = await context.newPage();
       for (const path of ['/', '/start/', '/board/', `/b/${STATE_IDS.waiting}/`]) {
         await visit(page, path);
+        // Before the list or the bounty is drawn, the page has only its header or nothing: wait for what only the drawn page has.
+        if (path === '/board/') await page.waitForSelector('main a.bty');
+        if (path.startsWith('/b/')) await page.waitForSelector('main button:has-text("Copy prompt")');
         const pairs = await page.evaluate(() => {
           const parse = (value: string) => /^rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)$/.exec(value)?.slice(1).map(part => part === undefined ? 1 : Number(part));
           const hex = (rgb: number[]) => `#${rgb.slice(0, 3).map(part => Math.round(part).toString(16).padStart(2, '0')).join('')}`;
@@ -725,7 +728,7 @@ describe('PF41: the empty board says what will be here and how one gets here', (
     try {
       await page.goto(`${board.url}/start/`);
       const text = await page.locator('main').innerText();
-      for (const words of ['Have these three', 'Say how money moves', 'Set your maximum. Add a card, and turn on automatic payment if you want it.', 'Default maximum per bounty: $1. To change it, or to pay or get paid automatically: omakasebox.dev/me', 'Post this bug as a $1 bounty with Omakase Box.']) expect(text, words).toContain(words);
+      for (const words of ['Have these three', 'Say how money moves', 'Set your maximum. Add a card, and turn on automatic payment if you want it.', 'Set up how you pay or get paid: omakasebox.dev/me', 'Post this bug as a $1 bounty with Omakase Box.']) expect(text, words).toContain(words);
       expect(await page.locator('.flow').nth(0).isVisible()).toBe(true);
       expect(await page.locator('.flow').nth(1).isVisible()).toBe(false);
       expect(await page.locator('.flow.show .steps button[aria-pressed="true"] b').innerText()).toBe('Ask');

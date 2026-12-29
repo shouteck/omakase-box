@@ -140,7 +140,7 @@ export default function StartGuide() {
 <CopyIcon size={16} />
 </CopyButton>
 </div>
-<p className="mono g">Default maximum per bounty: $1. To change it, or to pay or get paid automatically: omakasebox.dev/me</p>
+<p className="mono g">Set up how you pay or get paid: omakasebox.dev/me</p>
 </div>
 <div className="agents">
 <span>
