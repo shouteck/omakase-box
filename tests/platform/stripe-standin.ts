@@ -2,13 +2,28 @@
 // Like Stripe, it charges any account it is handed: the limit and payee are the board's to enforce.
 import { createServer, type Server } from 'node:http';
 
-export type Intent = { id: string; account: string; amount: number; status: string; metadata: Record<string, string>; application: string | null; created?: number };
+export type Intent = { id: string; account: string; amount: number; status: string; metadata: Record<string, string>; application: string | null; created?: number;
+  /** Cents returned by refunds. A refunded payment stays `succeeded`, as on Stripe. */
+  refunded?: number };
 /** Stripe's clock: seconds since the epoch, as a payment intent's created field is stamped. */
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
 export class StripeStandin {
   accounts = new Map<string, { charges_enabled: boolean; revoked?: boolean; details_submitted?: boolean; requirements?: { currently_due: string[] } }>();
   intents: Intent[] = [];
+  disputes: { id: string; account: string; payment_intent: string; amount: number; status: string }[] = [];
+  /** A refund on the solver's account, whole by default. */
+  refund(id: string, cents?: number): void {
+    const intent = this.intents.find(one => one.id === id)!;
+    intent.refunded = Math.min(intent.amount, (intent.refunded ?? 0) + (cents ?? intent.amount));
+  }
+  /** Opens a dispute on a payment; setting its `status` closes it. */
+  dispute(id: string, cents?: number): { status: string } {
+    const intent = this.intents.find(one => one.id === id)!;
+    const dispute = { id: `dp_${this.next++}`, account: intent.account, payment_intent: id, amount: cents ?? intent.amount, status: 'needs_response' };
+    this.disputes.push(dispute);
+    return dispute;
+  }
   /** The most a search answers in one page (tests lower it to force several pages). */
   maxPage = 100;
   /** Whether a search lists every attempt (the sandbox script's check) or only the succeeded ones (the board's own look). */
@@ -121,8 +136,11 @@ export class StripeStandin {
     if (method === 'GET' && match) {
       if (this.intentReadStatus !== null) return { status: this.intentReadStatus, json: { error: { type: 'invalid_request_error', message: this.errorText } } };
       const found = this.intents.find(intent => intent.id === match![1] && intent.account === account);
-      return found === undefined ? { status: 404, json: { error: { code: 'resource_missing', message: 'No such payment_intent.' } } } : { status: 200, json: found };
+      if (found === undefined) return { status: 404, json: { error: { code: 'resource_missing', message: 'No such payment_intent.' } } };
+      const latest = { id: `ch_${found.id}`, amount: found.amount, amount_refunded: found.refunded ?? 0, disputed: this.disputes.some(one => one.payment_intent === found.id) };
+      return { status: 200, json: { ...found, ...(query.get('expand[]') === 'latest_charge' ? { latest_charge: latest } : {}) } };
     }
+    if (method === 'GET' && path === '/v1/disputes') return { status: 200, json: { object: 'list', data: this.disputes.filter(one => one.account === account && one.payment_intent === query.get('payment_intent')), has_more: false } };
     if (path === '/v1/payment_intents/search') {
       // BT108: every intent for the bounty on the connected account, in pages as Stripe lists them (has_more, next_page).
       const bounty = /metadata\['bounty'\]:'([^']+)'/.exec(query.get('query') ?? '')?.[1];

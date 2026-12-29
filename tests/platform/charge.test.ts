@@ -528,6 +528,7 @@ describe('Stripe telling the board', () => {
     const elsewhere = JSON.stringify({ type: 'charge.dispute.created', account, data: { object: { payment_intent: 'pi_someone_elses' } } });
     await send(elsewhere, signed(elsewhere));
     expect(await stateOf()).toBe('paid');
+    s.dispute(intent);
     const dispute = JSON.stringify({ type: 'charge.dispute.created', account, data: { object: { payment_intent: intent } } });
     expect((await send(dispute, signed(dispute))).status).toBe(200);
     expect(await stateOf()).toBe('disputed');
@@ -551,6 +552,7 @@ describe('Stripe telling the board', () => {
   });
   it('a signed refund changes the state', async () => {
     const { account, intent } = await paid();
+    s.refund(intent);
     const body = refund(account, intent);
     expect((await send(body, signed(body))).status).toBe(200);
     expect(await stateOf()).toBe('refunded');
@@ -712,6 +714,7 @@ describe('the owner\'s own click (PF13)', () => {
     const session = pageOf((await pay(token)).body.url);
     const intent = s.payPage(session);
     await send(completed(account, session, intent.id));
+    s.refund(intent.id);
     await send({ type: 'charge.refunded', account, data: { object: { payment_intent: intent.id, refunded: true } } });
     expect(await stateOf()).toBe('refunded');
     await send({ type: 'payment_intent.succeeded', account, data: { object: { id: intent.id } } });

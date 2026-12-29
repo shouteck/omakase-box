@@ -60,7 +60,7 @@ export const setMaximum = (env: Env, githubId: number, maximum: number, now: num
     JOIN automatic_payment auto ON auto.github_id = b.poster_id
     WHERE b.poster_id = ? AND auto.on_at IS NOT NULL AND b.amount > auto.maximum
       AND ${SOLVED_MERGE}
-      AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('paid', 'refunded', 'disputed'))`).bind(githubId),
+      AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('paid', 'disputed'))`).bind(githubId),
   env.DB.prepare(`DELETE FROM charges WHERE EXISTS (SELECT 1 FROM bounties b WHERE b.id = charges.bounty_id AND b.poster_id = ?
     AND ((charges.state = 'no-maximum' AND ?) OR (charges.state = 'refused-over-limit' AND b.amount <= ?
       AND NOT ${SOLVED_MERGE})))`).bind(githubId, turnOn ? 1 : 0, maximum),

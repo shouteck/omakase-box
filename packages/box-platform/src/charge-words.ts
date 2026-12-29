@@ -33,6 +33,11 @@ export const PAYPAL_WORDS: Partial<typeof CHARGE_WORDS> = {
   disputed: 'The payer is disputing this payment. The dispute is on the solver\'s PayPal account.'
 };
 
+/** While a payment is in dispute nobody can pay: what every way to pay says of it. Null: not in dispute. */
+export function endedWords(state: string | null | undefined): string | null {
+  return state === 'disputed' ? 'This payment is in dispute.' : null;
+}
+
 export function chargeWords(state: string, provider: string | null): string | null {
   if (!Object.hasOwn(CHARGE_WORDS, state)) return null;
   const key = state as keyof typeof CHARGE_WORDS;

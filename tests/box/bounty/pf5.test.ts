@@ -216,7 +216,7 @@ describe('status', { timeout: 180000 }, () => {
     ['owed', { state: 'owed', owed: { to: 'solver1', amount: 5, since: '2026-10-15T00:00:00Z' } }, 'Payment: you owe @solver1 $5. Pay: '],
     ['recorded paid', { state: 'recorded', owed: { to: 'solver1', amount: 5 }, recorded_paid: { by: 'owner', at: '2026-10-16T00:00:00Z' } }, null],
     ['confirmed received', { state: 'confirmed', owed: { to: 'solver1', amount: 5 }, recorded_paid: { by: 'owner', at: '2026-10-16T00:00:00Z' }, solver_says: { by: 'solver1', word: 'received', at: '2026-10-17T00:00:00Z' } }, null],
-    ['disputed', { state: 'says-not-received', owed: { to: 'solver1', amount: 5 }, recorded_paid: { by: 'owner', at: '2026-10-16T00:00:00Z' }, solver_says: { by: 'solver1', word: 'not-received', at: '2026-10-17T00:00:00Z' } }, 'Payment: $5 to @solver1. See ']
+    ['refunded, so owed again', { state: 'owed', refunded: true, owed: { to: 'solver1', amount: 5, since: '2026-10-15T00:00:00Z' }, charge: { state: 'refunded' } }, 'Payment: you owe @solver1 $5. Pay: ']
   ])('a merged bounty that reads %s', (_name, payment, expected) => fixture(({ repo, id, scratch, pr }) => {
     rewarded(scratch, board);
     merged(repo, id, pr);
@@ -226,6 +226,16 @@ describe('status', { timeout: 180000 }, () => {
     readBoardFacts(repo);
     const said = renderStatus(repo, { id }).split('\n').filter(line => /^ *(?:payment:|board:|pay:)/i.test(line)).map(line => line.trim());
     expect(said).toEqual(expected === null ? [] : [`${expected}${board}/b/${id}/`]);
+  }, undefined, undefined, 5));
+
+  it('a merged bounty whose payment is in dispute says so', () => fixture(({ repo, id, scratch, pr }) => {
+    rewarded(scratch, board);
+    merged(repo, id, pr);
+    routes({
+      [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'disputed', owed: { to: 'solver1', amount: 5 }, charge: { state: 'disputed' } }, [{ number: 1, author: 'solver1', merged_at: '2026-10-15T00:00:00Z' }]) }
+    });
+    readBoardFacts(repo);
+    expect(renderStatus(repo, { id }).split('\n').filter(line => /^ *(?:payment:|board:|pay:)/i.test(line)).map(line => line.trim())).toEqual(['Payment: $5 to @solver1, disputed.']);
   }, undefined, undefined, 5));
 
   it('asks at most five reads per command and speaks of a stated number of merged bounties', { timeout: 120000 }, () => fixture(({ repo, id, scratch }) => {

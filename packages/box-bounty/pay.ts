@@ -10,14 +10,14 @@ const BOARD_ADDRESS = /^https?:\/\/[^\s"]+$/;
 
 /**
  * PF64: who pays this bounty, as the board's public answer says. `automatic`: it charges the owner's saved card or
- * PayPal; `owner`: the owner pays; `choose`: the owner picks whom to pay first; `paid`: paid already; `unknown`: not
- * read, or not settled.
+ * PayPal; `owner`: the owner pays; `choose`: the owner picks whom to pay first; `paid`: paid already; `disputed`: the
+ * payment is in dispute; `unknown`: not read, or not settled.
  */
 export interface Paying {
-  readonly way: 'automatic' | 'owner' | 'choose' | 'paid' | 'unknown';
+  readonly way: 'automatic' | 'owner' | 'choose' | 'paid' | 'disputed' | 'unknown';
   readonly board: string;
 }
-const WAYS: readonly unknown[] = ['automatic', 'owner', 'choose', 'paid', 'unknown'];
+const WAYS: readonly unknown[] = ['automatic', 'owner', 'choose', 'paid', 'disputed', 'unknown'];
 const CHARGE_STOPPED: readonly unknown[] = ['declined', 'stripe-refused', 'provider-refused', 'no-maximum', 'refused-over-limit', 'solver-not-ready', 'solver-disconnected'];
 const fieldsOf = (value: unknown): Record<string, unknown> => value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
 
@@ -29,11 +29,12 @@ export function checkedPaying(detail: unknown, id: string, solver: string | null
     const payment = fieldsOf(bounty['payment']);
     const charge = fieldsOf(payment['charge'])['state'];
     if (charge === 'charging') return 'automatic';
-    // Waiting on the owner, given back or in dispute: neither automatic nor settled.
-    if (['owner-paying', 'owner-must-authenticate', 'refunded', 'disputed'].includes(charge as string) || payment['state'] === 'says-not-received') return 'unknown';
-    if (charge === 'paid' || payment['state'] === 'recorded' || payment['state'] === 'confirmed') {
+    // Waiting on the owner: neither automatic nor settled.
+    if (['owner-paying', 'owner-must-authenticate'].includes(charge as string)) return 'unknown';
+    const ended = charge === 'disputed' || payment['state'] === 'disputed' ? 'disputed' as const : undefined;
+    if (ended !== undefined || charge === 'paid' || payment['state'] === 'recorded' || payment['state'] === 'confirmed') {
       const to = fieldsOf(payment['owed'])['to'] ?? null;
-      return to === null || same(to) ? 'paid' : 'unknown';
+      return to === null || same(to) ? ended ?? 'paid' : 'unknown';
     }
     const automatic = bounty['automatic_payment'];
     if (typeof automatic !== 'boolean') return 'unknown';
@@ -68,6 +69,7 @@ export function paymentLine(id: string, amount: number, solver: string | null, p
     case 'automatic': return `Payment: $${amount} to ${to}, automatic.`;
     case 'owner': return `Payment: you owe ${to} $${amount}. Pay: ${page}`;
     case 'paid': return `Payment: $${amount} to ${to}, paid.`;
+    case 'disputed': return `Payment: $${amount} to ${to}, disputed.`;
     case 'choose': return `Payment: $${amount}, you choose whom to pay: ${page}`;
     case 'unknown': return `Payment: $${amount} to ${to}. See ${page}`;
   }

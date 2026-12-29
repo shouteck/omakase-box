@@ -359,7 +359,7 @@ Then build and deploy as in step 4. Nobody is charged for anything new: the old 
 Without a Stripe key the board works as before: its pages say pay on merge is not set up, and solvers are paid by hand. Turning it on takes real payments, so only you can do it, and it is only ever your own Stripe account:
 
 1. Finish your Stripe account's activation, and set up Connect so that merchants collect payments directly. A new platform has Accounts v1 off, and the board does not need it on.
-2. In Stripe's dashboard, under Developers, add a webhook endpoint at `<your board's address>/api/stripe/webhook`. Listen to events on connected accounts: `account.updated`, `account.application.deauthorized`, `payment_intent.succeeded`, `checkout.session.completed`, `charge.refunded`, `charge.dispute.created`.
+2. In Stripe's dashboard, under Developers, add a webhook endpoint at `<your board's address>/api/stripe/webhook`. Listen to events on connected accounts: `account.updated`, `account.application.deauthorized`, `payment_intent.succeeded`, `checkout.session.completed`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`.
 3. Set both secrets, pasting each when asked:
 
 ```bash
@@ -380,7 +380,7 @@ node node_modules/wrangler/bin/wrangler.js secret delete STRIPE_SECRET_KEY
 
 **Before you set it, limit where it works.** At https://dashboard.stripe.com/api-access-policies create a policy, type **Advanced**, allowing only ASN `13335` (Cloudflare). Then on the API keys page, on this key's **⋯** menu, choose **Manage access policy** and select it. Stripe then refuses the key from anywhere but Cloudflare and notifies you of each refused request; the board keeps working (proven in a sandbox, PF18). It does not stop someone running code on Cloudflare too, so it narrows the risk and does not remove it. Look at the key's request logs now and then (**⋯**, **View request logs**).
 
-Move to a restricted key if Stripe offers one with Write on Accounts v2. These are the other calls it would need, proven on v2 accounts in test mode: Account Links, Customers and Payment Methods, Write; Setup Intents, Read; on connected accounts, Checkout Sessions, Payment Methods and Payment Intents, Write.
+Move to a restricted key if Stripe offers one with Write on Accounts v2. These are the other calls it would need, proven on v2 accounts in test mode: Account Links, Customers and Payment Methods, Write; Setup Intents, Read; on connected accounts, Checkout Sessions, Payment Methods and Payment Intents, Write; Charges and Disputes, Read.
 
 ## Paying through PayPal (optional)
 
@@ -389,7 +389,7 @@ Without PayPal's keys the board works as before, and its pages say PayPal is not
 1. For a board that already has a database, run `migrations/pf13.sql` once, then `schema.sql`, before deploying this code.
 2. Open a PayPal Business account, and create a live REST app on PayPal's developer dashboard.
 3. Turn on Log in with PayPal for the app, with the return URL `<your board's address>/auth/paypal/callback`, and only the PayPal account ID (payer ID) as the information requested. PayPal reviews a live app, which it says typically takes a few weeks, and asks for privacy policy and user agreement addresses.
-4. Add a webhook at `<your board's address>/api/paypal/webhook`, for `CHECKOUT.ORDER.APPROVED`, `PAYMENT.CAPTURE.REFUNDED`, `PAYMENT.CAPTURE.REVERSED` and `CUSTOMER.DISPUTE.CREATED`.
+4. Add a webhook at `<your board's address>/api/paypal/webhook`, for `CHECKOUT.ORDER.APPROVED`, `PAYMENT.CAPTURE.REFUNDED`, `PAYMENT.CAPTURE.REVERSED`, `CUSTOMER.DISPUTE.CREATED` and `CUSTOMER.DISPUTE.RESOLVED`.
 5. Set the three secrets, pasting each when asked:
 
 ```bash

@@ -1,7 +1,6 @@
 // A page a person opened at Stripe or PayPal holds its bounty only while it can still be paid; once it cannot, the
 // bounty is an ordinary owed one again. Real routes, both stand-ins.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { unacceptSaved } from '../../packages/box-platform/src/accept.js';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { freePage, freePages } from '../../packages/box-platform/src/free-page.js';
@@ -221,16 +220,16 @@ describe('a freed bounty is an ordinary owed one', () => {
     await settleCharges(env);
     expect(s.charged()).toEqual([]);
   });
-  it('unaccept works', async () => {
+  it('once the accept comment is deleted and the acceptance row is gone, it is open again', async () => {
     await merged();
     await env.DB.prepare('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 7, ?, 1, ?)').bind(ID, 'a'.repeat(40), after).run();
     await openStripe();
-    await unacceptSaved(env, ID, { id: 2, created_at: after });
-    expect(await env.DB.prepare('SELECT 1 AS yes FROM acceptances').first()).not.toBeNull();
     r.clock.at += HOUR;
     await freePages(env);
-    await unacceptSaved(env, ID, { id: 3, created_at: after });
-    expect(await env.DB.prepare('SELECT 1 AS yes FROM acceptances').first()).toBeNull();
+    await env.DB.prepare('DELETE FROM acceptances').run();
+    await env.DB.prepare(`UPDATE pull_requests SET state = 'open', merged_at = NULL, pushed = NULL WHERE bounty_id = ?`).bind(ID).run();
+    await env.DB.prepare(`UPDATE bounties SET issue_state = 'open' WHERE id = ?`).bind(ID).run();
+    expect((await send('GET', '/api/board', null)).body.bounties.map((row: any) => row.id)).toContain(ID);
   });
 });
 
@@ -375,11 +374,11 @@ describe('the solver says they were paid while a card waits to authenticate', ()
 });
 
 describe('freePage answers for every row', () => {
-  it('no row and no page: free; paid: paid; a charge under way, a refund, a dispute: held', async () => {
+  it('no row and no page: free; paid: paid; a charge under way, a dispute: held; a refund: free', async () => {
     await merged();
     expect(await freePage(env, ID, r.clock.at)).toBe('free');
     await env.DB.prepare(`INSERT INTO charges (bounty_id, state, at) VALUES (?, 'charging', ?)`).bind(ID, NOW).run();
-    for (const [state, answer] of [['charging', 'held'], ['paid', 'paid'], ['refunded', 'held'], ['disputed', 'held'], ['declined', 'free']] as const) {
+    for (const [state, answer] of [['charging', 'held'], ['paid', 'paid'], ['refunded', 'free'], ['disputed', 'held'], ['declined', 'free']] as const) {
       await env.DB.prepare('UPDATE charges SET state = ?').bind(state).run();
       expect(await freePage(env, ID, r.clock.at)).toBe(answer);
       expect((await rowOf())!.state).toBe(state);

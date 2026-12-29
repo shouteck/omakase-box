@@ -34,7 +34,7 @@ async function ended(env: Env, id: string, row: Row, now: number): Promise<'paid
 export async function freePage(env: Env, id: string, now: number): Promise<Freed> {
   const row = await env.DB.prepare('SELECT state, provider, account_id, amount, payment_intent, at FROM charges WHERE bounty_id = ?').bind(id).first<Row>();
   if (row?.state === 'paid') return 'paid';
-  if (row !== null && ['charging', 'refunded', 'disputed'].includes(row.state)) return 'held';
+  if (row !== null && ['charging', 'disputed'].includes(row.state)) return 'held';
   if (row === null || (row.state !== 'owner-paying' && row.state !== 'owner-must-authenticate')) return 'free';
   const answer = await ended(env, id, row, now);
   if (answer !== 'gone') return answer;

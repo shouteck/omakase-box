@@ -29,7 +29,7 @@ export async function readPaymentComments(env: Env, github: GitHub, id: string, 
   const row = await env.DB.prepare(`SELECT b.poster_id, b.created_at, MAX(c.at) AS paid_at,
     EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state = 'charging') AS charging FROM bounties b
     LEFT JOIN paid_clicks c ON c.bounty_id = b.id WHERE b.id = ?
-    AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state IN ('paid', 'refunded', 'disputed')) GROUP BY b.id`).bind(id).first<{ poster_id: number | null; created_at: string; paid_at: string | null; charging: number }>();
+    AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state IN ('paid', 'disputed')) GROUP BY b.id`).bind(id).first<{ poster_id: number | null; created_at: string; paid_at: string | null; charging: number }>();
   if (row === null || row.poster_id === null) return false;
   const landing = await env.DB.prepare(`SELECT (${paymentLandingVersion}) AS version FROM bounties b WHERE b.id = ?`).bind(id).first<{ version: string }>();
   const key = `payment_comment_scan/${id}`;

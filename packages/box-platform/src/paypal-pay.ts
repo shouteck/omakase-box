@@ -1,10 +1,10 @@
 // The owner's click through PayPal (PF13). PayPal's `payee` sends the money straight to the
 // account the merged author connected, and only the board's capture moves it: an order the
 // board has dropped can never be paid. The payee and amount are enforced here; PayPal would take any.
-import { afterFreed, claimPage, closeStripePage, decidePay, payeeFacts } from './charge.js';
+import { afterFreed, afterRefund, claimPage, closeStripePage, decidePay, payeeFacts, recordRefund } from './charge.js';
 import type { ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
-import { issueOf, paypal, paypalOn } from './paypal.js';
+import { issueOf, paypal, paypalOn, PayPalUnavailable } from './paypal.js';
 import { stripeOn } from './stripe.js';
 import { isGone, REWARD_CHANGED } from './store.js';
 
@@ -104,7 +104,7 @@ export async function openPayPalPage(env: Env, id: string, origin: string, now: 
     intent: 'CAPTURE',
     purchase_units: [{ custom_id: id, description: `Bounty ${id}`, amount: { currency_code: 'USD', value: usd(amount) }, payee: { merchant_id: account } }],
     payment_source: { paypal: { experience_context: { user_action: 'PAY_NOW', shipping_preference: 'NO_SHIPPING', return_url: page, cancel_url: page } } }
-  }, `pf13/${id}/paypal/${held ?? await afterFreed(env, id)}/${amount}`);
+  }, `pf13/${id}/paypal/${held ?? await afterFreed(env, id)}/${amount}${await afterRefund(env, id)}`);
   const link = (order.json['links'] as { rel?: unknown; href?: unknown }[] | undefined)?.find(entry => entry.rel === 'payer-action' || entry.rel === 'approve')?.href;
   if ((order.status !== 200 && order.status !== 201) || typeof order.json['id'] !== 'string' || typeof link !== 'string') {
     return { error: issueOf(order) === 'PAYEE_ACCOUNT_INVALID' ? 'PayPal does not accept this solver\'s connected account. Nothing was charged. Next: pay by a method they listed.' : `PayPal refused this order${issueOf(order) === null ? '' : ` (${issueOf(order)})`}. Nothing was charged. Next: try again.` };
@@ -134,11 +134,16 @@ export async function settlePayPal(env: Env): Promise<void> {
   const due = await env.DB.prepare(`SELECT bounty_id FROM charges WHERE state = 'owner-paying' AND provider = 'paypal' AND at > ? AND at <= ? ORDER BY RANDOM() LIMIT 1`).bind(now - SWEEP_MS, now - 60000).first<{ bounty_id: string }>();
   if (due !== null) await finishOrder(env, due.bounty_id, now);
   // A refund made on the solver's own account sends the platform no event (PF13's proof), and its status can still be read.
-  const paid = await env.DB.prepare(`SELECT payment_intent FROM charges WHERE state = 'paid' AND provider = 'paypal' AND at > ? ORDER BY RANDOM() LIMIT 1`).bind(now - WATCH_MS).first<{ payment_intent: string }>();
+  const paid = await env.DB.prepare(`SELECT payment_intent FROM charges WHERE state IN ('paid', 'disputed') AND provider = 'paypal' AND at > ? ORDER BY RANDOM() LIMIT 1`).bind(now - WATCH_MS).first<{ payment_intent: string }>();
   if (paid === null) return;
   const read = await paypal(env, 'GET', `/v2/payments/captures/${paid.payment_intent}`);
-  if (read.json['status'] === 'REFUNDED' || read.json['status'] === 'REVERSED') await env.DB.prepare(`UPDATE charges SET state = 'refunded', at = ? WHERE payment_intent = ? AND provider = 'paypal' AND state = 'paid'`).bind(now, paid.payment_intent).run();
+  if (returned(read.json)) await recordRefund(env, paid.payment_intent, 'paypal', now);
 }
+
+/** A capture PayPal shows as returned in full. */
+const returned = (capture: Record<string, unknown>): boolean => capture['status'] === 'REFUNDED' || capture['status'] === 'REVERSED';
+/** A dispute's outcome that gave the buyer the money (PayPal's `dispute_outcome_code`; `ACCEPTED` is its older spelling of it). */
+const FOR_THE_BUYER: readonly unknown[] = ['RESOLVED_BUYER_FAVOUR', 'ACCEPTED'];
 
 type Event = { event_type?: unknown; resource?: Record<string, unknown> };
 
@@ -155,7 +160,9 @@ const captureOfLinks = (resource: Record<string, unknown>): string | null => {
 export async function applyPayPalEvent(env: Env, event: Event, now: number): Promise<void> {
   const resource = event.resource ?? {};
   const rowFor = (paymentId: string) => env.DB.prepare(`SELECT bounty_id FROM charges WHERE payment_intent = ? AND provider = 'paypal'`).bind(paymentId).first<{ bounty_id: string }>();
-  const set = (state: string, capture: string) => env.DB.prepare(`UPDATE charges SET state = ?, at = ? WHERE payment_intent = ? AND provider = 'paypal'`).bind(state, now, capture).run();
+  const move = (from: 'paid' | 'disputed', to: 'paid' | 'disputed', capture: string) => env.DB.prepare(`UPDATE charges SET state = ?, at = ? WHERE payment_intent = ? AND provider = 'paypal' AND state = ?`).bind(to, now, capture, from).run();
+  const disputed = ((resource['disputed_transactions'] as { seller_transaction_id?: unknown }[] | undefined) ?? [])
+    .map(entry => entry.seller_transaction_id).filter((id): id is string => typeof id === 'string');
   if (event.event_type === 'CHECKOUT.ORDER.APPROVED' && typeof resource['id'] === 'string') {
     const row = await rowFor(resource['id']);
     if (row !== null) await finishOrder(env, row.bounty_id, now);
@@ -165,12 +172,21 @@ export async function applyPayPalEvent(env: Env, event: Event, now: number): Pro
     const capture = event.event_type === 'PAYMENT.CAPTURE.REFUNDED' ? captureOfLinks(resource) : captureOfLinks(resource) ?? (typeof resource['id'] === 'string' ? resource['id'] : null);
     if (capture === null || await rowFor(capture) === null) return;
     const read = await paypal(env, 'GET', `/v2/payments/captures/${capture}`);
-    if (read.json['status'] === 'REFUNDED' || read.json['status'] === 'REVERSED') await set('refunded', capture);
+    if (returned(read.json)) await recordRefund(env, capture, 'paypal', now);
     return;
   }
   if (event.event_type === 'CUSTOMER.DISPUTE.CREATED') {
-    for (const entry of (resource['disputed_transactions'] as { seller_transaction_id?: unknown }[] | undefined) ?? []) {
-      if (typeof entry.seller_transaction_id === 'string') await set('disputed', entry.seller_transaction_id);
+    for (const capture of disputed) await move('paid', 'disputed', capture);
+    return;
+  }
+  if (event.event_type === 'CUSTOMER.DISPUTE.RESOLVED') {
+    const outcome = (resource['dispute_outcome'] as { outcome_code?: unknown } | undefined)?.outcome_code;
+    for (const capture of disputed) {
+      if (await env.DB.prepare(`SELECT 1 AS yes FROM charges WHERE payment_intent = ? AND provider = 'paypal' AND state = 'disputed'`).bind(capture).first() === null) continue;
+      const read = await paypal(env, 'GET', `/v2/payments/captures/${capture}`);
+      if (read.status !== 200) throw new PayPalUnavailable(`PayPal answered ${read.status}`);
+      if (returned(read.json) || FOR_THE_BUYER.includes(outcome)) await recordRefund(env, capture, 'paypal', now);
+      else await move('disputed', 'paid', capture);
     }
   }
 }

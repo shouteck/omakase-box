@@ -48,7 +48,7 @@ const entryFields = (posterSays: Schema): Record<string, Schema> => ({
 });
 
 const PAYMENT = object({
-  state: text('Where the bounty\'s payment stands.'),
+  state: text('Where the bounty\'s payment stands: no-reward, nothing-owed, owed, owner-decides, recorded, confirmed or disputed. While a payment is disputed it is neither owed nor paid.'),
   owed: orNull(object({ to: textOrNull(), to_one_of: list(text()), amount: whole(), since: text(), fact: text(), source: text() }, ['to_one_of'], 'What the merge or acceptance earned; it stays once a payment is recorded.')),
   recorded_paid: orNull(object({
     by: text(), at: text(), amount: whole(), whose_word: text('Who states that it was paid.'),
@@ -58,8 +58,9 @@ const PAYMENT = object({
   solver_says: orNull(object({ by: text(), at: text(), word: text(), whose_word: text(), source: text() }, [], 'The solver\'s own word; Omakase Box does not decide between the two.')),
   charge: orNull(object({ state: text(), at: text(), origin: textOrNull(), provider: textOrNull(), words: textOrNull(), whose_word: text() })),
   note: text(),
-  by_hand: object({ number: whole(), author: text() })
-}, ['note', 'by_hand'], 'What is owed or paid for this bounty, and whose word it is.');
+  by_hand: object({ number: whole(), author: text() }),
+  refunded: flag('True while the reward is owed again because the earlier payment was refunded.')
+}, ['note', 'by_hand', 'refunded'], 'What is owed or paid for this bounty, and whose word it is.');
 
 export const FEED_SCHEMA = object({
   ...FRESHNESS,

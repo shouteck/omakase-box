@@ -134,7 +134,7 @@ const pagePath = (id: string): string => `/b/${id}/`;
 
 // ---- what the board says about a bounty -------------------------------------
 
-const PAYMENT_STATES = ['no-reward', 'nothing-owed', 'owed', 'owner-decides', 'recorded', 'confirmed', 'says-not-received'] as const;
+const PAYMENT_STATES = ['no-reward', 'nothing-owed', 'owed', 'owner-decides', 'recorded', 'confirmed', 'disputed'] as const;
 type PaymentState = typeof PAYMENT_STATES[number];
 
 export type BoardFact =
@@ -306,7 +306,7 @@ export function payingOf(root: string, record: BountyRecord): Paying | undefined
   return (fact?.kind === 'listed' ? fact.paying : undefined) ?? { way: 'unknown', board };
 }
 
-/** The one payment line of `status`, while money is owed; null when nothing is, or once it is paid (PF64). */
+/** The one payment line of `status`, while money is owed or in dispute; null when nothing is, or once it is paid (PF64). */
 export function payLine(root: string, record: BountyRecord): string | null {
   const payment = paymentOf(record);
   const read = boardFact(root, record);
