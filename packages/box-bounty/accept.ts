@@ -3,7 +3,7 @@
 // What the comments and pull requests add up to is decided by decisions.ts, which the website uses too.
 import { requireBlock } from './rebuild.js';
 import { BountyRefused } from './errors.js';
-import { boardAddress, readBountyDetail, websiteRecord, type WebsiteRecord } from './board.js';
+import { boardAddress, readBountyDetail, websiteDisputed, websiteRecord, type WebsiteRecord } from './board.js';
 import { acceptText, answerOf, decisionOf, samePerson, type Account, type Answer, type Decision } from './decisions.js';
 import { boundAmount } from './format.js';
 import { api, isObject, login, pagesOnce, remoteBranchSha, signedAccount } from './gh.js';
@@ -209,6 +209,9 @@ export function checkAccept(root: string, id: string, n: number, commit: string,
   if (standing !== null && !(standing.n === n && standing.commit === head)) {
     throw new BountyRefused('already-accepted', `#${standing.n} is accepted; nothing was sent`);
   }
+  // A payment in dispute: nothing is accepted on it. With no record the merged solution is the one paid for.
+  const paidFor = standing === null && websiteDisputed(id) ? mergedOf(root, record)[0] : undefined;
+  if (paidFor !== undefined) throw new BountyRefused('already-accepted', `#${paidFor.n} is accepted; nothing was sent`);
   if (standing === null) {
     // BT116: with no accept comment, a merged solution is the accepted one. Another solution is refused, naming the merged one.
     // One pushed by hand was merged by nobody: it cannot be accepted over a real merge.

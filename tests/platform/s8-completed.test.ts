@@ -138,7 +138,7 @@ describe('the completed list: which bounties, in what order, with which words', 
 
   it.each([
     ['byHand', 'Paid by hand', 'blue'], ['paid', 'Paid', 'green'], ['twoMerged', 'Payment due', 'blue'], ['refunded', 'Payment due', 'blue'],
-    ['disputed', 'Payment due', 'blue'], ['charging', 'Payment due', 'blue'], ['merged', 'Payment due', 'blue'], ['accepted', 'Payment due', 'blue']
+    ['disputed', 'Disputed', ''], ['charging', 'Payment due', 'blue'], ['merged', 'Payment due', 'blue'], ['accepted', 'Payment due', 'blue']
   ])('the chip of %s is %s (%s)', async (name, text, tone) => {
     const item = (await board(r, '?show=completed')).body.bounties.find((b: { id: string }) => b.id === id[name]);
     expect(chipFor(chipOf(item))).toEqual({ text, tone });

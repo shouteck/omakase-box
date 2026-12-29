@@ -138,8 +138,9 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   account?.lines.forEach(notice);
   const listed = options.id === undefined ? listRecords(repoRoot) : [{ record: loadRecord(repoRoot, options.id), file: `${options.id}.json` }];
   // The website first: its record of an acceptance is what the GitHub read goes by.
-  readBoardFacts(repoRoot, options.id);
+  const keepBoardFacts = readBoardFacts(repoRoot, options.id);
   for (const entry of listed) if (entry.record !== null && entry.record.stage !== 'posting') refreshGitHubStatus(repoRoot, entry.record);
+  keepBoardFacts();
   const records = listed.flatMap(entry => entry.record ?? []);
   const bounties: JsonObject[] = records.map(record => bountyEntry(repoRoot, record));
   for (const entry of listed) if (entry.record === null) bounties.push(corruptEntry(entry.file));
@@ -149,7 +150,7 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   const closed = (account?.closed ?? []).filter(entry => !records.some(held => held.id === entry.id));
   const paying = closedPayLines(closed.slice(0, 5).map(entry => entry.id));
   return {
-    schema: 'box-bounty/status@7',
+    schema: 'box-bounty/status@8',
     repository,
     acting: actingOn(repoRoot),
     // PF5: the board's address, and what it has not been told yet and why.

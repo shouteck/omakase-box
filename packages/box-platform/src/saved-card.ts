@@ -1,6 +1,6 @@
 // The owner's click on the saved card (Stripe only). It shares the claim with the scheduled run, so the two can never both charge.
 import { chargeStripe, closeStripePage, decidePay, payFacts, SETTLED, STALE_CLAIM_MS, STILL_OPEN, type Replacing } from './charge.js';
-import type { ChargeState } from './charge-words.js';
+import { endedWords, type ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
 import { releaseOrder } from './paypal-pay.js';
 import { stripeOn } from './stripe.js';
@@ -11,6 +11,7 @@ type Held = { state: ChargeState; provider: string | null; payment_intent: strin
 const refuse = (message: string): OwnerPayAnswer => ({ state: 'refused', message });
 const COMING: OwnerPayAnswer = { state: 'coming', message: 'On its way. Nothing more was charged.' };
 const PAID: OwnerPayAnswer = { state: 'paid', message: 'Already paid. Nothing was charged.' };
+const settled = (state: string): OwnerPayAnswer => { const ended = endedWords(state); return ended === null ? PAID : refuse(`${ended} Nothing was charged.`); };
 const heldOf = (env: Env, id: string): Promise<Held | null> =>
   env.DB.prepare('SELECT state, provider, payment_intent, at, account_id, amount FROM charges WHERE bounty_id = ?').bind(id).first<Held>();
 
@@ -26,7 +27,7 @@ export async function payFromSavedCard(env: Env, id: string, posterId: number, a
   if (card === null) return refuse('This bounty is not on Omakase Box. Nothing was charged.');
   if (card.customer_id === null || card.payment_method === null) return refuse('There is no saved card. Nothing was charged. Next: save a card on this page.');
   const held = await heldOf(env, id);
-  if (held !== null && (SETTLED as readonly string[]).includes(held.state)) return PAID;
+  if (held !== null && (SETTLED as readonly string[]).includes(held.state)) return settled(held.state);
   if (held?.state === 'charging' && now - held.at < STALE_CLAIM_MS) return COMING;
   if (held?.state === 'owner-must-authenticate') return { state: 'confirm', message: 'Finish on Stripe to confirm. Nothing more was charged.' };
   if (await env.DB.prepare("SELECT 1 FROM receipts WHERE bounty_id = ? AND says = 'received'").bind(id).first() !== null) return refuse('The solver has confirmed they got paid. Nothing was charged.');
@@ -59,10 +60,12 @@ export async function payFromSavedCard(env: Env, id: string, posterId: number, a
     // Another click or the run took the bounty between the read and the claim: what it left decides the answer.
     const again = await heldOf(env, id);
     if (again?.state === 'charging') return COMING;
-    if (again !== null && (SETTLED as readonly string[]).includes(again.state)) return PAID;
+    if (again !== null && (SETTLED as readonly string[]).includes(again.state)) return settled(again.state);
     return refuse('This payment just changed. Nothing was charged. Next: reload the page.');
   }
   if (outcome === 'paid') return { state: 'paid', message: `Paid $${decision.amount} to ${pull.author} from the saved card.` };
+  if (outcome === 'refunded') return refuse('This payment just changed. Nothing was charged. Next: reload the page.');
+  if (outcome === 'disputed') return refuse(`${endedWords(outcome)} Nothing was charged.`);
   if (outcome === 'declined') return { state: 'declined', message: 'The card was declined. Nothing was charged. Next: replace the card on this page; the same card is not tried again.' };
   if (outcome === 'stripe-refused') return refuse('Stripe refused this payment. Nothing was charged.');
   if (outcome === 'owner-must-authenticate') return { state: 'confirm', message: 'The card asks its owner to authenticate. Finish on Stripe. Nothing more was charged.' };

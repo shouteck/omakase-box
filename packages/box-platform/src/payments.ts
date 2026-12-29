@@ -20,12 +20,17 @@ export type BountyPayment = {
   charge?: ChargeFact | null;
   /** PF71: the solution the owner accepted, and when. Null: none. Its author is owed whether or not it has merged. */
   accepted?: { number: number; at: string } | null;
+  /** The payment made for it was returned in full (the off marker says so). */
+  refunded?: boolean;
 };
+
+/** A provider's row in these states is settled: the bounty is paid, or its payment is in dispute. */
+const PROVIDER_SETTLED = ['paid', 'disputed'];
 
 /** The standing word, or null. A charge a provider made outranks the solver's word, which counts only about a pull request of their own. */
 function standing(input: BountyPayment): Paid | null {
   const charged = input.charge;
-  if (charged?.state === 'paid' && input.pulls.some(pull => same(pull.author, charged.solver))) return { at: charged.at, amount: charged.amount ?? input.amount, withdrawn: 0, to: charged.solver, ...(charged.provider === 'paypal' ? { by: 'PayPal', source: 'paypal' as const } : { by: 'Stripe', source: 'stripe' as const }) };
+  if (charged != null && PROVIDER_SETTLED.includes(charged.state) && input.pulls.some(pull => same(pull.author, charged.solver))) return { at: charged.at, amount: charged.amount ?? input.amount, withdrawn: 0, to: charged.solver, ...(charged.provider === 'paypal' ? { by: 'PayPal', source: 'paypal' as const } : { by: 'Stripe', source: 'stripe' as const }) };
   const click = input.click;
   return click !== null && !click.withdrawn && input.pulls.some(pull => same(pull.author, click.to ?? null)) ? { ...click, source: 'board' } : null;
 }
@@ -56,7 +61,9 @@ export function notCounted(pull: Pick<MergedPull, 'author' | 'author_id'>, poste
 const AUTHORS_SHOWN = 10; // A detail has a stated size; solution_list and the issue have the rest.
 const shownOf = <T>(list: readonly T[]): readonly T[] => list.slice(0, AUTHORS_SHOWN);
 
-export type PaymentState ='no-reward' | 'nothing-owed' | 'owed' | 'owner-decides' | 'recorded' | 'confirmed';
+export type PaymentState ='no-reward' | 'nothing-owed' | 'owed' | 'owner-decides' | 'recorded' | 'confirmed' | 'disputed';
+/** A disputed bounty keeps what was owed, and is neither owed nor paid while the dispute is open. */
+export const endedOf = (state: PaymentState): 'disputed' | null => state === 'disputed' ? state : null;
 
 export function paymentOf(input: BountyPayment) {
   const facts = factsOf(input);
@@ -84,15 +91,18 @@ export function paymentOf(input: BountyPayment) {
   const owed = { to: payee, ...(payee === null ? { to_one_of: shownOf(landed).map(pull => pull.author) } : {}), amount: input.amount, since, fact, source: 'github' as const };
   const record = facts.record as Paid | null;
   const receipt = facts.receipt as (Receipt & { payee: string }) | null;
-  const state: PaymentState = record === null ? (payee === null ? 'owner-decides' : 'owed') : receipt === null ? 'recorded' : 'confirmed';
+  const ended = input.charge?.state === 'disputed' ? input.charge.state : null;
+  const state: PaymentState = ended ?? (record === null ? (payee === null ? 'owner-decides' : 'owed') : receipt === null ? 'recorded' : 'confirmed');
   return {
     state, owed, charge,
-    recorded_paid: record === null ? null : {
+    // Owed again because the earlier payment was returned.
+    ...(input.refunded === true && ended === null && record === null ? { refunded: true as const } : {}),
+    recorded_paid: record === null || ended !== null ? null : {
       by: record.by, at: record.at, amount: record.amount, whose_word: record.source === 'stripe' ? 'Stripe\'s' as const : record.source === 'paypal' ? 'PayPal\'s' as const : 'the solver\'s' as const, source: record.source,
       ...((record.source === 'stripe' || record.source === 'paypal') ? { origin: input.charge?.origin ?? null } : {}),
       ...(landed.length > 1 ? { chosen_by_owner_from: shownOf(landed).map(pull => pull.author) } : {})
     },
-    solver_says: receipt === null ? null : { by: receipt.payee, at: receipt.at, word: receipt.says, whose_word: 'the solver\'s' as const, source: 'board' as const }
+    solver_says: receipt === null || ended !== null ? null : { by: receipt.payee, at: receipt.at, word: receipt.says, whose_word: 'the solver\'s' as const, source: 'board' as const }
   };
 }
 export type Payment = ReturnType<typeof paymentOf>;
@@ -102,12 +112,14 @@ export async function loadPayments(db: Db, where: string, ...values: readonly (s
   const rows = (await db.prepare(`SELECT b.id, b.title, b.repository, b.amount, b.poster, b.poster_id ${scope}`).bind(...values).all<Pick<BountyPayment, 'id' | 'title' | 'repository' | 'amount' | 'poster' | 'poster_id'>>()).results;
   if (rows.length === 0) return [];
   const within = `bounty_id IN (SELECT b.id ${scope})`;
-  const pulls = (await db.prepare(`SELECT bounty_id, number, author, author_id, merged_at, pushed, state FROM pull_requests WHERE (state = 'merged' OR EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = pull_requests.bounty_id AND c.pull_number = pull_requests.number AND c.state = 'paid') OR EXISTS (SELECT 1 FROM paid_clicks c WHERE c.bounty_id = pull_requests.bounty_id AND c.to_login = pull_requests.author COLLATE NOCASE AND ${SOLVER_SAID('c')}) OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = pull_requests.bounty_id AND a.pull_number = pull_requests.number)) AND ${within} ORDER BY number`).bind(...values).all<MergedPull & { bounty_id: string }>()).results;
+  const pulls = (await db.prepare(`SELECT bounty_id, number, author, author_id, merged_at, pushed, state FROM pull_requests WHERE (state = 'merged' OR EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = pull_requests.bounty_id AND c.pull_number = pull_requests.number AND c.state IN ('paid', 'disputed')) OR EXISTS (SELECT 1 FROM paid_clicks c WHERE c.bounty_id = pull_requests.bounty_id AND c.to_login = pull_requests.author COLLATE NOCASE AND ${SOLVER_SAID('c')}) OR EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = pull_requests.bounty_id AND a.pull_number = pull_requests.number)) AND ${within} ORDER BY number`).bind(...values).all<MergedPull & { bounty_id: string }>()).results;
   const clicks = (await db.prepare(`SELECT bounty_id, by_login AS by, to_login AS "to", at, amount, withdrawn FROM paid_clicks WHERE ${SOLVER_SAID()} AND ${within}`).bind(...values).all<PaidEvent & { bounty_id: string; by: string }>()).results;
   const receipts = (await db.prepare(`SELECT bounty_id, payee, says, record_at, at FROM receipts WHERE ${within}`).bind(...values).all<Receipt & { bounty_id: string; payee: string }>()).results;
   const accepted = (await db.prepare(`SELECT bounty_id, pull_number AS number, accepted_at AS at FROM acceptances WHERE ${within}`).bind(...values).all<{ bounty_id: string; number: number; at: string }>()).results;
   const charges = (await db.prepare(`SELECT bounty_id, state, at, solver, provider, origin, amount, pull_number FROM charges WHERE state != 'looked' AND ${within}`).bind(...values).all<{ bounty_id: string; state: string; at: number; solver: string | null; provider: string | null; origin: string | null; amount: number | null; pull_number: number | null }>()).results;
+  const refunded = new Set((await db.prepare(`SELECT key FROM meta WHERE value LIKE 'refunded/%' AND key IN (SELECT 'merge_payment_off/' || b.id ${scope})`).bind(...values).all<{ key: string }>()).results.map(entry => entry.key));
   return rows.map(row => ({
+    refunded: refunded.has(`merge_payment_off/${row.id}`),
     charge: ((found = charges.find(entry => entry.bounty_id === row.id)) => found === undefined ? null : { state: found.state, at: new Date(found.at).toISOString(), solver: found.solver, provider: found.provider, origin: found.origin, amount: found.amount, pull_number: found.pull_number })(),
     ...row,
     pulls: pulls.filter(pull => pull.bounty_id === row.id),

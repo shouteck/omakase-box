@@ -148,6 +148,13 @@ function recordOf(id: string, detail: Record<string, unknown>, repository: strin
   return { number: n, commit, author, at, refunded: isObject(bounty['payment']) && bounty['payment']['refunded'] === true };
 }
 
+/** Whether the website says this bounty's payment is in dispute. */
+export function websiteDisputed(id: string): boolean {
+  const read = readBountyDetail(id);
+  const bounty = 'failed' in read ? null : read.detail['bounty'];
+  return isObject(bounty) && isObject(bounty['payment']) && bounty['payment']['state'] === 'disputed';
+}
+
 /** The website's record for this issue, or null: not listed, nothing recorded, or no answer. */
 export function websiteRecord(id: string, repository: string, number: number): WebsiteRecord | null {
   const read = readBountyDetail(id);
@@ -167,7 +174,7 @@ const pagePath = (id: string): string => `/b/${id}/`;
 
 // ---- what the board says about a bounty -------------------------------------
 
-const PAYMENT_STATES = ['no-reward', 'nothing-owed', 'owed', 'owner-decides', 'recorded', 'confirmed', 'says-not-received'] as const;
+const PAYMENT_STATES = ['no-reward', 'nothing-owed', 'owed', 'owner-decides', 'recorded', 'confirmed', 'disputed'] as const;
 type PaymentState = typeof PAYMENT_STATES[number];
 
 export type BoardFact =
@@ -289,31 +296,41 @@ export function closedPayLines(ids: readonly string[]): ReadonlyMap<string, stri
 }
 
 // Before `status` prints: reads what is not fresh, stalest first, and keeps
-// checked facts for the renderer, which reads only what is kept.
-export function readBoardFacts(root: string, onlyId?: string): void {
-  if (!boardOn()) return;
+// checked facts for the renderer, which reads only what is kept. The website is
+// read before GitHub, so what it returns keeps the same answers again, with the
+// accepted solver the GitHub read found.
+export function readBoardFacts(root: string, onlyId?: string): () => void {
+  const nothing = (): void => {};
+  if (!boardOn()) return nothing;
   try {
     const now = Date.now();
     const stale = boardScope(root)
       .filter(record => onlyId === undefined || record.id === onlyId)
-      .map(record => ({ id: record.id, github: record.github, payee: paymentOf(record)?.solver ?? null, fact: storedFact(root, record.id) }))
+      .map(record => ({ id: record.id, github: record.github, fact: storedFact(root, record.id) }))
       .filter(({ fact }) => fact === null || fact.kind !== 'listed' || now - Date.parse(fact.at) >= READ_FRESH_MS)
       .sort((a, b) => (a.fact?.at ?? '').localeCompare(b.fact?.at ?? ''))
       .slice(0, READS_PER_COMMAND);
-    if (stale.length === 0) return;
+    if (stale.length === 0) return nothing;
     const at = new Date(now).toISOString();
     const replies = boardCalls(stale.map(({ id }) => ({ path: `/bounties/${id}.json` })));
-    const facts = stale.map(({ id, github, payee }, index): { id: string; fact: BoardFact } => {
+    const factsFor = (payee: (id: string) => string | null) => stale.map(({ id, github }, index): { id: string; fact: BoardFact } => {
       const reply = replies[index]!;
       if ('failed' in reply) return { id, fact: { kind: 'unreachable', at, reason: reply.failed } };
       if (reply.status === 404) return { id, fact: { kind: 'not-listed', at, ...(aboveMaximumOf(reply.text, github) ? { aboveMaximum: true as const } : {}) } };
       const detail = jsonOf(reply);
-      const read = detail === null ? null : factFrom(id, detail, at, payee);
+      const read = detail === null ? null : factFrom(id, detail, at, payee(id));
       const fact = read?.kind === 'listed' ? { ...read, accepted: recordOf(id, detail!, github.repository, github.issue!.number) } : read;
       return { id, fact: fact ?? { kind: 'unreachable', at, reason: reply.status === 200 ? 'its answer could not be read' : `it answered ${reply.status}` } };
     });
-    for (const { id, fact } of facts) metaSet(root, readKey(id), JSON.stringify(fact));
-  } catch { /* the board is never a reason a command fails */ }
+    const keep = (): void => {
+      try {
+        const payees = new Map(boardScope(root).map(record => [record.id, paymentOf(record)?.solver ?? null]));
+        for (const { id, fact } of factsFor(id => payees.get(id) ?? null)) metaSet(root, readKey(id), JSON.stringify(fact));
+      } catch { /* the board is never a reason a command fails */ }
+    };
+    keep();
+    return keep;
+  } catch { return nothing; /* the board is never a reason a command fails */ }
 }
 
 export function boardFact(root: string, record: BountyRecord): BoardFact | null {
@@ -342,7 +359,7 @@ export function payingOf(root: string, record: BountyRecord): Paying | undefined
   return (fact?.kind === 'listed' ? fact.paying : undefined) ?? { way: 'unknown', board };
 }
 
-/** The one payment line of `status`, while money is owed; null when nothing is, or once it is paid (PF64). */
+/** The one payment line of `status`, while money is owed or in dispute; null when nothing is, or once it is paid (PF64). */
 export function payLine(root: string, record: BountyRecord): string | null {
   const payment = paymentOf(record);
   const read = boardFact(root, record);

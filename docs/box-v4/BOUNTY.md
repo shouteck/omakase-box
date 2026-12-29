@@ -166,7 +166,7 @@ later without breaking `@1`.
 - `box-bounty/post@2`: `outcome`
 - `box-bounty/refusal@1`: `refused`
 - `box-bounty/setup@1`: `action`
-- `box-bounty/status@7`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].github.lifecycle`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`
+- `box-bounty/status@8`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].github.lifecycle`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`
 - `box-bounty/submit@1`: `outcome`
 - `box-bounty/take@2`: `outcome`
 
@@ -213,7 +213,7 @@ quote, a newline, a control character, a bidi override and a forged-schema fragm
 text appears only under a listed field. A test (`bt61-agreement.test.ts`) maps every labelled line a mutating command prints
 (`next:`, `github:`, `reward:` ...) to a field the same document carries, and fails when one is missing.
 
-`status --json` (`status@7`) prints `{schema, repository, acting, board,
+`status --json` (`status@8`) prints `{schema, repository, acting, board,
 bounties, closed}` and each bounty carries `id, title, stage, createdAt,
 openedAt, lastActivityAt, baseCommit, reward, payment, board, owed_now,
 github, accepted, notAccepted, next, corrupt`.
@@ -515,9 +515,11 @@ nothing, and `apply` or `close` sends the accept comment and closes the issue.
 Accepting another is then `already-accepted`. Two or more merged and none accepted chooses nobody:
 `close` refuses `merged-unchosen` until `accept` names one. The poster's accept
 comments are read in order, unedited ones only: the first accept that is not
-ignored stands. Accepting is final, as merging is; the choice follows what
-GitHub shows until a payment starts, and again once a payment is refunded in
-full, so a deleted or edited accept comment no longer counts. An accept is ignored
+ignored stands. Accepting is final, as merging is. The poster's
+comment asks for the acceptance; the website's record of it is final. One case
+changes the record: after the payment for it is refunded in full, and before any
+other payment or a solver's "I got paid", a later accept naming another solution
+takes its place, unless the recorded one is merged. An accept is ignored
 when it names no solution (a pull request into the bounty branch, not the
 poster's own), or when at its time another solution had merged and the named one
 had not. A standing accept decides over merges; the commit it names is kept and
@@ -529,7 +531,8 @@ A bounty is open while its issue is open, accepted when the accept comment stand
 or one solution was merged, and closed when the issue is closed with nothing
 accepted. A closed one can still be accepted or applied, so work pushed by hand
 and then closed over can still be paid. Every copy of the project reads the same
-record: the issue, its pull requests and the poster's comments.
+record: the website's accepted solution where it has one, and else the issue,
+its pull requests and the poster's comments.
 
 ### Finishing the branch
 

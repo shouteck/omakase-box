@@ -2,6 +2,7 @@
 // tests can read every row without a page.
 
 export const RAIL = { stripe: 'Stripe', paypal: 'PayPal' };
+export const ENDED = { disputed: 'Disputed' };
 const dayMonth = iso => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
 const join = names => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
@@ -10,8 +11,10 @@ export function sideState(view, b, amount, state) {
   if (amount === 0) return { kind: 'none' };
   const p = view?.payment ?? null;
   if (view === null || p === null) return { kind: 'open', label: 'Reward', sub: 'For the solution that is accepted.' };
+  // In dispute: the same words for everyone, with the time and provider of the payment's row.
+  if (ENDED[p.state] !== undefined) return { kind: p.state, label: ENDED[p.state], ...(p.charge ? { sub: `${dayMonth(p.charge.at)}, through ${RAIL[p.charge.provider === 'paypal' ? 'paypal' : 'stripe']}.` } : {}) };
   const accepted = b.accepted?.pull_request ?? ((b.solutions.find(s => (s.state === 'merged' || s.state === 'pushed-by-hand') && s.author === p.owed?.to) ?? b.solutions.find(s => s.state === 'merged'))?.number ?? null);
-  const sentence = accepted === null ? 'The solution was accepted.' : `Solution #${accepted} was accepted.`;
+  const sentence = `${accepted === null ? 'The solution was accepted.' : `Solution #${accepted} was accepted.`}${p.refunded ? ' The earlier payment was refunded.' : ''}`;
   // Pushed by hand, and nobody has accepted it: only the poster and that solver are told why nothing is owed yet.
   if (p.by_hand !== undefined && (view.role === 'owner' || view.viewer?.toLowerCase() === p.by_hand.author.toLowerCase())) return { kind: state === 'closed-none' ? 'closed' : 'open', label: 'Reward', sub: p.note };
   if (p.owed === null) {
@@ -55,6 +58,7 @@ export const DUE = ['owe', 'owe-several', 'owed', 'owed-several', 'owed-unpayabl
  */
 export function chipFor(kind) {
   if (kind === 'closed') return { text: 'Closed', tone: '' };
+  if (ENDED[kind] !== undefined) return { text: ENDED[kind], tone: '' };
   if (kind === 'paid' || kind === 'confirmed') return { text: 'Paid', tone: 'green' };
   if (MARKED.includes(kind)) return { text: 'Paid by hand', tone: 'blue' };
   if (DUE.includes(kind)) return { text: 'Payment due', tone: 'blue' };

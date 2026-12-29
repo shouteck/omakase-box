@@ -51,20 +51,20 @@ const SORTS = ['newest', 'reward'];
 const WHOLE = /^\d{1,9}$/;
 
 /** Open and unmerged, as listed: what every list starts from. */
-export const UNSETTLED_WHERE = [`NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state = 'paid')`,
+export const UNSETTLED_WHERE = [`NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('paid', 'disputed'))`,
   `NOT EXISTS (SELECT 1 FROM paid_clicks k WHERE k.bounty_id = b.id AND ${SOLVER_SAID('k')})`];
 /** PF73: an accepted bounty is not open: the owner chose its solution (acceptance), until it is paid. */
 export const OPEN_WHERE = [`b.issue_state = 'open'`, `NOT EXISTS (SELECT 1 FROM pull_requests m WHERE m.bounty_id = b.id AND ${countsSql('m')})`, `NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)`, ...UNSETTLED_WHERE];
 export const OPEN_COUNT = `(SELECT COUNT(*) FROM pull_requests p WHERE p.bounty_id = b.id AND p.state = 'open')`;
 export const FROM_LISTED = `FROM bounties b JOIN repositories r ON r.name = b.repository AND ${ON_GITHUB}`;
 
-/** S8: completed is accepted, or settled (a provider's paid, or the solver's "I got paid"), or has a merged solution that counts. Disjoint from OPEN_WHERE. */
+/** S8: completed is accepted, or settled (a provider's paid or disputed, or the solver's "I got paid"), or has a merged solution that counts. Disjoint from OPEN_WHERE. */
 export const COMPLETED_WHERE = [`(EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id) OR NOT (${UNSETTLED_WHERE.join(' AND ')}) OR EXISTS (SELECT 1 FROM pull_requests m WHERE m.bounty_id = b.id AND ${countsSql('m')}))`];
 /** S8: when it completed: the acceptance, else the first merge that counts, else the paid record's time. */
 export const COMPLETED_AT = `COALESCE((SELECT a.accepted_at FROM acceptances a WHERE a.bounty_id = b.id),
   (SELECT MIN(m.merged_at) FROM pull_requests m WHERE m.bounty_id = b.id AND ${countsSql('m')}),
   (SELECT MAX(k.at) FROM paid_clicks k WHERE k.bounty_id = b.id AND ${SOLVER_SAID('k')}),
-  (SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(c.at) / 1000.0, 'unixepoch') FROM charges c WHERE c.bounty_id = b.id AND c.state = 'paid'),
+  (SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(c.at) / 1000.0, 'unixepoch') FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('paid', 'disputed')),
   b.created_at)`;
 
 /** S8: the solver a completed row shows. The payee the payment facts name; with no payment facts (no reward), the one author when there is exactly one. */

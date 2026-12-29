@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { Avatar } from './icons.jsx';
 import { ago } from './Bounties.jsx';
+import { ENDED } from './side-state.js';
 
 const STAGES = [
   { key: 'waiting', name: 'Waiting', tone: '', icon: <><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></> },
@@ -24,6 +25,7 @@ const paidWith = paid => paid === null ? 'Paid by hand' : /^Stripe/.test(paid) ?
 
 function Chip({ b }) {
   if (b.stage === 'due') return <span className="chip blue"><Svg size={14}>{STAGES[2].icon}</Svg>Payment due</span>;
+  if (b.settled) return <span className="chip ended">{ENDED[b.settled]}</span>;
   if (b.stage === 'paid') return <span className="chip green"><Svg size={14}>{STAGES[3].icon}</Svg>Paid</span>;
   if (b.stage === 'solutions') return <span className="chip amber"><Svg size={14}>{STAGES[1].icon}</Svg>{b.solutions} {b.solutions === 1 ? 'solution' : 'solutions'}</span>;
   if (b.stage === 'closed') return <span className="chip">Closed</span>;
@@ -38,7 +40,7 @@ function Row({ b, now }) {
   const meta = b.by_hand !== undefined
     ? <><span>{b.repository}</span><b>Accept #{b.by_hand} if you use it.</b></>
     : b.stage === 'paid'
-    ? <><span>{b.repository}</span>{solved}<span>{paidWith(b.paid_by)}</span></>
+    ? <><span>{b.repository}</span>{solved}{b.settled ? null : <span>{paidWith(b.paid_by)}</span>}</>
     : b.stage === 'due'
       ? <>{b.gone ? null : <span>{b.repository}</span>}{solved}</>
       : <><span>{b.repository}</span><span title={b.created_at}>{ago(b.created_at, now)}</span></>;

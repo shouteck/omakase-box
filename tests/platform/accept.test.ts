@@ -2,7 +2,7 @@
 // The owner accepts one solution by comment; accepting starts the payment. Merging counts as accepting. One reward per bounty.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
-import { settleCharges } from '../../packages/box-platform/src/charge.js';
+import { settleCharges, recordRefund } from '../../packages/box-platform/src/charge.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
 import { removeBounty } from '../../packages/box-platform/src/store.js';
 import { type StandinIssue, type StandinPull } from '../../packages/box-platform/standin/standin.js';
@@ -525,14 +525,15 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
     expect(await acceptance()).toBeNull();
   });
 
-  /** #7 accepted and paid, then the charge as `state` and, with `at`, the full refund's marker. */
+  /** #7 accepted and paid, that payment returned in full at minute 10, then the charge as `state` (a later payment). */
   async function paid(state = 'refunded'): Promise<void> {
     await open([pull(7, SHA_A), pull(8, SHA_B)]);
     accept(7, SHA_A, 3);
     await refreshNow(); await settleCharges(env);
     expect(charged()).toHaveLength(1);
-    await env.DB.prepare('UPDATE charges SET state = ? WHERE bounty_id = ?').bind(state, ID).run();
-    await env.DB.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').bind(`merge_payment_off/${ID}`, `refunded/pi_1/${at(10)}`).run();
+    const { payment_intent } = (await env.DB.prepare('SELECT payment_intent FROM charges WHERE bounty_id = ?').bind(ID).first<{ payment_intent: string }>())!;
+    await recordRefund(env, payment_intent, null, Date.parse(at(10)));
+    if (state !== 'refunded') await env.DB.prepare('UPDATE charges SET state = ? WHERE bounty_id = ?').bind(state, ID).run();
   }
 
   it('refunded: the record stays, and the same solver is owed, with every comment gone', async () => {

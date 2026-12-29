@@ -2,6 +2,7 @@
 // The owner deploys it (DEPLOY.md); nothing here needs an account to build.
 import { handle } from './api.js';
 import { settleCharges } from './charge.js';
+import { freePages } from './free-page.js';
 import { settlePayPal } from './paypal-pay.js';
 import type { Env } from './github.js';
 import { refresh } from './refresh.js';
@@ -18,5 +19,6 @@ export default {
     await refresh({ ...env, ...SLICE, ...(due === undefined ? {} : { now: () => due }) });
     await settleCharges(env);
     await settlePayPal(env);
+    await freePages(env);
   }
 };

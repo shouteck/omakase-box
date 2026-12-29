@@ -133,8 +133,9 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   const account = options.id === undefined ? readAccountBounties(repoRoot) : undefined;
   const listed: ListedBounty[] = options.id === undefined ? listRecords(repoRoot) : [{ record: loadRecord(repoRoot, options.id), file: `${options.id}.json` }];
   // The website first: its record of an acceptance is what the GitHub read goes by.
-  readBoardFacts(repoRoot, options.id);
+  const keepBoardFacts = readBoardFacts(repoRoot, options.id);
   for (const entry of listed) if (entry.record !== null && entry.record.stage !== 'posting') refreshGitHubStatus(repoRoot, entry.record);
+  keepBoardFacts();
   const records = listed.flatMap(entry => entry.record ?? []);
   const open = records.filter(record => record.github.issueState !== 'closed');
   const ended = records.filter(record => record.github.issueState === 'closed');

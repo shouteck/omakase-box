@@ -8,7 +8,7 @@ import GotPaidWindow from './GotPaidWindow.jsx';
 import CopyButton from './CopyButton.jsx';
 import { Avatar, AutoPayIcon, CopyIcon, DollarIcon, GitHubMark, PersonIcon } from './icons.jsx';
 import { Quiet } from './ui.jsx';
-import { sideState, chipFor } from './side-state.js';
+import { sideState, chipFor, ENDED } from './side-state.js';
 import { timedFetch } from './timedFetch.js';
 
 /** The chip at the top of the page and its tone, from the shared words (side-state.js): anything without a chip reads Open. */
@@ -24,6 +24,8 @@ function paymentFact(view, b) {
     if (rec.source === 'stripe' || rec.source === 'paypal') return view.payment.charge?.origin === 'owner' ? 'One click' : 'Automatic';
     return 'By hand';
   }
+  // Refunded or disputed: how it was paid, never that someone pays.
+  if (ENDED[view?.payment?.state] !== undefined) return view.payment.charge?.origin === 'owner' ? 'One click' : 'Automatic';
   const rails = b.automatic_with ?? [];
   if (rails.length > 0) return 'Automatic';
   return view?.role === 'owner' ? 'You pay' : `${b.poster} pays`;
@@ -103,7 +105,7 @@ export default function PaymentCard({ id, b, amount, changed, state, issue, onVi
   const closeWindow = () => { setPaying(false); if (window.location.hash === '#pay') window.history.replaceState(null, '', window.location.pathname + window.location.search); load(); };
 
   const owed = view?.payment.owed ?? null;
-  const owes = view !== null && view.role === 'owner' && owed !== null && view.payment.recorded_paid === null && amount > 0;
+  const owes = view !== null && view.role === 'owner' && owed !== null && view.payment.recorded_paid === null && ENDED[view.payment.state] === undefined && amount > 0;
   const side = sideState(view, b, amount, state);
   // A payment on its way (the run will charge it, no one clicks): no Pay button, and the amount says so.
   const coming = view?.needs === 'coming';

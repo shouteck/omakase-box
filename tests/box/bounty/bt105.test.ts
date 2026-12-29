@@ -181,6 +181,24 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
     });
   }, 120000);
 
+  it('a payment in dispute: nothing is accepted', async () => {
+    board ??= await startBoard();
+    fixture(g => {
+      const { repo, id } = g;
+      const first = g.pr('solver');
+      const second = g.pr('other');
+      const answer = recordedAt(g, 1, first);
+      const disputed = (body: typeof answer[string]['body']) => ({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: { ...body.bounty, payment: { state: 'disputed' } } } } });
+      withBoard(board.url, disputed(answer[`/bounties/${id}.json`]!.body), () => refused(() => acceptBounty(repo, id, 2, second), 'already-accepted'));
+      // Paid for a merge and never recorded: the merged one is named.
+      markMerged(g, 1, first);
+      withBoard(board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, payment: { state: 'disputed' } } } } }, () => {
+        for (const [n, sha] of [[1, first], [2, second]] as const) expect(() => acceptBounty(repo, id, n, sha)).toThrow(/^#1 is accepted; nothing was sent$/);
+      });
+      expect(commentsOf(g)).toEqual([]);
+    });
+  }, 120000);
+
   it('a refunded record: another solution may be accepted, unless the recorded one is merged', async () => {
     board ??= await startBoard();
     fixture(g => {

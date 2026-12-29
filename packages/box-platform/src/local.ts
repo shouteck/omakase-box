@@ -7,6 +7,7 @@ import { handle } from './api.js';
 import type { Env } from './github.js';
 import { localDb } from './local-db.js';
 import { settleCharges } from './charge.js';
+import { freePages } from './free-page.js';
 import { settlePayPal } from './paypal-pay.js';
 import { refresh } from './refresh.js';
 import { seedDemo, Standin } from '../standin/standin.js';
@@ -103,7 +104,7 @@ export async function startLocal(options: { schema: string; out: string; port?: 
     url: `http://localhost:${address.port}`, standin, env,
     refresh: () => refresh(env),
     // What the Worker's run does after its read.
-    settle: async () => { await settleCharges(env); await settlePayPal(env); },
+    settle: async () => { await settleCharges(env); await settlePayPal(env); await freePages(env); },
     stop: async () => {
       server.closeAllConnections();
       await new Promise(done => server.close(done));
