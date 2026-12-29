@@ -214,7 +214,7 @@ export function checkedSolution(root: string, record: BountyRecord, pr: number):
   const newCommits = checkSolutionHistory(root, record, publication, commit);
   const change = pullRequestChange(root, publication.commit, commit);
   if (change.changed.length === 0 && change.added.length === 0 && change.deleted.length === 0) {
-    return invalid('answer-empty', `the pull request changes nothing against the commit the bounty was posted with — a return that changes nothing is no solution; next: ask for a pull request that changes something, or end the bounty with omakase-box close ${record.id}`);
+    return invalid('answer-empty', `the pull request changes nothing against the bounty branch — a return that changes nothing is no solution; next: ask for a pull request that changes something, or end the bounty with omakase-box close ${record.id}`);
   }
   const readAt = new Date().toISOString();
   const merge = dryMergeOnto(root, commit);
