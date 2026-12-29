@@ -49,7 +49,8 @@ const boardOn = (): boolean => boardAddress() !== '';
 
 // ---- the one way out -------------------------------------------------------
 
-type Call = { readonly path: string };
+/** A call with a body is a POST; the one made is the telling of an accept (`tellAccepted`). */
+type Call = { readonly path: string; readonly body?: string };
 type Reply = { readonly status: number; readonly text: string } | { readonly failed: string };
 
 // One child for a batch, like every other outside call here (gh, git): the
@@ -69,7 +70,8 @@ process.stdin.on('end', async () => {
     try {
       const response = await fetch(call.url, {
         redirect: 'error', signal: AbortSignal.timeout(left),
-        headers: { accept: 'application/json', 'cache-control': 'no-cache', 'user-agent': 'box-bounty' }
+        headers: { accept: 'application/json', 'cache-control': 'no-cache', 'user-agent': 'box-bounty', ...(call.body === undefined ? {} : { 'content-type': 'application/json' }) },
+        ...(call.body === undefined ? {} : { method: 'POST', body: call.body })
       });
       const bytes = new Uint8Array(await response.arrayBuffer());
       replies.push(bytes.length > max ? { failed: 'its answer was too large' } : { status: response.status, text: new TextDecoder().decode(bytes) });
@@ -81,13 +83,13 @@ process.stdin.on('end', async () => {
 });
 `;
 
-function boardCalls(calls: readonly Call[], max = ANSWER_BYTES_MAX): readonly Reply[] {
+function boardCalls(calls: readonly Call[], max = ANSWER_BYTES_MAX, deadline = DEADLINE_MS): readonly Reply[] {
   const origin = boardAddress();
   const unreachable = (): Reply[] => calls.map(() => ({ failed: 'it could not be reached' }));
   try {
     const run = spawnSync(process.execPath, ['-e', CHILD], {
-      input: JSON.stringify({ calls: calls.map(call => ({ url: `${origin}${call.path}` })), deadline: DEADLINE_MS, max }),
-      encoding: 'utf8', timeout: DEADLINE_MS + 1500, windowsHide: true, maxBuffer: max * (calls.length + 1) * 7,
+      input: JSON.stringify({ calls: calls.map(call => ({ url: `${origin}${call.path}`, body: call.body })), deadline, max }),
+      encoding: 'utf8', timeout: deadline + 1500, windowsHide: true, maxBuffer: max * (calls.length + 1) * 7,
       env: process.platform === 'win32' && process.env['SYSTEMROOT'] !== undefined ? { SYSTEMROOT: process.env['SYSTEMROOT'] } : {}
     });
     if (run.status !== 0) return unreachable();
@@ -146,6 +148,23 @@ function recordOf(id: string, detail: Record<string, unknown>, repository: strin
   const at = dayOr(accepted['at']);
   if (n === null || n < 1 || commit === null || author === null || at === null) return null;
   return { number: n, commit, author, at, refunded: isObject(bounty['payment']) && bounty['payment']['refunded'] === true };
+}
+
+const TELL_DEADLINE_MS = 10_000;
+
+/** What the website answers to being told of an accept: its record for this issue, or that it does not list the bounty. */
+export type Told = { readonly listed: false } | { readonly listed: true; readonly record: WebsiteRecord | null; readonly detail: Record<string, unknown> | null };
+
+/**
+ * Tells the website that the poster has accepted, naming the bounty and the comment and nothing else; the website reads
+ * GitHub for itself. Asked once, never again by this command. No answer is a record of nothing.
+ */
+export function tellAccepted(id: string, comment: number, repository: string, number: number): Told {
+  const reply = boardCalls([{ path: `/api/bounties/${id}/accepted`, body: JSON.stringify({ comment }) }], ANSWER_BYTES_MAX, TELL_DEADLINE_MS)[0]!;
+  if ('failed' in reply) return { listed: true, record: null, detail: null };
+  if (reply.status === 404) return { listed: false };
+  const detail = jsonOf(reply.status === 202 ? { ...reply, status: 200 } : reply);
+  return { listed: true, record: detail === null ? null : recordOf(id, detail, repository, number), detail };
 }
 
 /** Whether the website says this bounty's payment is in dispute. */

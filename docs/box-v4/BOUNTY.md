@@ -439,9 +439,23 @@ of them:
 - **The payment line reads the board once.** When a rewarded bounty closes on
   a merge, the tool reads the bounty (`/bounties/<id>.json`) to tell whether the
   board charges the owner's saved method. It reads nothing of the solver.
+- **The tool tells the website about an accept, and only that; the website
+  checks it on GitHub.** `accept`, and `apply` or `close` when it accepts,
+  calls `POST /api/bounties/<id>/accepted` once, after the comment is posted or
+  found standing and before the issue is closed, with a 10 second deadline and
+  no retry. It sends the bounty id and the comment id. The answer replaces the
+  read above for the payment line. Whatever the website answers, the command
+  goes on and ends as accepted: where it has not recorded it, the lines say
+  `The website has not recorded it yet; it will follow by itself.`; where it
+  records another solution, `The website has #<n> as accepted.`; `--json` says
+  `recorded`: true, false, or null when the bounty is not listed or no website
+  is set. Running `accept` again on a standing accept posts nothing and calls
+  again. The website reads the comment, the pull requests and the comments by
+  the rules above, starts no payment, and takes one such reading of a bounty in
+  5 seconds and 20 a minute for the whole site.
 
 Each call is one child process with an empty environment, a 2.5 second
-deadline per batch, no redirects and answers cut at 64 KB. A read sends
+deadline per batch (10 seconds for the accept), no redirects and answers cut at 64 KB. A read sends
 only a bounty id or a login in the address. The board can be anyone's server, so every answer is checked
 field by field before it is kept, and the board's address is never taken
 from an answer.

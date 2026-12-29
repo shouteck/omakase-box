@@ -230,7 +230,7 @@ export class Standin {
 
   private commentJson(issue: StandinIssue, comment: NonNullable<StandinIssue['comments']>[number]) {
     const id = this.commentId(comment);
-    return { id, html_url: `https://github.com/${issue.repository}/issues/${issue.number}#issuecomment-${id}`,
+    return { id, html_url: `https://github.com/${issue.repository}/issues/${issue.number}#issuecomment-${id}`, issue_url: `https://api.github.com/repos/${issue.repository}/issues/${issue.number}`,
       body: comment.body, user: { login: comment.login, id: this.idOf(comment.login), type: 'User' }, author_association: comment.association, created_at: comment.created_at, updated_at: comment.updated_at ?? comment.created_at };
   }
 

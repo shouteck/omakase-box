@@ -42,6 +42,11 @@ comment asks for the acceptance; the website's record of it is final. There is n
   a row, the comments are read to their end; a long list keeps the accepts in `decision_scan/<id>`. After a full refund,
   while no other payment is under way and the solver has not said they were paid, a later accept naming another solution
   replaces the row, unless the recorded one is merged. The commits request is gone.
+- The direct accept call: `POST /api/bounties/<id>/accepted` (`src/accepted-call.ts`), with no sign-in, records through
+  the code the minute run uses and starts no payment. It reads GitHub at most three times; a longer list is left to the
+  run, which takes that bounty first. The limits are counted in one `meta` row, `accept_calls`, holding the readings of
+  the last minute (20 at most). `accept`, `apply` and `close` call it once, and their `--json` gains `recorded`.
+  The read-only public calls (MCP, OpenAPI, the how-to text) do not include it.
 - `scripts/sandbox-runs.mjs`: run 4 is an accept with no solver account: nothing is charged and the bounty stays owed.
 - `migrations/pf77.sql`: run after the deploy, after `pf76.sql`.
 - `SURFACE.txt`: the `unaccept` lines and the refusals only it raised are taken out by hand, since the writer of that
@@ -90,6 +95,11 @@ Also changed, with the same titles or the reason above:
 - bt116.test.ts, bt118-stops.test.ts, bt119-apply.test.ts, bt40.test.ts, bt82.test.ts, pf5.test.ts: their `unaccept`
   steps and rows are gone because the command is removed. bt40's rule that a refusal names a next step leaves out the
   two final refusals, whose words the owner set without one.
+- pf5.test.ts::no command that changes something or reads sends the website anything but reads — the tool tells the
+  website about an accept, so the one call that is not a read is checked: its address and that it names only the comment.
+- bt82.test.ts::lists every outward call exactly — one more outward call, the telling of an accept.
+- bt61-boundary.test.ts: the two result fixtures carry `recorded`.
+- The tool's three GitHub stand-ins give each comment an `id`, as GitHub does.
 - bt10, bt11b, bt21, bt7b, bt26, bt37, bt117-solve2: setup only, the solver is another account than the poster.
 - fx2-refunds and charge tests keep their expectations; where a refund is set up it is recorded as the website records
   one.

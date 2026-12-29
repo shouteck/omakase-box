@@ -32,6 +32,7 @@ field box-bounty/apply@4 merged.commit string
 field box-bounty/apply@4 n number
 field box-bounty/apply@4 next string
 field box-bounty/apply@4 notices array
+field box-bounty/apply@4 recorded null
 field box-bounty/apply@4 schema string
 field box-bounty/apply@4 solver string
 field box-bounty/close@2 accepted object
@@ -48,6 +49,7 @@ field box-bounty/close@2 lines array
 field box-bounty/close@2 lines[] string
 field box-bounty/close@2 notices array
 field box-bounty/close@2 outcome string
+field box-bounty/close@2 recorded null
 field box-bounty/close@2 schema string
 field box-bounty/discover@3 board string
 field box-bounty/discover@3 bounties array

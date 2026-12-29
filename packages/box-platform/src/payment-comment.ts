@@ -19,7 +19,7 @@ async function noteEdited(env: Env, id: string, latest: Latest): Promise<void> {
 }
 
 /** One comment as GitHub answers it, or null when it cannot be read. */
-function commentOf(value: unknown): CommentFacts | null {
+export function commentOf(value: unknown): CommentFacts | null {
   const comment = value as { id?: unknown; body?: unknown; user?: { id?: unknown; login?: unknown }; created_at?: unknown; updated_at?: unknown } | null;
   if (!Number.isSafeInteger(comment?.id) || typeof comment!.body !== 'string' || typeof comment!.created_at !== 'string' || typeof comment!.user?.login !== 'string') return null;
   return {
@@ -43,9 +43,9 @@ function commentWindow(position: number) {
 /**
  * True once what the comments can still decide is decided: there is a record, or the list was read to its end and what it
  * says written. `inFlight`, asked just before a charge: a charge was started and its answer never came, so the read
- * counts although it is open.
+ * counts although it is open. `expected`: a comment the list must hold to count as read.
  */
-export async function readPaymentComments(env: Env, github: GitHub, id: string, repository: string, number: number, inFlight = false): Promise<boolean> {
+export async function readPaymentComments(env: Env, github: GitHub, id: string, repository: string, number: number, inFlight = false, expected?: number): Promise<boolean> {
   const row = await env.DB.prepare(`SELECT b.poster, b.poster_id, b.created_at,
     EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state = 'charging') AS charging FROM bounties b
     WHERE b.id = ? AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state IN ('paid', 'disputed'))`)
@@ -92,5 +92,5 @@ export async function readPaymentComments(env: Env, github: GitHub, id: string, 
   // A charge is open: nothing is written while it is, and the read is not complete until it has ended.
   if (row.charging === 1 && !inFlight) return false;
   await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run();
-  return true;
+  return expected === undefined || scan.found.some(decision => decision.id === expected);
 }

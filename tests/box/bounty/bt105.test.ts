@@ -165,6 +165,62 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
     });
   }, 120000);
 
+  const telling = (): { method: string; path: string; body: string }[] => readFileSync(join(board.folder, 'requests.jsonl'), 'utf8').trim().split('\n')
+    .map(line => JSON.parse(line) as { method: string; path: string; body: string }).filter(request => request.method === 'POST');
+
+  it('accept tells the website once, the bounty and the comment and nothing else, and says what it holds', async () => {
+    board ??= await startBoard();
+    fixture(g => {
+      const { repo, id } = g;
+      const sha = g.pr('solver');
+      const path = `/api/bounties/${id}/accepted`;
+      const answered = (status: number, n: number | null) => {
+        const [url, route] = Object.entries(recordedAt(g, n ?? 1, sha))[0]!;
+        const bounty = { ...route.body.bounty, ...n === null ? { accepted: null } : {} };
+        return { [url]: { status: 200, body: { bounty: { ...bounty, accepted: null } } }, [path]: { status, body: { bounty } } };
+      };
+      const lines: string[][] = [];
+      const recorded: (boolean | null)[] = [];
+      const before = (() => { try { return telling().length; } catch { return 0; } })();
+      // Not recorded yet, another recorded, not listed, no answer, then recorded: the comment is posted once.
+      for (const routes of [answered(202, null), answered(200, 4), {}, { [path]: { status: 500, body: {} } }, answered(200, 1)]) {
+        withBoard(board.url, routes, () => {
+          const result = acceptBounty(repo, id, 1, sha);
+          lines.push([...result.lines]);
+          recorded.push(result.recorded);
+        });
+      }
+      const accepted = 'Accepted: #1 by @solver.';
+      const later = 'The website has not recorded it yet; it will follow by itself.';
+      const unknown = expect.stringMatching(/^Payment: \$5 to @solver(, not known whether paid\.|\. See )/);
+      expect(lines).toEqual([
+        [accepted, later, unknown], [accepted, 'The website has #4 as accepted.'], [accepted, unknown],
+        [accepted, later, unknown], [accepted, expect.stringMatching(/^Payment: /)]
+      ]);
+      expect(recorded).toEqual([false, false, null, false, true]);
+      const sent = telling().slice(before);
+      expect(sent.map(request => [request.path, JSON.parse(request.body)])).toEqual(Array.from({ length: 5 }, () => [path, { comment: 1 }]));
+      expect(commentsOf(g)).toEqual([acceptText(id, 1, sha)]);
+      expect(issueState(g)).toBe('closed');
+    }, 'Repair app', undefined, 5);
+  }, 120000);
+
+  it('the website is told before the issue is closed, by apply and close too; with no website `recorded` is null', async () => {
+    board ??= await startBoard();
+    fixture(g => {
+      const { repo, id } = g;
+      const sha = g.pr('solver');
+      expect(acceptBounty(repo, id, 1, sha).recorded).toBeNull();
+      const before = (() => { try { return telling().length; } catch { return 0; } })();
+      withBoard(board.url, { [`/api/bounties/${id}/accepted`]: { status: 202, body: {} } }, () => {
+        expect(applyBounty(repo, id, 1, { commit: sha }).recorded).toBe(false);
+        expect(closeBounty(repo, id).recorded).toBe(false);
+      });
+      expect(telling().slice(before)).toHaveLength(2);
+      expect(commentsOf(g)).toHaveLength(1);
+    });
+  }, 120000);
+
   it('a record of another issue, or a website that does not answer: the comments decide', async () => {
     board ??= await startBoard();
     fixture(g => {

@@ -3,7 +3,7 @@
 // What the comments and pull requests add up to is decided by decisions.ts, which the website uses too.
 import { requireBlock } from './rebuild.js';
 import { BountyRefused } from './errors.js';
-import { boardAddress, readBountyDetail, websiteDisputed, websiteRecord, type WebsiteRecord } from './board.js';
+import { boardAddress, readBountyDetail, tellAccepted, websiteDisputed, websiteRecord, type Told, type WebsiteRecord } from './board.js';
 import { acceptText, answerOf, decisionOf, samePerson, type Account, type Answer, type Decision } from './decisions.js';
 import { boundAmount } from './format.js';
 import { api, isObject, login, pagesOnce, remoteBranchSha, signedAccount } from './gh.js';
@@ -33,7 +33,10 @@ function decisionsOn(root: string, { id, repository, number, poster }: Place): D
 /** What is accepted: the website's record where it has one, else what the poster's accepts and the pull requests add up to, all read now. */
 export function readChoice(root: string, place: Place, recorded: WebsiteRecord | null): Answer {
   if (recorded !== null) return answerOf([], [], place.poster, recorded);
-  const decisions = decisionsOn(root, place);
+  return answerFrom(root, place, decisionsOn(root, place));
+}
+
+function answerFrom(root: string, place: Place, decisions: readonly Decision[]): Answer {
   // An accept that names a pull request whose solver cannot be read is no answer, never "nothing accepted".
   for (const decision of decisions) if (bountyPulls(root, place.repository, place.branch).some(pull => isObject(pull) && pull['number'] === decision.number)) solverOf(root, place, decision.number);
   return answerOf(decisions, pullFacts(root, place.repository, place.branch), place.poster);
@@ -110,33 +113,52 @@ export function setIssueState(root: string, repository: string, number: number, 
   if (!isObject(changed) || changed['state'] !== state) throw new BountyRefused('github-response-invalid', `GitHub did not confirm the issue is ${state}; next: run the same command again`);
 }
 
-function postComment(root: string, repository: string, number: number, body: string): void {
+/** Posts the comment and returns its id. */
+function postComment(root: string, repository: string, number: number, body: string): number | undefined {
   const response = api(root, `repos/${repository}/issues/${number}/comments`, { body });
   if (!isObject(response) || response['body'] !== body) throw new BountyRefused('github-response-invalid', 'GitHub did not confirm the comment; next: run the same command again, which posts nothing twice');
+  return typeof response['id'] === 'number' ? response['id'] : undefined;
 }
 
+/** What the website holds after a command accepted: its answer to being told, and `recorded` as `--json` says it. */
+export interface Website { readonly recorded: boolean | null; readonly told?: Told }
+
 /**
- * The lines an acceptance prints: who was accepted, and with a reward one payment line from one read of the website. A
- * page that shows this acceptance says who pays. One that shows none yet is believed only when it says the payment is
- * automatic or the owner's. One that shows another pull request, or cannot be read, says neither.
+ * The lines an acceptance prints: who was accepted, then what the website holds when it is not this acceptance, then with
+ * a reward one payment line. A page that shows this acceptance says who pays. One that shows none yet is believed only
+ * when it says the payment is automatic or the owner's. One that shows another pull request, or cannot be read, says
+ * neither.
  */
-export function acceptedLines(record: BountyRecord, n: number, solver: string): string[] {
+export function acceptedLines(record: BountyRecord, n: number, solver: string, website: Website = { recorded: null }): string[] {
   const id = record.id;
   const amount = boundAmount(record);
-  const accepted = `Accepted: #${n} by ${solverPayee(solver)}.`;
-  if (amount === undefined || amount <= 0) return [accepted];
+  const paid = amount !== undefined && amount > 0;
   const board = boardAddress();
-  return [accepted, paymentLine(id, amount, solver, board === '' ? undefined : payingAfterAccept(id, n, solver, board))];
+  const { told } = website;
+  const lines = [`Accepted: #${n} by ${solverPayee(solver)}.`];
+  const held = told?.listed === true ? told.record : null;
+  if (held !== null && held.number !== n) return [...lines, `The website has #${held.number} as accepted.`];
+  const pending = told?.listed === true && held === null;
+  if (pending) lines.push('The website has not recorded it yet; it will follow by itself.');
+  if (!paid) return lines;
+  if (board === '') return [...lines, paymentLine(id, amount, solver, undefined)];
+  const paying: Paying = pending ? { way: 'unknown', board }
+    : told?.listed === true && told.detail !== null ? payingFrom(told.detail, id, n, solver, board)
+      : payingAfterAccept(id, n, solver, board);
+  return [...lines, paymentLine(id, amount, solver, paying)];
+}
+
+function payingFrom(detail: Record<string, unknown>, id: string, n: number, solver: string, board: string): Paying {
+  const unknown: Paying = { way: 'unknown', board };
+  const shown = isObject(detail['bounty']) ? detail['bounty']['accepted'] : undefined;
+  const paying = checkedPaying(detail, id, solver, board);
+  if (isObject(shown)) return shown['pull_request'] === n ? paying : unknown;
+  return shown === null && (paying.way === 'automatic' || paying.way === 'owner') ? paying : unknown;
 }
 
 function payingAfterAccept(id: string, n: number, solver: string, board: string): Paying {
-  const unknown: Paying = { way: 'unknown', board };
   const read = readBountyDetail(id);
-  if ('failed' in read) return unknown;
-  const shown = isObject(read.detail['bounty']) ? read.detail['bounty']['accepted'] : undefined;
-  const paying = checkedPaying(read.detail, id, solver, board);
-  if (isObject(shown)) return shown['pull_request'] === n ? paying : unknown;
-  return shown === null && (paying.way === 'automatic' || paying.way === 'owner') ? paying : unknown;
+  return 'failed' in read ? { way: 'unknown', board } : payingFrom(read.detail, id, n, solver, board);
 }
 
 /**
@@ -160,15 +182,26 @@ export function readSolution(root: string, id: string, record: BountyRecord, rep
   return { head, solver: login(pull['user']['login']) };
 }
 
-/** The acceptance that stands on a bounty, as the pull request and commit it names, or null. */
-export interface Standing { readonly n: number; readonly commit: string }
-const standingIn = (answer: Answer): Standing | null => answer.kind === 'accepted' ? { n: answer.number, commit: answer.commit } : null;
+/**
+ * The acceptance that stands on a bounty, as the pull request and commit it names, or null. `comment`: the id of the
+ * accept comment, when a comment is what says it stands.
+ */
+export interface Standing { readonly n: number; readonly commit: string; readonly comment?: number }
+
+function standingOn(root: string, place: Place, recorded: WebsiteRecord | null): Standing | null {
+  if (recorded !== null) return { n: recorded.number, commit: recorded.commit };
+  const decisions = decisionsOn(root, place);
+  const answer = answerFrom(root, place, decisions);
+  if (answer.kind !== 'accepted') return null;
+  const comment = decisions.find(decision => decision.at === answer.at && decision.number === answer.number && decision.commit === answer.commit)!.id;
+  return { n: answer.number, commit: answer.commit, comment };
+}
 
 /** The acceptance that stands on a posted bounty by the website's record or a comment, read now, or null. */
 export function standingAccept(root: string, record: BountyRecord): Standing | null {
   if (record.github.issue === null) return null;
   const place = placeOf(record);
-  return standingIn(readChoice(root, place, recordedFor(place)));
+  return standingOn(root, place, recordedFor(place));
 }
 
 /** What an accept settles once the decision is made: the pull request, its head, and the standing accept. */
@@ -176,18 +209,27 @@ export interface PendingAcceptance { readonly repository: string; readonly numbe
 
 /**
  * Settles the acceptance: posts the comment when none stands (a standing one for the same pull request is never posted
- * again), then closes the issue. Running again finishes a stop halfway. Returns whether it posted. `uncommented` names the
- * refusal when the comment cannot be written.
+ * again), tells the website of it, then closes the issue. Running again finishes a stop halfway. `posted`: whether it
+ * posted. `uncommented` names the refusal when the comment cannot be written.
  */
-export function recordAcceptance(root: string, id: string, pending: PendingAcceptance, uncommented?: (failed: BountyRefused) => BountyRefused): boolean {
-  let posted = false;
-  if (pending.standing === null) {
-    try { postComment(root, pending.repository, pending.number, acceptText(id, pending.n, pending.head)); }
+export function recordAcceptance(root: string, id: string, pending: PendingAcceptance, uncommented?: (failed: BountyRefused) => BountyRefused): { posted: boolean; website: Website } {
+  let comment = pending.standing?.comment;
+  const posted = pending.standing === null;
+  if (posted) {
+    try { comment = postComment(root, pending.repository, pending.number, acceptText(id, pending.n, pending.head)); }
     catch (error) { throw error instanceof BountyRefused && uncommented !== undefined ? uncommented(error) : error; }
-    posted = true;
   }
+  const website = tell(id, pending, comment);
   setIssueState(root, pending.repository, pending.number, 'closed');
-  return posted;
+  return { posted, website };
+}
+
+/** A standing acceptance with no comment to name is the website's own record, or one merge the website reads for itself. */
+function tell(id: string, { repository, number, n }: PendingAcceptance, comment: number | undefined): Website {
+  if (boardAddress() === '') return { recorded: null };
+  if (comment === undefined) return { recorded: websiteRecord(id, repository, number)?.number === n };
+  const told = tellAccepted(id, comment, repository, number);
+  return { recorded: told.listed ? told.record?.number === n : null, told };
 }
 
 /**
@@ -203,7 +245,7 @@ export function checkAccept(root: string, id: string, n: number, commit: string,
   requireStatedReward(record, reward, retry);
   const place = placeOf(record);
   const recorded = recordedFor(place);
-  let standing = standingIn(readChoice(root, place, recorded));
+  let standing = standingOn(root, place, recorded);
   // A refunded payment leaves the acceptance unpaid: another solution may be accepted, unless the recorded one is merged.
   if (recorded?.refunded === true && recorded.number !== n && !mergedOf(root, record).some(solution => solution.n === recorded.number && !solution.unconfirmed)) standing = null;
   if (standing !== null && !(standing.n === n && standing.commit === head)) {
@@ -224,12 +266,12 @@ export function checkAccept(root: string, id: string, n: number, commit: string,
   return { record, solver, pending: { repository, number, n, head, standing } };
 }
 
-export interface AcceptResult { readonly lines: readonly string[]; readonly n: number; readonly commit: string; readonly solver: string; readonly posted: boolean; readonly amount: number | undefined }
+export interface AcceptResult { readonly lines: readonly string[]; readonly n: number; readonly commit: string; readonly solver: string; readonly posted: boolean; readonly amount: number | undefined; readonly recorded: boolean | null }
 
 export function acceptBounty(root: string, id: string, n: number, commit: string, options: { readonly reward?: string } = {}): AcceptResult {
   const { record, solver, pending } = checkAccept(root, id, n, commit, options.reward, `omakase-box accept ${id} ${n} ${commit}`);
-  const posted = recordAcceptance(root, id, pending);
-  return { lines: acceptedLines(record, n, solver), n, commit: pending.head, solver, posted, amount: boundAmount(record) };
+  const { posted, website } = recordAcceptance(root, id, pending);
+  return { lines: acceptedLines(record, n, solver, website), n, commit: pending.head, solver, posted, amount: boundAmount(record), recorded: website.recorded };
 }
 
 /**

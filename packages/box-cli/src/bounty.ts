@@ -295,7 +295,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       sayActingOn(acceptRoot);
       const result = acceptBounty(acceptRoot, id, Number(n), commit, { ...(parsed.values['--reward'] === undefined ? {} : { reward: parsed.values['--reward'] }) });
       for (const line of result.lines) say(line);
-      if (jsonRequested) printDocument(acceptDocument({ id, n: result.n, commit: result.commit, solver: result.solver, posted: result.posted, amount: result.amount ?? null }, result.lines, notices));
+      if (jsonRequested) printDocument(acceptDocument({ id, n: result.n, commit: result.commit, solver: result.solver, posted: result.posted, amount: result.amount ?? null, recorded: result.recorded }, result.lines, notices));
     } else if (subcommand === 'close') {
       const parsed = parse('close');
       const [id, ...extraIds] = commandIds(parsed);

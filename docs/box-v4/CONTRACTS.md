@@ -41,7 +41,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 **Guarantees.**
 - T2. The overview is bounded regardless of record count (`render.ts`; `bt28.test.ts`).
 - T3. Others' text is marked as theirs — `fromOthers` in JSON and every stranger-written field named in `foreignFields`, quoted inside a labelled block in text (`json.ts`, `untrusted.ts`, `render.ts`; `bt11b-pass.test.ts:153` hostile words never reach status/record; `bt43.test.ts`).
-- T4. Reads change nothing shared — a read pushes nothing. With a board set (PF5), the tool sends the board nothing but reads: `status` may GET the board's public answers, naming only a bounty id or a login (`board.ts`; `pf5.test.ts`).
+- T4. Reads change nothing shared — a read pushes nothing. With a board set (PF5), reads send it only reads: `status` may GET the board's public answers, naming only a bounty id or a login. The tool tells the website about an accept, and only that; the website checks it on GitHub (`board.ts`; `pf5.test.ts`).
 - T5. A malformed stored field degrades to a named corrupt fact, never a silent wrong answer (`record.ts` `asRecord`, `record-corrupt`).
 - T6. Outside state is shown with the time it was read, never kept as a pretend-current copy (`collect.ts`, `bt10.test.ts` ended-status reads).
 

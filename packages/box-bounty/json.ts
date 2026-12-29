@@ -255,14 +255,14 @@ export function postDocument(result: PostResult, lines: readonly string[], notic
 
 /** `apply`: a solution merged and accepted. */
 export function applyDocument(result: ApplyResult, lines: readonly string[], notices: readonly string[]): JsonObject {
-  const { id, n, commit, solver, merged, accepted, branchKept, next } = result;
-  return commandDocument('apply', { id, n, commit, solver, merged: { ...merged }, accepted: { ...accepted }, branchKept, next }, lines, notices, APPLY_FOREIGN_FIELDS);
+  const { id, n, commit, solver, merged, accepted, recorded, branchKept, next } = result;
+  return commandDocument('apply', { id, n, commit, solver, merged: { ...merged }, accepted: { ...accepted }, recorded, branchKept, next }, lines, notices, APPLY_FOREIGN_FIELDS);
 }
 
 /** `close`: a bounty ended, with the accepted solution when there was one. */
 export function closeDocument(result: CloseResult, lines: readonly string[], notices: readonly string[]): JsonObject {
-  const { id, outcome, accepted, branchKept } = result;
-  return commandDocument('close', { id, outcome, accepted: accepted === null ? null : { ...accepted }, branchKept }, lines, notices, CLOSE_FOREIGN_FIELDS);
+  const { id, outcome, accepted, recorded, branchKept } = result;
+  return commandDocument('close', { id, outcome, accepted: accepted === null ? null : { ...accepted }, recorded, branchKept }, lines, notices, CLOSE_FOREIGN_FIELDS);
 }
 
 /** BT105: `accept`: the bounty, the solution it names, and the lines the command printed. */

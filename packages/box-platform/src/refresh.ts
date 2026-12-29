@@ -419,9 +419,10 @@ async function allPages(env: Env, github: GitHub, path: string, key: string, pic
   }
 }
 
-async function readPullRequests(env: Env, github: GitHub, id: string, repository: string): Promise<void> {
+/** False when the list could not be read to its end: nothing of it is stored. */
+export async function readPullRequests(env: Env, github: GitHub, id: string, repository: string): Promise<boolean> {
   const pulls = await allPages(env, github, `/repos/${repository}/pulls?state=all&base=box-bounty/${id}&per_page=100`, `pulls_pages/${id}`, pull => record(pull) ? [trimmed(pull)] : []);
-  if (pulls === null) return;
+  if (pulls === null) return false;
   const writes: Statement[] = [];
   for (const pull of pulls) {
     if (!record(pull) || !Number.isSafeInteger(pull['number']) || typeof pull['created_at'] !== 'string' || !record(pull['user'])) continue;
@@ -440,6 +441,7 @@ async function readPullRequests(env: Env, github: GitHub, id: string, repository
       .bind(id, pull['number'] as number, author, Number.isSafeInteger(authorId) ? authorId as number : null, state, pull['created_at'], merged, head, pushed));
   }
   await runAll(env.DB, writes);
+  return true;
 }
 
 /** An open bounty the finished search no longer returns: read its issue directly. */
