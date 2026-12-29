@@ -15,7 +15,7 @@ const SHARED_SKILLS = ['.agents', 'skills'] as const; // the folder agents that 
 const CLAUDE_SKILLS = ['.claude', 'skills'] as const; // the Claude folder, written only when ~/.claude exists
 const SHARED = '~/.agents/skills/omakase-box';
 const CLAUDE = '~/.claude/skills/omakase-box';
-const MAXIMUM_LINE = 'Default maximum per bounty: $1. To change it, or to pay or get paid automatically: omakasebox.dev/me';
+const PAYMENT_LINE = 'Set up how you pay or get paid: omakasebox.dev/me';
 
 // The folders setup writes into; --remove looks in both, always.
 const writeFolders = (home: string): string[] => [join(home, ...SHARED_SKILLS, SKILL), ...(existsSync(join(home, '.claude')) ? [join(home, ...CLAUDE_SKILLS, SKILL)] : [])];
@@ -106,7 +106,7 @@ export function runSetup(): string[] {
     }
     if (written.length > 0) lines.splice(1, 0, 'Skill added for your agents');
   }
-  if (tool.installed && !tool.updateFailed) lines.push(MAXIMUM_LINE, 'Start a new agent session to use it.');
+  if (tool.installed && !tool.updateFailed) lines.push(PAYMENT_LINE, 'Start a new agent session to use it.');
   lines.push('Remove the skill: omakase-box setup --remove');
   return lines;
 }

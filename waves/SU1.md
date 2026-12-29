@@ -5,6 +5,7 @@ Base: `946041ca4e0f6b34e644c695351b2c83e1bf9241` (origin/master) · Branch: `wav
 ## Outcome
 
 - `runSetup()` in `packages/box-bounty/setup.ts` ends with `Remove the skill: omakase-box setup --remove`, where it previously ended `Undo: omakase-box setup --remove`. Nothing else in setup changes.
+- The line `setup` prints for the payment settings is `Set up how you pay or get paid: omakasebox.dev/me` (constant `PAYMENT_LINE` in `setup.ts`, printed in the same place as before). It replaces the earlier line that stated the default maximum per bounty. The Get started page (`packages/box-platform/components/StartGuide.jsx`, the line under the install command) prints the same text; nothing else on that page changes.
 - The readability test in `tests/platform/pages-site-and-security.test.ts` (`every piece of text is readable on what is actually behind it, in both themes`) waits, after `visit`, for an element that only the drawn page has: on `/board/`, a bounty row (`main a.bty`); on a bounty page `/b/…`, the task card's `Copy prompt` button (`main button:has-text("Copy prompt")`). Every other path and every expectation stays as it was, including `toBeGreaterThan(5)`.
 
 ## What the board shows before the list is drawn
@@ -19,8 +20,10 @@ A bounty page shows nothing in `main` until its answer arrives (the same 300 ms 
 
 ## Changed expectations
 
-- tests/box/bounty/pf16.test.ts::prints the five lines, the maximum and the next step, and no agent list — the last setup line now reads "Remove the skill: omakase-box setup --remove"; the expected last line of `setup` output changed from `'Undo: omakase-box setup --remove'` in `setup.ts`, and this test states that line word for word.
-- `tests/platform/pages-site-and-security.test.ts`, the readability test: two waits were added after `visit` (see Outcome). No expectation, timeout or retry changed. Reason: the test measured the page before its text was drawn, so the count it compared against `toBeGreaterThan(5)` was taken too early.
+- tests/box/bounty/pf16.test.ts::prints the five lines, the payment line and the next step, and no agent list — renamed from "the maximum", because the line it checks is now the payment line; the expected last line of `setup` output changed from `'Undo: omakase-box setup --remove'` to `'Remove the skill: omakase-box setup --remove'`, and the expected payment line changed to `Set up how you pay or get paid: omakasebox.dev/me`, which this test quotes word for word.
+- tests/box/bounty/pf16.test.ts::prints the five lines, the maximum and the next step, and no agent list — the old title of the same test, listed so the gate can match the base; the test was renamed in this wave.
+- tests/platform/pages-site-and-security.test.ts::START: without scripts the page shows Post, step one and all its words — the quoted payment line changed from the old maximum sentence to `Set up how you pay or get paid: omakasebox.dev/me`, which is the text the Get started page now prints; the other quoted words are unchanged.
+- tests/platform/pages-site-and-security.test.ts::every piece of text is readable on what is actually behind it, in both themes — two waits were added after `visit` (see Outcome). No expectation, timeout or retry changed. Reason: the test measured the page before its text was drawn, so the count it compared against `toBeGreaterThan(5)` was taken too early.
 
 ## Done when
 
