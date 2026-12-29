@@ -100,8 +100,7 @@ Also changed, with the same titles or the reason above:
 - bt82.test.ts::lists every outward call exactly — one more outward call, the telling of an accept.
 - bt65.test.ts::4. every command answers --help with usage, exit 0, and changes nothing — 11 commands or more, not 12:
   the command is removed.
-- k84-quick-select.test.ts::the real bounty tests read the website files they name (charge-words through a .js import) — no
-  bounty test reads that file now; the same scan is checked with `feed.ts`, which one does.
+- k84-quick-select.test.ts::the real bounty tests read the website files they name (charge-words through a .js import) — no bounty test reads that file now; the same scan is checked with `feed.ts`, which one does.
 - pf27.test.ts: setup only, the solver is another account than the poster. pf6-listings: the generated skill draft is
   written again from the how-to text.
 - bt61-boundary.test.ts: the two result fixtures carry `recorded`.
