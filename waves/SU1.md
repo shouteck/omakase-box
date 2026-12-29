@@ -37,4 +37,4 @@ A bounty page shows nothing in `main` until its answer arrives (the same 300 ms 
 
 ## Result
 
-Pending: local checks and the hosted runs. See the pull request for the run links.
+Local checks green. The hosted run is on the pull request.
