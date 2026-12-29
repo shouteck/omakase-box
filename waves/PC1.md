@@ -72,3 +72,7 @@ Horizon: short
 - tests/box/bounty/github.test.ts::lists facts, collects the answer, applies, closes and removes the branch — `close` removes the branch, so the test runs it after `accept`
 - tests/box/bounty/bt118-stops.test.ts::makes exactly the calls the table names, and keeps nothing when done — `accept` makes no branch calls; the hand-merged row is now `close`
 - tests/box/bounty/k14-start-budget.test.ts::every bounty command stays within its Git and gh start budget — the branch work moved from `accept` to `close`, and `look` compares from one of three commits (+2 Git starts)
+- tests/box/bounty/bt40.test.ts::guard: every BountyRefused/invalid message argument contains literal `next: ` — two refusal sites are gone, so the minimum count of sites is 148
+- tests/box/bounty/bt61-text.snapshot.json — the `close` help line, and `accept` ending with `next: omakase-box close <id>`
+- tests/box/bounty/bt6b.test.ts::look, accept, status and close run no configured program — `close` works after an accept, so it is now run to its end
+- tests/box/bounty/pf64.test.ts::accept and its payment line: only what one read of the website supports — `accept` ends with `next: omakase-box close <id>`
