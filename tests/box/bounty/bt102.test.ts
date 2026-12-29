@@ -238,13 +238,13 @@ describe('a reward read from GitHub is the owner\'s to confirm', { timeout: 1800
       changeIssue(world, issue => ({ body: withReward(issue.body, 25), editedBy: ['owner'] }));
       const differs = freshClone(world);
       differs.on(() => {
-        mergeAndAccept(differs.repo, world.id, 1, { commit: commitFor(differs.repo, world.id, Number(1)) ?? '' });
+        expect(mergeAndAccept(differs.repo, world.id, 1, { commit: commitFor(differs.repo, world.id, Number(1)) ?? '' }).posted).toBe(true);
       });
     }, solver);
     postedFixture(world => {
       changeIssue(world, issue => ({ body: withReward(issue.body, 25), editedBy: ['owner'] }));
       const agrees = freshClone(world);
-      agrees.on(() => { mergeAndAccept(agrees.repo, world.id, 1, { commit: commitFor(agrees.repo, world.id, Number(1)) ?? '' }); });
+      agrees.on(() => { expect(mergeAndAccept(agrees.repo, world.id, 1, { commit: commitFor(agrees.repo, world.id, Number(1)) ?? '' }).amount).toBeGreaterThan(0); });
     }, solver);
   });
 
@@ -598,7 +598,7 @@ describe('the posting machine is unchanged', { timeout: 180000 }, () => {
     lookBounty(world.repo, world.id, 1);
     const commit = commitFor(world.repo, world.id, 1) ?? '';
     refused(() => acceptOnly(world.repo, world.id, 1, { commit }), 'reward-edited');
-    mergeAndAccept(world.repo, world.id, 1, { commit, reward: '0' });
+    expect(mergeAndAccept(world.repo, world.id, 1, { commit, reward: '0' }).posted).toBe(true);
   }, solver));
 
 });
