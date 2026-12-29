@@ -301,14 +301,14 @@ async function main() {
   run(owner, process.execPath, [CLI, 'bounty', 'look', id, String(solverPrs[0])], env);
   run(owner, process.execPath, [CLI, 'bounty', 'look', id, String(solverPrs[1])], env);
 
-  await beat('the collecting agent', 'merges one solution and accepts it — the bounty closes');
+  await beat('the collecting agent', 'merges one solution and accepts it — that solver is owed');
   run(owner, 'git', ['merge', '-q', '--no-ff', '--no-edit', solverHeads[0]]);
   run(owner, process.execPath, [CLI, 'bounty', 'accept', id, String(solverPrs[0]), solverHeads[0]], env);
-  cleanup.bountyOpen = false;
-  await page(`${issueUrl} — now closed, with the poster\'s accept comment (payment never appears there)`);
+  await page(`${issueUrl} — still open, with the poster\'s accept comment (payment never appears there)`);
 
-  await beat('the collecting agent', 'closes the bounty — its branch is removed');
+  await beat('the collecting agent', 'closes the bounty — the issue is closed and its branch removed');
   run(owner, process.execPath, [CLI, 'bounty', 'close', id], env);
+  cleanup.bountyOpen = false;
 
   await beat('the tool, unprompted', 'lists the bounty as closed');
   run(owner, process.execPath, [CLI, 'bounty', 'status'], env);

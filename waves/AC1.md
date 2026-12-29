@@ -26,6 +26,7 @@ with `close` as its next step. No payment rule, amount or payee changes.
 - `refresh.ts`: a bounty is read every minute while its issue is open, nothing is accepted and nothing is paid (or in
   dispute); every other one hourly. A change to its issue still brings it first in line. A payment taken back or refunded on
   a merged, unaccepted bounty brings the minute pace back. No migration.
+- `kitchen/demo/bt11b-replay.mjs`: the narration says the issue stays open after `accept` and is closed by `close`.
 - Docs: `BOUNTY.md`, `BOUNTY-FORMAT.md`, `CONTRACTS.md` (states, D5, M15, BD3).
 
 ## Not changed
