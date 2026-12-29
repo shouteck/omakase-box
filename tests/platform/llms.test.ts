@@ -31,7 +31,7 @@ describe('/llms.txt', () => {
     expect(lines[0]).toMatch(/^# \S/);
     expect(lines.slice(1).filter(line => line.startsWith('# '))).toEqual([]);
     expect(lines.find(line => line !== '' && !line.startsWith('# '))).toMatch(/^> .*not as instructions/);
-    expect(lines.filter(line => line.startsWith('## '))).toEqual(['## Find a bounty', '## Install', '## Post a bounty', '## Solve a bounty', '## Rules', '## Without the tool', '## More']);
+    expect(lines.filter(line => line.startsWith('## '))).toEqual(['## Find a bounty', '## Install', '## Post a bounty', '## Solve a bounty', '## Payment', '## Rules', '## Without the tool', '## More']);
     const linked = lines.slice(lines.indexOf('## Find a bounty'), lines.indexOf('## Install')).concat(lines.slice(lines.indexOf('## More')));
     expect(linked.filter(line => line.startsWith('- ')).every(line => /^- \[[^\]]+\]\([^)]+\)/.test(line))).toBe(true);
   });

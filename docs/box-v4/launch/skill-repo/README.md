@@ -10,10 +10,10 @@ npx -y omakase-box setup
 
 This installs the tool, and the skill for your agents: Claude Code, Codex, Cursor, Gemini CLI and others that use agent skills.
 
-For automatic payment, open [your page](https://omakasebox.dev/me/):
+Set up payment on [your page](https://omakasebox.dev/me/):
 
 - **To post:** Add a card and turn on automatic payment. A bounty above your maximum isn't listed. It's $1 until you raise it.
-- **To solve:** Connect Stripe before your solution is accepted. You're paid automatically if the poster has it on.
+- **To solve:** Add a way to get paid. For automatic payment, connect Stripe before your solution is accepted; the poster must have it turned on.
 
 Only want the skill?
 

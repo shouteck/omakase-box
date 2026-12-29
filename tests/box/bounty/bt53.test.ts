@@ -47,7 +47,7 @@ describe('BT53: the README names only commands this build has', () => {
 
   it('5. the solving half is in the README: find a bounty, and connect Stripe to be paid; no permission step', () => {
     expect(README).toContain('Find a bounty to solve with Omakase Box.');
-    expect(README).toContain('**To solve:** Connect Stripe before your solution is accepted.');
+    expect(README).toContain('**To solve:** Add a way to get paid. For automatic payment, connect Stripe before your solution is accepted;');
     expect(README.toLowerCase()).not.toMatch(/permission|ask first|allow/);
   });
 

@@ -222,7 +222,7 @@ export function renderHelp(): string {
 Post a bounty
   post --task <file> --reward <dollars>
                                publish a task on GitHub
-                               Everything you commit and write in the task becomes public.
+                               The task and every commit on your branch become public.
   status [<id>]                see your bounties and their solutions
   look <id> <n>                read a solution
   accept <id> <n> <commit>     accept it; final, you then owe the reward

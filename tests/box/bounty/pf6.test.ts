@@ -35,9 +35,10 @@ describe('PF6 launch copy contract', () => {
     expect(SKILL_TEXT).toMatch(/omakase-box discover[\s\S]*omakase-box take <id>[\s\S]*omakase-box submit <id>[\s\S]*omakase-box status <id>/);
     expect(SKILL_TEXT).toContain('For every command and option, run `omakase-box help`.');
     expect(SKILL_TEXT).toContain('Public GitHub repositories only.');
-    expect(SKILL_TEXT).toContain('With Stripe, payment is automatic if the poster has turned it on.');
+    expect(SKILL_TEXT).toContain('The poster must have turned this on, and the solver must have connected Stripe before the solution was accepted.');
     expect(commands(SKILL_TEXT).filter(command => !knownCommands.has(command))).toEqual([]);
-    expect(SKILL_TEXT).not.toMatch(promises);
+    // ST1: the decided Payment text says the poster 'must have turned this on' (a setting, not pressure); only that sentence is set aside.
+    expect(SKILL_TEXT.replace('The poster must have turned this on, and the solver must have connected Stripe before the solution was accepted.', '')).not.toMatch(promises);
   });
   it('the listing points to the branded MCP endpoint', () => {
     expect(read(documents[0]!)).toContain('https://omakasebox.dev/mcp');

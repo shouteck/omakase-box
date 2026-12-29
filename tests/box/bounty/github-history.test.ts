@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, closeBounty, closeStores, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, applyBounty, closeBounty, closeStores, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
 import { fingerprint, git, runRoot, write } from './support.js';
 import { git as objectGit, gitWriteBlob } from '../../../packages/box-bounty/git.js';
 import { fixture, postedFixture, refused, unpostedFixture } from './github-fixture.js';
@@ -52,6 +52,30 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     // makes the bare `box-bounty/<id>` shorthand ambiguous to rev-parse.
     expect(git(bare, ['show', `refs/heads/${result.record.github!.branch}:app.txt`])).toBe('broken');
     expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('uncommitted\n');
+  }));
+
+  // ST1: a staged change is uncommitted too; post publishes HEAD and counts the staged file as not included.
+  it('staged changes stay home as well: the branch is HEAD, and post counts the staged file', () => unpostedFixture(({ repo, bare }) => {
+    write(repo, 'app.txt', 'staged\n');
+    git(repo, ['add', 'app.txt']);
+    const head = git(repo, ['rev-parse', 'HEAD']);
+    const result = posted(repo);
+    expect(result.record.github!.commit).toBe(head);
+    expect(result.notIncluded).toBe(1);
+    expect(git(bare, ['show', `refs/heads/${result.record.github!.branch}:app.txt`])).toBe('broken');
+    expect(git(repo, ['diff', '--cached', '--name-only'])).toBe('app.txt');
+  }));
+
+  // ST1: the commit that look shows is the one accept names, and its objects are in the poster's checkout after look, so
+  // git checkout of that commit brings the solver's version of the file.
+  it('after look and accept, git checkout of the commit look shows brings the solver\'s file into the poster\'s checkout', () => fixture(({ repo, id, pr }) => {
+    const sha = pr('solver', { 'app.txt': 'solver version\n' });
+    const looked = lookBounty(repo, id, 1);
+    const shown = /omakase-box apply \S+ 1 ([a-f\d]{40})/.exec(looked.solution.report.join('\n'))?.[1];
+    expect(shown).toBe(sha);
+    acceptBounty(repo, id, 1, shown!);
+    git(repo, ['checkout', shown!, '--', 'app.txt']);
+    expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('solver version\n');
   }));
 
   it('refuses a branch with no commit the remote has', () => unpostedFixture(({ repo }) => {

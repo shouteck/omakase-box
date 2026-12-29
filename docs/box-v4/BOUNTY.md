@@ -363,7 +363,7 @@ reads no file to decide what goes out. Uncommitted changes and untracked files
 stay on this computer; when there are any (ignored files and the task file do
 not count), `post` prints `Not included: <n> uncommitted
 file(s).` and goes on. A solver's `submit` pushes the solver's commits as they
-are. Everything you commit and write in the task becomes public.
+are. The task and every commit on your branch become public.
 
 When GitHub or Git refuses the push of a bounty branch or of a solution
 (`github-push-refused`), the tool shows the remote's own reason — the
