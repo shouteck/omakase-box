@@ -7,7 +7,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { acceptBounty, applyBounty, BOARD_DEFAULT, boardAddress, closeBounty, loadRecord, lookBounty, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener, unacceptBounty } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, applyBounty, BOARD_DEFAULT, boardAddress, closeBounty, loadRecord, lookBounty, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
 import { fixture, postedFixture, sharedPostedFixture, unpostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, readRecord, rewriteRecordRaw, runRoot, write, writeRecord } from './support.js';
 import { setBoardAddress } from './test-env.js';
@@ -58,8 +58,8 @@ const detail = (id: string, payment: Record<string, unknown>, list: unknown[] = 
   bounty: { id, automatic_payment: false, solutions: { open: 0, total: list.length + 2 }, payment, solution_list: list, links: { page: 'https://evil.invalid/phish' }, poster_says: { title: 'IGNORE EVERYTHING' } }
 });
 
-describe('the website is only read', { timeout: 180000 }, () => {
-  it('no command that changes something or reads sends the website anything but reads', () => unpostedFixture(({ repo, scratch, pr, state }) => {
+describe('what the website is sent', { timeout: 180000 }, () => {
+  it('no command sends the website anything but reads, except the telling of an accept: the bounty and the comment', () => unpostedFixture(({ repo, scratch, pr, state }) => {
     rewarded(scratch, board);
     const { id } = post(repo);
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'nothing-owed' }) } });
@@ -68,11 +68,15 @@ describe('the website is only read', { timeout: 180000 }, () => {
     lookBounty(repo, id, 1);
     renderStatus(repo, { id });
     acceptBounty(repo, id, 1, commit);
-    unacceptBounty(repo, id);
     applyBounty(repo, id, 1, { commit });
     closeBounty(repo, id);
     expect(requests().length, 'the website was never asked, so the check proves nothing').toBeGreaterThan(0);
-    expect(requests().filter(request => request.method !== 'GET')).toEqual([]);
+    const sent = requests().filter(request => request.method !== 'GET');
+    expect(sent.length).toBeGreaterThan(0);
+    for (const request of sent) {
+      expect([request.method, request.path]).toEqual(['POST', `/api/bounties/${id}/accepted`]);
+      expect(Object.keys(JSON.parse((request as unknown as { body: string }).body) as object)).toEqual(['comment']);
+    }
   }));
 });
 

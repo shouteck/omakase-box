@@ -21,6 +21,8 @@ export interface ApplyResult {
   /** `commit` is the merge commit this run made; null when the branch already held the solution. */
   readonly merged: { readonly branch: string; readonly commit: string | null; readonly already: boolean };
   readonly accepted: { readonly posted: boolean; readonly amount: number | null };
+  /** Whether the website records this acceptance; null when it does not list the bounty or no website is set. */
+  readonly recorded: boolean | null;
   readonly branchKept: string | null;
   readonly next: string | null;
   readonly lines: readonly string[];
@@ -67,9 +69,9 @@ export function applyBounty(root: string, id: string, n?: number, options: { rea
   const branch = stdoutOf(root, ['branch', '--show-current']);
   const shown = branch === '' ? 'HEAD' : branch;
   const commit = merge(root, id, n, record.title, pending.head);
-  const posted = recordAcceptance(root, id, pending, failed =>
+  const { posted, website } = recordAcceptance(root, id, pending, failed =>
     new BountyRefused('accept-incomplete', `#${n} is merged into ${shown}, but it is not accepted yet (${failed.reason}); next: run the same command again`));
-  const accepted = acceptedLines(record, n, solver);
+  const accepted = acceptedLines(record, n, solver, website);
   const kept = finishBranch(root, record, { n, commit: pending.head, solver });
   let next: string | null = null;
   if (branch !== '') {
@@ -80,6 +82,7 @@ export function applyBounty(root: string, id: string, n?: number, options: { rea
     id, n, commit: pending.head, solver,
     merged: { branch: shown, commit, already: commit === null },
     accepted: { posted, amount: boundAmount(record) ?? null },
+    recorded: website.recorded,
     branchKept: kept, next,
     lines: [
       commit === null ? `Merged already: #${n} is in ${shown}.` : `Merged: #${n} into ${shown} as ${commit.slice(0, 12)}.`,

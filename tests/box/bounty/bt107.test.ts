@@ -81,7 +81,7 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
     expect(standingAccept(second, loadRecord(second, id))).toMatchObject({ n: 1, commit: sha });
   }), 60000);
 
-  it('look ends with the line that says what merging means: both settle it with a reward owed; apply once one is accepted; unaccept first for another', () => fixture(g => {
+  it('look ends with the line that says what merging means: both settle it with a reward owed; apply once one is accepted; another is told which is accepted', () => fixture(g => {
     const { repo, id } = g;
     /* BT110: config removed; the reward is named by the bounty (create --reward) */
     const first = g.pr('solver');
@@ -95,7 +95,7 @@ describe('BT107 — apply on a posted bounty names the pull request and commit',
     expect(accepted.stdout.trimEnd().split('\n').at(-1)).toBe(`next: omakase-box apply ${id} 1 ${short}`);
     g.pr('other');
     const other = box(repo, ['look', id, '2']);
-    expect(other.stdout.trimEnd().split('\n').at(-1)).toBe(`next: #1 is accepted; omakase-box unaccept ${id} withdraws it first`);
+    expect(other.stdout.trimEnd().split('\n').at(-1)).toBe('next: #1 is accepted');
   }, undefined, undefined, 5), 120000);
 
   it('apply 2 names pull request 2 after pull request 1 moved: the old commit of 1 is refused, pull request 2 is merged and its accept names it', () => fixture(g => {

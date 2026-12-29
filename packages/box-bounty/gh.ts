@@ -16,6 +16,8 @@ import { escapeControls } from './notice.js';
 export interface GitHubPublication {
   readonly repository: string;
   readonly account: string;
+  /** GitHub's id of that account, where this run read the issue. */
+  readonly accountId?: number;
   readonly branch: string;
   readonly commit: string;
   readonly title: string;

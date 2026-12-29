@@ -38,7 +38,7 @@ it('a clashing apply names the files, accepts nothing, and leaves the merge to G
   expect(git(repo, ['status', '--porcelain'])).toBe(pristine);
   const record = loadRecord(repo, id);
   expect(record.stage).toBe('posted');
-}, { collected: false }));
+}, { collected: false, prAuthor: 'solver' }));
 
 it('apply names a pull request that does not exist', () => postedFixture(({ repo, id }) => {
   lookBounty(repo, id, 1);

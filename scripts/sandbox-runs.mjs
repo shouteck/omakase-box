@@ -28,12 +28,12 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 
 export const AMOUNT_CENTS = 100;
-export const STEPS = ['posted', 'submitted', 'looked', 'accepted', 'unaccepted', 'merged', 'asked', 'again', 'done'];
+export const STEPS = ['posted', 'submitted', 'looked', 'accepted', 'merged', 'asked', 'again', 'done'];
 export const RUN_NAMES = [
   'Stripe, automatic',
   'PayPal, one click',
   'declined, then nothing charged through the other method',
-  'solver not connected, then unaccept, then the bounty is open again',
+  'solver not connected: accept, nothing charged, still owed',
   'accept, then merge: one payment, never two',
   'merge without accept: owed and paid once',
 ];
@@ -327,7 +327,7 @@ export async function runDeclined(ctx, state) {
 
 /**
  * Run 4: the solver is not connected. The solver's rows are set aside for this run and put back in a finally block. The owner
- * accepts (nothing can be charged), then unaccepts, and the bounty is open again. Expects nothing charged and the bounty open.
+ * accepts, and nothing can be charged. Expects nothing charged and the bounty still owed.
  */
 export async function runNotConnected(ctx, state) {
   const d = await drive(ctx, state);
@@ -338,7 +338,6 @@ export async function runNotConnected(ctx, state) {
     try {
       await openAndSubmit(ctx, d, state, 'Sandbox run 4');
       await accept(ctx, d, state);
-      await d.once('unaccepted', () => ctx.tool('owner', 'unaccept', state.bounty, '--json'));
       await ctx.refresh();
     } finally {
       await ctx.putSolverRows(rows);
@@ -347,11 +346,9 @@ export async function runNotConnected(ctx, state) {
   }
   const stripe = attemptCheck(await ctx.payments('stripe', state.bounty, state.started));
   const paypal = noPaymentCheck(await ctx.paypalCapture(state.bounty));
-  const detail = await ctx.board(undefined, 'GET', `/api/b/${state.bounty}`);
-  const bounty = detail.json?.bounty;
-  const open = ['open', 'solutions-waiting'].includes(bounty?.state) && bounty.accepted === null;
+  const payment = await boardPayment(ctx, state.bounty);
   d.save('done');
-  return result(4, 'nothing charged, the issue open, and the bounty open on the board', `${stripe.words}; ${paypal.words}; bounty ${open ? 'open' : 'not open'}`, stripe.ok && paypal.ok && open);
+  return result(4, 'nothing charged, and the bounty still owed', `${stripe.words}; ${paypal.words}; payment ${payment.state ?? 'nothing'}`, stripe.ok && paypal.ok && payment.state === 'owed');
 }
 
 /** Run 5: accept, then merge. Expects exactly one Stripe payment, and still one after a second read. */

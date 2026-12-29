@@ -10,13 +10,14 @@ const EXPECTED = [
   'git-push packages/box-bounty/close.ts finishBranch', // P5: the branch removed
   'git-push packages/box-bounty/reconcile.ts sendIssue',
   // GitHub writes (a payload or a method, or a GraphQL mutation)
-  'github-write packages/box-bounty/accept.ts postComment', // BT105: accept and unaccept post the decision comment
-  'github-write packages/box-bounty/accept.ts setIssueState', // BT105: accept closes, unaccept reopens (state only)
+  'github-write packages/box-bounty/accept.ts postComment', // BT105: accept posts the decision comment
+  'github-write packages/box-bounty/accept.ts setIssueState', // BT105: accept closes (state only)
   'github-write packages/box-bounty/gh.ts ensureLabel',
   'github-write packages/box-bounty/reconcile.ts sendIssue',
   'github-write packages/box-bounty/attempt.ts forkOf', // BT115: submit makes the solver's fork when it cannot push
   'github-write packages/box-bounty/attempt.ts markReady', // BT115: a draft from the older tool becomes ready
   'github-write packages/box-bounty/attempt.ts openPullRequest', // BT115: submit opens the one pull request
+  'board-send packages/box-bounty/board.ts tellAccepted', // the tool tells the website about an accept, and only that
   'git-push packages/box-bounty/attempt.ts pushBranch', // BT115: submit pushes the solver's branch, never forced
   // GraphQL queries: they pass a payload but only read; listed so the set-aside is visible
   'graphql-read packages/box-bounty/github-bounty.ts askEdits', // BT118: the same question for all listed issues at once

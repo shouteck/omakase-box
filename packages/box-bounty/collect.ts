@@ -1,5 +1,6 @@
 import { parseNameStatus } from './publish-plan.js';
 import { isMergedOnGitHub, mergedOf, readStanding } from './accept.js';
+import { readRecord } from './board.js';
 import { invalid,isObject,type GitHubPublication,remoteGit,api,pages,number,redact,login,namesGitHubCause } from './gh.js';
 import { NOTHING_RUN,quoteForeign,showPath } from './notice.js';
 import { BountyRefused } from './errors.js';
@@ -71,7 +72,8 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
     publication.answers = { at: new Date().toISOString(), text: answers };
     const merged = mergedOf(root, record);
     // The comments are read only when they can matter: a closed issue, a merged pull request, or an issue with comments.
-    if (closed || merged.length > 0 || publication.comments !== 0) readStanding(root, record);
+    const recorded = readRecord(root, record);
+    if (recorded !== null || closed || merged.length > 0 || publication.comments !== 0) readStanding(root, record, recorded);
     const accepted = record.accepted;
     if (accepted === undefined) record.merged = merged;
     record.inMain = openInMain(root, publication);

@@ -3,6 +3,7 @@
 // Merging a pull request does not change the issue on GitHub, so open bounties are read every minute whatever search says.
 import { RepositoryUnanswered } from './github.js';
 import { MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
+import { mergedByGitHub } from '../../box-bounty/decisions.js';
 import { readPaymentComments } from './payment-comment.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository } from './github.js';
 import { defaultMaximum } from './automatic.js';
@@ -418,9 +419,10 @@ async function allPages(env: Env, github: GitHub, path: string, key: string, pic
   }
 }
 
-async function readPullRequests(env: Env, github: GitHub, id: string, repository: string): Promise<void> {
+/** False when the list could not be read to its end: nothing of it is stored. */
+export async function readPullRequests(env: Env, github: GitHub, id: string, repository: string): Promise<boolean> {
   const pulls = await allPages(env, github, `/repos/${repository}/pulls?state=all&base=box-bounty/${id}&per_page=100`, `pulls_pages/${id}`, pull => record(pull) ? [trimmed(pull)] : []);
-  if (pulls === null) return;
+  if (pulls === null) return false;
   const writes: Statement[] = [];
   for (const pull of pulls) {
     if (!record(pull) || !Number.isSafeInteger(pull['number']) || typeof pull['created_at'] !== 'string' || !record(pull['user'])) continue;
@@ -431,7 +433,7 @@ async function readPullRequests(env: Env, github: GitHub, id: string, repository
     const authorId = pull['user']['id'];
     // In the same list. Marked merged counts only with a readable merge commit that is not the head (merge-counts.ts).
     const mergeCommit = typeof pull['merge_commit_sha'] === 'string' && /^[a-f\d]{40}$/.test(pull['merge_commit_sha']) ? pull['merge_commit_sha'] : null;
-    const pushed = merged === null ? null : head !== null && mergeCommit !== null && mergeCommit !== head ? 0 : 1;
+    const pushed = merged === null ? null : mergedByGitHub(merged, mergeCommit, head) ? 0 : 1;
     // A draft is not a solution yet: it is kept under its own state, so no list shows it.
     const state = merged !== null ? 'merged' : pull['state'] === 'closed' ? 'closed' : pull['draft'] === true ? 'draft' : 'open';
     writes.push(env.DB.prepare(`INSERT INTO pull_requests (bounty_id, number, author, author_id, state, opened_at, merged_at, head_sha, pushed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -439,6 +441,7 @@ async function readPullRequests(env: Env, github: GitHub, id: string, repository
       .bind(id, pull['number'] as number, author, Number.isSafeInteger(authorId) ? authorId as number : null, state, pull['created_at'], merged, head, pushed));
   }
   await runAll(env.DB, writes);
+  return true;
 }
 
 /** An open bounty the finished search no longer returns: read its issue directly. */

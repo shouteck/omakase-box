@@ -85,6 +85,7 @@ describe('the completed list: which bounties, in what order, with which words', 
     await r.env.DB.prepare('UPDATE paid_clicks SET withdrawn = 1 WHERE bounty_id = ?').bind(id.withdrawn).run();
     id.notCounted = await seed(r, { number: 15, reward: 60 });
     await pull(r, id.notCounted, 15, 'owner', ago(2)); // the poster's own
+    await r.env.DB.prepare('UPDATE pull_requests SET author_id = 8001 WHERE bounty_id = ?').bind(id.notCounted).run(); // one account, one id
   }, 120000);
   afterAll(() => r.close());
 

@@ -1,15 +1,14 @@
 // BT118: a command may be stopped after any outside call, and rerunning the same command finishes it. The built command
 // line runs for real and is killed right after its Nth call to GitHub or a remote; the table names every call each command
 // makes, so a new one fails here until it has its stop. Nothing is kept once the work is done.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { bountyFolder } from '../../../packages/box-bounty/index.js';
 import { postedFixture, unpostedFixture } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
-import { setBoardAddress } from './test-env.js';
 
 // Loaded into the command line only (the stand-in gh is a Node process too).
 const PRELOAD = String.raw`
@@ -46,23 +45,6 @@ if (process.env.BT118_LOG && /cli\.js$/.test(process.argv[1] || '')) {
 
 const scratch = runRoot('bt118-stops');
 
-// `unaccept` asks the website whether payment has started: a stand-in answers that it has not.
-let board: { url: string; stop: () => void };
-beforeAll(async () => {
-  const folder = runRoot('bt118-board');
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, 'routes.json'), '{}');
-  const server = spawn(process.execPath, [join(import.meta.dirname, 'board-standin.cjs'), folder], { stdio: ['ignore', 'pipe', 'inherit'] });
-  const url = await new Promise<string>(done => server.stdout!.once('data', chunk => done(`http://127.0.0.1:${/listening (\d+)/.exec(String(chunk))![1]}`)));
-  board = { url, stop: () => server.kill() };
-  routes = join(folder, 'routes.json');
-});
-let routes = '';
-afterAll(() => board.stop());
-const onBoard = (context: GithubFixture): void => {
-  setBoardAddress(board.url);
-  writeFileSync(routes, JSON.stringify({ [`/bounties/${context.id}.json`]: { status: 200, body: { bounty: { id: context.id, payment: { state: 'owner-decides' } } } } }));
-};
 const preload = join(scratch, 'preload.cjs');
 const log = join(scratch, 'calls.log');
 writeFileSync(preload, PRELOAD);
@@ -110,13 +92,6 @@ const ROWS: readonly Row[] = [
     world: posted(context => ['accept', context.id, '1', context.waitingPr]),
     done: context => { once(context); expect(context.state().issues[0]!.state).toBe('closed'); expect(context.state().comments).toHaveLength(1); },
     calls: ['GET user', 'GET repos/owner/project/issues', 'POST graphql', 'GET repos/owner/project/pulls/:n', 'GET repos/owner/project/issues/:n/comments', 'GET repos/owner/project/pulls', 'POST repos/owner/project/issues/:n/comments', 'GET repos/owner/project/issues/:n', 'PATCH repos/owner/project/issues/:n']
-  },
-  {
-    command: 'unaccept',
-    world: posted(context => { onBoard(context); expect(run(context.repo, ['accept', context.id, '1', context.waitingPr]).status).toBe(0); return ['unaccept', context.id]; }),
-    done: context => { once(context); expect(context.state().issues[0]!.state).toBe('open'); expect(context.state().comments).toHaveLength(2); },
-    finished: { after: 8, reason: 'not-accepted' },
-    calls: ['GET user', 'GET repos/owner/project/issues', 'POST graphql', 'GET repos/owner/project/issues/:n/comments', 'GET repos/owner/project/pulls', 'POST repos/owner/project/issues/:n/comments', 'GET repos/owner/project/issues/:n', 'PATCH repos/owner/project/issues/:n']
   },
   {
     command: 'apply',

@@ -39,7 +39,7 @@ export type StandinIssue = {
   association?: string | null;
   pulls?: StandinPull[];
   /** PF44: comments on the issue, as GitHub answers them; `association` is GitHub's author_association. */
-  comments?: { login: string; body: string; association: string; created_at: string; updated_at?: string }[];
+  comments?: { id?: number; login: string; body: string; association: string; created_at: string; updated_at?: string }[];
 };
 export type StandinRepository = { language: string | null; visibility: 'public' | 'private'; default_branch?: string;
   /** PF72: GitHub's byte counts by language; the one language when not given. */
@@ -93,6 +93,7 @@ export class Standin {
   private challenges = new Map<string, string>();
   private tokens = new Map<string, { id: number; login: string }>();
   private nextOauth = 1;
+  private nextComment = 1;
   private server: Server | null = null;
 
   constructor(private readonly replay?: ReplayReads) {}
@@ -176,14 +177,21 @@ export class Standin {
     if (match) {
       const issue = this.issues.find(entry => entry.repository === match![1] && entry.number === Number(match![2]));
       if (!issue) return { status: 404 };
-      return { status: 200, json: (issue.comments ?? []).map((comment, index) => ({ id: index + 1, html_url: `https://github.com/${issue.repository}/issues/${issue.number}#issuecomment-${index + 1}`,
-        body: comment.body, user: { login: comment.login, id: this.idOf(comment.login), type: 'User' }, author_association: comment.association, created_at: comment.created_at, updated_at: comment.updated_at ?? comment.created_at })) };
+      return { status: 200, json: pageOf(query, (issue.comments ?? []).map(comment => this.commentJson(issue, comment))) };
+    }
+    match = /^\/repos\/([^/]+\/[^/]+)\/issues\/comments\/(\d+)$/.exec(path);
+    if (match) {
+      for (const issue of this.issues.filter(entry => entry.repository === match![1])) {
+        const found = (issue.comments ?? []).find(comment => this.commentId(comment) === Number(match![2]));
+        if (found) return { status: 200, json: this.commentJson(issue, found) };
+      }
+      return { status: 404 };
     }
     match = /^\/repos\/([^/]+\/[^/]+)\/pulls$/.exec(path);
     if (match) {
       const issue = this.issues.find(entry => entry.repository === match![1] && `box-bounty/${entry.id}` === query.get('base'));
       if (Number(query.get('page') ?? 1) === this.failPage) return { status: 404 };
-      return { status: 200, json: pageOf(query, issue?.pulls ?? []).map(pull => ({ number: pull.number, state: pull.state, merged_at: pull.merged_at ?? null, created_at: pull.created_at, draft: pull.draft ?? false, updated_at: pull.updated_at ?? pull.created_at, user: { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', head: { sha: headOf(pull) }, merge_commit_sha: mergeCommitOf(pull), title: 'A SOLVER WROTE THIS TITLE' })) };
+      return { status: 200, json: pageOf(query, (issue?.pulls ?? []).filter(pull => pull.base === undefined || pull.base.ref === query.get('base'))).map(pull => ({ number: pull.number, state: pull.state, merged_at: pull.merged_at ?? null, created_at: pull.created_at, draft: pull.draft ?? false, updated_at: pull.updated_at ?? pull.created_at, user: { login: pull.author, id: this.idOf(pull.author) }, author_association: pull.association ?? 'NONE', head: { sha: headOf(pull) }, merge_commit_sha: mergeCommitOf(pull), title: 'A SOLVER WROTE THIS TITLE', base: pull.base ?? { ref: `box-bounty/${issue!.id}`, repo: { full_name: issue!.repository } } })) };
     }
     match = /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/commits$/.exec(path);
     if (match) {
@@ -213,6 +221,17 @@ export class Standin {
       return { status: 200, json: { state, total_count: statuses.length, statuses: statuses.map(entry => ({ state: entry, context: 'A SOLVER NAMED THIS STATUS' })) } };
     }
     return { status: 404 };
+  }
+
+  /** A comment keeps its id for as long as it is there, whatever is deleted before it. Given in the order first served. */
+  private commentId(comment: NonNullable<StandinIssue['comments']>[number]): number {
+    return comment.id ??= this.nextComment++;
+  }
+
+  private commentJson(issue: StandinIssue, comment: NonNullable<StandinIssue['comments']>[number]) {
+    const id = this.commentId(comment);
+    return { id, html_url: `https://github.com/${issue.repository}/issues/${issue.number}#issuecomment-${id}`, issue_url: `https://api.github.com/repos/${issue.repository}/issues/${issue.number}`,
+      body: comment.body, user: { login: comment.login, id: this.idOf(comment.login), type: 'User' }, author_association: comment.association, created_at: comment.created_at, updated_at: comment.updated_at ?? comment.created_at };
   }
 
   private issueJson(issue: StandinIssue) {

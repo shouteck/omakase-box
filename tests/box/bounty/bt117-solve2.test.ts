@@ -195,6 +195,8 @@ describe('status of a taken bounty with nothing submitted (BT117)', { timeout: 1
       const number = state().prs[0]!.number;
       takeAndCommit(update, id);
       update({
+        // Another account's solution: the poster's own pull request is none.
+        prs: state().prs.map(pr => ({ ...pr, user: { login: 'other' } })),
         issues: state().issues.map(issue => ({ ...issue, state: 'closed' })),
         comments: [...state().comments, { body: `omakase accept ${id} #${number} ${waitingPr}`, user: { login: 'owner' }, created_at: '2026-11-05T01:00:00Z' }],
       });
