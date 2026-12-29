@@ -50,8 +50,7 @@ describe('no command of the tool runs a program the solution can supply or chang
     for (const [name, args] of [['status', ['status', id]], ['look', ['look', id, String(n)]], ['accept', ['accept', id, String(n), commit]], ['status after accept', ['status', id]], ['close', ['close', id]]] as const) {
       const result = ran(...args);
       seen[name] = result.log;
-      if (name === 'close') expect(result.stderr).toContain('close refused (accepted)');
-      else expect(result.status, `${name}: ${result.stderr}`).toBe(0);
+      expect(result.status, `${name}: ${result.stderr}`).toBe(0);
     }
     expect(seen).toEqual({ status: [], look: [], accept: [], 'status after accept': [], close: [] });
   }));
