@@ -1,6 +1,6 @@
 # FX1: what the commands say and do
 
-Milestone: launch · Base: `0bc0c3a8` (`origin/master`) · Branch: `shouteck/fx1-command-fixes`
+Milestone: launch · Base: `0bc0c3a8` (`origin/master`) · Branch: `wave/FX1`
 Horizon: short
 
 ## What changed
