@@ -22,7 +22,7 @@ Horizon: short
   only fed the old branch rule.
 - Schemas: `accept@2` (no `branchKept`), `discover@4` (no `baseCommit`). Refusals `accepted` and `bounty-branch-moved` are gone.
 - Website: the answers name the branch and no starting commit. The database column stays.
-- Words: `SKILL.md`, `how-to.ts`, the `close` help, the website and package README, `BOUNTY.md`, `CONTRACTS.md`.
+- Words: `SKILL.md`, `how-to.ts`, the `close` help, the Get started page, the website answers and package README, `BOUNTY.md`, `CONTRACTS.md`.
 
 ## Not changed
 
