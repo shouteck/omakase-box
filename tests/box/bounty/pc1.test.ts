@@ -159,6 +159,22 @@ describe('accept leaves the branch alone, close finishes', { timeout: 120000 }, 
     expect(tipOf(g)).toBeNull();
   }));
 
+  it('close with the accepted pull request already closed pushes nothing and removes the branch whose tip is in main', () => fixture(g => {
+    const sha = solved(g);
+    mergeByHand(g.repo, g.id, 1, sha);
+    acceptBounty(g.repo, g.id, 1, sha);
+    closePull(g, 1);
+    // Every push the bounty branch receives is logged, so a push of the accepted head would show.
+    const pushed: string[] = [];
+    const hook = join(g.bare, 'hooks', 'update');
+    writeFileSync(hook, `#!/bin/sh\necho "$1 $3" >> "${join(g.scratch, 'pushes')}"\n`, { mode: 0o755 });
+    expect(closeBounty(g.repo, g.id)).toMatchObject({ outcome: 'accepted', branchKept: null });
+    expect(tipOf(g)).toBeNull();
+    pushed.push(...readFileSync(join(g.scratch, 'pushes'), 'utf8').trim().split('\n'));
+    expect(pushed).toEqual([`refs/heads/${branchOf(g)} ${'0'.repeat(40)}`]);
+    expect(g.state().prs[0]!.merged).not.toBe(true);
+  }));
+
   // @guards D7
   it('close after an accept that was never merged pushes nothing, removes the branch, and the solver stays accepted', () => fixture(g => {
     const sha = solved(g);

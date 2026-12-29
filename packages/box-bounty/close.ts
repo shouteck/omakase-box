@@ -61,7 +61,7 @@ export function finishBranch(root: string, record: BountyRecord, accepted: Accep
     if (tip === null) return null;
     if (accepted !== undefined) {
       let pull = readPull(root, repository, accepted.n);
-      if (!pull.merged && held(root, record, accepted.commit) && isAncestor(root, tip, accepted.commit)) {
+      if (!pull.merged && pull.open && held(root, record, accepted.commit) && isAncestor(root, tip, accepted.commit)) {
         if (tip !== accepted.commit) {
           checkSolutionTree(root, record, accepted.commit);
           try { remoteGit(root, repository, ['push', `${accepted.commit}:refs/heads/${branch}`]); }

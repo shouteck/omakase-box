@@ -2,7 +2,7 @@
 // returns stands on its own; `rebuild.ts` is the thin part that makes it a record.
 //
 // Anyone can open an issue and copy the marker and the format block into it, so a bounty is refused unless its issue was
-// opened by the account now signed in. `look` compares a solution with the commit the issue names. What GitHub is never
+// opened by the account now signed in. `look` compares a solution from where the work left the bounty branch. What GitHub is never
 // trusted for: the owner's permission (this machine's settings decide), a solution (each pull request is collected through
 // `answerGitHub`, with every check), and a reward another account may have touched (`editedByOther`: the owner confirms).
 

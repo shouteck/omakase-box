@@ -550,7 +550,7 @@ its pull requests and the poster's comments.
 ### Finishing the branch
 
 `close` ends the bounty, with a solution accepted or not. With one accepted it first records the acceptance as `accept`
-does, then handles the branch. When the pull request is not marked merged, the accepted commit is in `HEAD` or the main
+does, then handles the branch. When the pull request is open and not marked merged, the accepted commit is in `HEAD` or the main
 branch, and the branch's tip is an ancestor of it, the commit is pushed to the branch without force, so GitHub marks the
 pull request merged; the tool reads it for about ten seconds, and without the mark the branch stays. In every other case
 nothing is pushed: `close` never marks merged what the poster did not merge.
