@@ -190,6 +190,39 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     });
   }, 120000);
 
+  it('unaccept goes on when the website does not list this issue for being above the maximum, and refuses any other missing answer', async () => {
+    board ??= await startBoard();
+    fixture(g => {
+      const { repo, id } = g;
+      const sha = g.pr('solver');
+      acceptBounty(repo, id, 1, sha);
+      const issue = `owner/project#${g.state().issues[0]!.number}`;
+      const answers: [string, unknown][] = [
+        ['another issue of the id', { status: 404, body: { not_listed: { reason: 'above-maximum', issues: ['owner/project#9999'] } } }],
+        ['another reason', { status: 404, body: { not_listed: { reason: 'something-else', issues: [issue] } } }],
+        ['not listed and no reason', { status: 404, body: {} }],
+        ['a server error', { status: 500, body: {} }]
+      ];
+      for (const [label, answer] of answers) {
+        withBoard(board.url, { [`/bounties/${id}.json`]: answer }, () => refused(() => unacceptBounty(repo, id), 'board-unreachable'));
+        expect(commentsOf(g), label).toEqual([acceptText(id, 1, sha)]);
+      }
+      withBoard(board.url, { [`/bounties/${id}.json`]: { status: 404, body: { not_listed: { reason: 'above-maximum', issues: [issue] } } } }, () => {
+        expect(unacceptBounty(repo, id).lines).toEqual(['Withdrawn: #1. The bounty is open again.']);
+      });
+      expect(commentsOf(g).at(-1)).toBe(unacceptText(id));
+    });
+  }, 120000);
+
+  it('the poster\'s own pull request is no solution: accept and apply refuse, and nothing is sent', () => fixture(g => {
+    const { repo, id } = g;
+    const sha = g.pr('owner');
+    refused(() => acceptBounty(repo, id, 1, sha), 'pull-request-not-on-bounty');
+    refused(() => applyBounty(repo, id, 1, { commit: sha }), 'pull-request-not-on-bounty');
+    expect(commentsOf(g)).toEqual([]);
+    expect(issueState(g)).toBe('open');
+  }), 60000);
+
   it('take on an accepted bounty refuses as for a closed one, and asks GitHub nothing', async () => {
     board ??= await startBoard();
     // BT117: a take's folder would be under the home folder; this test only refuses, and points the home at a scratch folder anyway.

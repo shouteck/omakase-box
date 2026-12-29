@@ -1,16 +1,31 @@
+// The poster's decisions on a bounty's issue, read from the issue's comment list. Nothing is derived from a list that was
+// not read to its end. A list longer than a page or a run keeps the poster's own decisions found so far in the saved scan,
+// so another account's comments never grow it.
+import { decisionOf, formOf, isUnedited, samePerson, type CommentFacts, type Decision } from '../../box-bounty/decisions.js';
 import type { Env, GitHub } from './github.js';
-import { acceptSaved, unacceptSaved, wasHandled } from './accept.js';
-import { paymentLandingVersion } from './payments.js';
+import { writeChoice } from './accept.js';
 import { getMeta, setMeta } from './store.js';
 
-/** GitHub keeps a comment's author and created_at when someone else with write access edits it, so only an untouched comment is its author's word. */
-export const unedited = (comment: { created_at?: unknown; updated_at?: unknown }): boolean => typeof comment.updated_at === 'string' && comment.updated_at === comment.created_at;
+/** The latest comment by the poster that reads as a decision, edited or not. */
+type Latest = { readonly id: number; readonly edited: boolean } | null;
+type Scan = { position: number; after: number | null; found: Decision[]; latest: Latest };
 
-/** The edited command ignored since the last unedited one (null: none), so the page can ask for a new comment. Only its number: a repository that leaves the board leaves no name here. */
-async function noteEdited(env: Env, id: string, comment: number | null | undefined): Promise<void> {
-  if (comment === undefined) return;
-  if (comment === null) await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(`edited_comment/accept/${id}`).run();
-  else await setMeta(env.DB, `edited_comment/accept/${id}`, String(comment));
+/** The edited decision the page asks the poster to post again, or none. Only its number: a repository that leaves the board leaves no name here. */
+async function noteEdited(env: Env, id: string, latest: Latest): Promise<void> {
+  const key = `edited_comment/accept/${id}`;
+  if (latest?.edited !== true) await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run();
+  else if (await getMeta(env.DB, key) !== String(latest.id)) await setMeta(env.DB, key, String(latest.id));
+}
+
+/** One comment as GitHub answers it, or null when it cannot be read. */
+function commentOf(value: unknown): CommentFacts | null {
+  const comment = value as { id?: unknown; body?: unknown; user?: { id?: unknown; login?: unknown }; created_at?: unknown; updated_at?: unknown } | null;
+  if (!Number.isSafeInteger(comment?.id) || typeof comment!.body !== 'string' || typeof comment!.created_at !== 'string' || typeof comment!.user?.login !== 'string') return null;
+  return {
+    id: comment!.id as number, body: comment!.body, createdAt: comment!.created_at,
+    updatedAt: typeof comment!.updated_at === 'string' ? comment!.updated_at : null,
+    author: { login: comment!.user.login, id: Number.isSafeInteger(comment!.user.id) ? comment!.user.id as number : null }
+  };
 }
 
 function commentWindow(position: number) {
@@ -24,61 +39,70 @@ function commentWindow(position: number) {
   return window;
 }
 
-/** True once every comment up to now has been read. `inFlight`: a charge was started and its answer never came, so a record made since still counts. */
+/**
+ * Reads the comments and, once the list has been read to its end, writes what the poster's decisions add up to. True once
+ * that is done. `inFlight`: a charge was started and its answer never came, so the read counts although it is open.
+ */
 export async function readPaymentComments(env: Env, github: GitHub, id: string, repository: string, number: number, inFlight = false): Promise<boolean> {
-  const row = await env.DB.prepare(`SELECT b.poster_id, b.created_at, MAX(c.at) AS paid_at,
+  const row = await env.DB.prepare(`SELECT b.poster, b.poster_id, b.created_at,
     EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state = 'charging') AS charging FROM bounties b
-    LEFT JOIN paid_clicks c ON c.bounty_id = b.id WHERE b.id = ?
-    AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state IN ('paid', 'refunded', 'disputed')) GROUP BY b.id`).bind(id).first<{ poster_id: number | null; created_at: string; paid_at: string | null; charging: number }>();
-  if (row === null || row.poster_id === null) return false;
-  const landing = await env.DB.prepare(`SELECT (${paymentLandingVersion}) AS version FROM bounties b WHERE b.id = ?`).bind(id).first<{ version: string }>();
-  const key = `payment_comment_scan/${id}`;
-  const since = row.paid_at ?? row.created_at;
+    WHERE b.id = ? AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state IN ('paid', 'refunded', 'disputed'))`)
+    .bind(id).first<{ poster: string; poster_id: number | null; created_at: string; charging: number }>();
+  if (row === null) return false;
+  const bounty = { id, poster: { login: row.poster, id: row.poster_id }, openedAt: row.created_at };
+  const key = `decision_scan/${id}`;
+  const fresh = (): Scan => ({ position: 0, after: null, found: [], latest: null });
   const stored = await getMeta(env.DB, key);
-  const scan = stored === null ? null : JSON.parse(stored) as { since: string; version: string; position?: number; after?: number };
-  const resume = scan?.since === since && scan.version === landing!.version && Number.isSafeInteger(scan.position) && scan.position! > 0 && Number.isSafeInteger(scan.after);
-  let position = resume ? scan!.position! : 0;
-  let after = resume ? scan!.after! : null;
+  let scan = stored === null ? fresh() : JSON.parse(stored) as Scan;
+  // Whether part of what this reading holds was read by an earlier run.
+  let resumed = scan.position > 0;
   for (;;) {
     // The saved comment must overlap this response: deletions can move or remove it, never silently skip it.
-    const { page, size, start } = commentWindow(position);
-    const read = await github.get(`/repos/${repository}/issues/${number}/comments?since=${encodeURIComponent(since)}&per_page=${size}&page=${page}`);
+    const { page, size, start } = commentWindow(scan.position);
+    const read = await github.get(`/repos/${repository}/issues/${number}/comments?since=${encodeURIComponent(row.created_at)}&per_page=${size}&page=${page}`);
     if (read.status !== 200 || !Array.isArray(read.json)) return false;
+    const after = scan.after;
     if (after !== null && !read.json.some((comment: { id?: unknown }) => comment?.id === after)) {
-      position = 0; after = null;
+      scan = fresh(); resumed = false;
       await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run();
       continue;
     }
-    let edited: number | null | undefined;
-    for (const comment of read.json as { id?: unknown; body?: unknown; user?: { id?: unknown; login?: unknown }; created_at?: unknown; updated_at?: unknown }[]) {
-      if (typeof comment.body !== 'string' || typeof comment.created_at !== 'string' || comment.user?.id !== row.poster_id || typeof comment.user.login !== 'string') continue;
-      if (!Number.isFinite(Date.parse(comment.created_at)) || Date.parse(comment.created_at) < Date.parse(row.created_at) || (row.paid_at !== null && comment.created_at <= row.paid_at)) continue;
-      const body = comment.body.trim();
-      const accept = new RegExp(`^omakase accept ${id} #(\\d+) ([a-f\\d]{40})$`, 'i').exec(body);
-      const unaccept = new RegExp(`^omakase unaccept ${id}$`, 'i').test(body);
-      if (accept !== null || unaccept) {
-        // Handled once: a comment with its marker is never read again, even if it was edited or its pull request changed since.
-        if (Number.isSafeInteger(comment.id) && await wasHandled(env.DB, id, comment.id as number)) continue;
-        if (!unedited(comment)) { if (Number.isSafeInteger(comment.id)) edited = comment.id as number; continue; }
-        if (!Number.isSafeInteger(comment.id) || typeof comment.created_at !== 'string') continue;
-        edited = null;
-        const handledAt = { id: comment.id as number, created_at: comment.created_at };
-        if (accept === null) { await unacceptSaved(env, id, handledAt); continue; }
-        const outcome = await acceptSaved(env, github, id, repository, handledAt, Number(accept[1]), accept[2]!.toLowerCase());
-        if (outcome === 'retry') return false;
-        continue;
-      }
+    for (const entry of read.json) {
+      const comment = commentOf(entry);
+      if (comment === null || formOf(comment.body, id) === null || !samePerson(comment.author, bounty.poster)) continue;
+      scan.latest = { id: comment.id, edited: !isUnedited(comment) };
+      const decision = decisionOf(comment, bounty);
+      scan.found = scan.found.filter(held => held.id !== comment.id);
+      if (decision !== null) scan.found.push(decision);
     }
-    await noteEdited(env, id, edited);
-    if (read.json.length < size) {
-      // A charge is open: what was read is handled, but the read is not complete until it has ended, as before.
-      if (row.charging === 1 && !inFlight) return false;
-      await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run();
-      return true;
-    }
+    if (read.json.length < size) break;
     const last = read.json.at(-1) as { id?: unknown } | undefined;
     if (!Number.isSafeInteger(last?.id)) return false;
-    position = start + read.json.length; after = last!.id as number;
-    await setMeta(env.DB, key, JSON.stringify({ since, version: landing!.version, position, after }));
+    scan.position = start + read.json.length; scan.after = last!.id as number;
+    await setMeta(env.DB, key, JSON.stringify(scan));
   }
+  // A decision an earlier run found may have been edited or deleted since: each is read again by its id.
+  if (resumed) {
+    const held: Decision[] = [];
+    for (const earlier of scan.found) {
+      const answer = await github.get(`/repos/${repository}/issues/comments/${earlier.id}`);
+      if (answer.status === 404 || answer.status === 410) continue;
+      const comment = answer.status === 200 ? commentOf(answer.json) : null;
+      if (comment === null) return false;
+      const decision = decisionOf(comment, bounty);
+      if (decision !== null) held.push(decision);
+      else if (scan.latest?.id === earlier.id) scan.latest = { id: earlier.id, edited: !isUnedited(comment) };
+    }
+    if (scan.latest !== null && !scan.latest.edited && !held.some(decision => decision.id === scan.latest!.id)) {
+      const last = held.at(-1);
+      scan.latest = last === undefined ? null : { id: last.id, edited: false };
+    }
+    scan.found = held;
+  }
+  await writeChoice(env.DB, id, bounty.poster, scan.found);
+  await noteEdited(env, id, scan.latest);
+  // A charge is open: the choice is fixed while it is, and the read is not complete until it has ended.
+  if (row.charging === 1 && !inFlight) return false;
+  await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run();
+  return true;
 }

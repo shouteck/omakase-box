@@ -1,80 +1,34 @@
-// Accepting (PF71): the owner's comment that picks one solution. Accepting is not merging, and it starts a payment.
-// Only the poster's own unedited comment counts (payment-comment.ts reads it). Nothing here calls a payment provider.
-// Each accept or unaccept comment is handled once: its decision and its `accept_command/<id>/<comment>` marker are written
-// in one batch, so a crash leaves neither or both. A refusal is a decision too, and it is kept.
-import type { Env, GitHub } from './github.js';
-import { countsSql } from './merge-counts.js';
-import type { Db, Statement } from './store.js';
+// Accepting (PF71): the poster's comment that picks one solution. Accepting is not merging, and it starts a payment.
+// payment-comment.ts reads the comments; what they and the pull requests add up to is decided by the module the tool uses
+// too (box-bounty/decisions.ts). The `acceptances` row holds that answer. Nothing here calls a payment provider.
+import { answerOf, type Decision } from '../../box-bounty/decisions.js';
+import { pullFacts, type MergeRow } from './merge-counts.js';
+import { type Db, SOLVER_SAID } from './store.js';
+import type { Env } from './github.js';
 
-/** Done: handled (accepted, refused or spent). Retry: GitHub did not answer, so nothing is stored and the comment is read again. */
-export type AcceptOutcome = 'done' | 'retry';
+/**
+ * Once a payment has started or is recorded, the choice is fixed: these charge states, or the solver's own record.
+ * `bounty` is SQL, and the writes below carry this in the statement itself.
+ */
+const choiceFixed = (bounty: string): string => `(EXISTS (SELECT 1 FROM charges WHERE bounty_id = ${bounty} AND state IN ('charging', 'owner-paying', 'owner-must-authenticate', 'paid', 'refunded', 'disputed'))
+  OR EXISTS (SELECT 1 FROM paid_clicks WHERE bounty_id = ${bounty} AND ${SOLVER_SAID()}))`;
 
-const COMMITS_PER_PAGE = 100;
-const COMMIT_PAGES = 3; // A solution with more commits than this is refused, not guessed at.
+type Row = MergeRow & { number: number; merged_at: string | null };
 
-const handledKey = (id: string, comment: number): string => `accept_command/${id}/${comment}`;
-
-/** The marker that says a comment was handled. Written in the same batch as the decision it records, after it. */
-export const handledMarker = (db: Db, id: string, comment: { id: number; created_at: string }): Statement =>
-  db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING').bind(handledKey(id, comment.id), comment.created_at);
-
-/** Whether a comment was handled before. Read by the comment reader before it decides anything. */
-export async function wasHandled(db: Db, id: string, comment: number): Promise<boolean> {
-  return await db.prepare('SELECT 1 FROM meta WHERE key = ?').bind(handledKey(id, comment)).first() !== null;
-}
-
-/** The commit must be on the pull request, as GitHub lists it now. Null: GitHub did not answer. */
-async function onPull(github: GitHub, repository: string, number: number, sha: string): Promise<boolean | null> {
-  for (let page = 1; page <= COMMIT_PAGES; page += 1) {
-    const read = await github.get(`/repos/${repository}/pulls/${number}/commits?per_page=${COMMITS_PER_PAGE}&page=${page}`);
-    if (read.status !== 200 || !Array.isArray(read.json)) return null;
-    if ((read.json as { sha?: unknown }[]).some(commit => commit?.sha === sha)) return true;
-    if (read.json.length < COMMITS_PER_PAGE) return false;
+/** Makes the row say what the poster's decisions, all of them, add up to now: inserted, replaced or deleted. */
+export async function writeChoice(db: Db, id: string, poster: { id: number | null; login: string }, decisions: readonly Decision[]): Promise<void> {
+  const { results } = await db.prepare('SELECT number, author, author_id, merged_at, pushed FROM pull_requests WHERE bounty_id = ?').bind(id).all<Row>();
+  const answer = answerOf(decisions, results.map(pullFacts), poster);
+  if (answer.kind !== 'accepted') {
+    await db.prepare(`DELETE FROM acceptances WHERE bounty_id = ?1 AND NOT ${choiceFixed('?1')}`).bind(id).run();
+    return;
   }
-  return false;
-}
-
-/**
- * `omakase accept <id> #<n> <sha>`. Refused, and handled, when: a row already exists (one reward per bounty); the pull
- * request is not on the bounty or is closed unmerged; another solution counts and merged before this comment, and this one
- * does not count (merge-counts.ts); or the commit is not on the pull request.
- */
-export async function acceptSaved(env: Env, github: GitHub, id: string, repository: string, comment: { id: number; created_at: string }, number: number, sha: string): Promise<AcceptOutcome> {
-  const db = env.DB;
-  const marker = handledMarker(db, id, comment);
-  if (await db.prepare('SELECT 1 FROM acceptances WHERE bounty_id = ?').bind(id).first() !== null) { await db.batch([marker]); return 'done'; }
-  const pull = await db.prepare(`SELECT number, state, ${countsSql()} AS landed FROM pull_requests WHERE bounty_id = ? AND number = ? AND state IN ('open', 'draft', 'merged')`)
-    .bind(id, number).first<{ number: number; state: string; landed: number }>();
-  if (pull === null) { await db.batch([marker]); return 'done'; }
-  const earlier = await db.prepare(`SELECT 1 FROM pull_requests WHERE bounty_id = ? AND number != ? AND ${countsSql()} AND merged_at <= ? LIMIT 1`)
-    .bind(id, number, comment.created_at).first();
-  if (earlier !== null && pull.landed !== 1) { await db.batch([marker]); return 'done'; }
-  const onThePull = await onPull(github, repository, number, sha);
-  if (onThePull === null) return 'retry';
-  if (!onThePull) { await db.batch([marker]); return 'done'; }
-  // The marker check is part of the write: a second read of the same comment, racing this one, writes nothing.
-  await db.batch([
-    db.prepare(`INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at)
-      SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key = ?) ON CONFLICT (bounty_id) DO NOTHING`)
-      .bind(id, number, sha, comment.id, comment.created_at, handledKey(id, comment.id)),
-    marker
-  ]);
-  return 'done';
-}
-
-/**
- * `omakase unaccept <id>`: removes the acceptance unless a payment has started or is in flight. A payment that did start
- * stands, and nobody else is paid in its place. A refused unaccept is handled too: it does not take effect later, when
- * the payment in flight fails. The owner can post a new one.
- */
-export async function unacceptSaved(env: Env, id: string, comment: { id: number; created_at: string }): Promise<void> {
-  const db = env.DB;
-  await db.batch([
-    db.prepare(`DELETE FROM acceptances WHERE bounty_id = ? AND NOT EXISTS (SELECT 1 FROM meta WHERE key = ?)
-      AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = ? AND (state IN ('paid', 'refunded', 'disputed', 'charging', 'owner-paying', 'owner-must-authenticate')))`)
-      .bind(id, handledKey(id, comment.id), id),
-    handledMarker(db, id, comment)
-  ]);
+  const comment = decisions.find(decision => decision.kind === 'accept' && decision.at === answer.at && decision.number === answer.number && decision.commit === answer.commit)!;
+  await db.prepare(`INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at)
+    SELECT ?1, ?2, ?3, ?4, ?5 WHERE NOT ${choiceFixed('?1')}
+    ON CONFLICT (bounty_id) DO UPDATE SET pull_number = excluded.pull_number, commit_sha = excluded.commit_sha, comment_id = excluded.comment_id, accepted_at = excluded.accepted_at
+    WHERE acceptances.comment_id != excluded.comment_id OR acceptances.pull_number != excluded.pull_number OR acceptances.commit_sha != excluded.commit_sha OR acceptances.accepted_at != excluded.accepted_at`)
+    .bind(id, answer.number, answer.commit, comment.id, answer.at).run();
 }
 
 /** The accepted pull request, or null. Read by every rule that asks who is owed. */

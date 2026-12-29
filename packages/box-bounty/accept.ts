@@ -33,6 +33,8 @@ function decisionsOn(root: string, { id, repository, number, poster }: Place): D
 /** The poster's decisions and what they add up to, with the bounty's pull requests, all read now. */
 export function readChoice(root: string, place: Place): { readonly decisions: readonly Decision[]; readonly answer: Answer } {
   const decisions = decisionsOn(root, place);
+  // An accept that names a pull request whose solver cannot be read is no answer, never "nothing accepted".
+  for (const decision of decisions) if (decision.kind === 'accept' && bountyPulls(root, place.repository, place.branch).some(pull => isObject(pull) && pull['number'] === decision.number)) solverOf(root, place, decision.number);
   return { decisions, answer: answerOf(decisions, pullFacts(root, place.repository, place.branch), place.poster) };
 }
 

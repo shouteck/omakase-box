@@ -187,7 +187,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 **Guarantees.**
 - BD1. The board never lists, renders, stores or offers a private repository, and one that turns private leaves its pages, feed and lists at the next refresh or at once at render (`box-platform/src/refresh.ts`; `tests/platform/refresh.test.ts`, `pages.test.ts`, `machine.test.ts`) — hard stop 2, board side.
 - BD2. The board counts a merge as the tool does: a solution is owed when the poster's accept comment stands, or, with none, when GitHub merged it into the bounty branch (merge commit readable and not its own head) and its author is not the poster. One pushed by hand is shown as such and counts only through an accept. A recorded or provider payment still names the solver it went to (`merge-counts.ts`, `payments.ts`; `tests/platform/s10-merge.test.ts`, `payments.test.ts`).
-- BD3. The board looks at GitHub every minute, on at most six reads a run: what changed in the last 10 minutes is read first, open bounties are due again after a minute, closed ones after an hour, and only the full search, every 15 minutes, removes what is gone (`refresh.ts`, `worker.ts`; `tests/platform/pf28.test.ts`).
+- BD3. The board looks at GitHub every minute, on at most six reads a run: what changed in the last 10 minutes is read first, open bounties are due again after a minute, closed ones after an hour unless accepted and not yet paid, which are read as open ones are, and only the full search, every 15 minutes, removes what is gone (`refresh.ts`, `worker.ts`; `tests/platform/pf28.test.ts`).
 
 ## Refusals fitting no single stage
 

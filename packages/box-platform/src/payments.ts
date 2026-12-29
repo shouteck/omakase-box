@@ -39,8 +39,6 @@ export const landedOf = (input: LandedInput): MergedPull[] => {
   }
   return input.pulls.filter(pull => counts(pull, input.poster, input.poster_id));
 };
-export const paymentLandingVersion = `SELECT json_group_array(json_array(number, head_sha, merged_at, pushed))
-  FROM (SELECT number, head_sha, merged_at, pushed FROM pull_requests WHERE bounty_id = b.id AND state = 'merged' ORDER BY number)`;
 export function factsOf(input: BountyPayment): PaymentFacts {
   const landed = landedOf(input);
   const record = standing(input);

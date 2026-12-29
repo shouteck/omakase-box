@@ -509,14 +509,20 @@ call.
 Merges are read from GitHub. A pull request into the bounty branch, not the
 poster's own, that GitHub marks merged with a merge commit other than its head
 is a solution; one whose merge commit is the head was not merged by anyone (its
-commits were pushed by hand) and counts only when the poster accepts it. A head
-the posted commit already contains is never a solution. With one solution merged
+commits were pushed by hand) and counts only when the poster accepts it; one
+whose head the posted commit already contains is not named as maybe merged. With one solution merged
 and no accept comment, the bounty is accepted: `status` shows it and writes
 nothing, and `apply` or `close` sends the accept comment and closes the issue.
 Accepting another is then `already-accepted`, and `unaccept` is
 `merged-not-withdrawn`. Two or more merged and none accepted chooses nobody:
-`close` refuses `merged-unchosen` until `accept` names one. An accept comment
-decides over merges. If GitHub cannot be read, `accept`, `apply` and `close`
+`close` refuses `merged-unchosen` until `accept` names one. The poster's accept
+and unaccept comments are read in order, unedited ones only: the first accept
+that is not ignored stands until an unaccept clears it. An accept is ignored
+when it names no solution (a pull request into the bounty branch, not the
+poster's own), or when at its time another solution had merged and the named one
+had not. A standing accept decides over merges; the commit it names is kept and
+decides nothing. The tool and the website decide this with one module
+(`box-bounty/decisions.ts`). If GitHub cannot be read, `accept`, `apply` and `close`
 write nothing and refuse by the reason.
 
 A bounty is open while its issue is open, accepted when the accept comment stands

@@ -53,7 +53,7 @@ export const isMaximum = (value: unknown): value is number => Number.isSafeInteg
 /**
  * The owner sets the maximum. `turnOn` also turns automatic payment on (a first setting or a later one keeps the date it went on);
  * without it the maximum alone is written and the date stays as it is. Changing it marks what was already merged above the old
- * maximum, and removes a refusal the new maximum makes untrue: nothing was charged by it, and a refused comment is not read again.
+ * maximum, and removes a refusal the new maximum makes untrue: nothing was charged by it.
  */
 export const setMaximum = (env: Env, githubId: number, maximum: number, now: number, turnOn: boolean): Statement[] => [
   env.DB.prepare(`INSERT OR IGNORE INTO meta (key, value) SELECT 'merge_payment_off/' || b.id, '${BEFORE_SETUP}' FROM bounties b
@@ -71,7 +71,7 @@ export const setMaximum = (env: Env, githubId: number, maximum: number, now: num
 /** On, with the date it went on: only an owner who has a maximum. Nothing is paid by this; charging still needs a saved method and consent. */
 export const turnOn = (env: Env, githubId: number, now: number): Statement[] => [
   env.DB.prepare('UPDATE automatic_payment SET on_at = COALESCE(on_at, ?) WHERE github_id = ? AND maximum IS NOT NULL').bind(new Date(now).toISOString(), githubId),
-  // A refusal for having no maximum is not read again: it is removed once automatic payment is on, so the owner's next comment is the one that counts.
+  // A refusal for having no maximum is removed once automatic payment is on.
   env.DB.prepare(`DELETE FROM charges WHERE state = 'no-maximum' AND EXISTS (SELECT 1 FROM bounties b WHERE b.id = charges.bounty_id AND b.poster_id = ?)
     AND EXISTS (SELECT 1 FROM automatic_payment WHERE github_id = ? AND on_at IS NOT NULL AND maximum IS NOT NULL)`).bind(githubId, githubId)
 ];
