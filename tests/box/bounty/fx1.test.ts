@@ -84,7 +84,7 @@ describe('setup over an older install', { timeout: 180000 }, () => {
     const run = spawnSync(process.execPath, [CLI_DIST, 'setup'], { encoding: 'utf8', env: { ...env, BOX_SETUP_PACKAGE: tarball(RUNNING), PATH: [npxBin, globalBin, process.env['PATH']].join(delimiter) } });
     expect(run.status, run.stderr).toBe(0);
     expect(run.stdout.split('\n')[0]).toBe(`omakase-box: updated from 0.0.1 to ${RUNNING}`);
-    expect(program(join(globalBin, 'omakase-box'), ['--version']).stdout.trim()).toBe(`omakase-box ${RUNNING}`);
+    expect(program(join(globalBin, windows ? 'omakase-box.cmd' : 'omakase-box'), ['--version']).stdout.trim()).toBe(`omakase-box ${RUNNING}`);
   });
 });
 
