@@ -27,6 +27,8 @@ with `close` as its next step. No payment rule, amount or payee changes.
   dispute); every other one hourly. A change to its issue still brings it first in line. A payment taken back or refunded on
   a merged, unaccepted bounty brings the minute pace back. No migration.
 - `kitchen/demo/bt11b-replay.mjs`: the narration says the issue stays open after `accept` and is closed by `close`.
+- `scripts/sandbox-runs.mjs`: a finished run closes its bounty, so the next run of the same task posts a new one.
+  `local-board-rehearsal.mjs` reads `close`'s new first line.
 - Docs: `BOUNTY.md`, `BOUNTY-FORMAT.md`, `CONTRACTS.md` (states, D5, M15, BD3).
 
 ## Not changed
@@ -77,3 +79,7 @@ Who is owed, amounts, payment rules, `decisions.ts`, the issue's format block, t
 - tests/box/bounty/bt61-text.test.ts::the journey, command by command — a comment in the test: its `close` step now ends the accepted bounty.
 - tests/box/bounty/bt61-text.snapshot.json — the help screen's `close` line is the new sentence; `status` after `accept` shows the bounty open with `close` next; `close` says `Closed:`.
 - tests/platform/payment-history.test.ts::a bounty taken off by its own issue and put back is still paid — a paid bounty is read hourly, so the run waits 70 minutes, not 40, for the unreadable issue to be read.
+- tests/box/bounty/answer.test.ts::an answer lands at answered and waits; a merge and `accept` end it — the bounty ends at `close`, which the test now runs before reading the ended list.
+- tests/box/bounty/answer.test.ts::a conflict with .box/ untracked — the default state — is left to Git, and the bounty stays open — the same: `close` before the ended list is read.
+- tests/box/bounty/pf15.test.ts::an owed payment shows in the overview and when asked about the bounty — `close` ends the bounty before the overview of a closed one is read.
+- tests/platform/accept.test.ts::refunded, and the solver says they were paid: nothing is replaced until that is withdrawn — an accepted bounty is read hourly, so the run after the withdrawal is an hour on.

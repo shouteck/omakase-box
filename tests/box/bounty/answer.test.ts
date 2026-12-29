@@ -83,6 +83,7 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     expect(git(repo, ['rev-parse', 'HEAD'])).not.toBe(headBefore);
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('fixed\n');
     expect(refGone(repo, id)).toBe(true);
+    closeGitHub(repo, id);
     expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id} closed "a task"`);
   });
 
@@ -168,6 +169,7 @@ describe('collection — every solution is a numbered attempt, and nothing in it
     git(repo, ['add', 'src/app.py']);
     git(repo, ['-c', 'user.name=bt3', '-c', 'user.email=bt3@test.invalid', 'commit', '-qm', 'resolved by hand']);
     onGitHub(repo, () => acceptOnly(repo, id, 1, { commit: solution }));
+    closeGitHub(repo, id);
     expect(statusGitHub(resolveRepoRoot(repo))).toContain(`${id} closed "a task"`);
   });
 });

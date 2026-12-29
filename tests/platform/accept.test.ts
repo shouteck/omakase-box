@@ -607,7 +607,7 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
     await refreshNow();
     expect(await acceptance()).toEqual({ pull_number: 7 });
     await env.DB.prepare('UPDATE paid_clicks SET withdrawn = 1').run();
-    await refreshNow();
+    r.clock.at += 61 * MINUTE; await refreshUntilDone(r);
     expect(await acceptance()).toEqual({ pull_number: 8 });
   });
 
