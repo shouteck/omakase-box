@@ -146,6 +146,20 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     expect(git(bare, ['rev-parse', `refs/heads/box-solve/${id}-solver`])).toBe(git(workspace, ['rev-parse', 'HEAD']));
   }));
 
+  it('a bounty the website says is accepted, its issue still open: submit pushes nothing and opens nothing, and status says accepted', () => postedFixture(({ bare, id, update, state }) => {
+    update({ account: 'solver' });
+    const workspace = takeIt(bare, id);
+    work(workspace);
+    listed(bare, id, { state: 'accepted', accepted: { pull_request: 7 } });
+    expect(state().issues[0]!.state).toBe('open');
+    const branches = git(bare, ['for-each-ref']);
+    const pulls = state().prs.length;
+    expect(() => submitTakenResult(id)).toThrow(expect.objectContaining({ reason: 'bounty-not-open' }));
+    expect(git(bare, ['for-each-ref'])).toBe(branches);
+    expect(state().prs).toHaveLength(pulls);
+    expect(attemptStatus(id)).toBe(`${id}: #7 was accepted`);
+  }));
+
   it('a second submit with nothing new says Already submitted, with the same pull request', () => postedFixture(({ bare, id, update }) => {
     update({ account: 'solver' });
     const workspace = takeIt(bare, id);

@@ -74,7 +74,7 @@ describe('take', { timeout: 120000 }, () => {
     expect(existsSync(marker)).toBe(false);
     // git, gh (the stand-in runs as node), the board's own reader (node), and cmd.exe for a gh command file on Windows.
     expect(started.filter(program => !/(?:^|[\\/])(?:git|gh|node|cmd)(?:\.exe)?$/i.test(program))).toEqual([]);
-  }));
+  }, { prAuthor: 'someone' }));
 
   it('a bounty the board no longer lists as open, or an id that is none, is refused by name', () => postedFixture(({ bare, id }) => {
     useBoard();

@@ -45,27 +45,28 @@ const issueState = (g: GithubFixture) => g.state().issues[0]!.state;
 /** GitHub marks pull request n merged by a merge commit of its own. */
 const markMerged = (g: GithubFixture, n: number, head: string) => g.update({ prs: g.state().prs.map(pr =>
   pr.number === n ? { ...pr, state: 'closed', merged: true, merged_at: '2026-11-06T00:00:00Z', merge_commit_sha: head.replace(/^./, head.startsWith('0') ? '1' : '0') } : pr) });
-const reopen = (g: GithubFixture) => g.update({ issues: g.state().issues.map(issue => ({ ...issue, state: 'open' })) });
+const closeByHand = (g: GithubFixture) => g.update({ issues: g.state().issues.map(issue => ({ ...issue, state: 'closed' })) });
 
 describe('BT105 — accept', { timeout: 60000 }, () => {
-  it('accept posts the exact comment, closes the issue, keeps the bounty open, and prints the acceptance', () => fixture(g => {
+  it('accept posts the exact comment, leaves the issue open, and prints the acceptance', () => fixture(g => {
     const { repo, id } = g;
     const sha = g.pr('solver');
     const result = acceptBounty(repo, id, 1, sha.slice(0, 7));
     expect(result.lines[0]).toBe('Accepted: #1 by @solver.');
     expect(commentsOf(g)).toEqual([acceptText(id, 1, sha)]);
-    expect(issueState(g)).toBe('closed');
+    expect(issueState(g)).toBe('open');
     expect(loadRecord(repo, id).stage).toBe('posted');
   }));
 
-  it('a repeat of the same accept sends nothing; a stop after the comment finishes the close and never posts twice', () => fixture(g => {
+  it('a repeat of the same accept sends nothing and leaves the issue as it is, open or closed by hand', () => fixture(g => {
     const { repo, id } = g;
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
     acceptBounty(repo, id, 1, sha);
     expect(commentsOf(g)).toHaveLength(1);
-    reopen(g); // the comment is there, the issue is open: as if the run stopped before closing it
-    acceptBounty(repo, id, 1, sha);
+    expect(issueState(g)).toBe('open');
+    closeByHand(g);
+    expect(acceptBounty(repo, id, 1, sha).posted).toBe(false);
     expect(commentsOf(g)).toHaveLength(1);
     expect(issueState(g)).toBe('closed');
   }));
@@ -118,6 +119,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
     const { repo, id } = g;
     const first = g.pr('solver');
     const second = g.pr('other');
+    closeByHand(g);
     for (const change of ['deleted', 'edited']) {
       acceptBounty(repo, id, 1, first);
       g.update({ comments: change === 'deleted' ? [] : g.state().comments.map(comment => ({ ...comment, updated_at: '2030-01-01T00:00:00Z' })) });
@@ -136,7 +138,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
     const at = new Date().toISOString();
     g.update({ comments: [...g.state().comments, { body: `omakase unaccept ${id}`, user: { login: 'owner' }, created_at: at, updated_at: at }] });
     refused(() => acceptBounty(repo, id, 2, second), 'already-accepted');
-    expect(issueState(g)).toBe('closed');
+    expect(issueState(g)).toBe('open');
   }));
 
   /** The website's answer for this bounty's issue, with its record of an acceptance. */
@@ -156,7 +158,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
       const second = g.pr('other');
       withBoard(board.url, recordedAt(g, 1, first), () => {
         expect(renderStatus(repo, { id })).toContain('accepted: #1 by @solver');
-        expect(mergeMeaningLine(repo, loadRecord(repo, id), { n: 2, commit: second })).toBe('next: #1 is accepted');
+        expect(mergeMeaningLine(repo, loadRecord(repo, id), { n: 2, commit: second })).toBe(`#1 is accepted\nnext: omakase-box close ${id}`);
         expect(() => acceptBounty(repo, id, 2, second)).toThrow(/^#1 is accepted; nothing was sent$/);
         refused(() => acceptOnly(repo, id, 2, { commit: second }), 'already-accepted');
         mergeAndAccept(repo, id, 1, { commit: first });
@@ -203,7 +205,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
       const sent = telling().slice(before);
       expect(sent.map(request => [request.path, JSON.parse(request.body)])).toEqual(Array.from({ length: 5 }, () => [path, { comment: 1 }]));
       expect(commentsOf(g)).toEqual([acceptText(id, 1, sha)]);
-      expect(issueState(g)).toBe('closed');
+      expect(issueState(g)).toBe('open');
     }, 'Repair app', undefined, 5);
   }, 120000);
 
@@ -311,6 +313,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
     const { repo, id } = g;
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
+    closeBounty(repo, id);
     mergeAndAccept(repo, id, 1, { commit: sha });
     expect(loadRecord(repo, id).stage).toBe('closed');
   }), 60000);

@@ -9,7 +9,7 @@ import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  attemptStatus, discover, postBounty, readTask, renderStatus, statusDocument, submitTakenResult, takeBounty
+  acceptBounty, attemptStatus, discover, postBounty, readTask, renderStatus, statusDocument, submitTakenResult, takeBounty
 } from '../../../packages/box-bounty/index.js';
 import { classifyGitHubFailure } from '../../../packages/box-bounty/gh.js';
 import { conflictLine } from '../../../packages/box-bounty/untrusted.js';
@@ -275,10 +275,16 @@ describe('posting an open task again with another reward', { timeout: 240000 }, 
     expect(writes(state)).toHaveLength(before);
   }, { reward: 1 }));
 
-  it('an accepted solution is said instead of the count', () => postedFixture(({ repo, id, waitingPr, update, state }) => {
-    update({ comments: [...state().comments, { body: `omakase accept ${id} #1 ${waitingPr}`, user: { login: 'owner' }, created_at: '2026-11-05T01:00:00Z' }] });
+  it('an accepted solution is said instead of the count, while the issue stays open', () => postedFixture(({ bare, repo, id, waitingPr, update, state }) => {
+    acceptBounty(repo, id, 1, waitingPr);
+    expect(state().issues[0]!.state).toBe('open');
     const before = writes(state).length;
     expect(() => again(repo, '3')).toThrow(refusal(id, ' and has an accepted solution'));
     expect(writes(state)).toHaveLength(before);
+    // A solver with nothing submitted reads who was accepted, not that the work is in progress.
+    update({ account: 'other' });
+    listed(bare, id);
+    takeBounty(id);
+    expect(attemptStatus(id)).toBe(`${id}: #1 was accepted`);
   }, { reward: 1, prAuthor: 'solver' }));
 });

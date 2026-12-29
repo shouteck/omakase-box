@@ -5,6 +5,7 @@
 // record.ts unchanged (BT25).
 
 import { notAccepted } from './accept.js';
+import { CLOSE_WORDS } from './how-to.js';
 import { mergedWords } from './merged-solutions.js';
 import { solverPayee } from './untrusted.js';
 import { GIT_LEAST } from './git.js';
@@ -91,7 +92,7 @@ const ageClause = (record: BountyRecord): string => {
   const open = openedAt === null ? 'age unavailable' : daysSince(openedAt, now) === 0 ? 'open today' : `open ${dayWord(daysSince(openedAt, now))}`;
   const waiting = waitingPullRequests(record).length;
   const unchosen = notAccepted(record).length;
-  const last = waiting > 0 ? `${waiting} solution(s) waiting` : record.accepted !== undefined ? 'one solution accepted' : unchosen > 0 ? `${unchosen} solution(s) waiting` : 'no solution yet';
+  const last = record.accepted !== undefined ? 'one solution accepted' : waiting > 0 ? `${waiting} solution(s) waiting` : unchosen > 0 ? `${unchosen} solution(s) waiting` : 'no solution yet';
   return `${open}; ${unread(record) ? 'solutions not read' : last}`;
 };
 
@@ -104,8 +105,8 @@ export const nextStep = (record: BountyRecord, unlisted = false): string | null 
   if (record.stage === 'posting') return `omakase-box post --task ${record.content?.task.file === 'standard input' ? '-' : '<file>'} --reward ${record.reward?.amount}, or omakase-box close ${id}`;
   const open = record.github.issueState !== 'closed';
   const accepted = record.accepted;
-  // Once accepted, what is left is on the payment line; a merge on GitHub still leaves the issue to close.
-  if (accepted !== undefined) return record.landed === true && open ? `omakase-box close ${id}` : null;
+  // Once accepted, what is owed is on the payment line; the issue is the poster's to close, merged or not.
+  if (accepted !== undefined) return open ? `omakase-box close ${id}` : null;
   // What waits for the poster's choice leads: merged solutions nobody accepted, then solutions already in this copy's branch.
   const waiting = notAccepted(record);
   if (waiting.length > 0) return `omakase-box accept ${id} ${waiting.length === 1 ? `${waiting[0]!.n} ${waiting[0]!.commit.slice(0, 12)}` : '<number> <commit>'}`;
@@ -170,9 +171,9 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
         const noCommands = (line: string): string => line.replace(/; (?:collect|look): (?:box bounty|omakase-box) [^;]+/g, '');
         for (const line of answers.text.split('\n')) {
           if (!options.full && line.startsWith('GitHub answers for ')) continue;
-          // BT112: with a solution accepted, nothing is open to wait for: the line is not said.
+          // BT112: with merged solutions waiting for a choice, nothing is open to wait for: the line is not said.
           // Nor when the website does not list the bounty for the maximum.
-          if ((accepted !== undefined || notAccepted(record).length > 0 || unlisted) && line.trim() === 'none open; wait for one or close the bounty') continue;
+          if ((notAccepted(record).length > 0 || unlisted) && line.trim() === 'none open; wait for one or close the bounty') continue;
           lines.push(`      ${options.full ? line : noCommands(line)}`);
         }
       }
@@ -227,7 +228,7 @@ Post a bounty
   status [<id>]                see your bounties and their solutions
   look <id> <n>                read a solution
   accept <id> <n> <commit>     accept it; final, you then owe the reward
-  close <id>                   end the bounty and remove its branch; if you accepted nothing, nothing is owed
+  close <id>                   ${CLOSE_WORDS}
 
 Solve a bounty
   discover                     list open bounties

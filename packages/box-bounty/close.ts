@@ -1,5 +1,6 @@
-// `accept` records the choice and leaves the branch alone; `close` ends the bounty, and `finishBranch` is what it does with
-// the branch. Neither writes a comment other than the accept comment, and neither rewrites the issue.
+// `accept` records the choice and leaves the issue, the branch and the pull requests alone; `close` ends the bounty: it
+// closes the issue, then `finishBranch` does what is due on the branch (AC1). Neither writes a comment other than the
+// accept comment, and neither rewrites the issue. Neither waits for a payment or changes what is owed.
 import { acceptanceFor, acceptedLines, checkAccept, mergedOf, recordAcceptance, setIssueState, standingAccept } from './accept.js';
 import { checkSolutionTree } from './collect.js';
 import { BountyRefused } from './errors.js';
@@ -155,9 +156,13 @@ export function closeBounty(root: string, id: string): CloseResult {
   // A read that fails is no answer: it throws here, and nothing is written.
   const accepted = acceptanceFor(root, record);
   if (accepted !== null) {
+    const wasClosed = publication.issueState === 'closed';
     const { website } = recordAcceptance(root, id, { repository, number, n: accepted.n, head: accepted.commit, standing: standingAccept(root, record) });
+    // The issue first, then the branch: a stop in between is finished by running `close` again.
+    if (!wasClosed) setIssueState(root, repository, number, 'closed');
     const kept = finishBranch(root, record, accepted);
-    return { id, outcome: 'accepted', accepted, recorded: website.recorded, branchKept: kept, lines: [...acceptedLines(record, accepted.n, accepted.solver, website), ...(kept === null ? [] : [kept])] };
+    const first = wasClosed ? `Closed already: ${id}.` : `Closed: ${id}.`;
+    return { id, outcome: 'accepted', accepted, recorded: website.recorded, branchKept: kept, lines: [first, ...acceptedLines(record, accepted.n, accepted.solver, website), ...(kept === null ? [] : [kept])] };
   }
   // Two or more merged solutions and none accepted: nobody is chosen for the poster.
   const merged = mergedOf(root, record).filter(solution => !solution.unconfirmed);

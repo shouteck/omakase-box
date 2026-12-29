@@ -132,6 +132,7 @@ describe('status --json', () => {
     // to — the same "continue the saved job" the text prints.
     mergeByHand(repo, id, 1, commitFor(repo, id, Number(1)) ?? '');
     expect(box(repo, ['accept', id, '1', commitFor(repo, id, Number(1)) ?? '']).status).toBe(0);
+    expect(box(repo, ['close', id]).status).toBe(0);
     // BT118: without an id a closed bounty is named from the listing; its facts are read by id.
     expect((document(box(repo, ['status', '--json']))['closed'] as { id: string }[]).map(entry => entry.id)).toContain(id);
     const ended = bountyOf(document(box(repo, ['status', id, '--json'])), id);

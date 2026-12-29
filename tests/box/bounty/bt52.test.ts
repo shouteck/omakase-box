@@ -60,7 +60,7 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
 
   it('the posting machine runs afterwards: it sees the bounty ended, and nothing is done twice', () => postedFixture(world => {
     const b = machineB(world);
-    b.on(() => mergeAndAccept(b.repo, world.id, 1, { commit: headOfPull(world, 1) }));
+    b.on(() => { mergeAndAccept(b.repo, world.id, 1, { commit: headOfPull(world, 1) }); closeBounty(b.repo, world.id); });
     const comments = world.state().comments.length;
     // The merge reaches this computer as any commit does; until then there is no ending it can confirm.
     git(world.repo, ['pull', '-q', '--no-rebase', b.repo, 'main']);

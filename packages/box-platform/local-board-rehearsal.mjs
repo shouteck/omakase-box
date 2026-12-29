@@ -151,7 +151,7 @@ if (squash) {
   const status = await post('status', id);
   assert.match(status, /accepted: #\d+ by @solver, merged on GitHub/);
   assert.match(status, new RegExp(`next: omakase-box close ${id}`));
-  assert.match(await post('close', id), /^Accepted: #\d+ by @solver\./);
+  assert.match(await post('close', id), /^Closed: bt-[a-f\d]{12}\.\r?\nAccepted: #\d+ by @solver\./);
   assert.equal(JSON.parse(readFileSync(state, 'utf8')).issues[0].state, 'closed');
 } else {
   // The poster merges the solver's pushed head with Git, then accepts it by pull request number and commit.

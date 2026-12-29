@@ -27,7 +27,7 @@ omakase-box status <id>
 omakase-box look <id> <n>
 # accept one; this does not merge it
 omakase-box accept <id> <n> <commit>
-# end the bounty and remove its branch; if you accepted nothing, nothing is owed
+# close the issue and remove the bounty branch; if you accepted nothing, nothing is owed
 omakase-box close <id>
 ```
 

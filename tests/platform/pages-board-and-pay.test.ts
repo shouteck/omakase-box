@@ -738,7 +738,7 @@ describe('the pages', () => {
     await visit(page, '/');
     await expect.poll(() => page.locator('main').innerText()).toContain('can’t finish,');
     const text = await page.locator('main').innerText();
-    for (const phrase of ['can’t finish,', 'finished.', 'Pay only for the solution that gets accepted.', 'Only your task and what you commit go public.', 'Omakase Box never runs a solver’s code.', 'We never hold your money.', 'Automatic, one click, or by hand.', 'npx -y omakase-box setup']) expect(text).toContain(phrase);
+    for (const phrase of ['can’t finish,', 'finished.', 'Pay only for the solution that gets accepted.', 'Only your task and what you commit go public.', 'Omakase Box never runs a solver’s code.', 'We never hold your money.', 'Automatic, one click, or by hand.', 'npx -y omakase-box@latest setup']) expect(text).toContain(phrase);
     expect(await page.locator('main a[href="/start/"]').count()).toBeGreaterThan(0);
     expect(await page.locator('main a[href="/board/"]').count()).toBeGreaterThan(0);
     await close();

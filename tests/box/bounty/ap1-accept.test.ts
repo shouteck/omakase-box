@@ -47,7 +47,7 @@ describe('AP1 — accept records the choice, close finishes', { timeout: 120000 
     expect(tipOf(g)).toBe(tip);
     expect(marked(g)).toBe(false);
     expect(comments(g)).toEqual([acceptText(g.id, 1, sha)]);
-    expect(issueState(g)).toBe('closed');
+    expect(issueState(g)).toBe('open');
   }));
 
   it('merged by hand, then accept and close: owed, the pull request marked merged, the branch gone, one comment', () => fixture(g => {

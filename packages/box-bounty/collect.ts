@@ -34,6 +34,8 @@ export function readOpenPullRequests(root: string, publication: Pick<GitHubPubli
   return facts;
 }
 
+const NONE_OPEN = '  none open; wait for one or close the bounty';
+
 export function listGitHubAnswers(root: string, id: string, record = loadRecord(root, id)): string {
   const { repository, branch } = record.github;
   const facts = readOpenPullRequests(root, record.github, {});
@@ -43,11 +45,16 @@ export function listGitHubAnswers(root: string, id: string, record = loadRecord(
     const names = files.map(file => isObject(file) && typeof file['filename'] === 'string' ? redact(quoteForeign(file['filename'])) : invalid('github-response-invalid', 'GitHub returned unreadable changed files; next: check gh and rerun the same command'));
     lines.push(`  #${n} by ${author}: ${names.join(', ')}; omakase-box look ${id} ${n} or omakase-box accept ${id} ${n} ${commit}`);
   }
-  if (facts.length === 0) lines.push('  none open; wait for one or close the bounty');
+  if (facts.length === 0) lines.push(NONE_OPEN);
   record.github.availablePullRequests = facts.map(({ n, commit, at, author }) => ({ n, commit, at, author }));
   saveRecord(root, record);
   return lines.join('\n');
 }
+
+const withoutOffers = (id: string, text: string): string => text.split('\n')
+  .filter(line => line !== NONE_OPEN)
+  .map(line => line.replace(new RegExp(`; omakase-box look ${id} \\d+ or omakase-box accept ${id} \\d+ [a-f\\d]+$`), ''))
+  .join('\n');
 
 /** What `status` shows of one posted bounty, read now: the open pull requests, the acceptance and what waits for one. */
 export function refreshGitHubStatus(root: string, record: BountyRecord): void {
@@ -64,6 +71,8 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
     if (recorded !== null || closed || merged.length > 0 || publication.comments !== 0) readStanding(root, record, recorded);
     const accepted = record.accepted;
     if (accepted === undefined) record.merged = merged;
+    // AC1: with a solution accepted, the listing of open pull requests offers no command and no wait.
+    else publication.answers = { ...publication.answers, text: withoutOffers(record.id, publication.answers.text) };
     record.landed = accepted !== undefined && (merged.some(solution => solution.n === accepted.n) || isMergedOnGitHub(root, publication.repository, accepted.n));
     publication.unavailableAt = null;
     publication.unavailableReason = null;

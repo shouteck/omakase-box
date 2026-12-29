@@ -352,16 +352,18 @@ function closedOnGitHub({ root, place }: Source): boolean {
   catch (error) { if (error instanceof BountyRefused) return false; throw error; }
 }
 
-/** A taken bounty with no pull request (BT117): the website's answer first, then the issue on GitHub. Nothing is written. A closed
-    issue is read for its acceptance from the work folder, whether or not the website could be read. */
+/** A taken bounty with no pull request (BT117): the website's answer first, then GitHub. Nothing is written. The acceptance is
+    read from the work folder whether the issue is open or closed, and whether or not the website could be read. */
 function takenStatus(taken: Taken, view: BountyView | null): string {
   const { id, workspace } = taken;
-  if (view?.accepted != null) return `${id} closed, #${view.accepted} was accepted`;
+  if (view?.accepted != null) return `${id}: #${view.accepted} was accepted`;
   const issue = issueNow(taken);
-  if (issue === 'open') return `${id} in progress in ${workspace}; next: omakase-box submit ${id}`;
   if (issue === null) return unreadStatus(id);
-  const shown = acceptanceOf(workspace, placeTaken(taken, view?.poster ?? taken.poster));
-  return shown === null ? `${id} closed, nothing accepted` : `${id} closed, #${shown.n} was accepted`;
+  let shown;
+  try { shown = acceptanceOf(workspace, placeTaken(taken, view?.poster ?? taken.poster)); }
+  catch (error) { if (error instanceof BountyRefused) return unreadStatus(id, error); throw error; }
+  if (shown !== null) return `${id}: #${shown.n} was accepted`;
+  return issue === 'open' ? `${id} in progress in ${workspace}; next: omakase-box submit ${id}` : `${id} closed, nothing accepted`;
 }
 
 /** `status <id>` when GitHub could not be read: no claim about the stage. A sign-in refusal keeps its own next step. */

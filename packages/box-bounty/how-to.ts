@@ -1,5 +1,7 @@
 // How to use the tool: the installed skill (wording.ts) and the website's /llms.txt and how_to_use share these words.
 // Imports nothing: the Worker reads it too.
+/** What `close` does, in the one sentence the how-to, the help screen and `close --help` share. */
+export const CLOSE_WORDS = 'close the issue and remove the bounty branch; if you accepted nothing, nothing is owed';
 export const HOW_TO = [
   "## Install",
   "",
@@ -20,7 +22,7 @@ export const HOW_TO = [
   "omakase-box look <id> <n>",
   "# accept one; this does not merge it",
   "omakase-box accept <id> <n> <commit>",
-  "# end the bounty and remove its branch; if you accepted nothing, nothing is owed",
+  `# ${CLOSE_WORDS}`,
   "omakase-box close <id>",
   "```",
   "",

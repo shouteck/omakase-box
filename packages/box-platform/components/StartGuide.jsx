@@ -697,7 +697,7 @@ export default function StartGuide() {
 </div>
 <div className="ln ">
 <span className="mono">omakase-box close &lt;id&gt;</span>
-<span className="r"><span className="soft sm">end the bounty and remove its branch</span></span>
+<span className="r"><span className="soft sm">close the issue and remove the branch</span></span>
 </div>
 </div>
 <div className="box">

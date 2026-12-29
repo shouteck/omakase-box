@@ -40,6 +40,12 @@ resolved against the registry first).
 - post.test.ts::makes one issue and one branch: the second says already open, whatever the reward or the line endings — another reward now refuses `already-open`; the same reward shows the bounty as before
 - pages-site-and-security.test.ts::the install line names what the release attaches, and the source lines give a real box — the published setup command names `@latest`
 - pages-site-and-security.test.ts::START: the command and both prompts copy exactly, and say Copied for a moment — the published setup command names `@latest`
+- bt115-submit.test.ts::a bounty the website says is accepted, its issue still open: submit pushes nothing and opens nothing, and status says accepted — a solver with nothing submitted reads `<id>: #<n> was accepted`
+- bt117-solve2.test.ts::the website names an accepted solution: "#<n> was accepted" — a solver with nothing submitted reads `<id>: #<n> was accepted`
+- bt117-solve2.test.ts::closed on GitHub, accepted by an owner comment, the website not yet knowing: "#<n> was accepted" — a solver with nothing submitted reads `<id>: #<n> was accepted`
+- bt117-solve2.test.ts::closed on GitHub, merged into the bounty branch with no comment, the website not yet knowing: "#<n> was accepted" — a solver with nothing submitted reads `<id>: #<n> was accepted`
+- pages-board-and-pay.test.ts::the front page says it in few words, shows the real product, and leads to the detail — the published setup command names `@latest`
+- pf25.test.ts::runs nothing from the repository: a filter the bounty branch asks for never runs on the clone, and only git and gh are started — `take` now reads the account's pull requests; the waiting one is another account's, with the same expectations
 
 Test setup, with the same expectations: the waiting pull request in `bt115-take.test.ts` is another account's, and the
 second-page case in `post.test.ts` posts with a $5 reward. `llms.test.ts` names the new command in its list of steps.
