@@ -33,10 +33,8 @@ export interface BountyRecord {
   /** When GitHub says the issue was opened. */
   postedAt?: string;
   accepted?: Acceptance;
-  /** As `status` read them: merged solutions none of which is accepted, open ones already in this copy's branch, and
-      whether GitHub shows the accepted one merged. */
+  /** As `status` read them: merged solutions none of which is accepted, and whether GitHub shows the accepted one merged. */
   merged?: import('./merged-solutions.js').MergedPull[];
-  inMain?: { readonly n: number; readonly commit: string }[];
   landed?: boolean;
   /** An account other than the poster's may have edited the issue. */
   editedByOther?: boolean;

@@ -161,7 +161,6 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
       if (accepted !== undefined) lines.push(`      accepted: #${accepted.n} by ${solverPayee(accepted.solver)}${record.landed === true ? ', merged on GitHub' : ''}`);
       const unchosen = record.merged ?? [];
       if (unchosen.length > 0) lines.push(`      ${mergedWords(unchosen)}`);
-      for (const held of accepted === undefined ? record.inMain ?? [] : []) if (!unchosen.some(solution => solution.n === held.n)) lines.push(`      #${held.n} is in main, not accepted`);
       const answers = record.github.answers;
       if (answers !== undefined) {
         if (options.full) lines.push(`      outside state recorded ${answers.at}: issue ${record.github.issueState}`);

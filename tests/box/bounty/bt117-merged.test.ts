@@ -108,16 +108,13 @@ describe('BT117: the rule table', { timeout: 180000 }, () => {
     expect(closeBounty(g.repo, g.id).outcome).toBe('closed');
   }));
 
-  it('an open solution merged by hand into this copy\'s branch is named, and nothing changes by itself', posted(g => {
+  it('an open solution merged by hand into this copy\'s branch is not named, and nothing changes by itself', posted(g => {
     const sha = solve(g, 'solver1');
     git(g.repo, ['fetch', '-q', g.bare, sha]);
     git(g.repo, ['-c', 'user.name=poster', '-c', 'user.email=poster@test.invalid', 'merge', '-q', '--no-ff', '-m', 'by hand', sha]);
     const before = writes(g);
-    for (const text of texts(g)) {
-      expect(text).toContain('#1 is in main, not accepted');
-      expect(text).toContain(`omakase-box accept ${g.id} 1 ${sha.slice(0, 12)}`);
-    }
-    expect(entry(g).notAccepted).toMatchObject([{ n: 1, state: 'in-main' }]);
+    for (const text of texts(g)) expect(text).not.toContain('not accepted');
+    expect(entry(g).notAccepted).toEqual([]);
     expect(writes(g)).toEqual(before);
     expect(loadRecord(g.repo, g.id).stage).toBe('posted');
   }));
