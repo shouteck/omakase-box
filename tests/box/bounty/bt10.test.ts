@@ -66,6 +66,9 @@ it('accept leaves the issue text, edits included, exactly as it was', () => post
   update({ issues: [{ ...state().issues[0]!, body }] });
   mergeAndAccept(repo, id, 1, { commit: commitFor(repo, id, 1) ?? '' });
   expect(state().issues[0]!.body).toBe(body);
+  expect(state().issues[0]!.state).toBe('open');
+  closeBounty(repo, id);
+  expect(state().issues[0]!.body).toBe(body);
   expect(state().issues[0]!.state).toBe('closed');
 }, { prAuthor: 'solver' }));
 

@@ -55,7 +55,7 @@ describe('BT61: the text of every command is byte-identical to the snapshot', { 
     mergeByHand(repo, id, 1, prHead(Number(1)) ?? '');
     run(['accept', id, '1', prHead(Number(1)) ?? '']);
     run(['status']);
-    run(['close', id]); // already ended
+    run(['close', id]); // ends the accepted bounty
     run(['deny', 'owner/project']);
     // a refusal and a usage error, so standard error and the exit codes are frozen too
     run(['look', 'bt-000000000000', '1']);

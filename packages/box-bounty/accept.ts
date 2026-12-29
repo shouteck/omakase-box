@@ -1,5 +1,5 @@
-// BT105: `accept`. Accepting is final in the tool, as merging is. It names the one solution the owner pays for and closes the issue; merging is
-// a separate step. The state is not kept on this computer: it is the poster's own comment on the issue, read each time.
+// BT105: `accept`. Accepting is final in the tool, as merging is. It names the one solution the owner pays for and leaves the issue, the
+// branch and the pull requests as they are (AC1): merging is a separate step, and `close` ends the bounty. The state is not kept on this computer: it is the poster's own comment on the issue, read each time.
 // What the comments and pull requests add up to is decided by decisions.ts, which the website uses too.
 import { requireBlock } from './rebuild.js';
 import { BountyRefused } from './errors.js';
@@ -207,15 +207,14 @@ export interface PendingAcceptance { readonly repository: string; readonly numbe
 
 /**
  * Settles the acceptance: posts the comment when none stands (a standing one for the same pull request is never posted
- * again), tells the website of it, then closes the issue. Running again finishes a stop halfway. `posted`: whether it
- * posted.
+ * again), then tells the website of it. The issue is left as it is: `close` closes it. Running again finishes a stop
+ * halfway. `posted`: whether it posted.
  */
 export function recordAcceptance(root: string, id: string, pending: PendingAcceptance): { posted: boolean; website: Website } {
   let comment = pending.standing?.comment;
   const posted = pending.standing === null;
   if (posted) comment = postComment(root, pending.repository, pending.number, acceptText(id, pending.n, pending.head));
   const website = tell(id, pending, comment);
-  setIssueState(root, pending.repository, pending.number, 'closed');
   return { posted, website };
 }
 
@@ -263,11 +262,14 @@ export function checkAccept(root: string, id: string, n: number, commit: string,
 
 /**
  * BT107: the last line of `look` on a posted bounty: what accepting means, before anyone does. Nothing accepted: accept,
- * and the owed amount rides only with a reward. Otherwise the line names the accepted solution.
+ * and the owed amount rides only with a reward. Otherwise the accepted solution is named, followed by `close` while the
+ * issue is open (AC1).
  */
 export function mergeMeaningLine(root: string, record: BountyRecord, attempt: { readonly n: number; readonly commit: string; readonly author?: string }): string {
-  const standing = standingAccept(root, record);
-  if (standing !== null) return `next: #${standing.n} is accepted`;
+  const accepted = record.github.issue === null ? null : acceptanceFor(root, record);
+  if (accepted !== null) {
+    return record.github.issueState === 'closed' ? `next: #${accepted.n} is accepted` : `#${accepted.n} is accepted\nnext: omakase-box close ${record.id}`;
+  }
   const amount = boundAmount(record) ?? 0;
   const owed = amount > 0 ? ` (you then owe ${solverPayee(attempt.author ?? null)} $${amount})` : '';
   return `next: omakase-box accept ${record.id} ${attempt.n} ${attempt.commit.slice(0, 7)}${owed}`;

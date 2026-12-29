@@ -178,7 +178,12 @@ export async function drive(ctx, state) {
     if (ctx.stopAfter === step || ctx.interrupted?.() === true) throw new Stopped(step);
   };
   const once = async (step, action) => { if (!reached(state, step)) { await action(); save(step); } };
-  return { once, save };
+  // A finished run closes its bounty: an accepted one stays open until then, and posting the same task would show it again.
+  const done = async () => {
+    await ctx.tool('owner', 'close', state.bounty, '--json');
+    save('done');
+  };
+  return { once, save, done };
 }
 
 const paidState = state => state === 'recorded' || state === 'confirmed';
@@ -206,7 +211,7 @@ async function accept(ctx, d, state) {
   await d.once('accepted', () => ctx.tool('owner', 'accept', state.bounty, String(state.pull), state.sha, '--json'));
 }
 
-/** Merged by hand, then `accept`: it records the acceptance when none stands. The run's own clean-up removes the branches. */
+/** Merged by hand, then `accept`: it records the acceptance when none stands. The run ends with `close`. */
 async function merge(ctx, d, state) {
   await d.once('merged', async () => { await ctx.merge(state.sha); await ctx.tool('owner', 'accept', state.bounty, String(state.pull), state.sha, '--json'); await ctx.land(); });
   await d.once('asked', () => ctx.refresh());
@@ -226,7 +231,7 @@ export async function runStripeAutomatic(ctx, state) {
   await merge(ctx, d, state);
   const check = paymentCheck(await ctx.payments('stripe', state.bounty, state.started), 1);
   const payment = await boardPayment(ctx, state.bounty);
-  d.save('done');
+  await d.done();
   // The board records a Stripe payment as 'recorded' until the solver confirms receipt; both mean paid.
   return result(1, 'exactly one succeeded Stripe test payment of $1 to the solver, and the board records it as paid', `${check.words}; board says ${payment.state ?? 'nothing'}`, check.ok && paidState(payment.state));
 }
@@ -294,7 +299,7 @@ export async function runPayPalOneClick(ctx, state) {
   const check = captureCheck(capture, state.bounty);
   const other = attemptCheck(await ctx.payments('stripe', state.bounty, state.started));
   const payment = await boardPayment(ctx, state.bounty);
-  d.save('done');
+  await d.done();
   return result(2, 'one completed PayPal payment of $1 for this bounty, none through Stripe, and the board records it as paid', `${check.words}; ${other.words}; board says ${payment.state ?? 'nothing'}`, check.ok && other.ok && paidState(payment.state));
 }
 
@@ -323,7 +328,7 @@ export async function runDeclined(ctx, state) {
   const none = paymentCheck(await ctx.payments('stripe', state.bounty, state.started), 0);
   const other = noPaymentCheck(await ctx.paypalCapture(state.bounty));
   const payment = await boardPayment(ctx, state.bounty);
-  d.save('done');
+  await d.done();
   return result(3, 'nothing paid, nothing tried through PayPal, the board says declined, and the payment is still owed', `${none.words}; ${other.words}; board says ${payment.charge?.state ?? 'nothing'}; payment ${payment.state ?? 'nothing'}`, none.ok && other.ok && payment.charge?.state === 'declined' && payment.state === 'owed');
 }
 
@@ -349,7 +354,7 @@ export async function runNotConnected(ctx, state) {
   const stripe = attemptCheck(await ctx.payments('stripe', state.bounty, state.started));
   const paypal = noPaymentCheck(await ctx.paypalCapture(state.bounty));
   const payment = await boardPayment(ctx, state.bounty);
-  d.save('done');
+  await d.done();
   return result(4, 'nothing charged, and the bounty still owed', `${stripe.words}; ${paypal.words}; payment ${payment.state ?? 'nothing'}`, stripe.ok && paypal.ok && payment.state === 'owed');
 }
 
@@ -361,7 +366,7 @@ export async function runAcceptThenMerge(ctx, state) {
   await merge(ctx, d, state);
   await d.once('again', () => ctx.refresh());
   const check = paymentCheck(await ctx.payments('stripe', state.bounty, state.started), 1);
-  d.save('done');
+  await d.done();
   return result(5, 'exactly one succeeded Stripe test payment of $1, still one after a second read', check.words, check.ok);
 }
 
@@ -373,7 +378,7 @@ export async function runMergeOnly(ctx, state) {
   // GitHub can show a merge a moment late, and the website pays when it next reads it: read again, for at most a minute, then once more.
   await readUntil(ctx, async () => (await ctx.payments('stripe', state.bounty, state.started)).length > 0);
   const check = paymentCheck(await ctx.payments('stripe', state.bounty, state.started), 1);
-  d.save('done');
+  await d.done();
   return result(6, 'exactly one succeeded Stripe test payment of $1, merged before the accept', check.words, check.ok);
 }
 

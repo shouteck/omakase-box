@@ -175,10 +175,11 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(fingerprint(repo)).toEqual(before);
     const applied = mergeAndAccept(repo, id, 1, { commit: headOfPull({ state }, 1) });
     expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('fixed\n');
-    expect(state().issues[0]!.state).toBe('closed');
+    expect(state().issues[0]!.state).toBe('open');
     // BT107: the acceptance is posted before the decision, so the decision is the last comment.
     expect(state().comments.at(-1)!.body).toContain(`omakase accept ${id} #1`);
     closeBounty(repo, id);
+    expect(state().issues[0]!.state).toBe('closed');
     expect(git(bare, ['branch', '--list', 'box-bounty/*'])).toBe('');
     expect(git(bare, ['branch', '--list', 'main'])).toContain('main');
     mergeAndAccept(repo, id, 1, { commit: headOfPull({ state }, 1) });
@@ -291,6 +292,8 @@ describe('GitHub bounty destination, entirely offline', () => {
     update({ comments: [{ body, user: { login: 'stranger' } }] });
     mergeAndAccept(repo, id, 1, { commit });
     expect(state().comments.filter(comment => comment.user.login === 'owner').map(comment => comment.body)).toEqual([body]);
+    expect(state().issues[0]!.state).toBe('open');
+    closeBounty(repo, id);
     expect(state().issues[0]!.state).toBe('closed');
   }, { collected: true, prAuthor: 'solver' }));
 
@@ -309,6 +312,8 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(collected.status).toBe(0); expect(collected.stdout).toContain('solution 1');
     mergeByHand(repo, id, 1, headOfPull({ state }, 1)!);
     expect(cli('accept', id, '1', headOfPull({ state }, 1)!).status).toBe(0);
+    expect(state().issues[0]!.state).toBe('open');
+    expect(cli('close', id).status).toBe(0);
     expect(state().issues[0]!.state).toBe('closed');
     // `undo` is gone: the agent's own git revert reverses the merge it named.
     expect(cli('undo', id).status).toBe(2);

@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { loadRecord, postBounty, readBoardFacts, renderHelp, renderStatus, lookBounty } from '../../../packages/box-bounty/index.js';
+import { closeBounty, loadRecord, postBounty, readBoardFacts, renderHelp, renderStatus, lookBounty } from '../../../packages/box-bounty/index.js';
 import { mergeAndAccept } from './finish.js';
 import { readFormat } from '../../../packages/box-bounty/format.js';
 import { unpostedFixture } from './github-fixture.js';
@@ -85,6 +85,7 @@ describe('against a board', { timeout: 180000 }, () => {
     lookBounty(repo, id, 1);
     git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', sha]);
     mergeAndAccept(repo, id, 1, { commit: sha });
+    closeBounty(repo, id);
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'owed', owed: { to: 'solver1', amount: 5, since: '2026-10-15T00:00:00Z' } }) } });
     readBoardFacts(repo);
     // BT118: a closed bounty has no file, so the overview carries the debt itself.

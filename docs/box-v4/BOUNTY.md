@@ -319,17 +319,20 @@ ciphertext). Your filters apply when you merge the solution with your own Git.
 
 ## Accept a solution
 
-`accept <id> <n> <commit> [--reward]` records the choice. It never merges into, or changes, your current branch, it
+`accept <id> <n> <commit> [--reward]` records the choice: this solver is owed. It leaves the issue open or closed as it
+is. It never merges into, or changes, your current branch, it
 never pushes to, deletes or otherwise touches any branch, and it works with uncommitted changes and in the middle of a
 merge. To use the code, merge the commit with your own Git, before or after accepting; read the solution with `look`
 first, since your own filters, merge drivers and hooks run on that merge.
 
 1. Every refusal comes first, before anything changes: the poster's account, a readable block, this bounty's pull
    request at that commit, `--reward` when another account may have edited, no other solution accepted.
-2. The accept comment is posted unless one stands, the website is told, and the issue is closed. It prints who was
-   accepted and the payment line, and ends `next: omakase-box close <id>`.
+2. The accept comment is posted unless one stands, and the website is told. It prints who was accepted and the
+   payment line, and ends `next: omakase-box close <id>`.
 
-Running it again posts no second comment. `close` then ends the bounty and removes its branch (below).
+Running it again on the same solution posts no second comment and prints the same. The issue stays open until
+`close`, which ends the bounty and removes its branch (below). An accepted bounty takes no further solution, whether
+its issue is open or closed: the acceptance says that.
 
 ## Post and collect on GitHub
 
@@ -378,8 +381,7 @@ number and branch are kept in the local record and shown by `status` and the
 open-bounties line.
 
 **Getting paid (reward above $0 only).** The tool reads nothing about payment from a pull request. When the
-bounty closes on a merged solution, the command that closes it on GitHub
-(`accept`, or the `close` of an accepted and merged bounty) prints one payment line, and
+bounty has an accepted solution, `accept` and the `close` that follows it print one payment line, and
 `status <id>` prints the same line while money is owed. The line says
 whether the board charges the owner's saved method or the owner pays. `accept` and `close` read the website
 once: a page that shows this acceptance says who pays; one that shows none yet is believed only when it says automatic
@@ -423,14 +425,14 @@ of them:
   online`; for a merged one, the payment line. `status --json` carries the
   board's facts under each bounty's `board` and who pays as
   `owed_now.way` (`automatic`, `owner`, `choose`, `paid` or `unknown`), and the document's `board` names the address.
-- **The payment line reads the board once.** When a rewarded bounty closes on
-  a merge, the tool reads the bounty (`/bounties/<id>.json`) to tell whether the
+- **The payment line reads the board once.** When a rewarded bounty has an
+  accepted solution, the tool reads the bounty (`/bounties/<id>.json`) to tell whether the
   board charges the owner's saved method. It reads nothing of the solver.
 - **The tool tells the website about an accept, and only that; the website
   checks it on GitHub.** `accept`, and `close` when it accepts,
   calls `POST /api/bounties/<id>/accepted` once, after the comment is posted or
-  found standing and before the issue is closed, with a 10 second deadline and
-  no retry. It sends the bounty id and the comment id. The answer replaces the
+  found standing and, for `close`, before the issue is closed, with a 10 second
+  deadline and no retry. It sends the bounty id and the comment id. The answer replaces the
   read above for the payment line. Whatever the website answers, the command
   goes on and ends as accepted: where it has not recorded it, the lines say
   `The website has not recorded it yet; it will follow by itself.`; where it
@@ -524,7 +526,7 @@ is a solution; one whose merge commit is the head was not merged by anyone (its
 commits were pushed by hand) and counts only when the poster accepts it; one
 whose head the commit the issue names already contains is not named as maybe merged. With one solution merged
 and no accept comment, the bounty is accepted: `status` shows it and writes
-nothing, and `accept` or `close` sends the accept comment and closes the issue.
+nothing, and `accept` or `close` sends the accept comment; `close` then closes the issue.
 Accepting another is then `already-accepted`. Two or more merged and none accepted chooses nobody:
 `close` refuses `merged-unchosen` until `accept` names one. The poster's accept
 comments are read in order, unedited ones only: the first accept that is not
@@ -540,17 +542,21 @@ decides nothing. The tool and the website decide this with one module
 (`box-bounty/decisions.ts`). If GitHub cannot be read, `accept` and `close`
 write nothing and refuse by the reason.
 
-A bounty is open while its issue is open, accepted when the accept comment stands
-or one solution was merged, and closed when the issue is closed with nothing
-accepted. A closed one can still be accepted, so work pushed by hand
+A bounty is open while its issue is open and nothing is accepted, accepted when the accept comment stands
+or one solution was merged, and closed when its issue is closed. An accepted bounty whose issue is still open stays in
+the `status` list with its accepted and payment lines, and its next step is `close <id>`. A bounty closed with nothing
+accepted can still be accepted, so work pushed by hand
 and then closed over can still be paid. Every copy of the project reads the same
 record: the website's accepted solution where it has one, and else the issue,
 its pull requests and the poster's comments.
 
 ### Finishing the branch
 
-`close` ends the bounty, with a solution accepted or not. With one accepted it first records the acceptance as `accept`
-does, then handles the branch. When the pull request is open and not marked merged, the accepted commit is in `HEAD` or the main
+`close` ends the bounty: the poster is finished. It closes the issue and removes the bounty branch. It works after an
+accept, after a merge on GitHub, or with nothing accepted, when nothing is owed. It never waits for a payment and never
+changes what is owed. With a solution accepted it records the acceptance as `accept` does if that is still needed, closes
+the issue, then handles the branch; a stop in between is finished by running `close` again. Its first line is
+`Closed: <id>.`, or `Closed already: <id>.` when the issue was already closed. When the pull request is open and not marked merged, the accepted commit is in `HEAD` or the main
 branch, and the branch's tip is an ancestor of it, the commit is pushed to the branch without force, so GitHub marks the
 pull request merged; the tool reads it for about ten seconds, and without the mark the branch stays. In every other case
 nothing is pushed: `close` never marks merged what the poster did not merge.
@@ -646,7 +652,7 @@ its checks again on the commit named.
   solver's diff inside a labelled block, marked as theirs. `--full` prints
   a large change.
 - `accept <id> <n> <commit>` accepts the named solution; it does not merge it.
-- `close <id>` ends the bounty and removes its branch; if you accepted nothing, nothing is owed. Closing again does
+- `close <id>` closes the issue and removes the bounty branch; if you accepted nothing, nothing is owed. Closing again does
   whatever is still missing.
 
 ## The answer comes back
