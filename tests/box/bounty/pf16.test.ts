@@ -52,7 +52,7 @@ describe('omakase-box setup', { timeout: 60000 }, () => {
       'Skill added for your agents',
       'Default maximum per bounty: $1. To change it, or to pay or get paid automatically: omakasebox.dev/me',
       'Start a new agent session to use it.',
-      'Undo: omakase-box setup --remove',
+      'Remove the skill: omakase-box setup --remove',
       ''
     ]);
   });

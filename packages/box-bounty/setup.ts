@@ -107,7 +107,7 @@ export function runSetup(): string[] {
     if (written.length > 0) lines.splice(1, 0, 'Skill added for your agents');
   }
   if (tool.installed && !tool.updateFailed) lines.push(MAXIMUM_LINE, 'Start a new agent session to use it.');
-  lines.push('Undo: omakase-box setup --remove');
+  lines.push('Remove the skill: omakase-box setup --remove');
   return lines;
 }
 
