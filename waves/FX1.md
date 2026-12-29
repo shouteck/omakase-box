@@ -3,6 +3,8 @@
 Milestone: launch · Base: `0bc0c3a8` (`origin/master`) · Branch: `wave/FX1`
 Horizon: short
 
+`origin/master` at `95daea65` (AC1) is merged into the branch; where the two touch, AC1's behaviour stands.
+
 ## What changed
 
 - `setup` compares its version with the installed `omakase-box`: a copy in npx's cache or a `node_modules/.bin` on PATH
@@ -16,6 +18,8 @@ Horizon: short
   that does not answer or answers 5xx is `board-unread` with "try again later". A solver's `status` that cannot read
   GitHub states no stage.
 - `post` of an open task with another reward refuses `already-open` and says what stands on the bounty.
+- A solver's `status` on an accepted bounty, with nothing submitted, is `<id>: #<n> was accepted`, with the issue open
+  or closed.
 
 ## npm, as read in its source (libnpmexec, npm 11.21.3) and run against a stand-in registry
 
@@ -25,7 +29,7 @@ resolved against the registry first).
 
 ## Not changed
 
-`accept.ts`, `close.ts`, the `close` texts. `nextStep` in `render.ts` takes one more argument.
+`accept.ts`, `close.ts`, the `close` texts are as AC1 has them. `nextStep` in `render.ts` takes one more argument.
 
 ## Changed expectations
 
@@ -41,9 +45,9 @@ resolved against the registry first).
 - pages-site-and-security.test.ts::the install line names what the release attaches, and the source lines give a real box — the published setup command names `@latest`
 - pages-site-and-security.test.ts::START: the command and both prompts copy exactly, and say Copied for a moment — the published setup command names `@latest`
 - bt115-submit.test.ts::a bounty the website says is accepted, its issue still open: submit pushes nothing and opens nothing, and status says accepted — a solver with nothing submitted reads `<id>: #<n> was accepted`
-- bt117-solve2.test.ts::the website names an accepted solution: "#<n> was accepted" — a solver with nothing submitted reads `<id>: #<n> was accepted`
-- bt117-solve2.test.ts::closed on GitHub, accepted by an owner comment, the website not yet knowing: "#<n> was accepted" — a solver with nothing submitted reads `<id>: #<n> was accepted`
-- bt117-solve2.test.ts::closed on GitHub, merged into the bounty branch with no comment, the website not yet knowing: "#<n> was accepted" — a solver with nothing submitted reads `<id>: #<n> was accepted`
+- bt117-solve2.test.ts::the website names an accepted solution: "closed, #<n> was accepted" — a solver with nothing submitted reads `<id>: #<n> was accepted`
+- bt117-solve2.test.ts::closed on GitHub, accepted by an owner comment, the website not yet knowing: "closed, #<n> was accepted" — a solver with nothing submitted reads `<id>: #<n> was accepted`
+- bt117-solve2.test.ts::closed on GitHub, merged into the bounty branch with no comment, the website not yet knowing: "closed, #<n> was accepted" — a solver with nothing submitted reads `<id>: #<n> was accepted`
 - pages-board-and-pay.test.ts::the front page says it in few words, shows the real product, and leads to the detail — the published setup command names `@latest`
 - pf25.test.ts::runs nothing from the repository: a filter the bounty branch asks for never runs on the clone, and only git and gh are started — `take` now reads the account's pull requests; the waiting one is another account's, with the same expectations
 
