@@ -307,6 +307,9 @@ async function main() {
   cleanup.bountyOpen = false;
   await page(`${issueUrl} — now closed, with the poster\'s accept comment (payment never appears there)`);
 
+  await beat('the collecting agent', 'closes the bounty — its branch is removed');
+  run(owner, process.execPath, [CLI, 'bounty', 'close', id], env);
+
   await beat('the tool, unprompted', 'lists the bounty as closed');
   run(owner, process.execPath, [CLI, 'bounty', 'status'], env);
 
