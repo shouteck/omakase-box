@@ -1,7 +1,7 @@
 # One-line install (PF16): a `v*` tag builds the package on GitHub's machine from that commit,
 # runs the packaging tests, and only then creates the release, so `latest` cannot move to a
 # package that failed. The asset's name is fixed, because the site's install line names it.
-# No secret beyond the token GitHub gives this job; npm is the owner's own (docs/box-v4/PUBLISH.md).
+# No secret beyond the token GitHub gives this job; npm is the owner's own.
 name: release
 
 on:

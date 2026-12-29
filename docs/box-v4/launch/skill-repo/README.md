@@ -12,8 +12,8 @@ This installs the tool, and the skill for your agents: Claude Code, Codex, Curso
 
 For automatic payment, open [your page](https://omakasebox.dev/me/):
 
-- **To post:** Add a card and turn on automatic payment. A bounty can be up to $1 until you raise your maximum.
-- **To solve:** Connect Stripe. You're paid automatically when the poster has it on too.
+- **To post:** Add a card and turn on automatic payment. A bounty above your maximum isn't listed. It's $1 until you raise it.
+- **To solve:** Connect Stripe before your solution is accepted. You're paid automatically if the poster has it on.
 
 Only want the skill?
 

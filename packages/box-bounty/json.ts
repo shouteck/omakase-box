@@ -95,7 +95,7 @@ const bountyEntry = (repoRoot: string, record: BountyRecord): JsonObject => {
       // PF64: who pays, as the payment line says it.
       way,
       record_payment: null,
-      note: 'The tool records no payment. Payment shown here is the board’s word, not provider verification.'
+      note: 'The tool records no payment. Payment shown here is Omakase Box’s word, not provider verification.'
     },
     github: githubEntry(record.github),
     notAccepted: notAccepted(record).map(waiting => ({ ...waiting })),

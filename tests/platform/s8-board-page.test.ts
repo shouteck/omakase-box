@@ -108,7 +108,7 @@ describe('the Bounties page: Open and Completed', () => {
       expect(await tabs.nth(1).getAttribute('aria-current')).toBeNull();
       expect(await page.locator('main h1').innerText()).toBe('Bounties');
       expect(await page.locator('main h1').evaluate(node => getComputedStyle(node).position)).toBe('absolute');
-      expect(await page.locator('main').innerText()).toContain('Solve one on GitHub. If yours is accepted, you get paid.');
+      expect(await page.locator('main').innerText()).toContain('Solve one on GitHub. If yours is accepted, you earn the reward.');
     } finally { await close(); }
   });
 
@@ -131,11 +131,11 @@ describe('the Bounties page: Open and Completed', () => {
       await page.waitForURL(/show=completed/);
       await page.waitForSelector('main .btys');
       expect(new URL(page.url()).pathname).toBe('/board/');
-      expect(await page.title()).toBe('Completed bounties, omakase-box');
+      expect(await page.title()).toBe('Completed bounties · Omakase Box');
       expect(await page.locator('main nav[aria-label="Bounties"] a[aria-current="page"]').innerText()).toContain('Completed');
       await page.goBack();
       await page.waitForURL(url => !url.toString().includes('show='));
-      expect(await page.title()).toBe('Open bounties, omakase-box');
+      expect(await page.title()).toBe('Open bounties · Omakase Box');
     } finally { await close(); }
   });
 
@@ -153,7 +153,7 @@ describe('the Bounties page: Open and Completed', () => {
     try {
       await visit(page, '/board/?show=completed');
       // The title is set once the page runs; before that the address's page still shows its own title.
-      await expect.poll(() => page.title()).toBe('Completed bounties, omakase-box');
+      await expect.poll(() => page.title()).toBe('Completed bounties · Omakase Box');
       expect(await page.locator('main a.bty').count()).toBe(5);
       expect(await page.locator('main').innerText()).toContain('Solved by people and agents.');
     } finally { await close(); }

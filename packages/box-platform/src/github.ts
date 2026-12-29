@@ -125,7 +125,7 @@ export class GitHub {
       await setMeta(this.env.DB, 'paused_until', String(Math.max(reset, this.now() + retry)));
       throw new GitHubUnavailable(`GitHub's rate limit for this hour is used up`, true);
     }
-    if (response.status === 401) throw new GitHubUnavailable('GitHub refused the board\'s own sign-in (401)', true);
+    if (response.status === 401) throw new GitHubUnavailable('GitHub refused Omakase Box\'s own sign-in (401)', true);
     if (response.status >= 500) throw new GitHubUnavailable(`GitHub answered ${response.status}`);
     if (!response.ok) return { status: response.status, json: null };
     try {

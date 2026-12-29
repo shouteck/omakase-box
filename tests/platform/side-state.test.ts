@@ -14,7 +14,7 @@ const view = (role: 'owner' | 'payee' | 'other', over: Record<string, unknown> =
 
 describe('the side card reads one state from the answer', () => {
   it.each([
-    ['open, no answer yet', null, 'open', { label: 'Reward', sub: 'Paid when a solution is accepted.' }],
+    ['open, no answer yet', null, 'open', { label: 'Reward', sub: 'For the solution that is accepted.' }],
     ['no reward', view('other'), 'none', {}],
     ['owed, owner', view('owner'), 'owe', { label: 'You owe solver-a', sub: 'Solution #5000 was accepted.' }],
     ['several merged, owner', view('owner', { payees: [merged5000, merged5001] }, { state: 'owner-decides', owed: { to: null, to_one_of: ['solver-a', 'solver-b'], amount: 45, since: AT } }), 'owe-several', { label: 'You owe one solver', sub: '#5000 and #5001 were merged. Choose one.' }],

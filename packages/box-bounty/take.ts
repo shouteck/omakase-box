@@ -82,7 +82,7 @@ export function issueLink(bounty: Record<string, unknown>): { readonly url: stri
 
 export function bountyFacts(id: string): Facts {
   const read = readBountyDetail(id);
-  if ('failed' in read) throw new BountyRefused('board-unread', `${id} could not be read from the board: ${read.failed}; nothing was taken; next: check the id with omakase-box discover`);
+  if ('failed' in read) throw new BountyRefused('board-unread', `${id} could not be read from Omakase Box: ${read.failed}; nothing was taken; next: check the id with omakase-box discover`);
   const b = isObject(read.detail['bounty']) ? read.detail['bounty'] : {};
   const repository = isObject(b['repository']) && typeof b['repository']['name'] === 'string' ? repositoryAddress(b['repository']['name']) : null;
   const answer = isObject(b['answer']) ? b['answer'] : {};
@@ -93,7 +93,7 @@ export function bountyFacts(id: string): Facts {
   if (b['id'] !== id || repository === null || answer['branch'] !== `box-bounty/${id}` || typeof answer['base_commit'] !== 'string' || !/^[a-f\d]{40}$/.test(answer['base_commit'])
     || typeof reward !== 'number' || !Number.isSafeInteger(reward) || reward < 0 || typeof b['automatic_payment'] !== 'boolean' || typeof owner !== 'string'
     || typeof title !== 'string' || title.trim() === '') {
-    throw new BountyRefused('board-unread', `the board's answer for ${id} did not read as a bounty; nothing was taken; next: check the id with omakase-box discover`);
+    throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} did not read as a bounty; nothing was taken; next: check the id with omakase-box discover`);
   }
   const issue = b['issue_number'];
   return {
@@ -123,9 +123,9 @@ export function takeBounty(id: string): TakeResult {
   const workspace = workFolder(id);
   if (existsSync(workspace)) throw existsRefusal(id);
   const facts = bountyFacts(id);
-  if (!facts.open) throw new BountyRefused('bounty-not-open', `${id} is no longer open on the board; nothing was taken; next: omakase-box discover for open ones`);
+  if (!facts.open) throw new BountyRefused('bounty-not-open', `${id} is no longer open on Omakase Box; nothing was taken; next: omakase-box discover for open ones`);
   // The take keeps the issue and the poster, so an answer without them is not a bounty that can be taken.
-  if (facts.issueNumber === null || !READABLE_LOGIN.test(facts.owner)) throw new BountyRefused('board-unread', `the board's answer for ${id} did not read as a bounty; nothing was taken; next: check the id with omakase-box discover`);
+  if (facts.issueNumber === null || !READABLE_LOGIN.test(facts.owner)) throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} did not read as a bounty; nothing was taken; next: check the id with omakase-box discover`);
   const root = dirname(workspace);
   // What this run makes is removed again if the take fails halfway (BT117); nothing else is ever removed.
   const madeRoot = !existsSync(root);
@@ -142,7 +142,7 @@ export function takeBounty(id: string): TakeResult {
     // A public clone of the bounty branch only, in Git's foreign mode: no hook, filter or merge driver runs. Git clones into an empty folder.
     git(root, ['clone', '--quiet', '--no-tags', '--single-branch', '--branch', facts.bountyBranch, remoteUrl(facts.repository), workspace]);
     const base = git(workspace, ['rev-parse', 'HEAD']);
-    if (base !== facts.baseCommit) throw new BountyRefused('bounty-branch-moved', `${facts.bountyBranch} is at ${base.slice(0, 12)} on GitHub, not the ${facts.baseCommit.slice(0, 12)} the board lists; nothing was taken; next: wait for the board to read the bounty again, then take it`);
+    if (base !== facts.baseCommit) throw new BountyRefused('bounty-branch-moved', `${facts.bountyBranch} is at ${base.slice(0, 12)} on GitHub, not the ${facts.baseCommit.slice(0, 12)} Omakase Box lists; nothing was taken; next: wait for Omakase Box to read the bounty again, then take it`);
     const branch = `box-solve/${id}`;
     git(workspace, ['switch', '--quiet', '-c', branch]);
     mkdirSync(join(workspace, '.git', 'omakase-box'), { recursive: true });

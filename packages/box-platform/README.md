@@ -6,7 +6,7 @@ Automatic payment uses the saved Stripe card only, to a solver whose Stripe acco
 
 A bounty's public answer says whether it is paid automatically (`automatic_payment`), to whom (`automatic_payment_to`) and what is owed or paid (`payment`).
 
-Every open bounty on a public GitHub repository, in one list. It never holds money and judges no solution. The design is [PLATFORM-UX.md](../../docs/box-v4/PLATFORM-UX.md).
+Every open bounty on a public GitHub repository, in one list. It never holds money and judges no solution. The design is in [docs/box-v4/design/](../../docs/box-v4/design/).
 
 Run it on this machine, with a GitHub stand-in and sample data; nothing leaves localhost:
 

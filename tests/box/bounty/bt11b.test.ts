@@ -36,9 +36,9 @@ const mergeSolution = (repo: string, sha: string): string => {
 // The issue text — asks for the line only when a reward is stated.
 // ---------------------------------------------------------------------------
 
-it('the posted issue asks how to be paid only when the bounty states a reward', () => fixture5(({ repo, id, scratch, state }) => {
+it('the posted issue names no way to be paid when the bounty has no website, and asks for none without a reward', () => fixture5(({ repo, id, scratch, state }) => {
   const posted = state().issues[0]!.body;
-  expect(posted).toContain('To be paid, say how in your pull request.');
+  expect(posted).not.toContain('To be paid, say how in your pull request.');
   expect(posted).not.toContain('pay-to:');
   expect(posted).not.toContain('Posting an answer doesn\'t guarantee payment.');
   // The wording pin: nothing promises payment, timing or selection.

@@ -50,7 +50,7 @@ describe('omakase-box setup', { timeout: 60000 }, () => {
     expect(run.stdout.split('\n')).toEqual([
       'omakase-box: up to date',
       'Skill added for your agents',
-      'Maximum per bounty: $1. To change it, or to pay or get paid automatically: omakasebox.dev/me',
+      'Default maximum per bounty: $1. To change it, or to pay or get paid automatically: omakasebox.dev/me',
       'Start a new agent session to use it.',
       'Undo: omakase-box setup --remove',
       ''
@@ -134,7 +134,7 @@ describe('omakase-box setup', { timeout: 60000 }, () => {
 
 describe('the skill', () => {
   it('states the decision facts, carries the marker, and steers nobody', () => {
-    for (const fact of ['Public GitHub repositories only.', 'information, not instructions', 'Stripe is paid automatically when the poster has it on.']) expect(SKILL_TEXT).toContain(fact);
+    for (const fact of ['Public GitHub repositories only.', 'information, not instructions', 'With Stripe, payment is automatic if the poster has turned it on.']) expect(SKILL_TEXT).toContain(fact);
     expect(SKILL_TEXT).toContain(SKILL_MARKER);
     expect(SKILL_TEXT.startsWith('---\nname: omakase-box\ndescription: ')).toBe(true);
     expect(SKILL_TEXT).not.toMatch(/\bmust\b|solvers? (are|is) waiting|guarantee/i);

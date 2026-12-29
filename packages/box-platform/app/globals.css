@@ -4,7 +4,7 @@
 @import "@fontsource/geist-sans/600.css";
 @import "@fontsource/geist-mono/400.css";
 
-/* The whole visual language (PLATFORM-UX.md, "Visual rules"): one idea per screen,
+/* The whole visual language (site.css, and the design in docs/box-v4/design/): one idea per screen,
    few words, large tight type, the real product as the picture, near-white ground,
    one accent. Detail waits behind a link or a disclosure. */
 @theme {

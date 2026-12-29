@@ -116,7 +116,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 ## memory
 
-**Job.** For every agent on the project, on any machine and host: remember where each bounty is and what to do next — the delegation record. Contract: `docs/box-v4/MEMORY-SPEC.md` (owner-approved, living).
+**Job.** For every agent on the project, on any machine and host: remember where each bounty is and what to do next — the delegation record.
 
 **Commands and options.** Every command saves through `record.ts` and `keep.ts`. Nothing is shared between copies but what GitHub holds: the bounty's issue, its branch, its pull requests and the comments on them (`rebuild.ts`).
 

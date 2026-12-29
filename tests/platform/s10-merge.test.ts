@@ -206,7 +206,7 @@ describe('read from GitHub', () => {
       expect(sideState(await paymentView(who), card, 45, 'closed-none')).toEqual({ kind: 'closed', label: 'Reward', sub: NOTE });
     }
     for (const who of [OTHER, undefined]) {
-      expect(sideState(await paymentView(who), card, 45, 'open')).toMatchObject({ kind: 'open', sub: 'Paid when a solution is accepted.' });
+      expect(sideState(await paymentView(who), card, 45, 'open')).toMatchObject({ kind: 'open', sub: 'For the solution that is accepted.' });
     }
     expect((await get('/api/me', OWNER)).bounties.list[0]).toMatchObject({ stage: 'solutions', by_hand: 41 });
     expect((await get('/api/me', SOLVER)).solutions.list[0]).toMatchObject({ stage: 'progress', note: 'Waiting for owner to accept it.' });

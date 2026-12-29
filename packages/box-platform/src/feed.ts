@@ -1,4 +1,4 @@
-// The machine interface's facts (PLATFORM-UX section 2): one entry and one detail,
+// The machine interface's facts: one entry and one detail,
 // built here and only here, for the feed, the detail file and MCP. A stranger's
 // text is only ever under poster_says.
 import { automaticTo, payingIds } from './charge.js';
@@ -16,7 +16,7 @@ const TASK_JSON_BYTES_MAX = 12_000;
 const SOLUTIONS_MAX = 50;
 const FEED_INPUTS = Object.keys(FIND_BOUNTIES.inputs);
 
-export const NOT_ON_BOARD = 'This bounty is not on the board. It may be mistyped, on a private repository (never listed), or not yet read from GitHub. Next: search the list (find_bounties, or /bounties.json).';
+export const NOT_ON_BOARD = 'This bounty is not on Omakase Box. It may be mistyped, on a private repository (never listed), or not yet read from GitHub. Next: search the list (find_bounties, or /bounties.json).';
 
 type EntryRow = Pick<BountyRow, 'id' | 'title' | 'amount' | 'poster' | 'repository' | 'language' | 'created_at' | 'work_commit' | 'issue_number' | 'changed'>;
 

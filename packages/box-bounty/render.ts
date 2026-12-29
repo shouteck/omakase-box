@@ -224,7 +224,7 @@ Post a bounty
   status [<id>]                see your bounties and their solutions
   look <id> <n>                read a solution
   accept <id> <n> <commit>     accept it; you then owe the reward
-  unaccept <id>                undo that, until payment starts
+  unaccept <id>                undo that, before it is merged or paid
   apply <id> <n> <commit>      merge it, which also accepts it
   close <id>                   end the bounty without a solution
 

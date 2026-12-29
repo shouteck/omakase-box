@@ -1,5 +1,5 @@
 // Who may see a payee's owner-only methods, and on what. The rule lives here and
-// nowhere else (PLATFORM-UX section 5, with D-2026-10-22-k43-decisions): only the
+// nowhere else (with D-2026-10-22-k43-decisions): only the
 // poster of one bounty, on that bounty's page, while it owes this solver, and at no other time.
 export type PaidEvent = { at: string; amount: number | null; withdrawn: number | null; to?: string | null };
 export type Receipt = { says: 'received'; record_at: string; at: string };

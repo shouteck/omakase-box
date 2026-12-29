@@ -37,7 +37,7 @@ describe('the board feed, as discover reads it', () => {
   });
 
   it.each([
-    { status: 404, problem: ': the board answered 404' },
+    { status: 404, problem: ': Omakase Box answered 404' },
     { status: 200, problem: ' did not return a page of bounties' }
   ])('discover names the feed and why it was unread after HTTP $status', ({ status, problem }) => {
     setBoardAddress(board);

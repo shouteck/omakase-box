@@ -27,17 +27,6 @@
    "references": []
   },
   {
-   "id": "memory-spec",
-   "table": "docs/box-v4/MEMORY-SPEC.md section 3",
-   "tests": [
-    "bt75.test.ts"
-   ],
-   "holds": "where each fact lives",
-   "wave": "BT75",
-   "built": false,
-   "references": []
-  },
-  {
    "id": "owner-surface",
    "table": "docs/box-v4/OWNER-SURFACE.md",
    "tests": [

@@ -259,7 +259,7 @@ describe('the pages', () => {
     const text = await page.locator('main').innerText();
     expect(text).toContain('Not on Omakase Box');
     // Restated (3c): the server's error line is not shown; the page says what it may be, as designed.
-    expect(text).toContain('It may be closed, private or above its owner\'s maximum.');
+    expect(text).toContain('If you just posted it, wait a minute. It may also be private or above its poster’s maximum.');
     await visit(page, '/board/?query=PRIVATE');
     await expect.poll(() => page.locator('main').innerText()).toContain('No bounty matches');
     await visit(page, '/');
@@ -725,7 +725,7 @@ describe('PF41: the empty board says what will be here and how one gets here', (
     try {
       await page.goto(`${board.url}/start/`);
       const text = await page.locator('main').innerText();
-      for (const words of ['Have these three', 'Say how money moves', 'Set your maximum. Add a card, and turn on automatic payment if you want it.', 'Maximum per bounty: $1. To change it, or to pay or get paid automatically: omakasebox.dev/me', 'Post this bug as a $1 bounty with Omakase Box.']) expect(text, words).toContain(words);
+      for (const words of ['Have these three', 'Say how money moves', 'Set your maximum. Add a card, and turn on automatic payment if you want it.', 'Default maximum per bounty: $1. To change it, or to pay or get paid automatically: omakasebox.dev/me', 'Post this bug as a $1 bounty with Omakase Box.']) expect(text, words).toContain(words);
       expect(await page.locator('.flow').nth(0).isVisible()).toBe(true);
       expect(await page.locator('.flow').nth(1).isVisible()).toBe(false);
       expect(await page.locator('.flow.show .steps button[aria-pressed="true"] b').innerText()).toBe('Ask');

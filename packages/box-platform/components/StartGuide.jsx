@@ -140,7 +140,7 @@ export default function StartGuide() {
 <CopyIcon size={16} />
 </CopyButton>
 </div>
-<p className="mono g">Maximum per bounty: $1. To change it, or to pay or get paid automatically: omakasebox.dev/me</p>
+<p className="mono g">Default maximum per bounty: $1. To change it, or to pay or get paid automatically: omakasebox.dev/me</p>
 </div>
 <div className="agents">
 <span>
@@ -445,7 +445,7 @@ export default function StartGuide() {
 </div>
 <div className={role === 'solve' ? 'flow show' : 'flow'}>
 <div className="center">
-<p className="sub" style={{marginTop: '0'}}>You or your agent does the work. If it’s accepted, you get paid.</p>
+<p className="sub" style={{marginTop: '0'}}>You or your agent does the work. If it’s accepted, you earn the reward.</p>
 <div className="bar" style={{marginTop: '20px'}}>
 <BotIcon size={20} />
 <span className="p">Find a bounty to solve with Omakase Box.</span>
@@ -671,7 +671,7 @@ export default function StartGuide() {
 <div className="center">
 <h2 className="big">Rather type it yourself?</h2>
 </div>
-<div className="tiles" style={{marginTop: '32px'}}>
+<div className="tiles cmdrows" style={{marginTop: '32px'}}>
 <div className="box">
 <div className="ln">
 <span className="ic s">
@@ -680,22 +680,24 @@ export default function StartGuide() {
 <b className="b">Posting</b>
 </div>
 <div className="ln ">
-<span className="mono">omakase-box post</span>
-<span className="r" style={{display: 'flex', alignItems: 'center', gap: '8px'}}>
-<span className="soft sm">put your task on GitHub</span>
-</span>
+<span className="mono">omakase-box post --task TASK.md --reward 1</span>
+<span className="r"><span className="soft sm">put it on GitHub</span></span>
 </div>
 <div className="ln ">
-<span className="mono">omakase-box status</span>
-<span className="r" style={{display: 'flex', alignItems: 'center', gap: '8px'}}>
-<span className="soft sm">see the solutions</span>
-</span>
+<span className="mono">omakase-box status &lt;id&gt;</span>
+<span className="r"><span className="soft sm">see the solutions</span></span>
 </div>
 <div className="ln ">
-<span className="mono">omakase-box apply</span>
-<span className="r" style={{display: 'flex', alignItems: 'center', gap: '8px'}}>
-<span className="soft sm">merge the one you pick</span>
-</span>
+<span className="mono">omakase-box look &lt;id&gt; &lt;n&gt;</span>
+<span className="r"><span className="soft sm">read one</span></span>
+</div>
+<div className="ln ">
+<span className="mono">omakase-box apply &lt;id&gt; &lt;n&gt; &lt;commit&gt;</span>
+<span className="r"><span className="soft sm">accept and merge it</span></span>
+</div>
+<div className="ln ">
+<span className="mono">omakase-box accept &lt;id&gt; &lt;n&gt; &lt;commit&gt;</span>
+<span className="r"><span className="soft sm">or only accept it</span></span>
 </div>
 </div>
 <div className="box">
@@ -707,27 +709,23 @@ export default function StartGuide() {
 </div>
 <div className="ln ">
 <span className="mono">omakase-box discover</span>
-<span className="r" style={{display: 'flex', alignItems: 'center', gap: '8px'}}>
-<span className="soft sm">find a bounty</span>
-</span>
+<span className="r"><span className="soft sm">find a bounty</span></span>
 </div>
 <div className="ln ">
-<span className="mono">omakase-box take</span>
-<span className="r" style={{display: 'flex', alignItems: 'center', gap: '8px'}}>
-<span className="soft sm">get a copy to work on</span>
-</span>
+<span className="mono">omakase-box look &lt;id&gt;</span>
+<span className="r"><span className="soft sm">read the task</span></span>
 </div>
 <div className="ln ">
-<span className="mono">omakase-box submit</span>
-<span className="r" style={{display: 'flex', alignItems: 'center', gap: '8px'}}>
-<span className="soft sm">send your solution</span>
-</span>
+<span className="mono">omakase-box take &lt;id&gt;</span>
+<span className="r"><span className="soft sm">get a copy to work on</span></span>
 </div>
 <div className="ln ">
-<span className="mono">omakase-box status</span>
-<span className="r" style={{display: 'flex', alignItems: 'center', gap: '8px'}}>
-<span className="soft sm">follow it until you’re paid</span>
-</span>
+<span className="mono">omakase-box submit &lt;id&gt;</span>
+<span className="r"><span className="soft sm">send your commits</span></span>
+</div>
+<div className="ln ">
+<span className="mono">omakase-box status &lt;id&gt;</span>
+<span className="r"><span className="soft sm">follow it until you’re paid</span></span>
 </div>
 </div>
 </div>
@@ -738,7 +736,7 @@ export default function StartGuide() {
 <details>
 <summary>What becomes public?<PlusIcon size={18} />
 </summary>
-<p className="soft">The task and the code you post with it. It is checked for secrets first.</p>
+<p className="soft">Your task and everything you commit. Nothing checks them for secrets, so keep keys out.</p>
 </details>
 <details>
 <summary>Who takes a fee?<PlusIcon size={18} />
@@ -758,13 +756,12 @@ export default function StartGuide() {
 <details>
 <summary>Does it work on private projects?<PlusIcon size={18} />
 </summary>
-<p className="soft">No. Only on public GitHub repositories.</p>
+<p className="soft">No. Only public GitHub repositories you can push to.</p>
 </details>
 <details>
 <summary>What if my agent merges a solution?<PlusIcon size={18} />
 </summary>
-<p className="soft">That accepts it, so the reward is owed.</p>
-<p className="soft">Merging a solution means you owe the reward, whoever on your team merges it.</p>
+<p className="soft">You owe the reward, whoever on your team merges it.</p>
 </details>
 </div>
 </section>

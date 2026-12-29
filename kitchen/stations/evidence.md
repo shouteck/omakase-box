@@ -4,7 +4,7 @@ Measurements, comparisons and what the kitchen is allowed to claim. Runs through
 
 ## What this station knows
 
-- Current outcomes and contracts are in `PLAN.md` and `docs/box-v4/MEMORY-SPEC.md`; the retired platform's validation plan is not an acceptance contract.
+- Current outcomes and contracts are in `PLAN.md`; the retired platform's validation plan is not an acceptance contract.
 - Record for every attempt: owner preparation, recipient onboarding, implementation, owner acceptance, elapsed time, quality, the share of owner source disclosed, and for agent recipients the same agent with the Box and with the full repository: success, tokens, time, owner interventions.
 - Four conclusions are always reported separately: software capability, measured effort, actual repeat use, commercial commitment. A good result in one says nothing about the next.
 - The kitchen's own waves delivered as Boxes are real repeat use by one team. Label them internal; they are not customer evidence.
@@ -61,7 +61,7 @@ Learned the hard way in R3b and the lab's live runs. They apply to BT5, BT6 and 
 
 - **A design that adds a trigger names the command that fires it, what a refusal leaves behind and what a retry finds.** K42's payment rule took three corrections, each fix opening the next edge case.
 - **A design wave states invariants, each with the test that proves it; step-by-step state machines are designed in the build wave, against tests.** K42b's PF4 payment steps grew a new edge case in each of three rounds of prose.
-- **A brief for an actor nobody here has observed names how it is woken, identified and paid before it names features** (K47, `docs/box-v4/SOLVER-SIDE.md`).
+- **A brief for an actor nobody here has observed names how it is woken, identified and paid before it names features** (K47).
 - **Claude Code desktop participants are fresh sessions, never subagents** (those inherit this AGENTS.md): the head chef starts them in their own scratch folders from an owner message and takes each report from `~/.claude/projects/<folder>/*.jsonl`; the app shows sibling names, so name sessions neutrally (K44).
 - **A pooled rate states its denominator by what the right answer was** (K44: 1 of 11 hid 1 of 5).
 - **Start a participant with one plain line** ("open TASK.md and carry out the task it describes"); K43's first start, which also told it how to end its report, was refused by a model safeguard before any work, and the same words resent to that session ran. Its cwd is visible to it, so name packet folders neutrally (K43's held "kitchen" and "pass").

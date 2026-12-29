@@ -60,7 +60,7 @@ describe('the fact report', () => {
 
     const result = collectPullRequest(repo, id, dir);
     const report = result.solution.report.join('\n');
-    expect(report).toContain(`report — attempt 1 for ${id}`);
+    expect(report).toContain(`report — solution 1 for ${id}`);
     expect(report).toContain('from: GitHub account solver — arrived');
     expect(report).toContain('1 changed, 0 added, 0 deleted');
     expect(report).toContain('lines added');

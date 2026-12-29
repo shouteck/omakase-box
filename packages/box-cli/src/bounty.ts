@@ -220,7 +220,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       const attempt = attemptText !== undefined && /^\d+$/.test(attemptText) ? Number.parseInt(attemptText, 10) : undefined;
       if (id === undefined || extraIds.length > 0
         || (attemptText !== undefined && attempt === undefined)) {
-        usageError('omakase-box apply [id] [<n> <commit>] [--reward <whole dollars>] [--repo <path>]');
+        usageError('omakase-box apply <id> <n> <commit> [--reward <whole dollars>] [--repo <path>]');
       }
       const applyRoot = resolveRepoRoot(repoPath(parsed), 'apply');
       sayActingOn(applyRoot);
@@ -279,10 +279,10 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
         if (mergeLine !== null) {
           say(`next: ${tooLarge?.next ?? `omakase-box look ${id} ${label} --full prints the whole change`}`);
           say(mergeLine);
-        } else say(`next: ${tooLarge?.next ?? `omakase-box look ${id} ${label} --full prints the whole change; omakase-box apply ${id} ${label} chooses this solution`}`);
+        } else say(`next: ${tooLarge?.next ?? `omakase-box look ${id} ${label} --full prints the whole change; omakase-box apply ${id} ${label} ${result.solution.commit.slice(0, 12)} chooses this solution`}`);
       } else {
         for (const line of solverBlock(result.diff.split('\n'))) say(line);
-        say(mergeLine ?? `next: omakase-box apply ${id} ${label} chooses this solution; omakase-box status ${id} shows what else waits`);
+        say(mergeLine ?? `next: omakase-box apply ${id} ${label} ${result.solution.commit.slice(0, 12)} chooses this solution; omakase-box status ${id} shows what else waits`);
       }
       }
     } else if (subcommand === 'accept' || subcommand === 'unaccept') {

@@ -71,14 +71,14 @@ export function lookBounty(root: string, id: string, n: number, options: { reado
   const own = `git diff --no-ext-diff --no-textconv --stat ${from} ${solution.commit}`;
   const outcome = gitOutcome(root, ['diff', ...diffArgs, from, solution.commit]);
   // A failed read, the output buffer's limit included, leaves part of a diff.
-  if (outcome.error !== undefined || outcome.status !== 0) throw new BountyRefused('solution-unreadable', `Git could not produce the whole change, or it is larger than the tool can read; nothing of it is shown; next: inspect it with your own git (${own}), or omakase-box apply ${id} ${solution.n} chooses this solution`);
+  if (outcome.error !== undefined || outcome.status !== 0) throw new BountyRefused('solution-unreadable', `Git could not produce the whole change, or it is larger than the tool can read; nothing of it is shown; next: inspect it with your own git (${own}), or omakase-box apply ${id} ${solution.n} ${solution.commit} chooses this solution`);
   const diff = outcome.stdout;
   const bytes = Buffer.byteLength(diff, 'utf8');
   if (bytes > LOOK_BYTES_MAX) {
     const listed = namesWithinCap(files);
     return {
       record, solution, files: listed, large: true, diff: null,
-      tooLarge: { reason: 'solution-too-large-to-show', bytes, limit: LOOK_BYTES_MAX, fileCount: files.length, filesOmitted: files.length - listed.length, next: `inspect it with your own git (${own}); omakase-box apply ${id} ${solution.n} chooses this solution` }
+      tooLarge: { reason: 'solution-too-large-to-show', bytes, limit: LOOK_BYTES_MAX, fileCount: files.length, filesOmitted: files.length - listed.length, next: `inspect it with your own git (${own}); omakase-box apply ${id} ${solution.n} ${solution.commit} chooses this solution` }
     };
   }
   const large = diff.split('\n').length > LOOK_DIFF_LIMIT;

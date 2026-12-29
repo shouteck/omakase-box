@@ -1,6 +1,6 @@
 # How the kitchen runs
 
-The rules are in [AGENTS.md](../../AGENTS.md). This file is the procedure. The reasons behind it are in [LESSONS-W002.md](LESSONS-W002.md).
+The rules are in [AGENTS.md](../../AGENTS.md). This file is the procedure. 
 
 ## Units of work
 
@@ -26,7 +26,7 @@ Keep ceremony in proportion: a one-command check needs no page of brief.
 ## Verification
 
 - `lint` checks only the board's three type-aware promise rules; verify reuses it when no linted file, config or lint toolchain input changed, and the hosted run also runs it after install.
-- **Acceptance is the hosted run** (K50, K82). A branch's is `gh workflow run verify.yml --ref wave/<id> -f run=full`: `checks` `success` on Linux and Windows, run id quoted. A branch push runs Linux only and ends in `quick`, a signal. Red, cancelled or missing is not a pass. The Mac run is in [PUBLISH.md](PUBLISH.md). A push whose branch touches only kitchen-read files skips the heavy jobs (K76, K79) and passes with those. If GitHub's machines are unavailable, a full local run is the fallback and the wave file says so. A push whose whole branch touches only files the kitchen suite reads runs kitchen and audit, others `skipped` (K76, K79): it passes with those. If GitHub's machines are unavailable, a full local run is the fallback and the wave file says so.
+- **Acceptance is the hosted run** (K50, K82). A branch's is `gh workflow run verify.yml --ref wave/<id> -f run=full`: `checks` `success` on Linux and Windows, run id quoted. A branch push runs Linux only and ends in `quick`, a signal. Red, cancelled or missing is not a pass. Before publishing to npm, a Mac run must have passed on the exact commit (K78: `gh run list --workflow verify.yml --commit <sha>` shows a `schedule` or `workflow_dispatch` run with conclusion `success` and a successful `macos-15` job; K82: a full run is also a dispatch, and has no macOS job, so it does not count). A push whose branch touches only kitchen-read files skips the heavy jobs (K76, K79) and passes with those. If GitHub's machines are unavailable, a full local run is the fallback and the wave file says so. A push whose whole branch touches only files the kitchen suite reads runs kitchen and audit, others `skipped` (K76, K79): it passes with those. If GitHub's machines are unavailable, a full local run is the fallback and the wave file says so.
 - **Local runs are for the files just touched**, while fixing; a full local run is no longer required before a merge. `--fresh` is only for a stated doubt about a record. Read master's latest run at kickoff and before the next merge; if it is red, the next wave is the fix.
 
 `node scripts/verify.mjs [suites...]` is the command both kinds of run use. It runs typecheck, build and the named suites on the host without a database, and writes one log per step plus `started.json` and `summary.json` under `.kitchen/runs/`. The exit code is the verdict: zero only when every step passed.

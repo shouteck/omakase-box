@@ -15,7 +15,7 @@ const SHARED_SKILLS = ['.agents', 'skills'] as const; // the folder agents that 
 const CLAUDE_SKILLS = ['.claude', 'skills'] as const; // the Claude folder, written only when ~/.claude exists
 const SHARED = '~/.agents/skills/omakase-box';
 const CLAUDE = '~/.claude/skills/omakase-box';
-const MAXIMUM_LINE = 'Maximum per bounty: $1. To change it, or to pay or get paid automatically: omakasebox.dev/me';
+const MAXIMUM_LINE = 'Default maximum per bounty: $1. To change it, or to pay or get paid automatically: omakasebox.dev/me';
 
 // The folders setup writes into; --remove looks in both, always.
 const writeFolders = (home: string): string[] => [join(home, ...SHARED_SKILLS, SKILL), ...(existsSync(join(home, '.claude')) ? [join(home, ...CLAUDE_SKILLS, SKILL)] : [])];

@@ -41,7 +41,7 @@ export function listGitHubAnswers(root: string, id: string, record = loadRecord(
   for (const { n, commit, author } of facts) {
     const files = pages(root, `repos/${repository}/pulls/${n}/files`);
     const names = files.map(file => isObject(file) && typeof file['filename'] === 'string' ? redact(quoteForeign(file['filename'])) : invalid('github-response-invalid', 'GitHub returned unreadable changed files; next: check gh and rerun the same command'));
-    lines.push(`  #${n} by ${author}: ${names.join(', ')}; collect: omakase-box look ${id} ${n} or omakase-box apply ${id} ${n} ${commit}`);
+    lines.push(`  #${n} by ${author}: ${names.join(', ')}; omakase-box look ${id} ${n} or omakase-box apply ${id} ${n} ${commit}`);
   }
   if (facts.length === 0) lines.push('  none open; wait for one or close the bounty');
   record.github.availablePullRequests = facts.map(({ n, commit, at, author }) => ({ n, commit, at, author }));
@@ -149,7 +149,7 @@ function pullRequestFlags(change: { changed: readonly string[]; added: readonly 
 
 function renderPullRequestReport(record: BountyRecord, n: number, headCommit: string, at: string, author: string, commits: number, change: { changed: readonly string[]; added: readonly string[]; deleted: readonly string[] }, merge: DryMerge, counts: { added: number; removed: number; binary: number }): string[] {
   const lines: string[] = [];
-  lines.push(`report — attempt ${n} for ${record.id}`);
+  lines.push(`report — solution ${n} for ${record.id}`);
   lines.push(`  from: GitHub account ${author} — arrived ${at}`);
   lines.push(`  change: ${commits} commit(s) on the bounty branch — ${change.changed.length} changed, ${change.added.length} added, ${change.deleted.length} deleted — ${counts.added} lines added, ${counts.removed} removed${counts.binary > 0 ? ` (${counts.binary} binary file(s))` : ''}`);
   if (merge.kind === 'clean') {

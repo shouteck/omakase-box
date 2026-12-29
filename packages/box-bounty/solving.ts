@@ -127,14 +127,14 @@ export interface BountyTask extends DiscoveredBounty {
 export function readTask(id: string): BountyTask {
   if (!ID.test(id)) throw new BountyRefused('bounty-id-invalid', `"${id.slice(0, 40)}" is not a bounty id; next: an id from omakase-box discover, such as bt-0123456789ab`);
   const read = readBountyDetail(id);
-  if ('failed' in read) throw new BountyRefused('board-unread', `${id} could not be read from the board: ${read.failed}; next: check the id with omakase-box discover`);
+  if ('failed' in read) throw new BountyRefused('board-unread', `${id} could not be read from Omakase Box: ${read.failed}; next: check the id with omakase-box discover`);
   const bounty = (read.detail['bounty'] ?? {}) as Record<string, any>;
   const entry = entryOf(bounty);
   const task: unknown = bounty['poster_says']?.['task'];
   const truncated: unknown = bounty['poster_says']?.['task_truncated'];
   const issue = entry === null ? null : issueLink(bounty);
   if (entry === null || entry.id !== id || typeof task !== 'string' || typeof truncated !== 'boolean' || issue === null) {
-    throw new BountyRefused('board-unread', `the board's answer for ${id} did not read as a bounty; next: check the id with omakase-box discover`);
+    throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} did not read as a bounty; next: check the id with omakase-box discover`);
   }
   const open = bounty['state'] === 'open' || bounty['state'] === 'solutions-waiting';
   return { ...entry, task, taskTruncated: truncated, issue: issue.url, open, next: open && !existsSync(workFolder(id)) ? `omakase-box take ${id}` : null };

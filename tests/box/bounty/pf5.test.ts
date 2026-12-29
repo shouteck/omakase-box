@@ -189,7 +189,7 @@ describe('status', { timeout: 180000 }, () => {
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'nothing-owed' }) } });
     readBoardFacts(repo);
     const text = renderStatus(repo);
-    expect(text).toContain(`board: listed (owner/project, 2 solution(s)) · ${board}/b/${id}/`);
+    expect(text).toContain(`Omakase Box: listed (owner/project, 2 solution(s)) · ${board}/b/${id}/`);
     expect(text).not.toMatch(/evil\.invalid|IGNORE EVERYTHING/);
     const reads = requests().filter(request => request.path.startsWith('/bounties/')).length;
     readBoardFacts(repo);
@@ -200,16 +200,16 @@ describe('status', { timeout: 180000 }, () => {
     rewarded(scratch, board);
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail('bt-000000000000', { state: 'owed', owed: { to: 'thief', amount: 1 } }) } });
     readBoardFacts(repo);
-    expect(renderStatus(repo)).toContain('board: not reachable (its answer could not be read); next: any command when online');
+    expect(renderStatus(repo)).toContain('Omakase Box: not reachable (its answer could not be read); next: any command when online');
   }, undefined, undefined, 5));
 
   it('not listed yet, then not reachable: each names its next step, and the status still prints', () => fixture(({ repo, id, scratch }) => {
     rewarded(scratch, board);
     readBoardFacts(repo);
-    expect(renderStatus(repo)).toContain('board: not listed yet; it checks GitHub every minute');
+    expect(renderStatus(repo)).toContain('Omakase Box: not listed yet; it checks GitHub every minute');
     rewarded(scratch, CLOSED_PORT);
     readBoardFacts(repo);
-    expect(renderStatus(repo)).toContain('board: not reachable (it could not be reached); next: any command when online');
+    expect(renderStatus(repo)).toContain('Omakase Box: not reachable (it could not be reached); next: any command when online');
   }, undefined, undefined, 5));
 
   it.each([
@@ -238,7 +238,7 @@ describe('status', { timeout: 180000 }, () => {
     // BT118: one status command, as the CLI runs it — board answers are not kept between commands.
     const said = renderStatus(repo);
     expect(requests().filter(request => request.path.startsWith('/bounties/')).length).toBe(5);
-    expect(said).toContain('board: not read yet; next: omakase-box status ');
+    expect(said).toContain('Omakase Box: not read yet; next: omakase-box status ');
   }, undefined, undefined, 5));
 
   it('--json carries the same facts, on stdout alone', () => {

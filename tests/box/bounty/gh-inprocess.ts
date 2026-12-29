@@ -15,12 +15,14 @@ export function inProcessGh(source: string): GitHubTransport {
   return (_root, args) => {
     let stdout = '';
     let stderr = '';
+    const exits: Array<() => void> = [];
     const own = {
       argv: [process.execPath, 'gh', ...args],
       env: process.env,
       execPath: process.execPath,
       platform: process.platform,
       exit: (code = 0): never => { throw new Ended(code); },
+      on: (_event: string, listener: () => void) => { exits.push(listener); },
       stdout: { write: (text: string) => { stdout += text; return true; } },
       stderr: { write: (text: string) => { stderr += text; return true; } }
     };
@@ -31,6 +33,7 @@ export function inProcessGh(source: string): GitHubTransport {
     let status = 0;
     try { script(load, own, ownConsole); }
     catch (error) { if (error instanceof Ended) status = error.code; else throw error; }
+    finally { for (const exit of exits) exit(); }
     return { status, stdout, stderr };
   };
 }

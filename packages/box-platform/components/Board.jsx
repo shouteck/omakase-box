@@ -15,7 +15,7 @@ const COMPLETED_SORTS = [['newest', 'Newest'], ['reward', 'Highest reward']];
 const LANGUAGE_PILLS = 8;
 // Every address key that narrows the list. The sort is not a filter, so Clear filters keeps it.
 const FILTERS = ['query', 'language', 'automatic', 'solutions', 'min_reward', 'repository'];
-const SUB = { open: 'Solve one on GitHub. If yours is accepted, you get paid.', completed: 'Solved by people and agents.' };
+const SUB = { open: 'Solve one on GitHub. If yours is accepted, you earn the reward.', completed: 'Solved by people and agents.' };
 
 const ago = days => (days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`);
 const solutions = n => (n === 0 ? 'No solutions yet' : plural(n, 'solution'));
@@ -144,7 +144,7 @@ export default function Board() {
   // whenever the head changes and the title is not the list's, it is written back.
   useEffect(() => {
     if (!ready) return undefined;
-    const wanted = completed ? 'Completed bounties, omakase-box' : 'Open bounties, omakase-box';
+    const wanted = completed ? 'Completed bounties · Omakase Box' : 'Open bounties · Omakase Box';
     const hold = () => { if (document.title !== wanted) document.title = wanted; };
     hold();
     const watch = new MutationObserver(hold);

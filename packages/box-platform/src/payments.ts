@@ -1,4 +1,4 @@
-// What a bounty's payment facts are, and what they add up to (PLATFORM-UX section 5).
+// What a bounty's payment facts are, and what they add up to.
 // Every rule is here, computed on read, so no count outlives a click, a refresh or a
 // purge. Each fact says whose word it is; none of this says who is right.
 import { chargeWords } from './charge-words.js';

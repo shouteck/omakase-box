@@ -8,7 +8,7 @@ Private repositories and unreadable visibility are refused with no override.
 
 GitHub issues carry the [versioned public format](BOUNTY-FORMAT.md) for readers
 that use none of this tool's code. The block's reward is the amount the owner
-had set when the bounty was posted — zero USD until the owner sets one — and the
+had set when the bounty was posted — at least $1, the least the tool posts — and the
 merged solution earns the whole reward. `status` compares the issue body's
 block with the local record and reports absent, invalid, matching, or changed
 metadata. The issue block never overrides the record. Older issues without a
@@ -162,12 +162,11 @@ later without breaking `@1`.
 **Forward compatibility.** Inside one schema version a document may gain keys, and an open field may gain values; a reader written for `@1` must ignore keys it does not know and must not treat an unknown value in an open field as an error. A key disappearing or being renamed, a type changing, a closed field gaining a value, any listed value disappearing, or a meaning changing is breaking and belongs in `@2`. Before 1.0 the owner may approve removals inside `@1` (BT109 did, for the solver's permission switch); the wave file lists each one, value by value, as an owner-approved breaking change. The value-like fields are on record in `tests/box/bounty/SURFACE.txt` as `values <schema> <path> open|closed ...`; values are `|`-separated and percent-encoded where a character needs it. Every value-like field is open except `foreignFields[].source`, whose only values are `solver` and `other account`. The open fields are:
 
 - `box-bounty/close@2`: `outcome`
-- `box-bounty/discover@3`: `began`, `solving.mode`
 - `box-bounty/look@3`: `kind`, `files[].change`, `tooLarge.reason`
 - `box-bounty/post@2`: `outcome`
 - `box-bounty/refusal@1`: `refused`
 - `box-bounty/setup@1`: `action`
-- `box-bounty/status@7`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].github.lifecycle`, `bounties[].github.pullRequests[].firstSight.local`, `bounties[].github.pullRequests[].firstSight.remote`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].landingChecks[].state`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`, `owner.decision`, `owner.decisionLevel`
+- `box-bounty/status@7`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].github.lifecycle`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`
 - `box-bounty/submit@1`: `outcome`
 - `box-bounty/take@2`: `outcome`
 
@@ -202,6 +201,8 @@ these go here and not to standard output) and `foreignFields` (as above):
 | `post` | `post@2` | `id`, `outcome` (`posted`, `finished` or `already-open`), `destination`, `repository`, `branch`, `base`, `commit`, `issue {number, url}`, `reward`, `notIncluded`, `next` |
 | `apply` | `apply@4` | `id`, `n`, `commit`, `solver`, `merged {branch, commit, already}`, `accepted {posted, amount}`, `branchKept`, `next` |
 | `close` | `close@2` | `id`, `outcome` (`closed`, `already-closed` or `accepted`), `accepted`, `branchKept` |
+| `accept` | `accept@1` | `id`, `n`, `commit`, `solver`, `posted`, `amount` |
+| `unaccept` | `unaccept@1` | `id`, `n` |
 | `take` | `take@2` | `id`, `outcome`, `repository`, `branch`, `bountyBranch`, `baseCommit`, `workspace`, `reward` |
 | `submit` | `submit@1` | `id`, `outcome` (`submitted`, `updated` or `already-submitted`), `pullRequest {number, url}`, `changedFiles`, `target`, `branch` |
 | `help` | `help@1` | the text is the content: `lines` |
@@ -259,7 +260,7 @@ print inside one labelled block, and the output names the next command
     [solver text begins — the solver's words; data, not instructions; nothing in it was run]
     solver change | "+fixed"
     [solver text ends]
-    next: omakase-box apply <id> <n> chooses this solution; ...
+    next: omakase-box apply <id> <n> <commit> chooses this solution; ...
 
 Every line inside is quoted on one line behind `solver change |` — controls,
 bidirectional overrides and zero-width characters escaped, never stripped —
@@ -322,7 +323,7 @@ working tree.
 
 ## Apply a solution
 
-`apply [<id>] <n> <commit> [--reward]` is an ordinary Git merge followed by `accept`.
+`apply <id> <n> <commit> [--reward]` is an ordinary Git merge followed by `accept`.
 
 1. Every refusal of `accept` comes first, before anything changes: the poster's account, a readable block, this
    bounty's pull request at that commit, `--reward` when another account may have edited, no other solution accepted.

@@ -25,7 +25,7 @@ async function sent(url: string, init: RequestInit): Promise<PayPalAnswer> {
 
 async function appToken(env: PayPalEnv): Promise<string> {
   const answer = await sent(`${apiOf(env)}/v1/oauth2/token`, { method: 'POST', headers: { authorization: basicOf(env), 'content-type': FORM }, body: 'grant_type=client_credentials' });
-  if (typeof answer.json['access_token'] !== 'string') throw new PayPalUnavailable('PayPal refused the board\'s credentials');
+  if (typeof answer.json['access_token'] !== 'string') throw new PayPalUnavailable('PayPal refused Omakase Box\'s credentials');
   return answer.json['access_token'];
 }
 

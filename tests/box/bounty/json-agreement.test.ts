@@ -202,7 +202,7 @@ describe('look <id>: a bounty\'s task, from the website alone', () => {
       // An issue address that is not this repository's on github.com is no bounty's.
       serve({ links: { page: null, issue: 'https://evil.invalid/issues/7' } });
       expect(refusal(['look', id])).toMatchObject({ status: 3, refused: 'board-unread' });
-      expect(refusal(['look', 'bt-ffffffffffff'])).toMatchObject({ status: 3, refused: 'board-unread', message: 'bt-ffffffffffff could not be read from the board: the board does not list it' });
+      expect(refusal(['look', 'bt-ffffffffffff'])).toMatchObject({ status: 3, refused: 'board-unread', message: 'bt-ffffffffffff could not be read from Omakase Box: Omakase Box does not list it' });
       expect(refusal(['look', '../x'])).toMatchObject({ status: 3, refused: 'bounty-id-invalid' });
       expect(refusal(['look', id, '--full'])).toMatchObject({ status: 2, refused: 'usage' });
       expect(refusal(['look'])).toMatchObject({ status: 2, refused: 'usage' });

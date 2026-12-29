@@ -134,9 +134,9 @@ describe('the pages', () => {
     const { page, close } = await fresh();
     try {
       await visit(page, '/');
-      expect(await page.title()).toBe('omakase-box');
+      expect(await page.title()).toBe('Omakase Box');
       await visit(page, '/start/');
-      expect(await page.title()).toMatch(/ · omakase-box$/);
+      expect(await page.title()).toMatch(/ · Omakase Box$/);
     } finally { await close(); }
   });
 
@@ -313,8 +313,8 @@ describe('the pages', () => {
 
   it.each([
     // Restated to the design's words (3c): the side card's small line and under-line, and the solutions' rows.
-    ['open', STATE_IDS.open, ['Reward', 'Paid when a solution is accepted.', 'Copy prompt', 'Paste it into your coding agent to solve this.'], 1],
-    ['solutions waiting', STATE_IDS.waiting, ['Reward', 'Paid when a solution is accepted.', '#61', 'by example-fern', '#62', 'by example-quill'], 1],
+    ['open', STATE_IDS.open, ['Reward', 'For the solution that is accepted.', 'Copy prompt', 'Paste it into your coding agent to solve this.'], 1],
+    ['solutions waiting', STATE_IDS.waiting, ['Reward', 'For the solution that is accepted.', '#61', 'by example-fern', '#62', 'by example-quill'], 1],
     ['merged', STATE_IDS.merged, ['Paid by hand', 'example-quill hasn\'t confirmed it yet.', '#63', '#64', 'by example-quill'], 0],
     ['more than one merged', STATE_IDS.moreThanOne, ['Owed to one solver', 'example-mara chooses between #65 and #66.'], 0],
     ['closed without a merge', STATE_IDS.closed, ['Reward', 'Closed. Nothing is owed.'], 0],
@@ -738,7 +738,7 @@ describe('the pages', () => {
     await visit(page, '/');
     await expect.poll(() => page.locator('main').innerText()).toContain('can’t finish,');
     const text = await page.locator('main').innerText();
-    for (const phrase of ['can’t finish,', 'finished.', 'Pay only for the solution that gets accepted.', 'Files like .env stay out.', 'Omakase Box never runs a solver’s code.', 'We never hold your money.', 'Automatic, one click, or by hand.', 'npx -y omakase-box setup']) expect(text).toContain(phrase);
+    for (const phrase of ['can’t finish,', 'finished.', 'Pay only for the solution that gets accepted.', 'Only your task and what you commit go public.', 'Omakase Box never runs a solver’s code.', 'We never hold your money.', 'Automatic, one click, or by hand.', 'npx -y omakase-box setup']) expect(text).toContain(phrase);
     expect(await page.locator('main a[href="/start/"]').count()).toBeGreaterThan(0);
     expect(await page.locator('main a[href="/board/"]').count()).toBeGreaterThan(0);
     await close();
