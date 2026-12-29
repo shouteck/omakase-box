@@ -42,7 +42,7 @@ describe('P4: a removed command or option is an unknown one', { timeout: 300000 
     ['export'], ['verify'], ['trace'], ['overview'],
     [...post, '--preview'], [...post, '--amount', '5'], [...post, '--price', '5'], [...post, '--budget', '5'], [...post, '--check'],
     [...post, '--setup'], [...post, '--guard'], ['status', ID, '--wait'], ['status', ID, '--timeout', '5'], ['status', '--comments'],
-    ['look', ID, '1', '--export'], ['look', ID, '1', '--from', 'folder'], ['apply', ID, '1', '--yes']
+    ['look', ID, '1', '--export'], ['look', ID, '1', '--from', 'folder'], ['accept', ID, '1', '--yes']
   ].map(args => [args.join(' '), args] as const))('omakase-box %s: one usage line, exit 2, no program started', (_name, args) => {
     const { ran, started } = run(args);
     expect(ran.stderr).toBe(USAGE);

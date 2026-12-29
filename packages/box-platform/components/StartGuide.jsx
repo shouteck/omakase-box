@@ -692,12 +692,8 @@ export default function StartGuide() {
 <span className="r"><span className="soft sm">read one</span></span>
 </div>
 <div className="ln ">
-<span className="mono">omakase-box apply &lt;id&gt; &lt;n&gt; &lt;commit&gt;</span>
-<span className="r"><span className="soft sm">accept and merge it</span></span>
-</div>
-<div className="ln ">
 <span className="mono">omakase-box accept &lt;id&gt; &lt;n&gt; &lt;commit&gt;</span>
-<span className="r"><span className="soft sm">or only accept it</span></span>
+<span className="r"><span className="soft sm">accept one</span></span>
 </div>
 </div>
 <div className="box">

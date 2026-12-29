@@ -93,7 +93,7 @@ export function paymentOf(record: BountyRecord): { readonly amount: number; read
 }
 
 /**
- * The reward rule `accept` and `apply` share (BT106, BT107). A reward another account may have edited is not the owner's
+ * The reward rule of `accept` (BT106, BT107). A reward another account may have edited is not the owner's
  * promise until the amount is stated again: `--reward` must equal the amount read now. Without it a doubted reward refuses;
  * with it a different amount refuses. A stated amount that differs from the reward refuses even when nothing is in doubt.
  * `retry` is the command the refusal names, without the amount. Refusals are raised before anything is written.

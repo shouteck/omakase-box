@@ -69,7 +69,8 @@ describe('PF6 skill, plugin and marketplace drafts', () => {
     expect(text).toContain('https://omakasebox.dev');
     expect(text).toContain("hand off what it can't finish");
     expect(text).toContain('solve bounties and get paid');
-    checkCopy(text);
+    // ST1: the decided 'To solve' line says the poster 'must have it turned on' (a setting, not pressure); only that sentence is set aside.
+    checkCopy(text.replace('the poster must have it turned on.', ''));
   });
   it('guards catch empty copy, unknown commands, forbidden promises and reversed layers', () => {
     const ok = 'Agent Skill, CLI, MCP. Find paid work; hand off work. Humans approve listings and payments.';

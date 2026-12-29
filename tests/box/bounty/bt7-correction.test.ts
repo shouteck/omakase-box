@@ -28,14 +28,14 @@ function collected(context: GithubFixture, extra: Record<string, string> = {}): 
   lookBounty(context.repo, context.id, 1);
 }
 
-it('an answer names look and apply; hidden characters are escaped in look output; a clashing apply has one next step', () => fixture(context => {
+it('an answer names look and accept; hidden characters are escaped in look output', () => fixture(context => {
   const hidden = 'right‮to-left \u009b[31m zero​width del\u007f';
   // The solver also adds a file with a reStructuredText heading and a file with hidden characters.
   collected(context, { 'README.rst': 'Title\n=======\n', 'notes.txt': `${hidden}\n` });
-  // An answer's report names look and apply.
+  // An answer's report names look and accept.
   const report = lookBounty(context.repo, context.id, 1).solution.report.join('\n');
   expect(report).toContain(`omakase-box look ${context.id} 1`);
-  expect(report).toContain(`omakase-box apply ${context.id} 1`);
+  expect(report).toContain(`omakase-box accept ${context.id} 1`);
   lookBounty(context.repo, context.id, 1);
   ownerCommits(context, 'app.txt', 'owner version\n');
   // One next step per bounty; one read from GitHub has no saved job context.
@@ -43,16 +43,9 @@ it('an answer names look and apply; hidden characters are escaped in look output
   expect(nexts(open)).toBe(1);
   expect(open).not.toContain('Saved job context');
 
-  // A clash is left as Git leaves it, with one next step. BT107: apply on a posted bounty names its pull request and commit.
-  const apply = cli(context.repo, 'apply', context.id, '1', commitFor(context.repo, context.id, 1) ?? '');
-  expect(apply.status).toBe(3);
-  expect(apply.stderr).toContain('#1 conflicts in app.txt; it is not accepted');
-  expect(apply.stderr.match(/next:/g)).toHaveLength(1);
-  // A clash accepts nothing, so status says nothing new about it.
-  expect(nexts(renderStatus(context.repo))).toBe(1);
   const look = cli(context.repo, 'look', '1');
   expect(look.status).toBe(0);
-  expect(look.stdout).toContain(`omakase-box apply ${context.id} 1`);
+  expect(look.stdout).toContain(`omakase-box accept ${context.id} 1`);
   for (const raw of ['‮', '\u009b', '​', '\u007f']) expect(look.stdout).not.toContain(raw);
   expect(look.stdout).toContain('written by the solver');
   expect(look.stdout).not.toContain('unlook');
@@ -71,7 +64,7 @@ it('asking which bounty lists each title, usage lists the commands of this wave,
   expect(which.stderr).toContain(`${second.id} "Mend the second thing"`);
   const usage = onGitHub(repo, () => cli(repo, 'look', first.id, '--full'));
   expect(usage.status).toBe(2);
-  for (const line of ['status [<id>]', 'look <id> <n>', 'apply <id> <n> <commit>', 'close <id>']) expect(usage.stderr).toContain(line);
+  for (const line of ['status [<id>]', 'look <id> <n>', 'accept <id> <n> <commit>', 'close <id>']) expect(usage.stderr).toContain(line);
   expect(usage.stderr).not.toContain('unlook');
   expect(quoteForeign('a‮b\u009bc​d\u007fe⁦f\u001bg')).toBe('"a\\u202eb\\u009bc\\u200bd\\u007fe\\u2066f\\u001bg"');
   expect(quoteForeign('plain "quoted" path/with spaces.txt')).toBe(JSON.stringify('plain "quoted" path/with spaces.txt'));

@@ -70,9 +70,9 @@ describe('BT38 contract guarantees proven directly', () => {
   it('PL3 (review and decide): their refusals name a next step', { timeout: 120000 }, () => {
     const world = sharedPostedFixture();
     world.run(() => {
-      const result = cli(world.repo, ['apply', world.id]);
+      const result = cli(world.repo, ['accept', world.id, '1', 'abc']);
       const out = `${result.stdout}\n${result.stderr}`;
-      expect(result.status, `apply that names no pull request exited 0 —\n${out}`).not.toBe(0);
+      expect(result.status, `accept that names no commit exited 0 —\n${out}`).not.toBe(0);
       expect(out).toContain('(commit-missing)');
       expect(out).toMatch(/next: /);
       const review = cli(world.repo, ['look', world.id, '999']);

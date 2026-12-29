@@ -2,7 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, closeBounty, listGitHubAnswers, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
+import { closeBounty, listGitHubAnswers, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
+import { acceptOnly, mergeAndAccept, mergeByHand } from './finish.js';
 import { CLI_DIST, fingerprint, git, readRecordRaw, recordFilePath, unfinishedId, runRoot, write } from './support.js';
 import { resolveProgram } from '../../../packages/box-bounty/program.js';
 import { git as objectGit, gitWriteBlob } from '../../../packages/box-bounty/git.js';
@@ -172,17 +173,16 @@ describe('GitHub bounty destination, entirely offline', () => {
     const before = fingerprint(repo);
     lookBounty(repo, id, 1);
     expect(fingerprint(repo)).toEqual(before);
-    const applied = applyBounty(repo, id, 1, { commit: headOfPull({ state }, 1) });
+    const applied = mergeAndAccept(repo, id, 1, { commit: headOfPull({ state }, 1) });
     expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('fixed\n');
     expect(state().issues[0]!.state).toBe('closed');
     // BT107: the acceptance is posted before the decision, so the decision is the last comment.
     expect(state().comments.at(-1)!.body).toContain(`omakase accept ${id} #1`);
     expect(git(bare, ['branch', '--list', 'box-bounty/*'])).toBe('');
     expect(git(bare, ['branch', '--list', 'main'])).toContain('main');
-    applyBounty(repo, id, 1, { commit: headOfPull({ state }, 1) });
-    // The accept comment is the only one; a second apply posts nothing more.
+    mergeAndAccept(repo, id, 1, { commit: headOfPull({ state }, 1) });
+    // The accept comment is the only one; a second accept posts nothing more.
     expect(state().comments).toHaveLength(1);
-    expect(git(repo, ['rev-parse', 'HEAD'])).toBe(applied.merged.commit);
     expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('fixed\n');
   }, { prAuthor: 'solver' }));
 
@@ -198,7 +198,7 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(fingerprint(repo)).toEqual(before);
     // Any account's answer may be applied — the solver's script lands as bytes,
     // never as a process.
-    expect(applyBounty(repo, id, 1, { commit: solution }).merged.already).toBe(false);
+    mergeAndAccept(repo, id, 1, { commit: solution });
     expect(readFileSync(join(repo, 'check.cjs'), 'utf8')).toContain('process.exit(0)');
     expect(existsSync(sentinel)).toBe(false);
   }));
@@ -275,10 +275,11 @@ describe('GitHub bounty destination, entirely offline', () => {
   it('keeps the merge when the accept cannot be written, and the rerun accepts without another merge', () => postedFixture(({ repo, id, update, state }) => {
     update({ fail: '/comments', failWritesOnly: true });
     const commit = headOfPull({ state }, 1)!;
-    refused(() => applyBounty(repo, id, 1, { commit }), 'accept-incomplete');
+    mergeByHand(repo, id, 1, commit);
+    refused(() => acceptOnly(repo, id, 1, { commit }), 'github-command-failed');
     const merge = git(repo, ['rev-parse', 'HEAD']);
     update({ fail: undefined, failWritesOnly: undefined });
-    applyBounty(repo, id, 1, { commit });
+    mergeAndAccept(repo, id, 1, { commit });
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(merge);
     expect(state().comments.map(comment => comment.body)).toEqual([`omakase accept ${id} #1 ${commit}`]);
   }, { collected: true, prAuthor: 'solver' }));
@@ -287,7 +288,7 @@ describe('GitHub bounty destination, entirely offline', () => {
     const commit = headOfPull({ state }, 1)!;
     const body = `omakase accept ${id} #1 ${commit}`;
     update({ comments: [{ body, user: { login: 'stranger' } }] });
-    applyBounty(repo, id, 1, { commit });
+    mergeAndAccept(repo, id, 1, { commit });
     expect(state().comments.filter(comment => comment.user.login === 'owner').map(comment => comment.body)).toEqual([body]);
     expect(state().issues[0]!.state).toBe('closed');
   }, { collected: true, prAuthor: 'solver' }));
@@ -305,7 +306,8 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(cli('answer', id).status).toBe(2);
     const collected = cli('look', id, '1');
     expect(collected.status).toBe(0); expect(collected.stdout).toContain('solution 1');
-    expect(cli('apply', id, '1', headOfPull({ state }, 1) ?? '').status).toBe(0);
+    mergeByHand(repo, id, 1, headOfPull({ state }, 1)!);
+    expect(cli('accept', id, '1', headOfPull({ state }, 1)!).status).toBe(0);
     expect(state().issues[0]!.state).toBe('closed');
     // `undo` is gone: the agent's own git revert reverses the merge it named.
     expect(cli('undo', id).status).toBe(2);

@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { acceptBounty } from '../../../packages/box-bounty/accept.js';
+import { acceptBounty } from '../../../packages/box-bounty/close.js';
 import { attemptStatus, setSubmitPauseForTests, submitTakenResult, takenOverview } from '../../../packages/box-bounty/attempt.js';
 import { BOARD_DEFAULT } from '../../../packages/box-bounty/board.js';
 import { postBounty } from '../../../packages/box-bounty/post.js';

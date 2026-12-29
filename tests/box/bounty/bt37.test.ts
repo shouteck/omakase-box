@@ -1,7 +1,4 @@
 // BT37 — the five fixes real use exposed:
-//  1. `apply` says the merge is local to this checkout and the exact publish
-//     command (git's own ahead/upstream convention) — the tool never pushes
-//     (its designed close-up removes only the bounty branch, nothing else).
 //  2. status counts waiting, uncollected pull requests — never
 //     "no solution yet" beside one; --json's lastActivityAt follows.
 //  3. describe names the case a solver cannot help either.
@@ -22,15 +19,6 @@ import type { BountyRecord } from '../../../packages/box-bounty/index.js';
 const box = (cwd: string, args: string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
 
-// Matches the warning without naming the records folder — record-access
-// guard keeps that spelling out of test files (support.ts is the only
-// allowed reader).
-const PUBLISH_LINE = /^next: git push/;
-
-// What the apply run must NOT move: the remote's main and every pull ref.
-// (The bounty branch's removal is the designed close-up, not a publish.)
-const remoteSafeRefs = (bare: string): string =>
-  git(bare, ['for-each-ref', 'refs/heads/main', 'refs/pull']);
 
 // A minimal record shape for the two age helpers — enough fields for
 // attemptsOf and the posted event, typed as what they read.
@@ -43,56 +31,19 @@ const recordWith = (fields: Record<string, unknown>): BountyRecord => ({
 
 const PR = (n: number, commit: string, at: string) => ({ n, commit, at });
 
-describe('1. an applied merge says it is local and how it reaches GitHub', () => {
-  it('with an upstream: ahead count and `git push`; main and pull refs untouched', () => postedFixture(({ repo, id, bare }) => {
-    // Give main an upstream without a fetch: the remote-tracking ref plus the
-    // branch config lines git push -u would have written.
-    git(repo, ['update-ref', 'refs/remotes/origin/main', git(repo, ['rev-parse', 'main'])]);
-    git(repo, ['config', 'branch.main.remote', 'origin']);
-    git(repo, ['config', 'branch.main.merge', 'refs/heads/main']);
-    const remoteBefore = remoteSafeRefs(bare);
-    const run = box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']);
-    expect(run.status).toBe(0);
-    expect(run.stdout).toContain('Merged: #1 into main as ');
-    const line = run.stdout.split('\n').find(l => PUBLISH_LINE.test(l));
-    expect(line, `no publish line in:\n${run.stdout}`).toBe('next: git push');
-    expect(remoteSafeRefs(bare)).toBe(remoteBefore);
-  }, { prAuthor: 'solver' }));
-
-  it('with no upstream: `git push -u origin <branch>`; main and pull refs untouched', () => postedFixture(({ repo, id, bare }) => {
-    const remoteBefore = remoteSafeRefs(bare);
-    const run = box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']);
-    expect(run.status).toBe(0);
-    const line = run.stdout.split('\n').find(l => PUBLISH_LINE.test(l));
-    expect(line, `no publish line in:\n${run.stdout}`).toBe('next: git push -u origin main');
-    expect(remoteSafeRefs(bare)).toBe(remoteBefore);
-  }, { prAuthor: 'solver' }));
-
-  it('detached HEAD: the local fact without a fabricated publish command', () => postedFixture(({ repo, id, bare }) => {
-    git(repo, ['checkout', '-q', '--detach', 'HEAD']);
-    const remoteBefore = remoteSafeRefs(bare);
-    const run = box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']);
-    expect(run.status).toBe(0);
-    expect(run.stdout).toContain('Merged: #1 into HEAD as ');
-    expect(run.stdout).not.toContain('git push');
-    expect(remoteSafeRefs(bare)).toBe(remoteBefore);
-  }, { prAuthor: 'solver' }));
-
-});
-
 describe('2. status never says "no solution yet" while a pull request waits', () => {
   it('a draft appears as waiting only after it is ready for review', () => postedFixture(({ repo, id, state, update }) => {
     update({ prs: state().prs.map(pr => ({ ...pr, draft: true })) });
     const draft = box(repo, ['status', id]);
     expect(draft.status).toBe(0);
     expect(draft.stdout).toContain('no solution yet');
-    expect(draft.stdout).not.toContain(`omakase-box apply ${id}`);
+    expect(draft.stdout).not.toContain(`omakase-box accept ${id}`);
 
     update({ prs: state().prs.map(pr => ({ ...pr, draft: false })) });
     const submitted = box(repo, ['status', id]);
     expect(submitted.status).toBe(0);
     expect(submitted.stdout).toContain('1 solution(s) waiting');
-    expect(submitted.stdout).toContain(`omakase-box apply ${id}`);
+    expect(submitted.stdout).toContain(`omakase-box accept ${id}`);
   }));
 
   it('a waiting uncollected pull request shows "1 solution(s) waiting"', () => postedFixture(({ repo, id }) => {

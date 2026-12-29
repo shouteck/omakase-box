@@ -25,7 +25,7 @@ const WRITE_DIR = process.env['BT62_WRITE'];
 export const OWNERS: Readonly<Record<string, string>> = {
   'box-bounty/status@8': 'json-agreement', 'box-bounty/look@3': 'json-agreement',
   'box-bounty/help@1': 'bt61-journey',
-  'box-bounty/post@2': 'bt61-journey', 'box-bounty/apply@4': 'bt61-journey',
+  'box-bounty/post@2': 'bt61-journey',
   'box-bounty/close@2': 'bt61-journey',
   'box-bounty/setup@1': 'bt61-journey',
   'box-bounty/refusal@1': 'bt61',
@@ -286,7 +286,7 @@ const bountyStage = typeSource('packages/box-bounty/record.ts', 'BountyStage');
 
 /** The contract's open/closed table. Open is the default; `source` is closed because solver/other account is a fact of who wrote the text. */
 export const VALUE_FIELDS: readonly ValueField[] = [
-  ...['apply', 'close', 'discover', 'look', 'status', 'submit', 'take'].map(schema => foreign(`box-bounty/${schema}@${({ apply: 4, close: 2, status: 8, look: 3, discover: 3, take: 2 } as Record<string, number>)[schema] ?? 1}`)),
+  ...['close', 'discover', 'look', 'status', 'submit', 'take'].map(schema => foreign(`box-bounty/${schema}@${({ close: 2, status: 8, look: 3, discover: 3, take: 2 } as Record<string, number>)[schema] ?? 1}`)),
   { schema: 'box-bounty/status@8', path: 'bounties[].stage', openness: 'open', source: bountyStage },
   { schema: 'box-bounty/status@8', path: 'bounties[].notAccepted[].state', openness: 'open', source: typeSource('packages/box-bounty/accept.ts', 'NotAccepted', 'state') },
   { schema: 'box-bounty/status@8', path: 'bounties[].github.state', openness: 'open', source: typeSource('packages/box-bounty/gh.ts', 'GitHubPublication', 'issueState') },

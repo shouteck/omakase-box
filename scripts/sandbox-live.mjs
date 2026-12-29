@@ -276,7 +276,7 @@ export function gitHelperEnv() {
  * The context the six runs use. `o` holds the addresses and the workspaces; the stand-in tests pass local addresses and the live
  * script passes the real ones. Calls: tool (the built CLI as owner or solver), board (the board's own routes with a session),
  * solverSubmit (take, commit, push, submit), payments (Stripe's list, every page), paypalCapture (PayPal's capture by the id the board recorded), paypalList
- * (PayPal's reporting list, every page; --check-paypal only), land, refresh, and the card and
+ * (PayPal's reporting list, every page; --check-paypal only), merge, land, refresh, and the card and
  * connection rows the script itself may change.
  */
 export function buildContext(o) {
@@ -353,6 +353,7 @@ export function buildContext(o) {
     },
     /** PayPal's reporting list for the bounty: every page. Delayed by up to three hours; used by --check-paypal. */
     paypalList: (id) => paypalPayments(o.paypal.api, o.paypal.clientId, o.paypal.secret, id, o.now()),
+    merge: async (sha) => { gitRun(o.ownerWorkspace, o.env('owner'), 'merge', '-q', '--no-edit', sha); },
     land: async () => {
       gitRun(o.ownerWorkspace, o.env('owner'), 'fetch', '-q', o.land, 'main');
       gitRun(o.ownerWorkspace, o.env('owner'), 'merge', '-q', '--ff-only', 'FETCH_HEAD');

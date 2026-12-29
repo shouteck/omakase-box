@@ -451,7 +451,10 @@ describe('a disputed payment, end to end', () => {
 
 describe('the feed', () => {
   it('the how-to text tells a solver where to connect a way to be paid, on the address asked', async () => {
-    expect(await (await send(null, '/llms.txt')).text()).toContain(`raise it at ${ORIGIN}/me/. They can also add a card and turn on automatic payment there.\n- Solving: connect a way to get paid on the same page before your solution is accepted. With Stripe, payment is automatic if the poster has turned it on.`);
+    const llms = await (await send(null, '/llms.txt')).text();
+    expect(llms).toContain(`the owner's maximum: $1 until they raise it at ${ORIGIN}/me/.`);
+    expect(llms).toContain(`Posters and solvers set this up themselves at ${ORIGIN}/me/. An agent cannot do it for them.`);
+    expect(llms).not.toContain('omakasebox.dev');
   });
 });
 

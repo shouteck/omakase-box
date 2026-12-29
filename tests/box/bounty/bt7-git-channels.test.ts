@@ -3,7 +3,8 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
-import { applyBounty, closeBounty, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
+import { closeBounty, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
+import { acceptOnly, mergeByHand } from './finish.js';
 import { asOneCommand, git as safeGit, gitOutcome } from '../../../packages/box-bounty/git.js';
 import { fixture } from './github-fixture.js';
 import { git, makeRepo, runRoot, write } from './support.js';
@@ -63,14 +64,16 @@ it('does not invoke a repository-relative signing program for a tool commit', ()
   expect(git(repo, ['config', '--get', 'commit.gpgSign'])).toBe('true');
 });
 
-it('keeps reference hooks disabled through look, apply and close', () => fixture(context => {
+it('keeps reference hooks disabled through look, accept and close', () => fixture(context => {
   context.pr('solver'); lookBounty(context.repo, context.id, 1);
+  // The poster's own merge runs the poster's hooks, so it is made before they are set.
+  mergeByHand(context.repo, context.id, 1, headOfPull(context, 1) ?? '');
   const marker = join(context.scratch, 'reference-ran');
   const hooks = join(context.scratch, 'reference-hooks'); mkdirSync(hooks);
   program(hooks, 'reference-transaction', marker, 0);
   git(context.repo, ['config', 'core.hooksPath', hooks]);
   lookBounty(context.repo, context.id, 1);
-  expect(applyBounty(context.repo, context.id, 1, { commit: headOfPull(context, 1) }).merged.already).toBe(false);
+  acceptOnly(context.repo, context.id, 1, { commit: headOfPull(context, 1) });
   expect(existsSync(marker)).toBe(false);
   expect(closeBounty(context.repo, context.id).outcome).toBe('accepted');
   expect(existsSync(marker)).toBe(false);

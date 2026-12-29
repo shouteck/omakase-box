@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { applyBounty, lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
+import { lookBounty, postBounty } from '../../../packages/box-bounty/index.js';
+import { mergeAndAccept } from './finish.js';
 import { fixture } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
 import { git, runRoot, write } from './support.js';
@@ -65,7 +66,7 @@ function filteredBounty(context: GithubFixture): Armed & { readonly id: string }
 
 const files = { 'app.txt': 'broken\n', 'untouched.txt': 'owner bytes\n' };
 
-it('a clean apply leaves the working-tree form and a clean status; look prints the stored form and runs no filter; undo is clean too', () => fixture(context => {
+it('a clean merge leaves the working-tree form and a clean status; look prints the stored form and runs no filter; undo is clean too', () => fixture(context => {
   const filter = filteredBounty(context);
   filter.clear();
   // `look` reads the change off objects: the printed diff shows the stored
@@ -75,15 +76,15 @@ it('a clean apply leaves the working-tree form and a clean status; look prints t
   expect(filter.log()).toEqual([]);
 
   filter.clear();
-  expect(applyBounty(context.repo, filter.id, 1, { commit: headOfPull(context, 1) }).merged.already).toBe(false);
+  mergeAndAccept(context.repo, filter.id, 1, { commit: headOfPull(context, 1) });
   expect(readFileSync(join(context.repo, 'new.dat'), 'utf8')).toBe('solver new\n');
   expect(readFileSync(join(context.repo, 'secret.dat'), 'utf8')).toBe('committed plaintext\n');
   expect(git(context.repo, ['cat-file', 'blob', 'HEAD:new.dat'])).toBe('ENC:solver new');
   expect(trackedChanges(context.repo)).toEqual([]);
   expect(filter.ranIn(context.repo).some(line => line.startsWith('smudge '))).toBe(true);
 
-  // Reversal is ordinary Git now — `undo` is gone and the merge `apply`
-  // landed reverts like any merge, with the owner's own filter running as
+  // Reversal is ordinary Git now — `undo` is gone and the merge
+  // reverts like any merge, with the owner's own filter running as
   // plain Git runs it.
   git(context.repo, ['-c', 'user.name=t', '-c', 'user.email=t@t', 'revert', '--no-edit', '-m', '1', 'HEAD']);
   expect(existsSync(join(context.repo, 'new.dat'))).toBe(false);

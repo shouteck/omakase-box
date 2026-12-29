@@ -92,13 +92,6 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       '--json': { help: 'print one JSON document (schema box-bounty/look@3) instead of text' }
     }
   },
-  apply: {
-    label: 'omakase-box apply', usage: 'omakase-box apply <id> <n> <commit> [--reward <whole dollars>] [--repo <path>]',
-    blurb: 'merge a solution into your current branch; this also accepts it',
-    example: 'omakase-box apply bt-a1b2c3d4e5f6 62 3f2a9c1',
-    positionals: 3,
-    values: { '--repo': REPO, '--reward': { ...AMOUNT, help: 'the reward the bounty states as read now; needed when another account may have edited it' } }
-  },
   close: {
     label: 'omakase-box close', usage: 'omakase-box close [<id>] [--repo <path>]',
     blurb: 'end a bounty without a solution',
@@ -143,7 +136,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
 export const BOUNTY_COMMANDS: Readonly<Record<string, CommandSpec>> = Object.fromEntries(Object.entries(BASE_COMMANDS).map(([name, spec]) =>
   spec.switches?.['--json'] !== undefined ? [name, spec] : [name, {
     ...spec, // the usage string is left as it was: the entry points print it in the top-level listing (BT61: text is byte-identical)
-    switches: { ...(spec.switches ?? {}), '--json': { help: `print one JSON document (schema box-bounty/${name}@${({ apply: 4, close: 2 } as Record<string, number>)[name] ?? 1}) instead of text` } }
+    switches: { ...(spec.switches ?? {}), '--json': { help: `print one JSON document (schema box-bounty/${name}@${({ close: 2 } as Record<string, number>)[name] ?? 1}) instead of text` } }
   }]));
 
 export interface ParsedOptions {

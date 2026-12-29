@@ -3,9 +3,10 @@ import * as bounty from '../../../packages/box-bounty/index.js';
 import { postedFixture } from './github-fixture.js';
 import { git, write } from './support.js';
 import { join } from 'node:path';
+import { acceptOnly } from './finish.js';
 
 describe('PF6 moved-head next step', () => {
-  it('look reads the head as it is now; apply of the head shown before refuses and merges nothing', () => postedFixture(({ repo, bare, scratch, id, state, update }) => {
+  it('look reads the head as it is now; accept of the head shown before refuses and merges nothing', () => postedFixture(({ repo, bare, scratch, id, state, update }) => {
     const first = bounty.lookBounty(repo, id, 1);
     const solver = join(scratch, 'pf6-review');
     git(repo, ['clone', '--quiet', bare, solver]);
@@ -19,7 +20,7 @@ describe('PF6 moved-head next step', () => {
     bounty.renderStatus(repo, { id });
     expect(bounty.lookBounty(repo, id, 1).solution.commit).toBe(second);
     const before = git(repo, ['rev-parse', 'HEAD']);
-    expect(() => bounty.applyBounty(repo, id, 1, { commit: first.solution.commit })).toThrow(expect.objectContaining({ reason: 'pull-request-moved' }));
+    expect(() => acceptOnly(repo, id, 1, { commit: first.solution.commit })).toThrow(expect.objectContaining({ reason: 'pull-request-moved' }));
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(before);
   }));
 });

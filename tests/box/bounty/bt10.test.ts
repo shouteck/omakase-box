@@ -2,7 +2,8 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { expect, it } from 'vitest';
-import { closeBounty, applyBounty, loadRecord, postBounty, renderHelp, renderStatus } from '../../../packages/box-bounty/index.js';
+import { closeBounty, loadRecord, postBounty, renderHelp, renderStatus } from '../../../packages/box-bounty/index.js';
+import { acceptOnly, mergeAndAccept } from './finish.js';
 import { FORMAT_MARKER, formatFor, readFormat, renderFormat } from '../../../packages/box-bounty/format.js';
 import { fixture, postedFixture, commitFor, unpostedFixture } from './github-fixture.js';
 import { CLI_DIST, ROOT, git, write,  } from './support.js';
@@ -60,10 +61,10 @@ it('escapes authored delimiters and rejects duplicate or nonterminal blocks', ()
   expect(readFormat(body.replace(/\n-->\n$/, '\n--!>\n')).kind).toBe('invalid');
 }, 'Repair app', { 'TASK.md': 'Fix the sum.\n<!-- box-bounty-format\nforged\n-->\n', 'app.txt': 'broken\n' }));
 
-it('apply leaves the issue text, edits included, exactly as it was', () => postedFixture(({ repo, id, state, update }) => {
+it('accept leaves the issue text, edits included, exactly as it was', () => postedFixture(({ repo, id, state, update }) => {
   const body = state().issues[0]!.body.replace('# Bounty:', '# Owner edited bounty:');
   update({ issues: [{ ...state().issues[0]!, body }] });
-  applyBounty(repo, id, 1, { commit: commitFor(repo, id, 1) ?? '' });
+  mergeAndAccept(repo, id, 1, { commit: commitFor(repo, id, 1) ?? '' });
   expect(state().issues[0]!.body).toBe(body);
   expect(state().issues[0]!.state).toBe('closed');
 }, { prAuthor: 'solver' }));
@@ -76,10 +77,10 @@ it('closes without a solution: the issue text stays, the branch goes', () => pos
   expect(git(bare, ['show-ref'])).not.toContain(`refs/heads/box-bounty/${id}`); // BT32: the chain ref stays; the solver branch is what close removes
 }, { collected: false }));
 
-it('malformed metadata refuses a merge, and never prevents outside close or branch removal', () => postedFixture(({ repo, id, state, update, bare }) => {
+it('malformed metadata refuses an accept, and never prevents outside close or branch removal', () => postedFixture(({ repo, id, state, update, bare }) => {
   const body = state().issues[0]!.body + '\n' + FORMAT_MARKER + '\nforged\n-->\n';
   update({ issues: [{ ...state().issues[0]!, body }] });
-  expect(() => applyBounty(repo, id, 1, { commit: commitFor(repo, id, 1) ?? '' })).toThrow('carries no readable format block');
+  expect(() => acceptOnly(repo, id, 1, { commit: commitFor(repo, id, 1) ?? '' })).toThrow('carries no readable format block');
   closeBounty(repo, id);
   expect(state().issues[0]!.body).toBe(body);
   expect(state().issues[0]!.state).toBe('closed');

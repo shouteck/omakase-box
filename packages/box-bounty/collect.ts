@@ -42,7 +42,7 @@ export function listGitHubAnswers(root: string, id: string, record = loadRecord(
   for (const { n, commit, author } of facts) {
     const files = pages(root, `repos/${repository}/pulls/${n}/files`);
     const names = files.map(file => isObject(file) && typeof file['filename'] === 'string' ? redact(quoteForeign(file['filename'])) : invalid('github-response-invalid', 'GitHub returned unreadable changed files; next: check gh and rerun the same command'));
-    lines.push(`  #${n} by ${author}: ${names.join(', ')}; omakase-box look ${id} ${n} or omakase-box apply ${id} ${n} ${commit}`);
+    lines.push(`  #${n} by ${author}: ${names.join(', ')}; omakase-box look ${id} ${n} or omakase-box accept ${id} ${n} ${commit}`);
   }
   if (facts.length === 0) lines.push('  none open; wait for one or close the bounty');
   record.github.availablePullRequests = facts.map(({ n, commit, at, author }) => ({ n, commit, at, author }));
@@ -165,28 +165,24 @@ function renderPullRequestReport(record: BountyRecord, n: number, headCommit: st
   if (flags.length === 0) lines.push('  flags: none');
   else for (const flag of flags) lines.push(`  flag: ${flag}`);
   lines.push(`  ${NOTHING_RUN}`);
-  lines.push(`  next: omakase-box look ${record.id} ${n} to read the change; omakase-box apply ${record.id} ${n} ${headCommit} to merge it; or omakase-box close ${record.id}`);
+  lines.push(`  next: omakase-box look ${record.id} ${n} to read the change; omakase-box accept ${record.id} ${n} ${headCommit} to accept it; or omakase-box close ${record.id}`);
   return lines;
 }
 
-type Consequence = 'nothing was collected' | 'nothing was merged';
-
 // What a pull request's head must pass before the tool takes it: tree safety. Collection refuses on it; the closing
 // step runs it again before moving the bounty branch, because a merged
-// head may never have been collected (BT51). `consequence` names what a
-// refusal left undone: "nothing was collected" or "nothing was merged".
-// Returns the new commits.
-export function checkSolutionHistory(root: string, record: BountyRecord, publication: GitHubPublication, commit: string, consequence: Consequence = 'nothing was collected'): string[] {
+// head may never have been collected (BT51). Returns the new commits.
+export function checkSolutionHistory(root: string, record: BountyRecord, publication: GitHubPublication, commit: string): string[] {
   const tree = gitOutcome(root, ['ls-tree', '-rz', commit]);
-  if (tree.status !== 0) return invalid('github-pr-unreadable', `Git could not read the pull request tree; ${consequence}; next: check signed-in Git and rerun the same command`);
+  if (tree.status !== 0) return invalid('github-pr-unreadable', `Git could not read the pull request tree; nothing was collected; next: check signed-in Git and rerun the same command`);
   for (const entry of tree.stdout.split('\0')) {
     if (entry === '') continue;
     const match = /^(100644|100755) blob ([a-f\d]{40})\t(.+)$/s.exec(entry);
-    if (match === null || match[3] === undefined || match[3].split('/').some(segment => segment === '' || segment === '.' || segment === '..' || segment.toLowerCase() === '.git') || /[\\:\x00-\x1f]/.test(match[3])) return invalid('answer-unsafe-path', `the pull request tree holds a link, a submodule or an unsafe path; ${consequence}; next: do not collect it, or end the bounty with omakase-box close ${record.id}`);
-    if (redact(match[3]) !== match[3]) return invalid('github-response-invalid', `a pull request path contains credential-shaped text; ${consequence}; next: do not collect it, or end the bounty with omakase-box close ${record.id}`);
+    if (match === null || match[3] === undefined || match[3].split('/').some(segment => segment === '' || segment === '.' || segment === '..' || segment.toLowerCase() === '.git') || /[\\:\x00-\x1f]/.test(match[3])) return invalid('answer-unsafe-path', `the pull request tree holds a link, a submodule or an unsafe path; nothing was collected; next: do not collect it, or end the bounty with omakase-box close ${record.id}`);
+    if (redact(match[3]) !== match[3]) return invalid('github-response-invalid', `a pull request path contains credential-shaped text; nothing was collected; next: do not collect it, or end the bounty with omakase-box close ${record.id}`);
   }
   const listed = gitOutcome(root, ['rev-list', '--topo-order', `${publication.commit}..${commit}`]);
-  if (listed.status !== 0) return invalid('github-pr-unreadable', `Git could not list the commits of the pull request; ${consequence}; next: check signed-in Git and rerun the same command`);
+  if (listed.status !== 0) return invalid('github-pr-unreadable', `Git could not list the commits of the pull request; nothing was collected; next: check signed-in Git and rerun the same command`);
   return listed.stdout.split('\n').map(line => line.trim()).filter(sha => /^[a-f\d]{40}$/.test(sha));
 }
 
@@ -210,7 +206,7 @@ export interface Solution {
 
 // The pull request's commits are the answer. Refusals, each changing nothing: its history does not descend from the bounty
 // branch; its tree holds a link, a submodule or an unsafe name; it changes nothing at all.
-export function checkedSolution(root: string, record: BountyRecord, pr: number, consequence: Consequence = 'nothing was collected', accepted?: string): Solution {
+export function checkedSolution(root: string, record: BountyRecord, pr: number, accepted?: string): Solution {
   const publication = record.github;
   if (record.stage === 'posting' || publication.state !== 'posted') return invalid('not-github-posted', 'this bounty is not posted to GitHub; next: omakase-box status');
   if (!Number.isSafeInteger(pr) || pr < 1) return invalid('github-pr-missing', 'next: name an existing pull request number');
@@ -229,7 +225,7 @@ export function checkedSolution(root: string, record: BountyRecord, pr: number, 
     return invalid('github-pr-not-descended', `the pull request's history does not descend from ${publication.branch}, the bounty branch — there is nothing sound to compare it with; nothing was collected; next: ask the solver to rebase the pull request on ${publication.branch}, or do not collect it`);
   }
   requireBranchUnchanged(root, publication, { accepted, closed: publication.issueState === 'closed' }, 'nothing was collected');
-  const newCommits = checkSolutionHistory(root, record, publication, commit, consequence);
+  const newCommits = checkSolutionHistory(root, record, publication, commit);
   const change = pullRequestChange(root, publication.commit, commit);
   if (change.changed.length === 0 && change.added.length === 0 && change.deleted.length === 0) {
     return invalid('answer-empty', `the pull request changes nothing against the bounty branch — a return that changes nothing is no solution; next: ask for a pull request that changes something, or end the bounty with omakase-box close ${record.id}`);

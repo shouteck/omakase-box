@@ -5,7 +5,8 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { applyBounty, loadRecord, postBounty, readBoardFacts, renderHelp, renderStatus, lookBounty } from '../../../packages/box-bounty/index.js';
+import { loadRecord, postBounty, readBoardFacts, renderHelp, renderStatus, lookBounty } from '../../../packages/box-bounty/index.js';
+import { mergeAndAccept } from './finish.js';
 import { readFormat } from '../../../packages/box-bounty/format.js';
 import { unpostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
@@ -68,7 +69,7 @@ describe('against a board', { timeout: 180000 }, () => {
     const sha = pr('solver1', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     lookBounty(repo, id, 1);
     git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', sha]);
-    applyBounty(repo, id, 1, { commit: sha });
+    mergeAndAccept(repo, id, 1, { commit: sha });
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'recorded', owed: { to: 'solver1', amount: 5 }, recorded_paid: { by: 'PayPal', at: '2026-10-16T00:00:00Z', source: 'paypal' }, charge: { state: 'paid', whose_word: 'the board\'s, from PayPal\'s answer' } }) } });
     readBoardFacts(repo);
     const status = renderStatus(repo, { id });
@@ -83,7 +84,7 @@ describe('against a board', { timeout: 180000 }, () => {
     const sha = pr('solver1', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     lookBounty(repo, id, 1);
     git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', sha]);
-    applyBounty(repo, id, 1, { commit: sha });
+    mergeAndAccept(repo, id, 1, { commit: sha });
     routes({ [`/bounties/${id}.json`]: { status: 200, body: detail(id, { state: 'owed', owed: { to: 'solver1', amount: 5, since: '2026-10-15T00:00:00Z' } }) } });
     readBoardFacts(repo);
     // BT118: a closed bounty has no file, so the overview carries the debt itself.

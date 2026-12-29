@@ -1,5 +1,5 @@
 // BT61: every command answers --json with one document on standard output, built from what the command did. The journey is
-// the stand-in world of bt19 and bt61-text: describe, help, allow, post, apply, close, hook, deny.
+// the stand-in world of bt19 and bt61-text: describe, help, allow, post, accept, close, hook, deny.
 // Take and submit (the solver's half, which needs the board's stand-in) are in bt61-solver.test.ts.
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -8,6 +8,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { sharedFixture, prHead } from './github-fixture.js';
 import { CLI_DIST, makeRepo } from './support.js';
 import { watchFields } from './surface.js';
+import { mergeByHand } from './finish.js';
 
 // BT62: the fields of every document this file prints are checked against the surface record (the schemas OWNERS gives it).
 const fields = watchFields('bt61-journey');
@@ -60,15 +61,15 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     expect(String(posted['destination'])).toContain(issue.url.split('/issues/')[0]!.replace('https://github.com/', ''));
   }));
 
-  it('apply: the merge, the accept and the push still to make', () => world.run(() => {
+  it('accept: the choice recorded, and the bounty branch finished once the solution is merged', () => world.run(() => {
     pr('solver-a', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     box(repo, ['look', id, '1']);
-    const applied = doc(repo, ['apply', id, '1', prHead(Number(1)) ?? '', '--json']);
-    expect(applied['schema']).toBe('box-bounty/apply@4');
-    expect(applied).toMatchObject({ id, n: 1, solver: 'solver-a', merged: { branch: 'main', already: false }, accepted: { posted: true, amount: 10 }, branchKept: null, next: 'git push -u origin main' });
-    expect((applied['merged'] as { commit: string }).commit).toMatch(/^[a-f\d]{40}$/);
-    expect(applied['commit']).toMatch(/^[a-f\d]{40}$/);
-    expect(Array.isArray(applied['notices'])).toBe(true);
+    mergeByHand(repo, id, 1, prHead(Number(1)) ?? '');
+    const accepted = doc(repo, ['accept', id, '1', prHead(Number(1)) ?? '', '--json']);
+    expect(accepted['schema']).toBe('box-bounty/accept@1');
+    expect(accepted).toMatchObject({ id, n: 1, solver: 'solver-a', posted: true, amount: 10, branchKept: null });
+    expect(accepted['commit']).toMatch(/^[a-f\d]{40}$/);
+    expect(Array.isArray(accepted['notices'])).toBe(true);
   }));
 
   it('close: the finished bounty', () => world.run(() => {

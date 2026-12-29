@@ -90,7 +90,7 @@ describe('BT49 a change too large to show says so', () => {
     expect(run.stdout).not.toContain('solver line of exactly');
     expect(run.stdout).not.toContain('marker-in-small');
     expect(run.stdout).toContain('your own git');
-    expect(run.stdout).toContain(`omakase-box apply ${id} 2`);
+    expect(run.stdout).toContain(`omakase-box accept ${id} 2`);
     // The next step names commits that exist: following it works.
     const own = /git diff (--no-ext-diff --no-textconv --stat [a-f\d]{40} [a-f\d]{40})/.exec(run.stdout)!;
     expect(git(repo, ['diff', ...own[1]!.split(' ')])).toContain('huge.txt');

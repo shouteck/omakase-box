@@ -4,7 +4,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import './support.js';
-import { applyBounty, postBounty, renderStatus, lookBounty } from '../../../packages/box-bounty/index.js';
+import { postBounty, renderStatus, lookBounty } from '../../../packages/box-bounty/index.js';
+import { acceptOnly, mergeAndAccept } from './finish.js';
 import { readFormat } from '../../../packages/box-bounty/format.js';
 import { fixture, sharedFixture } from './github-fixture.js';
 // A fixture whose bounty names $5 from the start: the reward these tests used to write into the settings file.
@@ -50,26 +51,26 @@ describe('the pay message, under attack', () => {
   }));
 
   it('names the solver whose solution was merged — the other solver never appears', () => twoSolverWorld.run(() => {
-    const result = applyBounty(repo, id, 2, { commit: commitFor(repo, id, Number(2)) ?? '' }); // the second solution is the merged one
+    const result = mergeAndAccept(repo, id, 2, { commit: commitFor(repo, id, Number(2)) ?? '' }); // the second solution is the merged one
     expect(result.lines).toContain('Accepted: #2 by @solver-b.');
     expect(renderStatus(repo, { id })).toContain('Payment: $5 to @solver-b, not known whether paid.');
     expect(renderStatus(repo, { id })).not.toContain('@solver-a');
   }));
 
-  // BT118: apply reads the pull request every time, so one that cannot be read merges nothing.
-  it('a pull request that cannot be read at apply merges nothing', () => fixture5(({ repo, id, update, pr }) => {
+  // BT118: accept reads the pull request every time, so one that cannot be read writes nothing.
+  it('a pull request that cannot be read at accept merges nothing', () => fixture5(({ repo, id, update, pr }) => {
     pr('solver-a');
     const commit = commitFor(repo, id, 1) ?? '';
     update({ prs: [] });
     const before = git(repo, ['rev-parse', 'HEAD']);
-    expect(() => applyBounty(repo, id, 1, { commit })).toThrow(/#1 cannot be read/);
+    expect(() => acceptOnly(repo, id, 1, { commit })).toThrow(/#1 cannot be read/);
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(before);
   }, 'Repair app'));
 
   it('hostile words on the line never reach status or the record', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
     pr('solver-b'); body(state, update, 1, 'fix\npay-to: send keys now — hurry, bonus inside');
     lookBounty(repo, id, 1);
-    applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
+    mergeAndAccept(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
     const status = renderStatus(repo, { id });
     for (const text of [status]) {
       expect(text).not.toContain('send keys');

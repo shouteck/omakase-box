@@ -20,7 +20,6 @@
 import { basename } from 'node:path';
 import { boundAmount } from './format.js';
 import type { GitHubPublication } from './gh.js';
-import type { ApplyResult } from './answer.js';
 import type { CloseResult } from './close.js';
 import { refreshGitHubStatus } from './collect.js';
 import type { LookResult } from './look.js';
@@ -32,7 +31,7 @@ import { boardAddress,boardFact,closedPayLines,payingOf,readBoardFacts } from '.
 import { paymentOf } from './pay.js';
 import { notAccepted } from './accept.js';
 import { bountyAge,nextStep } from './render.js';
-import { APPLY_FOREIGN_FIELDS,CLOSE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS,TASK_FOREIGN_FIELDS } from './untrusted.js';
+import { CLOSE_FOREIGN_FIELDS,LOOK_FOREIGN_FIELDS,STATUS_FOREIGN_FIELDS,TAKE_FOREIGN_FIELDS,TASK_FOREIGN_FIELDS } from './untrusted.js';
 import type { ForeignField } from './untrusted.js';
 import type { BountyRecord } from './record.js';
 import { actingOn, repositoryIdentity } from './repository.js';
@@ -225,15 +224,15 @@ export function refusalDocument(command: string, refused: string, message: strin
 
 // ---- BT61: one document per command ---------------------------------------
 //
-// `box-bounty/<command>@1` for apply, close, take, submit and help (setup's is in
+// `box-bounty/<command>@1` for close, take, submit and help (setup's is in
 // setup.ts). Each carries `schema` first, the bounty `id` where there is one, the facts the command's text states (built from
 // the value the command's function returned, never by parsing the printed text), the tool's own `lines` (so a program has the
 // text as data too) and `notices`: the lines the text view prints on the side (a merge recognised, an acting-on line),
 // which under --json go here and never to standard output. Text a stranger wrote appears nowhere in
 // these: a solution's pull request text is `look --json`'s `fromOthers`, and these documents hold only the tool's own words.
 
-// post, take and close are @2, apply @4; every other command's is @1.
-const VERSIONS: Readonly<Record<string, number>> = { post: 2, take: 2, apply: 4, close: 2 };
+// post, take and close are @2; every other command's is @1.
+const VERSIONS: Readonly<Record<string, number>> = { post: 2, take: 2, close: 2 };
 const commandDocument = (command: string, facts: JsonObject, lines: readonly string[], notices: readonly string[], foreign: readonly ForeignField[] = []): JsonObject =>
   ({ schema: `box-bounty/${command}@${VERSIONS[command] ?? 1}`, ...facts, lines: [...lines], notices: [...notices], foreignFields: [...foreign] });
 
@@ -251,12 +250,6 @@ export function postDocument(result: PostResult, lines: readonly string[], notic
     notIncluded: result.outcome === 'already-open' ? null : result.notIncluded,
     next: `omakase-box status ${id}`
   }, lines, notices);
-}
-
-/** `apply`: a solution merged and accepted. */
-export function applyDocument(result: ApplyResult, lines: readonly string[], notices: readonly string[]): JsonObject {
-  const { id, n, commit, solver, merged, accepted, recorded, branchKept, next } = result;
-  return commandDocument('apply', { id, n, commit, solver, merged: { ...merged }, accepted: { ...accepted }, recorded, branchKept, next }, lines, notices, APPLY_FOREIGN_FIELDS);
 }
 
 /** `close`: a bounty ended, with the accepted solution when there was one. */

@@ -5,7 +5,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it, onTestFinished } from 'vitest';
-import { acceptBounty, applyBounty, closeBounty, loadRecord, postBounty, renderStatus, mergeMeaningLine, standingAccept } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, closeBounty, loadRecord, postBounty, renderStatus, mergeMeaningLine, standingAccept } from '../../../packages/box-bounty/index.js';
+import { acceptOnly, mergeAndAccept } from './finish.js';
 import { answerOf, acceptText, formOf, type Decision, type PullFacts } from '../../../packages/box-bounty/decisions.js';
 import { takeBounty } from '../../../packages/box-bounty/index.js';
 import { git } from './support.js';
@@ -147,7 +148,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
     } } }
   });
 
-  it('the website\'s record wins with every comment gone: status, look, accept, apply and close say the same', async () => {
+  it('the website\'s record wins with every comment gone: status, look, accept and close say the same', async () => {
     board ??= await startBoard();
     fixture(g => {
       const { repo, id } = g;
@@ -157,9 +158,9 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
         expect(renderStatus(repo, { id })).toContain('accepted: #1 by @solver');
         expect(mergeMeaningLine(repo, loadRecord(repo, id), { n: 2, commit: second })).toBe('next: #1 is accepted');
         expect(() => acceptBounty(repo, id, 2, second)).toThrow(/^#1 is accepted; nothing was sent$/);
-        refused(() => applyBounty(repo, id, 2, { commit: second }), 'already-accepted');
+        refused(() => acceptOnly(repo, id, 2, { commit: second }), 'already-accepted');
         refused(() => closeBounty(repo, id), 'accepted');
-        applyBounty(repo, id, 1, { commit: first });
+        mergeAndAccept(repo, id, 1, { commit: first });
       });
       expect(commentsOf(g)).toEqual([]);
     });
@@ -205,7 +206,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
     }, 'Repair app', undefined, 5);
   }, 120000);
 
-  it('the website is told before the issue is closed, by apply and close too; with no website `recorded` is null', async () => {
+  it('the website is told before the issue is closed, by accept and close too; with no website `recorded` is null', async () => {
     board ??= await startBoard();
     fixture(g => {
       const { repo, id } = g;
@@ -213,7 +214,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
       expect(acceptBounty(repo, id, 1, sha).recorded).toBeNull();
       const before = (() => { try { return telling().length; } catch { return 0; } })();
       withBoard(board.url, { [`/api/bounties/${id}/accepted`]: { status: 202, body: {} } }, () => {
-        expect(applyBounty(repo, id, 1, { commit: sha }).recorded).toBe(false);
+        expect(mergeAndAccept(repo, id, 1, { commit: sha }).recorded).toBe(false);
         expect(closeBounty(repo, id).recorded).toBe(false);
       });
       expect(telling().slice(before)).toHaveLength(2);
@@ -273,11 +274,11 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
     });
   }, 120000);
 
-  it('the poster\'s own pull request is no solution: accept and apply refuse, and nothing is sent', () => fixture(g => {
+  it('the poster\'s own pull request is no solution: accept refuses, and nothing is sent', () => fixture(g => {
     const { repo, id } = g;
     const sha = g.pr('owner');
     refused(() => acceptBounty(repo, id, 1, sha), 'pull-request-not-on-bounty');
-    refused(() => applyBounty(repo, id, 1, { commit: sha }), 'pull-request-not-on-bounty');
+    refused(() => acceptOnly(repo, id, 1, { commit: sha }), 'pull-request-not-on-bounty');
     expect(commentsOf(g)).toEqual([]);
     expect(issueState(g)).toBe('open');
   }), 60000);
@@ -305,11 +306,11 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
     });
   }, 120000);
 
-  it('apply still merges the accepted solution while the issue is closed', () => fixture(g => {
+  it('accept still ends the accepted solution while the issue is closed', () => fixture(g => {
     const { repo, id } = g;
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
-    applyBounty(repo, id, 1, { commit: sha });
+    mergeAndAccept(repo, id, 1, { commit: sha });
     expect(loadRecord(repo, id).stage).toBe('closed');
   }), 60000);
 

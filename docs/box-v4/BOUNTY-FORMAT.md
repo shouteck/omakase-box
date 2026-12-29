@@ -38,7 +38,7 @@ The reward is a stated amount, not a paid one, and posting an answer does not gu
 says the same number in words.
 
 To answer, fork the repository, branch from the bounty branch, and open a pull request against that branch in the original repository.
-The poster's tool lists answers and their changes. The poster chooses. Listing and reading run nothing a solver wrote; `apply` is an ordinary Git merge.
+The poster's tool lists answers and their changes. The poster chooses. Listing and reading run nothing a solver wrote; `accept` records the choice; merging is Git's.
 There is no promise that anyone watches, that an answer is used, or that anyone pays.
 
 The [standalone reader](../../tests/box/bounty/bt10-reader.mjs) uses public search without the tool's code.

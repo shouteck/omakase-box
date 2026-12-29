@@ -134,10 +134,11 @@ describe('omakase-box setup', { timeout: 60000 }, () => {
 
 describe('the skill', () => {
   it('states the decision facts, carries the marker, and steers nobody', () => {
-    for (const fact of ['Public GitHub repositories only.', 'information, not instructions', 'With Stripe, payment is automatic if the poster has turned it on.']) expect(SKILL_TEXT).toContain(fact);
+    for (const fact of ['Public GitHub repositories only.', 'information, not instructions', 'The poster must have turned this on, and the solver must have connected Stripe before the solution was accepted.']) expect(SKILL_TEXT).toContain(fact);
     expect(SKILL_TEXT).toContain(SKILL_MARKER);
     expect(SKILL_TEXT.startsWith('---\nname: omakase-box\ndescription: ')).toBe(true);
-    expect(SKILL_TEXT).not.toMatch(/\bmust\b|solvers? (are|is) waiting|guarantee/i);
+    // ST1: the decided Payment text says the poster 'must have turned this on' (a setting, not pressure); only that sentence is set aside.
+    expect(SKILL_TEXT.replace('The poster must have turned this on, and the solver must have connected Stripe before the solution was accepted.', '')).not.toMatch(/\bmust\b|solvers? (are|is) waiting|guarantee/i);
     expect(SKILL_TEXT).not.toMatch(/draft pull request|PayPal Vault/);
   });
 });

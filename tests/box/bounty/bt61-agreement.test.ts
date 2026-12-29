@@ -1,5 +1,5 @@
 // BT61 — the documents of the commands BT26 did not cover cannot fall behind their text. For each command that changes
-// something (create, post, apply, close) the journey runs once with --json; the document's `lines` are the
+// something (create, post, accept, close) the journey runs once with --json; the document's `lines` are the
 // text the command printed (bt61-text.test.ts proves the text path prints exactly those lines), and every label in them
 // (`next:`, `github:`, `reward:` ...) must be a fact the same document carries under a named pointer, or a named non-fact.
 // The table below is the agreement: a label the text prints that it does not list fails, and so does a pointer missing from
@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { sharedFixture, prHead } from './github-fixture.js';
 import { CLI_DIST } from './support.js';
+import { mergeByHand } from './finish.js';
 
 type Doc = Record<string, unknown>;
 const box = (cwd: string, args: string[]) => spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
@@ -40,8 +41,7 @@ const has = (document: unknown, pointer: string): boolean => {
 // Every label a command's text can print, mapped to the pointer that carries the same fact, or to null with the reason in NOT_FACT.
 const LABELS: Record<string, Record<string, string | null>> = {
   post: { 'next': '/next' },
-  // The owner's block after a merge (`bounty`, `merged solution`, `merged in`, `reward`) is the `pay` lines.
-  apply: { 'github': '/github/closedNote', 'next': '/next', 'not on github yet': '/notOnGitHub', 'bounty': '/pay', 'merged solution': '/pay', 'merged in': '/pay', 'reward': '/pay' },
+  accept: {},
   close: { 'github': '/github/closedNote', 'bounty': '/pay', 'merged solution': '/pay', 'merged in': '/pay', 'reward': '/pay' }
 };
 const NOT_FACT: Record<string, Record<string, string>> = {
@@ -65,12 +65,13 @@ describe('every label a mutating command prints is a document fact or a named no
     return document;
   };
 
-  it('the journey: post, apply, close', () => world.run(() => {
+  it('the journey: post, accept, close', () => world.run(() => {
     const asked = ['post', '--task', 'TASK.md', '--reward', '10'];
     const id = String(check('post', repo, [...asked, '--json'])['id']);
     pr('solver-a', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     box(repo, ['look', id, '1']);
-    check('apply', repo, ['apply', id, '1', prHead(Number(1)) ?? '', '--json']);
+    mergeByHand(repo, id, 1, prHead(Number(1)) ?? '');
+    check('accept', repo, ['accept', id, '1', prHead(Number(1)) ?? '', '--json']);
     check('close', repo, ['close', id, '--json']);
     expect(failures).toEqual([]);
   }));

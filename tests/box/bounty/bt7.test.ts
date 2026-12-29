@@ -2,7 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync, mkdirSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { acceptBounty, applyBounty, loadRecord, lookBounty, postBounty, renderStatus, listGitHubAnswers } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, loadRecord, lookBounty, postBounty, renderStatus, listGitHubAnswers } from '../../../packages/box-bounty/index.js';
+import { mergeAndAccept } from './finish.js';
 import { BountyRefused } from '../../../packages/box-bounty/errors.js';
 import { fixture, postedFixture } from './github-fixture.js';
 import type { GithubFixture } from './github-fixture.js';
@@ -130,7 +131,7 @@ describe('BT7a look', () => {
       spawnSync('git', ['-c', 'core.hooksPath=/dev/null', '-C', ordinary.path, 'diff'], { encoding: 'utf8' });
       expect(existsSync(sentinel)).toBe(true);
     } finally { ordinary.remove(); rmSync(sentinel, { force: true }); }
-    // Accepting reads GitHub and Git objects only. The merge itself is `apply`'s, under the poster's own settings (bt6b).
+    // Accepting reads GitHub and Git objects only. The merge itself is the poster's own Git's.
     acceptBounty(context.repo, context.id, 2, headOfPull(context, 2)!);
     expect(existsSync(sentinel)).toBe(false);
     if (ownerSelects) expect(readFileSync(join(context.repo, 'trip.cjs'), 'utf8')).toBe(ownerScript);

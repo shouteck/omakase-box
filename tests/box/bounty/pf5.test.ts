@@ -7,7 +7,8 @@ import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { acceptBounty, applyBounty, BOARD_DEFAULT, boardAddress, closeBounty, loadRecord, lookBounty, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, BOARD_DEFAULT, boardAddress, closeBounty, loadRecord, lookBounty, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
+import { mergeAndAccept } from './finish.js';
 import { fixture, postedFixture, sharedPostedFixture, unpostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, readRecord, rewriteRecordRaw, runRoot, write, writeRecord } from './support.js';
 import { setBoardAddress } from './test-env.js';
@@ -44,7 +45,7 @@ const merged = (repo: string, id: string, pr: (author: string) => string) => {
   lookBounty(repo, id, 1);
   git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', sha]);
   noticed.length = 0;
-  const { lines } = applyBounty(repo, id, 1, { commit: sha });
+  const { lines } = mergeAndAccept(repo, id, 1, { commit: sha });
   return [...noticed, ...lines].join('\n');
 };
 
@@ -68,7 +69,7 @@ describe('what the website is sent', { timeout: 180000 }, () => {
     lookBounty(repo, id, 1);
     renderStatus(repo, { id });
     acceptBounty(repo, id, 1, commit);
-    applyBounty(repo, id, 1, { commit });
+    mergeAndAccept(repo, id, 1, { commit });
     closeBounty(repo, id);
     expect(requests().length, 'the website was never asked, so the check proves nothing').toBeGreaterThan(0);
     const sent = requests().filter(request => request.method !== 'GET');

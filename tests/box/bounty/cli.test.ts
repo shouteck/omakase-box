@@ -55,7 +55,7 @@ describe('omakase-box help (built cli)', () => {
     expect(run.status).toBe(0);
     expect(run.stdout.startsWith('omakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n')).toBe(true);
     expect(run.stdout.endsWith('\nNeeds git 2.40 and GitHub CLI 2.0, signed in.\n')).toBe(true);
-    for (const word of ['post', 'look', 'apply', 'close', 'status', 'discover', 'take', 'submit', 'setup']) {
+    for (const word of ['post', 'look', 'accept', 'close', 'status', 'discover', 'take', 'submit', 'setup']) {
       expect(run.stdout).toContain(word);
     }
     // help lists only commands that exist — no removed name. find, describe and hook still work but are not listed.
