@@ -539,6 +539,58 @@ describe('FX3: the website\'s reading of a list, and what is fixed', () => {
     expect(await acceptance()).toEqual({ pull_number: 7 });
   });
 
+  const byId = () => r.standin.requests.filter(path => path.includes('/issues/comments/')).length;
+  const held = async () => JSON.parse(await scan() ?? '{}') as { found?: unknown[]; checked?: number[] };
+  const withToken = (over: object = {}) => ({ ...env, GITHUB_TOKEN: 'standin-token', ...over });
+  /** A long issue whose poster's decisions are more than one run can check: the accept of 7, then eight that change nothing. */
+  const longWithDecisions = (): Comment => {
+    const standing = accept(7, SHA_A, 3);
+    for (let n = 0; n < 8; n++) accept(99, SHA_A, 4);
+    chatter(450);
+    return standing;
+  };
+
+  it('more held decisions than one run can check: the checks are carried over runs, and the choice is derived', async () => {
+    await open([pull(7, SHA_A)]);
+    await autoOff();
+    longWithDecisions();
+    const perRun: number[] = [];
+    for (let turn = 0; turn < 15 && await acceptance() === null; turn++) {
+      const before = byId();
+      await shortRun();
+      perRun.push(byId() - before);
+    }
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    expect(Math.max(...perRun)).toBeLessThan(9);
+    expect(perRun.reduce((sum, count) => sum + count, 0)).toBe(9);
+    expect(await scan()).toBeUndefined();
+  });
+
+  it('new comments arriving every run do not keep it from finishing', async () => {
+    await open([pull(7, SHA_A)]);
+    await autoOff();
+    longWithDecisions();
+    for (let turn = 0; turn < 15 && await acceptance() === null; turn++) { chatter(3); await shortRun(); }
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+  });
+
+  it('a decision deleted after it was marked checked is not charged, and a look that cannot finish charges nothing', async () => {
+    await open([pull(7, SHA_A)]);
+    const standing = longWithDecisions();
+    for (let turn = 0; turn < 15 && await acceptance() === null; turn++) await shortRun();
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    // The next pass, up to the run that marks the accept checked.
+    for (let turn = 0; turn < 15 && ((await held()).checked?.length ?? 0) === 0; turn++) await shortRun();
+    expect((await held()).checked).toContain((standing as Comment & { id: number }).id);
+    await settleCharges(withToken({ tickReads: 4 }));
+    expect(charged()).toHaveLength(0);
+    remove(standing);
+    r.clock.at += 6 * MINUTE;
+    await settleCharges(withToken());
+    expect(charged()).toHaveLength(0);
+    expect(await acceptance()).toBeNull();
+  });
+
   it('a reading from the first page to the end in one run asks for no comment by its id', async () => {
     await open([pull(7, SHA_A)]);
     accept(7, SHA_A, 3);

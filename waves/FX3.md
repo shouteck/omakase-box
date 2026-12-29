@@ -39,7 +39,8 @@ answer for the same comments and pull requests.
   owner's maximum.
 - Website: each turn derives the choice from all the poster's decisions once the list is read to its end, and inserts,
   replaces or deletes the `acceptances` row. A longer list keeps the decisions in `decision_scan/<id>`; a reading that
-  resumed from it reads each held decision again by its id before it is used. A closed bounty that is accepted and not
+  resumed from it reads each held decision again by its id before it is used, over as many runs as that takes; the look
+  before a charge reads every one itself and charges nothing if it cannot. A closed bounty that is accepted and not
   paid is read as an open one is. The commits request is gone.
 - `migrations/pf77.sql`: run after the deploy, after `pf76.sql`.
 

@@ -119,7 +119,7 @@ async function stillUnpaid(env: Env, id: string, inFlight = false): Promise<bool
   if (at === null) return false;
   const github = new GitHub(env, true);
   try {
-    return await readPaymentComments(env, github, id, at.repository, at.issue_number, inFlight) && !await isRecorded(env, id);
+    return await readPaymentComments(env, github, id, at.repository, at.issue_number, { inFlight }) && !await isRecorded(env, id);
   } catch (error) {
     if (error instanceof BudgetSpent || error instanceof GitHubUnavailable) return false;
     throw error;
