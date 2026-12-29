@@ -5,7 +5,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { acceptBounty, applyBounty, loadRecord, metaSet, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener, lookBounty, statusDocument } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, loadRecord, metaSet, postBounty, readBoardFacts, renderStatus, setMergeNoticeListener, lookBounty, statusDocument } from '../../../packages/box-bounty/index.js';
+import { mergeAndAccept } from './finish.js';
 import { acceptedLines } from '../../../packages/box-bounty/accept.js';
 import { checkedPaying, paymentLine, type Paying } from '../../../packages/box-bounty/pay.js';
 import { fixture } from './github-fixture.js';
@@ -85,10 +86,10 @@ describe('against a board', { timeout: 180000 }, () => {
     routes({ [`/bounties/${id}.json`]: detail(true, { id, listed: true }) });
     git(repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', sha]);
     noticed.length = 0;
-    const { lines: printed } = applyBounty(repo, id, 1, { commit: sha });
+    const { lines: printed } = mergeAndAccept(repo, id, 1, { commit: sha });
     const page = `${board}/b/${id}/`;
     const automatic = 'Payment: $5 to @solver1, automatic.';
-    // The website answers without saying what is accepted, so apply says neither who pays.
+    // The website answers without saying what is accepted, so accept says neither who pays.
     expect(printed.filter(line => line.startsWith('Payment:'))).toEqual([`Payment: $5 to @solver1. See ${page}`]);
     const states: [Record<string, unknown>, boolean, string[]][] = [
       [{ state: 'nothing-owed' }, true, [automatic]],
@@ -116,12 +117,12 @@ describe('against a board', { timeout: 180000 }, () => {
     const website = (body: unknown) => routes(body === null ? {} : { [`/bounties/${id}.json`]: body });
     setBoardAddress(board);
 
-    // The real command once, then status: no `next:` to apply, in text or in --json; the payment line carries what is left.
+    // The real command once, then status: no `next:` to accept, in text or in --json; the payment line carries what is left.
     website(answer(null, true, { listed: true }));
     expect(acceptBounty(repo, id, 1, sha).lines).toEqual(['Accepted: #1 by @solver1.', automatic]);
     const status = renderStatus(repo, { id });
     expect(status).toContain('accepted: #1 by @solver1');
-    expect(status).not.toContain('next: omakase-box apply');
+    expect(status).not.toContain('next: omakase-box accept');
     expect((statusDocument(repo, { id }, () => {})['bounties'] as { next: unknown }[])[0]!.next).toBeNull();
     // Another commit than the present one: both are named.
     expect(() => acceptBounty(repo, id, 1, '0000000')).toThrow(`#1 is at ${sha.slice(0, 7)}, not 0000000; nothing was sent; next: omakase-box look ${id} 1`);

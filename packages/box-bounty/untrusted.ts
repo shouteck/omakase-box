@@ -87,8 +87,7 @@ export const TASK_FOREIGN_FIELDS: readonly ForeignField[] = fields('other accoun
 
 // BT61: the new documents' fields that can hold text a stranger chose, by the same rule as the lists above: the path in the
 // document (`[]` steps into every item) and whose words they are. A solution's file names and commit subjects reach the
-// owner's working state after an apply (BT43 correction 5).
+// owner's working state once a solution is merged (BT43 correction 5).
 // `lines` is each command's printed text as data: where the text quotes such a name, the whole field is listed.
-export const APPLY_FOREIGN_FIELDS: readonly ForeignField[] = fields('solver', ['solver', 'lines[]']);
 export const CLOSE_FOREIGN_FIELDS: readonly ForeignField[] = fields('solver', ['accepted.solver', 'lines[]']);
 export const TAKE_FOREIGN_FIELDS: readonly ForeignField[] = fields('other account', ['lines[]']);

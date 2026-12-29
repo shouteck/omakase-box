@@ -1,10 +1,10 @@
-// BT7b: a clashing apply states the facts and offers no resolving command;
-// apply names what it cannot find; Git and gh are checked where needed, by name.
+// BT7b: accept names what it cannot find; Git and gh are checked where needed, by name.
 import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, linkSync, mkdirSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { expect, it } from 'vitest';
-import { applyBounty, BountyRefused, listGitHubAnswers, loadRecord, setMergeNoticeListener, lookBounty } from '../../../packages/box-bounty/index.js';
+import { BountyRefused, listGitHubAnswers, loadRecord, setMergeNoticeListener, lookBounty } from '../../../packages/box-bounty/index.js';
+import { acceptOnly, mergeAndAccept } from './finish.js';
 import { postedFixture, prHead, commitFor } from './github-fixture.js';
 import { CLI_DIST, git, runRoot, write } from './support.js';
 
@@ -22,28 +22,10 @@ const mergeSolution = (repo: string, sha: string, extra?: (repo: string) => void
   return git(repo, ['rev-parse', 'HEAD']);
 };
 
-it('a clashing apply names the files, accepts nothing, and leaves the merge to Git', () => postedFixture(({ repo, id }) => {
-  // The owner moves the clashing file after the bounty was posted — the
-  // solver's fix for the same line now conflicts.
-  write(repo, 'app.txt', 'owner moved on\n');
-  git(repo, ['add', 'app.txt']);
-  git(repo, ['-c', 'user.name=bt', '-c', 'user.email=bt@test.invalid', 'commit', '-qm', 'owner moved app']);
-  lookBounty(repo, id, 1);
-  const head = git(repo, ['rev-parse', 'HEAD']);
-  const pristine = git(repo, ['status', '--porcelain']);
-  expect(() => applyBounty(repo, id, 1, { commit: commitFor(repo, id, 1) ?? '' })).toThrow('#1 conflicts in app.txt; it is not accepted');
-  git(repo, ['merge', '--abort']);
-  // Nothing changed: branch unmoved, worktree and index exactly as before.
-  expect(git(repo, ['rev-parse', 'HEAD'])).toBe(head);
-  expect(git(repo, ['status', '--porcelain'])).toBe(pristine);
-  const record = loadRecord(repo, id);
-  expect(record.stage).toBe('posted');
-}, { collected: false, prAuthor: 'solver' }));
-
-it('apply names a pull request that does not exist', () => postedFixture(({ repo, id }) => {
+it('accept names a pull request that does not exist', () => postedFixture(({ repo, id }) => {
   lookBounty(repo, id, 1);
   // A number no pull request carries — GitHub's miss is the named refusal, nothing written.
-  try { applyBounty(repo, id, 99, { commit: commitFor(repo, id, Number(99)) ?? '' }); expect.unreachable('apply of pull request 99 should refuse'); }
+  try { acceptOnly(repo, id, 99, { commit: 'a'.repeat(40) }); expect.unreachable('accept of pull request 99 should refuse'); }
   catch (error) {
     expect(error).toBeInstanceOf(BountyRefused);
     expect((error as BountyRefused).reason).toBe('github-pr-missing');

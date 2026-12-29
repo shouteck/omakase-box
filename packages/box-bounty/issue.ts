@@ -45,7 +45,7 @@ export function renderBountyIssue(input: {
       ...(board === '' ? [] : ['', `[Set up how you get paid](${board}/me/#get-paid)`])
     ] : ['No reward is stated.']),
     '',
-    // The licence file's name and package.json's declared licence are read from the branch root, where an applied
+    // The licence file's name and package.json's declared licence are read from the branch root, where a merged
     // solution can have put them: both quoted (BT43 correction 5).
     licence.file !== null
       ? publicText(`Licence: ${showPath(licence.file)}${licence.declared !== null ? ` (package.json declares ${showPath(licence.declared)})` : ''}`)

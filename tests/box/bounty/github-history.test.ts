@@ -2,7 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { acceptBounty, applyBounty, closeBounty, closeStores, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, closeBounty, closeStores, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
+import { mergeAndAccept } from './finish.js';
 import { fingerprint, git, runRoot, write } from './support.js';
 import { git as objectGit, gitWriteBlob } from '../../../packages/box-bounty/git.js';
 import { fixture, postedFixture, refused, unpostedFixture } from './github-fixture.js';
@@ -71,7 +72,7 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
   it('after look and accept, git checkout of the commit look shows brings the solver\'s file into the poster\'s checkout', () => fixture(({ repo, id, pr }) => {
     const sha = pr('solver', { 'app.txt': 'solver version\n' });
     const looked = lookBounty(repo, id, 1);
-    const shown = /omakase-box apply \S+ 1 ([a-f\d]{40})/.exec(looked.solution.report.join('\n'))?.[1];
+    const shown = /omakase-box accept \S+ 1 ([a-f\d]{40})/.exec(looked.solution.report.join('\n'))?.[1];
     expect(shown).toBe(sha);
     acceptBounty(repo, id, 1, shown!);
     git(repo, ['checkout', shown!, '--', 'app.txt']);
@@ -149,7 +150,7 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     const before = fingerprint(repo);
     const result = lookBounty(repo, id, 2);
     expect(existsSync(sentinel)).toBe(false);
-    expect(applyBounty(repo, id, 2, { commit: headOfPull({ state }, 2) }).merged.already).toBe(false);
+    mergeAndAccept(repo, id, 2, { commit: headOfPull({ state }, 2) });
     expect(existsSync(sentinel)).toBe(false);
     // It landed as ordinary bytes — it never ran anywhere in between.
     expect(readFileSync(join(repo, '.gitattributes'), 'utf8')).toBe('* filter=hostile\n');

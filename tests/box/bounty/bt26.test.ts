@@ -2,14 +2,15 @@ import { commitFor } from './github-fixture.js';
 // BT26 — the run's leftovers closed: every .git/.box segment anywhere in an
 // instruction-file path is tool-owned (not the first segment only); one
 // reader — baseCommitOf — decides a record's base commit, so `look` never
-// hands Git the '(no commits yet)' display sentinel; a new record's apply
+// hands Git the '(no commits yet)' display sentinel; a new record's merge
 // merge message carries no `snapshot:` line; and an option that takes a
 // value reads the next word as the value even when it is -h or --help.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, loadRecord, parseOptions } from '../../../packages/box-bounty/index.js';
+import { loadRecord, parseOptions } from '../../../packages/box-bounty/index.js';
+import { mergeAndAccept } from './finish.js';
 import { fixture, postedFixture, refused } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, readRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
 
@@ -25,10 +26,9 @@ const bounty = (cwd: string, args: string[]) =>
 // own short spelling — `dir /x` showed GIT~1/BOX~1 on this host), never
 // assumed; a filesystem with 8.3 disabled has no alias class to test.
 
-it('an apply merge message has no snapshot: line, for a new record and for one carrying a snapshot field', () => {
+it('a merge message has no snapshot: line, for a new record and for one carrying a snapshot field', () => {
   postedFixture(({ repo, id }) => {
-    const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-    expect(result.merged.already).toBe(false);
+    const result = mergeAndAccept(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
     const message = git(repo, ['log', '-1', '--format=%B']);
     expect(message.split('\n').some(line => line.startsWith('snapshot:'))).toBe(false);
   }, { collected: true, prAuthor: 'solver' });
@@ -38,8 +38,7 @@ it('an apply merge message has no snapshot: line, for a new record and for one c
     const head = record.github.commit;
     record.snapshot = { commit: head, tree: head, baseCommit: head };
     writeRecordRaw(repo, id, JSON.stringify(record));
-    const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-    expect(result.merged.already).toBe(false);
+    const result = mergeAndAccept(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
     const message = git(repo, ['log', '-1', '--format=%B']);
     expect(message.split('\n').some(line => line.startsWith('snapshot:'))).toBe(false);
   }, { collected: true, prAuthor: 'solver' });

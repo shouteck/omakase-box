@@ -26,7 +26,7 @@ export const posterOf = (publication: Pick<GitHubPublication, 'account' | 'accou
 
 const SHA = /^[a-f\d]{40}$/i;
 
-/** The one listing of a bounty's pull requests (all states, the bounty branch as base): status, look, apply and accept all read it. */
+/** The one listing of a bounty's pull requests (all states, the bounty branch as base): status, look and accept all read it. */
 export const bountyPullsEndpoint = (repository: string, branch: string): string => `repos/${repository}/pulls?state=all&base=${encodeURIComponent(branch)}`;
 
 /** The shared listing, read once per command. */

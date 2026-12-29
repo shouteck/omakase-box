@@ -11,6 +11,7 @@
 //   solverSubmit(id) → { number, sha }   the solver takes the bounty and submits a pull request (tool commands and git)
 //   payments('stripe', id, since) → [{ state, amount }]   the solver's Stripe payment intents created since `since` (ms), every page, filtered by this bounty's id; every attempt is listed
 //   paypalCapture(id) → null | { status, customId, amount, currency }   the capture the board recorded for this bounty, asked from PayPal by its id (null: none)
+//   merge(sha)                     a plain `git merge` of the solver's commit into the owner's branch
 //   land()                         the default branch reaches GitHub after a merge
 //   refresh()                      the board reads GitHub now, every bounty it holds, then settles what is owed
 //   automaticNow() → { state, maximum }   the owner's automatic payment: 'none' (no method), 'off' or 'on'
@@ -35,7 +36,7 @@ export const RUN_NAMES = [
   'declined, then nothing charged through the other method',
   'solver not connected: accept, nothing charged, still owed',
   'accept, then merge: one payment, never two',
-  'merge without accept: owed and paid once',
+  'merge, then accept: owed and paid once',
 ];
 export const TASK = 'Change the word in app.txt from broken to fixed.\n';
 /** The test card that saves but fails when charged (4000 0000 0000 0341). */
@@ -205,8 +206,9 @@ async function accept(ctx, d, state) {
   await d.once('accepted', () => ctx.tool('owner', 'accept', state.bounty, String(state.pull), state.sha, '--json'));
 }
 
+/** Merged by hand, then `accept`: it records the acceptance when none stands and finishes the bounty branch. */
 async function merge(ctx, d, state) {
-  await d.once('merged', async () => { await ctx.tool('owner', 'apply', state.bounty, String(state.pull), state.sha, '--json'); await ctx.land(); });
+  await d.once('merged', async () => { await ctx.merge(state.sha); await ctx.tool('owner', 'accept', state.bounty, String(state.pull), state.sha, '--json'); await ctx.land(); });
   await d.once('asked', () => ctx.refresh());
 }
 
@@ -363,7 +365,7 @@ export async function runAcceptThenMerge(ctx, state) {
   return result(5, 'exactly one succeeded Stripe test payment of $1, still one after a second read', check.words, check.ok);
 }
 
-/** Run 6: merge without accept. Expects exactly one Stripe payment. */
+/** Run 6: merge first, then accept. Expects exactly one Stripe payment. */
 export async function runMergeOnly(ctx, state) {
   const d = await drive(ctx, state);
   await openAndSubmit(ctx, d, state, 'Sandbox run 6');
@@ -372,7 +374,7 @@ export async function runMergeOnly(ctx, state) {
   await readUntil(ctx, async () => (await ctx.payments('stripe', state.bounty, state.started)).length > 0);
   const check = paymentCheck(await ctx.payments('stripe', state.bounty, state.started), 1);
   d.save('done');
-  return result(6, 'exactly one succeeded Stripe test payment of $1, with no accept', check.words, check.ok);
+  return result(6, 'exactly one succeeded Stripe test payment of $1, merged before the accept', check.words, check.ok);
 }
 
 export const RUNS = { 1: runStripeAutomatic, 2: runPayPalOneClick, 3: runDeclined, 4: runNotConnected, 5: runAcceptThenMerge, 6: runMergeOnly };

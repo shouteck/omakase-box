@@ -5,7 +5,7 @@
 import { BountyRefused } from './errors.js';
 import { MINIMUM_REWARD_USD } from './format.js';
 
-// The whole-dollar check for an amount at or above 0 (`apply --reward`), named by its flag when it is not.
+// The whole-dollar check for an amount at or above 0 (`accept --reward`), named by its flag when it is not.
 export function wholeDollars(flag: string, value: string): number {
   if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) throw new BountyRefused('reward-amount-invalid', `${flag} "${value}" is not a whole dollar amount at or above 0; nothing changed; next: pass a whole dollar amount at or above 0`);
   return Number(value);

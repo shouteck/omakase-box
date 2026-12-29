@@ -114,10 +114,6 @@
   ],
   "packages/box-bounty/decisions.ts": "not pinned",
   "packages/box-bounty/merged-solutions.ts": "not pinned",
-  "packages/box-bounty/answer.ts": [
-   "surface",
-   "exit-sites"
-  ],
   "packages/box-bounty/args.ts": [
    "surface",
    "exit-sites"
@@ -167,10 +163,6 @@
    "exit-sites"
   ],
   "packages/box-bounty/github-bounty.ts": [
-   "surface",
-   "exit-sites"
-  ],
-  "packages/box-bounty/ignored.ts": [
    "surface",
    "exit-sites"
   ],

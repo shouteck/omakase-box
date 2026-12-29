@@ -683,7 +683,7 @@ export function sharedPostedFixture(options: PostedOptions = {}) {
   return { ...contextFor(world), waitingPr: world.prSha, run: <T>(action: () => T): T => withGhEnv(world, action) };
 }
 
-/** The commit `apply <id> <n> <commit>` names for pull request n: the head the stand-in holds. */
+/** The commit `accept <id> <n> <commit>` names for pull request n: the head the stand-in holds. */
 export const commitFor = (_repo: string, _id: string, n: number): string | undefined => prHead(n);
 
 /** The head a pull request holds on the stand-in now, read from the state file the fixture points the process at (BT6_GH_STATE). Undefined when no stand-in runs. */
@@ -693,7 +693,7 @@ export function prHead(n: number): string | undefined {
   return (JSON.parse(readFileSync(file, 'utf8')) as GhState).prs.find(pr => pr.number === n)?.head.sha;
 }
 
-/** The head a pull request holds on the stand-in now: the commit `apply <id> <n> <commit>` names. Undefined when there is no such pull request. */
+/** The head a pull request holds on the stand-in now: the commit `accept <id> <n> <commit>` names. Undefined when there is no such pull request. */
 export function headOfPull(g: Pick<GithubFixture, 'state'>, n: number): string | undefined {
   return g.state().prs.find(pr => pr.number === n)?.head.sha;
 }

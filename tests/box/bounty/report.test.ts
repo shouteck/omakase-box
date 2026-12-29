@@ -1,16 +1,18 @@
-import { postToGitHub, collectPullRequest, applyPullRequest, applyGitHub, closeGitHub, statusGitHub, pullRequestFor, solverCli } from './github-solver.js';
+import { postToGitHub, collectPullRequest, finishGitHub, closeGitHub, statusGitHub, pullRequestFor, solverCli, onGitHub } from './github-solver.js';
+import { acceptOnly } from './finish.js';
 import { spawnSync } from 'node:child_process';
 import { cpSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, BountyRefused, lookBounty, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
+import { BountyRefused, lookBounty, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
+import { mergeAndAccept } from './finish.js';
 import { git, makeRepo, ownerSays, readRecord, runRoot, write, writeRecord, writeRecordRaw } from './support.js';
 
 // Report, do not judge. `look` binds the returned folder and writes a report
 // of facts: who sent it and when, the change with counts and lines, a dry merge
 // read of the current code, and eager flags — ending with the nothing-was-run
 // sentence. Every answer is a numbered attempt that waits on a decision;
-// `apply` names the attempt, and ordinary git reverts an applied merge.
+// `accept` names the attempt, and ordinary git reverts a merged solution.
 // Nothing in the report is a verdict.
 
 function posted(repo: string): { id: string; delivered: string } {
@@ -66,7 +68,7 @@ describe('the fact report', () => {
     expect(report).toContain('lines added');
     expect(report).toContain('current code: the solution would merge cleanly');
     expect(report).toContain('nothing in the solution was run and this report says nothing about whether it works');
-    expect(report).toContain(`next: omakase-box look ${id} 1 to read the change; omakase-box apply ${id} 1 ${result.solution.commit} to merge it; or omakase-box close ${id}`);
+    expect(report).toContain(`next: omakase-box look ${id} 1 to read the change; omakase-box accept ${id} 1 ${result.solution.commit} to accept it; or omakase-box close ${id}`);
     // No check path exists to report on.
     expect(report).not.toContain('check:');
     expect(report).not.toContain('guard:');
@@ -118,10 +120,9 @@ describe('several answers — each is its own attempt', () => {
     expect(status).toContain('#1 by solver');
     expect(status).toContain('#2 by solver');
 
-    expectRefusal(() => applyGitHub(repo, id), 'commit-missing');
-    expectRefusal(() => applyGitHub(repo, id, 9), 'github-pr-missing');
-    const applied = applyGitHub(repo, id, 2);
-    expect(applied.merged.already).toBe(false);
+    expectRefusal(() => onGitHub(repo, () => acceptOnly(repo, id, 1, {})), 'commit-missing');
+    expectRefusal(() => onGitHub(repo, () => acceptOnly(repo, id, 9, { commit: 'a'.repeat(40) })), 'github-pr-missing');
+    const applied = finishGitHub(repo, id, 2);
     expect(applied.n).toBe(2);
     expect(readFileSync(join(repo, 'src', 'app.py'), 'utf8')).toBe('fixed\n');
   }, 90000);

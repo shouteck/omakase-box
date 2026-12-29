@@ -210,15 +210,12 @@ export interface PendingAcceptance { readonly repository: string; readonly numbe
 /**
  * Settles the acceptance: posts the comment when none stands (a standing one for the same pull request is never posted
  * again), tells the website of it, then closes the issue. Running again finishes a stop halfway. `posted`: whether it
- * posted. `uncommented` names the refusal when the comment cannot be written.
+ * posted.
  */
-export function recordAcceptance(root: string, id: string, pending: PendingAcceptance, uncommented?: (failed: BountyRefused) => BountyRefused): { posted: boolean; website: Website } {
+export function recordAcceptance(root: string, id: string, pending: PendingAcceptance): { posted: boolean; website: Website } {
   let comment = pending.standing?.comment;
   const posted = pending.standing === null;
-  if (posted) {
-    try { comment = postComment(root, pending.repository, pending.number, acceptText(id, pending.n, pending.head)); }
-    catch (error) { throw error instanceof BountyRefused && uncommented !== undefined ? uncommented(error) : error; }
-  }
+  if (posted) comment = postComment(root, pending.repository, pending.number, acceptText(id, pending.n, pending.head));
   const website = tell(id, pending, comment);
   setIssueState(root, pending.repository, pending.number, 'closed');
   return { posted, website };
@@ -233,16 +230,16 @@ function tell(id: string, { repository, number, n }: PendingAcceptance, comment:
 }
 
 /**
- * Every refusal of `accept`, before anything changes; `apply` runs the same ones. The poster's account, a readable block,
+ * Every refusal of `accept`, before anything changes. The poster's account, a readable block,
  * this bounty's pull request at its present commit, a stated reward where needed, and no other solution accepted. A closed
- * bounty with nothing accepted can still be accepted. `retry` is the command a reward refusal names.
+ * bounty with nothing accepted can still be accepted.
  */
-export function checkAccept(root: string, id: string, n: number, commit: string, reward: string | undefined, retry: string): { record: BountyRecord; solver: string; pending: PendingAcceptance } {
+export function checkAccept(root: string, id: string, n: number, commit: string, reward: string | undefined): { record: BountyRecord; solver: string; pending: PendingAcceptance } {
   const { record, repository, number, poster, branch } = postedRecord(root, id);
   requireBlock(id, record.github);
   if (signedAccount(root) !== poster) throw new BountyRefused('accept-not-yours', `${id} was posted by ${poster}; nothing was sent; next: sign in as ${poster}`);
   const { head, solver } = readSolution(root, id, record, repository, n, commit);
-  requireStatedReward(record, reward, retry);
+  requireStatedReward(record, reward, `omakase-box accept ${id} ${n} ${commit}`);
   const place = placeOf(record);
   const recorded = recordedFor(place);
   let standing = standingOn(root, place, recorded);
@@ -266,30 +263,16 @@ export function checkAccept(root: string, id: string, n: number, commit: string,
   return { record, solver, pending: { repository, number, n, head, standing } };
 }
 
-export interface AcceptResult { readonly lines: readonly string[]; readonly n: number; readonly commit: string; readonly solver: string; readonly posted: boolean; readonly amount: number | undefined; readonly recorded: boolean | null }
-
-export function acceptBounty(root: string, id: string, n: number, commit: string, options: { readonly reward?: string } = {}): AcceptResult {
-  const { record, solver, pending } = checkAccept(root, id, n, commit, options.reward, `omakase-box accept ${id} ${n} ${commit}`);
-  const { posted, website } = recordAcceptance(root, id, pending);
-  return { lines: acceptedLines(record, n, solver, website), n, commit: pending.head, solver, posted, amount: boundAmount(record), recorded: website.recorded };
-}
-
 /**
- * BT107: the last line of `look` on a posted bounty: what merging means, before anyone merges. Nothing accepted: accept or
- * apply both settle it, and the owed amount rides only with a reward. This one accepted: apply. Another solution accepted:
- * the line names it.
+ * BT107: the last line of `look` on a posted bounty: what accepting means, before anyone does. Nothing accepted: accept,
+ * and the owed amount rides only with a reward. Otherwise the line names the accepted solution.
  */
 export function mergeMeaningLine(root: string, record: BountyRecord, attempt: { readonly n: number; readonly commit: string; readonly author?: string }): string {
-  const pr = attempt.n;
-  const short = attempt.commit.slice(0, 7);
-  const amount = boundAmount(record) ?? 0;
   const standing = standingAccept(root, record);
-  if (standing === null) {
-    const owed = amount > 0 ? ` (either owes ${solverPayee(attempt.author ?? null)} $${amount})` : '';
-    return `next: omakase-box accept ${record.id} ${pr} ${short} or omakase-box apply ${record.id} ${pr} ${short}${owed}`;
-  }
-  if (standing.n === pr) return `next: omakase-box apply ${record.id} ${pr} ${short}`;
-  return `next: #${standing.n} is accepted`;
+  if (standing !== null) return `next: #${standing.n} is accepted`;
+  const amount = boundAmount(record) ?? 0;
+  const owed = amount > 0 ? ` (you then owe ${solverPayee(attempt.author ?? null)} $${amount})` : '';
+  return `next: omakase-box accept ${record.id} ${attempt.n} ${attempt.commit.slice(0, 7)}${owed}`;
 }
 
 /** Whether GitHub marks pull request n merged. A pull request GitHub no longer has is not; any other failed read is no answer. */

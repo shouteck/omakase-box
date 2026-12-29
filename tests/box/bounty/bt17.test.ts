@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fixture, sharedFixture, prHead, commitFor } from './github-fixture.js';
 import { CLI_DIST, write } from './support.js';
+import { mergeByHand } from './finish.js';
 
 const box = (cwd: string, args: string[]) =>
   spawnSync(process.execPath, [CLI_DIST, 'bounty', ...args], { cwd, encoding: 'utf8', env: process.env, timeout: 60000 });
@@ -22,7 +23,7 @@ const BUDGETS: Record<string, Budget> = {
   'post':              { lines: 20, characters: 1500 },
   'status (posted)':   { lines: 24, characters: 2200 },
   'look':              { lines: 16, characters: 1200 },
-  'apply':             { lines: 20, characters: 1800 },
+  'accept':            { lines: 20, characters: 1800 },
   'status (ended)':    { lines: 22, characters: 1600 },
   'close':             { lines: 5,  characters: 400 },
   // BT60: help gained one line, the rule that a bounty is not posted without a reward and the testing allowance (about 260
@@ -62,7 +63,7 @@ describe('every normal output on the journey stays inside its budget', () => {
     id = /bt-[a-f\d]{12}/.exec(posted)![0];
   }));
 
-  it('the posting and collecting journey, command by command — the pull request, look and apply', () => journey.run(() => {
+  it('the posting and collecting journey, command by command — the pull request, look and accept', () => journey.run(() => {
     // The collecting journey: one pull request waiting.
     pr('solver-a', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     const status = budget('status (posted)', box(repo, ['status']));
@@ -70,7 +71,8 @@ describe('every normal output on the journey stays inside its budget', () => {
     const look = budget('look', box(repo, ['look', id, '1']));
     // The stranger-text label is never shortened away.
     expect(look).toContain('solver change |');
-    const applied = budget('apply', box(repo, ['apply', id, '1', commitFor(repo, id, Number(1)) ?? '']));
+    mergeByHand(repo, id, 1, commitFor(repo, id, Number(1)) ?? '');
+    const applied = budget('accept', box(repo, ['accept', id, '1', commitFor(repo, id, Number(1)) ?? '']));
     expect(applied).toContain('Accepted: #1');
     budget('status (ended)', box(repo, ['status']));
   }));

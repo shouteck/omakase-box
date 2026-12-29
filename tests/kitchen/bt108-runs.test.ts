@@ -104,7 +104,7 @@ it('run 5: accept, then merge: exactly one Stripe payment, still one after a sec
   const outcome = await runOne(5); say(5, outcome); expect(outcome.pass).toBe(true);
 }, 900000);
 
-it('run 6: merge without accept: exactly one Stripe payment', async () => {
+it('run 6: merge, then accept: exactly one Stripe payment', async () => {
   const outcome = await runOne(6); say(6, outcome); expect(outcome.pass).toBe(true);
 }, 900000);
 

@@ -5,7 +5,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { acceptText } from '../../../packages/box-bounty/accept.js';
-import { acceptBounty, applyBounty, closeBounty, loadRecord, lookBounty } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, closeBounty, loadRecord, lookBounty } from '../../../packages/box-bounty/index.js';
+import { mergeAndAccept } from './finish.js';
 import { fixture, refused, sharedFixture, type GithubFixture } from './github-fixture.js';
 import { git } from './support.js';
 
@@ -184,13 +185,12 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
 
   // BT116/C: the same push, when the head was already on GitHub's default branch at first sight: it is not new work, and nobody is named.
 
-  it('apply without look, after the merge on GitHub: the only comments are the accept comment and Applied, and the branch is kept until the default branch has the merge', () => fixture(g => {
+  it('accept without look, after the merge on GitHub: the only comments are the accept comment and Applied, and the branch is kept until the default branch has the merge', () => fixture(g => {
     const { repo, id } = g;
     const sha = g.pr('solver');
     const merge = landOn(g, sha, 'merge');
     markMerged(g, 1, merge);
-    const applied = applyBounty(repo, id, 1, { commit: sha });
-    expect(applied.merged.already).toBe(false);
+    const applied = mergeAndAccept(repo, id, 1, { commit: sha });
     expect(commentsOf(g).map(body => body.split('\n')[0]!.replace(/[a-f\d]{40}/, '<sha>'))).toEqual([`omakase accept ${id} #1 <sha>`]);
     expect(loadRecord(repo, id).github?.pending).toBeNull();
     expect(issueState(g)).toBe('closed');

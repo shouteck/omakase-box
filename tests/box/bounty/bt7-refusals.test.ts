@@ -1,44 +1,9 @@
 import { post } from './github-solver.js';
-import { spawnSync } from 'node:child_process';
-import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { applyBounty, loadRecord, renderStatus, lookBounty } from '../../../packages/box-bounty/index.js';
-import { fixture, refused } from './github-fixture.js';
-import type { GithubFixture } from './github-fixture.js';
-import { CLI_DIST, fingerprint, git, makeRepo, readRecordRaw, runRoot, write, writeRecordRaw } from './support.js';
-import { headOfPull } from './github-fixture.js';
+import { loadRecord, renderStatus } from '../../../packages/box-bounty/index.js';
+import { makeRepo, readRecordRaw, write, writeRecordRaw } from './support.js';
 
-// "Done when" cases of BT7 that had no test of their own: a record from
-// before the wave, master's clashing-apply behaviour, and a reply
-// aimed at an issue that exists but is not this bounty's.
-
-function arrived(context: GithubFixture): void {
-  context.pr('outside-solver');
-  lookBounty(context.repo, context.id, 1);
-}
-
-const files = { 'app.txt': 'broken\n', 'untouched.txt': 'owner bytes\n' };
-
-
-it('a clashing apply is left as Git leaves it, and after `git merge --abort` the worktree and index are as before', () => fixture(context => {
-  arrived(context);
-  write(context.repo, 'app.txt', 'owner version\n');
-  git(context.repo, ['add', 'app.txt']);
-  git(context.repo, ['-c', 'user.name=owner', '-c', 'user.email=owner@example.invalid', 'commit', '-qm', 'owner moved']);
-  const bytes = fingerprint(context.repo);
-  refused(() => applyBounty(context.repo, context.id, 1, { commit: headOfPull(context, 1) }), 'merge-conflict');
-  git(context.repo, ['merge', '--abort']);
-  // `git merge --abort` rewrites the index file's bookkeeping even when its
-  // staged content is identical — what survives intact is the state it means:
-  // the same tree, the same HEAD, the same staged content, the same status.
-  const after = fingerprint(context.repo);
-  expect(after.files).toEqual(bytes.files);
-  expect(after.head).toEqual(bytes.head);
-  expect(after.status).toEqual(bytes.status);
-  const output = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'apply', context.id, '1', headOfPull({ state: context.state }, 1) ?? '', '--repo', context.repo], { encoding: 'utf8' });
-  expect(output.status).toBe(3);
-  expect(output.stderr).toContain('#1 conflicts in app.txt; it is not accepted');
-}, 'Repair app', files));
+// A "Done when" case of BT7 that had no test of its own: a record from before the wave.
 
 it('a record written before BT113 loads: its why, job, part-of and resume note are ignored and never printed', () => {
   const repo = makeRepo({ 'app.txt': 'x\n' });

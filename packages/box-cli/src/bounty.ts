@@ -5,9 +5,9 @@
 // repository.
 import { resolve } from 'node:path';
 import { asWholeRun, mergeMeaningLine, type BountyRecord } from '../../box-bounty/index.js';
-import { acceptDocument, acceptBounty, actingOn, applyBounty, BountyRefused, BountyUsage, closeBounty, parseOptions, commandHelp, UNKNOWN_USAGE, BOUNTY_COMMANDS, postBounty, alreadyOpenLines, renderHelp, renderStatus, resolveRepoRoot, setMergeNoticeListener, notIncludedLine, statusDocument, lookDocument } from '../../box-bounty/index.js';
+import { acceptDocument, acceptBounty, actingOn, BountyRefused, BountyUsage, closeBounty, parseOptions, commandHelp, UNKNOWN_USAGE, BOUNTY_COMMANDS, postBounty, alreadyOpenLines, renderHelp, renderStatus, resolveRepoRoot, setMergeNoticeListener, notIncludedLine, statusDocument, lookDocument } from '../../box-bounty/index.js';
 import type { ParsedOptions } from '../../box-bounty/index.js';
-import { applyDocument, closeDocument, postDocument, refusalDocument, submitDocument, submitTakenResult, takeDocument, textDocument } from '../../box-bounty/index.js';
+import { closeDocument, postDocument, refusalDocument, submitDocument, submitTakenResult, takeDocument, textDocument } from '../../box-bounty/index.js';
 import { attemptStatus, discover, discoverDocument, loadTaken, renderDiscover, submittedStatus, takeBounty, takenOverview } from '../../box-bounty/index.js';
 import { rebuildOpen, escapeControls, lookBounty, lookTaskDocument, readTask, renderTask, solverBlock, openRecords, readGitPinsOncePerProcess } from '../../box-bounty/index.js';
 
@@ -214,19 +214,6 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
         say(`next: omakase-box status ${result.record.id}`);
       }
       if (jsonRequested) printDocument(postDocument(result, out, notices));
-    } else if (subcommand === 'apply') {
-      const parsed = parse('apply');
-      const [id, attemptText, commitText, ...extraIds] = commandIds(parsed);
-      const attempt = attemptText !== undefined && /^\d+$/.test(attemptText) ? Number.parseInt(attemptText, 10) : undefined;
-      if (id === undefined || extraIds.length > 0
-        || (attemptText !== undefined && attempt === undefined)) {
-        usageError('omakase-box apply <id> <n> <commit> [--reward <whole dollars>] [--repo <path>]');
-      }
-      const applyRoot = resolveRepoRoot(repoPath(parsed), 'apply');
-      sayActingOn(applyRoot);
-      const result = applyBounty(applyRoot, id, attempt, { ...(parsed.values['--reward'] === undefined ? {} : { reward: parsed.values['--reward'] }), ...(commitText === undefined ? {} : { commit: commitText }) });
-      for (const line of result.lines) say(line);
-      if (jsonRequested) printDocument(applyDocument(result, out, notices));
     } else if (subcommand === 'look') {
       const parsed = parse('look');
       const usage = 'omakase-box look <id> [<n>] [--full] [--json] [--repo <path>]';
@@ -257,7 +244,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
         if (acting !== null) console.error(acting);
       } else sayActingOn(root);
       const result = lookBounty(root, id, n!, { full: parsed.switches.has('--full') });
-      // BT107: on a posted bounty the last line says what merging means, before anyone merges.
+      // BT107: on a posted bounty the last line says what accepting means, before anyone does.
       // --json asks GitHub for nothing: the line is not in the document.
       const mergeLine = asJson || result.record.github?.state !== 'posted' ? null : lookMergeLine(root, result.record, result.solution);
       if (asJson) {
@@ -279,10 +266,10 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
         if (mergeLine !== null) {
           say(`next: ${tooLarge?.next ?? `omakase-box look ${id} ${label} --full prints the whole change`}`);
           say(mergeLine);
-        } else say(`next: ${tooLarge?.next ?? `omakase-box look ${id} ${label} --full prints the whole change; omakase-box apply ${id} ${label} ${result.solution.commit.slice(0, 12)} chooses this solution`}`);
+        } else say(`next: ${tooLarge?.next ?? `omakase-box look ${id} ${label} --full prints the whole change; omakase-box accept ${id} ${label} ${result.solution.commit.slice(0, 12)} chooses this solution`}`);
       } else {
         for (const line of solverBlock(result.diff.split('\n'))) say(line);
-        say(mergeLine ?? `next: omakase-box apply ${id} ${label} ${result.solution.commit.slice(0, 12)} chooses this solution; omakase-box status ${id} shows what else waits`);
+        say(mergeLine ?? `next: omakase-box accept ${id} ${label} ${result.solution.commit.slice(0, 12)} chooses this solution; omakase-box status ${id} shows what else waits`);
       }
       }
     } else if (subcommand === 'accept') {
@@ -295,7 +282,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       sayActingOn(acceptRoot);
       const result = acceptBounty(acceptRoot, id, Number(n), commit, { ...(parsed.values['--reward'] === undefined ? {} : { reward: parsed.values['--reward'] }) });
       for (const line of result.lines) say(line);
-      if (jsonRequested) printDocument(acceptDocument({ id, n: result.n, commit: result.commit, solver: result.solver, posted: result.posted, amount: result.amount ?? null, recorded: result.recorded }, result.lines, notices));
+      if (jsonRequested) printDocument(acceptDocument({ id, n: result.n, commit: result.commit, solver: result.solver, posted: result.posted, amount: result.amount ?? null, recorded: result.recorded, branchKept: result.branchKept }, result.lines, notices));
     } else if (subcommand === 'close') {
       const parsed = parse('close');
       const [id, ...extraIds] = commandIds(parsed);
@@ -333,6 +320,6 @@ function lookMergeLine(root: string, record: BountyRecord, attempt: { readonly n
     if (!(error instanceof BountyRefused)) throw error;
     const pr = attempt.n;
     const short = attempt.commit.slice(0, 7);
-    return `next: omakase-box accept ${record.id} ${pr} ${short} or omakase-box apply ${record.id} ${pr} ${short}`;
+    return `next: omakase-box accept ${record.id} ${pr} ${short}`;
   }
 }

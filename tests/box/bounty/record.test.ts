@@ -1,5 +1,5 @@
 import { refused, unpostedFixture } from './github-fixture.js';
-import { post, postToGitHub, onGitHub, collectPullRequest, applyGitHub, closeGitHub, statusGitHub } from './github-solver.js';
+import { post, postToGitHub, onGitHub, collectPullRequest, finishGitHub, closeGitHub, statusGitHub } from './github-solver.js';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';

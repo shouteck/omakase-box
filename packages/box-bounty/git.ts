@@ -265,14 +265,6 @@ export function ownerGit(repo: string, args: readonly string[], env: GitEnv = {}
   return checked(repo, args, run(repo, args, env, 'owner'));
 }
 
-/** `apply`'s merge: ordinary Git with the owner's identity and configuration. Only hooks (the file-system monitor among
-    them) are off, so nothing in a solution runs before the owner runs it. */
-export function ownerMerge(repo: string, message: string, commit: string): GitOutcome {
-  const args = ['-c', `safe.directory=${repo.replaceAll(BACKSLASH, '/')}`, '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-C', repo, 'merge', '--no-ff', '-m', message, commit];
-  const result = spawnSync(gitProgram(), args, { encoding: 'utf8', env: { ...gitEnvironment(), GIT_OPTIONAL_LOCKS: '1' }, windowsHide: true, maxBuffer: GIT_OUTPUT_LIMIT });
-  return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '', ...(result.error !== undefined ? { error: result.error } : {}) };
-}
-
 // Write literal bytes as a blob into the object store, returning its sha. stdin
 // hashing applies no filters, so the blob is exactly the bytes handed in — used
 // by the answer commit, which is built on a temporary index and never the

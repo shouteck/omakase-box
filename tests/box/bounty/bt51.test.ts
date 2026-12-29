@@ -2,14 +2,14 @@
 // GitHub's rule: a pull request is marked merged when its head reaches its
 // base branch. What is asserted is the bare remote's refs and the pull
 // request's mark, never the tool's word alone.
-import { spawnSync } from 'node:child_process';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { acceptBounty, applyBounty, closeBounty, loadRecord, postBounty, setMergeNoticeListener, lookBounty } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, closeBounty, loadRecord, postBounty, setMergeNoticeListener, lookBounty } from '../../../packages/box-bounty/index.js';
+import { acceptOnly, mergeAndAccept } from './finish.js';
 import { MARK_WAITS, setMarkPauseForTests } from '../../../packages/box-bounty/close.js';
-import { fixture, type GithubFixture, prHead, refused } from './github-fixture.js';
-import { CLI_DIST, git, write } from './support.js';
+import { fixture, type GithubFixture } from './github-fixture.js';
+import { git, write } from './support.js';
 import { headOfPull } from './github-fixture.js';
 
 const tipOf = (bare: string, id: string): string | null => {
@@ -31,22 +31,22 @@ const allowUpdates = (bare: string) => updateHook(bare, '#!/bin/sh\nexit 0\n');
 const posted = (run: (world: GithubFixture) => void) => fixture(world => { run(world); });
 const handMerge = (world: GithubFixture, head: string) => {
   git(world.repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', head]);
-  applyBounty(world.repo, world.id, 1, { commit: head });
+  mergeAndAccept(world.repo, world.id, 1, { commit: head });
 };
 
 describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () => {
-  it('apply: GitHub marks the pull request merged, then the bounty branch goes; never the default branch', () => posted(world => {
+  it('merged by hand then accept: GitHub marks the pull request merged, then the bounty branch goes; never the default branch', () => posted(world => {
     const { repo, bare, id, pr } = world;
     pr('solver1');
     const main = mainOf(bare);
-    expect(applyBounty(repo, id, 1, { commit: headOfPull(world, 1) }).merged.already).toBe(false);
+    mergeAndAccept(repo, id, 1, { commit: headOfPull(world, 1) });
     expect(merged(world, 1)).toBe(true);
     expect(world.state().prs[0]!.merged_at).toBeTruthy();
     expect(tipOf(bare, id)).toBeNull();
     expect(mainOf(bare)).toBe(main);
   }));
 
-  it('apply after a hand merge, the same', () => posted(world => {
+  it('accept after a hand merge, the same', () => posted(world => {
     const head = world.pr('solver1');
     lookBounty(world.repo, world.id, 1);
     handMerge(world, head);
@@ -59,7 +59,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     pr('solver1');
     const before = tipOf(bare, id);
     refuseUpdates(bare);
-    expect(applyBounty(repo, id, 1, { commit: headOfPull(world, 1) }).branchKept).toBe(kept(id, 'the push was refused'));
+    expect(mergeAndAccept(repo, id, 1, { commit: headOfPull(world, 1) }).branchKept).toBe(kept(id, 'the push was refused'));
     expect(tipOf(bare, id)).toBe(before);
     expect(merged(world, 1)).toBe(false);
     // The issue closes all the same: closing never waits.
@@ -81,7 +81,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     lookBounty(repo, id, 1);
     world.update({ markDelay: 1 });
     setMarkPauseForTests(() => {});
-    try { expect(applyBounty(repo, id, 1, { commit: headOfPull(world, 1) }).branchKept).toBeNull(); } finally { setMarkPauseForTests(null); }
+    try { expect(mergeAndAccept(repo, id, 1, { commit: headOfPull(world, 1) }).branchKept).toBeNull(); } finally { setMarkPauseForTests(null); }
     expect(merged(world, 1)).toBe(true);
     expect(tipOf(bare, id)).toBeNull();
   }));
@@ -92,7 +92,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     lookBounty(repo, id, 1);
     world.update({ markDelay: 5 }); // past the run's own wait: the first read and four more
     setMarkPauseForTests(() => {});
-    try { expect(applyBounty(repo, id, 1, { commit: headOfPull(world, 1) }).branchKept).toBe(kept(id, 'its pull request is not marked merged')); } finally { setMarkPauseForTests(null); }
+    try { expect(mergeAndAccept(repo, id, 1, { commit: headOfPull(world, 1) }).branchKept).toBe(kept(id, 'its pull request is not marked merged')); } finally { setMarkPauseForTests(null); }
     expect(tipOf(bare, id)).toBe(head);
     refuseUpdates(bare);
     closeBounty(repo, id);
@@ -100,59 +100,53 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     expect(tipOf(bare, id)).toBeNull();
   }));
 
-  // BT118: apply reads the solution and the bounty branch every time, so a missing branch merges nothing.
-  it('a missing branch is never recreated: apply refuses and nothing is merged', () => posted(world => {
+  // A branch that is gone is left gone.
+  it('a missing branch is never recreated: accept stands and pushes nothing', () => posted(world => {
     const { repo, bare, id, pr } = world;
-    pr('solver1');
+    const head = pr('solver1');
+    lookBounty(repo, id, 1);
     git(bare, ['update-ref', '-d', `refs/heads/box-bounty/${id}`]);
-    const before = git(repo, ['rev-parse', 'HEAD']);
-    refused(() => applyBounty(repo, id, 1, { commit: headOfPull(world, 1) }), 'github-branch-changed');
-    expect(git(repo, ['rev-parse', 'HEAD'])).toBe(before);
+    git(repo, ['merge', '--no-ff', '--no-edit', head]);
+    expect(acceptBounty(repo, id, 1, head).branchKept).toBeNull();
     expect(tipOf(bare, id)).toBeNull();
+    expect(merged(world, 1)).toBe(false);
   }));
 
-  // BT116: solution 2's head is the branch tip, so GitHub has it merged: apply of 1 is refused already-accepted, naming #2.
-  it('solution 2 pushed onto the branch: apply of 1 merges here, and the branch keeps 2', () => posted(world => {
+  // BT116: solution 2's head was pushed onto the branch by hand: nobody merged it, so 1 can still be accepted.
+  it('solution 2 pushed onto the branch: accepting 1 merged here keeps 2 on the branch', () => posted(world => {
     const { repo, bare, id, pr } = world;
     pr('solver1');
     lookBounty(repo, id, 1);
     const other = pr('solver2');
     git(bare, ['update-ref', `refs/heads/box-bounty/${id}`, other]);
-    expect(applyBounty(repo, id, 1, { commit: headOfPull(world, 1) }).merged.already).toBe(false);
+    mergeAndAccept(repo, id, 1, { commit: headOfPull(world, 1) });
     expect(merged(world, 2)).toBe(true);
     expect(tipOf(bare, id)).toBe(other);
     expect(merged(world, 1)).toBe(false);
   }));
 
-  it('a tip that belongs to no pull request is refused as changed and nothing is pushed', () => posted(world => {
-    const { repo, bare, id, pr } = world;
+  it('a tip that belongs to no pull request: accept stands, the branch is kept and nothing is pushed', () => posted(world => {
+    const { repo, bare, id, pr, state } = world;
     pr('solver1');
+    lookBounty(repo, id, 1);
     const stray = git(repo, ['commit-tree', '-m', 'stray', '-p', tipOf(bare, id)!, `${git(repo, ['rev-parse', 'HEAD'])}^{tree}`]);
     git(repo, ['push', bare, `${stray}:refs/heads/box-bounty/${id}`]);
-    refused(() => applyBounty(repo, id, 1, { commit: headOfPull(world, 1) }), 'github-branch-changed');
+    const commit = headOfPull(world, 1)!;
+    // Not merged here or on GitHub: accept leaves the branch and the pull request alone.
+    expect(acceptBounty(repo, id, 1, commit).branchKept).toBeNull();
+    expect(state().comments).toHaveLength(1);
+    expect(state().issues[0]!.state).toBe('closed');
+    expect(tipOf(bare, id)).toBe(stray);
+    // Merged here, the clean-up is tried and the push is refused: nothing on the branch is overwritten.
+    git(repo, ['merge', '--no-ff', '--no-edit', commit]);
+    expect(acceptBounty(repo, id, 1, commit).branchKept).toBe(kept(id, 'the push was refused'));
     expect(tipOf(bare, id)).toBe(stray);
     expect(merged(world, 1)).toBe(false);
   }));
 
-  it('accept settles a solution though the branch was changed by hand; apply still refuses it', () => posted(world => {
-    const { repo, bare, id, pr, state } = world;
-    pr('solver1');
-    const stray = git(repo, ['commit-tree', '-m', 'by hand', '-p', tipOf(bare, id)!, `${git(repo, ['rev-parse', 'HEAD'])}^{tree}`]);
-    git(repo, ['push', bare, `${stray}:refs/heads/box-bounty/${id}`]);
-    const commit = headOfPull(world, 1)!;
-    expect(acceptBounty(repo, id, 1, commit).posted).toBe(true);
-    expect(state().comments).toHaveLength(1);
-    expect(state().issues[0]!.state).toBe('closed');
-    const before = git(repo, ['rev-parse', 'HEAD']);
-    refused(() => applyBounty(repo, id, 1, { commit }), 'github-branch-changed');
-    expect(git(repo, ['rev-parse', 'HEAD'])).toBe(before);
-    expect(merged(world, 1)).toBe(false);
-  }));
-
-  // PF27 changed this expectation: apply used to merge the head collected before the push. PF27's proof showed that
-  // merges a version the poster had already rejected in review, so apply now merges nothing, collects the current
-  // head as a new solution, and names look. Nothing unreviewed reaches the bounty branch either way.
-  it('a pull request force-pushed after collection: apply merges nothing, collects the new head, and the branch stays where it was', () => posted(world => {
+  // PF27: the commit named is the one reviewed. A moved head is refused and names look, so nothing unreviewed reaches
+  // the bounty branch.
+  it('a pull request force-pushed after collection: accept refuses, and the branch stays where it was', () => posted(world => {
     const { repo, bare, id, pr } = world;
     const posted = tipOf(bare, id);
     pr('solver1');
@@ -163,7 +157,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     // On GitHub a push moves the pull request's own ref.
     git(bare, ['update-ref', 'refs/pull/1/head', later]);
     world.update({ prs: world.state().prs.filter(entry => entry.number === 1).map(entry => ({ ...entry, head: { sha: later } })) });
-    expect(() => applyBounty(repo, id, 1, { commit: seen })).toThrow(expect.objectContaining({ reason: 'pull-request-moved' }));
+    expect(() => acceptOnly(repo, id, 1, { commit: seen })).toThrow(expect.objectContaining({ reason: 'pull-request-moved' }));
     expect(tipOf(bare, id)).toBe(posted);
     expect(merged(world, 1)).toBe(false);
   }));
@@ -175,7 +169,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     world.update({ prs: world.state().prs.map(entry => ({ ...entry, created_at: '2099-01-01T00:00:00Z' })) });
     git(repo, ['reset', '-q', '--hard', loadRecord(repo, id).github!.commit]);
     git(repo, ['merge', '--ff-only', head]);
-    applyBounty(repo, id, 1, { commit: head });
+    mergeAndAccept(repo, id, 1, { commit: head });
     expect(merged(world, 1)).toBe(true);
     expect(tipOf(bare, id)).toBeNull();
   }));
@@ -183,7 +177,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
   it('a record finished before this change is not reopened', () => posted(world => {
     const { repo, bare, id, pr } = world;
     pr('solver1');
-    applyBounty(repo, id, 1, { commit: headOfPull(world, 1) });
+    mergeAndAccept(repo, id, 1, { commit: headOfPull(world, 1) });
     // The old tool's ending: closed on GitHub, never marked, branch gone.
     world.update({ prs: world.state().prs.map(({ merged: _m, merged_at: _a, ...entry }) => entry) });
     closeBounty(repo, id);
@@ -198,20 +192,11 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     expect(merged(world, 1)).toBe(false);
   }));
 
-  it("apply's output ends with the push the owner still has to make, and no reminder with it", () => posted(world => {
-    const { repo, id, pr } = world;
-    pr('solver1');
-    const run = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'apply', id, '1', prHead(1) ?? ''], { cwd: repo, encoding: 'utf8', env: process.env, timeout: 60000 });
-    expect(run.status, run.stdout + run.stderr).toBe(0);
-    expect(run.stdout).toContain('next: git push -u origin main');
-    expect(run.stdout).not.toContain('counts for the solver');
-  }));
-
   it('a rewarded bounty whose branch is kept still says who was accepted', () => fixture(world => {
     const { repo, bare, id, pr } = world;
     pr('solver1');
     refuseUpdates(bare);
-    const result = applyBounty(repo, id, 1, { commit: headOfPull(world, 1) });
+    const result = mergeAndAccept(repo, id, 1, { commit: headOfPull(world, 1) });
     expect(result.branchKept).toBe(kept(id, 'the push was refused'));
     expect(result.lines).toContain('Accepted: #1 by @solver1.');
   }, undefined, undefined, 5));

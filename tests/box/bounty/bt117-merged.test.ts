@@ -4,9 +4,8 @@
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import {
-  acceptBounty, applyBounty, closeBounty, loadRecord, renderStatus, statusDocument
-} from '../../../packages/box-bounty/index.js';
+import { acceptBounty, closeBounty, loadRecord, renderStatus, statusDocument } from '../../../packages/box-bounty/index.js';
+import { mergeByHand } from './finish.js';
 import { fixture, headOfPull, refused, type GithubFixture } from './github-fixture.js';
 import { git, runRoot } from './support.js';
 
@@ -152,7 +151,7 @@ describe('BT117: a read GitHub does not answer inside a command', { timeout: 600
   };
   const commands: [string, (g: GithubFixture) => void, (g: GithubFixture) => void][] = [
     ['accept', g => { solve(g, 'solver1'); }, g => { acceptBounty(g.repo, g.id, 1, headOfPull(g, 1)!); }],
-    ['apply', g => { solve(g, 'solver1'); }, g => { applyBounty(g.repo, g.id, 1, { commit: headOfPull(g, 1)! }); }],
+    ['accept, the solution already merged', g => { solve(g, 'solver1'); mergeByHand(g.repo, g.id, 1, headOfPull(g, 1)!); }, g => { acceptBounty(g.repo, g.id, 1, headOfPull(g, 1)!); }],
     ['close', g => { solve(g, 'solver1'); mergeA(g, 1); }, g => { closeBounty(g.repo, g.id); }]
   ];
 

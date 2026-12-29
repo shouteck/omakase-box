@@ -112,7 +112,7 @@ export const nextStep = (record: BountyRecord): string | null => {
   if (!open) return null;
   return record.github.availablePullRequests?.length === 0
     ? `wait for a submitted solution — omakase-box status ${id} reads GitHub again`
-    : `omakase-box look ${id} <number> shows a pull request's change; omakase-box apply ${id} <number> <commit> merges it`;
+    : `omakase-box look ${id} <number> shows a pull request's change; omakase-box accept ${id} <number> <commit> accepts it`;
 };
 
 // A failed refresh names its reason (BT14); a retry is offered only where a rerun could read a different answer.
@@ -226,7 +226,6 @@ Post a bounty
   status [<id>]                see your bounties and their solutions
   look <id> <n>                read a solution
   accept <id> <n> <commit>     accept it; final, you then owe the reward
-  apply <id> <n> <commit>      merge it, which also accepts it
   close <id>                   end the bounty without a solution
 
 Solve a bounty

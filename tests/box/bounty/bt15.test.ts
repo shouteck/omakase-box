@@ -59,7 +59,7 @@ it('only the active fixture gh path is registered, including inherited children 
   expect(blocked.stderr).toBe('real GitHub disabled in bounty tests');
 });
 
-it.each(['look', 'apply'])('%s has no folder option: a usage error without changing anything on GitHub or the folder', command => fixture(({ repo, id, state: remote }) => {
+it.each(['look', 'accept'])('%s has no folder option: a usage error without changing anything on GitHub or the folder', command => fixture(({ repo, id, state: remote }) => {
   const old = join(runRoot('BT15-old-folder'), 'existing');
   write(old, 'keep.txt', 'owner folder stays\n');
   const before = fingerprint(repo);

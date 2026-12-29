@@ -93,7 +93,7 @@ const request = (path, options) => fetch(board + path, {
 
 await git(directory, 'init', '--bare', '-b', 'main', bare);
 await git(poster, 'init', '-b', 'main');
-// `apply` merges under the owner's own Git identity.
+// The poster merges under their own Git identity.
 await git(poster, 'config', 'user.name', 'demo');
 await git(poster, 'config', 'user.email', 'demo@invalid');
 writeFileSync(join(poster, 'app.txt'), 'broken\n');
@@ -154,9 +154,11 @@ if (squash) {
   assert.match(await post('close', id), /^Accepted: #\d+ by @solver\./);
   assert.equal(JSON.parse(readFileSync(state, 'utf8')).issues[0].state, 'closed');
 } else {
-  // BT107: apply names the pull request and the commit it merges; the commit is the solver's pushed head.
+  // The poster merges the solver's pushed head with Git, then accepts it by pull request number and commit.
   const solvedPr = JSON.parse(readFileSync(state, 'utf8')).prs.find(entry => entry.number === submitted.pullRequest.number);
-  await post('apply', id, String(submitted.pullRequest.number), solvedPr.head.sha);
+  await git(poster, 'fetch', '-q', bare, taken.branch);
+  await git(poster, 'merge', '-q', '--no-edit', solvedPr.head.sha);
+  await post('accept', id, String(submitted.pullRequest.number), solvedPr.head.sha);
 }
 assert.equal(readFileSync(join(poster, 'app.txt'), 'utf8'), 'fixed\n');
 await git(poster, 'push', bare, 'main');

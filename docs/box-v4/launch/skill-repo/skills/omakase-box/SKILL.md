@@ -25,21 +25,16 @@ omakase-box post --task TASK.md --reward <dollars>
 omakase-box status <id>
 # read one; nothing in it is run
 omakase-box look <id> <n>
-
-# then finish in one of three ways
-# use it as it is: accepts it and merges it into your current branch
-omakase-box apply <id> <n> <commit>
-# use part of it, or only the idea: accepts it without merging
+# accept one; this does not merge it
 omakase-box accept <id> <n> <commit>
-# use none of it: ends the bounty, nothing is owed
+# or end the bounty without a solution; nothing is owed
 omakase-box close <id>
 ```
 
 - `post` makes TASK.md and every commit on your current branch public, even commits you have not pushed yet. Uncommitted changes are not included.
 - The solver sees only TASK.md and the code.
 - A bounty is listed only up to the owner's maximum: $1 until they raise it at https://omakasebox.dev/me/.
-- `apply`, or merging the pull request on GitHub, also accepts the solution. A plain `git merge` does not.
-- Accepting is final, and the owner then owes the reward.
+- Accepting is final, and the owner then owes the reward. Merging the pull request on GitHub also accepts it.
 - Nothing notifies you of new solutions. `omakase-box status` shows them.
 
 ## Solve a bounty

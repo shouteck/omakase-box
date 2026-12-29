@@ -9,6 +9,7 @@ import { basename, join } from 'node:path';
 import { expect, it } from 'vitest';
 import { commitFor, fixture } from './github-fixture.js';
 import { CLI_DIST, git, runRoot, write } from './support.js';
+import { mergeByHand } from './finish.js';
 
 // The spy, loaded into each CLI process (and inherited by its children):
 // append one JSON line per child_process start to <K14_BUDGET_DIR>/<pid>.jsonl.
@@ -92,18 +93,11 @@ const BUDGET: Record<string, { git: number; gh: number }> = {
   'look-full': { git: 28, gh: 7 }, // BT118: as look. BT117: the posting copy reads GitHub too; BT107: +1 gh, as look
   // BT32: +11 — the merge appends `solution`/`merged` events and pushes the
   // chain on top of the refresh the command already pays.
-  // BT51 (owner, 1 November 2026): Git +6 — merge-base descent, ls-tree tree
-  // safety, rev-list new history, one never-ship read per new commit (this
-  // journey's head has one), show landing date, push to the bounty branch.
-  // gh +1 — reading the pull request back.
-  // PF27: +1 gh — apply reads the pull request's current head, so a version
-  // pushed after collection is never merged unseen.
-  // BT80: Git +3 — the never-ship question again just before the merge, under the rules in force then: ls-tree tree safety,
-  // rev-list new history, one never-ship read per new commit (this journey's head has one).
-  'apply': { git: 52, gh: 17 }, // P2: +1 gh, the journey's bounty now names a reward. BT118: +6 git, apply fetches and checks the pull request again. BT117: the posting copy reads GitHub too; BT116: +1 gh, the pull request listing apply reads to refuse a second solution once one is merged (the only +1; no other read added). BT107: +6 gh — apply on a posted bounty reads the poster's accept comments, the pull request's head and the standing accept before it merges, and settles the accept after
-  // P5: the record keeps no acceptance, so both read it from GitHub (status-applied gh 5 to 7; close-ended gh 5 to 8, which
+  // `accept` of a solution merged here: the choice is read and recorded, then the bounty branch is finished.
+  'accept': { git: 52, gh: 17 },
+  // P5: the record keeps no acceptance, so both read it from GitHub (status-accepted gh 5 to 7; close-ended gh 5 to 8, which
   // includes a second, fresh read of the pull request and of the issue before anything is finished).
-  'status-applied': { git: 8, gh: 7 }, // BT32: +6 — same refresh + import as status-posted
+  'status-accepted': { git: 8, gh: 7 }, // BT32: +6 — same refresh + import as status-posted
   'close-ended': { git: 8, gh: 8 }, // BT104: +1, the acting-on line's read of the remote setting.
   'close-reason': { git: 11, gh: 10 }, // P2: the target is a posted bounty (there are no drafts), so the close reads and writes GitHub.
   'status-end': { git: 4, gh: 3 }, // BT117: the posting copy reads GitHub too; BT32: +6 — same refresh + import as status-posted
@@ -160,8 +154,9 @@ it('every bounty command stays within its Git and gh start budget', () => fixtur
   run('look-pr', 'look', id, '1');
   run('look', 'look', id, '1');
   run('look-full', 'look', id, '1', '--full');
-  run('apply', 'apply', id, '1', commitFor(repo, id, 1) ?? '');
-  run('status-applied', 'status', id);
+  mergeByHand(repo, id, 1, commitFor(repo, id, 1) ?? '');
+  run('accept', 'accept', id, '1', commitFor(repo, id, 1) ?? '');
+  run('status-accepted', 'status', id);
   run('close-ended', 'close', id);
 
   write(repo, 'THIRD.md', 'Third\n');

@@ -1,9 +1,10 @@
 import { rewardNext } from './test-env.js';
-// BT106 — the permission commands are gone, and apply refuses a reward another account may have edited until the amount is stated again.
+// BT106 — the permission commands are gone, and accept refuses a reward another account may have edited until the amount is stated again.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, BountyRefused, loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
+import { BountyRefused, loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
+import { acceptOnly } from './finish.js';
 import { readFormat, renderFormat, type BountyFormat } from '../../../packages/box-bounty/format.js';
 import { postedFixture, unpostedFixture, type GhState, type GithubFixture, prHead, commitFor } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
@@ -16,7 +17,7 @@ describe('a post asks nothing first', () => {
   }));
 });
 
-// apply: a reward another account edited is not the owner's promise until its amount is stated again.
+// accept: a reward another account edited is not the owner's promise until its amount is stated again.
 type Issue = GhState['issues'][number];
 const changeIssue = (world: GithubFixture, change: (issue: Issue) => Partial<Issue>) =>
   world.update({ issues: world.state().issues.map((issue, index) => index === 0 ? { ...issue, ...change(issue) } : issue) });
@@ -40,16 +41,16 @@ const freshClone = (world: GithubFixture) => {
   return { repo, cli };
 };
 
-describe('apply refuses a reward another account edited, before anything moves', () => {
+describe('accept refuses a reward another account edited, before anything moves', () => {
   it('reward-edited names the present amount; a stated amount must equal it', () => postedFixture(world => {
     changeIssue(world, issue => ({ body: withReward(issue.body, 25), editedBy: ['owner', 'collaborator'] }));
     const copy = freshClone(world);
     changeIssue(world, issue => ({ body: withReward(issue.body, 900) }));
-    const first = refusalOf(() => applyBounty(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }));
+    const first = refusalOf(() => acceptOnly(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }));
     expect(first.reason).toBe('reward-edited');
     expect(first.message).toContain('another account edited this bounty; it now promises $900');
-    expect(first.message).toContain(`next: omakase-box apply ${world.id} 1 ${commitFor(copy.repo, world.id, 1)} --reward 900`);
-    const other = refusalOf(() => applyBounty(copy.repo, world.id, 1, { reward: '25', commit: commitFor(copy.repo, world.id, 1) ?? '' }));
+    expect(first.message).toContain(`next: omakase-box accept ${world.id} 1 ${commitFor(copy.repo, world.id, 1)} --reward 900`);
+    const other = refusalOf(() => acceptOnly(copy.repo, world.id, 1, { reward: '25', commit: commitFor(copy.repo, world.id, 1) ?? '' }));
     expect(other.reason).toBe('reward-edited');
     expect(other.message).toContain('$900');
     expect(loadRecord(copy.repo, world.id).stage).not.toBe('accepted');

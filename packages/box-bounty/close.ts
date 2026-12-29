@@ -1,8 +1,9 @@
-// `close` ends a bounty, and `finishBranch` is what `apply` and `close` do with its branch afterwards. Neither writes a
-// comment other than the accept comment, and neither rewrites the issue.
-import { acceptanceFor, acceptedLines, isMergedOnGitHub, mergedOf, recordAcceptance, setIssueState, standingAccept } from './accept.js';
+// The two commands that end a bounty: `accept` and `close`. `finishBranch` is what both do with its branch afterwards.
+// Neither writes a comment other than the accept comment, and neither rewrites the issue.
+import { acceptanceFor, acceptedLines, checkAccept, isMergedOnGitHub, mergedOf, recordAcceptance, setIssueState, standingAccept } from './accept.js';
 import { checkSolutionHistory } from './collect.js';
 import { BountyRefused } from './errors.js';
+import { boundAmount } from './format.js';
 import { api, apiOnce, invalid, isObject, recoverIssue, remoteBranchSha, remoteGit, signedAccount } from './gh.js';
 import { gitOutcome } from './git.js';
 import { mainBranch, notYours } from './github-bounty.js';
@@ -40,6 +41,9 @@ function keptBy(root: string, record: BountyRecord, tip: string, accepted: strin
   return status === 'behind' || status === 'identical' ? null : { reason: 'the default branch does not have its tip yet', rerun: true };
 }
 
+const keptLine = (record: BountyRecord, kept: Kept): string =>
+  `Branch kept: ${record.github.branch} (${kept.reason})${kept.rerun ? `; next: omakase-box close ${record.id}` : ''}`;
+
 /**
  * Finishes the bounty branch. With a solution accepted and its pull request not yet marked merged, the head is pushed to
  * the branch without force, so GitHub marks it; the branch is never removed before that mark, which would show the solver
@@ -47,7 +51,7 @@ function keptBy(root: string, record: BountyRecord, tip: string, accepted: strin
  */
 export function finishBranch(root: string, record: BountyRecord, accepted: Acceptance | undefined): string | null {
   const { repository, branch } = record.github;
-  const line = (kept: Kept): string => `Branch kept: ${branch} (${kept.reason})${kept.rerun ? `; next: omakase-box close ${record.id}` : ''}`;
+  const line = (kept: Kept): string => keptLine(record, kept);
   try {
     let tip = remoteBranchSha(root, repository, branch);
     if (tip === null) return null;
@@ -82,6 +86,43 @@ export function finishBranch(root: string, record: BountyRecord, accepted: Accep
     if (!(error instanceof BountyRefused)) throw error;
     return line({ reason: error.reason, rerun: true });
   }
+}
+
+/**
+ * `accept`'s clean-up: the branch is finished only once the accepted commit is in HEAD or GitHub marks its pull request
+ * merged. Until then the branch and the pull request stay as they are.
+ */
+function finishMerged(root: string, record: BountyRecord, accepted: Acceptance): string | null {
+  try {
+    if (gitOutcome(root, ['merge-base', '--is-ancestor', accepted.commit, 'HEAD']).status !== 0
+      && !isMergedOnGitHub(root, record.github.repository, accepted.n)) return null;
+  } catch (error) {
+    if (!(error instanceof BountyRefused)) throw error;
+    return keptLine(record, { reason: error.reason, rerun: true });
+  }
+  return finishBranch(root, record, accepted);
+}
+
+export interface AcceptResult {
+  readonly n: number;
+  readonly commit: string;
+  readonly solver: string;
+  readonly posted: boolean;
+  readonly amount: number | undefined;
+  readonly recorded: boolean | null;
+  readonly branchKept: string | null;
+  readonly lines: readonly string[];
+}
+
+/** Records the acceptance, then finishes the branch when the solution is merged. Never touches the poster's branch. */
+export function acceptBounty(root: string, id: string, n: number, commit: string, options: { readonly reward?: string } = {}): AcceptResult {
+  const { record, solver, pending } = checkAccept(root, id, n, commit, options.reward);
+  const { posted, website } = recordAcceptance(root, id, pending);
+  const kept = finishMerged(root, record, { n, commit: pending.head, solver });
+  return {
+    n, commit: pending.head, solver, posted, amount: boundAmount(record), recorded: website.recorded, branchKept: kept,
+    lines: [...acceptedLines(record, n, solver, website), ...(kept === null ? [] : [kept])]
+  };
 }
 
 export interface CloseResult {

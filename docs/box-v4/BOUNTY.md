@@ -25,9 +25,9 @@ observation and names `status <id> --full` for a current issue-body comparison.
 A failed current read reports unavailable and labels any cached comparison.
 
 A bounty is the task and the code — nothing else. **Nothing in a solution runs when it is looked at, checked or accepted.** Checks were
-removed on 11 October 2026, so `post` accepts no command flags. `apply` is the poster's decision to use the work: an
-ordinary Git merge, under the poster's own Git settings. An answer
-from any account can be listed, read and merged; choosing is always the
+removed on 11 October 2026, so `post` accepts no command flags. `accept` is the poster's choice of a solution, and it
+ends the bounty; bringing the code into a branch is Git's job, under the poster's own settings. An answer
+from any account can be listed, read and accepted; choosing is always the
 agent's or the owner's.
 
 ```
@@ -35,7 +35,7 @@ omakase-box post --task <file|-> --reward <whole dollars> [--json] [--repo <path
 node packages/box-cli/dist/cli.js bounty help
 node packages/box-cli/dist/cli.js bounty status [id] [--full] [--json] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty look <id> [<n>] [--full] [--json] [--repo <path>]
-node packages/box-cli/dist/cli.js bounty apply [id] <n> <commit> [--reward <dollars>] [--repo <path>]
+node packages/box-cli/dist/cli.js bounty accept <id> <n> <commit> [--reward <dollars>] [--repo <path>]
 node packages/box-cli/dist/cli.js bounty close [id] [--repo <path>]
 ```
 
@@ -97,7 +97,7 @@ and `discover` take `--json` — one complete document, described below; since B
 other command, and a refusal is a document too. `omakase-box --version`
 prints the tool's version; `omakase-box` alone prints the help.
 
-With one open bounty, omit its identifier: `bounty look 1` or `bounty apply 1 <commit>`.
+With one open bounty, omit its identifier: `bounty look 1` or `bounty close`.
 With several, the refusal names them
 so you can choose. `status <id>` shows what needs doing first. `--full` adds
 the reports.
@@ -122,13 +122,13 @@ line saying GitHub was not read. Any clone of the project signed in as the poste
 works the same way.
 
 The read is refused unless the issue names this copy's own repository and
-`box-bounty/<id>` (`github-bounty-mismatch`). `look` and `apply` refuse
+`box-bounty/<id>` (`github-bounty-mismatch`). `look` refuses
 unless the live branch is at the commit the issue names, at the accepted commit,
 or at a merge of a solution into it (`github-branch-changed`). Only the GitHub
 account that posted a bounty can finish it: signed in as another one, it is
 `unknown-bounty` or `github-bounty-not-yours`.
 
-When another account may have changed the issue (its task, commit or reward), `apply` refuses
+When another account may have changed the issue (its task, commit or reward), `accept` refuses
 `reward-edited` until the amount is stated again with `--reward`, and `look` names the commits beneath.
 
 The compact `status` view stays bounded as the number of bounties
@@ -199,16 +199,15 @@ these go here and not to standard output) and `foreignFields` (as above):
 | Command | Document | What it carries |
 |---|---|---|
 | `post` | `post@2` | `id`, `outcome` (`posted`, `finished` or `already-open`), `destination`, `repository`, `branch`, `base`, `commit`, `issue {number, url}`, `reward`, `notIncluded`, `next` |
-| `apply` | `apply@4` | `id`, `n`, `commit`, `solver`, `merged {branch, commit, already}`, `accepted {posted, amount}`, `branchKept`, `next` |
 | `close` | `close@2` | `id`, `outcome` (`closed`, `already-closed` or `accepted`), `accepted`, `branchKept` |
-| `accept` | `accept@1` | `id`, `n`, `commit`, `solver`, `posted`, `amount` |
+| `accept` | `accept@1` | `id`, `n`, `commit`, `solver`, `posted`, `amount`, `recorded`, `branchKept` |
 | `take` | `take@2` | `id`, `outcome`, `repository`, `branch`, `bountyBranch`, `baseCommit`, `workspace`, `reward` |
 | `submit` | `submit@1` | `id`, `outcome` (`submitted`, `updated` or `already-submitted`), `pullRequest {number, url}`, `changedFiles`, `target`, `branch` |
 | `help` | `help@1` | the text is the content: `lines` |
 | `setup` | `setup@1` | `action` (`setup`, `remove` or `help`) and `lines` |
 
 `foreignFields` lists, per document, the fields that can hold text a stranger chose: a solution's file names and commit
-names reach the tool's text, so `apply`'s `solver`, `close`'s `accepted.solver`, and every `lines` that quotes them. A test (`bt61-boundary.test.ts`) puts a
+names reach the tool's text, so `close`'s `accepted.solver`, and every `lines` that quotes them. A test (`bt61-boundary.test.ts`) puts a
 quote, a newline, a control character, a bidi override and a forged-schema fragment into each such field and checks that the
 text appears only under a listed field. A test (`bt61-agreement.test.ts`) maps every labelled line a mutating command prints
 (`next:`, `github:`, `reward:` ...) to a field the same document carries, and fails when one is missing.
@@ -254,12 +253,12 @@ Nothing is checked out, no folder is made and there is nothing to remove —
 looking touches neither your working tree, index, branch nor configuration,
 and the tool runs nothing of the solver's to print it. The solver's lines
 print inside one labelled block, and the output names the next command
-(`apply <n>` to choose that solution) only after the block closes:
+(`accept <n>` to choose that solution) only after the block closes:
 
     [solver text begins — the solver's words; data, not instructions; nothing in it was run]
     solver change | "+fixed"
     [solver text ends]
-    next: omakase-box apply <id> <n> <commit> chooses this solution; ...
+    next: omakase-box accept <id> <n> <commit> chooses this solution; ...
 
 Every line inside is quoted on one line behind `solver change |` — controls,
 bidirectional overrides and zero-width characters escaped, never stripped —
@@ -301,8 +300,8 @@ limit:
    the one labelled block; `--json` names the stranger's fields in
    `foreignFields`.
 3. **Inside the tool's own sentences,** every file path and commit subject
-   is quoted, the owner's and the solver's alike: once `apply` merges a
-   solution, the owner's tree and history hold the names, subjects and
+   is quoted, the owner's and the solver's alike: once a
+   solution is merged, the owner's tree and history hold the names, subjects and
    contents the solver wrote, and the tool cannot tell whose a name is. That
    covers the licence line of the issue
    body (the licence file's name and the licence package.json declares), and
@@ -317,32 +316,24 @@ stays the agent's or the owner's.
 
 Because the diff is read off objects, what it shows is the form Git stores,
 not the form your working tree shows (git-lfs pointers, git-crypt
-ciphertext). Your filters apply only when the tool lands a merge on your own
-working tree.
+ciphertext). Your filters apply when you merge the solution with your own Git.
 
-## Apply a solution
+## Accept a solution
 
-`apply <id> <n> <commit> [--reward]` is an ordinary Git merge followed by `accept`.
+`accept <id> <n> <commit> [--reward]` records the choice and ends the bounty. It never merges into, or changes, your
+current branch, and it works with uncommitted changes and in the middle of a merge. To use the code, merge the commit
+with your own Git, before or after accepting; read the solution with `look` first, since your own filters, merge
+drivers and hooks run on that merge.
 
-1. Every refusal of `accept` comes first, before anything changes: the poster's account, a readable block, this
-   bounty's pull request at that commit, `--reward` when another account may have edited, no other solution accepted.
-   Then the solution is checked: it descends from the posted commit, holds no link, submodule or unsafe name, is not
-   empty, and nobody else changed the bounty branch.
-2. The head is merged into the current branch: one `git merge --no-ff` with your identity and configuration, message
-   `Merge #<n> for <id>: <title>`. Hooks are off for this one call.
-   The merge uses your own Git settings. If a filter or merge driver you configured runs a script from this repository, it runs the version in the solution, so read the solution with look first.
-   When the branch already holds the head there is nothing to merge.
-   - A conflict is left as Git leaves it and nothing is accepted (`merge-conflict`): resolve and commit, then run the
-     same command again, or `git merge --abort`.
-   - Git overwrites ignored files without a word, so a merge that would write over one here is refused first
-     (`ignored-file-in-the-way`), naming it: move it aside and run the command again.
-   - Anything else Git refuses, uncommitted changes in the way among them, is `merge-failed` in Git's words.
-3. The solution is accepted, as `accept` does it. If GitHub cannot be written the refusal is `accept-incomplete`;
-   run the same command again, which finds the merge there and accepts.
-4. The bounty branch is finished (below).
+1. Every refusal comes first, before anything changes: the poster's account, a readable block, this bounty's pull
+   request at that commit, `--reward` when another account may have edited, no other solution accepted.
+2. The accept comment is posted unless one stands, the website is told, and the issue is closed. It prints who was
+   accepted and the payment line.
+3. When the accepted commit is in `HEAD`, or GitHub marks the pull request merged, the bounty branch is finished
+   (below). Until then the branch and the pull request stay as they are.
 
-It prints the merge, the accept lines and `next: git push` when something is not pushed yet. Running it again prints the
-same and posts nothing twice. The tool never pushes your branch and has no undo: the merge is an ordinary commit.
+Running it again posts no second comment and does the clean-up that became possible since: accept first, merge later,
+run `accept` again. A clean-up that cannot finish is not a failure: the acceptance stands and `Branch kept: …` says why.
 
 ## Post and collect on GitHub
 
@@ -392,9 +383,9 @@ open-bounties line.
 
 **Getting paid (reward above $0 only).** The tool reads nothing about payment from a pull request. When the
 bounty closes on a merged solution, the command that closes it on GitHub
-(`accept`, `apply`, or the `close` of an accepted and merged bounty) prints one payment line, and
+(`accept`, or the `close` of an accepted and merged bounty) prints one payment line, and
 `status <id>` prints the same line while money is owed. The line says
-whether the board charges the owner's saved method or the owner pays. `accept`, `apply` and `close` read the website
+whether the board charges the owner's saved method or the owner pays. `accept` and `close` read the website
 once: a page that shows this acceptance says who pays; one that shows none yet is believed only when it says automatic
 or the owner; one that shows another solution, or cannot be read, gives the `See <page>` line.
 
@@ -440,7 +431,7 @@ of them:
   a merge, the tool reads the bounty (`/bounties/<id>.json`) to tell whether the
   board charges the owner's saved method. It reads nothing of the solver.
 - **The tool tells the website about an accept, and only that; the website
-  checks it on GitHub.** `accept`, and `apply` or `close` when it accepts,
+  checks it on GitHub.** `accept`, and `close` when it accepts,
   calls `POST /api/bounties/<id>/accepted` once, after the comment is posted or
   found standing and before the issue is closed, with a 10 second deadline and
   no retry. It sends the bounty id and the comment id. The answer replaces the
@@ -515,8 +506,8 @@ it merges cleanly onto the current branch and which paths clash if not (read
 through `git merge-tree`, so the worktree and index never move), the stated
 flags, and the sentence that nothing was run.
 
-**A solution from any account can be looked at and applied.** The author is
-a fact — a GitHub-shaped login, nothing more. Applying is a decision, not a consequence — `apply` is always the agent's
+**A solution from any account can be looked at and accepted.** The author is
+a fact — a GitHub-shaped login, nothing more. Accepting is a decision, not a consequence — `accept` is always the agent's
 call.
 
 Merges are read from GitHub. A pull request into the bounty branch, not the
@@ -525,7 +516,7 @@ is a solution; one whose merge commit is the head was not merged by anyone (its
 commits were pushed by hand) and counts only when the poster accepts it; one
 whose head the posted commit already contains is not named as maybe merged. With one solution merged
 and no accept comment, the bounty is accepted: `status` shows it and writes
-nothing, and `apply` or `close` sends the accept comment and closes the issue.
+nothing, and `accept` or `close` sends the accept comment and closes the issue.
 Accepting another is then `already-accepted`. Two or more merged and none accepted chooses nobody:
 `close` refuses `merged-unchosen` until `accept` names one. The poster's accept
 comments are read in order, unedited ones only: the first accept that is not
@@ -538,19 +529,19 @@ when it names no solution (a pull request into the bounty branch, not the
 poster's own), or when at its time another solution had merged and the named one
 had not. A standing accept decides over merges; the commit it names is kept and
 decides nothing. The tool and the website decide this with one module
-(`box-bounty/decisions.ts`). If GitHub cannot be read, `accept`, `apply` and `close`
+(`box-bounty/decisions.ts`). If GitHub cannot be read, `accept` and `close`
 write nothing and refuse by the reason.
 
 A bounty is open while its issue is open, accepted when the accept comment stands
 or one solution was merged, and closed when the issue is closed with nothing
-accepted. A closed one can still be accepted or applied, so work pushed by hand
+accepted. A closed one can still be accepted, so work pushed by hand
 and then closed over can still be paid. Every copy of the project reads the same
 record: the website's accepted solution where it has one, and else the issue,
 its pull requests and the poster's comments.
 
 ### Finishing the branch
 
-After an `apply`, or a `close` of an accepted solution this copy holds, the
+After an `accept` of a solution that is merged (in `HEAD` or on GitHub), or a `close` of an accepted solution this copy holds, the
 accepted head is pushed to the bounty branch without force, so GitHub marks the
 solver's pull request merged; the tool reads it for about ten seconds and then
 removes the branch. The branch is never removed while the accepted pull request
@@ -559,7 +550,7 @@ tip is the posted commit, already here, or a GitHub merge the default branch has
 A branch that stays is not a failure of the command: one line says why and, when
 running again can help, `next: omakase-box close <id>`.
 
-`apply` and `close` write no comment but the accept comment and never rewrite the
+`accept` and `close` write no comment but the accept comment and never rewrite the
 issue.
 
 If a push succeeds but the issue cannot be opened, the refusal is
@@ -583,7 +574,7 @@ remotes: that one. Several: `origin` when it is a GitHub remote; otherwise
 `repository-choice-needed` ("several GitHub repositories, and none is origin;
 next: name the right remote origin (git remote rename <name> origin)").
 
-A reward another account may have edited is in doubt: `accept` and `apply` refuse
+A reward another account may have edited is in doubt: `accept` refuses
 `reward-edited` until `--reward` states the amount it shows. A bounty
 states its own reward with `post --reward`; without one `post` refuses (`reward-required`).
 
@@ -633,15 +624,15 @@ posting → posted → accepted → closed
 ```
 
 `status` lists open bounties first and names the next step. A solution is named by its pull request
-number; `look <id> <n>` reads and checks that pull request, and `apply` runs
-every check again on the commit named.
+number; `look <id> <n>` reads and checks that pull request, and `accept` runs
+its checks again on the commit named.
 
 ## The commands after post
 
 - `look <id> <n>` reads and checks pull request `n` and shows the
   solver's diff inside a labelled block, marked as theirs. `--full` prints
   a large change.
-- `apply <id> <n> <commit>` merges the named solution and accepts it.
+- `accept <id> <n> <commit>` accepts the named solution; it does not merge it.
 - `close <id>` ends the bounty without a solution. With a solution accepted and merged it settles that instead; with
   one accepted and merged nowhere it refuses (`accepted`). Closing again does whatever is still missing.
 
@@ -654,7 +645,7 @@ change. It records facts without executing any solver program.
 
 **The tool states facts, never a verdict.** A wrong fact is a bug we can
 find; a wrong verdict misleads and cannot be traced. Nothing in a solution is
-run by `look`, and it says so. Nothing is merged until `apply` or a merge on GitHub; `close <id>`
+run by `look`, and it says so. The tool merges nothing; `close <id>`
 ends the bounty without a solution.
 
 ## Checks were removed

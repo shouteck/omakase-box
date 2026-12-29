@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { sharedFixture, prHead } from './github-fixture.js';
 import { CLI_DIST } from './support.js';
+import { mergeByHand } from './finish.js';
 
 const SNAPSHOT = fileURLToPath(new URL('./bt61-text.snapshot.json', import.meta.url));
 const record = process.env['BT61_RECORD'] === '1';
@@ -51,13 +52,14 @@ describe('BT61: the text of every command is byte-identical to the snapshot', { 
     pr('solver-a', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     run(['status']);
     run(['look', id, '1']);
-    run(['apply', id, '1', prHead(Number(1)) ?? '']);
+    mergeByHand(repo, id, 1, prHead(Number(1)) ?? '');
+    run(['accept', id, '1', prHead(Number(1)) ?? '']);
     run(['status']);
     run(['close', id]); // already ended
     run(['deny', 'owner/project']);
     // a refusal and a usage error, so standard error and the exit codes are frozen too
     run(['look', 'bt-000000000000', '1']);
-    run(['apply']);
+    run(['accept']);
     run(['status', '--nope']);
     if (record) {
       writeFileSync(SNAPSHOT, `${JSON.stringify(seen, null, 2)}\n`);

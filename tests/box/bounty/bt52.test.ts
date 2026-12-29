@@ -4,7 +4,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, closeBounty, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
+import { closeBounty, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
+import { mergeAndAccept } from './finish.js';
 import { fixture, headOfPull, postedFixture, type GithubFixture } from './github-fixture.js';
 import { CLI_DIST, git, runRoot } from './support.js';
 
@@ -38,11 +39,10 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
     });
   }, { prAuthor: 'solver1' }));
 
-  it('fresh clone, apply: merges, and GitHub marks it merged', () => postedFixture(world => {
+  it('fresh clone, merge then accept: and GitHub marks it merged', () => postedFixture(world => {
     const b = machineB(world);
     b.on(() => {
-      const result = applyBounty(b.repo, world.id, 1, { commit: headOfPull(world, 1) });
-      expect(result.merged.already).toBe(false);
+      const result = mergeAndAccept(b.repo, world.id, 1, { commit: headOfPull(world, 1) });
       expect(git(b.repo, ['merge-base', '--is-ancestor', world.waitingPr, 'HEAD'])).toBe('');
       expect(loadRecord(b.repo, world.id).github!.pending).toBeNull();
       const ended = renderStatus(b.repo);
@@ -59,14 +59,14 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
 
   it('the posting machine runs afterwards: it sees the bounty ended, and nothing is done twice', () => postedFixture(world => {
     const b = machineB(world);
-    b.on(() => applyBounty(b.repo, world.id, 1, { commit: headOfPull(world, 1) }));
+    b.on(() => mergeAndAccept(b.repo, world.id, 1, { commit: headOfPull(world, 1) }));
     const comments = world.state().comments.length;
     // The merge reaches this computer as any commit does; until then there is no ending it can confirm.
     git(world.repo, ['pull', '-q', '--no-rebase', b.repo, 'main']);
     const head = git(world.repo, ['rev-parse', 'HEAD']);
     const status = renderStatus(world.repo);
     expect(status).toContain('no open bounties');
-    expect(applyBounty(world.repo, world.id, 1, { commit: headOfPull(world, 1) }).merged.already).toBe(true);
+    expect(mergeAndAccept(world.repo, world.id, 1, { commit: headOfPull(world, 1) }).posted).toBe(false);
     closeBounty(world.repo, world.id);
     expect(world.state().comments.length).toBe(comments);
     expect(git(world.repo, ['rev-parse', 'HEAD'])).toBe(head);
@@ -76,9 +76,9 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
     const b = machineB(world);
     b.on(() => lookBounty(b.repo, world.id, 1));
     const c = machineB(world);
-    c.on(() => applyBounty(c.repo, world.id, 1, { commit: headOfPull(world, 1) }));
+    c.on(() => mergeAndAccept(c.repo, world.id, 1, { commit: headOfPull(world, 1) }));
     const comments = world.state().comments.length;
-    b.on(() => expect(applyBounty(b.repo, world.id, 1, { commit: headOfPull(world, 1) })).toMatchObject({ merged: { already: false }, accepted: { posted: false } }));
+    b.on(() => expect(mergeAndAccept(b.repo, world.id, 1, { commit: headOfPull(world, 1) })).toMatchObject({ posted: false }));
     expect(world.state().comments).toHaveLength(comments);
   }, { prAuthor: 'solver1' }));
 

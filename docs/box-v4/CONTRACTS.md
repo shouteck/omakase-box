@@ -52,14 +52,14 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Job.** For the agent: see each solution with facts about the change — who, what files, how large, whether it merges cleanly today — running nothing the solver wrote.
 
-**Commands and options.** `omakase-box look <id> <n> [--full|--json]` (`look.ts`), collection inside `look`/`status`/`apply` (`collect.ts`).
+**Commands and options.** `omakase-box look <id> <n> [--full|--json]` (`look.ts`), collection inside `look`/`status` (`collect.ts`).
 
 **Inputs and outputs.** Reads the PR head objects over Git (diffs with `--no-ext-diff`/`--no-textconv`, `look.ts` header), the record. Writes nothing about the solution.
 
 **States.** Moves nothing; a solution is named by its pull request and nothing about it is kept.
 
 **Guarantees.**
-- R1. Nothing in a solution runs when it is looked at, checked or accepted: collection and the dry merges read objects, with configured filters and merge drivers pinned empty, and diffs pin `GIT_ATTR_SOURCE` (`git.ts` header). `apply`'s one merge is an ordinary Git merge with hooks off (`git.ts` `ownerMerge`) under the poster's own settings: a configured filter or merge driver that runs a script from this repository runs the solution's version.
+- R1. Nothing in a solution runs when it is looked at, checked or accepted: collection and the dry merges read objects, with configured filters and merge drivers pinned empty, and diffs pin `GIT_ATTR_SOURCE` (`git.ts` header). Merging a solution is the poster's own Git, under the poster's own settings, hooks included.
 - R2. Facts, never a verdict — a solution that does not fix the task is shown like any other (`answer.test.ts`).
 - R4. A return that changes nothing is `answer-empty`, never a pass (`collect.ts:292`).
 - R5. A hostile link, submodule or unsafe path in the PR tree is refused (`collect.ts:265` `answer-unsafe-path`).
@@ -72,23 +72,21 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 ## decide
 
-**Job.** For the agent (or owner): merge the chosen solution into current code and accept it, or end the bounty.
+**Job.** For the agent (or owner): accept the chosen solution, or end the bounty. Merging is Git's job.
 
-**Commands and options.** `omakase-box apply [<id>] <n> <commit> [--reward]` (`answer.ts` `applyBounty`), `accept` (`accept.ts`), `omakase-box close [<id>]` (`close.ts` `closeBounty`), the merge rule (`merged-solutions.ts`), the branch rule (`close.ts` `finishBranch`).
+**Commands and options.** `omakase-box accept <id> <n> <commit> [--reward]` (`close.ts` `acceptBounty`, `accept.ts`), `omakase-box close [<id>]` (`close.ts` `closeBounty`), the merge rule (`merged-solutions.ts`), the branch rule (`close.ts` `finishBranch`).
 
-**Inputs and outputs.** Reads the issue, the poster's comments, the pull requests, the branch and the current checkout. Writes one merge commit, the accept comment (the only comment `apply` or `close` writes), the issue's open or closed state, and the bounty branch.
+**Inputs and outputs.** Reads the issue, the poster's comments, the pull requests, the branch and the current checkout. Writes the accept comment (the only comment `accept` or `close` writes), the issue's open or closed state, and the bounty branch.
 
-**States.** open → accepted (`accept`, `apply`, a merge on GitHub); open → closed (`close`); closed with nothing accepted → accepted (`accept`, `apply`).
+**States.** open → accepted (`accept`, a merge on GitHub); open → closed (`close`); closed with nothing accepted → accepted (`accept`).
 
 **Guarantees.**
-- D1. `apply` lands a solution as one ordinary `git merge --no-ff`, `Merge #<n> for <id>: <title>`, with the owner's identity (`answer.ts`; `bt119-apply.test.ts`).
-- D2. A clash is left as Git leaves it: nothing is accepted, the refusal names the files, and the same command accepts after the owner resolves and commits (`merge-conflict`; `bt119-apply.test.ts`).
 - D3. Merges are read from GitHub (`merged-solutions.ts`; `bt117-merged.test.ts`, `bt116.test.ts`): a merged pull request into the bounty branch whose merge commit is not its head is a solution; one whose merge commit is the head counts only when the poster accepts it; a head the posted commit contains and the poster's own pull request are never solutions. A read GitHub does not answer writes nothing and refuses by name.
-- D4. A reward another account edited is not merged on the record's word: `apply` refuses `reward-edited` until `--reward` states the amount it shows (`accept.ts` `checkAccept`; `bt102.test.ts`, `bt103.test.ts`) — hard stop 3.
-- D5. Git refuses uncommitted or untracked files the merge would overwrite (`merge-failed`). Git overwrites ignored files without a word, so `apply` first refuses `ignored-file-in-the-way` when a path the merge would write is an ignored file here (`ignored.ts`; `bt119-apply.test.ts`).
-- D6. The bounty branch is never removed while the accepted pull request is not marked merged, and is removed only when its tip is the posted commit, the accepted head, already here, or a GitHub merge the default branch has; otherwise it is kept with one line (`close.ts` `finishBranch`; `bt51.test.ts`, `bt119-apply.test.ts`).
+- D4. A reward another account edited is not accepted on the record's word: `accept` refuses `reward-edited` until `--reward` states the amount it shows (`accept.ts` `checkAccept`; `bt102.test.ts`, `bt103.test.ts`) — hard stop 3.
+- D6. The bounty branch is never removed while the accepted pull request is not marked merged, and is removed only when its tip is the posted commit, the accepted head, already here, or a GitHub merge the default branch has; otherwise it is kept with one line (`close.ts` `finishBranch`; `bt51.test.ts`, `ap1-accept.test.ts`).
+- D7. `accept` changes nothing in the poster's checkout: no merge, the working tree, index, `HEAD` and branch as they were. It finishes the bounty branch only once the accepted commit is in `HEAD` or GitHub marks the pull request merged (`close.ts` `acceptBounty`; `ap1-accept.test.ts`).
 
-**Refusals.** `commit-missing`, `pull-request-moved`, `pull-request-not-on-bounty`, `pull-request-not-open`, `accept-not-yours`, `already-accepted`, `merged-unchosen`, `accepted`, `merge-conflict`, `merge-failed`, `accept-incomplete`, `ignored-file-in-the-way`.
+**Refusals.** `commit-missing`, `pull-request-moved`, `pull-request-not-on-bounty`, `pull-request-not-open`, `accept-not-yours`, `already-accepted`, `merged-unchosen`, `accepted`.
 
 **Scale target.** Cheap at 1,000 records (PLAN.md); see proof map.
 
@@ -96,7 +94,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Job.** For the owner: name whom to pay, at the amount the owner's rules bound — the tool never pays, never holds money.
 
-**Commands and options.** No command pays; `status` shows the payment line (`pay.ts`); `apply` and `close` print the payment line `accept` prints, from the website's answer (`accept.ts` `acceptedLines`).
+**Commands and options.** No command pays; `status` shows the payment line (`pay.ts`); `close` prints the payment line `accept` prints, from the website's answer (`accept.ts` `acceptedLines`).
 
 **Inputs and outputs.** Reads `record.reward` (bound at post), money (`money.ts`). Writes nothing.
 
@@ -126,12 +124,12 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Guarantees.**
 - M1. A refused `post` leaves no file, no ref and nothing on GitHub (`post.test.ts`).
-- M7. A file that does not read as a record is a named corrupt fact (`record.ts` `asRecord`); a stopped post written by an earlier version still finishes (`bt119-apply.test.ts`).
+- M7. A file that does not read as a record is a named corrupt fact (`record.ts` `asRecord`); a stopped post written by an earlier version still finishes (`bt119.test.ts`).
 - M8. The issue's format block is written once, by `post`, and never rewritten.
 - M13. A bounty this copy has no record of is rebuilt from its GitHub issue only when the account signed in here opened it, it names this repository and `box-bounty/<id>`, and the live branch is at the commit it names; anything else records nothing (`github-bounty.ts` `checkBounty`; `bt102.test.ts`).
-- M14. `apply` and `accept` refuse `reward-edited` when another account may have edited the issue or reward, until `--reward` states the amount it shows (`pay.ts` `rewardDoubts`, `accept.ts` `checkAccept`; `bt102.test.ts`) — hard stop 3. A usual reward on this machine that differs from the issue is no reason to wait (BT103).
-- M15. A closed issue with nothing accepted is `closed`; no comment or block says otherwise, and `accept` and `apply` still work on it with every other check (`rebuild.ts`, `accept.ts`; `bt102.test.ts`).
-- M17. Running `apply` or `close` again posts no second accept comment (`accept.ts` `recordAcceptance`; `bt102.test.ts`).
+- M14. `accept` refuses `reward-edited` when another account may have edited the issue or reward, until `--reward` states the amount it shows (`pay.ts` `rewardDoubts`, `accept.ts` `checkAccept`; `bt102.test.ts`) — hard stop 3. A usual reward on this machine that differs from the issue is no reason to wait (BT103).
+- M15. A closed issue with nothing accepted is `closed`; no comment or block says otherwise, and `accept` still works on it with every other check (`rebuild.ts`, `accept.ts`; `bt102.test.ts`).
+- M17. Running `accept` or `close` again posts no second accept comment (`accept.ts` `recordAcceptance`; `bt102.test.ts`).
 
 **Refusals.** `github-bounty.ts`: `github-bounty-not-yours`, `github-bounty-mismatch`, `github-branch-changed`; `unknown-bounty`, `record-corrupt`, `record-write-failed`, `bounty-busy` (`bounty-file.ts`).
 
@@ -172,7 +170,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - PL7. A Git call that reaches `https://github.com/` gets, in its environment only, exactly one credential helper, `gh`'s own (`auth git-credential`), with every other helper cleared, so Git and `gh` are the same account. A GitHub token in the environment reaches no other Git call, and the tool writes it to no argument, record, `.git/config` or output (`p4-auth.test.ts`; `github-auth.ts`).
 - PL2. One bundled file, no runtime dependencies, Node ≥22.13 (`bt12-package.test.ts:63,73,132`; `src/node-check.ts`).
 - PL3. Every outcome is a named state with a next step - no silent failure. BT40 makes refusal text carry literal `next: `: `bt40.test.ts` parses every refusal site (the forwarding definition excluded), rejects nonexistent suggested commands and unexpanded interpolation, and exercises the eight refusal families. Held owner blocks retain exit 0 and append the agent's step; the Node floor is checked in `bt12-package.test.ts`. Usage messages retain their usage forms. Syntax checks do not prove a step is true: the independent pass reviewed site context and followed printed steps live; see `waves/BT40.md`.
-- PL4. A stranger's text is never shown as the tool's own (`json.ts` `fromOthers` and `foreignFields`; `untrusted.ts` the one renderer; `bt11b.test.ts:86`; `bt43.test.ts` enumerates the renderer's callers and fails on a template that prints a solver-derived field raw). Beneath the renderer, one output guard (`box-cli/src/bounty.ts` `guardOutput`, `notice.ts` `escapeControls`) escapes C0 except the line feed, the tab and a carriage return right before a line feed, C1, bidi, zero-width and the BOM on every write the bounty command makes to stdout and stderr; `--json` documents are excluded. Refusals and failures print on one line unless their reason is declared multi-line (`repository-choice-needed`). A commit's subject, which a solver wrote when apply merged its commits, prints quoted after a bare hash wherever a line names one: apply's clashing-commit list. `bt43.test.ts` plants raw prints inside the built command and shows them arrive escaped. Stated as three guarantees and a limit (BT43 amended outcome): (1) on every output line, whatever the source, no raw control and no line a stranger's text starts — the guard, plus one-line refusals and failures; (2) where an agent reads solver text (`look`) it sits in the one labelled block, and `--json` names the fields; (3) every file path and commit subject inside the tool's own sentences is quoted with `showPath`, the owner's and the solver's alike, because after `apply` the owner's tree and history hold what the solver wrote —  the issue body's licence line and the refusals that name a path (`bt43.test.ts` correction 5); paths the tool builds itself under `.box/`, a settings file and the repository's location print bare. The limit: quoting marks provenance and never makes the words safe to act on.
+- PL4. A stranger's text is never shown as the tool's own (`json.ts` `fromOthers` and `foreignFields`; `untrusted.ts` the one renderer; `bt11b.test.ts:86`; `bt43.test.ts` enumerates the renderer's callers and fails on a template that prints a solver-derived field raw). Beneath the renderer, one output guard (`box-cli/src/bounty.ts` `guardOutput`, `notice.ts` `escapeControls`) escapes C0 except the line feed, the tab and a carriage return right before a line feed, C1, bidi, zero-width and the BOM on every write the bounty command makes to stdout and stderr; `--json` documents are excluded. Refusals and failures print on one line unless their reason is declared multi-line (`repository-choice-needed`). A commit's subject prints quoted after a bare hash wherever a line names one. `bt43.test.ts` plants raw prints inside the built command and shows them arrive escaped. Stated as three guarantees and a limit (BT43 amended outcome): (1) on every output line, whatever the source, no raw control and no line a stranger's text starts — the guard, plus one-line refusals and failures; (2) where an agent reads solver text (`look`) it sits in the one labelled block, and `--json` names the fields; (3) every file path and commit subject inside the tool's own sentences is quoted with `showPath`, the owner's and the solver's alike, because after a merge the owner's tree and history hold what the solver wrote —  the issue body's licence line and the refusals that name a path (`bt43.test.ts` correction 5); paths the tool builds itself under `.box/`, a settings file and the repository's location print bare. The limit: quoting marks provenance and never makes the words safe to act on.
 - PL5. Every command takes `--json` and prints one document on standard output (BT61); a refusal or usage error under `--json` is `box-bounty/refusal@1` with the exit code it has without; text without `--json` is byte-identical (`bt61.test.ts`, `bt61-text.test.ts`, `bt61-journey.test.ts`, `bt61-agreement.test.ts`, `bt61-boundary.test.ts`).
 - PL6. Every refusal is named — `BountyRefused` carries a machine-readable reason (`errors.ts`; k29-arg-refusals checks names).
 

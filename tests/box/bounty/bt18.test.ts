@@ -14,7 +14,7 @@ const bounty = (cwd: string, args: string[], input?: string) => cli(cwd, ['bount
 
 // Every command the option table lists; '' is `omakase-box` with no command, which prints the help.
 // BT110: `config` is removed (its option table entry went with it).
-const COMMANDS = ['', 'help', 'status', 'post', 'look', 'apply', 'close'];
+const COMMANDS = ['', 'help', 'status', 'post', 'look', 'accept', 'close'];
 const call = (dir: string, command: string, args: string[]) => bounty(dir, [...(command === '' ? [] : [command]), ...args]);
 
 describe('1. --help and -h on every command', () => {
@@ -67,8 +67,8 @@ describe('4. an unknown option on every command is the one usage error', () => {
 
 it('5. --json is an ordinary option on every command (BT61 retired json-not-supported); a run with no command takes none', () => {
   const dir = runRoot('bt18-json');
-  // BT61: post and apply take it now; outside a checkout each refuses by name, as one document and not as text.
-  for (const command of ['post', 'apply']) {
+  // BT61: post and accept take it now; outside a checkout each refuses by name, as one document and not as text.
+  for (const command of ['post', 'accept']) {
     const run = bounty(dir, [command, '--json']);
     expect([2, 3], `${command}: ${run.stdout}${run.stderr}`).toContain(run.status);
     expect(run.stderr, command).toBe('');

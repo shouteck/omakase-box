@@ -13,6 +13,7 @@ import { fixture, postedFixture, refused } from './github-fixture.js';
 // BT110: the bounty names its reward at create; this fixture's record carries $5.
 const fixture5 = (run: Parameters<typeof fixture>[0]) => fixture(run, undefined, undefined, 5);
 import { CLI_DIST, git, makeRepo, runRoot } from './support.js';
+import { mergeByHand } from './finish.js';
 
 const cli = (root: string, args: string[]) => spawnSync(process.execPath, [CLI_DIST, ...args], { cwd: root, encoding: 'utf8', env: process.env, timeout: 60000 });
 
@@ -56,9 +57,10 @@ describe('a failed refresh names the reason — and a hopeless one offers no ret
 });
 
 describe('the payment', () => {
-  it('a paid apply with no website says the acceptance and that it is not known whether paid', () => fixture5(({ repo, id, scratch, pr }) => {
+  it('a paid accept with no website says the acceptance and that it is not known whether paid', () => fixture5(({ repo, id, scratch, pr }) => {
     pr('solver');
-    const applied = cli(repo, ['bounty', 'apply', id, '1', prHead(Number('1')) ?? '']);
+    mergeByHand(repo, id, 1, prHead(Number('1')) ?? '');
+    const applied = cli(repo, ['bounty', 'accept', id, '1', prHead(Number('1')) ?? '']);
     expect(applied.status).toBe(0);
     const lines = applied.stdout.split('\n');
     expect(lines.filter(line => line.startsWith('Payment:'))).toEqual(['Payment: $5 to @solver, not known whether paid.']);

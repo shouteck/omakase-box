@@ -1,14 +1,15 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, readlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { applyBounty, closeBounty, gitOutcome, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
+import { closeBounty, gitOutcome, loadRecord, lookBounty, postBounty, renderStatus } from '../../../packages/box-bounty/index.js';
 import { gitBlobs, gitIndexWrite, gitWriteBlob } from '../../../packages/box-bounty/git.js';
 import type { IndexChange } from '../../../packages/box-bounty/git.js';
 import { commitFor, githubRepository, prHead } from './github-fixture.js';
+import { mergeAndAccept } from './finish.js';
 import { nextReward } from './test-env.js';
 
-// BT107: apply on a posted bounty names its pull request and commit. A call that names no number takes the one pull request.
-const appliedTo = (repo: string, n?: number): { n: number; commit: string } | undefined => {
+// BT107: `accept` names its pull request and commit. A call that names no number takes the one pull request.
+const shownPull = (repo: string, n?: number): { n: number; commit: string } | undefined => {
   const prs = worlds.get(repo)?.state().prs ?? [];
   const named = n ?? (prs.length === 1 ? prs[0]!.number : undefined);
   return named === undefined ? undefined : { n: named, commit: worlds.get(repo)!.run(() => commitFor(repo, '', named)) ?? '' };
@@ -98,14 +99,11 @@ export function collectPullRequest(repo: string, id: string, working: string) {
   const n = pullRequestFor(repo, id, working);
   return worldFor(repo).run(() => lookBounty(repo, id, n));
 }
-export function applyPullRequest(repo: string, id: string, working: string) {
-  const n = pullRequestFor(repo, id, working);
-  return worldFor(repo).run(() => applyBounty(repo, id, n));
-}
-export const applyGitHub = (repo: string, id: string, n?: number) => {
+/** A plain Git merge of the pull request, then `accept`; with no number, the one pull request there is. */
+export const finishGitHub = (repo: string, id: string, n?: number) => {
   const world = worlds.get(repo);
-  const target = appliedTo(repo, n);
-  const run = () => applyBounty(repo, id, target?.n, target === undefined ? undefined : { commit: target.commit });
+  const target = shownPull(repo, n);
+  const run = () => mergeAndAccept(repo, id, target?.n ?? 0, { commit: target?.commit });
   return world === undefined ? run() : world.run(run);
 };
 export const closeGitHub = (repo: string, id: string) => {

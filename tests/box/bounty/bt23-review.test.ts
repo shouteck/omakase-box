@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, BountyRefused, loadRecord, renderStatus } from '../../../packages/box-bounty/index.js';
+import { BountyRefused, loadRecord, renderStatus } from '../../../packages/box-bounty/index.js';
+import { mergeAndAccept } from './finish.js';
 import type { BountyRecord } from '../../../packages/box-bounty/index.js';
 import { git, makeRepo, recordFilePath, rewriteRecordRaw } from './support.js';
 import { post } from './github-solver.js';

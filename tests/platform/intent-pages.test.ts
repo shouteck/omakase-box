@@ -26,7 +26,7 @@ describe('intent entry points', () => {
         previous = at;
       }
     };
-    order(['omakase-box post', 'omakase-box status', 'omakase-box apply']);
+    order(['omakase-box post', 'omakase-box status', 'omakase-box accept']);
     order(['omakase-box discover', 'omakase-box take', 'omakase-box submit']);
   });
 

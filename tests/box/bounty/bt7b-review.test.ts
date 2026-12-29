@@ -28,7 +28,7 @@ it('commands refuse git-missing before writing anything', () => postedFixture(({
   const bin = runRoot('bt7b-review-nogit');
   mkdirSync(bin, { recursive: true });
   const env = { ...process.env, PATH: bin };
-  for (const args of [['status'], ['look', id, '1'], ['apply', id, '1', prHead(Number(1)) ?? '']]) {
+  for (const args of [['status'], ['look', id, '1'], ['accept', id, '1', prHead(Number(1)) ?? '']]) {
     const recBefore = readRecordRaw(repo, id);
     const run = cli(repo, env, ...args);
     expect(run.status, `bounty ${args[0]} with no git`).toBe(3);

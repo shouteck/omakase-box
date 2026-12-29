@@ -1,10 +1,11 @@
 import { commitFor } from './github-fixture.js';
-import { collectPullRequest, applyGitHub, closeGitHub, statusGitHub } from './github-solver.js';
+import { collectPullRequest, finishGitHub, closeGitHub, statusGitHub } from './github-solver.js';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { applyBounty, BountyRefused, closeBounty, loadRecord, lookBounty, postBounty, renderHelp, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
+import { BountyRefused, closeBounty, loadRecord, lookBounty, postBounty, renderHelp, renderStatus, resolveRepoRoot } from '../../../packages/box-bounty/index.js';
+import { acceptOnly } from './finish.js';
 import { postedFixture, sharedPostedFixture } from './github-fixture.js';
 import { CLI_DIST, git, makeRepo, runRoot, write, writeRecordRaw } from './support.js';
 
@@ -65,13 +66,13 @@ describe('no output names a removed command', () => {
     grab(() => postBounty({ root: repo, taskPath: join(repo, 'TASK.md') }));
     grab(() => lookBounty(repo, id, 99));
     grab(() => lookBounty(repo, id, 1000));
-    grab(() => applyBounty(repo, id, 99, { commit: commitFor(repo, id, Number(99)) ?? '' }));
+    grab(() => acceptOnly(repo, id, 99, { commit: commitFor(repo, id, Number(99)) ?? '' }));
     context.update({ fail: undefined }); // a post reads the open issues first
     write(repo, 'close-me.md', 'close me\n');
     const ended = postBounty({ root: repo, taskPath: join(repo, 'close-me.md'), reward: '1' });
     if (ended.outcome !== 'posted') throw new Error(ended.outcome);
     grab(() => closeGitHub(repo, ended.record.id));
-    grab(() => applyBounty(repo, ended.record.id)); // a closed bounty, no commit named
+    grab(() => acceptOnly(repo, ended.record.id, 1, {})); // a closed bounty, no commit named
   }));
 
   it('scans the built CLI journey output', () => world.run(() => {

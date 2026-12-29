@@ -1,11 +1,9 @@
 import { asOneCommand } from './git.js';
 import { forgetRecord, locked } from './keep.js';
 export { asWholeRun } from './git.js';
-import { applyBounty as applyBountyCommand } from './answer.js';
 import { checkedSolution as checkedSolutionCommand,listGitHubAnswers as listGitHubAnswersCommand } from './collect.js';
 import { postBounty as postBountyCommand } from './post.js';
-import { closeBounty as closeBountyCommand } from './close.js';
-import { acceptBounty as acceptBountyCommand } from './accept.js';
+import { acceptBounty as acceptBountyCommand, closeBounty as closeBountyCommand } from './close.js';
 import { renderStatus as renderStatusCommand } from './render.js';
 import { lookBounty as lookBountyCommand } from './look.js';
 import { statusDocument as statusDocumentCommand } from './json.js';
@@ -16,11 +14,10 @@ import { statusDocument as statusDocumentCommand } from './json.js';
 const command = <A extends unknown[], R>(run: (...args: A) => R) => (...args: A): R => asOneCommand(() => run(...args));
 // A command that changes a bounty holds its lock: a second one on the same bounty refuses at once.
 const holding = <A extends [string, string, ...unknown[]], R>(run: (...args: A) => R) => (...args: A): R => locked(args[0], args[1], () => run(...args));
-// The collection primitives are library internals, not commands: `look` and
-// `apply` run them through their target, and tests and the GitHub fixture use
+// The collection primitives are library internals, not commands: `look`
+// runs them through its target, and tests and the GitHub fixture use
 // them to stand a solver's answer where the real network would.
 export const checkedSolution = command(checkedSolutionCommand);
-export const applyBounty = command(holding(applyBountyCommand));
 export const listGitHubAnswers = command(listGitHubAnswersCommand);
 export const postBounty = command(postBountyCommand);
 export const closeBounty = command(holding(closeBountyCommand));
@@ -32,7 +29,7 @@ export const lookBounty = command(lookBountyCommand);
 // pin-window treatment. `lookDocument` is a pure map of the LookResult —
 // no reads — and rides unwrapped.
 export const statusDocument = command(statusDocumentCommand);
-export { acceptDocument, applyDocument, closeDocument, lookDocument, lookTaskDocument, postDocument, refusalDocument, splitNext, submitDocument, takeDocument, textDocument } from './json.js';
+export { acceptDocument, closeDocument, lookDocument, lookTaskDocument, postDocument, refusalDocument, splitNext, submitDocument, takeDocument, textDocument } from './json.js';
 export type { StatusDocumentOptions } from './json.js';
 export type { LookResult } from './look.js';
 export { LOOK_BYTES_MAX, LOOK_DIFF_LIMIT } from './look.js';
@@ -43,7 +40,6 @@ export type { ForeignField, ForeignSource } from './untrusted.js';
 export type { GitHubPublication } from './gh.js';
 export { notIncludedLine } from './publish-plan.js';
 export type { GitHubPlan } from './publish-plan.js';
-export type { ApplyResult } from './answer.js';
 export { BountyUsage, parseOptions, commandHelp, BOUNTY_COMMANDS, UNKNOWN_USAGE } from './args.js';
 export type { ParsedOptions } from './args.js';
 export { alreadyOpenLines, deriveTitle, resolveRepoRoot, TITLE_LIMIT, toolVersion } from './post.js';
@@ -60,7 +56,7 @@ export { bountyFolder } from './bounty-file.js';
 export { ENDED_OVERVIEW_LIMIT, renderHelp } from './render.js';
 export { boundAmount } from './format.js';
 export type { Acceptance, BountyRecord, BountyStage, ListedBounty } from './record.js';
-export type { CloseResult } from './close.js';
+export type { AcceptResult, CloseResult } from './close.js';
 export { actingOn, chooseRepository, githubRemotes, repositoryAddress, repositoryIdentity, requireRepository } from './repository.js';
 export type { RemoteCandidate, RepositoryChoice } from './repository.js';
 export { readGitPinsOncePerProcess } from './git.js';

@@ -4,7 +4,6 @@
 //   bounty status [<id>] [--full] [--repo <path>]
 //   bounty post --task <file|-> --reward <whole dollars> [--repo <path>]
 //   bounty look [<id>] <n> [--full] [--repo <path>]
-//   bounty apply [<id>] [<n> <commit>] [--reward <whole dollars>] [--repo <path>]
 //   bounty close [<id>] [--repo <path>]
 // A bounty command works without <id> when exactly one bounty can take it.
 // Thin shell over packages/box-bounty: argument parsing and exit codes live

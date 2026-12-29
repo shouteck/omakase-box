@@ -1,7 +1,8 @@
 import { commitFor } from './github-fixture.js';
 import { describe, expect, it } from 'vitest';
 import './support.js';
-import { applyBounty, closeBounty, lookBounty, postBounty, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
+import { closeBounty, lookBounty, postBounty, renderStatus, setMergeNoticeListener } from '../../../packages/box-bounty/index.js';
+import { mergeAndAccept } from './finish.js';
 import { git } from './support.js';
 import { fixture, postedFixture } from './github-fixture.js';
 // A fixture whose bounty names $5 from the start: the reward these tests used to write into the settings file.
@@ -71,8 +72,7 @@ it('a pay-to line in a pull request is the solver\'s text and nothing more: no f
 it('applying a solution with a recognised link tells the owner whom to pay, twice', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
   pr('solver1'); body(state, update, 1, `fix\npay-to: ${STRIPE_LIVE}`);
   lookBounty(repo, id, 1);
-  const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-  expect(result.merged.already).toBe(false);
+  const result = mergeAndAccept(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
   expect(result.lines).toContain('Accepted: #1 by @solver1.');
   // The issue's accept comment names only the solution — never pay.
   const said = state().comments.map(comment => comment.body).join('\n');
@@ -85,7 +85,7 @@ it('applying a solution with a recognised link tells the owner whom to pay, twic
 it('a merged solution without a recognised link is stated, with its pull request', () => fixture5(({ repo, id, scratch, state, update, pr }) => {
   pr('solver2'); body(state, update, 1, `fix\npay-to: hand it over at noon`);
   lookBounty(repo, id, 1);
-  const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
+  const result = mergeAndAccept(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
   expect(result.lines).toContain('Accepted: #1 by @solver2.');
   closeBounty(repo, id);
   expect(renderStatus(repo, { id })).toContain('  Payment: $5 to @solver2, not known whether paid.');
@@ -93,8 +93,7 @@ it('a merged solution without a recognised link is stated, with its pull request
 
 it('a merged $0 bounty or a bounty closed without merge never mentions pay', () => postedFixture(({ repo, id, waitingPr }) => {
   lookBounty(repo, id, 1);
-  const result = applyBounty(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
-  expect(result.merged.already).toBe(false);
+  const result = mergeAndAccept(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
   expect(result.lines.filter(line => line.startsWith('Payment:'))).toEqual([]);
   const status = renderStatus(repo, { id });
   expect(status).not.toContain('pay $');
