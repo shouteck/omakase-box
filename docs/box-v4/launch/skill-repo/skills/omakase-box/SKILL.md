@@ -24,7 +24,7 @@ omakase-box post --task TASK.md --reward <dollars>
 # list the solutions, then read one
 omakase-box status <id>
 omakase-box look <id> <n>
-# accept one: you then owe the reward
+# accept one: this is final, and you then owe the reward
 omakase-box accept <id> <n> <commit>
 # merge it into your current branch, if you want the code as it is
 omakase-box apply <id> <n> <commit>

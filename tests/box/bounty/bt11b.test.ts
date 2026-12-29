@@ -98,7 +98,7 @@ it('a merged $0 bounty or a bounty closed without merge never mentions pay', () 
   expect(result.lines.filter(line => line.startsWith('Payment:'))).toEqual([]);
   const status = renderStatus(repo, { id });
   expect(status).not.toContain('pay $');
-}, { collected: false }));
+}, { collected: false, prAuthor: 'solver' }));
 
 it('closing a rewarded bounty without a merge produces no pay message', () => fixture5(({ repo, id, scratch }) => {
   const result = closeBounty(repo, id);

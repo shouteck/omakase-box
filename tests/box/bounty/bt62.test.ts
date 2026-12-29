@@ -54,7 +54,8 @@ describe('BT62: the surface is on record', () => {
     // BT109: `allow` is removed, so the table has one command fewer than before.
     // BT110: 15 was 16; config, a command of the record, is removed. BT113: describe, find and hook are removed: 14.
     // P2: create is removed: 13. P4: the bare overview is removed: 12. P5: the merge and ending refusals that went leave 85 and more.
-    expect(lines.filter(line => line.startsWith('command ')).length).toBeGreaterThanOrEqual(12);
+    // FX3: unaccept is removed: 11.
+    expect(lines.filter(line => line.startsWith('command ')).length).toBeGreaterThanOrEqual(11);
     expect(lines.filter(line => line.startsWith('refusal ')).length).toBeGreaterThanOrEqual(85);
     expect(lines.filter(line => line.startsWith('held '))).toEqual([]); // P5: merge-held, the one held state, is removed
   });

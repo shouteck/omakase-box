@@ -6,7 +6,7 @@ import { BountyRefused } from './errors.js';
 import { api, apiOnce, invalid, isObject, recoverIssue, remoteBranchSha, remoteGit, signedAccount } from './gh.js';
 import { gitOutcome } from './git.js';
 import { mainBranch, notYours } from './github-bounty.js';
-import { branchChangeExplained, mergedWords } from './merged-solutions.js';
+import { branchChangeExplained, mergedWords, posterOf } from './merged-solutions.js';
 import { loadRecord, saveRecord, type Acceptance, type BountyRecord } from './record.js';
 
 // The shipped waits, in seconds, after a push before the mark is read.
@@ -30,9 +30,9 @@ function readPull(root: string, repository: string, n: number): { merged: boolea
  * already has, or a GitHub merge the default branch has. Null when it may.
  */
 function keptBy(root: string, record: BountyRecord, tip: string, accepted: string | undefined): Kept | null {
-  const { repository, branch, account, commit } = record.github;
+  const { repository, branch, commit } = record.github;
   if (tip === commit || tip === accepted || gitOutcome(root, ['merge-base', '--is-ancestor', tip, 'HEAD']).status === 0) return null;
-  if (!branchChangeExplained(root, repository, branch, account, commit, tip, true)) return { reason: 'changed outside the tool', rerun: false };
+  if (!branchChangeExplained(root, repository, branch, posterOf(record.github), commit, tip, true)) return { reason: 'changed outside the tool', rerun: false };
   const info = apiOnce(root, `repos/${repository}`);
   if (!isObject(info) || typeof info['default_branch'] !== 'string') return { reason: 'the default branch could not be read', rerun: true };
   const compared = apiOnce(root, `repos/${repository}/compare/${encodeURIComponent(info['default_branch'])}...${tip}`);
@@ -88,12 +88,14 @@ export interface CloseResult {
   readonly id: string;
   readonly outcome: 'closed' | 'already-closed' | 'accepted';
   readonly accepted: Acceptance | null;
+  /** Whether the website records this acceptance; null when nothing is accepted, the bounty is not listed or no website is set. */
+  readonly recorded: boolean | null;
   readonly branchKept: string | null;
   readonly lines: readonly string[];
 }
 
 const closed = (id: string, outcome: 'closed' | 'already-closed', branchKept: string | null): CloseResult => ({
-  id, outcome, accepted: null, branchKept,
+  id, outcome, accepted: null, recorded: null, branchKept,
   lines: [outcome === 'closed' ? `Closed: ${id}. Nothing was accepted.` : `Closed already: ${id}.`, ...(branchKept === null ? [] : [branchKept])]
 });
 
@@ -129,11 +131,11 @@ export function closeBounty(root: string, id: string): CloseResult {
   const accepted = acceptanceFor(root, record);
   if (accepted !== null) {
     if (!isMergedOnGitHub(root, repository, accepted.n) && !held(root, record, accepted.commit)) {
-      throw new BountyRefused('accepted', `${id} has an accepted solution (#${accepted.n}); nothing was closed; next: omakase-box unaccept ${id}`);
+      throw new BountyRefused('accepted', `${id} has an accepted solution (#${accepted.n}); nothing was closed`);
     }
-    recordAcceptance(root, id, { repository, number, n: accepted.n, head: accepted.commit, standing: standingAccept(root, record) });
+    const { website } = recordAcceptance(root, id, { repository, number, n: accepted.n, head: accepted.commit, standing: standingAccept(root, record) });
     const kept = finishBranch(root, record, accepted);
-    return { id, outcome: 'accepted', accepted, branchKept: kept, lines: [...acceptedLines(record, accepted.n, accepted.solver), ...(kept === null ? [] : [kept])] };
+    return { id, outcome: 'accepted', accepted, recorded: website.recorded, branchKept: kept, lines: [...acceptedLines(record, accepted.n, accepted.solver, website), ...(kept === null ? [] : [kept])] };
   }
   // Two or more merged solutions and none accepted: nobody is chosen for the poster.
   const merged = mergedOf(root, record).filter(solution => !solution.unconfirmed);

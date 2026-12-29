@@ -152,7 +152,10 @@ export async function feedResponse(request: Request, env: Env, now: number): Pro
 
 export async function detailResponse(request: Request, env: Env, id: string, now: number): Promise<Response> {
   const detail = await bountyDetail(env, id, now, new URL(request.url).origin);
-  if (detail !== null) return tagged(request, JSON.stringify(detail), JSON_TYPE);
+  return detail !== null ? tagged(request, JSON.stringify(detail), JSON_TYPE) : notOnBoard(env, id);
+}
+
+export async function notOnBoard(env: Env, id: string): Promise<Response> {
   // PF68: an issue above its owner's maximum is not listed. Its address names the issue only, never the maximum or the reward.
   const issues = await notListedIssues(env.DB, id);
   return refused(404, NOT_ON_BOARD, issues.length === 0 ? {} : { not_listed: { reason: 'above-maximum', issues } });

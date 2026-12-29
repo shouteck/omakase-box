@@ -36,12 +36,12 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Inputs and outputs.** Reads records (`record.ts`, `keep.ts`), GitHub when posted (accept comments, PR heads — `collect.ts`, `gh.ts`). Writes nothing shared.
 
-**States.** open (the issue is open), accepted (the poster's accept comment stands, or with none exactly one solution was merged on GitHub into the bounty branch), closed (the issue is closed with nothing accepted). Moves nothing.
+**States.** open (the issue is open), accepted (the website records an accepted solution; where it answers with none, the poster's accept comment stands, or with none exactly one solution was merged on GitHub into the bounty branch), closed (the issue is closed with nothing accepted). Moves nothing.
 
 **Guarantees.**
 - T2. The overview is bounded regardless of record count (`render.ts`; `bt28.test.ts`).
 - T3. Others' text is marked as theirs — `fromOthers` in JSON and every stranger-written field named in `foreignFields`, quoted inside a labelled block in text (`json.ts`, `untrusted.ts`, `render.ts`; `bt11b-pass.test.ts:153` hostile words never reach status/record; `bt43.test.ts`).
-- T4. Reads change nothing shared — a read pushes nothing. With a board set (PF5), the tool sends the board nothing but reads: `status` may GET the board's public answers, naming only a bounty id or a login (`board.ts`; `pf5.test.ts`).
+- T4. Reads change nothing shared — a read pushes nothing. With a board set (PF5), reads send it only reads: `status` may GET the board's public answers, naming only a bounty id or a login. The tool tells the website about an accept, and only that; the website checks it on GitHub (`board.ts`; `pf5.test.ts`).
 - T5. A malformed stored field degrades to a named corrupt fact, never a silent wrong answer (`record.ts` `asRecord`, `record-corrupt`).
 - T6. Outside state is shown with the time it was read, never kept as a pretend-current copy (`collect.ts`, `bt10.test.ts` ended-status reads).
 
@@ -74,11 +74,11 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Job.** For the agent (or owner): merge the chosen solution into current code and accept it, or end the bounty.
 
-**Commands and options.** `omakase-box apply [<id>] <n> <commit> [--reward]` (`answer.ts` `applyBounty`), `accept` and `unaccept` (`accept.ts`), `omakase-box close [<id>]` (`close.ts` `closeBounty`), the merge rule (`merged-solutions.ts`), the branch rule (`close.ts` `finishBranch`).
+**Commands and options.** `omakase-box apply [<id>] <n> <commit> [--reward]` (`answer.ts` `applyBounty`), `accept` (`accept.ts`), `omakase-box close [<id>]` (`close.ts` `closeBounty`), the merge rule (`merged-solutions.ts`), the branch rule (`close.ts` `finishBranch`).
 
 **Inputs and outputs.** Reads the issue, the poster's comments, the pull requests, the branch and the current checkout. Writes one merge commit, the accept comment (the only comment `apply` or `close` writes), the issue's open or closed state, and the bounty branch.
 
-**States.** open → accepted (`accept`, `apply`, a merge on GitHub) → open again (`unaccept`); open → closed (`close`); closed with nothing accepted → accepted (`accept`, `apply`).
+**States.** open → accepted (`accept`, `apply`, a merge on GitHub); open → closed (`close`); closed with nothing accepted → accepted (`accept`, `apply`).
 
 **Guarantees.**
 - D1. `apply` lands a solution as one ordinary `git merge --no-ff`, `Merge #<n> for <id>: <title>`, with the owner's identity (`answer.ts`; `bt119-apply.test.ts`).
@@ -88,7 +88,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - D5. Git refuses uncommitted or untracked files the merge would overwrite (`merge-failed`). Git overwrites ignored files without a word, so `apply` first refuses `ignored-file-in-the-way` when a path the merge would write is an ignored file here (`ignored.ts`; `bt119-apply.test.ts`).
 - D6. The bounty branch is never removed while the accepted pull request is not marked merged, and is removed only when its tip is the posted commit, the accepted head, already here, or a GitHub merge the default branch has; otherwise it is kept with one line (`close.ts` `finishBranch`; `bt51.test.ts`, `bt119-apply.test.ts`).
 
-**Refusals.** `commit-missing`, `pull-request-moved`, `pull-request-not-on-bounty`, `pull-request-not-open`, `accept-not-yours`, `already-accepted`, `not-accepted`, `merged-not-withdrawn`, `merged-unchosen`, `accepted`, `payment-started`, `merge-conflict`, `merge-failed`, `accept-incomplete`, `ignored-file-in-the-way`.
+**Refusals.** `commit-missing`, `pull-request-moved`, `pull-request-not-on-bounty`, `pull-request-not-open`, `accept-not-yours`, `already-accepted`, `merged-unchosen`, `accepted`, `merge-conflict`, `merge-failed`, `accept-incomplete`, `ignored-file-in-the-way`.
 
 **Scale target.** Cheap at 1,000 records (PLAN.md); see proof map.
 
@@ -186,8 +186,8 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Guarantees.**
 - BD1. The board never lists, renders, stores or offers a private repository, and one that turns private leaves its pages, feed and lists at the next refresh or at once at render (`box-platform/src/refresh.ts`; `tests/platform/refresh.test.ts`, `pages.test.ts`, `machine.test.ts`) — hard stop 2, board side.
-- BD2. The board counts a merge as the tool does: a solution is owed when the poster's accept comment stands, or, with none, when GitHub merged it into the bounty branch (merge commit readable and not its own head) and its author is not the poster. One pushed by hand is shown as such and counts only through an accept. A recorded or provider payment still names the solver it went to (`merge-counts.ts`, `payments.ts`; `tests/platform/s10-merge.test.ts`, `payments.test.ts`).
-- BD3. The board looks at GitHub every minute, on at most six reads a run: what changed in the last 10 minutes is read first, open bounties are due again after a minute, closed ones after an hour, and only the full search, every 15 minutes, removes what is gone (`refresh.ts`, `worker.ts`; `tests/platform/pf28.test.ts`).
+- BD2. The poster's comment asks for the acceptance; the website's record of it is final. It changes only after a refund in full, before any other payment or a solver's "I got paid", by a later accept naming another solution while the recorded one is not merged. The board counts a merge as the tool does: a solution is owed when an accept stands, or, with none, when GitHub merged it into the bounty branch (merge commit readable and not its own head) and its author is not the poster. One pushed by hand is shown as such and counts only through an accept. A recorded or provider payment still names the solver it went to (`merge-counts.ts`, `payments.ts`; `tests/platform/s10-merge.test.ts`, `payments.test.ts`).
+- BD3. The board looks at GitHub every minute, on at most six reads a run: what changed in the last 10 minutes is read first, open bounties are due again after a minute, closed ones after an hour unless accepted and not yet paid, which are read as open ones are, and only the full search, every 15 minutes, removes what is gone (`refresh.ts`, `worker.ts`; `tests/platform/pf28.test.ts`).
 
 ## Refusals fitting no single stage
 

@@ -57,7 +57,7 @@ describe('1. an applied merge says it is local and how it reaches GitHub', () =>
     const line = run.stdout.split('\n').find(l => PUBLISH_LINE.test(l));
     expect(line, `no publish line in:\n${run.stdout}`).toBe('next: git push');
     expect(remoteSafeRefs(bare)).toBe(remoteBefore);
-  }));
+  }, { prAuthor: 'solver' }));
 
   it('with no upstream: `git push -u origin <branch>`; main and pull refs untouched', () => postedFixture(({ repo, id, bare }) => {
     const remoteBefore = remoteSafeRefs(bare);
@@ -66,7 +66,7 @@ describe('1. an applied merge says it is local and how it reaches GitHub', () =>
     const line = run.stdout.split('\n').find(l => PUBLISH_LINE.test(l));
     expect(line, `no publish line in:\n${run.stdout}`).toBe('next: git push -u origin main');
     expect(remoteSafeRefs(bare)).toBe(remoteBefore);
-  }));
+  }, { prAuthor: 'solver' }));
 
   it('detached HEAD: the local fact without a fabricated publish command', () => postedFixture(({ repo, id, bare }) => {
     git(repo, ['checkout', '-q', '--detach', 'HEAD']);
@@ -76,7 +76,7 @@ describe('1. an applied merge says it is local and how it reaches GitHub', () =>
     expect(run.stdout).toContain('Merged: #1 into HEAD as ');
     expect(run.stdout).not.toContain('git push');
     expect(remoteSafeRefs(bare)).toBe(remoteBefore);
-  }));
+  }, { prAuthor: 'solver' }));
 
 });
 

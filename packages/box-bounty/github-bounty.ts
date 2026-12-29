@@ -22,9 +22,10 @@ export interface GitHubBounty {
   readonly title: string;
   readonly repository: string;
   readonly account: string;
+  readonly accountId?: number;
   readonly branch: string;
   readonly commit: string;
-  /** The issue's format block cannot be read: closing and unaccepting work from the issue's marker and branch; nothing is merged. */
+  /** The issue's format block cannot be read: closing works from the issue's marker and branch; nothing is merged. */
   readonly noBlock?: true;
   readonly createdAt: string;
   readonly postedAt: string;
@@ -115,6 +116,7 @@ export function checkBounty(root: string, id: string, issue: Issue): GitHubBount
     id,
     title: (issueTitle.startsWith(prefix) ? issueTitle.slice(prefix.length) : issueTitle).replaceAll('&lt;', '<'),
     repository, account, branch, commit,
+    ...(typeof issue['user']['id'] === 'number' ? { accountId: issue['user']['id'] } : {}),
     ...(format.kind === 'present' ? { createdAt: format.value.createdAt, reward: format.value.reward.amount }
       : { createdAt: time(issue['created_at']) ?? new Date(0).toISOString(), reward: null, noBlock: true as const }),
     postedAt: time(issue['created_at']) ?? (format.kind === 'present' ? format.value.createdAt : new Date(0).toISOString()),

@@ -17,9 +17,9 @@ function hostilePaths(node: unknown, path = ''): string[] {
 
 const documents: Record<string, Record<string, unknown>> = {
   apply: applyDocument(
-    { id: 'bt-111111111111', n: 1, commit: 'e'.repeat(40), solver: HOSTILE, merged: { branch: 'main', commit: null, already: true }, accepted: { posted: true, amount: 5 }, branchKept: null, next: 'git push', lines: [HOSTILE] },
+    { id: 'bt-111111111111', n: 1, commit: 'e'.repeat(40), solver: HOSTILE, merged: { branch: 'main', commit: null, already: true }, accepted: { posted: true, amount: 5 }, recorded: false, branchKept: null, next: 'git push', lines: [HOSTILE] },
     [HOSTILE], []),
-  close: closeDocument({ id: 'bt-111111111111', outcome: 'accepted', accepted: { n: 1, commit: 'e'.repeat(40), solver: HOSTILE }, branchKept: null, lines: [HOSTILE] }, [HOSTILE], []),
+  close: closeDocument({ id: 'bt-111111111111', outcome: 'accepted', accepted: { n: 1, commit: 'e'.repeat(40), solver: HOSTILE }, recorded: false, branchKept: null, lines: [HOSTILE] }, [HOSTILE], []),
   take: takeDocument({ kind: 'taken', lines: [HOSTILE], repository: 'owner/project', branch: 'box-solve/bt-111111111111', bountyBranch: 'box-bounty/bt-111111111111', baseCommit: 'a'.repeat(40), workspace: '/tmp/work', reward: 1 }, 'bt-111111111111', [])
 };
 

@@ -167,8 +167,8 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(spawnSync('git', ['-C', repo, 'show-ref', '--verify', '--quiet', `refs/box-bounty/${id}-github`]).status).toBe(1);
   }));
 
-  it('lists facts, collects the signed-in author, applies, closes and removes the branch', () => postedFixture(({ repo, bare, id, state }) => {
-    expect(listGitHubAnswers(repo, id)).toContain('#1 by owner: "app.txt"');
+  it('lists facts, collects the answer, applies, closes and removes the branch', () => postedFixture(({ repo, bare, id, state }) => {
+    expect(listGitHubAnswers(repo, id)).toContain('#1 by solver: "app.txt"');
     const before = fingerprint(repo);
     lookBounty(repo, id, 1);
     expect(fingerprint(repo)).toEqual(before);
@@ -184,7 +184,7 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(state().comments).toHaveLength(1);
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(applied.merged.commit);
     expect(readFileSync(join(repo, 'app.txt'), 'utf8')).toBe('fixed\n');
-  }));
+  }, { prAuthor: 'solver' }));
 
   it.each(['stranger', 'renovate[bot]'])('collects and applies an answer from outside author %s — nothing a solver wrote runs', author => fixture(({ repo, id, pr }) => {
     const sentinel = join(runRoot('bt6-sentinel'), 'ran');
@@ -281,7 +281,7 @@ describe('GitHub bounty destination, entirely offline', () => {
     applyBounty(repo, id, 1, { commit });
     expect(git(repo, ['rev-parse', 'HEAD'])).toBe(merge);
     expect(state().comments.map(comment => comment.body)).toEqual([`omakase accept ${id} #1 ${commit}`]);
-  }, { collected: true }));
+  }, { collected: true, prAuthor: 'solver' }));
 
   it('a stranger comment carrying the exact accept words cannot stand in for the poster\'s', () => postedFixture(({ repo, id, update, state }) => {
     const commit = headOfPull({ state }, 1)!;
@@ -290,7 +290,7 @@ describe('GitHub bounty destination, entirely offline', () => {
     applyBounty(repo, id, 1, { commit });
     expect(state().comments.filter(comment => comment.user.login === 'owner').map(comment => comment.body)).toEqual([body]);
     expect(state().issues[0]!.state).toBe('closed');
-  }, { collected: true }));
+  }, { collected: true, prAuthor: 'solver' }));
 
   
   it('routes the built CLI post, status and PR commands through the adapter', () => unpostedFixture(({ repo, state, pr }) => {
@@ -299,8 +299,8 @@ describe('GitHub bounty destination, entirely offline', () => {
     const posted = cli(...args);
     expect(posted.status, posted.stderr).toBe(0);
     const id = /^(bt-[a-f\d]{12}) — posted — /m.exec(posted.stdout)![1]!;
-    pr('owner', {}, `box-bounty/${id}`, `box-bounty/${id}`);
-    expect(cli('status').stdout).toContain('#1 by owner');
+    pr('solver', {}, `box-bounty/${id}`, `box-bounty/${id}`);
+    expect(cli('status').stdout).toContain('#1 by solver');
     // `answer` is gone: status carries the listing, and look reads the PR.
     expect(cli('answer', id).status).toBe(2);
     const collected = cli('look', id, '1');

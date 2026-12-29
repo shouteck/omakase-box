@@ -66,7 +66,7 @@ it('apply leaves the issue text, edits included, exactly as it was', () => poste
   applyBounty(repo, id, 1, { commit: commitFor(repo, id, 1) ?? '' });
   expect(state().issues[0]!.body).toBe(body);
   expect(state().issues[0]!.state).toBe('closed');
-}));
+}, { prAuthor: 'solver' }));
 
 it('closes without a solution: the issue text stays, the branch goes', () => postedFixture(({ repo, id, state, bare }) => {
   const body = state().issues[0]!.body;

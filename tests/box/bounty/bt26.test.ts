@@ -31,7 +31,7 @@ it('an apply merge message has no snapshot: line, for a new record and for one c
     expect(result.merged.already).toBe(false);
     const message = git(repo, ['log', '-1', '--format=%B']);
     expect(message.split('\n').some(line => line.startsWith('snapshot:'))).toBe(false);
-  }, { collected: true });
+  }, { collected: true, prAuthor: 'solver' });
   // K73: a hand-made old record that carries `snapshot` no longer names the capture in its merge message (the field is not read for it).
   postedFixture(({ repo, id }) => {
     const record = JSON.parse(readRecordRaw(repo, id)) as { snapshot?: unknown; github: { commit: string } };
@@ -42,7 +42,7 @@ it('an apply merge message has no snapshot: line, for a new record and for one c
     expect(result.merged.already).toBe(false);
     const message = git(repo, ['log', '-1', '--format=%B']);
     expect(message.split('\n').some(line => line.startsWith('snapshot:'))).toBe(false);
-  }, { collected: true });
+  }, { collected: true, prAuthor: 'solver' });
 });
 
 describe('a value is taken before help', () => {

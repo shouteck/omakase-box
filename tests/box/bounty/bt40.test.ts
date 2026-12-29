@@ -21,14 +21,16 @@ const cli = (cwd: string, args: readonly string[]) =>
 // The dispatcher's real branches in packages/box-cli/src/bounty.ts — a `next:`
 // that names a `omakase-box <word>` outside this list sends the reader to a
 // command that does not exist.
-const COMMANDS = new Set(['accept', 'apply', 'close', 'discover', 'take', 'submit', 'help', 'look', 'post', 'status', 'unaccept']); // BT105: accept and unaccept
+const COMMANDS = new Set(['accept', 'apply', 'close', 'discover', 'take', 'submit', 'help', 'look', 'post', 'status']); // BT105: accept
 
 
 describe('BT40 every refusal names its next step', () => {
   it('guard: every BountyRefused/invalid message argument contains literal `next: `', () => {
     const sites = collectSites();
     const guarded = sites.filter(site => !site.excepted);
-    const missing = guarded.filter(site => !site.message.includes('next: '));
+    // FX3: accepting is final, so these state what is accepted and name no next step (the owner's words).
+    const final = /is accepted; nothing was sent|has an accepted solution \(#\$\{accepted\.n\}\); nothing was closed/;
+    const missing = guarded.filter(site => !site.message.includes('next: ') && !final.test(site.message));
     expect(
       missing.map(site => `${site.file}:${site.line} ${site.reason}`).join('\n'),
       'refusal sites without `next: `').toBe('');

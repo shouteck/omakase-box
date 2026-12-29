@@ -2,7 +2,7 @@
 // The owner accepts one solution by comment; accepting starts the payment. Merging counts as accepting. One reward per bounty.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
-import { settleCharges } from '../../packages/box-platform/src/charge.js';
+import { settleCharges, recordRefund } from '../../packages/box-platform/src/charge.js';
 import { refresh } from '../../packages/box-platform/src/refresh.js';
 import { removeBounty } from '../../packages/box-platform/src/store.js';
 import { type StandinIssue, type StandinPull } from '../../packages/box-platform/standin/standin.js';
@@ -75,7 +75,7 @@ const say = (body: string, minute: number, login = OWNER, edited = false): Comme
   return comment;
 };
 const accept = (number: number, sha: string, minute: number, login = OWNER) => say(`omakase accept ${ID} #${number} ${sha}`, minute, login);
-const unaccept = (minute: number) => say(`omakase unaccept ${ID}`, minute);
+const remove = (comment: Comment) => { board().comments = board().comments!.filter(one => one !== comment); };
 const charged = () => s.charged(accountId);
 const acceptance = async () => await env.DB.prepare('SELECT pull_number FROM acceptances WHERE bounty_id = ?').bind(ID).first<{ pull_number: number }>() ?? null;
 let accountId = '';
@@ -180,7 +180,6 @@ describe('PF71: accepting starts a payment', () => {
   it.each([
     ['somebody else', (): void => { accept(7, SHA_A, 3, OTHER); }],
     ['an edited comment', (): void => { say(`omakase accept ${ID} #7 ${SHA_A}`, 3, OWNER, true); }],
-    ['a commit not on the pull request', (): void => { accept(7, SHA_OTHER, 3); }],
     ['an unknown pull request', (): void => { accept(99, SHA_A, 3); }]
   ])('accept by %s: nothing is charged', async (_, act) => {
     await open([pull(7, SHA_A)]);
@@ -209,42 +208,14 @@ describe('PF71: accepting starts a payment', () => {
     expect(charged()).toHaveLength(0);
   });
 
-  it('unaccept before a charge: nothing is charged, and accepting B then pays B', async () => {
+  it('an accept deleted before a charge: nothing is charged, and accepting B then pays B', async () => {
     await open([pull(7, SHA_A), pull(8, SHA_B)]);
-    accept(7, SHA_A, 3); unaccept(4);
+    remove(accept(7, SHA_A, 3));
     await look(); await look();
     expect(charged()).toHaveLength(0);
     accept(8, SHA_B, 6); await look(); await look();
     expect(charged()).toHaveLength(1);
     expect(await env.DB.prepare('SELECT pull_number FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ pull_number: 8 });
-  });
-
-  it('unaccept found by the re-read before the charge: nothing is charged', async () => {
-    await open([pull(7, SHA_A)]);
-    accept(7, SHA_A, 3);
-    r.clock.at += 16 * MINUTE;
-    await refreshUntilDone(r);
-    // The unaccept is posted while the charge is being decided: the comments are read again just before the charge.
-    const nativeFetch = globalThis.fetch;
-    let posted = false;
-    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
-      const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
-      if (!posted && url.origin === r.env.GITHUB_API && url.pathname.endsWith('/comments')) { posted = true; unaccept(4); }
-      return nativeFetch(input, init);
-    });
-    await settleCharges(env);
-    vi.restoreAllMocks();
-    expect(posted).toBe(true);
-    expect(charged()).toHaveLength(0);
-    expect(await acceptance()).toBeNull();
-  });
-
-  it('unaccept after a payment: the payment stands and nobody else is paid', async () => {
-    await open([pull(7, SHA_A), pull(8, SHA_B)]);
-    accept(7, SHA_A, 3); await look();
-    unaccept(6); accept(8, SHA_B, 7); await look(); await look();
-    expect(charged()).toHaveLength(1);
-    expect(await env.DB.prepare('SELECT pull_number FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ pull_number: 7 });
   });
 
   it('a payment made by hand after accepting: no charge', async () => {
@@ -286,14 +257,13 @@ describe('PF71: accepting starts a payment', () => {
     expect(s.accounts.size).toBe(0);
   });
 
-  it('GitHub not answering the commit question: tried again later', async () => {
-    await open([pull(7, SHA_A, { commitsStatus: 503 })]);
-    accept(7, SHA_A, 3); await nextRun();
-    expect(await acceptance()).toBeNull();
-    delete board().pulls![0]!.commitsStatus;
+  it('the commit an accept names is kept and decides nothing: the pull request\'s commits are not asked for', async () => {
+    await open([pull(7, SHA_A)]);
+    accept(7, SHA_OTHER, 3);
     await look(); await look();
-    expect(await acceptance()).toEqual({ pull_number: 7 });
+    expect(await env.DB.prepare('SELECT pull_number, commit_sha FROM acceptances WHERE bounty_id = ?').bind(ID).first()).toEqual({ pull_number: 7, commit_sha: SHA_OTHER });
     expect(charged()).toHaveLength(1);
+    expect(r.standin.requests.filter(path => path.endsWith('/commits'))).toEqual([]);
   });
 
   it('reading the same comments twice changes nothing', async () => {
@@ -337,35 +307,35 @@ describe('PF71: an accepted solution closed without merging stays owed', () => {
     expect(view.payment).toMatchObject({ state: 'owed', owed: { to: SOLVER, amount: 45 } });
   });
 
-  it.each([false, true])('unaccept after it closed clears it: nothing is charged (the issue closed too: %s)', async issueToo => {
+  it.each([false, true])('the accept deleted after it closed: still recorded and charged once (the issue closed too: %s)', async issueToo => {
     await open([pull(7, SHA_A)]);
-    accept(7, SHA_A, 3);
+    const said = accept(7, SHA_A, 3);
     await refreshNow();
     closeUnmerged(7, issueToo);
     await refreshNow();
-    unaccept(5);
+    remove(said);
     await refreshNow(); await settleCharges(env);
-    expect(await acceptance()).toBeNull();
-    expect(charged()).toHaveLength(0);
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    expect(charged()).toHaveLength(1);
   });
 
-  it('an accept on a pull request already closed unmerged is refused', async () => {
+  it('an accept on a pull request already closed unmerged stands', async () => {
     await open([pull(7, SHA_A, { state: 'closed', merged: false })]);
     accept(7, SHA_A, 3);
     await refreshNow(); await settleCharges(env);
-    expect(await acceptance()).toBeNull();
-    expect(charged()).toHaveLength(0);
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    expect(charged()).toHaveLength(1);
   });
 });
 
 const autoOff = () => env.DB.prepare('UPDATE automatic_payment SET on_at = NULL, maximum = NULL WHERE github_id = ?').bind(OWNER_ID).run();
 const pullOf = (number: number): StandinPull => board().pulls!.find(entry => entry.number === number)!;
 
-describe('PF71: each accept and unaccept comment is handled once', () => {
-  it('accept A, unaccept, accept B, B closed unmerged: scanned again, B is still owed', async () => {
+describe('PF71: the choice is derived from all the comments at every turn', () => {
+  it('accept A, delete it, accept B, B closed unmerged: scanned again, B is still owed', async () => {
     await open([pull(7, SHA_A), pull(8, SHA_B)]);
     await autoOff();
-    accept(7, SHA_A, 3); unaccept(4); accept(8, SHA_B, 5);
+    remove(accept(7, SHA_A, 3)); accept(8, SHA_B, 5);
     await refreshNow();
     closeUnmerged(8, false);
     await refreshNow(); await refreshNow();
@@ -382,30 +352,30 @@ describe('PF71: each accept and unaccept comment is handled once', () => {
     expect(await acceptance()).toEqual({ pull_number: 7 });
   });
 
-  it('a refused accept, its pull request reopened, scanned again: nothing is accepted', async () => {
-    await open([pull(7, SHA_A, { state: 'closed', merged: false })]);
-    accept(7, SHA_A, 3);
-    await refreshNow();
-    pullOf(7).state = 'open';
-    await refreshNow(); await refreshNow(); await settleCharges(env);
-    expect(await acceptance()).toBeNull();
-    expect(charged()).toHaveLength(0);
-  });
-
-  it('an unaccept during a payment in flight that then fails: the acceptance stands', async () => {
+  it('an accept read before its pull request was stands at a later turn', async () => {
     await open([pull(7, SHA_A)]);
     await autoOff();
-    accept(7, SHA_A, 3);
+    accept(8, SHA_B, 3);
+    await refreshNow();
+    expect(await acceptance()).toBeNull();
+    board().pulls!.push(pull(8, SHA_B));
+    await refreshNow();
+    expect(await acceptance()).toEqual({ pull_number: 8 });
+  });
+
+  it('an accept deleted during a payment in flight that then fails: the record stands', async () => {
+    await open([pull(7, SHA_A)]);
+    await autoOff();
+    const said = accept(7, SHA_A, 3);
     await refreshNow();
     await env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, at) VALUES (?, 'charging', 7, ?, ?, 45, ?)`)
       .bind(ID, SOLVER, accountId, r.clock.at).run();
-    unaccept(6);
+    remove(said);
     await refreshNow();
     expect(await acceptance()).toEqual({ pull_number: 7 });
     await env.DB.prepare(`UPDATE charges SET state = 'declined' WHERE bounty_id = ?`).bind(ID).run();
-    await refreshNow(); await refreshNow(); await settleCharges(env);
+    await refreshNow(); await refreshNow();
     expect(await acceptance()).toEqual({ pull_number: 7 });
-    expect(charged()).toHaveLength(0);
   });
 
   it('the bounty removed and listed again: the acceptance is still there', async () => {
@@ -441,20 +411,310 @@ describe('PF71: each accept and unaccept comment is handled once', () => {
 
 });
 
-describe('PF71: a handled comment read again, racing a second read, writes nothing', () => {
-  it('accept A, unaccept (handled), accept B, the same unaccept read again: B stays', async () => {
-    await open([pull(7, SHA_A), pull(8, SHA_B)]);
+/** Comments by an account that is not the poster: never kept, however many. */
+const chatter = (count: number) => { for (let n = 0; n < count; n++) say(`me too ${n}`, 2, OTHER); };
+/** One turn of the board at the live Worker's cap of reads (worker.ts), as when the list is longer than a run. */
+const shortRun = async (reads = 6): Promise<void> => { r.clock.at += 16 * MINUTE; await refresh({ ...env, GITHUB_TOKEN: 'standin-token', tickReads: reads }); };
+const scan = async () => (await env.DB.prepare('SELECT value FROM meta WHERE key = ?').bind(`decision_scan/${ID}`).first<{ value: string }>())?.value;
+/** GitHub answering `status` for the requests `matches` picks. */
+function failing(matches: (url: URL) => boolean, status = 404): void {
+  const nativeFetch = globalThis.fetch;
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+    return url.origin === r.env.GITHUB_API && matches(url) ? Promise.resolve(new Response('{}', { status })) : nativeFetch(input, init);
+  });
+}
+
+describe('FX3: the website\'s reading of a list, and its record', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const shown = async () => (await (await handle(new Request(`${ORIGIN}/api/b/${ID}`), env)).json() as any).bounty;
+  const owed = async () => (await (await handle(new Request(`${ORIGIN}/bounties/${ID}.json`), env)).json() as any).bounty.payment;
+  const commentRequests = () => r.standin.requests.filter(path => path.includes('/comments')).length;
+  const untilRead = async () => { for (let turn = 0; turn < 12; turn++) { await shortRun(); if (await scan() === undefined) return; } };
+
+  it('more than 100 comments, over several runs: only the poster\'s accepts are held, and the record is written at the end', async () => {
+    await open([pull(7, SHA_A)]);
     await autoOff();
-    accept(7, SHA_A, 3); // comment 1 (the stand-in numbers comments by position)
-    unaccept(4); // comment 2
+    accept(7, SHA_A, 3);
+    chatter(450);
+    await shortRun();
+    expect(JSON.parse((await scan())!).found).toMatchObject([{ number: 7 }]);
+    expect(await acceptance()).toBeNull();
+    await untilRead();
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+  });
+
+  it('a stranger posting hundreds of comments never grows what is held', async () => {
+    await open([pull(7, SHA_A)]);
+    chatter(600);
+    await shortRun();
+    expect(JSON.parse((await scan())!).found).toEqual([]);
+    expect((await scan())!.length).toBeLessThan(200);
+  });
+
+  it('a list that fails halfway records nothing until it is read to its end', async () => {
+    await open([pull(7, SHA_A)]);
+    await autoOff();
+    accept(7, SHA_A, 3);
+    chatter(150);
+    failing(url => url.pathname.endsWith('/comments') && url.searchParams.get('page') === '2');
     await refreshNow();
     expect(await acceptance()).toBeNull();
-    accept(8, SHA_B, 5); // comment 3
+    vi.restoreAllMocks();
+    await refreshNow();
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+  });
+
+  it.each(['edited', 'deleted', 'gone with every other comment'])('an accept recorded and then %s: still accepted and owed, and no comment is asked for again', async change => {
+    await open([pull(7, SHA_A)]);
+    await autoOff();
+    const said = accept(7, SHA_A, 3);
+    chatter(3);
+    await refreshNow();
+    if (change === 'edited') said.updated_at = at(8);
+    else if (change === 'deleted') remove(said);
+    else board().comments = [];
+    const before = commentRequests();
+    await refreshNow(); await settleCharges(env); await refreshNow();
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    expect(await owed()).toMatchObject({ state: 'owed', owed: { to: SOLVER, amount: 45 } });
+    expect(await shown()).not.toHaveProperty('accept_comment_edited');
+    expect(commentRequests()).toBe(before);
+  });
+
+  it('an accept deleted before the first read: nothing is accepted', async () => {
+    await open([pull(7, SHA_A)]);
+    remove(accept(7, SHA_A, 3));
+    await refreshNow(); await settleCharges(env);
+    expect(await acceptance()).toBeNull();
+    expect(charged()).toHaveLength(0);
+  });
+
+  it('accepted, then another merged before the website read anything: the accepted one is paid', async () => {
+    await open([pull(7, SHA_A), pull(8, SHA_B)]);
+    accept(7, SHA_A, 3);
+    await mergeOn(8, 5);
+    await settleCharges(env);
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    expect(await env.DB.prepare('SELECT pull_number FROM charges WHERE bounty_id = ?').bind(ID).first()).toEqual({ pull_number: 7 });
+  });
+
+  it('a merged solution and no record: the comments are read again right before the charge', async () => {
+    await open([pull(7, SHA_A)]);
+    await mergeOn(7, 4);
+    const before = commentRequests();
+    await settleCharges(env);
+    expect(commentRequests()).toBeGreaterThan(before);
+    expect(charged()).toHaveLength(1);
+  });
+
+  it('a list not read to its end before a charge for a merged solution: nothing is charged', async () => {
+    await open([pull(7, SHA_A)]);
+    await mergeOn(7, 4);
+    failing(url => url.pathname.endsWith('/comments'));
+    await settleCharges(env);
+    expect(charged()).toHaveLength(0);
+  });
+
+  it.each(['charging', 'owner-paying', 'owner-must-authenticate', 'paid', 'disputed'])('an accept read while the charge is %s and nothing is recorded: nothing is written', async state => {
+    await open([pull(7, SHA_A)]);
+    await autoOff();
+    await env.DB.prepare(`INSERT INTO charges (bounty_id, state, pull_number, solver, account_id, amount, at) VALUES (?, ?, 7, ?, ?, 45, ?)`).bind(ID, state, SOLVER, accountId, r.clock.at).run();
+    accept(7, SHA_A, 3);
+    await refreshNow();
+    expect(await acceptance()).toBeNull();
+  });
+
+  /** #7 accepted and paid, that payment returned in full at minute 10, then the charge as `state` (a later payment). */
+  async function paid(state = 'refunded'): Promise<void> {
+    await open([pull(7, SHA_A), pull(8, SHA_B)]);
+    accept(7, SHA_A, 3);
+    await refreshNow(); await settleCharges(env);
+    expect(charged()).toHaveLength(1);
+    const { payment_intent } = (await env.DB.prepare('SELECT payment_intent FROM charges WHERE bounty_id = ?').bind(ID).first<{ payment_intent: string }>())!;
+    await recordRefund(env, payment_intent, null, Date.parse(at(10)));
+    if (state !== 'refunded') await env.DB.prepare('UPDATE charges SET state = ? WHERE bounty_id = ?').bind(state, ID).run();
+  }
+
+  it('refunded: the record stays, and the same solver is owed, with every comment gone', async () => {
+    await paid();
+    board().comments = [];
+    await refreshNow(); await settleCharges(env);
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    expect(charged()).toHaveLength(1);
+  });
+
+  it.each(['open', 'closed'] as const)('refunded: another accepted after the refund takes its place (issue %s)', async issueState => {
+    await paid();
+    board().state = issueState;
+    r.clock.at += 61 * MINUTE; await refresh(env);
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    accept(8, SHA_B, 12);
+    r.clock.at += 61 * MINUTE; await refreshUntilDone(r);
+    expect(await acceptance()).toEqual({ pull_number: 8 });
+    const before = commentRequests();
+    accept(7, SHA_A, 14);
+    r.clock.at += 61 * MINUTE; await refreshUntilDone(r);
+    expect(await acceptance()).toEqual({ pull_number: 8 });
+    expect(commentRequests()).toBe(before);
+  });
+
+  it('refunded: an accept of another written before the refund does not replace', async () => {
+    await paid();
+    accept(8, SHA_B, 8);
+    await refreshNow();
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+  });
+
+  it('refunded and the recorded solution merged: it stays', async () => {
+    await paid();
+    await mergeOn(7, 11);
+    accept(8, SHA_B, 12);
+    await refreshNow();
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+  });
+
+  it.each(['charging', 'owner-paying', 'owner-must-authenticate', 'paid', 'disputed'])('the refund marker with the charge %s: nothing is replaced', async state => {
+    await paid(state);
+    accept(8, SHA_B, 12);
+    await refreshNow();
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+  });
+
+  it('refunded, and the solver says they were paid: nothing is replaced until that is withdrawn', async () => {
+    await paid();
+    await recordByHand(env.DB, ID, SOLVER, at(11));
+    accept(8, SHA_B, 12);
+    await refreshNow();
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    await env.DB.prepare('UPDATE paid_clicks SET withdrawn = 1').run();
     await refreshNow();
     expect(await acceptance()).toEqual({ pull_number: 8 });
-    const { unacceptSaved } = await import('../../packages/box-platform/src/accept.js');
-    await unacceptSaved(env, ID, { id: 2, created_at: at(4) });
-    expect(await acceptance()).toEqual({ pull_number: 8 });
+  });
+
+  /** The tool telling the website of an accept comment. */
+  const tell = async (comment: unknown, id = ID) => {
+    const response = await handle(new Request(`${ORIGIN}/api/bounties/${id}/accepted`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ comment }) }), { ...env, GITHUB_TOKEN: 'standin-token' });
+    return { status: response.status, body: await response.json() as any };
+  };
+  const posted = (comment: Comment, id = 501): number => { comment.id = id; return id; };
+  const reads = () => r.standin.requests.length;
+  const charges = async () => (await env.DB.prepare('SELECT COUNT(*) AS n FROM charges WHERE bounty_id = ?').bind(ID).first<{ n: number }>())!.n;
+
+  it('told of an accept: recorded before the call ends, no payment started, and the comment deleted right after changes nothing', async () => {
+    await open([pull(7, SHA_A)]);
+    const comment = accept(7, SHA_A, 3);
+    const answer = await tell(posted(comment));
+    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 7]);
+    expect(await charges()).toBe(0);
+    remove(comment);
+    await look();
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+    expect(charged()).toHaveLength(1);
+    const before = reads();
+    expect((await tell(501)).status).toBe(200);
+    expect(reads()).toBe(before);
+  });
+
+  it('GitHub not answering: 202, and the next run records it, the issue closed or not', async () => {
+    await open([pull(7, SHA_A)]);
+    const comment = posted(accept(7, SHA_A, 3));
+    board().state = 'closed'; board().closedAt = at(3);
+    failing(() => true, 500);
+    const answer = await tell(comment);
+    expect([answer.status, answer.body.bounty.accepted]).toEqual([202, null]);
+    vi.restoreAllMocks();
+    await nextRun();
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+  });
+
+  it('a comment list longer than a page: 202, and the runs finish it', async () => {
+    await open([pull(7, SHA_A)]);
+    chatter(150);
+    expect((await tell(posted(accept(7, SHA_A, 3)))).status).toBe(202);
+    expect(await acceptance()).toBeNull();
+    await untilRead();
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+  });
+
+  it.each(['a stranger', 'edited', 'on another issue', 'of another bounty', 'not there'])('a comment that is %s: 409, nothing recorded, one GitHub request', async which => {
+    await open([pull(7, SHA_A)]);
+    const text = `omakase accept ${ID} #7 ${SHA_A}`;
+    if (which === 'on another issue') r.standin.issues.push({ ...board(), id: 'bt-00000000000b', number: 2, pulls: [], comments: [{ id: 501, login: OWNER, association: 'OWNER', body: text, created_at: at(3) }] });
+    else if (which !== 'not there') posted(say(which === 'of another bounty' ? text.replace(ID, 'bt-00000000000b') : text, 3, which === 'a stranger' ? OTHER : OWNER, which === 'edited'));
+    const before = reads();
+    expect((await tell(501)).status).toBe(409);
+    expect(reads() - before).toBe(1);
+    expect(await acceptance()).toBeNull();
+  });
+
+  it('an earlier accept of another solution, not read yet: the earlier one is recorded', async () => {
+    await open([pull(7, SHA_A), pull(8, SHA_B)]);
+    accept(7, SHA_A, 3);
+    const answer = await tell(posted(accept(8, SHA_B, 4)));
+    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 7]);
+  });
+
+  it('another solution merged earlier, not read yet: the accept is ignored, as by the module', async () => {
+    await open([pull(7, SHA_A), pull(8, SHA_B)]);
+    Object.assign(pullOf(7), merge(pullOf(7), 3));
+    const answer = await tell(posted(accept(8, SHA_B, 5)));
+    expect([answer.status, answer.body.bounty.accepted]).toEqual([200, null]);
+    expect(await acceptance()).toBeNull();
+  });
+
+  it('a pull request the website had not seen is read by the call', async () => {
+    await open([pull(7, SHA_A)]);
+    board().pulls!.push(pull(8, SHA_B));
+    const answer = await tell(posted(accept(8, SHA_B, 3)));
+    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 8]);
+  });
+
+  it('the call and the run at the same moment: one record', async () => {
+    await open([pull(7, SHA_A)]);
+    const comment = posted(accept(7, SHA_A, 3));
+    r.clock.at += 16 * MINUTE;
+    await Promise.all([tell(comment), refresh(env)]);
+    expect((await env.DB.prepare('SELECT pull_number FROM acceptances').all()).results).toEqual([{ pull_number: 7 }]);
+  });
+
+  it('one reading of a bounty in 5 seconds, and 20 readings a minute for the whole site: over that 202 with no GitHub request', async () => {
+    await open([pull(7, SHA_A)]);
+    const comment = posted(accept(7, SHA_A, 3, OTHER));
+    expect((await tell(comment)).status).toBe(409);
+    let before = reads();
+    expect((await tell(comment)).status).toBe(202);
+    expect(reads()).toBe(before);
+    r.clock.at += 5000;
+    expect((await tell(comment)).status).toBe(409);
+    await env.DB.prepare('UPDATE meta SET value = ? WHERE key = \'accept_calls\'').bind(JSON.stringify(Array.from({ length: 20 }, (_, n) => [`bt-other-${n}`, r.clock.at]))).run();
+    r.clock.at += 6000;
+    before = reads();
+    expect((await tell(comment)).status).toBe(202);
+    expect(reads()).toBe(before);
+    r.clock.at += MINUTE;
+    expect((await tell(comment)).status).toBe(409);
+  });
+
+  it('above the owner\'s maximum, and an unknown bounty: 404 as the read-one call says it, nothing read or stored', async () => {
+    await open([pull(7, SHA_A)], 10);
+    const comment = posted(accept(7, SHA_A, 3));
+    const before = reads();
+    for (const id of [ID, 'bt-0000000000ff']) {
+      const answer = await tell(comment, id);
+      const read = await handle(new Request(`${ORIGIN}/bounties/${id}.json`), env);
+      expect([answer.status, answer.body]).toEqual([404, await read.json()]);
+    }
+    expect((await tell(comment)).body.not_listed).toMatchObject({ reason: 'above-maximum' });
+    expect(reads()).toBe(before);
+    expect(await acceptance()).toBeNull();
+  });
+
+  it('refunded: another accepted after the refund takes its place through the call', async () => {
+    await paid();
+    const answer = await tell(posted(accept(8, SHA_B, 12)));
+    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 8]);
+    expect(charged()).toHaveLength(1);
   });
 });
 
@@ -465,11 +725,11 @@ describe('PF73: an accepted bounty reads as accepted everywhere', () => {
   };
   const detail = async () => (await read(`/api/b/${ID}`)).body.bounty;
 
-  it('the detail says accepted, names the solution, is not open, and the feed leaves it out until unaccepted', async () => {
+  it('the detail says accepted, names the solution, is not open, and the feed leaves it out, also with the comment deleted', async () => {
     await open([pull(7, SHA_A), pull(8, SHA_B)]);
     await autoOff();
     expect((await detail()).state).toBe('solutions-waiting');
-    accept(8, SHA_B, 3);
+    const said = accept(8, SHA_B, 3);
     await refreshNow();
     const bounty = await detail();
     expect(bounty.state).toBe('accepted');
@@ -477,12 +737,10 @@ describe('PF73: an accepted bounty reads as accepted everywhere', () => {
     expect((await read(`/bounties/${ID}.json`)).body.bounty.accepted).toEqual({ pull_request: 8, commit: SHA_B, author: SOLVER, at: at(3) });
     const feedIds = (body: any) => body.bounties.map((entry: { id: string }) => entry.id);
     expect(feedIds((await read('/bounties.json')).body)).not.toContain(ID);
-    unaccept(6);
+    remove(said);
     await refreshNow();
-    const again = await detail();
-    expect(again.state).toBe('solutions-waiting');
-    expect(again.accepted).toBeNull();
-    expect(feedIds((await read('/bounties.json')).body)).toContain(ID);
+    expect((await detail()).state).toBe('accepted');
+    expect(feedIds((await read('/bounties.json')).body)).not.toContain(ID);
   });
 
   it('one merge and no acceptance stays merged', async () => {

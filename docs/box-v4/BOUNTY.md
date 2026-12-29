@@ -202,7 +202,6 @@ these go here and not to standard output) and `foreignFields` (as above):
 | `apply` | `apply@4` | `id`, `n`, `commit`, `solver`, `merged {branch, commit, already}`, `accepted {posted, amount}`, `branchKept`, `next` |
 | `close` | `close@2` | `id`, `outcome` (`closed`, `already-closed` or `accepted`), `accepted`, `branchKept` |
 | `accept` | `accept@1` | `id`, `n`, `commit`, `solver`, `posted`, `amount` |
-| `unaccept` | `unaccept@1` | `id`, `n` |
 | `take` | `take@2` | `id`, `outcome`, `repository`, `branch`, `bountyBranch`, `baseCommit`, `workspace`, `reward` |
 | `submit` | `submit@1` | `id`, `outcome` (`submitted`, `updated` or `already-submitted`), `pullRequest {number, url}`, `changedFiles`, `target`, `branch` |
 | `help` | `help@1` | the text is the content: `lines` |
@@ -440,9 +439,23 @@ of them:
 - **The payment line reads the board once.** When a rewarded bounty closes on
   a merge, the tool reads the bounty (`/bounties/<id>.json`) to tell whether the
   board charges the owner's saved method. It reads nothing of the solver.
+- **The tool tells the website about an accept, and only that; the website
+  checks it on GitHub.** `accept`, and `apply` or `close` when it accepts,
+  calls `POST /api/bounties/<id>/accepted` once, after the comment is posted or
+  found standing and before the issue is closed, with a 10 second deadline and
+  no retry. It sends the bounty id and the comment id. The answer replaces the
+  read above for the payment line. Whatever the website answers, the command
+  goes on and ends as accepted: where it has not recorded it, the lines say
+  `The website has not recorded it yet; it will follow by itself.`; where it
+  records another solution, `The website has #<n> as accepted.`; `--json` says
+  `recorded`: true, false, or null when the bounty is not listed or no website
+  is set. Running `accept` again on a standing accept posts nothing and calls
+  again. The website reads the comment, the pull requests and the comments by
+  the rules above, starts no payment, and takes one such reading of a bounty in
+  5 seconds and 20 a minute for the whole site.
 
 Each call is one child process with an empty environment, a 2.5 second
-deadline per batch, no redirects and answers cut at 64 KB. A read sends
+deadline per batch (10 seconds for the accept), no redirects and answers cut at 64 KB. A read sends
 only a bounty id or a login in the address. The board can be anyone's server, so every answer is checked
 field by field before it is kept, and the board's address is never taken
 from an answer.
@@ -509,21 +522,31 @@ call.
 Merges are read from GitHub. A pull request into the bounty branch, not the
 poster's own, that GitHub marks merged with a merge commit other than its head
 is a solution; one whose merge commit is the head was not merged by anyone (its
-commits were pushed by hand) and counts only when the poster accepts it. A head
-the posted commit already contains is never a solution. With one solution merged
+commits were pushed by hand) and counts only when the poster accepts it; one
+whose head the posted commit already contains is not named as maybe merged. With one solution merged
 and no accept comment, the bounty is accepted: `status` shows it and writes
 nothing, and `apply` or `close` sends the accept comment and closes the issue.
-Accepting another is then `already-accepted`, and `unaccept` is
-`merged-not-withdrawn`. Two or more merged and none accepted chooses nobody:
-`close` refuses `merged-unchosen` until `accept` names one. An accept comment
-decides over merges. If GitHub cannot be read, `accept`, `apply` and `close`
+Accepting another is then `already-accepted`. Two or more merged and none accepted chooses nobody:
+`close` refuses `merged-unchosen` until `accept` names one. The poster's accept
+comments are read in order, unedited ones only: the first accept that is not
+ignored stands. Accepting is final, as merging is. The poster's
+comment asks for the acceptance; the website's record of it is final. One case
+changes the record: after the payment for it is refunded in full, and before any
+other payment or a solver's "I got paid", a later accept naming another solution
+takes its place, unless the recorded one is merged. An accept is ignored
+when it names no solution (a pull request into the bounty branch, not the
+poster's own), or when at its time another solution had merged and the named one
+had not. A standing accept decides over merges; the commit it names is kept and
+decides nothing. The tool and the website decide this with one module
+(`box-bounty/decisions.ts`). If GitHub cannot be read, `accept`, `apply` and `close`
 write nothing and refuse by the reason.
 
 A bounty is open while its issue is open, accepted when the accept comment stands
 or one solution was merged, and closed when the issue is closed with nothing
 accepted. A closed one can still be accepted or applied, so work pushed by hand
 and then closed over can still be paid. Every copy of the project reads the same
-record: the issue, its pull requests and the poster's comments.
+record: the website's accepted solution where it has one, and else the issue,
+its pull requests and the poster's comments.
 
 ### Finishing the branch
 

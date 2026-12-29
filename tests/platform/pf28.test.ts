@@ -99,7 +99,7 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
 
   it('an issue read since it changed is skipped while the search still returns it: no write, no read', async () => {
     await held(bounty(1, { state: 'closed', closedAt: before(DAY / 2) }));
-    accept(1);
+    touched(1, {});
     await run();
     const stored = await row(1);
     for (let turn = 0; turn < 5; turn++) {
@@ -158,7 +158,8 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
     r.standin.issues.push(bounty(3, { createdAt: new Date(r.clock.at).toISOString() }));
     const states = new Set<string>();
     for (let turn = 0; turn < 20; turn++) {
-      const outcome = await run();
+      // One read fewer than a run has: with the repository read due, the others run out.
+      const outcome = await run({ ...live, tickReads: 5 });
       states.add(outcome.state);
       // A run whose other reads ran out says so; either way the failure is what is recorded.
       if (outcome.state !== 'budget-spent') expect(outcome.reason).toBe('GitHub answered 503');

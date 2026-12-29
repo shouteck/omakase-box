@@ -112,6 +112,7 @@
    "surface",
    "exit-sites"
   ],
+  "packages/box-bounty/decisions.ts": "not pinned",
   "packages/box-bounty/merged-solutions.ts": "not pinned",
   "packages/box-bounty/answer.ts": [
    "surface",
@@ -283,6 +284,7 @@
   ],
   "packages/box-platform/src/account.ts": "not pinned",
   "packages/box-platform/src/accept.ts": "not pinned",
+  "packages/box-platform/src/accepted-call.ts": "not pinned",
   "packages/box-platform/src/api.ts": "not pinned",
   "packages/box-platform/src/calls.ts": "not pinned",
   "packages/box-platform/src/automatic.ts": "not pinned",
