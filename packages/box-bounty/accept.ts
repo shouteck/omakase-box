@@ -6,7 +6,7 @@ import { BountyRefused } from './errors.js';
 import { boardAddress, readBountyDetail, tellAccepted, websiteDisputed, websiteRecord, type Told, type WebsiteRecord } from './board.js';
 import { acceptText, answerOf, decisionOf, samePerson, type Account, type Answer, type Decision } from './decisions.js';
 import { boundAmount } from './format.js';
-import { api, isObject, login, pagesOnce, remoteBranchSha, signedAccount } from './gh.js';
+import { api, isObject, login, pagesOnce, signedAccount } from './gh.js';
 import { checkedPaying, paymentLine, requireStatedReward, type Paying } from './pay.js';
 import { solverPayee } from './untrusted.js';
 import { bountyPulls, mergedSolutions, mergedWords, posterOf, pullFacts, type MergedSolution } from './merged-solutions.js';

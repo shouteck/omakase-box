@@ -1,13 +1,13 @@
-// The two commands that end a bounty: `accept` and `close`. `finishBranch` is what both do with its branch afterwards.
-// Neither writes a comment other than the accept comment, and neither rewrites the issue.
-import { acceptanceFor, acceptedLines, checkAccept, isMergedOnGitHub, mergedOf, recordAcceptance, setIssueState, standingAccept } from './accept.js';
-import { checkSolutionHistory } from './collect.js';
+// `accept` records the choice and leaves the branch alone; `close` ends the bounty, and `finishBranch` is what it does with
+// the branch. Neither writes a comment other than the accept comment, and neither rewrites the issue.
+import { acceptanceFor, acceptedLines, checkAccept, mergedOf, recordAcceptance, setIssueState, standingAccept } from './accept.js';
+import { checkSolutionTree } from './collect.js';
 import { BountyRefused } from './errors.js';
 import { boundAmount } from './format.js';
 import { api, apiOnce, invalid, isObject, recoverIssue, remoteBranchSha, remoteGit, signedAccount } from './gh.js';
 import { gitOutcome } from './git.js';
 import { mainBranch, notYours } from './github-bounty.js';
-import { branchChangeExplained, mergedWords, posterOf } from './merged-solutions.js';
+import { mergedWords } from './merged-solutions.js';
 import { loadRecord, saveRecord, type Acceptance, type BountyRecord } from './record.js';
 
 // The shipped waits, in seconds, after a push before the mark is read.
@@ -17,8 +17,9 @@ let pauseSeconds: (seconds: number) => void = pauseRealSeconds;
 // Tests replace the pause; null restores the real wait.
 export function setMarkPauseForTests(pause: ((seconds: number) => void) | null): void { pauseSeconds = pause ?? pauseRealSeconds; }
 
-/** Why the branch stays, in a few words; `rerun`: whether running `close` again could remove it. */
-interface Kept { readonly reason: string; readonly rerun: boolean }
+/** Why the branch stays: the line `close` prints, and its `branchKept`. */
+const keptFor = (record: BountyRecord, reason: string, rerun: boolean): string =>
+  `Branch kept: ${record.github.branch} (${reason})${rerun ? `; next: omakase-box close ${record.id}` : ''}`;
 
 function readPull(root: string, repository: string, n: number): { merged: boolean; open: boolean } {
   const pull = api(root, `repos/${repository}/pulls/${n}`);
@@ -26,45 +27,47 @@ function readPull(root: string, repository: string, n: number): { merged: boolea
   return { merged: typeof pull['merged_at'] === 'string', open: pull['state'] === 'open' };
 }
 
+const isAncestor = (root: string, commit: string, of: string): boolean => gitOutcome(root, ['merge-base', '--is-ancestor', commit, of]).status === 0;
+
+/** Whether the commit is in HEAD or in this copy's main refs. */
+const held = (root: string, record: BountyRecord, commit: string): boolean => ['HEAD', ...mainBranch(root, record.github.repository)?.refs ?? []]
+  .some(ref => isAncestor(root, commit, ref));
+
 /**
- * BT116/A: whether the branch whose tip is `tip` may be removed: the posted commit, the accepted head, a tip this copy
- * already has, or a GitHub merge the default branch has. Null when it may.
+ * The branch is removed only when nothing on it would be lost: its tip is the posted commit or beneath it, in HEAD or this
+ * copy's main refs, or in GitHub's default branch. An issue with no format block names no posted commit. Null when it may go.
  */
-function keptBy(root: string, record: BountyRecord, tip: string, accepted: string | undefined): Kept | null {
-  const { repository, branch, commit } = record.github;
-  if (tip === commit || tip === accepted || gitOutcome(root, ['merge-base', '--is-ancestor', tip, 'HEAD']).status === 0) return null;
-  if (!branchChangeExplained(root, repository, branch, posterOf(record.github), commit, tip, true)) return { reason: 'changed outside the tool', rerun: false };
+function keptBy(root: string, record: BountyRecord, tip: string): string | null {
+  const { repository, commit, noBlock } = record.github;
+  if (noBlock !== true && (tip === commit || isAncestor(root, tip, commit))) return null;
+  if (held(root, record, tip)) return null;
   const info = apiOnce(root, `repos/${repository}`);
-  if (!isObject(info) || typeof info['default_branch'] !== 'string') return { reason: 'the default branch could not be read', rerun: true };
+  if (!isObject(info) || typeof info['default_branch'] !== 'string') return keptFor(record, 'the default branch could not be read', true);
   const compared = apiOnce(root, `repos/${repository}/compare/${encodeURIComponent(info['default_branch'])}...${tip}`);
   const status = isObject(compared) ? compared['status'] : undefined;
-  return status === 'behind' || status === 'identical' ? null : { reason: 'the default branch does not have its tip yet', rerun: true };
+  return status === 'behind' || status === 'identical' ? null : `Branch kept: ${record.github.branch} has commits that are not in main`;
 }
 
-const keptLine = (record: BountyRecord, kept: Kept): string =>
-  `Branch kept: ${record.github.branch} (${kept.reason})${kept.rerun ? `; next: omakase-box close ${record.id}` : ''}`;
-
 /**
- * Finishes the bounty branch. With a solution accepted and its pull request not yet marked merged, the head is pushed to
- * the branch without force, so GitHub marks it; the branch is never removed before that mark, which would show the solver
- * a rejected pull request. Returns the line saying the branch was kept, or null when it is gone. A stop is not a failure.
+ * Finishes the bounty branch. With a solution accepted, merged here by the poster and containing the branch's tip, the head
+ * is pushed to the branch without force, so GitHub marks its pull request merged; the branch is not removed before that
+ * mark. In every other case nothing is pushed. Returns the line saying the branch was kept, or null when it is gone. A stop
+ * is not a failure.
  */
 export function finishBranch(root: string, record: BountyRecord, accepted: Acceptance | undefined): string | null {
   const { repository, branch } = record.github;
-  const line = (kept: Kept): string => keptLine(record, kept);
   try {
     let tip = remoteBranchSha(root, repository, branch);
     if (tip === null) return null;
     if (accepted !== undefined) {
       let pull = readPull(root, repository, accepted.n);
-      if (!pull.merged) {
+      if (!pull.merged && pull.open && held(root, record, accepted.commit) && isAncestor(root, tip, accepted.commit)) {
         if (tip !== accepted.commit) {
-          if (gitOutcome(root, ['merge-base', '--is-ancestor', record.github.commit, accepted.commit]).status !== 0) return line({ reason: 'the accepted commit does not descend from the posted one', rerun: false });
-          checkSolutionHistory(root, record, record.github, accepted.commit);
+          checkSolutionTree(root, record, accepted.commit);
           try { remoteGit(root, repository, ['push', `${accepted.commit}:refs/heads/${branch}`]); }
           catch (error) {
             if (!(error instanceof BountyRefused)) throw error;
-            return line({ reason: 'the push was refused', rerun: true });
+            return keptFor(record, 'the push was refused', true);
           }
           tip = accepted.commit;
           // Real GitHub marks a moment after the push (seen in the sandbox, BT51).
@@ -75,32 +78,18 @@ export function finishBranch(root: string, record: BountyRecord, accepted: Accep
             pull = readPull(root, repository, accepted.n);
           }
         }
-        if (!pull.merged) return line({ reason: 'its pull request is not marked merged', rerun: pull.open });
+        if (!pull.merged) return keptFor(record, 'its pull request is not marked merged', pull.open);
       }
     }
-    const kept = keptBy(root, record, tip, accepted?.commit);
-    if (kept !== null) return line(kept);
-    remoteGit(root, repository, ['push', `:refs/heads/${branch}`]);
+    const kept = keptBy(root, record, tip);
+    if (kept !== null) return kept;
+    // Conditional on the tip just checked: a commit pushed meanwhile is not lost.
+    remoteGit(root, repository, ['push', `--force-with-lease=refs/heads/${branch}:${tip}`, `:refs/heads/${branch}`]);
     return null;
   } catch (error) {
     if (!(error instanceof BountyRefused)) throw error;
-    return line({ reason: error.reason, rerun: true });
+    return keptFor(record, error.reason, true);
   }
-}
-
-/**
- * `accept`'s clean-up: the branch is finished only once the accepted commit is in HEAD or GitHub marks its pull request
- * merged. Until then the branch and the pull request stay as they are.
- */
-function finishMerged(root: string, record: BountyRecord, accepted: Acceptance): string | null {
-  try {
-    if (gitOutcome(root, ['merge-base', '--is-ancestor', accepted.commit, 'HEAD']).status !== 0
-      && !isMergedOnGitHub(root, record.github.repository, accepted.n)) return null;
-  } catch (error) {
-    if (!(error instanceof BountyRefused)) throw error;
-    return keptLine(record, { reason: error.reason, rerun: true });
-  }
-  return finishBranch(root, record, accepted);
 }
 
 export interface AcceptResult {
@@ -110,18 +99,16 @@ export interface AcceptResult {
   readonly posted: boolean;
   readonly amount: number | undefined;
   readonly recorded: boolean | null;
-  readonly branchKept: string | null;
   readonly lines: readonly string[];
 }
 
-/** Records the acceptance, then finishes the branch when the solution is merged. Never touches the poster's branch. */
+/** Records the acceptance. Never touches a branch. */
 export function acceptBounty(root: string, id: string, n: number, commit: string, options: { readonly reward?: string } = {}): AcceptResult {
   const { record, solver, pending } = checkAccept(root, id, n, commit, options.reward);
   const { posted, website } = recordAcceptance(root, id, pending);
-  const kept = finishMerged(root, record, { n, commit: pending.head, solver });
   return {
-    n, commit: pending.head, solver, posted, amount: boundAmount(record), recorded: website.recorded, branchKept: kept,
-    lines: [...acceptedLines(record, n, solver, website), ...(kept === null ? [] : [kept])]
+    n, commit: pending.head, solver, posted, amount: boundAmount(record), recorded: website.recorded,
+    lines: [...acceptedLines(record, n, solver, website), `next: omakase-box close ${id}`]
   };
 }
 
@@ -154,9 +141,6 @@ function closeUnposted(root: string, record: BountyRecord): CloseResult {
   return closed(record.id, 'closed', kept);
 }
 
-const held = (root: string, record: BountyRecord, commit: string): boolean => ['HEAD', ...mainBranch(root, record.github.repository)?.refs ?? []]
-  .some(ref => gitOutcome(root, ['merge-base', '--is-ancestor', commit, ref]).status === 0);
-
 export function closeBounty(root: string, id: string): CloseResult {
   const record = loadRecord(root, id);
   const publication = record.github;
@@ -171,9 +155,6 @@ export function closeBounty(root: string, id: string): CloseResult {
   // A read that fails is no answer: it throws here, and nothing is written.
   const accepted = acceptanceFor(root, record);
   if (accepted !== null) {
-    if (!isMergedOnGitHub(root, repository, accepted.n) && !held(root, record, accepted.commit)) {
-      throw new BountyRefused('accepted', `${id} has an accepted solution (#${accepted.n}); nothing was closed`);
-    }
     const { website } = recordAcceptance(root, id, { repository, number, n: accepted.n, head: accepted.commit, standing: standingAccept(root, record) });
     const kept = finishBranch(root, record, accepted);
     return { id, outcome: 'accepted', accepted, recorded: website.recorded, branchKept: kept, lines: [...acceptedLines(record, accepted.n, accepted.solver, website), ...(kept === null ? [] : [kept])] };

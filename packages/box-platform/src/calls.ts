@@ -43,7 +43,7 @@ const entryFields = (posterSays: Schema): Record<string, Schema> => ({
   solutions: object({ open: whole(), total: whole() }),
   posted_at: text(),
   age_days: whole(),
-  answer: object({ branch: text('Start from this branch at base_commit, and open the pull request into this same branch.'), base_commit: text() }),
+  answer: object({ branch: text('Start from this branch, and open the pull request into this same branch.') }),
   links: object({ page: text(), issue: text(), detail: text('The full bounty.') })
 });
 
@@ -115,7 +115,7 @@ export const FIND_BOUNTIES: Call = {
 export const GET_BOUNTY: Call = {
   name: 'get_bounty',
   title: 'Read one bounty',
-  description: 'Read one bounty by id: the task, where to send a solution, the solutions so far, and what is owed or paid. Works for open and closed bounties. A new solution shows within about a minute. To solve it without the tool: fork the repository, branch from answer.branch at answer.base_commit, and open one pull request into answer.branch.',
+  description: 'Read one bounty by id: the task, where to send a solution, the solutions so far, and what is owed or paid. Works for open and closed bounties. A new solution shows within about a minute. To solve it without the tool: fork the repository, branch from answer.branch, and open one pull request into answer.branch.',
   inputs: { id: { type: 'string', pattern: '^bt-[0-9a-f]{12}$' } },
   required: ['id'],
   path: '/bounties/{id}.json',

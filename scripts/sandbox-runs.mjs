@@ -206,7 +206,7 @@ async function accept(ctx, d, state) {
   await d.once('accepted', () => ctx.tool('owner', 'accept', state.bounty, String(state.pull), state.sha, '--json'));
 }
 
-/** Merged by hand, then `accept`: it records the acceptance when none stands and finishes the bounty branch. */
+/** Merged by hand, then `accept`: it records the acceptance when none stands. The run's own clean-up removes the branches. */
 async function merge(ctx, d, state) {
   await d.once('merged', async () => { await ctx.merge(state.sha); await ctx.tool('owner', 'accept', state.bounty, String(state.pull), state.sha, '--json'); await ctx.land(); });
   await d.once('asked', () => ctx.refresh());

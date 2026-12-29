@@ -225,7 +225,7 @@ Post a bounty
   status [<id>]                see your bounties and their solutions
   look <id> <n>                read a solution
   accept <id> <n> <commit>     accept it; final, you then owe the reward
-  close <id>                   end the bounty without a solution
+  close <id>                   end the bounty and remove its branch; if you accepted nothing, nothing is owed
 
 Solve a bounty
   discover                     list open bounties

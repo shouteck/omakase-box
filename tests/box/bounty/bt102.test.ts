@@ -90,6 +90,7 @@ describe('a fresh clone finishes a bounty from GitHub alone', { timeout: 180000 
       expect(mergeAndAccept(copy.repo, world.id, 1, { commit: commitFor(copy.repo, world.id, Number(1)) ?? '' }).posted).toBe(false);
       expect(git(copy.repo, ['rev-parse', 'HEAD'])).toBe(head);
       expect(world.state().comments).toHaveLength(comments);
+      closeBounty(copy.repo, world.id);
     });
     expect(world.state().prs[0]!.merged).toBe(true);
     expect(world.state().issues[0]!.state).toBe('closed');
@@ -173,21 +174,19 @@ describe('what GitHub says is refused unless it holds', { timeout: 180000 }, () 
   }, solver));
 
   // @guards M13
-  it('a live branch at another commit, or gone, is refused', () => postedFixture(world => {
-    // A tip no pull request names: GitHub records no merge that explains it.
+  it('a commit added to the live branch, or the branch gone, does not stop look: the solution is compared with the posted commit', () => postedFixture(world => {
     const posted = git(world.bare, ['rev-parse', `refs/heads/box-bounty/${world.id}`]);
     const other = git(world.bare, ['-c', 'user.name=o', '-c', 'user.email=o@test.invalid', 'commit-tree', `${posted}^{tree}`, '-p', posted, '-m', 'other work']);
     git(world.bare, ['update-ref', `refs/heads/box-bounty/${world.id}`, other]);
     const moved = freshClone(world);
     moved.on(() => {
       const head = git(moved.repo, ['rev-parse', 'HEAD']);
-      // BT118: what reads a solution checks the branch; status and close read the issue and do not.
-      refused(() => lookBounty(moved.repo, world.id, 1), 'github-branch-changed');
+      expect(lookBounty(moved.repo, world.id, 1).files).toEqual(['app.txt']);
       expect(git(moved.repo, ['rev-parse', 'HEAD'])).toBe(head);
     });
     git(world.bare, ['update-ref', '-d', `refs/heads/box-bounty/${world.id}`]);
     const gone = freshClone(world);
-    gone.on(() => expect(message(() => lookBounty(gone.repo, world.id, 1))).toContain('is gone'));
+    gone.on(() => expect(lookBounty(gone.repo, world.id, 1).files).toEqual(['app.txt']));
   }, solver));
 
   for (const [label, change] of [
@@ -465,13 +464,17 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
     expect(done).toMatchObject({ posted: false, amount: 25 });
     expect(world.state().comments).toHaveLength(1);
     expect(world.state().issues[0]!.state).toBe('closed');
+    second.on(() => closeBounty(second.repo, world.id));
     expect(world.state().prs[0]!.merged).toBe(true);
   }, solver));
 
   it('merged elsewhere and squashed onto main: the accepted pull request is merged on GitHub, so close ends the bounty as accepted with no GitHub write', () => postedFixture(world => {
     const slow = looked(world);
     const first = freshClone(world);
-    first.on(() => mergeAndAccept(first.repo, world.id, 1, { commit: commitFor(first.repo, world.id, 1) ?? '' }));
+    first.on(() => {
+      mergeAndAccept(first.repo, world.id, 1, { commit: commitFor(first.repo, world.id, 1) ?? '' });
+      closeBounty(first.repo, world.id);
+    });
     dropNotes(world.bare);
     const squash = git(first.repo, ['-c', 'user.name=o', '-c', 'user.email=o@test.invalid', 'commit-tree', 'HEAD^{tree}', '-p', git(world.bare, ['rev-parse', 'main']), '-m', 'squashed']);
     git(first.repo, ['push', '-q', world.bare, `${squash}:refs/heads/main`]);
@@ -480,8 +483,8 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
     // BT116: the moment GitHub has not marked the accepted pull request merged yet: unmerged, and held back from every read.
     world.update({ markDelay: 1000, prs: world.state().prs.map(pr => pr.number === 1 ? (({ merged_at: _at, merge_commit_sha: _sha, ...rest }) => ({ ...rest, merged: false, state: 'open' }))(pr) : pr) });
     const notMerged = slow.cli('close', world.id);
-    expect(notMerged.status).not.toBe(0);
-    expect(notMerged.stdout + notMerged.stderr).toContain('has an accepted solution (#1)');
+    expect(notMerged.status, notMerged.stderr).toBe(0);
+    expect(notMerged.stdout).toContain('Accepted: #1 by @solver1.');
     world.update({ prs: world.state().prs.map(pr => pr.number === 1 ? { ...pr, merged: true, merged_at: new Date().toISOString(), state: 'closed', merge_commit_sha: squash } : pr) });
     const before = github();
     const closed = slow.cli('close', world.id);

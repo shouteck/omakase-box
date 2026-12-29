@@ -76,7 +76,8 @@ describe('BT119 — accept refuses before it writes, and finishes the branch', {
   it('the branch stays while the accepted pull request is not marked merged', () => fixture(g => {
     const sha = g.pr('solver');
     g.update({ markDelay: 1000 });
-    const result = mergeAndAccept(g.repo, g.id, 1, { commit: sha });
+    mergeAndAccept(g.repo, g.id, 1, { commit: sha });
+    const result = closeBounty(g.repo, g.id);
     expect(result.branchKept).toBe(`Branch kept: ${bountyBranch(g)} (its pull request is not marked merged); next: omakase-box close ${g.id}`);
     expect(tipOf(g)).toBe(sha);
     g.update({ markDelay: 0 });
@@ -129,7 +130,7 @@ describe('BT119 — how a bounty stands is read from GitHub', { timeout: 120000 
     const result = closeBounty(g.repo, g.id);
     expect(result.outcome).toBe('accepted');
     // main does not have the merge yet, so the branch is its only holder and stays.
-    expect(result.lines).toEqual(['Accepted: #1 by @solver.', `Branch kept: ${bountyBranch(g)} (the default branch does not have its tip yet); next: omakase-box close ${g.id}`]);
+    expect(result.lines).toEqual(['Accepted: #1 by @solver.', `Branch kept: ${bountyBranch(g)} has commits that are not in main`]);
     expect(comments(g)).toEqual([acceptText(g.id, 1, sha)]);
     expect(issue(g).state).toBe('closed');
     expect(statusOf(g)).not.toContain('next:');
@@ -215,12 +216,13 @@ describe('BT119 — how a bounty stands is read from GitHub', { timeout: 120000 
     expect(issue(g).state).toBe('open');
   }));
 
-  it('an accepted solution that is merged nowhere is not closed over', () => fixture(g => {
+  it('an accepted solution that is merged nowhere is closed over: the branch goes and the acceptance stays', () => fixture(g => {
     const sha = g.pr('solver');
     g.update({ comments: [{ body: acceptText(g.id, 1, sha), user: { login: 'owner' } }] });
-    refused(() => closeBounty(g.repo, g.id), 'accepted');
-    expect(issue(g).state).toBe('open');
-    expect(hasBranch(g)).toBe(true);
+    expect(closeBounty(g.repo, g.id)).toMatchObject({ outcome: 'accepted', accepted: { n: 1 }, branchKept: null });
+    expect(issue(g).state).toBe('closed');
+    expect(hasBranch(g)).toBe(false);
+    expect(comments(g)).toHaveLength(1);
   }));
 
   it('close removes the branch once; a second close says so; neither writes a comment', () => fixture(g => {

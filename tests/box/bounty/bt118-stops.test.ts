@@ -92,12 +92,12 @@ const ROWS: readonly Row[] = [
     command: 'accept',
     world: posted(context => ['accept', context.id, '1', context.waitingPr]),
     done: context => { once(context); expect(context.state().issues[0]!.state).toBe('closed'); expect(context.state().comments).toHaveLength(1); },
-    calls: ['GET user', 'GET repos/owner/project/issues', 'POST graphql', 'GET repos/owner/project/pulls/:n', 'GET repos/owner/project/issues/:n/comments', 'GET repos/owner/project/pulls', 'POST repos/owner/project/issues/:n/comments', 'GET repos/owner/project/issues/:n', 'PATCH repos/owner/project/issues/:n', 'GET repos/owner/project/pulls/:n']
+    calls: ['GET user', 'GET repos/owner/project/issues', 'POST graphql', 'GET repos/owner/project/pulls/:n', 'GET repos/owner/project/issues/:n/comments', 'GET repos/owner/project/pulls', 'POST repos/owner/project/issues/:n/comments', 'GET repos/owner/project/issues/:n', 'PATCH repos/owner/project/issues/:n']
   },
   {
-    // Merged by hand first: the same command then finishes the bounty branch.
-    command: 'accept',
-    world: posted(context => { mergeByHand(context.repo, context.id, 1, context.waitingPr); return ['accept', context.id, '1', context.waitingPr]; }),
+    // Merged by hand and accepted first: `close` then has GitHub mark the pull request merged and removes the branch.
+    command: 'close',
+    world: posted(context => { mergeByHand(context.repo, context.id, 1, context.waitingPr); const accepted = run(context.repo, ['accept', context.id, '1', context.waitingPr]); expect(accepted.status, accepted.stderr).toBe(0); return ['close', context.id]; }),
     done: context => {
       once(context);
       expect(context.state().issues[0]!.state).toBe('closed');
@@ -105,7 +105,7 @@ const ROWS: readonly Row[] = [
       expect(context.state().prs[0]!.merged).toBe(true);
       expect(git(context.bare, ['for-each-ref', 'refs/heads/box-bounty/'])).toBe('');
     },
-    calls: ['GET user', 'GET repos/owner/project/issues', 'POST graphql', 'GET repos/owner/project/pulls/:n', 'GET repos/owner/project/issues/:n/comments', 'GET repos/owner/project/pulls', 'POST repos/owner/project/issues/:n/comments', 'GET repos/owner/project/issues/:n', 'PATCH repos/owner/project/issues/:n', 'git ls-remote', 'GET repos/owner/project/pulls/:n', 'git push', 'GET repos/owner/project/pulls/:n', 'git push']
+    calls: ['GET user', 'GET repos/owner/project/issues', 'POST graphql', 'GET repos/owner/project/issues/:n/comments', 'GET repos/owner/project/pulls', 'GET repos/owner/project/issues/:n', 'git ls-remote', 'GET repos/owner/project/pulls/:n', 'git push', 'GET repos/owner/project/pulls/:n', 'git push']
   },
   {
     command: 'close',

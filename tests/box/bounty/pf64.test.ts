@@ -119,7 +119,7 @@ describe('against a board', { timeout: 180000 }, () => {
 
     // The real command once, then status: no `next:` to accept, in text or in --json; the payment line carries what is left.
     website(answer(null, true, { listed: true }));
-    expect(acceptBounty(repo, id, 1, sha).lines).toEqual(['Accepted: #1 by @solver1.', automatic]);
+    expect(acceptBounty(repo, id, 1, sha).lines).toEqual(['Accepted: #1 by @solver1.', automatic, `next: omakase-box close ${id}`]);
     const status = renderStatus(repo, { id });
     expect(status).toContain('accepted: #1 by @solver1');
     expect(status).not.toContain('next: omakase-box accept');

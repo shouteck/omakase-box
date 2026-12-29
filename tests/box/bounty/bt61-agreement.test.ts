@@ -41,10 +41,11 @@ const has = (document: unknown, pointer: string): boolean => {
 // Every label a command's text can print, mapped to the pointer that carries the same fact, or to null with the reason in NOT_FACT.
 const LABELS: Record<string, Record<string, string | null>> = {
   post: { 'next': '/next' },
-  accept: {},
+  accept: { 'next': null },
   close: { 'github': '/github/closedNote', 'bounty': '/pay', 'merged solution': '/pay', 'merged in': '/pay', 'reward': '/pay' }
 };
 const NOT_FACT: Record<string, Record<string, string>> = {
+  accept: { 'next': 'the step after an accept is always `close <id>`, made from the id the document carries' }
 };
 
 describe('every label a mutating command prints is a document fact or a named non-fact', { timeout: 300000 }, () => {

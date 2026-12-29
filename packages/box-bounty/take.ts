@@ -1,6 +1,6 @@
 // `take` (PF25, BT115): a solver agent takes a bounty and gets a folder to work in. Taking writes nothing to GitHub: the
 // bounty is read from the board's public detail, the bounty branch is cloned (a public clone, in Git's foreign mode: no
-// hook, filter or merge driver runs), and the local branch box-solve/<id> is made there. No fork, push, commit or pull
+// hook, filter or merge driver runs), and the local branch box-solve/<id> is made there at the bounty branch's present tip. No fork, push, commit or pull
 // request is made until `submit`. The tool never runs the poster's code: the agent runs tests in the workspace.
 // The one thing kept of a take is take.json inside the clone's .git: written once, never updated.
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -67,7 +67,7 @@ export function takenBounties(): Taken[] {
 }
 
 /** What the board says about a bounty, read once. `issueNumber` is the issue the bounty is posted on (null when the board names none). */
-export interface Facts { readonly repository: string; readonly bountyBranch: string; readonly baseCommit: string; readonly reward: number; readonly paysOnMerge: boolean; readonly owner: string; readonly open: boolean;
+export interface Facts { readonly repository: string; readonly bountyBranch: string; readonly reward: number; readonly paysOnMerge: boolean; readonly owner: string; readonly open: boolean;
   readonly title: string; readonly issueNumber: number | null }
 
 /** The bounty's `links.issue`, only as a github.com issue address of the bounty's own repository; else null. */
@@ -90,14 +90,14 @@ export function bountyFacts(id: string): Facts {
   const owner = b['poster'];
   // The bounty's title is the poster's words on the board (poster_says), never a top-level field.
   const title = isObject(b['poster_says']) ? b['poster_says']['title'] : undefined;
-  if (b['id'] !== id || repository === null || answer['branch'] !== `box-bounty/${id}` || typeof answer['base_commit'] !== 'string' || !/^[a-f\d]{40}$/.test(answer['base_commit'])
+  if (b['id'] !== id || repository === null || answer['branch'] !== `box-bounty/${id}`
     || typeof reward !== 'number' || !Number.isSafeInteger(reward) || reward < 0 || typeof b['automatic_payment'] !== 'boolean' || typeof owner !== 'string'
     || typeof title !== 'string' || title.trim() === '') {
     throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} did not read as a bounty; nothing was taken; next: check the id with omakase-box discover`);
   }
   const issue = b['issue_number'];
   return {
-    repository, bountyBranch: answer['branch'] as string, baseCommit: answer['base_commit'], reward, paysOnMerge: b['automatic_payment'], owner,
+    repository, bountyBranch: answer['branch'] as string, reward, paysOnMerge: b['automatic_payment'], owner,
     open: b['state'] === 'open' || b['state'] === 'solutions-waiting', title,
     // The board's answer names the issue as a link; its number is read from there when no field carries it.
     issueNumber: typeof issue === 'number' && Number.isSafeInteger(issue) && issue > 0 ? issue : issueLink(b)?.number ?? null
@@ -142,7 +142,6 @@ export function takeBounty(id: string): TakeResult {
     // A public clone of the bounty branch only, in Git's foreign mode: no hook, filter or merge driver runs. Git clones into an empty folder.
     git(root, ['clone', '--quiet', '--no-tags', '--single-branch', '--branch', facts.bountyBranch, remoteUrl(facts.repository), workspace]);
     const base = git(workspace, ['rev-parse', 'HEAD']);
-    if (base !== facts.baseCommit) throw new BountyRefused('bounty-branch-moved', `${facts.bountyBranch} is at ${base.slice(0, 12)} on GitHub, not the ${facts.baseCommit.slice(0, 12)} Omakase Box lists; nothing was taken; next: wait for Omakase Box to read the bounty again, then take it`);
     const branch = `box-solve/${id}`;
     git(workspace, ['switch', '--quiet', '-c', branch]);
     mkdirSync(join(workspace, '.git', 'omakase-box'), { recursive: true });

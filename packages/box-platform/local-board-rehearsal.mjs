@@ -159,6 +159,8 @@ if (squash) {
   await git(poster, 'fetch', '-q', bare, taken.branch);
   await git(poster, 'merge', '-q', '--no-edit', solvedPr.head.sha);
   await post('accept', id, String(submitted.pullRequest.number), solvedPr.head.sha);
+  // `close` pushes the head the poster merged, so GitHub marks the pull request merged, and removes the branch.
+  await post('close', id);
 }
 assert.equal(readFileSync(join(poster, 'app.txt'), 'utf8'), 'fixed\n');
 await git(poster, 'push', bare, 'main');

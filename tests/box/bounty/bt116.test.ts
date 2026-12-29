@@ -195,7 +195,8 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     expect(loadRecord(repo, id).github?.pending).toBeNull();
     expect(issueState(g)).toBe('closed');
     expect(tipOf(g)).toBe(merge);
-    expect(applied.branchKept).toContain('Branch kept:');
+    expect(applied.lines.at(-1)).toBe(`next: omakase-box close ${id}`);
+    expect(closeBounty(repo, id).branchKept).toContain('Branch kept:');
   }));
 
   it('a head pushed by hand is still named after the default branch has it', () => fixture(g => {

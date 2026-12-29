@@ -1,12 +1,12 @@
-// AP1: `accept` ends a bounty. It records the choice and never changes the poster's checkout; it finishes the bounty branch
-// only once the accepted commit is in HEAD or GitHub marks the pull request merged. Against the GitHub stand-in and real Git.
+// AP1: `accept` records the choice and changes neither the poster's checkout nor a branch; `close` finishes the bounty
+// branch. Against the GitHub stand-in and real Git.
 import { spawnSync } from 'node:child_process';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { acceptText } from '../../../packages/box-bounty/accept.js';
 import { setMarkPauseForTests } from '../../../packages/box-bounty/close.js';
-import { acceptBounty, lookBounty, renderHelp, renderStatus, SKILL_TEXT, BOUNTY_COMMANDS } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, closeBounty, lookBounty, renderHelp, renderStatus, SKILL_TEXT, BOUNTY_COMMANDS } from '../../../packages/box-bounty/index.js';
 import { answerGhInProcess, fixture, type GithubFixture } from './github-fixture.js';
 import { CLI_DIST, git, ROOT, write } from './support.js';
 
@@ -35,15 +35,14 @@ function ended(g: GithubFixture, sha: string): void {
   expect(renderStatus(g.repo, { id: g.id })).toContain('accepted: #1 by @solver');
 }
 
-describe('AP1 — accept ends a bounty', { timeout: 120000 }, () => {
+describe('AP1 — accept records the choice, close finishes', { timeout: 120000 }, () => {
   // @guards D7
   it('not merged: the working tree, HEAD, index and bounty branch are untouched', () => fixture(g => {
     const sha = solved(g);
     const before = checkout(g);
     const tip = tipOf(g);
     const result = acceptBounty(g.repo, g.id, 1, sha);
-    expect(result.branchKept).toBeNull();
-    expect(result.lines).toEqual(['Accepted: #1 by @solver.']);
+    expect(result.lines).toEqual(['Accepted: #1 by @solver.', `next: omakase-box close ${g.id}`]);
     expect(checkout(g)).toEqual(before);
     expect(tipOf(g)).toBe(tip);
     expect(marked(g)).toBe(false);
@@ -51,13 +50,17 @@ describe('AP1 — accept ends a bounty', { timeout: 120000 }, () => {
     expect(issueState(g)).toBe('closed');
   }));
 
-  it('merged by hand, then accept: owed, the pull request marked merged, the branch gone, one comment', () => fixture(g => {
+  it('merged by hand, then accept and close: owed, the pull request marked merged, the branch gone, one comment', () => fixture(g => {
     const sha = solved(g);
     merge(g, sha);
     const merged = head(g);
+    const tip = tipOf(g);
     const result = acceptBounty(g.repo, g.id, 1, sha);
-    expect(result).toMatchObject({ posted: true, amount: 5, branchKept: null });
-    expect(result.lines.at(-1)).toContain('$5');
+    expect(result).toMatchObject({ posted: true, amount: 5 });
+    expect(result.lines.at(-2)).toContain('$5');
+    expect(tipOf(g)).toBe(tip);
+    expect(marked(g)).toBe(false);
+    expect(closeBounty(g.repo, g.id).branchKept).toBeNull();
     expect(head(g)).toBe(merged);
     ended(g, sha);
   }, 'Repair app', undefined, 5));
@@ -65,10 +68,12 @@ describe('AP1 — accept ends a bounty', { timeout: 120000 }, () => {
   it('accept, then a merge by hand, then accept again: the same end state, still one comment', () => fixture(g => {
     const sha = solved(g);
     acceptBounty(g.repo, g.id, 1, sha);
-    expect(tipOf(g)).not.toBeNull();
+    const tip = tipOf(g);
     merge(g, sha);
     const again = acceptBounty(g.repo, g.id, 1, sha);
-    expect(again).toMatchObject({ posted: false, branchKept: null });
+    expect(again).toMatchObject({ posted: false });
+    expect(tipOf(g)).toBe(tip);
+    closeBounty(g.repo, g.id);
     ended(g, sha);
     // A third run finds nothing left to do.
     expect(acceptBounty(g.repo, g.id, 1, sha).lines).toEqual(again.lines);
@@ -84,20 +89,22 @@ describe('AP1 — accept ends a bounty', { timeout: 120000 }, () => {
     return landed;
   };
 
-  it('merged on GitHub and in the default branch, then accept: the branch is gone, one comment', () => fixture(g => {
+  it('merged on GitHub and in the default branch, then accept and close: the branch is gone, one comment', () => fixture(g => {
     const sha = solved(g);
     git(g.bare, ['update-ref', 'refs/heads/main', mergeOnGitHub(g, sha)]);
     const before = head(g);
-    expect(acceptBounty(g.repo, g.id, 1, sha).branchKept).toBeNull();
+    acceptBounty(g.repo, g.id, 1, sha);
+    expect(closeBounty(g.repo, g.id).branchKept).toBeNull();
     expect(head(g)).toBe(before);
     ended(g, sha);
   }));
 
-  it('merged on GitHub into the bounty branch only, then accept: the branch is its one holder and stays', () => fixture(g => {
+  it('merged on GitHub into the bounty branch only, then accept and close: the branch is its one holder and stays', () => fixture(g => {
     const sha = solved(g);
     const landed = mergeOnGitHub(g, sha);
-    const result = acceptBounty(g.repo, g.id, 1, sha);
-    expect(result.branchKept).toBe(`Branch kept: ${branchOf(g)} (the default branch does not have its tip yet); next: omakase-box close ${g.id}`);
+    acceptBounty(g.repo, g.id, 1, sha);
+    const result = closeBounty(g.repo, g.id);
+    expect(result.branchKept).toBe(`Branch kept: ${branchOf(g)} has commits that are not in main`);
     expect(result.lines.at(-1)).toBe(result.branchKept);
     expect(tipOf(g)).toBe(landed);
     expect(comments(g)).toEqual([acceptText(g.id, 1, sha)]);
@@ -126,7 +133,8 @@ describe('AP1 — accept ends a bounty', { timeout: 120000 }, () => {
     write(g.bare, 'hooks/update', '#!/bin/sh\necho refused >&2\nexit 1\n');
     chmodSync(join(g.bare, 'hooks', 'update'), 0o755); // Git on Linux ignores a hook that is not executable
     const kept = `Branch kept: ${branchOf(g)} (the push was refused); next: omakase-box close ${g.id}`;
-    const run = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'accept', g.id, '1', sha, '--json', '--repo', g.repo], { encoding: 'utf8', env: process.env });
+    acceptBounty(g.repo, g.id, 1, sha);
+    const run = spawnSync(process.execPath, [CLI_DIST, 'bounty', 'close', g.id, '--json', '--repo', g.repo], { encoding: 'utf8', env: process.env });
     expect(run.status, run.stdout + run.stderr).toBe(0);
     const document = JSON.parse(run.stdout) as { branchKept: string; lines: string[] };
     expect(document.branchKept).toBe(kept);

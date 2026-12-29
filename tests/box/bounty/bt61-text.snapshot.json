@@ -3,7 +3,7 @@
     "args": [
       "help"
     ],
-    "stdout": "omakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n  post --task <file> --reward <dollars>\n                               publish a task on GitHub\n                               The task and every commit on your branch become public.\n  status [<id>]                see your bounties and their solutions\n  look <id> <n>                read a solution\n  accept <id> <n> <commit>     accept it; final, you then owe the reward\n  close <id>                   end the bounty without a solution\n\nSolve a bounty\n  discover                     list open bounties\n  look <id>                    read the task\n  take <id>                    get a copy of the code\n  submit <id>                  send your commits as a pull request\n  status <id>                  follow it until it is paid\n\nMore\n  <command> --help             every option of a command\n  setup [--remove]             add or remove the tool's skill\n  https://omakasebox.dev/start/\n\nNeeds git 2.40 and GitHub CLI 2.0, signed in.\n",
+    "stdout": "omakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n  post --task <file> --reward <dollars>\n                               publish a task on GitHub\n                               The task and every commit on your branch become public.\n  status [<id>]                see your bounties and their solutions\n  look <id> <n>                read a solution\n  accept <id> <n> <commit>     accept it; final, you then owe the reward\n  close <id>                   end the bounty and remove its branch; if you accepted nothing, nothing is owed\n\nSolve a bounty\n  discover                     list open bounties\n  look <id>                    read the task\n  take <id>                    get a copy of the code\n  submit <id>                  send your commits as a pull request\n  status <id>                  follow it until it is paid\n\nMore\n  <command> --help             every option of a command\n  setup [--remove]             add or remove the tool's skill\n  https://omakasebox.dev/start/\n\nNeeds git 2.40 and GitHub CLI 2.0, signed in.\n",
     "stderr": "",
     "status": 0
   },
@@ -69,7 +69,7 @@
       "1",
       "<sha>"
     ],
-    "stdout": "Accepted: #1 by @solver-a.\nPayment: $10 to @solver-a, not known whether paid.\n",
+    "stdout": "Accepted: #1 by @solver-a.\nPayment: $10 to @solver-a, not known whether paid.\nnext: omakase-box close <id>\n",
     "stderr": "",
     "status": 0
   },
@@ -114,7 +114,7 @@
       "accept"
     ],
     "stdout": "",
-    "stderr": "omakase-box accept <id> <n> <commit> [--repo <path>]\nomakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n  post --task <file> --reward <dollars>\n                               publish a task on GitHub\n                               The task and every commit on your branch become public.\n  status [<id>]                see your bounties and their solutions\n  look <id> <n>                read a solution\n  accept <id> <n> <commit>     accept it; final, you then owe the reward\n  close <id>                   end the bounty without a solution\n\nSolve a bounty\n  discover                     list open bounties\n  look <id>                    read the task\n  take <id>                    get a copy of the code\n  submit <id>                  send your commits as a pull request\n  status <id>                  follow it until it is paid\n\nMore\n  <command> --help             every option of a command\n  setup [--remove]             add or remove the tool's skill\n  https://omakasebox.dev/start/\n\nNeeds git 2.40 and GitHub CLI 2.0, signed in.\n",
+    "stderr": "omakase-box accept <id> <n> <commit> [--repo <path>]\nomakase-box: hand off coding work for a reward, or solve bounties and get paid\n\nPost a bounty\n  post --task <file> --reward <dollars>\n                               publish a task on GitHub\n                               The task and every commit on your branch become public.\n  status [<id>]                see your bounties and their solutions\n  look <id> <n>                read a solution\n  accept <id> <n> <commit>     accept it; final, you then owe the reward\n  close <id>                   end the bounty and remove its branch; if you accepted nothing, nothing is owed\n\nSolve a bounty\n  discover                     list open bounties\n  look <id>                    read the task\n  take <id>                    get a copy of the code\n  submit <id>                  send your commits as a pull request\n  status <id>                  follow it until it is paid\n\nMore\n  <command> --help             every option of a command\n  setup [--remove]             add or remove the tool's skill\n  https://omakasebox.dev/start/\n\nNeeds git 2.40 and GitHub CLI 2.0, signed in.\n",
     "status": 2
   },
   {

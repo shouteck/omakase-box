@@ -122,9 +122,8 @@ line saying GitHub was not read. Any clone of the project signed in as the poste
 works the same way.
 
 The read is refused unless the issue names this copy's own repository and
-`box-bounty/<id>` (`github-bounty-mismatch`). `look` refuses
-unless the live branch is at the commit the issue names, at the accepted commit,
-or at a merge of a solution into it (`github-branch-changed`). Only the GitHub
+`box-bounty/<id>` (`github-bounty-mismatch`). A bounty is its branch, at whatever
+commit it is: the poster may push to it as to any branch. Only the GitHub
 account that posted a bounty can finish it: signed in as another one, it is
 `unknown-bounty` or `github-bounty-not-yours`.
 
@@ -200,7 +199,7 @@ these go here and not to standard output) and `foreignFields` (as above):
 |---|---|---|
 | `post` | `post@2` | `id`, `outcome` (`posted`, `finished` or `already-open`), `destination`, `repository`, `branch`, `base`, `commit`, `issue {number, url}`, `reward`, `notIncluded`, `next` |
 | `close` | `close@2` | `id`, `outcome` (`closed`, `already-closed` or `accepted`), `accepted`, `branchKept` |
-| `accept` | `accept@1` | `id`, `n`, `commit`, `solver`, `posted`, `amount`, `recorded`, `branchKept` |
+| `accept` | `accept@2` | `id`, `n`, `commit`, `solver`, `posted`, `amount`, `recorded` |
 | `take` | `take@2` | `id`, `outcome`, `repository`, `branch`, `bountyBranch`, `baseCommit`, `workspace`, `reward` |
 | `submit` | `submit@1` | `id`, `outcome` (`submitted`, `updated` or `already-submitted`), `pullRequest {number, url}`, `changedFiles`, `target`, `branch` |
 | `help` | `help@1` | the text is the content: `lines` |
@@ -320,20 +319,17 @@ ciphertext). Your filters apply when you merge the solution with your own Git.
 
 ## Accept a solution
 
-`accept <id> <n> <commit> [--reward]` records the choice and ends the bounty. It never merges into, or changes, your
-current branch, and it works with uncommitted changes and in the middle of a merge. To use the code, merge the commit
-with your own Git, before or after accepting; read the solution with `look` first, since your own filters, merge
-drivers and hooks run on that merge.
+`accept <id> <n> <commit> [--reward]` records the choice. It never merges into, or changes, your current branch, it
+never pushes to, deletes or otherwise touches any branch, and it works with uncommitted changes and in the middle of a
+merge. To use the code, merge the commit with your own Git, before or after accepting; read the solution with `look`
+first, since your own filters, merge drivers and hooks run on that merge.
 
 1. Every refusal comes first, before anything changes: the poster's account, a readable block, this bounty's pull
    request at that commit, `--reward` when another account may have edited, no other solution accepted.
 2. The accept comment is posted unless one stands, the website is told, and the issue is closed. It prints who was
-   accepted and the payment line.
-3. When the accepted commit is in `HEAD`, or GitHub marks the pull request merged, the bounty branch is finished
-   (below). Until then the branch and the pull request stay as they are.
+   accepted and the payment line, and ends `next: omakase-box close <id>`.
 
-Running it again posts no second comment and does the clean-up that became possible since: accept first, merge later,
-run `accept` again. A clean-up that cannot finish is not a failure: the acceptance stands and `Branch kept: …` says why.
+Running it again posts no second comment. `close` then ends the bounty and removes its branch (below).
 
 ## Post and collect on GitHub
 
@@ -452,9 +448,11 @@ field by field before it is kept, and the board's address is never taken
 from an answer.
 
 **The solver.** `take <id>` clones the bounty branch into
-`<home>/omakase-box/<id>`, makes the branch `box-solve/<id>` there and writes
+`<home>/omakase-box/<id>`, makes the branch `box-solve/<id>` there at the bounty
+branch's present tip and writes
 one file once, `.git/omakase-box/take.json` (`id`, `repository`, `baseCommit`,
-`issue`, `poster`); it writes nothing to GitHub. A folder that already holds a
+`issue`, `poster`), where `baseCommit` is that tip; it writes nothing to GitHub.
+A folder that already holds a
 take of this id refuses `already-taken`, any other folder `workspace-exists`.
 Deleting the folder is the only way to give up, and the bounty can then be
 taken again. A take file that does not read as one (or a `.git` that is not a
@@ -467,6 +465,9 @@ or this account's fork of it, and never this repository's default branch or a
 bounty branch (`pull-request-head`) — and otherwise opens one from
 `box-solve/<id>` in the fork, or `box-solve/<id>-<login>` in the repository.
 A merged or closed one refuses `pull-request-closed`. Nothing is force-pushed.
+A solver may merge a newer bounty branch into the work: the commits and files
+`submit` counts start where the work left the bounty branch as the folder last
+fetched it, or at `baseCommit`, whichever is closer to `HEAD`.
 
 `status <id>` with the folder there gives the solver's line; when GitHub cannot
 be read and the website answers that a solution is accepted, the line says so. Without it, the
@@ -493,12 +494,19 @@ rerun could read a different answer.
 `look <id> <number>` fetches the selected pull request's head without changing the
 working tree, index or current branch (`--no-recurse-submodules`, so a carried
 `.gitmodules` fetches nothing). Its target must be the recorded bounty branch
-(`github-pr-wrong-branch`), its history must descend from the bounty branch's
-tip (`github-pr-not-descended`) — there is nothing sound to compare it with
-otherwise — the remote branch must still be where the tool left it, or at a merge
-of a solution into it (`github-branch-changed`), its tree must hold no link, submodule or unsafe
+(`github-pr-wrong-branch`), it must share history with that branch
+(`github-pr-not-descended`) — there is nothing sound to compare it with
+otherwise — and its tree must hold no link, submodule or unsafe
 name (`answer-unsafe-path`). A pull request that changes
 nothing is `answer-empty`.
+
+A solution is compared from one commit. The candidates are the bounty branch's
+present tip, the pull request's base commit as GitHub gives it, and the commit
+the issue names; each that this copy has or can fetch, and that does not already
+contain the solution's head, gives its merge base with the head, and the one
+closest to the head is used (between unrelated ones, the earlier). So commits the
+poster added are not shown as the solver's, and a merged solution still shows its
+own change.
 
 The report is computed with Git from the real history: the account and the
 time, the commit count, files changed/added/deleted with line counts, whether
@@ -514,7 +522,7 @@ Merges are read from GitHub. A pull request into the bounty branch, not the
 poster's own, that GitHub marks merged with a merge commit other than its head
 is a solution; one whose merge commit is the head was not merged by anyone (its
 commits were pushed by hand) and counts only when the poster accepts it; one
-whose head the posted commit already contains is not named as maybe merged. With one solution merged
+whose head the commit the issue names already contains is not named as maybe merged. With one solution merged
 and no accept comment, the bounty is accepted: `status` shows it and writes
 nothing, and `accept` or `close` sends the accept comment and closes the issue.
 Accepting another is then `already-accepted`. Two or more merged and none accepted chooses nobody:
@@ -541,14 +549,19 @@ its pull requests and the poster's comments.
 
 ### Finishing the branch
 
-After an `accept` of a solution that is merged (in `HEAD` or on GitHub), or a `close` of an accepted solution this copy holds, the
-accepted head is pushed to the bounty branch without force, so GitHub marks the
-solver's pull request merged; the tool reads it for about ten seconds and then
-removes the branch. The branch is never removed while the accepted pull request
-is not marked merged. Without an accepted solution it is removed only when its
-tip is the posted commit, already here, or a GitHub merge the default branch has.
-A branch that stays is not a failure of the command: one line says why and, when
-running again can help, `next: omakase-box close <id>`.
+`close` ends the bounty, with a solution accepted or not. With one accepted it first records the acceptance as `accept`
+does, then handles the branch. When the pull request is open and not marked merged, the accepted commit is in `HEAD` or the main
+branch, and the branch's tip is an ancestor of it, the commit is pushed to the branch without force, so GitHub marks the
+pull request merged; the tool reads it for about ten seconds, and without the mark the branch stays. In every other case
+nothing is pushed: `close` never marks merged what the poster did not merge.
+
+The branch is then removed only if nothing on it would be lost: its tip is the commit the issue names or an ancestor of
+it, or is in `HEAD`, in this copy's main branch, or in GitHub's default branch. Otherwise it stays, with
+`Branch kept: <branch> has commits that are not in main`. The removal holds only for the tip just checked. A branch that
+stays is not a failure of the command: one line says why and, when running again can help,
+`next: omakase-box close <id>`.
+
+GitHub closes the open pull requests into a removed branch. The accepted solution stays accepted and owed.
 
 `accept` and `close` write no comment but the accept comment and never rewrite the
 issue.
@@ -633,20 +646,20 @@ its checks again on the commit named.
   solver's diff inside a labelled block, marked as theirs. `--full` prints
   a large change.
 - `accept <id> <n> <commit>` accepts the named solution; it does not merge it.
-- `close <id>` ends the bounty without a solution. With a solution accepted and merged it settles that instead; with
-  one accepted and merged nowhere it refuses (`accepted`). Closing again does whatever is still missing.
+- `close <id>` ends the bounty and removes its branch; if you accepted nothing, nothing is owed. Closing again does
+  whatever is still missing.
 
 ## The answer comes back
 
 The solver opens a pull request against the bounty branch. The tool reads
-fetched objects, checks descent from the published commit, refuses hostile
+fetched objects, checks shared history with the bounty branch, refuses hostile
 paths, and refuses an empty
 change. It records facts without executing any solver program.
 
 **The tool states facts, never a verdict.** A wrong fact is a bug we can
 find; a wrong verdict misleads and cannot be traced. Nothing in a solution is
 run by `look`, and it says so. The tool merges nothing; `close <id>`
-ends the bounty without a solution.
+ends the bounty.
 
 ## Checks were removed
 

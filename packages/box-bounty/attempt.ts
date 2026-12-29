@@ -7,7 +7,7 @@ import { acceptanceOf, type Place } from './accept.js';
 import { boardAddress, readBountyView } from './board.js';
 import { BountyRefused } from './errors.js';
 import { api, invalid, isObject, pages, pushOrRefuse, readOnlyApi, remoteUrl, signedAccount } from './gh.js';
-import { git, gitOutcome } from './git.js';
+import { git, gitOutcome, mergeBase } from './git.js';
 import { repositoryAddress } from './repository.js';
 import { publicText } from './format.js';
 import { bountyFacts, ID, loadTaken, takenBounties, type Facts, type Taken } from './take.js';
@@ -55,10 +55,22 @@ export function submitTaken(id: string): string {
   return submitTakenResult(id).text;
 }
 
-/** The commits after the bounty's commit, and how many of them change a file. Read from Git alone, never from GitHub. */
+/**
+ * The commit the solver's own work is counted from: where HEAD left the bounty branch as this folder last fetched it, or
+ * the commit taken, whichever is closer to HEAD. So a newer bounty branch merged into the work is not counted as the
+ * solver's. A branch merged from another ref only makes the count larger.
+ */
+function countingBase(taken: Taken): string {
+  const shared = mergeBase(taken.workspace, 'HEAD', `refs/remotes/origin/box-bounty/${taken.id}`);
+  if (shared === null) return taken.baseCommit;
+  const within = (commit: string, of: string): boolean => gitOutcome(taken.workspace, ['merge-base', '--is-ancestor', commit, of]).status === 0;
+  return within(shared, taken.baseCommit) && within(taken.baseCommit, 'HEAD') ? taken.baseCommit : shared;
+}
+
+/** The solver's commits, and how many of them change a file. Read from Git alone, never from GitHub. */
 function committedWork(taken: Taken): { readonly commits: number; readonly files: number } {
   const workspace = taken.workspace;
-  const listing = gitOutcome(workspace, ['log', '--format=COMMIT %H', '--name-only', `${taken.baseCommit}..HEAD`]);
+  const listing = gitOutcome(workspace, ['log', '--format=COMMIT %H', '--name-only', `${countingBase(taken)}..HEAD`]);
   if (listing.status !== 0 || listing.error !== undefined) throw new BountyRefused('github-git-failed', `Git could not read the commits in ${workspace}; nothing changed; next: check that folder with git status, then omakase-box submit ${taken.id} again`);
   const blocks = listing.stdout.split('COMMIT ').slice(1).map(block => block.split('\n').slice(1).filter(line => line.trim() !== ''));
   const changing = blocks.filter(files => files.length > 0);
@@ -211,7 +223,7 @@ export function submitTakenResult(id: string): SubmitResult {
   const pr = existing ?? openPullRequest(workspace, id, facts, target, branch, text, login);
   if (existing?.draft === true) markReady(workspace, id, existing);
   const outcome: SubmitResult['outcome'] = existing === null ? 'submitted' : pushed ? 'updated' : 'already-submitted';
-  const changedFiles = gitOutcome(workspace, ['diff', '--name-only', taken.baseCommit, 'HEAD']).stdout.split('\n').filter(line => line.trim() !== '').length;
+  const changedFiles = gitOutcome(workspace, ['diff', '--name-only', countingBase(taken), 'HEAD']).stdout.split('\n').filter(line => line.trim() !== '').length;
   const heading = outcome === 'submitted' ? 'Submitted' : outcome === 'updated' ? 'Updated' : 'Already submitted';
   return {
     id, outcome, pullRequest: pr.number, url: pr.url, changedFiles, target, branch,
@@ -313,14 +325,30 @@ function acceptedLine(id: string, view: BountyView | null, poster: string | null
 /** Where a taken bounty is, as the acceptance is read. */
 const placeTaken = (taken: Taken, poster: string): Place => ({ id: taken.id, repository: taken.repository, number: taken.issue, poster: { login: poster }, branch: `box-bounty/${taken.id}` });
 
-/** A closed issue whose website answer names no accepted solution (BT117): the acceptance GitHub shows for the bounty, read from the
-    work folder. Its own pull request is accepted; another's is named as the accepted one; none is nothing accepted. */
-function closedLine(taken: Taken, poster: string, view: BountyView | null, solver: string): string {
-  const { id } = taken;
-  const shown = acceptanceOf(taken.workspace, placeTaken(taken, poster));
+/** Where to read the acceptance of a bounty from: the work folder, or without one the website's names for it. */
+interface Source { readonly root: string; readonly place: Place }
+
+/** A closed issue whose website answer names no accepted solution (BT117): the acceptance GitHub shows for the bounty.
+    This pull request's solver accepted is said so; another's is named as the accepted one; none is nothing accepted. */
+function closedLine({ root, place }: Source, view: BountyView | null, solver: string): string {
+  const { id, poster } = place;
+  const shown = acceptanceOf(root, place);
   if (shown === null) return `${id} closed, nothing accepted`;
-  if (shown.solver.toLowerCase() === solver.toLowerCase()) return acceptedLine(id, view, poster, solver);
+  if (shown.solver.toLowerCase() === solver.toLowerCase()) return acceptedLine(id, view, poster.login, solver);
   return `${id} not accepted, #${shown.n} was`;
+}
+
+/** The source for a solver without the work folder; null when the website's answer does not name enough. */
+function listedSource(id: string, view: BountyView): Source | null {
+  const { repository, poster, issue } = view;
+  if (repository === null || poster === null || issue === null) return null;
+  return { root: tmpdir(), place: { id, repository, number: issue, poster: { login: poster }, branch: `box-bounty/${id}` } };
+}
+
+/** Whether the issue reads as closed. A read that fails is no. */
+function closedOnGitHub({ root, place }: Source): boolean {
+  try { return issueStateOf(root, place.repository, place.number) === 'closed'; }
+  catch (error) { if (error instanceof BountyRefused) return false; throw error; }
 }
 
 /** A taken bounty with no pull request (BT117): the website's answer first, then the issue on GitHub. Nothing is written. A closed
@@ -335,14 +363,15 @@ function takenStatus(taken: Taken, view: BountyView | null): string {
   return shown === null ? `${id} closed, nothing accepted` : `${id} closed, #${shown.n} was accepted`;
 }
 
-/** The solver's line for a pull request. `taken` is null without the work folder. */
-function pullStatus(id: string, pull: OwnPull, view: BountyView | null, login: string, taken: Taken | null): string {
-  const poster = view?.poster ?? taken?.poster ?? null;
+/** The solver's line for a pull request. */
+function pullStatus(id: string, pull: OwnPull, view: BountyView | null, login: string, source: Source | null): string {
+  const poster = view?.poster ?? source?.place.poster.login ?? null;
   const who = poster === null ? 'the poster' : `@${poster}`;
   // A merge into the bounty branch counts as accepted, with or without an accept (BT109).
   const accepted = pull.state === 'merged' || view?.accepted === pull.number;
   // BT117: the issue is closed on GitHub, and the website names no accepted solution: GitHub says who, if anyone, was accepted.
-  const closed = !accepted && view?.accepted == null && taken !== null && poster !== null && issueNow(taken) === 'closed' ? closedLine(taken, poster, view, login) : null;
+  // `close` removes the branch, and GitHub then closes the pull request, so this comes before what the pull request says.
+  const closed = !accepted && view?.accepted == null && source !== null && closedOnGitHub(source) ? closedLine(source, view, login) : null;
   return accepted ? acceptedLine(id, view, poster, login)
     : closed !== null ? closed
     : view !== null && view.accepted !== null ? `${id} not accepted, #${view.accepted} was`
@@ -367,7 +396,7 @@ export function attemptStatus(id: string): string {
     return view?.accepted != null ? takenStatus(taken, view) : `${id} in progress in ${taken.workspace}; GitHub could not be read`;
   }
   const view = readBountyView(id);
-  return pull === null ? takenStatus(taken, view) : pullStatus(id, pull, view, login, taken);
+  return pull === null ? takenStatus(taken, view) : pullStatus(id, pull, view, login, { root: taken.workspace, place: placeTaken(taken, view?.poster ?? taken.poster) });
 }
 
 /** `status <id>` without the work folder: the bounty as the website names it, and this account's pull request on it, so a
@@ -378,7 +407,7 @@ export function submittedStatus(id: string): string | null {
   if (view === null || view.repository === null) return null;
   const login = signedAccount(tmpdir());
   const pull = ownPull(tmpdir(), view.repository, id, login);
-  return pull === null ? null : pullStatus(id, pull, view, login, null);
+  return pull === null ? null : pullStatus(id, pull, view, login, listedSource(id, view));
 }
 
 /** The takes on this computer, from their folders alone: no GitHub read. */

@@ -1,14 +1,12 @@
-import { acceptanceFor } from './accept.js';
 import { sayBeneath } from './rebuild.js';
 import { BountyRefused } from './errors.js';
-import { remoteBranchSha } from './gh.js';
 import { gitOutcome } from './git.js';
 import { checkedSolution, type Solution } from './collect.js';
 import { loadRecord } from './record.js';
 import type { BountyRecord } from './record.js';
 
 // `look` is a print path: the change the solver's pull request makes against
-// the commit the bounty named, computed on objects the tool already fetched.
+// the commit it is compared from (collect.ts), computed on objects the tool already fetched.
 // Nothing is checked out, no folder is made, nothing is left to remove and
 // nothing a solver wrote runs — the reads below are diffs over objects, and
 // --no-ext-diff/--no-textconv keep solver-selected programs out of them.
@@ -53,19 +51,11 @@ function namesWithinCap(files: readonly string[]): readonly string[] {
   return files.slice(0, kept);
 }
 
-function acceptedIfMoved(root: string, record: BountyRecord): string | undefined {
-  const { repository, branch, commit } = record.github;
-  return remoteBranchSha(root, repository, branch) === commit ? undefined : acceptanceFor(root, record)?.commit;
-}
-
 export function lookBounty(root: string, id: string, n: number, options: { readonly full?: boolean } = {}): LookResult {
   const record = loadRecord(root, id);
-  // An accepted solution's branch is this tool's own doing, pushed or removed; the acceptance is read only then.
-  const accepted = record.stage === 'posting' ? undefined : acceptedIfMoved(root, record);
-  const solution = checkedSolution(root, record, n, accepted);
-  sayBeneath(root, record);
-  // The diff runs against the commit the bounty was made on: the published commit.
-  const from = record.github!.commit;
+  const solution = checkedSolution(root, record, n);
+  const from = solution.from;
+  sayBeneath(root, record, from);
   const diffArgs = ['--no-ext-diff', '--no-textconv', '--no-renames'];
   const files = gitOutcome(root, ['diff', ...diffArgs, '--name-only', '-z', from, solution.commit]).stdout.split('\0').filter(Boolean);
   const own = `git diff --no-ext-diff --no-textconv --stat ${from} ${solution.commit}`;

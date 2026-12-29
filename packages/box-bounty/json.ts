@@ -232,7 +232,7 @@ export function refusalDocument(command: string, refused: string, message: strin
 // these: a solution's pull request text is `look --json`'s `fromOthers`, and these documents hold only the tool's own words.
 
 // post, take and close are @2; every other command's is @1.
-const VERSIONS: Readonly<Record<string, number>> = { post: 2, take: 2, close: 2 };
+const VERSIONS: Readonly<Record<string, number>> = { post: 2, take: 2, close: 2, accept: 2 };
 const commandDocument = (command: string, facts: JsonObject, lines: readonly string[], notices: readonly string[], foreign: readonly ForeignField[] = []): JsonObject =>
   ({ schema: `box-bounty/${command}@${VERSIONS[command] ?? 1}`, ...facts, lines: [...lines], notices: [...notices], foreignFields: [...foreign] });
 

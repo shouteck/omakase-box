@@ -47,6 +47,7 @@ describe('a later agent on another machine can finish a bounty', { timeout: 1800
       expect(loadRecord(b.repo, world.id).github!.pending).toBeNull();
       const ended = renderStatus(b.repo);
       expect(ended).not.toContain('continue the saved job');
+      closeBounty(b.repo, world.id);
     });
     expect(world.state().prs[0]!.merged).toBe(true);
     expect(world.state().issues[0]!.state).toBe('closed');

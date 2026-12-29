@@ -18,6 +18,12 @@ const tipOf = (bare: string, id: string): string | null => {
 };
 const mainOf = (bare: string) => git(bare, ['rev-parse', 'refs/heads/main']);
 const merged = (world: GithubFixture, n: number) => world.state().prs.find(pr => pr.number === n)?.merged === true;
+const unkept = (id: string) => `Branch kept: box-bounty/${id} has commits that are not in main`;
+/** `accept` records the choice; `close` finishes the branch. */
+const acceptAndClose = (world: GithubFixture, commit: string) => {
+  mergeAndAccept(world.repo, world.id, 1, { commit });
+  return closeBounty(world.repo, world.id);
+};
 const kept = (id: string, reason: string) => `Branch kept: box-bounty/${id} (${reason}); next: omakase-box close ${id}`;
 // The remote refuses every new tip and still takes a deletion: a retry that
 // completes under this hook proves it pushed nothing.
@@ -31,22 +37,22 @@ const allowUpdates = (bare: string) => updateHook(bare, '#!/bin/sh\nexit 0\n');
 const posted = (run: (world: GithubFixture) => void) => fixture(world => { run(world); });
 const handMerge = (world: GithubFixture, head: string) => {
   git(world.repo, ['merge', '--no-ff', '-X', 'theirs', '-m', 'agent merged the solution', head]);
-  mergeAndAccept(world.repo, world.id, 1, { commit: head });
+  acceptAndClose(world, head);
 };
 
 describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () => {
-  it('merged by hand then accept: GitHub marks the pull request merged, then the bounty branch goes; never the default branch', () => posted(world => {
+  it('merged by hand, accept, close: GitHub marks the pull request merged, then the bounty branch goes; never the default branch', () => posted(world => {
     const { repo, bare, id, pr } = world;
     pr('solver1');
     const main = mainOf(bare);
-    mergeAndAccept(repo, id, 1, { commit: headOfPull(world, 1) });
+    acceptAndClose(world, headOfPull(world, 1)!);
     expect(merged(world, 1)).toBe(true);
     expect(world.state().prs[0]!.merged_at).toBeTruthy();
     expect(tipOf(bare, id)).toBeNull();
     expect(mainOf(bare)).toBe(main);
   }));
 
-  it('accept after a hand merge, the same', () => posted(world => {
+  it('accept and close after a hand merge, the same', () => posted(world => {
     const head = world.pr('solver1');
     lookBounty(world.repo, world.id, 1);
     handMerge(world, head);
@@ -54,12 +60,12 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     expect(tipOf(world.bare, world.id)).toBeNull();
   }));
 
-  it('a refused push keeps the branch and says so; close pushes and finishes', () => posted(world => {
+  it('a refused push keeps the branch and says so; the next close pushes and finishes', () => posted(world => {
     const { repo, bare, id, pr } = world;
     pr('solver1');
     const before = tipOf(bare, id);
     refuseUpdates(bare);
-    expect(mergeAndAccept(repo, id, 1, { commit: headOfPull(world, 1) }).branchKept).toBe(kept(id, 'the push was refused'));
+    expect(acceptAndClose(world, headOfPull(world, 1)!).branchKept).toBe(kept(id, 'the push was refused'));
     expect(tipOf(bare, id)).toBe(before);
     expect(merged(world, 1)).toBe(false);
     // The issue closes all the same: closing never waits.
@@ -81,7 +87,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     lookBounty(repo, id, 1);
     world.update({ markDelay: 1 });
     setMarkPauseForTests(() => {});
-    try { expect(mergeAndAccept(repo, id, 1, { commit: headOfPull(world, 1) }).branchKept).toBeNull(); } finally { setMarkPauseForTests(null); }
+    try { expect(acceptAndClose(world, headOfPull(world, 1)!).branchKept).toBeNull(); } finally { setMarkPauseForTests(null); }
     expect(merged(world, 1)).toBe(true);
     expect(tipOf(bare, id)).toBeNull();
   }));
@@ -92,7 +98,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     lookBounty(repo, id, 1);
     world.update({ markDelay: 5 }); // past the run's own wait: the first read and four more
     setMarkPauseForTests(() => {});
-    try { expect(mergeAndAccept(repo, id, 1, { commit: headOfPull(world, 1) }).branchKept).toBe(kept(id, 'its pull request is not marked merged')); } finally { setMarkPauseForTests(null); }
+    try { expect(acceptAndClose(world, headOfPull(world, 1)!).branchKept).toBe(kept(id, 'its pull request is not marked merged')); } finally { setMarkPauseForTests(null); }
     expect(tipOf(bare, id)).toBe(head);
     refuseUpdates(bare);
     closeBounty(repo, id);
@@ -101,13 +107,14 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
   }));
 
   // A branch that is gone is left gone.
-  it('a missing branch is never recreated: accept stands and pushes nothing', () => posted(world => {
+  it('a missing branch is never recreated: accept stands, close pushes nothing', () => posted(world => {
     const { repo, bare, id, pr } = world;
     const head = pr('solver1');
     lookBounty(repo, id, 1);
     git(bare, ['update-ref', '-d', `refs/heads/box-bounty/${id}`]);
     git(repo, ['merge', '--no-ff', '--no-edit', head]);
-    expect(acceptBounty(repo, id, 1, head).branchKept).toBeNull();
+    acceptBounty(repo, id, 1, head);
+    expect(closeBounty(repo, id).branchKept).toBeNull();
     expect(tipOf(bare, id)).toBeNull();
     expect(merged(world, 1)).toBe(false);
   }));
@@ -119,27 +126,27 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     lookBounty(repo, id, 1);
     const other = pr('solver2');
     git(bare, ['update-ref', `refs/heads/box-bounty/${id}`, other]);
-    mergeAndAccept(repo, id, 1, { commit: headOfPull(world, 1) });
+    expect(acceptAndClose(world, headOfPull(world, 1)!).branchKept).toBe(unkept(id));
     expect(merged(world, 2)).toBe(true);
     expect(tipOf(bare, id)).toBe(other);
     expect(merged(world, 1)).toBe(false);
   }));
 
-  it('a tip that belongs to no pull request: accept stands, the branch is kept and nothing is pushed', () => posted(world => {
+  it('a tip that belongs to no pull request: accept stands, close keeps the branch and pushes nothing', () => posted(world => {
     const { repo, bare, id, pr, state } = world;
     pr('solver1');
     lookBounty(repo, id, 1);
     const stray = git(repo, ['commit-tree', '-m', 'stray', '-p', tipOf(bare, id)!, `${git(repo, ['rev-parse', 'HEAD'])}^{tree}`]);
     git(repo, ['push', bare, `${stray}:refs/heads/box-bounty/${id}`]);
     const commit = headOfPull(world, 1)!;
-    // Not merged here or on GitHub: accept leaves the branch and the pull request alone.
-    expect(acceptBounty(repo, id, 1, commit).branchKept).toBeNull();
+    // accept leaves the branch and the pull request alone.
+    acceptBounty(repo, id, 1, commit);
     expect(state().comments).toHaveLength(1);
     expect(state().issues[0]!.state).toBe('closed');
     expect(tipOf(bare, id)).toBe(stray);
-    // Merged here, the clean-up is tried and the push is refused: nothing on the branch is overwritten.
+    // Merged here, the branch cannot move to the accepted commit, so nothing is pushed: nothing on the branch is overwritten.
     git(repo, ['merge', '--no-ff', '--no-edit', commit]);
-    expect(acceptBounty(repo, id, 1, commit).branchKept).toBe(kept(id, 'the push was refused'));
+    expect(closeBounty(repo, id).branchKept).toBe(unkept(id));
     expect(tipOf(bare, id)).toBe(stray);
     expect(merged(world, 1)).toBe(false);
   }));
@@ -169,7 +176,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     world.update({ prs: world.state().prs.map(entry => ({ ...entry, created_at: '2099-01-01T00:00:00Z' })) });
     git(repo, ['reset', '-q', '--hard', loadRecord(repo, id).github!.commit]);
     git(repo, ['merge', '--ff-only', head]);
-    mergeAndAccept(repo, id, 1, { commit: head });
+    acceptAndClose(world, head);
     expect(merged(world, 1)).toBe(true);
     expect(tipOf(bare, id)).toBeNull();
   }));
@@ -177,7 +184,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
   it('a record finished before this change is not reopened', () => posted(world => {
     const { repo, bare, id, pr } = world;
     pr('solver1');
-    mergeAndAccept(repo, id, 1, { commit: headOfPull(world, 1) });
+    acceptAndClose(world, headOfPull(world, 1)!);
     // The old tool's ending: closed on GitHub, never marked, branch gone.
     world.update({ prs: world.state().prs.map(({ merged: _m, merged_at: _a, ...entry }) => entry) });
     closeBounty(repo, id);
@@ -197,7 +204,7 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     pr('solver1');
     refuseUpdates(bare);
     const result = mergeAndAccept(repo, id, 1, { commit: headOfPull(world, 1) });
-    expect(result.branchKept).toBe(kept(id, 'the push was refused'));
+    expect(closeBounty(repo, id).branchKept).toBe(kept(id, 'the push was refused'));
     expect(result.lines).toContain('Accepted: #1 by @solver1.');
   }, undefined, undefined, 5));
 });

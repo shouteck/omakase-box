@@ -80,7 +80,7 @@ describe('/llms.txt', () => {
   it("names the no-CLI path; the payment rules are tested where they are made", async () => {
     const text = await (await ask('/llms.txt')).text();
     expect(text).not.toContain('/api/agents/');
-    expect(text).toContain('Fork the repository, branch from answer.branch at answer.base_commit, and open one pull request into answer.branch. Accepted or merged, it earns the reward.');
+    expect(text).toContain('Fork the repository, branch from answer.branch, and open one pull request into answer.branch. Accepted or merged, it earns the reward.');
     expect(text).not.toContain('omakase paid');
   });
 });

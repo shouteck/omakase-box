@@ -76,12 +76,10 @@ describe('take', { timeout: 120000 }, () => {
     expect(started.filter(program => !/(?:^|[\\/])(?:git|gh|node|cmd)(?:\.exe)?$/i.test(program))).toEqual([]);
   }));
 
-  it('a bounty the board no longer lists as open, or whose branch moved, is refused by name', () => postedFixture(({ bare, id }) => {
+  it('a bounty the board no longer lists as open, or an id that is none, is refused by name', () => postedFixture(({ bare, id }) => {
     useBoard();
     listed(bare, id, { state: 'closed-none' });
     expect(() => takeBounty(id)).toThrow(expect.objectContaining({ reason: 'bounty-not-open' }));
-    listed(bare, id, { answer: { branch: `box-bounty/${id}`, base_commit: 'b'.repeat(40) } });
-    expect(() => takeBounty(id)).toThrow(expect.objectContaining({ reason: 'bounty-branch-moved' }));
     expect(() => takeBounty('not-an-id')).toThrow(expect.objectContaining({ reason: 'bounty-id-invalid' }));
   }));
 });
