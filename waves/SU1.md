@@ -19,7 +19,7 @@ A bounty page shows nothing in `main` until its answer arrives (the same 300 ms 
 
 ## Changed expectations
 
-- `tests/box/bounty/pf16.test.ts`, the expected last line of `setup` output: `'Undo: omakase-box setup --remove'` becomes `'Remove the skill: omakase-box setup --remove'`. Reason: the last line `setup` prints changed in `setup.ts`, and this test states that line word for word.
+- tests/box/bounty/pf16.test.ts::prints the five lines, the maximum and the next step, and no agent list — the last setup line now reads "Remove the skill: omakase-box setup --remove"; the expected last line of `setup` output changed from `'Undo: omakase-box setup --remove'` in `setup.ts`, and this test states that line word for word.
 - `tests/platform/pages-site-and-security.test.ts`, the readability test: two waits were added after `visit` (see Outcome). No expectation, timeout or retry changed. Reason: the test measured the page before its text was drawn, so the count it compared against `toBeGreaterThan(5)` was taken too early.
 
 ## Done when
