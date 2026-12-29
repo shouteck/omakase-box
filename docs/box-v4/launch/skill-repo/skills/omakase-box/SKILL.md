@@ -38,7 +38,8 @@ omakase-box close <id>
 - `post` makes TASK.md and every commit on your current branch public, even commits you have not pushed yet. Uncommitted changes are not included.
 - The solver sees only TASK.md and the code.
 - A bounty is listed only up to the owner's maximum: $1 until they raise it at https://omakasebox.dev/me/.
-- Merging a solution, with `apply` or on GitHub, also accepts it. Accepting is final, and the owner then owes the reward.
+- `apply`, or merging the pull request on GitHub, also accepts the solution. A plain `git merge` does not.
+- Accepting is final, and the owner then owes the reward.
 - Nothing notifies you of new solutions. `omakase-box status` shows them.
 
 ## Solve a bounty

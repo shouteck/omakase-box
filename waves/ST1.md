@@ -48,7 +48,7 @@ and the installed skill, the skill repository copy, `/llms.txt` and the MCP `how
 - `docs/box-v4/launch/skill-repo/skills/omakase-box/SKILL.md`: regenerated with `node scripts/launch-skill.mjs --write`.
 - `StartGuide.jsx` ("What becomes public?") is not changed: "Your task and everything you commit" does not contradict the new
   text.
-- Post a bounty's bullets are the five the owner set in the final handoff: `post` (TASK.md and every commit on the current branch), the solver's view, the maximum, merging and accepting, and that nothing notifies a poster of new solutions. The bullet on taking part of a solution with Git is gone from the text; fact c is proven by its test alone.
+- Post a bounty's bullets are the five the owner set in the final handoff: `post` (TASK.md and every commit on the current branch), the solver's view, the maximum, merging and accepting, and that nothing notifies a poster of new solutions. The merge bullet is two bullets in the final handoff: `apply`, or merging the pull request on GitHub, also accepts the solution, and a plain `git merge` does not; accepting is final, and the owner then owes the reward. That makes six bullets. The bullet on taking part of a solution with Git is gone from the text; fact c is proven by its test alone.
 - New tests: the staged-change test and the look-and-accept checkout test in `github-history.test.ts`.
 
 ## Changed expectations
