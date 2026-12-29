@@ -86,7 +86,13 @@ const CLOSED_DISPUTES = ['won', 'lost', 'warning_closed', 'prevented'];
  * calling a refunded payment succeeded, so this and not its status says whether it pays anything.
  */
 export async function paymentStands(env: Env, intent: string, account: string): Promise<Stands> {
-  const read = await stripe(env, 'GET', `/v1/payment_intents/${encodeURIComponent(intent)}?expand[]=latest_charge`, undefined, { account });
+  return standsOf(env, intent, account, await readPayment(env, intent, account));
+}
+
+const readPayment = (env: Env, intent: string, account: string) => stripe(env, 'GET', `/v1/payment_intents/${encodeURIComponent(intent)}?expand[]=latest_charge`, undefined, { account });
+
+/** paymentStands for a payment already read by readPayment. */
+async function standsOf(env: Env, intent: string, account: string, read: Awaited<ReturnType<typeof stripe>>): Promise<Stands> {
   if (read.status === 404) return 'none';
   if (read.status !== 200) throw new StripeUnavailable(`Stripe answered ${read.status}`);
   const charge = read.json['latest_charge'] as { amount?: number; amount_refunded?: number; disputed?: boolean } | null | undefined;
@@ -289,13 +295,13 @@ async function paymentsSince(env: Env, bounty: string, account: string, since: n
  */
 async function namedPayment(env: Env, bounty: string, intent: string, account: string): Promise<'succeeded' | 'disputed' | 'unfinished' | 'nothing' | 'missing' | 'unknown'> {
   let answer: Awaited<ReturnType<typeof stripe>>;
-  try { answer = await stripe(env, 'GET', `/v1/payment_intents/${encodeURIComponent(intent)}`, undefined, { account }); }
+  try { answer = await readPayment(env, intent, account); }
   catch (error) { if (error instanceof StripeUnavailable) return 'unknown'; throw error; }
   if (answer.status === 404) return 'missing';
   const status = answer.status === 200 ? answer.json['status'] : null;
   if (status === 'succeeded') {
     let stands: Stands;
-    try { stands = await paymentStands(env, intent, account); }
+    try { stands = await standsOf(env, intent, account, answer); }
     catch (error) { if (error instanceof StripeUnavailable) return 'unknown'; throw error; }
     if (stands === 'paid') return 'succeeded';
     if (stands === 'disputed') return 'disputed';

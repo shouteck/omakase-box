@@ -43,7 +43,7 @@ Readers of the marker's value: `loadPayments` (`refunded/%`), `afterRefund` (the
 prints it. Nothing deletes it: every writer is `INSERT OR IGNORE` except the two above, and no statement removes a
 `merge_payment_off/` key.
 
-`accept.ts` of either side is left as it is (FX3).
+`accept.ts` of either side is left as it is (FX3). `docs/box-v4/register.json` lists the new file, `free-page.ts`.
 
 ## Names checked in the providers' documentation
 
@@ -82,7 +82,7 @@ New: `tests/platform/fx2-pages.test.ts` and `fx2-refunds.test.ts`.
 
 ## Result
 
-Local: typecheck, lint of the platform, both builds and the surface check green; every file in `tests/platform` passed,
-and the tool's tests that touch status, payment lines and the surface passed. The full runs are on the pull request.
+Local: typecheck, lint of the platform, both builds and the surface check green. The platform's test files were run three
+at a time, and the tool's tests that touch status, payment lines and the surface. The full runs are on the pull request.
 
 Screenshots at 1280 and 390, light, were taken from the built site on stand-ins and are not in the repository.
