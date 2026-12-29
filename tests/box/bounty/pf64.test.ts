@@ -123,7 +123,7 @@ describe('against a board', { timeout: 180000 }, () => {
     const status = renderStatus(repo, { id });
     expect(status).toContain('accepted: #1 by @solver1');
     expect(status).not.toContain('next: omakase-box accept');
-    expect((statusDocument(repo, { id }, () => {})['bounties'] as { next: unknown }[])[0]!.next).toBeNull();
+    expect((statusDocument(repo, { id }, () => {})['bounties'] as { next: unknown }[])[0]!.next).toBe(`omakase-box close ${id}`);
     // Another commit than the present one: both are named.
     expect(() => acceptBounty(repo, id, 1, '0000000')).toThrow(`#1 is at ${sha.slice(0, 7)}, not 0000000; nothing was sent; next: omakase-box look ${id} 1`);
 

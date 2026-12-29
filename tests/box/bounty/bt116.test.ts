@@ -54,7 +54,7 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     expect(() => lookBounty(repo, id, 1)).not.toThrow();
   }));
 
-  it('accept of the merged pull request sends the accept comment and closes the issue once; accepting it again sends nothing', () => fixture(g => {
+  it('accept of the merged pull request sends the accept comment once and leaves the issue open; close closes it', () => fixture(g => {
     const { repo, id } = g;
     const sha = g.pr('solver');
     markMerged(g, 1, landOn(g, sha, 'merge'));
@@ -65,7 +65,10 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     expect(second.lines[0]).toBe('Accepted: #1 by @solver.');
     expect(second.posted).toBe(false);
     expect(acceptCommentsOf(g)).toEqual([acceptText(id, 1, sha)]);
+    expect(issueState(g)).toBe('open');
+    closeBounty(repo, id);
     expect(issueState(g)).toBe('closed');
+    expect(acceptCommentsOf(g)).toEqual([acceptText(id, 1, sha)]);
   }));
 
   it('accept of another pull request is refused already-accepted naming the merged one, the solver is owed', () => fixture(g => {
@@ -193,10 +196,11 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     const applied = mergeAndAccept(repo, id, 1, { commit: sha });
     expect(commentsOf(g).map(body => body.split('\n')[0]!.replace(/[a-f\d]{40}/, '<sha>'))).toEqual([`omakase accept ${id} #1 <sha>`]);
     expect(loadRecord(repo, id).github?.pending).toBeNull();
-    expect(issueState(g)).toBe('closed');
+    expect(issueState(g)).toBe('open');
     expect(tipOf(g)).toBe(merge);
     expect(applied.lines.at(-1)).toBe(`next: omakase-box close ${id}`);
     expect(closeBounty(repo, id).branchKept).toContain('Branch kept:');
+    expect(issueState(g)).toBe('closed');
   }));
 
   it('a head pushed by hand is still named after the default branch has it', () => fixture(g => {

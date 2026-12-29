@@ -3,7 +3,7 @@
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
+import { closeBounty, loadRecord, postBounty } from '../../../packages/box-bounty/index.js';
 import { mergeAndAccept } from './finish.js';
 import { prHead, commitFor, unpostedFixture } from './github-fixture.js';
 
@@ -16,6 +16,8 @@ describe('BT104 — no permission step', () => {
     expect(state().issues).toHaveLength(1);
     pr('solver', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     mergeAndAccept(repo, id, 1, { commit: commitFor(repo, id, Number(1)) ?? '' });
+    expect(state().issues[0]!['state']).toBe('open');
+    closeBounty(repo, id);
     expect(state().issues[0]!['state']).toBe('closed');
   }));
 

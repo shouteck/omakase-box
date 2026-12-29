@@ -36,7 +36,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Inputs and outputs.** Reads records (`record.ts`, `keep.ts`), GitHub when posted (accept comments, PR heads — `collect.ts`, `gh.ts`). Writes nothing shared.
 
-**States.** open (the issue is open), accepted (the website records an accepted solution; where it answers with none, the poster's accept comment stands, or with none exactly one solution was merged on GitHub into the bounty branch), closed (the issue is closed with nothing accepted). Moves nothing.
+**States.** open (the issue is open and nothing is accepted), accepted (the website records an accepted solution; where it answers with none, the poster's accept comment stands, or with none exactly one solution was merged on GitHub into the bounty branch; the issue may be open or closed), closed (the issue is closed; with or without an accepted solution). Moves nothing.
 
 **Guarantees.**
 - T2. The overview is bounded regardless of record count (`render.ts`; `bt28.test.ts`).
@@ -78,11 +78,12 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Inputs and outputs.** Reads the issue, the poster's comments, the pull requests, the branch and the current checkout. Writes the accept comment (the only comment `accept` or `close` writes), the issue's open or closed state, and, `close` only, the bounty branch.
 
-**States.** open → accepted (`accept`, a merge on GitHub); open → closed (`close`); closed with nothing accepted → accepted (`accept`).
+**States.** open → accepted (`accept`, a merge on GitHub; the issue and branch stay); accepted → closed (`close`); open → closed (`close`, nothing accepted, nothing owed); closed with nothing accepted → accepted (`accept`, the issue stays closed).
 
 **Guarantees.**
 - D3. Merges are read from GitHub (`merged-solutions.ts`; `bt117-merged.test.ts`, `bt116.test.ts`): a merged pull request into the bounty branch whose merge commit is not its head is a solution; one whose merge commit is the head counts only when the poster accepts it; a head the commit the issue names contains and the poster's own pull request are never solutions. A read GitHub does not answer writes nothing and refuses by name.
 - D4. A reward another account edited is not accepted on the record's word: `accept` refuses `reward-edited` until `--reward` states the amount it shows (`accept.ts` `checkAccept`; `bt102.test.ts`, `bt103.test.ts`) — hard stop 3.
+- D5. `accept` records the choice and leaves the issue, the branch and the pull requests alone; `close` closes the issue, then handles the branch, and a second run finishes a stop between the two. Neither waits for a payment or changes what is owed (`accept.ts` `recordAcceptance`, `close.ts` `closeBounty`; `ac1.test.ts`).
 - D6. `close` pushes to the bounty branch only an accepted commit the poster merged (in `HEAD` or the main branch) that contains its tip, never forced, while the pull request is open, and then keeps the branch until it is marked merged. In every other case it pushes nothing, and removes the branch only when its tip is the commit the issue names or an ancestor of it, or is in `HEAD`, the main branch or GitHub's default branch, on condition the tip is still the one checked (`close.ts` `finishBranch`; `pc1.test.ts`, `bt51.test.ts`, `ap1-accept.test.ts`).
 - D7. `accept` changes nothing in the poster's checkout (no merge; the working tree, index, `HEAD` and branch as they were) and touches no branch on GitHub (`close.ts` `acceptBounty`; `ap1-accept.test.ts`, `pc1.test.ts`).
 - D8. An accepted solution stays accepted and owed when GitHub closes its pull request with the removed branch (`decisions.ts`; `pc1.test.ts`, `tests/platform/accept.test.ts`).
@@ -129,7 +130,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - M8. The issue's format block is written once, by `post`, and never rewritten.
 - M13. A bounty this copy has no record of is rebuilt from its GitHub issue only when the account signed in here opened it, it names this repository and `box-bounty/<id>`; anything else records nothing. The commit the issue names is fetched with the branch when this copy lacks it, as a try (`github-bounty.ts` `checkBounty`; `bt102.test.ts`).
 - M14. `accept` refuses `reward-edited` when another account may have edited the issue or reward, until `--reward` states the amount it shows (`pay.ts` `rewardDoubts`, `accept.ts` `checkAccept`; `bt102.test.ts`) — hard stop 3. A usual reward on this machine that differs from the issue is no reason to wait (BT103).
-- M15. A closed issue with nothing accepted is `closed`; no comment or block says otherwise, and `accept` still works on it with every other check (`rebuild.ts`, `accept.ts`; `bt102.test.ts`).
+- M15. A closed issue with nothing accepted is `closed`, and an open issue says nothing of whether a solution is accepted; no comment or block says otherwise, and `accept` still works on it with every other check (`rebuild.ts`, `accept.ts`; `bt102.test.ts`).
 - M17. Running `accept` or `close` again posts no second accept comment (`accept.ts` `recordAcceptance`; `bt102.test.ts`).
 
 **Refusals.** `github-bounty.ts`: `github-bounty-not-yours`, `github-bounty-mismatch`; `unknown-bounty`, `record-corrupt`, `record-write-failed`, `bounty-busy` (`bounty-file.ts`).
@@ -186,7 +187,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 **Guarantees.**
 - BD1. The board never lists, renders, stores or offers a private repository, and one that turns private leaves its pages, feed and lists at the next refresh or at once at render (`box-platform/src/refresh.ts`; `tests/platform/refresh.test.ts`, `pages.test.ts`, `machine.test.ts`) — hard stop 2, board side.
 - BD2. The poster's comment asks for the acceptance; the website's record of it is final. It changes only after a refund in full, before any other payment or a solver's "I got paid", by a later accept naming another solution while the recorded one is not merged. The board counts a merge as the tool does: a solution is owed when an accept stands, or, with none, when GitHub merged it into the bounty branch (merge commit readable and not its own head) and its author is not the poster. One pushed by hand is shown as such and counts only through an accept. A recorded or provider payment still names the solver it went to (`merge-counts.ts`, `payments.ts`; `tests/platform/s10-merge.test.ts`, `payments.test.ts`).
-- BD3. The board looks at GitHub every minute, on at most six reads a run: what changed in the last 10 minutes is read first, open bounties are due again after a minute, closed ones after an hour unless accepted and not yet paid, which are read as open ones are, and only the full search, every 15 minutes, removes what is gone (`refresh.ts`, `worker.ts`; `tests/platform/pf28.test.ts`).
+- BD3. The board looks at GitHub every minute, on at most six reads a run: what changed in the last 10 minutes is read first, a bounty whose issue is open with nothing accepted and nothing paid (or in dispute) is due again after a minute, every other one (accepted, paid or closed) after an hour, and only the full search, every 15 minutes, removes what is gone (`refresh.ts`, `worker.ts`; `tests/platform/pf28.test.ts`, `tests/platform/ac1.test.ts`).
 
 ## Refusals fitting no single stage
 

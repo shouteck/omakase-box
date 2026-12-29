@@ -13,7 +13,10 @@
 //   6. More positionals than the command takes is a usage error naming the extra word.
 //   7. "-" alone is a positional (standard input), never an option.
 
+import { CLOSE_WORDS } from './how-to.js';
+
 /** The whole answer to a command or an option that does not exist. */
+
 export const UNKNOWN_USAGE = 'omakase-box help lists the commands';
 
 export class BountyUsage extends Error {
@@ -94,7 +97,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   },
   close: {
     label: 'omakase-box close', usage: 'omakase-box close [<id>] [--repo <path>]',
-    blurb: 'end the bounty and remove its branch; if you accepted nothing, nothing is owed',
+    blurb: CLOSE_WORDS,
     example: 'omakase-box close bt-a1b2c3d4e5f6',
     positionals: 1,
     values: { '--repo': REPO }

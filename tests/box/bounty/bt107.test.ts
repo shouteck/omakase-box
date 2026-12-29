@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { acceptText } from '../../../packages/box-bounty/accept.js';
-import { acceptBounty, loadRecord, lookBounty, postBounty, standingAccept } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, closeBounty, loadRecord, lookBounty, postBounty, standingAccept } from '../../../packages/box-bounty/index.js';
 import { acceptOnly, mergeAndAccept } from './finish.js';
 import { fixture, refused, type GithubFixture } from './github-fixture.js';
 import { git, runRoot } from './support.js';
@@ -44,7 +44,8 @@ describe('BT107 — accept on a posted bounty names the pull request and commit'
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
     mergeAndAccept(repo, id, 1, { commit: sha });
-    expect(loadRecord(repo, id).stage).toBe('closed');
+    closeBounty(repo, id);
+    expect(issueState(g)).toBe('closed');
     expect(acceptCommentsOf(g)).toEqual([acceptText(id, 1, sha)]);
   }));
 
@@ -57,7 +58,8 @@ describe('BT107 — accept on a posted bounty names the pull request and commit'
     refused(() => acceptOnly(repo, id, 2, { commit: second }), 'already-accepted');
     expect(commentsOf(g)).toEqual([acceptText(id, 1, first)]);
     expect(headOf(repo)).toBe(before);
-    expect(loadRecord(repo, id).stage).toBe('closed');
+    closeBounty(repo, id);
+    expect(issueState(g)).toBe('closed');
   }));
 
   it('merged then accepted, with nothing accepted before: GitHub gets the same one comment', () => fixture(g => {
@@ -65,7 +67,10 @@ describe('BT107 — accept on a posted bounty names the pull request and commit'
     const sha = g.pr('solver');
     mergeAndAccept(repo, id, 1, { commit: sha });
     expect(acceptCommentsOf(g)).toEqual([acceptText(id, 1, sha)]);
+    expect(issueState(g)).toBe('open');
+    closeBounty(repo, id);
     expect(issueState(g)).toBe('closed');
+    expect(acceptCommentsOf(g)).toHaveLength(1);
   }));
 
   it('a second computer that never made the bounty reads the accept from GitHub: the standing accept names the pull request and commit', () => fixture(g => {
@@ -90,10 +95,13 @@ describe('BT107 — accept on a posted bounty names the pull request and commit'
     expect(lastNothing).toBe(`next: omakase-box accept ${id} 1 ${short} (you then owe @solver $5)`);
     acceptBounty(repo, id, 1, first);
     const accepted = box(repo, ['look', id, '1']);
-    expect(accepted.stdout.trimEnd().split('\n').at(-1)).toBe('next: #1 is accepted');
+    expect(accepted.stdout.trimEnd().split('\n').at(-1)).toBe(`next: omakase-box close ${id}`);
+    expect(accepted.stdout.trimEnd().split('\n').at(-2)).toBe('#1 is accepted');
     g.pr('other');
     const other = box(repo, ['look', id, '2']);
-    expect(other.stdout.trimEnd().split('\n').at(-1)).toBe('next: #1 is accepted');
+    expect(other.stdout.trimEnd().split('\n').slice(-2)).toEqual(['#1 is accepted', `next: omakase-box close ${id}`]);
+    closeBounty(repo, id);
+    expect(box(repo, ['look', id, '1']).stdout.trimEnd().split('\n').at(-1)).toBe('next: #1 is accepted');
   }, undefined, undefined, 5), 120000);
 
   it('accept 2 names pull request 2 after pull request 1 moved: the old commit of 1 is refused, pull request 2 is merged and its accept names it', () => fixture(g => {

@@ -1,6 +1,7 @@
 // One refresh, run every minute: search, then repositories (the private rule comes first), then the bounties due, first
 // in line first, then the longest unread, until the budget ends. Whatever is left waits for the next refresh.
-// Merging a pull request does not change the issue on GitHub, so open bounties are read every minute whatever search says.
+// Merging a pull request does not change the issue on GitHub, so a bounty whose issue is open, with nothing accepted and
+// nothing paid, is read every minute whatever search says; every other one is read hourly, and sooner when its issue changes.
 import { RepositoryUnanswered } from './github.js';
 import { MINIMUM_REWARD_USD, readFormat } from '../../box-bounty/format.js';
 import { mergedByGitHub } from '../../box-bounty/decisions.js';
@@ -9,12 +10,13 @@ import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository } 
 import { defaultMaximum } from './automatic.js';
 import { aboveMaximumKey, claimedBefore, claimText, type Db, getMeta, getMetas, log, logStatements, metaStatement, promiseKey, purgeRepository, removeBounty, REWARD_CHANGED, rewardSeen, runAll, setMeta, type Statement, isGone, isOwed, OWED } from './store.js';
 import { REWARD_REMOVED } from './charge.js';
+import { UNSETTLED_WHERE } from './query.js';
 
 const SEARCH = '/search/issues?q=is%3Aissue%20is%3Apublic%20label%3Abox-bounty&per_page=100&sort=updated&order=desc';
 const SEARCH_PAGES = 10; // GitHub search answers at most 1,000 results.
 const REPOSITORY_STALE_MS = 15 * 60000;
-const OPEN_STALE_MS = 60000;
-const CLOSED_STALE_MS = 60 * 60000;
+const LIVE_STALE_MS = 60000;
+const SETTLED_STALE_MS = 60 * 60000;
 const FULL_SEARCH_EVERY_MS = 15 * 60000;
 /** How far back the short search of every other run looks. */
 const CHANGED_WITHIN_MS = 10 * 60000;
@@ -498,15 +500,18 @@ export async function refresh(env: Env): Promise<RefreshResult> {
     for (const { name } of repositories.results) await readRepository(env, github, name, now).catch(skipUnanswered);
     // A bounty's turn is spent when it starts: one cut off by the budget keeps what it stored and stays due, behind the
     // others that waited longer, so a bounty that needs more reads than a run has can never hold up the rest.
-    const openStale = now - OPEN_STALE_MS;
-    const closedStale = now - CLOSED_STALE_MS;
-    const due = await db.prepare(`SELECT id, repository, issue_number, seen_at, issue_state, details_read_at AS at FROM bounties
-      WHERE gone_at IS NULL AND details_read_at <= ? AND (issue_state = 'open' OR details_read_at <= ?) ORDER BY at, id`)
-      .bind(openStale, closedStale).all<{ id: string; repository: string; issue_number: number; seen_at: number; issue_state: string; at: number }>();
+    const liveStale = now - LIVE_STALE_MS;
+    const settledStale = now - SETTLED_STALE_MS;
+    // AC1: the pace goes by the acceptance and the payment, not by the issue alone: an accepted bounty's issue stays open
+    // until the poster closes it. Worked out from what is held now, so a payment taken back brings the faster pace back.
+    const live = `(b.issue_state = 'open' AND NOT EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id) AND ${UNSETTLED_WHERE.join(' AND ')})`;
+    const due = await db.prepare(`SELECT id, repository, issue_number, seen_at, issue_state, details_read_at AS at, ${live} AS live FROM bounties b
+      WHERE gone_at IS NULL AND details_read_at <= ? AND (details_read_at <= ? OR ${live}) ORDER BY at, id`)
+      .bind(liveStale, settledStale).all<{ id: string; repository: string; issue_number: number; seen_at: number; issue_state: string; at: number; live: number }>();
     for (const row of due.results) {
       const spent = github.used;
       const mark = (at: number) => db.prepare('UPDATE bounties SET details_read_at = ? WHERE id = ?').bind(at, row.id).run();
-      await mark(row.issue_state === 'open' ? openStale : closedStale);
+      await mark(row.live === 1 ? liveStale : settledStale);
       try {
         if (row.seen_at < completeAt && (row.issue_state === 'open' || await isOwed(db, row.id)) && !await readIssueAgain(env, github, row.id, row.repository, row.issue_number, now)) continue;
         await readPullRequests(env, github, row.id, row.repository);

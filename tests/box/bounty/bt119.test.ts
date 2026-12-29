@@ -130,12 +130,12 @@ describe('BT119 — how a bounty stands is read from GitHub', { timeout: 120000 
     const result = closeBounty(g.repo, g.id);
     expect(result.outcome).toBe('accepted');
     // main does not have the merge yet, so the branch is its only holder and stays.
-    expect(result.lines).toEqual(['Accepted: #1 by @solver.', `Branch kept: ${bountyBranch(g)} has commits that are not in main`]);
+    expect(result.lines).toEqual([`Closed: ${g.id}.`, 'Accepted: #1 by @solver.', `Branch kept: ${bountyBranch(g)} has commits that are not in main`]);
     expect(comments(g)).toEqual([acceptText(g.id, 1, sha)]);
     expect(issue(g).state).toBe('closed');
     expect(statusOf(g)).not.toContain('next:');
     onBare(g, ['update-ref', 'refs/heads/main', tipOf(g)]);
-    expect(closeBounty(g.repo, g.id).lines).toEqual(['Accepted: #1 by @solver.']);
+    expect(closeBounty(g.repo, g.id).lines).toEqual([`Closed already: ${g.id}.`, 'Accepted: #1 by @solver.']);
     expect(hasBranch(g)).toBe(false);
     expect(comments(g)).toHaveLength(1);
   }));

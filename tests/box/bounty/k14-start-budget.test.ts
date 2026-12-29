@@ -100,7 +100,7 @@ const BUDGET: Record<string, { git: number; gh: number }> = {
   // P5: the record keeps no acceptance, so both read it from GitHub (status-accepted gh 5 to 7; close-ended gh 5 to 8, which
   // includes a second, fresh read of the pull request and of the issue before anything is finished).
   'status-accepted': { git: 8, gh: 8 }, // BT32: +6 — same refresh + import as status-posted
-  'close-ended': { git: 19, gh: 9 }, // BT104: +1, the acting-on line's read of the remote setting.
+  'close-ended': { git: 19, gh: 10 }, // AC1: +1 gh — `close` closes the issue after an accept, which `accept` leaves open. BT104: +1, the acting-on line's read of the remote setting.
   'close-reason': { git: 11, gh: 10 }, // P2: the target is a posted bounty (there are no drafts), so the close reads and writes GitHub.
   'status-end': { git: 4, gh: 3 }, // BT117: the posting copy reads GitHub too; BT32: +6 — same refresh + import as status-posted
 };

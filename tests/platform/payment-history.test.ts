@@ -91,7 +91,7 @@ describe.each(['stripe'] as const)('payment history: %s', rail => {
 
   it('a bounty taken off by its own issue and put back is still paid', async () => {
     await save(); await readOnce(); const before = await charge(); forget();
-    issue.rawBody = 'No block here.'; await ticks(40); expect(await held()).toBe(false); expect(await charge()).toEqual(before);
+    issue.rawBody = 'No block here.'; await ticks(70); expect(await held()).toBe(false); expect(await charge()).toEqual(before);
     delete issue.rawBody; await ticks(40);
     expect(await held()).toBe(true); expect(await charge()).toEqual(before); expect(count()).toBe(1);
   });

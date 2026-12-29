@@ -463,8 +463,10 @@ describe('two copies finish a bounty once', { timeout: 180000 }, () => {
     const done = second.on(() => mergeAndAccept(second.repo, world.id, 1, { commit: world.waitingPr }));
     expect(done).toMatchObject({ posted: false, amount: 25 });
     expect(world.state().comments).toHaveLength(1);
-    expect(world.state().issues[0]!.state).toBe('closed');
+    expect(world.state().issues[0]!.state).toBe('open');
     second.on(() => closeBounty(second.repo, world.id));
+    expect(world.state().issues[0]!.state).toBe('closed');
+    expect(world.state().comments).toHaveLength(1);
     expect(world.state().prs[0]!.merged).toBe(true);
   }, solver));
 
