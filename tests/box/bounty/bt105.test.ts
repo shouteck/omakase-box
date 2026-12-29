@@ -167,6 +167,7 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
         ['a recorded payment', { state: 'recorded' }, true],
         ['a confirmed payment', { state: 'confirmed' }, true],
         ['a payment that says it was not received', { state: 'says-not-received' }, true],
+        ['a payment in dispute', { state: 'disputed', charge: { state: 'disputed' } }, true],
       ];
       for (const [label, payment, refuse] of cases) {
         withBoard(board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, payment } } } }, () => {

@@ -113,7 +113,7 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
       [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'stripe' } }, `${id} paid $45 through Stripe`],
       [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'paypal' } }, `${id} paid $45 through PayPal`],
       [{ state: 'confirmed', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID }, solver_says: { by: 'solver', word: 'received', at: PAID } }, `${id} paid $45; you said you received it`],
-      [{ state: 'says-not-received', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID }, solver_says: { by: 'solver', word: 'not-received', at: PAID } }, `${id} marked as paid; confirm it: ${page}`]
+      [{ state: 'disputed', owed: { to: 'solver', amount: 45 }, charge: { state: 'disputed' } }, `${id} accepted; the payment is in dispute`],
     ];
     for (const [payment, line] of states) {
       route(`/bounties/${id}.json`, detail(bare, id, payment, number));

@@ -598,6 +598,8 @@
 @media(max-width:1000px){.om .stage{padding:14px}}
 @media(max-width:1000px){.om .act .a{font-size:34px;line-height:40px}}
 @media(max-width:680px){.om .id h1{font-size:24px;line-height:28px}.om .id .av{width:40px;height:40px}.om .act{flex-wrap:wrap;padding:20px;gap:14px;margin-bottom:32px}.om .act .av{width:48px;height:48px}.om .act .bs{width:100%}.om .act .bs .btn{flex:1}.om .stages{grid-template-columns:1fr 1fr;gap:8px}.om .stage .v{font-size:28px;line-height:36px}.om .lst .chip{display:none}.om .lst .end2{gap:10px}}
+/* A disputed row has no other words saying so, so its chip stays on a phone. */
+@media(max-width:680px){.om .lst .chip.ended{display:inline-flex;padding:0 10px}}
 
 /* 4c(iii): How you pay, as drawn in design/you.html (the drawing's own rules, copied as they are). */
 .tog{width:44px;height:26px;border-radius:13px;background:var(--ok);position:relative;display:inline-block}.om.dark .tog,.tog{background:#2f8f52}.tog::after{content:'';position:absolute;right:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff}

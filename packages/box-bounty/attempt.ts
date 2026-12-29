@@ -290,7 +290,8 @@ function acceptedLine(id: string, view: BountyView | null, poster: string | null
   const amount = fact.amount === null ? null : `$${fact.amount}`;
   const notReady = fact.charge === 'solver-not-ready' || fact.charge === 'solver-disconnected';
   switch (fact.payment) {
-    case 'recorded': case 'says-not-received':
+    case 'disputed': return `${id} accepted; the payment is in dispute`;
+    case 'recorded':
       if (fact.stripe === true) return `${id} paid${amount === null ? '' : ` ${amount}`} through Stripe`;
       if (fact.paypal === true) return `${id} paid${amount === null ? '' : ` ${amount}`} through PayPal`;
       return `${id} marked as paid; confirm it: ${fact.page}`;
