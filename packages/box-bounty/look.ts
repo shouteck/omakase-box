@@ -6,7 +6,7 @@ import { loadRecord } from './record.js';
 import type { BountyRecord } from './record.js';
 
 // `look` is a print path: the change the solver's pull request makes against
-// the commit the bounty named, computed on objects the tool already fetched.
+// the commit it is compared from (collect.ts), computed on objects the tool already fetched.
 // Nothing is checked out, no folder is made, nothing is left to remove and
 // nothing a solver wrote runs — the reads below are diffs over objects, and
 // --no-ext-diff/--no-textconv keep solver-selected programs out of them.
@@ -54,9 +54,8 @@ function namesWithinCap(files: readonly string[]): readonly string[] {
 export function lookBounty(root: string, id: string, n: number, options: { readonly full?: boolean } = {}): LookResult {
   const record = loadRecord(root, id);
   const solution = checkedSolution(root, record, n);
-  sayBeneath(root, record);
-  // The diff runs against the commit the bounty was made on: the published commit.
-  const from = record.github!.commit;
+  const from = solution.from;
+  sayBeneath(root, record, from);
   const diffArgs = ['--no-ext-diff', '--no-textconv', '--no-renames'];
   const files = gitOutcome(root, ['diff', ...diffArgs, '--name-only', '-z', from, solution.commit]).stdout.split('\0').filter(Boolean);
   const own = `git diff --no-ext-diff --no-textconv --stat ${from} ${solution.commit}`;

@@ -310,13 +310,13 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     expect(pr.title).toBe('Solution: Fix &lt;b> @someone fixes #3 ## Injected [link](https://evil.example)');
     expect(pr.title.includes('\n')).toBe(false);
     expect(pr.body).toBe(bodyOf(board, id, 'solver'));
-    const long = pullRequestText(id, { repository: 'owner/project', bountyBranch: `box-bounty/${id}`, baseCommit: 'a'.repeat(40), reward: 45, paysOnMerge: true, owner: 'owner', open: true, title: 'x'.repeat(400), issueNumber: 61 }, 'solver1', board);
+    const long = pullRequestText(id, { repository: 'owner/project', bountyBranch: `box-bounty/${id}`, reward: 45, paysOnMerge: true, owner: 'owner', open: true, title: 'x'.repeat(400), issueNumber: 61 }, 'solver1', board);
     expect(long.title.length).toBe(256);
     expect(long.title.startsWith('Solution: xxx')).toBe(true);
   }));
 
   it('a bounty with no reward: the first line says so, and there is no owed line', () => {
-    const text = pullRequestText('bt-0123456789ab', { repository: 'owner/project', bountyBranch: 'box-bounty/bt-0123456789ab', baseCommit: 'a'.repeat(40), reward: 0, paysOnMerge: true, owner: 'owner', open: true, title: 'T', issueNumber: 7 }, 'solver1', board);
+    const text = pullRequestText('bt-0123456789ab', { repository: 'owner/project', bountyBranch: 'box-bounty/bt-0123456789ab', reward: 0, paysOnMerge: true, owner: 'owner', open: true, title: 'T', issueNumber: 7 }, 'solver1', board);
     expect(text.body).toBe(`For the bounty in #7.\n\n[See the bounty on Omakase Box](${board}/b/bt-0123456789ab/)`);
     expect(text.title).toBe('Solution: T');
   });

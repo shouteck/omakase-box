@@ -15,7 +15,7 @@ export function llmsText(origin: string): string {
 ${HOW_TO.replaceAll('https://omakasebox.dev', () => origin)}
 ## Without the tool
 
-Fork the repository, branch from answer.branch at answer.base_commit, and open one pull request into answer.branch. Accepted or merged, it earns the reward.
+Fork the repository, branch from answer.branch, and open one pull request into answer.branch. Accepted or merged, it earns the reward.
 
 ## More
 

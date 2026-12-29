@@ -94,7 +94,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   },
   close: {
     label: 'omakase-box close', usage: 'omakase-box close [<id>] [--repo <path>]',
-    blurb: 'end a bounty without a solution',
+    blurb: 'end the bounty and remove its branch; if you accepted nothing, nothing is owed',
     example: 'omakase-box close bt-a1b2c3d4e5f6',
     positionals: 1,
     values: { '--repo': REPO }
@@ -113,7 +113,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     example: 'omakase-box discover',
     positionals: 0,
     switches: {
-      '--json': { help: 'print one JSON document (schema box-bounty/discover@3) instead of text' }
+      '--json': { help: 'print one JSON document (schema box-bounty/discover@4) instead of text' }
     }
   },
   take: {
@@ -136,7 +136,7 @@ const BASE_COMMANDS: Readonly<Record<string, CommandSpec>> = {
 export const BOUNTY_COMMANDS: Readonly<Record<string, CommandSpec>> = Object.fromEntries(Object.entries(BASE_COMMANDS).map(([name, spec]) =>
   spec.switches?.['--json'] !== undefined ? [name, spec] : [name, {
     ...spec, // the usage string is left as it was: the entry points print it in the top-level listing (BT61: text is byte-identical)
-    switches: { ...(spec.switches ?? {}), '--json': { help: `print one JSON document (schema box-bounty/${name}@${({ close: 2 } as Record<string, number>)[name] ?? 1}) instead of text` } }
+    switches: { ...(spec.switches ?? {}), '--json': { help: `print one JSON document (schema box-bounty/${name}@${({ close: 2, accept: 2 } as Record<string, number>)[name] ?? 1}) instead of text` } }
   }]));
 
 export interface ParsedOptions {

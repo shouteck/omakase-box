@@ -61,13 +61,13 @@ describe('BT61: a document per command', { timeout: 300000 }, () => {
     expect(String(posted['destination'])).toContain(issue.url.split('/issues/')[0]!.replace('https://github.com/', ''));
   }));
 
-  it('accept: the choice recorded, and the bounty branch finished once the solution is merged', () => world.run(() => {
+  it('accept: the choice recorded, and the bounty branch left for close', () => world.run(() => {
     pr('solver-a', {}, `box-bounty/${id}`, `box-bounty/${id}`);
     box(repo, ['look', id, '1']);
     mergeByHand(repo, id, 1, prHead(Number(1)) ?? '');
     const accepted = doc(repo, ['accept', id, '1', prHead(Number(1)) ?? '', '--json']);
-    expect(accepted['schema']).toBe('box-bounty/accept@1');
-    expect(accepted).toMatchObject({ id, n: 1, solver: 'solver-a', posted: true, amount: 10, branchKept: null });
+    expect(accepted['schema']).toBe('box-bounty/accept@2');
+    expect(accepted).toMatchObject({ id, n: 1, solver: 'solver-a', posted: true, amount: 10 });
     expect(accepted['commit']).toMatch(/^[a-f\d]{40}$/);
     expect(Array.isArray(accepted['notices'])).toBe(true);
   }));

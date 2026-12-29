@@ -20,7 +20,7 @@ export const HOW_TO = [
   "omakase-box look <id> <n>",
   "# accept one; this does not merge it",
   "omakase-box accept <id> <n> <commit>",
-  "# or end the bounty without a solution; nothing is owed",
+  "# end the bounty and remove its branch; if you accepted nothing, nothing is owed",
   "omakase-box close <id>",
   "```",
   "",

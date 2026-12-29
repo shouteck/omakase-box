@@ -18,7 +18,7 @@ const FEED_INPUTS = Object.keys(FIND_BOUNTIES.inputs);
 
 export const NOT_ON_BOARD = 'This bounty is not on Omakase Box. It may be mistyped, on a private repository (never listed), or not yet read from GitHub. Next: search the list (find_bounties, or /bounties.json).';
 
-type EntryRow = Pick<BountyRow, 'id' | 'title' | 'amount' | 'poster' | 'repository' | 'language' | 'created_at' | 'work_commit' | 'issue_number' | 'changed'>;
+type EntryRow = Pick<BountyRow, 'id' | 'title' | 'amount' | 'poster' | 'repository' | 'language' | 'created_at' | 'issue_number' | 'changed'>;
 
 type Solutions = { open: number; total: number };
 
@@ -35,7 +35,7 @@ function entryOf(row: EntryRow, state: string, solutions: Solutions, origin: str
     solutions,
     posted_at: row.created_at,
     age_days: Math.max(0, Math.floor((now - Date.parse(row.created_at)) / DAY)),
-    answer: { branch: `box-bounty/${row.id}`, base_commit: row.work_commit },
+    answer: { branch: `box-bounty/${row.id}` },
     links: { page: `${origin}/b/${row.id}/`, issue: `${base}/issues/${row.issue_number}`, detail: `${origin}/bounties/${row.id}.json` }
   };
 }
@@ -80,7 +80,7 @@ export async function findBounties(env: Env, q: URLSearchParams, now: number, or
     else { where.push(newer); after.push(at.created_at, at.created_at, at.id); }
   }
   const order = sort === 'reward' ? 'b.amount DESC, b.created_at DESC, b.id' : 'b.created_at DESC, b.id';
-  const rows = (await env.DB.prepare(`SELECT b.id, b.title, b.amount, b.poster, b.repository, r.language, b.created_at, b.work_commit, b.issue_number, ${REWARD_CHANGED} AS changed, ${OPEN_COUNT} AS open_pulls, (SELECT COUNT(*) FROM pull_requests p WHERE p.bounty_id = b.id AND ${SOLUTION}) AS all_pulls ${FROM_LISTED} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ?`)
+  const rows = (await env.DB.prepare(`SELECT b.id, b.title, b.amount, b.poster, b.repository, r.language, b.created_at, b.issue_number, ${REWARD_CHANGED} AS changed, ${OPEN_COUNT} AS open_pulls, (SELECT COUNT(*) FROM pull_requests p WHERE p.bounty_id = b.id AND ${SOLUTION}) AS all_pulls ${FROM_LISTED} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ?`)
     .bind(...values, ...after, limit + 1).all<EntryRow & { open_pulls: number; all_pulls: number }>()).results;
   const shown = rows.slice(0, limit);
   const last = shown[shown.length - 1];

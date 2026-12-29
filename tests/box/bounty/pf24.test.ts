@@ -74,7 +74,7 @@ describe('discover', () => {
     expect(ids(result)).toEqual([`bt-${hex(1)}`, `bt-${hex(2)}`]);
     expect(result.unreadable).toBe(1);
     expect(renderDiscover(result).join('\n')).toContain(`bt-${hex(1)}  $45\n  "Fix it"\n  example-org/ledger\n\nbt-`);
-    expect((fields.see(discoverDocument(result)) as any).bounties[0]).toMatchObject({ paysOnMerge: null, language: null, owner: null, solutionsOpen: null, ageDays: null, branch: null, baseCommit: null, page: null });
+    expect((fields.see(discoverDocument(result)) as any).bounties[0]).toMatchObject({ paysOnMerge: null, language: null, owner: null, solutionsOpen: null, ageDays: null, branch: null, page: null });
   });
 
   it('prints three open bounties in the layout: the count, each bounty, one next command', () => {
@@ -135,7 +135,7 @@ describe('discover', () => {
     expect(controlledLines.filter(line => line.startsWith('  "'))).toHaveLength(1);
     expect(lines.slice(-2)).toEqual(['2 entries could not be read.', 'next: omakase-box look <id>']);
     const document = fields.see(discoverDocument(result)) as any;
-    expect(document.schema).toBe('box-bounty/discover@3');
+    expect(document.schema).toBe('box-bounty/discover@4');
     expect(document.foreignFields).toEqual(expect.arrayContaining([{ field: 'bounties[].title', source: 'other account' }]));
     expect(Object.keys(document).sort()).toEqual(['board', 'bounties', 'foreignFields', 'next', 'schema', 'unreadable']);
   });

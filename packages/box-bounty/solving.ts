@@ -19,7 +19,7 @@ export interface DiscoveredBounty {
   /** Null: the website's answer does not say. */
   readonly paysOnMerge: boolean | null; readonly language: string | null; readonly owner: string | null;
   readonly solutionsOpen: number | null; readonly ageDays: number | null;
-  readonly branch: string | null; readonly baseCommit: string | null; readonly page: string | null;
+  readonly branch: string | null; readonly page: string | null;
 }
 export interface DiscoverResult {
   readonly board: string;
@@ -48,7 +48,7 @@ function entryOf(raw: unknown): DiscoveredBounty | null {
     language: textOf(e['repository']?.['language'], LANGUAGE), owner: textOf(e['poster']),
     solutionsOpen: num(e['solutions']?.['open']), ageDays: num(e['age_days']),
     branch: e['answer']?.['branch'] === `box-bounty/${id}` ? e['answer']['branch'] as string : null,
-    baseCommit: textOf(e['answer']?.['base_commit'], /^[a-f\d]{40}$/), page: textOf(e['links']?.['page'], /^https?:\/\/[^\s"]+$/)
+    page: textOf(e['links']?.['page'], /^https?:\/\/[^\s"]+$/)
   };
 }
 
@@ -109,9 +109,9 @@ export function renderDiscover(result: DiscoverResult): string[] {
   return lines;
 }
 
-/** The --json document (box-bounty/discover@3): the same read, one document, with whose words each stranger's field is. */
+/** The --json document (box-bounty/discover@4): the same read, one document, with whose words each stranger's field is. */
 export const discoverDocument = (result: DiscoverResult): object => ({
-  schema: 'box-bounty/discover@3', board: result.board,
+  schema: 'box-bounty/discover@4', board: result.board,
   bounties: result.bounties, unreadable: result.unreadable,
   next: result.bounties.length === 0 ? null : 'omakase-box look <id>',
   foreignFields: [{ field: 'bounties[].title', source: 'other account' }, { field: 'bounties[].owner', source: 'other account' }]

@@ -12,40 +12,39 @@ import type { BountyRecord } from './record.js';
 import { requireRepository } from './repository.js';
 import { readStored } from './keep.js';
 
-// The commits a merge brings in that `look` does not show: beneath the posted one, on neither the current nor the main branch.
+// The commits a merge brings in that `look` does not show: beneath the one the change is shown from, on neither the current nor the main branch.
 const BENEATH_SHOWN = 20;
-export function beneath(root: string, record: BountyRecord): string | null {
+export function beneath(root: string, record: BountyRecord, from: string): string | null {
   const publication = record.github;
   if (publication.state !== 'posted') return null;
-  const listed = gitOutcome(root, ['log', '--format=%H %s', publication.commit, '--not', 'HEAD', ...mainBranch(root, publication.repository)?.refs ?? []]);
-  if (listed.status !== 0) return `commits beneath ${publication.commit.slice(0, 12)} that could not be compared with this copy's main branch`;
+  const listed = gitOutcome(root, ['log', '--format=%H %s', from, '--not', 'HEAD', ...mainBranch(root, publication.repository)?.refs ?? []]);
+  if (listed.status !== 0) return `commits beneath ${from.slice(0, 12)} that could not be compared with this copy's main branch`;
   const commits = listed.stdout.split('\n').filter(line => line !== '');
   if (commits.length === 0) return null;
-  return `${commits.length} commit(s) this copy's main branch lacks, beneath the posted commit: ${commits.slice(0, BENEATH_SHOWN).map(line => `${line.slice(0, 12)} ${showPath(line.slice(41))}`).join(', ')}${commits.length > BENEATH_SHOWN ? `, and ${commits.length - BENEATH_SHOWN} more` : ''}`;
+  return `${commits.length} commit(s) this copy's main branch lacks, beneath the commit the change is shown from: ${commits.slice(0, BENEATH_SHOWN).map(line => `${line.slice(0, 12)} ${showPath(line.slice(41))}`).join(', ')}${commits.length > BENEATH_SHOWN ? `, and ${commits.length - BENEATH_SHOWN} more` : ''}`;
 }
 
 // Once per process: the command that rebuilds a record can be the `look` that follows.
 const beneathSaid = new Set<string>();
-export function sayBeneath(root: string, record: BountyRecord): void {
-  const lacking = beneathSaid.has(`${root} ${record.id}`) ? null : beneath(root, record);
+export function sayBeneath(root: string, record: BountyRecord, from: string): void {
+  const lacking = beneathSaid.has(`${root} ${record.id}`) ? null : beneath(root, record, from);
   beneathSaid.add(`${root} ${record.id}`);
   if (lacking !== null) emitMergeNotice(`${record.id} — look does not show ${lacking}`);
 }
 
-// The posted commit, fetched when this copy lacks it. A closed bounty's branch may be gone, so there it is only tried.
-function fetchPostedCommit(root: string, repository: string, branch: string, commit: string, open: boolean): void {
-  const held = (): boolean => gitOutcome(root, ['cat-file', '-e', `${commit}^{commit}`]).status === 0;
-  if (held()) return;
+// The posted commit, fetched with the bounty branch when this copy lacks it. Only a try: the branch may be gone or
+// rewritten, and a command that needs the commit looks for it itself.
+function fetchPostedCommit(root: string, repository: string, branch: string, commit: string): void {
+  if (gitOutcome(root, ['cat-file', '-e', `${commit}^{commit}`]).status === 0) return;
   try { remoteGit(root, repository, ['fetch', '--no-tags', '--no-recurse-submodules', `refs/heads/${branch}`]); }
-  catch (error) { if (open || !(error instanceof BountyRefused)) throw error; }
-  if (open && !held()) invalid('github-branch-changed', `${branch} moved while it was read; nothing was recorded; next: rerun the same command`);
+  catch (error) { if (!(error instanceof BountyRefused)) throw error; }
 }
 
 /** A bounty read from GitHub as a record of this process. */
 export function saveBounty(root: string, found: GitHubBounty): BountyRecord {
   const { id, repository, account, branch, commit, issue } = found;
   const open = issue.state === 'open';
-  fetchPostedCommit(root, repository, branch, commit, open);
+  fetchPostedCommit(root, repository, branch, commit);
   const publication: GitHubPublication = {
     repository,
     account,

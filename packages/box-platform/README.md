@@ -51,7 +51,7 @@ The feed and the tools answer from one builder, `src/feed.ts`. A bounty that owe
 
 The MCP server is written by hand (`src/mcp.ts`): the SDK's server brings a web framework to a Worker with 10 ms of CPU. The SDK's client is a development dependency, and the tests connect through it.
 
-To take a bounty, branch from `answer.branch` at `answer.base_commit` and open a pull request into `answer.branch`. A draft is not shown as a solution until it is marked ready. The CLI equivalents are `omakase-box take <id>` and `omakase-box submit <id>`; MCP only reads.
+To take a bounty, branch from `answer.branch` and open a pull request into `answer.branch`. A draft is not shown as a solution until it is marked ready. The CLI equivalents are `omakase-box take <id>` and `omakase-box submit <id>`; MCP only reads.
 
 ## Signing in
 

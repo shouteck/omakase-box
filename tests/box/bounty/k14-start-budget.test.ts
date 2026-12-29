@@ -88,17 +88,19 @@ const BUDGET: Record<string, { git: number; gh: number }> = {
   'status-posted': { git: 14, gh: 8 }, // BT117: status asks local Git whether an open solution is already in this copy's main branch
   // BT32: +9 — `look` is a fetching surface; collecting the answer also
   // appends the `solution` chain event and pushes it.
-  'look-pr': { git: 28, gh: 7 }, // BT117: the posting copy reads GitHub too; BT107: +1 gh — the look's last next line reads the poster's accept comments for a posted bounty
-  'look': { git: 28, gh: 7 }, // BT118: no solution is stored, so a second look reads and checks the pull request as the first does. BT117: the posting copy reads GitHub too; BT107: +4 git, +1 gh — the last next line reads the poster's accept comments (the throttle does not serve that read, and each read starts git)
-  'look-full': { git: 28, gh: 7 }, // BT118: as look. BT117: the posting copy reads GitHub too; BT107: +1 gh, as look
+  'look-pr': { git: 30, gh: 7 }, // BT117: the posting copy reads GitHub too; BT107: +1 gh — the look's last next line reads the poster's accept comments for a posted bounty
+  'look': { git: 30, gh: 7 }, // BT118: no solution is stored, so a second look reads and checks the pull request as the first does. BT117: the posting copy reads GitHub too; BT107: +4 git, +1 gh — the last next line reads the poster's accept comments (the throttle does not serve that read, and each read starts git)
+  'look-full': { git: 30, gh: 7 }, // BT118: as look. BT117: the posting copy reads GitHub too; BT107: +1 gh, as look
   // BT32: +11 — the merge appends `solution`/`merged` events and pushes the
   // chain on top of the refresh the command already pays.
-  // `accept` of a solution merged here: the choice is read and recorded, then the bounty branch is finished.
-  'accept': { git: 52, gh: 17 },
+  // PC1: a solution is compared from the closest commit of three candidates, +2 Git starts on `look`. `accept` only records the
+  // choice; `close` does the bounty branch, so those starts moved to close-ended. The pull request is not marked merged
+  // between the two, so status-accepted reads its files (+1 gh).
+  'accept': { git: 5, gh: 10 },
   // P5: the record keeps no acceptance, so both read it from GitHub (status-accepted gh 5 to 7; close-ended gh 5 to 8, which
   // includes a second, fresh read of the pull request and of the issue before anything is finished).
-  'status-accepted': { git: 8, gh: 7 }, // BT32: +6 — same refresh + import as status-posted
-  'close-ended': { git: 8, gh: 8 }, // BT104: +1, the acting-on line's read of the remote setting.
+  'status-accepted': { git: 8, gh: 8 }, // BT32: +6 — same refresh + import as status-posted
+  'close-ended': { git: 19, gh: 9 }, // BT104: +1, the acting-on line's read of the remote setting.
   'close-reason': { git: 11, gh: 10 }, // P2: the target is a posted bounty (there are no drafts), so the close reads and writes GitHub.
   'status-end': { git: 4, gh: 3 }, // BT117: the posting copy reads GitHub too; BT32: +6 — same refresh + import as status-posted
 };

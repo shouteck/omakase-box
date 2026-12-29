@@ -165,7 +165,7 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     git(bare, ['update-ref', `refs/heads/${pub.branch}`, stray]);
     expect(lookBounty(repo, id, 2).files).toEqual(['app.txt']);
     // The branch is not this tool's to remove, so close keeps it and says so.
-    expect(closeBounty(repo, id).branchKept).toContain('changed outside the tool');
+    expect(closeBounty(repo, id).branchKept).toContain('has commits that are not in main');
     expect(git(bare, ['rev-parse', `refs/heads/${pub.branch}`])).toBe(stray);
   }));
 

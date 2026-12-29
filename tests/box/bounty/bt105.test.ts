@@ -159,8 +159,8 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
         expect(mergeMeaningLine(repo, loadRecord(repo, id), { n: 2, commit: second })).toBe('next: #1 is accepted');
         expect(() => acceptBounty(repo, id, 2, second)).toThrow(/^#1 is accepted; nothing was sent$/);
         refused(() => acceptOnly(repo, id, 2, { commit: second }), 'already-accepted');
-        refused(() => closeBounty(repo, id), 'accepted');
         mergeAndAccept(repo, id, 1, { commit: first });
+        expect(closeBounty(repo, id).accepted?.n).toBe(1);
       });
       expect(commentsOf(g)).toEqual([]);
     });
@@ -194,9 +194,10 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
       const accepted = 'Accepted: #1 by @solver.';
       const later = 'The website has not recorded it yet; it will follow by itself.';
       const unknown = expect.stringMatching(/^Payment: \$5 to @solver(, not known whether paid\.|\. See )/);
+      const next = `next: omakase-box close ${id}`;
       expect(lines).toEqual([
-        [accepted, later, unknown], [accepted, 'The website has #4 as accepted.'], [accepted, unknown],
-        [accepted, later, unknown], [accepted, expect.stringMatching(/^Payment: /)]
+        [accepted, later, unknown, next], [accepted, 'The website has #4 as accepted.', next], [accepted, unknown, next],
+        [accepted, later, unknown, next], [accepted, expect.stringMatching(/^Payment: /), next]
       ]);
       expect(recorded).toEqual([false, false, null, false, true]);
       const sent = telling().slice(before);
@@ -314,13 +315,13 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
     expect(loadRecord(repo, id).stage).toBe('closed');
   }), 60000);
 
-  it('close refuses while a solution is accepted', () => fixture(g => {
+  it('close after an accept that was never merged ends the bounty as accepted and removes the branch', () => fixture(g => {
     const { repo, id } = g;
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
-    refused(() => closeBounty(repo, id), 'accepted');
-    expect(() => closeBounty(repo, id)).toThrow(/^bt-[a-f\d]{12} has an accepted solution \(#1\); nothing was closed$/);
-    expect(loadRecord(repo, id).stage).toBe('closed');
+    expect(closeBounty(repo, id)).toMatchObject({ outcome: 'accepted', accepted: { n: 1 }, branchKept: null });
+    expect(git(g.bare, ['for-each-ref', 'refs/heads/box-bounty/'])).toBe('');
+    expect(renderStatus(repo, { id })).toContain('accepted: #1 by @solver');
   }));
 
   it('status on the same computer shows the acceptance read from GitHub, and no ending', () => fixture(g => {
@@ -363,7 +364,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
   it('with a reward and no website, the payment line says it is not known whether paid', () => fixture(g => {
     const { repo, id } = g;
     const sha = g.pr('solver');
-    expect(acceptBounty(repo, id, 1, sha).lines).toEqual(['Accepted: #1 by @solver.', 'Payment: $5 to @solver, not known whether paid.']);
+    expect(acceptBounty(repo, id, 1, sha).lines).toEqual(['Accepted: #1 by @solver.', 'Payment: $5 to @solver, not known whether paid.', `next: omakase-box close ${id}`]);
   }, 'Repair app', undefined, 5), 60000);
 
   it('accept prints one JSON document with --json, and a refusal is one document too', () => fixture(g => {
@@ -373,7 +374,7 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
     expect(accepted.status).toBe(0);
     const document = JSON.parse(accepted.stdout);
     expect(document).toMatchObject({ id, n: 1, solver: 'solver', posted: true });
-    expect(document.lines).toEqual(['Accepted: #1 by @solver.']);
+    expect(document.lines).toEqual(['Accepted: #1 by @solver.', `next: omakase-box close ${id}`]);
     const again = JSON.parse(box(repo, ['accept', id, '1', sha.slice(0, 7), '--json']).stdout);
     expect(again).toMatchObject({ id, n: 1, posted: false });
     const refusal = box(repo, ['accept', id, '1', '0000000', '--json']);

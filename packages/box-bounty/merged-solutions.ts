@@ -3,7 +3,7 @@
 // whose merge commit is its head is `unconfirmed`: nobody merged it (its commits were pushed by hand), so it "may be
 // merged" and only the poster's accept chooses it; one whose head the posted commit already contains is not named so.
 import { gitOutcome } from './git.js';
-import { apiOnce, invalid, isObject, login, pagesOnce, type GitHubPublication, type GitHubReadOptions } from './gh.js';
+import { isObject, login, pagesOnce, type GitHubPublication, type GitHubReadOptions } from './gh.js';
 import { mergedByGitHub, samePerson, type Account, type PullFacts } from './decisions.js';
 
 export interface MergedPull {
@@ -71,19 +71,6 @@ function readMerged(root: string, repository: string, branch: string, poster: Ac
 /** The merged solutions: merged pull requests, none of them the poster's own. Throws when GitHub cannot be read. */
 export function mergedSolutions(root: string, repository: string, branch: string, poster: Account, posted?: string): MergedPull[] {
   return readMerged(root, repository, branch, poster, posted).filter(pull => !pull.own);
-}
-
-/**
- * Whether the bounty branch's tip is explained by a merge GitHub recorded: the tip is the merge commit of a merged solution,
- * and the posted commit is an ancestor of it (GitHub's compare says the tip is ahead of it). `anyMerge` also counts the
- * poster's own merged pull request: it is no solution, but removing the branch after it loses nothing the default branch has.
- */
-export function branchChangeExplained(root: string, repository: string, branch: string, poster: Account, postedCommit: string, tip: string | null, anyMerge = false): boolean {
-  if (tip === null || !SHA.test(tip)) return false;
-  const merged = readMerged(root, repository, branch, poster, postedCommit).filter(pull => anyMerge || !pull.own);
-  if (!merged.some(solution => solution.mergeCommit === tip.toLowerCase())) return false;
-  const compared = apiOnce(root, `repos/${repository}/compare/${postedCommit}...${tip}`);
-  return isObject(compared) && compared['status'] === 'ahead';
 }
 
 /** The words for merged solutions: "#1 is merged; its solver is owed", "#1 may be merged; …", or "#1, #2 are merged". */

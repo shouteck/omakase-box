@@ -178,6 +178,7 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(state().issues[0]!.state).toBe('closed');
     // BT107: the acceptance is posted before the decision, so the decision is the last comment.
     expect(state().comments.at(-1)!.body).toContain(`omakase accept ${id} #1`);
+    closeBounty(repo, id);
     expect(git(bare, ['branch', '--list', 'box-bounty/*'])).toBe('');
     expect(git(bare, ['branch', '--list', 'main'])).toContain('main');
     mergeAndAccept(repo, id, 1, { commit: headOfPull({ state }, 1) });

@@ -319,6 +319,25 @@ describe('PF71: an accepted solution closed without merging stays owed', () => {
     expect(charged()).toHaveLength(1);
   });
 
+  // PC1: `close` removes the bounty branch, and GitHub then closes the pull requests into it.
+  it('after the pull request and issue are closed, the pages still say accepted and the solver is due', async () => {
+    await open([pull(7, SHA_A)]);
+    await autoOff();
+    accept(7, SHA_A, 3);
+    await refreshNow();
+    closeUnmerged(7, true);
+    // A closed bounty the search does not name is read again after an hour.
+    r.clock.at += 61 * MINUTE; await refreshUntilDone(r); await settleCharges(env);
+    const get = async (path: string, token?: string) => (await (await handle(new Request(`${ORIGIN}${path}`, token === undefined ? {} : { headers: { cookie: `__Host-board_session=${token}` } }), env)).json() as any);
+    expect((await get(`/bounties/${ID}.json`)).bounty).toMatchObject({ state: 'accepted', payment: { state: 'owed', owed: { to: SOLVER } }, solution_list: [{ number: 7, state: 'closed' }] });
+    const solver = await get('/api/me', await signIn(SOLVER_ID, SOLVER));
+    expect(solver.solutions.list).toMatchObject([{ id: ID, stage: 'due' }]);
+    expect(solver.owed_to_you).toMatchObject([{ id: ID, to: SOLVER }]);
+    const poster = await get('/api/me', await signIn(OWNER_ID, OWNER));
+    expect(poster.bounties.list).toMatchObject([{ id: ID, stage: 'due', merged: SOLVER }]);
+    expect(poster.you_owe).toMatchObject([{ id: ID, to: SOLVER }]);
+  });
+
   it('an accept on a pull request already closed unmerged stands', async () => {
     await open([pull(7, SHA_A, { state: 'closed', merged: false })]);
     accept(7, SHA_A, 3);

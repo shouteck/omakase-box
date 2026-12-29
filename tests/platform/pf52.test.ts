@@ -24,7 +24,7 @@ describe('PF52', () => {
     issue.pulls = [{ number: 41, author: 'example-solver', state: 'open', draft: true, created_at: new Date(NOW + MINUTE).toISOString() }];
     await tick();
     const detail = await (await send(`/bounties/${ID}.json`)).json() as any;
-    expect(detail.bounty.answer).toEqual({ branch: `box-bounty/${ID}`, base_commit: expect.any(String) });
+    expect(detail.bounty.answer).toEqual({ branch: `box-bounty/${ID}` });
     expect(detail.bounty.solution_list).toEqual([]);
     const mcp = await (await send('/mcp', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_bounty', arguments: { id: ID } } }) })).json() as any;
     expect(mcp.result.structuredContent.bounty.answer).toEqual(detail.bounty.answer);

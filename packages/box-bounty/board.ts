@@ -248,14 +248,16 @@ function factFrom(id: string, detail: Record<string, unknown>, at: string, payee
 
 /** BT109: one public read of a bounty for a solver's one-line status: the payment fact, the poster, the bounty's state, and the
     solution number the owner accepted (null when none, or when the board does not say). Never kept; never signed in. */
-export function readBountyView(id: string): { readonly fact: BoardFact; readonly poster: string | null; readonly state: string | null; readonly accepted: number | null; readonly repository: string | null } | null {
+export function readBountyView(id: string): { readonly fact: BoardFact; readonly poster: string | null; readonly state: string | null; readonly accepted: number | null; readonly repository: string | null; readonly issue: number | null } | null {
   if (boardAddress() === '') return null;
   const at = new Date().toISOString();
   const read = readBountyDetail(id);
-  if ('failed' in read) return { fact: read.notListed === true ? { kind: 'not-listed', at } : { kind: 'unreachable', at, reason: read.failed }, poster: null, state: null, accepted: null, repository: null };
+  if ('failed' in read) return { fact: read.notListed === true ? { kind: 'not-listed', at } : { kind: 'unreachable', at, reason: read.failed }, poster: null, state: null, accepted: null, repository: null, issue: null };
   const bounty = isObject(read.detail['bounty']) ? read.detail['bounty'] : {};
   const accepted = isObject(bounty['accepted']) ? countOr(bounty['accepted']['pull_request']) : null;
+  const link = isObject(bounty['links']) && typeof bounty['links']['issue'] === 'string' ? /\/issues\/([1-9]\d{0,8})$/.exec(bounty['links']['issue']) : null;
   return {
+    issue: link === null ? null : Number(link[1]),
     fact: factFrom(id, read.detail, at) ?? { kind: 'unreachable', at, reason: 'its answer could not be read' },
     poster: loginOr(bounty['poster']),
     state: typeof bounty['state'] === 'string' ? bounty['state'] : null,
