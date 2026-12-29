@@ -39,6 +39,11 @@ Who is owed, amounts, payment rules, `decisions.ts`, the issue's format block, t
 - b. `node scripts/test-edit-gate.mjs --wave AC1` exits 0 and lists every changed test below.
 - c. The push run is green, and one full run (`run=full`) on the final commit is green on every job.
 
+## Added to an existing file
+
+- `tests/box/bounty/json-agreement.test.ts`: the test "the closed view", where `next` is null.
+- `tests/box/bounty/bt115-submit.test.ts`: `submit` and solver `status` on an accepted bounty whose issue is open.
+
 ## Changed expectations
 
 - tests/box/bounty/ap1-accept.test.ts::not merged: the working tree, HEAD, index and bounty branch are untouched — `accept` leaves the issue open, and the test now says so.
@@ -66,7 +71,6 @@ Who is owed, amounts, payment rules, `decisions.ts`, the issue's format block, t
 - tests/box/bounty/github.test.ts::lists facts, collects the answer, applies, closes and removes the branch — `accept` leaves the issue open, so the closed issue is asserted after `close`.
 - tests/box/bounty/github.test.ts::a stranger comment carrying the exact accept words cannot stand in for the poster's — `accept` leaves the issue open, so the closed issue is asserted after `close`.
 - tests/box/bounty/github.test.ts::routes the built CLI post, status and PR commands through the adapter — `accept` leaves the issue open, so the closed issue is asserted after `close`.
-- tests/box/bounty/json-agreement.test.ts::the collected and accepted views — adds the view after `close`, which is where `next` is null.
 - tests/box/bounty/k14-start-budget.test.ts::every bounty command stays within its Git and gh start budget — `close` after an accept is one `gh` start more (9 to 10): it now closes the issue.
 - tests/box/bounty/pf64.test.ts::accept and its payment line: only what one read of the website supports — an accepted, unclosed bounty gives `close` as its next step.
 - tests/box/bounty/bt61-text.test.ts::the journey, command by command — a comment in the test: its `close` step now ends the accepted bounty.

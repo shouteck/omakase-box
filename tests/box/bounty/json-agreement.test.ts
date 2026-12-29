@@ -145,6 +145,11 @@ describe('every label a --full text view prints is a document fact or a named no
   mergeByHand(repo, id, 1, commitFor(repo, id, Number(1)) ?? '');
   box(repo, ['accept', id, '1', commitFor(repo, id, Number(1)) ?? '']);
   step('accepted', false, [id]);
+  expect(failures).toEqual([]);
+  }));
+
+  // Where `next` is null: the surface record reads both of its types from these views.
+  it('the closed view', () => world.run(() => {
   box(repo, ['close', id]);
   step('closed', false, [id]);
   expect(failures).toEqual([]);
