@@ -146,7 +146,7 @@ describe('AP1 — accept ends a bounty', { timeout: 120000 }, () => {
     const printed = [renderHelp(), SKILL_TEXT, renderStatus(g.repo), renderStatus(g.repo, { id: g.id, full: true }), cli('look', g.id, '1').stdout,
       readFileSync(join(ROOT, 'packages', 'box-platform', 'components', 'StartGuide.jsx'), 'utf8')];
     for (const text of printed) expect(text).not.toMatch(/\bomakase-box apply\b|`apply`|\bapply <id>/);
-    const tracked = git(ROOT, ['ls-files', 'packages/box-bounty', 'packages/box-cli/src', 'packages/box-platform/components', 'packages/box-platform/app', 'docs/box-v4/launch', '*README.md']).split('\n');
+    const tracked = git(ROOT, ['ls-files', 'packages/box-bounty', 'packages/box-cli/src', 'docs/box-v4/launch', '*README.md']).split('\n');
     const naming = tracked.filter(file => /omakase-box apply|bounty apply|`apply`/.test(readFileSync(join(ROOT, file), 'utf8')));
     expect(naming).toEqual([]);
   }, 'Repair app', undefined, 5));

@@ -218,7 +218,7 @@ async function main() {
   await beat('the owner, once — before any agent acts', `names the reward on each bounty it posts ($${REWARD}); there is no usual-reward setting`);
   await beat('the posting agent', 'prepares a repository with a broken app');
   run(scratch, 'git', ['init', '-q', '-b', 'main', owner], {}, { screen: false });
-  // `apply` merges under the owner's own Git identity.
+  // The merge is made under the owner's own Git identity.
   run(owner, 'git', ['config', 'user.name', 'owner'], {}, { screen: false });
   run(owner, 'git', ['config', 'user.email', 'owner@example.invalid'], {}, { screen: false });
   writeFileSync(join(owner, 'app.txt'), 'broken\n');
@@ -302,7 +302,8 @@ async function main() {
   run(owner, process.execPath, [CLI, 'bounty', 'look', id, String(solverPrs[1])], env);
 
   await beat('the collecting agent', 'merges one solution and accepts it — the bounty closes');
-  run(owner, process.execPath, [CLI, 'bounty', 'apply', id, String(solverPrs[0]), solverHeads[0]], env);
+  run(owner, 'git', ['merge', '-q', '--no-ff', '--no-edit', solverHeads[0]]);
+  run(owner, process.execPath, [CLI, 'bounty', 'accept', id, String(solverPrs[0]), solverHeads[0]], env);
   cleanup.bountyOpen = false;
   await page(`${issueUrl} — now closed, with the poster\'s accept comment (payment never appears there)`);
 

@@ -20,7 +20,8 @@ Git's. The tool has ten commands: post, status, look, accept, close, discover, t
 - Printed next steps offer `accept` alone; an accepted solution reads `next: #<n> is accepted`.
 - The skill text's command block and five bullets are the given words; the skill repository copy is regenerated.
 - Docs, the website's `/start` page, the local rehearsal and the sandbox run scripts follow. Sandbox run 6 is "merge, then
-  accept".
+  accept". The demo replay merges with Git, then accepts.
+- No tracked product or test file names `.gitignore` any more, so it is inert and the workflow's re-include of it is gone.
 - The rules for who is owed and the website's payment code are unchanged.
 
 ## Surface removals (ordered by the brief)
@@ -163,3 +164,4 @@ Git's. The tool has ten commands: post, status, look, accept, close, discover, t
 - bt108-runs.test.ts::run 6: merge without accept: exactly one Stripe payment — apply is removed: accept, or git merge then accept, stands in its place and the title says so; checks of apply's own merge result are gone
 - account.test.ts::the how-to text tells a solver where to connect a way to be paid, on the address asked — carried from wave ST1, which this branch starts from: the test quotes ST1's decided skill text (see waves/ST1.md)
 - llms.test.ts::is plain text in the llms.txt shape: a title, a summary, then sections of links — carried from wave ST1, which this branch starts from: the test quotes ST1's decided skill text (see waves/ST1.md)
+- bt65.test.ts::4. every command answers --help with usage, exit 0, and changes nothing — the tool has ten commands
