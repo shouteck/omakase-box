@@ -9,7 +9,7 @@ import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  acceptBounty, attemptStatus, discover, postBounty, readTask, renderStatus, statusDocument, submitTakenResult, takeBounty
+  acceptBounty, attemptStatus, discover, metaSet, postBounty, readTask, renderStatus, statusDocument, submitTakenResult, takeBounty
 } from '../../../packages/box-bounty/index.js';
 import { classifyGitHubFailure } from '../../../packages/box-bounty/gh.js';
 import { conflictLine } from '../../../packages/box-bounty/untrusted.js';
@@ -81,10 +81,15 @@ describe('setup over an older install', { timeout: 180000 }, () => {
     writeFileSync(join(npxBin, 'omakase-box'), `#!/bin/sh\necho "omakase-box ${RUNNING}"\n`);
     chmodSync(join(npxBin, 'omakase-box'), 0o755);
     writeFileSync(join(npxBin, 'omakase-box.cmd'), `@echo omakase-box ${RUNNING}\r\n`);
-    const run = spawnSync(process.execPath, [CLI_DIST, 'setup'], { encoding: 'utf8', env: { ...env, BOX_SETUP_PACKAGE: tarball(RUNNING), PATH: [npxBin, globalBin, process.env['PATH']].join(delimiter) } });
+    const newer = tarball(RUNNING);
+    const setup = () => spawnSync(process.execPath, [CLI_DIST, 'setup'], { encoding: 'utf8', env: { ...env, BOX_SETUP_PACKAGE: newer, PATH: [npxBin, globalBin, process.env['PATH']].join(delimiter) } });
+    const run = setup();
     expect(run.status, run.stderr).toBe(0);
     expect(run.stdout.split('\n')[0]).toBe(`omakase-box: updated from 0.0.1 to ${RUNNING}`);
-    expect(program(join(globalBin, windows ? 'omakase-box.cmd' : 'omakase-box'), ['--version']).stdout.trim()).toBe(`omakase-box ${RUNNING}`);
+    const modules = windows ? join(prefix, 'node_modules') : join(prefix, 'lib', 'node_modules');
+    expect((JSON.parse(readFileSync(join(modules, 'omakase-box', 'package.json'), 'utf8')) as { version: string }).version).toBe(RUNNING);
+    // Setup reads the installed command again: there is nothing left to update.
+    expect(setup().stdout.split('\n')[0]).toBe('omakase-box: up to date');
   });
 });
 
@@ -275,11 +280,16 @@ describe('posting an open task again with another reward', { timeout: 240000 }, 
     expect(writes(state)).toHaveLength(before);
   }, { reward: 1 }));
 
-  it('an accepted solution is said instead of the count, while the issue stays open', () => postedFixture(({ bare, repo, id, waitingPr, update, state }) => {
+  it('with an accepted solution and the issue open, every reward is refused and the next step is close', () => postedFixture(({ bare, repo, id, waitingPr, update, state }) => {
     acceptBounty(repo, id, 1, waitingPr);
     expect(state().issues[0]!.state).toBe('open');
     const before = writes(state).length;
-    expect(() => again(repo, '3')).toThrow(refusal(id, ' and has an accepted solution'));
+    const closeFirst = expect.objectContaining({
+      reason: 'already-open',
+      message: `${id} has an accepted solution and is not closed yet; nothing was posted; next: omakase-box close ${id}, then post again`
+    });
+    expect(() => again(repo, '3')).toThrow(closeFirst);
+    expect(() => again(repo, '1')).toThrow(closeFirst);
     expect(writes(state)).toHaveLength(before);
     // A solver with nothing submitted reads who was accepted, not that the work is in progress.
     update({ account: 'other' });
@@ -287,4 +297,53 @@ describe('posting an open task again with another reward', { timeout: 240000 }, 
     takeBounty(id);
     expect(attemptStatus(id)).toBe(`${id}: #1 was accepted`);
   }, { reward: 1, prAuthor: 'solver' }));
+
+  // @guards D5
+  it('a merged solution nobody accepted counts as one', () => postedFixture(({ repo, id, state, update }) => {
+    update({ prs: state().prs.map(pr => ({ ...pr, state: 'closed', merged: true, merged_at: '2026-12-25T10:00:00Z', merge_commit_sha: 'b'.repeat(40) })) });
+    expect(() => again(repo, '1')).toThrow(`${id} has an accepted solution and is not closed yet`);
+  }, { reward: 1, prAuthor: 'solver' }));
+});
+
+describe('accept with a reward that is not the reward', { timeout: 120000 }, () => {
+  it('says both figures and sends nothing', () => postedFixture(({ repo, id, waitingPr, state }) => {
+    const before = writes(state).length;
+    expect(() => acceptBounty(repo, id, 1, waitingPr, { reward: '5' })).toThrow(expect.objectContaining({
+      reason: 'reward-edited', message: 'the reward is $17, not $5; nothing was sent'
+    }));
+    // A GraphQL query is a read, sent as a POST.
+    expect(writes(state).slice(before).filter(call => !call.includes(' graphql '))).toEqual([]);
+  }, { reward: 17, prAuthor: 'solver' }));
+});
+
+describe('the payment line once paid', { timeout: 180000 }, () => {
+  it('status says it for an open bounty, a closed one asked for by id, and one only listed', () => postedFixture(({ bare, repo, id, waitingPr, state, update, scratch }) => {
+    listed(bare, id);
+    acceptBounty(repo, id, 1, waitingPr);
+    const line = 'Payment: $5 to @solver, paid.';
+    const paid = { id, state: 'closed', reward: { amount: 5 }, automatic_payment: true, poster: 'owner', repository: { name: 'owner/project' },
+      solutions: { total: 1 }, payment: { state: 'recorded', owed: { to: 'solver', amount: 5 } } };
+    routes({ [`/bounties/${id}.json`]: { status: 200, body: { bounty: paid } } });
+    metaSet(repo, `board_read:${id}`, null);
+    expect(renderStatus(repo)).toContain(`      ${line}`);
+    update({ issues: state().issues.map(issue => ({ ...issue, state: 'closed' })) });
+    expect(renderStatus(repo, { id })).toContain(`  ${line}`);
+    // Another copy of the project holds no record: the closed bounty is named from the account's listing.
+    const other = join(scratch, 'other-copy');
+    git(scratch, ['clone', '--quiet', repo, other]);
+    git(other, ['remote', 'set-url', 'origin', git(repo, ['remote', 'get-url', 'origin'])]);
+    expect(renderStatus(other)).toContain(`  ${id} ${line}`);
+  }, { reward: 5, prAuthor: 'solver' }));
+});
+
+describe('look on a closed bounty with nothing accepted', { timeout: 180000 }, () => {
+  it('offers no accept for a closed, unmerged pull request; an open one keeps the offer', () => postedFixture(({ repo, id, state, update }) => {
+    const look = () => cli('look', id, '1', '--repo', repo).stdout;
+    update({ issues: state().issues.map(issue => ({ ...issue, state: 'closed' })) });
+    expect(look()).toContain(`next: omakase-box accept ${id} 1 `);
+    update({ prs: state().prs.map(pr => ({ ...pr, state: 'closed' })) });
+    const shown = look();
+    expect(shown).toContain(`${id} solution 1`);
+    expect(shown).not.toContain('next:');
+  }, { prAuthor: 'solver' }));
 });

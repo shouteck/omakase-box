@@ -3,7 +3,7 @@
 // and whether it is paid and how. GitHub is the only record of what was submitted. Payment is read from the website's
 // public answers only: the tool holds no session and needs none. Connecting a way to be paid is a person's step there.
 import { tmpdir } from 'node:os';
-import { acceptanceOf, type Place } from './accept.js';
+import { acceptanceOf, issueStateOf, type Place } from './accept.js';
 import { boardAddress, readBountyView } from './board.js';
 import { BountyRefused } from './errors.js';
 import { api, gitFromGitHub, invalid, isObject, pages, pushOrRefuse, readOnlyApi, refuseIfUnreachable, remoteUrl, signedAccount } from './gh.js';
@@ -21,14 +21,6 @@ function takenOrRefuse(id: string): Taken {
   const taken = loadTaken(id);
   if (taken === null) throw new BountyRefused('not-taken', `${id} is not a bounty you took; nothing changed; next: omakase-box take ${id}, or omakase-box status inside the checkout that posted it`);
   return taken;
-}
-
-/** The bounty's issue on GitHub, read now: open or closed. A read GitHub refuses is refused with GitHub's own reason (BT117). */
-function issueStateOf(root: string, repository: string, number: number): 'open' | 'closed' {
-  const issue = readOnlyApi(root, `repos/${repository}/issues/${number}`);
-  const state = isObject(issue) ? issue['state'] : undefined;
-  if (state === 'open' || state === 'closed') return state;
-  return invalid('github-response-invalid', `GitHub did not say issue #${number} on ${repository} is open or closed; nothing changed; next: check gh auth status, then run the same command again`);
 }
 
 /** The issue's state as `status` reads it. A read that fails is null: `status` says GitHub could not be read rather than guess. */

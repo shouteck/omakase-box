@@ -269,7 +269,8 @@ so the footer appears once. The frame follows RFC 7468's begin/end armour
 and mail's per-line quote prefix, at one line each. A large change prints its list of changed files first,
 in the same block; `look <n> --full` prints the whole diff. When the solution conflicts with your current branch, one
 line directly above the last `next:` names the files, quoted as the solver's text, at most five:
-`Conflicts with your current branch: "part6.txt"` (then `and N more`). A solver's
+`Conflicts with your current branch: "part6.txt"` (then `and N more`). When the issue is closed, nothing is accepted
+and the pull request is closed without a merge, `look` offers no `accept` and prints no such `next:`. A solver's
 account name, wherever a line names it (a solution, a payment owed or
 recorded, the payment line), prints as it is in
 GitHub's login shape and quoted like any other stranger's text otherwise,
@@ -331,7 +332,8 @@ merge. To use the code, merge the commit with your own Git, before or after acce
 first, since your own filters, merge drivers and hooks run on that merge.
 
 1. Every refusal comes first, before anything changes: the poster's account, a readable block, this bounty's pull
-   request at that commit, `--reward` when another account may have edited, no other solution accepted.
+   request at that commit, `--reward` when another account may have edited (a `--reward` that is not the reward is said to be that, `the reward is
+   $17, not $5`), no other solution accepted.
 2. The accept comment is posted unless one stands, and the website is told. It prints who was accepted and the
    payment line, and ends `next: omakase-box close <id>`.
 
@@ -387,7 +389,7 @@ open-bounties line.
 
 **Getting paid (reward above $0 only).** The tool reads nothing about payment from a pull request. When the
 bounty has an accepted solution, `accept` and the `close` that follows it print one payment line, and
-`status <id>` prints the same line while money is owed. The line says
+`status` prints the same line while money is owed and once it is paid. The line says
 whether the board charges the owner's saved method or the owner pays. `accept` and `close` read the website
 once: a page that shows this acceptance says who pays; one that shows none yet is believed only when it says automatic
 or the owner; one that shows another solution, or cannot be read, gives the `See <page>` line.
@@ -396,7 +398,7 @@ or the owner; one that shows another solution, or cannot be read, gives the `See
 - `Payment: you owe @solver $N. Pay: <page>`
 - `Payment: $N, you choose whom to pay: <page>`
 - `Payment: $N to @solver. See <page>` when the tool cannot tell
-- `Payment: $N to @solver, paid.` when it was paid before the close
+- `Payment: $N to @solver, paid.` when it is paid
 - `Payment: $N to @solver, not known whether paid.` with no board address set
 - `Payment: $N to @solver.` and the reason, with no board address, when a bounty read from GitHub has a reward in doubt;
   with a board address that is the `See <page>` line
@@ -624,12 +626,15 @@ the text with `\r\n` read as `\n`, trimmed, and exactly equal.
   different `--reward` refuses `post-unfinished`.
 - A task already open on GitHub (an open `box-bounty` issue of the signed-in
   account, with a bounty marker, holding exactly this text) is shown and nothing
-  is posted, when `--reward` is the one it states (or it states none that reads).
+  is posted, when `--reward` is the one it states (or it states none that reads) and
+  nothing is accepted.
   Another reward refuses `already-open`: `<id> is already open for $<n>`, then
-  ` with 2 solutions waiting` for its open pull requests or ` and has an accepted
-  solution` (left out when it cannot be read), and `next: to change the reward,
-  run omakase-box close <id>, then post again`. A closed issue does not count. If
-  the list cannot be read, nothing is posted.
+  ` with 2 solutions waiting` for its open pull requests (left out when it cannot
+  be read), and `next: to change the reward, run omakase-box close <id>, then post
+  again`. With an accepted or merged solution, whatever the reward, it refuses
+  `already-open`: `<id> has an accepted solution and is not closed yet`, `next:
+  omakase-box close <id>, then post again`. A closed issue does not count. If the
+  list cannot be read, nothing is posted.
 - Otherwise the record is written, the branch pushed, the issue created and the
   When posted, the file and its ref are removed. A first push GitHub
   refuses removes both, so the next run starts from the new `HEAD`.

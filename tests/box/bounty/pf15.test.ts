@@ -62,7 +62,7 @@ describe('against a board', { timeout: 180000 }, () => {
     expect(read.kind === 'present' && read.value.reward.amount).toBe(5);
   }));
 
-  it('status says nothing once PayPal took the payment', () => unpostedFixture(({ repo, scratch, pr }) => {
+  it('status says paid once PayPal took the payment', () => unpostedFixture(({ repo, scratch, pr }) => {
     rewarded(scratch, board);
     routes({});
     const id = post(repo);
@@ -74,7 +74,7 @@ describe('against a board', { timeout: 180000 }, () => {
     readBoardFacts(repo);
     const status = renderStatus(repo, { id });
     expect(status).toContain('accepted: #1 by @solver1');
-    expect(status).not.toContain('Payment:');
+    expect(status).toContain('Payment: $5 to @solver1, paid.');
   }));
 
   it('an owed payment shows in the overview and when asked about the bounty', () => unpostedFixture(({ repo, scratch, pr }) => {

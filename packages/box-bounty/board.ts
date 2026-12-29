@@ -307,8 +307,9 @@ function aboveMaximumOf(text: string, github: BountyRecord['github']): boolean {
 export const boardScope = (root: string): readonly BountyRecord[] =>
   listRecords(root).flatMap(entry => entry.record !== null && postedOnGitHub(entry.record) ? [entry.record] : []);
 
-/** The payment line of closed bounties `status` names without reading them: the website's word, and nothing unless it says money is owed. */
-export function closedPayLines(ids: readonly string[]): ReadonlyMap<string, string> {
+/** The payment line of closed bounties `status` names without reading them: the website's word, and nothing unless it says money is owed,
+    or, with `andPaid`, paid. */
+export function closedPayLines(ids: readonly string[], andPaid = false): ReadonlyMap<string, string> {
   const lines = new Map<string, string>();
   if (boardAddress() === '' || ids.length === 0) return lines;
   const at = new Date().toISOString();
@@ -316,7 +317,8 @@ export function closedPayLines(ids: readonly string[]): ReadonlyMap<string, stri
   ids.forEach((id, index) => {
     const detail = jsonOf(replies[index]!);
     const fact = detail === null ? null : factFrom(id, detail, at);
-    if (fact?.kind !== 'listed' || fact.amount === null || fact.paying.way === 'paid' || !['owed', 'owner-decides'].includes(fact.payment)) return;
+    if (fact?.kind !== 'listed' || fact.amount === null) return;
+    if (fact.paying.way === 'paid' ? !andPaid || fact.to === null : !['owed', 'owner-decides'].includes(fact.payment)) return;
     lines.set(id, paymentLine(id, fact.amount, fact.to, fact.paying));
   });
   return lines;
@@ -392,15 +394,13 @@ export function payingOf(root: string, record: BountyRecord): Paying | undefined
   return (fact?.kind === 'listed' ? fact.paying : undefined) ?? { way: 'unknown', board };
 }
 
-/** The one payment line of `status`, while money is owed or in dispute; null when nothing is, or once it is paid (PF64). */
+/** The one payment line of `status`: while money is owed or in dispute, and once it is paid; null when nothing is owed (PF64). */
 export function payLine(root: string, record: BountyRecord): string | null {
   const payment = paymentOf(record);
   const read = boardFact(root, record);
   const fact = read?.kind === 'listed' ? read : null;
   if (payment !== null) {
-    const paying = payingOf(root, record);
-    if (paying?.way === 'paid') return null;
-    return paymentLine(record.id, payment.amount, payment.solver, paying, unsureOf(record));
+    return paymentLine(record.id, payment.amount, payment.solver, payingOf(root, record), unsureOf(record));
   }
   // Nothing accepted here, though the board already saw a merge, or leaves the choice to the owner.
   const amount = fact?.amount ?? boundAmount(record);

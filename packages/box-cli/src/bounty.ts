@@ -246,6 +246,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       const result = lookBounty(root, id, n!, { full: parsed.switches.has('--full') });
       // BT107: on a posted bounty the last line says what accepting means, before anyone does.
       // --json asks GitHub for nothing: the line is not in the document.
+      // Null: not a posted bounty. Empty: nothing to offer.
       const mergeLine = asJson || result.record.github?.state !== 'posted' ? null : lookMergeLine(root, result.record, result.solution);
       if (asJson) {
         printDocument(lookDocument(result));
@@ -253,7 +254,7 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
       const label = result.solution.n;
       // A conflict with the poster's branch is said directly above the last `next:` line.
       const conflict = conflictLine(result.solution.conflicts);
-      const last = (line: string): void => { if (conflict !== null) say(conflict); say(line); };
+      const last = (line: string): void => { if (conflict !== null) say(conflict); if (line !== '') say(line); };
       // The stranger-text label stays every time — the solver's words are
       // never the tool's own. The read-off-objects reassurance is the help's
       // standing explanation (BT17).
@@ -266,7 +267,10 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
         say(`${tooLarge?.fileCount ?? result.files.length} file(s) changed:`);
         for (const line of solverBlock(result.files)) say(line);
         if (tooLarge !== null && tooLarge.filesOmitted > 0) say(`${tooLarge.filesOmitted} more file name(s) are not listed; the list has the same limit.`);
-        if (mergeLine !== null) {
+        if (mergeLine === '') {
+          // Nothing to accept: only how to read the change is left.
+          last(`next: ${tooLarge?.next.split('; ')[0] ?? `omakase-box look ${id} ${label} --full prints the whole change`}`);
+        } else if (mergeLine !== null) {
           say(`next: ${tooLarge?.next ?? `omakase-box look ${id} ${label} --full prints the whole change`}`);
           last(mergeLine);
         } else last(`next: ${tooLarge?.next ?? `omakase-box look ${id} ${label} --full prints the whole change; omakase-box accept ${id} ${label} ${result.solution.commit.slice(0, 12)} chooses this solution`}`);

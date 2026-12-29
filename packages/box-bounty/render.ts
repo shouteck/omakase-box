@@ -194,7 +194,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   // Past the limit the compact view names only the most recently closed — `status --full` keeps the whole list.
   else if (shown.length < endedTotal) lines.push(`ended (${endedTotal} total, ${ENDED_OVERVIEW_LIMIT} most recent): ${shown.join(', ')}; all ${endedTotal}: omakase-box status --full`);
   else lines.push(`ended: ${shown.join(', ')}`);
-  const paying = closedPayLines(closed.slice(0, ENDED_OVERVIEW_LIMIT).map(entry => entry.id));
+  const paying = closedPayLines(closed.slice(0, ENDED_OVERVIEW_LIMIT).map(entry => entry.id), true);
   for (const [id, line] of paying) lines.push(`  ${id} ${line}`);
   // A closed bounty that was asked for by id: how it stands.
   for (const record of options.id === undefined ? [] : ended) {

@@ -20,6 +20,11 @@ Horizon: short
 - `post` of an open task with another reward refuses `already-open` and says what stands on the bounty.
 - A solver's `status` on an accepted bounty, with nothing submitted, is `<id>: #<n> was accepted`, with the issue open
   or closed.
+- A poster's `status` says the payment line once the reward is paid too, for open and closed bounties.
+- `post` of an open task with an accepted or merged solution refuses `already-open` whatever the reward, and names
+  `close` as the next step.
+- `accept --reward` with another figure than the reward says both figures; "another account edited" only when one did.
+- `look` offers no `accept` when the issue is closed, nothing is accepted and the pull request is closed unmerged.
 
 ## npm, as read in its source (libnpmexec, npm 11.21.3) and run against a stand-in registry
 
@@ -50,6 +55,9 @@ resolved against the registry first).
 - bt117-solve2.test.ts::closed on GitHub, merged into the bounty branch with no comment, the website not yet knowing: "closed, #<n> was accepted" — a solver with nothing submitted reads `<id>: #<n> was accepted`
 - pages-board-and-pay.test.ts::the front page says it in few words, shows the real product, and leads to the detail — the published setup command names `@latest`
 - pf25.test.ts::runs nothing from the repository: a filter the bounty branch asks for never runs on the clone, and only git and gh are started — `take` now reads the account's pull requests; the waiting one is another account's, with the same expectations
+- ac1.test.ts::posting the same task again shows the accepted bounty while it is not closed — an accepted bounty that is not closed now refuses `already-open` and names `close`
+- pf15.test.ts::status says nothing once PayPal took the payment — `status` says the paid line
+- pf64.test.ts::the owner: the close reads the bounty's answer, keeps it, and status says the same line until it is paid — `status` says the paid line
 
 Test setup, with the same expectations: the waiting pull request in `bt115-take.test.ts` is another account's, and the
 second-page case in `post.test.ts` posts with a $5 reward. `llms.test.ts` names the new command in its list of steps.
