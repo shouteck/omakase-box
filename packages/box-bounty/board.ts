@@ -118,11 +118,11 @@ export function readFeedPage(query: string): { readonly page: Record<string, unk
 }
 
 /** One bounty's public detail (PF25's take): its answer, or why it was not read. */
-export function readBountyDetail(id: string): { readonly detail: Record<string, unknown> } | { readonly failed: string; readonly notListed?: true } {
+export function readBountyDetail(id: string): { readonly detail: Record<string, unknown> } | { readonly failed: string; readonly notListed?: true; readonly text?: string } {
   if (boardAddress() === '') return { failed: 'Omakase Box is off' };
   const reply = boardCalls([{ path: `/bounties/${id}.json` }])[0]!;
   if ('failed' in reply) return { failed: reply.failed };
-  if (reply.status === 404) return { failed: 'Omakase Box does not list it', notListed: true };
+  if (reply.status === 404) return { failed: 'Omakase Box does not list it', notListed: true, text: reply.text };
   const detail = jsonOf(reply);
   return detail === null ? { failed: reply.status !== 200 ? `Omakase Box answered ${reply.status}` : 'its answer was unreadable' } : { detail };
 }
@@ -224,7 +224,7 @@ const postedOnGitHub = (record: BountyRecord): boolean => record.stage !== 'post
 
 // The website's 404 answer names the issues it does not list for the owner's maximum, as `owner/repo#number`. Another
 // issue of the same bounty id is not this one.
-function aboveMaximumOf(text: string, github: BountyRecord['github']): boolean {
+export function aboveMaximumOf(text: string, github: BountyRecord['github']): boolean {
   try {
     const answer: unknown = JSON.parse(text);
     const notListed = isObject(answer) && isObject(answer['not_listed']) ? answer['not_listed'] : {};

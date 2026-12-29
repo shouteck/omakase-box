@@ -1,6 +1,6 @@
 // BT117 — merges are read from GitHub. A merged solution (the merge commit is not the head) is accepted when it is the only
-// one; one whose head is the merge commit may be merged and waits for the poster; a head the posted commit contains, and the
-// poster's own pull request, are never solutions. Against the GitHub stand-in.
+// one; one whose head is the merge commit may be merged and waits for the poster, unless the posted commit already contains
+// it; the poster's own pull request is never a solution. Against the GitHub stand-in.
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -92,13 +92,11 @@ describe('BT117: the rule table', { timeout: 180000 }, () => {
     expect(closeBounty(g.repo, g.id).outcome).toBe('accepted');
   }));
 
-  it('a head the posted commit contains is no solution, merged either way', posted(g => {
+  it('a head the posted commit contains, named as its own merge, is no solution', posted(g => {
     const contained = loadRecord(g.repo, g.id).github!.commit;
-    for (const [n, mergeCommit] of [[1, 'f'.repeat(40)], [2, contained]] as const) {
-      solve(g, `solver${n}`);
-      g.update({ prs: g.state().prs.map(pr => pr.number === n ? { ...pr, head: { sha: contained } } : pr) });
-      markMerged(g, n, mergeCommit);
-    }
+    solve(g, 'solver1');
+    g.update({ prs: g.state().prs.map(pr => ({ ...pr, head: { sha: contained } })) });
+    markMerged(g, 1, contained);
     for (const text of texts(g)) expect(text).not.toMatch(/accepted: #|may be merged|are merged|in main/);
     expect(entry(g).notAccepted).toEqual([]);
     expect(closeBounty(g.repo, g.id).outcome).toBe('closed');

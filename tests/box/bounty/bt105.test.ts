@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it, onTestFinished } from 'vitest';
 import { acceptBounty, applyBounty, closeBounty, loadRecord, postBounty, renderStatus, unacceptBounty } from '../../../packages/box-bounty/index.js';
-import { acceptText, standingOf, unacceptText } from '../../../packages/box-bounty/accept.js';
+import { answerOf, acceptText, formOf, unacceptText, type Decision, type PullFacts } from '../../../packages/box-bounty/decisions.js';
 import { takeBounty } from '../../../packages/box-bounty/index.js';
 import { CHARGE_WORDS, type ChargeState } from '../../../packages/box-platform/src/charge-words.js';
 import { git } from './support.js';
@@ -91,20 +91,27 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
   it('the decision the tool reads is the first valid accept after the latest unaccept, as the website reads it', () => {
     const first = 'a'.repeat(40);
     const second = 'b'.repeat(40);
-    expect(standingOf([{ kind: 'accept', n: 1, commit: first }, { kind: 'accept', n: 2, commit: second }])).toEqual({ kind: 'accept', n: 1, commit: first });
-    expect(standingOf([{ kind: 'accept', n: 1, commit: first }, { kind: 'unaccept' }, { kind: 'accept', n: 2, commit: second }])).toEqual({ kind: 'accept', n: 2, commit: second });
-    expect(standingOf([{ kind: 'accept', n: 1, commit: first }, { kind: 'unaccept' }])).toBeNull();
+    const pull = (number: number): PullFacts => ({ number, author: { login: `solver${number}` }, intoBranch: true, mergedAt: null, byGitHub: false });
+    const read = (...decisions: Array<[number, string] | 'unaccept'>) => answerOf(decisions.map((decision, index): Decision => {
+      const comment = { id: index + 1, at: `2026-01-01T00:0${index}:00Z` };
+      return decision === 'unaccept' ? { ...comment, kind: 'unaccept' } : { ...comment, kind: 'accept', number: decision[0], commit: decision[1] };
+    }), [pull(1), pull(2)], { login: 'owner' });
+    expect(read([1, first], [2, second])).toMatchObject({ kind: 'accepted', number: 1, commit: first });
+    expect(read([1, first], 'unaccept', [2, second])).toMatchObject({ kind: 'accepted', number: 2, commit: second });
+    expect(read([1, first], 'unaccept')).toEqual({ kind: 'none' });
   });
 
-  it('the exact comment texts match the website\'s own forms, so the two readers cannot drift apart', () => {
-    // A copy of the website's two patterns (packages/box-platform/src/payment-comment.ts, wave/PF73): case-insensitive,
-    // one line, nothing before or after. Check it again once wave/PF73 has merged.
+  it('the exact comment texts are the forms both readers take', () => {
     const id = 'bt-00000000000a';
     const sha = 'a'.repeat(40);
-    expect(acceptText(id, 62, sha)).toMatch(new RegExp(`^omakase accept ${id} #(\\d+) ([a-f\\d]{40})$`, 'i'));
-    expect(unacceptText(id)).toMatch(new RegExp(`^omakase unaccept ${id}$`, 'i'));
     expect(acceptText(id, 62, sha)).toBe(`omakase accept ${id} #62 ${sha}`);
     expect(unacceptText(id)).toBe(`omakase unaccept ${id}`);
+    expect(formOf(acceptText(id, 62, sha), id)).toEqual({ kind: 'accept', number: 62, commit: sha });
+    expect(formOf(`  OMAKASE ACCEPT ${id} #62 ${sha.toUpperCase()}\n`, id)).toEqual({ kind: 'accept', number: 62, commit: sha });
+    expect(formOf(unacceptText(id), id)).toEqual({ kind: 'unaccept' });
+    for (const other of [`${acceptText(id, 62, sha)} please`, `omakase accept ${id} #62 ${sha.slice(1)}`, `omakase accept ${id}`, `${unacceptText(id)} #62 ${sha}`, unacceptText('bt-00000000000b')]) {
+      expect(formOf(other, id), other).toBeNull();
+    }
   });
 
   it('unaccept withdraws the acceptance through the board; the bounty is open again, and a later accept stands', async () => {

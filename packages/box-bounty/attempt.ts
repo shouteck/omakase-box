@@ -3,7 +3,7 @@
 // and whether it is paid and how. GitHub is the only record of what was submitted. Payment is read from the website's
 // public answers only: the tool holds no session and needs none. Connecting a way to be paid is a person's step there.
 import { tmpdir } from 'node:os';
-import { acceptanceOf } from './accept.js';
+import { acceptanceOf, type Place } from './accept.js';
 import { boardAddress, readBountyView } from './board.js';
 import { BountyRefused } from './errors.js';
 import { api, invalid, isObject, pages, pushOrRefuse, readOnlyApi, remoteUrl, signedAccount } from './gh.js';
@@ -309,11 +309,14 @@ function acceptedLine(id: string, view: BountyView | null, poster: string | null
 
 // ---- status ----
 
+/** Where a taken bounty is, as the acceptance is read. */
+const placeTaken = (taken: Taken, poster: string): Place => ({ id: taken.id, repository: taken.repository, number: taken.issue, poster: { login: poster }, branch: `box-bounty/${taken.id}` });
+
 /** A closed issue whose website answer names no accepted solution (BT117): the acceptance GitHub shows for the bounty, read from the
     work folder. Its own pull request is accepted; another's is named as the accepted one; none is nothing accepted. */
 function closedLine(taken: Taken, poster: string, view: BountyView | null, solver: string): string {
   const { id } = taken;
-  const shown = acceptanceOf(taken.workspace, id, taken.repository, taken.issue, poster, `box-bounty/${id}`, taken.baseCommit);
+  const shown = acceptanceOf(taken.workspace, placeTaken(taken, poster));
   if (shown === null) return `${id} closed, nothing accepted`;
   if (shown.solver.toLowerCase() === solver.toLowerCase()) return acceptedLine(id, view, poster, solver);
   return `${id} not accepted, #${shown.n} was`;
@@ -327,7 +330,7 @@ function takenStatus(taken: Taken, view: BountyView | null): string {
   const issue = issueNow(taken);
   if (issue === 'open') return `${id} in progress in ${workspace}; next: omakase-box submit ${id}`;
   if (issue === null) return `${id} in progress in ${workspace}; GitHub could not be read`;
-  const shown = acceptanceOf(workspace, id, taken.repository, taken.issue, view?.poster ?? taken.poster, `box-bounty/${id}`, taken.baseCommit);
+  const shown = acceptanceOf(workspace, placeTaken(taken, view?.poster ?? taken.poster));
   return shown === null ? `${id} closed, nothing accepted` : `${id} closed, #${shown.n} was accepted`;
 }
 

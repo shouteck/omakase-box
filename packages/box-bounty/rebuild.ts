@@ -49,6 +49,7 @@ export function saveBounty(root: string, found: GitHubBounty): BountyRecord {
   const publication: GitHubPublication = {
     repository,
     account,
+    ...(found.accountId === undefined ? {} : { accountId: found.accountId }),
     branch,
     commit,
     title: issue.title,
