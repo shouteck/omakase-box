@@ -35,12 +35,11 @@ omakase-box accept <id> <n> <commit>
 omakase-box close <id>
 ```
 
-- `post` puts the task and every commit on your current branch on public GitHub, even commits you have not pushed yet. Uncommitted changes stay on your computer.
-- The solver sees only TASK.md and the code. Say what is wrong, what you tried, and how to check that it works.
+- `post` makes TASK.md and every commit on your current branch public, even commits you have not pushed yet. Uncommitted changes are not included.
+- The solver sees only TASK.md and the code.
 - A bounty is listed only up to the owner's maximum: $1 until they raise it at https://omakasebox.dev/me/.
-- Accepting is final, and the owner then owes the reward. Merging a solution on GitHub also counts as accepting.
-- To use part of a solution, accept it, then take what you need with Git: `git checkout <commit> -- <file>`.
-- Check `omakase-box status` when you come back to a project: nothing reminds you of a new solution.
+- Merging a solution, with `apply` or on GitHub, also accepts it. Accepting is final, and the owner then owes the reward.
+- Nothing notifies you of new solutions. `omakase-box status` shows them.
 
 ## Solve a bounty
 
