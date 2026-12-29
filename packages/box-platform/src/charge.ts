@@ -496,7 +496,10 @@ export async function chargeStripe(env: Env, id: string, amount: number, decisio
   try {
     const result = await attempt(env, id, amount, decision, allowCharge, origin);
     if (allowCharge || result.state === 'paid' || result.state === 'disputed') await saveCharge(env, id, result.state, decision.pull, decision.account, decision.card.payment_method, result.payment_intent, amount, now);
-    return result.state;
+    if (result.state !== 'paid' || result.payment_intent === null) return result.state;
+    // A key asked again answers with its first payment, which may have been returned since: the row says what it is worth.
+    try { await settleStanding(env, result.payment_intent, decision.account, now); } catch (error) { if (!(error instanceof StripeUnavailable)) throw error; }
+    return (await env.DB.prepare('SELECT state FROM charges WHERE bounty_id = ?').bind(id).first<{ state: ChargeState }>())?.state ?? result.state;
   } catch (error) {
     if (!(error instanceof StripeUnavailable)) throw error;
     return 'charging';
@@ -762,6 +765,7 @@ export async function closeStripePage(env: Env, id: string, now: number): Promis
   // A page Stripe no longer lets the board read, on an account that left, is gone once its life is over.
   if (!(seen.status === 200 && seen.json['status'] === 'expired') && !(seen.status !== 200 && now > row.at + PAGE_LIFE_MS[row.state])) return 'failed';
   await setMeta(env.DB, `stripe_page_closed/${id}`, row.payment_intent);
+  await setMeta(env.DB, `page_freed/${id}`, row.payment_intent); // The next page is asked for under a new key, never answered with this one.
   return 'gone';
 }
 

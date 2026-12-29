@@ -362,6 +362,37 @@ describe('the solver says they were paid while a card waits to authenticate', ()
   });
 });
 
+describe('going to the other provider and back', () => {
+  it('Stripe, PayPal, Stripe: a new open page, and one payment', async () => {
+    await merged();
+    const first = await openStripe();
+    await openPayPal();
+    const second = await openStripe();
+    expect(second).not.toBe(first);
+    expect(s.sessions.get(first)!.status).toBe('expired');
+    expect(s.sessions.get(second)!.status).toBe('open');
+    s.payPage(second);
+    r.clock.at += MINUTE;
+    await freePages(env);
+    expect(s.charged()).toHaveLength(1);
+    expect(p.captures).toEqual([]);
+  });
+
+  it('PayPal, Stripe, PayPal: an order the row holds, and one payment', async () => {
+    await merged();
+    await openPayPal();
+    const page = await openStripe();
+    const order = await openPayPal();
+    expect(s.sessions.get(page)!.status).toBe('expired');
+    expect(await rowOf()).toMatchObject({ state: 'owner-paying', provider: 'paypal', payment_intent: order });
+    p.approve(order);
+    await view(poster);
+    expect(p.captures).toEqual([order]);
+    expect(await rowOf()).toMatchObject({ state: 'paid' });
+    expect(s.charged()).toEqual([]);
+  });
+});
+
 describe('freePage answers for every row', () => {
   it('no row and no page: free; paid: paid; a charge under way, a dispute: held; a refund: free', async () => {
     await merged();

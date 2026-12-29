@@ -185,8 +185,9 @@ export async function applyPayPalEvent(env: Env, event: Event, now: number): Pro
       if (await env.DB.prepare(`SELECT 1 AS yes FROM charges WHERE payment_intent = ? AND provider = 'paypal' AND state = 'disputed'`).bind(capture).first() === null) continue;
       const read = await paypal(env, 'GET', `/v2/payments/captures/${capture}`);
       if (read.status !== 200) throw new PayPalUnavailable(`PayPal answered ${read.status}`);
-      if (returned(read.json) || FOR_THE_BUYER.includes(outcome)) await recordRefund(env, capture, 'paypal', now);
-      else await move('disputed', 'paid', capture);
+      // Part of the amount returned leaves it paid, as at Stripe. `NONE`: PayPal opened a newer dispute on the same payment.
+      if (returned(read.json) || (FOR_THE_BUYER.includes(outcome) && read.json['status'] !== 'PARTIALLY_REFUNDED')) await recordRefund(env, capture, 'paypal', now);
+      else if (outcome !== 'NONE') await move('disputed', 'paid', capture);
     }
   }
 }

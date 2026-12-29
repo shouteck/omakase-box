@@ -31,6 +31,8 @@ export class StripeStandin {
   calls: string[] = [];
   /** Every request as sent: its method, path, Stripe-Version header (null when missing) and form. Refused ones are kept too. */
   sent: { method: string; path: string; version: string | null; form: URLSearchParams }[] = [];
+  /** The next payment is made, and its answer never reaches the board. */
+  loseAnswer = false;
   /** What the next charge does. */
   card: 'ok' | 'declined' | 'authenticate' | 'refused' | 'busy' | 'limited' = 'ok';
   /** Words Stripe's error carries, for the redaction test. */
@@ -214,6 +216,11 @@ export class StripeStandin {
       const stored = reused ? { status: 400, json: { error: { type: 'idempotency_error', message: 'Keys for idempotent requests can only be used with the same parameters they were first used with.' } } } : first?.answer;
       const answer = (refused ?? stored ?? (url.pathname === '/v2/core/accounts' ? this.accountV2(body, request.headers['stripe-version']) : this.answer(request.method ?? 'GET', url.pathname, url.searchParams, new URLSearchParams(body), account))) as { status: number; json: unknown };
       if (typeof key === 'string' && refused === null && !reused && answer.status !== 409 && answer.status !== 429) this.keys.set(key, { sentWith, answer });
+      if (this.loseAnswer && request.method === 'POST' && url.pathname === '/v1/payment_intents') {
+        this.loseAnswer = false;
+        response.writeHead(500, { 'content-type': 'application/json' }).end('{}');
+        return;
+      }
       response.writeHead(answer.status, { 'content-type': 'application/json' }).end(JSON.stringify(answer.json));
     });
     await new Promise<void>(done => this.server!.listen(0, '127.0.0.1', done));

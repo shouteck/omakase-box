@@ -10,7 +10,8 @@ Station: platform (with the payment line of the tool, `packages/box-bounty`). Br
 - The solver's "I got paid" asks it first. The minute run asks it for at most one Stripe page and one PayPal order a run,
   the one waiting longest, only `owner-paying`. `meta page_looked/<id>` moves a row looked at to the back.
 - A freed row is `looked`, or `declined` when it carries a card that was refused; `claimPage` keeps that card.
-- After a free, the next page or order is asked for under a key of its own (`meta page_freed/<id>`).
+- After a free, or once a Stripe page is closed, the next page or order is asked for under a key of its own
+  (`meta page_freed/<id>`).
 
 Readers of `payment_method` on an `owner-paying` row: `decide` answers before comparing it; `decisionOf`,
 `reconcileCharge` and `claimCharge` compare it only on a `charging` row; `needOf` answers `confirm` before the declined
@@ -32,7 +33,11 @@ leaves `owner-paying` out; `loadPayments` does not select it.
   replaces the row (FX3).
 - A refunded bounty reads as `owed` with `refunded: true`; `disputed` is a payment state of its own.
 - PayPal: a refund as before; `CUSTOMER.DISPUTE.CREATED` moves a `paid` row; `CUSTOMER.DISPUTE.RESOLVED` reads the
-  capture and the outcome and moves a `disputed` row.
+  capture and the outcome and moves a `disputed` row: refunded or reversed is a refund; `NONE` (a newer dispute on the
+  same payment) leaves it disputed; the buyer's favour is a refund unless the capture reads `PARTIALLY_REFUNDED`; any
+  other outcome is paid.
+- After the saved card or the run records a payment, the same read follows, so a payment returned before its answer
+  arrived is recorded as refunded.
 - The tool: `PAYMENT_STATES` has `disputed`; `says-not-received`, which nothing writes, is gone from the status read,
   so `status` is `box-bounty/status@8`.
 - DEPLOY.md lists the two new events (`charge.dispute.closed`, `CUSTOMER.DISPUTE.RESOLVED`) and, for a restricted key,

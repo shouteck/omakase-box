@@ -306,6 +306,47 @@ describe('paying again after a refund makes exactly one new payment', () => {
   });
 });
 
+describe('a payment whose answer was lost, and which was returned before anyone looked', () => {
+  const JUST_CHANGED = 'This payment just changed. Nothing was charged. Next: reload the page.';
+  /** Refunded once, then paid by the saved card with no answer, and that second payment returned in full too. */
+  async function lost(): Promise<string[]> {
+    await automaticOn();
+    await env.DB.prepare('UPDATE automatic_payment SET on_at = NULL').run();
+    await merged();
+    const first = await byStripePage();
+    await refund(first);
+    s.loseAnswer = true;
+    expect((await bySavedCard()).body).toMatchObject({ state: 'coming' });
+    const second = newest();
+    s.refund(second);
+    r.clock.at += 20 * MINUTE;
+    return [first, second];
+  }
+  const ids = () => s.charged(account).map(one => one.id);
+
+  it('the next click never says paid; the one after it makes exactly one new payment', async () => {
+    const [first, second] = await lost();
+    expect(await bySavedCard()).toMatchObject({ status: 409, body: { state: 'refused', message: JUST_CHANGED } });
+    expect(await rowOf()).toMatchObject({ state: 'refunded', payment_intent: null });
+    expect(await marker()).toBe(`refunded/${second}/${new Date(r.clock.at).toISOString()}`);
+    expect(ids()).toEqual([first, second]);
+    expect((await bySavedCard()).body).toMatchObject({ state: 'paid' });
+    expect(ids()).toEqual([first, second, newest()]);
+    expect(await rowOf()).toMatchObject({ state: 'paid', payment_intent: newest() });
+  });
+
+  it('after the minute run has given the claim back, the next click still never says paid', async () => {
+    const [first, second] = await lost();
+    await settleCharges(env);
+    expect(await rowOf()).toMatchObject({ state: 'looked' });
+    expect(ids()).toEqual([first, second]);
+    r.clock.at += 10 * MINUTE;
+    expect(await bySavedCard()).toMatchObject({ status: 409, body: { message: JUST_CHANGED } });
+    expect((await bySavedCard()).body).toMatchObject({ state: 'paid' });
+    expect(ids()).toEqual([first, second, newest()]);
+  });
+});
+
 describe('after a refund the website never charges by itself', () => {
   async function runs(): Promise<void> {
     for (let n = 0; n < 5; n += 1) { r.clock.at += 10 * MINUTE; await settleCharges(env); await freePages(env); }
@@ -475,6 +516,22 @@ describe('a PayPal dispute', () => {
     expect(await resolved('RESOLVED_BUYER_FAVOUR')).toBe(200);
     expect(await rowOf()).toMatchObject({ state: 'refunded', payment_intent: null });
     expect(await marker()).toBe(`refunded/${capture}/${new Date(r.clock.at).toISOString()}`);
+  });
+
+  it('resolved as NONE, when PayPal has opened a newer dispute on the payment: it stays disputed', async () => {
+    const { capture, resolved } = await disputed();
+    expect(await resolved('NONE')).toBe(200);
+    expect(await rowOf()).toMatchObject({ state: 'disputed', payment_intent: capture });
+    p.captureStatus.set(capture, 'REVERSED');
+    expect(await resolved('NONE')).toBe(200);
+    expect(await stateNow()).toBe('refunded');
+  });
+
+  it('resolved for the buyer for part of the amount: paid', async () => {
+    const { capture, resolved } = await disputed();
+    p.captureStatus.set(capture, 'PARTIALLY_REFUNDED');
+    expect(await resolved('RESOLVED_BUYER_FAVOUR')).toBe(200);
+    expect(await rowOf()).toMatchObject({ state: 'paid', payment_intent: capture });
   });
 
   it('resolved while the capture reads refunded: a refund, whatever the outcome says', async () => {

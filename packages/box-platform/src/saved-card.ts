@@ -64,6 +64,8 @@ export async function payFromSavedCard(env: Env, id: string, posterId: number, a
     return refuse('This payment just changed. Nothing was charged. Next: reload the page.');
   }
   if (outcome === 'paid') return { state: 'paid', message: `Paid $${decision.amount} to ${pull.author} from the saved card.` };
+  if (outcome === 'refunded') return refuse('This payment just changed. Nothing was charged. Next: reload the page.');
+  if (outcome === 'disputed') return refuse(`${endedWords(outcome)} Nothing was charged.`);
   if (outcome === 'declined') return { state: 'declined', message: 'The card was declined. Nothing was charged. Next: replace the card on this page; the same card is not tried again.' };
   if (outcome === 'stripe-refused') return refuse('Stripe refused this payment. Nothing was charged.');
   if (outcome === 'owner-must-authenticate') return { state: 'confirm', message: 'The card asks its owner to authenticate. Finish on Stripe. Nothing more was charged.' };
