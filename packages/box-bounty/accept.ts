@@ -84,13 +84,11 @@ export function mergedOf(root: string, record: BountyRecord): MergedSolution[] {
   return issue === null ? [] : mergedSolutions(root, repository, branch, posterOf(record.github), commit);
 }
 
-export interface NotAccepted { readonly n: number; readonly commit: string; readonly state: 'merged' | 'may-be-merged' | 'in-main' }
-/** What waits for the poster's choice, as `status` read it: merged solutions, and open ones already in this copy's branch. */
+export interface NotAccepted { readonly n: number; readonly commit: string; readonly state: 'merged' | 'may-be-merged' }
+/** What waits for the poster's choice, as `status` read it: the merged solutions, none of them accepted yet. */
 export function notAccepted(record: BountyRecord): NotAccepted[] {
   if (record.accepted !== undefined) return [];
-  const merged = (record.merged ?? []).map(solution => ({ n: solution.n, commit: solution.head, state: solution.unconfirmed ? 'may-be-merged' as const : 'merged' as const }));
-  const held = (record.inMain ?? []).filter(open => !merged.some(solution => solution.n === open.n)).map(open => ({ ...open, state: 'in-main' as const }));
-  return [...merged, ...held];
+  return (record.merged ?? []).map(solution => ({ n: solution.n, commit: solution.head, state: solution.unconfirmed ? 'may-be-merged' as const : 'merged' as const }));
 }
 
 /** A posted bounty as a command that decides on a solution takes it. */

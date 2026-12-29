@@ -9,7 +9,6 @@ import { dryMergeOnto,git,gitOutcome } from './git.js';
 import type { DryMerge } from './git.js';
 import { loadRecord,saveRecord } from './record.js';
 import type { BountyRecord } from './record.js';
-import {mainBranch } from './github-bounty.js';
 import type { GitHubReadOptions } from './gh.js';
 
 export function readOpenPullRequests(root: string, publication: Pick<GitHubPublication, 'repository' | 'branch'>, options: GitHubReadOptions = { readOnly: true }) {
@@ -50,17 +49,6 @@ export function listGitHubAnswers(root: string, id: string, record = loadRecord(
   return lines.join('\n');
 }
 
-// A solution merged by hand into this copy's own branch is unknown to GitHub. Local Git says which open heads are there; a
-// commit missing here is simply not in main. A head the posted commit already contains is the bounty's own history.
-function openInMain(root: string, publication: GitHubPublication): { n: number; commit: string }[] {
-  const open = (publication.availablePullRequests ?? []).filter(pr => pr.author?.toLowerCase() !== publication.account.toLowerCase());
-  if (open.length === 0) return [];
-  // One read: every commit in this copy's current or main branch that the posted commit does not contain.
-  const refs = ['HEAD', ...mainBranch(root, publication.repository)?.refs ?? []];
-  const beyond = new Set(gitOutcome(root, ['rev-list', ...refs, `^${publication.commit}`]).stdout.split('\n'));
-  return open.filter(pr => beyond.has(pr.commit.toLowerCase())).map(pr => ({ n: pr.n, commit: pr.commit }));
-}
-
 /** What `status` shows of one posted bounty, read now: the open pull requests, the acceptance and what waits for one. */
 export function refreshGitHubStatus(root: string, record: BountyRecord): void {
   const publication = record.github;
@@ -76,7 +64,6 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
     if (recorded !== null || closed || merged.length > 0 || publication.comments !== 0) readStanding(root, record, recorded);
     const accepted = record.accepted;
     if (accepted === undefined) record.merged = merged;
-    record.inMain = openInMain(root, publication);
     record.landed = accepted !== undefined && (merged.some(solution => solution.n === accepted.n) || isMergedOnGitHub(root, publication.repository, accepted.n));
     publication.unavailableAt = null;
     publication.unavailableReason = null;
