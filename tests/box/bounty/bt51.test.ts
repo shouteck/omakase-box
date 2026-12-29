@@ -137,9 +137,9 @@ describe('a chosen solution shows as merged on GitHub', { timeout: 180000 }, () 
     expect(state().comments).toHaveLength(1);
     expect(state().issues[0]!.state).toBe('closed');
     expect(tipOf(bare, id)).toBe(stray);
-    // Merged here, the clean-up is tried and the push is refused: nothing on the branch is overwritten.
+    // Merged here, the branch cannot move to the accepted commit, so nothing is pushed: nothing on the branch is overwritten.
     git(repo, ['merge', '--no-ff', '--no-edit', commit]);
-    expect(acceptBounty(repo, id, 1, commit).branchKept).toBe(kept(id, 'the push was refused'));
+    expect(acceptBounty(repo, id, 1, commit).branchKept).toBe(`Branch kept: box-bounty/${id} (changed outside the tool)`);
     expect(tipOf(bare, id)).toBe(stray);
     expect(merged(world, 1)).toBe(false);
   }));

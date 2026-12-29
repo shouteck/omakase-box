@@ -122,9 +122,9 @@ line saying GitHub was not read. Any clone of the project signed in as the poste
 works the same way.
 
 The read is refused unless the issue names this copy's own repository and
-`box-bounty/<id>` (`github-bounty-mismatch`). `look` refuses
-unless the live branch is at the commit the issue names, at the accepted commit,
-or at a merge of a solution into it (`github-branch-changed`). Only the GitHub
+`box-bounty/<id>` (`github-bounty-mismatch`). The issue names the posted commit,
+and a solution is compared with that commit: commits added to the bounty branch
+afterwards are ignored by `take` and `look`. Only the GitHub
 account that posted a bounty can finish it: signed in as another one, it is
 `unknown-bounty` or `github-bounty-not-yours`.
 
@@ -452,9 +452,11 @@ field by field before it is kept, and the board's address is never taken
 from an answer.
 
 **The solver.** `take <id>` clones the bounty branch into
-`<home>/omakase-box/<id>`, makes the branch `box-solve/<id>` there and writes
+`<home>/omakase-box/<id>`, makes the branch `box-solve/<id>` there at the commit
+the bounty was posted with and writes
 one file once, `.git/omakase-box/take.json` (`id`, `repository`, `baseCommit`,
-`issue`, `poster`); it writes nothing to GitHub. A folder that already holds a
+`issue`, `poster`); it writes nothing to GitHub. A bounty branch that no longer
+contains the posted commit refuses `bounty-branch-moved`. A folder that already holds a
 take of this id refuses `already-taken`, any other folder `workspace-exists`.
 Deleting the folder is the only way to give up, and the bounty can then be
 taken again. A take file that does not read as one (or a `.git` that is not a
@@ -493,10 +495,9 @@ rerun could read a different answer.
 `look <id> <number>` fetches the selected pull request's head without changing the
 working tree, index or current branch (`--no-recurse-submodules`, so a carried
 `.gitmodules` fetches nothing). Its target must be the recorded bounty branch
-(`github-pr-wrong-branch`), its history must descend from the bounty branch's
-tip (`github-pr-not-descended`) — there is nothing sound to compare it with
-otherwise — the remote branch must still be where the tool left it, or at a merge
-of a solution into it (`github-branch-changed`), its tree must hold no link, submodule or unsafe
+(`github-pr-wrong-branch`), its history must descend from the commit the bounty
+was posted with (`github-pr-not-descended`) — there is nothing sound to compare
+it with otherwise — and its tree must hold no link, submodule or unsafe
 name (`answer-unsafe-path`). A pull request that changes
 nothing is `answer-empty`.
 

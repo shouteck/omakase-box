@@ -156,16 +156,15 @@ describe('the GitHub bounty as an issue on the code that is already there', () =
     expect(readFileSync(join(repo, '.gitattributes'), 'utf8')).toBe('* filter=hostile\n');
   }));
 
-  it('refuses to collect when the bounty branch was changed outside the tool', () => postedFixture(({ repo, bare, id, pr }) => {
+  it('a commit added to the bounty branch does not stop look, and close keeps that branch', () => postedFixture(({ repo, bare, id, pr }) => {
     const prSha = pr();
-    // Someone moves the remote branch — collection must stop, not compare
-    // against whatever it points at now.
+    // Someone adds a commit to the remote branch — the solution is still compared with the posted commit.
     const pub = loadRecord(repo, id).github!;
     // BT116: a commit that is no pull request's head; a head pushed there would be a merged solution.
     const stray = git(bare, ['-c', 'user.name=other', '-c', 'user.email=other@test.invalid', 'commit-tree', '-m', 'stray', '-p', `refs/heads/${pub.branch}`, `${prSha}^{tree}`]);
     git(bare, ['update-ref', `refs/heads/${pub.branch}`, stray]);
-    refused(() => lookBounty(repo, id, 2), 'github-branch-changed');
-    // Closing too: the branch is not this tool's to remove, so it is kept and said.
+    expect(lookBounty(repo, id, 2).files).toEqual(['app.txt']);
+    // The branch is not this tool's to remove, so close keeps it and says so.
     expect(closeBounty(repo, id).branchKept).toContain('changed outside the tool');
     expect(git(bare, ['rev-parse', `refs/heads/${pub.branch}`])).toBe(stray);
   }));

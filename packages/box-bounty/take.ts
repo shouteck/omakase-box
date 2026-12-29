@@ -1,6 +1,7 @@
 // `take` (PF25, BT115): a solver agent takes a bounty and gets a folder to work in. Taking writes nothing to GitHub: the
 // bounty is read from the board's public detail, the bounty branch is cloned (a public clone, in Git's foreign mode: no
-// hook, filter or merge driver runs), and the local branch box-solve/<id> is made there. No fork, push, commit or pull
+// hook, filter or merge driver runs), and the local branch box-solve/<id> is made there at the posted commit: commits added
+// to the bounty branch afterwards are not checked out. No fork, push, commit or pull
 // request is made until `submit`. The tool never runs the poster's code: the agent runs tests in the workspace.
 // The one thing kept of a take is take.json inside the clone's .git: written once, never updated.
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { readBountyDetail } from './board.js';
 import { BountyRefused } from './errors.js';
 import { isObject, READABLE_LOGIN, remoteUrl } from './gh.js';
-import { git } from './git.js';
+import { git, gitOutcome } from './git.js';
 import { repositoryAddress } from './repository.js';
 
 /** What a take keeps, and the folder it is kept in. */
@@ -140,11 +141,12 @@ export function takeBounty(id: string): TakeResult {
   }
   try {
     // A public clone of the bounty branch only, in Git's foreign mode: no hook, filter or merge driver runs. Git clones into an empty folder.
-    git(root, ['clone', '--quiet', '--no-tags', '--single-branch', '--branch', facts.bountyBranch, remoteUrl(facts.repository), workspace]);
-    const base = git(workspace, ['rev-parse', 'HEAD']);
-    if (base !== facts.baseCommit) throw new BountyRefused('bounty-branch-moved', `${facts.bountyBranch} is at ${base.slice(0, 12)} on GitHub, not the ${facts.baseCommit.slice(0, 12)} Omakase Box lists; nothing was taken; next: wait for Omakase Box to read the bounty again, then take it`);
+    // Nothing is checked out by the clone, so only the posted commit's files are ever written to the folder.
+    git(root, ['clone', '--quiet', '--no-checkout', '--no-tags', '--single-branch', '--branch', facts.bountyBranch, remoteUrl(facts.repository), workspace]);
+    const base = facts.baseCommit;
+    if (gitOutcome(workspace, ['merge-base', '--is-ancestor', base, 'HEAD']).status !== 0) throw new BountyRefused('bounty-branch-moved', `${facts.bountyBranch} on GitHub no longer contains ${base.slice(0, 12)}, the commit the bounty was posted with; nothing was taken; next: omakase-box discover for other bounties`);
     const branch = `box-solve/${id}`;
-    git(workspace, ['switch', '--quiet', '-c', branch]);
+    git(workspace, ['switch', '--quiet', '--discard-changes', '-c', branch, base]);
     mkdirSync(join(workspace, '.git', 'omakase-box'), { recursive: true });
     writeFileSync(join(workspace, '.git', 'omakase-box', 'take.json'), `${JSON.stringify({ id, repository: facts.repository, baseCommit: base, issue: facts.issueNumber, poster: facts.owner }, null, 2)}\n`);
     return { kind: 'taken', repository: facts.repository, branch, bountyBranch: facts.bountyBranch, baseCommit: base, workspace, reward: facts.reward, lines: [

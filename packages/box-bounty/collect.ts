@@ -4,7 +4,7 @@ import { readRecord } from './board.js';
 import { invalid,isObject,type GitHubPublication,remoteGit,api,pages,number,redact,login,namesGitHubCause } from './gh.js';
 import { NOTHING_RUN,quoteForeign,showPath } from './notice.js';
 import { BountyRefused } from './errors.js';
-import { bountyPulls, requireBranchUnchanged } from './merged-solutions.js';
+import { bountyPulls } from './merged-solutions.js';
 import { dryMergeOnto,git,gitOutcome } from './git.js';
 import type { DryMerge } from './git.js';
 import { loadRecord,saveRecord } from './record.js';
@@ -77,8 +77,8 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
   saveRecord(root, record);
 }
 
-// A pull request's change on the real history: the diff against the bounty
-// branch tip it descends from, classified changed/added/deleted.
+// A pull request's change on the real history: the diff against the posted
+// commit it descends from, classified changed/added/deleted.
 function pullRequestChange(root: string, base: string, head: string): { changed: readonly string[]; added: readonly string[]; deleted: readonly string[] } {
   const diff = gitOutcome(root, ['diff', '--name-status', '-z', '--no-renames', base, head]);
   if (diff.status !== 0) return invalid('github-pr-unreadable', 'Git could not read the pull request change; nothing was collected; next: check signed-in Git and rerun the same command');
@@ -94,7 +94,7 @@ function pullRequestChange(root: string, base: string, head: string): { changed:
 }
 
 // Added/removed line counts across the pull request's commits — git's read of
-// the delta against the bounty branch tip, numstat only (never patch text, so
+// the delta against the posted commit, numstat only (never patch text, so
 // no foreign .gitattributes can select a diff driver).
 function pullRequestCounts(root: string, base: string, head: string): { added: number; removed: number; binary: number } {
   const run = gitOutcome(root, ['diff', '--numstat', '-z', base, head]);
@@ -191,9 +191,9 @@ export interface Solution {
   readonly description: string;
 }
 
-// The pull request's commits are the answer. Refusals, each changing nothing: its history does not descend from the bounty
-// branch; its tree holds a link, a submodule or an unsafe name; it changes nothing at all.
-export function checkedSolution(root: string, record: BountyRecord, pr: number, accepted?: string): Solution {
+// The pull request's commits are the answer. Refusals, each changing nothing: its history does not descend from the commit
+// the bounty was posted with; its tree holds a link, a submodule or an unsafe name; it changes nothing at all.
+export function checkedSolution(root: string, record: BountyRecord, pr: number): Solution {
   const publication = record.github;
   if (record.stage === 'posting' || publication.state !== 'posted') return invalid('not-github-posted', 'this bounty is not posted to GitHub; next: omakase-box status');
   if (!Number.isSafeInteger(pr) || pr < 1) return invalid('github-pr-missing', 'next: name an existing pull request number');
@@ -209,13 +209,12 @@ export function checkedSolution(root: string, record: BountyRecord, pr: number, 
   const commit = git(root, ['rev-parse', 'FETCH_HEAD']);
   if (commit !== data['head']['sha']) return invalid('github-pr-changed', 'the pull request changed during collection; next: rerun the same command to collect its current version');
   if (gitOutcome(root, ['merge-base', '--is-ancestor', publication.commit, commit]).status !== 0) {
-    return invalid('github-pr-not-descended', `the pull request's history does not descend from ${publication.branch}, the bounty branch — there is nothing sound to compare it with; nothing was collected; next: ask the solver to rebase the pull request on ${publication.branch}, or do not collect it`);
+    return invalid('github-pr-not-descended', `the pull request's history does not descend from ${publication.commit.slice(0, 12)}, the commit the bounty was posted with — there is nothing sound to compare it with; nothing was collected; next: ask the solver to rebase the pull request on ${publication.commit.slice(0, 12)}, or do not collect it`);
   }
-  requireBranchUnchanged(root, publication, { accepted, closed: publication.issueState === 'closed' }, 'nothing was collected');
   const newCommits = checkSolutionHistory(root, record, publication, commit);
   const change = pullRequestChange(root, publication.commit, commit);
   if (change.changed.length === 0 && change.added.length === 0 && change.deleted.length === 0) {
-    return invalid('answer-empty', `the pull request changes nothing against the bounty branch — a return that changes nothing is no solution; next: ask for a pull request that changes something, or end the bounty with omakase-box close ${record.id}`);
+    return invalid('answer-empty', `the pull request changes nothing against the commit the bounty was posted with — a return that changes nothing is no solution; next: ask for a pull request that changes something, or end the bounty with omakase-box close ${record.id}`);
   }
   const readAt = new Date().toISOString();
   const merge = dryMergeOnto(root, commit);

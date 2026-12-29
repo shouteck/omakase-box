@@ -76,7 +76,7 @@ describe('take', { timeout: 120000 }, () => {
     expect(started.filter(program => !/(?:^|[\\/])(?:git|gh|node|cmd)(?:\.exe)?$/i.test(program))).toEqual([]);
   }));
 
-  it('a bounty the board no longer lists as open, or whose branch moved, is refused by name', () => postedFixture(({ bare, id }) => {
+  it('a bounty the board no longer lists as open, or whose branch does not contain the listed commit, is refused by name', () => postedFixture(({ bare, id }) => {
     useBoard();
     listed(bare, id, { state: 'closed-none' });
     expect(() => takeBounty(id)).toThrow(expect.objectContaining({ reason: 'bounty-not-open' }));

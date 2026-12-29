@@ -173,21 +173,19 @@ describe('what GitHub says is refused unless it holds', { timeout: 180000 }, () 
   }, solver));
 
   // @guards M13
-  it('a live branch at another commit, or gone, is refused', () => postedFixture(world => {
-    // A tip no pull request names: GitHub records no merge that explains it.
+  it('a commit added to the live branch, or the branch gone, does not stop look: the solution is compared with the posted commit', () => postedFixture(world => {
     const posted = git(world.bare, ['rev-parse', `refs/heads/box-bounty/${world.id}`]);
     const other = git(world.bare, ['-c', 'user.name=o', '-c', 'user.email=o@test.invalid', 'commit-tree', `${posted}^{tree}`, '-p', posted, '-m', 'other work']);
     git(world.bare, ['update-ref', `refs/heads/box-bounty/${world.id}`, other]);
     const moved = freshClone(world);
     moved.on(() => {
       const head = git(moved.repo, ['rev-parse', 'HEAD']);
-      // BT118: what reads a solution checks the branch; status and close read the issue and do not.
-      refused(() => lookBounty(moved.repo, world.id, 1), 'github-branch-changed');
+      expect(lookBounty(moved.repo, world.id, 1).files).toEqual(['app.txt']);
       expect(git(moved.repo, ['rev-parse', 'HEAD'])).toBe(head);
     });
     git(world.bare, ['update-ref', '-d', `refs/heads/box-bounty/${world.id}`]);
     const gone = freshClone(world);
-    gone.on(() => expect(message(() => lookBounty(gone.repo, world.id, 1))).toContain('is gone'));
+    gone.on(() => expect(lookBounty(gone.repo, world.id, 1).files).toEqual(['app.txt']));
   }, solver));
 
   for (const [label, change] of [

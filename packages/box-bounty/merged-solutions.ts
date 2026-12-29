@@ -3,7 +3,7 @@
 // whose merge commit is its head is `unconfirmed`: nobody merged it (its commits were pushed by hand), so it "may be
 // merged" and only the poster's accept chooses it; one whose head the posted commit already contains is not named so.
 import { gitOutcome } from './git.js';
-import { apiOnce, invalid, isObject, login, pagesOnce, remoteBranchSha, type GitHubPublication, type GitHubReadOptions } from './gh.js';
+import { apiOnce, invalid, isObject, login, pagesOnce, type GitHubPublication, type GitHubReadOptions } from './gh.js';
 import { mergedByGitHub, samePerson, type Account, type PullFacts } from './decisions.js';
 
 export interface MergedPull {
@@ -91,16 +91,4 @@ export function mergedWords(merged: readonly MergedPull[]): string {
   const numbers = merged.map(solution => `#${solution.n}`).join(', ');
   if (merged.length > 1) return `${numbers} are merged`;
   return merged[0]?.unconfirmed === true ? `${numbers} may be merged; accept it if it is the solution` : `${numbers} is merged; its solver is owed`;
-}
-
-/**
- * The bounty branch still points at the posted commit, asked from the remote now. BT116: a tip that is the merge commit
- * of a pull request GitHub merged into this branch explains the change. With the head accepted, a tip that is that head
- * (this tool pushed it) or a removed branch is explained; a closed bounty's branch is removed.
- */
-export function requireBranchUnchanged(root: string, publication: GitHubPublication, allowed: { readonly accepted?: string | undefined; readonly closed: boolean }, consequence: string): void {
-  const tip = remoteBranchSha(root, publication.repository, publication.branch);
-  if (tip === publication.commit || (tip === null && (allowed.accepted !== undefined || allowed.closed)) || (tip !== null && tip === allowed.accepted)) return;
-  if (branchChangeExplained(root, publication.repository, publication.branch, posterOf(publication), publication.commit, tip)) return;
-  invalid('github-branch-changed', `${publication.branch} on the remote is ${tip ?? 'gone'}, not the ${publication.commit} this tool posted — it was changed outside the tool; ${consequence}; next: ask the owner — the remote branch was changed outside the tool`);
 }

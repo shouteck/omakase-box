@@ -61,6 +61,8 @@ export function finishBranch(root: string, record: BountyRecord, accepted: Accep
         if (tip !== accepted.commit) {
           if (gitOutcome(root, ['merge-base', '--is-ancestor', record.github.commit, accepted.commit]).status !== 0) return line({ reason: 'the accepted commit does not descend from the posted one', rerun: false });
           checkSolutionHistory(root, record, record.github, accepted.commit);
+          // Never forced: only a tip the accepted commit contains can move to it.
+          if (gitOutcome(root, ['merge-base', '--is-ancestor', tip, accepted.commit]).status !== 0) return line({ reason: 'changed outside the tool', rerun: false });
           try { remoteGit(root, repository, ['push', `${accepted.commit}:refs/heads/${branch}`]); }
           catch (error) {
             if (!(error instanceof BountyRefused)) throw error;

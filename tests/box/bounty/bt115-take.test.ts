@@ -91,7 +91,7 @@ describe('take writes nothing to GitHub (BT115)', { timeout: 120000 }, () => {
     if (again.kind === 'taken') expect(existsSync(again.workspace)).toBe(true);
   }));
 
-  it('a bounty whose branch moved since the board read is refused and no take is recorded', () => postedFixture(({ bare, id }) => {
+  it('a bounty whose branch does not contain the commit the board lists is refused and no take is recorded', () => postedFixture(({ bare, id }) => {
     listed(bare, id, { answer: { branch: `box-bounty/${id}`, base_commit: 'b'.repeat(40) } });
     expect(() => takeBounty(id)).toThrow(expect.objectContaining({ reason: 'bounty-branch-moved' }));
     expect(loadTaken(id)).toBeNull();
