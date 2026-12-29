@@ -1,7 +1,7 @@
 // Everything that knows who is asking: sign-in, sessions, methods, and the one
 // answer that may carry an owner-only method. The feed and MCP never come here.
 import { isMaximum, MAXIMUM_WORDS, setMaximum, setupOf, turnOff, turnOn } from './automatic.js';
-import { authenticationPage, closeStripePage, openPayPage, payOffer, readPayPage, rewardWords, setStripeReady } from './charge.js';
+import { authenticationPage, openPayPage, payOffer, readPayPage, rewardWords, setStripeReady } from './charge.js';
 import { payFromSavedCard } from './saved-card.js';
 import type { Env } from './github.js';
 import { finishOrder, openPayPalPage, paypalOffer } from './paypal-pay.js';
@@ -11,6 +11,7 @@ import { checkMethod, isLink, MAX_METHODS, type Method, parseStored, publicOnly 
 import { STRIPE_COUNTRIES } from './stripe-countries.js';
 import { countsSql } from './merge-counts.js';
 import { type BountyPayment, emptyPayment, factsOf, landedOf, loadPayments, paymentOf } from './payments.js';
+import { freePage } from './free-page.js';
 import { dueNeeds } from './needs.js';
 import { FROM_LISTED, readBounty, stateOf } from './query.js';
 import { LOGIN } from './refresh.js';
@@ -506,13 +507,12 @@ async function answerReceipt(request: Request, env: Env, id: string, viewer: Vie
   if (facts.record === null) {
     if (says !== 'received') return json(409, { error: 'No payment is recorded on this bounty. Nothing to answer. Next: nothing to do until the owner records one.' });
     if (facts.merged.length !== 1) return json(409, { error: 'More than one solution is owed, so the owner chooses who is paid. Nothing changed.' });
-    // An open, unused Stripe page is closed first; a page that was used, or paid, answers below.
-    if (stripeOn(env)) {
-      try {
-        const page = await closeStripePage(env, id, now);
-        if (page === 'paid') return paymentView(env, id, viewer, now);
-        if (page === 'failed') return json(409, { error: 'A payment is on its way. Nothing changed.' });
-      } catch (error) { if (!(error instanceof StripeUnavailable)) throw error; }
+    // A page that can still be paid is closed first, at either provider. One that is held answers below.
+    try {
+      if (await freePage(env, id, now) === 'paid') return paymentView(env, id, viewer, now);
+    } catch (error) {
+      if (!(error instanceof StripeUnavailable || error instanceof PayPalUnavailable)) throw error;
+      return json(409, { error: 'Couldn\'t check the open payment. Nothing changed. Try again.' });
     }
     // One statement, so the run's claim (which refuses when a record exists) and this record exclude each other: a charge that is
     // running, paid, or waiting on its page stops the record in the same write, and the record stops a claim that comes later.

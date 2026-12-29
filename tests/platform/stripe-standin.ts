@@ -36,6 +36,10 @@ export class StripeStandin {
   url = '';
 
   expireRefused = false;
+  /** Runs as an expire arrives, before it is answered: what the owner does on the page at that moment. */
+  beforeExpire: ((id: string) => void) | null = null;
+  /** A cancel is refused, whatever the payment holds. */
+  cancelRefused = false;
   /** Pages for a payment. Paying one is what the owner does on Stripe's page. */
   sessions = new Map<string, { id: string; url: string; account: string; status: string; payment_status: string; payment_intent: string | null; amount_total: number; bounty: string; methods: string | null; adaptive: string | null }>();
   payPage(id: string): Intent {
@@ -89,6 +93,9 @@ export class StripeStandin {
     if (match && method === 'POST') {
       if (this.expireRefused) return { status: 400, json: { error: { message: 'Only open sessions can be expired.' } } };
       const session = this.sessions.get(match[1]!);
+      this.beforeExpire?.(match[1]!);
+      // Stripe never expires a page that was completed.
+      if (session?.status === 'complete') return { status: 400, json: { error: { message: 'Only open sessions can be expired.' } } };
       if (session !== undefined) session.status = 'expired';
       return { status: 200, json: session ?? {} };
     }
@@ -152,6 +159,9 @@ export class StripeStandin {
       this.intents.push(intent);
       return this.card === 'authenticate' ? error(402, 'authentication_required', { type: 'card_error', payment_intent: { id: intent.id } }) : { status: 200, json: intent };
     }
+    // Stripe never cancels a payment that went through.
+    match = /^\/v1\/payment_intents\/([\w-]+)\/cancel$/.exec(path);
+    if (match && (this.cancelRefused || this.intents.some(intent => intent.id === match![1] && intent.status === 'succeeded'))) return { status: 400, json: { error: { message: 'This PaymentIntent cannot be canceled.' } } };
     if (method === 'POST' && /\/cancel$|\/detach$/.test(path)) return { status: 200, json: {} };
     return { status: 404, json: { error: { message: `no such route ${path}` } } };
   }

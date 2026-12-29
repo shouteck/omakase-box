@@ -1,7 +1,7 @@
 // The owner's click through PayPal (PF13). PayPal's `payee` sends the money straight to the
 // account the merged author connected, and only the board's capture moves it: an order the
 // board has dropped can never be paid. The payee and amount are enforced here; PayPal would take any.
-import { claimPage, closeStripePage, decidePay, payeeFacts } from './charge.js';
+import { afterFreed, claimPage, closeStripePage, decidePay, payeeFacts } from './charge.js';
 import type { ChargeState } from './charge-words.js';
 import type { Env } from './github.js';
 import { issueOf, paypal, paypalOn } from './paypal.js';
@@ -104,7 +104,7 @@ export async function openPayPalPage(env: Env, id: string, origin: string, now: 
     intent: 'CAPTURE',
     purchase_units: [{ custom_id: id, description: `Bounty ${id}`, amount: { currency_code: 'USD', value: usd(amount) }, payee: { merchant_id: account } }],
     payment_source: { paypal: { experience_context: { user_action: 'PAY_NOW', shipping_preference: 'NO_SHIPPING', return_url: page, cancel_url: page } } }
-  }, `pf13/${id}/paypal/${held ?? 'first'}/${amount}`);
+  }, `pf13/${id}/paypal/${held ?? await afterFreed(env, id)}/${amount}`);
   const link = (order.json['links'] as { rel?: unknown; href?: unknown }[] | undefined)?.find(entry => entry.rel === 'payer-action' || entry.rel === 'approve')?.href;
   if ((order.status !== 200 && order.status !== 201) || typeof order.json['id'] !== 'string' || typeof link !== 'string') {
     return { error: issueOf(order) === 'PAYEE_ACCOUNT_INVALID' ? 'PayPal does not accept this solver\'s connected account. Nothing was charged. Next: pay by a method they listed.' : `PayPal refused this order${issueOf(order) === null ? '' : ` (${issueOf(order)})`}. Nothing was charged. Next: try again.` };
@@ -123,7 +123,7 @@ export async function paypalOffer(env: Env, id: string, githubId: number, chosen
   return { can_pay_paypal: decision.act === 'open', note: decision.act === 'refuse' && decision.shown ? decision.words : null };
 }
 
-const SWEEP_MS = 6 * 3600000; // An owner who approved and closed the page is finished by the next run; after this, by their own next look.
+export const SWEEP_MS = 6 * 3600000; // An owner who approved and closed the page is finished by the next run; after this, by their own next look.
 
 const WATCH_MS = 180 * 86400000; // How long a paid capture is re-read for refunds. Our choice: after this the record stays as it stands.
 
