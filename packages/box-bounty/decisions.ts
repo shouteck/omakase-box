@@ -23,28 +23,26 @@ export interface BountyFacts {
   readonly openedAt?: string | null | undefined;
 }
 
-export type Form = { readonly kind: 'accept'; readonly number: number; readonly commit: string } | { readonly kind: 'unaccept' };
+/** What an accept comment names. */
+export interface Form { readonly number: number; readonly commit: string }
 
 /** One decision: the comment's id and time, and what it says. */
 export type Decision = Form & { readonly id: number; readonly at: string };
 
-/** The comment texts: one line, nothing before or after. */
+/** The comment text: one line, nothing before or after. */
 export const acceptText = (id: string, n: number, commit: string): string => `omakase accept ${id} #${n} ${commit}`;
-export const unacceptText = (id: string): string => `omakase unaccept ${id}`;
 
-/** What a comment's text says about this bounty, whoever wrote it; null when it is neither form. Case is ignored. */
+/** What a comment's text says about this bounty, whoever wrote it; null when it is no accept. Case is ignored. */
 export function formOf(body: string, bountyId: string): Form | null {
-  const match = /^omakase (accept|unaccept) (\S+)(?: #(\d+) ([a-f\d]{40}))?$/i.exec(body.trim());
-  if (match === null || match[2]!.toLowerCase() !== bountyId.toLowerCase()) return null;
-  const accept = match[1]!.toLowerCase() === 'accept';
-  if (accept !== (match[3] !== undefined)) return null;
-  return accept ? { kind: 'accept', number: Number(match[3]), commit: match[4]!.toLowerCase() } : { kind: 'unaccept' };
+  const match = /^omakase accept (\S+) #(\d+) ([a-f\d]{40})$/i.exec(body.trim());
+  if (match === null || match[1]!.toLowerCase() !== bountyId.toLowerCase()) return null;
+  return { number: Number(match[2]), commit: match[3]!.toLowerCase() };
 }
 
 /** GitHub changes updated_at on an edit, and keeps the author when someone else makes it. */
 export const isUnedited = (comment: Pick<CommentFacts, 'createdAt' | 'updatedAt'>): boolean => comment.updatedAt === comment.createdAt;
 
-/** The decision a comment is: the poster's, unedited, made once the issue was open, and in one of the two forms. */
+/** The decision a comment is: the poster's, unedited, made once the issue was open, and in that form. */
 export function decisionOf(comment: CommentFacts, bounty: BountyFacts): Decision | null {
   const form = formOf(comment.body, bounty.id);
   if (form === null || !samePerson(comment.author, bounty.poster) || !isUnedited(comment)) return null;
@@ -80,14 +78,14 @@ export type Answer =
   | { readonly kind: 'none' };
 
 /** What merging alone settles: one solution that counts as merged is the chosen one; with more, the poster chooses. */
-export function choiceOf(pulls: readonly PullFacts[], poster: Account): Exclude<Answer, { kind: 'accepted' }> {
+function choiceOf(pulls: readonly PullFacts[], poster: Account): Exclude<Answer, { kind: 'accepted' }> {
   const numbers = pulls.filter(pull => countsAsMerged(pull, poster)).map(pull => pull.number).sort((a, b) => a - b);
   if (numbers.length === 0) return { kind: 'none' };
   return numbers.length === 1 ? { kind: 'merged', number: numbers[0]! } : { kind: 'choose', numbers };
 }
 
 /** An accept names a solution, and at its time no other solution counted as merged unless the named one did too. */
-function stands(accept: Extract<Decision, { kind: 'accept' }>, pulls: readonly PullFacts[], poster: Account): boolean {
+function stands(accept: Decision, pulls: readonly PullFacts[], poster: Account): boolean {
   const named = pulls.find(pull => pull.number === accept.number);
   if (named === undefined || !isSolution(named, poster)) return false;
   const countedThen = (pull: PullFacts): boolean =>
@@ -95,15 +93,26 @@ function stands(accept: Extract<Decision, { kind: 'accept' }>, pulls: readonly P
   return countedThen(named) || !pulls.some(pull => pull.number !== accept.number && countedThen(pull));
 }
 
+const inOrder = (decisions: readonly Decision[]): Decision[] => [...decisions].sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id - b.id);
+
+/** The website's own record of an acceptance. It is final: no comment or pull request read later changes it. */
+export type Recorded = Omit<Extract<Answer, { kind: 'accepted' }>, 'kind'>;
+
 /**
- * Read in order of creation, then id: the first accept that is not ignored stands until an unaccept clears it. With none
- * standing, merging alone settles it. The commit an accept names is kept as information and decides nothing.
+ * The website's record where there is one. Else the accepts are read in order of creation, then id: the first that is not
+ * ignored stands. With none standing, merging alone settles it. The commit an accept names is information and decides nothing.
  */
-export function answerOf(decisions: readonly Decision[], pulls: readonly PullFacts[], poster: Account): Answer {
-  let standing: Extract<Decision, { kind: 'accept' }> | null = null;
-  for (const decision of [...decisions].sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id - b.id)) {
-    if (decision.kind === 'unaccept') standing = null;
-    else if (standing === null && stands(decision, pulls, poster)) standing = decision;
-  }
-  return standing === null ? choiceOf(pulls, poster) : { kind: 'accepted', number: standing.number, commit: standing.commit, at: standing.at };
+export function answerOf(decisions: readonly Decision[], pulls: readonly PullFacts[], poster: Account, recorded?: Recorded | null): Answer {
+  if (recorded != null) return { kind: 'accepted', number: recorded.number, commit: recorded.commit, at: recorded.at };
+  const standing = inOrder(decisions).find(decision => stands(decision, pulls, poster));
+  return standing === undefined ? choiceOf(pulls, poster) : { kind: 'accepted', number: standing.number, commit: standing.commit, at: standing.at };
+}
+
+/**
+ * After a full refund: the accept that takes the recorded one's place, or null. It is the first made after `since` that
+ * names another solution and would stand. A recorded solution that counts as merged stays.
+ */
+export function replacementOf(decisions: readonly Decision[], pulls: readonly PullFacts[], poster: Account, recorded: number, since: string): Decision | null {
+  if (pulls.some(pull => pull.number === recorded && countsAsMerged(pull, poster))) return null;
+  return inOrder(decisions).find(decision => decision.number !== recorded && Date.parse(decision.at) > Date.parse(since) && stands(decision, pulls, poster)) ?? null;
 }

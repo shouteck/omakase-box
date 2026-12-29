@@ -3,6 +3,8 @@
 // starts nothing, and nothing here can stop or fail a command: the board is never the record.
 // A stranger can run a board, so every answer is checked before it is kept.
 
+import type { Recorded } from './decisions.js';
+import { readOnce } from './git.js';
 import { spawnSync } from 'node:child_process';
 import { CHARGE_WORDS } from '../box-platform/src/charge-words.js';
 import { checkedPaying, paymentLine, paymentOf, rewardDoubts, unsureOf, type Paying } from './pay.js';
@@ -118,13 +120,44 @@ export function readFeedPage(query: string): { readonly page: Record<string, unk
 }
 
 /** One bounty's public detail (PF25's take): its answer, or why it was not read. */
-export function readBountyDetail(id: string): { readonly detail: Record<string, unknown> } | { readonly failed: string; readonly notListed?: true; readonly text?: string } {
+export function readBountyDetail(id: string): { readonly detail: Record<string, unknown> } | { readonly failed: string; readonly notListed?: true } {
   if (boardAddress() === '') return { failed: 'Omakase Box is off' };
-  const reply = boardCalls([{ path: `/bounties/${id}.json` }])[0]!;
+  // Asked once per command: no retry, and every part of the command sees one answer.
+  const reply = readOnce(`board\n${id}`, () => boardCalls([{ path: `/bounties/${id}.json` }])[0]!);
   if ('failed' in reply) return { failed: reply.failed };
-  if (reply.status === 404) return { failed: 'Omakase Box does not list it', notListed: true, text: reply.text };
+  if (reply.status === 404) return { failed: 'Omakase Box does not list it', notListed: true };
   const detail = jsonOf(reply);
   return detail === null ? { failed: reply.status !== 200 ? `Omakase Box answered ${reply.status}` : 'its answer was unreadable' } : { detail };
+}
+
+/** The website's record of the acceptance of one bounty, and whether its payment was refunded. */
+export type WebsiteRecord = Recorded & { readonly author: string; readonly refunded: boolean };
+
+/** The record an answer holds for this very issue (repository and number), or null. */
+function recordOf(id: string, detail: Record<string, unknown>, repository: string, number: number): WebsiteRecord | null {
+  const bounty = isObject(detail['bounty']) ? detail['bounty'] : {};
+  const where = isObject(bounty['repository']) ? bounty['repository']['name'] : null;
+  const issue = isObject(bounty['links']) ? bounty['links']['issue'] : null;
+  if (bounty['id'] !== id || typeof where !== 'string' || where.toLowerCase() !== repository.toLowerCase() || typeof issue !== 'string' || !issue.endsWith(`/issues/${number}`)) return null;
+  const accepted = isObject(bounty['accepted']) ? bounty['accepted'] : {};
+  const n = countOr(accepted['pull_request']);
+  const commit = typeof accepted['commit'] === 'string' && /^[a-f\d]{40}$/i.test(accepted['commit']) ? accepted['commit'].toLowerCase() : null;
+  const author = loginOr(accepted['author']);
+  const at = dayOr(accepted['at']);
+  if (n === null || n < 1 || commit === null || author === null || at === null) return null;
+  return { number: n, commit, author, at, refunded: isObject(bounty['payment']) && bounty['payment']['refunded'] === true };
+}
+
+/** The website's record for this issue, or null: not listed, nothing recorded, or no answer. */
+export function websiteRecord(id: string, repository: string, number: number): WebsiteRecord | null {
+  const read = readBountyDetail(id);
+  return 'failed' in read ? null : recordOf(id, read.detail, repository, number);
+}
+
+/** The record among the facts `status` already read, so it asks the website no more than it does. */
+export function readRecord(root: string, record: BountyRecord): WebsiteRecord | null {
+  const fact = boardFact(root, record);
+  return fact?.kind === 'listed' ? fact.accepted ?? null : null;
 }
 
 // ---- what the board says about a person ------------------------------------
@@ -144,6 +177,8 @@ export type BoardFact =
   | {
     readonly kind: 'listed'; readonly at: string; readonly page: string; readonly solutions: number; readonly payment: PaymentState;
     readonly amount: number | null; readonly to: string | null; readonly toOneOf: readonly string[]; readonly since: string | null; readonly pullRequest: number | null;
+    /** The website's record of the acceptance, where the answer is of this very issue. */
+    readonly accepted?: WebsiteRecord | null;
     readonly recordedBy: string | null; readonly recordedAt: string | null; readonly solverBy: string | null; readonly solverSays: string | null; readonly solverAt: string | null;
     readonly charge?: string | null; readonly stripe?: boolean; readonly paypal?: boolean; readonly paypalCharge?: boolean;
     /** Who pays the record's payee, or the one the board names (PF64). */
@@ -224,7 +259,7 @@ const postedOnGitHub = (record: BountyRecord): boolean => record.stage !== 'post
 
 // The website's 404 answer names the issues it does not list for the owner's maximum, as `owner/repo#number`. Another
 // issue of the same bounty id is not this one.
-export function aboveMaximumOf(text: string, github: BountyRecord['github']): boolean {
+function aboveMaximumOf(text: string, github: BountyRecord['github']): boolean {
   try {
     const answer: unknown = JSON.parse(text);
     const notListed = isObject(answer) && isObject(answer['not_listed']) ? answer['not_listed'] : {};
@@ -273,7 +308,8 @@ export function readBoardFacts(root: string, onlyId?: string): void {
       if ('failed' in reply) return { id, fact: { kind: 'unreachable', at, reason: reply.failed } };
       if (reply.status === 404) return { id, fact: { kind: 'not-listed', at, ...(aboveMaximumOf(reply.text, github) ? { aboveMaximum: true as const } : {}) } };
       const detail = jsonOf(reply);
-      const fact = detail === null ? null : factFrom(id, detail, at, payee);
+      const read = detail === null ? null : factFrom(id, detail, at, payee);
+      const fact = read?.kind === 'listed' ? { ...read, accepted: recordOf(id, detail!, github.repository, github.issue!.number) } : read;
       return { id, fact: fact ?? { kind: 'unreachable', at, reason: reply.status === 200 ? 'its answer could not be read' : `it answered ${reply.status}` } };
     });
     for (const { id, fact } of facts) metaSet(root, readKey(id), JSON.stringify(fact));

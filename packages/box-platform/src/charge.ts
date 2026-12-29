@@ -111,7 +111,7 @@ export const RECORDED = (id: string): string => `EXISTS (SELECT 1 FROM paid_clic
 const isRecorded = async (env: Env, id: string): Promise<boolean> => await env.DB.prepare(`SELECT 1 FROM bounties b WHERE b.id = ? AND ${RECORDED('b.id')}`).bind(id).first() !== null;
 
 /**
- * Asked just before an automatic charge: the issue's comments are read now, so an acceptance just taken back stops it, and
+ * Asked just before an automatic charge: the issue's comments are read now, so an accept not recorded yet is recorded first, and
  * a payment the solver has just confirmed does too. GitHub not answering is not a yes: the charge waits for the next look.
  */
 async function stillUnpaid(env: Env, id: string, inFlight = false): Promise<boolean> {
@@ -119,7 +119,7 @@ async function stillUnpaid(env: Env, id: string, inFlight = false): Promise<bool
   if (at === null) return false;
   const github = new GitHub(env, true);
   try {
-    return await readPaymentComments(env, github, id, at.repository, at.issue_number, { inFlight }) && !await isRecorded(env, id);
+    return await readPaymentComments(env, github, id, at.repository, at.issue_number, inFlight) && !await isRecorded(env, id);
   } catch (error) {
     if (error instanceof BudgetSpent || error instanceof GitHubUnavailable) return false;
     throw error;

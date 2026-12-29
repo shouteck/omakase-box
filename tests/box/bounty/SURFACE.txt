@@ -9,7 +9,6 @@ command setup
 command status
 command submit
 command take
-command unaccept
 exit 0 done, or an answer held for the owner
 exit 1 failed
 exit 2 usage
@@ -273,10 +272,6 @@ option submit -h switch
 option take --help switch
 option take --json switch
 option take -h switch
-option unaccept --help switch
-option unaccept --json switch
-option unaccept --repo value
-option unaccept -h switch
 positionals accept 3
 positionals apply 3
 positionals close 1
@@ -288,7 +283,6 @@ positionals setup 0
 positionals status 1
 positionals submit 1
 positionals take 1
-positionals unaccept 1
 refusal accept-incomplete
 refusal accept-not-yours
 refusal accepted
@@ -297,7 +291,6 @@ refusal already-taken
 refusal answer-empty
 refusal answer-unsafe-path
 refusal board-off
-refusal board-unreachable
 refusal board-unread
 refusal bounty-ambiguous
 refusal bounty-branch-moved
@@ -348,16 +341,13 @@ refusal ignored-file-in-the-way
 refusal issue-too-large
 refusal merge-conflict
 refusal merge-failed
-refusal merged-not-withdrawn
 refusal merged-unchosen
 refusal missing-task
 refusal not-a-repository
-refusal not-accepted
 refusal not-github-posted
 refusal not-taken
 refusal nothing-owed
 refusal nothing-to-submit
-refusal payment-started
 refusal post-unfinished
 refusal pull-request-closed
 refusal pull-request-head
@@ -398,13 +388,13 @@ values box-bounty/look@3 files[].change open added|changed|deleted
 values box-bounty/look@3 foreignFields[].source closed other%20account|solver
 values box-bounty/look@3 kind open solution|task
 values box-bounty/look@3 tooLarge.reason open solution-too-large-to-show
-values box-bounty/refusal@1 refused open accept-incomplete|accept-not-yours|accepted|already-accepted|already-taken|answer-empty|answer-unsafe-path|board-off|board-unreachable|board-unread|bounty-ambiguous|bounty-branch-moved|bounty-busy|bounty-ended|bounty-id-invalid|bounty-not-open|branch-moved|commit-missing|failed|fork-name-taken|git-missing|git-too-old|github-account-changed|github-behind|github-bounty-mismatch|github-bounty-not-yours|github-branch-changed|github-cli-missing|github-cli-too-old|github-cli-unsafe|github-command-failed|github-fork-failed|github-git-failed|github-issue-mismatch|github-no-public-base|github-not-signed-in|github-permission-denied|github-post-incomplete|github-pr-changed|github-pr-missing|github-pr-not-descended|github-pr-unreadable|github-pr-wrong-branch|github-private-repository|github-push-denied|github-push-refused|github-rate-limited|github-rejected|github-remote-mismatch|github-remote-required|github-repository-missing|github-response-invalid|github-unavailable|github-unreachable|github-visibility-unreadable|ignored-file-in-the-way|issue-too-large|merge-conflict|merge-failed|merged-not-withdrawn|merged-unchosen|missing-task|not-a-repository|not-accepted|not-github-posted|not-taken|nothing-owed|nothing-to-submit|payment-started|post-unfinished|pull-request-closed|pull-request-head|pull-request-moved|pull-request-not-on-bounty|pull-request-not-open|record-corrupt|record-write-failed|repository-address-required|repository-choice-needed|repository-destination-mismatch|reward-amount-invalid|reward-edited|reward-required|solution-unreadable|taken-record-unreadable|taken-status-options|uncommitted-changes|unknown-bounty|usage|workspace-exists
+values box-bounty/refusal@1 refused open accept-incomplete|accept-not-yours|accepted|already-accepted|already-taken|answer-empty|answer-unsafe-path|board-off|board-unread|bounty-ambiguous|bounty-branch-moved|bounty-busy|bounty-ended|bounty-id-invalid|bounty-not-open|branch-moved|commit-missing|failed|fork-name-taken|git-missing|git-too-old|github-account-changed|github-behind|github-bounty-mismatch|github-bounty-not-yours|github-branch-changed|github-cli-missing|github-cli-too-old|github-cli-unsafe|github-command-failed|github-fork-failed|github-git-failed|github-issue-mismatch|github-no-public-base|github-not-signed-in|github-permission-denied|github-post-incomplete|github-pr-changed|github-pr-missing|github-pr-not-descended|github-pr-unreadable|github-pr-wrong-branch|github-private-repository|github-push-denied|github-push-refused|github-rate-limited|github-rejected|github-remote-mismatch|github-remote-required|github-repository-missing|github-response-invalid|github-unavailable|github-unreachable|github-visibility-unreadable|ignored-file-in-the-way|issue-too-large|merge-conflict|merge-failed|merged-unchosen|missing-task|not-a-repository|not-github-posted|not-taken|nothing-owed|nothing-to-submit|post-unfinished|pull-request-closed|pull-request-head|pull-request-moved|pull-request-not-on-bounty|pull-request-not-open|record-corrupt|record-write-failed|repository-address-required|repository-choice-needed|repository-destination-mismatch|reward-amount-invalid|reward-edited|reward-required|solution-unreadable|taken-record-unreadable|taken-status-options|uncommitted-changes|unknown-bounty|usage|workspace-exists
 values box-bounty/setup@1 action open help|remove|setup
 values box-bounty/status@7 bounties[].board.kind open listed|not-listed|unreachable
 values box-bounty/status@7 bounties[].board.payment open confirmed|no-reward|nothing-owed|owed|owner-decides|recorded|says-not-received
 values box-bounty/status@7 bounties[].github.lifecycle open branch-pushed|posted|preparing
 values box-bounty/status@7 bounties[].github.state open closed|open
-values box-bounty/status@7 bounties[].github.unavailable.reason open accept-incomplete|accept-not-yours|accepted|already-accepted|already-taken|answer-empty|answer-unsafe-path|board-off|board-unreachable|board-unread|bounty-ambiguous|bounty-branch-moved|bounty-busy|bounty-ended|bounty-id-invalid|bounty-not-open|branch-moved|commit-missing|failed|fork-name-taken|git-missing|git-too-old|github-account-changed|github-behind|github-bounty-mismatch|github-bounty-not-yours|github-branch-changed|github-cli-missing|github-cli-too-old|github-cli-unsafe|github-command-failed|github-fork-failed|github-git-failed|github-issue-mismatch|github-no-public-base|github-not-signed-in|github-permission-denied|github-post-incomplete|github-pr-changed|github-pr-missing|github-pr-not-descended|github-pr-unreadable|github-pr-wrong-branch|github-private-repository|github-push-denied|github-push-refused|github-rate-limited|github-rejected|github-remote-mismatch|github-remote-required|github-repository-missing|github-response-invalid|github-status-unavailable|github-unavailable|github-unreachable|github-visibility-unreadable|ignored-file-in-the-way|issue-too-large|merge-conflict|merge-failed|merged-not-withdrawn|merged-unchosen|missing-task|not-a-repository|not-accepted|not-github-posted|not-taken|nothing-owed|nothing-to-submit|payment-started|post-unfinished|pull-request-closed|pull-request-head|pull-request-moved|pull-request-not-on-bounty|pull-request-not-open|record-corrupt|record-write-failed|repository-address-required|repository-choice-needed|repository-destination-mismatch|reward-amount-invalid|reward-edited|reward-required|solution-unreadable|taken-record-unreadable|taken-status-options|uncommitted-changes|unknown-bounty|usage|workspace-exists
+values box-bounty/status@7 bounties[].github.unavailable.reason open accept-incomplete|accept-not-yours|accepted|already-accepted|already-taken|answer-empty|answer-unsafe-path|board-off|board-unread|bounty-ambiguous|bounty-branch-moved|bounty-busy|bounty-ended|bounty-id-invalid|bounty-not-open|branch-moved|commit-missing|failed|fork-name-taken|git-missing|git-too-old|github-account-changed|github-behind|github-bounty-mismatch|github-bounty-not-yours|github-branch-changed|github-cli-missing|github-cli-too-old|github-cli-unsafe|github-command-failed|github-fork-failed|github-git-failed|github-issue-mismatch|github-no-public-base|github-not-signed-in|github-permission-denied|github-post-incomplete|github-pr-changed|github-pr-missing|github-pr-not-descended|github-pr-unreadable|github-pr-wrong-branch|github-private-repository|github-push-denied|github-push-refused|github-rate-limited|github-rejected|github-remote-mismatch|github-remote-required|github-repository-missing|github-response-invalid|github-status-unavailable|github-unavailable|github-unreachable|github-visibility-unreadable|ignored-file-in-the-way|issue-too-large|merge-conflict|merge-failed|merged-unchosen|missing-task|not-a-repository|not-github-posted|not-taken|nothing-owed|nothing-to-submit|post-unfinished|pull-request-closed|pull-request-head|pull-request-moved|pull-request-not-on-bounty|pull-request-not-open|record-corrupt|record-write-failed|repository-address-required|repository-choice-needed|repository-destination-mismatch|reward-amount-invalid|reward-edited|reward-required|solution-unreadable|taken-record-unreadable|taken-status-options|uncommitted-changes|unknown-bounty|usage|workspace-exists
 values box-bounty/status@7 bounties[].notAccepted[].state open in-main|may-be-merged|merged
 values box-bounty/status@7 bounties[].stage open accepted|closed|posted|posting
 values box-bounty/status@7 foreignFields[].source closed other%20account|solver

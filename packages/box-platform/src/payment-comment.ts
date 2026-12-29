@@ -1,17 +1,17 @@
-// The poster's decisions on a bounty's issue, read from the issue's comment list. Nothing is derived from a list that was
-// not read to its end. A list longer than a page or a run keeps the poster's own decisions found so far in the saved scan,
-// so another account's comments never grow it.
+// The poster's accept comments on a bounty's issue, read from the issue's comment list. A comment asks for the
+// acceptance; the website's record of it is final (accept.ts), so with a record the list is not read. Nothing is derived
+// from a list that was not read to its end. A list longer than a page or a run keeps the poster's own accepts found so
+// far in the saved scan, so another account's comments never grow it.
 import { decisionOf, formOf, isUnedited, samePerson, type CommentFacts, type Decision } from '../../box-bounty/decisions.js';
 import type { Env, GitHub } from './github.js';
-import { writeChoice } from './accept.js';
+import { commentsDecide, writeChoice } from './accept.js';
 import { getMeta, setMeta } from './store.js';
 
-/** The latest comment by the poster that reads as a decision, edited or not. */
+/** The latest comment by the poster that reads as an accept, edited or not. */
 type Latest = { readonly id: number; readonly edited: boolean } | null;
-/** `checked`: the held decisions already read again by id in this pass. It goes when the pass ends or starts over. */
-type Scan = { position: number; after: number | null; found: Decision[]; latest: Latest; checked: number[] };
+type Scan = { position: number; after: number | null; found: Decision[]; latest: Latest };
 
-/** The edited decision the page asks the poster to post again, or none. Only its number: a repository that leaves the board leaves no name here. */
+/** The edited accept the page asks the poster to post again, or none. Only its number: a repository that leaves the board leaves no name here. */
 async function noteEdited(env: Env, id: string, latest: Latest): Promise<void> {
   const key = `edited_comment/accept/${id}`;
   if (latest?.edited !== true) await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run();
@@ -41,23 +41,26 @@ function commentWindow(position: number) {
 }
 
 /**
- * Reads the comments and, once the list has been read to its end, writes what the poster's decisions add up to. True once
- * that is done. `charge` is the look before a charge: it reads every held decision again itself, whatever an earlier run
- * already checked. Its `inFlight`: a charge was started and its answer never came, so the read counts although it is open.
+ * True once what the comments can still decide is decided: there is a record, or the list was read to its end and what it
+ * says written. `inFlight`, asked just before a charge: a charge was started and its answer never came, so the read
+ * counts although it is open.
  */
-export async function readPaymentComments(env: Env, github: GitHub, id: string, repository: string, number: number, charge?: { readonly inFlight: boolean }): Promise<boolean> {
+export async function readPaymentComments(env: Env, github: GitHub, id: string, repository: string, number: number, inFlight = false): Promise<boolean> {
   const row = await env.DB.prepare(`SELECT b.poster, b.poster_id, b.created_at,
     EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state = 'charging') AS charging FROM bounties b
-    WHERE b.id = ? AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state IN ('paid', 'refunded', 'disputed'))`)
+    WHERE b.id = ? AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state IN ('paid', 'disputed'))`)
     .bind(id).first<{ poster: string; poster_id: number | null; created_at: string; charging: number }>();
   if (row === null) return false;
-  const bounty = { id, poster: { login: row.poster, id: row.poster_id }, openedAt: row.created_at };
   const key = `decision_scan/${id}`;
-  const fresh = (): Scan => ({ position: 0, after: null, found: [], latest: null, checked: [] });
+  const reading = await commentsDecide(env.DB, id);
+  if (reading === null) {
+    await env.DB.prepare('DELETE FROM meta WHERE key IN (?, ?)').bind(key, `edited_comment/accept/${id}`).run();
+    return true;
+  }
+  const bounty = { id, poster: { login: row.poster, id: row.poster_id }, openedAt: row.created_at };
+  const fresh = (): Scan => ({ position: 0, after: null, found: [], latest: null });
   const stored = await getMeta(env.DB, key);
   let scan = stored === null ? fresh() : JSON.parse(stored) as Scan;
-  // Whether part of what this reading holds was read by an earlier run.
-  let resumed = scan.position > 0;
   for (;;) {
     // The saved comment must overlap this response: deletions can move or remove it, never silently skip it.
     const { page, size, start } = commentWindow(scan.position);
@@ -65,7 +68,7 @@ export async function readPaymentComments(env: Env, github: GitHub, id: string, 
     if (read.status !== 200 || !Array.isArray(read.json)) return false;
     const after = scan.after;
     if (after !== null && !read.json.some((comment: { id?: unknown }) => comment?.id === after)) {
-      scan = fresh(); resumed = false;
+      scan = fresh();
       await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run();
       continue;
     }
@@ -83,33 +86,11 @@ export async function readPaymentComments(env: Env, github: GitHub, id: string, 
     scan.position = start + read.json.length; scan.after = last!.id as number;
     await setMeta(env.DB, key, JSON.stringify(scan));
   }
-  // A decision an earlier run found may have been edited or deleted since: each is read again by its id. There can be more
-  // than one run may read, so each one checked is noted in the saved scan and the next run goes on from there.
-  if (resumed) {
-    const skip = new Set(charge === undefined ? scan.checked : []);
-    for (const earlier of scan.found.filter(held => !skip.has(held.id))) {
-      const answer = await github.get(`/repos/${repository}/issues/comments/${earlier.id}`);
-      const gone = answer.status === 404 || answer.status === 410;
-      const comment = answer.status === 200 ? commentOf(answer.json) : null;
-      if (!gone && comment === null) return false;
-      const decision = comment === null ? null : decisionOf(comment, bounty);
-      scan.found = scan.found.flatMap(held => held.id !== earlier.id ? [held] : decision === null ? [] : [decision]);
-      if (decision === null && comment !== null && scan.latest?.id === earlier.id) scan.latest = { id: earlier.id, edited: !isUnedited(comment) };
-      if (!scan.checked.includes(earlier.id)) scan.checked.push(earlier.id);
-      await setMeta(env.DB, key, JSON.stringify(scan));
-    }
-    if (scan.latest !== null && !scan.latest.edited && !scan.found.some(decision => decision.id === scan.latest!.id)) {
-      const last = scan.found.at(-1);
-      scan.latest = last === undefined ? null : { id: last.id, edited: false };
-    }
-  }
-  await writeChoice(env.DB, id, bounty.poster, scan.found);
-  await noteEdited(env, id, scan.latest);
-  // A charge is open: the choice is fixed while it is, and the read is not complete until it has ended.
-  if (row.charging === 1 && charge?.inFlight !== true) {
-    if (scan.checked.length > 0) await setMeta(env.DB, key, JSON.stringify({ ...scan, checked: [] }));
-    return false;
-  }
+  await writeChoice(env.DB, id, bounty.poster, scan.found, reading === 'no-record' ? null : reading);
+  // The note asks for a new comment, so it is said only while nothing is recorded.
+  await noteEdited(env, id, reading === 'no-record' && await commentsDecide(env.DB, id) === 'no-record' ? scan.latest : null);
+  // A charge is open: nothing is written while it is, and the read is not complete until it has ended.
+  if (row.charging === 1 && !inFlight) return false;
   await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run();
   return true;
 }

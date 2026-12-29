@@ -5,7 +5,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { acceptText } from '../../../packages/box-bounty/accept.js';
-import { acceptBounty, applyBounty, closeBounty, loadRecord, lookBounty, unacceptBounty } from '../../../packages/box-bounty/index.js';
+import { acceptBounty, applyBounty, closeBounty, loadRecord, lookBounty } from '../../../packages/box-bounty/index.js';
 import { fixture, refused, sharedFixture, type GithubFixture } from './github-fixture.js';
 import { git } from './support.js';
 
@@ -67,14 +67,13 @@ describe('BT116 — merged is GitHub\'s answer for a solution', { timeout: 60000
     expect(issueState(g)).toBe('closed');
   }));
 
-  it('accept of another pull request is refused already-accepted naming the merged one; unaccept is refused, the solver is owed', () => fixture(g => {
+  it('accept of another pull request is refused already-accepted naming the merged one, the solver is owed', () => fixture(g => {
     const { repo, id } = g;
     const first = g.pr('solver');
     const second = g.pr('other');
     markMerged(g, 1, landOn(g, first, 'squash'));
     refused(() => acceptBounty(repo, id, 2, second), 'already-accepted');
     expect(messageOf(() => acceptBounty(repo, id, 2, second))).toContain('#1 is merged; its solver is owed');
-    expect(messageOf(() => unacceptBounty(repo, id))).toContain('#1 is merged; its solver is owed');
     expect(commentsOf(g)).toEqual([]);
     expect(issueState(g)).toBe('open');
   }));

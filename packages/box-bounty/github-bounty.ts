@@ -25,7 +25,7 @@ export interface GitHubBounty {
   readonly accountId?: number;
   readonly branch: string;
   readonly commit: string;
-  /** The issue's format block cannot be read: closing and unaccepting work from the issue's marker and branch; nothing is merged. */
+  /** The issue's format block cannot be read: closing works from the issue's marker and branch; nothing is merged. */
   readonly noBlock?: true;
   readonly createdAt: string;
   readonly postedAt: string;

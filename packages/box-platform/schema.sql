@@ -132,7 +132,7 @@ CREATE TABLE IF NOT EXISTS meta (
 );
 INSERT OR IGNORE INTO meta (key, value) VALUES ('pf52_deployed_at', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
 -- PF71: the owner accepts one solution by comment. Accepting is not merging and starts a payment. One row per bounty:
--- the first accepted solution; unaccept removes it until a payment has started.
+-- the first accepted solution, final once written; after a full refund a later accept may take its place.
 CREATE TABLE IF NOT EXISTS acceptances (
   bounty_id TEXT PRIMARY KEY,
   pull_number INTEGER NOT NULL,

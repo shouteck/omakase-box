@@ -74,11 +74,11 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 
 **Job.** For the agent (or owner): merge the chosen solution into current code and accept it, or end the bounty.
 
-**Commands and options.** `omakase-box apply [<id>] <n> <commit> [--reward]` (`answer.ts` `applyBounty`), `accept` and `unaccept` (`accept.ts`), `omakase-box close [<id>]` (`close.ts` `closeBounty`), the merge rule (`merged-solutions.ts`), the branch rule (`close.ts` `finishBranch`).
+**Commands and options.** `omakase-box apply [<id>] <n> <commit> [--reward]` (`answer.ts` `applyBounty`), `accept` (`accept.ts`), `omakase-box close [<id>]` (`close.ts` `closeBounty`), the merge rule (`merged-solutions.ts`), the branch rule (`close.ts` `finishBranch`).
 
 **Inputs and outputs.** Reads the issue, the poster's comments, the pull requests, the branch and the current checkout. Writes one merge commit, the accept comment (the only comment `apply` or `close` writes), the issue's open or closed state, and the bounty branch.
 
-**States.** open → accepted (`accept`, `apply`, a merge on GitHub) → open again (`unaccept`); open → closed (`close`); closed with nothing accepted → accepted (`accept`, `apply`).
+**States.** open → accepted (`accept`, `apply`, a merge on GitHub); open → closed (`close`); closed with nothing accepted → accepted (`accept`, `apply`).
 
 **Guarantees.**
 - D1. `apply` lands a solution as one ordinary `git merge --no-ff`, `Merge #<n> for <id>: <title>`, with the owner's identity (`answer.ts`; `bt119-apply.test.ts`).
@@ -88,7 +88,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - D5. Git refuses uncommitted or untracked files the merge would overwrite (`merge-failed`). Git overwrites ignored files without a word, so `apply` first refuses `ignored-file-in-the-way` when a path the merge would write is an ignored file here (`ignored.ts`; `bt119-apply.test.ts`).
 - D6. The bounty branch is never removed while the accepted pull request is not marked merged, and is removed only when its tip is the posted commit, the accepted head, already here, or a GitHub merge the default branch has; otherwise it is kept with one line (`close.ts` `finishBranch`; `bt51.test.ts`, `bt119-apply.test.ts`).
 
-**Refusals.** `commit-missing`, `pull-request-moved`, `pull-request-not-on-bounty`, `pull-request-not-open`, `accept-not-yours`, `already-accepted`, `not-accepted`, `merged-not-withdrawn`, `merged-unchosen`, `accepted`, `payment-started`, `merge-conflict`, `merge-failed`, `accept-incomplete`, `ignored-file-in-the-way`.
+**Refusals.** `commit-missing`, `pull-request-moved`, `pull-request-not-on-bounty`, `pull-request-not-open`, `accept-not-yours`, `already-accepted`, `merged-unchosen`, `accepted`, `merge-conflict`, `merge-failed`, `accept-incomplete`, `ignored-file-in-the-way`.
 
 **Scale target.** Cheap at 1,000 records (PLAN.md); see proof map.
 

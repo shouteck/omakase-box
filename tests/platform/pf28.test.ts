@@ -110,17 +110,6 @@ describe('a minute\'s run at 6 reads', { timeout: 120000 }, () => {
     }
   });
 
-  it('a closed bounty that is accepted and not paid is read at every run, as an open one is', async () => {
-    await held(bounty(1, { state: 'closed', closedAt: before(DAY / 2) }));
-    accept(1);
-    await run();
-    expect(await accepted(1)).toBe(101);
-    // No new time on the issue: a deleted comment does not move it.
-    issue(1).comments!.splice(0);
-    await run();
-    expect(await accepted(1)).toBeNull();
-  });
-
   it('a bounty with several pages of pull requests does not hold up the others, and is read in the end', async () => {
     const many = bounty(1, { pulls: Array.from({ length: 650 }, (_, i) => ({ number: 1000 + i, author: 'example-pike', state: 'open' as const, created_at: before(DAY) })) });
     r.standin.issues.push(many, bounty(2), bounty(3));

@@ -202,7 +202,6 @@ these go here and not to standard output) and `foreignFields` (as above):
 | `apply` | `apply@4` | `id`, `n`, `commit`, `solver`, `merged {branch, commit, already}`, `accepted {posted, amount}`, `branchKept`, `next` |
 | `close` | `close@2` | `id`, `outcome` (`closed`, `already-closed` or `accepted`), `accepted`, `branchKept` |
 | `accept` | `accept@1` | `id`, `n`, `commit`, `solver`, `posted`, `amount` |
-| `unaccept` | `unaccept@1` | `id`, `n` |
 | `take` | `take@2` | `id`, `outcome`, `repository`, `branch`, `bountyBranch`, `baseCommit`, `workspace`, `reward` |
 | `submit` | `submit@1` | `id`, `outcome` (`submitted`, `updated` or `already-submitted`), `pullRequest {number, url}`, `changedFiles`, `target`, `branch` |
 | `help` | `help@1` | the text is the content: `lines` |
@@ -513,11 +512,12 @@ commits were pushed by hand) and counts only when the poster accepts it; one
 whose head the posted commit already contains is not named as maybe merged. With one solution merged
 and no accept comment, the bounty is accepted: `status` shows it and writes
 nothing, and `apply` or `close` sends the accept comment and closes the issue.
-Accepting another is then `already-accepted`, and `unaccept` is
-`merged-not-withdrawn`. Two or more merged and none accepted chooses nobody:
+Accepting another is then `already-accepted`. Two or more merged and none accepted chooses nobody:
 `close` refuses `merged-unchosen` until `accept` names one. The poster's accept
-and unaccept comments are read in order, unedited ones only: the first accept
-that is not ignored stands until an unaccept clears it. An accept is ignored
+comments are read in order, unedited ones only: the first accept that is not
+ignored stands. Accepting is final, as merging is; the choice follows what
+GitHub shows until a payment starts, and again once a payment is refunded in
+full, so a deleted or edited accept comment no longer counts. An accept is ignored
 when it names no solution (a pull request into the bounty branch, not the
 poster's own), or when at its time another solution had merged and the named one
 had not. A standing accept decides over merges; the commit it names is kept and

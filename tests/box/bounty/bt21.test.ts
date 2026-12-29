@@ -43,5 +43,5 @@ it('a clashing apply leaves the index usable — the agent merge reaches its con
   expect(git(repo, ['rev-parse', '-q', '--verify', 'MERGE_HEAD'])).not.toBe('');
   git(repo, ['merge', '--abort']);
   expect(git(repo, ['status', '--porcelain'])).toBe(pristine);
-}, { collected: true }));
+}, { collected: true, prAuthor: 'solver' }));
 

@@ -132,8 +132,9 @@ const unavailableLines = (record: BountyRecord): string[] => {
 export function renderStatus(repoRoot: string, options: { readonly id?: string; readonly full?: boolean } = {}): string {
   const account = options.id === undefined ? readAccountBounties(repoRoot) : undefined;
   const listed: ListedBounty[] = options.id === undefined ? listRecords(repoRoot) : [{ record: loadRecord(repoRoot, options.id), file: `${options.id}.json` }];
-  for (const entry of listed) if (entry.record !== null && entry.record.stage !== 'posting') refreshGitHubStatus(repoRoot, entry.record);
+  // The website first: its record of an acceptance is what the GitHub read goes by.
   readBoardFacts(repoRoot, options.id);
+  for (const entry of listed) if (entry.record !== null && entry.record.stage !== 'posting') refreshGitHubStatus(repoRoot, entry.record);
   const records = listed.flatMap(entry => entry.record ?? []);
   const open = records.filter(record => record.github.issueState !== 'closed');
   const ended = records.filter(record => record.github.issueState === 'closed');
@@ -223,8 +224,7 @@ Post a bounty
                                Everything you commit and write in the task becomes public.
   status [<id>]                see your bounties and their solutions
   look <id> <n>                read a solution
-  accept <id> <n> <commit>     accept it; you then owe the reward
-  unaccept <id>                undo that, before it is merged or paid
+  accept <id> <n> <commit>     accept it; final, you then owe the reward
   apply <id> <n> <commit>      merge it, which also accepts it
   close <id>                   end the bounty without a solution
 

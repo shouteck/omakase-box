@@ -137,8 +137,9 @@ export function statusDocument(repoRoot: string, options: StatusDocumentOptions,
   const account = options.id === undefined ? readAccountBounties(repoRoot) : undefined;
   account?.lines.forEach(notice);
   const listed = options.id === undefined ? listRecords(repoRoot) : [{ record: loadRecord(repoRoot, options.id), file: `${options.id}.json` }];
-  for (const entry of listed) if (entry.record !== null && entry.record.stage !== 'posting') refreshGitHubStatus(repoRoot, entry.record);
+  // The website first: its record of an acceptance is what the GitHub read goes by.
   readBoardFacts(repoRoot, options.id);
+  for (const entry of listed) if (entry.record !== null && entry.record.stage !== 'posting') refreshGitHubStatus(repoRoot, entry.record);
   const records = listed.flatMap(entry => entry.record ?? []);
   const bounties: JsonObject[] = records.map(record => bountyEntry(repoRoot, record));
   for (const entry of listed) if (entry.record === null) bounties.push(corruptEntry(entry.file));
@@ -263,9 +264,9 @@ export function closeDocument(result: CloseResult, lines: readonly string[], not
   return commandDocument('close', { id, outcome, accepted: accepted === null ? null : { ...accepted }, branchKept }, lines, notices, CLOSE_FOREIGN_FIELDS);
 }
 
-/** BT105: `accept` and `unaccept`: the bounty, the solution it names, and the lines the command printed. */
-export function acceptDocument(command: 'accept' | 'unaccept', facts: JsonObject, lines: readonly string[], notices: readonly string[]): JsonObject {
-  return commandDocument(command, facts, lines, notices);
+/** BT105: `accept`: the bounty, the solution it names, and the lines the command printed. */
+export function acceptDocument(facts: JsonObject, lines: readonly string[], notices: readonly string[]): JsonObject {
+  return commandDocument('accept', facts, lines, notices);
 }
 
 /** `take`: the folder is ready; nothing was written to GitHub (BT115). */

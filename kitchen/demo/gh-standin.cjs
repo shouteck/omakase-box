@@ -99,7 +99,7 @@ if (/^issues\/\d+\/comments$/.test(rest)) {
   if (!state.issues.some(issue => issue.number === n)) fail();
   // The stored comment keeps its issue number; the answer carries GitHub's
   // issue_url instead, never a bare `issue` key.
-  const wire = ({ issue, ...comment }) => ({ ...comment, issue_url: 'https://api.github.com/repos/owner/project/issues/' + n });
+  const wire = ({ issue, ...comment }) => ({ ...comment, updated_at: comment.updated_at ?? comment.created_at, issue_url: 'https://api.github.com/repos/owner/project/issues/' + n });
   if (method === 'POST') {
     const comment = { issue: n, body: input.body, user: { login: 'owner' }, created_at: new Date().toISOString(), html_url: 'https://github.com/owner/project/issues/' + n + '#comment-' + (state.comments.length + 1) };
     state.comments.push(comment); save(state); emit(wire(comment));

@@ -21,7 +21,6 @@ type Comment = NonNullable<StandinIssue['comments']>[number];
 type Said = Comment & { deleted?: boolean };
 const say = (body: string, minute: number, login = OWNER): Said => ({ login, association: 'NONE', body, created_at: at(minute), updated_at: at(minute) });
 const accept = (n: number, minute: number, login = OWNER): Said => say(`omakase accept ${ID} #${n} ${SHA}`, minute, login);
-const unaccept = (minute: number): Said => say(`omakase unaccept ${ID}`, minute);
 const edited = (said: Said): Said => ({ ...said, updated_at: at(90) });
 const deleted = (said: Said): Said => ({ ...said, deleted: true });
 
@@ -35,12 +34,11 @@ const NONE: Answer = { kind: 'none' };
 
 const TABLE: ReadonlyArray<readonly [string, StandinPull[], Said[], Answer]> = [
   ['a plain accept', [open(7)], [accept(7, 1)], accepted(7, 1)],
-  ['accept then unaccept', [open(7)], [accept(7, 1), unaccept(2)], NONE],
-  ['accept, unaccept, accept another', [open(7), open(8)], [accept(7, 1), unaccept(2), accept(8, 3)], accepted(8, 3)],
+  ['an accept deleted, then another accept', [open(7), open(8)], [deleted(accept(7, 1)), accept(8, 2)], accepted(8, 2)],
   ['two accepts: the first stands', [open(7), open(8)], [accept(7, 1), accept(8, 2)], accepted(7, 1)],
   ['an edited accept', [open(7)], [edited(accept(7, 1))], NONE],
-  ['a deleted accept', [open(7)], [deleted(accept(7, 1))], NONE],
-  ['a deleted unaccept', [open(7)], [accept(7, 1), deleted(unaccept(2))], accepted(7, 1)],
+  ['an accept deleted before anything was read', [open(7)], [deleted(accept(7, 1))], NONE],
+  ['an `omakase unaccept` comment changes nothing', [open(7)], [accept(7, 1), say(`omakase unaccept ${ID}`, 2)], accepted(7, 1)],
   ['another account\'s comment', [open(7)], [accept(7, 1, OTHER)], NONE],
   ['the poster renamed: same id, other login', [open(7)], [accept(7, 1, RENAMED)], accepted(7, 1)],
   ['the poster\'s own pull request', [merged(7, 1, { author: OWNER })], [accept(7, 2)], NONE],
@@ -109,19 +107,13 @@ async function byWebsite(pulls: StandinPull[]): Promise<Answer> {
 
 describe('what is accepted: the module, the tool and the website give one answer', () => {
   it.each(TABLE)('%s', async (_name, pulls, comments, expected) => {
-    const issue: StandinIssue = { id: ID, repository: REPOSITORY, number: 1, title: 'Fix it', task: 'Fix it.', poster: OWNER, amount: 45, createdAt: at(-10), state: 'open', pulls, comments: [...comments] };
+    const issue: StandinIssue = { id: ID, repository: REPOSITORY, number: 1, title: 'Fix it', task: 'Fix it.', poster: OWNER, amount: 45, createdAt: at(-10), state: 'open', pulls, comments: comments.filter(comment => comment.deleted !== true) };
     r.standin.issues = [issue];
     r.clock.at = NOW + 100 * MINUTE;
     await refreshUntilDone(r);
-    // A deleted comment is read first, then it is gone: the next turn takes it back.
-    if (comments.some(comment => comment.deleted === true)) {
-      issue.comments = comments.filter(comment => comment.deleted !== true);
-      r.clock.at += 100 * MINUTE;
-      await refreshUntilDone(r);
-    }
     expect(byModule(pulls, comments)).toEqual(expected);
     toTheTool();
-    expect(readChoice(`/case/${_name}`, PLACE).answer).toEqual(expected);
+    expect(readChoice(`/case/${_name}`, PLACE, null)).toEqual(expected);
     expect(await byWebsite(pulls)).toEqual(expected);
   });
 });

@@ -112,6 +112,7 @@
    "surface",
    "exit-sites"
   ],
+  "packages/box-bounty/decisions.ts": "not pinned",
   "packages/box-bounty/merged-solutions.ts": "not pinned",
   "packages/box-bounty/answer.ts": [
    "surface",

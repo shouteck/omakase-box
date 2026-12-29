@@ -129,7 +129,7 @@ export function closeBounty(root: string, id: string): CloseResult {
   const accepted = acceptanceFor(root, record);
   if (accepted !== null) {
     if (!isMergedOnGitHub(root, repository, accepted.n) && !held(root, record, accepted.commit)) {
-      throw new BountyRefused('accepted', `${id} has an accepted solution (#${accepted.n}); nothing was closed; next: omakase-box unaccept ${id}`);
+      throw new BountyRefused('accepted', `${id} has an accepted solution (#${accepted.n}); nothing was closed`);
     }
     recordAcceptance(root, id, { repository, number, n: accepted.n, head: accepted.commit, standing: standingAccept(root, record) });
     const kept = finishBranch(root, record, accepted);

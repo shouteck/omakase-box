@@ -5,7 +5,7 @@
 // repository.
 import { resolve } from 'node:path';
 import { asWholeRun, mergeMeaningLine, type BountyRecord } from '../../box-bounty/index.js';
-import { unacceptBounty, acceptDocument, acceptBounty, actingOn, applyBounty, BountyRefused, BountyUsage, closeBounty, parseOptions, commandHelp, UNKNOWN_USAGE, BOUNTY_COMMANDS, postBounty, alreadyOpenLines, renderHelp, renderStatus, resolveRepoRoot, setMergeNoticeListener, notIncludedLine, statusDocument, lookDocument } from '../../box-bounty/index.js';
+import { acceptDocument, acceptBounty, actingOn, applyBounty, BountyRefused, BountyUsage, closeBounty, parseOptions, commandHelp, UNKNOWN_USAGE, BOUNTY_COMMANDS, postBounty, alreadyOpenLines, renderHelp, renderStatus, resolveRepoRoot, setMergeNoticeListener, notIncludedLine, statusDocument, lookDocument } from '../../box-bounty/index.js';
 import type { ParsedOptions } from '../../box-bounty/index.js';
 import { applyDocument, closeDocument, postDocument, refusalDocument, submitDocument, submitTakenResult, takeDocument, textDocument } from '../../box-bounty/index.js';
 import { attemptStatus, discover, discoverDocument, loadTaken, renderDiscover, submittedStatus, takeBounty, takenOverview } from '../../box-bounty/index.js';
@@ -285,25 +285,17 @@ async function runBountyRun(rest: readonly string[], host: BountyHost): Promise<
         say(mergeLine ?? `next: omakase-box apply ${id} ${label} ${result.solution.commit.slice(0, 12)} chooses this solution; omakase-box status ${id} shows what else waits`);
       }
       }
-    } else if (subcommand === 'accept' || subcommand === 'unaccept') {
-      // BT105: accept names the one solution the owner pays for and closes the issue; unaccept withdraws it. The state is one
-      // comment on the issue; nothing is kept on this computer.
-      const parsed = parse(subcommand);
+    } else if (subcommand === 'accept') {
+      // BT105: accept names the one solution the owner pays for and closes the issue. The state is one comment on the
+      // issue; nothing is kept on this computer.
+      const parsed = parse('accept');
       const [id, n, commit, ...extra] = parsed.positionals;
       const acceptRoot = resolveRepoRoot(repoPath(parsed), subcommand);
-      if (subcommand === 'accept') {
-        if (id === undefined || n === undefined || commit === undefined || extra.length > 0) usageError('omakase-box accept <id> <n> <commit> [--repo <path>]');
-        sayActingOn(acceptRoot);
-        const result = acceptBounty(acceptRoot, id, Number(n), commit, { ...(parsed.values['--reward'] === undefined ? {} : { reward: parsed.values['--reward'] }) });
-        for (const line of result.lines) say(line);
-        if (jsonRequested) printDocument(acceptDocument('accept', { id, n: result.n, commit: result.commit, solver: result.solver, posted: result.posted, amount: result.amount ?? null }, result.lines, notices));
-      } else {
-        if (id === undefined || extra.length > 0 || n !== undefined) usageError('omakase-box unaccept <id> [--repo <path>]');
-        sayActingOn(acceptRoot);
-        const result = unacceptBounty(acceptRoot, id);
-        for (const line of result.lines) say(line);
-        if (jsonRequested) printDocument(acceptDocument('unaccept', { id, n: result.n }, result.lines, notices));
-      }
+      if (id === undefined || n === undefined || commit === undefined || extra.length > 0) usageError('omakase-box accept <id> <n> <commit> [--repo <path>]');
+      sayActingOn(acceptRoot);
+      const result = acceptBounty(acceptRoot, id, Number(n), commit, { ...(parsed.values['--reward'] === undefined ? {} : { reward: parsed.values['--reward'] }) });
+      for (const line of result.lines) say(line);
+      if (jsonRequested) printDocument(acceptDocument({ id, n: result.n, commit: result.commit, solver: result.solver, posted: result.posted, amount: result.amount ?? null }, result.lines, notices));
     } else if (subcommand === 'close') {
       const parsed = parse('close');
       const [id, ...extraIds] = commandIds(parsed);

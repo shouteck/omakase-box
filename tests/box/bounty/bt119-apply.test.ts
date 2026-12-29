@@ -3,7 +3,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { acceptText, unacceptText } from '../../../packages/box-bounty/accept.js';
+import { acceptText } from '../../../packages/box-bounty/accept.js';
 import { FORMAT_MARKER, readFormat } from '../../../packages/box-bounty/format.js';
 import { acceptBounty, applyBounty, closeBounty, loadRecord, postBounty, renderStatus, statusDocument } from '../../../packages/box-bounty/index.js';
 import { renderBountyIssue } from '../../../packages/box-bounty/issue.js';
@@ -398,7 +398,6 @@ describe('BT119 — how a bounty stands is read from GitHub', { timeout: 120000 
     expect(closeBounty(g.repo, g.id).lines).toEqual([`Closed already: ${g.id}.`]);
     expect(comments(g)).toEqual([]);
     expect(loadRecord(g.repo, g.id).stage).toBe('closed');
-    expect(comments(g)).not.toContain(unacceptText(g.id));
   }));
 
   it('close with an unreadable GitHub writes nothing', () => fixture(g => {

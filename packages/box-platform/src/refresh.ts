@@ -8,7 +8,7 @@ import { readPaymentComments } from './payment-comment.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable, isPublicRepository } from './github.js';
 import { defaultMaximum } from './automatic.js';
 import { aboveMaximumKey, claimedBefore, claimText, type Db, getMeta, getMetas, log, logStatements, metaStatement, promiseKey, purgeRepository, removeBounty, REWARD_CHANGED, rewardSeen, runAll, setMeta, type Statement, isGone, isOwed, OWED } from './store.js';
-import { RECORDED, REWARD_REMOVED } from './charge.js';
+import { REWARD_REMOVED } from './charge.js';
 
 const SEARCH = '/search/issues?q=is%3Aissue%20is%3Apublic%20label%3Abox-bounty&per_page=100&sort=updated&order=desc';
 const SEARCH_PAGES = 10; // GitHub search answers at most 1,000 results.
@@ -498,16 +498,13 @@ export async function refresh(env: Env): Promise<RefreshResult> {
     // others that waited longer, so a bounty that needs more reads than a run has can never hold up the rest.
     const openStale = now - OPEN_STALE_MS;
     const closedStale = now - CLOSED_STALE_MS;
-    // Accepted and not paid yet: the poster's comments can still change the choice, so it is read as an open one is.
-    const unpaid = `EXISTS (SELECT 1 FROM acceptances a WHERE a.bounty_id = b.id)
-      AND NOT EXISTS (SELECT 1 FROM charges c WHERE c.bounty_id = b.id AND c.state IN ('paid', 'refunded', 'disputed')) AND NOT ${RECORDED('b.id')}`;
-    const due = await db.prepare(`SELECT id, repository, issue_number, seen_at, issue_state, details_read_at AS at, (issue_state = 'open' OR (${unpaid})) AS live FROM bounties b
-      WHERE gone_at IS NULL AND details_read_at <= ? AND (live OR details_read_at <= ?) ORDER BY at, id`)
-      .bind(openStale, closedStale).all<{ id: string; repository: string; issue_number: number; seen_at: number; issue_state: string; at: number; live: number }>();
+    const due = await db.prepare(`SELECT id, repository, issue_number, seen_at, issue_state, details_read_at AS at FROM bounties
+      WHERE gone_at IS NULL AND details_read_at <= ? AND (issue_state = 'open' OR details_read_at <= ?) ORDER BY at, id`)
+      .bind(openStale, closedStale).all<{ id: string; repository: string; issue_number: number; seen_at: number; issue_state: string; at: number }>();
     for (const row of due.results) {
       const spent = github.used;
       const mark = (at: number) => db.prepare('UPDATE bounties SET details_read_at = ? WHERE id = ?').bind(at, row.id).run();
-      await mark(row.live === 1 ? openStale : closedStale);
+      await mark(row.issue_state === 'open' ? openStale : closedStale);
       try {
         if (row.seen_at < completeAt && (row.issue_state === 'open' || await isOwed(db, row.id)) && !await readIssueAgain(env, github, row.id, row.repository, row.issue_number, now)) continue;
         await readPullRequests(env, github, row.id, row.repository);

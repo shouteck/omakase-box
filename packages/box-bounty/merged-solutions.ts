@@ -4,7 +4,7 @@
 // merged" and only the poster's accept chooses it; one whose head the posted commit already contains is not named so.
 import { gitOutcome } from './git.js';
 import { apiOnce, invalid, isObject, login, pagesOnce, remoteBranchSha, type GitHubPublication, type GitHubReadOptions } from './gh.js';
-import { choiceOf, mergedByGitHub, samePerson, type Account, type PullFacts } from './decisions.js';
+import { mergedByGitHub, samePerson, type Account, type PullFacts } from './decisions.js';
 
 export interface MergedPull {
   readonly n: number;
@@ -72,12 +72,6 @@ function readMerged(root: string, repository: string, branch: string, poster: Ac
 export function mergedSolutions(root: string, repository: string, branch: string, poster: Account, posted?: string): MergedPull[] {
   return readMerged(root, repository, branch, poster, posted).filter(pull => !pull.own);
 }
-
-/** The one solution merging alone accepts, as decisions.ts chooses it. */
-export const soleMerged = (root: string, repository: string, branch: string, poster: Account, merged: readonly MergedPull[]): MergedPull | undefined => {
-  const choice = choiceOf(pullFacts(root, repository, branch), poster);
-  return choice.kind === 'merged' ? merged.find(pull => pull.n === choice.number) : undefined;
-};
 
 /**
  * Whether the bounty branch's tip is explained by a merge GitHub recorded: the tip is the merge commit of a merged solution,

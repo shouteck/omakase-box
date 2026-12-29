@@ -21,7 +21,7 @@ const cli = (cwd: string, args: readonly string[]) =>
 // The dispatcher's real branches in packages/box-cli/src/bounty.ts — a `next:`
 // that names a `omakase-box <word>` outside this list sends the reader to a
 // command that does not exist.
-const COMMANDS = new Set(['accept', 'apply', 'close', 'discover', 'take', 'submit', 'help', 'look', 'post', 'status', 'unaccept']); // BT105: accept and unaccept
+const COMMANDS = new Set(['accept', 'apply', 'close', 'discover', 'take', 'submit', 'help', 'look', 'post', 'status']); // BT105: accept
 
 
 describe('BT40 every refusal names its next step', () => {

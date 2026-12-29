@@ -1,18 +1,18 @@
-// BT105: `accept` and `unaccept`. Accepting names the one solution the owner pays for and closes the issue; merging is
+// BT105: `accept`. Accepting is final in the tool, as merging is. It names the one solution the owner pays for and closes the issue; merging is
 // a separate step. The state is not kept on this computer: it is the poster's own comment on the issue, read each time.
 // What the comments and pull requests add up to is decided by decisions.ts, which the website uses too.
 import { requireBlock } from './rebuild.js';
 import { BountyRefused } from './errors.js';
-import { aboveMaximumOf, boardAddress, readBountyDetail } from './board.js';
-import { acceptText, answerOf, decisionOf, samePerson, unacceptText, type Account, type Answer, type Decision } from './decisions.js';
+import { boardAddress, readBountyDetail, websiteRecord, type WebsiteRecord } from './board.js';
+import { acceptText, answerOf, decisionOf, samePerson, type Account, type Answer, type Decision } from './decisions.js';
 import { boundAmount } from './format.js';
 import { api, isObject, login, pagesOnce, remoteBranchSha, signedAccount } from './gh.js';
 import { checkedPaying, paymentLine, requireStatedReward, type Paying } from './pay.js';
 import { solverPayee } from './untrusted.js';
-import { bountyPulls, mergedSolutions, mergedWords, posterOf, pullFacts, soleMerged, type MergedSolution } from './merged-solutions.js';
+import { bountyPulls, mergedSolutions, mergedWords, posterOf, pullFacts, type MergedSolution } from './merged-solutions.js';
 import { loadRecord, type Acceptance, type BountyRecord } from './record.js';
 
-export { acceptText, unacceptText };
+export { acceptText };
 
 /** Where one bounty is on GitHub, and who posted it. */
 export interface Place { readonly id: string; readonly repository: string; readonly number: number; readonly poster: Account; readonly branch: string }
@@ -30,13 +30,16 @@ function decisionsOn(root: string, { id, repository, number, poster }: Place): D
   });
 }
 
-/** The poster's decisions and what they add up to, with the bounty's pull requests, all read now. */
-export function readChoice(root: string, place: Place): { readonly decisions: readonly Decision[]; readonly answer: Answer } {
+/** What is accepted: the website's record where it has one, else what the poster's accepts and the pull requests add up to, all read now. */
+export function readChoice(root: string, place: Place, recorded: WebsiteRecord | null): Answer {
+  if (recorded !== null) return answerOf([], [], place.poster, recorded);
   const decisions = decisionsOn(root, place);
   // An accept that names a pull request whose solver cannot be read is no answer, never "nothing accepted".
-  for (const decision of decisions) if (decision.kind === 'accept' && bountyPulls(root, place.repository, place.branch).some(pull => isObject(pull) && pull['number'] === decision.number)) solverOf(root, place, decision.number);
-  return { decisions, answer: answerOf(decisions, pullFacts(root, place.repository, place.branch), place.poster) };
+  for (const decision of decisions) if (bountyPulls(root, place.repository, place.branch).some(pull => isObject(pull) && pull['number'] === decision.number)) solverOf(root, place, decision.number);
+  return answerOf(decisions, pullFacts(root, place.repository, place.branch), place.poster);
 }
+
+const recordedFor = (place: Place): WebsiteRecord | null => websiteRecord(place.id, place.repository, place.number);
 
 /** The solver of a pull request in the listing: one that cannot be read is no answer, never "nothing accepted". */
 function solverOf(root: string, { repository, branch }: Place, n: number): { solver: string; head: string } {
@@ -47,9 +50,10 @@ function solverOf(root: string, { repository, branch }: Place, n: number): { sol
   return { solver: login(user), head };
 }
 
-/** The accepted solution of a bounty, read from GitHub: the accept comment that stands, or the one solution merged alone. */
-export function acceptanceOf(root: string, place: Place): Acceptance | null {
-  const { answer } = readChoice(root, place);
+/** The accepted solution of a bounty: the website's record, the accept comment that stands, or the one solution merged alone. */
+export function acceptanceOf(root: string, place: Place, recorded: WebsiteRecord | null = recordedFor(place)): Acceptance | null {
+  if (recorded !== null) return { n: recorded.number, commit: recorded.commit, solver: recorded.author };
+  const answer = readChoice(root, place, null);
   if (answer.kind !== 'accepted' && answer.kind !== 'merged') return null;
   const { solver, head } = solverOf(root, place, answer.number);
   return { n: answer.number, commit: answer.kind === 'accepted' ? answer.commit : head, solver };
@@ -60,12 +64,12 @@ const placeOf = (record: BountyRecord): Place => ({
   poster: posterOf(record.github), branch: record.github.branch
 });
 
-/** The acceptance of a posted bounty's record, read from GitHub now. */
+/** The acceptance of a posted bounty's record, read now. */
 export const acceptanceFor = (root: string, record: BountyRecord): Acceptance | null => acceptanceOf(root, placeOf(record));
 
-/** Puts the acceptance GitHub states on the record: the stage is `accepted` when there is one. */
-export function readStanding(root: string, record: BountyRecord): void {
-  const accepted = acceptanceFor(root, record);
+/** Puts the acceptance on the record, from the website's record already read or else GitHub: the stage is `accepted` when there is one. */
+export function readStanding(root: string, record: BountyRecord, recorded: WebsiteRecord | null): void {
+  const accepted = acceptanceOf(root, placeOf(record), recorded);
   if (accepted === null) return;
   record.accepted = accepted;
   record.stage = 'accepted';
@@ -156,13 +160,15 @@ export function readSolution(root: string, id: string, record: BountyRecord, rep
   return { head, solver: login(pull['user']['login']) };
 }
 
-/** The accept comment that stands on a bounty, as the pull request and commit it names, or null. */
+/** The acceptance that stands on a bounty, as the pull request and commit it names, or null. */
 export interface Standing { readonly n: number; readonly commit: string }
 const standingIn = (answer: Answer): Standing | null => answer.kind === 'accepted' ? { n: answer.number, commit: answer.commit } : null;
 
-/** The acceptance comment that stands on a posted bounty, read from GitHub now, or null. */
+/** The acceptance that stands on a posted bounty by the website's record or a comment, read now, or null. */
 export function standingAccept(root: string, record: BountyRecord): Standing | null {
-  return record.github.issue === null ? null : standingIn(readChoice(root, placeOf(record)).answer);
+  if (record.github.issue === null) return null;
+  const place = placeOf(record);
+  return standingIn(readChoice(root, place, recordedFor(place)));
 }
 
 /** What an accept settles once the decision is made: the pull request, its head, and the standing accept. */
@@ -195,9 +201,13 @@ export function checkAccept(root: string, id: string, n: number, commit: string,
   if (signedAccount(root) !== poster) throw new BountyRefused('accept-not-yours', `${id} was posted by ${poster}; nothing was sent; next: sign in as ${poster}`);
   const { head, solver } = readSolution(root, id, record, repository, n, commit);
   requireStatedReward(record, reward, retry);
-  const standing = standingIn(readChoice(root, placeOf(record)).answer);
+  const place = placeOf(record);
+  const recorded = recordedFor(place);
+  let standing = standingIn(readChoice(root, place, recorded));
+  // A refunded payment leaves the acceptance unpaid: another solution may be accepted, unless the recorded one is merged.
+  if (recorded?.refunded === true && recorded.number !== n && !mergedOf(root, record).some(solution => solution.n === recorded.number && !solution.unconfirmed)) standing = null;
   if (standing !== null && !(standing.n === n && standing.commit === head)) {
-    throw new BountyRefused('already-accepted', `#${standing.n} is accepted; nothing was sent; next: omakase-box unaccept ${id}`);
+    throw new BountyRefused('already-accepted', `#${standing.n} is accepted; nothing was sent`);
   }
   if (standing === null) {
     // BT116: with no accept comment, a merged solution is the accepted one. Another solution is refused, naming the merged one.
@@ -219,61 +229,10 @@ export function acceptBounty(root: string, id: string, n: number, commit: string
   return { lines: acceptedLines(record, n, solver), n, commit: pending.head, solver, posted, amount: boundAmount(record) };
 }
 
-export interface UnacceptResult { readonly lines: readonly string[]; readonly n: number | null }
-
-// Charge states in which nothing was paid (`looked` is the website's "no charge"): unacceptSaved removes the acceptance in these, so unaccept goes on.
-// Any other charge state (paid, charging, owner-paying, owner-must-authenticate, refunded, disputed, a state this tool does
-// not know) refuses, as does a recorded payment.
-const NOTHING_PAID = ['looked', 'choose-rail', 'not-counted', 'owner-decides', 'no-maximum', 'refused-over-limit', 'solver-not-ready', 'solver-disconnected', 'declined', 'stripe-refused', 'provider-refused'];
-
-function paymentStarted(detail: Record<string, unknown>): boolean {
-  const bounty = isObject(detail['bounty']) ? detail['bounty'] : {};
-  const payment = isObject(bounty['payment']) ? bounty['payment'] : {};
-  const charge = isObject(payment['charge']) ? payment['charge'] : null;
-  const chargeStarted = charge !== null && (typeof charge['state'] !== 'string' || !NOTHING_PAID.includes(charge['state']));
-  return chargeStarted || ['recorded', 'confirmed', 'says-not-received'].includes(payment['state'] as string);
-}
-
-export function unacceptBounty(root: string, id: string): UnacceptResult {
-  const { record, repository, number, poster, branch } = postedRecord(root, id);
-  if (signedAccount(root) !== poster) throw new BountyRefused('accept-not-yours', `${id} was posted by ${poster}; nothing was sent; next: sign in as ${poster}`);
-  const { decisions, answer } = readChoice(root, placeOf(record));
-  const standing = standingIn(answer);
-  const lastAccept = [...decisions].reverse().find(decision => decision.kind === 'accept') as Extract<Decision, { kind: 'accept' }> | undefined;
-  // BT116: a merged solution that stands cannot be withdrawn; with no comment, one merged solution stands on its own.
-  const merged = mergedSolutions(root, repository, branch, posterOf(record.github), record.github.commit);
-  const sole = (): MergedSolution | undefined => soleMerged(root, repository, branch, posterOf(record.github), merged);
-  const withdrawnMerged = standing === null ? sole() : merged.find(solution => solution.n === standing.n);
-  if (withdrawnMerged !== undefined) throw new BountyRefused('merged-not-withdrawn', `${mergedWords([withdrawnMerged])}; merged work cannot be withdrawn; nothing was sent; next: omakase-box status ${id}`);
-  if (standing === null) {
-    // Stopped halfway: the unaccept comment is posted but the issue is still closed. Running again finishes the reopening.
-    const last = decisions.at(-1);
-    // A removed branch says the bounty was closed afterwards: it is not reopened.
-    if (last?.kind === 'unaccept' && issueOf(root, repository, number)['state'] === 'closed' && remoteBranchSha(root, repository, branch) !== null) {
-      setIssueState(root, repository, number, 'open');
-      return { lines: [`Withdrawn${lastAccept === undefined ? '' : `: #${lastAccept.number}`}. The bounty is open again.`], n: lastAccept?.number ?? null };
-    }
-    throw new BountyRefused('not-accepted', `${id} has no accepted solution; nothing was sent; next: omakase-box status ${id}`);
-  }
-  const detail = readBountyDetail(id);
-  // A bounty the website does not list for being above the owner's maximum: no payment of it can have started.
-  if ('failed' in detail) {
-    if (!(detail.notListed === true && aboveMaximumOf(detail.text ?? '', record.github))) throw new BountyRefused('board-unreachable', `Omakase Box cannot be read, so payment cannot be checked; nothing was sent; next: run the same command again later`);
-  } else if (paymentStarted(detail.detail)) throw new BountyRefused('payment-started', `payment has started for ${id}; nothing was sent; next: omakase-box status ${id}`);
-  postComment(root, repository, number, unacceptText(id));
-  // With one merged solution left, that merge stands as the acceptance: the issue stays closed.
-  const kept = sole();
-  if (kept === undefined) {
-    setIssueState(root, repository, number, 'open');
-    return { lines: [`Withdrawn: #${standing.n}. The bounty is open again.`], n: standing.n };
-  }
-  return { lines: [`Withdrawn: #${standing.n}. #${kept.n} is merged, so the bounty stays accepted for it.`], n: standing.n };
-}
-
 /**
  * BT107: the last line of `look` on a posted bounty: what merging means, before anyone merges. Nothing accepted: accept or
  * apply both settle it, and the owed amount rides only with a reward. This one accepted: apply. Another solution accepted:
- * unaccept first.
+ * the line names it.
  */
 export function mergeMeaningLine(root: string, record: BountyRecord, attempt: { readonly n: number; readonly commit: string; readonly author?: string }): string {
   const pr = attempt.n;
@@ -285,7 +244,7 @@ export function mergeMeaningLine(root: string, record: BountyRecord, attempt: { 
     return `next: omakase-box accept ${record.id} ${pr} ${short} or omakase-box apply ${record.id} ${pr} ${short}${owed}`;
   }
   if (standing.n === pr) return `next: omakase-box apply ${record.id} ${pr} ${short}`;
-  return `next: #${standing.n} is accepted; omakase-box unaccept ${record.id} withdraws it first`;
+  return `next: #${standing.n} is accepted`;
 }
 
 /** Whether GitHub marks pull request n merged. A pull request GitHub no longer has is not; any other failed read is no answer. */

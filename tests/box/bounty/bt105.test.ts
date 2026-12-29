@@ -1,14 +1,13 @@
-// BT105: accept and unaccept, against the GitHub stand-in and the stand-in board. The state is the poster's comment on the
+// BT105: accept, against the GitHub stand-in and the stand-in board. The state is the poster's comment on the
 // issue; a refusal sends nothing; a repeat or a stop halfway never posts twice; a closed issue with an accepted solution is
 // read as open bounty, never as an ending.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it, onTestFinished } from 'vitest';
-import { acceptBounty, applyBounty, closeBounty, loadRecord, postBounty, renderStatus, unacceptBounty } from '../../../packages/box-bounty/index.js';
-import { answerOf, acceptText, formOf, unacceptText, type Decision, type PullFacts } from '../../../packages/box-bounty/decisions.js';
+import { acceptBounty, applyBounty, closeBounty, loadRecord, postBounty, renderStatus, mergeMeaningLine, standingAccept } from '../../../packages/box-bounty/index.js';
+import { answerOf, acceptText, formOf, type Decision, type PullFacts } from '../../../packages/box-bounty/decisions.js';
 import { takeBounty } from '../../../packages/box-bounty/index.js';
-import { CHARGE_WORDS, type ChargeState } from '../../../packages/box-platform/src/charge-words.js';
 import { git } from './support.js';
 import { fixture, refused, type GithubFixture } from './github-fixture.js';
 import { runRoot } from './support.js';
@@ -42,9 +41,12 @@ afterAll(() => board?.stop());
 
 const commentsOf = (g: GithubFixture) => g.state().comments.map(comment => comment.body);
 const issueState = (g: GithubFixture) => g.state().issues[0]!.state;
+/** GitHub marks pull request n merged by a merge commit of its own. */
+const markMerged = (g: GithubFixture, n: number, head: string) => g.update({ prs: g.state().prs.map(pr =>
+  pr.number === n ? { ...pr, state: 'closed', merged: true, merged_at: '2026-11-06T00:00:00Z', merge_commit_sha: head.replace(/^./, head.startsWith('0') ? '1' : '0') } : pr) });
 const reopen = (g: GithubFixture) => g.update({ issues: g.state().issues.map(issue => ({ ...issue, state: 'open' })) });
 
-describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
+describe('BT105 — accept', { timeout: 60000 }, () => {
   it('accept posts the exact comment, closes the issue, keeps the bounty open, and prints the acceptance', () => fixture(g => {
     const { repo, id } = g;
     const sha = g.pr('solver');
@@ -79,138 +81,121 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     expect(issueState(g)).toBe('open');
   }));
 
-  it('a second solution is refused while the first stands; the refusal names unaccept', () => fixture(g => {
+  it('a second solution is refused while the first stands; the refusal names the accepted one and no next step', () => fixture(g => {
     const { repo, id } = g;
     const first = g.pr('solver');
     const second = g.pr('other');
     acceptBounty(repo, id, 1, first);
     refused(() => acceptBounty(repo, id, 2, second), 'already-accepted');
+    expect(() => acceptBounty(repo, id, 2, second)).toThrow(/^#1 is accepted; nothing was sent$/);
     expect(commentsOf(g)).toEqual([acceptText(id, 1, first)]);
   }));
 
-  it('the decision the tool reads is the first valid accept after the latest unaccept, as the website reads it', () => {
+  it('the decision the tool reads is the first valid accept, as the website reads it', () => {
     const first = 'a'.repeat(40);
     const second = 'b'.repeat(40);
     const pull = (number: number): PullFacts => ({ number, author: { login: `solver${number}` }, intoBranch: true, mergedAt: null, byGitHub: false });
-    const read = (...decisions: Array<[number, string] | 'unaccept'>) => answerOf(decisions.map((decision, index): Decision => {
-      const comment = { id: index + 1, at: `2026-01-01T00:0${index}:00Z` };
-      return decision === 'unaccept' ? { ...comment, kind: 'unaccept' } : { ...comment, kind: 'accept', number: decision[0], commit: decision[1] };
-    }), [pull(1), pull(2)], { login: 'owner' });
+    const read = (...decisions: Array<[number, string]>) => answerOf(decisions.map(([number, commit], index): Decision =>
+      ({ id: index + 1, at: `2026-01-01T00:0${index}:00Z`, number, commit })), [pull(1), pull(2)], { login: 'owner' });
     expect(read([1, first], [2, second])).toMatchObject({ kind: 'accepted', number: 1, commit: first });
-    expect(read([1, first], 'unaccept', [2, second])).toMatchObject({ kind: 'accepted', number: 2, commit: second });
-    expect(read([1, first], 'unaccept')).toEqual({ kind: 'none' });
+    expect(read([9, first], [2, second])).toMatchObject({ kind: 'accepted', number: 2, commit: second });
+    expect(read()).toEqual({ kind: 'none' });
   });
 
-  it('the exact comment texts are the forms both readers take', () => {
+  it('the exact comment text is the form both readers take', () => {
     const id = 'bt-00000000000a';
     const sha = 'a'.repeat(40);
     expect(acceptText(id, 62, sha)).toBe(`omakase accept ${id} #62 ${sha}`);
-    expect(unacceptText(id)).toBe(`omakase unaccept ${id}`);
-    expect(formOf(acceptText(id, 62, sha), id)).toEqual({ kind: 'accept', number: 62, commit: sha });
-    expect(formOf(`  OMAKASE ACCEPT ${id} #62 ${sha.toUpperCase()}\n`, id)).toEqual({ kind: 'accept', number: 62, commit: sha });
-    expect(formOf(unacceptText(id), id)).toEqual({ kind: 'unaccept' });
-    for (const other of [`${acceptText(id, 62, sha)} please`, `omakase accept ${id} #62 ${sha.slice(1)}`, `omakase accept ${id}`, `${unacceptText(id)} #62 ${sha}`, unacceptText('bt-00000000000b')]) {
+    expect(formOf(acceptText(id, 62, sha), id)).toEqual({ number: 62, commit: sha });
+    expect(formOf(`  OMAKASE ACCEPT ${id} #62 ${sha.toUpperCase()}\n`, id)).toEqual({ number: 62, commit: sha });
+    for (const other of [`${acceptText(id, 62, sha)} please`, `omakase accept ${id} #62 ${sha.slice(1)}`, `omakase accept ${id}`, `omakase unaccept ${id}`, acceptText('bt-00000000000b', 62, sha)]) {
       expect(formOf(other, id), other).toBeNull();
     }
   });
 
-  it('unaccept withdraws the acceptance through the board; the bounty is open again, and a later accept stands', async () => {
-    board ??= await startBoard();
-    try {
-      fixture(g => {
-        const { repo, id, scratch } = g;
-        const first = g.pr('solver');
-        acceptBounty(repo, id, 1, first);
-        withBoard(board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, payment: { state: 'owner-decides' } } } } }, () => {
-          expect(unacceptBounty(repo, id).lines).toEqual(['Withdrawn: #1. The bounty is open again.']);
-        });
-        expect(commentsOf(g)).toEqual([acceptText(id, 1, first), unacceptText(id)]);
-        expect(issueState(g)).toBe('open');
-        const second = g.pr('other');
-        acceptBounty(repo, id, 2, second);
-        expect(commentsOf(g).at(-1)).toBe(acceptText(id, 2, second));
-      });
-    } finally { /* the shared board stops after the file */ }
-  }, 60000);
-
-  it('unaccept refuses when the board cannot be read, and when nothing is accepted; nothing is sent', () => fixture(g => {
+  it('an accept the poster deletes or edits no longer counts, and another can be accepted on the closed issue', () => fixture(g => {
     const { repo, id } = g;
-    refused(() => unacceptBounty(repo, id), 'not-accepted');
-    const sha = g.pr('solver');
-    acceptBounty(repo, id, 1, sha);
-    refused(() => unacceptBounty(repo, id), 'board-unreachable');
-    expect(commentsOf(g)).toEqual([acceptText(id, 1, sha)]);
+    const first = g.pr('solver');
+    const second = g.pr('other');
+    for (const change of ['deleted', 'edited']) {
+      acceptBounty(repo, id, 1, first);
+      g.update({ comments: change === 'deleted' ? [] : g.state().comments.map(comment => ({ ...comment, updated_at: '2030-01-01T00:00:00Z' })) });
+      expect(issueState(g), change).toBe('closed');
+      acceptBounty(repo, id, 2, second);
+      expect(commentsOf(g).at(-1), change).toBe(acceptText(id, 2, second));
+      g.update({ comments: [] });
+    }
+  }));
+
+  it('an `omakase unaccept` comment changes nothing', () => fixture(g => {
+    const { repo, id } = g;
+    const first = g.pr('solver');
+    const second = g.pr('other');
+    acceptBounty(repo, id, 1, first);
+    const at = new Date().toISOString();
+    g.update({ comments: [...g.state().comments, { body: `omakase unaccept ${id}`, user: { login: 'owner' }, created_at: at, updated_at: at }] });
+    refused(() => acceptBounty(repo, id, 2, second), 'already-accepted');
     expect(issueState(g)).toBe('closed');
-  }), 60000);
+  }));
 
-  it('unaccept refuses once payment has started, and sends nothing', async () => {
-    board ??= await startBoard();
-    fixture(g => {
-      const { repo, id, scratch } = g;
-      const sha = g.pr('solver');
-      acceptBounty(repo, id, 1, sha);
-      withBoard(board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, payment: { state: 'owed', charge: { state: 'charging' } } } } } }, () => {
-        refused(() => unacceptBounty(repo, id), 'payment-started');
-      });
-      expect(commentsOf(g)).toEqual([acceptText(id, 1, sha)]);
-    });
-  }, 60000);
+  /** The website's answer for this bounty's issue, with its record of an acceptance. */
+  const recordedAt = (g: GithubFixture, n: number, commit: string, over: { issue?: number; refunded?: boolean } = {}) => ({
+    [`/bounties/${g.id}.json`]: { status: 200, body: { bounty: {
+      id: g.id, repository: { name: 'owner/project' }, links: { issue: `https://github.com/owner/project/issues/${over.issue ?? g.state().issues[0]!.number}` },
+      solutions: { open: 1, total: 1 }, payment: { state: 'owed', ...over.refunded === true ? { refunded: true } : {} },
+      accepted: { pull_request: n, commit, author: 'solver', at: '2026-11-05T00:00:00Z' }
+    } } }
+  });
 
-  it('unaccept goes on in every charge state where nothing was paid, and refuses in every other; a recorded payment refuses', async () => {
-    board ??= await startBoard();
-    fixture(g => {
-      const { repo, id, scratch } = g;
-      const sha = g.pr('solver');
-      acceptBounty(repo, id, 1, sha);
-      // Every ChargeState has an answer here: the type makes a missing state a compile error.
-      const refuses: Record<ChargeState, boolean> = {
-        looked: false, charging: true, 'not-counted': false, 'owner-decides': false, 'no-maximum': false,
-        'refused-over-limit': false, 'solver-not-ready': false, 'solver-disconnected': false, declined: false, 'stripe-refused': false,
-        'provider-refused': false, 'owner-must-authenticate': true, 'owner-paying': true, paid: true, refunded: true, disputed: true,
-      };
-      const cases: [string, Record<string, unknown>, boolean][] = [
-        ...Object.entries(refuses).map(([state, refused]): [string, Record<string, unknown>, boolean] => [`charge ${state}`, { state: 'owed', charge: { state } }, refused]),
-        ['a charge state this tool does not know', { state: 'owed', charge: { state: 'an-unknown-state' } }, true],
-        ['a recorded payment', { state: 'recorded' }, true],
-        ['a confirmed payment', { state: 'confirmed' }, true],
-        ['a payment that says it was not received', { state: 'says-not-received' }, true],
-      ];
-      for (const [label, payment, refuse] of cases) {
-        withBoard(board.url, { [`/bounties/${id}.json`]: { status: 200, body: { bounty: { id, payment } } } }, () => {
-          if (refuse) {
-            refused(() => unacceptBounty(repo, id), 'payment-started');
-            expect(commentsOf(g).at(-1), `${label}: nothing sent`).toBe(acceptText(id, 1, sha));
-          } else {
-            expect(unacceptBounty(repo, id).lines, label).toEqual(['Withdrawn: #1. The bounty is open again.']);
-            expect(commentsOf(g).at(-1), label).toBe(unacceptText(id));
-            acceptBounty(repo, id, 1, sha);
-          }
-        });
-      }
-    });
-  }, 120000);
-
-  it('unaccept goes on when the website does not list this issue for being above the maximum, and refuses any other missing answer', async () => {
+  it('the website\'s record wins with every comment gone: status, look, accept, apply and close say the same', async () => {
     board ??= await startBoard();
     fixture(g => {
       const { repo, id } = g;
-      const sha = g.pr('solver');
-      acceptBounty(repo, id, 1, sha);
-      const issue = `owner/project#${g.state().issues[0]!.number}`;
-      const answers: [string, unknown][] = [
-        ['another issue of the id', { status: 404, body: { not_listed: { reason: 'above-maximum', issues: ['owner/project#9999'] } } }],
-        ['another reason', { status: 404, body: { not_listed: { reason: 'something-else', issues: [issue] } } }],
-        ['not listed and no reason', { status: 404, body: {} }],
-        ['a server error', { status: 500, body: {} }]
-      ];
-      for (const [label, answer] of answers) {
-        withBoard(board.url, { [`/bounties/${id}.json`]: answer }, () => refused(() => unacceptBounty(repo, id), 'board-unreachable'));
-        expect(commentsOf(g), label).toEqual([acceptText(id, 1, sha)]);
-      }
-      withBoard(board.url, { [`/bounties/${id}.json`]: { status: 404, body: { not_listed: { reason: 'above-maximum', issues: [issue] } } } }, () => {
-        expect(unacceptBounty(repo, id).lines).toEqual(['Withdrawn: #1. The bounty is open again.']);
+      const first = g.pr('solver');
+      const second = g.pr('other');
+      withBoard(board.url, recordedAt(g, 1, first), () => {
+        expect(renderStatus(repo, { id })).toContain('accepted: #1 by @solver');
+        expect(mergeMeaningLine(repo, loadRecord(repo, id), { n: 2, commit: second })).toBe('next: #1 is accepted');
+        expect(() => acceptBounty(repo, id, 2, second)).toThrow(/^#1 is accepted; nothing was sent$/);
+        refused(() => applyBounty(repo, id, 2, { commit: second }), 'already-accepted');
+        refused(() => closeBounty(repo, id), 'accepted');
+        applyBounty(repo, id, 1, { commit: first });
       });
-      expect(commentsOf(g).at(-1)).toBe(unacceptText(id));
+      expect(commentsOf(g)).toEqual([]);
+    });
+  }, 120000);
+
+  it('a record of another issue, or a website that does not answer: the comments decide', async () => {
+    board ??= await startBoard();
+    fixture(g => {
+      const { repo, id } = g;
+      const first = g.pr('solver');
+      const second = g.pr('other');
+      for (const routes of [recordedAt(g, 1, first, { issue: 9999 }), { [`/bounties/${id}.json`]: { status: 500, body: {} } }]) {
+        withBoard(board.url, routes, () => expect(standingAccept(repo, loadRecord(repo, id))).toBeNull());
+      }
+      withBoard(board.url, { [`/bounties/${id}.json`]: { status: 500, body: {} } }, () => {
+        acceptBounty(repo, id, 2, second);
+        expect(standingAccept(repo, loadRecord(repo, id))).toMatchObject({ n: 2 });
+      });
+    });
+  }, 120000);
+
+  it('a refunded record: another solution may be accepted, unless the recorded one is merged', async () => {
+    board ??= await startBoard();
+    fixture(g => {
+      const { repo, id } = g;
+      const first = g.pr('solver');
+      const second = g.pr('other');
+      withBoard(board.url, recordedAt(g, 1, first, { refunded: true }), () => {
+        expect(acceptBounty(repo, id, 2, second).posted).toBe(true);
+      });
+      expect(commentsOf(g)).toEqual([acceptText(id, 2, second)]);
+      markMerged(g, 1, first);
+      withBoard(board.url, recordedAt(g, 1, first, { refunded: true }), () => {
+        expect(() => acceptBounty(repo, id, 2, second)).toThrow(/^#1 is accepted; nothing was sent$/);
+      });
+      expect(commentsOf(g)).toHaveLength(1);
     });
   }, 120000);
 
@@ -246,16 +231,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     });
   }, 120000);
 
-  it('a stop halfway through unaccept (comment posted, issue still closed) is finished by the rerun, with no second comment', () => fixture(g => {
-    const { repo, id } = g;
-    const sha = g.pr('solver');
-    acceptBounty(repo, id, 1, sha);
-    g.update({ comments: [...g.state().comments, { body: unacceptText(id), user: { login: 'owner' }, created_at: new Date().toISOString() }] });
-    expect(unacceptBounty(repo, id).lines).toEqual(['Withdrawn: #1. The bounty is open again.']);
-    expect(commentsOf(g).filter(body => body === unacceptText(id))).toHaveLength(1);
-    expect(issueState(g)).toBe('open');
-  }));
-
   it('apply still merges the accepted solution while the issue is closed', () => fixture(g => {
     const { repo, id } = g;
     const sha = g.pr('solver');
@@ -264,11 +239,12 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     expect(loadRecord(repo, id).stage).toBe('closed');
   }), 60000);
 
-  it('close refuses while a solution is accepted and names unaccept', () => fixture(g => {
+  it('close refuses while a solution is accepted', () => fixture(g => {
     const { repo, id } = g;
     const sha = g.pr('solver');
     acceptBounty(repo, id, 1, sha);
     refused(() => closeBounty(repo, id), 'accepted');
+    expect(() => closeBounty(repo, id)).toThrow(/^bt-[a-f\d]{12} has an accepted solution \(#1\); nothing was closed$/);
     expect(loadRecord(repo, id).stage).toBe('closed');
   }));
 
@@ -315,7 +291,7 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     expect(acceptBounty(repo, id, 1, sha).lines).toEqual(['Accepted: #1 by @solver.', 'Payment: $5 to @solver, not known whether paid.']);
   }, 'Repair app', undefined, 5), 60000);
 
-  it('accept and unaccept print one JSON document each with --json, and a refusal is one document too', () => fixture(g => {
+  it('accept prints one JSON document with --json, and a refusal is one document too', () => fixture(g => {
     const { repo, id } = g;
     const sha = g.pr('solver');
     const accepted = box(repo, ['accept', id, '1', sha.slice(0, 7), '--json']);
@@ -328,11 +304,6 @@ describe('BT105 — accept and unaccept', { timeout: 60000 }, () => {
     const refusal = box(repo, ['accept', id, '1', '0000000', '--json']);
     expect(refusal.status).not.toBe(0);
     expect(JSON.parse(refusal.stdout)).toBeDefined();
-    expect(commentsOf(g)).toEqual([acceptText(id, 1, sha)]);
-    // Without a board the unaccept refuses as one JSON document, and nothing is sent.
-    const withdrawn = box(repo, ['unaccept', id, '--json']);
-    expect(withdrawn.status).toBe(3);
-    expect(JSON.parse(withdrawn.stdout)).toMatchObject({ refused: 'board-unreachable', command: 'unaccept' });
     expect(commentsOf(g)).toEqual([acceptText(id, 1, sha)]);
   }), 60000);
 });
