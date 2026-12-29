@@ -22,11 +22,14 @@ leaves `owner-paying` out; `loadPayments` does not select it.
 - `paymentStands(env, intent, account)` reads a Stripe payment with its latest charge, and its disputes when the charge
   says disputed. The searches (`lookFirst`, `paymentsSince`, `namedPayment`) and the webhook go by it.
 - `recordRefund` is one batch for both providers: the row goes to `refunded` with its payment, account and card cleared,
-  `meta merge_payment_off/<id>` becomes `refunded/<payment>`, and the old receipt is deleted.
+  `meta merge_payment_off/<id>` becomes `refunded/<payment id>/<ISO time>`, and the old receipt is deleted.
 - A search that passes over a refunded payment the row never held sets the same marker (not over one already recorded).
 - A `checkout.session.completed` or `payment_intent.succeeded` message is followed by the same read, so a refund told
   first still counts. Stripe not answering: the webhook answers 503 and Stripe sends the message again.
-- Every key that makes a new payment or page ends with the marker after a refund; without one the keys are unchanged.
+- Every key that makes a new payment or page ends with the refunded payment's id from the marker; without one the keys
+  are unchanged.
+- A refunded bounty keeps its acceptance and is owed to the same solver, unless another solution is accepted, which
+  replaces the row (FX3).
 - A refunded bounty reads as `owed` with `refunded: true`; `disputed` is a payment state of its own.
 - PayPal: a refund as before; `CUSTOMER.DISPUTE.CREATED` moves a `paid` row; `CUSTOMER.DISPUTE.RESOLVED` reads the
   capture and the outcome and moves a `disputed` row.

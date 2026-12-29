@@ -69,12 +69,12 @@ export function decide(facts: ChargeFacts, now: number): Decision {
 
 const keyOf = (bounty: string, pull: number, card: string, after: string): string => `pf11/${bounty}/${pull}/${card}${after}`;
 
-/** The off marker after a refund: `refunded/<the refunded payment's id>`. It is never removed. */
+/** The off marker after a refund: `refunded/<the refunded payment's id>/<the refund's ISO time>`. It is never removed. */
 export const REFUNDED = 'refunded/';
 /** What a key that makes a new payment or page ends with after a refund, so the provider cannot answer with the old payment. */
 export async function afterRefund(env: Env, id: string): Promise<string> {
   const off = await getMeta(env.DB, `merge_payment_off/${id}`);
-  return off?.startsWith(REFUNDED) === true ? `/${off}` : '';
+  return off?.startsWith(REFUNDED) === true ? `/${off.split('/')[1]}` : '';
 }
 
 export type Stands = 'paid' | 'refunded' | 'disputed' | 'none';
@@ -113,17 +113,17 @@ export async function paymentStands(env: Env, intent: string, account: string): 
 export async function recordRefund(env: Env, payment: string, provider: 'paypal' | null, now: number): Promise<void> {
   const held = `payment_intent = ?1 AND provider IS ?2 AND state IN ('paid', 'disputed')`;
   await env.DB.batch([
-    env.DB.prepare(`INSERT INTO meta (key, value) SELECT 'merge_payment_off/' || bounty_id, '${REFUNDED}' || payment_intent FROM charges WHERE ${held}
-      ON CONFLICT (key) DO UPDATE SET value = excluded.value`).bind(payment, provider),
+    env.DB.prepare(`INSERT INTO meta (key, value) SELECT 'merge_payment_off/' || bounty_id, '${REFUNDED}' || payment_intent || '/' || ?3 FROM charges WHERE ${held}
+      ON CONFLICT (key) DO UPDATE SET value = excluded.value`).bind(payment, provider, new Date(now).toISOString()),
     env.DB.prepare(`DELETE FROM receipts WHERE bounty_id IN (SELECT bounty_id FROM charges WHERE ${held})`).bind(payment, provider),
     env.DB.prepare(`UPDATE charges SET state = 'refunded', payment_intent = NULL, account_id = NULL, payment_method = NULL, at = ?3 WHERE ${held}`).bind(payment, provider, now)
   ]);
 }
 
 /** A search passed over a refunded payment the row never held: it ends automatic payment too. A recorded refund's marker stays. */
-const passedRefund = (env: Env, bounty: string, payment: string): Promise<unknown> =>
+const passedRefund = (env: Env, bounty: string, payment: string): Promise<unknown> => // The time is when the refund was first seen.
   env.DB.prepare(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE meta.value NOT LIKE '${REFUNDED}%'`)
-    .bind(`merge_payment_off/${bounty}`, `${REFUNDED}${payment}`).run();
+    .bind(`merge_payment_off/${bounty}`, `${REFUNDED}${payment}/${new Date(env.now?.() ?? Date.now()).toISOString()}`).run();
 
 /** The row holding this Stripe payment is brought to what the payment is worth now, so the order of messages does not matter. */
 async function settleStanding(env: Env, intent: string, account: string, now: number): Promise<void> {

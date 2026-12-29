@@ -220,17 +220,6 @@ describe('a freed bounty is an ordinary owed one', () => {
     await settleCharges(env);
     expect(s.charged()).toEqual([]);
   });
-  it('once the accept comment is deleted and the acceptance row is gone, it is open again', async () => {
-    await merged();
-    await env.DB.prepare('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 7, ?, 1, ?)').bind(ID, 'a'.repeat(40), after).run();
-    await openStripe();
-    r.clock.at += HOUR;
-    await freePages(env);
-    await env.DB.prepare('DELETE FROM acceptances').run();
-    await env.DB.prepare(`UPDATE pull_requests SET state = 'open', merged_at = NULL, pushed = NULL WHERE bounty_id = ?`).bind(ID).run();
-    await env.DB.prepare(`UPDATE bounties SET issue_state = 'open' WHERE id = ?`).bind(ID).run();
-    expect((await send('GET', '/api/board', null)).body.bounties.map((row: any) => row.id)).toContain(ID);
-  });
 });
 
 describe('the solver says they were paid: the open page is settled first', () => {

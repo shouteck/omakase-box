@@ -140,7 +140,7 @@ describe('a refunded bounty is owed again', () => {
     const first = await byStripePage();
     await refund(first);
     expect(await rowOf()).toMatchObject({ state: 'refunded', payment_intent: null, account_id: null, payment_method: null });
-    expect(await marker()).toBe(`refunded/${first}`);
+    expect(await marker()).toBe(`refunded/${first}/${new Date(r.clock.at).toISOString()}`);
     const sentence = 'Solution #7 was accepted. The earlier payment was refunded.';
     for (const [token, label] of [[poster, `You owe ${SOLVER}`], [solver, "You're owed"], [null, `Owed to ${SOLVER}`]] as const) {
       const answer = await view(token);
@@ -171,18 +171,26 @@ describe('a refunded bounty is owed again', () => {
     expect(detail).toMatchObject({ automatic_payment: false, automatic_payment_to: [] });
   });
 
-  it('accepted, then the acceptance row gone, with its issue open and nothing merged: open again, on the board and in the feed', async () => {
-    await merged();
+  it('another solution accepted after the refund replaces the row: its solver is owed and a person pays; the website does not', async () => {
+    const OTHER = 'example-wren';
+    r.standin.accountIds.set(OTHER, 7002);
+    await automaticOn();
+    await merged({ ...issue(), pulls: [...issue().pulls!, { number: 9, author: OTHER, state: 'closed', merged_at: after, created_at: new Date(NOW).toISOString() }] });
+    const other = await signIn(7002, OTHER);
+    expect((await send('POST', '/api/me/stripe/connect', other, { country: 'US' })).status).toBe(200);
+    const theirs = (await env.DB.prepare('SELECT account_id FROM stripe_accounts WHERE github_id = 7002').first<{ account_id: string }>())!.account_id;
+    s.accounts.get(theirs)!.charges_enabled = true;
+    await send('POST', '/api/me/stripe/read', other);
     await env.DB.prepare('INSERT INTO acceptances (bounty_id, pull_number, commit_sha, comment_id, accepted_at) VALUES (?, 7, ?, 1, ?)').bind(ID, 'a'.repeat(40), after).run();
     await refund(await byStripePage());
-    await env.DB.prepare(`UPDATE pull_requests SET state = 'open', merged_at = NULL, pushed = NULL WHERE bounty_id = ?`).bind(ID).run();
-    await env.DB.prepare(`UPDATE bounties SET issue_state = 'open' WHERE id = ?`).bind(ID).run();
-    await env.DB.prepare('DELETE FROM acceptances').run();
-    expect((await view()).payment).toMatchObject({ state: 'nothing-owed' });
-    expect((await view()).payment.refunded).toBeUndefined();
-    expect((await send('GET', '/api/board', null)).body.bounties.map((row: any) => row.id)).toContain(ID);
-    expect((await send('GET', '/bounties.json', null)).body.bounties.map((row: any) => row.id)).toContain(ID);
-    expect(await completedIds()).not.toContain(ID);
+    await env.DB.prepare('UPDATE acceptances SET pull_number = 9, comment_id = 2, accepted_at = ?').bind(new Date(r.clock.at).toISOString()).run();
+    expect((await view(other)).payment).toMatchObject({ state: 'owed', refunded: true, owed: { to: OTHER, amount: 45 } });
+    for (let n = 0; n < 3; n += 1) { r.clock.at += 10 * MINUTE; await settleCharges(env); }
+    expect(s.charged()).toHaveLength(1);
+    const clicked = (await bySavedCard()).body;
+    expect(clicked).toMatchObject({ state: 'paid' });
+    expect(s.charged(theirs)).toHaveLength(1);
+    expect(await rowOf()).toMatchObject({ state: 'paid', account_id: theirs });
   });
 
   it('is kept when its issue can no longer be read, as any owed bounty is', async () => {
@@ -264,7 +272,7 @@ describe('paying again after a refund makes exactly one new payment', () => {
     expect((await bySavedCard()).body).toMatchObject({ state: 'paid' });
     const second = newest();
     await refund(second);
-    expect(await marker()).toBe(`refunded/${second}`);
+    expect(await marker()).toBe(`refunded/${second}/${new Date(r.clock.at).toISOString()}`);
     const third = await byStripePage();
     expect(s.charged(account).map(one => one.id)).toEqual([first, second, third]);
     await refund(third);
@@ -278,7 +286,7 @@ describe('paying again after a refund makes exactly one new payment', () => {
     p.captureStatus.set(first, 'REFUNDED');
     expect(await paypalSays({ event_type: 'PAYMENT.CAPTURE.REFUNDED', resource: { links: [{ rel: 'up', href: `https://api.paypal.test/v2/payments/captures/${first}` }] } })).toBe(200);
     expect(await rowOf()).toMatchObject({ state: 'refunded', payment_intent: null });
-    expect(await marker()).toBe(`refunded/${first}`);
+    expect(await marker()).toBe(`refunded/${first}/${new Date(r.clock.at).toISOString()}`);
     const second = await byPayPalPage();
     expect(second).not.toBe(first);
     expect(p.captures).toHaveLength(2);
@@ -340,7 +348,7 @@ describe('after a refund the website never charges by itself', () => {
     s.intents.push({ id: 'pi_gone', account, amount: 4500, status: 'succeeded', metadata: { bounty: ID }, application: 'ca_platform', created: Math.floor(Date.now() / 1000), refunded: 4500 });
     for (let n = 0; n < 4; n += 1) { r.clock.at += 20 * MINUTE; await settleCharges(env); }
     expect(s.charged().map(one => one.id)).toEqual(['pi_gone']);
-    expect(await marker()).toBe('refunded/pi_gone');
+    expect(await marker()).toMatch(/^refunded\/pi_gone\/\d{4}-\d\d-\d\dT[\d:.]+Z$/);
   });
 });
 
@@ -417,6 +425,7 @@ describe('what a payment is worth is read from Stripe', () => {
   it('old messages repeated after the new payment move nothing', async () => {
     const first = await paid();
     await refund(first);
+    const refundedAt = new Date(r.clock.at).toISOString();
     const second = await byStripePage();
     const at = (await rowOf())!.at;
     r.clock.at += HOUR;
@@ -425,7 +434,7 @@ describe('what a payment is worth is read from Stripe', () => {
     await disputeSays('closed', first);
     await stripeSays('payment_intent.succeeded', { id: first });
     expect(await rowOf()).toMatchObject({ state: 'paid', payment_intent: second, at });
-    expect(await marker()).toBe(`refunded/${first}`);
+    expect(await marker()).toBe(`refunded/${first}/${refundedAt}`);
   });
 
   it.each(['charge.refunded', 'checkout.session.completed'] as const)('Stripe not answering during %s: an error, and the message sent again settles it', async type => {
@@ -465,7 +474,7 @@ describe('a PayPal dispute', () => {
     const { capture, resolved } = await disputed();
     expect(await resolved('RESOLVED_BUYER_FAVOUR')).toBe(200);
     expect(await rowOf()).toMatchObject({ state: 'refunded', payment_intent: null });
-    expect(await marker()).toBe(`refunded/${capture}`);
+    expect(await marker()).toBe(`refunded/${capture}/${new Date(r.clock.at).toISOString()}`);
   });
 
   it('resolved while the capture reads refunded: a refund, whatever the outcome says', async () => {
