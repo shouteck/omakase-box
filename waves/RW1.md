@@ -28,8 +28,10 @@ Tool (`packages/box-bounty`, `packages/box-cli`):
 - `accept` takes no `--reward`; the refusal `reward-edited`, `rewardDoubts` and the reads of the issue's edit history
   are gone. `post --reward` is unchanged.
 
-Records: CONTRACTS.md states the rule as PY2 and drops D4 and M14; BOUNTY.md and BOUNTY-FORMAT.md state it once. The
-two guard breaks for D4 and M14 are removed, and PY2 leaves the list of guarantees without a test.
+Records: CONTRACTS.md states the rule as PY2 (hard stop 3) and drops D4 and M14; D5 says what `accept` records when the
+issue's task or commit was edited. BOUNTY.md and BOUNTY-FORMAT.md state the rule once. The two guard breaks for D4 and
+M14 are replaced by two for PY2 (the stored amount follows an edit; a request naming another amount is accepted), and
+PY2 leaves the list of guarantees without a test.
 `tests/box/bounty/SURFACE.txt` drops `accept --reward` and `reward-edited` by hand: the surface check's `--write` does
 not write a removal without a new schema version, and the removal is ordered. `node scripts/surface.mjs` matches it.
 
@@ -62,6 +64,14 @@ not write a removal without a new schema version, and the removal is ordered. `n
 - pf63.test.ts::taking the bounty off the board with a $0 edit does not reset the promise — replaced by "a bounty that disappears and comes back keeps its posted reward"
 - pf63.test.ts::a charge already started is only looked up, never made, while the amounts disagree — now "a charge already started is made at its own recorded amount, whatever the issue says now"
 - pf63.test.ts::the feed and the detail state both amounts while they differ, and only then — now "…state the posted reward alone, edited issue or not"
+- k64-proof-map.test.ts::10. this repository: every hard-stop guarantee has at least one test, every id is real, the untagged list is exact — the floor of hard-stop guarantees goes from 6 to 5: D4 and M14 are one rule, PY2
+- k66-guard-audit.test.ts::7. this repository: every hard-stop guarantee has a break, every break is current (find present once, test files exist and carry a tag for it) — the same floor, 6 to 5
+- bt40.test.ts::guard: every BountyRefused/invalid message argument contains literal `next: ` — the floor of refusal sites goes from 148 to 147: the refusal `reward-edited` (`accept` on an edited reward) does not exist
+- bt118-status.test.ts::is pinned for 1 and 5 open bounties, and status <id> does not grow with the number open — one outward call fewer in each count: the GraphQL read of edit history
+- bt118-stops.test.ts::makes exactly the calls the table names, and keeps nothing when done — the four `accept` and `close` rows lose the `POST graphql` call, the read of edit history
+- bt118-stops.test.ts::stopped after call %i (%s), the rerun finishes it — the same four rows, so one stop fewer in each
+- pf68.test.ts::6b. a listed bounty removed, then back under a lower maximum, is listed again at its first reward — the removal is the issue being deleted: an edit of the reward does not remove a listed bounty
+- bt60.test.ts::11. a row stored at 5 and read again at 0 is removed — now "…stays listed at 5": an edit of the reward changes nothing
 
 Test setup, with the same expectations: `finish.ts` passes no reward to accept.
 
