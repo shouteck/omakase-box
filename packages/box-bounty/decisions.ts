@@ -56,42 +56,18 @@ export interface PullFacts {
   readonly author: Account;
   /** Whether it is a pull request into this bounty's own branch, in this bounty's repository. */
   readonly intoBranch: boolean;
-  readonly mergedAt: string | null;
-  /** `mergedByGitHub` of what GitHub says of it. */
-  readonly byGitHub: boolean;
 }
-
-/** GitHub marks it merged, and its merge commit is readable and is not its own head. A push by hand gives the head itself. */
-export const mergedByGitHub = (mergedAt: string | null, mergeCommit: string | null, head: string | null): boolean =>
-  mergedAt !== null && mergeCommit !== null && head !== null && mergeCommit.toLowerCase() !== head.toLowerCase();
 
 export const isSolution = (pull: Pick<PullFacts, 'author' | 'intoBranch'>, poster: Account): boolean =>
   pull.intoBranch && !samePerson(pull.author, poster);
 
-export const countsAsMerged = (pull: Pick<PullFacts, 'author' | 'intoBranch' | 'byGitHub'>, poster: Account): boolean =>
-  pull.byGitHub && isSolution(pull, poster);
-
 export type Answer =
   | { readonly kind: 'accepted'; readonly number: number; readonly commit: string; readonly at: string }
-  | { readonly kind: 'merged'; readonly number: number }
-  | { readonly kind: 'choose'; readonly numbers: readonly number[] }
   | { readonly kind: 'none' };
 
-/** What merging alone settles: one solution that counts as merged is the chosen one; with more, the poster chooses. */
-function choiceOf(pulls: readonly PullFacts[], poster: Account): Exclude<Answer, { kind: 'accepted' }> {
-  const numbers = pulls.filter(pull => countsAsMerged(pull, poster)).map(pull => pull.number).sort((a, b) => a - b);
-  if (numbers.length === 0) return { kind: 'none' };
-  return numbers.length === 1 ? { kind: 'merged', number: numbers[0]! } : { kind: 'choose', numbers };
-}
-
-/** An accept names a solution, and at its time no other solution counted as merged unless the named one did too. */
-function stands(accept: Decision, pulls: readonly PullFacts[], poster: Account): boolean {
-  const named = pulls.find(pull => pull.number === accept.number);
-  if (named === undefined || !isSolution(named, poster)) return false;
-  const countedThen = (pull: PullFacts): boolean =>
-    countsAsMerged(pull, poster) && pull.mergedAt !== null && Date.parse(pull.mergedAt) <= Date.parse(accept.at);
-  return countedThen(named) || !pulls.some(pull => pull.number !== accept.number && countedThen(pull));
-}
+/** An accept stands when it names a solution. Whether that or another pull request is merged plays no part. */
+const stands = (accept: Decision, pulls: readonly PullFacts[], poster: Account): boolean =>
+  pulls.some(pull => pull.number === accept.number && isSolution(pull, poster));
 
 const inOrder = (decisions: readonly Decision[]): Decision[] => [...decisions].sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id - b.id);
 
@@ -99,20 +75,19 @@ const inOrder = (decisions: readonly Decision[]): Decision[] => [...decisions].s
 export type Recorded = Omit<Extract<Answer, { kind: 'accepted' }>, 'kind'>;
 
 /**
- * The website's record where there is one. Else the accepts are read in order of creation, then id: the first that is not
- * ignored stands. With none standing, merging alone settles it. The commit an accept names is information and decides nothing.
+ * The website's record where there is one. Else the accepts are read in order of creation, then id: the first that stands.
+ * With none standing, nothing is accepted. The commit an accept names is information and decides nothing.
  */
 export function answerOf(decisions: readonly Decision[], pulls: readonly PullFacts[], poster: Account, recorded?: Recorded | null): Answer {
   if (recorded != null) return { kind: 'accepted', number: recorded.number, commit: recorded.commit, at: recorded.at };
   const standing = inOrder(decisions).find(decision => stands(decision, pulls, poster));
-  return standing === undefined ? choiceOf(pulls, poster) : { kind: 'accepted', number: standing.number, commit: standing.commit, at: standing.at };
+  return standing === undefined ? { kind: 'none' } : { kind: 'accepted', number: standing.number, commit: standing.commit, at: standing.at };
 }
 
 /**
  * After a full refund: the accept that takes the recorded one's place, or null. It is the first made after `since` that
- * names another solution and would stand. A recorded solution that counts as merged stays.
+ * names another solution and stands.
  */
 export function replacementOf(decisions: readonly Decision[], pulls: readonly PullFacts[], poster: Account, recorded: number, since: string): Decision | null {
-  if (pulls.some(pull => pull.number === recorded && countsAsMerged(pull, poster))) return null;
   return inOrder(decisions).find(decision => decision.number !== recorded && Date.parse(decision.at) > Date.parse(since) && stands(decision, pulls, poster)) ?? null;
 }
