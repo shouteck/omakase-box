@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { handle } from '../../packages/box-platform/src/api.js';
 import { settleCharges } from '../../packages/box-platform/src/charge.js';
 import { freePage, freePages } from '../../packages/box-platform/src/free-page.js';
+import worker from '../../packages/box-platform/src/worker.js';
 import { finishOrder, settlePayPal } from '../../packages/box-platform/src/paypal-pay.js';
 import { type StandinIssue } from '../../packages/box-platform/standin/standin.js';
 import { PayPalStandin } from './paypal-standin.js';
@@ -113,6 +114,16 @@ describe('the minute run frees a page a person left', () => {
     const second = await openStripe();
     expect(second).not.toBe(first);
     expect(s.sessions.get(second)!.status).toBe('open');
+  });
+  it('Stripe: a page paid with no event sent is recorded by one scheduled run after its 31 minutes, with one payment', async () => {
+    await automaticOn();
+    await merged();
+    const session = await openStripe();
+    const intent = s.payPage(session);
+    r.clock.at += 32 * MINUTE;
+    await worker.scheduled(undefined, env);
+    expect(await rowOf()).toMatchObject({ state: 'paid', payment_intent: intent.id });
+    expect(s.charged(account).map(one => one.id)).toEqual([intent.id]);
   });
   it('PayPal: an order past the sweep window is freed, and one approved after that is never captured', async () => {
     await merged();

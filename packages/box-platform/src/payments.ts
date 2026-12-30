@@ -110,9 +110,14 @@ export async function loadPayments(db: Db, where: string, ...values: readonly (s
   const accepted = (await db.prepare(`SELECT bounty_id, pull_number AS number, accepted_at AS at FROM acceptances WHERE ${within}`).bind(...values).all<{ bounty_id: string; number: number; at: string }>()).results;
   const charges = (await db.prepare(`SELECT bounty_id, state, at, solver, provider, origin, amount, pull_number FROM charges WHERE state != 'looked' AND ${within}`).bind(...values).all<{ bounty_id: string; state: string; at: number; solver: string | null; provider: string | null; origin: string | null; amount: number | null; pull_number: number | null }>()).results;
   const refunded = new Set((await db.prepare(`SELECT key FROM meta WHERE value LIKE 'refunded/%' AND key IN (SELECT 'merge_payment_off/' || b.id ${scope})`).bind(...values).all<{ key: string }>()).results.map(entry => entry.key));
+  // A row that ended automatic payment for want of a payout account says so only while the accepted solver still cannot be
+  // paid. The row stays, so no run charges it.
+  const payable = new Set((await db.prepare(`SELECT a.bounty_id FROM acceptances a JOIN pull_requests p ON p.bounty_id = a.bounty_id AND p.number = a.pull_number
+    WHERE a.${within} AND (EXISTS (SELECT 1 FROM stripe_accounts s WHERE s.github_id = p.author_id AND s.ready = 1) OR EXISTS (SELECT 1 FROM paypal_accounts y WHERE y.github_id = p.author_id))`).bind(...values).all<{ bounty_id: string }>()).results.map(entry => entry.bounty_id));
+  const said = (entry: { bounty_id: string; state: string }): boolean => !((entry.state === 'solver-not-ready' || entry.state === 'solver-disconnected') && payable.has(entry.bounty_id));
   return rows.map(row => ({
     refunded: refunded.has(`merge_payment_off/${row.id}`),
-    charge: ((found = charges.find(entry => entry.bounty_id === row.id)) => found === undefined ? null : { state: found.state, at: new Date(found.at).toISOString(), solver: found.solver, provider: found.provider, origin: found.origin, amount: found.amount, pull_number: found.pull_number })(),
+    charge: ((found = charges.find(entry => entry.bounty_id === row.id && said(entry))) => found === undefined ? null : { state: found.state, at: new Date(found.at).toISOString(), solver: found.solver, provider: found.provider, origin: found.origin, amount: found.amount, pull_number: found.pull_number })(),
     ...row,
     pulls: pulls.filter(pull => pull.bounty_id === row.id),
     click: clicks.find(click => click.bounty_id === row.id) ?? null,

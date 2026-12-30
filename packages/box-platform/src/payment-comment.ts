@@ -42,9 +42,10 @@ function commentWindow(position: number) {
 
 /**
  * True once what the comments can still decide is decided: there is a record, or the list was read to its end and what it
- * says written. `expected`: a comment the list must hold to count as read.
+ * says written. `named`: a comment read by its id from GitHub in this same call; its accept counts with the list's, once,
+ * whether or not the list shows it yet.
  */
-export async function readPaymentComments(env: Env, github: GitHub, id: string, repository: string, number: number, expected?: number): Promise<boolean> {
+export async function readPaymentComments(env: Env, github: GitHub, id: string, repository: string, number: number, named?: CommentFacts): Promise<boolean> {
   const row = await env.DB.prepare(`SELECT b.poster, b.poster_id, b.created_at,
     EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state = 'charging') AS charging FROM bounties b
     WHERE b.id = ? AND NOT EXISTS (SELECT 1 FROM charges WHERE bounty_id = b.id AND state IN ('paid', 'disputed'))`)
@@ -60,6 +61,7 @@ export async function readPaymentComments(env: Env, github: GitHub, id: string, 
   const fresh = (): Scan => ({ position: 0, after: null, found: [], latest: null });
   const stored = await getMeta(env.DB, key);
   let scan = stored === null ? fresh() : JSON.parse(stored) as Scan;
+  let listed = false;
   for (;;) {
     // The saved comment must overlap this response: deletions can move or remove it, never silently skip it.
     const { page, size, start } = commentWindow(scan.position);
@@ -73,6 +75,7 @@ export async function readPaymentComments(env: Env, github: GitHub, id: string, 
     }
     for (const entry of read.json) {
       const comment = commentOf(entry);
+      if (comment !== null && comment.id === named?.id) listed = true;
       if (comment === null || formOf(comment.body, id) === null || !samePerson(comment.author, bounty.poster)) continue;
       scan.latest = { id: comment.id, edited: !isUnedited(comment) };
       const decision = decisionOf(comment, bounty);
@@ -85,11 +88,14 @@ export async function readPaymentComments(env: Env, github: GitHub, id: string, 
     scan.position = start + read.json.length; scan.after = last!.id as number;
     await setMeta(env.DB, key, JSON.stringify(scan));
   }
+  // The list's own copy of the named comment, where it shows one, is the later word.
+  const own = named === undefined || listed || scan.found.some(decision => decision.id === named.id) ? null : decisionOf(named, bounty);
+  if (own !== null) scan.found.push(own);
   await writeChoice(env.DB, id, bounty.poster, scan.found, reading === 'no-record' ? null : reading, env.now?.() ?? Date.now());
   // The note asks for a new comment, so it is said only while nothing is recorded.
   await noteEdited(env, id, reading === 'no-record' && await commentsDecide(env.DB, id) === 'no-record' ? scan.latest : null);
   // A charge is open: nothing is written while it is, and the read is not complete until it has ended.
   if (row.charging === 1) return false;
   await env.DB.prepare('DELETE FROM meta WHERE key = ?').bind(key).run();
-  return expected === undefined || scan.found.some(decision => decision.id === expected);
+  return named === undefined || scan.found.some(decision => decision.id === named.id);
 }

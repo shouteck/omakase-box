@@ -47,7 +47,8 @@ export function listGitHubAnswers(root: string, id: string, record = loadRecord(
   for (const { n, commit, author, merged } of facts) {
     const files = pages(root, `repos/${repository}/pulls/${n}/files`);
     const names = files.map(file => isObject(file) && typeof file['filename'] === 'string' ? redact(quoteForeign(file['filename'])) : invalid('github-response-invalid', 'GitHub returned unreadable changed files; next: check gh and rerun the same command'));
-    lines.push(`  #${n} by ${author}${merged ? ', merged' : ''}: ${names.join(', ')}; omakase-box look ${id} ${n} or omakase-box accept ${id} ${n} ${commit}`);
+    const changed = names.length === 0 ? '' : `: ${names.join(', ')}`;
+    lines.push(`  #${n} by ${author}${merged ? ', merged' : ''}${changed}; omakase-box look ${id} ${n} or omakase-box accept ${id} ${n} ${commit}`);
   }
   if (facts.length === 0) lines.push(NONE_OPEN);
   record.github.availablePullRequests = facts.filter(fact => !fact.merged).map(({ n, commit, at, author }) => ({ n, commit, at, author }));

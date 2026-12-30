@@ -45,7 +45,8 @@ async function read(env: Env, github: GitHub, id: string, row: Listed, comment: 
   if (facts === null || facts.id !== comment || typeof issue !== 'string' || !issue.toLowerCase().endsWith(`/repos/${row.repository}/issues/${row.issue_number}`.toLowerCase())
     || decisionOf(facts, { id, poster: { login: row.poster, id: row.poster_id }, openedAt: row.created_at }) === null) return 'not-an-accept';
   if (!await readPullRequests(env, github, id, row.repository)) return 'unfinished';
-  return await readPaymentComments(env, github, id, row.repository, row.issue_number, comment) ? 'finished' : 'unfinished';
+  // The comment just read is handed over: the list may not show a new comment yet.
+  return await readPaymentComments(env, github, id, row.repository, row.issue_number, facts) ? 'finished' : 'unfinished';
 }
 
 export async function acceptedCall(request: Request, env: Env, id: string, now: number): Promise<Response> {
