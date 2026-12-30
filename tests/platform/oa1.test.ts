@@ -287,6 +287,20 @@ describe('OA1: the claim requires that the recorded acceptance still names the p
   });
 });
 
+describe('OA1: the provider is asked for an earlier payment before a new charge', () => {
+  it('the saved-card click records the payment it finds and charges nothing', async () => {
+    issue.pulls = [open(41)];
+    await reread();
+    await paying(SOLVER);
+    await run('DELETE FROM automatic_payment');
+    await accept(41);
+    stripe.intents.push({ id: 'pi_earlier', account: 'acct_solver', amount: 4500, status: 'succeeded', metadata: { bounty: ID }, application: 'ca_platform' });
+    expect((await send(`/api/b/${ID}/pay-saved`, OWNER, { amount: 45 })).body).toMatchObject({ state: 'paid' });
+    expect(stripe.calls.filter(call => call.startsWith('POST /v1/payment_intents'))).toEqual([]);
+    expect(await paid()).toMatchObject({ state: 'paid', pull_number: 41 });
+  });
+});
+
 describe('pf79.sql', () => {
   it('a board that still has pull_requests.pushed is read and paid, and the same after the column is dropped', async () => {
     await tearDown();
