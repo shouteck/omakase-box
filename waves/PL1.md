@@ -23,8 +23,7 @@ so claims held at that moment, or made by code without the column, stay held unt
 
 ## Changed expectations
 
-- charge.test.ts::busy: says nothing about the card, and the next look pays once — the title is shared with the rate limit case: a 409 still holds the claim
-- charge.test.ts::limited: says nothing about the card, and the next look pays once — a rate limit turns the request away before Stripe runs it, so the claim ends as not-sent
+- charge.test.ts::`${trouble}: says nothing about the card, and the next look pays once` — in the rate limit case the request is turned away before Stripe runs it, so the claim ends as not-sent; the 409 case still holds it
 - charge.test.ts::%s does not blame the solver, and is tried again once the key is right — a refused key turns every call away, so the claim ends as not-sent and the run tries again after five minutes
 
 Changed test setup, with the same expectations:
