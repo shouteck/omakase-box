@@ -447,7 +447,8 @@ export function boardFact(root: string, record: BountyRecord): BoardFact | null 
 export function dealUnknown(root: string, record: BountyRecord): boolean {
   if (boardAddress() === '' || !postedOnGitHub(record)) return false;
   const fact = boardFact(root, record);
-  return fact === null || fact.kind === 'unreachable';
+  // An answer about this bounty whose payment facts alone do not read is still an answer.
+  return fact === null || fact.kind === 'unreachable' && websiteDown(record.id);
 }
 
 /** Whether the website does not list this bounty for being above the poster's maximum: no solver finds it there. */
@@ -460,8 +461,9 @@ export function aboveMaximum(root: string, record: BountyRecord): boolean {
 export function boardLine(root: string, record: BountyRecord): string | null {
   const fact = boardFact(root, record);
   if (boardAddress() === '' || !postedOnGitHub(record)) return null;
-  // Said once for the whole view, not once a bounty.
-  if (fact === null || fact.kind === 'unreachable') return null;
+  // That the website could not be reached is said once for the whole view, not once a bounty.
+  if (fact === null) return null;
+  if (fact.kind === 'unreachable') return websiteDown(record.id) ? null : 'Omakase Box: its answer could not be read';
   if (fact.kind === 'not-listed') return fact.aboveMaximum === true ? ABOVE_MAXIMUM_LINE : NOT_LISTED_YET_LINE;
   return `Omakase Box: listed (${record.github.repository}) · ${fact.page}`;
 }

@@ -37,6 +37,8 @@ the reward, who is accepted, what is owed and paid.
 ## Changed expectations
 
 - pf5.test.ts::no command sends the website anything but reads, except the telling of an accept: the bounty and the comment — post now tells the website too, so the test is retitled and names both calls
+- account.test.ts::the how-to text tells a solver where to connect a way to be paid, on the address asked — the skill's line on the maximum now says it is the highest reward one can post
+- rw1.test.ts::a website that accepts connections and never answers: one call, and every reward is the issue's — with the website set and not answering no reward is stated, so the test is retitled
 - bt102.test.ts::merged on another copy: the website's answer, or not known whether paid — with the website set and not answering, status states no payment
 - bt82.test.ts::lists every outward call exactly — post tells the website, one call more
 - bt19.test.ts::reads the whole journey as one document that agrees with the text view — allowed, a pull request seen — the status document is version 10
@@ -50,7 +52,7 @@ the reward, who is accepted, what is owed and paid.
 
 `SURFACE.txt` records the move to `status@10`, `board.answered` and the refusal name `above-maximum`.
 
-Changed test setup, with the same expectations: the stand-in GitHub names the account's id; the stand-in website answers yes to
+Changed test setup, with the same expectations: the stand-in GitHubs name the account's id; the generated skill file follows the skill's words; the stand-in website answers yes to
 `/api/posting-allowed` unless a test says otherwise.
 
 ## Tests
