@@ -2,7 +2,7 @@
 --
 -- RUN THIS FILE AFTER THE NEW CODE IS DEPLOYED AND AFTER pf75.sql, never before: the code before it reads these columns,
 -- and the new code works both with them and without them. Run it once: SQLite cannot drop a column twice, so a second run
--- fails and changes nothing. Before the release, checks/pf76.sql must return no rows.
+-- fails and changes nothing. Before any migration of the release, run checks/pf76.sql once (see its top).
 --   node node_modules/wrangler/bin/wrangler.js d1 execute open-bounty-board --remote --file migrations/pf76.sql
 
 ALTER TABLE pull_requests DROP COLUMN on_default;

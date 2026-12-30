@@ -108,6 +108,10 @@ describe('status on a taken bounty', { timeout: 120000 }, () => {
       [{ state: 'nothing-owed' }, `${id} accepted; the website has not read it yet`],
       [{ state: 'owed', owed: { to: 'solver', amount: 45, since: SINCE } }, `${id} accepted, @owner owes you $45`],
       [{ state: 'owed', owed: { to: 'fern', amount: 45, since: SINCE } }, `${id} accepted, @owner owes @fern $45`],
+      // The website names a row that ended automatic payment only while the solver cannot be paid; the next: line follows it.
+      [{ state: 'owed', owed: { to: 'solver', amount: 45, since: SINCE }, charge: { state: 'solver-not-ready' } }, `${id} accepted, @owner owes you $45; next: omakasebox.dev/me/#get-paid`],
+      [{ state: 'owed', owed: { to: 'solver', amount: 45, since: SINCE }, charge: null }, `${id} accepted, @owner owes you $45`],
+      [{ state: 'owed', owed: { to: 'solver', amount: 45, since: SINCE }, charge: { state: 'solver-disconnected' } }, `${id} accepted, @owner owes you $45; next: omakasebox.dev/me/#get-paid`],
       [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID } }, `${id} marked as paid; confirm it: ${page}`],
       [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'stripe' } }, `${id} paid $45 through Stripe`],
       [{ state: 'recorded', owed: { to: 'solver', amount: 45 }, recorded_paid: { by: 'owner', at: PAID, source: 'paypal' } }, `${id} paid $45 through PayPal`],

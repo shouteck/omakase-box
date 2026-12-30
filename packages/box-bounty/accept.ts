@@ -148,7 +148,9 @@ export function acceptedLines(record: BountyRecord, n: number, solver: string, w
   const board = boardAddress();
   const { told } = website;
   const lines = [`Accepted: #${n} by ${solverPayee(solver)}.`];
-  const held = told?.listed === true ? told.record : null;
+  const shown = told?.listed === true ? told.record : null;
+  // A refunded solution still shown in place of the new one is a record that has not caught up.
+  const held = shown !== null && shown.number !== n && shown.refunded ? null : shown;
   if (held !== null && held.number !== n) return [...lines, `The website has #${held.number} as accepted.`];
   const pending = told?.listed === true && held === null;
   if (pending) lines.push('The website has not recorded it yet; it will follow by itself.');

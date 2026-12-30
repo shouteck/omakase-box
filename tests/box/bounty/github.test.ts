@@ -164,6 +164,16 @@ describe('GitHub bounty destination, entirely offline', () => {
     expect(spawnSync('git', ['-C', repo, 'show-ref', '--verify', '--quiet', `refs/box-bounty/${id}-github`]).status).toBe(1);
   }));
 
+  it('a solution with no file names is listed without a colon, merged or not', () => postedFixture(({ repo, id, state, update }) => {
+    const open = { ...state().prs[0]!, user: { login: 'solver' } };
+    const commit = headOfPull({ state }, 1);
+    const offer = `omakase-box look ${id} 1 or omakase-box accept ${id} 1 ${commit}`;
+    update({ prs: [{ ...open, files: [] }] });
+    expect(listGitHubAnswers(repo, id).split('\n')[1]).toBe(`  #1 by solver; ${offer}`);
+    update({ prs: [{ ...open, files: [], state: 'closed', merged: true, merged_at: '2026-12-25T10:00:00Z' }] });
+    expect(listGitHubAnswers(repo, id).split('\n')[1]).toBe(`  #1 by solver, merged; ${offer}`);
+  }));
+
   it('lists facts, collects the answer, applies, closes and removes the branch', () => postedFixture(({ repo, bare, id, state }) => {
     expect(listGitHubAnswers(repo, id)).toContain('#1 by solver: "app.txt"');
     const before = fingerprint(repo);

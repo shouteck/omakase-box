@@ -12,6 +12,7 @@ import type { StandinIssue } from '../../packages/box-platform/standin/standin.j
 import { removeBounty } from '../../packages/box-platform/src/store.js';
 import { CHARGE_WORDS, chargeWords } from '../../packages/box-platform/src/charge-words.js';
 import { fillToDo } from '../../packages/box-platform/src/to-do.js';
+import { checkedPaying } from '../../packages/box-bounty/pay.js';
 
 const ORIGIN = 'https://board.test';
 const REPO = 'owner/project';
@@ -251,12 +252,12 @@ describe('PF52: payout connection after a refused payment', () => {
     await unconnected(rail);
     const before = await fact();
     expect(before).toMatchObject({ automatic_payment: false, automatic_payment_to: [], payment: { owed: { to: SOLVER, amount: 45 }, charge: { state: 'solver-not-ready' } } });
+    expect(before.payment.charge.words).toContain('Automatic payment is off for this bounty');
+    expect(before.payment.charge.words).toContain('pay with one click or by hand');
     await connect(rail); r.clock.at += 10 * MINUTE; await settleTwice();
     expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
     const after = await fact();
-    expect(after).toMatchObject({ automatic_payment: false, automatic_payment_to: [] });
-    expect(after.payment.charge.words).toContain('Automatic payment is off for this bounty');
-    expect(after.payment.charge.words).toContain('pay with one click or by hand');
+    expect(after).toMatchObject({ automatic_payment: false, automatic_payment_to: [], payment: { state: 'owed', charge: null } });
     await recordByHand(r.env.DB, id, SOLVER, at(3));
     expect((await (await get(`/bounties/${id}.json`)).json() as any).bounty.payment.recorded_paid.source).toBe('board');
     await settleTwice(); expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
@@ -272,6 +273,84 @@ describe('PF52: payout connection after a refused payment', () => {
     expect(view.payment).toMatchObject({ state: 'recorded', recorded_paid: { source: rail } });
     await settleTwice(); expect(await state()).toMatchObject({ state: 'paid' });
     expect(stripe.charged()).toHaveLength(1); });
+});
+
+describe('RF1: a solver who can be paid after the accept', () => {
+  const NOT_READY = 'had no payout account connected and ready';
+  const DISCONNECTED = 'had disconnected their Stripe account';
+  const view = async (token: string) => await (await get(`/api/b/${id}/payment`, token)).json() as any;
+  const mine = async (token: string) => (await (await get('/api/me', token)).json() as any).bounties.list.find((row: any) => row.id === id);
+  const runs = async () => { for (let n = 0; n < 3; n += 1) { r.clock.at += 10 * MINUTE; await worker.scheduled(undefined, r.env); } };
+  const account = async (ready: boolean) => {
+    r.clock.at += MINUTE;
+    stripe.accounts.set('acct_solver', { charges_enabled: ready });
+    await applyEvent(r.env, { type: 'account.updated', account: 'acct_solver', created: Math.floor(r.clock.at / 1000), data: { object: { charges_enabled: ready }, previous_attributes: { charges_enabled: !ready } } }, r.clock.at);
+  };
+  /** Automatic payment on, the accept read while the solver cannot be paid. */
+  async function ended(how: 'solver-not-ready' | 'solver-disconnected') {
+    await card(); await connectedStripe(how === 'solver-disconnected');
+    if (how === 'solver-disconnected') stripe.accounts.delete('acct_solver');
+    await seen(); await settleCharges(r.env);
+    expect(await state()).toMatchObject({ state: how });
+    if (how === 'solver-disconnected') await r.env.DB.prepare('DELETE FROM stripe_accounts').run();
+  }
+  async function becomesPayable(how: 'solver-not-ready' | 'solver-disconnected') {
+    if (how === 'solver-disconnected') await r.env.DB.prepare(`INSERT INTO stripe_accounts (github_id, account_id, ready, ready_at) VALUES (7001, 'acct_solver', 0, NULL)`).run();
+    await account(true);
+  }
+
+  it.each([['solver-not-ready', NOT_READY], ['solver-disconnected', DISCONNECTED]] as const)('%s: the words stay while they cannot be paid; then the payment is the poster\'s to make, and one click pays it once', async (how, words) => {
+    await ended(how);
+    const owner = await session();
+    await runs();
+    expect((await fact()).payment.charge).toMatchObject({ state: how, words: expect.stringContaining(words) });
+    expect((await mine(owner)).note).toContain(words);
+    expect((await view(owner)).needs).toBe('pay');
+
+    await becomesPayable(how);
+    await runs();
+    expect(stripe.charged()).toHaveLength(0);
+    expect(await state()).toMatchObject({ state: how });
+    expect(await fact()).toMatchObject({ automatic_payment: false, automatic_payment_to: [], payment: { state: 'owed', owed: { to: SOLVER, amount: 45 }, charge: null } });
+    // The tool's payment line, from the same public answer: the poster's to pay, not automatic.
+    expect(checkedPaying(await (await get(`/bounties/${id}.json`)).json(), id, SOLVER, ORIGIN).way).toBe('owner');
+    expect(await mine(owner)).toMatchObject({ stage: 'due', note: null });
+    expect(await view(owner)).toMatchObject({ needs: 'pay', can_pay: true, payment: { state: 'owed', charge: null } });
+    expect(await view(await session(7001, SOLVER))).toMatchObject({ payment: { state: 'owed', charge: null } });
+
+    expect((await post(`/api/b/${id}/pay-saved`, { amount: 45 }, owner)).status).toBe(200);
+    await runs();
+    expect(stripe.charged()).toHaveLength(1);
+    expect((await fact()).payment).toMatchObject({ state: 'recorded' });
+  });
+
+  it('the words come back when the solver can no longer be paid', async () => {
+    await ended('solver-not-ready');
+    await account(true);
+    expect((await fact()).payment.charge).toBeNull();
+    await account(false);
+    expect((await fact()).payment.charge).toMatchObject({ state: 'solver-not-ready' });
+    expect((await mine(await session())).note).toContain(NOT_READY);
+  });
+
+  it('a connected PayPal account counts: the solver can be paid', async () => {
+    await ended('solver-not-ready');
+    await vault(); await runs();
+    expect((await fact()).payment).toMatchObject({ state: 'owed', charge: null });
+    expect(await mine(await session())).toMatchObject({ stage: 'due', note: null });
+    expect(stripe.charged()).toHaveLength(0); expect(paypal.captures).toHaveLength(0);
+  });
+
+  it('Stripe says not ready when the payment is due while the website still holds them ready: the poster is asked to pay, nothing is shown as on its way', async () => {
+    await card(); await connectedStripe();
+    stripe.accounts.set('acct_solver', { charges_enabled: false });
+    await seen(); await settleCharges(r.env);
+    expect(await state()).toMatchObject({ state: 'solver-not-ready' });
+    stripe.accounts.set('acct_solver', { charges_enabled: true });
+    expect((await view(await session())).needs).toBe('pay');
+    await runs();
+    expect(stripe.charged()).toHaveLength(0);
+  });
 });
 
 describe('PF52: approved listed pay on merge', () => {

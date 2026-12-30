@@ -116,6 +116,41 @@ describe('PF37: the database records which migrations ran', () => {
   });
 });
 
+describe('RF1: migrate.mjs says which files run before the deploy and which after', () => {
+  const printed = (answer: unknown) => {
+    const applied = join(temp(), 'applied.json');
+    writeFileSync(applied, JSON.stringify(answer));
+    const ran = spawnSync(process.execPath, [join(PACKAGE, 'migrate.mjs'), '--applied', applied], { encoding: 'utf8' });
+    expect(ran.status, ran.stderr).toBe(0);
+    return ran.stdout.trim().split('\n');
+  };
+  const holding = (missing: readonly string[]) => [{ results: files().filter(name => !missing.includes(name)).map(name => ({ name })), success: true }];
+  const command = (name: string) => `  node node_modules/wrangler/bin/wrangler.js d1 execute open-bounty-board --remote --file migrations/${name}`;
+  const group = (when: 'Before' | 'After', names: readonly string[]) => [`${when} the deploy, in this order (${names.length}):`, ...names.map(command)];
+  const AFTER = ['pf75.sql', 'pf76.sql', 'pf77.sql', 'pf79.sql'];
+
+  it('a board with no record yet: the same two groups', () => {
+    const lines = printed({ error: { text: 'no such table: migrations' } });
+    const newer = files().filter(name => name > 'pf37.sql');
+    expect(lines.slice(1)).toEqual(['From packages/box-platform:', ...group('Before', ['pf37.sql', ...newer.filter(name => !AFTER.includes(name))]), ...group('After', ['pf74.sql', ...AFTER])]);
+  });
+
+  it('a board with nothing missing: one line saying so', () => {
+    expect(printed(holding([]))).toEqual(['Nothing to apply: the board has recorded every file in migrations/.']);
+  });
+
+  it('a board missing pf71 to pf81', () => {
+    const missing = files().filter(name => name >= 'pf71' && name <= 'pf81.sql');
+    expect(printed(holding(missing))).toEqual(['From packages/box-platform:',
+      ...group('Before', ['pf71.sql', 'pf72.sql', 'pf73.sql', 'pf74-gone.sql', 'pf74.sql', 'pf78.sql', 'pf80.sql', 'pf81.sql']),
+      ...group('After', ['pf74.sql', 'pf75.sql', 'pf76.sql', 'pf77.sql', 'pf79.sql'])]);
+  });
+
+  it('a board missing only pf79: no group before the deploy', () => {
+    expect(printed(holding(['pf79.sql']))).toEqual(['From packages/box-platform:', ...group('After', ['pf79.sql'])]);
+  });
+});
+
 describe('PF37: the watch', { timeout: 120000 }, () => {
   // Asynchronous: the local board's server runs in this process, so a blocking call would leave it unable to answer.
   const watch = (address: string) => new Promise<{ status: number | null; stdout: string; stderr: string }>(done => {

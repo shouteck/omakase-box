@@ -3,7 +3,8 @@
 // reaches no account: it prints the commands for the owner to run.
 //   node migrate.mjs                          prints the one read that asks the board what it has recorded
 //   node migrate.mjs --applied <answer.json>  prints the command for each file in migrations/ not yet recorded, in order
-// (--migrations <folder> is for the tests.) Run the printed lines from packages/box-platform, migration first, then deploy.
+// (--migrations <folder> is for the tests.) Run the printed lines from packages/box-platform: those before the deploy, then the
+// deploy, then those after it.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +12,10 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const WRANGLER = 'node node_modules/wrangler/bin/wrangler.js';
 const DATABASE = 'open-bounty-board';
+// These run after the deploy: the code before it reads what they drop.
+const AFTER_DEPLOY = ['pf75.sql', 'pf76.sql', 'pf77.sql', 'pf79.sql'];
+// Runs before the deploy, and once more right after it (see the top of the file).
+const AGAIN_AFTER_DEPLOY = 'pf74.sql';
 const args = process.argv.slice(2);
 const option = name => { const at = args.indexOf(name); return at < 0 ? undefined : args[at + 1]; };
 const folder = option('--migrations') ?? join(here, 'migrations');
@@ -41,6 +46,11 @@ const files = readdirSync(folder).filter(name => name.endsWith('.sql')).sort();
 const missing = recorded === null ? ['pf37.sql', ...files.filter(name => name !== 'pf37.sql' && name > 'pf37.sql')] : files.filter(name => !recorded.has(name));
 if (recorded === null) console.log('The board has no record yet (a board from before PF37): pf37.sql records the seven older files, then any newer ones follow.');
 if (missing.length === 0) { console.log('Nothing to apply: the board has recorded every file in migrations/.'); process.exit(0); }
-console.log(`To apply, from packages/box-platform, in this order, before deploying the code that needs them (${missing.length}):`);
-for (const name of missing) console.log(`  ${WRANGLER} d1 execute ${DATABASE} --remote --file migrations/${name}`);
-for (const name of ['pf75.sql', 'pf79.sql']) if (missing.includes(name)) console.log(`Except ${name}, which drops what the older code reads: run it after the deploy (see the top of the file).`);
+const before = missing.filter(name => !AFTER_DEPLOY.includes(name));
+const after = [...missing.filter(name => name === AGAIN_AFTER_DEPLOY), ...missing.filter(name => AFTER_DEPLOY.includes(name))];
+console.log('From packages/box-platform:');
+for (const [when, names] of [['Before', before], ['After', after]]) {
+  if (names.length === 0) continue;
+  console.log(`${when} the deploy, in this order (${names.length}):`);
+  for (const name of names) console.log(`  ${WRANGLER} d1 execute ${DATABASE} --remote --file migrations/${name}`);
+}

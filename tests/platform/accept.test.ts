@@ -804,6 +804,66 @@ describe('FX3: the website\'s reading of a list, and its record', () => {
     expect(await acceptance()).toBeNull();
   });
 
+  /** GitHub's comment list without this comment, which a read by its id already answers. */
+  function notListedYet(id: number): void {
+    const native = globalThis.fetch;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const answer = await native(input, init);
+      if (!String(input).includes('/comments?')) return answer;
+      return new Response(JSON.stringify((await answer.json() as { id: number }[]).filter(one => one.id !== id)), { status: 200 });
+    });
+  }
+
+  it('refunded, and the list does not show the new comment: the call records the new solution', async () => {
+    await paid();
+    const id = posted(accept(8, SHA_B, 12));
+    notListedYet(id);
+    const answer = await tell(id);
+    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 8]);
+  });
+
+  it('the list does not show a first accept: the call records it', async () => {
+    await open([pull(7, SHA_A)]);
+    const id = posted(accept(7, SHA_A, 3));
+    notListedYet(id);
+    const answer = await tell(id);
+    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 7]);
+  });
+
+  it('the list does not show the comment and an earlier accept stands in it: the earlier one is recorded', async () => {
+    await open([pull(7, SHA_A), pull(8, SHA_B)]);
+    accept(7, SHA_A, 3);
+    const id = posted(accept(8, SHA_B, 4));
+    notListedYet(id);
+    await tell(id);
+    expect(await acceptance()).toEqual({ pull_number: 7 });
+  });
+
+  it('another solution already recorded and not refunded stays, whatever the list shows', async () => {
+    await open([pull(7, SHA_A), pull(8, SHA_B)]);
+    accept(7, SHA_A, 3);
+    await refreshNow();
+    const id = posted(accept(8, SHA_B, 4));
+    notListedYet(id);
+    const answer = await tell(id);
+    expect([answer.status, answer.body.bounty.accepted.pull_request]).toEqual([200, 7]);
+  });
+
+  it('a list not read to its end: the comment read by its id records nothing', async () => {
+    await open([pull(7, SHA_A)]);
+    const id = posted(accept(7, SHA_A, 3));
+    failing(url => url.pathname.endsWith('/comments'), 500);
+    expect((await tell(id)).status).toBe(202);
+    expect(await acceptance()).toBeNull();
+  });
+
+  it('the comment in the list too: one acceptance', async () => {
+    await open([pull(7, SHA_A)]);
+    const comment = accept(7, SHA_A, 3);
+    expect((await tell(posted(comment))).status).toBe(200);
+    expect((await env.DB.prepare('SELECT pull_number, comment_id FROM acceptances').all()).results).toEqual([{ pull_number: 7, comment_id: 501 }]);
+  });
+
   it('refunded: another accepted after the refund takes its place through the call', async () => {
     await paid();
     const answer = await tell(posted(accept(8, SHA_B, 12)));

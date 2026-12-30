@@ -209,6 +209,35 @@ describe('BT105 — accept', { timeout: 60000 }, () => {
     }, 'Repair app', undefined, 5);
   }, 120000);
 
+  it('after a full refund, an answer still showing the refunded solution is one not recorded yet; a recorded one prints the normal lines', async () => {
+    board ??= await startBoard();
+    fixture(g => {
+      const { repo, id } = g;
+      const sha = g.pr('solver');
+      const path = `/api/bounties/${id}/accepted`;
+      const refunded = recordedAt(g, 4, sha, { refunded: true });
+      const [url, old] = Object.entries(refunded)[0]!;
+      const lines: string[][] = [];
+      const recorded: (boolean | null)[] = [];
+      for (const answer of [{ status: 202, body: old.body }, recordedAt(g, 1, sha)[url]!.body]) {
+        const routes = { ...refunded, [path]: 'status' in answer ? answer : { status: 200, body: answer } };
+        withBoard(board.url, routes, () => {
+          const result = acceptBounty(repo, id, 1, sha);
+          lines.push([...result.lines]);
+          recorded.push(result.recorded);
+        });
+      }
+      const accepted = 'Accepted: #1 by @solver.';
+      const payment = expect.stringMatching(/^Payment: /);
+      const next = `next: omakase-box close ${id}`;
+      expect(lines).toEqual([
+        [accepted, 'The website has not recorded it yet; it will follow by itself.', payment, next],
+        [accepted, payment, next]
+      ]);
+      expect(recorded).toEqual([false, true]);
+    }, 'Repair app', undefined, 5);
+  }, 120000);
+
   it('the website is told before the issue is closed, by accept and close too; with no website `recorded` is null', async () => {
     board ??= await startBoard();
     fixture(g => {

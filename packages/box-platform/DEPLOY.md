@@ -2,7 +2,7 @@
 
 The open bounty board is the website in this folder: a public list of bounties on public GitHub repositories. This guide puts it on Cloudflare's free plan.
 
-Whoever deploys needs a GitHub account, Git, Node 24 and a terminal. Total cost: **$0 a month**. No step asks for a payment card. If Cloudflare or GitHub asks for one, stop and do not enter it: the free route has changed, so read their current free plan before going on.
+Whoever deploys needs a GitHub account, Git, Node 24 and a terminal. Total cost: **$0 a month**. No step asks for a payment card, except that adding the R2 plan for the bounty pictures may ("Bounty pictures" below). If Cloudflare or GitHub asks for one anywhere else, stop and do not enter it: the free route has changed, so read their current free plan before going on.
 
 On the free plans, going over a limit stops the service until the next day; it never charges. Limits, as Cloudflare publishes them: 100,000 Worker requests a day; D1 5 million rows read and 100,000 written a day, 5 GB stored; Workers Logs 200,000 events a day, kept 3 days.
 
@@ -125,7 +125,7 @@ Paste the token when asked. No redeploy is needed. To check: within a few minute
 
 ## Applying a migration
 
-A migration is a file in `migrations/` that changes the database's shape. It always goes on **before** the code that needs it: the new code may read a column the old database lacks. Since PF37 the database records which files it holds, in its `migrations` table, so you ask it rather than remember. From this folder:
+A migration is a file in `migrations/` that changes the database's shape. A file that adds goes on **before** the code that needs it: the new code may read a column the old database lacks. A file that drops goes on **after** the deploy: the code before it still reads what it drops. Since PF37 the database records which files it holds, in its `migrations` table, so you ask it rather than remember. From this folder:
 
 1. Ask the board what it holds, saving the answer outside the repository:
 
@@ -140,27 +140,30 @@ A migration is a file in `migrations/` that changes the database's shape. It alw
    node migrate.mjs --applied ../../../applied.json
    ```
 
-   It prints one `wrangler d1 execute open-bounty-board --remote --file migrations/<name>` line per file the board does not hold yet, in order, or "Nothing to apply". A board from before PF37 has no record; it is told to run `migrations/pf37.sql` first, which records the seven older files with that day's date (their real dates are unknown).
-3. Run each printed line, in order. Each answers "Executed … queries".
-4. Then build and deploy as in step 4.
+   It prints one `wrangler d1 execute open-bounty-board --remote --file migrations/<name>` line per file the board does not hold yet, in two groups, **Before the deploy** and **After the deploy**, each in the order to run it, or "Nothing to apply". A board from before PF37 has no record; its first group starts with `migrations/pf37.sql`, which records the seven older files with that day's date (their real dates are unknown).
+3. Run each line of the first group, in order. Each answers "Executed … queries".
+4. Build and deploy as in step 4.
+5. Run each line of the second group, in order.
 
-**`migrations/pf75.sql` is the exception: run it after the deploy.** It drops tables and columns the older code still reads; the newer code works with and without them. Right before that release, `checks/pf75.sql` (read only) must return no rows:
+After the deploy go `pf75.sql`, `pf76.sql`, `pf77.sql` and `pf79.sql`; the newer code works with and without them. `pf74.sql` goes before the deploy and once more right after it, so it is printed in both groups.
 
-```bash
-node node_modules/wrangler/bin/wrangler.js d1 execute open-bounty-board --remote --file checks/pf75.sql
-```
-
-**`migrations/pf76.sql` too: run it after the deploy, and after `pf75.sql`.** It drops the columns, the table and the keys of the older merge rule and of the "look now" hint; the newer code works with and without them. Run `checks/pf76.sql` (read only) before **any** migration of that release, on the database as it is then. It must return no rows: each row is a rewarded bounty with a merged pull request that is not the poster's own, with no payment the solver recorded and no charge paid, refunded or disputed. Any row stops the release until a person has looked at it:
+**`migrations/pf75.sql`** drops tables and columns the older code still reads. Right before that release, `checks/pf75.sql` (read only) must return no rows, which prints as `"results": []`:
 
 ```bash
-node node_modules/wrangler/bin/wrangler.js d1 execute open-bounty-board --remote --file checks/pf76.sql
+node node_modules/wrangler/bin/wrangler.js d1 execute open-bounty-board --remote --json --command "$(grep -v '^--' checks/pf75.sql)"
 ```
 
-**`migrations/pf77.sql` too: run it after the deploy, and after `pf76.sql`.** It deletes the keys of comment-by-comment handling and of the former saved comment scan; the newer code works with and without them.
+**`migrations/pf76.sql`** drops the columns, the table and the keys of the older merge rule and of the "look now" hint. Run `checks/pf76.sql` (read only) once, before **any** migration of that release, on the database as it is then; it is not run again later. Only an accept makes a solver owed. Each row is a rewarded bounty with a merged solution and no payment recorded: look whether it was accepted, and tell its poster if it was not. No rows prints as `"results": []`.
+
+```bash
+node node_modules/wrangler/bin/wrangler.js d1 execute open-bounty-board --remote --json --command "$(grep -v '^--' checks/pf76.sql)"
+```
+
+**`migrations/pf77.sql`** deletes the keys of comment-by-comment handling and of the former saved comment scan.
 
 **`migrations/pf78.sql` goes before the deploy, as usual.** It adds the `to_do` table and indexes the minute run works from; older code does not read them. The first run after the deploy fills the list.
 
-**`migrations/pf79.sql`: run it after the deploy.** It drops `pull_requests.pushed`, which the older code reads; the newer code works with and without it.
+**`migrations/pf79.sql`** drops `pull_requests.pushed`, which the older code reads.
 
 **`migrations/pf81.sql` goes before the deploy, as usual.** It lets the `to_do` table hold picture lines; the older code works with it.
 
@@ -168,7 +171,22 @@ A new migration file ends with its own `INSERT OR IGNORE INTO migrations (name, 
 
 ## Bounty pictures
 
-Each listed bounty has a picture in the R2 bucket `omakase-box-pictures`, at `pictures.omakasebox.dev/<id>.svg`. Before deploying, run `migrations/pf81.sql`, create the bucket, connect that domain to it, and set the zone's Browser Cache TTL to Respect Existing Headers.
+Each listed bounty has a picture in the R2 bucket `omakase-box-pictures`, at `pictures.omakasebox.dev/<id>.svg`. All of this is done **before the deploy**: `migrations/pf81.sql`, and the four steps below. From this folder:
+
+1. Add the R2 plan to the account, first: in Cloudflare's dashboard, **Storage & databases → R2 → Overview**, and finish its checkout. It has a free monthly allowance; the checkout may ask for a payment method.
+2. Create the bucket:
+
+   ```bash
+   node node_modules/wrangler/bin/wrangler.js r2 bucket create omakase-box-pictures
+   ```
+
+3. Connect the domain to it. `<zone id>` is the id of the `omakasebox.dev` zone, shown on the domain's Overview page in the dashboard:
+
+   ```bash
+   node node_modules/wrangler/bin/wrangler.js r2 bucket domain add omakase-box-pictures --domain pictures.omakasebox.dev --zone-id <zone id>
+   ```
+
+4. In the dashboard, open the `omakasebox.dev` zone, **Caching → Configuration**, and set **Browser Cache TTL** to **Respect Existing Headers**.
 
 ## Keeping a copy
 
