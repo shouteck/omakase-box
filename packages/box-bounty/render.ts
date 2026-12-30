@@ -6,7 +6,6 @@
 
 import { notAccepted } from './accept.js';
 import { CLOSE_WORDS } from './how-to.js';
-import { mergedWords } from './merged-solutions.js';
 import { solverPayee } from './untrusted.js';
 import { GIT_LEAST } from './git.js';
 import { GH_LEAST } from './gh.js';
@@ -92,7 +91,7 @@ const ageClause = (record: BountyRecord): string => {
   const open = openedAt === null ? 'age unavailable' : daysSince(openedAt, now) === 0 ? 'open today' : `open ${dayWord(daysSince(openedAt, now))}`;
   const waiting = waitingPullRequests(record).length;
   const unchosen = notAccepted(record).length;
-  const last = record.accepted !== undefined ? 'one solution accepted' : waiting > 0 ? `${waiting} solution(s) waiting` : unchosen > 0 ? `${unchosen} solution(s) waiting` : 'no solution yet';
+  const last = record.accepted !== undefined ? 'one solution accepted' : waiting + unchosen > 0 ? `${waiting + unchosen} solution(s) waiting` : 'no solution yet';
   return `${open}; ${unread(record) ? 'solutions not read' : last}`;
 };
 
@@ -108,11 +107,13 @@ export const nextStep = (record: BountyRecord, unlisted = false): string | null 
   const accepted = record.accepted;
   // Once accepted, what is owed is on the payment line; the issue is the poster's to close, merged or not.
   if (accepted !== undefined) return open ? `omakase-box close ${id}` : null;
-  // What waits for the poster's choice leads: merged solutions nobody accepted, then solutions already in this copy's branch.
-  const waiting = notAccepted(record);
-  if (waiting.length > 0) return `omakase-box accept ${id} ${waiting.length === 1 ? `${waiting[0]!.n} ${waiting[0]!.commit.slice(0, 12)}` : '<number> <commit>'}`;
+  // A merged solution waits for the choice like an open one, on a closed bounty too.
+  const merged = notAccepted(record);
+  if (merged.length > 0 && (!open || (record.github.availablePullRequests?.length ?? 0) === 0)) {
+    return `omakase-box accept ${id} ${merged.length === 1 ? `${merged[0]!.n} ${merged[0]!.commit.slice(0, 12)}` : '<number> <commit>'}`;
+  }
   if (!open) return null;
-  return record.github.availablePullRequests?.length === 0
+  return merged.length === 0 && record.github.availablePullRequests?.length === 0
     ? unlisted ? null : `wait for a submitted solution — omakase-box status ${id} reads GitHub again`
     : `omakase-box look ${id} <number> shows a pull request's change; omakase-box accept ${id} <number> <commit> accepts it`;
 };
@@ -161,8 +162,6 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
       // What waits for the agent leads (BT14): each waiting solution with its pay fact and the command beside it.
       const accepted = record.accepted;
       if (accepted !== undefined) lines.push(`      accepted: #${accepted.n} by ${solverPayee(accepted.solver)}${record.landed === true ? ', merged on GitHub' : ''}`);
-      const unchosen = record.merged ?? [];
-      if (unchosen.length > 0) lines.push(`      ${mergedWords(unchosen)}`);
       const unlisted = aboveMaximum(repoRoot, record);
       const answers = record.github.answers;
       if (answers !== undefined) {
@@ -172,9 +171,8 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
         const noCommands = (line: string): string => line.replace(/; (?:collect|look): (?:box bounty|omakase-box) [^;]+/g, '');
         for (const line of answers.text.split('\n')) {
           if (!options.full && line.startsWith('GitHub answers for ')) continue;
-          // BT112: with merged solutions waiting for a choice, nothing is open to wait for: the line is not said.
-          // Nor when the website does not list the bounty for the maximum.
-          if ((notAccepted(record).length > 0 || unlisted) && line.trim() === 'none open; wait for one or close the bounty') continue;
+          // When the website does not list the bounty for the maximum, there is nothing to wait for.
+          if (unlisted && line.trim() === 'none open; wait for one or close the bounty') continue;
           lines.push(`      ${options.full ? line : noCommands(line)}`);
         }
       }
@@ -202,8 +200,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
     if (unread(record)) { lines.push(...unavailableLines(record)); continue; }
     const accepted = record.accepted;
     lines.push(accepted === undefined ? '  closed, nothing accepted' : `  accepted: #${accepted.n} by ${solverPayee(accepted.solver)}`);
-    const unchosen = record.merged ?? [];
-    if (unchosen.length > 0) lines.push(`  ${mergedWords(unchosen)}`);
+    if (accepted === undefined) for (const { n, author } of record.merged ?? []) lines.push(`  #${n} by ${author}, merged, not accepted`);
     const owed = payLine(repoRoot, record);
     if (owed !== null) lines.push(`  ${owed}`);
     const next = nextStep(record);

@@ -6,14 +6,14 @@ const BOARD_ADDRESS = /^https?:\/\/[^\s"]+$/;
 
 /**
  * PF64: who pays this bounty, as the board's public answer says. `automatic`: it charges the owner's saved card or
- * PayPal; `owner`: the owner pays; `choose`: the owner picks whom to pay first; `paid`: paid already; `disputed`: the
+ * PayPal; `owner`: the owner pays; `paid`: paid already; `disputed`: the
  * payment is in dispute; `unknown`: not read, or not settled.
  */
 export interface Paying {
-  readonly way: 'automatic' | 'owner' | 'choose' | 'paid' | 'disputed' | 'unknown';
+  readonly way: 'automatic' | 'owner' | 'paid' | 'disputed' | 'unknown';
   readonly board: string;
 }
-const WAYS: readonly unknown[] = ['automatic', 'owner', 'choose', 'paid', 'disputed', 'unknown'];
+const WAYS: readonly unknown[] = ['automatic', 'owner', 'paid', 'disputed', 'unknown'];
 const CHARGE_STOPPED: readonly unknown[] = ['declined', 'stripe-refused', 'provider-refused', 'no-maximum', 'refused-over-limit', 'solver-not-ready', 'solver-disconnected'];
 const fieldsOf = (value: unknown): Record<string, unknown> => value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
 
@@ -34,10 +34,9 @@ export function checkedPaying(detail: unknown, id: string, solver: string | null
     }
     const automatic = bounty['automatic_payment'];
     if (typeof automatic !== 'boolean') return 'unknown';
-    if (payment['state'] === 'owner-decides' && (solver === null || !automatic)) return 'choose';
     // The board pays nobody for work it does not count, such as the poster's own.
     if (same(bounty['poster']) || charge === 'not-counted') return 'unknown';
-    // Tried for this merge: the owner pays, though automatic payment is still turned on.
+    // Tried and stopped: the owner pays, though automatic payment is still turned on.
     if (CHARGE_STOPPED.includes(charge)) return 'owner';
     const listed = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
     if (listed(bounty['automatic_payment_to']).some(same)) return 'automatic';
@@ -53,7 +52,7 @@ export function payingShape(value: unknown): value is Paying {
 }
 
 /**
- * The one payment line, after a merge and in `status`: a result, never a reminder (PF64). `paying` absent: no website
+ * The one payment line, after an accept and in `status`: a result, never a reminder (PF64). `paying` absent: no website
  * is set in the tool, so the owner pays elsewhere. The page's link only where the reader has something to do there.
  */
 export function paymentLine(id: string, amount: number, solver: string | null, paying: Paying | undefined): string {
@@ -65,7 +64,6 @@ export function paymentLine(id: string, amount: number, solver: string | null, p
     case 'owner': return `Payment: you owe ${to} $${amount}. Pay: ${page}`;
     case 'paid': return `Payment: $${amount} to ${to}, paid.`;
     case 'disputed': return `Payment: $${amount} to ${to}, disputed.`;
-    case 'choose': return `Payment: $${amount}, you choose whom to pay: ${page}`;
     case 'unknown': return `Payment: $${amount} to ${to}. See ${page}`;
   }
 }

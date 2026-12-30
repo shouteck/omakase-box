@@ -1,14 +1,13 @@
 // `accept` records the choice and leaves the issue, the branch and the pull requests alone; `close` ends the bounty: it
 // closes the issue, then `finishBranch` does what is due on the branch (AC1). Neither writes a comment other than the
 // accept comment, and neither rewrites the issue. Neither waits for a payment or changes what is owed.
-import { acceptanceFor, acceptedLines, checkAccept, mergedOf, recordAcceptance, setIssueState, standingAccept } from './accept.js';
+import { acceptanceFor, acceptedLines, checkAccept, recordAcceptance, setIssueState, standingAccept } from './accept.js';
 import { checkSolutionTree } from './collect.js';
 import { BountyRefused } from './errors.js';
 import { rewardOf } from './board.js';
 import { api, apiOnce, invalid, isObject, recoverIssue, remoteBranchSha, remoteGit, signedAccount } from './gh.js';
 import { gitOutcome } from './git.js';
 import { mainBranch, notYours } from './github-bounty.js';
-import { mergedWords } from './merged-solutions.js';
 import { loadRecord, saveRecord, type Acceptance, type BountyRecord } from './record.js';
 
 // The shipped waits, in seconds, after a push before the mark is read.
@@ -164,9 +163,6 @@ export function closeBounty(root: string, id: string): CloseResult {
     const first = wasClosed ? `Closed already: ${id}.` : `Closed: ${id}.`;
     return { id, outcome: 'accepted', accepted, recorded: website.recorded, branchKept: kept, lines: [first, ...acceptedLines(record, accepted.n, accepted.solver, website), ...(kept === null ? [] : [kept])] };
   }
-  // Two or more merged solutions and none accepted: nobody is chosen for the poster.
-  const merged = mergedOf(root, record).filter(solution => !solution.unconfirmed);
-  if (merged.length > 1) throw new BountyRefused('merged-unchosen', `${mergedWords(merged)}, and none is accepted; nothing was closed; next: omakase-box accept ${id} <number> <commit>`);
   const already = publication.issueState === 'closed';
   if (!already) setIssueState(root, repository, number, 'closed');
   return closed(id, already ? 'already-closed' : 'closed', finishBranch(root, record, undefined));

@@ -83,7 +83,7 @@ const bountyEntry = (repoRoot: string, record: BountyRecord): JsonObject => {
     accepted: record.accepted === undefined ? null : { ...record.accepted },
     // The payment fact (BT36): null unless the website says this is owed; the tool keeps no payment record — `owed` is the amount,
     // `solver` whom to pay.
-    payment: payment !== null && ['automatic', 'owner', 'choose'].includes(way) ? { owed: payment.amount, solver: payment.solver } : null,
+    payment: payment !== null && ['automatic', 'owner'].includes(way) ? { owed: payment.amount, solver: payment.solver } : null,
     // What the board says (PF5): null with the board off or outside what status speaks about.
     board: board as unknown as JsonObject | null,
     owed_now: payment === null ? null : {
