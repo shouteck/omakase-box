@@ -25,6 +25,12 @@ the reward, who is accepted, what is owed and paid.
 - Every bounty a `status` asks about keeps that one answer for its lines.
 - The website line is `Omakase Box: listed (<repository>) · <page>`; the count of solutions is on the bounty's own line.
   `--json` still carries `board.solutions`.
+- `GET /api/posting-allowed?poster=<GitHub id>&reward=<dollars>` answers `{"allowed": true|false}` by the listing's
+  maximum and its comparison (`mayPost`, `refresh.ts`); it writes nothing and reads nothing of GitHub.
+- `post` asks it after the local refusals and the check for the same task open, and creates nothing without a clear yes
+  within 10 seconds (`above-maximum`, or `board-unread`). A stopped post asks again while its issue does not exist; a
+  refusal leaves what the stopped post had made, and `close <id>` removes it. With no website set nothing is asked.
+- The skill's line on the maximum says it is the highest reward one can post.
 - The GitHub stand-in names the `box-bounty` label on an issue, as GitHub does; the stand-in website answers a route
   named with `*` for any bounty id.
 
@@ -40,7 +46,11 @@ the reward, who is accepted, what is owed and paid.
 - pf5.test.ts::--json carries the same facts, on stdout alone — the document's board also says whether the website answered
 - pf5.test.ts::reads the payment facts of at most five bounties per command and speaks of a stated number of merged bounties — every bounty asked keeps its facts, so the test is retitled and the sixth has its line
 
-`SURFACE.txt` records the move to `status@10` and `board.answered`.
+`SURFACE.txt` records the move to `status@10`, `board.answered` and the refusal name `above-maximum`.
+
+Changed test setup, with the same expectations: `fx1.test.ts`'s listed bounty carries `solutions` and `payment` as the
+website's answer does; the stand-in GitHub names the account's id; the stand-in website answers yes to
+`/api/posting-allowed` unless a test says otherwise.
 
 ## Tests
 
