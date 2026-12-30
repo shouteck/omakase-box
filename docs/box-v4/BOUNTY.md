@@ -431,6 +431,14 @@ decides about the work (the task, the branch, the solutions, open or closed); th
 website decides about the deal (the reward, who is accepted, what is owed and paid).
 The tool needs no account or credential for any of this:
 
+- **`post` asks before it creates anything.** After the refusals that need only this
+  computer and the check for the same task already open, it calls
+  `GET /api/posting-allowed?poster=<GitHub account id>&reward=<dollars>`, which answers
+  exactly `{"allowed":true}` or `{"allowed":false}` by the listing's maximum and writes
+  nothing. Anything but a clear yes within 10 seconds refuses, with nothing written:
+  `Not posted: above your maximum per bounty. Change it: omakasebox.dev/me` or
+  `Not posted: Omakase Box could not be reached`. A stopped post asks again while its
+  issue does not exist, and is finished without asking once it does.
 - **`post` tells the website of the bounty.** Once the issue exists, also when it
   finishes a stopped post, it calls `POST /api/bounties/<id>/posted` once with
   `{"repository", "issue"}` and a 10 second deadline. The website believes nothing in

@@ -265,7 +265,7 @@ else if (resource === 'repos/' + state.repository + '/forks' && input) { state.f
 else if (!state.forked && state.account && state.account + '/' + state.repository.split('/')[1] !== state.repository && resource === 'repos/' + state.account + '/' + state.repository.split('/')[1]) { save(); process.stdout.write('HTTP/2.0 404 Not Found\r\n\r\n{"message":"Not Found"}'); process.exit(1); }
 else if (state.forked && resource === 'repos/' + state.forked) result = { full_name: state.forked, private: false, visibility: 'public', permissions: { push: true }, fork: true, parent: { full_name: state.repository } }; // BT109: a fork names its parent
 else if (resource.includes('/pulls/') && input && typeof input.state === 'string') { const pr = state.prs.find(entry => entry.number === Number(resource.split('/pulls/')[1])); if (!pr) fail(); pr.state = input.state; result = publicPr(pr); }
-else if (endpoint === 'user') result = { login: state.account };
+else if (endpoint === 'user') result = { login: state.account, id: 8001 };
 else if (endpoint === 'repos/' + state.repository) result = state.malformed ? { visibility: '${leakCanary}' } : { full_name: state.repository, private: state.private, visibility: state.visibility, permissions: { push: state.push ?? true }, html_url: 'https://github.com/' + state.repository, default_branch: 'main' };
 else if (resource.startsWith('repos/' + state.repository + '/git/ref/heads/')) {
   const branch = resource.split('/git/ref/heads/')[1].split('/').map(decodeURIComponent).join('/');

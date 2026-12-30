@@ -208,6 +208,19 @@ export function tellPosted(id: string, repository: string, number: number): stri
   return detail !== null && bountyOf(id, detail, repository, number) !== null ? null : NOT_LISTED_YET_LINE;
 }
 
+/**
+ * Before `post` creates anything: asks whether this poster may post this reward, and refuses on anything but a clear yes.
+ * With no website set nothing is asked. `again`: the refusal's next step.
+ */
+export function refuseUnlessAllowed(posterId: () => number, reward: number, again: string): void {
+  if (boardAddress() === '') return;
+  const answer = jsonOf(boardCalls([{ path: `/api/posting-allowed?poster=${posterId()}&reward=${reward}` }], ANSWER_BYTES_MAX, TELL_DEADLINE_MS)[0]!);
+  const allowed = answer !== null && Object.keys(answer).length === 1 ? answer['allowed'] : undefined;
+  if (allowed === true) return;
+  if (allowed === false) throw new BountyRefused('above-maximum', `Not posted: above your maximum per bounty. Change it: omakasebox.dev/me; next: ${again}`);
+  throw new BountyRefused('board-unread', `Not posted: Omakase Box could not be reached; next: ${again} later`);
+}
+
 /** Whether the website is set and gives no usable answer about this id: no answer, an error, or one that does not read.
     "It does not list the bounty" is an answer. One read a command. */
 export function websiteDown(id: string): boolean {

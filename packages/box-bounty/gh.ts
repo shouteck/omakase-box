@@ -283,16 +283,24 @@ export function pages(root: string, endpoint: string, options: GitHubReadOptions
 }
 
 // Read once in a command; the next command reads it again, so a write never goes out under an earlier run's account.
-const accounts = new Map<string, string>();
+const accounts = new Map<string, { readonly name: string; readonly id: unknown }>();
 atCommandStart(() => accounts.clear());
-export function signedAccount(root: string): string {
+const signedUser = (root: string): { readonly name: string; readonly id: unknown } => {
   const held = accounts.get(root);
   if (held !== undefined) return held;
   const account = api(root, 'user');
   if (!isObject(account)) return invalid('github-response-invalid', 'the signed-in account could not be read; next: run gh auth status, then rerun the same command');
   const name = login(account['login']);
-  accounts.set(root, name);
-  return name;
+  const user = { name, id: account['id'] };
+  accounts.set(root, user);
+  return user;
+};
+export const signedAccount = (root: string): string => signedUser(root).name;
+/** GitHub's number for the signed-in account, which stays when the login changes. */
+export function signedAccountId(root: string): number {
+  const { id } = signedUser(root);
+  if (!Number.isSafeInteger(id) || (id as number) < 1) return invalid('github-response-invalid', 'the signed-in account could not be read; next: run gh auth status, then rerun the same command');
+  return id as number;
 }
 
 function ownRepository(root: string): string {

@@ -4,8 +4,9 @@
 // listed is answered without a read. What this call cannot finish, the next run's search does: it is that run's first step.
 import { json, mayRead } from './accepted-call.js';
 import { bountyDetail, notOnBoard } from './feed.js';
+import { defaultMaximum } from './automatic.js';
 import { BudgetSpent, type Env, GitHub, GitHubUnavailable } from './github.js';
-import { listNamedIssue } from './refresh.js';
+import { listNamedIssue, mayPost } from './refresh.js';
 
 /** The issue, the repository when it is not held, and a member's branch. */
 const READS = 3;
@@ -43,4 +44,17 @@ export async function postedCall(request: Request, env: Env, id: string, now: nu
   }
   const detail = await bountyDetail(env, id, now, origin);
   return detail === null ? notOnBoard(env, id) : json(200, detail);
+}
+
+const WHOLE = /^[1-9]\d{0,14}$/;
+
+/**
+ * GET /api/posting-allowed?poster=<GitHub id>&reward=<dollars>, asked by `post` before it creates anything: exactly
+ * {"allowed": true} or {"allowed": false}. It never says the maximum or whether the poster has an account.
+ */
+export async function allowedCall(env: Env, query: URLSearchParams): Promise<Response> {
+  const poster = query.get('poster');
+  const reward = query.get('reward');
+  if (poster === null || reward === null || !WHOLE.test(poster) || !WHOLE.test(reward)) return json(400, { error: 'Send ?poster=<GitHub account id>&reward=<whole dollars>.' });
+  return json(200, { allowed: await mayPost(env.DB, Number(poster), Number(reward), defaultMaximum(env)) });
 }

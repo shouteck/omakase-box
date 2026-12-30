@@ -130,3 +130,45 @@ describe('a posted call lists a bounty', () => {
     expect(await rows()).toEqual([{ id: ID, amount: 45, repository: REPOSITORY, issue_number: 1 }]);
   });
 });
+
+describe('whether a reward may be posted', () => {
+  const POSTER = 8001;
+  const ask = async (query: string, env: Rig['env']) => {
+    const response = await handle(new Request(`${ORIGIN}/api/posting-allowed?${query}`), env);
+    return { status: response.status, text: await response.text() };
+  };
+  const answer = async (reward: number, env: Rig['env'], poster = POSTER) => (await ask(`poster=${poster}&reward=${reward}`, env)).text;
+  const YES = '{"allowed":true}';
+  const NO = '{"allowed":false}';
+
+  it('below, at and above the maximum; a poster not known has the default; the answer holds nothing else', async () => {
+    const env = { ...r.env, DEFAULT_MAXIMUM_FOR_TESTING: '7' };
+    await env.DB.prepare('INSERT INTO automatic_payment (github_id, maximum) VALUES (?, 50)').bind(POSTER).run();
+    expect([await answer(49, env), await answer(50, env), await answer(51, env)]).toEqual([YES, YES, NO]);
+    expect([await answer(6, env, 1), await answer(7, env, 1), await answer(8, env, 1)]).toEqual([YES, YES, NO]);
+  });
+
+  it('a value of the wrong shape is 400, and nothing is read from GitHub or written', async () => {
+    const changes = async () => (await r.env.DB.prepare('SELECT total_changes() AS n').first<{ n: number }>())!.n;
+    const before = await changes();
+    for (const query of ['', 'poster=8001', 'reward=5', 'poster=a&reward=5', 'poster=8001&reward=0', 'poster=8001&reward=1.5', 'poster=8001&reward=-1', `poster=8001&reward=${'9'.repeat(16)}`]) {
+      const refused = await ask(query, r.env);
+      expect(refused.status, query).toBe(400);
+      expect(Object.keys(JSON.parse(refused.text) as object)).toEqual(['error']);
+    }
+    await answer(5, r.env);
+    expect(await changes()).toBe(before);
+    expect(await used()).toBe(0);
+  });
+
+  it('agrees with the listing for the same amounts', async () => {
+    const env = { ...r.env, DEFAULT_MAXIMUM_FOR_TESTING: '45' };
+    r.standin.issues = [44, 45, 46].map((amount, n) => issue({ id: `bt-00000000001${n}`, number: n + 1, amount }));
+    for (const one of r.standin.issues) {
+      const allowed = await answer(one.amount, env, r.standin.idOf(one.poster));
+      const listed = await posted(one.id, REPOSITORY, one.number, env);
+      expect([one.amount, allowed === YES]).toEqual([one.amount, listed.status === 200]);
+    }
+    expect((await rows()).map(row => row.amount)).toEqual([44, 45]);
+  });
+});

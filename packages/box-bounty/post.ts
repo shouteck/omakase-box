@@ -6,11 +6,11 @@ import { readWaitingPullRequests } from './collect.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { basename, isAbsolute, relative, resolve } from 'node:path';
-import { boardAddress, listedReward, rewardOf, tellPosted, websiteDown } from './board.js';
+import { boardAddress, listedReward, refuseUnlessAllowed, rewardOf, tellPosted, websiteDown } from './board.js';
 import { BountyRefused } from './errors.js';
 import { canonicalFolder } from './folder.js';
 import { formatFor, readFormat } from './format.js';
-import { invalid, isObject, issueNumber, pages, publicationRef, publicRepository, signedAccount, type GitHubPublication } from './gh.js';
+import { invalid, isObject, issueNumber, pages, publicationRef, publicRepository, recoverIssue, signedAccount, signedAccountId, type GitHubPublication } from './gh.js';
 import { git, gitOutcome } from './git.js';
 import { ISSUE_BODY_MAX, renderBountyIssue, taskWords, wantedIn } from './issue.js';
 import { locked } from './keep.js';
@@ -186,6 +186,8 @@ function newPost(request: Request, id: string): BountyRecord {
   return record;
 }
 
+const ask = (request: Request, again: string): void => refuseUnlessAllowed(() => signedAccountId(request.root), request.reward, again);
+
 const newId = (): string => `bt-${randomBytes(6).toString('hex')}`;
 
 /** Push, issue: from the record as saved, so a stopped post goes on with the same commit, id, words and reward. */
@@ -231,7 +233,11 @@ export function postBounty(options: PostOptions): PostResult {
   const result = inTurn(root, key, (): Unannounced => {
     const left = notIncluded(root, request.task.file);
     const held = unfinishedPost(request);
-    if (held !== undefined) return { outcome: 'finished', record: publish(root, held.id), notIncluded: left };
+    if (held !== undefined) {
+      // With the issue there, the post is only finished; without it, the website is asked again.
+      if (held.github.issue === null && recoverIssue(root, held.github) === null) ask(request, `run the same omakase-box post again, or omakase-box close ${held.id}`);
+      return { outcome: 'finished', record: publish(root, held.id), notIncluded: left };
+    }
     const found = openBounty(request);
     // With no usable answer from the website, what is accepted is not worked out here.
     if (found !== undefined && !websiteDown(found.id) && hasAccepted(request, found)) {
@@ -240,6 +246,8 @@ export function postBounty(options: PostOptions): PostResult {
     if (found !== undefined && found.reward !== null && found.reward !== request.reward) refuseOtherReward(request, found, found.reward);
     if (found !== undefined) return { outcome: 'already-open', repository: request.repository, found };
     const record = newPost(request, newId());
+    // Nothing is written, here or on GitHub, before the website says yes.
+    ask(request, 'run the same command again');
     git(root, ['update-ref', publicationRef(record.id), record.github.commit]);
     saveRecord(root, record);
     return { outcome: 'posted', record: publish(root, record.id), notIncluded: left };

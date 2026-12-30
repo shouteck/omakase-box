@@ -28,7 +28,7 @@ export const HOW_TO = [
   "",
   "- `post` makes TASK.md and every commit on your current branch public, even commits you have not pushed yet. Uncommitted changes are not included.",
   "- The solver sees only TASK.md and the code.",
-  "- A bounty is listed only up to the owner's maximum: $1 until they raise it at https://omakasebox.dev/me/.",
+  "- The highest reward you can post is the owner's maximum per bounty: $1 until they raise it at https://omakasebox.dev/me/.",
   "- Only accepting makes the owner owe the reward, and it is final. Merging does not accept.",
   "- Nothing notifies you of new solutions. `omakase-box status` shows them.",
   "",

@@ -46,6 +46,8 @@ const cli = (repo: string, ...args: string[]): string => {
 const postLines = (repo: string): string[] => cli(repo, 'post', '--task', 'TASK.md', '--reward', '45').trimEnd().split('\n');
 const idIn = (lines: readonly string[]): string => /^(bt-[a-f\d]{12}) — posted — /.exec(lines[0]!)![1]!;
 const tellings = () => requests().filter(request => request.method === 'POST');
+const ASKING = '/api/posting-allowed';
+const asked = () => requests().filter(request => request.path.startsWith(ASKING));
 
 describe('post tells the website', { timeout: 180000 }, () => {
   const POSTED = '/api/bounties/*/posted';
@@ -89,11 +91,6 @@ describe('post tells the website', { timeout: 180000 }, () => {
     expect(Date.now() - started).toBeLessThan(30000);
   }));
 
-  it('e. no connection: posted, and not listed yet', () => unpostedFixture(({ repo }) => {
-    setBoardAddress(CLOSED_PORT);
-    expect(postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '45' })).toMatchObject({ outcome: 'posted', website: NOT_YET });
-  }));
-
   it('a stopped post tells it when it is finished; with no website set nothing is called', () => unpostedFixture(({ repo, update }) => {
     setBoardAddress(board);
     const post = () => postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '45' });
@@ -107,6 +104,77 @@ describe('post tells the website', { timeout: 180000 }, () => {
     writeFileSync(join(repo, 'OTHER.md'), 'Another task.\n');
     expect(postBounty({ root: repo, taskPath: join(repo, 'OTHER.md'), reward: '45' })).toMatchObject({ outcome: 'posted', website: null });
     expect(tellings()).toHaveLength(1);
+  }));
+});
+
+// ---- before anything is created ----------------------------------------------
+
+/** Everything a post could leave behind, on GitHub and here. */
+const left = (context: { repo: string; bare: string; state(): GhState }) => {
+  const { issues, comments, labels } = context.state();
+  return { issues, comments, labels, remote: git(context.bare, ['for-each-ref']), refs: git(context.repo, ['for-each-ref']), records: listRecords(context.repo).map(entry => entry.file) };
+};
+const ABOVE_REFUSAL = 'Not posted: above your maximum per bounty. Change it: omakasebox.dev/me';
+const UNREAD_REFUSAL = 'Not posted: Omakase Box could not be reached';
+
+describe('post asks before it creates anything', { timeout: 180000 }, () => {
+  const post = (repo: string) => postBounty({ root: repo, taskPath: join(repo, 'TASK.md'), reward: '45' });
+
+  it.each([
+    ['no', () => routes({ [ASKING]: { status: 200, body: { allowed: false } } }), 'above-maximum', ABOVE_REFUSAL],
+    ['a server error', () => routes({ [ASKING]: { status: 500, body: {} } }), 'board-unread', UNREAD_REFUSAL],
+    ['a 404', () => routes({ [ASKING]: { status: 404, body: { allowed: true } } }), 'board-unread', UNREAD_REFUSAL],
+    ['an answer that does not read', () => routes({ [ASKING]: { status: 200, body: '<html>' } }), 'board-unread', UNREAD_REFUSAL],
+    ['an answer that says more', () => routes({ [ASKING]: { status: 200, body: { allowed: true, more: 1 } } }), 'board-unread', UNREAD_REFUSAL],
+    ['no answer', () => routes({ [ASKING]: { silent: true } }), 'board-unread', UNREAD_REFUSAL],
+    ['no connection', () => setBoardAddress(CLOSED_PORT), 'board-unread', UNREAD_REFUSAL]
+  ] as [string, () => void, string, string][])('%s: refused, and nothing is left behind', (_name, answer, reason, words) => unpostedFixture(context => {
+    setBoardAddress(board);
+    answer();
+    const before = left(context);
+    expect(() => post(context.repo)).toThrow(expect.objectContaining({ reason, message: expect.stringContaining(words) }));
+    expect(left(context)).toEqual(before);
+    expect(tellings()).toEqual([]);
+  }));
+
+  it('a yes posts, asked once with the account\'s id and the reward; the same task open is shown without asking, website down or not', () => unpostedFixture(({ repo }) => {
+    setBoardAddress(board);
+    expect(post(repo)).toMatchObject({ outcome: 'posted' });
+    expect(asked().map(request => [request.method, request.path])).toEqual([['GET', `${ASKING}?poster=8001&reward=45`]]);
+    expect(post(repo)).toMatchObject({ outcome: 'already-open' });
+    setBoardAddress(CLOSED_PORT);
+    expect(post(repo)).toMatchObject({ outcome: 'already-open', found: { reward: null } });
+    expect(asked()).toHaveLength(1);
+  }));
+
+  it('a stopped post asks again while there is no issue, and keeps what it had on a no', () => unpostedFixture(context => {
+    const { repo, update } = context;
+    setBoardAddress(board);
+    update({ fail: '/issues', failWritesOnly: true });
+    expect(() => post(repo)).toThrow();
+    update({ fail: undefined, failWritesOnly: false });
+    routes({ [ASKING]: { status: 200, body: { allowed: false } } });
+    const before = left(context);
+    const id = listRecords(repo)[0]!.record!.id;
+    expect(() => post(repo)).toThrow(`${ABOVE_REFUSAL}; next: run the same omakase-box post again, or omakase-box close ${id}`);
+    expect(left(context)).toEqual(before);
+    routes({});
+    expect(post(repo)).toMatchObject({ outcome: 'finished' });
+    expect(asked()).toHaveLength(3);
+  }));
+
+  it('a stopped post whose issue is already there is finished without asking', () => unpostedFixture(({ repo, state, update }) => {
+    setBoardAddress(board);
+    expect(post(repo)).toMatchObject({ outcome: 'posted' });
+    const record = readRecord(repo, listRecords(repo)[0]!.record!.id);
+    // As a post stopped right after GitHub made the issue: the record holds none.
+    writeRecord(repo, { ...record, stage: 'posting', github: { ...record.github, state: 'branch-pushed', issue: null } });
+    update({});
+    routes({ [ASKING]: { status: 200, body: { allowed: false } } });
+    const issues = state().issues.length;
+    expect(post(repo)).toMatchObject({ outcome: 'finished' });
+    expect(state().issues).toHaveLength(issues);
+    expect(asked()).toHaveLength(1);
   }));
 });
 

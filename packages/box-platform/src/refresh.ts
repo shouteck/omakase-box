@@ -162,10 +162,13 @@ const rewardTooLow = (env: Env, listed: Listed, held: Held | undefined, promised
  * the reward its block states, is not listed. Equal is listed. A bounty held or listed before stays listed, whatever the
  * owner later does to the maximum or the reward.
  */
+/** PF68: above the maximum. Equal is not. */
+const exceeds = (reward: number, maximum: number): boolean => reward > maximum;
+
 const aboveMaximum = (listed: Listed, held: Held | undefined, maximum: number | undefined, promised: boolean): boolean => {
   if (held !== undefined || maximum === undefined || promised) return false;
   const format = readFormat(listed.issue['body'] as string);
-  return format.kind === 'present' && format.value.reward.amount > maximum;
+  return format.kind === 'present' && exceeds(format.value.reward.amount, maximum);
 };
 
 /** PF68: the author's numeric GitHub id, or null when it is not a number. */
@@ -183,6 +186,12 @@ async function maximumsOf(db: Db, ids: readonly number[], fallback: number): Pro
     .bind(...unique).all<{ github_id: number; maximum: number | null }>();
   for (const row of results) maximums.set(row.github_id, row.maximum ?? fallback);
   return maximums;
+}
+
+/** Whether this poster's bounty at this reward would be listed, as far as the maximum goes: the listing's maximum and its
+    comparison. It writes nothing and reads nothing of GitHub. */
+export async function mayPost(db: Db, posterId: number, reward: number, fallback: number): Promise<boolean> {
+  return !exceeds(reward, (await maximumsOf(db, [posterId], fallback)).get(posterId) ?? fallback);
 }
 
 /** PF68: whether one issue is above its author's maximum now, by one statement. Held issues are never asked. */
