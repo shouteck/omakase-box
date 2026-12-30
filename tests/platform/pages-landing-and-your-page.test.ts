@@ -88,9 +88,12 @@ describe('the pages', () => {
     await page.click('[data-primary]');
     await page.waitForSelector('[role=tablist]');
     await visit(page, '/me/');
+    // The switch is drawn once the account has been read; the second visit does not wait for it by itself.
+    await page.waitForSelector('.om .sw');
     const layout = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, switchRight: document.querySelector('.om .sw')!.getBoundingClientRect().right }));
     expect(layout.scroll).toBe(width);
     expect(layout.switchRight).toBeLessThanOrEqual(width - 16);
+    await page.waitForSelector('.om .top .sw button');
     const halves = await page.locator('.om .top .sw button').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().width));
     expect(Math.abs(halves[0]! - halves[1]!)).toBeLessThanOrEqual(1);
     await close();
@@ -537,6 +540,7 @@ describe('the pages', () => {
     const page = await context.newPage();
     const response = await page.goto(`${board.url}/`);
     expect(response?.status()).toBe(200);
+    await page.waitForSelector('main a');
     const links = await page.locator('main a').evaluateAll(elements => elements.map(a => a.getAttribute('href')));
     expect(links).toContain('/start/');
     expect(links).toContain('/board/');
@@ -558,6 +562,7 @@ describe('the pages', () => {
     const context = await browser.newContext({ reducedMotion: 'reduce' });
     const still = await context.newPage();
     await still.goto(`${board.url}/`);
+    await still.waitForSelector('main');
     expect(await still.evaluate(() => document.getAnimations().length)).toBe(0);
     // The final frame of the scene: all three solvers answered, one accepted and paid.
     expect(await still.locator('.scene').getAttribute('class')).toContain('s5');
@@ -566,6 +571,7 @@ describe('the pages', () => {
     await context.close();
     const moving = await fresh();
     await moving.page.goto(`${board.url}/`);
+    await moving.page.waitForSelector('main');
     const iterations = await moving.page.evaluate(() => document.getAnimations().map(a => a.effect?.getTiming().iterations));
     expect(iterations.length).toBeGreaterThan(0);
     await moving.close();

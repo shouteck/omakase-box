@@ -125,6 +125,7 @@ describe('the pages', () => {
     try {
       for (const path of ['/', '/board/']) {
         await visit(page, path);
+        await page.waitForSelector('main');
         expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(390);
       }
     } finally { await close(); }
