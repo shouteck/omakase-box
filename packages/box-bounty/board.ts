@@ -50,7 +50,7 @@ const boardOn = (): boolean => boardAddress() !== '';
 
 // ---- the one way out -------------------------------------------------------
 
-/** A call with a body is a POST; the one made is the telling of an accept (`tellAccepted`). */
+/** A call with a body is a POST; the two made are the telling of a post (`tellPosted`) and of an accept (`tellAccepted`). */
 type Call = { readonly path: string; readonly body?: string };
 type Reply = { readonly status: number; readonly text: string } | { readonly failed: string };
 
@@ -190,6 +190,33 @@ function recordOf(id: string, detail: Record<string, unknown>, repository: strin
 
 const TELL_DEADLINE_MS = 10_000;
 
+export const ABOVE_MAXIMUM_LINE = 'Not listed: above your maximum per bounty. Change it: omakasebox.dev/me';
+export const NOT_LISTED_YET_LINE = 'Omakase Box: not listed yet; it checks GitHub every minute';
+/** Said once by a command that got no usable answer: it then states nothing of the reward, the accepted solution or payment. */
+export const UNREACHABLE_LINE = 'Omakase Box could not be reached.';
+
+/**
+ * Tells the website of a posted bounty, naming the repository and the issue and nothing else; the website reads GitHub for
+ * itself. The line `post` prints, or null: listed, or no website. No answer is a bounty not listed yet.
+ */
+export function tellPosted(id: string, repository: string, number: number): string | null {
+  if (boardAddress() === '') return null;
+  const reply = boardCalls([{ path: `/api/bounties/${id}/posted`, body: JSON.stringify({ repository, issue: number }) }], ANSWER_BYTES_MAX, TELL_DEADLINE_MS)[0]!;
+  if ('failed' in reply) return NOT_LISTED_YET_LINE;
+  if (reply.status === 404 && aboveMaximumOf(reply.text, repository, number)) return ABOVE_MAXIMUM_LINE;
+  const detail = jsonOf(reply);
+  return detail !== null && bountyOf(id, detail, repository, number) !== null ? null : NOT_LISTED_YET_LINE;
+}
+
+/** Whether the website is set and gives no usable answer about this id: no answer, an error, or one that does not read.
+    "It does not list the bounty" is an answer. One read a command. */
+export function websiteDown(id: string): boolean {
+  if (boardAddress() === '') return false;
+  const read = readBountyDetail(id);
+  if ('failed' in read) return read.notListed !== true;
+  return factFrom(id, read.detail, new Date().toISOString()) === null;
+}
+
 /** What the website answers to being told of an accept: its record for this issue, or that it does not list the bounty. */
 export type Told = { readonly listed: false } | { readonly listed: true; readonly record: WebsiteRecord | null; readonly detail: Record<string, unknown> | null };
 
@@ -316,11 +343,11 @@ const postedOnGitHub = (record: BountyRecord): boolean => record.stage !== 'post
 
 // The website's 404 answer names the issues it does not list for the owner's maximum, as `owner/repo#number`. Another
 // issue of the same bounty id is not this one.
-function aboveMaximumOf(text: string, github: BountyRecord['github']): boolean {
+function aboveMaximumOf(text: string, repository: string, number: number | undefined): boolean {
   try {
     const answer: unknown = JSON.parse(text);
     const notListed = isObject(answer) && isObject(answer['not_listed']) ? answer['not_listed'] : {};
-    const own = `${github.repository}#${github.issue?.number}`.toLowerCase();
+    const own = `${repository}#${number}`.toLowerCase();
     return notListed['reason'] === 'above-maximum' && Array.isArray(notListed['issues'])
       && notListed['issues'].some(issue => typeof issue === 'string' && issue.toLowerCase() === own);
   } catch { return false; }
@@ -335,24 +362,27 @@ export const onTheWebsite = (listed: readonly { readonly record: BountyRecord | 
   listed.flatMap(({ record }) => record !== null && record.github.issue !== null ? [record.id] : []);
 
 /** The payment line of closed bounties `status` names without reading them: the website's word, and nothing unless it says money is owed,
-    or, with `andPaid`, paid. */
-export function closedPayLines(ids: readonly string[], andPaid = false): ReadonlyMap<string, string> {
+    or, with `andPaid`, paid. `down`: the website gave no usable answer about one of them. */
+export function closedPayLines(ids: readonly string[], andPaid = false): { readonly lines: ReadonlyMap<string, string>; readonly down: boolean } {
   const lines = new Map<string, string>();
-  if (boardAddress() === '' || ids.length === 0) return lines;
+  let down = false;
+  if (boardAddress() === '' || ids.length === 0) return { lines, down };
   const at = new Date().toISOString();
   const replies = readDetails(ids);
   ids.forEach((id, index) => {
-    const detail = jsonOf(replies[index]!);
+    const reply = replies[index]!;
+    const detail = jsonOf(reply);
     const fact = detail === null ? null : factFrom(id, detail, at);
+    if (fact === null && ('failed' in reply || reply.status !== 404)) down = true;
     if (fact?.kind !== 'listed' || fact.amount === null) return;
     if (fact.paying.way === 'paid' ? !andPaid || fact.to === null : fact.payment !== 'owed') return;
     lines.set(id, paymentLine(id, fact.amount, fact.to, fact.paying));
   });
-  return lines;
+  return { lines, down };
 }
 
 // Before `status` prints: reads what is not fresh, stalest first, and keeps
-// checked facts for the renderer, which reads only what is kept. The website is
+// checked facts for the renderer, which reads only what is kept. Every bounty asked in the call keeps its fact. The website is
 // read before GitHub, so what it returns keeps the same answers again, with the
 // accepted solver the GitHub read found. The bounties in `amountsFor` are asked in the same one child: their amounts are
 // the command's, so they are asked whether or not their payment facts are fresh, and nothing of them is kept past it.
@@ -371,11 +401,11 @@ export function readBoardFacts(root: string, onlyId?: string, amountsFor: readon
     if (ids.length === 0) return nothing;
     const at = new Date(now).toISOString();
     const answers = readDetails(ids);
-    const replies = stale.map(({ id }) => answers[ids.indexOf(id)]!);
-    const factsFor = (payee: (id: string) => string | null) => stale.map(({ id, github }, index): { id: string; fact: BoardFact } => {
-      const reply = replies[index]!;
+    const asked = boardScope(root).filter(record => ids.includes(record.id));
+    const factsFor = (payee: (id: string) => string | null) => asked.map(({ id, github }): { id: string; fact: BoardFact } => {
+      const reply = answers[ids.indexOf(id)]!;
       if ('failed' in reply) return { id, fact: { kind: 'unreachable', at, reason: reply.failed } };
-      if (reply.status === 404) return { id, fact: { kind: 'not-listed', at, ...(aboveMaximumOf(reply.text, github) ? { aboveMaximum: true as const } : {}) } };
+      if (reply.status === 404) return { id, fact: { kind: 'not-listed', at, ...(aboveMaximumOf(reply.text, github.repository, github.issue?.number) ? { aboveMaximum: true as const } : {}) } };
       const detail = jsonOf(reply);
       const read = detail === null ? null : factFrom(id, detail, at, payee(id));
       const fact = read?.kind === 'listed' ? { ...read, accepted: recordOf(id, detail!, github.repository, github.issue!.number) } : read;
@@ -397,6 +427,14 @@ export function boardFact(root: string, record: BountyRecord): BoardFact | null 
   try { return storedFact(root, record.id); } catch { return null; }
 }
 
+/** Whether nothing of this posted bounty's deal is known: the website is set and this command holds no usable answer about
+    it, whether it gave none or was not asked. */
+export function dealUnknown(root: string, record: BountyRecord): boolean {
+  if (boardAddress() === '' || !postedOnGitHub(record)) return false;
+  const fact = boardFact(root, record);
+  return fact === null || fact.kind === 'unreachable';
+}
+
 /** Whether the website does not list this bounty for being above the poster's maximum: no solver finds it there. */
 export function aboveMaximum(root: string, record: BountyRecord): boolean {
   const fact = boardFact(root, record);
@@ -407,11 +445,10 @@ export function aboveMaximum(root: string, record: BountyRecord): boolean {
 export function boardLine(root: string, record: BountyRecord): string | null {
   const fact = boardFact(root, record);
   if (boardAddress() === '' || !postedOnGitHub(record)) return null;
-  if (fact === null) return `Omakase Box: not read yet; next: omakase-box status ${record.id}`;
-  if (fact.kind === 'unreachable') return `Omakase Box: not reachable (${fact.reason}); next: any command when online`;
-  if (fact.kind === 'not-listed' && fact.aboveMaximum === true) return 'Not listed: above your maximum per bounty. Change it: omakasebox.dev/me';
-  if (fact.kind === 'not-listed') return 'Omakase Box: not listed yet; it checks GitHub every minute';
-  return `Omakase Box: listed (${record.github.repository}, ${fact.solutions} solution(s)) · ${fact.page}`;
+  // Said once for the whole view, not once a bounty.
+  if (fact === null || fact.kind === 'unreachable') return null;
+  if (fact.kind === 'not-listed') return fact.aboveMaximum === true ? ABOVE_MAXIMUM_LINE : NOT_LISTED_YET_LINE;
+  return `Omakase Box: listed (${record.github.repository}) · ${fact.page}`;
 }
 
 /** Which way of paying applies: the board's answer, else not known. Undefined: no board. */

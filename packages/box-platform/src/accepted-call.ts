@@ -20,17 +20,18 @@ const PER_MINUTE = 20;
 /** One row: the readings of the last minute, as [bounty id, time]; never more than PER_MINUTE of them. */
 export const CALLS_KEY = 'accept_calls';
 
-const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), {
+export const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
 });
 
-/** Counts this reading if both limits allow it. The write holds only while the row is as it was read. */
-async function mayRead(db: Db, id: string, now: number): Promise<boolean> {
-  const held = await getMeta(db, CALLS_KEY);
+/** Counts this reading if both limits allow it: one in PER_BOUNTY_MS for `id`, `perMinute` in a minute under `key`. The write
+    holds only while the row is as it was read. */
+export async function mayRead(db: Db, key: string, perMinute: number, id: string, now: number): Promise<boolean> {
+  const held = await getMeta(db, key);
   const recent = (held === null ? [] : JSON.parse(held) as [string, number][]).filter(([, at]) => now - at < 60000);
-  if (recent.length >= PER_MINUTE || recent.some(([bounty, at]) => bounty === id && now - at < PER_BOUNTY_MS)) return false;
+  if (recent.length >= perMinute || recent.some(([bounty, at]) => bounty === id && now - at < PER_BOUNTY_MS)) return false;
   return await db.prepare('INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2 WHERE value IS ?3 RETURNING 1 AS taken')
-    .bind(CALLS_KEY, JSON.stringify([...recent, [id, now]]), held).first() !== null;
+    .bind(key, JSON.stringify([...recent, [id, now]]), held).first() !== null;
 }
 
 interface Listed { readonly poster: string; readonly poster_id: number | null; readonly created_at: string; readonly repository: string; readonly issue_number: number }
@@ -58,7 +59,7 @@ export async function acceptedCall(request: Request, env: Env, id: string, now: 
   let comment: unknown;
   try { comment = (JSON.parse(await request.text()) as { comment?: unknown } | null)?.comment; } catch { comment = undefined; }
   if (!Number.isSafeInteger(comment) || (comment as number) < 1) return json(400, { error: 'Send {"comment": <the id of the accept comment>}. Nothing changed.' });
-  if (!await mayRead(env.DB, id, now)) return document(202);
+  if (!await mayRead(env.DB, CALLS_KEY, PER_MINUTE, id, now)) return document(202);
   const row = (await env.DB.prepare('SELECT poster, poster_id, created_at, repository, issue_number FROM bounties WHERE id = ?').bind(id).first<Listed>())!;
   const github = new GitHub({ ...env, tickReads: READS }, true);
   const before = await acceptedOf(env, id);

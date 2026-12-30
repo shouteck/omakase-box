@@ -10,7 +10,7 @@ import { solverAccount, solverPayee } from './untrusted.js';
 import { GIT_LEAST } from './git.js';
 import { GH_LEAST } from './gh.js';
 import { refreshGitHubStatus } from './collect.js';
-import { aboveMaximum,boardLine,closedPayLines,payLine,readBoardFacts,onTheWebsite,rewardOf } from './board.js';
+import { aboveMaximum,boardLine,closedPayLines,dealUnknown,payLine,readBoardFacts,onTheWebsite,rewardOf,UNREACHABLE_LINE } from './board.js';
 import { listRecords,loadRecord } from './record.js';
 import { readAccountBounties,type ClosedBounty } from './rebuild.js';
 import type { BountyRecord,ListedBounty } from './record.js';
@@ -99,8 +99,10 @@ const ageClause = (record: BountyRecord): string => {
 
 // The one `next:` command a bounty prints, shared by the text status and the status --json document (BT19); null when
 // the bounty is finished.
-export const nextStep = (record: BountyRecord, unlisted = false): string | null => {
+export const nextStep = (record: BountyRecord, unlisted = false, unknown = false): string | null => {
   const id = record.id;
+  // With the deal not known, no command that decides on a solution or ends the bounty is offered.
+  if (unknown && record.stage !== 'posting') return `omakase-box status ${id}`;
   // A reward nobody states is not printed as 0: the agent names one.
   if (record.stage === 'posting') return `omakase-box post --task ${record.content?.task.file === 'standard input' ? '-' : '<file>'} --reward ${rewardOf(record) || '<dollars>'}, or omakase-box close ${id}`;
   const open = record.github.issueState !== 'closed';
@@ -143,6 +145,8 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   const open = records.filter(record => record.github.issueState !== 'closed');
   const ended = records.filter(record => record.github.issueState === 'closed');
   const corrupt = listed.filter(entry => entry.record === null);
+  const down = records.some(record => dealUnknown(repoRoot, record));
+  const githubLine = (record: BountyRecord): string => `github: ${record.github.repository} ${record.github.branch} ${record.github.issue?.url ?? 'issue pending'} (${record.github.state})`;
   const lines: string[] = [...account?.lines ?? []];
   const read = account?.read !== false;
   // A record held here is not named again from the listing.
@@ -176,15 +180,16 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
           lines.push(`      ${options.full ? line : noCommands(line)}`);
         }
       }
-      const next = nextStep(record, unlisted);
+      const unknown = dealUnknown(repoRoot, record);
+      const next = nextStep(record, unlisted, unknown);
       if (next !== null) lines.push(`      next: ${next}`);
       lines.push(...unavailableLines(record));
       const board = boardLine(repoRoot, record);
       if (board !== null) lines.push(`      ${board}`);
       const owed = payLine(repoRoot, record);
       if (owed !== null) lines.push(`      ${owed}`);
-      // The github: facts are the long form's — reviews found agents never used them in the short one.
-      if (options.full) lines.push(`      github: ${record.github.repository} ${record.github.branch} ${record.github.issue?.url ?? 'issue pending'} (${record.github.state})`);
+      // The github: facts are the long form's — reviews found agents never used them in the short one, unless they are all there is.
+      if (options.full || unknown) lines.push(`      ${githubLine(record)}`);
     }
   }
   const items = [...ended.map(record => `${record.id} ${record.stage} "${record.title}"`), ...closed.map(entry => `${entry.id} closed "${entry.title}"`)];
@@ -194,10 +199,14 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   else if (shown.length < endedTotal) lines.push(`ended (${endedTotal} total, ${ENDED_OVERVIEW_LIMIT} most recent): ${shown.join(', ')}; all ${endedTotal}: omakase-box status --full`);
   else lines.push(`ended: ${shown.join(', ')}`);
   const paying = closedPayLines(closed.slice(0, ENDED_OVERVIEW_LIMIT).map(entry => entry.id), true);
-  for (const [id, line] of paying) lines.push(`  ${id} ${line}`);
+  for (const [id, line] of paying.lines) lines.push(`  ${id} ${line}`);
   // A closed bounty that was asked for by id: how it stands.
   for (const record of options.id === undefined ? [] : ended) {
     if (unread(record)) { lines.push(...unavailableLines(record)); continue; }
+    if (dealUnknown(repoRoot, record)) {
+      lines.push(`  next: ${nextStep(record, false, true)}`, `  ${githubLine(record)}`, ...unavailableLines(record));
+      continue;
+    }
     const accepted = record.accepted;
     lines.push(accepted === undefined ? '  closed, nothing accepted' : `  accepted: #${accepted.n} by ${solverPayee(accepted.solver)}`);
     if (accepted === undefined) for (const { n, author } of record.merged ?? []) lines.push(`  #${n} by ${solverAccount(author)}, merged, not accepted`);
@@ -209,6 +218,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   }
   if (open.length === 0 && ended.length === 0 && endedTotal > 0 && read) lines.push('next: omakase-box post --task <file> --reward <dollars>');
   for (const entry of corrupt) lines.push(`  ! ${entry.file} — not a readable record`);
+  if (down || paying.down) lines.push(UNREACHABLE_LINE);
   return lines.join('\n');
 }
 

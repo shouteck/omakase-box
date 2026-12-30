@@ -3,7 +3,7 @@
 // What the comments and pull requests add up to is decided by decisions.ts, which the website uses too.
 import { requireBlock } from './rebuild.js';
 import { BountyRefused } from './errors.js';
-import { boardAddress, readBountyDetail, rewardOf, tellAccepted, websiteRecord, type Told, type WebsiteRecord } from './board.js';
+import { boardAddress, readBountyDetail, rewardOf, tellAccepted, UNREACHABLE_LINE, websiteDown, websiteRecord, type Told, type WebsiteRecord } from './board.js';
 import { acceptText, answerOf, decisionOf, samePerson, type Account, type Answer, type Decision, type PullFacts } from './decisions.js';
 import { api, invalid, isObject, login, pagesOnce, readOnlyApi, signedAccount, type GitHubPublication, type GitHubReadOptions } from './gh.js';
 import { checkedPaying, paymentLine, type Paying } from './pay.js';
@@ -268,15 +268,19 @@ export function checkAccept(root: string, id: string, n: number, commit: string)
  * issue is open (AC1).
  */
 export function mergeMeaningLine(root: string, record: BountyRecord, attempt: { readonly n: number; readonly commit: string; readonly author?: string }): string {
+  const offer = `next: omakase-box accept ${record.id} ${attempt.n} ${attempt.commit.slice(0, 7)}`;
+  const nothingToAccept = (): boolean => record.github.issue !== null && closedUnmerged(root, record.github.repository, record.github.branch, attempt.n)
+    && issueStateOf(root, record.github.repository, record.github.issue.number) === 'closed';
+  // With no usable answer from the website: no amount, and nothing about what is accepted.
+  if (record.github.issue !== null && websiteDown(record.id)) return nothingToAccept() ? '' : `${UNREACHABLE_LINE}\n${offer}`;
   const accepted = record.github.issue === null ? null : acceptanceFor(root, record);
   if (accepted !== null) {
     return record.github.issueState === 'closed' ? `next: #${accepted.n} is accepted` : `#${accepted.n} is accepted\nnext: omakase-box close ${record.id}`;
   }
-  if (record.github.issue !== null && closedUnmerged(root, record.github.repository, record.github.branch, attempt.n)
-    && issueStateOf(root, record.github.repository, record.github.issue.number) === 'closed') return '';
+  if (nothingToAccept()) return '';
   const amount = rewardOf(record);
   const owed = amount !== null && amount > 0 ? ` (you then owe ${solverPayee(attempt.author ?? null)} $${amount})` : '';
-  return `next: omakase-box accept ${record.id} ${attempt.n} ${attempt.commit.slice(0, 7)}${owed}`;
+  return `${offer}${owed}`;
 }
 
 function closedUnmerged(root: string, repository: string, branch: string, n: number): boolean {

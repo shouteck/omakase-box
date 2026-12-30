@@ -173,7 +173,7 @@ later without breaking `@1`.
 - `box-bounty/post@2`: `outcome`
 - `box-bounty/refusal@2`: `refused`
 - `box-bounty/setup@1`: `action`
-- `box-bounty/status@9`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].github.lifecycle`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`
+- `box-bounty/status@10`: `bounties[].board.kind`, `bounties[].board.payment`, `bounties[].github.lifecycle`, `bounties[].github.state`, `bounties[].github.unavailable.reason`, `bounties[].stage`, `bounties[].waiting.for`, `bounties[].waiting.reason`
 - `box-bounty/submit@1`: `outcome`
 - `box-bounty/take@2`: `outcome`
 
@@ -219,7 +219,7 @@ quote, a newline, a control character, a bidi override and a forged-schema fragm
 text appears only under a listed field. A test (`bt61-agreement.test.ts`) maps every labelled line a mutating command prints
 (`next:`, `github:`, `reward:` ...) to a field the same document carries, and fails when one is missing.
 
-`status --json` (`status@9`) prints `{schema, repository, acting, board,
+`status --json` (`status@10`) prints `{schema, repository, acting, board,
 bounties, closed}` and each bounty carries `id, title, stage, createdAt,
 openedAt, lastActivityAt, baseCommit, reward, payment, board, owed_now,
 github, accepted, notAccepted, next, corrupt`.
@@ -253,7 +253,8 @@ labelled block like the one below (`[poster text begins — …]`, `poster task 
 computer has no work folder for it. An id the website does not know refuses `board-unread`.
 
 When the website cannot be reached or answers with a server error, `look <id>`, `take`, `submit` and `discover` refuse
-`board-unread`: `Omakase Box could not be reached; nothing changed; next: run the same command again later`.
+`board-unread`: `Omakase Box could not be reached; nothing changed; next: run the same command again later`. So does
+a solver's `status <id>` without the work folder, since only the website names the repository.
 
 ## Look at a solution
 
@@ -425,26 +426,47 @@ tool never moves or enforces money.
 
 **The board.** The website's address is built in; the environment variable
 `BOX_BOARD_DEFAULT` replaces it, and empty (or an unusable value) means no
-website: the tool makes no call to it, and `discover` refuses `board-off`. With
-a website the tool does two things and needs no account or credential for any
-of them:
+website: the tool makes no call to it, and `discover` refuses `board-off`. GitHub
+decides about the work (the task, the branch, the solutions, open or closed); the
+website decides about the deal (the reward, who is accepted, what is owed and paid).
+The tool needs no account or credential for any of this:
 
-- **`status` says what the board shows.** For open posted bounties and the
-  five most recently accepted rewarded ones, `status` reads
-  `/bounties/<id>.json` (all of a command's listed bounties in one batch under
-  one deadline, for their rewards; the payment facts of at most five of them a
-  command, stalest first, kept five minutes) and prints one line each: `board: listed (…) · <page>`, `board:
-  not listed yet`, `Not listed: above your maximum per bounty. Change it: omakasebox.dev/me` (the website names this
-  bounty's issue as over the owner's maximum; no `next:` then says to wait for a solution, and `--json` `next` is null
-  while no pull request is there), or `board: not reachable (<reason>); next: any command when
-  online`; for an accepted one, the payment line. `status --json` carries the
-  board's facts under each bounty's `board` and who pays as
-  `owed_now.way` (`automatic`, `owner`, `paid` or `unknown`), and the document's `board` names the address.
+- **`post` tells the website of the bounty.** Once the issue exists, also when it
+  finishes a stopped post, it calls `POST /api/bounties/<id>/posted` once with
+  `{"repository", "issue"}` and a 10 second deadline. The website believes nothing in
+  the call: it reads the issue from GitHub and lists it by the minute run's own code,
+  so the amount is the one of that reading and a listed bounty keeps it. A call makes
+  at most 3 GitHub reads, one for an issue in 5 seconds and 5 a minute for the whole
+  site, counted apart from the accept call's. It answers 200 with the bounty, 404
+  (with `not_listed` above the owner's maximum), or 202 when it cannot finish; the
+  next minute run's search then lists it. `post` prints nothing more when it is
+  listed, else `Not listed: above your maximum per bounty. Change it: omakasebox.dev/me`
+  or `Omakase Box: not listed yet; it checks GitHub every minute`. It never fails
+  because of this call.
+- **`status` says what the board shows.** It reads `/bounties/<id>.json` for every
+  posted bounty it names, all in one batch under one deadline, and for the five most
+  recent closed ones, and prints one line each: `Omakase Box: listed (…) · <page>`,
+  `Omakase Box: not listed yet; …`, `Not listed: above your maximum per bounty. …` (the
+  website names this bounty's issue as over the owner's maximum; no `next:` then says
+  to wait for a solution, and `--json` `next` is null while no pull request is there);
+  for an accepted one, the payment line. `status --json` carries the board's facts
+  under each bounty's `board` and who pays as `owed_now.way` (`automatic`, `owner`,
+  `paid` or `unknown`); the document's `board` names the address and, as `answered`,
+  whether the website answered (null when it was not asked).
+- **With no usable answer, the deal is not worked out from GitHub.** No connection, a
+  timeout, a server error or an answer that does not read (a 404 is an answer: the
+  website does not list the bounty, and the issue's amount and the accept comment are
+  shown). `status` then shows the title, issue, branch and solutions, leaves out
+  reward, accepted solution, what is owed and payment, says once `Omakase Box could
+  not be reached.`, and its next step is `omakase-box status <id>`. `--json` holds null
+  for `reward`, `accepted`, `payment`, `owed_now` and `notAccepted`. A solver's
+  `status <id>` is one line saying how the pull request stands on GitHub. `post` of a
+  task already open shows it with no amount and refuses no other reward. `look <id>
+  <n>` offers the accept with no amount. `accept` and `close` are the same as ever.
 - **The payment line reads the board once.** When a rewarded bounty has an
   accepted solution, the tool reads the bounty (`/bounties/<id>.json`) to tell whether the
   board charges the owner's saved method. It reads nothing of the solver.
-- **The tool tells the website about an accept, and only that; the website
-  checks it on GitHub.** `accept`, and `close` when it accepts,
+- **The tool tells the website about an accept; the website checks it on GitHub.** `accept`, and `close` when it accepts,
   calls `POST /api/bounties/<id>/accepted` once, after the comment is posted or
   found standing and, for `close`, before the issue is closed, with a 10 second
   deadline and no retry. It sends the bounty id and the comment id. The answer replaces the
@@ -460,7 +482,7 @@ of them:
   5 seconds and 20 a minute for the whole site.
 
 Each call is one child process with an empty environment, a 2.5 second
-deadline per batch (10 seconds for the accept), no redirects and answers cut at 64 KB. A read sends
+deadline per batch (10 seconds for the post and the accept), no redirects and answers cut at 64 KB. A read sends
 only a bounty id or a login in the address. The board can be anyone's server, so every answer is checked
 field by field before it is kept, and the board's address is never taken
 from an answer.

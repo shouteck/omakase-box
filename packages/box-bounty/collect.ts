@@ -1,7 +1,7 @@
 import { parseNameStatus } from './publish-plan.js';
 import { bountyPulls, isMergedOnGitHub, posterOf, readStanding } from './accept.js';
 import { samePerson } from './decisions.js';
-import { readRecord } from './board.js';
+import { dealUnknown, readRecord } from './board.js';
 import { invalid,isObject,type GitHubPublication,remoteGit,api,pages,number,redact,login,namesGitHubCause,remoteBranchSha } from './gh.js';
 import { NOTHING_RUN,quoteForeign,showPath } from './notice.js';
 import { BountyRefused } from './errors.js';
@@ -71,11 +71,18 @@ export function refreshGitHubStatus(root: string, record: BountyRecord): void {
     publication.answers = { at: new Date().toISOString(), text: answers };
     const merged = record.merged ?? [];
     // The comments are read only when they can matter: a closed issue, a merged pull request, or an issue with comments.
-    const recorded = readRecord(root, record);
-    if (recorded !== null || closed || merged.length > 0 || publication.comments !== 0) readStanding(root, record, recorded);
+    // With no usable answer from the website, what is accepted is not worked out here.
+    const unknown = dealUnknown(root, record);
+    if (unknown) {
+      delete record.accepted;
+      if (record.stage === 'accepted') record.stage = closed ? 'closed' : 'posted';
+    } else {
+      const recorded = readRecord(root, record);
+      if (recorded !== null || closed || merged.length > 0 || publication.comments !== 0) readStanding(root, record, recorded);
+    }
     const accepted = record.accepted;
-    // AC1: with a solution accepted, the listing offers no command and no wait.
-    if (accepted !== undefined) publication.answers = { ...publication.answers, text: withoutOffers(record.id, publication.answers.text) };
+    // AC1: with a solution accepted, the listing offers no command and no wait; so too when that is not known.
+    if (unknown || accepted !== undefined) publication.answers = { ...publication.answers, text: withoutOffers(record.id, publication.answers.text) };
     record.landed = accepted !== undefined && (merged.some(solution => solution.n === accepted.n) || isMergedOnGitHub(root, publication.repository, accepted.n));
     publication.unavailableAt = null;
     publication.unavailableReason = null;
