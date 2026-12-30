@@ -32,6 +32,8 @@ Changed test setup, with the same expectations:
   payment, so it also clears `unsent`, as is done right before the payment is asked for.
 - fx2-refunds.test.ts "also when the refund is first seen by the search…": the unfinished claim is made with a 409, which
   holds it, in place of a 429, which now ends it.
+- pf52-migration.test.ts, s10-merge.test.ts (the board before pf76.sql) and oa1.test.ts (the board before pf79.sql): the
+  older database is given `pf80.sql`, which runs before a deploy.
 - The Stripe and PayPal stand-ins take a `fault` hook that answers or drops a call, or waits.
 
 ## Tests
