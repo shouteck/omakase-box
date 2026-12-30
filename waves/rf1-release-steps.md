@@ -26,3 +26,4 @@ Branch `wave/rf1-release-steps`, from `80bb745074e36de80aafa1bd13f4efa02ecc7f03`
 
 ## Changed expectations
 - pf52-pay-on-merge.test.ts::never auto-retries a %s-unready merge after connection, retains explicit fallback facts, and accepts an outside record — the note's words were expected after the solver connected; the note is now shown only while the solver cannot be paid, so the words are expected before the connection and `charge: null` after it, with everything about charging expected as before
+- packages/box-platform/local-board-rehearsal.mjs, run by local-rehearsal.test.ts — it expected `#<n> by solver, merged:` for a merged solution that has no file names there; the line now reads `merged;`, with no colon and no list
