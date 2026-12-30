@@ -3,7 +3,7 @@
 // feed, page after page, by its cursor. A page that cannot be read refuses the whole list, never a part of it.
 // BT109: taking bounties needs no permission from the owner, so there is no owner's word here. The tool schedules nothing.
 import { existsSync } from 'node:fs';
-import { boardAddress, BOUNTY_FEED_PATH, readBountyDetail, readFeedPage } from './board.js';
+import { boardAddress, boardUnreachable, BOUNTY_FEED_PATH, readBountyDetail, readFeedPage } from './board.js';
 import { BountyRefused } from './errors.js';
 import { repositoryAddress } from './repository.js';
 import { ID, issueLink, workFolder } from './take.js';
@@ -62,6 +62,7 @@ export function discover(): DiscoverResult {
   let cursor: string | null = null;
   for (;;) {
     const read = readFeedPage(new URLSearchParams({ limit: String(DISCOVER_PAGE), ...(cursor === null ? {} : { cursor }) }).toString());
+    if ('failed' in read && read.down === true) throw boardUnreachable();
     if ('failed' in read) throw new BountyRefused('board-unread', `could not read bounty feed ${feed}: ${read.failed}; nothing was listed; next: run omakase-box discover again later`);
     const next = read.page['next_cursor'] ?? null;
     const page = read.page['bounties'];
@@ -127,6 +128,7 @@ export interface BountyTask extends DiscoveredBounty {
 export function readTask(id: string): BountyTask {
   if (!ID.test(id)) throw new BountyRefused('bounty-id-invalid', `"${id.slice(0, 40)}" is not a bounty id; next: an id from omakase-box discover, such as bt-0123456789ab`);
   const read = readBountyDetail(id);
+  if ('failed' in read && read.down === true) throw boardUnreachable();
   if ('failed' in read) throw new BountyRefused('board-unread', `${id} could not be read from Omakase Box: ${read.failed}; next: check the id with omakase-box discover`);
   const bounty = (read.detail['bounty'] ?? {}) as Record<string, any>;
   const entry = entryOf(bounty);

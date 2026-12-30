@@ -3,10 +3,10 @@
 // and whether it is paid and how. GitHub is the only record of what was submitted. Payment is read from the website's
 // public answers only: the tool holds no session and needs none. Connecting a way to be paid is a person's step there.
 import { tmpdir } from 'node:os';
-import { acceptanceOf, type Place } from './accept.js';
+import { acceptanceOf, issueStateOf, type Place } from './accept.js';
 import { boardAddress, readBountyView } from './board.js';
 import { BountyRefused } from './errors.js';
-import { api, invalid, isObject, pages, pushOrRefuse, readOnlyApi, remoteUrl, signedAccount } from './gh.js';
+import { api, gitFromGitHub, invalid, isObject, pages, pushOrRefuse, readOnlyApi, refuseIfUnreachable, remoteUrl, signedAccount } from './gh.js';
 import { git, gitOutcome, mergeBase } from './git.js';
 import { repositoryAddress } from './repository.js';
 import { publicText } from './format.js';
@@ -21,14 +21,6 @@ function takenOrRefuse(id: string): Taken {
   const taken = loadTaken(id);
   if (taken === null) throw new BountyRefused('not-taken', `${id} is not a bounty you took; nothing changed; next: omakase-box take ${id}, or omakase-box status inside the checkout that posted it`);
   return taken;
-}
-
-/** The bounty's issue on GitHub, read now: open or closed. A read GitHub refuses is refused with GitHub's own reason (BT117). */
-function issueStateOf(root: string, repository: string, number: number): 'open' | 'closed' {
-  const issue = readOnlyApi(root, `repos/${repository}/issues/${number}`);
-  const state = isObject(issue) ? issue['state'] : undefined;
-  if (state === 'open' || state === 'closed') return state;
-  return invalid('github-response-invalid', `GitHub did not say issue #${number} on ${repository} is open or closed; nothing changed; next: check gh auth status, then run the same command again`);
 }
 
 /** The issue's state as `status` reads it. A read that fails is null: `status` says GitHub could not be read rather than guess. */
@@ -114,6 +106,7 @@ function missingOr<T>(read: () => T): T | null {
 /** The commit the solver branch points to on a repository, or null when that branch is not there (`git ls-remote`, no write). */
 function remoteHead(root: string, target: string, branch: string): string | null {
   const remote = gitOutcome(root, ['ls-remote', remoteUrl(target), `refs/heads/${branch}`]);
+  if (remote.status !== 0 || remote.error !== undefined) refuseIfUnreachable(remote.stderr);
   if (remote.status !== 0 || remote.error !== undefined) throw new BountyRefused('github-git-failed', `Git could not read ${branch} on ${target}; nothing was sent; next: check the sign-in with git, then omakase-box submit again`);
   const sha = remote.stdout.trim().split(/\s+/)[0] ?? '';
   return /^[a-f\d]{40}$/.test(sha) ? sha : null;
@@ -208,7 +201,7 @@ export function submitTakenResult(id: string): SubmitResult {
   let pushed = false;
   if (remote !== local) {
     if (remote !== null) {
-      git(workspace, ['fetch', '--quiet', remoteUrl(target), `refs/heads/${branch}`]);
+      gitFromGitHub(workspace, ['fetch', '--quiet', remoteUrl(target), `refs/heads/${branch}`]);
       const fetched = git(workspace, ['rev-parse', 'FETCH_HEAD']);
       const ahead = fetched === remote && gitOutcome(workspace, ['merge-base', '--is-ancestor', fetched, 'HEAD']).status === 0;
       if (!ahead) {
@@ -351,16 +344,24 @@ function closedOnGitHub({ root, place }: Source): boolean {
   catch (error) { if (error instanceof BountyRefused) return false; throw error; }
 }
 
-/** A taken bounty with no pull request (BT117): the website's answer first, then the issue on GitHub. Nothing is written. A closed
-    issue is read for its acceptance from the work folder, whether or not the website could be read. */
+/** A taken bounty with no pull request (BT117): the website's answer first, then GitHub. Nothing is written. The acceptance is
+    read from the work folder whether the issue is open or closed, and whether or not the website could be read. */
 function takenStatus(taken: Taken, view: BountyView | null): string {
   const { id, workspace } = taken;
-  if (view?.accepted != null) return `${id} closed, #${view.accepted} was accepted`;
+  if (view?.accepted != null) return `${id}: #${view.accepted} was accepted`;
   const issue = issueNow(taken);
-  if (issue === 'open') return `${id} in progress in ${workspace}; next: omakase-box submit ${id}`;
-  if (issue === null) return `${id} in progress in ${workspace}; GitHub could not be read`;
-  const shown = acceptanceOf(workspace, placeTaken(taken, view?.poster ?? taken.poster));
-  return shown === null ? `${id} closed, nothing accepted` : `${id} closed, #${shown.n} was accepted`;
+  if (issue === null) return unreadStatus(id);
+  let shown;
+  try { shown = acceptanceOf(workspace, placeTaken(taken, view?.poster ?? taken.poster)); }
+  catch (error) { if (error instanceof BountyRefused) return unreadStatus(id, error); throw error; }
+  if (shown !== null) return `${id}: #${shown.n} was accepted`;
+  return issue === 'open' ? `${id} in progress in ${workspace}; next: omakase-box submit ${id}` : `${id} closed, nothing accepted`;
+}
+
+/** `status <id>` when GitHub could not be read: no claim about the stage. A sign-in refusal keeps its own next step. */
+function unreadStatus(id: string, error?: BountyRefused): string {
+  const signIn = error !== undefined && (error.reason === 'github-not-signed-in' || error.reason.startsWith('github-cli-'));
+  return `${id}: GitHub could not be read; next: ${signIn ? error.message.slice(error.message.lastIndexOf('; next: ') + '; next: '.length) : `omakase-box status ${id}`}`;
 }
 
 /** The solver's line for a pull request. */
@@ -393,7 +394,7 @@ export function attemptStatus(id: string): string {
   } catch (error) {
     if (!(error instanceof BountyRefused)) throw error;
     const view = readBountyView(id);
-    return view?.accepted != null ? takenStatus(taken, view) : `${id} in progress in ${taken.workspace}; GitHub could not be read`;
+    return view?.accepted != null ? takenStatus(taken, view) : unreadStatus(id, error);
   }
   const view = readBountyView(id);
   return pull === null ? takenStatus(taken, view) : pullStatus(id, pull, view, login, { root: taken.workspace, place: placeTaken(taken, view?.poster ?? taken.poster) });

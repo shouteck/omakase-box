@@ -96,7 +96,7 @@ describe('against a board', { timeout: 180000 }, () => {
       [{ state: 'owed', owed: { to: 'solver1', amount: 5 } }, true, [automatic]],
       [{ state: 'owed', owed: { to: 'solver1', amount: 5 } }, false, [`Payment: you owe @solver1 $5. Pay: ${page}`]],
       [{ state: 'owner-decides' }, false, [`Payment: $5, you choose whom to pay: ${page}`]],
-      [{ state: 'recorded', owed: { to: 'solver1', amount: 5 }, recorded_paid: { source: 'paypal' }, charge: { state: 'paid' } }, true, []]
+      [{ state: 'recorded', owed: { to: 'solver1', amount: 5 }, recorded_paid: { source: 'paypal' }, charge: { state: 'paid' } }, true, ['Payment: $5 to @solver1, paid.']]
     ];
     for (const [payment, on, lines] of states) {
       const answer = detail(on, { id, listed: on, read: true }).bounty;

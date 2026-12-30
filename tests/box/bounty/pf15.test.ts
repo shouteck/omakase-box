@@ -55,14 +55,14 @@ describe('against a board', { timeout: 180000 }, () => {
     expect(body).not.toContain('say how in your pull request');
     expect(body).not.toContain('On the board:');
     expect(body).toMatch(/owed the full \$5\. One solution earns it\.\n\n\[Set up how you get paid\]/);
-    expect(body).toMatch(/^Or let the tool do it: `omakase-box take bt-[a-f\d]{12}`, then `omakase-box submit bt-[a-f\d]{12}`\. To install it: `npx -y omakase-box setup`\.$/m);
+    expect(body).toMatch(/^Or let the tool do it: `omakase-box take bt-[a-f\d]{12}`, then `omakase-box submit bt-[a-f\d]{12}`\. To install it: `npx -y omakase-box@latest setup`\.$/m);
     expect(body).not.toContain('pay-to');
     const read = readFormat(body);
     expect(read.kind === 'present' && read.value.schemaVersion).toBe(4);
     expect(read.kind === 'present' && read.value.reward.amount).toBe(5);
   }));
 
-  it('status says nothing once PayPal took the payment', () => unpostedFixture(({ repo, scratch, pr }) => {
+  it('status says paid once PayPal took the payment', () => unpostedFixture(({ repo, scratch, pr }) => {
     rewarded(scratch, board);
     routes({});
     const id = post(repo);
@@ -74,7 +74,7 @@ describe('against a board', { timeout: 180000 }, () => {
     readBoardFacts(repo);
     const status = renderStatus(repo, { id });
     expect(status).toContain('accepted: #1 by @solver1');
-    expect(status).not.toContain('Payment:');
+    expect(status).toContain('Payment: $5 to @solver1, paid.');
   }));
 
   it('an owed payment shows in the overview and when asked about the bounty', () => unpostedFixture(({ repo, scratch, pr }) => {

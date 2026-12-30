@@ -151,7 +151,7 @@ describe('take (BT117)', { timeout: 120000 }, () => {
 });
 
 describe('status of a taken bounty with nothing submitted (BT117)', { timeout: 120000 }, () => {
-  it('the website names an accepted solution: "closed, #<n> was accepted"', async () => {
+  it('the website names an accepted solution: "#<n> was accepted"', async () => {
     const { id, base } = postedWorld();
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
     const ended = await websiteAnswer(id, async (run: Run) => {
@@ -162,7 +162,7 @@ describe('status of a taken bounty with nothing submitted (BT117)', { timeout: 1
     withBoard(({ state, update }) => {
       const { workspace } = takeAndCommit(update, id);
       serve(id, ended);
-      expect(attemptStatus(id)).toBe(`${id} closed, #3 was accepted`);
+      expect(attemptStatus(id)).toBe(`${id}: #3 was accepted`);
       expect(workspace).toBeTruthy();
     });
   });
@@ -188,7 +188,7 @@ describe('status of a taken bounty with nothing submitted (BT117)', { timeout: 1
     });
   });
 
-  it('closed on GitHub, accepted by an owner comment, the website not yet knowing: "closed, #<n> was accepted"', async () => {
+  it('closed on GitHub, accepted by an owner comment, the website not yet knowing: "#<n> was accepted"', async () => {
     const { id, base } = postedWorld();
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
     withBoard(({ waitingPr, state, update }) => {
@@ -200,11 +200,11 @@ describe('status of a taken bounty with nothing submitted (BT117)', { timeout: 1
         issues: state().issues.map(issue => ({ ...issue, state: 'closed' })),
         comments: [...state().comments, { body: `omakase accept ${id} #${number} ${waitingPr}`, user: { login: 'owner' }, created_at: '2026-11-05T01:00:00Z' }],
       });
-      expect(attemptStatus(id)).toBe(`${id} closed, #${number} was accepted`);
+      expect(attemptStatus(id)).toBe(`${id}: #${number} was accepted`);
     });
   });
 
-  it('closed on GitHub, merged into the bounty branch with no comment, the website not yet knowing: "closed, #<n> was accepted"', async () => {
+  it('closed on GitHub, merged into the bounty branch with no comment, the website not yet knowing: "#<n> was accepted"', async () => {
     const { id, base } = postedWorld();
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
     withBoard(({ bare, waitingPr, state, update }) => {
@@ -214,7 +214,7 @@ describe('status of a taken bounty with nothing submitted (BT117)', { timeout: 1
       // and only an accept comment chooses that one).
       update({ prs: state().prs.map(pr => ({ ...pr, user: { login: 'someone' }, merge_commit_sha: 'b'.repeat(40) })), issues: state().issues.map(issue => ({ ...issue, state: 'closed' })) });
       git(bare, ['update-ref', `refs/heads/box-bounty/${id}`, waitingPr]);
-      expect(attemptStatus(id)).toBe(`${id} closed, #${number} was accepted`);
+      expect(attemptStatus(id)).toBe(`${id}: #${number} was accepted`);
     });
   });
 
@@ -228,13 +228,13 @@ describe('status of a taken bounty with nothing submitted (BT117)', { timeout: 1
     });
   });
 
-  it('neither the website nor GitHub can be read: "in progress in <folder>; GitHub could not be read"', async () => {
+  it('neither the website nor GitHub can be read: "GitHub could not be read", with no stage', async () => {
     const { id, base } = postedWorld();
     serve(id, await websiteAnswer(id, async (run: Run) => { await postedRow(run, id, base); }));
     withBoard(({ state, update }) => {
-      const { workspace } = takeAndCommit(update, id);
+      takeAndCommit(update, id);
       update({ ghFailure: { on: 'issues/1', stderr: 'HTTP 503: Service Unavailable', exit: 1 } });
-      expect(attemptStatus(id)).toBe(`${id} in progress in ${workspace}; GitHub could not be read`);
+      expect(attemptStatus(id)).toBe(`${id}: GitHub could not be read; next: omakase-box status ${id}`);
     });
   });
 });

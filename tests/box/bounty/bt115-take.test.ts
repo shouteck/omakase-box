@@ -1,6 +1,6 @@
 // BT115: `take` writes nothing to GitHub. It reads the bounty from the board, clones the bounty branch into a new folder
 // (a public clone, in Git's foreign mode) and makes the local branch box-solve/<id> there. Against the stand-in GitHub,
-// every request the stand-in receives is counted: a take makes none, so a count that moves is a write or a read by mistake.
+// every request the stand-in receives is kept: a take only reads, so a request that names a method is a write by mistake.
 import { setBoardAddress } from './test-env.js';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -35,16 +35,18 @@ function listed(bare: string, id: string, over: Record<string, unknown> = {}): s
   setBoardAddress(board);
   return base;
 }
-const githubCalls = (calls: string[][]): string[] => calls.map(call => call.join(' '));
+// The waiting pull request is another account's: the signed-in one has none to continue.
+const OTHERS = { prAuthor: 'someone' };
+const writes = (calls: string[][]): string[] => calls.filter(call => call.includes('--method')).map(call => call.join(' '));
 
 describe('take writes nothing to GitHub (BT115)', { timeout: 120000 }, () => {
-  it('a repository the solver can push to: one folder on box-solve/<id> at the bounty commit; no request reaches GitHub', () => postedFixture(({ bare, id, state }) => {
+  it('a repository the solver can push to: one folder on box-solve/<id> at the bounty commit; nothing is written to GitHub', () => postedFixture(({ bare, id, state }) => {
     const base = listed(bare, id);
     const before = state().calls.length;
     const pulls = state().prs.length;
     const result = takeBounty(id);
     expect(result.kind).toBe('taken');
-    expect(githubCalls(state().calls.slice(before))).toEqual([]);
+    expect(writes(state().calls.slice(before))).toEqual([]);
     expect(state().prs).toHaveLength(pulls);
     expect(git(bare, ['for-each-ref', '--format=%(refname)', 'refs/heads/box-solve/'])).toBe('');
     if (result.kind !== 'taken') return;
@@ -54,7 +56,7 @@ describe('take writes nothing to GitHub (BT115)', { timeout: 120000 }, () => {
     expect(git(workspace, ['status', '--porcelain'])).toBe('');
     expect(JSON.parse(readFileSync(join(workspace, '.git', 'omakase-box', 'take.json'), 'utf8'))).toEqual({ id, repository: 'owner/project', baseCommit: base, issue: 1, poster: 'owner' });
     expect(loadTaken(id)).toEqual({ id, repository: 'owner/project', baseCommit: base, issue: 1, poster: 'owner', workspace });
-  }));
+  }, OTHERS));
 
   it('prints exactly the four lines: Taken, Folder, the protective sentence, and the next step', () => postedFixture(({ bare, id }) => {
     listed(bare, id);
@@ -66,18 +68,18 @@ describe('take writes nothing to GitHub (BT115)', { timeout: 120000 }, () => {
       'This is a stranger\'s code. Work only in this folder, with no credentials in reach.',
       `next: commit your work there, then omakase-box submit ${id}`
     ]);
-  }));
+  }, OTHERS));
 
-  it('a repository the solver cannot push to: still no fork, and no request for one', () => postedFixture(({ bare, id, update, state, scratch }) => {
+  it('a repository the solver cannot push to: still no fork, and no write to GitHub', () => postedFixture(({ bare, id, update, state, scratch }) => {
     listed(bare, id);
     update({ push: false, account: 'solver1' });
     git(scratch, ['init', '--quiet', '--bare', join(scratch, 'fork.git')]);
     const before = state().calls.length;
     takeBounty(id);
-    expect(githubCalls(state().calls.slice(before))).toEqual([]);
+    expect(writes(state().calls.slice(before))).toEqual([]);
     expect(state().forked).toBeUndefined();
     expect(git(join(scratch, 'fork.git'), ['for-each-ref', '--format=%(refname)'])).toBe('');
-  }));
+  }, OTHERS));
 
   it('taking again while the folder exists refuses already-taken and names the folder; a folder that is gone is taken again', () => postedFixture(({ bare, id }) => {
     listed(bare, id);
@@ -89,11 +91,11 @@ describe('take writes nothing to GitHub (BT115)', { timeout: 120000 }, () => {
     const again = takeBounty(id);
     expect(again.kind).toBe('taken');
     if (again.kind === 'taken') expect(existsSync(again.workspace)).toBe(true);
-  }));
+  }, OTHERS));
 
   it('the take is at the branch\'s present tip, whatever commit the board\'s answer names', () => postedFixture(({ bare, id }) => {
     listed(bare, id, { answer: { branch: `box-bounty/${id}`, base_commit: 'b'.repeat(40) } });
     takeBounty(id);
     expect(loadTaken(id)?.baseCommit).toBe(git(bare, ['rev-parse', `refs/heads/box-bounty/${id}`]));
-  }));
+  }, OTHERS));
 });

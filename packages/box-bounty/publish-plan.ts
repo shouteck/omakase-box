@@ -1,4 +1,4 @@
-import { remoteUrl,invalid } from './gh.js';
+import { remoteUrl,invalid, refuseIfUnreachable } from './gh.js';
 import { spawnSync } from 'node:child_process';
 import { BountyRefused } from './errors.js';
 import { git,gitBlob,gitOutcome,gitProgram,gitRefsWrite,ownerGitOutcome } from './git.js';
@@ -36,6 +36,7 @@ function remoteTips(root: string, repository: string, id: string): string[] {
   const fetch = gitOutcome(root, ['fetch', '--no-tags', '--no-recurse-submodules', remoteUrl(repository), `+refs/heads/*:${held}/heads/*`, `+refs/tags/*:${held}/tags/*`]);
   if (fetch.status !== 0 || fetch.error !== undefined) {
     dropTipRefs(root, id);
+    refuseIfUnreachable(fetch.stderr);
     return invalid('github-git-failed', 'Git could not read what the GitHub repository has; next: check signed-in Git and rerun the same command');
   }
   const tips = gitOutcome(root, ['for-each-ref', '--format=%(objectname)', held]);

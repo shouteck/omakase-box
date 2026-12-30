@@ -6,7 +6,7 @@ import { BountyRefused } from './errors.js';
 import { boardAddress, readBountyDetail, tellAccepted, websiteDisputed, websiteRecord, type Told, type WebsiteRecord } from './board.js';
 import { acceptText, answerOf, decisionOf, samePerson, type Account, type Answer, type Decision } from './decisions.js';
 import { boundAmount } from './format.js';
-import { api, isObject, login, pagesOnce, signedAccount } from './gh.js';
+import { api, invalid, isObject, login, pagesOnce, readOnlyApi, signedAccount } from './gh.js';
 import { checkedPaying, paymentLine, requireStatedReward, type Paying } from './pay.js';
 import { solverPayee } from './untrusted.js';
 import { bountyPulls, mergedSolutions, mergedWords, posterOf, pullFacts, type MergedSolution } from './merged-solutions.js';
@@ -104,6 +104,14 @@ const issueOf = (root: string, repository: string, number: number): Record<strin
   if (!isObject(issue) || (issue['state'] !== 'open' && issue['state'] !== 'closed')) throw new BountyRefused('github-response-invalid', 'GitHub returned an unreadable issue; nothing was sent; next: check gh and run the same command again');
   return issue;
 };
+
+/** The bounty's issue on GitHub, read now: open or closed. A read GitHub refuses is refused with GitHub's own reason (BT117). */
+export function issueStateOf(root: string, repository: string, number: number): 'open' | 'closed' {
+  const issue = readOnlyApi(root, `repos/${repository}/issues/${number}`);
+  const state = isObject(issue) ? issue['state'] : undefined;
+  if (state === 'open' || state === 'closed') return state;
+  return invalid('github-response-invalid', `GitHub did not say issue #${number} on ${repository} is open or closed; nothing changed; next: check gh auth status, then run the same command again`);
+}
 
 export function setIssueState(root: string, repository: string, number: number, state: 'open' | 'closed'): void {
   if (issueOf(root, repository, number)['state'] === state) return;
@@ -262,7 +270,8 @@ export function checkAccept(root: string, id: string, n: number, commit: string,
 
 /**
  * BT107: the last line of `look` on a posted bounty: what accepting means, before anyone does. Nothing accepted: accept,
- * and the owed amount rides only with a reward. Otherwise the accepted solution is named, followed by `close` while the
+ * and the owed amount rides only with a reward; empty, no line, when the issue is closed and so is the pull request, without
+ * a merge. Otherwise the accepted solution is named, followed by `close` while the
  * issue is open (AC1).
  */
 export function mergeMeaningLine(root: string, record: BountyRecord, attempt: { readonly n: number; readonly commit: string; readonly author?: string }): string {
@@ -270,9 +279,15 @@ export function mergeMeaningLine(root: string, record: BountyRecord, attempt: { 
   if (accepted !== null) {
     return record.github.issueState === 'closed' ? `next: #${accepted.n} is accepted` : `#${accepted.n} is accepted\nnext: omakase-box close ${record.id}`;
   }
+  if (record.github.issue !== null && closedUnmerged(root, record.github.repository, record.github.branch, attempt.n)
+    && issueStateOf(root, record.github.repository, record.github.issue.number) === 'closed') return '';
   const amount = boundAmount(record) ?? 0;
   const owed = amount > 0 ? ` (you then owe ${solverPayee(attempt.author ?? null)} $${amount})` : '';
   return `next: omakase-box accept ${record.id} ${attempt.n} ${attempt.commit.slice(0, 7)}${owed}`;
+}
+
+function closedUnmerged(root: string, repository: string, branch: string, n: number): boolean {
+  return bountyPulls(root, repository, branch).some(pull => isObject(pull) && pull['number'] === n && pull['state'] === 'closed' && typeof pull['merged_at'] !== 'string');
 }
 
 /** Whether GitHub marks pull request n merged. A pull request GitHub no longer has is not; any other failed read is no answer. */

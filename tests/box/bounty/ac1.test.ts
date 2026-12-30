@@ -116,10 +116,11 @@ describe('AC1 — accept records the choice, close ends the bounty', { timeout: 
     expect((statusDocument(g.repo, { id: g.id }, () => {}) as unknown as { bounties: Listed[] }).bounties).toMatchObject([{ next: null }]);
   }));
 
-  it('posting the same task again shows the accepted bounty while it is not closed', reward(g => {
+  it('posting the same task again is refused while the accepted bounty is not closed', reward(g => {
     const sha = g.pr('solver');
     acceptBounty(g.repo, g.id, 1, sha);
-    expect(postBounty({ root: g.repo, taskPath: join(g.repo, 'TASK.md'), reward: '5' })).toMatchObject({ outcome: 'already-open', found: { id: g.id } });
+    expect(() => postBounty({ root: g.repo, taskPath: join(g.repo, 'TASK.md'), reward: '5' })).toThrow(expect.objectContaining({ reason: 'already-open',
+      message: `${g.id} has an accepted solution and is not closed yet; nothing was posted; next: omakase-box close ${g.id}, then post again` }));
     expect(g.state().issues).toHaveLength(1);
   }));
 });

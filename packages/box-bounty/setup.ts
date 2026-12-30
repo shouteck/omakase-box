@@ -5,7 +5,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { UNKNOWN_USAGE } from './args.js';
 import { refusalDocument } from './json.js';
 import { INSTALL_SPEC, PACKAGE_REMOVE, SKILL_MARKER, SKILL_MARKER_OLD, SKILL_TEXT } from './wording.js';
@@ -24,10 +24,16 @@ const removeFolders = (home: string): { folder: string; shown: string }[] => [
   { folder: join(home, ...CLAUDE_SKILLS, SKILL), shown: CLAUDE },
 ];
 
-// An `omakase-box` from npx's own cache is gone with the cache, so it does not count as installed.
-function boxOnPath(): boolean {
+// The omakase-box that is really installed, or null. npx puts its own copy first on PATH for one run, from its cache or a
+// node_modules/.bin, so those folders do not count.
+function installedBox(): string | null {
   const names = process.platform === 'win32' ? ['omakase-box.cmd', 'omakase-box.exe', 'omakase-box'] : ['omakase-box'];
-  return (process.env['PATH'] ?? '').split(delimiter).some(dir => dir !== '' && !/[\\/]_npx[\\/]/.test(dir) && names.some(name => existsSync(join(dir, name))));
+  for (const dir of (process.env['PATH'] ?? '').split(delimiter)) {
+    if (dir === '' || /[\\/]_npx[\\/]|[\\/]node_modules[\\/]\.bin(?:[\\/]|$)/.test(dir)) continue;
+    const found = names.map(name => resolve(dir, name)).find(path => existsSync(path));
+    if (found !== undefined) return found;
+  }
+  return null;
 }
 
 // The version of the running omakase-box: the package.json beside the bundle this code is in (dist/cli.js -> ../package.json).
@@ -37,11 +43,11 @@ export function runningVersion(): string {
   } catch { return 'unknown'; }
 }
 
-// The version of the omakase-box on PATH (`omakase-box --version`), or null when it cannot say.
-function pathVersion(): string | null {
+// The version of the installed omakase-box (`omakase-box --version`, by its full path), or null when it cannot say.
+function installedVersion(path: string): string | null {
   const run = process.platform === 'win32'
-    ? spawnSync('cmd.exe', ['/d', '/s', '/c', 'omakase-box', '--version'], { encoding: 'utf8', windowsHide: true })
-    : spawnSync('omakase-box', ['--version'], { encoding: 'utf8' });
+    ? spawnSync('cmd.exe', ['/d', '/s', '/c', `""${path}" --version"`], { encoding: 'utf8', windowsHide: true, windowsVerbatimArguments: true })
+    : spawnSync(path, ['--version'], { encoding: 'utf8' });
   if (run.status !== 0) return null;
   return /(\d+(?:\.\d+)+)\s*$/.exec((run.stdout ?? '').trim())?.[1] ?? null;
 }
@@ -58,10 +64,11 @@ function compareVersions(a: string, b: string): number {
 
 interface ToolResult { readonly line: string; readonly installed: boolean; readonly updateFailed: boolean }
 
-// The tool: install when it is not there; update when the one on PATH is older (or cannot say its version); else leave it.
+// The tool: install when it is not there; update when the installed one is older (or cannot say its version); else leave it.
 function installBox(running: string): ToolResult {
-  const onPath = boxOnPath();
-  const old = onPath ? pathVersion() : null;
+  const installed = installedBox();
+  const onPath = installed !== null;
+  const old = installed === null ? null : installedVersion(installed);
   if (onPath && running !== 'unknown' && old !== null && compareVersions(old, running) >= 0) return { line: 'omakase-box: up to date', installed: true, updateFailed: false };
   const spec = process.env['BOX_SETUP_PACKAGE'] ?? `${INSTALL_SPEC}@${running}`;
   const args = ['install', '-g', spec, '--no-audit', '--no-fund'];
@@ -115,7 +122,7 @@ export function runSetup(): string[] {
 // Re-running refreshes our skill (as the tools this one is modelled on do), so the text says that edits to it are replaced.
 export const SETUP_USAGE: readonly string[] = [
   'usage: omakase-box setup [--remove]',
-  `  puts omakase-box on this machine (installs it, or updates it when the one on PATH is older) and writes one small skill, SKILL.md, in its own folder named ${SKILL}: ${SHARED}, and ${CLAUDE} when ~/.claude exists.`,
+  `  puts omakase-box on this machine (installs it, or updates it when the installed one is older) and writes one small skill, SKILL.md, in its own folder named ${SKILL}: ${SHARED}, and ${CLAUDE} when ~/.claude exists.`,
   '  this is the bundled install; if you installed the skill with npx skills add shouteck/omakase-skills, just run npm install -g omakase-box for the CLI when needed.',
   '  a skill folder of that name that is not ours is left as it is. Running setup again refreshes our skill: edits to it are replaced, so keep your own skills in their own folders.',
   `  --remove takes our skill away from ${SHARED} and ${CLAUDE}, only where it carries our marker; the command itself stays: ${PACKAGE_REMOVE}.`,

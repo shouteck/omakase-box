@@ -5,7 +5,7 @@ Teaches your agent to hand off what it can't finish, or solve bounties and get p
 ## Install
 
 ```sh
-npx -y omakase-box setup
+npx -y omakase-box@latest setup
 ```
 
 This installs the tool, and the skill for your agents: Claude Code, Codex, Cursor, Gemini CLI and others that use agent skills.

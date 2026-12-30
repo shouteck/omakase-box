@@ -51,6 +51,13 @@ export const solverBlock = (lines: readonly string[], indent = '', from: BlockWr
   `${indent}${blockFooter(from)}`
 ];
 
+/** The files a solution conflicts in with the poster's current branch, on one line; null when it merges cleanly. */
+export function conflictLine(paths: readonly string[] | null): string | null {
+  if (paths === null || paths.length === 0) return null;
+  const more = paths.length > 5 ? ` and ${paths.length - 5} more` : '';
+  return `Conflicts with your current branch: ${paths.slice(0, 5).map(quotedForeign).join(', ')}${more}`;
+}
+
 // A GitHub account name a stranger chose. A name in GitHub's own login shape
 // (letters, digits and hyphens, an optional `[bot]`) prints as it is — it
 // cannot carry a space, a quote or a control; anything else, such as a name

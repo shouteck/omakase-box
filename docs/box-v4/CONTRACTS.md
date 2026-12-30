@@ -176,7 +176,7 @@ A refusal is a `BountyRefused` (`errors.ts:5`) whose first argument is a stable 
 - PL5. Every command takes `--json` and prints one document on standard output (BT61); a refusal or usage error under `--json` is `box-bounty/refusal@1` with the exit code it has without; text without `--json` is byte-identical (`bt61.test.ts`, `bt61-text.test.ts`, `bt61-journey.test.ts`, `bt61-agreement.test.ts`, `bt61-boundary.test.ts`).
 - PL6. Every refusal is named — `BountyRefused` carries a machine-readable reason (`errors.ts`; k29-arg-refusals checks names).
 
-**Refusals.** `git-missing`, `git-too-old`, `github-cli-missing`, `github-cli-too-old`, `github-cli-unsafe`, `github-not-signed-in`, `github-rate-limited`, `github-permission-denied`, `github-repository-missing`, `github-unavailable`, `github-unreachable` (named from status, headers and safe markers, BT50), `github-command-failed` (the fallback), `github-response-invalid`, `github-git-failed`, `github-visibility-unreadable`, `github-push-denied`, `bounty-ambiguous`.
+**Refusals.** `git-missing`, `git-too-old`, `github-cli-missing`, `github-cli-too-old`, `github-cli-unsafe`, `github-not-signed-in`, `github-rate-limited`, `github-permission-denied`, `github-repository-missing`, `github-unavailable`, `github-unreachable` (named from status, headers and safe markers, BT50), `github-command-failed` (the fallback), `github-response-invalid`, `github-git-failed`, `github-visibility-unreadable`, `github-push-denied`, `already-open`, `bounty-ambiguous`.
 
 **Scale target.** — (process-start budget instead: `k14-start-budget.test.ts` pins per-command Git/gh starts).
 

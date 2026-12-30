@@ -103,6 +103,8 @@ export function requireStatedReward(record: BountyRecord, reward: string | undef
   const amount = boundAmount(record) ?? 0;
   const stated = reward === undefined ? undefined : wholeDollars('--reward', reward);
   if (stated !== undefined ? stated !== amount : doubted) {
-    throw new BountyRefused('reward-edited', `another account edited this bounty; it now promises $${amount}; next: ${retry} --reward ${amount}`);
+    throw new BountyRefused('reward-edited', doubted
+      ? `another account edited this bounty; it now promises $${amount}; next: ${retry} --reward ${amount}`
+      : `the reward is $${amount}, not $${stated}; nothing was sent`);
   }
 }

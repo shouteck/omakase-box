@@ -4,12 +4,13 @@
 // request is made until `submit`. The tool never runs the poster's code: the agent runs tests in the workspace.
 // The one thing kept of a take is take.json inside the clone's .git: written once, never updated.
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { readBountyDetail } from './board.js';
+import { ownPull, type OwnPull } from './attempt.js';
+import { boardUnreachable, readBountyDetail } from './board.js';
 import { BountyRefused } from './errors.js';
-import { isObject, READABLE_LOGIN, remoteUrl } from './gh.js';
-import { git } from './git.js';
+import { gitFromGitHub, isObject, READABLE_LOGIN, remoteUrl, signedAccount } from './gh.js';
+import { git, mergeBase } from './git.js';
 import { repositoryAddress } from './repository.js';
 
 /** What a take keeps, and the folder it is kept in. */
@@ -82,6 +83,7 @@ export function issueLink(bounty: Record<string, unknown>): { readonly url: stri
 
 export function bountyFacts(id: string): Facts {
   const read = readBountyDetail(id);
+  if ('failed' in read && read.down === true) throw boardUnreachable();
   if ('failed' in read) throw new BountyRefused('board-unread', `${id} could not be read from Omakase Box: ${read.failed}; nothing was taken; next: check the id with omakase-box discover`);
   const b = isObject(read.detail['bounty']) ? read.detail['bounty'] : {};
   const repository = isObject(b['repository']) && typeof b['repository']['name'] === 'string' ? repositoryAddress(b['repository']['name']) : null;
@@ -118,6 +120,18 @@ const existsRefusal = (id: string): BountyRefused => {
     : new BountyRefused('already-taken', `${id} is already taken, in ${folder}; nothing changed; next: work there, or delete the folder to give up`);
 };
 
+/** The signed-in account's open pull request for the bounty, or null. Without a usable sign-in there is none to continue;
+    any other failed read refuses, so a submitted solution is not passed over unread. */
+function openSubmission(repository: string, id: string): (OwnPull & { readonly headRepository: string }) | null {
+  try {
+    const pull = ownPull(tmpdir(), repository, id, signedAccount(tmpdir()));
+    return pull?.state === 'open' && pull.headRepository !== null ? { ...pull, headRepository: pull.headRepository } : null;
+  } catch (error) {
+    if (error instanceof BountyRefused && ['github-not-signed-in', 'github-cli-missing', 'github-cli-too-old'].includes(error.reason)) return null;
+    throw error;
+  }
+}
+
 export function takeBounty(id: string): TakeResult {
   if (!ID.test(id)) throw new BountyRefused('bounty-id-invalid', `"${id.slice(0, 40)}" is not a bounty id; nothing was taken; next: an id from omakase-box discover, such as bt-0123456789ab`);
   const workspace = workFolder(id);
@@ -126,6 +140,7 @@ export function takeBounty(id: string): TakeResult {
   if (!facts.open) throw new BountyRefused('bounty-not-open', `${id} is no longer open on Omakase Box; nothing was taken; next: omakase-box discover for open ones`);
   // The take keeps the issue and the poster, so an answer without them is not a bounty that can be taken.
   if (facts.issueNumber === null || !READABLE_LOGIN.test(facts.owner)) throw new BountyRefused('board-unread', `Omakase Box's answer for ${id} did not read as a bounty; nothing was taken; next: check the id with omakase-box discover`);
+  const submitted = openSubmission(facts.repository, id);
   const root = dirname(workspace);
   // What this run makes is removed again if the take fails halfway (BT117); nothing else is ever removed.
   const madeRoot = !existsSync(root);
@@ -140,14 +155,19 @@ export function takeBounty(id: string): TakeResult {
   }
   try {
     // A public clone of the bounty branch only, in Git's foreign mode: no hook, filter or merge driver runs. Git clones into an empty folder.
-    git(root, ['clone', '--quiet', '--no-tags', '--single-branch', '--branch', facts.bountyBranch, remoteUrl(facts.repository), workspace]);
-    const base = git(workspace, ['rev-parse', 'HEAD']);
+    gitFromGitHub(root, ['clone', '--quiet', '--no-tags', '--single-branch', '--branch', facts.bountyBranch, remoteUrl(facts.repository), workspace]);
+    const tip = git(workspace, ['rev-parse', 'HEAD']);
     const branch = `box-solve/${id}`;
-    git(workspace, ['switch', '--quiet', '-c', branch]);
+    // With a submission open, the local branch starts at that pull request's head, so `submit` updates it; the solver's work
+    // is then counted from where it left the bounty branch.
+    if (submitted !== null) gitFromGitHub(workspace, ['fetch', '--quiet', '--no-tags', remoteUrl(submitted.headRepository), `refs/heads/${submitted.headBranch}`]);
+    git(workspace, ['switch', '--quiet', '-c', branch, ...(submitted === null ? [] : ['FETCH_HEAD'])]);
+    const base = submitted === null ? tip : mergeBase(workspace, tip, 'HEAD') ?? tip;
     mkdirSync(join(workspace, '.git', 'omakase-box'), { recursive: true });
     writeFileSync(join(workspace, '.git', 'omakase-box', 'take.json'), `${JSON.stringify({ id, repository: facts.repository, baseCommit: base, issue: facts.issueNumber, poster: facts.owner }, null, 2)}\n`);
     return { kind: 'taken', repository: facts.repository, branch, bountyBranch: facts.bountyBranch, baseCommit: base, workspace, reward: facts.reward, lines: [
       `Taken: ${id}`,
+      ...(submitted === null ? [] : [`Continues your pull request #${submitted.number}.`]),
       `Folder: ${workspace}`,
       'This is a stranger\'s code. Work only in this folder, with no credentials in reach.',
       `next: commit your work there, then omakase-box submit ${id}`

@@ -11,7 +11,7 @@ import { solverPayee } from './untrusted.js';
 import { GIT_LEAST } from './git.js';
 import { GH_LEAST } from './gh.js';
 import { refreshGitHubStatus } from './collect.js';
-import { boardLine,closedPayLines,payLine,readBoardFacts } from './board.js';
+import { aboveMaximum,boardLine,closedPayLines,payLine,readBoardFacts } from './board.js';
 import { listRecords,loadRecord } from './record.js';
 import { readAccountBounties,type ClosedBounty } from './rebuild.js';
 import type { BountyRecord,ListedBounty } from './record.js';
@@ -100,7 +100,7 @@ const ageClause = (record: BountyRecord): string => {
 
 // The one `next:` command a bounty prints, shared by the text status and the status --json document (BT19); null when
 // the bounty is finished.
-export const nextStep = (record: BountyRecord): string | null => {
+export const nextStep = (record: BountyRecord, unlisted = false): string | null => {
   const id = record.id;
   if (record.stage === 'posting') return `omakase-box post --task ${record.content?.task.file === 'standard input' ? '-' : '<file>'} --reward ${record.reward?.amount}, or omakase-box close ${id}`;
   const open = record.github.issueState !== 'closed';
@@ -112,7 +112,7 @@ export const nextStep = (record: BountyRecord): string | null => {
   if (waiting.length > 0) return `omakase-box accept ${id} ${waiting.length === 1 ? `${waiting[0]!.n} ${waiting[0]!.commit.slice(0, 12)}` : '<number> <commit>'}`;
   if (!open) return null;
   return record.github.availablePullRequests?.length === 0
-    ? `wait for a submitted solution — omakase-box status ${id} reads GitHub again`
+    ? unlisted ? null : `wait for a submitted solution — omakase-box status ${id} reads GitHub again`
     : `omakase-box look ${id} <number> shows a pull request's change; omakase-box accept ${id} <number> <commit> accepts it`;
 };
 
@@ -162,6 +162,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
       if (accepted !== undefined) lines.push(`      accepted: #${accepted.n} by ${solverPayee(accepted.solver)}${record.landed === true ? ', merged on GitHub' : ''}`);
       const unchosen = record.merged ?? [];
       if (unchosen.length > 0) lines.push(`      ${mergedWords(unchosen)}`);
+      const unlisted = aboveMaximum(repoRoot, record);
       const answers = record.github.answers;
       if (answers !== undefined) {
         if (options.full) lines.push(`      outside state recorded ${answers.at}: issue ${record.github.issueState}`);
@@ -171,11 +172,12 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
         for (const line of answers.text.split('\n')) {
           if (!options.full && line.startsWith('GitHub answers for ')) continue;
           // BT112: with merged solutions waiting for a choice, nothing is open to wait for: the line is not said.
-          if (notAccepted(record).length > 0 && line.trim() === 'none open; wait for one or close the bounty') continue;
+          // Nor when the website does not list the bounty for the maximum.
+          if ((notAccepted(record).length > 0 || unlisted) && line.trim() === 'none open; wait for one or close the bounty') continue;
           lines.push(`      ${options.full ? line : noCommands(line)}`);
         }
       }
-      const next = nextStep(record);
+      const next = nextStep(record, unlisted);
       if (next !== null) lines.push(`      next: ${next}`);
       lines.push(...unavailableLines(record));
       const board = boardLine(repoRoot, record);
@@ -192,7 +194,7 @@ export function renderStatus(repoRoot: string, options: { readonly id?: string; 
   // Past the limit the compact view names only the most recently closed — `status --full` keeps the whole list.
   else if (shown.length < endedTotal) lines.push(`ended (${endedTotal} total, ${ENDED_OVERVIEW_LIMIT} most recent): ${shown.join(', ')}; all ${endedTotal}: omakase-box status --full`);
   else lines.push(`ended: ${shown.join(', ')}`);
-  const paying = closedPayLines(closed.slice(0, ENDED_OVERVIEW_LIMIT).map(entry => entry.id));
+  const paying = closedPayLines(closed.slice(0, ENDED_OVERVIEW_LIMIT).map(entry => entry.id), true);
   for (const [id, line] of paying) lines.push(`  ${id} ${line}`);
   // A closed bounty that was asked for by id: how it stands.
   for (const record of options.id === undefined ? [] : ended) {

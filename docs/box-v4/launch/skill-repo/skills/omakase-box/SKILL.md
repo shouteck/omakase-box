@@ -13,7 +13,7 @@ metadata:
 If `omakase-box` is not installed:
 
 ```bash
-npx -y omakase-box setup
+npx -y omakase-box@latest setup
 ```
 
 ## Post a bounty

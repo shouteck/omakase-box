@@ -203,7 +203,7 @@ describe('P3: the tool stores nothing of its own', { timeout: 240000 }, () => {
     update({ ghFailure: { on: `pulls?state=all&base=box-bounty/${id}`, stderr: 'HTTP 503: Service Unavailable', exit: 1 } });
     expect(() => submitTakenResult(id)).toThrow();
     expect(git(bare, ['for-each-ref'])).toBe(before);
-    expect(attemptStatus(id)).toBe(`${id} in progress in ${workspace}; GitHub could not be read`);
+    expect(attemptStatus(id)).toBe(`${id}: GitHub could not be read; next: omakase-box status ${id}`);
   }));
 
   it('a take file that is broken, names another bounty, or sits behind a symlinked .git is refused by name, and nothing is sent', () => taken(({ id, bare, workspace, state }) => {

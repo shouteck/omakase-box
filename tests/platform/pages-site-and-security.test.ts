@@ -118,13 +118,13 @@ describe('the pages', () => {
     const { page, close } = await fresh();
     await visit(page, '/start/');
     // The install line is the one the Get started page prints (its copy button copies it).
-    const install = ['npx -y omakase-box setup'];
+    const install = ['npx -y omakase-box@latest setup'];
     expect(await page.locator('main').innerText()).toContain(install[0]);
     await close();
     const clone = join(PACKAGE, '../..');
     const lines = /## Build\r?\n[\s\S]*?```bash\r?\n([\s\S]*?)```/.exec(readFileSync(join(clone, 'CONTRIBUTING.md'), 'utf8'))![1]!.trim().split(/\r?\n/);
     // The page, the release job and the README inside the package name one address.
-    expect(install).toEqual(['npx -y omakase-box setup']);
+    expect(install).toEqual(['npx -y omakase-box@latest setup']);
     expect(readFileSync(join(clone, 'README.md'), 'utf8')).toContain(install[0]!);
     expect(lines).toHaveLength(7);
     expect(lines[0]).toBe('git clone https://github.com/shouteck/omakase-box');
@@ -669,7 +669,7 @@ describe('PF41: the empty board says what will be here and how one gets here', (
       const command = page.locator('.cmdl button');
       await command.click();
       await expect.poll(() => command.innerText()).toBe('Copied');
-      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('npx -y omakase-box setup');
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('npx -y omakase-box@latest setup');
       await expect.poll(() => command.innerText(), { timeout: 3000 }).toBe('Copy');
 
       const prompt = page.locator('.flow.show .bar button');

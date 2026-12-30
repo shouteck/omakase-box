@@ -157,7 +157,7 @@ describe('submit (BT115)', { timeout: 120000 }, () => {
     expect(() => submitTakenResult(id)).toThrow(expect.objectContaining({ reason: 'bounty-not-open' }));
     expect(git(bare, ['for-each-ref'])).toBe(branches);
     expect(state().prs).toHaveLength(pulls);
-    expect(attemptStatus(id)).toBe(`${id} closed, #7 was accepted`);
+    expect(attemptStatus(id)).toBe(`${id}: #7 was accepted`);
   }));
 
   it('a second submit with nothing new says Already submitted, with the same pull request', () => postedFixture(({ bare, id, update }) => {

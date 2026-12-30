@@ -230,7 +230,8 @@ describe('status', { timeout: 180000 }, () => {
     });
     readBoardFacts(repo);
     const said = renderStatus(repo, { id }).split('\n').filter(line => /^ *(?:payment:|board:|pay:)/i.test(line)).map(line => line.trim());
-    expect(said).toEqual(expected === null ? [] : [`${expected}${board}/b/${id}/`]);
+    // Null: paid, and the line names no page.
+    expect(said).toEqual([expected === null ? 'Payment: $5 to @solver1, paid.' : `${expected}${board}/b/${id}/`]);
   }, undefined, undefined, 5));
 
   it('a merged bounty whose payment is in dispute says so', () => fixture(({ repo, id, scratch, pr }) => {

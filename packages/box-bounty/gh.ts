@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { resolveProgram } from './program.js';
 import { BountyRefused } from './errors.js';
 import { GH_LEAST, ghMissing } from './github-auth.js';
-import { forgetReads, gitOutcome, readOnce, atCommandStart } from './git.js';
+import { forgetReads, git, GitFailed, gitOutcome, readOnce, atCommandStart } from './git.js';
 import { requireRepository } from './repository.js';
 import { escapeControls } from './notice.js';
 
@@ -140,7 +140,27 @@ function rateLimitEnd(headers: ReadonlyMap<string, string>, now: number): number
 }
 
 const RATE_MARKER = /rate limit|secondary rate|abuse/i;
-const NETWORK_MARKER = /could not resolve host|no such host|dial tcp|connection (?:refused|reset|timed out)|i\/o timeout|network is unreachable|tls handshake|unexpected eof/i;
+const NETWORK_MARKER = /error connecting to |could not resolve host|no such host|dial tcp|connection (?:refused|reset|timed out)|i\/o timeout|network is unreachable|tls handshake|unexpected eof/i;
+
+const unreachable = (): BountyRefused => new BountyRefused('github-unreachable', 'GitHub could not be reached or did not answer in time; next: check the connection, then rerun the same command');
+
+// Git's words when the connection is the cause of a failed clone, fetch, push or ls-remote. The server's own "remote:"
+// lines are left out of the reading.
+const GIT_NETWORK = /could not resolve (?:host|proxy)|failed to connect to|couldn't connect to|connection (?:refused|reset|timed out|was reset)|operation timed out|network is (?:unreachable|down)|no route to host|ssl_error_syscall|recv failure|send failure|empty reply from server/i;
+
+/** Refuses `github-unreachable` when Git's failure was the connection; otherwise the caller names it. */
+export function refuseIfUnreachable(stderr: string): void {
+  if (GIT_NETWORK.test(stderr.split('\n').filter(line => !line.startsWith('remote:')).join('\n'))) throw unreachable();
+}
+
+/** `git` for a clone or fetch from GitHub: a lost connection is `github-unreachable`, any other failure as `git` says it. */
+export function gitFromGitHub(root: string, args: readonly string[]): string {
+  try { return git(root, args); }
+  catch (error) {
+    if (error instanceof GitFailed) refuseIfUnreachable(error.message);
+    throw error;
+  }
+}
 
 // The one place a gh failure gets its name (BT50). It reads gh's diagnostics
 // and prints none of them: they can carry credentials and stranger text, so
@@ -157,7 +177,7 @@ function validationWords(body: string): string {
   } catch { return ''; }
 }
 export function classifyGitHubFailure(result: { readonly error?: Error | undefined; readonly status: number | null; readonly stdout?: string | null; readonly stderr?: string | null }, readLimitEnd: () => number | null = () => null, now = Date.now()): BountyRefused {
-  if (result.error !== undefined) return new BountyRefused('github-unreachable', 'GitHub could not be reached or did not answer in time; next: check the connection, then rerun the same command');
+  if (result.error !== undefined) return unreachable();
   const stderr = result.stderr ?? '';
   const response = splitResponse(result.stdout ?? '');
   const code = response.status ?? Number(/\bHTTP (\d{3})\b/.exec(stderr)?.[1] ?? 0);
@@ -177,7 +197,7 @@ export function classifyGitHubFailure(result: { readonly error?: Error | undefin
     const words = validationWords(response.body);
     return new BountyRefused('github-rejected', `GitHub refused the request${words === '' ? '' : `: ${words}`}; next: read the reason, fix it, then rerun the same command`);
   }
-  if (NETWORK_MARKER.test(stderr)) return new BountyRefused('github-unreachable', 'GitHub could not be reached or did not answer in time; next: check the connection, then rerun the same command');
+  if (NETWORK_MARKER.test(stderr)) return unreachable();
   return new BountyRefused('github-command-failed', 'GitHub CLI could not complete the requested operation; next: check gh sign-in and access, then rerun the same command');
 }
 
@@ -307,7 +327,10 @@ export function publicRepository(root: string): string {
 
 export function remoteGit(root: string, repository: string, args: readonly string[]): void {
   const result = gitOutcome(root, [...args.slice(0, 1), `https://github.com/${repository}.git`, ...args.slice(1)]);
-  if (result.status !== 0 || result.error !== undefined) return invalid('github-git-failed', 'Git could not complete the GitHub operation; next: check signed-in Git and rerun the same command');
+  if (result.status !== 0 || result.error !== undefined) {
+    refuseIfUnreachable(result.stderr);
+    return invalid('github-git-failed', 'Git could not complete the GitHub operation; next: check signed-in Git and rerun the same command');
+  }
 }
 
 /** The push of a bounty branch or of a solution. When GitHub or Git refuses the ref, the refusal carries the remote's own
@@ -319,6 +342,7 @@ export function pushOrRefuse(root: string, repository: string, refspec: string):
   // A sideband line redraws itself with carriage returns: the last state is the one a terminal shows.
   const lines = result.stderr.split('\n').map(line => line.trimEnd().split('\r').at(-1)!);
   const rejected = lines.filter(line => /^\s*!\s*\[(?:remote )?rejected\]/.test(line));
+  if (rejected.length === 0) refuseIfUnreachable(result.stderr);
   if (rejected.length === 0) return invalid('github-git-failed', 'Git could not complete the GitHub operation; next: check signed-in Git and rerun the same command');
   const said = lines.filter(line => line.startsWith('remote:'));
   const shown = (said.length > 0 ? said : rejected).slice(0, REMOTE_LINES_MAX).map(line => escapeControls(redact(line)));
@@ -355,6 +379,7 @@ export const remoteUrl = (repository: string): string => `https://github.com/${r
 // The sha the remote's bounty branch points at now, or null when it is gone.
 export function remoteBranchSha(root: string, repository: string, branch: string): string | null {
   const remote = gitOutcome(root, ['ls-remote', remoteUrl(repository), `refs/heads/${branch}`]);
+  if (remote.status !== 0 || remote.error !== undefined) refuseIfUnreachable(remote.stderr);
   if (remote.status !== 0 || remote.error !== undefined) return invalid('github-git-failed', 'Git could not read the bounty branch; next: check signed-in Git and rerun the same command');
   const sha = remote.stdout.trim().split(/\s+/)[0] ?? '';
   return /^[a-f\d]{40}$/.test(sha) ? sha : null;

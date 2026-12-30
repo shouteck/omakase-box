@@ -30,7 +30,7 @@
 You need Node 22.13 or later, Git 2.40 or later, and the [GitHub CLI](https://cli.github.com), signed in.
 
 ```bash
-npx -y omakase-box setup
+npx -y omakase-box@latest setup
 ```
 
 Set up payment on [your page](https://omakasebox.dev/me/):

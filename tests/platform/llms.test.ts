@@ -63,7 +63,7 @@ describe('/llms.txt', () => {
     const text = await (await ask('/llms.txt')).text();
     const tools = await (await ask('/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })).json() as { result: { tools: { name: string }[] } };
     for (const { name } of tools.result.tools) expect(text).toContain(name);
-    for (const step of ['npx -y omakase-box setup', 'omakase-box discover', 'look <id>', 'take <id>', 'submit <id>', 'status <id>', 'look <id> <n>', 'omakase-box accept <id> <n> <commit>', 'omakase-box post --task TASK.md --reward <dollars>']) expect(text).toContain(step);
+    for (const step of ['npx -y omakase-box@latest setup', 'omakase-box discover', 'look <id>', 'take <id>', 'submit <id>', 'status <id>', 'look <id> <n>', 'omakase-box accept <id> <n> <commit>', 'omakase-box post --task TASK.md --reward <dollars>']) expect(text).toContain(step);
     expect(text).not.toContain('npm i -g');
     expect(text).not.toContain('config set');
   });
