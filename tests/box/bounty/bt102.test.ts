@@ -132,6 +132,7 @@ describe('a fresh clone finishes a bounty from GitHub alone', { timeout: 180000 
     copy.on(() => expect(lookBounty(copy.repo, world.id, 1).solution.commit).toBe(world.waitingPr));
   }, solver));
 
+  // @guards D5
   it('commits beneath the posted commit that main lacks are named by look; none are named when main has them', () => postedFixture(world => {
     const plain = freshClone(world);
     plain.on(() => expect(notices(() => lookBounty(plain.repo, world.id, 1))).not.toContain('branch lacks'));
@@ -530,6 +531,7 @@ describe('the payment line of a rebuilt bounty', { timeout: 180000 }, () => {
 });
 
 describe('what another account can change', { timeout: 180000 }, () => {
+  // @guards D5
   it('a commit of its own under the bounty: the look names it, and accept is written', () => postedFixture(world => {
     const copy = freshClone(world); // cloned before the commit lands: this copy's main lacks it
     const sha = planted(world, { 'backdoor.js': 'evil()\n' });
@@ -547,6 +549,7 @@ describe('what another account can change', { timeout: 180000 }, () => {
     });
   }, solver));
 
+  // @guards D5
   it('the commit in the issue changed after the look: accept still names the solution looked at', () => postedFixture(world => {
     const copy = freshClone(world);
     copy.on(() => {

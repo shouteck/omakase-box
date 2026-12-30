@@ -55,6 +55,32 @@
       "tests": [
         "tests/box/bounty/bt106.test.ts"
       ]
-    }
+    },
+  {
+   "id": "posted-reward-follows-issue",
+   "guarantees": [
+    "PY2"
+   ],
+   "file": "packages/box-platform/src/refresh.ts",
+   "find": "work_commit = excluded.work_commit${seen",
+   "replace": "work_commit = excluded.work_commit, amount = excluded.amount${seen",
+   "note": "the stored amount follows an edit of the issue: every payment way charges the edited figure",
+   "tests": [
+    "tests/platform/rw1.test.ts"
+   ]
+  },
+  {
+   "id": "pay-request-amount-unchecked",
+   "guarantees": [
+    "PY2"
+   ],
+   "file": "packages/box-platform/src/charge.ts",
+   "find": "facts.reward !== undefined && facts.reward !== facts.amount",
+   "replace": "facts.reward !== undefined && facts.reward !== facts.amount && false",
+   "note": "a request to pay that names another amount is accepted",
+   "tests": [
+    "tests/platform/rw1.test.ts"
+   ]
+  }
  ]
 }

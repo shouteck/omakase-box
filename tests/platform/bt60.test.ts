@@ -67,15 +67,15 @@ describe('BT60: the board lists no bounty below the minimum reward', () => {
     expect(found.text).toContain(FIVE);
   });
 
-  it('11. a row stored at 5 and read again at 0 is removed', async () => {
+  it('11. a row stored at 5 and read again at 0 stays listed at 5', async () => {
     withAllowance(r, false);
     await refreshUntilDone(r);
     expect(await ids(r)).toEqual([FIVE]);
     r.standin.issues.find(entry => entry.id === FIVE)!.amount = 0;
     r.clock.at += 15 * MINUTE;
     await refreshUntilDone(r);
-    expect(await ids(r)).toEqual([]);
-    expect((await text(r, `/api/b/${FIVE}`)).status).toBe(404);
+    expect(await ids(r)).toEqual([FIVE]);
+    expect((await text(r, `/api/b/${FIVE}`)).status).toBe(200);
   });
 
   it('12. an issue whose block says 5 and whose text says $0 is listed at 5: the block is the fact', async () => {

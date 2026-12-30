@@ -135,14 +135,12 @@ describe('PF68 through the search', () => {
     await maximum(50);
     post(48, 40);
     await read();
-    // Removed by a reward under the minimum; the testing allowance is off for this one step.
-    const env = r.env as unknown as Record<string, unknown>;
-    delete env['ALLOW_ZERO_FOR_TESTING'];
-    issueOf(48).amount = 0;
+    // The issue is deleted on GitHub, and the board reads until it has noticed.
+    r.standin.issues.splice(r.standin.issues.indexOf(issueOf(48)), 1);
+    await read();
     await read();
     expect(await listed(idOf(48))).toBe(false);
-    env['ALLOW_ZERO_FOR_TESTING'] = '1';
-    issueOf(48).amount = 40;
+    post(48, 40);
     await maximum(20);
     await read();
     expect(await listed(idOf(48))).toBe(true);
