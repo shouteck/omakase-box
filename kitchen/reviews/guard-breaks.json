@@ -88,8 +88,8 @@
     "BD4"
    ],
    "file": "packages/box-platform/src/accept.ts",
-   "find": ".bind(id, answer.number, answer.commit, comment.id, answer.at),\n    payLine(db, now, 'b.id = ?', [id])\n  ]);",
-   "replace": ".bind(id, answer.number, answer.commit, comment.id, answer.at)\n  ]);\n  await payLine(db, now, 'b.id = ?', [id]).run();",
+   "find": ".bind(id, answer.number, answer.commit, comment.id, answer.at),\n    payLine(db, now, 'b.id = ?', [id]),\n    pictureLine(db, now, 'b.id = ?', [id])\n  ]);",
+   "replace": ".bind(id, answer.number, answer.commit, comment.id, answer.at),\n    pictureLine(db, now, 'b.id = ?', [id])\n  ]);\n  await payLine(db, now, 'b.id = ?', [id]).run();",
    "note": "the line is written after the acceptance, not with it",
    "tests": [
     "tests/platform/td1.test.ts"

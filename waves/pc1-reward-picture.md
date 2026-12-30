@@ -36,7 +36,8 @@ Browser Cache TTL to Respect Existing Headers.
 - td1.test.ts::a removed bounty leaves no line but the look for a refund — a removed bounty also leaves the picture line that deletes its file, so the test is retitled and names both lines
 
 Changed test setup, with the same expectations: the database wrapper in `charge.test.ts` (S5 rule 2) acts before the batch
-that writes the solver's record.
+that writes the solver's record; the tests on older databases (`s10-merge`, `oa1`, `pf52-migration`) also apply `pf81.sql`,
+which runs before a deploy. The guard audit's `acceptance-saved-without-its-line` entry finds the batch as it is now.
 
 ## Tests
 
